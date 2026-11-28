@@ -213,6 +213,9 @@ key typed into a turn and never a wait with no end.
 - **Time.** The start timeout passes all at once, at any point after a commit; the 100 ms timer
   also runs with no time passed. Clock values, event counts and the order of readings are kept
   only as far as they compare. herdr's rest is `idle` in some runs and `done` in others.
+- **`unknown`.** herdr reads no agent in a pane its agent left. In the `gate` runs a status event can
+  say `unknown` at any time (a turn seen to start then waits for its start timeout again, #4144); no
+  read says it, and the `turns-*` runs describe no agent that leaves.
 - **What is saved of the class between steps.** Its rows in order (owner, pane, state, on its way,
   overtaken by a move), `statuses`, `events`, and `gates` (with `joined` and `lenient`). Not saved, because no step here reads
   them: the outcomes of rows that are gone (`removed`), held-copy sends once settled (their row is

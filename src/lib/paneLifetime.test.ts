@@ -297,6 +297,23 @@ describe("pane state per herdr lifetime", () => {
     expect(lifetimes.unsent().map(({ id }) => id)).toContain(kept!.id);
   });
 
+  it("keeps two same-text rows storage refused as two recovery items when herdr is replaced, one of them the record kept before (#4144)", () => {
+    const storage = new MemoryStorage();
+    const lifetimes = page(storage);
+    const pending = new PendingMessageStore(() => lifetimes.paneStorage, lifetimes);
+    lifetimes.onRetire((machineId) => pending.forget(machineId));
+    lifetimes.observe([pc("local", "herdr-a")], title);
+    const kept = lifetimes.keep("local", "w1:p1", "pending", "yes");
+    storage.refuse = "ovis:pending:";
+    pending.accept("w1:p1", { id: "one", request_id: 1, text: "yes", state: "held", created_at: "2026-11-28T00:00:00Z" }, null);
+    pending.accept("w1:p1", { id: "two", request_id: 2, text: "yes", state: "held", created_at: "2026-11-28T00:00:01Z" }, null);
+    expect(pending.isUnsaved("w1:p1")).toBe(true);
+    lifetimes.observe([pc("local", "herdr-b")], title);
+    expect(pending.read("w1:p1")).toEqual([]);
+    expect(lifetimes.unsent().map(({ kind, text }) => `${kind}:${text}`)).toEqual(["pending:yes", "pending:yes"]);
+    expect(lifetimes.unsent().map(({ id }) => id)).toContain(kept!);
+  });
+
   it("keeps no held input past its age in the carry, when the page leaves or when the next one takes it", () => {
     const storage = new MemoryStorage();
     const carried = (): string => storage.getItem("ovis:pane-carried:") ?? "";

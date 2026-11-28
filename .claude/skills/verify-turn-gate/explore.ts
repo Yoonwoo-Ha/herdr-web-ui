@@ -11,7 +11,7 @@ const SOURCE = join(ROOT, "server/pending-input.ts");
 export const RULES = ["QueueWaitsForTurnEvidence", "NoAutomaticEnterIntoQueuedTurn"] as const;
 export type Rule = (typeof RULES)[number];
 
-type St = "working" | "idle" | "done" | "blocked";
+type St = "working" | "idle" | "done" | "blocked" | "unknown";
 type Fault = { code: string; message: string };
 type Reply = { ok: boolean; code?: string; message?: string };
 type Resend = { id: string; paneId: string; fingerprint: string; reply: Promise<Reply>; settledAt: number | null; uncertain: boolean };
@@ -372,6 +372,8 @@ export async function explore(config: Config, limit = 60_000_000): Promise<Resul
 
   // ---- steps ------------------------------------------------------------------------------------------------
   const STATUSES: St[] = ["working", config.rest, "blocked"];
+  /** a free status event can also be herdr reading no agent in the pane (it left): `unknown` (#4144) */
+  const EVENTS: St[] = [...STATUSES, "unknown"];
   const statusOf = (w: World): St => (w.blocked ? "blocked" : w.turn !== null ? "working" : config.rest);
   const item = (inst: Inst, id: string): Rec => inst.records.get(id) ?? { owner: "", paneId: "", lease: null, identity: IDENTITY, inFlight: false, message: { id, request_id: 0, text: id, state: "gone", created_at: "" } };
   const end = (w: World, task: Task): void => { w.tasks = w.tasks.filter((other) => other !== task); };
@@ -425,7 +427,7 @@ export async function explore(config: Config, limit = 60_000_000): Promise<Resul
       if (tracked && w.base !== null && w.base.p === pane) w.base.stale = true;
       for (const task of w.tasks) if (task.lane === pane) { task.fresh = false; if (task.reading && tracked) { task.over = status; task.overAt = at; } }
     };
-    if (config.free) for (const status of STATUSES) out.push([`status event applied: ${status}`, (w, inst) => applied(w, inst, status, 0, w.pane)]);
+    if (config.free) for (const status of EVENTS) out.push([`status event applied: ${status}`, (w, inst) => applied(w, inst, status, 0, w.pane)]);
     // ---- the agent and herdr (described, not Ovis code) ----
     else {
       // nothing more is read of a pane that has ended: only the events already sent still arrive

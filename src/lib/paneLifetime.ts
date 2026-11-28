@@ -364,6 +364,17 @@ export class PaneLifetimes {
     return id ?? null;
   }
 
+  /**
+   * Several texts of one pane kept in one call, as retireStored keeps a stored list: a record kept before stands for
+   * one of them at most, so two rows with the same words keep two (#4144).
+   */
+  keepAll(machineId: string, paneId: string, kind: UnsentKind, values: readonly Unsent[]): void {
+    let storage: Storage | null = null;
+    try { storage = this.storage(); } catch {}
+    this.archive(storage, machineId, paneId, kind, values, this.titles.get(machineId) ?? new Map());
+    this.notify();
+  }
+
   private archive(storage: Storage | null, machineId: string, paneId: string, kind: UnsentKind, values: readonly Unsent[], titles: ReadonlyMap<string, string>, own = false): string[] {
     const title = titles.get(paneId);
     const ids: string[] = [];

@@ -89,7 +89,7 @@ export class PendingMessageStore {
   private afterSend = new Map<string, string>();
   constructor(
     private storage: () => StoragePort = () => paneLifetimes.paneStorage,
-    private lifetimes: Pick<PaneLifetimes, "stored" | "keep" | "discard"> = paneLifetimes,
+    private lifetimes: Pick<PaneLifetimes, "stored" | "keep" | "keepAll" | "discard"> = paneLifetimes,
   ) {}
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -424,7 +424,7 @@ export class PendingMessageStore {
       const pane = paneStateKey(PREFIX + owner);
       if (pane?.machineId !== machineId) continue;
       const kept = rows.filter((message) => message.serverOwned);
-      if (this.unsaved.has(owner)) for (const message of rows) if (!message.serverOwned) this.lifetimes.keep(machineId, pane.paneId, "pending", message.text, false, message.agent_only === true);
+      if (this.unsaved.has(owner)) this.lifetimes.keepAll(machineId, pane.paneId, "pending", rows.filter((message) => !message.serverOwned).map((message) => ({ text: message.text, agentOnly: message.agent_only === true })));
       let durable = new Set<string>();
       try { durable = new Set(this.restored(this.storage().getItem(PREFIX + owner)).map((message) => message.id)); } catch {}
       for (const [key, record] of [...this.recovery]) {

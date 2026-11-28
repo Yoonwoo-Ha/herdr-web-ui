@@ -410,6 +410,22 @@ describe("bridge pending input", () => {
     f.queue.status("p1", "done"); expect(f.queue.next("p1")).toBe(second);
   });
 
+  it("holds the rest when the agent leaves its started turn and herdr reads the pane unknown until the start deadline (#4144)", () => {
+    const f = fixture(); const first = f.enqueue(1); const second = f.enqueue(2);
+    f.queue.status("p1", "idle"); f.queue.claim(first, true); f.queue.committing(first); f.queue.settle(first);
+    f.queue.status("p1", "working"); f.queue.status("p1", "unknown"); f.advance(101);
+    expect(second.message.state).toBe("held");
+    expect(second.message.error?.code).toBe("pending_turn_unconfirmed");
+  });
+
+  it("keeps waiting for the turn's end when the agent is read at work again after an unknown (control #4144)", () => {
+    const f = fixture(); const first = f.enqueue(1); const second = f.enqueue(2);
+    f.queue.status("p1", "idle"); f.queue.claim(first, true); f.queue.committing(first); f.queue.settle(first);
+    f.queue.status("p1", "working"); f.queue.status("p1", "unknown"); f.queue.status("p1", "working"); f.advance(1_000);
+    expect(second.message.state).toBe("queued"); expect(f.queue.next("p1")).toBeNull();
+    f.queue.status("p1", "done"); expect(f.queue.next("p1")).toBe(second);
+  });
+
   it("holds before dispatch on lease loss, without rearming on subsequent status events", () => {
     const f = fixture(); const item = f.enqueue(1);
     f.queue.hold("a", "p1");

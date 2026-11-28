@@ -465,6 +465,8 @@ export class PendingInputs<Owner, Lease> {
       delete gate.restart;
     }
     if (status === "working") { gate.sawWorking = true; gate.deadline = null; delete gate.lenient; }
+    // the agent left the pane (herdr reads no agent): its turn's end may never be read, so the start timeout decides again
+    else if (status === "unknown" && gate.sawWorking && gate.deadline === null) gate.deadline = this.now() + this.startTimeoutMs;
     if (ready(status) && gate.sawWorking) {
       if (gate.joined !== undefined && at < gate.joined) {
         delete gate.joined;
