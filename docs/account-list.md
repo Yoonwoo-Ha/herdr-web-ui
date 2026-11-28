@@ -1,5 +1,7 @@
 # The signed list: an entry
 
+The signed list is frozen: it is off in production for every account and will be removed later.
+
 A PC reads the list of its account and checks it. One that a person pinned to the list lets its
 account's devices in by the list alone; any other decides nothing by it, and its account works as it
 did, with records signed one by one and no chain

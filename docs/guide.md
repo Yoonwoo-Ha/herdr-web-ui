@@ -667,7 +667,7 @@ Who gets into a PC is still decided by that PC alone, in **Settings → Devices 
 
 #### A sign-in method that belongs to another account
 
-**Add Google** (or GitHub, or Apple) is refused when that sign-in already has an Ovis account of its own, for example one made by signing in with Google on another device. Neither account changes: Ovis never joins two accounts. To use that sign-in on this account, take it off the other account first:
+**Add Google** (or GitHub, or Apple) is refused when that sign-in already has an Ovis account of its own, for example one made by signing in with Google on another device. Neither account changes. If the other account is empty, that Google has the same verified email as this account, and neither account rejected Google with **Not me** or removed it before, you don't need the steps below: sign out, then sign in with that Google, and Ovis folds the empty account into this one. Otherwise, take that sign-in off the other account first:
 
 1. Sign out, then sign in with that Google to open the other account and see what is in it.
 2. If that account has another way to sign in, sign out and sign in to it that way, then remove Google under **Settings → Devices and PCs → Manage account → Ways to sign in** (the method a device signed in with can't be removed from that device).
