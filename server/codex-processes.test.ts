@@ -2331,6 +2331,16 @@ shortIt("resolves its exact first exchange beside a different same-directory con
   expect(await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")])).toBe(path);
 });
 
+shortIt("resolves a short first exchange beside an older same-directory conversation that Codex compressed (.jsonl.zst)", async () => {
+  const created = await shortSession();
+  const other = join(home, "sessions", "other.jsonl");
+  shortRollout(other, "Other fixture", "A different short reply.");
+  addShortThread("other", other, created - 60_000, "Other fixture");
+  writeFileSync(`${other}.zst`, Bun.zstdCompressSync(fs.readFileSync(other)));
+  rmSync(other);
+  expect(await resolve()).toBe(path);
+});
+
 shortIt("rejects unknown or matching peer screens when a header has scrolled away", async () => {
   await shortSession();
   for (const peer of [shortScreen.replace("OpenAI Codex (v1.0)\n", ""), "", "Working…", new Error("fixture pane disappeared")]) {
@@ -3968,6 +3978,46 @@ describe("a Codex pane whose last answer is shorter than 64 letters and digits b
     rmSync(path);
     folderThread(otherThread, turn("t9", asked, "ok"));
     screen = footed([`› ${asked}`], ["• ok"]);
+    expect(await resolve()).toBeNull();
+  });
+
+  // Codex 0.171 compresses a rollout idle for a week into `<name>.jsonl.zst` and removes the `.jsonl`; the row names the
+  // `.zst` only later
+  for (const named of ["the .jsonl it was made from", "its .jsonl.zst"]) it(`binds a short answer beside an older thread of the folder that Codex compressed, its row naming ${named}`, async () => {
+    foreground = live;
+    writeRollout(path, thread, turn("t1", asked, "ok"));
+    const older = folderThread(otherThread, turn("t9", "An earlier question.", "An earlier answer."));
+    writeFileSync(`${older}.zst`, Bun.zstdCompressSync(fs.readFileSync(older)));
+    rmSync(older);
+    if (named.endsWith(".zst")) {
+      const db = new Database(join(home, "state_5.sqlite"));
+      db.query("UPDATE threads SET rollout_path = ? WHERE id = ?").run(`${older}.zst`, otherThread);
+      db.close();
+    }
+    screen = footed([`› ${asked}`], ["• ok"]);
+    expect(await resolve()).toBe(path);
+  });
+
+  it("takes no short answer beside a row only made to look compressed: outside the store, or not a zstd frame", async () => {
+    foreground = live;
+    writeRollout(path, thread, turn("t1", asked, "ok"));
+    screen = footed([`› ${asked}`], ["• ok"]);
+    const inside = folderThread(otherThread, turn("t9", asked, "ok"));
+    // a `.jsonl` named outside the store whose `.zst` beside it links to a rollout inside
+    const outside = join(root, "elsewhere", "rollout-outside.jsonl");
+    mkdirSync(join(root, "elsewhere"), { recursive: true });
+    writeFileSync(`${inside}.zst`, Bun.zstdCompressSync(fs.readFileSync(inside)));
+    symlinkSync(`${inside}.zst`, `${outside}.zst`);
+    rmSync(inside);
+    const db = new Database(join(home, "state_5.sqlite"));
+    db.query("UPDATE threads SET rollout_path = ? WHERE id = ?").run(outside, otherThread);
+    db.close();
+    expect(await resolve()).toBeNull();
+    // inside the store, a `.zst` that is no zstd frame
+    const reset = new Database(join(home, "state_5.sqlite"));
+    reset.query("UPDATE threads SET rollout_path = ? WHERE id = ?").run(inside, otherThread);
+    reset.close();
+    writeFileSync(`${inside}.zst`, "not a zstd frame");
     expect(await resolve()).toBeNull();
   });
 

@@ -1,6 +1,6 @@
 /** Native Codex rollouts contain both display events and model context. */
 import { constants as sqliteConstants, Database } from "bun:sqlite";
-import { closeSync, existsSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import nodePath, { isAbsolute, join, type PlatformPath } from "node:path";
@@ -724,6 +724,29 @@ function storeRolloutPath(path: string, codexHome: string): string | null {
     return statSync(canonical).isFile() ? canonical : null;
   } catch { return null; }
 }
+
+/**
+ * Whether a thread row names a rollout Codex compressed (0.171's age-based worker, `rollout/compress`): its `.jsonl.zst`
+ * inside the store, or the `.jsonl` it was made from, gone, with that `.zst` beside it (Codex updates the row later).
+ * Codex makes a compressed rollout plain again before it appends to it, so no running Codex writes one: it is no pane's
+ * conversation, and a folder's list of threads is not the less complete for it.
+ */
+function compressedRollout(path: string, codexHome: string): boolean {
+  try {
+    const plain = withoutVerbatimPrefix(path).replace(/\.zst$/, "");
+    if (!plain.endsWith(".jsonl") || existsSync(plain)) return false;
+    // the row's own folder inside the store, and there a regular file Codex wrote (no link out of or into it) that
+    // opens as a zstd frame
+    const zst = join(realpathSync(nodePath.dirname(plain)), `${nodePath.basename(plain)}.zst`);
+    if (!rolloutInsideStore(realpathSync(join(codexHome, "sessions")), zst) || !lstatSync(zst).isFile()) return false;
+    const magic = Buffer.alloc(4);
+    const fd = openSync(zst, "r");
+    try { readSync(fd, magic, 0, 4, 0); } finally { closeSync(fd); }
+    // Codex makes it plain again before it appends to it: a `.jsonl` back since the first look is a live rollout
+    return magic.equals(ZSTD_MAGIC) && !existsSync(plain);
+  } catch { return false; }
+}
+const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
 
 /** File access is constrained by canonical paths, including symlink targets. */
 export function codexRolloutPath(path: string, codexHome: string): string | null {
@@ -3017,12 +3040,13 @@ async function shortThreadFromProcess(
     if (!columns.has("first_user_message") || !columns.has("source")) return null;
     const created = columns.has("created_at_ms") ? "COALESCE(created_at_ms, created_at * 1000 + 999)" : "created_at * 1000 + 999";
     const { where, params } = storedCwdCondition(cwd);
-    const rows = db.query<CodexThreadRow, string[]>(
+    const fetched = db.query<CodexThreadRow, string[]>(
       `SELECT rollout_path AS rolloutPath, first_user_message AS firstUserMessage, ${created} AS createdAtMs
        FROM threads WHERE ${where} AND archived = 0 AND agent_role IS NULL${interactive(db)} LIMIT 33`,
     ).all(...params);
     opened.settled();
-    if (rows.length > SHORT_THREAD_LIMIT || rows.some((row) => !Number.isFinite(row.createdAtMs))) return null;
+    if (fetched.length > SHORT_THREAD_LIMIT || fetched.some((row) => !Number.isFinite(row.createdAtMs))) return null;
+    const rows = fetched.filter((row) => !compressedRollout(row.rolloutPath, home));
     const rolloutOf = (row: CodexThreadRow) => codexRolloutPath(row.rolloutPath, home) ?? row.rolloutPath;
     const since = rows.filter((row) => row.createdAtMs >= notBefore);
     const held = since.length > 0 ? await heldByOtherPanes(paneId, cwd, since.map(rolloutOf), rows, home, peers, rolloutOf) : new Set<string>();
@@ -3706,7 +3730,7 @@ export async function codexTranscriptPath(paneId: string, cwd: string, home = de
       // a burst of `codex exec` runs must not push the pane's own thread out of the 32
       `SELECT rollout_path FROM threads WHERE ${where} AND archived = 0 AND agent_role IS NULL${interactive(db)} ORDER BY updated_at DESC LIMIT 33`,
     ).all(...params);
-    const rollouts = rows.slice(0, 32).map((row) => codexRolloutPath(row.rollout_path, home));
+    const rollouts = rows.slice(0, 32).flatMap((row) => compressedRollout(row.rollout_path, home) ? [] : [codexRolloutPath(row.rollout_path, home)]);
     listed = rows.length <= 32 && !rollouts.includes(null);
     crowded = rows.length > 32 && !rollouts.includes(null);
     folderRollouts = new Set(rollouts.filter((path): path is string => path !== null));
