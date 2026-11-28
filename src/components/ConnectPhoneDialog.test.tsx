@@ -549,7 +549,7 @@ describe("Connect a phone on a phone", () => {
     expect(qrCodes()).toHaveLength(0);
   });
 
-  it("makes no pairing code while the relay's state is still read, then one for the Tailscale tab, and the relay tab's Pair with a code asks for no second one", async () => {
+  it("makes no pairing code while the relay's state is still read, nor as the dialog opens on Tailscale: the relay tab's Pair with a code makes one on a press", async () => {
     const machines = [{ id: "local", kind: "local", name: "Desk", server_id: SERVER_ID } as unknown as Machine];
     const dialog = (relay: RelayState) => (
       <ConnectPhoneDialog plan={{ kind: "here", url: "https://desk.example.com" }} tailscale={{ kind: "served", url: "https://workstation.example.ts.net" }} pairUrl="https://desk.example.com" relay={relay} readOnly={false} closesGate={false} canPair
@@ -560,59 +560,38 @@ describe("Connect a phone on a phone", () => {
     for (let flush = 0; flush < 4; flush += 1) await act(async () => {});
     expect(all('[data-testid="connect-pending"]')).toHaveLength(1);
     expect(starts()).toBe(0);
-    // the relay's state came: the dialog opens on Tailscale (no account here), whose phone part starts one code
+    // the relay's state came: the dialog opens on Tailscale (no account here), which shows no code and asks the PC for none
     await page.render(<SettingsProvider>{dialog(relayState())}</SettingsProvider>);
-    await until(() => starts() === 1, "the Tailscale tab's code");
+    await until(() => all('[data-tab-panel="tailscale"]').length === 1, "the Tailscale tab");
     for (let flush = 0; flush < 4; flush += 1) await act(async () => {});
-    expect(starts()).toBe(1);
-    const values = () => qrCodes().map(drawnModules);
-    // the Tailscale tab's QR code is its Tailscale address, never the proxy this page is open at
-    expect(values()).toEqual([qrModules("https://workstation.example.ts.net/?pair=482913")]);
-    // the relay tab's Pair with a code shows the same code, with no QR code, and asks for no second code, which would end the first
+    expect([starts(), qrCodes().length]).toEqual([0, 0]);
+    // the six digits are the relay tab's Pair with a code, made by a press there and not by the tab opening
     await act(async () => { one('[data-tab="relay"]').click(); });
     for (let flush = 0; flush < 4; flush += 1) await act(async () => {});
-    expect(starts()).toBe(1);
-    // the relay's own pairing then shows its code there (the PC keeps one pending code)
-    expect(text(one('[data-testid="pair-with-code"]', one('[data-tab-panel="relay"]')))).toMatch(/\d{3} \d{3}/);
-  });
-
-  it("a tab that waited on the first tab's code asks for its own when that request fails", async () => {
-    const served = { kind: "served", url: "https://workstation.example.ts.net" } as const;
-    const starts = () => requests.filter((path) => path === "/api/devices/pair/start").length;
-    let refuse = (): void => {};
-    pairStarts.push({ code: "000000", gate: new Promise<void>((resolve) => { refuse = resolve; }), refused: true }, { code: "246810", gate: Promise.resolve() });
-    await page.render(<SettingsProvider><ConnectPhoneDialog asked="ssh" plan={served} tailscale={served} pairUrl={served.url} relay={{ ...relayState(), unsupported: true }} readOnly={false} closesGate={false} canPair
-        signedIn={false} joinBySignIn={false} account={null} onAddPc={() => {}} machines={[]} onConnectMachine={() => {}} onClose={() => {}} /></SettingsProvider>);
-    for (let flush = 0; flush < 4; flush += 1) await act(async () => {});
-    // with no relay tab, Pair with a code is under SSH, and makes its code on a press only
     expect(starts()).toBe(0);
-    await act(async () => { matchingButton("Get a pairing code", one('[data-testid="pair-with-code"]')).click(); });
+    const code = () => one('[data-testid="pair-with-code"]', one('[data-tab-panel="relay"]'));
+    await act(async () => { matchingButton("Get a pairing code", code()).click(); });
+    await until(() => /\d{3} \d{3}/.test(text(code())), "the relay tab's code");
     expect(starts()).toBe(1);
-    await act(async () => { one('[data-tab="tailscale"]').click(); });
-    for (let flush = 0; flush < 4; flush += 1) await act(async () => {});
-    expect(starts()).toBe(1);
-    await act(async () => { refuse(); });
-    // the request it waited on failed: nothing will announce a code, so the waiting tab asks itself
-    await until(() => starts() === 2, "the waiting tab's own request");
-    await until(() => qrCodes().some((qr) => drawnModules(qr) === qrModules("https://workstation.example.ts.net/?pair=246810")), "the waiting tab's own code");
   });
 
-  it("puts the Tailscale tab's phone QR code and code above its list of PCs, and its tabs above the body that scrolls", async () => {
+  it("keeps the Tailscale tab to its PCs, with no QR code, no code and no field to type in, and its tabs above the body that scrolls", async () => {
     const served = { kind: "served", url: "https://workstation.example.ts.net" } as const;
     await page.render(<SettingsProvider><ConnectPhoneDialog asked="tailscale" plan={served} tailscale={served} pairUrl={served.url} relay={{ ...relayState(), unsupported: true }} readOnly={false} closesGate={false} canPair
         signedIn={false} joinBySignIn={false} account={null} onAddPc={() => {}} machines={[]} onConnectMachine={() => {}} onClose={() => {}} /></SettingsProvider>);
     await until(() => all('[class="connect-found-row"]').length > 0, "the tailnet PCs");
-    await until(() => qrCodes().length === 1, "the Tailscale address's QR code");
     const panel = one('div[data-tab-panel="tailscale"]');
-    const parts = [...panel.children];
-    const order = (selector: string) => parts.findIndex((part) => part.matches(selector) || part.querySelector(selector));
-    expect(order("svg.qr")).toBeLessThan(order('[class="connect-found-row"]'));
+    // what a phone scans, the six digits and the typed PC each have one place, and it is not this tab
+    expect([qrCodes(panel).length, all('[class="compact-pair-code"]', panel).length, inputs(panel).length]).toEqual([0, 0, 0]);
+    expect(requests).not.toContain("/api/devices/pair/start");
     const body = one('div[class*="connect-phone-body"]');
     expect(all("[data-tab]", body)).toHaveLength(0);
     expect(all("button[data-tab]").map((each) => each.getAttribute("data-tab"))).toEqual(["tailscale", "ssh"]);
   });
 
   it("puts the list of PCs under the relay tab's QR code only where Add PC over SSH adds to the account", async () => {
+    // Add PC over SSH is this PC's own window's: a mouse there, not the finger this page's other tests have
+    Object.defineProperty(page.window.navigator, "maxTouchPoints", { configurable: true, value: 0 });
     const served = { kind: "served", url: "https://workstation.example.ts.net" } as const;
     const machines = [{ id: "local", kind: "local", name: "Desk", server_id: SERVER_ID } as unknown as Machine];
     const dialog = (addsOverSsh: boolean) => (
@@ -663,15 +642,14 @@ describe("Connect a phone on a phone", () => {
     const command: PhonePlan = { kind: "command", command: "tailscale serve --bg --https=8443 http://127.0.0.1:7317", url: "https://workstation.example.ts.net:8443" };
     const asked = (path: string) => requests.filter((request) => request === path).length;
 
-    it("Open with Tailscale has the PC serve itself, and the tab shows the phone QR of the served address", async () => {
+    it("Open with Tailscale has the PC serve itself: the step is done and gone, and no QR code or code takes its place", async () => {
       serveReply = () => Response.json(served("https://workstation.example.ts.net:8443"));
       await mountStep(command, "darwin");
       expect([commands(), qrCodes()]).toEqual([[], []]);
       await act(async () => { button("Open with Tailscale").click(); });
-      await until(() => qrCodes().length === 1, "the served address's QR code");
+      await until(() => all("[data-tailscale]", panel()).length === 0, "the step gone once the PC is served");
       expect(asked("/api/access/tailscale/serve")).toBe(1);
-      expect(qrCodes().map(drawnModules)).toEqual([qrModules("https://workstation.example.ts.net:8443/?pair=482913")]);
-      expect(commands()).toEqual([]);
+      expect([commands(), qrCodes(), asked("/api/devices/pair/start")]).toEqual([[], [], 0]);
       // served: nothing reads Tailscale again
       expect(polls.every((poll) => poll.cleared)).toBe(true);
     });
@@ -704,7 +682,7 @@ describe("Connect a phone on a phone", () => {
       expect(commands()).toEqual([]);
     });
 
-    it("with Tailscale off, Open Tailscale opens the app, and the tab moves on by itself once Tailscale is on, then to the QR in one press", async () => {
+    it("with Tailscale off, Open Tailscale opens the app, and the tab moves on by itself once Tailscale is on, then is served in one press", async () => {
       await mountStep({ kind: "stopped" }, "darwin");
       expect(commands()).toEqual([]);
       await act(async () => { button("Open Tailscale").click(); });
@@ -716,7 +694,7 @@ describe("Connect a phone on a phone", () => {
       expect(commands()).toEqual([]);
       serveReply = () => Response.json(served("https://workstation.example.ts.net:8443"));
       await act(async () => { button("Open with Tailscale").click(); });
-      await until(() => qrCodes().length === 1, "the QR code");
+      await until(() => all("[data-tailscale]", panel()).length === 0, "the step gone once the PC is served");
       // closing the dialog stops the watch
       await page.render(null);
       expect(polls.every((poll) => poll.cleared)).toBe(true);
@@ -769,16 +747,19 @@ describe("Connect a phone on a phone", () => {
       expect(inputs(panel()).map((each) => each.getAttribute("value"))).toEqual(["", "https://desk.tail.ts.net", null]);
     });
 
-    it("the relay tab: Pair with a code shows this PC's six-digit code", async () => {
+    it("the relay tab: Pair with a code makes this PC's six-digit code on a press", async () => {
       const panel = await mountDialog({ tab: "relay" });
       const code = () => one('[data-testid="pair-with-code"]', panel());
       expect(text(code())).toContain("Pair with a code");
+      await act(async () => { matchingButton("Get a pairing code", code()).click(); });
       await until(() => /\d{3} \d{3}/.test(text(code())), "the relay tab's code");
     });
 
-    it("with no relay tab, Pair with a code sits under SSH instead, showing the code the Tailscale tab made", async () => {
+    it("with no relay tab, Pair with a code sits under SSH instead, and makes its code on a press", async () => {
       const panel = await mountDialog({ relay: { ...relayState(), unsupported: true } });
       const code = () => one('[data-testid="pair-with-code"]', panel());
+      expect(requests).not.toContain("/api/devices/pair/start");
+      await act(async () => { matchingButton("Get a pairing code", code()).click(); });
       await until(() => text(code()).includes("482 913"), "the code under SSH");
     });
 
@@ -898,8 +879,8 @@ describe("Connect a phone on a phone", () => {
   const ssh = (destination: string, extra: Partial<Machine> = {}): Machine => ({ id: destination, name: destination, kind: "ssh", target: { destination }, enabled: true, state: "disconnected", error: null, snapshot: null, ...extra });
   const flushReads = async () => { for (let flush = 0; flush < 3; flush += 1) await act(async () => {}); };
   // the dialog reads the found PCs once for both tabs (useFoundPcs)
-  function Tailscale({ machines, onAddPc, onConnectMachine = () => undefined }: { machines: readonly Machine[]; onAddPc: (preset?: AddPcPreset) => void; onConnectMachine?: (machine: Machine) => void }) {
-    return <TailscaleTab found={useFoundPcs(machines)} onAddPc={onAddPc} onConnectMachine={onConnectMachine} />;
+  function Tailscale({ machines, onAddPc }: { machines: readonly Machine[]; onAddPc: (preset?: AddPcPreset) => void }) {
+    return <TailscaleTab found={useFoundPcs(machines)} onAddPc={onAddPc} />;
   }
   function Reachable({ machines, accountPcs, onAddPc }: { machines: readonly Machine[]; accountPcs: ReadonlySet<string>; onAddPc: (preset?: AddPcPreset) => void }) {
     return <ReachablePcList found={useFoundPcs(machines)} accountPcs={accountPcs} onAddPc={onAddPc} />;
@@ -907,9 +888,9 @@ describe("Connect a phone on a phone", () => {
   function Ssh({ machines, onAddPc, onConnectMachine }: { machines: readonly Machine[]; onAddPc: (preset?: AddPcPreset) => void; onConnectMachine: (machine: Machine) => void }) {
     return <SshTab found={useFoundPcs(machines)} machines={machines} onAddPc={onAddPc} onConnectMachine={onConnectMachine} />;
   }
-  function Both({ machines }: { machines: readonly Machine[] }) {
+  function Both({ machines, onAddPc = () => undefined }: { machines: readonly Machine[]; onAddPc?: (preset?: AddPcPreset) => void }) {
     const found = useFoundPcs(machines);
-    return <><TailscaleTab found={found} onAddPc={() => undefined} onConnectMachine={() => undefined} /><SshTab found={found} machines={machines} onAddPc={() => undefined} onConnectMachine={() => undefined} /></>;
+    return <><TailscaleTab found={found} onAddPc={onAddPc} /><SshTab found={found} machines={machines} onAddPc={onAddPc} onConnectMachine={() => undefined} /></>;
   }
 
   it("lists only the PCs of the Tailscale login: Connect opens Add PC with that address, an added one says so", async () => {
@@ -995,23 +976,6 @@ describe("Connect a phone on a phone", () => {
     await mount(<Tailscale machines={[ssh("macbook")]} onAddPc={() => undefined} />);
     await flushReads();
     expect(all<HTMLButtonElement>('[aria-label="Connect macbookpro"]')).toHaveLength(0);
-  });
-
-  it("takes a PC not in the Tailscale tab's list in a field at its foot, connected as the SSH tab connects a typed one", async () => {
-    const added: (AddPcPreset | undefined)[] = [];
-    await mount(<Tailscale machines={[]} onAddPc={(preset) => { added.push(preset); }} />);
-    await flushReads();
-    const field = one<HTMLInputElement>("input");
-    expect(field.placeholder).toBe("user@host or address");
-    await page.type(field, " me@build-box ");
-    await act(async () => { submitForm(page, one<HTMLFormElement>("form")); });
-    expect(added).toEqual([{ destination: "me@build-box" }]);
-    // another PC's Ovis by its https address goes to its code, as in the SSH tab
-    await page.type(one<HTMLInputElement>("input"), "https://desk.tail.ts.net:7317");
-    await act(async () => { submitForm(page, one<HTMLFormElement>("form")); });
-    expect(added).toHaveLength(1);
-    expect(all('[data-address-kind="ovis"]')).toHaveLength(1);
-    expect(inputs().map((input) => input.getAttribute("value") ?? input.getAttribute("autocomplete"))).toEqual(["", "https://desk.tail.ts.net:7317", "one-time-code"]);
   });
 
   it("lists in the relay tab the Tailscale PCs and ssh config hosts as one list, each with its way: Add opens Add PC for that host", async () => {
@@ -1262,14 +1226,14 @@ describe("Connect a phone on a phone", () => {
     expect(text(document.body)).toContain("lab: Update Ovis on that PC to 0.5 first.");
   });
 
-  it("reads the found PCs once for both tabs, so they agree, and one Try again reads them again for both", async () => {
+  it("reads the found PCs once for both tabs, so they agree, and the one Try again, the Tailscale tab's, reads them again for both", async () => {
     candidatesRefused = "boom";
     extraCandidates = [{ name: "lab", destination: "lab", detail: "rise@winvm.tail.ts.net", source: "ssh_config", tailnet: "winvm.tail.ts.net" }];
     await mount(<Both machines={[]} />);
     await flushReads();
     const reads = () => requests.filter((path) => path === "/api/machines/ssh-candidates" || path === "/api/machines/tailnet").length;
     expect(reads()).toBe(2);
-    expect(all<HTMLButtonElement>("button").filter((node) => text(node).includes("Try again"))).toHaveLength(2);
+    expect(all<HTMLButtonElement>("button").filter((node) => text(node).includes("Try again"))).toHaveLength(1);
     candidatesRefused = null;
     await act(async () => { all<HTMLButtonElement>("button").filter((node) => text(node).includes("Try again"))[0]!.click(); });
     await flushReads();
@@ -1285,9 +1249,10 @@ describe("Connect a phone on a phone", () => {
     const added: (AddPcPreset | undefined)[] = [];
     // an open LAN window: the one window that shows these tabs and is refused the list
     candidatesRefused = "owner_only";
-    await mount(<Ssh machines={[]} onAddPc={(preset) => { added.push(preset); }} onConnectMachine={() => {}} />);
+    await mount(<Both machines={[]} onAddPc={(preset) => { added.push(preset); }} />);
     await flushReads();
-    expect(text(document.body)).toContain(hint);
+    // said once, where the list would be; the SSH tab's field needs no list
+    expect(all("p").filter((node) => text(node) === hint)).toHaveLength(1);
     await page.type(one<HTMLInputElement>("input"), "mymac");
     await act(async () => { submitForm(page, one<HTMLFormElement>("form")); });
     expect(added).toEqual([{ destination: "mymac" }]);
@@ -1572,7 +1537,7 @@ describe("the relay tab's QR code behind a press", () => {
     expect(all('[data-testid="connect-phone-scan"]')).toHaveLength(1);
     expect(minted()).toEqual([]);
   });
-  it("in this PC's own window where Add PC over SSH adds to the account, lays the account QR code out as the Tailscale tab's top, its six digits only on a press", async () => {
+  it("in this PC's own window where Add PC over SSH adds to the account, puts the account QR code first with the six digits beside it, made only on a press", async () => {
     pcAccount = ACCOUNT_ID;
     await mount({ joinBySignIn: true, provider: "github", addsOverSsh: true });
     const scan = () => one('[data-testid="connect-phone-scan"]');
@@ -1599,17 +1564,29 @@ describe("the relay tab's QR code behind a press", () => {
     expect(qrCodes()).toHaveLength(0);
     expect(minted()).toEqual([]);
   });
+  /** the whole sheet in this PC's own window, signed in to the account this PC is in */
+  const served = { kind: "served", url: "https://workstation.example.ts.net" } as const;
+  const sheet = (addsOverSsh: boolean) => (
+    <SettingsProvider>
+      <ConnectPhoneDialog asked="relay" plan={served} tailscale={served} pairUrl={served.url} relay={relayState()} readOnly={false} closesGate={false} canPair
+        signedIn accountId={ACCOUNT_ID} provider="github" joinBySignIn account={SERVICE} onAddPc={() => {}} machines={[thisPc]} onConnectMachine={() => {}} onClose={() => {}}
+        addsOverSsh={addsOverSsh} accountPcs={[SERVER_ID]} />
+    </SettingsProvider>
+  );
+  it("on a touch screen, draws no QR code to scan off the screen itself: this PC's address stays, and the six digits are Pair with a code's", async () => {
+    // a phone or a tablet: its pointer is a finger (a PC's window only as narrow as a phone keeps the QR code: pc-add-guidance-regression.ts)
+    Object.defineProperty(page.window, "matchMedia", { configurable: true, value: (query: string) => ({ matches: query.includes("pointer: coarse"), addEventListener: () => {}, removeEventListener: () => {} }) });
+    pcAccount = ACCOUNT_ID;
+    await page.render(sheet(true));
+    await flush();
+    const panel = one('div[data-tab-panel="relay"]');
+    expect([qrCodes(panel).length, all('[data-testid="connect-phone-scan"]', panel).length]).toEqual([0, 0]);
+    expect(all('[data-testid="connect-pc-address"]', panel)).toHaveLength(1);
+    expect(all<HTMLButtonElement>("button", one('[data-testid="pair-with-code"]', panel)).map((node) => text(node).trim())).toEqual(["Get a pairing code"]);
+  });
   // device pass r14 (h): right after a fresh account's first add, the sheet drew six digits nobody pressed for. The setup
   // guide under it showed its relay QR code once the add turned the relay on, and that offer's code was announced to the page
   describe("a code another place of the page made, right after Add this PC", () => {
-    const served = { kind: "served", url: "https://workstation.example.ts.net" } as const;
-    const sheet = (addsOverSsh: boolean) => (
-      <SettingsProvider>
-        <ConnectPhoneDialog asked="relay" plan={served} tailscale={served} pairUrl={served.url} relay={relayState()} readOnly={false} closesGate={false} canPair
-          signedIn accountId={ACCOUNT_ID} provider="github" joinBySignIn account={SERVICE} onAddPc={() => {}} machines={[thisPc]} onConnectMachine={() => {}} onClose={() => {}}
-          addsOverSsh={addsOverSsh} accountPcs={[SERVER_ID]} />
-      </SettingsProvider>
-    );
     const open = async (addsOverSsh: boolean) => {
       await page.render(sheet(addsOverSsh));
       await flush();
@@ -1628,7 +1605,7 @@ describe("the relay tab's QR code behind a press", () => {
       await guideOffer("023060");
       // Pair with a code keeps its button: the six digits wait for the press here, whoever made the PC's pending code
       expect([digits(), getCode().length, starts()]).toEqual([[], 1, 0]);
-      // the add's answer lays the top out as the Tailscale tab's: no digits there either
+      // the add's answer puts the QR code first with the code beside it: no digits there either
       await page.render(sheet(true));
       await flush();
       expect([digits(), getCode().length]).toEqual([[], 1]);
@@ -1638,21 +1615,6 @@ describe("the relay tab's QR code behind a press", () => {
       // the guide's QR code asks again and gets the PC's pending code, the one pressed for: it stays on screen
       await guideOffer("246813");
       expect(digits()).toEqual(["246 813"]);
-    });
-
-    it("shows the code the Tailscale tab took on opening under the relay tab too, with no second code made", async () => {
-      pcAccount = ACCOUNT_ID;
-      await open(false);
-      await guideOffer("023060");
-      expect(digits()).toEqual([]);
-      // the Tailscale tab shows a code as it opens: the PC's pending one, which the sheet now wants
-      await act(async () => { one('[data-tab="tailscale"]').click(); });
-      await flush();
-      const tailscalePanel = () => one('div[data-tab-panel="tailscale"]');
-      expect(all('[class="compact-pair-code"]', tailscalePanel()).map(text)).toEqual(["023 060"]);
-      await act(async () => { one('[data-tab="relay"]').click(); });
-      await flush();
-      expect([digits(), getCode().length, starts()]).toEqual([["023 060"], 0, 0]);
     });
 
     it("keeps a code pressed for in this sheet before the add on screen after it", async () => {

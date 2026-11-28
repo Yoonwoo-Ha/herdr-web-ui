@@ -680,7 +680,6 @@ const BASE: Record<string, string> = {
   "Tailscale address": "Tailscale 地址",
   "Open Tailscale": "打开 Tailscale",
   "How to connect": "连接方式",
-  "The phone needs the Tailscale app turned on too.": "手机上也需要打开 Tailscale 应用。",
   "Reset relay identity": "重置中继身份",
   "Reset the relay identity?": "要重置中继身份吗？",
   "Phones paired through the relay will need to scan a new code.": "通过中继配对的手机需要重新扫描新代码。",

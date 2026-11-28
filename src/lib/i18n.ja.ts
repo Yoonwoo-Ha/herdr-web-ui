@@ -675,7 +675,6 @@ const BASE: Record<string, string> = {
   "Tailscale address": "Tailscaleアドレス",
   "Open Tailscale": "Tailscale を開く",
   "How to connect": "接続方法",
-  "The phone needs the Tailscale app turned on too.": "スマホでも Tailscale アプリをオンにしておく必要があります。",
   "Reset relay identity": "リレー ID をリセット",
   "Reset the relay identity?": "リレー ID をリセットしますか？",
   "Phones paired through the relay will need to scan a new code.": "リレー経由でペアリングしたスマートフォンは、新しいコードを読み取り直す必要があります。",

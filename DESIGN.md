@@ -5262,7 +5262,9 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   as FilesDialog's tabs), and under each the things that way found, each with one action, then a
   field to type one. If the PC's own window is signed in to a different account, the relay tab keeps
   this hierarchy: one line explaining the mismatch, **Move this PC to this account** as the primary
-  action, then a quiet button for the PC's existing sign-in path. **SSH** (only for the PC's owner
+  action, then a quiet button for the PC's existing sign-in path; while a PC whose account no longer
+  exists moves there by itself, the line is **Moving this PC to this account…** with no button, and
+  the buttons come back if that move could not be made (`OtherAccountNotice`). **SSH** (only for the PC's owner
   on its own page) lists the PCs saved in herdr (**Connect**), the server's ssh config hosts and its
   Tailscale login's PCs, one row each: the name,
   the address dim and ellipsized (under the name on a phone), a neutral pill for where it was found
@@ -5279,8 +5281,9 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   a container), as another user, or whose User a Match may set is a row of its own, by its alias,
   with its port in the dim text, and only the PC's own plain row takes that PC's Tailscale answer
   (Added, In your account, the update line). Nothing merges by name: two hosts of one HostName stay
-  two (`lib/reachablePcs.ts`). Under the list, **A PC not in the list** takes user@host or another PC's
-  https address and connects it as the SSH tab's field does. **Phones and
+  two (`lib/reachablePcs.ts`). It has no field of its own: a PC not in the list is typed in the SSH
+  tab's, and a list that could not be read is said, with **Try again**, here and not in the SSH tab
+  (owner, 2026-11-28: no input in two tabs). **Phones and
   devices** stacks, under a hairline each, the Tailscale address and QR code, the six-digit pairing
   code (`components/CompactPair.tsx`, started when the tab first opens) and Portal where the server
   offers it. **Ovis relay** is the account's, and draws buttons, not sentences, by state: signed
@@ -5296,7 +5299,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   this PC in the account and the relay online, the tab is the signed-in line and the phone's QR code,
   no list of the account's PCs (the sidebar has them). Where Add PC over SSH adds a PC to the account
   (this PC's own window, signed in to the account this PC is in, as `sshAddOffered` says), the tab
-  puts its phone part first, laid out as the Tailscale tab's top (owner, 2026-11-23): the QR code that
+  puts its phone part first (owner, 2026-11-23): the QR code that
   opens this PC's page (below), and beside it Pair with a code's six digits, made only on a press
   (**Get a pairing code**, then Refresh and Copy), then the signed-in line; no Pair with a code below
   it. Nothing that admits a device by itself is made as the tab opens: a code drawn at once would let
@@ -5339,15 +5342,16 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   linked), and it is deliberate here: a pairing QR code on a PC with members would let in whoever
   scans it with nobody approving, so that PC's QR code only opens its page and the account's own
   approval decides. Relay pairing without the
-  account, a code from another PC and Tailscale PCs added through the relay are gone from it. Every tab
-  ends in its phone part (`PhoneScan`, `.connect-phone-scan`: a hairline above, a phone icon and
-  one line, **Scan it with the Ovis app on your phone**, then that way's QR code with the code it
-  carries in `CompactPair`, or the one Tailscale step that gives this PC an address); there is no
-  separate Phones and devices tab (owner, 2026-11-22: a phone sees at once which QR code is its
-  own), as Tailscale's and WhatsApp's add-a-device screens put the QR code on the screen of the way
-  it connects. A window with no tab (a phone's page, the hosted shell, a device that only watches)
+  account, a code from another PC and Tailscale PCs added through the relay are gone from it. The phone
+  part (`PhoneScan`, `.connect-phone-scan`: a hairline above, a phone icon and one line, **Scan it with
+  the Ovis app on your phone**, then the QR code) is the relay tab's alone, and a touch screen
+  (`(pointer: coarse)`) is drawn none, since it cannot scan itself; the six-digit code is Pair with a
+  code's alone, and the Tailscale tab keeps only the one Tailscale step that gives this PC an address,
+  above its list (`.connect-tailscale-step`; owner, 2026-11-28: the same code and QR code stood in two
+  tabs; the setup guide's Tailscale way still draws that address as a QR code); there is no separate
+  Phones and devices tab. A window with no tab (a phone's page, the hosted shell, a device that only watches)
   shows what pairs a device without signing in alone. A tab once opened stays mounted, so its code
-  is not minted again; Tailscale and Direct share the PC's one pending code. The dialog closes by itself once My devices sees the device a code let in.
+  is not minted again. The dialog closes by itself once My devices sees the device a code let in.
 - The Ovis relay's own group in More settings: its state as the row's sentence with the switch,
   then **Reset relay identity** (confirmed in the shared `ConfirmDialog`; none for a serve-only
   install, which refuses it). Not shown in the hosted shell or to a read-only device.

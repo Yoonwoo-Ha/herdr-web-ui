@@ -128,6 +128,7 @@ export const RELAY_KO: Record<string, string> = {
   "First time? Your account is made right away.": "처음이면 계정이 바로 만들어져요",
   "Turn on Ovis on the PC and sign in with the same account.": "PC에서 Ovis를 켜고 같은 계정으로 로그인하세요",
   "Turn on Tailscale to connect": "Tailscale을 켜야 연결할 수 있어요",
+  "The phone needs the Tailscale app turned on too.": "폰에도 Tailscale 앱이 켜져 있어야 해요.",
   "Every device was signed out.": "모든 기기에서 로그아웃했습니다.",
   "You signed in to another account. No device was signed out.": "다른 계정으로 로그인했습니다. 로그아웃한 기기는 없습니다.",
   "The previous account was deleted. You're now signed in to another account.": "이전 계정을 삭제했어요. 지금은 다른 계정으로 로그인돼 있어요.",

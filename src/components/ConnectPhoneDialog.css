@@ -87,7 +87,7 @@
   gap: var(--space-3);
 }
 
-/* the three ways to connect, each tab with its own phone QR code (PhoneScan) */
+/* the three ways to connect */
 .connect-tabs {
   align-self: stretch;
   min-width: 0;
@@ -125,7 +125,7 @@
   display: none;
 }
 
-/* under a way's own part, what a phone scans to connect that way: one line, then its QR code and code */
+/* the relay tab's phone part (PhoneScan): one line, then the QR code a phone scans, and the code beside it where the tab pairs from here */
 .connect-phone-scan {
   display: flex;
   flex-direction: column;
@@ -134,11 +134,12 @@
   border-top: var(--hairline) solid var(--border);
 }
 
-/* first in its tab (Tailscale), the phone part sits above the tab's own part: its line goes below it */
-.connect-tab > .connect-phone-scan:first-child {
-  padding-top: 0;
+/* first in the Tailscale tab, the one step this PC's own Tailscale still needs: a hairline under it, then the login's PCs */
+.connect-tailscale-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   padding-bottom: var(--space-3);
-  border-top: 0;
   border-bottom: var(--hairline) solid var(--border);
 }
 

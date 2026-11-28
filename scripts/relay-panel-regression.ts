@@ -5,8 +5,8 @@
  * only: once the PC joins one the PC takes its code back, the QR code leaves, and the tab says to sign in to that
  * account on the device instead. A Portal visitor gets no SSH tab, no switch,
  * no sign-in, no reset, no code and no relay group; a serve-only install shows Blocked with no switch and no
- * reset; a failed start says why; on a tailnet the relay's tab adds the PC with its one button and the Tailscale tab's
- * phone QR code carries the Tailscale address; a PC in the account shows the QR code that opens it in the Ovis app; a device paired through the relay wears the via relay pill. GET /api/access is pinned
+ * reset; a failed start says why; on a tailnet the relay's tab adds the PC with its one button and the Tailscale tab
+ * shows no phone QR code and asks for no code; a PC in the account shows the QR code that opens it in the Ovis app; a device paired through the relay wears the via relay pill. GET /api/access is pinned
  * per context, and the account service is a route of the context with the sign-in an IndexedDB fixture, so
  * neither what Tailscale does on the PC running this nor account.ovis.sh changes the outcome.
  * All on pages the PC serves: that the hosted shell's Settings has no relay group is checked where the app
@@ -220,8 +220,7 @@ function relayUi(page: Page) {
     /** Add this PC to my account where it also turns the relay on */
     addRelayOff: relayTab.locator('button[data-relay="off"]'),
     addPlain: relayTab.getByRole("button", { name: "Add this PC to my account", exact: true }).and(relayTab.locator("button:not([data-relay])")),
-    /** the six-digit code under the Tailscale tab's phone QR code, and under the relay tab's Pair with a code */
-    tailscaleCode: tailscaleTab.locator(".connect-phone-scan .compact-pair-code"),
+    /** the six-digit code under the relay tab's Pair with a code */
     pairCode: relayTab.getByTestId("pair-with-code").locator(".compact-pair-code"),
     async closeSheet(): Promise<void> { await page.keyboard.press("Escape"); await sheet.waitFor({ state: "detached" }); },
   };
@@ -263,7 +262,7 @@ export async function checkRelayPanel(browser: Browser): Promise<void> {
     page.on("pageerror", (error) => pageErrors.push(error.message));
     await openPhoneSettings(page, fixture.origin);
     const ui = relayUi(page);
-    const { dialog, connect, sheet, tabs, relayTab, tailscaleTab, sshTab, toggle, addRelayOff, addPlain, tailscaleCode, moreState, moreSwitch } = ui;
+    const { dialog, connect, sheet, tabs, relayTab, tailscaleTab, sshTab, toggle, addRelayOff, addPlain, moreState, moreSwitch } = ui;
     const pairStart = () => answered(page, "/api/devices/pair/start");
     const startedCode = async (answer: Promise<Response>) => {
       const response = await answer;
@@ -287,7 +286,7 @@ export async function checkRelayPanel(browser: Browser): Promise<void> {
     assert.equal(await sheet.locator(".connect-other, .connect-way, .connect-way-body, .connect-phone-relay, .tailnet-pcs").count(), 0, "no other ways fold, no ways list, no relay pairing QR code and no tailnet PCs");
     assert.equal(await sheet.getByRole("img", { name: "QR code that pairs a phone through the relay", exact: true }).count(), 0, "the sheet offers no relay pairing QR code");
     assert.equal((await relayState()).phase, "off", "opening the sheet turns nothing on");
-    assert.equal(await sheet.locator('[data-tab="devices"], [data-tab-panel="devices"]').count(), 0, "no separate tab for phones: each way's tab shows its own phone QR code");
+    assert.equal(await sheet.locator('[data-tab="devices"], [data-tab-panel="devices"]').count(), 0, "no separate tab for phones: the relay tab shows the phone QR code");
     await ui.openTab("tailscale");
     assert.equal(await sheet.locator('[data-tab-panel="relay"]').isHidden(), true, "Tailscale takes the relay tab's place");
     await ui.openTab("ssh");
@@ -450,8 +449,8 @@ export async function checkRelayPanel(browser: Browser): Promise<void> {
     await connect.click();
     await ui.openTab("relay");
     // opened again in this PC's own window, signed in to the account the PC is now in under the account policy
-    // (pc_add_from_account), the top is laid out as the Tailscale tab's: the QR code that opens this PC in the Ovis app (as
-    // before), beside it the six digits only on a press, then the signed-in line; no list of the account's PCs
+    // (pc_add_from_account), the top is the phone part: the QR code that opens this PC in the Ovis app (as before), beside
+    // it the six digits only on a press, then the signed-in line; no list of the account's PCs
     await accountQr.getByText("This PC is in your account.", { exact: true }).waitFor();
     const phonePart = accountQr.getByTestId("connect-phone-scan");
     await phonePart.getByRole("img", { name: "QR code that opens this PC in the Ovis app", exact: true }).waitFor();
@@ -463,12 +462,11 @@ export async function checkRelayPanel(browser: Browser): Promise<void> {
     page.off("request", noteOffer);
     assert.deepEqual(askedAgain, [], "the tab asked the PC for no code as it opened");
 
-    // this loopback page with no Tailscale has no address a phone can open: the Tailscale tab's phone part offers the step
-    // that makes one, and the six digits beside the relay tab's QR code are made on a press, with no box of their own
+    // this loopback page with no Tailscale: the Tailscale tab opens on the one step that gets it, with nothing for a phone
+    // to scan and no code; the six digits beside the relay tab's QR code are made on a press, with no box of their own
     await ui.openTab("tailscale");
-    await tailscaleTab.getByTestId("connect-phone-scan").getByRole("link", { name: "Get Tailscale", exact: true }).waitFor();
-    assert.equal(await tailscaleTab.getByText("The phone needs the Tailscale app turned on too.", { exact: true }).count(), 1, "it says the phone needs Tailscale too");
-    assert.equal(await tailscaleCode.count(), 0, "no Tailscale address: no code under it either");
+    await tailscaleTab.locator('[data-tailscale="missing"]').getByRole("link", { name: "Get Tailscale", exact: true }).waitFor();
+    assert.equal(await tailscaleTab.locator(".connect-phone-scan, .compact-pair, [role='img']").count(), 0, "the Tailscale tab shows no phone QR code and no code: both are the relay tab's");
     await ui.openTab("relay");
     const codeStart = pairStart();
     await phonePart.getByRole("button", { name: "Get a pairing code", exact: true }).click();
@@ -504,16 +502,19 @@ export async function checkRelayPanel(browser: Browser): Promise<void> {
     await moreState.filter({ hasText: "Online. No phone connected." }).waitFor();
     assert.notEqual(await relayId(), idBefore, "Reset gives the PC a new relay identity");
 
-    // served on the tailnet, the PC has an address a phone opens: the code comes with it, and stays across tabs
+    // served on the tailnet, the PC has an address a phone opens: the Tailscale tab still shows no code, and the one the
+    // relay tab makes on a press pairs the phone that opened that address
     await page.route("**/api/access", (route) => route.fulfill({ json: TAILNET }));
     await openPhoneSettings(page, fixture.origin);
     await moreState.filter({ hasText: "Online. No phone connected." }).waitFor({ state: "attached" });
     await connect.click();
-    const pageStart = pairStart();
     await ui.openTab("tailscale");
+    assert.equal(await tailscaleTab.locator(".compact-pair, [role='img']").count(), 0, "with the tailnet address too, the Tailscale tab shows no code and no QR code");
+    await ui.openTab("relay");
+    const pageStart = pairStart();
+    await relayTab.getByRole("button", { name: "Get a pairing code", exact: true }).click();
     const pageCode = await startedCode(pageStart);
-    await tailscaleCode.filter({ hasText: exactly(spaced(pageCode)) }).waitFor();
-    assert.equal(await tailscaleTab.locator(".connect-phone-scan [role='img']").count(), 1, "with the tailnet address, the code comes with its QR code");
+    await relayTab.locator(".compact-pair-code").filter({ hasText: exactly(spaced(pageCode)) }).waitFor();
     await page.unroute("**/api/access");
     const phonePaired = await fetch(`${fixture.origin}/api/devices/pair`, {
       method: "POST",
@@ -601,12 +602,15 @@ export async function checkRelayPanel(browser: Browser): Promise<void> {
     assert.equal(await net.sheet.getByRole("switch").count(), 0, "the relay's tab has no switch on a tailnet either");
     await net.addRelayOff.and(tailnet.locator("[title]")).waitFor();
     assert.equal(await net.addRelayOff.getAttribute("title"), GATE_NOTE, "its one button keeps the gate note as its tooltip");
-    const netStart = answered(tailnet, "/api/devices/pair/start");
+    const netStarts: string[] = [];
+    const noteStart = (request: Request): void => { if (isPost(request, "/api/devices/pair/start")) netStarts.push(new URL(request.url()).pathname); };
+    tailnet.on("request", noteStart);
     await net.openTab("tailscale");
-    await netStart;
-    // the answer arrives before React draws the code: wait for the QR itself, then count it
-    await net.tailscaleTab.locator(".connect-phone-scan [role='img']").first().waitFor();
-    assert.equal(await net.tailscaleTab.locator(".connect-phone-scan [role='img']").count(), 1, "the Tailscale tab's phone QR code carries the Tailscale address");
+    // the tab's PCs were read once this line is gone: a code asked for as the tab opened would be on its way by then
+    await net.tailscaleTab.getByText("Looking for PCs…", { exact: true }).waitFor({ state: "detached" });
+    tailnet.off("request", noteStart);
+    assert.equal(await net.tailscaleTab.locator(".compact-pair, [role='img']").count(), 0, "on a tailnet too, the Tailscale tab shows no phone QR code and no code");
+    assert.deepEqual(netStarts, [], "and it asks the PC for no pairing code as it opens");
     assert.equal((await tailnetRelay()).phase, "off", "opening the sheet turns nothing on");
     await net.openTab("relay");
     await net.addRelayOff.click();
@@ -697,7 +701,7 @@ export async function checkRelayPanel(browser: Browser): Promise<void> {
     assert.equal((await (await fetch(`${unwritable.origin}/api/relay`)).json() as RelayStatus).phase, "online", "the button turned the relay on once the cause was gone");
     await failed.relayTab.getByRole("alert").filter({ hasText: /relay/i }).waitFor({ state: "detached" });
     assert.deepEqual(pageErrors, [], "the relay panel raises no page error");
-    console.log("PASS Add a connection's tabs: Ovis relay, Tailscale and SSH, the relay's Pair with a code and Tailscale's phone QR code (a kept pairing code that closes the sheet once used), the relay's (the sign-in, then one Add this PC); the relay turns off from More settings and resets the identity; a Portal visitor and a serve-only install get no switch; a relay-paired device says how it reaches the PC now, or that it is offline");
+    console.log("PASS Add a connection's tabs: Ovis relay, Tailscale and SSH, the relay's Pair with a code (a pairing code made on a press that closes the sheet once used) and a Tailscale tab with no phone QR code or code, the relay's (the sign-in, then one Add this PC); the relay turns off from More settings and resets the identity; a Portal visitor and a serve-only install get no switch; a relay-paired device says how it reaches the PC now, or that it is offline");
   } finally {
     for (const context of contexts) await context.close();
     for (const fixture of fixtures) await fixture.stop();

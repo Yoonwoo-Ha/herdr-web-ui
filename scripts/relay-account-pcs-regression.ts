@@ -251,8 +251,8 @@ try {
     if (request.method() === "POST" && ["/api/relay/offer", "/api/relay/code", "/api/devices/pair/start"].includes(path)) made.push(path);
   });
   const mine = await openRelayTab(connecting.page);
-  // signed in to this PC's own account in this PC's own window, the top is laid out as the Tailscale tab's: the account QR
-  // code (as on main), its six digits only on a press beside it, then the signed-in line; the account's PCs are in the sidebar
+  // signed in to this PC's own account in this PC's own window, the top is the phone part: the account QR code (as on
+  // main), its six digits only on a press beside it, then the signed-in line; the account's PCs are in the sidebar
   assert.equal(await mine.getByRole("button", { name: "Add from account", exact: true }).count(), 0, "no prompt");
   assert.equal(await mine.getByText("Your account's PCs", { exact: true }).count(), 0, "the relay tab lists no account PCs");
   const phonePart = mine.getByTestId("connect-phone-scan");

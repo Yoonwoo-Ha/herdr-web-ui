@@ -128,6 +128,7 @@ export const RELAY_JA: Record<string, string> = {
   "First time? Your account is made right away.": "初めてなら、アカウントはすぐに作られます",
   "Turn on Ovis on the PC and sign in with the same account.": "PC で Ovis を起動し、同じアカウントでサインインしてください",
   "Turn on Tailscale to connect": "接続するには Tailscale をオンにしてください",
+  "The phone needs the Tailscale app turned on too.": "スマホでも Tailscale アプリをオンにしておく必要があります。",
   "Every device was signed out.": "すべてのデバイスからサインアウトしました。",
   "You signed in to another account. No device was signed out.": "別のアカウントにサインインしました。サインアウトしたデバイスはありません。",
   "The previous account was deleted. You're now signed in to another account.": "以前のアカウントを削除しました。現在は別のアカウントでサインインしています。",
