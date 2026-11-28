@@ -1431,6 +1431,18 @@ ol.markdown-list {
 
   .chat-turn-meta { opacity: 1; pointer-events: auto; }
 
+  /* no hover to show them: a message's time and copy row wait for a tap on the message (useMetaTap
+     in ChatTurn.tsx), out of the way but still read by a screen reader and shown when focused */
+  .chat-turn:not([data-meta-open], .chat-turn-waiting) .chat-turn-meta:not(:focus-within) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .chat-user-row > .chat-turn-meta { height: var(--chip-h); }
 
   .chat-user-row .chat-copy,

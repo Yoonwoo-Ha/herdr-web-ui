@@ -3742,8 +3742,11 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   including one that reached its end without a scroll. This is the return
   behavior requested for the [Codex desktop app](https://github.com/openai/codex/issues/58227),
   applied to Ovis's panes and lenses.
-- Meta (time, copy) fades in on hover or focus and takes no click or tap while unseen; with any
-  coarse pointer (a phone, or a touch screen beside a mouse) it is always visible. With a mouse and no touch screen (`(hover: hover) and
+- Meta (time, copy) fades in on hover or focus and takes no click or tap while unseen. Where the
+  primary pointer is coarse (a phone) it waits, visually hidden but still read and shown on focus,
+  for a tap on the message's words, and a second tap hides it again (`useMetaTap`, as the Claude
+  iOS app keeps a message's actions off the transcript until you act on it); a tap on a control, a
+  link, the time or a diagram is not for it. A touch screen beside a mouse always shows it. With a mouse and no touch screen (`(hover: hover) and
   (pointer: fine) and (not (any-pointer: coarse))`): from 481px a user turn's time and copy sit
   beside its bubble, and an answer has one copy glyph (it copies Markdown) with a **Plain text**
   text button in the regular weight beside it. Otherwise the answer keeps two labelled buttons,

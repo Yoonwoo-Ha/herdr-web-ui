@@ -115,4 +115,40 @@ describe("an assistant turn's TXT copy derives its words only when copied", () =
     expect(copyTextSpy).toHaveBeenCalledWith(`計畫 Plan\n\n重點 key points:\n\nconst n = 42; // 計算\nconsole.log(n);\n\n\n- 文件 🎉\n- 中文與 emoji 🚀 mixed\n\n${tail}`);
     expect(plainTextSpy).toHaveBeenCalledTimes(1); // derived exactly once, in the click itself (AC-002)
   });
+
+  it("on touch opens the copy row with a tap on the words, never with a tap on a copy button", async () => {
+    // inside a focusable pane, as PaneCanvas draws it: only what is inside the message is a control
+    await page.render(<SettingsProvider><section tabIndex={-1}><Turn {...turnProps(assistantTurn(["An answer."]))} /></section></SettingsProvider>);
+    Object.defineProperty(page.window, "matchMedia", { configurable: true, value: (query: string) => ({ matches: query === "(pointer: coarse)" }) });
+    const turn = page.one(".chat-turn-agent");
+    await clickCopy("Copy as markdown");
+    expect(turn.hasAttribute("data-meta-open")).toBe(false);
+    await act(async () => { page.one(".chat-turn-agent p").click(); });
+    expect(turn.hasAttribute("data-meta-open")).toBe(true);
+    await act(async () => { page.one(".chat-turn-agent p").click(); });
+    expect(turn.hasAttribute("data-meta-open")).toBe(false);
+  });
+
+  it("on touch leaves the copy row alone for a tap that only puts a selection away", async () => {
+    await renderTurn(assistantTurn(["An answer."]));
+    Object.defineProperty(page.window, "matchMedia", { configurable: true, value: (query: string) => ({ matches: query === "(pointer: coarse)" }) });
+    const turn = page.one(".chat-turn-agent");
+    const words = page.one(".chat-turn-agent p");
+    page.window.getSelection()!.selectAllChildren(words as never);
+    await act(async () => { words.dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true }) as unknown as Event); });
+    page.window.getSelection()!.removeAllRanges(); // the press collapses it before the click
+    await act(async () => { words.click(); });
+    expect(turn.hasAttribute("data-meta-open")).toBe(false);
+  });
+
+  it("leaves the copy row alone for a tap on a link, and for any click with a mouse", async () => {
+    await renderTurn(assistantTurn(["See [the docs](https://example.com/docs)."]));
+    const turn = page.one(".chat-turn-agent");
+    Object.defineProperty(page.window, "matchMedia", { configurable: true, value: (query: string) => ({ matches: query === "(pointer: coarse)" }) });
+    await act(async () => { page.one(".chat-turn-agent a").dispatchEvent(new page.window.MouseEvent("click", { bubbles: true, cancelable: true }) as unknown as Event); });
+    expect(turn.hasAttribute("data-meta-open")).toBe(false);
+    Object.defineProperty(page.window, "matchMedia", { configurable: true, value: () => ({ matches: false }) });
+    await act(async () => { page.one(".chat-turn-agent p").click(); });
+    expect(turn.hasAttribute("data-meta-open")).toBe(false);
+  });
 });

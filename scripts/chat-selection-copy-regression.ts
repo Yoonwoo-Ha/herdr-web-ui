@@ -203,6 +203,11 @@ try {
           assert.deepEqual(imageCopy, { nativeText: "", handled: true, text: "", html: alt }, "image-only selection cannot fall through to resource-bearing native HTML, even with no alt text");
         }
         await page.evaluate(() => getSelection()!.removeAllRanges());
+        // on touch the copy row waits for a tap on the message's words
+        if (width === 390) {
+          await page.getByText("Outside end.", { exact: true }).tap();
+          assert.notEqual(await page.locator(".chat-turn-agent").first().getAttribute("data-meta-open"), null, "a tap on the reply's words opens its copy row");
+        }
         await page.getByRole("button", { name: "Copy as markdown", exact: true }).click({ force: true });
         assert.equal(await readClipboard(page), reply, "per-message Markdown Copy is unchanged");
         await page.getByRole("button", { name: "Copy as plain text", exact: true }).click({ force: true });
