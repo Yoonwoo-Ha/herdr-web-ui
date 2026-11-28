@@ -1536,8 +1536,8 @@ no row is drawn as the account's own by the account service's word alone, not ev
 holds a saved copy is in it on every page until a read of that copy ends there: the page was just
 loaded, or its read failed. A store that cannot even be asked counts as holding a copy. In that
 state every row is the directory's and marked, nothing opens or asks by itself (My PCs, the
-sidebar, the notices), and **Remove** and **I didn't add this** wait for the read; where none
-ends they refuse (**This device cannot change your account's list right now.**) and never take the
+sidebar, the notices), and **Remove** waits for the read; where none
+ends it refuses (**This device cannot change your account's list right now.**) and never takes the
 directory's removal. The start screen says **This device has not read your account's list yet. It
 keeps trying.**, and the read is tried again at every refresh. A round is not lost for a store
 that takes no write: the small records beside the copy (the round's times, the epoch keys it
@@ -1554,11 +1554,9 @@ makes it the account's. The sign-in is the one of
 entry that brought the PC in, by the device's own clock, unless the device signed that entry
 itself or the PC was in before the device was. So a phone that was off for a week is told of a PC
 added meanwhile when it comes back, and has its day to answer. While a PC is new it opens only by
-hand, its row says **New PC**, and the device shows the notice it shows today, **New PC added to
-your account: {name}**, with **Added from {device}.** where it can read the name of the device
-that signed the entry, and **I didn't add this**.
+hand, and its row in Settings' list of the account's PCs says **New PC**.
 
-**I didn't add this**, and **Remove** in Settings, put the PC out by entries this device signs,
+**Remove** in Settings puts the PC out by entries this device signs,
 in one request: what `pcRemoval` of the kinds gives (the `remove` that fits how the PC came in,
 and that of the invite it joined by while that invite still lets a PC in), with them a `remove`
 for every key whose time is over, then the `epoch` entry, and the new epoch's key wrapped to

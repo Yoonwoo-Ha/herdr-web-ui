@@ -223,4 +223,5 @@ export const RELAY_ZH: Record<string, string> = {
   "This device's time in your account is over": "此设备在账户中的使用时间已结束",
   "It was added for a limited time. To go on, add it again from a device of your account.": "此设备只被添加了一段时间。要继续使用，请从账户的其他设备重新添加。",
   "Whether the other devices left your account is not known yet, and nobody was signed out. Try again in a moment.": "还不知道其他设备是否已离开你的账户，也没有设备退出登录。请稍后重试。",
+  "New PC": "新电脑",
 };

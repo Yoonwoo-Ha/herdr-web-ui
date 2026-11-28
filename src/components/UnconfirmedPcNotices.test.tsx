@@ -5,7 +5,6 @@ import { FakeAccountService, PC_NEW_MS, WEB_REDIRECT } from "../../shared/accoun
 import { generateKeyPair } from "../../shared/relay-e2ee.ts";
 import { deriveServerId } from "../../shared/relay-server-proof.ts";
 import { isNewAccountPc, type MyPc } from "../lib/account/myPcs.ts";
-import { newPcNoticeKey } from "../lib/account/newPcNotice.ts";
 import { accountList } from "../lib/account/accountList.ts";
 import { askingPc, pcComparing, postPcKeys } from "../lib/account/accountList.test-helpers.ts";
 import { listView, signCard } from "../../shared/account-list.ts";
@@ -340,7 +339,7 @@ describe("a PC the account lists unconfirmed", () => {
     expect(challenges()).toBe(1);
     expect(text()).not.toContain("Sign in again");
     expect(fake.pcs(ACCOUNT)[0]?.listed_by_device).toBe(false);
-    expect(text()).toContain(`New PC added to your account: ${LABEL}`);
+    expect(buttons()).toEqual([]);
   });
 
   it("a fresh sign-in adds as before: no challenge is asked", async () => {
@@ -351,7 +350,7 @@ describe("a PC the account lists unconfirmed", () => {
     await press("Add");
     expect(admits()).toBe(1);
     expect(challenges()).toBe(0);
-    expect(text()).toContain(`New PC added to your account: ${LABEL}`);
+    expect(buttons()).toEqual([]);
   });
 
   it("with an account service from before key proofs, an old sign-in with a key still gets Sign in again, asked once", async () => {
@@ -410,7 +409,7 @@ it("PCR-1: with an account service from before, a removal from a sign-in older t
     }
   });
 
-  it("admits the PC with this own sign-in on Add: listed as the account's, new for 24 hours, told as new, and never opened by itself", async () => {
+  it("admits the PC with this own sign-in on Add: listed as the account's, new for 24 hours, and never opened by itself", async () => {
     await signIn();
     await listedByDeviceCode();
     await mount();
@@ -431,35 +430,12 @@ it("PCR-1: with an account service from before, a removal from a sign-in older t
     const row: MyPc = { server_id: PC, name: LABEL, state: "needs-approval", last_seen_at: new Date(now).toISOString(), added_at: listed!.added_at, new_until: listed!.new_until,
       listed: true, paired: false, linked: false, accountOpen: true, join: { server_public_key: "k", relay: "wss://relay.ovis.sh" } };
     expect(accountOpenablePcs([row], { account: ACCOUNT, devices: [], now })).toEqual([]);
-    // the new-PC card with its one-tap removal takes the question's place
-    expect(text()).toContain(`New PC added to your account: ${LABEL}`);
-    expect(buttons()).toContain("I didn't add this");
-    expect(buttons()).not.toContain("Add");
+    // the card is done: nothing more is asked here
+    expect(buttons()).toEqual([]);
     // One press, with no number compared and no QR code scanned, proves nothing about whose PC it is: the account
     // service could have listed a PC of its own at that moment. This device's record of its PCs keeps nothing of it.
     await settle();
     expect(readSeenPcs(ACCOUNT).pcs).toEqual({});
-  });
-
-  it("keeps the new-PC card closed under the service's admission time, not this device's clock", async () => {
-    await signIn();
-    await listedByDeviceCode();
-    // the admit's answer takes a second to come back: this device's clock has moved on by then
-    service = new AccountService({ store, lock: memoryLock(), now: () => now, fetch: async (input: Request | string | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      const answer = await fake.fetch(request);
-      if (new URL(request.url).pathname.endsWith("/admit")) now += 1_000;
-      return answer;
-    } });
-    await mount();
-    await press("Add");
-    const close = closes();
-    expect(close).toHaveLength(1);
-    await act(async () => { close[0]!.click(); });
-    // the directory's own row names the same admission, so the card closed here is closed for it too
-    const [row] = await service.forSignIn((await service.session())!).listPcs();
-    expect(row?.admitted_at).toBe(new Date(now - 1_000).toISOString());
-    expect(localStorage.getItem(newPcNoticeKey(ACCOUNT, row!))).toBe("1");
   });
 
   it("removes the listing from the account on No and hides it, for good after a reload", async () => {
@@ -492,7 +468,7 @@ it("PCR-1: with an account service from before, a removal from a sign-in older t
     await mount();
     expect(admits()).toBe(2);
     expect(fake.pcs(ACCOUNT)[0]?.listed_by_device).toBe(false);
-    expect(text()).toContain(`New PC added to your account: ${LABEL}`);
+    expect(buttons()).toEqual([]);
     await mount();
     expect(admits()).toBe(2);
   });
@@ -508,7 +484,7 @@ it("PCR-1: with an account service from before, a removal from a sign-in older t
     await press("Add");
     expect(admits()).toBe(1);
     expect(fake.pcs(ACCOUNT).find((pc) => pc.server_id === PC)?.listed_by_device).toBe(false);
-    expect(text()).toContain(`New PC added to your account: ${LABEL}`);
+    expect(buttons()).toEqual([]);
   });
 
   it("says when the account added as many PCs as it may today, and admits nothing", async () => {
@@ -600,7 +576,6 @@ it("PCR-1: with an account service from before, a removal from a sign-in older t
     expect(admits()).toBe(0);
     expect(fake.pcs(ACCOUNT)[0]?.listed_by_device).toBe(true);
     expect(text()).not.toContain("The PC could not be added.");
-    expect(text()).not.toContain("New PC added to your account");
     expect(buttons()).toEqual(["Add", "No"]);
   });
 

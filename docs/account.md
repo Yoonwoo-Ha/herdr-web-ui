@@ -1168,15 +1168,13 @@ wait: for the PC the wait listed (the PC's address must still answer for it, and
 again), with exactly the sign-in just made, never one another tab stored meanwhile. A second refusal
 leaves the wait with no offer (it offers it once) and says why that press added nothing.
 
-The account's other devices are told: the service sends them its usual push, and at the top of the
-opened Ovis a notice names the new PC (only on a device that first signed in to the account before the
-PC was added, by that first sign-in's `signed_in_at`, kept on the device: a device that joins later finds it already
-in the account, and a later sign-in, such as Sign in again to remove the PC, keeps it told), with **I didn't add this**, which removes it from the
-account's list at once (`DELETE /v1/pcs/{server_id}`); its close button only hides it. The overview
-page shows neither: it lists the PC as any other, with no quick **Open** while it is new unless this
-device paired with it by hand (then **Open** is the person's own tap). A PC added under the first-PC
-exception is told, once, to the first devices that join the account after it (`admitted_before_you`
-on its directory entry), however much later. For 24 hours (`new_until` on its directory entry) the
+The account's other devices are told: the service sends them its usual push, and the account's list of
+PCs in Settings marks the new PC **New PC**; neither the sidebar nor the top of the opened Ovis shows
+a notice for it. The overview page lists the PC as any other, with no quick **Open** while it is new
+unless this device paired with it by hand (then **Open** is the person's own tap). A PC added under
+the first-PC exception (`admitted_before_you` on its directory entry) never opens by itself on the
+devices that join the account after it, except where an older build's notice for it was closed
+(**Yes**) there. For 24 hours (`new_until` on its directory entry) the
 PC is marked new on them: it is never selected or opened by itself and no device signs in to it on
 its own. A load or a reload of its own page (where a tap on its row in My PCs leads) only puts up
 its join sheet. So does a launch that picks it, asking it nothing, when this device may sign in to

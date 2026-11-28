@@ -10,12 +10,11 @@ import type { ListWriter } from "../lib/account/accountList.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT } from "../lib/account/myPcs.ts";
 import { pageAccountList } from "../lib/account/pageList.ts";
 import { noteAct } from "../lib/account/seenPcs.ts";
-import { closePcNotice, newPcNoticeKey, pcNoticeClosed, unconfirmedPcNoticeKey } from "../lib/account/newPcNotice.ts";
+import { closePcNotice, pcNoticeClosed, unconfirmedPcNoticeKey } from "../lib/account/newPcNotice.ts";
 import { ACCOUNT_SIGN_OUT_EVENT, AccountServiceError, indexedAccountService, SignedOutError, type AccountService, type DirectoryPc } from "../lib/account/service.ts";
 import type { AccountProvider, AccountSession } from "../lib/account/store.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { useSettings } from "../lib/settings.ts";
-import { NewPcNotice } from "./NewPcNotices.tsx";
 import { addRefusal, numberRefusal, refusal, type Problem } from "./pcAddRefusals.ts";
 import { usePcRemoval } from "./usePcRemoval.tsx";
 
@@ -116,20 +115,19 @@ class AddRefused extends Error {
  * each offered to this device while its sign-in is an app's own; a device code's sign-in is offered nothing. Read on
  * mount, focus and when the account's PCs change. Add is the account's one-press admission of the PC, which also
  * confirms its listing: the PC then takes it with its own key's proof (`ovis add` waits for it; docs/relay.md, "A PC
- * with no screen"). `tellConfirmed`: after Add, the PC's new-PC card (C3) is drawn here, where no NewPcNotices tells of
- * it already. `onSignInAgain`: a fresh own sign-in, after which the add goes on.
+ * with no screen"). `onSignInAgain`: a fresh own sign-in, after which the add goes on.
  */
-export function UnconfirmedPcNotices({ service = indexedAccountService, enabled = true, tellConfirmed = true, now = Date.now, numberWaitMs, onSignInAgain }: {
+export function UnconfirmedPcNotices({ service = indexedAccountService, enabled = true, now = Date.now, numberWaitMs, onSignInAgain }: {
   readonly service?: AccountService;
   /** how long a card waits for a PC's answer before it shows a number; a test's own */
   readonly numberWaitMs?: number | undefined;
   readonly enabled?: boolean;
-  readonly tellConfirmed?: boolean;
   readonly now?: () => number;
   readonly onSignInAgain?: ((provider: AccountProvider) => void) | undefined;
 }) {
   const [listing, setListing] = useState<Listing | null>(null);
-  const [confirmed, setConfirmed] = useState<readonly DirectoryPc[]>([]);
+  // the PCs added here: their cards are done
+  const [told, setTold] = useState<ReadonlySet<string>>(new Set());
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   // a card closed on this device stays closed for that listing (unconfirmedPcNoticeKey); the PC stays unconfirmed in the
   // account, and Manage account's PCs still lists it with Remove
@@ -163,7 +161,7 @@ export function UnconfirmedPcNotices({ service = indexedAccountService, enabled 
       }
     };
     const visibleRead = (): void => { if (document.visibilityState === "visible") void read(); };
-    const signInChanged = (): void => { setListing(null); setConfirmed([]); setKept([]); void read(); };
+    const signInChanged = (): void => { setListing(null); setTold(new Set()); setKept([]); void read(); };
     void read();
     document.addEventListener("visibilitychange", visibleRead);
     window.addEventListener("focus", visibleRead);
@@ -180,7 +178,6 @@ export function UnconfirmedPcNotices({ service = indexedAccountService, enabled 
 
   if (listing === null) return null;
   const { session } = listing;
-  const told = new Set(confirmed.map((pc) => pc.server_id));
   const asking = new Set(listing.pcs.map((pc) => pc.server_id));
   const cards = [...listing.pcs, ...kept.map((each) => each.pc).filter((pc) => !asking.has(pc.server_id))];
   return (
@@ -188,14 +185,13 @@ export function UnconfirmedPcNotices({ service = indexedAccountService, enabled 
       {cards.filter((pc) => !told.has(pc.server_id) && !removed.has(pc.server_id) && !closed.has(unconfirmedPcNoticeKey(session.account, pc)) && !pcNoticeClosed(unconfirmedPcNoticeKey(session.account, pc))).map((pc) => (
         <UnconfirmedPcNotice key={`${session.account}:${pc.server_id}:${pc.listing_id ?? pc.added_at}`} pc={pc} session={session} service={service} now={now} retry={pendingFor(listing.pending, pc)} numberWaitMs={numberWaitMs}
           {...(onSignInAgain ? { onSignInAgain } : {})}
-          onConfirmed={(row) => setConfirmed((prior) => [...prior.filter((each) => each.server_id !== row.server_id), row])}
+          onConfirmed={() => setTold((prior) => new Set([...prior, pc.server_id]))}
           placing={kept.find((each) => each.pc.server_id === pc.server_id && each.admitted)?.placing ?? null}
           onHold={(placing, admitted) => setKept((prior) => [...prior.filter((each) => each.pc.server_id !== pc.server_id), { pc, placing, admitted }])}
           onRelease={() => release(pc.server_id)}
           onClose={() => { const key = unconfirmedPcNoticeKey(session.account, pc); closePcNotice(key); setClosed((prior) => new Set([...prior, key])); }}
           onRemoved={() => { setRemoved((prior) => new Set([...prior, pc.server_id])); release(pc.server_id); }} />
       ))}
-      {tellConfirmed && confirmed.map((pc) => <NewPcNotice key={`${session.account}:new:${pc.server_id}`} pc={pc} session={session} dismissalKey={newPcNoticeKey(session.account, pc)} />)}
     </>
   );
 }
@@ -217,7 +213,7 @@ function UnconfirmedPcNotice({ pc, session, service, now, retry, numberWaitMs, o
   /** how long the card waits for the PC's answer before it shows a number (listAdd.ts, NUMBER_WAIT_MS); a test's own */
   readonly numberWaitMs?: number | undefined;
   readonly onSignInAgain?: (provider: AccountProvider) => void;
-  readonly onConfirmed: (row: DirectoryPc) => void;
+  readonly onConfirmed: () => void;
   /** what this card goes on placing once the account admitted the PC and the list did not take its entry; null otherwise */
   readonly placing: Placing | null;
   /** the parent holds the card and what it places from before the admission on, whatever the directory says since */
@@ -364,8 +360,7 @@ function UnconfirmedPcNotice({ pc, session, service, now, retry, numberWaitMs, o
       window.dispatchEvent(new Event(ACCOUNT_PCS_CHANGED_EVENT));
       return;
     }
-    let admitted: { readonly new_until: string; readonly admitted_at: string | null };
-    try { admitted = await directory.admitPc(pc.server_id, undefined, typeof waiting.listing_id === "string" ? waiting.listing_id : undefined); }
+    try { await directory.admitPc(pc.server_id, undefined, typeof waiting.listing_id === "string" ? waiting.listing_id : undefined); }
     catch (error) {
       // the service's own window for it ended: nothing was admitted, and the request is started again on the PC
       if (error instanceof AccountServiceError && error.code === "listing_expired") { setToldExpired(true); setYoung(false); return; }
@@ -380,11 +375,7 @@ function UnconfirmedPcNotice({ pc, session, service, now, retry, numberWaitMs, o
     window.dispatchEvent(new Event(ACCOUNT_PCS_CHANGED_EVENT));
     // Nothing of this press goes into the device's own record of its PCs (seenPcs.ts): no number was compared and no
     // QR code scanned, so the press proves nothing about whose PC the account service listed.
-    // the new-PC card's dismissal is kept under the admission's time (newPcNoticeKey): the service's own, as its directory
-    // row gives it, never this device's clock, so a card closed here stays closed when the row is read again
-    const at = admitted.admitted_at ?? (await directory.listPcs().catch(() => [])).find((each) => each.server_id === pc.server_id)?.admitted_at ?? null;
-    const { unconfirmed: _unconfirmed, asking: _asking, asking_until: _until, ...listed } = pc;
-    onConfirmed({ ...listed, new_until: admitted.new_until, admitted_at: at });
+    onConfirmed();
   }, (error) => error instanceof NumberError ? { text: numberRefusal(t, error.why), signInAgain: false } : error instanceof AddRefused ? addRefusal(t, error.outcome) : refusal(t, error));
   /** Add, beside the number: the account admits the PC, and this device signs it into the list with the card the number came from. */
   /**

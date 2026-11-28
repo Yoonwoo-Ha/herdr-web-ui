@@ -213,21 +213,6 @@ describe("the account's PCs in the sidebar", () => {
     expect(requests.filter(({ path }) => path === "/api/machines/relay/account/start")).toEqual([]);
   });
 
-  it("A3: marks only the sidebar PC whose admission has not expired", async () => {
-    jest.useFakeTimers();
-    const now = Date.now();
-    source.list = async () => ({ account: "acct", pcs: [
-      { ...DESK, new_until: new Date(now + 1_000).toISOString() },
-      { ...OLD, new_until: null },
-      { ...AWAY, new_until: new Date(now - 1).toISOString() },
-    ] });
-    await page.render(tree(() => {}, [local]));
-    const marks = () => sections().filter((group) => [...group.querySelectorAll("span")].some((node) => [...node.childNodes].some((child) => child.nodeName === "#text" && child.textContent === "New PC")));
-    expect(marks()?.map((group) => group.getAttribute("aria-label"))).toEqual(["PC Desk"]);
-    await act(async () => { jest.advanceTimersByTime(1_000); });
-    expect(marks()).toHaveLength(0);
-  });
-
   it("adds one PC at a time: the next waits, Connecting…, until the one pairing ends", async () => {
     awayAnswers = ["ready"];
     let machines: readonly Machine[] = [local, lab];

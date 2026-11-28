@@ -22,7 +22,7 @@ export function openablePcs(devices: readonly RelayDevice[]): RelayDevice[] {
  *   listing can make it do;
  * - it is past its new window (`new_until`): a PC inside its 24 hours, or whose window does not parse, stays under condition 3;
  * - no saved row here: a PC an introduction alone saved (introduction-only) or a pairing never finished is not one;
- * - no "added before you joined" notice for it is still open on this device (NewPcNotices.tsx);
+ * - if it was added before this device joined (`admitted_before_you`), an older build's notice for it was closed here (Yes);
  * - it is not a PC that this device's list of the account does not hold (`notInList`): such a row opens on a tap alone.
  */
 export function accountOpenablePcs(pcs: readonly MyPc[], here: { readonly account: string; readonly devices: readonly RelayDevice[]; readonly now: number }): ProbeTarget[] {

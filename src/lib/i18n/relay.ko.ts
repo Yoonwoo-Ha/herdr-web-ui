@@ -223,4 +223,5 @@ export const RELAY_KO: Record<string, string> = {
   "This device's time in your account is over": "이 기기의 계정 사용 시간이 끝났어요",
   "It was added for a limited time. To go on, add it again from a device of your account.": "정해진 시간 동안만 추가된 기기예요. 계속 쓰려면 계정의 다른 기기에서 다시 추가하세요.",
   "Whether the other devices left your account is not known yet, and nobody was signed out. Try again in a moment.": "다른 기기가 계정에서 빠졌는지 아직 알 수 없고, 아무도 로그아웃하지 않았어요. 잠시 뒤 다시 시도하세요.",
+  "New PC": "새 PC",
 };

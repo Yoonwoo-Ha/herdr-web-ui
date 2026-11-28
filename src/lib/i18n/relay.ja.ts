@@ -223,4 +223,5 @@ export const RELAY_JA: Record<string, string> = {
   "This device's time in your account is over": "この端末のアカウント利用時間が終了しました",
   "It was added for a limited time. To go on, add it again from a device of your account.": "一定の時間だけ追加された端末です。続けるには、アカウントの別の端末からもう一度追加してください。",
   "Whether the other devices left your account is not known yet, and nobody was signed out. Try again in a moment.": "ほかのデバイスがアカウントから外れたかはまだ分からず、誰もサインアウトしていません。少ししてからもう一度お試しください。",
+  "New PC": "新しいPC",
 };

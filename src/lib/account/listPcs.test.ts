@@ -124,14 +124,13 @@ describe("My PCs of an account with a signed list", () => {
     expect(rows[3]).toMatchObject({ label: "PC 4", public_key: null, relay: null, by_list: true });
   });
 
-  it("calls a PC new for a day from when this device first held its entry, and says which device added it", () => {
+  it("calls a PC new for a day from when this device first held its entry", () => {
     const seen = Math.floor(NOW / 1000) - 3600;
     const fresh = pc(1, { new_at: seen });
     const rows = (now: number) => pcsByList(view([fresh, pc(2, { new_at: seen, by: "a-key-with-no-name" })]), "acct", [row(fresh)], now)!;
-    expect(rows(NOW)[0]).toMatchObject({ new_until: new Date(seen * 1000 + NEW_LIST_PC_MS).toISOString(), added_by: "Dana's phone" });
-    expect(rows(NOW)[1]!.added_by).toBeUndefined();
+    expect(rows(NOW)[0]).toMatchObject({ new_until: new Date(seen * 1000 + NEW_LIST_PC_MS).toISOString() });
+    expect(rows(NOW)[1]).toMatchObject({ new_until: new Date(seen * 1000 + NEW_LIST_PC_MS).toISOString() });
     expect(rows(seen * 1000 + NEW_LIST_PC_MS)[0]).toMatchObject({ new_until: null });
-    expect(rows(seen * 1000 + NEW_LIST_PC_MS)[0]!.added_by).toBeUndefined();
   });
 
   it("gives such a row the account's own way in, whatever became of this sign-in's key, and no word that the service gave", () => {
