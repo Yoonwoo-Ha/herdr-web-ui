@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement, useState } from "react";
-import { Pencil } from "lucide-react";
+import { Copy, Pencil, RotateCw, Trash2, X } from "lucide-react";
 
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
@@ -168,5 +168,75 @@ describe("how the row menu closes from outside it", () => {
     menuHeight = 500;
     await frame();
     expect(top()).toBe("96px");
+  });
+});
+
+describe("typing a letter in the row menu", () => {
+  let page: Page;
+
+  beforeEach(async () => {
+    page = openPage();
+    page.window.innerWidth = 1280;
+    // the menu's own first focus waits for a frame: the tests put the focus where they start
+    window.requestAnimationFrame = () => 0;
+    const items: RowMenuItem[] = [
+      { id: "copy", label: "Copy path", icon: Copy, run() {} },
+      { id: "rename", label: "Rename", icon: Pencil, run() {} },
+      { id: "reload", label: "Reload", icon: RotateCw, run() {} },
+      { id: "remove", label: "Remove", icon: X, run() {} },
+      { id: "delete", label: "Delete", icon: Trash2, danger: true, run() {} },
+    ];
+    await page.render(createElement(SettingsProvider, null, createElement(RowMenu, { anchor: document.body.appendChild(document.createElement("div")), title: "w1", items, onClose() {} })));
+    await act(async () => item("copy").focus());
+  });
+  afterEach(async () => { await page.close(); });
+
+  const item = (id: string) => document.querySelector<HTMLButtonElement>(`.row-menu [data-item="${id}"]`)!;
+  const focused = () => document.activeElement?.getAttribute("data-item") ?? null;
+  /** a key at `at` ms on the page's clock, which is what tells letters typed together from a new search: true when the menu took it (preventDefault) */
+  const send = async (key: string, at: number, modifiers: Pick<KeyboardEventInit, "altKey" | "ctrlKey" | "metaKey"> = {}): Promise<boolean> => {
+    const event = new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers });
+    Object.defineProperty(event, "timeStamp", { value: at });
+    let taken = false;
+    await act(async () => { taken = !document.activeElement!.dispatchEvent(event); });
+    return taken;
+  };
+  const type = async (...args: Parameters<typeof send>): Promise<string | null> => {
+    await send(...args);
+    return focused();
+  };
+
+  it("moves to the next item its label starts with, in either case, round past the last", async () => {
+    expect(await type("r", 1000)).toBe("rename");
+    expect(await type("R", 2000)).toBe("reload");
+    expect(await type("r", 3000)).toBe("remove");
+    expect(await type("r", 4000)).toBe("rename");
+    expect(await type("d", 5000)).toBe("delete");
+    expect(await type("c", 6000)).toBe("copy");
+    expect(await type("z", 7000)).toBe("copy");
+  });
+
+  it("steps on through the items of one letter typed again and again", async () => {
+    expect(await type("r", 1000)).toBe("rename");
+    expect(await type("r", 1100)).toBe("reload");
+    expect(await type("r", 1200)).toBe("remove");
+    expect(await type("r", 1300)).toBe("rename");
+  });
+
+  it("reads letters typed together as one word, staying on an item that still matches, and starts over after a pause", async () => {
+    expect(await type("r", 1000)).toBe("rename");
+    expect(await type("e", 1100)).toBe("rename");
+    expect(await type("m", 1200)).toBe("remove");
+    expect(await type("c", 1700)).toBe("remove");
+    expect(await type("c", 2300)).toBe("copy");
+  });
+
+  it("leaves a letter with Ctrl, Cmd or Alt to its shortcut, and Space to press the item even in the middle of a word", async () => {
+    for (const modifier of ["ctrlKey", "metaKey", "altKey"] as const) expect([modifier, await type("r", 1000, { [modifier]: true })]).toEqual([modifier, "copy"]);
+    await act(async () => item("rename").focus());
+    for (const [letter, at] of [["c", 2000], ["o", 2100], ["p", 2200], ["y", 2300]] as const) expect(await type(letter, at)).toBe("copy");
+    // "copy " would still match Copy path: the Space is not taken, so the browser presses the focused item
+    expect(await send(" ", 2400)).toBe(false);
+    expect(focused()).toBe("copy");
   });
 });

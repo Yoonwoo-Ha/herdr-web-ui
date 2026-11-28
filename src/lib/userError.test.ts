@@ -3,7 +3,7 @@ import { ApiError, errorFrom, fetchSession } from "./api.ts";
 import { withChatReadDeadline } from "./chatReadDeadline.ts";
 import { setCurrentLanguage, translate } from "./i18n.ts";
 import { RemoteResponseInvalid, RemoteResponseTooLarge } from "../../server/remote-json.ts";
-import { failureReason, machineErrorText, saysHerdrAway, setupErrorLines, setupStepText, uploadFailure, userErrorMessage, userFailure } from "./userError.ts";
+import { failureReason, machineErrorText, saysHerdrAway, setupErrorLines, setupStepText, sshFailure, uploadFailure, userErrorMessage, userFailure } from "./userError.ts";
 
 const api = (status: number, detail = "herdr said no") => new ApiError("/api/x", status, detail, null);
 
@@ -222,6 +222,32 @@ describe("setupStepText", () => {
   it("shows a step with no code, from an older server or a PC's own notice, as it came", () => {
     expect(setupStepText({ step: "Waiting for Windows sign-in on this PC.", step_code: null }, keyed)).toBe("Waiting for Windows sign-in on this PC.");
     expect(setupStepText({ step: "Connected" }, keyed)).toBe("Connected");
+  });
+});
+
+describe("sshFailure", () => {
+  it("reads why ssh could not connect, and the host and port it tried, from its connect line", () => {
+    expect(sshFailure("ssh: connect to host old-desktop port 22: Connection refused")).toEqual({ reason: "refused", host: "old-desktop", port: "22" });
+    expect(sshFailure("ssh: connect to host 10.0.0.5 port 2222: Connection timed out")).toEqual({ reason: "timeout", host: "10.0.0.5", port: "2222" });
+    expect(sshFailure("ssh: connect to host nas.local port 22: Operation timed out")).toEqual({ reason: "timeout", host: "nas.local", port: "22" });
+    expect(sshFailure("ssh: connect to host 10.0.0.9 port 22: No route to host")).toEqual({ reason: "unreachable", host: "10.0.0.9", port: "22" });
+    expect(sshFailure("ssh: connect to host 10.0.0.9 port 22: Network is unreachable")).toEqual({ reason: "unreachable", host: "10.0.0.9", port: "22" });
+    // ssh's warnings come first on its stderr
+    expect(sshFailure("Warning: Permanently added 'lab' (ED25519) to the list of known hosts.\r\nssh: connect to host lab port 2200: Connection refused")).toEqual({ reason: "refused", host: "lab", port: "2200" });
+  });
+
+  it("names a host ssh could not look up, in Linux's and macOS's words, with no port", () => {
+    expect(sshFailure("ssh: Could not resolve hostname nas.lan: Name or service not known")).toEqual({ reason: "unknown-host", host: "nas.lan", port: null });
+    expect(sshFailure("ssh: Could not resolve hostname nas.lan: nodename nor servname provided, or not known")).toEqual({ reason: "unknown-host", host: "nas.lan", port: null });
+  });
+
+  it("reads a refused key or password as auth, naming no host where ssh named none", () => {
+    expect(sshFailure("devswha@lab.example: Permission denied (publickey,password).")).toEqual({ reason: "auth", host: null, port: null });
+    expect(sshFailure("Received disconnect from 10.0.0.9 port 22:2: Too many authentication failures")).toEqual({ reason: "auth", host: null, port: null });
+  });
+
+  it("knows no other failure, so the sidebar shows its words as written", () => {
+    for (const words of ["Host key verification failed.", "kex_exchange_identification: read: Connection reset by peer", "This PC is disconnected", ""]) expect(sshFailure(words)).toBeNull();
   });
 });
 
