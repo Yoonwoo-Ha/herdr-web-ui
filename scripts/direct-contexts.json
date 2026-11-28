@@ -95,7 +95,6 @@
   "scripts/relay-new-pc-press-regression.ts": 1,
   "scripts/relay-offline-reasons-regression.ts": 1,
   "scripts/relay-pairing-prompt-regression.ts": 1,
-  "scripts/relay-panel-regression.ts": 1,
   "scripts/relay-qa-teardown-regression.ts": 1,
   "scripts/relay-second-device-join-regression.ts": 1,
   "scripts/relay-shell-browser-qa.ts": 3,

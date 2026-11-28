@@ -14,8 +14,9 @@ export const QUARANTINE_MAX_DAYS = 30;
 export const QUARANTINE: Readonly<Record<string, QuarantineEntry>> = {
   // waits on #4131's design change, owned by another lane
   "scripts/pane-mute-demo-regression.ts": { until: "2026-12-19", issue: 4131 },
-  // cause unknown (one failure, run 44793002896, none in the runs since); on a timeout openPhoneSettings names the
-  // page's visibility, header chip and pills, terminals, alerts, dialogs, its console and page errors and every
-  // WebSocket it opened with its first frame, so the next CI failure names the stage (#4357)
-  "scripts/ui-access-regression.ts": { until: "2026-12-20", issue: 4357 },
+  // #4357's reopened page that never showed .conn-live was stuck on "Loading Ovis": the service worker answered its
+  // module preload, which was aborted (#4777); the relay panel's contexts now block the worker. The entry stays for the
+  // script's other first-attempt failures on main since 2026-11-22: the relay's "Online." wait after Add this PC
+  // (relay-panel-regression.ts, 7 runs) and the relay tab bar check (connect-dialog-scroll-regression.ts:80, 3 runs)
+  "scripts/ui-access-regression.ts": { until: "2026-12-20", issue: 4026 },
 };

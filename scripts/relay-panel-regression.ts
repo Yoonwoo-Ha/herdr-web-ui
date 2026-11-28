@@ -26,6 +26,7 @@ import { UsageService } from "../server/usage.ts";
 import { FakeAccountService } from "../shared/account-service-fake.ts";
 import type { PairedDevice, PairingCode, RelayStatus, RemoteAccess } from "../shared/protocol.ts";
 import { decodeOffer } from "../shared/relay-offer.ts";
+import { appContext } from "./app-context.ts";
 import { routeDrained } from "./drained-route.ts";
 import { openSettingsPage } from "./settings-page.ts";
 
@@ -84,7 +85,8 @@ const TAILNET: RemoteAccess = { port: 0, tailscale: { state: "running", dns_name
 const ACCOUNT_SERVICE = "https://account.ovis.sh";
 
 const englishContext = async (browser: Browser, access: RemoteAccess = NO_TAILSCALE, { account = false, ownWindow = true } = {}): Promise<BrowserContext> => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
+  // no service worker (#4357): a reopened page whose module preload the worker was answering stayed on "Loading Ovis"
+  const context = await appContext(browser, { viewport: { width: 1280, height: 800 } });
   await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" })));
   await context.route("**/api/access", (route) => route.fulfill({ json: access }));
   // a window the PC does not call its own (a browser reaching it through a forward, say) signs in on the link page
