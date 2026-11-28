@@ -3,14 +3,12 @@
    Its height is budgeted, and a phone's keyboard counts (--app-height): the larger of 60% of the
    app (80% for questions without preceding terminal words) and six touch rows. Terminal words and
    reference text can give way, but a question's own context (.is-prose) does not; when that is not
-   enough the card scrolls as a whole. The composer's folder strip under the input card comes out
-   of that budget (--prompt-card-strip), so the transcript keeps what it had without one. */
+   enough the card scrolls as a whole. */
 .prompt-card {
-  --prompt-card-strip: 0px;
   --prompt-card-share: 0.6;
   flex: 0 1 auto;
   min-height: 0;
-  max-height: max(calc(var(--app-height, 100dvh) * var(--prompt-card-share) - var(--prompt-card-strip)), calc(var(--touch-target) * 6));
+  max-height: max(calc(var(--app-height, 100dvh) * var(--prompt-card-share)), calc(var(--touch-target) * 6));
   padding: var(--space-3) var(--space-3) 0;
   display: flex;
   flex-direction: column;
@@ -666,11 +664,7 @@
 /* a desktop always shows the tab strip (as herdr's TUI): the card's share is of what is under it,
    so the transcript keeps two lines at 800x600. A phone hides a lone tab and keeps the rule above */
 @media (min-width: 769px) {
-  .prompt-card { max-height: max(calc((var(--app-height, 100dvh) - var(--control-h)) * var(--prompt-card-share) - var(--prompt-card-strip)), calc(var(--touch-target) * 6)); }
-}
-
-.prompt-dock:has(~ .composer > .composer-strip) > .prompt-card {
-  --prompt-card-strip: calc(var(--chip-h) + var(--space-5) + var(--space-1) + var(--hairline) - var(--space-4));
+  .prompt-card { max-height: max(calc((var(--app-height, 100dvh) - var(--control-h)) * var(--prompt-card-share)), calc(var(--touch-target) * 6)); }
 }
 
 @media (pointer: coarse) {

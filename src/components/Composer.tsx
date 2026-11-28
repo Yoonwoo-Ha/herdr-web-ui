@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { ArrowUp, ClipboardList, ClipboardPaste, FileText, Folder, FolderGit2, GitBranch, LoaderCircle, Package, Plus, Puzzle, Square, TriangleAlert, UserRound, X, type LucideIcon } from "lucide-react";
+import { ArrowUp, ClipboardList, ClipboardPaste, FileText, FolderGit2, LoaderCircle, Package, Plus, Puzzle, Square, TriangleAlert, UserRound, X, type LucideIcon } from "lucide-react";
 
 import "./Composer.css";
 
@@ -64,7 +64,6 @@ import {
   terminalCommand,
   typedTerminalCommand,
 } from "../lib/compose.ts";
-import { composerStrip } from "../lib/composerStrip.ts";
 import { composerLabelDraw } from "../lib/composerLabelFit.ts";
 import { composerFull, formatChars, pasteOverflow } from "../lib/composerLength.ts";
 import { normalizeComposerImageFile } from "../lib/composerImageMime.ts";
@@ -111,9 +110,6 @@ export interface ComposerProps {
   role?: ClientRole;
   inert?: boolean;
   onOpenHistory?: () => void;
-  cwd?: string | null;
-  branch?: string | null;
-  worktreeRepo?: string | null;
   onSend: (text: string, clearDraft?: string, sendAnyway?: boolean, agentOnly?: boolean, now?: boolean, hold?: boolean) => boolean | string | DraftRefusal | Promise<boolean | string | DraftRefusal>;
   onClaim?: (delta: 1 | -1) => void;
   onAbort: () => void;
@@ -212,9 +208,6 @@ export function Composer({
   role = "interact",
   inert = false,
   onOpenHistory,
-  cwd = null,
-  branch = null,
-  worktreeRepo = null,
   onSend,
   onClaim,
   onAbort,
@@ -1394,29 +1387,6 @@ export function Composer({
   const noteLine = note === null ? null : typeof note === "string" ? note : "failure" in note
     ? [failedReason === null ? t("{name} could not be attached", { name: note.attachment.file.name }) : t("{name} could not be attached: {reason}", { name: note.attachment.file.name, reason: failedReason }), note.attachment.leftOut].filter((part) => part !== null).join(" ")
     : note.note;
-  const strip = mobile ? null : composerStrip({ cwd, branch, repo: worktreeRepo });
-  const worktree = worktreeRepo !== null;
-  const stripRef = useRef<HTMLDivElement | null>(null);
-  useLayoutEffect(() => {
-    const stripElement = stripRef.current;
-    if (!stripElement) return;
-    const fit = (): void => {
-      const folder = stripElement.querySelector<HTMLElement>(".composer-strip-folder");
-      if (!folder) return;
-      const branch = stripElement.querySelector<HTMLElement>(".composer-strip-branch");
-      stripElement.dataset.fullPath = "";
-      stripElement.dataset.measuring = "";
-      const styles = getComputedStyle(stripElement);
-      const available = stripElement.clientWidth - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight);
-      const needed = folder.getBoundingClientRect().width + (branch ? branch.getBoundingClientRect().width + parseFloat(styles.columnGap) : 0);
-      stripElement.toggleAttribute("data-full-path", strip?.path != null && needed <= available);
-      delete stripElement.dataset.measuring;
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(stripElement);
-    return () => observer.disconnect();
-  }, [strip?.branch, strip?.folder, strip?.path, worktree, facesLoaded, t]);
   useLayoutEffect(fitStatus, [fitStatus, agent, metadata?.model, metadata?.reasoning_effort, metadata?.permission_mode,
     metadata?.context?.window, mobile, usageCaption, usage?.problem, hintText, dictation.shown, backgroundTasks,
     plan?.done, plan?.total, plan?.current, statusCompact, facesLoaded, t]);
@@ -1840,24 +1810,6 @@ export function Composer({
           )}
         </div>
       </div>
-      {/* the strip tucked under the card (t3code's composer context strip): the pane's working folder and its
-          branch, each drawn only when the caller passes it. It only names them; nothing in it is pressed */}
-      {strip !== null && (
-        <div ref={stripRef} className="composer-strip">
-          {strip.folder !== null && <span className="composer-strip-item composer-strip-folder" title={strip.path ?? undefined}>
-            {worktree ? <FolderGit2 aria-hidden="true" /> : <Folder aria-hidden="true" />}
-            <span className="visually-hidden">{t("Working folder")}: </span>
-            <span className="composer-strip-text composer-strip-folder-name">{strip.folder}</span>
-            {strip.path !== null && <span className="composer-strip-text composer-strip-path">{strip.path}</span>}
-            {worktree && <span className="composer-strip-kind">{t("Worktree")}</span>}
-          </span>}
-          {strip.branch !== null && <span className="composer-strip-item composer-strip-branch" title={strip.branch}>
-            <GitBranch aria-hidden="true" />
-            <span className="visually-hidden">{t("Branch")}: </span>
-            <span className="composer-strip-text">{strip.branch}</span>
-          </span>}
-        </div>
-      )}
       {/* above the whole composer: inside the surface it would cover the text being dictated */}
       {dictation.shown && <VoiceRecordingPill dictation={dictation} align="start" />}
     </div>

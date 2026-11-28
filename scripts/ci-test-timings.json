@@ -1011,7 +1011,6 @@
   "src/lib/composerLength.test.ts": 0,
   "src/lib/composerMenuHighlight.test.ts": 0,
   "src/lib/composerNotices.test.ts": 0,
-  "src/lib/composerStrip.test.ts": 0,
   "src/lib/connectionRoute.test.ts": 0,
   "src/lib/connectionTrace.test.ts": 0,
   "src/lib/coveredPane.hook.test.ts": 0,
