@@ -1,7 +1,7 @@
 import "./test-herdr.ts";
 import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
-import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -9,6 +9,7 @@ import { resolveAgyStore } from "../server/agy-store.ts";
 import { createServer } from "../server/index.ts";
 import { herdrRpc, sessionSnapshot, workspaceCreate, workspaceClose } from "../server/herdr/client.ts";
 import { SLEEP } from "./fixtures/sleep.ts";
+import { appContext } from "./app-context.ts";
 import { checkChromeTmpdir } from "./chrome-path.ts";
 
 if (process.platform !== "linux") { console.log("SKIP Agy process fixture requires Linux"); process.exit(0); }
@@ -20,7 +21,8 @@ mkdirSync(join(root, "conversations")); mkdirSync(join(root, "presence"));
 const path = join(dir, "transcript_full.jsonl");
 const lock = join(root, "presence", `${session}.lock`);
 writeFileSync(path, ""); writeFileSync(lock, "");
-const db = new Database(join(root, "conversations", `${session}.db`));
+const catalog = join(root, "conversations", `${session}.db`);
+const db = new Database(catalog);
 db.exec("PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY)");
 let index = 0;
 const add = (type: string, content = "", extra = {}) => {
@@ -47,7 +49,7 @@ try {
   server = createServer({ port: 0, hostname: "127.0.0.1", token: "", stateDir: join(root, "state"), tailscaleOwner: null });
   checkChromeTmpdir();
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? chromium.executablePath(), headless: true, args: ["--no-sandbox"] });
-  const page = await browser.newPage({ viewport: { width: 1100, height: 800 }, locale: "en-US" });
+  const page = await (await appContext(browser, { viewport: { width: 1100, height: 800 } })).newPage();
   page.setDefaultTimeout(12_000);
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -94,6 +96,10 @@ try {
   assert.equal(await removedPrompt.count(), 0);
   await nativeLog.getByText("Fictional task at width 390", { exact: true }).waitFor();
   db.exec("DROP TABLE steps");
+  // a catalog Agy stopped writing, not one it is writing now: the server answers a read of a catalog written in the
+  // last 5 s "try again" (AGY_WRITE_RACE_MS), and the chat asks again on its 10 s backstop, past this wait
+  const stopped = new Date(Date.now() - 60_000);
+  for (const file of [catalog, `${catalog}-wal`]) utimesSync(file, stopped, stopped);
   await log.locator(".chat-unavailable-reason").getByText(/couldn't find or read the file .* keeps this conversation in/u).waitFor();
   assert.equal(await log.getByText("Antigravity chat is unavailable. Open Terminal to see activity and tool calls.", { exact: true }).count(), 0);
   assert.deepEqual(errors, []);

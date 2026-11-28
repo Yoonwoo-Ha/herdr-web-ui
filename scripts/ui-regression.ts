@@ -39,6 +39,7 @@ import { browserEvidencePage, browserEvidenceTracing, startBrowserEvidence } fro
 import type { BrowserEvidenceSession } from "./browser-evidence.ts";
 import { chromePath } from "./chrome-path.ts";
 import { openLens } from "./header-lens.ts";
+import { appContext } from "./app-context.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "ovis-ui-")));
 const workspaces: string[] = [];
@@ -139,7 +140,7 @@ try {
     headless: true, args: ["--no-sandbox", "--accept-lang=en-US"],
   });
   if (part === "main") {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const context = await appContext(browser, { viewport: { width: 1280, height: 800 } });
     await context.addInitScript((ids) => {
       // The pending-input cases exercise automatic queue delivery, and the dictation cases the mic, both opt-in.
       if (!localStorage.getItem("ovis:settings")) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", autoSendQueued: true, voiceInput: "auto" }));
@@ -441,7 +442,7 @@ try {
       state: "disconnected" as const,
       snapshot: machine.snapshot && { ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => ({ ...pane, plan: { done: 1, total: 4, current: "Writing the parser" } })) },
     }));
-    const offlineContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const offlineContext = await appContext(browser, { viewport: { width: 1280, height: 800 } });
     let offlineEvidence: BrowserEvidenceSession | undefined;
     try {
       await offlineContext.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", alertsOn: false })));
@@ -898,7 +899,7 @@ try {
     assert.equal(await alertsOffMarked(page), false);
     console.log("PASS the Alerts item turns alerts off and on again");
 
-    const blocked = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const blocked = await appContext(browser, { viewport: { width: 1280, height: 800 } });
     await blocked.addInitScript(() => {
       if (!localStorage.getItem("ovis:settings")) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
       Object.defineProperty(Notification, "permission", { configurable: true, get: () => "denied" });
@@ -1934,7 +1935,7 @@ try {
     await herdrRpc("pane.focus", { pane_id: createdTab.pane_id });
     const neighbour = await herdrRpc<{ tab: { tab_id: string } }>("tab.create", { workspace_id: created.workspace_id, label: "neighbour", focus: false });
     await until(async () => (await tabsInHerdr()).length === 3, "build has two neighbours");
-    const tabPhone = await browser.newContext({ viewport: { width: 700, height: 900 }, isMobile: true, hasTouch: true });
+    const tabPhone = await appContext(browser, { viewport: { width: 700, height: 900 }, isMobile: true, hasTouch: true });
     const tabPhonePage = await tabPhone.newPage();
     const tabPhoneEvidence = evidenceDirectory ? await watchBrowserEvidence(tabPhone, tabPhonePage, "touch-tab-menu") : undefined;
     csp.push(await watchCsp(tabPhonePage));
@@ -2180,7 +2181,7 @@ try {
     }
     console.log("PASS a dragged row opens its pane beside the open one; a press switches the active half; a half closes");
 
-    const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const mobile = await appContext(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await mobile.addInitScript(() => {
       Storage.prototype.getItem = () => { throw new DOMException("Storage unavailable", "SecurityError"); };
     });
@@ -2205,7 +2206,7 @@ try {
     assertCspClean(csp, "the chat, the composer and the phone views load with no CSP violation");
     console.log("PASS mobile composer with unavailable storage and no horizontal overflow");
 
-    const planPhone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const planPhone = await appContext(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await planPhone.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", defaultView: "chat" })));
     const phone = await planPhone.newPage();
     phone.on("pageerror", (error) => errors.push(error.message));
@@ -2366,7 +2367,7 @@ try {
     await checkTerminalInput(browser, origin, paneA, paneB);
     await checkHeldDraftPaneSwitch(browser, origin, paneA, paneB);
 
-    const touch = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const touch = await appContext(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const touchPage = await touch.newPage();
     const touchEvidence = evidenceDirectory ? await watchBrowserEvidence(touch, touchPage, "touch-terminal-input") : undefined;
     csp.push(await watchCsp(touchPage));
@@ -2448,7 +2449,7 @@ try {
     const secured = createServer({ port: 0, hostname: "127.0.0.1", token: "browser-test-token", stateDir: join(root, "secured"), tailscaleOwner: null, tailnetPcs: { readStatus: async () => null }, sshCandidates: { sshDir: join(root, "no-ssh"), readStatus: async () => null } });
     releases.push(() => secured.stop());
     const securedOrigin = `http://127.0.0.1:${secured.port}`;
-    const securedContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const securedContext = await appContext(browser, { viewport: { width: 1280, height: 800 } });
     const securedWorkspace = await workspaceCreate({ cwd: root, label: "ovis-test-browser-signout" });
     workspaces.push(securedWorkspace.workspace.workspace_id);
     const securedPage = await securedContext.newPage();
