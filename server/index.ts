@@ -384,8 +384,10 @@ export function createServer(
     ? { boundAccount: pcAccount.account() } : {};
   const moved = (pcAccount?.clears() ?? []).flatMap(({ moved }) =>
     moved && moved.from !== bindingRule.boundAccount ? [{ account: moved.from, at: moved.at }] : []);
+  // the twins, in the sibling folder, of this folder's closed copies that were approved on this PC's screen (#4418)
+  const screenApprovedTwins: StoredDevice[] = [];
   const merge = sibling && !untouched ? mergeSiblingState(stateDir, sibling, undefined, opensAll ? { ...bindingRule, holdImports: closure,
-    dropConflictingKeys: true, sharedLegacyIdentity, onDropped: (device) => conflicts.push(device),
+    dropConflictingKeys: true, sharedLegacyIdentity, onDropped: (device) => conflicts.push(device), onScreenApprovedTwin: (twin) => screenApprovedTwins.push(twin),
     ...(moved.length ? { moved: (row: StoredDevice) => moved.reduce(markBeforeMove, row) } : {}) } : {}) : null;
   // With no merge this start (a sibling now of another identity, or none given), only credentials an earlier merge
   // witnessed stay Step 1 credentials; a merge that ran decides alone, so its deletions still veto.
@@ -436,6 +438,8 @@ export function createServer(
     safety: safetyLog, pc: pcAccount, removals, journal, carried, joinedRows: rowsForDevices, held: (key) => accountMailbox.gates().held(key),
     restampProblem: restamp.problem, restampRetry: restamp.retry === true, reconcileRestamp: restamp.reconcile === true,
     ...(siblingLegacyCredential ? { siblingLegacyCredential } : {}),
+    ...(merge?.devicesBlocked === null && screenApprovedTwins.length > 0 ? { twinScreenOrigin: (row: StoredDevice) => screenApprovedTwins.find(twin =>
+      twin.id === row.id && twin.relay_public_key === row.relay_public_key && twin.token_hash === row.token_hash)?.origin } : {}),
   });
   devices.attachTailnetNodes(tailnetNodes);
   // a join is told to every window of this PC that opens until one of them sees it (server/join-notices.ts)
@@ -858,7 +862,7 @@ export function createServer(
   const lockHandler = localConfirms && safetyLog && pcAccount ? lockRoutes({ confirms: localConfirms, store: {
     bound: () => pcAccount.binding() !== null,
     state: () => ({ lock: safetyLog.state().locks.at(-1)?.record.id ?? null, strict: devices.failsClosed }),
-    preview: () => ({ rows: devices.list(null).filter((row) => devices.originOf(row.id)?.from !== "pc").map((row) => ({ id: row.id, label: row.label, origin: devices.originOf(row.id), file: "devices" as const })), grants: ["token", "portal", "tailscale", "open_lan", "loopback"] }),
+    preview: () => ({ rows: devices.list(null).filter((row) => devices.lockOrigin(row.id)?.from !== "pc").map((row) => ({ id: row.id, label: row.label, origin: devices.originOf(row.id), file: "devices" as const })), grants: ["token", "portal", "tailscale", "open_lan", "loopback"] }),
     lock: () => {
       if (safetyLog.appendLock(pcAccount.binding()).outcome !== "applied") return;
       // a code started before the lock pairs nobody after it: it ends in the same turn (T46)

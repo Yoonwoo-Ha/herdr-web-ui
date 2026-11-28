@@ -476,6 +476,23 @@ describe("paired devices of the install's other state dir", () => {
     }
   });
 
+  it("tell a closed copy's twin approved on this PC's screen only for the same key and credential, and write its origin nowhere", () => {
+    const row = (more: Partial<StoredDevice>): StoredDevice => ({ id: "a".repeat(16), label: "Phone", role: "drive", token_hash: "t", relay_public_key: "k", created_at: "2026-11-15T00:00:00.000Z", last_seen_at: null, ...more });
+    const copy = row({ imported: true });
+    const screen = { from: "pc" as const, how: "code" as const, by: null, admit_no: 3, at: "2026-11-15T00:00:00.000Z" };
+    const told = (twin: StoredDevice) => {
+      const twins: string[] = [];
+      const { devices } = mergeRegistries({ gate_closed_at: null, devices: [copy] }, { gate_closed_at: null, devices: [twin] }, { own: null, other: null }, undefined,
+        { dropConflictingKeys: true, onScreenApprovedTwin: approved => twins.push(approved.id) });
+      return { twins, origin: devices[0]?.origin };
+    };
+    expect(told(row({ origin: screen }))).toEqual({ twins: [copy.id], origin: undefined });
+    // another key, or another credential for the same key, or an origin from anywhere but this PC's screen: nothing
+    expect(told(row({ relay_public_key: "k2", origin: screen }))).toEqual({ twins: [], origin: undefined });
+    expect(told(row({ token_hash: "t2", origin: screen }))).toEqual({ twins: [], origin: undefined });
+    expect(told(row({ origin: { ...screen, from: "remote" } }))).toEqual({ twins: [], origin: undefined });
+  });
+
   it("change nothing more when merged again with nothing new", () => {
     const { active, sibling } = install();
     writeDevices(active, [device("a")]);

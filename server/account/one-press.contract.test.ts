@@ -5,7 +5,7 @@
  * answer must both be it, and nothing is bound otherwise.
  */
 import { afterEach, expect, jest, spyOn, test } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bytesToHex } from "@noble/hashes/utils.js";
@@ -1369,6 +1369,102 @@ test.skipIf(process.platform !== "linux").each(["herdr-web-ui", "ovis"])("siblin
       const own = await fetch(`http://127.0.0.1:${offline.port}/api/account/status`);
       expect({ own: own.status, account: (await own.json()).account, statuses }).toEqual({ own: 200, account: null, statuses: [200, 200, 401, 200, 200, 401, 401] });
     } finally { for (const close of closes) close(); await offline.stop(); }
+  } finally { rmSync(root, { recursive: true, force: true }); writer.releaseLock(); }
+});
+
+test.skipIf(process.platform !== "linux" || process.getuid?.() === 0).each(["writable", "read-only"])("sibling unlisting: re-added to the same account in that session, a restart gives the kept pairing no old membership (sibling %s at the unlisting)", async siblingAtUnlisting => {
+  const screen = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = screen.writable.getWriter();
+  const f = await pc({ server: { desktopOwner: { input: screen.readable, write() {} } } });
+  await setUpFor(f, "acct_1");
+  await admitAt(f, "acct_1");
+  expect((await press(f, "acct_1")).status).toBe(200);
+  const proof = await provingDevice(f, await f.offerCode());
+  await proof.pending;
+  const approval = f.app.context.services.localConfirms!.pending().find(e => e.action.kind === "approve_key")!;
+  const admitted = Promise.withResolvers<string>();
+  proof.link.onFrame = frame => { if (frame.type === FrameType.AUTH_OK) admitted.resolve(frame.payload.device_id); };
+  await writer.write(new TextEncoder().encode(`${JSON.stringify({ approve: approval.id })}\n`));
+  const id = await bounded(admitted.promise);
+  await vouchFor(f, "acct_1", proof.device);
+  expect((await sendLink(proof.link, await linkRecord(id, "acct_1", proof.device))).status).toBe(200);
+  const serverId = f.app.context.services.relay.currentIdentity()!.server_id;
+  await f.app.stop();
+  const root = mkdtempSync(join(tmpdir(), "unlisting-readd-"));
+  try {
+    const active = join(root, "herdr-web-ui"), sibling = join(root, "ovis");
+    cpSync(f.stateDir, active, { recursive: true });
+    mkdirSync(sibling, { mode: 0o700 });
+    const start = () => createServer({ port: 0, hostname: "127.0.0.1", token: "", tailscaleOwner: null, registerBridge: false, sidecar: false,
+      stateDir: active, siblingStateDir: sibling, accountService: { url: "https://account.test", fetch: f.account.fetch } });
+    const membership = (dir: string) => (JSON.parse(readFileSync(join(dir, "devices.json"), "utf8")) as { devices: { id: string; account?: string }[] }).devices.find(row => row.id === id)?.account ?? null;
+    // the bound start writes the member's copy into the sibling folder
+    await start().stop();
+    expect(membership(sibling)).toBe("acct_1");
+    const session = start();
+    try {
+      // a sibling folder that cannot be written as the PC leaves its account owes the strip until a start makes it
+      if (siblingAtUnlisting === "read-only") chmodSync(sibling, 0o500);
+      expect((await f.account.fetch(new Request(`https://account.test/v1/pcs/${serverId}`, { method: "DELETE",
+        headers: { authorization: `Bearer ${f.account.issueToken("acct_1")}` } }))).status).toBe(204);
+      await session.context.services.accountMailbox.readSnapshot();
+      chmodSync(sibling, 0o700);
+      expect(session.context.services.devices.account()).toBeNull();
+      // the owner adds this PC to the same account again before any restart
+      await admitAt(f, "acct_1");
+      const base = `http://127.0.0.1:${session.port}`;
+      expect((await fetch(`${base}/api/account/one-press`, { method: "POST", headers: { origin: base, "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ account: "acct_1" }) })).status).toBe(200);
+    } finally { await session.stop(); }
+    const restarted = start();
+    try {
+      // the strip the unlisting owed is made, and nothing is left owed to take away a later link
+      expect({ bound: restarted.context.services.devices.account(), active: membership(active), sibling: membership(sibling), owed: existsSync(join(active, "account-sibling-strips.json")) })
+        .toEqual({ bound: "acct_1", active: null, sibling: null, owed: false });
+    } finally { await restarted.stop(); }
+  } finally { rmSync(root, { recursive: true, force: true }); writer.releaseLock(); }
+});
+
+test.skipIf(process.platform !== "linux")("under a lock, a start from the closed-copy folder keeps the screen-approved phone in both folders", async () => {
+  const screen = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = screen.writable.getWriter();
+  const f = await pc({ server: { desktopOwner: { input: screen.readable, write() {} } } });
+  await setUpFor(f, "acct_1");
+  await admitAt(f, "acct_1");
+  expect((await press(f, "acct_1")).status).toBe(200);
+  const proof = await provingDevice(f, await f.offerCode());
+  await proof.pending;
+  const approval = f.app.context.services.localConfirms!.pending().find(e => e.action.kind === "approve_key")!;
+  const admitted = Promise.withResolvers<string>();
+  proof.link.onFrame = frame => { if (frame.type === FrameType.AUTH_OK) admitted.resolve(frame.payload.device_id); };
+  await writer.write(new TextEncoder().encode(`${JSON.stringify({ approve: approval.id })}\n`));
+  const id = await bounded(admitted.promise);
+  expect(f.stored().find(row => row.id === id)).toMatchObject({ origin: { from: "pc" } });
+  f.app.context.services.safetyLog!.appendLock({ account: "acct_1" });
+  await f.app.stop();
+  const root = mkdtempSync(join(tmpdir(), "closed-copy-lock-"));
+  try {
+    const active = join(root, "herdr-web-ui"), sibling = join(root, "ovis");
+    cpSync(f.stateDir, active, { recursive: true });
+    // the closed copy is this PC's other folder: it holds the PC's relay identity, and a real start writes its rows
+    mkdirSync(join(sibling, "relay"), { recursive: true, mode: 0o700 });
+    cpSync(join(active, "relay", "identity.json"), join(sibling, "relay", "identity.json"));
+    const signIn = async (stateDir: string) => {
+      const app = createServer({ port: 0, hostname: "127.0.0.1", token: "", tailscaleOwner: null, registerBridge: false, sidecar: false,
+        stateDir, siblingStateDir: stateDir === active ? sibling : active, accountService: { url: "https://account.test", fetch: f.account.fetch } });
+      const closes: (() => void)[] = [];
+      try {
+        const session = await relayConnection({ app, stateDir, closes, close() {} });
+        return await session.auth({ id, keys: proof.device.keys, publicKey: proof.device.spki })
+          .then(async () => (await ask(session, "/api/devices")).status, () => 401);
+      } finally { for (const close of closes) close(); await app.stop(); }
+    };
+    const copy = (dir: string) => (JSON.parse(readFileSync(join(dir, "devices.json"), "utf8")) as { devices: { id: string; origin?: { from: string } }[] }).devices.find(row => row.id === id);
+    // the PC's own folder starts first, and its merge writes the closed copy into the sibling folder
+    const own = await signIn(active);
+    const fromCopy = await signIn(sibling);
+    const ownAgain = await signIn(active);
+    expect({ own, fromCopy, ownAgain, active: copy(active)?.origin?.from, sibling: copy(sibling) === undefined ? "gone" : copy(sibling)?.origin ?? "no origin" })
+      .toEqual({ own: 200, fromCopy: 200, ownAgain: 200, active: "pc", sibling: "no origin" });
   } finally { rmSync(root, { recursive: true, force: true }); writer.releaseLock(); }
 });
 

@@ -17,7 +17,7 @@ import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync, statSync } f
 import { join, resolve } from "node:path";
 import { MAX_PREFERENCES_BYTES, sharedPreferencesBody, type PreferencesChange } from "../shared/preferences.ts";
 import type { RowOrigin } from "./account/admission-order.ts";
-import { readDeviceRegistry, VOUCHED, withoutMembership, type DeviceRegistry, type StoredDevice } from "./devices.ts";
+import { OWED_STRIPS_FILE, owesStrip, readDeviceRegistry, readOwedStrips, VOUCHED, withoutMembership, type DeviceRegistry, type OwedStrip, type StoredDevice } from "./devices.ts";
 import { preparePrivateState, publishPrivateState, writePrivateState } from "./private-state.ts";
 import { normalizeEndpoint, PUSH_EXTRA_KEYS } from "./push.ts";
 import { readStateId, STATE_ID_FILE, writeStateId } from "./preferences.ts";
@@ -104,6 +104,12 @@ export interface MergeRules {
   readonly holdImports?: boolean;
   readonly dropConflictingKeys?: boolean;
   readonly onDropped?: (device: StoredDevice) => void;
+  /**
+   * A closed copy (a row this dir holds as a copy, with no origin of its own) whose twin holds the `pc` origin for the
+   * same key and credential: the row was approved on this PC's screen, and this run reads it so (devices.ts
+   * screenOrigin, #4418). That origin is never written here, so this dir's order never holds the other's numbers.
+   */
+  readonly onScreenApprovedTwin?: (twin: StoredDevice) => void;
   readonly sharedLegacyIdentity?: string;
   readonly moved?: (row: StoredDevice) => StoredDevice;
 }
@@ -171,6 +177,8 @@ export function mergeRegistries(own: Registry | null, other: Registry | null,
     // writes an origin, so this holds with the release flag off too
     const mergedKey = takes ? twin.relay_public_key : device.relay_public_key;
     const origin = keptOrigin(device, twin, mergedKey);
+    if (device.imported && device.origin === undefined && twin.origin?.from === "pc" && device.relay_public_key !== undefined
+      && twin.relay_public_key === device.relay_public_key && twin.token_hash === device.token_hash) rules.onScreenApprovedTwin?.(twin);
     // a key this dir never held is no row of its own here: its one-time legacy pass never stamps it (T50)
     const notOwnKey = mergedKey !== device.relay_public_key;
     const keptMark = takes ? twin.joined_by : own;
@@ -345,7 +353,12 @@ function mergeDevices(active: string, sibling: string, base: MergeRecord | null,
   if (unreadable !== null) {
     return { ids: null, changed: 0, blocked: `Cannot read ${unreadable}, so the paired devices of ${active} and ${sibling} cannot be merged. Restore a valid devices.json there or fix its permissions, then restart the server. External access without a token or trusted Tailscale login remains blocked.` };
   }
-  const { bases, incomplete, mine, theirs } = registryMergeInputs([active, sibling], [own, other], base);
+  // the membership strips each folder owes the other's copies (devices.ts OWED_STRIPS_FILE): made here, as the merge reads them
+  const owedHere = readOwedStrips(sibling);
+  const owedThere = readOwedStrips(active);
+  const settled = (read: DeviceRegistry, strips: readonly OwedStrip[]): DeviceRegistry => read.kind !== "ok" || !strips.length ? read
+    : { ...read, devices: read.devices.map(row => owesStrip(row, strips) ? withoutMembership(row) : row) };
+  const { bases, incomplete, mine, theirs } = registryMergeInputs([active, sibling], [settled(own, owedHere), settled(other, owedThere)], base);
   if (rules.dropConflictingKeys && identity !== undefined && base !== null && !incomplete.own && !incomplete.other) {
     const eligible = (row: StoredDevice): boolean => !row.invalid_origin && row.held === undefined
       && (row.origin === undefined || row.origin.from === "legacy")
@@ -431,6 +444,14 @@ function mergeDevices(active: string, sibling: string, base: MergeRecord | null,
   catch (error) {
     return { ids: null, changed: 0, blocked: `Cannot mark whether ${ownPath} is complete (${error instanceof Error ? error.message : String(error)}). Fix its permissions, then restart the server. External access without a token or trusted Tailscale login remains blocked.` };
   }
+  // this folder's copies are settled on its disk: the strips they owed are made, and a strip left over could take away a
+  // membership this run links anew
+  if (owedHere.length) {
+    try { rmSync(join(sibling, OWED_STRIPS_FILE), { force: true }); }
+    catch (error) {
+      return { ids: null, changed: 0, blocked: `Cannot remove ${join(sibling, OWED_STRIPS_FILE)}, whose membership strips ${ownPath} has made (${error instanceof Error ? error.message : String(error)}). Fix its permissions, then restart the server. External access without a token or trusted Tailscale login remains blocked.` };
+    }
+  }
   if (needOther) {
     try {
       if (otherTemp === null) throw otherUnprepared;
@@ -451,6 +472,12 @@ function mergeDevices(active: string, sibling: string, base: MergeRecord | null,
   }
   try { markIncomplete(sibling, !complete); }
   catch (error) { console.error(`Cannot mark whether ${otherPath} is complete: ${error instanceof Error ? error.message : String(error)}`); }
+  // the other folder's copies are settled on its disk; a strip left here is made again by the next merge, before that
+  // folder serves anyone
+  if (owedThere.length) {
+    try { rmSync(join(active, OWED_STRIPS_FILE), { force: true }); }
+    catch (error) { console.error(`Cannot remove ${join(active, OWED_STRIPS_FILE)}: ${error instanceof Error ? error.message : String(error)}`); }
+  }
   return { blocked: null, ids: merged.devices.map((device) => device.id), changed: added, gated: merged.gate_closed_at !== null };
 }
 

@@ -368,7 +368,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   // strict is every source the store fails closed on (the log, the admission order, removal evidence, the journal: S19)
   if (safety !== null && safety !== undefined && !askingTheScreen) {
     access = lockBoundary(access, { locked: safety.state().locked, strict: devices.failsClosed && !localDenial }, {
-      localProof: false, ownProgram: ctx.ownerSocket === true, originOf: (rowId) => devices.originOf(rowId),
+      localProof: false, ownProgram: ctx.ownerSocket === true, originOf: (rowId) => devices.lockOrigin(rowId),
     });
   }
   const authenticated = access.level === "full" || (bridgePath && bridgeAuthorized);
@@ -376,7 +376,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   // the store, and this PC's own programs keep working
   const lockSignal = ctx.services.lockSignal;
   const survivesLock = access.level === "full" && (bridgeAuthorized || (access.device !== undefined && access.via !== "local")
-    || lockBoundary(access, { locked: true, strict: false }, { localProof: false, ownProgram: ctx.ownerSocket === true, originOf: (rowId) => devices.originOf(rowId) }).level === "full");
+    || lockBoundary(access, { locked: true, strict: false }, { localProof: false, ownProgram: ctx.ownerSocket === true, originOf: (rowId) => devices.lockOrigin(rowId) }).level === "full");
   const untilLocked = lockSignal !== undefined && !survivesLock ? untilLockFrom(lockSignal) : undefined;
   // and one that came from a tailnet node ends when that node is blocked, as a row's end with its Revoke (tailnet-nodes.ts)
   const node = tailnetNode;

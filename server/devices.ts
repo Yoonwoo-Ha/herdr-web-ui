@@ -255,6 +255,38 @@ export function withoutMembership(row: StoredDevice): StoredDevice {
   return paired;
 }
 
+/**
+ * The membership strips a state folder owes its sibling's copies (#4418): written beside the rows a PC that leaves its
+ * account keeps, before that leave commits, and carried out by the next start's merge (state-merge.ts), which then
+ * removes the file. A copy owes one while it holds the same id, key and credential and is still in that account.
+ */
+export const OWED_STRIPS_FILE = "account-sibling-strips.json";
+export interface OwedStrip { readonly account: string; readonly id: string; readonly relay_public_key?: string; readonly token_hash: string }
+
+const isOwedStrip = (value: unknown): value is OwedStrip => typeof value === "object" && value !== null
+  && typeof (value as OwedStrip).account === "string" && typeof (value as OwedStrip).id === "string"
+  && typeof (value as OwedStrip).token_hash === "string"
+  && ((value as OwedStrip).relay_public_key === undefined || typeof (value as OwedStrip).relay_public_key === "string");
+
+/** The strips `dir`'s sibling's copies owe; a file that will not read is never read as none. */
+export function readOwedStrips(dir: string): OwedStrip[] {
+  const path = join(dir, OWED_STRIPS_FILE);
+  let text: string;
+  try { text = readFileSync(path, "utf8"); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  const strips = (JSON.parse(text) as { strips?: unknown } | null)?.strips;
+  if (!Array.isArray(strips) || !strips.every(isOwedStrip)) throw new Error(`${path} is not a list of owed membership strips`);
+  return strips;
+}
+
+/** Whether `copy` still holds a membership one of `strips` takes away. */
+export function owesStrip(copy: StoredDevice, strips: readonly OwedStrip[]): boolean {
+  return strips.some(strip => strip.id === copy.id && strip.relay_public_key === copy.relay_public_key && strip.token_hash === copy.token_hash
+    && (copy.account === strip.account || copy.member_approved_in === strip.account));
+}
+
 export function markBeforeMove(row: StoredDevice, mark: BeforeMove): StoredDevice {
   if (row.account !== mark.account && row.member_approved_in !== mark.account) return row;
   return { ...withoutMembership(row), before_move: mark };
@@ -667,6 +699,8 @@ export class DeviceStore {
   private readonly evidence: RemovalEvidence | null;
   private readonly accountHeld: ((key: string) => boolean) | undefined;
   private readonly siblingLegacyCredential: ((row: StoredDevice) => boolean) | undefined;
+  /** a closed copy's twin's `pc` origin, for a twin approved on this PC's screen (state-merge.ts onScreenApprovedTwin) */
+  private readonly twinScreenOrigin: ((row: StoredDevice) => RowOrigin | undefined) | undefined;
   /** every tombstone of this folder and its sibling as read before any coalescing merge (T48): each is evidence */
   private readonly carried: readonly AccountTombstone[];
   private readonly journal: DeviceJournal | null;
@@ -683,7 +717,7 @@ export class DeviceStore {
   private waitingForListedRestore = false;
   private futureProblem: string | null = null;
   private readonly restampProblem: string | null;
-  constructor(stateDir: string, blocked: string | null = null, accountBlocked: string | null = null, account: { safety?: SafetyLog | null; pc?: PcAccountState | null; removals?: RemovalEvidence | null; journal?: DeviceJournal | null; carried?: readonly AccountTombstone[]; joinedRows?: AccountRowSource | ((devices: DeviceStore) => AccountRowSource | null) | null; held?: (key: string) => boolean; restampProblem?: string | undefined; restampRetry?: boolean; reconcileRestamp?: boolean; revokeAllOnly?: boolean; siblingLegacyCredential?: (row: StoredDevice) => boolean } = {}) {
+  constructor(stateDir: string, blocked: string | null = null, accountBlocked: string | null = null, account: { safety?: SafetyLog | null; pc?: PcAccountState | null; removals?: RemovalEvidence | null; journal?: DeviceJournal | null; carried?: readonly AccountTombstone[]; joinedRows?: AccountRowSource | ((devices: DeviceStore) => AccountRowSource | null) | null; held?: (key: string) => boolean; restampProblem?: string | undefined; restampRetry?: boolean; reconcileRestamp?: boolean; revokeAllOnly?: boolean; siblingLegacyCredential?: (row: StoredDevice) => boolean; twinScreenOrigin?: (row: StoredDevice) => RowOrigin | undefined } = {}) {
     this.joinedRows = typeof account.joinedRows === "function" ? account.joinedRows(this) : account.joinedRows ?? null;
     this.safety = account.safety ?? null;
     this.handedLifts = new HandedLifts(stateDir);
@@ -695,6 +729,7 @@ export class DeviceStore {
     this.evidence = account.removals ?? null;
     this.accountHeld = account.held;
     this.siblingLegacyCredential = account.siblingLegacyCredential;
+    this.twinScreenOrigin = account.twinScreenOrigin;
     // removal evidence this PC wrote once and that is gone now is damage, never a fresh start (S19)
     if (this.evidence !== null && this.pc?.evidenceWritten() === true) this.evidence.missingAfterWritten();
     this.carried = account.carried ?? [];
@@ -792,7 +827,7 @@ export class DeviceStore {
     // a start that cannot write still knows which rows a standing lock ended: they stay out for this whole run, also
     // after an unlock, and an unlock waits until they are written (pendingLockRemovals, S2-18)
     if (this.evidence !== null && this.safety?.strict === null && this.safety.inForce.locked === true) {
-      for (const device of this.devices) if (device.origin?.from !== "pc") this.lockHeld.add(device.id);
+      for (const device of this.devices) if (!this.screenApproved(device)) this.lockHeld.add(device.id);
     }
     // the one-time legacy pass asks only whether the registry could be read: nothing is admitted before it (T50)
     if (this.error === null) this.migrate();
@@ -973,7 +1008,7 @@ export class DeviceStore {
       && this.tombstones.some((t) => t.key === device.relay_public_key
         && tombstoneApplies(t, before)
         && (device.untrusted_created_at === device.created_at || !pairedHere(device) || this.later(t.removed_at, device.created_at, true)));
-    return tombstoned || (this.evidence !== null && (this.lockHeld.has(device.id) || this.journalEnded(device.id) || this.coveredByEvidence(device) || this.frozen(device) || (this.safety?.inForce.locked === true && device.origin?.from !== "pc")));
+    return tombstoned || (this.evidence !== null && (this.lockHeld.has(device.id) || this.journalEnded(device.id) || this.coveredByEvidence(device) || this.frozen(device) || (this.safety?.inForce.locked === true && !this.screenApproved(device))));
   }
 
   private carriedListedExpired(device: StoredDevice, now = Date.now()): boolean {
@@ -1573,9 +1608,28 @@ export class DeviceStore {
   endUnlockedRows(): string[] {
     if (this.evidence === null) return [];
     this.recheckListedSessions();
-    const gone = this.devices.filter((d) => d.origin?.from !== "pc");
+    const gone = this.devices.filter((d) => !this.screenApproved(d));
     this.drop(gone, "pc", "locked");
     return gone.map((d) => d.id);
+  }
+
+  /**
+   * The row's origin as the lock and the wait after a start read it: its own, or, for a closed copy with none, its twin's
+   * `pc` origin in the sibling folder for the same key and credential (#4418). That one is never written here.
+   */
+  private screenOrigin(row: StoredDevice): RowOrigin | undefined {
+    return row.origin ?? this.twinScreenOrigin?.(row);
+  }
+
+  /** Whether a lock keeps the row in: it was confirmed on this PC's screen (screenOrigin). */
+  private screenApproved(row: StoredDevice): boolean {
+    return this.screenOrigin(row)?.from === "pc";
+  }
+
+  /** The origin the lock reads for row `id` (lock-boundary.ts): screenOrigin of a devices.json row, else null. */
+  lockOrigin(id: string): RowOrigin | null {
+    const row = this.devices.find((d) => d.id === id);
+    return row === undefined ? null : this.screenOrigin(row) ?? null;
   }
 
   /** Step 2 (S2-24): the account's order as this PC's whole reads saw it; set only while Step 2 is on. */
@@ -1774,6 +1828,13 @@ export class DeviceStore {
     const gone = members.filter(row => !keepsPairingOnUnlist(row) || this.coveredByEvidence(row));
     if (gone.length) this.drop(gone, "pc", reason);
     if (gone.length === members.length) return;
+    // the sibling folder's copies of the kept rows lose the membership too, or once this PC is in that account again the
+    // next start's merge gives a kept row its old link back (#4418): owed on this folder's disk before the leave commits,
+    // whether or not this start merged, and carried out by the next start that does
+    const kept = members.filter(row => !gone.includes(row));
+    const owed = readOwedStrips(this.stateDirPath);
+    writePrivateState(join(this.stateDirPath, OWED_STRIPS_FILE), { v: 1, strips: [...owed, ...kept.filter(row => !owesStrip(row, owed)).map(row =>
+      ({ account, id: row.id, ...(row.relay_public_key === undefined ? {} : { relay_public_key: row.relay_public_key }), token_hash: row.token_hash }))] });
     const next = this.devices.map(row => row.account !== account && row.member_approved_in !== account ? row : withoutMembership(row));
     this.save(next);
     this.devices = next;
@@ -2693,7 +2754,7 @@ export class DeviceStore {
     // A Step-1 writer may have added a credential during rollback. It gets no admission order.
     const offPair = device.off_pair_binding !== undefined && !device.imported && device.relay_public_key === undefined
       && this.pc?.binding()?.bind_id === device.off_pair_binding && this.pc.serviceStep2Off();
-    return this.catchUp?.waits({ id, origin: device.origin }, credential && (this.isLegacyCredential(device) || offPair)
+    return this.catchUp?.waits({ id, origin: this.screenOrigin(device) }, credential && (this.isLegacyCredential(device) || offPair)
       ? () => this.admissionVerdict(device.relay_public_key, "legacy_credential", { retainedRow: device }) === null : undefined,
       // the pairing a PC keeps when it leaves its account is its own; what the row may do for the account waits on
       credential ? () => keepsPairingOnUnlist(device) && this.admits(device.relay_public_key, undefined, { retainId: device.id }) : undefined,
