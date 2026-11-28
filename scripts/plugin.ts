@@ -29,7 +29,7 @@ import { fleetPreview } from "../server/preview.ts";
 import { stateDirRefusal } from "../server/machine-profile.ts";
 import { COMPILED, entryCommand, ROOT as SERVER_ROOT } from "../server/entries.ts";
 import { version as builtVersion } from "../package.json";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { appendFileSync, chmodSync, closeSync, constants, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, hostname, platform, uptime } from "node:os";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
@@ -48,7 +48,7 @@ import { desktopCommandRecord, ENV_FILES, LEGACY_PLUGIN_ID, ownDir, PLUGIN_ID, p
 import { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE } from "../server/static.ts";
 import { herdrStateDir } from "./plugin-state.ts";
 import { HTTPS_PORT_VARIABLE, HTTPS_PORTS, httpsPorts, parseTailscale, parseTailscaleIp, parseTailscaleOwner, readTailscale, tailscaleBinary } from "../server/tailscale.ts";
-import { descendantProcesses, windowsArgv, windowsProcessTable } from "../server/windows-processes.ts";
+import { descendantProcesses, terminateWindowsTree, windowsArgv, windowsProcessTable } from "../server/windows-processes.ts";
 
 // `ovis tui` comes first: the screen needs nothing of this install's state, so it starts before the work below reads the
 // state dirs or copies an old install's settings (adoptLegacyConfig).
@@ -419,8 +419,12 @@ function recordedServer(pid: number): "ours" | "replaced" | "unrecorded" {
   const birth = parseBirth(owner.birth);
   if (birth !== null && birth.platform === process.platform) return now.state === "unknown" || now.birth.value === birth.value ? "ours" : "replaced";
   if (owner.birth_unknown !== true) return "unrecorded";
-  if (recordedAt < Date.now() - uptime() * 1000 - 1000) return "replaced";
-  return now.state === "identified" && startedAfter(now.birth.value, recordedAt) ? "replaced" : "ours";
+  return birthlessReplaced(recordedAt, now.state === "identified" && startedAfter(now.birth.value, recordedAt)) ? "replaced" : "ours";
+}
+
+/** A record start wrote without a birth names another process now: it is from before this boot, or that process started after it. */
+function birthlessReplaced(recordedAt: number, startedAfterRecord: boolean): boolean {
+  return recordedAt < Date.now() - uptime() * 1000 - 1000 || startedAfterRecord;
 }
 
 /**
@@ -609,14 +613,18 @@ async function start(): Promise<number> {
   }
 }
 
-async function startInTurn(): Promise<number> {
-  if (!portSet) {
-    const kept = savedPort(PORT_FILE) ?? DEFAULT_PORT;
-    if (kept !== port) {
-      port = kept;
-      origin = originOf(host, port);
-    }
+/** The port a start chose and saved (a fallback when the default was taken), unless PORT sets one. */
+function followSavedPort(): void {
+  if (portSet) return;
+  const kept = savedPort(PORT_FILE) ?? DEFAULT_PORT;
+  if (kept !== port) {
+    port = kept;
+    origin = originOf(host, port);
   }
+}
+
+async function startInTurn(): Promise<number> {
+  followSavedPort();
   if (await health()) {
     process.stdout.write(`Ovis already running at ${origin}\n`);
     return 0;
@@ -753,7 +761,8 @@ type StopDependencies = {
   readonly isWindows: boolean;
   readonly processTable: typeof windowsProcessTable;
   readonly isAlive: (pid: number) => boolean;
-  readonly terminateTree: (pid: number) => { status: number | null; error: Error | undefined; stderr: string };
+  /** `started`: the creation time the stop verified, which the process must still have when it is ended */
+  readonly terminateTree: (pid: number, started?: number) => { status: number | null; error: Error | undefined; stderr: string };
 };
 
 const stopDependencies: StopDependencies = {
@@ -763,14 +772,7 @@ const stopDependencies: StopDependencies = {
     try { process.kill(pid, 0); return true; }
     catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; }
   },
-  terminateTree(pid) {
-    const result = spawnSync("taskkill", ["/pid", String(pid), "/t", "/f"], { windowsHide: true, encoding: "utf8" });
-    return {
-      status: result.status,
-      error: result.error,
-      stderr: result.stderr?.trim() ?? "",
-    };
-  },
+  terminateTree: terminateWindowsTree,
 };
 
 /**
@@ -793,8 +795,12 @@ export function startedByThisPlugin(path: string, argv: string[], env: Record<st
  * Returns once the server is gone. It stops answering at once, but its supervisor holds the
  * checkout's lock until the bridge under it exits, and a `start` before then finds that lock,
  * gives up, and leaves nothing running.
+ *
+ * `ifDown` (Ovis for Windows' Start, which stops a recorded server its status read as down): a start
+ * may hold the lifecycle turn while its server comes up, so the server is asked again once this stop
+ * has the turn, and one that answers by then is left running.
  */
-export async function stop(dependencies: StopDependencies = stopDependencies): Promise<number> {
+export async function stop(dependencies: StopDependencies = stopDependencies, { ifDown = false } = {}): Promise<number> {
   if (!existsSync(REQUESTED_STATE_DIR) && recordedPid() === null) {
     process.stdout.write("Ovis is not running\n");
     return 0;
@@ -807,17 +813,34 @@ export async function stop(dependencies: StopDependencies = stopDependencies): P
   }
   try {
     settleStateDir();
+    if (ifDown) {
+      followSavedPort();
+      // the bridge's own answer, as the full one needs herdr: with herdr down the server still runs, and answers again once herdr is back
+      if (await health() || await appOnPort()) {
+        process.stdout.write(`Ovis already running at ${origin}\n`);
+        return 0;
+      }
+    }
     return await stopInTurn(dependencies);
   } finally {
     turn.release();
   }
 }
 
-function recordedWindowsBirth(pid: number): number | null {
+/** Ovis for Windows' Start goes on to start after this line (exit 0); it reports every stop that exits nonzero. */
+function pidReused(pid: number): number {
+  forgetServer(pid);
+  process.stdout.write(`Ovis is not running (pid ${pid} now belongs to another process)\n`);
+  return 0;
+}
+
+/** The owner record start wrote for `pid` on Windows: its creation time, or that it has none, and when it was written. */
+function recordedWindowsOwner(pid: number): { birth: number | null; birthless: boolean; recordedAt: number } | null {
   try {
-    const owner = JSON.parse(readFileSync(OWNER_FILE, "utf8")) as { pid?: unknown; birth?: unknown };
+    const owner = JSON.parse(readFileSync(OWNER_FILE, "utf8")) as { pid?: unknown; birth?: unknown; birth_unknown?: unknown };
+    if (owner.pid !== pid) return null;
     const birth = parseBirth(owner.birth);
-    return owner.pid === pid && birth?.platform === "win32" ? Number(birth.value) : null;
+    return { birth: birth?.platform === "win32" ? Number(birth.value) : null, birthless: owner.birth_unknown === true, recordedAt: statSync(OWNER_FILE).mtimeMs };
   } catch { return null; }
 }
 
@@ -836,10 +859,17 @@ async function stopInTurn(dependencies: StopDependencies): Promise<number> {
     const owner = processes.find(row => row.pid === pid);
     // The identity start recorded (the pid and the creation time Windows gives it) decides, whichever installation
     // folder runs this stop: herdr plugin update builds the new version in a new one while the old server runs on.
-    const birth = recordedWindowsBirth(pid);
+    const record = recordedWindowsOwner(pid);
+    const birth = record?.birth ?? null;
     const identified = owner?.started !== undefined && (birth !== null
       ? owner.started === birth
       : owner.started <= recordedAt && startedByThisPlugin(owner.path ?? "", windowsArgv(owner.commandLine ?? "")));
+    // what recordedServer calls replaced, where the start goes on: a creation time recorded and read that differ, or a
+    // record without one that is from before this boot or older than the process that holds the pid. An unread table proves nothing
+    const reused = birth !== null
+      ? owner?.started !== undefined && owner.started !== birth
+      : record?.birthless === true && owner?.started !== undefined && birthlessReplaced(record.recordedAt, owner.started > record.recordedAt);
+    if (reused) return pidReused(pid);
     if (!owner || !identified
       || !existsSync(PID_FILE) || statSync(PID_FILE).mtimeMs !== recordedAt
       || Number(readFileSync(PID_FILE, "utf8").trim()) !== pid) {
@@ -851,7 +881,9 @@ async function stopInTurn(dependencies: StopDependencies): Promise<number> {
       return member ? [member] : [];
     })];
     // Windows has no Unix process groups or graceful SIGTERM: include the supervisor and bridge.
-    const killed = dependencies.terminateTree(pid);
+    // a handle whose creation time is not the table's ends nothing and fails the stop, keeping the record: the table's time
+    // (CIM, through local time) can be an hour off the handle's around the end of daylight saving time
+    const killed = dependencies.terminateTree(pid, owner.started);
     if (killed.status !== 0 && recordedPid() !== null) {
       process.stderr.write(`could not stop Ovis: ${killed.error?.message ?? killed.stderr.trim()}\n`);
       return 1;
@@ -884,11 +916,7 @@ async function stopInTurn(dependencies: StopDependencies): Promise<number> {
     return 0;
   } else {
     // the recorded server is gone and its pid is someone else's now: nothing of ours to signal.
-    if (recordedServer(pid) === "replaced") {
-      forgetServer(pid);
-      process.stdout.write(`Ovis is not running (pid ${pid} now belongs to another process)\n`);
-      return 0;
-    }
+    if (recordedServer(pid) === "replaced") return pidReused(pid);
     if (!provenServer(pid)) {
       if ((liveProcess(pid) ?? dependencies.isAlive(pid)) === false) {
         forgetServer(pid);
@@ -1595,7 +1623,7 @@ export async function runPlugin(): Promise<void> {
   switch (command) {
     case "agent": process.exit(await (await import("./plugin-agent.ts")).runAgent(args));
     case "start": process.exit(await start());
-    case "stop": process.exit(await stop());
+    case "stop": process.exit(await stop(stopDependencies, { ifDown: args.includes("--if-down") }));
     case "status": process.exit(await status(args));
     case "pair": process.exit(await pair(args));
     case "link": process.exit(await linkCommand(args));

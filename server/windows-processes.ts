@@ -1,3 +1,7 @@
+import { dlopen, FFIType } from "bun:ffi";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+
 /**
  * What runs under a pane's shell on Windows. herdr's pane.process_info names only the shell
  * there, even while a program runs in it (live-verified, herdr 0.9.3: gjc.exe was a child of
@@ -82,6 +86,47 @@ export async function tryWindowsProcessTable(timeoutMs = 10_000, command: string
 
 export async function windowsProcessTable(timeoutMs = 10_000, command: string[] = ["powershell", "-NoProfile", "-NonInteractive", "-Command", TABLE_SCRIPT]): Promise<ProcessRow[]> {
   return await tryWindowsProcessTable(timeoutMs, command) ?? [];
+}
+
+/** 1601-01-01, where a Windows FILETIME counts from, in Unix ms. */
+const FILETIME_EPOCH_MS = 11_644_473_600_000n;
+
+/**
+ * `taskkill /t /f` on `pid`. Given `started` (the creation time in ms a process table read gave, which the caller
+ * verified), only through a handle to the process held until taskkill returns, whose own creation time must be that one:
+ * Windows never hands a number on while a handle to its process is open, so a process that exited after the table was
+ * read, its number since given to another, is never the one ended. A time that differs ends nothing and fails.
+ */
+export function terminateWindowsTree(pid: number, started?: number): { status: number | null; error: Error | undefined; stderr: string } {
+  let release = (): void => {};
+  if (started !== undefined) {
+    const kernel = dlopen(join(process.env["SystemRoot"] || process.env["windir"] || "C:\\Windows", "System32", "kernel32.dll"), {
+      OpenProcess: { args: [FFIType.u32, FFIType.i32, FFIType.u32], returns: FFIType.ptr },
+      GetProcessTimes: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+      CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
+    });
+    // PROCESS_QUERY_LIMITED_INFORMATION
+    const handle = kernel.symbols.OpenProcess(0x1000, 0, pid);
+    if (handle === null) {
+      kernel.close();
+      return { status: 1, error: undefined, stderr: `pid ${pid} could not be opened` };
+    }
+    release = () => { kernel.symbols.CloseHandle(handle); kernel.close(); };
+    const times = Buffer.alloc(32);
+    const read = kernel.symbols.GetProcessTimes(handle, times, times.subarray(8), times.subarray(16), times.subarray(24)) !== 0;
+    if (!read) {
+      release();
+      return { status: 1, error: undefined, stderr: `the creation time of pid ${pid} could not be read, so nothing was ended` };
+    }
+    if (Number(times.readBigUInt64LE(0) / 10_000n - FILETIME_EPOCH_MS) !== started) {
+      release();
+      return { status: 1, error: undefined, stderr: `pid ${pid} is no longer the process that was checked, so nothing was ended` };
+    }
+  }
+  try {
+    const result = spawnSync("taskkill", ["/pid", String(pid), "/t", "/f"], { windowsHide: true, encoding: "utf8" });
+    return { status: result.status, error: result.error, stderr: result.stderr?.trim() ?? "" };
+  } finally { release(); }
 }
 
 const SHARED_TABLE_RECENT_MS = 5_000;
