@@ -67,8 +67,8 @@ export function holdingSessionStore(store: AccountStore): AccountStore {
 
 /**
  * Stores `again` in the place of `from`, in one update, only while `from` is the sign-in stored and `stillOn` (the
- * delete it is for has not been called off), both asked inside that update; whether it did.
+ * delete it is for has not been called off), both asked inside that update; whether it did. `from`'s doorbell goes.
  */
 export async function installSignInAgain(store: AccountStore, from: AccountSession, again: AccountSession, stillOn: () => boolean): Promise<boolean> {
-  return AccountService.storeSignIn(store, again, { wanted: (current) => stillOn() && current !== undefined && sameSignIn(current, from) });
+  return AccountService.storeSignIn(store, again, { wanted: (current) => stillOn() && current !== undefined && sameSignIn(current, from), replacing: from });
 }

@@ -124,7 +124,9 @@ export function AddPcSheet({ mode, pc, state, onJoin, onPair, onMatch, onRetry, 
   // a new device's way in: approval on a device it already uses
   const joinStart = mode !== "new" && phase === "start";
   title = mode === "new" ? t("Add {name} to your account", { name }) : joinStart ? t("Get approved on a device you already use") : t("Add this device to {name}", { name });
-  // the request reaches only a device with this PC open in Ovis (server/dispatch.ts remote-pairings): the line says so
+  // the request reaches a device with this PC open in Ovis (server/dispatch.ts remote-pairings), and a signed-in phone
+  // app with notifications allowed as a ring that opens this PC (account/doorbell.ts): the line names the way that works
+  // everywhere
   sub = joinStart ? t("Open {name} in Ovis on a device you already use and approve there, or on {name} itself: Settings → Devices and PCs, then type the number this device shows.", { name }) : mode === "new"
     ? phase === "start" && onAskToJoin
       ? t("Type the number {name} shows on its own screen after you start Add, then approve there. If {name} is already in your account, ask to join instead.", { name })

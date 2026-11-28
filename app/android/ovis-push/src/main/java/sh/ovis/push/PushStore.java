@@ -141,6 +141,39 @@ final class PushStore {
         prefs(context).edit().putString("endpoints", all.toString()).apply();
     }
 
+    /** The account's doorbell (OvisPushPlugin.subscribeAccount): its endpoint, in a slot apart from every PC's. */
+    static synchronized Endpoint accountEndpoint(Context context) {
+        return accountEndpoint(prefs(context));
+    }
+
+    static Endpoint accountEndpoint(SharedPreferences prefs) {
+        String saved = prefs.getString("account_endpoint", null);
+        if (saved == null) return null;
+        try {
+            JSONObject entry = new JSONObject(saved);
+            return new Endpoint(entry.optString("endpoint"), entry.optString("token"), entry.optString("vapidKey"));
+        } catch (JSONException damaged) {
+            return null;
+        }
+    }
+
+    static synchronized void saveAccountEndpoint(Context context, String endpoint, String token, String vapidKey) throws JSONException {
+        saveAccountEndpoint(prefs(context), endpoint, token, vapidKey);
+    }
+
+    static void saveAccountEndpoint(SharedPreferences prefs, String endpoint, String token, String vapidKey) throws JSONException {
+        String entry = new JSONObject().put("endpoint", endpoint).put("token", token).put("vapidKey", vapidKey).toString();
+        prefs.edit().putString("account_endpoint", entry).apply();
+    }
+
+    static synchronized void forgetAccount(Context context) {
+        forgetAccount(prefs(context));
+    }
+
+    static void forgetAccount(SharedPreferences prefs) {
+        prefs.edit().remove("account_endpoint").apply();
+    }
+
     static synchronized void forget(Context context, String origin) {
         JSONObject all = endpoints(context);
         all.remove(origin);

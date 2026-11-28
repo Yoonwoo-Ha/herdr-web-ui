@@ -54,6 +54,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import sh.ovis.push.AccountRing;
 import sh.ovis.push.AlertProof;
 import sh.ovis.push.OvisMessagingService;
 
@@ -364,7 +365,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(OvisSshPlugin.class);
         String link = takeAppLink(getIntent(), savedInstanceState == null);
         if (link != null) openAppLink(link);
-        else openAlert(getIntent(), savedInstanceState == null);
+        else if (!openAlert(getIntent(), savedInstanceState == null)) openRing(getIntent(), savedInstanceState == null);
         // choosing another way (PCStore.choosing): the connect screen, the current PC kept for Back
         String saved = PCStore.choosing ? null : OvisSshPlugin.opening(this, PCStore.link != null ? null : PCStore.current(this));
         screen = Home.screen(BuildConfig.HOME_HOSTED, saved != null && PCStore.origin(saved) != null, PCStore.demo, PCStore.bundledAsked(), PCStore.homeFailed);
@@ -1163,7 +1164,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onNewIntent(Intent intent) {
         String link = takeAppLink(intent, true);
-        if ((link != null && openAppLink(link)) || openAlert(intent, true)) {
+        if ((link != null && openAppLink(link)) || openAlert(intent, true) || openRing(intent, true)) {
             reopen();
             return;
         }
@@ -1231,21 +1232,7 @@ public class MainActivity extends BridgeActivity {
      * another app's alert is a bare launch, which switches nothing and keeps a pairing link waiting.
      */
     private boolean openAlert(Intent intent, boolean fresh) {
-        if (intent == null || !OvisMessagingService.ACTION_OPEN_ALERT.equals(intent.getAction())) return false;
-        boolean own;
-        try {
-            own = AlertProof.own(this, intent);
-            intent.removeExtra(AlertProof.EXTRA);
-        } catch (RuntimeException unreadable) {
-            // another app's intent with an extra of a class this app lacks: Android 8 to 12 unparcel
-            // every extra at the first read and throw, which would crash the app. Its extras go
-            intent.replaceExtras((Bundle) null);
-            own = false;
-        }
-        intent.setAction(Intent.ACTION_MAIN);
-        intent.setData(null);
-        boolean fromRecents = (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
-        if (!own || !fresh || fromRecents) return false;
+        if (!ownTap(intent, OvisMessagingService.ACTION_OPEN_ALERT, fresh)) return false;
         WebView view = bridge == null ? null : bridge.getWebView();
         String url = view == null ? null : view.getUrl();
         String shown = openingView != null || url == null || url.equals(bridge.getErrorUrl()) ? null : url;
@@ -1270,6 +1257,56 @@ public class MainActivity extends BridgeActivity {
         PCStore.open(this, alert.pc, alert.address);
         PCStore.fail(null, null);
         PCStore.redirects = 0;
+        return true;
+    }
+
+    /**
+     * Whether `intent` is a tap of `action` on a notification this app showed, taken out of the
+     * intent so it counts once: false for another action, another app's intent (no AlertProof), and
+     * one the system hands back with the activity restored or started from Recents.
+     */
+    private boolean ownTap(Intent intent, String action, boolean fresh) {
+        if (intent == null || !action.equals(intent.getAction())) return false;
+        boolean own;
+        try {
+            own = AlertProof.own(this, intent);
+            intent.removeExtra(AlertProof.EXTRA);
+        } catch (RuntimeException unreadable) {
+            // another app's intent with an extra of a class this app lacks: Android 8 to 12 unparcel
+            // every extra at the first read and throw, which would crash the app. Its extras go
+            intent.replaceExtras((Bundle) null);
+            own = false;
+        }
+        intent.setAction(Intent.ACTION_MAIN);
+        intent.setData(null);
+        boolean fromRecents = (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        return own && fresh && !fromRecents;
+    }
+
+    /**
+     * A tapped ring of the account's doorbell (OvisMessagingService.ACTION_OPEN_RING): the shell
+     * answers it (src/lib/account/doorbell.ts) by opening the PC where a join waits, read from the
+     * account service, never from the ring. A page of the shell on screen is told at once; any other
+     * screen gives way to the shell's first screen, the current PC kept to go back to (true: reopen).
+     * The shell's page also takes the ring as it starts (OvisPush takeRing), so before the bridge is
+     * made (a tap that launched the app) the app starts at that first screen too, never at the current
+     * PC's page, which would open the PC it opened last by itself.
+     */
+    private boolean openRing(Intent intent, boolean fresh) {
+        if (!ownTap(intent, OvisMessagingService.ACTION_OPEN_RING, fresh)) return false;
+        AccountRing.tap();
+        if (bridge == null) {
+            PCStore.homeAttempt(this, "#pcs");
+            return false;
+        }
+        WebView view = bridge.getWebView();
+        String url = view == null ? null : view.getUrl();
+        if (openingView == null && url != null && !url.equals(bridge.getErrorUrl()) && PCStore.sameOrigin(url, BuildConfig.APP_ORIGIN)) {
+            // ACCOUNT_RING_EVENT in src/lib/account/doorbell.ts
+            view.evaluateJavascript("window.dispatchEvent(new Event('ovis-account-ring'))", null);
+            return false;
+        }
+        PCStore.homeAttempt(this, "#pcs");
         return true;
     }
 

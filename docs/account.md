@@ -2691,6 +2691,18 @@ The service rings the account's other subscribed devices when a PC joins the dir
 `{ "pane_id": null, "title": "Ovis", "body": "Your Ovis account has news", "tag": "ovis-account" }`,
 with nothing about which device or PC: the app asks its PCs.
 
+The phone apps put one ([native-app.md](native-app.md#push-in-the-app), `src/lib/account/doorbell.ts`): signed in,
+with notifications already allowed (it never asks for them; turning a PC's alerts on, which does, puts it too), the
+app subscribes at the push relay for this key in a slot of its own apart from every PC's, and puts it with the
+sign-in, again when the endpoint or keys change; it records what it puts before the PUT goes. Every end of that
+sign-in on the device sends `DELETE /v1/push` with the sign-in's own token first, once a PUT under way has landed: a
+sign-out (before `POST /v1/signout`), Sign out every device (before `POST /v1/signout/all`), and a sign-in that takes
+its place (adding a way in, signing in again in place). The service keeps a subscription after its sign-in ends. A browser puts none, as the
+service takes only the relay's endpoints. A tapped ring opens the app, which reads `GET /v1/admissions` and opens
+the newest join of the last 90 seconds (`PAIR_APPROVAL_MS`) waiting at a PC this device is paired with: that PC's
+page shows its approval card (`remote-pairings`, "Who may admit a device"), and the number pick is unchanged. With
+none waiting, the app only opens.
+
 Limits: an account lists at most 100 PCs (409 `directory_full`), rings for admissions 10 times
 and makes 600 requests in 10 minutes (429 `too_many_admissions`, 429 `rate_limited`), and holds at
 most 1000 records waiting for one PC (429 `mailbox_full`). A 429 carries `Retry-After`.

@@ -198,6 +198,24 @@ public class PushStoreTest {
         assertNull(PushStore.originOf(all, null));
     }
 
+    @Test public void keepsTheAccountsDoorbellApartFromEveryPc() throws org.json.JSONException {
+        MemoryPreferences prefs = new MemoryPreferences();
+        prefs.values.put("endpoints", "{\"https://app.ovis.sh\":{\"endpoint\":\"https://push.ovis.sh/v1/push/b\"}}");
+        assertNull(PushStore.accountEndpoint(prefs));
+        PushStore.saveAccountEndpoint(prefs, "https://push.ovis.sh/v1/push/account", "t", "k");
+        PushStore.Endpoint saved = PushStore.accountEndpoint(prefs);
+        assertEquals("https://push.ovis.sh/v1/push/account", saved.endpoint);
+        assertEquals("t", saved.token);
+        assertEquals("k", saved.vapidKey);
+        // no PC's endpoint: an alert's tap never names it, and it goes without touching theirs
+        assertNull(PushStore.originOf(new org.json.JSONObject(prefs.values.get("endpoints")), saved.endpoint));
+        PushStore.forgetAccount(prefs);
+        assertNull(PushStore.accountEndpoint(prefs));
+        assertEquals("https://app.ovis.sh", PushStore.originOf(new org.json.JSONObject(prefs.values.get("endpoints")), "https://push.ovis.sh/v1/push/b"));
+        prefs.values.put("account_endpoint", "{damaged");
+        assertNull(PushStore.accountEndpoint(prefs));
+    }
+
     @Test public void provesOnlyThisAppsOwnAlertTaps() {
         MemoryPreferences prefs = new MemoryPreferences();
         assertFalse(PushStore.provesAlert(prefs, null));

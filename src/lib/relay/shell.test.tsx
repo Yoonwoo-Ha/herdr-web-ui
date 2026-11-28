@@ -1095,6 +1095,33 @@ describe("the hosted shell's front page", () => {
       expect(rendered.length).toBeGreaterThan(0);
     });
 
+    it("opens the PC where a join waits, never the one opened last, when a tapped ring of the account started the app", async () => {
+      const [a, b, c] = ["a".repeat(32), "b".repeat(32), "c".repeat(32)];
+      launch();
+      localStorage.setItem("ovis-last-pc", b);
+      const went: string[] = [];
+      let ring = true;
+      // the phone app, its ring tapped (src/lib/account/doorbell.ts); its notifications are off, so it puts no doorbell
+      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+        isNativePlatform: () => true, getPlatform: () => "android",
+        PluginHeaders: [{ name: "OvisPush", methods: ["checkPermissions", "subscribeAccount", "unsubscribeAccount", "takeRing"].map((name) => ({ name })) }],
+        nativePromise: async (_plugin: string, method: string, options?: Record<string, unknown>) => {
+          if (method === "checkPermissions") return { notifications: "denied" };
+          if (method === "takeRing") { const taken = ring; if (options?.keep !== true) ring = false; return { ring: taken }; }
+          return {};
+        },
+      } });
+      const joins: NonNullable<RelayShellMount["accountFetch"]> = async (input) => new URL(String(input)).pathname === "/v1/admissions"
+        ? Response.json({ admissions: [{ key: "tablet-key", label: "Tablet", server_id: c, at: new Date().toISOString() }] })
+        : directoryOf([])(input);
+      try {
+        await mountRelayShell(mountFor({ ...await registeredSignIn(), accountFetch: joins, store: deviceStore(await pcs(a, b, c)), navigate: (path) => { went.push(path); }, checkPc: answering() }));
+        await until(() => went.length > 0 && !ring, "the ring's answer");
+        await drain();
+      } finally { Reflect.deleteProperty(globalThis, "Capacitor"); }
+      expect(went).toEqual([`/s/${c}/`]);
+    });
+
     it("opens only a finished pairing, never a row still waiting for one", async () => {
       launch();
       const went: string[] = [];

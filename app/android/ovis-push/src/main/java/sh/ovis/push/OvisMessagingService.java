@@ -27,6 +27,9 @@ import org.json.JSONObject;
  */
 public class OvisMessagingService extends FirebaseMessagingService {
     public static final String ACTION_OPEN_ALERT = "sh.ovis.push.OPEN_ALERT";
+    /** the tap of the account's doorbell ring, which names no PC: MainActivity has the shell find the join (AccountRing) */
+    public static final String ACTION_OPEN_RING = "sh.ovis.push.OPEN_RING";
+    private static final String ACCOUNT_RING_TAG = "ovis-account";
     public static final String EXTRA_ORIGIN = "sh.ovis.push.origin";
     public static final String EXTRA_SERVER_ID = "sh.ovis.push.server_id";
     public static final String EXTRA_MACHINE = "sh.ovis.push.machine_id";
@@ -86,6 +89,12 @@ public class OvisMessagingService extends FirebaseMessagingService {
         // every notification. The tag, in the data, is what the notification is shown under, so the
         // same alert again replaces both; a request code alone (a hash of the tag) could collide.
         if (open != null && pane != null) open.setData(Uri.fromParts("ovis-alert", tag, null));
+        // the account service's ring: one generic line naming no pane, read from what this phone decrypted
+        if (open != null && alert != null && pane == null && ACCOUNT_RING_TAG.equals(field(alert, "tag"))) {
+            open.setAction(ACTION_OPEN_RING)
+                .putExtra(AlertProof.EXTRA, PushStore.alertProof(this))
+                .setData(Uri.fromParts("ovis-ring", tag, null));
+        }
         PendingIntent tap = open == null ? null : PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         NotificationCompat.Builder notification = new NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_ovis)

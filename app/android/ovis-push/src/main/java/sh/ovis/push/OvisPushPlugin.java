@@ -87,7 +87,49 @@ public class OvisPushPlugin extends Plugin {
             requestPermissionForAlias("notifications", call, "notificationsAnswered");
             return;
         }
-        getBridge().execute(() -> register(call));
+        getBridge().execute(() -> register(call, false));
+    }
+
+    /**
+     * The account's doorbell (src/lib/account/doorbell.ts): this phone at the relay for the account
+     * service's key (`applicationServerKey`), kept apart from every PC's endpoint. It never asks for
+     * notifications: it answers `permission` unless they are allowed. Any page with the bridge may call
+     * it, as subscribe: what it hands back is an endpoint pinned to the key the page named and the
+     * phone's one key pair, which every PC this phone subscribed for holds already.
+     */
+    @PluginMethod
+    public void subscribeAccount(PluginCall call) {
+        if (!isPublicKey(call.getString("applicationServerKey"))) {
+            call.reject("applicationServerKey must be the account service's VAPID public key", "invalid_key");
+            return;
+        }
+        if (FirebaseApp.getApps(getContext()).isEmpty()) {
+            call.reject("This build of the app has no push set up (google-services.json)", "unavailable");
+            return;
+        }
+        boolean allowed = Build.VERSION.SDK_INT >= 33
+            ? getPermissionState("notifications") == PermissionState.GRANTED
+            : NotificationManagerCompat.from(getContext()).areNotificationsEnabled();
+        if (!allowed) {
+            call.reject("Notifications are off for Ovis", "permission");
+            return;
+        }
+        getBridge().execute(() -> register(call, true));
+    }
+
+    /** The doorbell's endpoint is forgotten once the sign-in is gone, which the account service was told first. */
+    @PluginMethod
+    public void unsubscribeAccount(PluginCall call) {
+        PushStore.forgetAccount(getContext());
+        call.resolve();
+    }
+
+    /** { ring }: whether a ring of the doorbell waits (AccountRing), taken unless `keep` only looks. */
+    @PluginMethod
+    public void takeRing(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("ring", Boolean.TRUE.equals(call.getBoolean("keep", false)) ? AccountRing.waiting() : AccountRing.take());
+        call.resolve(result);
     }
 
     /**
@@ -118,7 +160,7 @@ public class OvisPushPlugin extends Plugin {
 
     @PermissionCallback
     private void notificationsAnswered(PluginCall call) {
-        if (getPermissionState("notifications") == PermissionState.GRANTED) getBridge().execute(() -> register(call));
+        if (getPermissionState("notifications") == PermissionState.GRANTED) getBridge().execute(() -> register(call, false));
         else call.reject("Notifications are off for Ovis", "permission");
     }
 
@@ -133,18 +175,20 @@ public class OvisPushPlugin extends Plugin {
         call.resolve();
     }
 
-    private void register(PluginCall call) {
-        String origin = getBridge().getServerUrl();
+    /** `account`: the doorbell's slot (subscribeAccount), else the open PC's. */
+    private void register(PluginCall call, boolean account) {
+        String origin = account ? null : getBridge().getServerUrl();
         String vapidKey = call.getString("applicationServerKey");
         try {
             FirebaseMessaging messaging = FirebaseMessaging.getInstance();
             // keeps the token fresh from now on; the manifest leaves it off until a PC subscribes
             messaging.setAutoInitEnabled(true);
             String token = Tasks.await(messaging.getToken(), 30, TimeUnit.SECONDS);
-            PushStore.Endpoint saved = PushStore.endpoint(getContext(), origin);
+            PushStore.Endpoint saved = account ? PushStore.accountEndpoint(getContext()) : PushStore.endpoint(getContext(), origin);
             boolean live = saved != null && token.equals(saved.token) && vapidKey.equals(saved.vapidKey);
             String endpoint = live ? saved.endpoint : registerWithRelay(token, vapidKey);
-            PushStore.saveEndpoint(getContext(), origin, endpoint, token, vapidKey);
+            if (account) PushStore.saveAccountEndpoint(getContext(), endpoint, token, vapidKey);
+            else PushStore.saveEndpoint(getContext(), origin, endpoint, token, vapidKey);
             JSObject result = new JSObject();
             result.put("subscription", subscription(endpoint, PushStore.keys(getContext())));
             call.resolve(result);

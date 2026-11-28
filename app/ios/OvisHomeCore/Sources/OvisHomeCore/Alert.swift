@@ -32,6 +32,20 @@ public enum Alert {
         try? JSONDecoder().decode(Payload.self, from: plain)
     }
 
+    /// Whether `plain` is the ring of the account's doorbell (docs/account.md, "Push (the doorbell)"): the account
+    /// service's one generic line, tagged `ovis-account`, naming no pane. Its tap is the shell's to answer
+    /// (src/lib/account/doorbell.ts), which opens the PC where a join waits.
+    public static func accountRing(_ plain: Data) -> Bool {
+        struct Ring: Decodable {
+            let tag: String?
+            let pane: String?
+
+            enum CodingKeys: String, CodingKey { case tag, pane = "pane_id" }
+        }
+        guard let ring = try? JSONDecoder().decode(Ring.self, from: plain) else { return false }
+        return ring.tag == "ovis-account" && ring.pane == nil
+    }
+
     /// Where an alert leads: the saved PC `pc`, the address of its pane's chat there (`address`), and the
     /// "select-pane" message its page takes in place of loading that address (`selection`, JSON, as public/sw.js posts
     /// it to an open window).

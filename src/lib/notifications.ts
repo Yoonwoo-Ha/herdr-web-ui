@@ -54,8 +54,20 @@ export async function refreshNotificationState(): Promise<NotificationState> {
   return hasNativePlugin(PUSH_PLUGIN) ? askApp("checkPermissions") : notificationState();
 }
 
+const grantedListeners = new Set<() => void>();
+
+/** `listener` runs whenever the phone app's notifications were just allowed (alerts turned on): the account's doorbell follows (account/doorbell.ts). */
+export function onNotificationsGranted(listener: () => void): () => void {
+  grantedListeners.add(listener);
+  return () => { grantedListeners.delete(listener); };
+}
+
 export async function requestNotificationPermission(): Promise<NotificationState> {
-  if (hasNativePlugin(PUSH_PLUGIN)) return askApp("requestPermissions");
+  if (hasNativePlugin(PUSH_PLUGIN)) {
+    const answer = await askApp("requestPermissions");
+    if (answer === "granted") for (const listener of grantedListeners) listener();
+    return answer;
+  }
   if (typeof globalThis.Notification === "undefined") return "unsupported";
   const permission = await globalThis.Notification.requestPermission();
   return permission === "granted" ? "granted" : permission === "denied" ? "denied" : "default";

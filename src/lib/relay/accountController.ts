@@ -33,6 +33,8 @@ import { readSeenPcs } from "../account/seenPcs.ts";
 import { deleteAccount as deleteAccountOf, holdingSessionStore, installSignInAgain } from "../account/deleteAccount.ts";
 import type { LeaveOutcome } from "../account/hostedSignIn.ts";
 import { leaveAccount } from "../account/leave.ts";
+import { watchAccountDoorbell } from "../account/doorbell.ts";
+import { serverIdOfPath, serverScopePath } from "../shellMode.ts";
 import { nativeSignIn, nativeSignInAvailable, SignInNotWanted } from "../account/native.ts";
 import { deviceOs, thisDeviceLabel } from "../phone.ts";
 import { currentLocale, t } from "../i18n.ts";
@@ -175,6 +177,14 @@ export function createAccountController(mount: RelayShellMount, view: {
       migration: { scale: pageScale, removed: (id) => ownRemovals(accountStore, id) },
     });
   const followed = lists === null ? null : followAccountList(lists);
+  // the account's doorbell on this phone, from the shell's own pages (account/doorbell.ts); a tapped ring opens its PC
+  // here, and from the moment one is being answered the page opens nothing by itself (`ringing`, shell.tsx's launch)
+  let ringing = false;
+  let stopDoorbell: (() => void) | undefined;
+  if (accountService !== null) {
+    const navigate = mount.navigate ?? ((path: string) => window.location.assign(path));
+    stopDoorbell = watchAccountDoorbell({ service: account, devices: () => store.list(), here: () => serverIdOfPath(window.location.pathname), open: (serverId) => navigate(serverScopePath(serverId)), ringing: () => { ringing = true; } });
+  }
   // which build of the phone app this page runs in: only the QA twin may turn the waits of a move down
   if (lists !== null && mount.accountList === undefined) void readAppId({ has: hasNativeMethod, call: (plugin, method) => callNative(plugin, method) });
   // the page's own list is the one a card that lets a device in signs with (account/pageList.ts)
@@ -648,6 +658,7 @@ export function createAccountController(mount: RelayShellMount, view: {
     unfollow?.();
     untidy?.();
     unwatch?.();
+    stopDoorbell?.();
     // the list's own clock too: its timer, and its listener for the page coming back
     followed?.stop();
   };
@@ -1654,7 +1665,7 @@ export function createAccountController(mount: RelayShellMount, view: {
   };
   return { dispose, get state() { return accountView; }, /** this page's copy of its account's list, or null */ get list() { return lists; }, get directory() { return directory; }, get listKey() { return listKey(); }, /** the account, list and key in it that listKey is this device's for: read with it */ get listScope() { return listKey() === null || lists === null ? null : scopeOf(lists.view()); }, listHolds, listSays, listTimeOver, readList, sessionOpened, takePlace, get knowsList() { return knowsList(); },
     get openKey() { return accountView?.kind === "signed-in" && listedFor?.epoch === generation ? listedFor.openKey : null; },
-    get signedInAs() { return accountView?.kind === "signed-in" ? shownFor : undefined; }, enabled: accountService !== null, providers, offered: offeredNow, listed: listedNow, load, refresh, refreshNow, reread, stored, storedAccount, signIn, signInAgain, signOut, leave, deleteAccount, signOutEverywhere, freshSignIn, prepare, enroll, cancelEnrollment, armRefresh,
+     get signedInAs() { return accountView?.kind === "signed-in" ? shownFor : undefined; }, /** a tapped ring of the account is answered on this page (account/doorbell.ts) */ get ringing() { return ringing; }, enabled: accountService !== null, providers, offered: offeredNow, listed: listedNow, load, refresh, refreshNow, reread, stored, storedAccount, signIn, signInAgain, signOut, leave, deleteAccount, signOutEverywhere, freshSignIn, prepare, enroll, cancelEnrollment, armRefresh,
     methods: methods.methods, addMethod: (provider: AccountProvider, shown: AccountSession, pc?: string) => methods.addMethod(provider, shown, pc === undefined ? undefined : { pc }), removeMethod: methods.removeMethod, notMe: methods.notMe, signInAgainForMethod: methods.signInAgain,
     get methodsChange() { return methods.last; } };
 }

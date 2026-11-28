@@ -699,10 +699,27 @@ one more browser's and is unchanged.
   scanner) a tap only brings the app forward, leaving the sheet as it was. An alert whose endpoint
   the app kept under the hosted origin before the shell moved inside the app (`PCStore.settleShell`)
   is not the current pairing's, and its tap just opens the app.
+- The account's doorbell ([account.md](account.md), "Push (the doorbell)"): signed in to an Ovis account, with
+  notifications already allowed, the shell's pages subscribe the phone for the account service's key
+  (`subscribeAccount({ applicationServerKey })`, which never asks for the permission and answers `permission`
+  without it) and put the endpoint with the sign-in (`src/lib/account/doorbell.ts`); a sign-out removes it at the
+  service, then the app forgets it (`unsubscribeAccount()`). Its endpoint is kept apart from every PC's
+  (`ovis.push.account` on iOS, `account_endpoint` in the push preferences on Android), so no PC's alert names it.
+  The ring is the service's one line with no pane (tag `ovis-account`, `Alert.accountRing` on iOS, the decrypted tag
+  on Android). Its tap marks a ring in memory: a page of the shell on screen is told at once (the window event
+  `ovis-account-ring`); any other screen (a PC at its own address, the app's own page), and a tap that launched the
+  app, gives way to the shell's first screen, the current PC kept to go back to. The shell's page looks at the ring
+  (`takeRing({ keep: true })`), opens nothing by itself while it answers it (the launch's open of the last PC
+  included), and takes it (`takeRing()`) once the answer is decided, so a page that goes first leaves it to the next.
+  It opens the PC where a join waits (account.md). A tap while a sheet is over the page changes nothing and keeps no
+  ring. A page with the bridge that calls these gains nothing: an endpoint pinned
+  to a key it names, for the phone's one key pair, which `subscribe` gives too. An app without `subscribeAccount`
+  is left alone.
 - The plugin is `app/ios/App/App/OvisPushPlugin.swift` on iOS and
   [`app/android/ovis-push`](../app/android/ovis-push/README.md) on Android, with the same calls:
   `checkPermissions()` and `requestPermissions()` (`{ notifications }`, Capacitor's permission
-  states), `subscribe({ applicationServerKey })`, `getSubscription()` and `unsubscribe()`.
+  states), `subscribe({ applicationServerKey })`, `getSubscription()` and `unsubscribe()`, and for the doorbell
+  `subscribeAccount({ applicationServerKey })`, `unsubscribeAccount()` and `takeRing()`.
   `subscribe` gets the device token (APNs, or FCM on Android) and registers it with the relay
   once for each PC, with that PC's key, keeping the endpoint with the token and key it was made
   for: a new token or key makes a new one. When the PC answers that the endpoint is retired (the

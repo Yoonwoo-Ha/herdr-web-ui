@@ -412,6 +412,9 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     void failed(new MuxProtocolError("auth_failed", "This device's copy of the account's list holds it no more"), attempt);
   };
   const account = createAccountController(mount, { active: frontUp, changed: accountChanged, listMoved, outdated: () => new Set([...observedVersions()].filter(([, value]) => value.outdated).map(([id]) => id)) });
+  // a launch goes nowhere by itself once the tab moved, or once a tapped ring of the account is answered here: that
+  // answer opens the PC where a join waits (account/doorbell.ts), or leaves the front page up
+  const launchStays = (): boolean => navigatedSinceEntry() || account.ringing;
   accountRead = !account.enabled;
   // the PC page this shell opens acts on the account through these: Settings → Devices and PCs → Manage account
   keepShellAccount(account.enabled ? {
@@ -518,13 +521,13 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     // not answer, the first other saved PC that does. None answering: the front page says no PC is online
     // nothing moved since the entry was read (a link, Back, a sheet's route): the page stays where it was taken
     // one launch a page: a sign-in that lands after a launch found no PC answering asks none of them again
-    const order = left || launched || navigatedSinceEntry() || entries !== 0 ? null : launchOrder(devices, launching, signedInNow, launchResumed);
+    const order = left || launched || launchStays() || entries !== 0 ? null : launchOrder(devices, launching, signedInNow, launchResumed);
     // a launch with no saved PC answering goes on to the account's PCs this device is not in yet, once they are read
     // and so does a sign-in that finished on this page after the launch, which read no account yet
     // and so does a load of the front page later in the tab with nothing saved here, once its sign-in and the account's PCs
     // are read, unless the person chose the front page (#16): a page still reading or signing in keeps drawing the front page
     const readSignedIn = accountRead && account.state?.kind === "signed-in" && account.state.pcs !== null;
-    if (order !== null || ((signedInNow || (launching && devices.length === 0 && !frontChosen() && readSignedIn)) && !accountTried && !left && !navigatedSinceEntry() && entries === 0)) accountLaunch = true;
+    if (order !== null || ((signedInNow || (launching && devices.length === 0 && !frontChosen() && readSignedIn)) && !accountTried && !left && !launchStays() && entries === 0)) accountLaunch = true;
     if (order !== null && order.length > 0) {
       launched = true;
       const loaded = entries, asking: RelayShellState = { kind: "connecting", name: order[0]?.name ?? null };
@@ -533,12 +536,12 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       // a Cancel or a link meanwhile owns the page
       if (entries !== loaded || shown !== asking) { accountLaunch = false; return; }
       // an address taken meanwhile (the dashboard's, Back) wins over the launch: the front page draws it
-      if (pc !== null && !navigatedSinceEntry()) leaveFor(pc);
+      if (pc !== null && !launchStays()) leaveFor(pc);
       noneOnline = pc === null;
     } else if (order !== null && launchResumed) noneOnline = true;
     if (left) return;
     launched = launched || order !== null;
-    if (accountLaunch && (navigatedSinceEntry() || entries !== 0)) accountLaunch = false;
+    if (accountLaunch && (launchStays() || entries !== 0)) accountLaunch = false;
     if (accountLaunch) {
       const view = account.state;
       // the stored sign-in is not read yet, or its directory: the launch waits on its card until they are (#16: a slow read
@@ -561,7 +564,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
         show(asking);
         const found = await reachable(opens);
         if (entries !== loaded || shown !== asking) return;
-        if (found !== null && !navigatedSinceEntry()) { leaveFor(found); return; }
+        if (found !== null && !launchStays()) { leaveFor(found); return; }
         if (found === null) noneOnline = true;
       }
       // a PC this launch's own check just found off is no join card's either, whatever the account's last read of it says
@@ -945,7 +948,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     // the PC a launch opened before its check could say it is off: the relay now says nobody answered (timeout: a PC that
     // answered and refused, or ran into an error, is on and keeps its card), and the launch lands where it
     // would have, on the front page, which goes on with the PCs it did not try; a PC opened by a person keeps its card
-    if (launchedHere && attempt.paired && attempt.fresh !== true && app === null && failure === "pc-offline" && error instanceof RelayPcOfflineError && refused === undefined && !navigatedSinceEntry() && entries === 0) {
+    if (launchedHere && attempt.paired && attempt.fresh !== true && app === null && failure === "pc-offline" && error instanceof RelayPcOfflineError && refused === undefined && !launchStays() && entries === 0) {
       // left: Back restoring this page from the browser's cache loads it again (the pageshow below)
       cancelAttempt(); left = true; keepLaunchTried([...launchTried(), attempt.offer.server_id]); keepLaunchAccount(); navigate("/"); return;
     }

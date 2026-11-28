@@ -118,6 +118,18 @@ interface Records {
    * account's move never carries into its list (R-F; listMigrate.ts ownRemovals). It outlives a sign-out, as `leaving` does.
    */
   own_blocks: Readonly<Record<string, readonly string[]>>;
+  /** what this phone put as the doorbell of its sign-in (account/doorbell.ts), which its sign-out takes away (service.ts) */
+  doorbell: Doorbell;
+}
+
+/** A sign-in's doorbell subscription as this device put it (PUT /v1/push), recorded before the PUT goes. */
+export interface Doorbell {
+  readonly sign_in_id: string;
+  readonly endpoint: string;
+  readonly p256dh: string;
+  readonly auth: string;
+  /** the service answered the PUT: unconfirmed, it may have landed (a sign-out removes it) and the next sync puts it again */
+  readonly confirmed: boolean;
 }
 
 export interface SignInKey {

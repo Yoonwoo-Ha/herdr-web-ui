@@ -142,4 +142,13 @@ final class AlertTests: XCTestCase {
         XCTAssertNil(Alert.payload(Data(#"{"pane_id":7}"#.utf8)))
         XCTAssertNil(Alert.payload(Data("not json".utf8)))
     }
+
+    func testTheAccountsRingIsToldFromAPcsAlert() {
+        XCTAssertTrue(Alert.accountRing(Data(#"{"pane_id":null,"title":"Ovis","body":"Your Ovis account has news","tag":"ovis-account"}"#.utf8)))
+        XCTAssertTrue(Alert.accountRing(Data(#"{"tag":"ovis-account"}"#.utf8)))
+        // a PC's alert for a pane, whatever its tag, and the confirmation push, open what they always did
+        XCTAssertFalse(Alert.accountRing(Data(#"{"pane_id":"w1:p1","tag":"ovis-account"}"#.utf8)))
+        XCTAssertFalse(Alert.accountRing(Data(#"{"pane_id":null,"tag":"x"}"#.utf8)))
+        XCTAssertFalse(Alert.accountRing(Data("not json".utf8)))
+    }
 }
