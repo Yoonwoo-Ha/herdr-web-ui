@@ -58,6 +58,45 @@ describe("the finger's speed at the lift", () => {
     expect(tracker.release(last + FLING_STOPPED_MS)).not.toBe(0);
   });
 
+  test("follows a finger that turned back before the lift, not the way it went before the turn", () => {
+    const tracker = createVelocityTracker();
+    let t = 0;
+    let position = 0;
+    tracker.add(t, position);
+    for (let n = 0; n < 6; n++) tracker.add(t += 10, position += 20);
+    for (let n = 0; n < 3; n++) tracker.add(t += 8, position -= 10);
+    expect(tracker.release(t)).toBeCloseTo(-30 / 24, 5);
+  });
+
+  test("keeps the stroke's way through a slip back smaller than the touch slop as the finger lifts", () => {
+    const tracker = createVelocityTracker();
+    let t = 0;
+    let position = 0;
+    tracker.add(t, position);
+    for (let n = 0; n < 10; n++) tracker.add(t += 10, position += 20);
+    tracker.add(t += 8, position -= 3);
+    expect(tracker.release(t)).toBeGreaterThan(1);
+  });
+
+  test("follows a turn back whose move shares the turn's timestamp", () => {
+    const tracker = createVelocityTracker();
+    tracker.add(0, 0);
+    tracker.add(10, 20);
+    tracker.add(10, 10);
+    expect(tracker.release(10)).toBeLessThan(0);
+  });
+
+  test("follows a finger that turned back through a move that went nowhere", () => {
+    const tracker = createVelocityTracker();
+    let t = 0;
+    let position = 0;
+    tracker.add(t, position);
+    for (let n = 0; n < 6; n++) tracker.add(t += 10, position += 20);
+    tracker.add(t += 8, position);
+    for (let n = 0; n < 3; n++) tracker.add(t += 8, position -= 10);
+    expect(tracker.release(t)).toBeCloseTo(-30 / 24, 5);
+  });
+
   test("is none for a slow drag, which ends where the finger does", () => {
     const { tracker, last } = swipe(FLING_MIN_VELOCITY * 0.9, 300);
     expect(tracker.release(last)).toBe(0);
