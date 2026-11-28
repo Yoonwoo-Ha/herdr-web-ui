@@ -202,7 +202,8 @@ try {
           assert.equal(await terminal.getAttribute("role"), null, "chat exposes no empty terminal landmark");
           assert.equal(await terminal.getAttribute("aria-label"), null);
           await openSettings(page);
-          for (const name of PAGES) {
+          // a touch phone lists no Shortcuts page
+          for (const name of PAGES.filter((name) => name !== "Shortcuts")) {
             await openSettingsPage(page, label(name), label("Back to settings"));
             await page.waitForFunction((loading) => ![...document.querySelectorAll(".settings-body [role='status']")].some((node) => loading.includes(node.textContent?.trim() ?? "")),
               [label("Loading…")]);

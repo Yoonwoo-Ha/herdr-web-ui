@@ -43,7 +43,6 @@ export const SETTINGS_LAYOUT_JA: Record<string, string> = {
 
   "By state applies to this device; the other orders to every browser.": "状態別はこのデバイスだけに、ほかの並び順はすべてのブラウザーに適用されます。",
   "Auto: the chat on a touch screen, the terminal elsewhere.": "自動: タッチ画面ではチャット、それ以外ではターミナルで開きます。",
-  "Beside the pane needs a wide window; on this screen a file opens in a popup.": "ペインの横に開くには広いウィンドウが必要です。この画面ではファイルはポップアップで開きます。",
   "Auto: on a desktop's chat only, where dictation can work.": "自動: 音声入力が使えるデスクトップのチャットでのみ表示します。",
   "Separate: leaving Ovis keeps the pane attached; herdr's selection stays independent.": "別々: Ovis から離れてもペインの接続を保ち、herdr の選択は別々に扱います。",
   "Use alongside: leaving Ovis releases an unused pane to herdr after a short delay; herdr's selection stays independent.": "併用: Ovis から離れると、使っていないペインを少し後に herdr へ返し、herdr の選択は別々に扱います。",

@@ -429,7 +429,8 @@ const SURFACES: Surface[] = [
     id: "new-workspace", pane: panes.api, query: "&new=workspace&demo_devices=empty",
     run: async (page) => { await page.locator(".agent-picker-trigger").waitFor(); await settle(page); },
   },
-  ...SETTINGS_PAGES.map((id): Surface => ({ id: `settings-${id}`, pane: panes.api, query: `&settings=${id}`, run: settingsPage })),
+  // a phone lists no Shortcuts page
+  ...SETTINGS_PAGES.map((id): Surface => ({ id: `settings-${id}`, ...(id === "shortcuts" ? { only: "desktop" as const } : {}), pane: panes.api, query: `&settings=${id}`, run: settingsPage })),
   {
     id: "sidebar", only: "desktop", pane: panes.api,
     run: async (page) => { await page.locator(".sidebar-shell").first().waitFor({ state: "visible" }); await settle(page); },

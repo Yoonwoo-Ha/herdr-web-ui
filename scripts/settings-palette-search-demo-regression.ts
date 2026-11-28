@@ -62,7 +62,7 @@ const MATRIX: readonly (readonly ["en" | "ko" | "ja" | "zh", string, string, str
   ["zh", "显示在输入框上方", "chat", "quick-replies"],
 ];
 
-interface SearchResult { width: number; language: string; query: string; expected: { page: string; section: string }; first: string | null; page: string | null; focusedSection: string | null; sectionVisible: boolean | null; overflow: string[]; focusReturned: boolean; pass: boolean }
+interface SearchResult { width: number; language: string; query: string; expected: { page: string | null; section: string }; first: string | null; page: string | null; focusedSection: string | null; sectionVisible: boolean | null; overflow: string[]; focusReturned: boolean; pass: boolean }
 
 const focusName = (page: Page): Promise<string> => page.evaluate(() => {
   const node = document.activeElement as HTMLElement | null;
@@ -111,8 +111,10 @@ async function settingsSearch(browser: import("playwright-core").Browser, url: s
           await page.locator(".settings-dialog").waitFor({ state: "detached" });
           await page.waitForFunction(() => (history.state as Record<string, unknown> | null)?.["ovis:settings"] === undefined);
         };
-        for (const [rowLanguage, query, expectedPage, expectedSection] of MATRIX) {
+        for (const [rowLanguage, query, matrixPage, expectedSection] of MATRIX) {
           if (rowLanguage !== language) continue;
+          // a phone lists no Shortcuts page, so the palette offers none
+          const expectedPage = width === 390 && matrixPage === "shortcuts" ? null : matrixPage;
           const before = await focusName(page);
           await openPalette(page, query);
           const first = page.locator(".palette-section[data-section='settings-pages'] [role='option']").first();

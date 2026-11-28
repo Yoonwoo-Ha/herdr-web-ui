@@ -136,7 +136,9 @@ const rowsOf = (control: Locator): Promise<number> => control.evaluate((track) =
 async function everyPage(page: Page, language: Language, where: string): Promise<number> {
   const label = (name: string): string => WORDS[language][name] ?? name;
   let seen = 0;
-  for (const name of PAGES) {
+  // a touch phone lists no Shortcuts page
+  const phone = await page.evaluate(() => matchMedia("(pointer: coarse) and (max-width: 500px), (pointer: coarse) and (max-height: 500px)").matches);
+  for (const name of PAGES.filter((name) => !phone || name !== "Shortcuts")) {
     await openSettingsPage(page, label(name), label("Back to settings"));
     await page.waitForFunction((loading) => ![...document.querySelectorAll(".settings-body [role='status']")].some((node) => loading.includes(node.textContent?.trim() ?? "")), [label("Loading…")]);
     if (name === "Agents") await page.locator(".settings-body:not([hidden]) .agents-item").first().waitFor();

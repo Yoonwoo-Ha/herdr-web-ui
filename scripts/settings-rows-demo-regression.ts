@@ -299,7 +299,7 @@ async function foldedGroups(browser: import("playwright-core").Browser, url: str
   for (const width of [1440, 390] as const) {
     const context = await appContext(browser, width === 390 ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true, locale: "en" } : { viewport: { width, height: 900 }, locale: "en" });
     try {
-      await context.addInitScript((settings) => localStorage.setItem("ovis:settings", settings), JSON.stringify({ ...SETTINGS, sidebarPeek: true }));
+      await context.addInitScript((settings) => localStorage.setItem("ovis:settings", settings), JSON.stringify({ ...SETTINGS, sidebarPeek: true, sidebarBackgroundWorkspaces: true }));
       const page = await context.newPage();
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
@@ -311,15 +311,20 @@ async function foldedGroups(browser: import("playwright-core").Browser, url: str
       const panel = dialog.getByRole("tabpanel", { name: "Appearance", exact: true });
       const more = panel.locator("details.settings-fold[data-fold='more']");
       assert.equal(await more.evaluate((fold) => (fold as HTMLDetailsElement).open), false, `${width}px: More settings starts folded`);
-      assert.equal(await panel.getByRole("switch", { name: "Show the sidebar on hover", exact: true }).isVisible(), false, `${width}px: its rows are out of the first view`);
-      assert.equal(await more.locator(".settings-fold-changed").textContent(), "1 changed", `${width}px: the line counts what this device changed inside`);
+      assert.equal(await panel.getByRole("switch", { name: "Background workspaces apart", exact: true }).isVisible(), false, `${width}px: its rows are out of the first view`);
+      // the hover peek a phone has no pointer for is neither listed nor counted there
+      assert.equal(await more.locator(".settings-fold-changed").textContent(), width === 390 ? "1 changed" : "2 changed", `${width}px: the line counts what this device changed inside`);
       await more.locator("> summary").click();
-      await panel.getByRole("switch", { name: "Show the sidebar on hover", exact: true }).waitFor();
+      await panel.getByRole("switch", { name: "Background workspaces apart", exact: true }).waitFor();
+      assert.equal(await panel.getByRole("switch", { name: "Show the sidebar on hover", exact: true }).count(), width === 390 ? 0 : 1, `${width}px: the hover peek is offered only with a pointer`);
+      // Memory waits behind its Experimental switch, and a phone has no keyboard for Shortcuts
+      assert.equal(await dialog.getByRole("tab", { name: "Memory", exact: true }).count(), 0, `${width}px: no Memory page`);
+      assert.equal(await dialog.getByRole("tab", { name: "Shortcuts", exact: true }).count(), width === 390 ? 0 : 1, `${width}px: Shortcuts only beside a keyboard`);
 
       await closeSettings(page);
       await openSettings(page);
-      await dialog.getByRole("searchbox", { name: "Search settings", exact: true }).fill("sidebar on hover");
-      await dialog.getByRole("region", { name: "Search results", exact: true }).getByRole("switch", { name: "Show the sidebar on hover", exact: true }).waitFor();
+      await dialog.getByRole("searchbox", { name: "Search settings", exact: true }).fill("background workspaces");
+      await dialog.getByRole("region", { name: "Search results", exact: true }).getByRole("switch", { name: "Background workspaces apart", exact: true }).waitFor();
       await dialog.getByRole("searchbox", { name: "Search settings", exact: true }).fill("sandbox");
       await dialog.getByRole("region", { name: "Search results", exact: true }).getByLabel("Sandbox and approvals", { exact: true }).waitFor();
       await dialog.getByRole("searchbox", { name: "Search settings", exact: true }).fill("effort");

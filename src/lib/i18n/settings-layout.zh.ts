@@ -43,7 +43,6 @@ export const SETTINGS_LAYOUT_ZH: Record<string, string> = {
 
   "By state applies to this device; the other orders to every browser.": "按状态仅对此设备生效，其他排序对所有浏览器生效。",
   "Auto: the chat on a touch screen, the terminal elsewhere.": "自动：触摸屏上打开聊天，其他设备上打开终端。",
-  "Beside the pane needs a wide window; on this screen a file opens in a popup.": "在窗格旁打开需要较宽的窗口；在此屏幕上文件会以弹窗打开。",
   "Auto: on a desktop's chat only, where dictation can work.": "自动：仅在可以听写的桌面聊天中显示。",
   "Separate: leaving Ovis keeps the pane attached; herdr's selection stays independent.": "分开：离开 Ovis 后仍保持窗格连接，herdr 的选择独立进行。",
   "Use alongside: leaving Ovis releases an unused pane to herdr after a short delay; herdr's selection stays independent.": "一起使用：离开 Ovis 后，未使用的窗格会在短暂延迟后交还给 herdr，herdr 的选择独立进行。",

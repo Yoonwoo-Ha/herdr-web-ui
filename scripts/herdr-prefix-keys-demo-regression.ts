@@ -123,8 +123,9 @@ await withDemoBrowser({ tempPrefix: "herdr-prefix-keys-demo-" }, async ({ newCon
 
   if (screenshotDir) {
     for (const theme of ["light", "dark"] as const) {
+      // a phone lists no Shortcuts page: the 390 shot is a narrow desktop window's
       for (const width of [1280, 390]) {
-        const shot = await newContext({ viewport: { width, height: width === 390 ? 844 : 800 }, deviceScaleFactor: width === 390 ? 3 : 1, isMobile: width === 390, hasTouch: width === 390 });
+        const shot = await newContext({ viewport: { width, height: width === 390 ? 844 : 800 } });
         try {
           await shot.addInitScript((theme) => {
             localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", alertsOn: false, theme, herdrPrefixKeys: true }));

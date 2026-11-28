@@ -43,7 +43,6 @@ export const SETTINGS_LAYOUT_KO: Record<string, string> = {
 
   "By state applies to this device; the other orders to every browser.": "상태별만 기기별, 나머지는 공유",
   "Auto: the chat on a touch screen, the terminal elsewhere.": "자동: 터치는 채팅, 나머지는 터미널",
-  "Beside the pane needs a wide window; on this screen a file opens in a popup.": "좁은 화면에서는 팝업으로 엽니다.",
   "Auto: on a desktop's chat only, where dictation can work.": "자동: 받아쓰기가 되는 데스크톱 채팅에서만 표시합니다.",
   "Separate: leaving Ovis keeps the pane attached; herdr's selection stays independent.": "따로: 떠나도 연결 유지, herdr 선택은 별개",
   "Use alongside: leaving Ovis releases an unused pane to herdr after a short delay; herdr's selection stays independent.": "같이 쓰기: Ovis를 벗어나면 쓰지 않는 패널을 잠시 뒤 herdr에 돌려주고, herdr의 선택은 따로 둡니다.",
