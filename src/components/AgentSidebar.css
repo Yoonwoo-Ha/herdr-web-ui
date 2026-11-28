@@ -39,17 +39,6 @@
   text-align: center;
 }
 
-.agent-section-waiting {
-  min-width: 0;
-  margin-inline-start: var(--space-2);
-  overflow: hidden;
-  color: var(--status-blocked);
-  font-size: var(--fs-meta);
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .agent-list {
   margin: 0;
   padding: 0;

@@ -704,7 +704,6 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     togglePin(state.key);
   };
   const oneLine = settings.sidebarRows === "one";
-  const waiting = allRows.filter((row) => rowStatus(row) === "blocked").length;
   return <section ref={sectionRef} onPointerEnter={() => setPointerIn(true)} onPointerLeave={() => setPointerIn(false)} onTouchEnd={holdAfterTouch} onTouchCancel={holdAfterTouch} onFocus={(event) => { setFocusIn(true); heldFocus.current = event.target; }} onBlur={(event) => { forgetFocus(event.target); if (!(typeof Node === "function" && event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setFocusIn(false); }} className={`agents-sidebar${folded ? " is-collapsed" : ""}${rows.length === 0 ? " is-empty" : ""}${oneLine ? " is-one-line is-compact" : ""}`} aria-label={t("Agents")}>
     <button type="button" className="agent-section-toggle sidebar-section-label" aria-expanded={!folded} aria-controls={listId} onClick={() => {
       if (filter.active) { setFilterFold(!folded); return; }
@@ -713,7 +712,6 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     }}>
       {folded ? <ChevronRight className="agent-section-caret" aria-hidden="true" /> : <ChevronDown className="agent-section-caret" aria-hidden="true" />}
       <span>{t("Agents")}</span>
-      {folded && waiting > 0 && <span className="agent-section-waiting">{t("{count} need you", { count: waiting })}</span>}
       {allRows.length > 0 && !compact && <span className="agent-section-count">{allRows.length}</span>}
     </button>
     <div ref={listRef} className="agent-list-contents" id={listId} hidden={folded}>

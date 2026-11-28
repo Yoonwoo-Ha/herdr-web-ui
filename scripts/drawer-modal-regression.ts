@@ -108,6 +108,9 @@ try {
     "the header over the open drawer names the PC, with no agent mark or pane name");
   assert.deepEqual(await drawer.locator(".sidebar-footer-row > button").evaluateAll((nodes) => nodes.map((node) => [node.className.split(" ").at(-1), node.getAttribute("aria-label")?.split(" \u00b7 ")[0] ?? null])),
     [["sidebar-footer-settings", "Settings"], ["sidebar-footer-inbox", "Inbox"]], "the drawer's foot holds the gear and Inbox beside it");
+  assert.equal(await drawer.locator(".sidebar-footer-inbox .header-more-dot.is-waiting").count(), 1, "the drawer's Inbox counts the agent that waits");
+  assert.deepEqual([await page.locator(".app-header .header-more-dot.is-waiting").count(), await page.locator(".app-header .header-more-button").getAttribute("aria-label")], [0, "More"],
+    "over the open drawer More neither shows nor says the count the drawer's Inbox shows");
   const namedClose = drawer.getByRole("button", { name: "Close workspace list", exact: true });
   assert.equal(await namedClose.count(), 1, "the drawer holds a named close for a screen reader");
   assert.deepEqual(await drawer.locator(".sidebar-footer > *").evaluateAll((nodes) => nodes.filter((node) => node.getClientRects().length > 0).map((node) => node.className)),

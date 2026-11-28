@@ -730,7 +730,7 @@ try {
           const items = await page.locator(".row-sheet .row-sheet-item").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-item")));
           assert.deepEqual(items.slice(0, 2), ["exit-inbox", "palette"], `a thread's More begins with the way out and the palette: ${items.join()}`);
           const header = await page.locator(".row-sheet .header-more-crumb").evaluate((node) => ({ content: node.scrollHeight, box: node.clientHeight, lines: node.childElementCount }));
-          assert.ok(header.lines >= 3 && header.content <= header.box, `More's header holds its ${header.lines} lines without scrolling: ${header.content}px in ${header.box}px`);
+          assert.ok(header.lines >= 1 && header.content <= header.box, `More's header holds its ${header.lines} lines without scrolling: ${header.content}px in ${header.box}px`);
           const roles = await page.locator(".row-sheet .header-more-crumb").evaluate((crumb) => { const path = crumb.querySelector(".header-more-path"); return { crumb: getComputedStyle(crumb).overflowY, path: path ? getComputedStyle(path).overflowY : null }; });
           assert.ok(roles.crumb === "visible" && (roles.path === null || roles.path === "auto"), `a thread's More header is no scroller, only its path is: ${JSON.stringify(roles)}`);
           assert.equal(items[2], "next-waiting", `then the next agent that waits: ${items.join()}`);

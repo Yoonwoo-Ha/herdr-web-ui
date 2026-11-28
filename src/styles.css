@@ -2694,21 +2694,6 @@ button {
   }
 }
 
-.conn-route {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: var(--chip-h);
-  white-space: nowrap;
-  color: var(--text-dim);
-}
-
-.conn-route svg {
-  flex: 0 0 auto;
-  width: 14px;
-  height: 14px;
-}
-
 .context-position {
   flex: 0 0 auto;
   font-size: var(--fs-xs);
@@ -2910,25 +2895,12 @@ button {
   overflow-wrap: anywhere;
 }
 
-/* a phone's More leads with the pane's whole title and its agent (App.tsx, G-069): the header cuts the
-   title short and a touch has no tooltip, so the title leads the place and path lines here */
-.header-more-title {
-  color: var(--text);
-  font-weight: var(--fw-medium);
-}
-
 .header-more-path {
   color: var(--text);
   font-family: var(--font-mono);
   white-space: pre-wrap;
   -webkit-user-select: text;
   user-select: text;
-}
-
-.header-more-session {
-  display: flex;
-  flex-direction: column;
-  margin-top: var(--space-1);
 }
 
 /* A phone keeps the --bg-panel bar and its rule: the installed app's theme-color matches it. */

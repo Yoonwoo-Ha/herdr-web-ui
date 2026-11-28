@@ -1139,11 +1139,11 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
 - From `769px` with a fine pointer (a touch screen keeps the room for its key bar) the pane column ends in a 28px status bar (`.status-bar`, after the Herdr app's
   workspace status line) on `--bg-panel` under a `--divider` rule: the PC › workspace (› folder)
   and the branch at its start, the session's worked time; at its end View only on a watching
-  device, a tinted "N waiting for you" button that opens the next session waiting, and the
-  connection (Connected, or the word while it is not live). The header draws no session counts
-  and no connection route; More's first item still jumps to the next waiting session, with a
-  waiting dot on its button on a phone. More's header keeps the session's lines and the route, and
-  the place and path where no status bar shows them.
+  device, a tinted "N waiting for you" button that opens the next session waiting (not drawn while
+  the sidebar's foot shows its Inbox count), and the connection (Connected, or the word while it
+  is not live). The header draws no session counts and no connection route; More's first item
+  still jumps to the next waiting session, with a waiting dot on its button on a phone. More's
+  header keeps only the path where no status bar shows it, and an omo goal's line.
   `--divider` (each theme's `--border-strong`) draws the lines between the shell's regions: the
   sidebar's seam, the status bar's rule, the tabs' rules; `--border` stays for lines inside a
   region.
@@ -2717,7 +2717,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   it, and a touch screen no shortcut), **Alerts**, **Settings**. In a phone's thread also,
   between the first two and the last two, the next waiting agent, Find, **Browse files**,
   **Copy link** and what the pane's menu adds for what it shows (Search conversation, the
-  mirror's width, unsent text), under More's header of the pane's title, place and path, whose fixed lines never scroll there:
+  mirror's width, unsent text), under More's header of the pane's path (and an omo goal), whose fixed lines never scroll there:
   only a path longer than six lines scrolls, in its own lines (`.header-more-crumb.is-inbox`; the
   classic app's header scrolls as a whole). On a
   wide window the column has no More: Back to Ovis, Alerts and Settings are buttons of the rail,
@@ -3588,16 +3588,16 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   own durations, each one's "Worked for"; **Worked at least …** until the chat has loaded back to the
   beginning), the transcript file's size (`transcript_bytes` on the newest conversation page), and
   a Target glyph with the omo goal's status. It is its own item after the crumb, so it wraps out of
-  sight before the crumb does, and it gives the line to the connection's word. Its tooltip, and the
-  More menu's header under the path at every width, say it in full: the totals (an unknown one says
-  so) and `Goal: objective · status · time`. The Codex desktop app shows a thread's active goal by
+  sight before the crumb does, and it gives the line to the connection's word. Its tooltip says it in
+  full: the totals (an unknown one says so) and `Goal: objective · status · time`; the More menu's
+  header repeats only the goal line, under the path. The Codex desktop app shows a thread's active goal by
   its title the same way; Ovis puts it on the crumb line because the header is one line. A Codex
   goal (kept in Codex's own state store, not the rollout) is not read.
 - The More menu (`.header-more-button`, the `RowMenu` popover, a bottom sheet at `<=640px`) opens
-  with the location on two lines, "PC › workspace" then the full path in mono. Where no status bar
-  shows, the pane's whole title and its agent lead those lines (`.header-more-title`, `--text`
-  `--fw-medium`, "Claude Code · Guard the export button"): the header cuts a long title short and a
-  touch has no tooltip, so More is where a phone reads it in full. Its first item,
+  with one line, the full path in mono, where no status bar shows (the status bar's tooltip has it),
+  and an omo goal's line when the chat has one. It repeats no title, PC, workspace, session totals
+  or connection route: the header, the sidebar and the status bar already say them, and none is
+  something to act on. Its first item,
   at every width, is **Search panes and actions**, which opens the command palette (its shortcut
   as the item's hint where the pointer is fine); then **Find in terminal**, **Browse files** (at
   `<=768px` only: from `769px` Files is the header's own button), **Copy link** and **Alerts**,
@@ -3640,29 +3640,17 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   the PC and split half the header shows, by the half that reported it: a recovery on one PC or half
   is not said once another is shown, and a pane's first connection is not a reconnect. A stalled
   output, which retries nothing, gets no line: the chip says disconnected. The return sends nothing: a draft stays a draft.
-- In More's header, one quiet mark says how this device reaches Ovis (`.conn-route`,
-  `components/ConnectionRouteMark.tsx`, `lib/connectionRoute.ts`): a 14px glyph and one short
-  `--text-dim` word, **relay** (the hosted shell, or a request Portal vouched for, whatever signed it in; once the
-  app's relay channel moves to a direct carrier, which it does only on a PC whose Direct connection is on,
-  **direct** with the Wi-Fi glyph on the PC's private address, or
-  **Tailscale** "Directly over Tailscale, not through the relay" on its Tailscale one, never Wi-Fi for a phone on mobile data), **Tailscale** (a tailnet address, or a
-  request the server saw come through serve; a MagicDNS name alone says "Via Tailscale, or Funnel
-  from the internet", since the name serves both), **LAN** (a private address or a local-only name), **direct** (any other
-  address, a bare machine name and a request the server saw come through Funnel included) or
-  **local** (loopback: this PC, or a tunnel to another, which nothing can tell apart). The route,
-  not the connection's state, is its title and accessible text ("Via Tailscale"); the chip tells the
-  state. It is read from what the page owns and the server's own word on the request
-  (`observed_ingress`), never guessed. It is not a button and never wraps. The phone app's demo
-  shows none. It
-  follows Paseo's app, which says beside a host whether it is reached directly or through its relay.
 - The header draws no session counts: the sidebar and each tab's mark say every session's state, and
-  the status bar (from `769px` with a fine pointer) its waiting count. Its "N waiting for you" button
+  one place per screen says how many wait: the sidebar foot's Inbox badge while the sidebar (or a phone's drawer) shows,
+  else the status bar (from `769px` with a fine pointer) or More's dot. The folded Agents section
+  adds no "N need you" of its own. The status bar's "N waiting for you" button
   (`lib/headerSessions.ts` `nextWaitingTarget`) opens the next waiting session after the selected one in
   the roster's order, wrapping, never the selected one and never one a zoomed tab hides; with none
   to open it stays a button, `aria-disabled`, so a keyboard's focus is not dropped. It follows
   Slack's "next unread". More carries the same jump: **Open the next session waiting for you** is
-  its first item, and where no status bar shows the count its button wears a `--status-blocked` dot
-  (`.header-more-dot.is-waiting`, in place of the alerts-off dot) and says the count in its name.
+  its first item, and where neither the sidebar foot nor the status bar shows the count its button wears a `--status-blocked` dot
+  (`.header-more-dot.is-waiting`, in place of the alerts-off dot) and says the count in its name;
+  elsewhere its name is plain More.
   The dot says the count itself: with `data-count` its `::after` widens it into a `--status-blocked`
   pill from the dot's own corner, the numeral in `--fs-meta` `--fw-semibold` `--status-ink`, its
   line box `--lh-tight` so it scales with the type, so a phone reads how many wait without opening
