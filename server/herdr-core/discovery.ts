@@ -94,7 +94,7 @@ export async function findHc(options: FindHcOptions = {}): Promise<FoundHc | nul
   const versionEnv = options.versionEnv ?? env;
   const probing = () => probeEnv ??= harmless === null ? versionEnv : {
     ...versionEnv,
-    PATH: [...new Set(checkedDirs(dirsOn(env["PATH"])))].join(delimiter) || checkedDirs(SYSTEM_PATH).join(delimiter) || "/nonexistent",
+    PATH: [...new Set(checkedDirs(dirsOn(env["PATH"])))].join(delimiter) || checkedDirs(SYSTEM_PATH).join(delimiter) || NO_PATH,
   };
   // Windows' trust boundary: the profile as the OS gives it, never a HOME the environment sets
   const profile = options.home ?? (env["USERPROFILE"] || homedir());
@@ -106,13 +106,13 @@ export async function findHc(options: FindHcOptions = {}): Promise<FoundHc | nul
       if (seen.has(bin)) continue;
       seen.add(bin);
       if (!isFile(bin)) continue;
-      const refused = named ? null : harmless === null ? insideProfile(bin, profile) : trustRefusal(bin, harmless, false, acl);
-      if (refused !== null) {
-        options.onRefused?.(bin, refused);
+      const checked = named ? { bin, refused: null } : harmless === null ? insideProfile(bin, profile) : { bin, refused: trustRefusal(bin, harmless, false, acl) };
+      if (checked.refused !== null) {
+        options.onRefused?.(bin, checked.refused);
         continue;
       }
-      const version = await (options.version ?? hcVersion)(bin, probing(), timeoutMs);
-      if (version !== null) return { bin, version };
+      const version = await (options.version ?? hcVersion)(checked.bin, probing(), timeoutMs);
+      if (version !== null) return { bin: checked.bin, version };
     }
     return null;
   };
@@ -143,25 +143,32 @@ export async function findHc(options: FindHcOptions = {}): Promise<FoundHc | nul
 }
 
 /**
- * Windows: null when `bin` is inside the user's profile, which only they, SYSTEM and administrators
- * may write, both as written (what is stored and run later) and with links and junctions followed;
- * else why not. Elsewhere on a drive, a folder made at its top inherits Modify for every signed-in
- * account, so a junction there could be pointed elsewhere after the check.
+ * Windows: `bin` with its links and junctions followed, when it is inside the user's profile, which
+ * only they, SYSTEM and administrators may write, both as written and followed; else why not.
+ * Elsewhere on a drive, a folder made at its top inherits Modify for every signed-in account, so a
+ * junction there could be pointed elsewhere after the check: what is probed and run is the followed
+ * path, which no link on the way (one through such a folder and back included) can redirect.
  */
-function insideProfile(bin: string, home: string): string | null {
+function insideProfile(bin: string, home: string): { bin: string; refused: string | null } {
   const inside = (from: string, to: string) => {
     const rel = relative(from, to);
     return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
   };
   try {
-    return inside(resolve(home), resolve(bin)) && inside(realpathSync(home), realpathSync(bin)) ? null : `${bin} is outside your profile folder, where another account may have put it`;
+    const real = realpathSync(bin);
+    return inside(resolve(home), resolve(bin)) && inside(realpathSync(home), real) ? { bin: real, refused: null } : { bin, refused: `${bin} is outside your profile folder, where another account may have put it` };
   } catch (error) {
-    return `${bin} could not be checked (${(error as NodeJS.ErrnoException).code ?? String(error)})`;
+    return { bin, refused: `${bin} could not be checked (${(error as NodeJS.ErrnoException).code ?? String(error)})` };
   }
 }
 
 /** the PATH a probe gets when no PATH folder passes the check */
 const SYSTEM_PATH = ["/usr/bin", "/bin"];
+/**
+ * the PATH a probe gets when not even SYSTEM_PATH passes: a file, so no account can make a folder there
+ * (`/nonexistent`, the home Debian gives nobody, may be created and owned by it)
+ */
+const NO_PATH = "/dev/null";
 
 /** the most links followed to reach one candidate, as the kernel allows (Linux's MAXSYMLINKS) */
 const MAX_LINKS = 40;
@@ -187,7 +194,8 @@ export function trustRefusal(path: string, harmless: (gid: number, path: string)
   const writable = (stats: Stats, at: string): string | null => {
     if ((stats.mode & 0o002) !== 0) return `${at} is writable by everyone`;
     const group = (stats.mode & 0o020) !== 0;
-    if (group && !harmless(stats.gid, at)) {
+    // on Linux a path with an ACL shows its mask in the group bits: the owning group's own write is then the ACL's to say
+    if (group && !harmless(stats.gid, at) && !acl.masks(at)) {
       return `${at} is group-writable by gid ${stats.gid}, not trusted as your own private group (it has other members, or /etc/nsswitch.conf reads accounts from more than files and systemd, as sss does)`;
     }
     // on Linux a named ACL entry can write only through the group bits (they show its mask); a
@@ -304,18 +312,35 @@ export function privateGroup(user: string, gid: number, groups: string, passwd: 
 
 /** how long reading one ACL may take: one that does not answer counts as granting */
 const ACL_READ_TIMEOUT_MS = 2_000;
-/** how long a macOS ACL read stands: the walk from `/` asks the same folders on every look */
-const MAC_ACL_TTL_MS = 60_000;
-const macAcls = new Map<string, { at: number; grants: boolean }>();
+/**
+ * macOS ACL reads, each kept while the path's stamp stays: the walk from `/` asks the same folders on every look,
+ * and each read blocks the event loop
+ */
+const macAcls = new Map<string, { stamp: string; grants: boolean }>();
+
+/**
+ * what a cached ACL answer for `path` holds for: its inode, ctime, mode, owner and group (a changed ACL, chmod or
+ * chgrp changes the ctime, and the last three also show where the ctime ticks coarsely); null when it cannot be read
+ */
+function aclStamp(path: string): string | null {
+  try {
+    const stats = statSync(path);
+    return `${stats.ino}:${stats.ctimeMs}:${stats.mode}:${stats.uid}:${stats.gid}`;
+  } catch {
+    return null;
+  }
+}
 
 export interface AclReader {
   darwin: boolean;
   /** whether an ACL lets anybody else write `path` (a file or folder, never a link) */
   grantsWrite(path: string, uid: number, harmless: (gid: number, path: string) => boolean): boolean;
+  /** whether `path`'s group bits show a Linux ACL's mask rather than its owning group's own access */
+  masks(path: string): boolean;
 }
 
 /**
- * Reads ACLs, each path once. On Linux (only asked when the group bits allow write) from
+ * Reads ACLs, each path once until its stamp changes (aclStamp). On Linux (only asked when the group bits allow write) from
  * `getfacl`: a named user other than this one or root, or a named group or the owning group
  * `harmless` does not name, holding write that the mask lets through (linuxAclGrantsWrite). Without
  * getfacl, `ls -ld` says whether the path has an ACL at all: with none the group bits are the
@@ -324,7 +349,8 @@ export interface AclReader {
  */
 export function aclReader(options: { platform?: NodeJS.Platform; getfacl?: string | null } = {}): AclReader {
   const darwin = (options.platform ?? process.platform) === "darwin";
-  const cache = new Map<string, boolean>();
+  const cache = new Map<string, { stamp: string; grants: boolean }>();
+  const listings = new Map<string, { stamp: string; listing: string | null }>();
   let getfacl = options.getfacl;
   const read = (argv: string[]) => {
     try {
@@ -334,22 +360,36 @@ export function aclReader(options: { platform?: NodeJS.Platform; getfacl?: strin
       return null;
     }
   };
+  /** `getfacl -cpn` of `path`, read again once its stamp changes; null when it cannot be read, undefined without getfacl */
+  const facl = (path: string): string | null | undefined => {
+    if (getfacl === undefined) getfacl = Bun.which("getfacl", { PATH: SYSTEM_PATH.join(delimiter) });
+    if (getfacl === null) return undefined;
+    const stamp = aclStamp(path);
+    if (stamp === null) return null;
+    const kept = listings.get(path);
+    if (kept?.stamp === stamp) return kept.listing;
+    const listing = read([getfacl, "-cpn", "--", path]);
+    listings.set(path, { stamp, listing });
+    return listing;
+  };
   const grants = (path: string, uid: number, harmless: (gid: number, path: string) => boolean): boolean => {
     if (darwin) {
+      const stamp = aclStamp(path);
+      if (stamp === null) return true;
       const kept = macAcls.get(path);
-      if (kept !== undefined && Date.now() - kept.at < MAC_ACL_TTL_MS) return kept.grants;
+      if (kept?.stamp === stamp) return kept.grants;
       const listing = read(["/bin/ls", "-lde", "--", path]);
-      const answer = listing === null || macAclGrantsWrite(listing, userInfo().username);
-      macAcls.set(path, { at: Date.now(), grants: answer });
+      if (listing === null) return true;
+      const answer = macAclGrantsWrite(listing, userInfo().username);
+      macAcls.set(path, { stamp, grants: answer });
       return answer;
     }
-    if (getfacl === undefined) getfacl = Bun.which("getfacl", { PATH: SYSTEM_PATH.join(delimiter) });
-    if (getfacl === null) {
+    const acl = facl(path);
+    if (acl === undefined) {
       // `ls -ld` marks a path that has an ACL with a `+` after its mode
       const listing = read(["/bin/ls", "-ld", "--", path]);
       return listing === null || /^\S{10}\+/.test(listing);
     }
-    const acl = read([getfacl, "-cpn", "--", path]);
     if (acl === null) return true;
     let owningGroup: number;
     try { owningGroup = statSync(path).gid; } catch { return true; }
@@ -358,16 +398,24 @@ export function aclReader(options: { platform?: NodeJS.Platform; getfacl?: strin
   return {
     darwin,
     grantsWrite(path, uid, harmless) {
-      let answer = cache.get(path);
-      if (answer === undefined) cache.set(path, answer = grants(path, uid, harmless));
+      const stamp = aclStamp(path);
+      if (stamp === null) return true;
+      const kept = cache.get(path);
+      if (kept?.stamp === stamp) return kept.grants;
+      const answer = grants(path, uid, harmless);
+      cache.set(path, { stamp, grants: answer });
       return answer;
     },
+    masks: (path) => !darwin && /^mask::/m.test(facl(path) ?? ""),
   };
 }
 
-/** a Linux `getfacl -cpn` listing: whether an entry the mask lets through gives anybody else write */
+/**
+ * a Linux `getfacl -cpn` listing: whether an entry the mask lets through gives anybody else write. A folder's
+ * `default:` entries only shape what is made in it later, which carries them in an ACL of its own, checked there.
+ */
 export function linuxAclGrantsWrite(acl: string, uid: number, harmless: (gid: number) => boolean, owningGroup: number): boolean {
-  const entries = acl.split("\n").map((line) => line.replace(/#.*$/, "").trim()).filter((line) => line !== "").map((line) => line.split(":"));
+  const entries = acl.split("\n").map((line) => line.replace(/#.*$/, "").trim()).filter((line) => line !== "" && !line.startsWith("default:")).map((line) => line.split(":"));
   if (entries.some((fields) => fields.length !== 3)) return true;
   const mask = entries.find(([kind]) => kind === "mask");
   if (mask !== undefined && !mask[2]!.includes("w")) return false;

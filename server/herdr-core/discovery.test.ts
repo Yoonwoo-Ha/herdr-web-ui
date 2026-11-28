@@ -1,5 +1,5 @@
-import { afterEach, expect, it } from "bun:test";
-import { chmodSync, existsSync, statSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { afterEach, expect, it, setSystemTime, spyOn } from "bun:test";
+import { chmodSync, existsSync, statSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isAbsolute, relative } from "node:path";
@@ -212,6 +212,86 @@ it.skipIf(process.platform !== "linux" || setfacl === null)("refuses a group-wri
   expect(ownedByUser(bin, (gid) => gid === process.getgid!())).toBe(false);
 });
 
+it.skipIf(process.platform !== "linux" || setfacl === null)("reads the owning group's write from the ACL when the group bits show its mask", () => {
+  const { root, log } = scratch();
+  const bin = fake(join(root, "bin"), "hc", "hc 0.1.17", log);
+  chmodSync(join(root, "bin"), 0o755);
+  const noGroupTrusted = () => false;
+  // naming the user raises the mask, and so the group bits, to rwx; the owning group keeps r-x
+  expect(Bun.spawnSync([setfacl!, "-m", `u:${process.getuid!()}:rwx`, join(root, "bin")]).exitCode).toBe(0);
+  expect(statSync(join(root, "bin")).mode & 0o020).toBe(0o020);
+  expect(ownedByUser(bin, noGroupTrusted)).toBe(true);
+  expect(Bun.spawnSync([setfacl!, "-m", "g::rwx", join(root, "bin")]).exitCode).toBe(0);
+  expect(ownedByUser(bin, noGroupTrusted)).toBe(false);
+});
+
+it.skipIf(process.platform !== "linux" || setfacl === null)("leaves a folder's default ACL, which only shapes what is made later, to what is made", () => {
+  const { root, log } = scratch();
+  const bin = fake(join(root, "bin"), "hc", "hc 0.1.17", log);
+  chmodSync(join(root, "bin"), 0o775);
+  const ownGroup = (gid: number) => gid === process.getgid!();
+  expect(Bun.spawnSync([setfacl!, "-d", "-m", "u::rwx,g::r-x,o::r-x", join(root, "bin")]).exitCode).toBe(0);
+  expect(ownedByUser(bin, ownGroup)).toBe(true);
+  // a file made after it carries the entry in its own ACL, and is refused for it
+  expect(Bun.spawnSync([setfacl!, "-d", "-m", "u:nobody:rwx", join(root, "bin")]).exitCode).toBe(0);
+  expect(ownedByUser(bin, ownGroup)).toBe(true);
+  const later = fake(join(root, "bin"), "herdr-core", "hc 0.1.17", log);
+  chmodSync(later, 0o775);
+  expect(ownedByUser(later, ownGroup)).toBe(false);
+});
+
+it.skipIf(!unix)("keeps a macOS ACL read until the path changes, not shorter than a look for hc stands", () => {
+  const { root } = scratch();
+  const listing = "drwxr-xr-x+ 2 me staff 64 Nov  8 13:57 x\n 0: group:everyone deny delete\n";
+  const reads = spyOn(Bun, "spawnSync").mockImplementation((() => ({ exitCode: 0, stdout: Buffer.from(listing) })) as unknown as typeof Bun.spawnSync);
+  try {
+    const ask = () => aclReader({ platform: "darwin" }).grantsWrite(root, process.getuid!(), () => false);
+    expect(ask()).toBe(false);
+    expect(reads).toHaveBeenCalledTimes(1);
+    setSystemTime(new Date(Date.now() + 2 * 60_000));
+    expect(ask()).toBe(false);
+    expect(reads).toHaveBeenCalledTimes(1);
+    // a changed ACL changes the path's ctime; a chmod also changes its mode, which shows where the ctime ticks coarsely
+    expect(statSync(root).mode & 0o777).not.toBe(0o711);
+    chmodSync(root, 0o711);
+    expect(ask()).toBe(false);
+    expect(reads).toHaveBeenCalledTimes(2);
+  } finally {
+    setSystemTime();
+    reads.mockRestore();
+  }
+});
+
+it.skipIf(!unix)("reads a Linux ACL again once the path changes, within one reader", () => {
+  const { root } = scratch();
+  const listing = join(root, "listing");
+  const getfacl = join(root, "getfacl");
+  writeFileSync(getfacl, `#!/bin/sh\ncat '${listing}'\n`, { mode: 0o755 });
+  writeFileSync(listing, "user::rwx\ngroup::r-x\nmask::rwx\nother::r-x\n");
+  const folder = join(root, "bin");
+  mkdirSync(folder, { mode: 0o755 });
+  const reader = aclReader({ platform: "linux", getfacl });
+  const ask = () => reader.grantsWrite(folder, process.getuid!(), () => false);
+  expect(ask()).toBe(false);
+  // the owning group gets write, and the folder's mode changes with it, as a chgrp or setfacl changes its stamp
+  writeFileSync(listing, "user::rwx\ngroup::rwx\nmask::rwx\nother::r-x\n");
+  chmodSync(folder, 0o775);
+  expect(ask()).toBe(true);
+});
+
+it.skipIf(!unix)("gives the probe a PATH nothing can be found in when no folder passes the check, not one an account could create", async () => {
+  const { root } = scratch();
+  const seenPath = join(root, "path.seen");
+  mkdirSync(join(root, "named"), { mode: 0o755 });
+  writeFileSync(join(root, "named", "hc"), `#!/bin/sh\nprintf '%s' "$PATH" > '${seenPath}'\nprintf 'hc 0.1.17\\n'\n`, { mode: 0o755 });
+  // no user id: every folder fails the check, /usr/bin and /bin too, as in a sandbox that shows / as another account's
+  const uid = spyOn(process, "getuid").mockReturnValue(undefined as unknown as number);
+  try {
+    expect((await findHc({ env: { OVIS_HC_BIN: join(root, "named", "hc"), PATH: "/usr/bin:/bin" }, home: root, loginShellPath: async () => null, usualDirs: [] }))?.version).toBe("0.1.17");
+  } finally { uid.mockRestore(); }
+  for (const dir of readFileSync(seenPath, "utf8").split(":")) expect(statSync(dir).isDirectory()).toBe(false);
+});
+
 it.skipIf(process.platform !== "linux" || setfacl === null)("without getfacl, trusts a group-writable private folder that has no ACL, and refuses one that has", async () => {
   const { root, log } = scratch();
   // umask 002 on Debian and Ubuntu: the installer's ~/.local/bin is 775
@@ -256,6 +336,23 @@ it.skipIf(process.platform !== "linux")("on Windows runs only an hc inside the u
   // a HOME the environment sets is not the profile: with no USERPROFILE the OS's answer is
   expect(await findHc({ env: { PATH: outside, HOME: outside }, platform: "win32", loginShellPath: async () => null, usualDirs: [] })).toBeNull();
   expect(existsSync(marker)).toBe(false);
+});
+
+it.skipIf(process.platform !== "linux")("on Windows keeps the real path it checked, so a link through a folder outside the profile cannot be repointed after the probe", async () => {
+  const { root } = scratch();
+  const home = join(root, "home");
+  planted(join(home, "real"), 0o755, join(root, "ran-home"));
+  const real = join(home, "real", "hc.exe");
+  writeFileSync(real, readFileSync(join(home, "real", "hc")), { mode: 0o755 });
+  // the profile -> a folder another account can write -> back into the profile
+  mkdirSync(join(root, "shared"), { mode: 0o755 });
+  symlinkSync(real, join(root, "shared", "hc.exe"));
+  symlinkSync(join(root, "shared"), join(home, "tools"));
+  chmodSync(join(root, "shared"), 0o777);
+  try {
+    const found = await findHc({ env: { PATH: join(home, "tools") }, home, platform: "win32", loginShellPath: async () => null, usualDirs: [] });
+    expect(found).toEqual({ bin: realpathSync(real), version: "0.1.99" });
+  } finally { chmodSync(join(root, "shared"), 0o755); }
 });
 
 it.skipIf(!unix)("says which entry a refused candidate fails on, and which rule", () => {
