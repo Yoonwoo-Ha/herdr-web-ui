@@ -98,11 +98,10 @@ export function AlertWebhookGroup() {
   });
   const submit = (event: FormEvent) => { event.preventDefault(); void save({ alerts, ...(linkKnown ? { link } : {}) }, true); };
 
-  const note = t("Sends alerts to another app too, with the PC and pane names and a link to open the pane.");
   if (view === null) {
     if (unreadable === null) return null;
     return (
-      <SettingsGroup title={t("Also send to")} section="alert-webhook" keepNote note={note}>
+      <SettingsGroup title={t("Also send to")} section="alert-webhook">
         <SettingsRow label={t("Also send to")} description={t("Posts each alert to one more place: ntfy, Slack, Discord, Telegram, or any address that takes JSON. The address is saved on this PC, never shown in full again, and used whichever device set it.")} icon={Send} wide condition={<span className="settings-condition" role="status">{t("Could not read this PC's alert destination ({error}). Close Settings and open it again.", { error: unreadable })}</span>}>
           {null}
         </SettingsRow>
@@ -112,7 +111,7 @@ export function AlertWebhookGroup() {
   const lastError = saved && view.last_error !== null && line === null ? t("Last post failed: {error}", { error: view.last_error }) : null;
   const fieldNames = preset === "off" ? undefined : <span className="settings-condition">{preset === "telegram" ? `${t("Bot token")} · ${t("Chat id")}` : t("Webhook URL")}</span>;
   return (
-    <SettingsGroup title={t("Also send to")} section="alert-webhook" keepNote note={note}>
+    <SettingsGroup title={t("Also send to")} section="alert-webhook">
       <SettingsRow label={t("Also send to")} description={t("Posts each alert to one more place: ntfy, Slack, Discord, Telegram, or any address that takes JSON. The address is saved on this PC, never shown in full again, and used whichever device set it.")} icon={Send} htmlFor="settings-alert-webhook" wide condition={fieldNames} keywords={[t("Webhook URL"), t("Bot token"), t("Chat id"), "webhook", "ntfy", "slack", "discord", "telegram", "json"].join(" ")}>
         <SettingsSelect id="settings-alert-webhook" value={preset} disabled={busy} onChange={(event) => pick(event.target.value as AlertWebhookPreset | "off")}>
           <option value="off">{t("Off")}</option>
@@ -157,7 +156,7 @@ export function AlertWebhookGroup() {
         <SettingsRow label={t("Needs permission")} description={t("Also sends there when an agent asks before it runs a command or changes a file.")}>
           <Toggle disabled={busy} label={t("Needs permission")} checked={alerts.permission ?? alerts.input} onChange={(permission) => choose({ permission })} />
         </SettingsRow>
-        <SettingsRow label={t("Finished")} description={t("Whether a finished turn is sent there: never, only work that took a minute or more, or every turn.")} wide condition={<span className="settings-condition">{t("Long turns: only work that took a minute or more")}</span>}>
+        <SettingsRow label={t("Finished")} description={t("Whether a finished turn is sent there: never, only work that took a minute or more, or every turn.")} wide>
           <Segmented disabled={busy} label={t("Finished")} value={alerts.done} onChange={(done: DoneAlerts) => choose({ done })} options={[{ value: "off", label: t("Off") }, { value: "long", label: t("Long turns") }, { value: "always", label: t("Every turn") }]} />
         </SettingsRow>
         <SettingsRow label={t("Stopped on an error")} description={t("Also sends there when a turn ends on an error, for the agents that report one (OmO and GJC).")}>

@@ -4,7 +4,7 @@ import { ArrowLeft, Bell, Bot, NotebookPen, ChevronRight, FlaskConical, Info, Ke
 import "./SettingsDialog.css";
 
 import type { AppActions } from "../lib/actions.ts";
-import { useT, type Translate } from "../lib/i18n.ts";
+import { useT } from "../lib/i18n.ts";
 import { focusInOtherModal, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { KeyBarSettings } from "./KeyBarSettings.tsx";
 import { onSettingsHistory, recordSettings, settingsEntry, settingsLevels, type SettingsLevel } from "../lib/settingsHistory.ts";
@@ -103,21 +103,6 @@ export function useSettingsPages(): readonly { id: SettingsPage; icon: LucideIco
   const { settings } = useSettings();
   const phone = useTouchPhone();
   return useMemo(() => PAGES.filter(({ id }) => (id !== "memory" || settings.memoryNotes) && (id !== "shortcuts" || !phone)), [settings.memoryNotes, phone]);
-}
-
-/** Literal `t()` calls, so the dictionaries' checks find each key. */
-function pageNote(t: Translate, page: SettingsPage): string | null {
-  switch (page) {
-    case "appearance": return t("Theme and language apply on every device; fonts, sizes and density on this device.");
-    case "chat": return t("How conversations look and what the message box offers.");
-    case "terminal": return t("How terminal panes look and take input.");
-    case "alerts": return t("When this device alerts you, and where else alerts go.");
-    case "agents": return t("Coding agents on this PC, their accounts and plan limits.");
-    case "memory": return t("Notes kept for your agents. Agents do not get them yet; later they get only notes you confirmed.");
-    case "shortcuts": return t("Keyboard shortcuts, and herdr's prefix keys.");
-    case "experimental": return t("Features still being shaped; they may change.");
-    default: return null;
-  }
 }
 
 const NARROW_QUERY = "(max-width: 640px)";
@@ -442,7 +427,7 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
               ))}
             </SettingsQuery.Provider>
           </div>
-        ) : page !== null && <div key={page} ref={settingsBodyRef} id="settings-panel" className="modal-body settings-body" role="tabpanel" aria-label={label(page)} hidden={keyBarOpen}>{saveError !== null && <SaveFailure error={saveError} paused={savePaused} retrying={saveRetrying} onRetry={onRetrySave} />}{pageNote(t, page) !== null && <p className="settings-page-note">{pageNote(t, page)}</p>}{body(page)}</div>}
+        ) : page !== null && <div key={page} ref={settingsBodyRef} id="settings-panel" className="modal-body settings-body" role="tabpanel" aria-label={label(page)} hidden={keyBarOpen}>{saveError !== null && <SaveFailure error={saveError} paused={savePaused} retrying={saveRetrying} onRetry={onRetrySave} />}{body(page)}</div>}
         {keyBarOpen && <div className="modal-body settings-key-bar-body"><KeyBarSettings /></div>}
       </section>
     </div>

@@ -46,7 +46,6 @@ export const SETUP_JA: Record<string, string> = {
   "No accounts yet.": "まだアカウントがありません。",
   "No accounts signed in": "ログイン済みアカウントなし",
   "Turn on plan limits to see accounts.": "使用量の表示をオンにするとアカウント一覧が表示されます。",
-  "Shows plan usage beside Settings. Sign-ins are sent to each provider's usage API; never refreshed here.": "設定の横に使用量を表示。ログイン情報は各サービスの使用量 API にのみ送り、ここでは更新しません。",
   "Accounts": "アカウント",
   "Used": "使用量",
   "Remaining": "残量",

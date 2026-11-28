@@ -46,7 +46,6 @@ export const SETUP_ZH: Record<string, string> = {
   "No accounts yet.": "尚无账号。",
   "No accounts signed in": "没有已登录的账号",
   "Turn on plan limits to see accounts.": "开启用量显示后会列出账号。",
-  "Shows plan usage beside Settings. Sign-ins are sent to each provider's usage API; never refreshed here.": "在设置旁显示用量。登录信息只发送至各服务的用量 API，此处不刷新。",
   "Accounts": "账户",
   "Used": "已用",
   "Remaining": "剩余",

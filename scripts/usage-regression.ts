@@ -161,7 +161,6 @@ export async function checkUsageMeters(browser: Browser, origin: string): Promis
       && response.request().postDataJSON()?.settings?.showUsage === false, { timeout: 10_000 });
     await limits.getByRole("button", { name: "Off", exact: true }).click();
     await strip.waitFor({ state: "detached" });
-    assert.equal(await page.locator("[data-section='other-accounts'] .settings-condition").count(), 1, "Other accounts says plan limits show them");
     assert.equal(await page.locator(".usage-provider").count(), 0, "disabled meters leave no provider placeholders");
     await usageOffSaved;
     await context.setExtraHTTPHeaders({ [RELOADED]: "1" });
