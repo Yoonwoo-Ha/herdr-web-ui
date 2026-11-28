@@ -15,7 +15,7 @@ import { desktopLocale, desktopText } from "./text.ts";
 import { hideWindow } from "./windowClose.ts";
 import { argvLinkQuery, LINK_SCHEME, openLinkQuery, tellsLink } from "./openLink.ts";
 import { openOutside } from "./openOutside.ts";
-import { choosableLinkBrowser, findBrowsers, linkBrowserChoices, readLinkBrowser, webAddress, writeLinkBrowser, type FoundBrowsers, type LinkBrowser } from "./browsers.ts";
+import { choosableLinkBrowser, findBrowsers, linkBrowserChoices, linkBrowserFor, readLinkBrowser, webAddress, writeLinkBrowser, type FoundBrowsers, type LinkBrowser } from "./browsers.ts";
 import { BrowserTabs, type BrowserBounds } from "./browserTabs.ts";
 import { debuggingSwitch, ownAddresses, readBrowserState } from "./browserState.ts";
 import { homedir, networkInterfaces } from "node:os";
@@ -88,7 +88,9 @@ let awake = readAwakeSettings(awakePath);
 let awakeBlocker: number | null = null;
 let awakeWorking = 0;
 const linkBrowserPath = join(app.getPath("userData"), "link-browser.json");
-let linkBrowser = readLinkBrowser(linkBrowserPath);
+let savedLinkBrowser = readLinkBrowser(linkBrowserPath);
+/** the browser web links open in now: turning the built-in browser on makes it that browser until Settings chooses another */
+const linkBrowser = () => linkBrowserFor(savedLinkBrowser, browser !== null);
 let browsersFound: Promise<FoundBrowsers> | null = null;
 let text = desktopText("en");
 /** the pane an `ovis://open` link names (openLink.ts), as its query: told to the server's page once it shows */
@@ -424,7 +426,7 @@ function browsers(again = false): Promise<FoundBrowsers> {
  */
 async function openWebLink(url: string): Promise<void> {
   const address = webAddress(url);
-  const chosen = linkBrowser;
+  const chosen = linkBrowser();
   if (address === null || chosen === null) return openOutside(url);
   if (chosen === BUILT_IN_LINK_BROWSER) return openInBuiltIn(address);
   const browser = (await browsers()).browsers.find((found) => found.id === chosen);
@@ -476,7 +478,7 @@ async function showBuiltInLink(address: string, stillAllowed = () => true): Prom
 
 function openInstead(browser: LinkBrowser | null, address: string): void {
   openOutside(address);
-  updateLog(`The browser chosen for links (${browser?.name ?? linkBrowser}) could not open a link: the system browser opened it.`);
+  updateLog(`The browser chosen for links (${browser?.name ?? linkBrowser()}) could not open a link: the system browser opened it.`);
   if (!Notification.isSupported()) return;
   new Notification({ title: text("The link opened in the system browser"), body: browser ? text("{name} could not open it.", { name: browser.name }) : text("The browser chosen for links is no longer on this computer."), silent: true }).show();
 }
@@ -866,20 +868,20 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle("ovis:browsers", async (event) => {
     if (!serverPage(event.senderFrame)) return null;
     const found = await browsers(true);
-    return { browsers: linkBrowserChoices(found.browsers, browser !== null), systemDefault: found.systemDefault, chosen: linkBrowser };
+    return { browsers: linkBrowserChoices(found.browsers, browser !== null), systemDefault: found.systemDefault, chosen: linkBrowser() };
   });
   ipcMain.handle("ovis:browser-choose", async (event, id: unknown) => {
     if (!serverPage(event.senderFrame)) throw new Error("Choosing a browser is not offered here");
     if (!choosableLinkBrowser(id, (await browsers()).browsers, browser !== null)) throw new Error("That browser is not on this computer");
     writeLinkBrowser(linkBrowserPath, id);
-    linkBrowser = id;
+    savedLinkBrowser = id;
   });
   ipcMain.on("ovis:browser-open", (event, url: unknown) => {
     if (serverPage(event.senderFrame) && typeof url === "string") void openWebLink(url);
   });
   // Only our own desktop window can forward a link, and only into the separate browser profile.
   const canForward = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => event.sender === window?.webContents
-    && serverPage(event.senderFrame) && linkBrowser === BUILT_IN_LINK_BROWSER && browser !== null && tabsShowable;
+    && serverPage(event.senderFrame) && linkBrowser() === BUILT_IN_LINK_BROWSER && browser !== null && tabsShowable;
   ipcMain.on("ovis:browser-can-forward", (event) => { event.returnValue = canForward(event); });
   ipcMain.handle("ovis:browser-open-forwarded", async (event, url: unknown) => {
     if (!canForward(event) || typeof url !== "string") return false;
@@ -971,7 +973,7 @@ if (!app.requestSingleInstanceLock()) {
     pendingLink ??= argvLinkQuery(process.argv);
     writeCommand();
     // found before the first link: on Windows that takes several registry reads
-    if (linkBrowser !== null) void browsers();
+    if (savedLinkBrowser) void browsers();
     allowPermissions();
     createMenu();
     createWindow();

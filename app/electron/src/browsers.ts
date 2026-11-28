@@ -418,13 +418,21 @@ export function choosableLinkBrowser(id: unknown, found: readonly LinkBrowser[],
   return typeof id === "string" && found.some((browser) => browser.id === id);
 }
 
-export function readLinkBrowser(path: string): string | null {
+/** The browser saved in Settings: an id, null for the system default, undefined when none was ever chosen. */
+export function readLinkBrowser(path: string): string | null | undefined {
   try {
     const saved = JSON.parse(readFileSync(path, "utf8")) as { browser?: unknown } | null;
-    return typeof saved?.browser === "string" ? saved.browser : null;
+    if (typeof saved?.browser === "string") return saved.browser;
+    return saved?.browser === null ? null : undefined;
   } catch {
-    return null;
+    return undefined;
   }
+}
+
+/** The browser web links open in: the one chosen in Settings, or, while nothing was ever chosen, the built-in browser when it is on. */
+export function linkBrowserFor(saved: string | null | undefined, builtIn: boolean): string | null {
+  if (saved !== undefined) return saved;
+  return builtIn ? BUILT_IN_LINK_BROWSER : null;
 }
 
 export function writeLinkBrowser(path: string, browser: string | null): void {

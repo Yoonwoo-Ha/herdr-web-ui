@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { tmpdir } from "node:os";
 import { BUILT_IN_LINK_BROWSER } from "../../../shared/browser-policy.ts";
-import { agentBrowser, choosableLinkBrowser, desktopCommand, linkBrowserChoices, findProgram, linuxBrowsers, linuxEntries, macBrowsers, parseDesktopEntry, parseRegQuery, readLinkBrowser, runsInterpreter, webAddress, windowsBrowsers, windowsCommand, windowsCommandWords, writeLinkBrowser } from "./browsers.ts";
+import { agentBrowser, choosableLinkBrowser, desktopCommand, linkBrowserChoices, linkBrowserFor, findProgram, linuxBrowsers, linuxEntries, macBrowsers, parseDesktopEntry, parseRegQuery, readLinkBrowser, runsInterpreter, webAddress, windowsBrowsers, windowsCommand, windowsCommandWords, writeLinkBrowser } from "./browsers.ts";
 
 const URL_ = "https://example.com/a b?q=\"x\"&y=%41 'z' $(id)";
 const ADDRESS = webAddress(URL_)!;
@@ -218,19 +218,27 @@ describe("the built-in browser as the browser for links", () => {
 });
 
 describe("the chosen browser", () => {
-  it("is saved and read back, and anything else reads as the system default", () => {
+  it("is saved and read back, and anything else reads as never chosen", () => {
     const dir = mkdtempSync(join(tmpdir(), "link-browser-"));
     try {
       const path = join(dir, "nested", "link-browser.json");
-      expect(readLinkBrowser(path)).toBeNull();
+      expect(readLinkBrowser(path)).toBeUndefined();
       writeLinkBrowser(path, "desktop:firefox.desktop");
       expect(readLinkBrowser(path)).toBe("desktop:firefox.desktop");
       writeLinkBrowser(path, null);
       expect(readLinkBrowser(path)).toBeNull();
       writeLinkBrowser(path, 7 as unknown as string);
-      expect(readLinkBrowser(path)).toBeNull();
+      expect(readLinkBrowser(path)).toBeUndefined();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("opens web links in the built-in browser once it is on, unless Settings chose a browser", () => {
+    expect(linkBrowserFor(undefined, true)).toBe(BUILT_IN_LINK_BROWSER);
+    expect(linkBrowserFor(undefined, false)).toBeNull();
+    expect(linkBrowserFor(null, true)).toBeNull();
+    expect(linkBrowserFor("desktop:firefox.desktop", true)).toBe("desktop:firefox.desktop");
+    expect(linkBrowserFor(BUILT_IN_LINK_BROWSER, true)).toBe(BUILT_IN_LINK_BROWSER);
   });
 });
