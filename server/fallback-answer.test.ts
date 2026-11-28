@@ -177,6 +177,50 @@ test("reads drawing glyphs outside Copilot's banner logo as written", () => {
   expect(id("blue \u2588")).not.toBe(id("blue \u2591"));
 });
 
+// agy's tool approval answers by keys that grant or refuse: the same idle-shell gate as its question card
+test("answers agy's approval card while agy holds the input, and offers none while an idle shell does", async () => {
+  const short = (JSON.parse(readFileSync(join(import.meta.dir, "fixtures/record-cards/agy.json"), "utf8")) as { turns: { turn: string; screen: string }[] }).turns
+    .find((recorded) => recorded.turn === "short-a1")!;
+  await withPane("agy", "blocked", short.screen, async (pane) => {
+    pane.front = ["-zsh"];
+    expect(await card()).toBeNull();
+    pane.front = ["agy"];
+    const prompt = (await card())!;
+    expect(prompt.kind).toBe("approval");
+    expect(prompt.fallback).not.toBe(true);
+    pane.front = ["-zsh"];
+    expect((await answer(prompt.id, { option_index: 0 })).status).toBe(409);
+    expect(pane.sent).toEqual([]);
+    pane.front = ["agy"];
+    const again = (await card())!;
+    expect(again.kind).toBe("approval");
+    expect(await answer(again.id, { option_index: 0 })).toEqual({ status: 200, code: undefined });
+    expect(pane.sent).toEqual(["enter"]);
+  });
+});
+
+// agy's record lookup copies its database and yields: a cursor moved in the terminal meanwhile must not take the Enter,
+// which would commit an "always allow" row instead of the one-time approval the card was answered for
+test("refuses Enter on agy's approval when the cursor moves during its record lookup", async () => {
+  const short = (JSON.parse(readFileSync(join(import.meta.dir, "fixtures/record-cards/agy.json"), "utf8")) as { turns: { turn: string; screen: string; command: string }[] }).turns
+    .find((recorded) => recorded.turn === "short-a1")!;
+  const moved = short.screen.replace("> 1. Yes, run command", "  1. Yes, run command").replace("  2. Yes, and always allow in this", "> 2. Yes, and always allow in this");
+  expect(moved).not.toBe(short.screen);
+  const request = { id: "agy\0step-1", command: short.command };
+  let onLookup: (() => void) | null = null;
+  const records = spyOn(recordCards, "recordRequest").mockImplementation(async () => { onLookup?.(); return request; });
+  try {
+    await withPane("agy", "blocked", short.screen, async (pane) => {
+      pane.front = ["agy"];
+      const prompt = (await card())!;
+      expect(prompt.body).toBe(short.command);
+      onLookup = () => { pane.screen = moved; };
+      expect((await answer(prompt.id, { option_index: 0 })).status).toBe(409);
+      expect(pane.sent).toEqual([]);
+    });
+  } finally { records.mockRestore(); }
+});
+
 // a menu that marks its selection with a filled block against a hollow one: the mark moving is another card, so an
 // Enter read for one row never lands on the other (merge-pass review of #3730)
 test.each([["\u2591", "\u2588"], ["\u2591\u2591", "\u2588\u2588"], ["\u28c0", "\u28ff"]])("still refuses an answer once a menu marked %s / %s moved its selection", async (hollow, filled) => {

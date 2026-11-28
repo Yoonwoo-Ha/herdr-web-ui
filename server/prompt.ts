@@ -1356,13 +1356,25 @@ async function readKnownPrompt(
   if (agent === "kiro" && prompt !== null && parsedByPublicPrompt.get(prompt)?.responder === "kiro-approval" && !(await kiroOwnsInput(paneId))) {
     return { prompt: null, screen, suppressFallback: true };
   }
-  // Antigravity's question answers by keys too: not offered while an idle shell holds the input
-  if (agent === "agy" && prompt !== null && parsedByPublicPrompt.get(prompt)?.responder === "agy-question" && (await idleShellHoldsInput(paneId))) {
+  // Antigravity's question and approval answer by keys too: not offered while an idle shell holds the input
+  const agyResponder = agent === "agy" && prompt !== null ? parsedByPublicPrompt.get(prompt)?.responder : undefined;
+  if ((agyResponder === "agy-question" || agyResponder === "agy-approval") && (await idleShellHoldsInput(paneId))) {
     return { prompt: null, screen, suppressFallback: true };
   }
   // Kiro V3's tool approval, with the verbatim command its session record holds when the dialog shows it whole (record-cards.ts)
   const kiroApproval = agent === "kiro" && prompt !== null ? parsedByPublicPrompt.get(prompt) : undefined;
   if (kiroApproval?.responder === "kiro-approval") {
+    const request = await recordRequest(paneId, agent);
+    const bound = (card: InteractivePrompt): InteractivePrompt => {
+      const parsed = parsedByPublicPrompt.get(card);
+      return parsed ? publicPrompt(withRecord(parsed, request, screen, recordFor(agent)!)) : card;
+    };
+    prompt = bound(prompt!);
+    rebind = bound;
+  }
+  // Antigravity's tool approval, with the verbatim command its conversation database holds when the dialog shows it whole (record-cards.ts)
+  const agyApproval = agent === "agy" && prompt !== null ? parsedByPublicPrompt.get(prompt) : undefined;
+  if (agyApproval?.responder === "agy-approval") {
     const request = await recordRequest(paneId, agent);
     const bound = (card: InteractivePrompt): InteractivePrompt => {
       const parsed = parsedByPublicPrompt.get(card);
@@ -1663,7 +1675,7 @@ export async function shownPromptText(pane: HerdrPane, panes: HerdrPane[], optio
 const WAITING_RESPONDERS: ReadonlySet<string> = new Set([
   "claude-approval", "claude-confirm", "claude-plan", "claude-question", "claude-submit", "cmd-question",
   "codex-approval", "codex-question", "codex-async-question", "codex-queued-question", "codex-menu",
-  "agy-question", "hermes-approval", "hermes-question", "hermes-input", "kiro-approval", "omo-question", "omo-review", "omo-pending",
+  "agy-question", "agy-approval", "hermes-approval", "hermes-question", "hermes-input", "kiro-approval", "omo-question", "omo-review", "omo-pending",
   "omp-approval", "omp-form", "omp-question", "omp-submit", "opencode-v1-question", "opencode-question", "opencode-permission",
 ]);
 

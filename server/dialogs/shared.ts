@@ -101,6 +101,7 @@ type Responder =
   | "hermes-question"
   | "hermes-input"
   | "agy-question"
+  | "agy-approval"
   | "hermes-approval"
   | "dsh-question"
   | "kiro-approval"

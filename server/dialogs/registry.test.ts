@@ -45,6 +45,7 @@ const snapshot: Record<string, readonly [DialogReader["reread"], DialogReader["l
   "hermes-input": ["none", "none"],
   "hermes-approval": ["none", "none"],
   "agy-question": ["none", "none"],
+  "agy-approval": ["none", "none"],
   "dsh-question": ["before-commit", "none"],
   "kiro-approval": ["none", "none"],
   "cmd-question": ["before-commit", "none"],
@@ -93,7 +94,7 @@ test("keeps fallback readers last for known and unknown agents", () => {
 
 const order: Record<string, readonly string[]> = {
   "": ["omo-model", "omo-question", "omo-typing", "omo-review", "omo-pending", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
-  agy: ["agy-question", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
+  agy: ["agy-question", "agy-approval", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
   claude: ["claude-goal", "claude-question", "claude-submit", "claude-approval", "claude-plan", "claude-confirm", "claude-model", "claude-effort", "claude-held", "omo-model", "omo-question", "omo-typing", "omo-review", "omo-pending", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
   cmd: ["cmd-question", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],
   "dsh-tui": ["dsh-question", "fallback-menu", "fallback-gjc-menu", "fallback-keys"],

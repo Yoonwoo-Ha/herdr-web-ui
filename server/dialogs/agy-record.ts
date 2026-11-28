@@ -81,6 +81,7 @@ function command(payload: Uint8Array): { call: string | null; command: string | 
  */
 export const agyRecord: AgentRecord<readonly AgyPendingStep[]> = {
   dialog: /^Requesting permission for:$/u,
+  cut: /^⋯\s*\(\d+\s+lines?\s+hidden\)$/u,
   pending(steps) {
     const waiting = new OpenRequests();
     for (const step of steps) {

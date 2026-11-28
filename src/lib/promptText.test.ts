@@ -193,6 +193,13 @@ describe("what an approval option grants, read off its own words (G-071)", () =>
     expect(scopes(approval("claude", "Yes", "Yes, allow all edits this session [shift+tab]", "No, and tell Claude what to do differently (esc)"))).toEqual(["once", "always", "deny"]);
     expect(scopes(approval("claude", "Yes", "Yes, don't ask again for `printf` commands in this project", "No"))).toEqual(["once", "always", "deny"]);
     expect(scopes(approval("pi", "Allow once", "Always allow", "Block"))).toEqual(["once", "always", "deny"]);
+    expect(scopes(approval(
+      "agy",
+      "Yes, run command",
+      "Yes, and always allow in this conversation for commands that start with 'touch'",
+      "Yes, and always allow for commands that start with 'touch' (Persist to settings.json)",
+      "No, cancel",
+    ))).toEqual(["once", "always", "always", "deny"]);
   });
 
   it("states no scope a label does not: a lone Yes, other wording, another kind of card", () => {
