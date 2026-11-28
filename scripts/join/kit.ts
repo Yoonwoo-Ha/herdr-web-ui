@@ -94,7 +94,7 @@ export function joinLine(origins: Origins, joinSha: string, sumsSha: string): st
     '[ "$(uname -s)" = Linux ] || { echo "Ovis: the join runs on Linux only; nothing was changed" >&2; exit 17; }',
     "d=$(mktemp -d) || exit 14",
     'trap "rm -rf \\"\\$d\\"; exit 130" INT TERM HUP',
-    'curl -q -fsSL --max-time 120 --proto "=https,file" "$k/join.sh" -o "$d/join.sh" && [ "$(sha256sum "$d/join.sh" | cut -c1-64)" = "$j" ] && exec sh "$d/join.sh" --kit "$k" --sums "$s" --relay "$r" --account "$a" --app "$p" --trial "$@"',
+    'curl -q -fsSL --max-time 120 --proto "=https,file" "$k/join.sh" -o "$d/join.sh" && [ "$(sha256sum <"$d/join.sh" | cut -c1-64)" = "$j" ] && exec sh "$d/join.sh" --kit "$k" --sums "$s" --relay "$r" --account "$a" --app "$p" --trial "$@"',
     'rm -rf "$d"',
     'echo "Ovis: join.sh could not be fetched from $k, or it is not the one this line is for; nothing was changed" >&2',
     "exit 16",

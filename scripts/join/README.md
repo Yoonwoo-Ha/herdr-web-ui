@@ -160,8 +160,9 @@ The undo removes its own `join.sh` with the folder, so running the same undo lin
 before the add and names one after it. It names that account as the one the machine is in now, with the undo line, and
 does not call it yours: a pairing that raced the add would look the same to the join. The account is read on the trial
 server's owner socket, up to five times a second apart, before the add and after it; a try counts only when curl ended
-well and the answer is one whole JSON object whose first field is `account`, as the server writes it (an answer cut off,
-whatever it holds so far, is no answer; an account whose id is the text `null` is an account), and a read that no try
+well and the answer starts with `{`, ends with `}` (blanks around them aside) and has `account` as its first field, as
+the server writes it (the body is not parsed: an answer cut off before its last `}` is no answer, and one that broke
+off at a nested `}` is caught by curl's own exit status; an account whose id is the text `null` is an account), and a read that no try
 answered counts as unknown, never as no account. A first try with no answer is said once (the tries can take up to
 about 30 s). The trial server's health and pairing gate are read by the same rule, and so is the account the undo
 reports. Accounts are shown shortened, as the add shows them (their first 12 characters).
@@ -239,6 +240,9 @@ port answers only whether it is alive.
 
 - `bun test scripts/join/kit.test.ts` (run by CI): the line printed again from a kit folder is the one its making printed,
   and `sh -n` parses join.sh.
+- `bun test scripts/join/join.local.test.ts` (Linux x64): join.sh itself, outside containers, against a scratch HOME and a
+  stand-in herdr: a TMPDIR whose path holds a backslash, a run again whose copy fails, and an undo that cannot stop two
+  background servers.
 - `OVIS_JOIN_CONTAINER_QA=1 bun test scripts/join/join.contract.test.ts` runs both lines in containers of the CI runner
   image and the systemd image (`ovis-join-systemd:local`, which the test builds from `scripts/join/systemd-qa.Dockerfile`
   on the CI runner image when it is missing), against the repository's test account service and Bun relay behind a test TLS proxy, on a

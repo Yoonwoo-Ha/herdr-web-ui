@@ -116,6 +116,14 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("kit lin
     expect(readdirSync(join(tmp, readdirSync(tmp)[0]!))).toEqual(["join.sh"]);
   });
 
+  test("the line runs join.sh from a temporary folder whose path holds a backslash", async () => {
+    const { at } = scratch();
+    const tmp = join(at, "tmp\\x");
+    mkdirSync(tmp);
+    const result = await pasted(join(at, "kit"), "echo ran\n", tmp).ended;
+    expect([result.code, result.out]).toEqual([0, "ran\n"]);
+  });
+
   test("the line says that the join runs on Linux only on another system, exits 17, and makes no folder", async () => {
     const { at, tmp } = scratch();
     mkdirSync(join(at, "bin"));

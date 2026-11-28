@@ -72,7 +72,8 @@ refuse() {
   exit "$1"
 }
 j_pause() { sleep "$1" 2>/dev/null || sleep 1; }
-j_sha256() { sha256sum "$1" | cut -c1-64; }
+# read from stdin: given a name holding a backslash or a line break, sha256sum escapes it and puts a backslash first
+j_sha256() { sha256sum <"$1" | cut -c1-64; }
 # j_quote <word>: the word as a shell reads it back, single-quoted when it holds anything but plain characters
 j_quote() { case $1 in *[!A-Za-z0-9_./~:=@%+-]* | '') printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")" ;; *) printf '%s' "$1" ;; esac; }
 j_undo_line() { printf 'sh %s --uninstall' "$(j_quote "$J_HOME/join.sh")"; }
@@ -264,7 +265,6 @@ j_account_read() {
     [ "$j_try" -ge 5 ] || j_pause 1
   done
 }
-j_rollback() { [ "$j_fresh" = 1 ] && j_remove; }
 j_rolled_back() {
   # a run again that ends before it stopped the earlier install has changed nothing of it, which is left running
   if [ "${1:-}" != all ] && [ "$j_fresh" = 0 ] && [ "$j_touched" = 0 ]; then printf 'nothing was changed'; return; fi
@@ -828,16 +828,21 @@ j_probe_state() {
   ! kill -0 "$probe" 2>/dev/null || j_run=unknown
 }
 j_probe_running() { j_probe_state; [ "$j_run" = running ]; }
-# j_look <pid> [program]: how to look at a process the join could not stop or could not tell, before stopping it by
-# hand: stop it only if its program is <program>, else the kit's server of the check (a pid is never given with a
-# command that signals it)
+# j_look <pids> [program]: how to look at the processes the join could not stop or could not tell, before stopping one
+# by hand: stop it only if its program is <program> (or that program once replaced on disk, as j_servers takes it),
+# else the kit's server of the check (a pid is never given with a command that signals it). One `ls -l /proc/<pid>/exe`
+# per pid: a list of pids in one path names no folder
 j_look() {
-  if [ -n "${2:-}" ]; then printf 'look at it first: ps -o pid,user,args -p %s, or ls -l /proc/%s/exe, which shows its program; stop it only if that is %s' "$1" "$1" "$2"
-  else printf 'look at it first: ps -o pid,user,args -p %s, or ls -l /proc/%s/exe, which shows its program ("(deleted)" once its temporary folder is gone); stop it only if it is the kit'"'"'s ovis-server serve' "$1" "$1"; fi
+  j_exes=""
+  for j_p in $1; do j_exes="${j_exes:+$j_exes, }ls -l /proc/$j_p/exe"; done
+  if [ -n "${2:-}" ]; then printf 'look at it first: ps -o pid,user,args -p %s, or %s, which shows its program; stop it only if that is %s or %s (deleted)' "$1" "$j_exes" "$2" "$2"
+  else printf 'look at it first: ps -o pid,user,args -p %s, or %s, which shows its program ("(deleted)" once its temporary folder is gone); stop it only if it is the kit'"'"'s ovis-server serve' "$1" "$j_exes"; fi
 }
 j_look_ko() {
-  if [ -n "${2:-}" ]; then printf '먼저 확인하세요: ps -o pid,user,args -p %s 또는 ls -l /proc/%s/exe (그 프로그램을 보여 줍니다). 그 프로그램이 %s 일 때만 멈추세요' "$1" "$1" "$2"
-  else printf '먼저 확인하세요: ps -o pid,user,args -p %s 또는 ls -l /proc/%s/exe (그 프로그램을 보여 주며, 임시 폴더가 지워졌으면 "(deleted)"가 붙습니다). 키트의 ovis-server serve 일 때만 멈추세요' "$1" "$1"; fi
+  j_exes=""
+  for j_p in $1; do j_exes="${j_exes:+$j_exes, }ls -l /proc/$j_p/exe"; done
+  if [ -n "${2:-}" ]; then printf '먼저 확인하세요: ps -o pid,user,args -p %s 또는 %s (그 프로그램을 보여 줍니다). 그 프로그램이 %s 또는 %s (deleted) 일 때만 멈추세요' "$1" "$j_exes" "$2" "$2"
+  else printf '먼저 확인하세요: ps -o pid,user,args -p %s 또는 %s (그 프로그램을 보여 주며, 임시 폴더가 지워졌으면 "(deleted)"가 붙습니다). 키트의 ovis-server serve 일 때만 멈추세요' "$1" "$j_exes"; fi
 }
 j_probe_how() {
   if [ -z "$j_signalled" ]; then
@@ -1164,23 +1169,23 @@ else
   j_halt || refuse 14 "the trial server of the previous run could not be seen stopped and its service disabled: stop it, then run the line again"
   ! j_port_taken "$j_port" || refuse 14 "port $j_port is in use by another program, so the trial server, now stopped, cannot take it again: free it or choose another with --port <n>, then run the line again"
 fi
-j_put "$J_HOME/join.sh" 700 <"$j_stage/join.sh" || { j_rollback; refuse 14 "the undo command cannot be written into $J_HOME"; }
+# from here on a failure says what became of the install: removed, or on a run again kept stopped (j_rolled_back)
+j_put "$J_HOME/join.sh" 700 <"$j_stage/join.sh" || refuse 14 "the undo command cannot be written into $J_HOME; $(j_rolled_back)"
 # not the state folder: the trial server makes it at its first start (the machine profile starts only on a folder that
 # is absent, empty or already its own), and nothing of the join is ever written in it
 mkdir -p "$J_HOME/bin/bin" "$J_HOME/config" "$J_HOME/plugin-state" "$J_HOME/run" "$J_HOME/logs" \
-  || { j_rollback; refuse 14 "$J_HOME cannot be filled"; }
+  || refuse 14 "$J_HOME cannot be filled; $(j_rolled_back)"
 for name in bin/ovis-server bin/bin/ovis-pty-sidecar bin/bin/ovis-pty-sidecar.json; do
   case $name in *.json) mode=600 ;; *) mode=755 ;; esac
-  # the copy's SHA-256 (sha256sum, checked for above; not cmp, which some minimal systems lack), read from stdin so its
-  # path cannot change the output, against the sum SHA256SUMS lists for it, which is never empty: a sha256sum that
-  # fails gives nothing, which matches no sum
-  j_put "$J_HOME/$name" "$mode" <"$j_stage/$name" && [ "$(sha256sum <"$J_HOME/$name" | cut -c1-64)" = "$(j_kit_sum "$name")" ] \
-    || { j_rollback; refuse 14 "the kit's programs cannot be copied into $J_HOME"; }
+  # the copy's SHA-256 (sha256sum, checked for above; not cmp, which some minimal systems lack) against the sum
+  # SHA256SUMS lists for it, which is never empty: a sha256sum that fails gives nothing, which matches no sum
+  j_put "$J_HOME/$name" "$mode" <"$j_stage/$name" && [ "$(j_sha256 "$J_HOME/$name")" = "$(j_kit_sum "$name")" ] \
+    || refuse 14 "the kit's programs cannot be copied into $J_HOME; $(j_rolled_back)"
 done
 rm -rf "$j_stage"
 j_stage=""
 j_service || refuse 2 "a path or setting of this machine holds a line break, a quote or a backslash, which the trial server's settings file cannot hold; $(j_rolled_back)"
-j_write_files || { j_rollback; refuse 14 "the trial server's files cannot be written into $J_HOME"; }
+j_write_files || refuse 14 "the trial server's files cannot be written into $J_HOME; $(j_rolled_back)"
 
 
 # in braces: a redirection fails before 2>/dev/null applies, so a missing log's error is silenced only this way
