@@ -1515,6 +1515,10 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   pane's tab, and is not offered where the strip is left out (a lone tab on a cramped screen).
   The `⋯` beside the selected tab holds the same tab actions (the strip's `+` opens a shell tab, so
   New tab with agent… stays here) and also carries the open pane's actions, less Split and Zoom where a phone shows one pane at a time.
+  In a tab of one pane it leaves out Close pane, which Close tab does there, and Clear pane name,
+  which is Rename pane saved empty; Rename pane stays, since the pane's label (the sidebar's, the
+  alerts') is not the tab's. The header's More does likewise. The pane's right-click menu, the
+  palette and the Close pane shortcut keep the pane's own items.
   Touch and narrow layouts keep that `⋯` in view; a desktop with a mouse (`hover: hover`,
   `pointer: fine`, wider than 768px) draws it on the selected tab only, in its place at rest but
   hidden (`opacity` 0, `visibility` hidden, so the strip never reflows), and fades it in
@@ -1522,7 +1526,9 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   itself has keyboard focus, or while its menu is open; it is named "Actions for {tab}" with
   `aria-haspopup="menu"`. Right-click and the context-menu key open the full tab menu as before.
   A lone pane beside such a `⋯` draws no second ellipsis (its actions are in the tab's menu), on a
-  desktop as on touch. The pane's own context menu carries pane actions; it opens at the pointer
+  desktop as on touch. Nor does a lone pane under the header's tab strip (from 769px, one pane in
+  view): the header's More, beside the strip, lists its actions after its own items, splits and zoom
+  included, so two `⋯` buttons never stand one above the other. The pane's own context menu carries pane actions; it opens at the pointer
   without changing which pane is focused. The pane header's ellipsis opens the same menu on touch.
   A phone (at most 640px wide, the sheets' width) draws its tabs as Settings -> Appearance -> Tabs on
   a phone says, a choice of the device's (`phoneTabs`, #3375). Under the header, the default, is the

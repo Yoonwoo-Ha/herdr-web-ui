@@ -217,7 +217,7 @@ try {
   await dialog.waitFor({ state: "detached" });
   assert.equal(Object.keys(await stored(page)).filter((key) => key.startsWith("ovis:unsent:")).length, 0);
   await openPaneMenu(page);
-  await page.getByRole("menuitem", { name: "Close pane" }).waitFor();
+  await page.getByRole("menuitem", { name: "Close tab" }).waitFor();
   assert.equal(await page.getByRole("menuitem", { name: "Recover unsent text" }).count(), 0);
   await page.keyboard.press("Escape");
   console.log("PASS Recover fills the box without sending, Discard removes the text");

@@ -255,8 +255,11 @@ async function checkMenus(page: Page, label: string): Promise<void> {
   await openMore(page);
   assert.equal(await sheet.getByText("Search panes and actions", { exact: true }).count(), 1, `${label}: the header's menu offers Search panes and actions`);
   await openMoreGroup(page, "pane");
-  for (const item of ["Rename pane", "Close pane", ...(listed ? [] : newTab), "Rename tab", "Move to workspace\u2026", "Close tab"]) {
+  for (const item of ["Rename pane", ...(listed ? [] : newTab), "Rename tab", "Move to workspace\u2026", "Close tab"]) {
     assert.equal(await sheet.getByText(item, { exact: true }).count(), 1, `${label}: the header's menu offers ${item}`);
+  }
+  for (const item of ["Clear pane name", "Close pane"]) {
+    assert.equal(await sheet.getByText(item, { exact: true }).count(), 0, `${label}: a tab of one pane leaves ${item} to the tab's own item`);
   }
   for (const item of listed ? newTab : []) assert.equal(await sheet.getByText(item, { exact: true }).count(), 0, `${label}: More leaves ${item} to the title's list`);
   assert.equal(await sheet.getByText("Split right", { exact: true }).count(), 0,

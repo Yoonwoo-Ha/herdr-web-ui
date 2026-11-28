@@ -1951,7 +1951,7 @@ try {
     await tabSheet.waitFor();
     const touchTabItems = await tabSheet.getByRole("menuitem").allTextContents();
     assert.deepEqual(touchTabItems.slice(-6), ["Move tab left", "Move tab right", "Move to workspace…", "New tab with agent…", "Rename tab", "Close tab"], "a tab between siblings offers both adjacent moves on touch");
-    assert.ok(touchTabItems.includes("Rename pane") && touchTabItems.includes("Close pane"), "the touch menu carries the open pane's actions");
+    assert.ok(touchTabItems.includes("Rename pane") && !touchTabItems.includes("Close pane"), "the touch menu carries the open pane's actions, less a Close pane Close tab already does");
     await tabPhonePage.keyboard.press("Escape");
     await tabSheet.waitFor({ state: "detached" });
     if (tabPhoneEvidence) await tabPhoneEvidence.finish();
