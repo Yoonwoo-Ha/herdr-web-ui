@@ -97,3 +97,16 @@ it("CodeRabbit #4637: a deletion the service confirmed finishes here when the ke
   expect(await store.get("session")).toBeUndefined();
 });
 
+it("names a PC whose pairing's link with the leaving key is still pending, and keeps that pairing: the PC may hold either key", async () => {
+  const accountStore = memoryAccountStore();
+  const key = await accountStore.key();
+  const from = session("a");
+  await accountStore.set("session", from);
+  const older = await newKey();
+  const relayStore = new MemoryDeviceStore();
+  // an older account key's pairing, a member of this account then; a link of the current key was sent and not answered
+  await relayStore.update(PC, () => ({ ...pairing(older, "row"), pending_key: { private_key: key.private_key, public_spki: key.public_spki } }));
+  const { unconfirmed } = await leaveAccount({ service: serviceListing([PC]), accountStore, relayStore, session: from });
+  expect(unconfirmed).toEqual([PC]);
+  expect((await relayStore.get(PC))?.device_id).toBe("row");
+});

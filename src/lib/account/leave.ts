@@ -56,9 +56,10 @@ export async function leaveAccount(options: {
     for (const device of await options.relayStore.list()) {
       const accountKeyed = device.public_spki === key.public_spki || device.pending_key?.public_spki === key.public_spki;
       if (!accountKeyed) continue;
-      // reached only where the PC confirmed this pairing is a member of this account, and the remove went to it; forgotten
-      // by its row, so a pairing another tab made with that PC since this read stands
-      if (listed.has(device.server_id) && device.account === session.account && device.device_id !== null) {
+      // reached only where the PC confirmed this pairing, with this key, is a member of this account, and the remove went
+      // to it; forgotten by its row, so a pairing another tab made with that PC since this read stands. A link of this key
+      // still pending on an older key's pairing confirmed nothing: the PC may hold either key
+      if (listed.has(device.server_id) && device.public_spki === key.public_spki && device.account === session.account && device.device_id !== null) {
         if (await options.relayStore.removeRow(device.server_id, device.device_id)) forgotten.add(device.server_id);
       } else unconfirmed.push(device.server_id);
     }
