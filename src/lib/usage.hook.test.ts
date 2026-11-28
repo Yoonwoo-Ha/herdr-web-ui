@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, jest, setSystemTime, spyOn } from "bun:test";
 import { act, createElement } from "react";
-import type { UsageReport } from "../../shared/protocol.ts";
+import type { UsageRecorded, UsageReport } from "../../shared/protocol.ts";
 import { openPage, type Page } from "./page.fixture.ts";
-import { useUsage } from "./usage.ts";
+import { isSignIn, setUsagePc, type ShownUsage, useUsage } from "./usage.ts";
 
 const START = Date.parse("2026-09-29T12:00:00Z");
 const MINUTE = 60_000;
@@ -146,5 +146,68 @@ describe("the report the usage hook hands on", () => {
     await minute("heard");
     expect(asks).toBe(3);
     expect(hook?.report).toBe(first);
+  });
+});
+
+describe("an account signed in on two PCs", () => {
+  let page: Page;
+  let hook: ReturnType<typeof useUsage> | null;
+  let answer: { percent: number; readAt: number; serverTime: number; recorded?: UsageRecorded };
+  let answered: Set<() => void>;
+
+  beforeEach(() => {
+    page = openPage();
+    Object.defineProperty(page.window.document, "visibilityState", { configurable: true, value: "visible" });
+    page.window.localStorage.clear();
+    hook = null;
+    answered = new Set();
+    spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => { try { return Response.json({
+      server_time: new Date(answer.serverTime).toISOString(),
+      providers: [{ id: "claude", key: "claude:acct-1", account: "me@example.com", plan: "max", problem: null, checked_at: new Date(answer.readAt).toISOString(), ...(answer.recorded ? { recorded: answer.recorded } : {}),
+        windows: [{ kind: "session", scope: null, used_percent: answer.percent, resets_at: null, starts_at: null }] }],
+    } satisfies UsageReport); } finally { for (const listener of [...answered]) listener(); } }, { preconnect: globalThis.fetch.preconnect }));
+  });
+
+  afterEach(async () => {
+    setUsagePc(null);
+    await page.close();
+    jest.restoreAllMocks();
+  });
+
+  let opened = 0;
+  // one page, one storage: the device's, as the relay shell moves it from one PC to the next
+  async function openOn(pc: { id: string; name: string }): Promise<void> {
+    setUsagePc(pc);
+    function Probe() { hook = useUsage(true); return null; }
+    const heard = new Promise<void>((resolve) => { const done = () => { answered.delete(done); resolve(); }; answered.add(done); });
+    await page.render(createElement(Probe, { key: ++opened }));
+    await act(async () => { await heard; });
+  }
+  const shown = () => { const usage = hook?.report?.providers[0] as ShownUsage | undefined; return [usage?.windows[0]?.used_percent, usage?.readOn?.pc]; };
+
+  it("shows the newer reading another PC made, named by that PC, and its own once it is newer", async () => {
+    const now = Date.now();
+    // the second PC's clock runs an hour ahead: only the readings' ages count
+    answer = { percent: 40, readAt: now - 1 * MINUTE, serverTime: now };
+    await openOn({ id: "pc-a", name: "Desk" });
+    expect(shown()).toEqual([40, undefined]);
+    answer = { percent: 10, readAt: now + 60 * MINUTE - 20 * MINUTE, serverTime: now + 60 * MINUTE };
+    await openOn({ id: "pc-b", name: "Laptop" });
+    expect(shown()).toEqual([40, "Desk"]);
+    // named by when it was read on this device's clock, not the second PC's
+    expect(Math.abs(((hook?.report?.providers[0] as ShownUsage | undefined)?.readOn?.at ?? 0) - (now - 1 * MINUTE))).toBeLessThan(1000);
+    answer = { percent: 55, readAt: now + 60 * MINUTE, serverTime: now + 60 * MINUTE };
+    await openOn({ id: "pc-b", name: "Laptop" });
+    expect(shown()).toEqual([55, undefined]);
+  });
+
+  it("keeps this PC's sign-in its own when the newer reading is another PC's record of the account", async () => {
+    const now = Date.now();
+    answer = { percent: 70, readAt: now - 1 * MINUTE, serverTime: now, recorded: { by: "omp", stale: false, signed_in: false } };
+    await openOn({ id: "pc-a", name: "Desk" });
+    answer = { percent: 10, readAt: now - 20 * MINUTE, serverTime: now };
+    await openOn({ id: "pc-b", name: "Laptop" });
+    const usage = hook?.report?.providers[0];
+    expect([usage?.windows[0]?.used_percent, usage?.recorded?.by, usage && isSignIn(usage)]).toEqual([70, "omp", true]);
   });
 });

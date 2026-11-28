@@ -103,6 +103,7 @@ export const USAGE_KO: Record<string, string> = {
   "{n} left": "{n}회 남음",
   "Recorded by {tool}": "{tool} 기록",
   "Recorded by {tool}, {when}": "{tool} 기록, {when}",
+  "Read on {pc}, {when}": "{pc}에서 읽음, {when}",
   "It may have changed since.": "그 뒤로 달라졌을 수 있어요.",
   "Open terminal": "터미널 열기",
 };
