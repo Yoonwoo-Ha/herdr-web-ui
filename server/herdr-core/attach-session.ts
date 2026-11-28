@@ -337,8 +337,8 @@ export class CoreAttachSession {
   }
 
   /**
-   * Detaches; `exited` settles when `Channel.close` does. When hc answered, a next attach cannot
-   * overlap this one; when the close gave up after 10 s with no answer, it may.
+   * Detaches; `exited` settles when `Channel.close` does: hc answered, or its line ended, so a next
+   * attach cannot overlap this one.
    */
   kill(): void {
     if (this.closed) return;

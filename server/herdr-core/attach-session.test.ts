@@ -14,6 +14,7 @@ class FakeCore implements HcTransport {
   readonly readable: ReadableStream<Uint8Array>;
   readonly exited = Promise.withResolvers<unknown>().promise;
   readonly sent: Frame[] = [];
+  killed = false;
   attachParams: Record<string, unknown> | null = null;
   private controller!: ReadableStreamDefaultController<Uint8Array>;
   private plain = true;
@@ -40,7 +41,9 @@ class FakeCore implements HcTransport {
     this.frames(bytes);
   }
 
-  kill(): void {}
+  kill(): void {
+    this.killed = true;
+  }
 
   output(text: string): void {
     this.controller.enqueue(encodeFrame(CHANNEL, FRAME_DATA, text));
@@ -201,6 +204,17 @@ describe("CoreAttachSession", () => {
     core.end({});
     await session.exited;
     expect(exits).toEqual([null]);
+  });
+
+  it("ends the line when hc never answers the detach, so a next attach cannot overlap the old viewer (#4488)", async () => {
+    const core = new FakeCore({ answerClose: false });
+    const ends: string[] = [];
+    const session = new CoreAttachSession({ hc: new HcConnection(() => core, { timeoutMs: 50, onEnd: (kind) => { ends.push(kind); } }), terminal: "t3", cols: 80, rows: 24, onData: () => {}, onPaintEnd: () => {}, onExit: () => {} });
+    await core.attached;
+    session.kill();
+    await session.exited;
+    // hc reads its connection going as every viewer on it leaving
+    expect([ends, core.killed]).toEqual([["timeout"], true]);
   });
 
   it("lets the stream go on kill, once, with no exit code, even when killed before hc answered", async () => {

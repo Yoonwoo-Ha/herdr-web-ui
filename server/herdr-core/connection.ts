@@ -125,8 +125,9 @@ export interface Channel {
   /** what the viewer's own terminal looks like (hc's `Display`: `fg`, `bg`, `cursor` as `#rrggbb`, `cell` in pixels) */
   facts: (display: Record<string, unknown>) => void;
   /**
-   * Detaches; settles once hc answered with its own CLOSE (what was written before has gone in), the
-   * line ended, or `DEFAULT_TIMEOUT_MS` passed with no answer, which says nothing of hc's side.
+   * Detaches; settles once hc answered with its own CLOSE (what was written before has gone in) or the
+   * line ended. A CLOSE hc leaves unanswered past the connection's timeout ends the line (`timeout`):
+   * hc lets go of every viewer on a connection that went, so no next attach overlaps this one.
    */
   close: () => Promise<void>;
 }
@@ -168,7 +169,7 @@ export interface HelloInfo { version: string; core: { id: string; name: string }
 
 /** What an HcConnection may be told beyond its transport; without them it keeps its defaults. */
 export interface HcConnectionOptions {
-  /** how long hello and each call wait for hc (default 10 s); a call's own `timeoutMs` still wins */
+  /** how long hello, each call and each CLOSE wait for hc (default 10 s); a call's own `timeoutMs` still wins */
   timeoutMs?: number;
   /**
    * told once per line, first, when the line ends: the kind it ended for (`closed`, `timeout`,
@@ -246,13 +247,7 @@ export class HcConnection {
             return promise;
           }
           const { promise, resolve } = Promise.withResolvers<void>();
-          // a CLOSE hc never answers still lets the caller go: the channel is forgotten, as if answered
-          const timer = setTimeout(() => {
-            if (line.channels.get(id) !== open) return;
-            line.channels.delete(id);
-            line.abandoned.add(id);
-            open.closing?.();
-          }, DEFAULT_TIMEOUT_MS);
+          const timer = setTimeout(() => this.end(line, "timeout", "hc did not answer a CLOSE"), this.timeoutMs);
           open.closing = () => { clearTimeout(timer); resolve(); };
           line.transport.write(encodeFrame(id, FRAME_CLOSE, new Uint8Array(0)));
           return promise;
