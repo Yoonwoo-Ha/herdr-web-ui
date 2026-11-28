@@ -3870,6 +3870,99 @@ describe("a Codex pane whose last answer is shorter than 64 letters and digits b
     expect(await resolve()).toBeNull();
   });
 
+  heldIt("binds the short answer of the pane's own loaded thread in a folder of more threads than are read (#1478)", async () => {
+    foreground = live;
+    writeRollout(path, thread, turn("t1", asked, "ok"));
+    const db = new Database(join(home, "state_5.sqlite"));
+    db.query("UPDATE threads SET updated_at = 1000 WHERE id = ?").run(thread);
+    db.close();
+    for (let at = 0; at < 40; at++) {
+      folderThread(`01a0c7a1-56d9-7e20-9f08-${String(at).padStart(12, "0")}`, turn("t", `Unrelated prompt number ${at}`, `unrelated reply number ${at}`), 2 + at);
+    }
+    screen = footed([`› ${asked}`], ["• ok"]);
+    // no Codex holds it loaded, which a thread a TUI shows is trusted to be: a thread the 32 newest leave out could be the one shown
+    expect(await resolve()).toBeNull();
+    await loaded(thread);
+    expect(await resolve()).toBe(path);
+    // one of the 32 newest with no rollout to read: the one shown may be none of those read
+    rmSync(join(home, "sessions", `rollout-01a0c7a1-56d9-7e20-9f08-${"39".padStart(12, "0")}.jsonl`));
+    expect(await resolve()).toBeNull();
+  });
+
+  it("binds a short answer beside a thread whose read a long tool output cut above its last prompt (#1478)", async () => {
+    foreground = live;
+    writeRollout(path, thread, turn("t1", asked, "ok"));
+    const [prompt, item, reply, finished] = turn("u1", "Summarize the build log.", "The build passed.");
+    const output = { type: "response_item", payload: { type: "function_call_output", call_id: "c1", output: "x".repeat(1536 * 1024) } };
+    const cut = folderThread(otherThread, [prompt!, item!, output, reply!, finished!], 100);
+    expect(statSync(cut).size).toBeGreaterThan(1024 * 1024);
+    screen = footed([`› ${asked}`], ["• ok"]);
+    expect(await resolve()).toBe(path);
+    // the same read beside a thread that was asked the prompt shown still leaves the terminal
+    const same = turn("u1", asked, "Something else.");
+    writeRollout(cut, otherThread, [...same.slice(0, 2), output, ...same.slice(2)]);
+    expect(await resolve()).toBeNull();
+  });
+
+  it("reads only what was appended to a thread whose read a long tool output cut above its last prompt, while what was read of that turn stands (#1478)", async () => {
+    foreground = live;
+    writeRollout(path, thread, turn("t1", asked, "ok"));
+    const output = { type: "response_item", payload: { type: "function_call_output", call_id: "c1", output: "x".repeat(1536 * 1024) } };
+    const tokens = { type: "event_msg", payload: { type: "token_count", info: "one more" } };
+    const exchange = (prompt: string, answer: string) => { const [said, item, reply, finished] = turn("u1", prompt, answer); return [said!, item!, output, reply!, finished!]; };
+    // asked something else, in as many bytes as the prompt shown
+    const cut = folderThread(otherThread, exchange(asked.replace("nothing else", "nothing more"), "The build passed."), 100);
+    screen = footed([`› ${asked}`], ["• ok"]);
+    const read = spyOn(fs, "readSync");
+    try {
+      // a read longer than the tail reads' 1 MiB is the look-back for the cut prompt
+      const reads = async () => {
+        const from = read.mock.calls.length;
+        const found = await resolve();
+        return [found, read.mock.calls.slice(from).filter(([, buffer]) => buffer.byteLength > 1024 * 1024).length] as const;
+      };
+      const first = await reads();
+      appendFileSync(cut, `${JSON.stringify(tokens)}\n`);
+      const appended = await reads();
+      // rewritten in place to the same size, asked the prompt shown: what was read stands no more
+      writeRollout(cut, otherThread, [...exchange(asked, "The build failed."), tokens]);
+      expect([first, appended, await reads()]).toEqual([[path, 1], [path, 0], [null, 1]]);
+    } finally { read.mockRestore(); }
+  });
+
+  describe("puts back only a prompt read whole, from its turn's start (#1478)", () => {
+    const started = { type: "event_msg", payload: { type: "task_started", turn_id: "t1" } };
+    const part = { type: "event_msg", payload: { type: "item_completed", turn_id: "t1", item: { type: "UserMessage", content: [{ type: "input_text", text: "Summarize the build log first. " }] } } };
+    const output = (bytes: number) => ({ type: "response_item", payload: { type: "function_call_output", call_id: "c1", output: "x".repeat(bytes) } });
+
+    it("takes no short answer whose turn began further back than is looked: its prompt may be read in part", async () => {
+      foreground = live;
+      const [prompt, item, reply, finished] = turn("t1", asked, "ok");
+      writeRollout(path, thread, [started, part, output(17 * 1024 * 1024), prompt!, item!, output(1536 * 1024), reply!, finished!]);
+      screen = footed([`› ${asked}`], ["• ok"]);
+      expect(await resolve()).toBeNull();
+    });
+
+    it("binds the short answer of a turn started again by what it was asked since", async () => {
+      foreground = live;
+      const [prompt, item, reply, finished] = turn("t1", asked, "ok");
+      writeRollout(path, thread, [started, part, started, prompt!, item!, output(1536 * 1024), reply!, finished!]);
+      screen = footed([`› ${asked}`], ["• ok"]);
+      expect(await resolve()).toBe(path);
+    });
+
+    it("takes no short answer beside a thread that continues another rollout, whose read cut above its last prompt", async () => {
+      foreground = live;
+      writeRollout(path, thread, turn("t1", asked, "ok"));
+      const [prompt, item, reply, finished] = turn("u1", "Summarize the build log.", "The build passed.");
+      const cut = folderThread(otherThread, [], 100);
+      writeRollout(cut, otherThread, [prompt!, item!, output(1536 * 1024), reply!, finished!],
+        { history_base: { thread_id: "01a0c7a1-56d9-7e20-9f08-cccccccccccc", end_ordinal_exclusive: 5, end_byte_offset: 900 } });
+      screen = footed([`› ${asked}`], ["• ok"]);
+      expect(await resolve()).toBeNull();
+    });
+  });
+
   it("takes no short answer while a thread of the folder has no rollout to read (the pane's own, gone)", async () => {
     foreground = live;
     rmSync(path);
