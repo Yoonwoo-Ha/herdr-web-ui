@@ -13,6 +13,7 @@ describe("a desktop link's landing", () => {
   let pending: { current: AppLink | null };
   let selected: [string, string | null, string | undefined][];
   let waits: number;
+  let landings: number;
 
   const roster = [{
     id: "local",
@@ -28,6 +29,7 @@ describe("a desktop link's landing", () => {
     page = openPage();
     selected = [];
     waits = 0;
+    landings = 0;
   });
 
   afterEach(async () => {
@@ -48,7 +50,7 @@ describe("a desktop link's landing", () => {
       const selectTargetRef = useRef((machineId: string, paneId: string | null, view?: string) => { selected.push([machineId, paneId, view]); pendingLink.current = null; });
       take = useNotificationTargets({
         machinesRef, selectTargetRef, selectionHint, pendingLink, pendingFile, setLinkLanded, linkSince, rosterSeq, setLinkTick,
-        load: async () => {}, onLinkWait: () => { waits += 1; },
+        load: async () => {}, onLinkWait: () => { waits += 1; }, onLanding: () => { landings += 1; },
       } as Parameters<typeof useNotificationTargets>[0]).takeNotificationTarget;
       return null;
     }
@@ -92,6 +94,13 @@ describe("a desktop link's landing", () => {
     await act(async () => { take(linkTarget("?ws=3-beta&pane=t3")!); });
     expect(selected).toHaveLength(2);
     expect(pending.current?.workspaceSlug).toBe("beta");
+  });
+
+  it("has what lies over the pane give way to a link that waits, once though the link comes again (#3971)", async () => {
+    await mount(roster);
+    await act(async () => { take(linkTarget("?ws=3&pane=t3&view=terminal")!); });
+    await act(async () => { take(linkTarget("?ws=3&pane=t3&view=terminal")!); });
+    expect([waits, landings]).toEqual([1, 1]);
   });
 
   it("lands a tapped notification as before: a listed pane by its id", async () => {

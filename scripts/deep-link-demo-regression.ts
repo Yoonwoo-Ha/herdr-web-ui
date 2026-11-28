@@ -152,6 +152,30 @@ await withDemoBrowser({ tempPrefix: "herdr-deep-link-demo-", afterTransport: DEM
   }, { reopenFileOnReturn: true });
   console.log("PASS a jump back from Settings and Forward off a kept file's entry land on the entry's pane");
 
+  // An alert tapped over Settings closes it to show its pane (#3971). Settings steps back off its history entry as it
+  // closes, and that step lands later: followed as a Back, it would bring back the pane Settings was opened over.
+  await withPage(browser, `?ws=${wsOf(INFRA)}&pane=${encodeURIComponent(INFRA)}&view=chat`, async (page) => {
+    await waitSelected(page, INFRA);
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await page.locator(".sidebar-footer-settings").click();
+    await settings.waitFor();
+    await page.waitForFunction(() => new URLSearchParams(window.location.search).has("settings"));
+    const steppedOff = page.evaluate(() => new Promise<void>((landed, failed) => {
+      const stepped = (): void => { clearTimeout(deadline); landed(); };
+      const deadline = setTimeout(() => { window.removeEventListener("popstate", stepped); failed(new Error("Settings never stepped off its history entry")); }, 10_000);
+      window.addEventListener("popstate", stepped, { once: true });
+    }));
+    await page.evaluate((pane) => {
+      navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "select-pane", machine_id: "local", pane_id: pane, view: "chat" } }));
+    }, DOCS);
+    await settings.waitFor({ state: "detached" });
+    await steppedOff;
+    await waitQuery(page, "pane", DOCS);
+    await waitQuery(page, "settings", null);
+    assert.equal(await selected(page), DOCS, "the alert's pane stays once Settings has stepped off its entry");
+  });
+  console.log("PASS an alert tapped over Settings closes it and stays on its pane");
+
   await withPage(browser, `?ws=${wsOf(INFRA)}&pane=${encodeURIComponent(INFRA)}`, async (page) => {
     await waitSelected(page, INFRA);
     await waitQuery(page, "pane", INFRA);

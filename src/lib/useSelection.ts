@@ -274,7 +274,7 @@ export function useSelectPane({ pendingLink, pendingFile, setLinkLanded, selecti
   return { selectPane };
 }
 
-export function useNotificationTargets({ machinesRef, selectTargetRef, selectionHint, pendingLink, pendingFile, setLinkLanded, linkSince, rosterSeq, setLinkTick, load, onLinkWait }: {
+export function useNotificationTargets({ machinesRef, selectTargetRef, selectionHint, pendingLink, pendingFile, setLinkLanded, linkSince, rosterSeq, setLinkTick, load, onLinkWait, onLanding }: {
   machinesRef: RefObject<Machine[]>;
   selectTargetRef: RefObject<SelectTarget>;
   selectionHint: RefObject<SelectionHint>;
@@ -286,9 +286,16 @@ export function useNotificationTargets({ machinesRef, selectTargetRef, selection
   setLinkTick: Dispatch<SetStateAction<number>>;
   load: () => Promise<void>;
   onLinkWait?: () => void;
+  /** a link or a tapped alert is about to show its place: what lies over the pane gives way to it */
+  onLanding?: () => void;
 }) {
   const onLinkWaitRef = useRef(onLinkWait); onLinkWaitRef.current = onLinkWait;
+  const onLandingRef = useRef(onLanding); onLandingRef.current = onLanding;
   const takeNotificationTarget = useCallback((target: NotificationTarget): void => {
+    const show = (machineId: string, paneId: string | null, view?: PaneView): void => {
+      onLandingRef.current?.();
+      selectTargetRef.current(machineId, paneId, view, true);
+    };
     const wait = (link: AppLink, stale: boolean): void => {
       pendingLink.current = link; pendingFile.current = null; setLinkLanded(false);
       linkSince.current = rosterSeq.current;
@@ -300,21 +307,21 @@ export function useNotificationTargets({ machinesRef, selectTargetRef, selection
     if (target.link) {
       const link = target.link;
       const landing = linkLanding(machinesRef.current, link);
-      if (landing.kind === "select") { selectTargetRef.current(link.machine, landing.pane, link.view ?? undefined, true); return; }
+      if (landing.kind === "select") { show(link.machine, landing.pane, link.view ?? undefined); return; }
       if (sameLink(pendingLink.current, link)) return;
-      selectTargetRef.current(link.machine, null, undefined, true);
+      show(link.machine, null);
       onLinkWaitRef.current?.();
       wait(link, landing.stale);
       return;
     }
     const landing = notificationLanding(machinesRef.current, target);
     if (landing.kind === "select") {
-      selectTargetRef.current(target.machine_id, target.pane_id, target.view, true);
+      show(target.machine_id, target.pane_id, target.view);
       if (target.workspace_id) selectionHint.current = { machine: target.machine_id, pane: target.pane_id, workspace: target.workspace_id };
       return;
     }
     if (sameLink(pendingLink.current, landing.link)) return;
-    selectTargetRef.current(target.machine_id, target.pane_id, target.view, true);
+    show(target.machine_id, target.pane_id, target.view);
     wait(landing.link, landing.stale);
   }, [load]);
   const takeNotificationTargetRef = useRef(takeNotificationTarget); takeNotificationTargetRef.current = takeNotificationTarget;

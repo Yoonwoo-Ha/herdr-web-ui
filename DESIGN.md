@@ -5058,6 +5058,18 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   closed entry (the palette's), stays open: those steps, and the address the app writes on the entry
   left, are no Back of the user's. Its own step that lands over a second after it was asked for is
   taken for one, as Back then may be the user's.
+- A link or a tapped alert that lands while Settings is open closes it, as Escape does, so the pane
+  it names is shown (#3971): an `ovis://open` link in the desktop app, an alert tapped in a browser
+  or the phone app, also one that names the pane already selected. T3 Code and Paseo do the same:
+  their Settings is a route, and a tapped notification navigates to its thread or agent, away from
+  it (T3 Code's `ThreadNotificationCoordinator`, Paseo's `notification-open`); Ovis draws Settings
+  over the pane, so it closes it. Settings stays open while one of its fields, or a field of a
+  dialog over it, still holds text typed into it (a memory note, a webhook address, a device's new
+  name): its choices are saved as they are made and typed text is not, so the pane changes beneath
+  as before and closing is the user's. A search field is no such text. The pane is selected first
+  and Settings closes in the commit after, so the step back off its history entry stays its own and
+  the pane is said on the entry beneath, as when the user closes Settings over a pane that changed.
+  The New workspace dialog stays open as before: all it holds is input still to be sent.
 - Pages, in order (eight): **Appearance** (theme, dark theme, light theme, density, language;
   **Typography**: interface font size; **Sidebar**: sidebar rows, agents order), **Chat**
   (panes open in, show thinking, chat width, chat font size; **Composer**: Enter sends; **Quick
