@@ -147,7 +147,6 @@ export function methodRefusalText(t: Translate, { action, provider, code, until 
     case "in_use": return t("This {provider} account is linked to another Ovis account. Take {provider} off that account first, then you can add it here.", { provider: name });
     case "two_step_required": return t("Turn on two-step sign-in before adding another method.");
     case "two_step_unknown": return t("Ovis could not confirm two-step sign-in. Check it with your sign-in provider.");
-    case "merge_open": return t("Finish or cancel the account merge before adding another sign-in method.");
     case "reauth_required": return t("Sign in again before adding another method.");
     case "identity_exists": return t("Your account already signs in with {provider}.", { provider: name });
     case "last_identity": return t("Add another way to sign in before removing this one.");

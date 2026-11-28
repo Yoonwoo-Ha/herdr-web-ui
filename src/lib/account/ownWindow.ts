@@ -15,7 +15,6 @@ import type { BridgeHealth } from "../../../shared/machines.ts";
 import { fetchBridgeHealth } from "../api.ts";
 import { reserveTab } from "../externalLink.ts";
 import { inMacApp, inNativeApp } from "../nativeApp.ts";
-import type { SignInCreation } from "./accountHint.ts";
 import { desktopAccount, desktopSignIn, type DesktopAccountBridge, type DesktopMethodLink } from "./desktop.ts";
 import { indexedAccountService, pcAccountServiceOf } from "./service.ts";
 import type { AccountProvider, AccountSession, AccountStore } from "./store.ts";
@@ -103,7 +102,7 @@ type OwnWindowOptions = {
   readonly store: AccountStore;
   readonly signal: AbortSignal;
   readonly blocked: (url: string) => void;
-  readonly intent?: SignInCreation | DesktopMethodLink | undefined;
+  readonly intent?: DesktopMethodLink | undefined;
 };
 
 export function ownWindowSignIn(provider: AccountProvider, options: OwnWindowOptions & { readonly redirect: string }): Promise<AccountSession> {

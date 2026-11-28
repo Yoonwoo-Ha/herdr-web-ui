@@ -330,10 +330,6 @@ export class FakeAccountService {
   private readonly revokedFamilies = new Set<string>();
   private readonly appleTokens = new Map<string, { account: string; nonce: string }>();
   private readonly signIns = new Map<SignInProvider, string>();
-  /** The other provider with the same verified email, for each selected identity. */
-  emailMatches: Readonly<Partial<Record<"github" | "google", "github" | "google">>> = {};
-  honorsCreate = true;
-  methodLinkRefusal: "two_step_required" | "two_step_unknown" | "identity_in_use" | "merge_open" | "reauth_required" | null = null;
   /** GET /v1/providers `email_link`; null: a service from before email linking, which names none and refuses `link` in a device or link page start */
   emailLink: boolean | null = null;
   /** For a sign-in of that provider whose identity no account has, which asks `link=auto`: the account that holds its verified email */
@@ -649,21 +645,12 @@ export class FakeAccountService {
     if (link !== null) this.linkTokens.delete(link);
     const valid = link === null || (linking !== undefined && linking.provider === provider && this.now() < linking.expires);
     const account = this.moved.get(provider) ?? this.signIns.get(provider) ?? `acct_${provider}`;
-    // link=auto is ignored with a link token, and with linking on it makes create ignored
+    // link=auto is ignored with a link token
     const autoLink = link === null && url.searchParams.get("link") === "auto";
-    const create = this.honorsCreate && link === null && provider !== "apple" && !(autoLink && this.emailLink === true) ? url.searchParams.get("create") : null;
-    const match = provider === "apple" ? undefined : this.emailMatches[provider];
-    const otherAccount = match === undefined ? undefined : this.signIns.get(match) ?? `acct_${match}`;
-    const known = this.identityList.get(account)?.has(provider) === true;
     const back = new URL(redirect);
     const answer = new URLSearchParams({ state });
     if (!valid) answer.set("error", "invalid_link");
-    else if (!known && create === "never") answer.set("error", "no_account");
-    else if (!known && create === "ask" && match !== undefined && match !== provider && otherAccount !== undefined
-      && this.identityList.get(otherAccount)?.has(match) && !this.identityList.get(otherAccount)?.has(provider)) {
-      answer.set("error", "existing_account");
-      answer.set("existing_provider", match);
-    } else {
+    else {
       const into = linking ? account : this.signedInto(provider, account, autoLink);
       if (into === null) answer.set("error", "email_unavailable");
       else {
@@ -1040,7 +1027,6 @@ export class FakeAccountService {
       return new Response(null, { status: 204 });
     }
     if (path === "/v1/identities/link" && request.method === "POST") {
-      if (this.methodLinkRefusal !== null) return problem(403, this.methodLinkRefusal, "The sign-in method was refused");
       const body = await request.json() as { provider?: unknown };
       if (typeof body.provider !== "string" || !this.offered.providers.includes(body.provider as SignInProvider)) return problem(400, "invalid_provider", "Name a provider this service offers");
       if (this.identityList.get(account)?.has(body.provider as SignInProvider)) return problem(409, "identity_exists", "The account already signs in with it");

@@ -74,7 +74,6 @@ const BASE: Record<string, string> = {
   "Your account already signs in with {provider}.": "이 계정은 이미 {provider}(으)로 로그인할 수 있습니다.",
   "Turn on two-step sign-in before adding another method.": "다른 로그인 방법을 추가하려면 2단계 인증을 켜세요.",
   "Ovis could not confirm two-step sign-in. Check it with your sign-in provider.": "Ovis가 2단계 인증을 확인하지 못했어요. 로그인 제공업체에서 확인하세요.",
-  "Finish or cancel the account merge before adding another sign-in method.": "다른 로그인 방법을 추가하려면 계정 합치기를 끝내거나 취소하세요.",
   "Sign in again before adding another method.": "다른 로그인 방법을 추가하려면 다시 로그인하세요.",
   "This {provider} account is linked to another Ovis account. Take {provider} off that account first, then you can add it here.": "이 {provider} 계정은 다른 Ovis 계정에 연결돼 있어요. 먼저 그 계정에서 {provider} 로그인을 빼면 여기에 추가할 수 있어요.",
   "See how": "방법 보기",
