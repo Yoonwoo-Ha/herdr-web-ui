@@ -8,7 +8,8 @@ let home: string;
 beforeEach(() => { home = mkdtempSync(join(tmpdir(), "launcher-installer-")); });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 const ps = readFileSync(join(import.meta.dir, "..", "install.ps1"), "utf8");
-const command = ps.slice(ps.indexOf("function Write-OvisCommand {"), ps.indexOf("\n$newInstall ="));
+const start = ps.indexOf("function Write-OvisCommand(");
+const command = ps.slice(start, ps.indexOf("\n}\n", start) + 3);
 const unpacked = join(tmpdir(), "launcher-pwsh", "pwsh");
 const pwsh = Bun.which("pwsh") ?? (existsSync(unpacked) ? unpacked : null);
 // skipped, not passed or failed, where no PowerShell runs install.ps1: the first case would pass on the missing pwsh alone
