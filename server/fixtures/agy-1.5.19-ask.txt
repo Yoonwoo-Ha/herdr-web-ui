@@ -1,0 +1,11 @@
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/1: Where would you like to deploy?
+
+> 1. (Recommended) Staging
+  2. Production
+  3. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc Skip
+esc to cancel                                                                                     Gemini 3.8 Flash · low

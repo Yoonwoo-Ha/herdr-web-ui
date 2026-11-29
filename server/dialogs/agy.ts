@@ -102,9 +102,11 @@ export function agyWriteInWaits(screen: string): boolean {
 
 /**
  * The open `Write-in...` editor: its `Your answer:` label (the nearest above the hint, however many rows a long answer
- * wraps onto) and its input rows, with the first row's `> ` taken off.
+ * wraps onto) and its input rows, with the first row's `> ` taken off. Antigravity 1.5.19 marks no row: the field is
+ * empty rows, or the answer indented two spaces on every row it wraps onto, and that indent is taken off instead.
+ * An answer of 1.5.19's that starts with `>` looks like 1.5.6's mark, so such a field has both readings.
  */
-function agyWriteInEditor(screen: string): { lines: string[]; answerIndex: number; rows: string[] } | null {
+function agyWriteInEditor(screen: string): { lines: string[]; answerIndex: number; readings: string[][] } | null {
   const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
   const shown = lines.map(cleanLine).filter(Boolean);
   if (!shown.slice(-6).some((_, at, tail) => AGY_WRITE_IN_HINT_RE.test(tail.slice(at, at + 3).join(" ")))) return null;
@@ -114,13 +116,13 @@ function agyWriteInEditor(screen: string): { lines: string[]; answerIndex: numbe
   if (answerIndex < 0) return null;
   const rows = lines.slice(answerIndex + 1, hintIndex);
   while (rows.at(-1)?.match(/^ *$/)) rows.pop();
-  const first = rows[0];
-  if (first === undefined || !/^\s*>/.test(first)) return null;
-  rows[0] = first.replace(/^\s*> ?/, "");
+  const readings: string[][] = [];
+  if (rows[0] !== undefined && /^\s*>/.test(rows[0])) readings.push([rows[0].replace(/^\s*> ?/, ""), ...rows.slice(1)]);
+  if (rows.every((row) => /^ {2}\S/.test(row))) readings.push(rows.map((row) => row.slice(2)));
+  if (readings.length === 0) return null;
   // The last row can be padded with spaces. A row that wraps still carries its trailing text.
-  const last = rows.at(-1);
-  if (last !== undefined) rows[rows.length - 1] = last.replace(/ +$/, "");
-  return { lines, answerIndex, rows };
+  for (const reading of readings) if (reading.length) reading[reading.length - 1] = reading.at(-1)!.replace(/ +$/, "");
+  return { lines, answerIndex, readings };
 }
 
 /** The text a write-in types: Antigravity's one-line field takes each line break as a space (customSteps). */
@@ -132,17 +134,20 @@ export function agyCustomEditorMatches(screen: string, expected: ParsedPrompt, c
   if (!editor) return false;
   const draft = agyTypedWriteIn(answer);
   // A soft wrap can split a word or hide one separating space; whitespace within a row is still exact.
-  let positions = new Set([0]);
-  for (const [index, row] of editor.rows.entries()) {
-    const next = new Set<number>();
-    for (const at of positions) {
-      if (draft.startsWith(row, at)) next.add(at + row.length);
-      if (index > 0 && draft[at] === " " && draft.startsWith(row, at + 1)) next.add(at + 1 + row.length);
+  const reads = (rows: string[]): boolean => {
+    let positions = new Set([0]);
+    for (const [index, row] of rows.entries()) {
+      const next = new Set<number>();
+      for (const at of positions) {
+        if (draft.startsWith(row, at)) next.add(at + row.length);
+        if (index > 0 && draft[at] === " " && draft.startsWith(row, at + 1)) next.add(at + 1 + row.length);
+      }
+      if (next.size === 0) return false;
+      positions = next;
     }
-    if (next.size === 0) return false;
-    positions = next;
-  }
-  if (!partial && !positions.has(draft.length)) return false;
+    return partial || positions.has(draft.length);
+  };
+  if (!editor.readings.some(reads)) return false;
   const { lines, answerIndex } = editor;
   const syntheticHint = [
     "↑/↓ Navigate",

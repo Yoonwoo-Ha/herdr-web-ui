@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { answerKeys, parseInteractivePrompt } from "../prompt.ts";
-import { finishPrompt, publicPrompt } from "./shared.ts";
-import { agyWriteInWaits } from "./agy.ts";
+import { finishPrompt, parsedByPublicPrompt, publicPrompt } from "./shared.ts";
+import { agyCustomEditorMatches, agyWriteInWaits } from "./agy.ts";
 
 // Antigravity 1.5.6's ask_question, one question asked alone, as it drew it at 120 columns: its hint names Enter "Select"
 const screen = readFileSync(new URL("../fixtures/agy-1.5.6-ask.txt", import.meta.url), "utf8");
@@ -28,6 +28,25 @@ test("takes the write-in field for open only while it ends the screen", () => {
   const editor = "Question 1/1: Which environment?\n\n  1. Staging\n▸ 2. Write-in...\n\n  Your answer:\n  > \n\nenter Submit · esc Back\n";
   expect(agyWriteInWaits(editor)).toBe(true);
   expect(agyWriteInWaits(`${editor}user@host:~$ echo pending\n`)).toBe(false);
+});
+
+// Antigravity 1.5.19 draws the open write-in field with no `> `: empty rows, then the answer indented on every row it wraps onto
+test("reads Antigravity 1.5.19's write-in field, which marks no row", () => {
+  const fixture = (name: string) => readFileSync(new URL(`../fixtures/agy-1.5.19-${name}.txt`, import.meta.url), "utf8");
+  const question = parsedByPublicPrompt.get(parseInteractivePrompt("agy", fixture("ask"))!)!;
+  const answer = "a long answer that should wrap across more than one row of the pane so we can see how agy 1.5.19 draws the continuation rows of its write-in field ok";
+  const empty = fixture("writein-empty"), long = fixture("writein-long");
+  expect(agyWriteInWaits(empty)).toBe(true);
+  expect(agyCustomEditorMatches(empty, question, new Set(), answer, true)).toBe(true);
+  expect(agyCustomEditorMatches(long, question, new Set(), answer)).toBe(true);
+  expect(agyCustomEditorMatches(long, question, new Set(), "another answer")).toBe(false);
+  expect(agyWriteInWaits(`${long.trimEnd()}\nuser@host:~$ echo pending\n`)).toBe(false);
+  // an answer that starts with `>` is drawn as 1.5.6 drew its mark
+  const quoted = long.replace(/  a long answer[^\n]*\n  continuation[^\n]*\n/, "  > quoted answer\n");
+  expect(agyCustomEditorMatches(quoted, question, new Set(), "> quoted answer")).toBe(true);
+  expect(agyCustomEditorMatches(quoted, question, new Set(), "quoted answer")).toBe(true);
+  // rows of mixed indent are no field this reader knows
+  expect(agyWriteInWaits(long.replace("\n  continuation", "\n continuation"))).toBe(false);
 });
 
 test("accepts an aligned Antigravity model footer, not indented output", () => {

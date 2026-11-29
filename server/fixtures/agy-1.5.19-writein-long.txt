@@ -1,0 +1,16 @@
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/1: Where would you like to deploy?
+
+  1. (Recommended) Staging
+  2. Production
+> 3. Write-in...
+
+  Your answer:
+  a long answer that should wrap across more than one row of the pane so we can see how agy 1.5.19 draws the
+  continuation rows of its write-in field ok
+
+
+  enter Submit · esc Back
+esc to cancel                                                                                     Gemini 3.8 Flash · low
