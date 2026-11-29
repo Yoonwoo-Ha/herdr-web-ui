@@ -1039,6 +1039,26 @@ describe("providers", () => {
     });
   });
 
+  it("reads Antigravity from the Windows Credential Manager without a token file", async () => {
+    keychain.set("gemini|antigravity", { status: "found", value: JSON.stringify({
+      token: { access_token: "ya29-wincred", expiry: new Date(NOW + HOUR).toISOString() },
+      id_token: jwt({ email: "win@example.com", sub: "win-sub" }),
+    }) });
+    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { body: { groups: [{ buckets: [
+      { bucketId: "gemini-weekly", remainingFraction: 0.75 },
+    ] }] } });
+    const [usage] = (await new UsageService(context("win32"), only("antigravity")).report()).providers;
+    expect(usage).toMatchObject({ key: "antigravity:win-sub", account: "win@example.com", problem: null, windows: [{ kind: "week", used_percent: 25 }] });
+    expect(requests[0]!.init.headers).toMatchObject({ authorization: "Bearer ya29-wincred" });
+  });
+
+  it("reads no other CLI's Windows Credential Manager item", async () => {
+    keychain.set("Claude Code-credentials|me", { status: "found", value: JSON.stringify({ claudeAiOauth: { accessToken: "wincred-claude" } }) });
+    const report = await new UsageService(context("win32"), only("claude")).report();
+    expect(report.providers).toEqual([]);
+    expect(requests).toHaveLength(0);
+  });
+
   it("reads Antigravity from the Linux desktop keyring without a token file", async () => {
     commands.set("secret-tool lookup service gemini username antigravity", JSON.stringify({
       token: { access_token: "ya29-keyring", expiry: new Date(NOW + HOUR).toISOString() },

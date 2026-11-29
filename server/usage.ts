@@ -32,6 +32,7 @@ import { opencodeDatabasePath } from "./opencode.ts";
 import { kimiUsage } from "./usage-kimi.ts";
 import { recordedUsages, type RecordedReading, type RecordedSource, type RecordedUsage } from "./usage-recorded.ts";
 import { gjcRecorded } from "./usage-recorded-gjc.ts";
+import { readWindowsCredential } from "./windows-credentials.ts";
 import { ompRecorded } from "./usage-recorded-omp.ts";
 
 export const FRESH_MS = 5 * 60_000;
@@ -730,8 +731,8 @@ const grok: UsageProvider = {
   },
 };
 
-// ---- Antigravity (Google's Gemini and third-party model quota): keychain `gemini` / `antigravity`,
-// or the CLI's `antigravity-oauth-token` file where there is no keychain (Linux) ----
+// ---- Antigravity (Google's Gemini and third-party model quota): keychain `gemini` / `antigravity`
+// (macOS keychain, Windows Credential Manager, Linux Secret Service), or the CLI's `antigravity-oauth-token` file ----
 
 function antigravitySignIn(value: string | null): SignIn | null {
   if (value === null) return null;
@@ -786,7 +787,10 @@ async function antigravityCredentials(ctx: UsageContext, checkLocked: boolean) {
   const file = antigravitySignIn(readText(join(dir, "antigravity-oauth-token")));
   const keychain = ctx.platform === "linux"
     ? ctx.has("secret-tool") ? await linuxKeyring(ctx, ["service", "gemini", "username", "antigravity"], antigravitySignIn, checkLocked || file === null) : null
-    : await fromKeychain(ctx, "gemini", ["antigravity"], antigravitySignIn);
+    : ctx.platform === "win32"
+      // only agy's: other CLIs keep files on Windows, and an item read there would change what they report
+      ? await ctx.keychain("gemini", "antigravity").then((found) => found.status === "found" ? antigravitySignIn(found.value) : null)
+      : await fromKeychain(ctx, "gemini", ["antigravity"], antigravitySignIn);
   return { file, keychain };
 }
 
@@ -1116,6 +1120,15 @@ export const USAGE_PROVIDERS: readonly UsageProvider[] = [claude, codex, cursor,
 const promptedServices = new Set<string>();
 
 async function readKeychain(service: string, account?: string): Promise<KeychainRead> {
+  if (process.platform === "win32") {
+    // the generic credential go-keyring writes on Windows, named `<service>:<account>`
+    try {
+      const value = readWindowsCredential(`${service}:${account ?? ""}`, MAX_READ_BYTES);
+      return value === null ? { status: "missing" } : { status: "found", value: value.trim() };
+    } catch {
+      return { status: "missing" };
+    }
+  }
   if (promptedServices.has(service)) return { status: "locked" };
   const child = Bun.spawn(["security", "find-generic-password", "-s", service, ...(account ? ["-a", account] : []), "-w"], {
     stdin: "ignore", stdout: "pipe", stderr: "ignore",
