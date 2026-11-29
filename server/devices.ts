@@ -3490,6 +3490,12 @@ export class DeviceStore {
   /** When the row `id` was added here (an account row: when it was confirmed), or undefined for none. */
   addedAt(id: string): string | undefined { return this.anyRow(id)?.created_at; }
 
+  /** When the row `id` was paired here, undefined for an imported row or one whose time this store does not trust. */
+  pairedAt(id: string): string | undefined {
+    const row = this.devices.find((device) => device.id === id);
+    return row === undefined || row.imported || row.untrusted_created_at === row.created_at ? undefined : row.created_at;
+  }
+
   /** Whether the device may answer a pane's prompt: paired to drive, not to watch. */
   canDrive(id: string): boolean {
     if (!this.opensAll()) return this.devices.some(row => row.id === id && row.role === "drive" && !Object.hasOwn(row, "held"));

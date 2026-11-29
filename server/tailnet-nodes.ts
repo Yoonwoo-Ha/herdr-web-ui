@@ -11,7 +11,9 @@
  *
  * A blocked node's request gets no Tailscale grant (`tailnetNodeGate`) and waits, one at a time, on this PC's own
  * window for a plain Allow or Decline: the tailnet already authenticated the node and its login, so there are no
- * digits to compare. Allow takes the node off the list (journalled); Decline keeps it. A node never seen before gets
+ * digits to compare. Allow takes the node off the list (journalled); Decline keeps it. A paired row from a blocked
+ * node is refused and asked about the same way, unless the owner paired it after the block: that row lifts the block,
+ * journalled as an Allow, since a tagged node never brings a login to be asked about. A node never seen before gets
  * in as it always did: keeping that one out is the tailnet admin's job.
  */
 import { readFileSync, rmSync } from "node:fs";
@@ -212,6 +214,12 @@ export class TailnetNodes {
     return this.nodes.some((node) => node.id === id && node.blocked);
   }
 
+  /** When `id`'s saved block was made, null for a node not blocked or a list that cannot be read. */
+  blockedAt(id: string): string | null {
+    if (this.problem !== null) return null;
+    return this.nodes.find((node) => node.id === id && node.blocked)?.changed_at ?? null;
+  }
+
   /** Whether a node this PC cannot name must be kept out: one is blocked, or the list cannot be read. */
   anyBlocked(): boolean {
     return this.problem !== null || this.nodes.some((node) => node.blocked);
@@ -320,14 +328,16 @@ export interface TailnetNodeRows {
  * on its row. `address` is the request's one tailnet source address (X-Forwarded-For from the local tailscaled), null
  * for every request that did not come that way. A node that cannot be named is let in as before only while no node is
  * blocked: with one blocked it might be that one. `node`: the StableNodeID of a request let in from the tailnet, whose
- * connections and streams end when that node is blocked.
+ * connections and streams end when that node is blocked. `locked`: the account lock stands or the store fails closed,
+ * read when the decision is made, so no block is lifted.
  */
 export async function tailnetNodeGate(access: Access, input: {
   readonly address: string | null;
   readonly owner: string | null;
   readonly nodes: TailnetNodes;
-  readonly rows: Pick<TailnetNodeRows, "noteTailnetNode"> & { has(rowId: string): boolean };
+  readonly rows: Pick<TailnetNodeRows, "noteTailnetNode" | "allowTailnetNode"> & { has(rowId: string): boolean; pairedAt(rowId: string): string | undefined };
   readonly whois: (address: string) => Promise<TailnetNode | null>;
+  readonly locked?: () => boolean;
 }): Promise<{ readonly access: Access; readonly node: string | null }> {
   const as = (next: Access, node: string | null = null) => ({ access: next, node });
   if (access.level !== "full") return as(access);
@@ -348,6 +358,24 @@ export async function tailnetNodeGate(access: Access, input: {
     if (!input.rows.has(access.device.id)) return as({ level: "none", reason: "pairing_required" });
     if (node === null) return as(access);
     input.rows.noteTailnetNode(access.device.id, node.id);
+    if (nodes.isBlocked(node.id)) {
+      // a row the owner paired after the block lets its node in again, as Allow on the card would (#5022); one paired
+      // before it is refused here, not let in only to have every stream it opens ended (onBlocked)
+      // a time that does not parse never counts as after the block
+      const since = nodes.blockedAt(node.id);
+      const paired = input.rows.pairedAt(access.device.id);
+      const after = since !== null && paired !== undefined && time(paired) >= time(since);
+      if (!after || input.locked?.() === true) {
+        nodes.ask(node);
+        return as({ level: "none", reason: "tailnet_blocked" });
+      }
+      try { input.rows.allowTailnetNode(node.id); } catch (error) {
+        console.error(`[tailnet-nodes] ${node.id} was not let in again: ${error instanceof Error ? error.message : String(error)}`);
+        nodes.ask(node);
+        return as({ level: "none", reason: "tailnet_blocked" });
+      }
+      nodes.settle(node.id);
+    }
     if (node.login !== null && input.owner !== null && node.login.toLowerCase() === input.owner.toLowerCase()) nodes.seen(node);
     return as(access, node.id);
   }

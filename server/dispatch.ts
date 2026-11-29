@@ -317,6 +317,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
     ({ access, node: tailnetNode } = await tailnetNodeGate(access, {
       address: loopback ? (forwarded && !funnel && inTailnet(forwardedFor) ? forwardedFor : null) : inTailnet(peer) ? peer : null,
       owner: identity.owner, nodes: ctx.services.tailnetNodes, rows: devices, whois: ctx.services.whoisNode,
+      locked: () => ctx.services.safetyLog?.inForce.locked === true || devices.failsClosed,
     }));
   }
   // the lock and a log that cannot be read decide here, once, for every way in (server/lock-boundary.ts)
