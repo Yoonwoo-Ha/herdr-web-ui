@@ -151,7 +151,7 @@ it.skipIf(!onWindows)("waits when Windows accepts an interactive task without ru
 }, 30_000);
 
 it.skipIf(!onWindows)("starts a desktop child outside the launcher, preserving quoted arguments and private environment, or waits without launching", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ovis-desktop-start-"));
+  const root = mkdtempSync(join(tmpdir(), "ovis-desktop start 한글-"));
   const registry = join(root, "physical registry");
   const legacy = join(root, "legacy registry");
   mkdirSync(registry);
@@ -159,6 +159,7 @@ it.skipIf(!onWindows)("starts a desktop child outside the launcher, preserving q
   const resultPath = join(root, "result.json");
   const stopPath = join(root, "stop");
   const stoppedPath = join(root, "stopped.json");
+  const consolePath = join(root, "launcher-console.json");
   const script = join(root, "child with spaces.ts");
   const sentinel = "private-launch-sentinel-\"&%!\n한글";
   const previous = process.env["OVIS_START_TEST_SECRET"];
@@ -180,24 +181,59 @@ renameSync(${JSON.stringify(`${resultPath}.tmp`)}, ${JSON.stringify(resultPath)}
   process.env["OVIS_START_TEST_SECRET"] = sentinel;
   const failures: unknown[] = [];
   let child: "none" | "running" | "unknown" = "unknown";
+  const spawn = Bun.spawn.bind(Bun);
+  // Inspect the actual first console process, not just Herdr (which was already hidden).
+  const intercepted = spyOn(Bun, "spawn").mockImplementation(((command: string[], options: Parameters<typeof Bun.spawn>[1]) => {
+    const launched = spawn(command, { ...options, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    const stdin = launched.stdin;
+    if (!stdin || typeof stdin === "number") throw new Error("The desktop launcher needs a payload pipe");
+    return new Proxy(launched, {
+      get(target, key) {
+        if (key !== "stdin") return Reflect.get(target, key);
+        return {
+          write(text: string) {
+            const payload = JSON.parse(text);
+            payload.launcher = `import * as probeFS from 'node:fs';
+import { dlopen as probeDlopen, FFIType as probeType } from 'bun:ffi';
+const probeKernel = probeDlopen('kernel32.dll', { GetStartupInfoW: { args: [probeType.ptr], returns: probeType.void }, GetConsoleWindow: { args: [], returns: probeType.ptr } });
+const probeUser = probeDlopen('user32.dll', { IsWindowVisible: { args: [probeType.ptr], returns: probeType.i32 } });
+// STARTUPINFOW's x64 layout, the only supported Windows architecture.
+const probeInfo = Buffer.alloc(104);
+probeKernel.symbols.GetStartupInfoW(probeInfo);
+const probeWindow = probeKernel.symbols.GetConsoleWindow();
+probeFS.writeFileSync(${JSON.stringify(consolePath)}, JSON.stringify({ flags: probeInfo.readUInt32LE(60), show: probeInfo.readUInt16LE(64), visible: Boolean(probeWindow && probeUser.symbols.IsWindowVisible(probeWindow)) }));
+probeUser.close(); probeKernel.close();
+` + payload.launcher;
+            return stdin.write(JSON.stringify(payload));
+          },
+          end: () => stdin.end(),
+        };
+      },
+    });
+  }) as typeof Bun.spawn);
   try {
-    const started = await startInteractiveWindowsHerdr(process.execPath, [script, "argument with spaces & 한글"], join(legacy, "herdr.log"));
+    const started = await startInteractiveWindowsHerdr(process.execPath, [script, "argument with spaces & 한글", 'a "quoted" value'], join(legacy, "herdr.log"));
     if (started === "waiting_login") {
       child = "none";
       expect(existsSync(resultPath)).toBe(false);
     } else {
-      // The launcher already exited, but this child's watch still runs in the desktop session.
+      // The bridge-side launch call returned; the hidden launcher and child keep running independently.
       const result = await waiting.result;
       child = "running";
+      const launcherConsole = JSON.parse(readFileSync(consolePath, "utf8")) as { flags: number; show: number; visible: boolean };
+      expect(launcherConsole.flags & 1).toBe(1); // STARTF_USESHOWWINDOW
+      expect(launcherConsole.show).toBe(0); // SW_HIDE on the Bun launcher itself
+      expect(launcherConsole.visible).toBe(false);
       expect(result.session).toBeGreaterThan(0);
       // NORMAL_PRIORITY_CLASS: herdr and all it starts inherit the launcher's class, below normal at a task's default
       expect(result.priority).toBe(0x20);
       expect(result.secret).toBe(sentinel);
-      expect(result.args).toEqual(["argument with spaces & 한글"]);
+      expect(result.args).toEqual(["argument with spaces & 한글", 'a "quoted" value']);
       expect(() => process.kill(result.pid, 0)).not.toThrow();
     }
     expect(readdirSync(registry).filter((name) => name.startsWith("herdr-start-"))).toEqual([]);
   } catch (error) { failures.push(error); }
+  intercepted.mockRestore();
   try {
     await waiting.close();
     if (previous === undefined) delete process.env["OVIS_START_TEST_SECRET"]; else process.env["OVIS_START_TEST_SECRET"] = previous;

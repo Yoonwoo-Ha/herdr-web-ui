@@ -22,6 +22,16 @@ closeSync(log);
 process.exit(await child.exited);
 `;
 
+// WScript is a GUI host: hide the first console process, not just the Herdr child it starts.
+// Run expands environment references once. Keep the whole command in a process-local variable
+// so literal percent signs in its paths are not interpreted a second time.
+const hiddenLauncher = String.raw`
+var shell = new ActiveXObject("WScript.Shell");
+var environment = shell.Environment("PROCESS");
+environment("OVIS_HERDR_START_COMMAND") = command;
+WScript.Quit(shell.Run("%OVIS_HERDR_START_COMMAND%", 0, true));
+`;
+
 const interactiveScript = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -46,6 +56,12 @@ try {
   [IO.File]::WriteAllText($data, $payloadText, (New-Object Text.UTF8Encoding $false))
   $launcher = Join-Path $directory 'start.ts'
   [IO.File]::WriteAllText($launcher, [string]$payload.launcher, (New-Object Text.UTF8Encoding $false))
+  $hidden = Join-Path $directory 'start.js'
+  # Only paths and the compiled entry name enter this script; credentials stay in launch.json.
+  $command = '"' + $payload.bun + '" ' + [string]$payload.prefix + '"' + $launcher + '"'
+  $literal = (ConvertTo-Json -InputObject $command -Compress).Replace([string][char]0x2028, '\u2028').Replace([string][char]0x2029, '\u2029')
+  # WSH reads legacy JScript, not Bun's UTF-8 TypeScript: include a UTF-16LE BOM.
+  [IO.File]::WriteAllText($hidden, ('var command = ' + $literal + ';' + [string]$payload.hiddenLauncher), [Text.Encoding]::Unicode)
   $scheduler = New-Object -ComObject Schedule.Service
   $scheduler.Connect()
   $folder = $scheduler.GetFolder('\')
@@ -58,33 +74,44 @@ try {
   $task.Settings.Priority = 4
   $task.Settings.DisallowStartIfOnBatteries = $false
   $task.Settings.StopIfGoingOnBatteries = $false
-  $action = $task.Actions.Create(0)
   # Only the private launcher's path enters the task definition, never its environment.
-  $action.Path = $payload.bun
-  # the compiled binary runs the launcher through an entry of its own (launcherAction); from source the prefix is absent
-  $action.Arguments = [string]$payload.prefix + '"' + $launcher + '"'
-  $registered = $folder.RegisterTaskDefinition($taskName, $task, 2, $sid.Value, $null, 3)
-  try { $running = $registered.Run($null) }
-  catch {
-    $exception = $_.Exception
-    while ($null -ne $exception.InnerException) { $exception = $exception.InnerException }
-    if ($exception.HResult -eq -2147216608) { Write-Output 'waiting_login'; exit 0 } # SCHED_E_USER_NOT_LOGGED_ON
-    throw
-  }
-  $deadline = [DateTime]::UtcNow.AddSeconds(30)
-  while ([IO.Directory]::Exists($directory)) {
-    if ($running.State -ne 2 -and $running.State -ne 4) {
-      # A signed-out user's fresh task can stay Ready/never-run without Run throwing an error.
-      if ($registered.State -eq 3 -and $registered.LastTaskResult -eq 267011) { Write-Output 'waiting_login'; exit 0 } # SCHED_S_TASK_HAS_NOT_RUN
-      throw 'The interactive herdr launcher exited before reading its payload'
+  $direct = @{ Path = [string]$payload.bun; Arguments = [string]$payload.prefix + '"' + $launcher + '"' }
+  $wscript = Join-Path ([Environment]::GetFolderPath('System')) 'wscript.exe'
+  # Windows Script Host can be turned off by policy or blocked (AppLocker): then the launcher runs directly, its
+  # console visible as before, rather than herdr not starting at all. A host turned off does not exit (it waits on
+  # its notice), so that setting is read first; a blocked one never starts, and the loop below moves on.
+  $wshOff = foreach ($hive in 'HKCU:', 'HKLM:') { (Get-ItemProperty -LiteralPath "$hive\Software\Microsoft\Windows Script Host\Settings" -Name Enabled -ErrorAction SilentlyContinue).Enabled }
+  $starts = @(if ((Test-Path -LiteralPath $wscript) -and -not (@($wshOff) -contains 0)) { @{ Path = $wscript; Arguments = '//B //NoLogo //E:JScript "' + $hidden + '"' } }) + @($direct)
+  foreach ($start in $starts) {
+    $task.Actions.Clear()
+    $action = $task.Actions.Create(0)
+    $action.Path = $start.Path
+    $action.Arguments = $start.Arguments
+    $registered = $folder.RegisterTaskDefinition($taskName, $task, 6, $sid.Value, $null, 3) # TASK_CREATE_OR_UPDATE: the second way reuses the name
+    try { $running = $registered.Run($null) }
+    catch {
+      $exception = $_.Exception
+      while ($null -ne $exception.InnerException) { $exception = $exception.InnerException }
+      if ($exception.HResult -eq -2147216608) { Write-Output 'waiting_login'; exit 0 } # SCHED_E_USER_NOT_LOGGED_ON
+      throw
     }
-    if ([DateTime]::UtcNow -ge $deadline) {
-      $running.Stop()
-      throw 'The interactive herdr launcher did not read its payload within 30 seconds'
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    while ([IO.Directory]::Exists($directory)) {
+      if ($running.State -ne 2 -and $running.State -ne 4) {
+        # A signed-out user's fresh task can stay Ready/never-run without Run throwing an error.
+        if ($registered.State -eq 3 -and $registered.LastTaskResult -eq 267011) { Write-Output 'waiting_login'; exit 0 } # SCHED_S_TASK_HAS_NOT_RUN
+        # The payload is still there: nothing started, so the next way may run it.
+        if ($start -ne $direct) { break }
+        throw 'The interactive herdr launcher exited before reading its payload'
+      }
+      if ([DateTime]::UtcNow -ge $deadline) {
+        $running.Stop()
+        throw 'The interactive herdr launcher did not read its payload within 30 seconds'
+      }
+      Start-Sleep -Milliseconds 100
     }
-    Start-Sleep -Milliseconds 100
+    if (-not [IO.Directory]::Exists($directory)) { Write-Output 'started'; exit 0 }
   }
-  Write-Output 'started'
 } finally {
   # Unregistering a task leaves its running action (and herdr) alive.
   try { if ($null -ne $registered) { $folder.DeleteTask($taskName, 0) } }
@@ -102,7 +129,7 @@ export async function startInteractiveWindowsHerdr(exe: string, args: string[], 
   // PowerShell's .NET writes can reject the legacy registry junction as an untrusted mount point.
   const directory = realpathSync(dirname(log));
   const child = Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(interactiveScript, "utf16le").toString("base64")], { stdin: "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true });
-  child.stdin.write(JSON.stringify({ exe, args, log, directory, cwd: homedir(), env: process.env, ...launcherAction(), launcher: desktopLauncher }));
+  child.stdin.write(JSON.stringify({ exe, args, log, directory, cwd: homedir(), env: process.env, ...launcherAction(), launcher: desktopLauncher, hiddenLauncher }));
   child.stdin.end();
   const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
   if (code !== 0) throw new Error(`herdr could not be started in the Windows desktop session: ${stderr.trim()}`);
