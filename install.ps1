@@ -240,14 +240,18 @@ function Find-Plugin([string]$Id = $pluginId) {
         Where-Object { $_.plugin_id -eq $Id } | Select-Object -First 1
 }
 # The runtime the installed plugin runs on: OVIS_RUNTIME in its settings, else the one Settings > About > Terminals saved
-# (server/herdr-core/runtime-file.ts: runtime-<port>.json in Ovis's state dir, ~\.config\ovis, for the port the plugin
-# serves on, scripts/plugin.ts's plugin-port)
+# (server/herdr-core/runtime-file.ts: runtime-<port>.json in Ovis's state dir, the OVIS_STATE_DIR its settings name, else
+# ~\.config\ovis, for the port the plugin serves on: PORT in its settings, else scripts/plugin.ts's plugin-port there)
 function Get-PluginRuntime([string]$Id) {
-    $set = Get-Setting $(try { Run-Tool herdr @('plugin', 'config-dir', $Id) } catch { '' }) 'OVIS_RUNTIME', 'HERDR_WEB_RUNTIME'
+    $dir = try { Run-Tool herdr @('plugin', 'config-dir', $Id) } catch { '' }
+    $set = Get-Setting $dir 'OVIS_RUNTIME', 'HERDR_WEB_RUNTIME'
     if ($set) { return $set }
-    $port = "$(Get-Content -Raw -LiteralPath (Join-Path $coreSettings 'plugin-port') -ErrorAction SilentlyContinue)".Trim()
-    if ($port -notmatch '^\d+$') { $port = '7317' }
-    try { "$((Get-Content -Raw -LiteralPath (Join-Path $coreSettings "runtime-$port.json") -ErrorAction Stop | ConvertFrom-Json).runtime)" } catch { '' }
+    $state = Get-Setting $dir 'OVIS_STATE_DIR', 'HERDR_WEB_STATE_DIR'
+    if (-not $state) { $state = $coreSettings }
+    $port = Get-Setting $dir 'PORT'
+    if (-not $port) { $port = "$(Get-Content -Raw -LiteralPath (Join-Path $state 'plugin-port') -ErrorAction SilentlyContinue)".Trim() }
+    $port = if ($port -match '^\d{1,5}$') { [int]$port } else { 7317 }
+    try { "$((Get-Content -Raw -LiteralPath (Join-Path $state "runtime-$port.json") -ErrorAction Stop | ConvertFrom-Json).runtime)" } catch { '' }
 }
 # herdr's plugins of Ovis, under either id, that a run on herdr-core moves
 $corePlugins = @()

@@ -1575,6 +1575,15 @@ public static class HcStandIn {
     $state.linkedRoot = Join-Path $env:LOCALAPPDATA 'ovis\plugin'; $state.runValue = $null; $state.running = $true; $state.coreDown = $false
     $kept = & $copy -Ref 'v1.2.3' 6>&1 | Out-String
     Assert ($state.linkedRoot -and -not $state.coreStops -and -not $state.coreRunValue -and -not (Test-Path (Join-Path $env:LOCALAPPDATA 'ovis\runtime')) -and $kept -match 'switch in Settings > About > Terminals') "A plugin on herdr's terminals must stay a plugin: $kept"
+    # a plugin switched to herdr-core in Settings saves that in the state dir and for the port its own settings name
+    & $coreRun 'own state'
+    $ownState = Join-Path $env:USERPROFILE 'ovis state'
+    New-Item -ItemType Directory -Force -Path $ownState | Out-Null
+    [IO.File]::WriteAllText((Join-Path $ownState 'runtime-7400.json'), '{"runtime":"herdr-core","previous":"herdr"}')
+    [IO.File]::WriteAllText((Join-Path $pluginConfig 'env'), "OVIS_TOKEN=kept`nOVIS_STATE_DIR=$ownState`nPORT=07400`n")
+    $state.linkedRoot = Join-Path $env:LOCALAPPDATA 'ovis\plugin'; $state.runValue = $null; $state.running = $true; $state.coreDown = $true
+    $moved = try { & $copy -Ref 'v1.2.3' 6>&1 | Out-String } catch { "$_" }
+    Assert (-not $state.linkedRoot -and $state.coreRunValue -and (Get-Content -Raw (Join-Path $env:LOCALAPPDATA 'ovis\runtime')).Trim() -eq 'herdr-core') "A plugin switched to herdr-core with a state dir of its own must be moved: $moved"
     $state.linkedRoot = ''; $state.running = $true; $state.coreDown = $false; $state.runValue = $null; $state.coreRunValue = $null
     $env:OVIS_RUNTIME = 'herdr'; Remove-Item Env:\OVIS_HC_BIN
     $env:OVIS_FROM_SOURCE = '1'; $env:LOCALAPPDATA = $testLocalAppData; $env:USERPROFILE = $originalUserProfile; Remove-Item Env:\OVIS_RELEASES_URL
