@@ -362,7 +362,7 @@ describe("InboxList", () => {
     await page.render(null);
     const again = await draw(twoPcs());
     expect(byClass(again, "inbox-item").some((node) => node.getAttribute("data-machine") === "laptop")).toBe(false);
-    const reopen = byClass(byClass(again, "machine-group").find((group) => group.getAttribute("aria-label") === "PC Laptop")!, "machine-toggle")[0]!;
+    const reopen = byClass(byClass(again, "machine-group").find((group) => group.getAttribute("aria-label") === "PC Laptop")!, "machine-title")[0]!;
     await act(async () => { reopen.click(); });
     expect(byClass(again, "inbox-item").some((node) => node.getAttribute("data-machine") === "laptop")).toBe(true);
     expect(page.window.localStorage.getItem("ovis:pc-collapsed:laptop")).toBe("0");

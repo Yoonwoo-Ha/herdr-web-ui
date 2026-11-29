@@ -35,25 +35,15 @@
 .machine-header { position: relative; }
 
 .machine-agent-count {
-  position: absolute;
-  top: 0;
-  right: var(--side-gutter);
-  bottom: 0;
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: var(--side-box);
   color: var(--text-dim);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
-  opacity: 0;
   pointer-events: none;
-}
-
-@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
-  .machine-header:not(:hover):not(:focus-within) > :is(.machine-toggle, .machine-new) { opacity: 0; }
-
-  .machine-header:not(:hover):not(:focus-within) > .machine-agent-count { opacity: 1; }
 }
 
 .machine-title { cursor: pointer; }

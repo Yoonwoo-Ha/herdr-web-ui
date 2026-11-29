@@ -184,7 +184,6 @@ export const DEVICES_JA: Record<string, string> = {
   "Install the app for alerts.": "通知を受け取るにはアプリをインストールしてください。",
   "Install the app for alerts: Menu → Install app": "通知を受け取るにはメニュー → アプリをインストール",
   "Blocked: this PC's relay identity cannot be read. Reset it under More settings in Devices and PCs to use the relay again.": "ブロック中: この PC のリレー ID を読み取れません。デバイスと PC の「その他の設定」でリセットすると再び使えます。",
-  "Direct connection": "直接接続",
   "Relay connections stay on the relay.": "リレー接続はリレーのままです。",
   "The Ovis app on a phone that reaches this PC on the same Wi-Fi or over Tailscale moves to a direct connection: faster, and this PC listens for it on those addresses.": "同じWi-FiかTailscaleでこのPCに届くスマホのOvisアプリは直接接続に切り替わります。速くなり、このPCはそのアドレスで接続を待ち受けます。",
   "Same Wi-Fi, home network, local network": "同じWi-Fi、自宅ネットワーク、ローカルネットワーク",

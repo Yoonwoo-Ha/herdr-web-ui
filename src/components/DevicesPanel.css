@@ -205,6 +205,33 @@
   vertical-align: middle;
 }
 
+/* a held press opens the row's menu: no text selection or system callout under the finger */
+.devices-row.has-press-menu {
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+/* the row's menu button is for the keyboard and a screen reader: drawn only while the keyboard is on it */
+.devices-row-menu:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+button.devices-kind {
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.devices-kind.is-outside {
+  background: var(--status-blocked-tint);
+  color: var(--status-blocked);
+}
+
 .devices-kind.is-self {
   background: var(--accent-tint);
   color: var(--accent);

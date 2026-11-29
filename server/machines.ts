@@ -2286,7 +2286,7 @@ export class MachineManager {
     await this.refresh(runtime);
     if (generation !== runtime.generation || this.stopped) throw new Error("Connection cancelled");
     runtime.machine.state = "connected"; runtime.machine.action_required = null; runtime.machine.found_herdr_sessions = undefined; runtime.machine.found_ovis = undefined; runtime.machine.remote_ovis = null; runtime.remoteRevision = undefined; runtime.installFix = undefined; runtime.attempts = 0; runtime.updateCancelled = false;
-    if (runtime.tunnel) { runtime.machine.route = runtime.tunnel.route; viewOnlyFrom(runtime.machine, runtime.tunnel); }
+    if (runtime.tunnel) { routeFrom(runtime.machine, runtime.tunnel); viewOnlyFrom(runtime.machine, runtime.tunnel); }
     this.openObserver(runtime, generation);
     this.watchOwnOffer(runtime, generation);
     if (runtime.ssh) runtime.ssh.onExit = () => this.lost(runtime, generation, new Error("SSH connection ended"));
@@ -2366,7 +2366,7 @@ export class MachineManager {
   private moved(runtime: Runtime, generation: number): void {
     if (generation !== runtime.generation || this.stopped || !runtime.tunnel || runtime.machine.state !== "connected") return;
     this.openObserver(runtime, generation);
-    runtime.machine.route = runtime.tunnel.route;
+    routeFrom(runtime.machine, runtime.tunnel);
     void this.refresh(runtime).catch((e) => this.lost(runtime, generation, e));
     this.emit();
   }
@@ -2504,7 +2504,7 @@ export class MachineManager {
       for (const { ssh } of webForwards.open.values()) void ssh.close().catch(() => {});
       webForwards.open.clear();
     }
-    runtime.tunnel?.close(); runtime.tunnel = undefined; delete runtime.machine.route;
+    runtime.tunnel?.close(); runtime.tunnel = undefined; delete runtime.machine.route; delete runtime.machine.direct_via;
     runtime.forward?.close(); runtime.forward = undefined;
     if (runtime.hc?.bridge) {
       const drain = runtime.hc.bridge.stop().catch((error) => console.warn("Could not stop the machine bridge:", error));
@@ -2956,6 +2956,11 @@ export function accountPcFailure(error: unknown, { shown, aborted }: { shown: bo
 /** A PC that admitted this one only to watch says so, so no device here is offered writes that PC refuses. */
 function viewOnlyFrom(machine: Machine, tunnel: RelayPcTunnel): void {
   if (tunnel.role === "watch") machine.view_only = true; else delete machine.view_only;
+}
+
+function routeFrom(machine: Machine, tunnel: RelayPcTunnel): void {
+  machine.route = tunnel.route;
+  if (tunnel.directVia === undefined) delete machine.direct_via; else machine.direct_via = tunnel.directVia;
 }
 
 function pcServerId(machine: Machine): string | undefined {

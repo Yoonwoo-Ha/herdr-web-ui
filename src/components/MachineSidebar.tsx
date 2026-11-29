@@ -1,6 +1,6 @@
 import { tally } from "../lib/usageCounters.ts";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
-import { Download, EyeOff, Inbox, Pencil, Plug, Plus, RefreshCw, Search, Settings, SlidersHorizontal, Trash2, Unplug, X } from "lucide-react";
+import { Download, EyeOff, Inbox, Pencil, Plug, Plus, RefreshCw, Search, Settings, Trash2, Unplug, X } from "lucide-react";
 import { OWN_UPDATE_OFFER, pairedPc, type Machine, type MachineState, type MachineUpdate, type RemoteOvis } from "../../shared/machines.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { AppLayoutContext, FULL_LAYOUT, MachineContext, type LayoutOffer } from "../lib/machineContext.tsx";
@@ -31,6 +31,7 @@ import { useSettings } from "../lib/settings.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { machineErrorText, saysHerdrAway, sshFailure } from "../lib/userError.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
+import { usePressMenu } from "../lib/usePressMenu.ts";
 import { SHEET_QUERY } from "../lib/sheets.ts";
 import { leavePageFromSheet } from "../lib/sheetHistory.ts";
 import { chooseAnotherPc, inNativeApp } from "../lib/nativeApp.ts";
@@ -369,8 +370,8 @@ function MachineGroup({ machine, headerless = false, canHide, onHide, ...props }
   const drawer = useMediaQuery(DRAWER_QUERY);
   const sheet = useMediaQuery(SHEET_QUERY);
   const [collapsed, toggleCollapsed] = useMachineFold(machine.id);
-  const [menu, setMenu] = useState<HTMLElement | null>(null);
-  const manageButton = useRef<HTMLButtonElement>(null);
+  const [menu, setMenu] = useState<{ anchor: HTMLElement; point: { x: number; y: number } | undefined } | null>(null);
+  const pressMenu = usePressMenu((anchor, point) => setMenu({ anchor, point }));
   const found = useUnreached();
   const lost = machine.id === "local" ? props.carrierLost ?? null : null;
   const lostWords = lost === null ? null : carrierLostWords(found, lost.at, t);
@@ -405,7 +406,7 @@ function MachineGroup({ machine, headerless = false, canHide, onHide, ...props }
     // the relay's own words: #4230's reasons for it name the viewing device's network, and this is this server's
     : machineErrorText(machine.error!, t);
   const nextStep = !noticed && machine.kind === "local" && machine.error !== null && saysHerdrAway(machine.error) ? t("Start herdr on this PC, or check HERDR_SOCKET.")
-    : ssh !== null ? t("Reconnect or change its address from Manage PC, the sliders beside its name.") : null;
+    : ssh !== null ? t("Reconnect or change its address from its menu: right-click its name, or press and hold it.") : null;
   // one request at a time: a double-clicked Disconnect/Connect can otherwise race and leave this
   // UI's idea of the state opposite the server's until the next refetch
   const [busy, setBusy] = useState(false);
@@ -440,7 +441,9 @@ function MachineGroup({ machine, headerless = false, canHide, onHide, ...props }
     if (save && typed !== "" && typed !== machine.name) void mutate("PATCH", { name: typed });
   };
   const stateWords = machine.action_required === "setup" ? t("Setup needed") : asksWhatToConnect(machine) ? t("Choose what to connect to") : t(STATE_WORD[machine.state]);
-  const stateLine = machine.kind === "hc" ? stateWords : `${stateWords} · ${machine.kind === "relay" ? t("through the relay") : machine.kind === "address" ? t("by its address") : t("over SSH")}`;
+  const wayLine = machine.kind === "relay" ? machine.route !== "direct" ? t("through the relay") : machine.direct_via === "tailscale" ? t("Tailscale, direct") : machine.direct_via === "lan" ? t("Same Wi-Fi, direct") : t("Direct connection")
+    : machine.kind === "address" ? t("by its address") : t("over SSH");
+  const stateLine = machine.kind === "hc" || machine.kind === "local" ? stateWords : `${stateWords} · ${wayLine}`;
   const manageNote = machine.kind === "hc" ? t("A machine of herdr-core. Add, rename or remove it with hc machine or in the Herdr app.") : machine.herdr_profile_id ? t("Managed by herdr. Rename, disable or remove it there.") : null;
   const manageItems = (): RowMenuItem[] => manageActions(machine, { busy, canHide }).map(({ id, disabled }): RowMenuItem => {
     switch (id) {
@@ -452,6 +455,10 @@ function MachineGroup({ machine, headerless = false, canHide, onHide, ...props }
       case "remove": return { id, disabled, label: t("Remove PC…"), icon: Trash2, danger: true, divider: true, run: () => setConfirmRemove(true) };
     }
   });
+  const menuItems = (): RowMenuItem[] => [
+    { id: "new", disabled: !canCreate, label: createTitle, icon: Plus, run: () => props.onNew(machine.id) },
+    ...(machine.kind === "local" ? [] : manageItems().map((item, index) => index === 0 ? { ...item, divider: true } : item)),
+  ];
   const actions: AppActions = { ...props.actions, selectPane: (id) => props.onSelect(machine.id, id), openNewSession: () => props.onNew(machine.id) };
   const { filter } = useSidebarFilter();
   const filtered = machineFilter(filter, machine.id);
@@ -468,7 +475,7 @@ function MachineGroup({ machine, headerless = false, canHide, onHide, ...props }
   };
   const agentCount = useMemo(() => sidebarAgents(machine.snapshot).length, [machine.snapshot]);
   const current = props.selectedMachineId === machine.id;
-  // a watching device is refused a new workspace (G-040): the + stays where it is, disabled, and says why
+  // a watching device is refused a new workspace (G-040): its menu item stays, disabled, and says why
   const canCreate = online && !props.watching;
   const createTitle = props.watching ? `${t("New workspace")} · ${t("View only")}` : t("New workspace");
   const renameField = renaming ? <input
@@ -487,16 +494,15 @@ function MachineGroup({ machine, headerless = false, canHide, onHide, ...props }
             if (event.key !== "Enter" && event.key !== "Escape") return;
             event.preventDefault();
             endRename(event.key === "Enter");
-            manageButton.current?.focus({ preventScroll: true });
+            window.requestAnimationFrame(() => titleButton.current?.focus({ preventScroll: true }));
           }}
     /> : undefined;
   return <section className={`machine-group${current ? " is-current" : ""}${online ? "" : " is-offline"}${context ? " is-filter-context" : ""}${headerless ? " is-headerless" : ""}${folded ? " is-folded" : ""}${compact ? "" : " is-two-line"}`} hidden={hidden && lostWords === null} aria-label={t("PC {name}", { name: machine.name })}>
     {!headerless && <MachineHeader machine={machine} folded={folded} onToggle={toggle} compact={compact} current={current} name={renameField} titleRef={titleButton}
       agents={online && agentCount > 0 ? { count: agentCount, words: agentCount === 1 ? t("1 agent") : t("{n} agents", { n: agentCount }) } : null}
       dot={online || lostWords !== null ? null : { state: machineDotState(machine), title: quiet ? dotWords : stateWords }}
-      actions={lostWords !== null ? <button type="button" className="sidebar-row-action machine-lost" aria-label={lostWords.word} title={lostWords.word} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={lostMenu !== null} onClick={(event) => setLostMenu(lostMenu === null ? event.currentTarget : null)}><span className="machine-dot is-error" aria-hidden="true" /></button>
-        : machine.kind !== "local" && <button ref={manageButton} type="button" className="sidebar-row-action machine-manage" aria-label={t("Manage {name}", { name: machine.name })} title={t("Manage PC")} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={menu !== null} onClick={(event) => setMenu(menu === null ? event.currentTarget : null)}><SlidersHorizontal aria-hidden="true" /></button>}
-      end={<button className="sidebar-row-action machine-new" disabled={!canCreate} aria-label={t("New workspace on {name}", { name: machine.name })} title={createTitle} onClick={() => props.onNew(machine.id)}><Plus aria-hidden="true" /></button>} />}
+      actions={lostWords !== null ? <button type="button" className="sidebar-row-action machine-lost" aria-label={lostWords.word} title={lostWords.word} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={lostMenu !== null} onClick={(event) => setLostMenu(lostMenu === null ? event.currentTarget : null)}><span className="machine-dot is-error" aria-hidden="true" /></button> : null}
+      menu={{ handlers: pressMenu, open: menu !== null, sheet, onOpen: (anchor) => setMenu({ anchor, point: undefined }) }} />}
     {noticed && <MachineActionNotice machine={machine} onSetup={props.onSetup} />}
     {lostWords !== null ? <p className="machine-state visually-hidden" role="status">{lostWords.word}</p>
     : away !== null && !quiet ? <MachineOffLine state={away === "off" ? "off" : "unreachable"} reason={awayReason} title={awayReason ?? machineErrorText(machine.error!, t)} checking={recheck.checking} failure={recheck.failure} onCheck={props.watching || machine.kind === "relay" ? undefined : recheck.check} returnFocus={() => titleButton.current} />
@@ -507,7 +513,7 @@ function MachineGroup({ machine, headerless = false, canHide, onHide, ...props }
       {sshWords !== null && <code className="machine-state-raw">{machine.error}</code>}
       {nextStep !== null && <span className="machine-state-next">{nextStep}</span>}
     </p>}
-    {menu && <RowMenu anchor={menu} title={machine.name} items={manageItems()} onClose={closeMenu} header={<span className="machine-menu-head">
+    {menu && <RowMenu anchor={menu.anchor} point={menu.point} restoreFocusTo={titleButton.current} title={machine.name} items={menuItems()} onClose={closeMenu} header={<span className="machine-menu-head">
       <span className="machine-menu-name">{machine.name}</span>
       <span className="machine-menu-state">{stateLine}</span>
       {machine.runtime && <span className="machine-menu-note">{t("Runtime: {runtime}", { runtime: machine.runtime })}</span>}

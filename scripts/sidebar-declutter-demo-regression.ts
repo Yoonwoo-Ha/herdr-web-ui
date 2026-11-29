@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import { appContext } from "./app-context.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
+import { openPcMenu, pcHeaderOf, pcMenuItems } from "./pc-menu.ts";
 import { openSettingsPage } from "./settings-page.ts";
 import { closeSettings } from "./settings-pages-harness.ts";
 
@@ -219,8 +220,14 @@ async function twoPcs(browser: Browser, scene: Scene): Promise<void> {
     const { context, page, errors } = await newPage(browser, scene, "pcs=2");
     try {
       await page.waitForFunction(() => document.querySelectorAll(".machine-list .machine-header").length === 2);
-      assert.equal(await newRow(page).count(), 0, "two PCs keep their own +");
+      assert.equal(await newRow(page).count(), 0, "two PCs keep New workspace in their own menus");
       assert.deepEqual(await page.locator(".machine-list .machine-name").allInnerTexts(), ["Laptop", "Work PC"]);
+      for (const pc of ["Laptop", "Work PC"]) {
+        const menu = await openPcMenu(pcHeaderOf(page, pc), scene.phone ? "hold" : "right-click");
+        assert.equal((await pcMenuItems(menu))[0], "new", `${pc}'s menu starts with New workspace`);
+        await page.keyboard.press("Escape");
+        await menu.waitFor({ state: "detached" });
+      }
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }
@@ -240,11 +247,8 @@ async function twoPcs(browser: Browser, scene: Scene): Promise<void> {
     try {
       await page.waitForFunction(() => document.querySelectorAll(".machine-list .machine-header").length === 1);
       assert.equal((await page.locator(".machine-list .machine-name").innerText()).trim(), "Work PC", "a lone PC that is not the Host keeps its name");
-      assert.equal(await page.locator(".machine-list .machine-manage").count(), 1, "and its manage menu");
-      if (!scene.phone) await page.locator(".machine-list .machine-header").hover();
-      await page.locator(".machine-list .machine-manage").click();
-      const menu = page.locator(".row-menu, .row-sheet");
-      await menu.waitFor();
+      const menu = await openPcMenu(page.locator(".machine-list .machine-header"), scene.phone ? "hold" : "right-click");
+      assert.equal((await pcMenuItems(menu))[0], "new", "and its menu, New workspace first");
       assert.ok((await menu.locator(".menu-item, .row-sheet-item").allInnerTexts()).some((label) => label.trim() === "Reconnect / setup"), "the menu lists the PC's actions");
       assert.equal(await menu.getByText("Hide on this device", { exact: true }).count(), 0, "and no Hide on this device for the last PC shown");
       await page.keyboard.press("Escape");
@@ -258,9 +262,7 @@ async function twoPcs(browser: Browser, scene: Scene): Promise<void> {
     try {
       const work = page.locator('section.machine-group[aria-label="PC Work PC"] .machine-header');
       await work.waitFor();
-      if (!scene.phone) await work.hover();
-      await work.locator(".machine-manage").click();
-      await page.locator(".row-menu, .row-sheet").getByText("Hide on this device", { exact: true }).click();
+      await (await openPcMenu(work, scene.phone ? "hold" : "right-click")).getByText("Hide on this device", { exact: true }).click();
       await work.waitFor({ state: "detached" });
       await page.waitForFunction(() => document.activeElement !== null && document.activeElement !== document.body && document.activeElement.closest(".sidebar") !== null, undefined, { timeout: 5000 })
         .catch(async () => assert.fail(`the focus fell to ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80) ?? "nothing")}`));

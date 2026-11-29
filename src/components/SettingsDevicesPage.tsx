@@ -31,6 +31,9 @@ import { HostedAccountGroup } from "./AccountHead.tsx";
 import { useHostedSignIn } from "../lib/account/hostedSignIn.ts";
 import { AccountPcRows, NoAccountPcHint } from "./AccountPcs.tsx";
 import { removablePc, STATE_WORD } from "./MachineSidebar.tsx";
+import { RowMenu } from "./RowMenu.tsx";
+import { pcWay, usePcWayWord } from "../lib/pcWay.ts";
+import { usePressMenu } from "../lib/usePressMenu.ts";
 import { AccountPcError, pcAccountStatus, type PcAccountStatus } from "../lib/account/join.ts";
 import { accountServiceHere } from "../lib/account/ownWindow.ts";
 import { sshAddListed } from "../lib/account/sshAdd.ts";
@@ -199,7 +202,7 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
         <ListReason />
         <OwnJoins />
         <div className="settings-item my-devices">
-          <MyPcRows machines={machines} account={account.account} accountPcs={account.pcs} onAccountChanged={readAccountAgain} watching={auth?.role === "watch"} relayKey={`${relay.status?.phase ?? ""}:${identityResets}`} selfAction={setDevicesCheck}>
+          <MyPcRows machines={machines} account={account.account} accountPcs={account.pcs} accountReachable={account.reachable} onAccountChanged={readAccountAgain} watching={auth?.role === "watch"} relayKey={`${relay.status?.phase ?? ""}:${identityResets}`} selfAction={setDevicesCheck}>
             <DevicesPanel onDevicePaired={closeConnectOnPair} auth={auth} onRevokedAll={onRevokedAll} kindOf={(label) => deviceKind(label, t)} currentAction={selfRelay} more={devicesMore} checkSlot={devicesCheck} />
           </MyPcRows>
           {account.noPcs && account.provider !== null && <NoAccountPcHint provider={account.provider} />}
@@ -339,7 +342,9 @@ function RelayControls({ relay, closesGate, onReset }: { relay: RelayState; clos
   );
 }
 
-function MyPcRows({ machines, account, accountPcs, onAccountChanged, relayKey, watching, selfAction, children }: { machines: readonly Machine[]; accountPcs: readonly MyPc[] | null; relayKey: string;
+function MyPcRows({ machines, account, accountPcs, accountReachable, onAccountChanged, relayKey, watching, selfAction, children }: { machines: readonly Machine[]; accountPcs: readonly MyPc[] | null; relayKey: string;
+  /** the account service answered: a list it could not give is no list to find a PC missing from */
+  accountReachable: boolean;
   account: string | null;
   onAccountChanged: () => void;
   /** a watching device: the server refuses it the removal, so it is not offered */
@@ -374,22 +379,48 @@ function MyPcRows({ machines, account, accountPcs, onAccountChanged, relayKey, w
     {children}
     <ul className="devices-list my-pcs">
       {others.map((machine) => (
-        <li key={machine.id} className={machine.state === "connected" ? "devices-row" : "devices-row is-away"}>
-          <div className="devices-name">
-            <span className="settings-label">{machine.name}<span className="devices-kind">PC</span></span>
-            <span className="settings-description">{t(STATE_WORD[machine.state])}</span>
-          </div>
-          {!watching && removablePc(machine) && (
-            <div className="devices-actions">
-              <button type="button" className="icon-button" aria-label={t("Remove PC {name}", { name: machine.name })} title={t("Remove PC {name}", { name: machine.name })} onClick={() => setRemoving(machine)}><Trash2 aria-hidden="true" /></button>
-            </div>
-          )}
-        </li>
+        <MyPcRow key={machine.id} machine={machine} removable={!watching && removablePc(machine)} onRemove={() => setRemoving(machine)}
+          outside={machine.kind === "ssh" && accountReachable && accountPcs !== null && machine.server_id !== undefined && !accountPcs.some((pc) => pc.listed && pc.server_id === machine.server_id)} />
       ))}
       {account !== null && <AccountPcRows pcs={fromAccount} onChanged={onAccountChanged} />}
     </ul>
     {removing !== null && <ConfirmDialog title={t("Remove PC {name}?", { name: removing.name })} body={t(pairedPc(removing) ? "Removes this PC here. To end its access too, revoke it under Phone & devices on that PC." : "Removes this registration. Remote sessions keep running.")} confirmLabel={t("Remove PC")}
       onConfirm={async () => { await machineRequest(`/${encodeURIComponent(removing.id)}`, "DELETE"); setRemoving(null); }} onClose={() => setRemoving(null)} />}
+    </>
+  );
+}
+
+/**
+ * A PC this one reaches, with the way it reaches it beside its name. `outside`: an SSH PC the signed-in account does not
+ * list, which a press on its tag says how to bring in. Removing it is in its menu: a right click or a held press on the
+ * row, or its menu button, drawn only while the keyboard is on it (a screen reader reads it as any button).
+ */
+export function MyPcRow({ machine, removable, outside, onRemove }: { machine: Machine; removable: boolean; outside: boolean; onRemove: () => void }) {
+  const t = useT();
+  const wayWord = usePcWayWord();
+  const way = pcWay(machine);
+  const [menu, setMenu] = useState<{ anchor: HTMLElement; point: { x: number; y: number } | undefined } | null>(null);
+  const pressMenu = usePressMenu((anchor, point) => setMenu({ anchor, point }));
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const [why, setWhy] = useState(false);
+  return (
+    <>
+    <li className={`devices-row${machine.state === "connected" ? "" : " is-away"}${removable ? " has-press-menu" : ""}`} data-way={way ?? undefined}
+      {...(removable ? { ...pressMenu, title: t("Right-click or press and hold for its menu") } : {})}>
+      <div className="devices-name">
+        <span className="settings-label">{machine.name}<span className="devices-kind">{way === null ? "PC" : wayWord(way)}</span>
+          {outside && <button type="button" className="devices-kind is-outside" aria-expanded={why} onClick={() => setWhy(!why)}>{t("Outside the account")}</button>}</span>
+        <span className="settings-description">{t(STATE_WORD[machine.state])}</span>
+        {why && <span className="settings-description devices-outside-why">{t("Sign in to this account in that PC's own Ovis, and it is reached through the relay instead.")}</span>}
+      </div>
+      {removable && <div className="devices-actions">
+        <button ref={menuButton} type="button" className="btn btn-ghost devices-row-menu" aria-haspopup="menu" aria-expanded={menu !== null}
+          onClick={(event) => setMenu({ anchor: event.currentTarget, point: undefined })}>{t("Manage {name}", { name: machine.name })}</button>
+      </div>}
+    </li>
+    {/* beside the row, not in it: a press held on the menu (portaled, but a React child) would reach the row's own */}
+    {menu && <RowMenu anchor={menu.anchor} point={menu.point} restoreFocusTo={menuButton.current?.isConnected ? menuButton.current : null} title={machine.name} onClose={() => setMenu(null)}
+      items={[{ id: "remove", label: t("Remove PC…"), icon: Trash2, danger: true, run: onRemove }]} />}
     </>
   );
 }

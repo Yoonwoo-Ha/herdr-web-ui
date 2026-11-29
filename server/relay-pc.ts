@@ -18,7 +18,7 @@ import { base64url, ServerIdentityChangedError } from "../shared/relay-device.ts
 import type { RelayDevice, RelayDeviceStore } from "../shared/relay-device.ts";
 import { MuxStreamError } from "../shared/relay-mux-engine.ts";
 import type { HttpRequest, WsStream } from "../shared/relay-mux-engine.ts";
-import { isDirectCarrier, MAX_DIRECT_CARRIERS, MAX_LARGE_WS_MESSAGE_BYTES, MuxProtocolError, PAIR_INTENT_VOUCHED, PAIR_PC_PROOF, REQUEST_HEADERS } from "../shared/relay-mux.ts";
+import { isDirectCarrier, isTailnetCarrier, MAX_DIRECT_CARRIERS, MAX_LARGE_WS_MESSAGE_BYTES, MuxProtocolError, PAIR_INTENT_VOUCHED, PAIR_PC_PROOF, REQUEST_HEADERS } from "../shared/relay-mux.ts";
 import type { RelayOffer } from "../shared/relay-offer.ts";
 import { validateOffer } from "../shared/relay-offer.ts";
 import { OUTPUT_STALLED_CLOSE_CODE } from "../shared/terminal-flow.ts";
@@ -166,6 +166,8 @@ export function removeRelayPcKey(path: string): void {
 export interface RelayPcTunnel {
   readonly endpoint: { url: string; token: string };
   readonly route: "relay" | "direct";
+  /** on a direct route, which network carries it: Tailscale's, or the PC's own (`lan`); undefined through the relay */
+  readonly directVia: "lan" | "tailscale" | undefined;
   /** what that PC admitted this one as: `watch` for a PC of the account joined through it (a vouched join) */
   readonly role: "drive" | "watch";
   close(): void;
@@ -550,6 +552,7 @@ export async function openRelayPcTunnel(offer: RelayOffer, key: RelayPcKey, opti
   return {
     endpoint: { url: `http://127.0.0.1:${server.port}`, token },
     get route() { return current?.direct === undefined ? "relay" : "direct"; },
+    get directVia() { return current?.direct === undefined ? undefined : isTailnetCarrier(current.direct) ? "tailscale" : "lan"; },
     get role() { return current?.role ?? "drive"; },
     close,
   };

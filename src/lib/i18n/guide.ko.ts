@@ -37,7 +37,6 @@ export const GUIDE_KO: Record<string, string> = {
   "Needs your input": "입력이 필요해요",
   "Pick how to connect": "연결 방법 고르기",
   "QR code that opens {store}": "{store}를 여는 QR 코드",
-  "Same Wi-Fi": "같은 Wi-Fi",
   "This computer": "이 컴퓨터",
   "now": "지금",
   "Other ways": "다른 방법",

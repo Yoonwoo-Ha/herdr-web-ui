@@ -6,6 +6,8 @@
  */
 export const SETTINGS_KO: Record<string, string> = {
   "Chat Markdown": "채팅 마크다운",
+  "Outside the account": "계정 밖",
+  "Sign in to this account in that PC's own Ovis, and it is reached through the relay instead.": "그 PC의 Ovis에서 이 계정으로 로그인하면 릴레이로 연결됩니다.",
   "How assistant Markdown replies are styled in Chat, using the active theme's colors. The choice applies on every device.": "채팅에서 어시스턴트 Markdown 답변에 현재 테마 색상을 적용하는 스타일입니다. 모든 기기에 적용됩니다.",
   "markdown style prose headings inline code colors editorial tinted colorful plain": "마크다운 스타일 본문 제목 인라인 코드 색상 에디토리얼 은은한 컬러풀 기본",
   "Editorial": "에디토리얼",
@@ -294,7 +296,6 @@ export const SETTINGS_KO: Record<string, string> = {
   "Don't open the keyboard when tapping the terminal": "터미널을 눌러도 키보드 안 열기",
   "Hide the key bar in the input line": "입력창에서는 키 바 숨기기",
   "Reopen files on return": "돌아오면 파일 다시 열기",
-  "Remove PC {name}": "{name} PC 제거",
 
   "Could not read this PC's alert destination ({error}). Close Settings and open it again.": "이 PC의 외부 알림 설정을 읽지 못했습니다({error}). 설정을 닫았다가 다시 여세요.",
   "Built-in browser": "내장 브라우저",

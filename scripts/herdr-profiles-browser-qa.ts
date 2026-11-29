@@ -9,6 +9,7 @@ import { workspaceCreate, workspaceClose } from "../server/herdr/client.ts";
 import type { SetupRequest } from "../shared/machines.ts";
 import type { HerdrMachineProfile } from "../server/herdr-profiles.ts";
 import { checkChromeTmpdir } from "./chrome-path.ts";
+import { openPcMenu } from "./pc-menu.ts";
 
 await useTestHerdr();
 const stateDir = mkdtempSync(join(tmpdir(), "herdr-profile-browser-"));
@@ -52,9 +53,7 @@ try {
         if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
       }
       await group.waitFor({ state: "attached" });
-      if (!phone) await group.locator(".machine-header").hover();
-      await group.getByRole("button", { name: "Manage Build machine" }).click();
-      const menu = page.locator(".row-menu, .row-sheet");
+      const menu = await openPcMenu(group.locator(".machine-header"), phone ? "hold" : "right-click");
       await menu.getByText("Managed by herdr. Rename, disable or remove it there.").waitFor();
       assert.equal(await menu.getByText("Remove PC…", { exact: true }).count(), 0);
       assert.equal(await menu.getByText("Rename…", { exact: true }).count(), 0);
@@ -87,8 +86,7 @@ try {
       profiles = [{ ...profile, label: "Renamed machine", enabled: false }];
       const renamed = page.getByRole("region", { name: "PC Renamed machine", exact: true });
       await renamed.waitFor({ state: "attached", timeout: 12_000 });
-      if (!phone) await renamed.locator(".machine-header").hover();
-      await renamed.getByRole("button", { name: "Manage Renamed machine" }).click();
+      await openPcMenu(renamed.locator(".machine-header"), phone ? "hold" : "right-click");
       const setup = menu.locator(".menu-item, .row-sheet-item").filter({ hasText: "Reconnect / setup" });
       await setup.waitFor();
       assert.equal(await setup.getAttribute("aria-disabled"), "true");

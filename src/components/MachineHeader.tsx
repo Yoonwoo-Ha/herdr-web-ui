@@ -1,8 +1,9 @@
-import { useState, type ReactNode, type Ref } from "react";
-import { ChevronDown, ChevronRight, Monitor } from "lucide-react";
+import { useState, type HTMLAttributes, type ReactNode, type Ref } from "react";
+import { Monitor } from "lucide-react";
 
 import type { Machine } from "../../shared/machines.ts";
 import { useT } from "../lib/i18n.ts";
+import { pcWay, usePcWayWord } from "../lib/pcWay.ts";
 import { serverIdOfPath, shellMode } from "../lib/shellMode.ts";
 
 /**
@@ -35,27 +36,38 @@ export interface MachineHeaderProps {
   /** drawn in place of the name (the sidebar's rename field): the title is then no button */
   name?: ReactNode;
   titleRef?: Ref<HTMLButtonElement>;
+  /** a status the header shows as a button of its own (the hosted app's carrier lost, whose dot says why): no PC action */
   actions?: ReactNode;
-  end?: ReactNode;
+  /**
+   * the PC's menu, opened on the header (usePressMenu): no button of its own is drawn. A screen reader gets one it can
+   * press (`onOpen`, at the header), which the Tab key skips: the keyboard has Shift+F10 on the title.
+   */
+  menu?: { handlers: HTMLAttributes<HTMLElement>; open: boolean; sheet: boolean; onOpen: (anchor: HTMLElement) => void };
 }
 
-export function MachineHeader({ machine, folded, onToggle, compact, agents, dot, current = false, name, titleRef, actions, end }: MachineHeaderProps) {
+export function MachineHeader({ machine, folded, onToggle, compact, agents, dot, current = false, name, titleRef, actions, menu }: MachineHeaderProps) {
   const t = useT();
+  const wayWord = usePcWayWord();
+  const way = pcWay(machine);
   const foldLabel = folded ? t("Expand {name}", { name: machine.name }) : t("Collapse {name}", { name: machine.name });
   const body = <>
     <span className="sidebar-mark" aria-hidden="true"><Monitor /></span>
     {name ?? <span className="machine-name" title={machine.name}>{machine.name}</span>}
     {machine.kind === "local" && <span className="machine-kind" title={t("The computer this app runs on")}>{t("Host")}</span>}
+    {way !== null && <span className="machine-kind" data-way={way}>{wayWord(way)}</span>}
     {machine.view_only === true && <span className="machine-kind">{t("View only")}</span>}
     {dot !== null && <span className={`machine-dot is-${dot.state}`} title={dot.title} aria-hidden="true" />}
   </>;
-  return <header className={`machine-header${compact ? " is-compact" : ""}`}>
+  const menuWords = menu ? t("Right-click or press and hold for its menu") : null;
+  return <header className={`machine-header${compact ? " is-compact" : ""}${menu?.open ? " is-menu-open" : ""}`} {...menu?.handlers}>
     {name !== undefined
       ? <div className="machine-title">{body}</div>
-      : <button ref={titleRef} type="button" className={`machine-title${current ? " is-current" : ""}`} aria-expanded={!folded} aria-label={foldLabel} title={machine.name} aria-current={current ? "true" : undefined} onClick={onToggle}>{body}</button>}
-    {agents !== null && <span className="machine-agent-count"><span aria-hidden="true">{agents.count}</span><span className="visually-hidden">{agents.words}</span></span>}
+      : <button ref={titleRef} type="button" className={`machine-title${current ? " is-current" : ""}`} aria-expanded={!folded} aria-label={foldLabel} aria-description={menuWords ?? undefined}
+        aria-keyshortcuts={menu ? "Shift+F10" : undefined}
+        title={menuWords === null ? machine.name : `${machine.name} \u2014 ${menuWords}`} aria-current={current ? "true" : undefined} onClick={onToggle}>{body}</button>}
+    {menu && <button type="button" className="visually-hidden machine-menu-reader" tabIndex={-1} aria-haspopup={menu.sheet ? "dialog" : "menu"} aria-expanded={menu.open}
+      onClick={(event) => menu.onOpen(event.currentTarget.closest<HTMLElement>(".machine-header")!)}>{t("Manage {name}", { name: machine.name })}</button>}
     {actions}
-    <button className="sidebar-row-action machine-toggle" tabIndex={-1} aria-hidden="true" aria-expanded={!folded} aria-label={foldLabel} title={foldLabel} onClick={onToggle}>{folded ? <ChevronRight aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}</button>
-    {end}
+    {agents !== null && <span className="machine-agent-count"><span aria-hidden="true">{agents.count}</span><span className="visually-hidden">{agents.words}</span></span>}
   </header>;
 }

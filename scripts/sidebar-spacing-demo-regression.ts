@@ -92,7 +92,8 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-spacing-demo-", prefix: "/app
     await page.locator(".conn-live").waitFor({ state: "attached" });
     if (empty) assert.ok(await closeAgentWorkspaces(page) > 0, `${label} closed the demo's agent workspaces`);
     if (mobile) await page.locator(".drawer-toggle").tap();
-    const machineToggles = page.locator(".machine-toggle");
+    // a PC folds by its title, the header's one button
+    const machineToggles = page.locator(".machine-header button.machine-title");
     const machineToggle = machineToggles.first();
     const agentToggle = page.locator(".agents-sidebar .agent-section-toggle");
     await machineToggles.nth(1).waitFor();

@@ -6,6 +6,8 @@
  */
 export const SETTINGS_JA: Record<string, string> = {
   "Chat Markdown": "チャットの Markdown",
+  "Outside the account": "アカウント外",
+  "Sign in to this account in that PC's own Ovis, and it is reached through the relay instead.": "その PC の Ovis でこのアカウントにサインインすると、リレー経由で接続されます。",
   "How assistant Markdown replies are styled in Chat, using the active theme's colors. The choice applies on every device.": "チャットでのアシスタントの Markdown 返信に、現在のテーマの色をどう適用するかを選びます。すべてのデバイスに適用されます。",
   "markdown style prose headings inline code colors editorial tinted colorful plain": "マークダウン スタイル 見出し インラインコード 色 エディトリアル ティント カラフル プレーン",
   "Editorial": "エディトリアル",
@@ -294,7 +296,6 @@ export const SETTINGS_JA: Record<string, string> = {
   "Don't open the keyboard when tapping the terminal": "ターミナルをタップしてもキーボードを開かない",
   "Hide the key bar in the input line": "入力欄ではキーバーを隠す",
   "Reopen files on return": "戻ったときにファイルを再表示",
-  "Remove PC {name}": "PC {name} を削除",
 
   "Could not read this PC's alert destination ({error}). Close Settings and open it again.": "この PC の外部通知の設定を読み取れませんでした（{error}）。設定を閉じてもう一度開いてください。",
   "Built-in browser": "内蔵ブラウザー",

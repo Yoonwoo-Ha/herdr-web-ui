@@ -141,7 +141,7 @@ async function rosterView(page: Page) {
       name: group.querySelector(".machine-name")?.textContent ?? "",
       offline: group.classList.contains("is-offline"),
       context: group.classList.contains("is-filter-context"),
-      folded: group.querySelector<HTMLElement>(".machine-toggle")?.getAttribute("aria-expanded") === "false",
+      folded: group.querySelector<HTMLElement>(".machine-header button.machine-title")?.getAttribute("aria-expanded") === "false",
       workspaces: [...group.querySelectorAll<HTMLElement>(".workspace-group")].filter((row) => !row.closest("[hidden]")).map((row) => ({
         id: row.dataset["workspace"] ?? "",
         name: row.querySelector(".workspace-name")?.textContent ?? "",
@@ -772,10 +772,10 @@ async function foldTransitions(browser: Browser, scene: Scene): Promise<void> {
       assert.ok(await page.locator(".workspace-group.is-selected").evaluate((row) => row.getClientRects().length > 0), `${name}: the selected workspace is drawn`);
       await input.fill("flaky");
       const matched = await waitRoster(page, "flaky under the laptop", (view) => (groupRows(view, "Laptop") ?? []).includes("w1H"));
-      await machineGroup(page, "Laptop").locator(".machine-toggle").click();
-      const caretFolded = await waitRoster(page, "the laptop folded by its caret", (view) => view.groups[0]!.folded && view.groups[0]!.workspaces.length === 0);
-      await machineGroup(page, "Laptop").locator(".machine-toggle").click();
-      const caretOpened = await waitRoster(page, "the laptop opened by its caret", (view) => !view.groups[0]!.folded && (groupRows(view, "Laptop") ?? []).includes("w1H"));
+      await machineGroup(page, "Laptop").locator("button.machine-title").click();
+      const caretFolded = await waitRoster(page, "the laptop folded by its title", (view) => view.groups[0]!.folded && view.groups[0]!.workspaces.length === 0);
+      await machineGroup(page, "Laptop").locator("button.machine-title").click();
+      const caretOpened = await waitRoster(page, "the laptop opened by its title", (view) => !view.groups[0]!.folded && (groupRows(view, "Laptop") ?? []).includes("w1H"));
       await page.locator(".agent-section-toggle").click();
       const agentsFolded = await waitRoster(page, "the Agents list folded", (view) => !view.agentsExpanded && view.agents.every((row) => !row.visible));
       await page.locator(".agent-section-toggle").click();

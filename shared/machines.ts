@@ -43,6 +43,8 @@ export interface Machine {
    * through the relay. Absent while it is not connected, and for other kinds of PC.
    */
   route?: "relay" | "direct";
+  /** on a direct `route`, which network carries it: Tailscale's, or the PC's own (`lan`). Absent otherwise, and from an older server. */
+  direct_via?: "lan" | "tailscale";
   /** a relay PC that admitted this server only to watch (another PC of the account joined through it): reads pass, writes are refused there */
   view_only?: true;
   /**

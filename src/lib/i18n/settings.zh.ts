@@ -6,6 +6,8 @@
  */
 export const SETTINGS_ZH: Record<string, string> = {
   "Chat Markdown": "聊天 Markdown",
+  "Outside the account": "账户外",
+  "Sign in to this account in that PC's own Ovis, and it is reached through the relay instead.": "在该 PC 的 Ovis 中登录此账户后，将改为通过中继连接。",
   "How assistant Markdown replies are styled in Chat, using the active theme's colors. The choice applies on every device.": "选择聊天中助手 Markdown 回复应用当前主题配色的风格。此选择应用于所有设备。",
   "markdown style prose headings inline code colors editorial tinted colorful plain": "markdown 样式 标题 行内代码 配色 报刊 浅色 彩色 简洁",
   "Editorial": "报刊",
@@ -294,7 +296,6 @@ export const SETTINGS_ZH: Record<string, string> = {
   "Don't open the keyboard when tapping the terminal": "点击终端时不打开键盘",
   "Hide the key bar in the input line": "在输入框中隐藏按键栏",
   "Reopen files on return": "返回时重新打开文件",
-  "Remove PC {name}": "移除 PC {name}",
 
   "Could not read this PC's alert destination ({error}). Close Settings and open it again.": "无法读取此 PC 的外部提醒设置（{error}）。请关闭设置后重新打开。",
   "Built-in browser": "内置浏览器",

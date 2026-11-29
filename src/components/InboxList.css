@@ -228,11 +228,6 @@
   width: 100cqi;
 }
 
-/* its caret is drawn only, the header's title the control: no room is kept for the sidebar's + beside it */
-.mode-inbox .inbox-machine > .machine-header > .machine-toggle {
-  padding-inline-start: 0;
-}
-
 @media (pointer: coarse) {
   .mode-inbox {
     --side-row: var(--touch-target);

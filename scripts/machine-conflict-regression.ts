@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import type { Machine, SetupRequest } from "../shared/machines.ts";
 import { checkChromeTmpdir } from "./chrome-path.ts";
+import { openPcMenu } from "./pc-menu.ts";
 
 const snapshot = { version: "0.9.3", protocol: 22, focused_workspace_id: null, focused_tab_id: null, focused_pane_id: null, workspaces: [], tabs: [], panes: [], layouts: [], agents: [] };
 const local = { id: "local", name: "QA host", kind: "local", state: "connected", enabled: true, error: null, snapshot } as Machine;
@@ -75,7 +76,7 @@ try {
   await page.reload();
   const group = page.locator(`section.machine-group.is-current[aria-label="PC ${pc.name}"]`);
   await group.waitFor({ timeout: 10_000 });
-  await group.getByRole("button", { name: `Manage ${pc.name}`, exact: true }).click();
+  await openPcMenu(group.locator(".machine-header"));
   await page.getByRole("menuitem", { name: "Remove PC…", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove PC", exact: true }).click();
   await page.locator(`section.machine-group.is-current[aria-label="PC ${local.name}"]`).waitFor();

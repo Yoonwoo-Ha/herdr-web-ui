@@ -201,7 +201,7 @@ async function openRelayTab(page: Page, expected = "This PC is in an account. Ad
 const accountRow = (page: Page, name: string) => page.locator(`.account-pc-group[aria-label="PC ${name}"]`);
 
 async function opened(page: Page, name: string): Promise<void> {
-  const selected = page.locator(`.machine-title[aria-current="true"][title="${name}"]`);
+  const selected = page.locator(`section.machine-group[aria-label="PC ${name}"] .machine-title[aria-current="true"]`);
   const setup = page.locator("dialog.machine-dialog[open]");
   await selected.or(setup).first().waitFor();
   assert.equal(await setup.count(), 0, `${name} opens with no SSH setup dialog`);
@@ -243,7 +243,7 @@ try {
   await shot(adding.page, "after-add");
 
   const connecting = await accountWindow(browser, pageErrors);
-  assert.equal(await connecting.page.locator('.machine-title[aria-current="true"][title="Desk"]').count(), 0, "a new window starts on another PC");
+  assert.equal(await connecting.page.locator('section.machine-group[aria-label="PC Desk"] .machine-title[aria-current="true"]').count(), 0, "a new window starts on another PC");
   // nothing that admits a device by itself is made as the tab opens: no relay offer, no relay code, no pairing code
   const made: string[] = [];
   connecting.page.on("request", (request) => {

@@ -1444,7 +1444,8 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   unchanged. It follows herdr's workspace scope: Rename, Close workspace/group, repository
   worktree actions, and Expand/Collapse for a group. Dismissal restores the prior focus. The
   explicit `⋯` uses those same actions at its button. An edited name keeps the browser's paste menu;
-  touch long press still reorders. Agents and PC headers keep the browser's context menu.
+  touch long press still reorders. Agents keep the browser's context menu; a PC's header opens its own
+  menu (below).
   An agent row selects its pane. Its `⋯` (drawn as a workspace row's is) opens its menu with
   Pin agent or Unpin agent and Mute alerts or Unmute alerts; a right-click opens the same menu at
   the pointer and leaves the focus where it was.
@@ -1618,7 +1619,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   rather than another app's policy; at `<=480px` both go with the other header pills.
 
 ### Sidebar roster row and footer
-- No top bar. The sidebar opens with the plan panel (when Settings puts it there), the PC workspace groups and a separate **Agents** list spanning the connected PCs. A workspace starts from the `+` on its PC's header (the lone Host's **New workspace** row, below), from the `+` beside the logo that a desktop's One line rows draw for the selected PC, or from the **New workspace**
+- No top bar. The sidebar opens with the plan panel (when Settings puts it there), the PC workspace groups and a separate **Agents** list spanning the connected PCs. A workspace starts from **New workspace** in its PC's menu (the lone Host's **New workspace** row, below), from the `+` beside the logo that a desktop's One line rows draw for the selected PC, or from the **New workspace**
   button in the dashed **No workspaces yet** box of an empty PC. **Add PC** lives in Settings →
   Remote PCs and in the command palette. Search, as in finding anything and acting on it (panes by
   status, path or folder, actions, plugins), lives in the command palette, as the Codex and Claude
@@ -1727,22 +1728,23 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   With **Group agents by state**, Agents is above PCs, and the line's directions, folds and
   `aria-controls` follow that order. Each order keeps its own height: `ovis:sidebar-split` for
   PCs above, `ovis:sidebar-split-agents-first` for Agents above.
-- Each PC's header stays the head of its workspaces, and its own caret beside the `+` folds
-  those workspaces; a pointer on its name folds them too, and the keyboard has the caret. The
-  section's caret folds the whole roster instead. A folded PC is one row, with no gap to the
-  next: a `--space-4` gap of its own made each about a row and a half (issue 2617). An open PC's
-  workspaces end with a `--space-2` gap before the next header. At rest a header's trailing cell
-  says how many agents run on that PC (`.machine-agent-count`, its words, **3 agents running**, for
-  a screen reader; no tooltip, as presses pass through it to the `+` and a hover hides it), and a
-  disconnected PC, whose snapshot is the last one seen, counts nothing; a pointer over the header
-  or the focus in it trades that count for its manage button, caret and `+`, as the Codex app shows
-  a row's actions on hover. The caret and the `+` keep their cells while unseen, so the name never
-  moves and a press lands on them. Only a fine pointer that hovers, with no touch screen beside it,
-  gets the trade: under a finger, on a hybrid laptop with a touch screen, or with no hover, the
-  actions always show (a disabled `+` dimmed as ever) and the count stays out of sight, still read by a
-  screen reader. A coarse primary pointer gets the existing finger-sized actions (`Machines.css`);
-  hybrid action visibility does not change that sizing rule. A connected PC's clipped state line keeps no padding, which
-  would lengthen the list's scroll.
+- Each PC's header stays the head of its workspaces, and has no button but its title: a press on the name folds
+  those workspaces (Enter and Space from the keyboard). The section's caret folds the whole roster instead. A folded
+  PC is one row, with no gap to the next: a `--space-4` gap of its own made each about a row and a half (issue 2617).
+  An open PC's workspaces end with a `--space-2` gap before the next header. The header's trailing cell always says
+  how many agents run on that PC (`.machine-agent-count`, its words, **3 agents running**, for a screen reader), and a
+  disconnected PC, whose snapshot is the last one seen, counts nothing. Beside a PC's name a small word says how this
+  PC reaches it (`lib/pcWay.ts`): **Relay**, **Tailscale** or **Same Wi-Fi** for a PC added through the relay, by the
+  route it is on now (`Machine.route`, `direct_via`), **SSH**, or **Address**; the Host says **Host**, a herdr-core
+  machine nothing. The PC's menu (manage, New workspace) opens on the header itself: a right click (or Ctrl+click), a
+  held press under a finger, or Shift+F10 / the Menu key (`lib/usePressMenu.ts`); the title's tooltip and its
+  accessible description say so. A screen reader also finds **Manage {name}** as a button the Tab key skips
+  (`.machine-menu-reader`, visually hidden), since a gesture or a key chord is no sure way in there. In Settings a PC's
+  row opens the same kind of menu (Remove PC…), and its **Manage {name}** button is drawn only while the keyboard is
+  on it. This follows Finder's sidebar and Zed's project panel, whose rows carry their actions
+  in a context menu rather than in buttons on the row, which kept the header to its name (it used to trade the count
+  for a manage button, a caret and a `+` on hover). A connected PC's clipped state line keeps no padding, which would
+  lengthen the list's scroll.
 - When the sidebar shows one PC and it is the Host (the only PC, or the others hidden on this device), its group
   has no header: there is no other PC to tell it from, and the workspaces start the list, as the Claude app lists its
   sessions with no heading for the computer they run on. Nothing the header held is lost. The state words, the notice
@@ -1753,10 +1755,10 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   filter neither searches nor suggests a name no row shows. The Claude and Codex apps put their New button at the top;
   here it closes the list, so the workspaces come first. A desktop's One line rows leave the row out, since the `+`
   beside the logo starts the workspace there; a phone's drawer (`<=768px`) keeps the row on either row height, as its
-  top row draws no `+` (the PC group header, below). A Host has no Manage PC menu, and Add PC is in Settings and the
-  palette. A lone PC that is not the Host keeps its header: its name says which PC this is, and its Manage PC menu has
+  top row draws no `+` (the PC group header, below). A Host's menu holds only New workspace, and Add PC is in Settings
+  and the palette. A lone PC that is not the Host keeps its header: its name says which PC this is, and its menu has
   no other place. No setting turns this off, since nothing is lost.
-- **Settings → Remote PCs → Show in sidebar**, and Manage PC's **Hide on this device**, hide a PC on this device (`lib/hiddenMachines.ts`,
+- **Settings → Remote PCs → Show in sidebar**, and the PC menu's **Hide on this device**, hide a PC on this device (`lib/hiddenMachines.ts`,
   its own `ovis:hidden-pcs` key, like the fold): it leaves the PC groups, the Agents list and the
   command palette, stays connected, and a link or an alert to its pane still opens that pane. The
   list shows when there are two PCs or more, the Host first; the last PC shown cannot be hidden, and
@@ -2218,49 +2220,36 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   palette, which has no header, names the workspace and folder once when they are the same.
 - A PC group header is a monitor icon in the leading cell, the name in `--text-strong` semibold, “Host” for
   the local machine (also when it is the only PC: the name alone does not say which computer it
-  is), and a state dot (done = connected, working pulse = connecting/reconnecting, blocked =
-  error, idle = disconnected), then the fold's caret (`.machine-toggle`, always shown; the name
-  itself is not a control) and a `+` in the status column that starts a workspace on that
-  PC (disabled while it is offline). An SSH PC's manage button sits before the
-  caret and shows on hover, focus, while its menu is open, while the PC is not connected, and always
-  on touch. Connected is the dot alone; every other state is also written under the name, with the server's
-  error clamped to two lines and complete in the tooltip.
-- In a phone's drawer (`<=768px`) a PC's own `+` is how the list starts a workspace on it, on a folded PC too:
-  the top row over the drawer draws no `+`. One `+` there made the workspace on the selected PC without saying
-  which, and the owner asked for it on the PC's row (before, One line rows hid each PC's `+` in the drawer). Under
-  a finger on One line rows the header ends on its rows' own trailing columns: the `+`, a `--touch-target` square,
-  is centred on their state cell (`--space-6` wide, so it reaches into the gutter), and the caret's glyph on their
-  `⋯`, the caret's `--touch-target` box ending where the `+`'s starts, so the two never share a tap and the name
-  keeps the room it had. With a mouse in a window that narrow the `+` shows on hover, as a desktop's does. Two lines
-  rows there keep their header's layout, and every width from `769px` keeps the header as it was. A `+` that is off
-  (its PC away, or a device that only watches) rests in view there wherever a finger may come, a touch screen beside
-  a mouse too (`any-pointer: coarse`), so it dims to `0.75`, not the `0.55` of a row action a pointer brings out:
-  the least round step that holds its glyph at 3:1 on the drawer's surface in all 25 shipped theme entries
-  (Catppuccin Latte and Solarized Light, the tightest, need `0.73`; `0.55` leaves 15 of them under 3:1, `0.7`
-  three). The lone Host's row is off the same way on a watching device: its `+` as dim and its words in their own
-  ink, as a menu's item that is off keeps AA, while the header over the drawer says **View only**. It follows this
-  header's own desktop form, whose actions on the PC's row are modelled on the Codex app's (above), and shows them
-  at rest since a finger has no hover. It differs from T3 Code on a phone, whose one New thread starts in the
-  current thread's project: that is what the drawer's top row did, and with several PCs it did not say which.
+  is) or, for any other PC, the way it is reached in the same small dim word, and a state dot (done = connected,
+  working pulse = connecting/reconnecting, blocked = error, idle = disconnected), then the agent count. The title is
+  the one control: a press folds the PC, and its menu opens on the header (right click, a held press, Shift+F10).
+  Connected is the dot alone; every other state is also written under the name, with the server's error clamped to
+  two lines and complete in the tooltip.
+- In a phone's drawer (`<=768px`) a PC's menu (a held press on its header) is how the list starts a workspace on it,
+  on a folded PC too: the top row over the drawer draws no `+`. One `+` there made the workspace on the selected PC
+  without saying which. The lone Host's **New workspace** row stays (above); on a watching device it is off, its `+`
+  dimmed to `0.75` and its words in their own ink, while the header over the drawer says **View only**. It differs
+  from T3 Code on a phone, whose one New thread starts in the current thread's project: that is what the drawer's
+  top row did, and with several PCs it did not say which.
 - Brief (a PC's header in a phone's drawer). Primary action: fold or open the PC by its name. Priorities: which
-  PC this is, whether it is connected, then what can be done on it (manage, fold, start a workspace). Required
-  content: the monitor, the name, **Host** for the local machine, the state dot, an SSH PC's Manage button, the
-  fold's caret, the `+`. Left out on purpose: a `+` in the top row over the drawer, a word beside the `+` (its name
-  says the PC to a screen reader), the agent count, heard and not seen under a finger.
-- Layout: a PC's header over its rows in a phone's drawer - a label with trailing actions on the columns its rows
-  keep -> `badge-list` rows
+  PC this is, how it is reached and whether it is connected, then what can be done on it (in its menu). Required
+  content: the monitor, the name, **Host** for the local machine or the way it is reached, the state dot, the agent
+  count. Left out on purpose: buttons on the header (a held press opens its menu), a `+` in the top row over the
+  drawer.
+- Layout: a PC's header over its rows in a phone's drawer - a label with its count on the column its rows keep ->
+  `badge-list` rows
   (<https://github.com/changeroa/StyleGallery/blob/main/patterns/in-line-grouping/badge-list.md>); scroll owner:
   `.machine-list`, the PCs' one scroller, beside the Agents' own (`.agent-list-contents`); a group, a header and a
-  row scroll nothing of their own; anti-patterns: a trailing action whose column moves with the name's length, an
-  action in the bar over the list rather than on the row it acts on, two actions that share a tap, a focus order
-  that leaves the drawn order.
-- Manage PC opens a row menu (`RowMenu`): a popover under the button on a desktop, a bottom sheet on a phone, as a
-  workspace's and an agent's ⋯ do. Its head names the PC, with its state word and "over SSH" (a PC added through the relay:
-  "through the relay") under the name. The items
-  are **Rename…**, **Disconnect** (**Connect** while the PC is disabled), **Reconnect / setup**, **Update bridge…**,
+  row scroll nothing of their own; anti-patterns: an action in the bar over the list rather than on the row it acts
+  on, a held press that also folds the PC.
+- The PC's menu is a row menu (`RowMenu`): a popover at the pointer on a desktop, a bottom sheet on a phone, as a
+  workspace's and an agent's ⋯ do. Its head names the PC, with its state word and the way it is reached under the
+  name ("over SSH", "by its address"; a PC added through the relay "through the relay", "Tailscale, direct" or "Same
+  Wi-Fi, direct" by the route it is on now). It starts with **New workspace** (disabled while the PC is away or this
+  device only watches), then, after a rule, **Rename…**, **Disconnect** (**Connect** while the PC is disabled), **Reconnect / setup**, **Update bridge…**,
   **Hide on this device** and, after a rule, **Remove PC…** in the danger colour. Rename… swaps the name in the header
   for a field (up to 100 characters, its text selected): Enter saves, and Escape or a click away keeps the old name;
-  Enter and Escape give the focus back to the manage button, and on a phone that Escape leaves the drawer out. Remove PC… asks in the dialog a workspace's Close asks
+  Enter and Escape give the focus back to the PC's name, and on a phone that Escape leaves the drawer out. Remove PC… asks in the dialog a workspace's Close asks
   in (`ConfirmDialog`), which says only the registration goes and shows a failure in place. Hide on this device
   follows Show in sidebar's rules: the last PC shown has no such item, and the focus goes to the PC list's first row
   that takes it, not the page. A PC herdr manages keeps herdr's limits: no Rename…, Disconnect or Remove PC…, and
@@ -2458,7 +2447,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
     runs in (the workspace, a worktree by its short name, then the tab), or **Ready** when its
     name already says the place. With more than one PC shown each PC's rows stand under its own
     header, the sidebar's one-line PC header (MachineHeader.tsx: the monitor mark, the name, the
-    host tag, the away dot, the agent count at rest and the fold's caret), in the PCs' order and
+    host tag or the way it is reached, the away dot and the agent count), in the PCs' order and
     folded with the same stored fold as that PC in the sidebar; the line names no PC. A filter or
     a search draws only the groups it leaves a row in. The words are `--text-dim`; a row that asks for a
     look (needs you, done and not looked at) draws them in `--text`, one step stronger, as a

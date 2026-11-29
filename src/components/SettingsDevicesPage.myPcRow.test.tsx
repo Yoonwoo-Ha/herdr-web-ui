@@ -1,0 +1,105 @@
+import { afterEach, beforeEach, expect, it, jest, mock, spyOn } from "bun:test";
+import { act, createElement } from "react";
+import { openPage, type Page } from "../lib/page.fixture.ts";
+
+import type { Machine } from "../../shared/machines.ts";
+import { SettingsProvider } from "../lib/settings.ts";
+import { MyPcRow } from "./SettingsDevicesPage.tsx";
+
+const ssh = { id: "box", kind: "ssh", name: "Box", enabled: true, state: "connected", snapshot: null, error: null, action_required: null, server_id: "c".repeat(32) } as unknown as Machine;
+
+let page: Page;
+let htmlElement: PropertyDescriptor | undefined;
+
+beforeEach(() => {
+  page = openPage();
+  Object.defineProperty(page.window, "innerWidth", { configurable: true, value: 1280 });
+  Object.defineProperty(page.window, "innerHeight", { configurable: true, value: 800 });
+  // a row menu follows its anchor every frame and closes once it has no room in view: happy-dom lays nothing out
+  Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: () => 1 });
+  Object.defineProperty(page.window, "cancelAnimationFrame", { configurable: true, value: () => {} });
+  for (const [key, value] of Object.entries({ clientWidth: 1280, clientHeight: 800, offsetWidth: 200, offsetHeight: 24 })) Object.defineProperty(page.window.HTMLElement.prototype, key, { configurable: true, value });
+  spyOn(page.window.HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new page.window.DOMRect(0, 0, 200, 24));
+  htmlElement = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
+  Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: page.window.HTMLElement });
+});
+
+afterEach(async () => {
+  jest.useRealTimers();
+  await page.close();
+  if (htmlElement) Object.defineProperty(globalThis, "HTMLElement", htmlElement);
+  else Reflect.deleteProperty(globalThis, "HTMLElement");
+});
+
+const draw = async (props: { outside?: boolean; removable?: boolean; onRemove?: () => void } = {}) => {
+  await page.render(createElement(SettingsProvider, null, createElement("ul", null, createElement(MyPcRow, { machine: ssh, removable: props.removable ?? true, outside: props.outside ?? false, onRemove: props.onRemove ?? (() => {}) }))));
+  return page.one<HTMLLIElement>("li.devices-row");
+};
+const items = () => [...document.querySelectorAll<HTMLElement>("[data-item]")];
+const pointer = (type: string, target: Element) => act(async () => {
+  target.dispatchEvent(new page.window.PointerEvent(type, { bubbles: true, cancelable: true, pointerType: "touch", clientX: 20, clientY: 10 }) as unknown as Event);
+});
+
+it("names an SSH PC's way, and marks one the account does not list with a tag that says how to bring it in", async () => {
+  const row = await draw({ outside: true });
+  expect(row.querySelector(".devices-kind")!.textContent).toBe("SSH");
+  const tag = row.querySelector<HTMLButtonElement>(".devices-kind.is-outside")!;
+  expect(row.querySelector(".devices-outside-why")).toBeNull();
+  await act(async () => { tag.click(); });
+  expect([tag.getAttribute("aria-expanded"), row.querySelector(".devices-outside-why") !== null]).toEqual(["true", true]);
+  await page.render(null);
+  expect((await draw({ outside: false })).querySelector(".is-outside")).toBeNull();
+});
+
+it("offers Remove PC from the row's menu button, which the keyboard and a screen reader reach, and runs it", async () => {
+  const removed = mock(() => {});
+  const row = await draw({ onRemove: removed });
+  expect(row.getAttribute("tabindex")).toBeNull();
+  const button = row.querySelector<HTMLButtonElement>(".devices-row-menu")!;
+  expect([button.textContent, button.getAttribute("aria-haspopup")]).toEqual(["Manage Box", "menu"]);
+  await act(async () => { button.click(); });
+  expect(items().map((item) => item.dataset["item"])).toEqual(["remove"]);
+  await act(async () => { items()[0]!.click(); });
+  expect(removed).toHaveBeenCalledTimes(1);
+});
+
+it("opens the menu on a held touch, keeps the lift's click, and runs an item that is itself held", async () => {
+  jest.useFakeTimers();
+  const removed = mock(() => {});
+  const row = await draw({ onRemove: removed });
+  const name = row.querySelector(".settings-label")!;
+  await pointer("pointerdown", name);
+  await act(async () => { jest.advanceTimersByTime(500); });
+  expect(items()).toHaveLength(1);
+  await pointer("pointerup", name);
+  const clicked = mock(() => {});
+  row.addEventListener("click", clicked);
+  await act(async () => { (name as HTMLElement).click(); });
+  expect(clicked).not.toHaveBeenCalled();
+  const remove = items()[0]!;
+  await pointer("pointerdown", remove);
+  await act(async () => { jest.advanceTimersByTime(500); });
+  await pointer("pointerup", remove);
+  await act(async () => { remove.click(); });
+  expect(removed).toHaveBeenCalledTimes(1);
+});
+
+it("draws no menu for a PC this device may not remove", async () => {
+  const row = await draw({ removable: false });
+  expect(row.querySelector(".devices-row-menu")).toBeNull();
+  await act(async () => { row.dispatchEvent(new page.window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }) as unknown as Event); });
+  expect(items()).toHaveLength(0);
+});
+
+it("gives the focus back to the row's menu button when the menu it opened with Shift+F10 closes", async () => {
+  const row = await draw();
+  const button = row.querySelector<HTMLButtonElement>(".devices-row-menu")!;
+  button.focus();
+  await act(async () => { button.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }) as unknown as Event); });
+  expect(items()).toHaveLength(1);
+  // a browser moves the focus into the menu on its next frame, which this page does not run
+  items()[0]!.focus();
+  await act(async () => { document.activeElement!.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }) as unknown as Event); });
+  expect(items()).toHaveLength(0);
+  expect(document.activeElement).toBe(button);
+});

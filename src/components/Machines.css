@@ -18,7 +18,12 @@
   display: flex;
   align-items: center;
   padding: 0 var(--side-gutter);
+  /* a held press opens the PC's menu: no text selection or system callout under the finger */
+  -webkit-touch-callout: none;
+  user-select: none;
 }
+
+.machine-header.is-menu-open > .machine-title { background: var(--side-hover); }
 
 .machine-title {
   display: flex;
@@ -121,8 +126,6 @@ button.machine-title:focus-visible { outline-offset: calc(var(--ring-offset) * -
   animation: pulse var(--dur-pulse) var(--ease-pulse) infinite;
 }
 
-.machine-new { width: var(--side-box); }
-
 /* the PC this device reaches through the relay, its carrier lost: the dot is the button that says why */
 .machine-lost { width: var(--side-action); }
 .machine-lost > .machine-dot { margin-left: 0; }
@@ -164,57 +167,6 @@ button.machine-title:focus-visible { outline-offset: calc(var(--ring-offset) * -
 
 @media (pointer: coarse) {
   .machine-new-row { min-height: var(--touch-target); }
-}
-
-.machine-manage {
-  width: 0;
-  overflow: hidden;
-  opacity: 0;
-}
-
-.machine-header:focus-within > .machine-manage,
-.machine-manage[aria-expanded="true"],
-.machine-group.is-offline .machine-manage {
-  width: var(--side-action);
-  overflow: visible;
-  opacity: 1;
-}
-
-@media (hover: hover) {
-  .machine-header:hover > .machine-manage {
-    width: var(--side-action);
-    overflow: visible;
-    opacity: 1;
-  }
-}
-
-@media (any-pointer: coarse) {
-  .machine-manage {
-    width: var(--side-action);
-    overflow: visible;
-    opacity: 1;
-  }
-}
-
-@media (pointer: coarse) {
-  .machine-new {
-    width: var(--touch-target);
-    height: var(--touch-target);
-    margin-right: calc((var(--side-box) - var(--touch-target)) / 2);
-  }
-}
-
-@media (max-width: 768px) and (pointer: coarse) {
-  .machine-group:not(.is-two-line) .machine-new { margin-right: calc((var(--space-6) - var(--touch-target)) / 2); }
-  .machine-group:not(.is-two-line) .machine-toggle { padding-inline-start: calc(var(--touch-target) - var(--space-6)); }
-}
-
-/* a + that is off (its PC away, a device that only watches) rests in view there wherever a finger may come, beside a
-   mouse too (SidebarSections.css hides a PC's actions at rest only where none can): it keeps more ink than the 0.55
-   of a row action (Sidebar.css), the least round step that holds its glyph at 3:1 on the drawer's surface in every
-   shipped theme */
-@media (max-width: 768px) and (any-pointer: coarse) {
-  .machine-header > .machine-new:disabled { opacity: 0.75; }
 }
 
 @media (max-width: 768px) {

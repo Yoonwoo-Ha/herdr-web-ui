@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type Reac
 import { ChevronDown, ChevronLeft, ChevronRight, Plus, QrCode } from "lucide-react";
 
 import { useT, type Translate } from "../lib/i18n.ts";
+import { usePcWayWord, type PcWay } from "../lib/pcWay.ts";
 import { callNative, hasNativeMethod, hasNativePlugin } from "../lib/nativeApp.ts";
 import { isLoopbackHost, tailnetHost } from "../lib/phone.ts";
 import { endPairCodeComposition, typePairCode } from "../lib/pairCodeInput.ts";
@@ -132,7 +133,6 @@ type PcWord = "online" | "off" | "update" | "removed" | "in-use";
 
 const WORD_DOT: Partial<Record<PcWord, StatusDotState>> = { online: "ready", off: "offline", update: "needs-you" };
 
-type PcWay = "relay" | "tailscale" | "ssh" | "address";
 
 /** One row of My PCs: one row component fed by the relay's PCs and the phone app's. */
 interface PhonePc {
@@ -190,7 +190,7 @@ function PcRow({ pc, editing = false, asking, onAsk, onKeep }: { readonly pc: Ph
   const othersId = useId();
   const [more, setMore] = useState(false);
   const others = editing ? [] : pc.others ?? [];
-  const tagOf = (way: PcWay): string => ({ relay: t("Relay"), tailscale: "Tailscale", ssh: "SSH", address: t("Address") }[way]);
+  const tagOf = usePcWayWord();
   const tag = [...new Set((pc.ways ?? [{ way: pc.way }]).map((line) => line.way))].map(tagOf).join(" · ");
   const word = pc.word === undefined ? null : { online: t("On|pc state"), off: t("Off|pc state"), update: t("Update needed|pc state"), removed: t("Removed|pc state"), "in-use": t("In use now|pc state") }[pc.word];
   const dot = pc.word === undefined ? undefined : WORD_DOT[pc.word];

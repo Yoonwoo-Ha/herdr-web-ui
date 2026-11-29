@@ -130,7 +130,7 @@ it("leaves Up and Down with a modifier, and on a control that is not a row, to t
       expect([modifier, key, focused()]).toEqual([modifier, key, "web"]);
     }
   }
-  const manage = page.one('button[class="sidebar-row-action machine-manage"]');
+  const manage = page.one('section[aria-label="PC Lab"] button.machine-menu-reader');
   await act(async () => manage.focus());
   expect(await press("ArrowDown")).toBe(false);
   expect(await press("ArrowUp")).toBe(false);

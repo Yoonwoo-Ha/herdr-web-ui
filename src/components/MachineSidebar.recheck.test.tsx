@@ -59,6 +59,13 @@ const mount = async (machines: Machine[], watching = false) => {
     })));
 };
 const recheckButtons = () => [...page.container.querySelectorAll<HTMLButtonElement>("button.machine-recheck")];
+// a PC's menu follows its row and closes once the row has no room in view: happy-dom lays nothing out, so every box gets one
+const laidOut = () => {
+  for (const [key, value] of Object.entries({ clientWidth: 200, clientHeight: 800 })) Object.defineProperty(page.window.HTMLElement.prototype, key, { configurable: true, value });
+  // and it samples the row every frame: a frame that ran at once would sample forever
+  Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: () => 1 });
+  spyOn(page.window.HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new page.window.DOMRect(0, 0, 200, 24));
+};
 
 it("asks the server to try an off PC now on Check again, once per hold however often it is pressed or drawn again", async () => {
   jest.useFakeTimers();
@@ -189,6 +196,46 @@ it("draws a PC this one only watches there as view only: it says so and offers n
   await mount([local, relayPc({ state: "connected", error: null, view_only: true })]);
   const group = page.one('section[aria-label="PC HostHatch"]');
   expect(group.textContent).toContain("View only");
-  const create = group.querySelector<HTMLButtonElement>("button.machine-new");
-  expect(create?.disabled).toBe(true);
+  const header = group.querySelector<HTMLElement>(".machine-header")!;
+  laidOut();
+  await act(async () => { header.dispatchEvent(new page.window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }) as unknown as Event); });
+  const create = document.querySelector<HTMLButtonElement>('[data-item="new"]');
+  expect(create?.getAttribute("aria-disabled")).toBe("true");
+});
+
+it("names the way each PC is reached beside its name, and opens its menu from the keyboard with no button of its own", async () => {
+  const ways = (machines: Machine[]) => machines.map((machine) => page.one(`section[aria-label="PC ${machine.name}"]`).querySelector("[data-way]")?.textContent ?? null);
+  const pcs = [local, relayPc({ id: "a", name: "Through", state: "connected", error: null, route: "relay" }), relayPc({ id: "b", name: "Tailnet", state: "connected", error: null, route: "direct", direct_via: "tailscale" }),
+    relayPc({ id: "c", name: "Home", state: "connected", error: null, route: "direct", direct_via: "lan" }), sshPc({ id: "d", name: "Box" })];
+  await mount(pcs);
+  expect(ways(pcs)).toEqual([null, "Relay", "Tailscale", "Same Wi-Fi", "SSH"]);
+  const header = page.one('section[aria-label="PC Box"]').querySelector<HTMLElement>(".machine-header")!;
+  // drawn, the title is its one control; a screen reader also gets the menu as a button the Tab key skips
+  expect([...header.querySelectorAll("button")].map((button) => [button.className, button.tabIndex])).toEqual([["machine-title", 0], ["visually-hidden machine-menu-reader", -1]]);
+  const title = header.querySelector<HTMLButtonElement>("button.machine-title")!;
+  laidOut();
+  await act(async () => { title.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }) as unknown as Event); });
+  const items = [...document.querySelectorAll<HTMLElement>("[data-item]")].map((item) => item.dataset["item"]);
+  expect(items[0]).toBe("new");
+  expect(items).toContain("remove");
+});
+
+it("opens a PC's menu from the button a screen reader reads, and leaves a Tailscale or Same Wi-Fi word unsaid when an older server does not tell", async () => {
+  await mount([local, relayPc({ id: "e", name: "Older", state: "connected", error: null, route: "direct" })]);
+  const header = page.one('section[aria-label="PC Older"]').querySelector<HTMLElement>(".machine-header")!;
+  expect(header.querySelector("[data-way]")).toBeNull();
+  laidOut();
+  await act(async () => { header.querySelector<HTMLButtonElement>(".machine-menu-reader")!.click(); });
+  expect(document.querySelector(".machine-menu-state")?.textContent).toBe("Connected \u00b7 Direct connection");
+  expect(header.querySelector(".machine-title")!.getAttribute("aria-haspopup")).toBeNull();
+});
+
+it("opens a PC's menu on Ctrl+click, where no contextmenu comes, without folding the PC", async () => {
+  await mount([local, sshPc({ id: "d", name: "Box", state: "connected", error: null })]);
+  const title = page.one('section[aria-label="PC Box"]').querySelector<HTMLButtonElement>("button.machine-title")!;
+  const folded = title.getAttribute("aria-expanded");
+  laidOut();
+  await act(async () => { title.dispatchEvent(new page.window.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true, button: 0, clientX: 10, clientY: 10 }) as unknown as Event); });
+  expect(document.querySelector('[data-item="new"]')).not.toBeNull();
+  expect(title.getAttribute("aria-expanded")).toBe(folded);
 });

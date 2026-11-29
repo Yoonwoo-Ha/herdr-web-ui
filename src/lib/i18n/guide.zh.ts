@@ -37,7 +37,6 @@ export const GUIDE_ZH: Record<string, string> = {
   "Needs your input": "需要你的输入",
   "Pick how to connect": "选择连接方式",
   "QR code that opens {store}": "打开 {store} 的二维码",
-  "Same Wi-Fi": "同一 Wi-Fi",
   "This computer": "这台电脑",
   "now": "刚刚",
   "Other ways": "其他方式",

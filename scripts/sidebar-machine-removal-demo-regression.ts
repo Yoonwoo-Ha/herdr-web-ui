@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Locator, type Page } from "playwright-core";
 import { chromePath } from "./chrome-path.ts";
+import { openPcMenu } from "./pc-menu.ts";
 import { prepareMachineControlsDemo } from "./sidebar-machine-controls-fixture.ts";
 import { SUPPORTED_ENTRIES } from "../src/lib/themes.ts";
 import { serveDemo } from "./demo-server.ts";
@@ -189,8 +190,7 @@ async function capture(target: Locator, scenario: Scenario, state: "menu" | "con
 }
 
 async function openMenu(page: Page, group: Locator): Promise<Locator> {
-  await group.locator(".machine-header").hover();
-  await group.locator(".machine-manage").click();
+  await openPcMenu(group.locator(".machine-header"));
   const menu = page.locator(".row-menu");
   await menu.waitFor({ state: "visible" });
   return menu;

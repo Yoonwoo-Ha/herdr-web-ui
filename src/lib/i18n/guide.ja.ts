@@ -37,7 +37,6 @@ export const GUIDE_JA: Record<string, string> = {
   "Needs your input": "入力が必要です",
   "Pick how to connect": "つなぎ方を選ぶ",
   "QR code that opens {store}": "{store} を開く QR コード",
-  "Same Wi-Fi": "同じ Wi-Fi",
   "This computer": "このコンピューター",
   "now": "今",
   "Other ways": "ほかの方法",
