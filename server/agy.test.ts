@@ -26,7 +26,7 @@ it("copies a live WAL catalog for a history read on a file thread, not the serve
     const dbPath = agyDatabasePath(transcript);
     mkdirSync(dirname(dbPath), { recursive: true });
     mkdirSync(dirname(transcript), { recursive: true });
-    await abandonedWal(dbPath, "PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY); PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO steps VALUES (0);");
+    await abandonedWal(dbPath, "PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER NOT NULL DEFAULT 3); PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO steps(idx) VALUES (0);");
     fs.writeFileSync(transcript, `${JSON.stringify({ step_index: 0, type: "USER_INPUT", status: "DONE", content: "one" })}\n`);
     const writes = spyOn(fs, "writeFileSync");
     try {
@@ -44,7 +44,7 @@ it("reads a stable rollback-journal catalog without creating side files", () => 
     mkdirSync(dirname(dbPath), { recursive: true });
     const writer = new Database(dbPath);
     try {
-      writer.exec("CREATE TABLE steps(idx INTEGER PRIMARY KEY); INSERT INTO steps VALUES (0);");
+      writer.exec("CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER NOT NULL DEFAULT 3); INSERT INTO steps(idx) VALUES (0);");
     } finally { writer.close(); }
 
     const catalog = agyCatalog(transcript);
@@ -64,7 +64,7 @@ it("reads a checkpointed WAL catalog without recreating missing side files", () 
     mkdirSync(dirname(dbPath), { recursive: true });
     const writer = new Database(dbPath);
     try {
-      writer.exec("PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY); INSERT INTO steps VALUES (0); PRAGMA wal_checkpoint(TRUNCATE);");
+      writer.exec("PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER NOT NULL DEFAULT 3); INSERT INTO steps(idx) VALUES (0); PRAGMA wal_checkpoint(TRUNCATE);");
     } finally { writer.close(); }
     rmSync(`${dbPath}-wal`, { force: true });
     rmSync(`${dbPath}-shm`, { force: true });
@@ -90,7 +90,7 @@ it.each([
     mkdirSync(dirname(dbPath), { recursive: true });
     const writer = new Database(dbPath);
     try {
-      writer.exec("PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY); INSERT INTO steps VALUES (0); PRAGMA wal_checkpoint(TRUNCATE);");
+      writer.exec("PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER NOT NULL DEFAULT 3); INSERT INTO steps(idx) VALUES (0); PRAGMA wal_checkpoint(TRUNCATE);");
       truncateSync(dbPath, dbBytes);
       truncateSync(`${dbPath}-wal`, walBytes);
       const reads = spyOn(fs, "readSync");
@@ -116,7 +116,7 @@ it.each([
     const transcript = join(dir, "brain", "session", ".system_generated", "logs", "transcript_full.jsonl");
     const dbPath = agyDatabasePath(transcript);
     mkdirSync(dirname(dbPath), { recursive: true });
-    await abandonedWal(dbPath, "PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY); INSERT INTO steps VALUES (0); PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO steps VALUES (1);");
+    await abandonedWal(dbPath, "PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER NOT NULL DEFAULT 3); INSERT INTO steps(idx) VALUES (0); PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO steps(idx) VALUES (1);");
     if (missing !== null) rmSync(`${dbPath}-${missing}`);
     const before = [existsSync(`${dbPath}-wal`), existsSync(`${dbPath}-shm`)];
     expect(before).toEqual([missing !== "wal", missing !== "shm"]);
@@ -150,8 +150,8 @@ it("reads a two-day session's catalog past 64 MiB", async () => {
     mkdirSync(dirname(dbPath), { recursive: true });
     // 68 MiB of steps, some still in the WAL: an agy chat went blank at about 81 MiB (48 MiB
     // database, 33 MiB WAL). SQLite's autocheckpoint moves most of the WAL into the database.
-    const rows = (from: number, to: number) => Array.from({ length: to - from }, (_, at) => `INSERT INTO steps VALUES (${from + at}, randomblob(1048576));`).join("");
-    await abandonedWal(dbPath, `PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY, payload BLOB); ${rows(0, 48)} PRAGMA wal_checkpoint(TRUNCATE); ${rows(48, 68)}`);
+    const rows = (from: number, to: number) => Array.from({ length: to - from }, (_, at) => `INSERT INTO steps(idx, payload) VALUES (${from + at}, randomblob(1048576));`).join("");
+    await abandonedWal(dbPath, `PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER NOT NULL DEFAULT 3, payload BLOB); ${rows(0, 48)} PRAGMA wal_checkpoint(TRUNCATE); ${rows(48, 68)}`);
     expect(fs.statSync(dbPath).size + fs.statSync(`${dbPath}-wal`).size).toBeGreaterThan(64 * 1024 * 1024);
 
     expect(agyCatalog(transcript).size).toBe(68);
@@ -165,8 +165,8 @@ it("reads a long session's live WAL catalog past 32 MiB and copies it again only
     const dbPath = agyDatabasePath(transcript);
     mkdirSync(dirname(dbPath), { recursive: true });
     // 24 MiB checkpointed plus about 10 MiB of WAL, the shape of a long turn (#2618).
-    const rows = (from: number, to: number) => Array.from({ length: to - from }, (_, at) => `INSERT INTO steps VALUES (${from + at}, randomblob(1048576));`).join("");
-    await abandonedWal(dbPath, `PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY, payload BLOB); ${rows(0, 24)} PRAGMA wal_checkpoint(TRUNCATE); ${rows(24, 34)}`);
+    const rows = (from: number, to: number) => Array.from({ length: to - from }, (_, at) => `INSERT INTO steps(idx, payload) VALUES (${from + at}, randomblob(1048576));`).join("");
+    await abandonedWal(dbPath, `PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER NOT NULL DEFAULT 3, payload BLOB); ${rows(0, 24)} PRAGMA wal_checkpoint(TRUNCATE); ${rows(24, 34)}`);
     expect(fs.statSync(dbPath).size + fs.statSync(`${dbPath}-wal`).size).toBeGreaterThan(32 * 1024 * 1024);
 
     const changed = () => Math.max(...[dbPath, `${dbPath}-wal`].flatMap((file) => [fs.statSync(file).mtimeMs, fs.statSync(file).ctimeMs]));
@@ -184,11 +184,11 @@ it("reads a long session's live WAL catalog past 32 MiB and copies it again only
       writes.mockClear();
       expect(agyCatalog(transcript).size).toBe(34);
       expect(writes).not.toHaveBeenCalled();
-      await abandonedWal(dbPath, "INSERT INTO steps VALUES (34, NULL);");
+      await abandonedWal(dbPath, "INSERT INTO steps(idx, payload) VALUES (34, NULL);");
       now = changed() + 100;
       expect(agyCatalog(transcript).has(34)).toBe(true);
       expect(writes).toHaveBeenCalled();
-      await abandonedWal(dbPath, "INSERT INTO steps VALUES (35, NULL);");
+      await abandonedWal(dbPath, "INSERT INTO steps(idx, payload) VALUES (35, NULL);");
       now = changed() + 2500;
       expect(agyCatalog(transcript).has(35)).toBe(true);
       writes.mockClear();
@@ -214,7 +214,7 @@ it("does not recreate a live WAL pair unlinked between its check and open", asyn
     const transcript = join(dir, "brain", "session", ".system_generated", "logs", "transcript_full.jsonl");
     const dbPath = agyDatabasePath(transcript);
     mkdirSync(dirname(dbPath), { recursive: true });
-    await abandonedWal(dbPath, "PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY); INSERT INTO steps VALUES (0); PRAGMA wal_checkpoint(TRUNCATE);");
+    await abandonedWal(dbPath, "PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER NOT NULL DEFAULT 3); INSERT INTO steps(idx) VALUES (0); PRAGMA wal_checkpoint(TRUNCATE);");
     const reader = Bun.spawn([process.execPath, "-e", `
       import { agyCatalog, AgyUnavailable } from ${JSON.stringify(new URL("./agy.ts", import.meta.url).href)};
       import { existsSync, rmSync } from "node:fs";
@@ -376,7 +376,7 @@ it("extracts model and effort from USER_SETTINGS_CHANGE and PLANNER_RESPONSE, ig
     mkdirSync(dirname(transcript), { recursive: true });
     const db = new Database(dbPath);
     try {
-      db.exec("CREATE TABLE steps(idx INTEGER PRIMARY KEY)");
+      db.exec("CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER NOT NULL DEFAULT 3)");
       const lines = [
         JSON.stringify({
           step_index: 0,
@@ -388,11 +388,11 @@ it("extracts model and effort from USER_SETTINGS_CHANGE and PLANNER_RESPONSE, ig
         JSON.stringify({ step_index: 2, type: "PLANNER_RESPONSE", status: "DONE", model: "gemini-3-8-flash-high", content: "Switched" }),
       ];
       fs.writeFileSync(transcript, `${lines.join("\n")}\n`);
-      db.exec("INSERT INTO steps VALUES (0), (1)");
+      db.exec("INSERT INTO steps(idx) VALUES (0), (1)");
       const first = await withAgyHistory(transcript, (projection) => ({ model: projection.model, effort: projection.reasoning_effort }));
       expect(first).toEqual({ model: "Gemini 4 Neon", effort: "medium" });
 
-      db.exec("INSERT INTO steps VALUES (2)");
+      db.exec("INSERT INTO steps(idx) VALUES (2)");
       const switched = await withAgyHistory(transcript, (projection) => ({ model: projection.model, effort: projection.reasoning_effort }));
       expect(switched).toEqual({ model: "gemini-3-8-flash", effort: "high" });
 
@@ -413,7 +413,7 @@ it("reads a dotted model name from agy's own trailing settings block, never from
     mkdirSync(dirname(transcript), { recursive: true });
     const db = new Database(dbPath);
     dbs.push(db);
-    db.exec("CREATE TABLE steps(idx INTEGER PRIMARY KEY); INSERT INTO steps VALUES (0);");
+    db.exec("CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER NOT NULL DEFAULT 3); INSERT INTO steps(idx) VALUES (0);");
     fs.writeFileSync(transcript, `${JSON.stringify({ step_index: 0, type: "USER_INPUT", status: "DONE", content: `<USER_REQUEST>\n/probe hi\n</USER_REQUEST>\n${metadata}` })}\n`);
     return withAgyHistory(transcript, (projection) => ({ model: projection.model, effort: projection.reasoning_effort }));
   };
@@ -455,7 +455,7 @@ it("splits the longest effort word off a planner model id", async () => {
     mkdirSync(dirname(transcript), { recursive: true });
     const db = new Database(dbPath);
     try {
-      db.exec("CREATE TABLE steps(idx INTEGER PRIMARY KEY); INSERT INTO steps VALUES (0), (1);");
+      db.exec("CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER NOT NULL DEFAULT 3); INSERT INTO steps(idx) VALUES (0), (1);");
       fs.writeFileSync(transcript, [
         JSON.stringify({ step_index: 0, type: "USER_INPUT", status: "DONE", content: "hi" }),
         JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", model: "gemini-4-neon-extra-low", content: "Hi" }),

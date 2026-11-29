@@ -3,7 +3,7 @@ import { sep } from "node:path";
 
 import type { MarkdownDocument } from "../shared/files.ts";
 import type { FileInfo, OmoTask, SlashCommand } from "../shared/protocol.ts";
-import { agyCatalog, agyPendingSteps } from "./agy.ts";
+import { agyCatalogRows, agyPendingSteps, type AgyCatalogRows } from "./agy.ts";
 import type { AgyPendingStep } from "./dialogs/agy-record.ts";
 import type { HermesMessage } from "./dialogs/hermes-record.ts";
 import { hermesPendingMessages } from "./hermes.ts";
@@ -89,7 +89,7 @@ export interface OpenedFile { size: number; range: [number, number] | "unsatisfi
 export const FAST_DISK_MS = 50;
 const PROBE_BYTES = 64 * 1024;
 
-export type FileTaskResult = FileInfo | FileInfo[] | { documents: MarkdownDocument[]; cut: boolean } | string[] | number[] | SlashCommand[] | OmoTask[] | AgyPendingStep[] | HermesMessage[] | boolean | string | LettaScanCutAnswer | RenderedPage | OpenedFile | { info: FileInfo; within: string } | TextTaskResult | null;
+export type FileTaskResult = FileInfo | FileInfo[] | { documents: MarkdownDocument[]; cut: boolean } | string[] | number[] | SlashCommand[] | OmoTask[] | AgyCatalogRows | AgyPendingStep[] | HermesMessage[] | boolean | string | LettaScanCutAnswer | RenderedPage | OpenedFile | { info: FileInfo; within: string } | TextTaskResult | null;
 
 export function runFileTask(task: FileTask): FileTaskResult {
   switch (task.op) {
@@ -99,7 +99,7 @@ export function runFileTask(task: FileTask): FileTaskResult {
     case "describe": return describeWithin(task.path, task.folder, task.opened);
     case "walk": return walkFiles(task.cwd);
     case "documents": return readMarkdownDocuments(task.cwd, task.paths, task.budgetMs);
-    case "agy-catalog": return [...agyCatalog(task.path)];
+    case "agy-catalog": return agyCatalogRows(task.path);
     case "record-tail": return recordTail(task.path);
     case "agy-pending": return agyPendingSteps(task.path);
     case "hermes-pending": return hermesPendingMessages(task.path, task.session);

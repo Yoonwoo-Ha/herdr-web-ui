@@ -27,10 +27,10 @@ const hash = (value: string): string => createHash("sha256").update(value).diges
 const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 export class AgyUnavailable extends Error { constructor() { super("Agy history is unavailable"); } }
 interface StepModel { model: string; reasoning_effort: string | null; source: "settings" | "planner" }
-interface Step { index: number; start: number; end: number; type: string; status: string; digest: string; activity?: "working" | "idle"; model?: StepModel }
+interface Step { index: number; start: number; end: number; type: string; status: string; digest: string; activity?: "working" | "idle"; model?: StepModel; compact?: true }
 interface Index { identity: string; size: number; changed: string; scanned: number; prefix: Hash; revision: string; steps: Step[]; visible: Step[]; retired: Set<number> }
 const indexes = new Map<string, Index>();
-const catalogs = new Map<string, { key: string; rows: number[] }>();
+const catalogs = new Map<string, { key: string; rows: AgyCatalogRows }>();
 const MAX_CATALOGS = 32;
 export function forgetAgyState(path?: string): void {
   if (path === undefined) { indexes.clear(); catalogs.clear(); pendings.clear(); } else { indexes.delete(path); catalogs.delete(agyDatabasePath(path)); pendings.delete(agyDatabasePath(path)); }
@@ -46,9 +46,22 @@ function readAgyDatabase<T>(dbPath: string, read: (db: Database) => T, cache: Sn
   try { return readSqliteSnapshot(dbPath, read, cache, CATALOG_BYTES, beforeOpen, copy); } catch { throw new AgyUnavailable(); }
 }
 
+/**
+ * A reply stopped by the person (Esc, Ctrl+C or Stop) stays only in the database, with this status and no ledger line
+ * (observed on Agy 1.5.19, stopped while writing a reply and while running a command): its turn is over.
+ */
+const STOPPED_STATUS = 6;
+
+/** The database's step indices, and the last step when it is a stopped one. */
+export interface AgyCatalogRows { indices: number[]; stopped: number | null }
+
 export function agyCatalog(path: string, beforeOpen?: () => void): Set<number> {
+  return new Set(agyCatalogRows(path, beforeOpen).indices);
+}
+
+export function agyCatalogRows(path: string, beforeOpen?: () => void): AgyCatalogRows {
   const dbPath = agyDatabasePath(path);
-  const cache: SnapshotCache<number[]> = {
+  const cache: SnapshotCache<AgyCatalogRows> = {
     get: (key) => { const cached = catalogs.get(dbPath); return cached?.key === key ? cached.rows : undefined; },
     set: (key, rows) => {
       catalogs.delete(dbPath);
@@ -56,11 +69,12 @@ export function agyCatalog(path: string, beforeOpen?: () => void): Set<number> {
       if (catalogs.size > MAX_CATALOGS) catalogs.delete(catalogs.keys().next().value!);
     },
   };
-  return new Set(readAgyDatabase(dbPath, (db) => {
-    const rows = db.query<{ idx: number }, []>(`SELECT idx FROM steps ORDER BY idx LIMIT ${MAX_ENTRIES + 1}`).all();
+  return readAgyDatabase(dbPath, (db) => {
+    const rows = db.query<{ idx: number; status: number }, []>(`SELECT idx, status FROM steps ORDER BY idx LIMIT ${MAX_ENTRIES + 1}`).all();
     if (rows.length > MAX_ENTRIES || rows.some((row) => !Number.isSafeInteger(row.idx) || row.idx < 0)) throw new AgyUnavailable();
-    return rows.map((row) => row.idx);
-  }, cache, beforeOpen));
+    const last = rows.at(-1);
+    return { indices: rows.map((row) => row.idx), stopped: last?.status === STOPPED_STATUS ? last.idx : null };
+  }, cache, beforeOpen);
 }
 
 const pendings = new Map<string, { key: string; steps: AgyPendingStep[] }>();
@@ -102,11 +116,11 @@ function entry(line: string): Record<string, unknown> {
  * `agyCatalog` on a file thread (`file-pool.ts`): copying and opening a long session's catalog takes
  * up to a second, which on the server's thread stalls every request and terminal (#2706).
  */
-export async function agyCatalogOffThread(path: string): Promise<Set<number>> {
-  let rows: number[];
-  try { rows = await fileTask<number[]>({ op: "agy-catalog", path }); }
+export async function agyCatalogOffThread(path: string): Promise<{ indices: Set<number>; stopped: number | null }> {
+  let rows: AgyCatalogRows;
+  try { rows = await fileTask<AgyCatalogRows>({ op: "agy-catalog", path }); }
   catch (error) { throw error instanceof FileBusyError ? error : new AgyUnavailable(); }
-  return new Set(rows);
+  return { indices: new Set(rows.indices), stopped: rows.stopped };
 }
 
 export interface AgyProjection { segments: { start: number; end: number }[]; promptStarts: number[]; revision: string; indices: number[]; activity: "working" | "idle"; model: string | null; reasoning_effort: string | null }
@@ -204,12 +218,17 @@ async function agyScan(path: string, fd: number): Promise<Index> {
       // DONE completes one exported step, not the turn. In the native 1.3.3 trace,
       // a planner response with tools continues work; its tool-free answer ends it.
       // Reasoning is exported after the planner finishes, so it cannot prove Thinking.
-      const activity = value.status !== "DONE" ? undefined
+      // A tool the person denied fails its step with Agy's own words, and Agy 1.5.19 ends the turn there.
+      // A bare `/compact` is answered by its checkpoint alone; with a message, Agy carries on after it.
+      const compact = value.type === "USER_INPUT" && typeof value.content === "string" && agyEnvelope(value.content)?.request.trim() === "/compact" ? true : undefined;
+      const activity = value.status === "ERROR" ? (typeof value.error === "string" && value.error.includes(": user denied permission ") ? "idle" : undefined)
+        : value.status !== "DONE" ? undefined
+        : value.type === "CHECKPOINT" ? (index.steps.at(-1)?.compact ? "idle" : undefined)
         : value.type === "USER_INPUT" ? "working"
         : value.type === "PLANNER_RESPONSE"
           ? (Array.isArray(value.tool_calls) && value.tool_calls.length > 0) || typeof value.content !== "string" || !value.content.trim() ? "working" : "idle"
           : undefined;
-      index.steps.push({ index: number, start: lineStart, end: lineEnd, type: value.type as string, status: String(value.status ?? ""), digest: hash(line), activity, model: stepModel(value) });
+      index.steps.push({ index: number, start: lineStart, end: lineEnd, type: value.type as string, status: String(value.status ?? ""), digest: hash(line), activity, model: stepModel(value), compact });
       if (index.steps.length > MAX_ENTRIES) throw new AgyUnavailable();
       index.prefix.update(rawLine);
       index.scanned = lineEnd;
@@ -224,7 +243,7 @@ async function agyScan(path: string, fd: number): Promise<Index> {
 }
 
 /** The scanned steps the catalog keeps, read after the scan as Agy writes the ledger first. */
-function agyReduce(index: Index, catalog: Set<number>): AgyProjection {
+function agyReduce(index: Index, { indices: catalog, stopped }: { indices: Set<number>; stopped: number | null }): AgyProjection {
   // Native idle rewind updates the DB before any replacement ledger lines arrive.
   // DB-only steps are normal; equality or a strict prefix would reject healthy logs.
   const physicalStarts = new Set(index.steps.map((step) => step.start));
@@ -263,6 +282,12 @@ function agyReduce(index: Index, catalog: Set<number>): AgyProjection {
     else segments.push({ start: step.start, end: step.end });
     length += step.end - step.start;
   }
+  // a failed last step is finished, not unfinished: it stays unrendered, yet the end of the turn it tells stands
+  const last = retained.at(-1);
+  if (last !== visible.at(-1) && last?.activity !== undefined) activity = last.activity;
+  // the database's last step is a stopped reply, never exported: its turn is over. A cancelled background command has
+  // the same status but a ledger line (`RUNNING`), and Agy carries on past it. A line a rewind dropped is no such line.
+  if (stopped !== null && !retained.some((step) => step.index === stopped)) activity = "idle";
   return { segments, promptStarts, revision: index.revision, indices, activity, model, reasoning_effort };
 }
 
@@ -299,7 +324,9 @@ async function agyHistoryRead<T>(path: string, read: (projection: AgyProjection,
     const after = statSync(path), pinned = fstatSync(fd);
     if (before.dev !== after.dev || before.ino !== after.ino || pinned.size < before.size
       || (pinned.size === before.size && (pinned.mtimeMs !== before.mtimeMs || pinned.ctimeMs !== before.ctimeMs))
-      || projection.indices.some((index) => !current.has(index))) throw new AgyUnavailable();
+      || projection.indices.some((index) => !current.indices.has(index))
+      // a stop is taken for ledger-less against the scan: a ledger that grew meanwhile may hold its line
+      || current.stopped !== catalog.stopped || (catalog.stopped !== null && pinned.size !== before.size)) throw new AgyUnavailable();
     return result;
   } finally { closeSync(fd); }
 }

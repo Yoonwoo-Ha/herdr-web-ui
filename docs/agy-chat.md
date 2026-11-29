@@ -26,11 +26,22 @@ Chat shows Working from the current native turn, even while Herdr reports ready 
 A completed user step starts activity. A planner response with tools continues it; a
 completed tool-free planner answer clears it. Tool results and hidden context do not
 restart a finished turn. This follows the captured Agy 1.3.3 prompt/tool/final-answer
-sequence; `DONE` on a tool step alone does not finish the turn. The database still supplies
-only active indices, not guessed numeric status meanings. AGY does not export live thought
+sequence; `DONE` on a tool step alone does not finish the turn. Beyond active indices, the
+database supplies one observed status, below. AGY does not export live thought
 chunks, so Chat shows Working rather than inferring Thinking from saved reasoning.
 
-This is display feedback, not input readiness. Interrupted or errored turns without a
+A tool the person denies ends the turn too: Agy 1.5.19 fails that step (`ERROR`, its error saying
+"user denied permission") and ends the turn, so that failed last step clears Working without being rendered.
+A tool that failed by itself does not, as Agy carries on. A reply the person stops (Esc, Ctrl+C or Stop)
+is never exported: Agy 1.5.19 keeps it only in the database, as the last step with status 6, so the
+catalog query reads that one status too, and the database's last step having it ends the turn when
+the ledger has no line for it (a background command Agy cancelled has the same status and a
+`RUNNING` line, and Agy carries on). The
+answer's version takes in the activity, as such a stop leaves the ledger as it was. No other status
+number is read for activity. A bare `/compact` is answered by its `CHECKPOINT` alone, which
+ends that turn; with a message, Agy carries on after the checkpoint.
+
+This is display feedback, not input readiness. Otherwise interrupted or errored turns without a
 final planner answer can remain active, including a saved rewind retaining an unfinished
 turn. A new native turn or rewind recomputes the indicator from the retained history.
 Unsupported completion patterns may have the same limitation. Unavailable native history
