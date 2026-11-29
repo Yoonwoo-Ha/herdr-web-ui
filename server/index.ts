@@ -67,16 +67,9 @@ import { RelayService } from "./relay/service.ts";
 import { AccountMailbox, accountServiceUrl, passAccountService } from "./account/mailbox.ts";
 import { accountOpensAll } from "../shared/account-devices-api.ts";
 import { mergeSafetyLogs, SafetyLog } from "./account/safety-log.ts";
-import { listPinOnDisk, listRemovalOnDisk, PcAccountState } from "./account/pc-binding.ts";
+import { PcAccountState, signedListOnDisk } from "./account/pc-binding.ts";
 import { savedServerId } from "./relay/identity.ts";
 import { snapshotPorts } from "./account/snapshot-ports.ts";
-import { ListFollow } from "./account/list-follow.ts";
-import { LIST_REMOVED } from "./account/pc-binding.ts";
-import { ListAdd } from "./account/list-add.ts";
-import { ADMISSION_FILE } from "./account/admission-order.ts";
-import { ListKeyStore } from "./account/list-keys.ts";
-import { AccountWitness } from "./account/witness.ts";
-import { migrateTimeScale } from "./account/migrate-time.ts";
 import type { Readmission } from "./account/readmission.ts";
 import { AccountOrder } from "./account/account-order.ts";
 import { deviceStoreRows } from "./account/device-store-rows.ts";
@@ -235,12 +228,6 @@ export function createServer(
     pcUpdateTimings?: { pollMs?: number; startMs?: number; checkMs?: number; offerMs?: number };
     /** how long this PC, added to an account over SSH, waits for its relay to come online before it answers (30 s) */
     accountAddRelayMs?: number;
-    /** The least time between two asks for the phone's next message while this PC is added by its account's list (list-add.ts ADD_POLL_MS). */
-    accountListAddPollMs?: number;
-    /** How long a join a member allowed waits for that member's entry in the account's list (list-follow.ts LIST_MEMBER_WAIT_MS). */
-    accountListMemberWaitMs?: number;
-    /** How often the account's list looks at the PC's clock (list-follow.ts LIST_TICK_MS); 0: only when a test asks. */
-    accountListTickMs?: number;
     tailnetPcs?: TailnetPcsOptions;
     sshCandidates?: SshCandidatesOptions;
     /** a bridge this app starts on a PC (server/remote-entry.ts): its token is the credential its connection server holds, and no browser reaches it, so its snapshots go whole (#2160) */
@@ -312,9 +299,6 @@ export function createServer(
   const ipv6Loopback = (options.ipv6Loopback ?? process.env["OVIS_IPV6_LOOPBACK"] === "1") && hostname === "127.0.0.1";
   /** Empty token = gate disabled; every route then behaves exactly as it did before auth existed. */
   const token = options.token ?? process.env["OVIS_TOKEN"] ?? "";
-  // A PC that is pinned to its account's signed list follows it whatever this start is told: the pin is one-way, and
-  // with Step 2's parts left out nothing here would know of it, so a member's word could add a device the list does
-  // not hold. Its own folder's pin, or its sibling folder's, turns them on
   // A folder of another relay identity is another PC, not a source of rows, account state or pairings, Step 2 on or
   // off (P12, T48): asked before its pin counts for anything, so another PC's folder changes nothing for a PC that
   // follows no list
@@ -324,13 +308,12 @@ export function createServer(
   const restamp = askedOpensAll ? applyRestamp({ stateDir, sibling: candidate }) : {};
   const restampBlocked = restamp.problem !== undefined && restamp.retry !== true;
   const ownSibling = typeof provided.siblingStateDir === "string" && sameIdentity(provided.siblingStateDir) ? provided.siblingStateDir : null;
-  // so does the word that the list removed this PC under the relay identity it has: with Step 2's parts left out
-  // nothing would keep it, and a pairing that stayed could link the PC back into that account
-  const removedHere = [stateDir, ...(ownSibling === null ? [] : [ownSibling])].some((dir) => listRemovalOnDisk(dir, savedServerId(stateDir)));
-  const pinnedHere = listPinOnDisk(stateDir) || (ownSibling !== null && listPinOnDisk(ownSibling)) || removedHere;
-  if (pinnedHere && !askedOpensAll) console.warn(removedHere ? "[account] this PC's account removed it by its signed list, so it keeps to that although Step 2 is turned off here"
-    : "[account] this PC is pinned to its account's signed list, so it follows the list although Step 2 is turned off here");
-  const opensAll = askedOpensAll || pinnedHere;
+  // An Ovis from 0.5.10 to 0.5.13 that followed its account's signed list left an account file this Ovis cannot trust
+  // (pc-binding.ts PcDoc.v): it is read whatever this start is told of Step 2, so the PC fails closed rather than go by
+  // the account service's word with Step 2's parts left out. Its own folder's file, or its sibling folder's, turns them on
+  const listedHere = signedListOnDisk(stateDir) || (ownSibling !== null && signedListOnDisk(ownSibling));
+  if (listedHere && !askedOpensAll) console.warn("[account] this PC followed its account's signed list, which this Ovis no longer does, so it lets nobody of its account in although Step 2 is turned off here");
+  const opensAll = askedOpensAll || listedHere;
   const foreignSibling = !!candidate && !restampBlocked && !sameIdentity(candidate);
   const sibling = restamp.sibling !== undefined ? restamp.sibling : foreignSibling || restampBlocked ? null : candidate;
   if (restamp.problem) console.error(restamp.problem);
@@ -425,14 +408,12 @@ export function createServer(
   const journal = opensAll ? DeviceJournal.open(stateDir, () => safetyLog?.ensureFile()) : null;
   // Step 2 (S2-24): with the release flag on, each pull is followed by a whole read applied to this PC's log and rows
   // Step 2 (S2-25): the rows the account's list admits, kept apart from devices.json and judged by the device store
-  const opened: { rows: ReturnType<typeof deviceStoreRows> | null; witness: AccountWitness | null } = { rows: null, witness: null };
+  const opened: { rows: ReturnType<typeof deviceStoreRows> | null } = { rows: null };
   // Recovery can use row ports inside the DeviceStore constructor, before its caller has a reference.
   const rowsForDevices = (devices: DeviceStore) => opened.rows = restamp.problem === undefined && safetyLog !== null && pcAccount !== null && journal !== null && removals !== null ? deviceStoreRows({ stateDir, serverId: serverIdNow, pc: pcAccount, journal, removals }, devices, {
     checkFreshness: () => accountCatchUp.checkFreshness(),
     releaseOf: id => recoveryReleases?.releaseOf(id) ?? null,
     admits: (key, account) => devices.admitsFromList(key, account) && !accountMailbox.listHeld(key),
-    // a row that goes and comes back between two of the record's own steps is not taken for one that stayed
-    rowsWritten: () => { opened.witness?.step(); },
   }) : null;
   const devices: DeviceStore = new DeviceStore(stateDir, merge?.devicesBlocked ?? blocked, accountBlocked, {
     safety: safetyLog, pc: pcAccount, removals, journal, carried, joinedRows: rowsForDevices, held: (key) => accountMailbox.gates().held(key),
@@ -449,86 +430,11 @@ export function createServer(
   devices.onListAdmissions((rows) => joins.addListed(rows.map(({ id, label }) => ({ id, label })), rows[0]!.confirmed_at));
   devices.onListedChange(() => joins.settleListed());
   const accountRows = opened.rows;
-  // for how long this PC has let each key of its account in: it only records, and nothing decides by it yet (witness.ts)
-  const accountWitness = opened.witness = pcAccount === null || accountRows === null ? null : new AccountWitness({
-    stateDir,
-    scope: () => {
-      const serverId = serverIdNow();
-      if (serverId === null) return null;
-      const binding = pcAccount.binding();
-      return { account: binding === null || binding.pending === true ? null : binding.account, serverId };
-    },
-    rows: () => accountRows.store()?.witnessed() ?? null,
-    // the clock a waiting row's time runs on: it only moves forward, as the record's running time must
-    mono: () => devices.waitClock().now(),
-    // a staging run turns the waits of a move onto the list down; never against the production account service
-    scale: migrateTimeScale((() => { try { return accountServiceUrl(options.accountService?.url); } catch { return null; } })()),
-  });
-  // the account's signed list, read beside the snapshot and compared with it: it lets nobody in yet (list-follow.ts)
-  const accountList = pcAccount === null ? null : new ListFollow({
-    stateDir, keys: new ListKeyStore(stateDir), identity: () => ovisRelay.currentIdentity(),
-    binding: () => { const binding = pcAccount.binding(); return binding === null || binding.pending === true ? null : { account: binding.account, id: binding.bind_id, list: binding.list ?? null, alarmed: binding.list_alarm === true }; },
-    bind: (account, list, serverId) => devices.bindByList(account, list, serverId),
-    joined: (account, bindId) => accountMailbox.listJoined(account, bindId),
-    mono: () => devices.waitClock().now(),
-    pin: (bindId, list) => pcAccount.pinToList(bindId, list),
-    alarm: (bindId) => pcAccount.alarmList(bindId),
-    removedFrom: (account, serverId) => pcAccount.removedByList(account, serverId),
-    call: (path, body, ready) => accountMailbox.listRoute(path, body, ready),
-    rowKey: (id) => accountRows?.row(id)?.key ?? null,
-    now: () => Date.now(),
-    commit: (list, readmission, unheld) => {
-      const store = accountRows?.store();
-      if (!store) return;
-      store.commitList(list, readmission, unheld);
-      store.expire();
-    },
-    mayAdmit: (key) => { const account = devices.account(); return account !== null && devices.admitsFromList(key, account) && !accountMailbox.listHeld(key); },
-    holdsRemoval: (key) => devices.holdsRemoval(key),
-    witness: () => {
-      const held = accountWitness?.admits() ?? null;
-      return held === null ? null : { account: held.account, rows: held.admits, removed: [...new Set([...devices.removalKeys(), ...accountHolds.list()])], scale: accountWitness?.scale ?? 1 };
-    },
-    // while the rows still stand, so their sessions end as `auth_changed` and each app signs in again by itself
-    repinned: () => {
-      for (const row of accountRows?.rows() ?? []) devices.closeAccountSessions(row.id);
-      // and the sessions of this PC's own rows under an account's id: a member's add before the pin, a join by digits
-      const serverId = serverIdNow();
-      if (serverId !== null) devices.closeListGovernedSessions(serverId);
-    },
-    removed: (key, removal) => {
-      const account = devices.account();
-      if (account !== null) devices.removeAccountKey(key, account, { id: removal.id, issuedAt: new Date(removal.at * 1000).toISOString() });
-    },
-    leave: (serverId) => devices.clearAccountBinding("unlisted", LIST_REMOVED, serverId),
-    recheck: () => { devices.recheckListedSessions(); },
-    busy: () => devices.sessionsOpen(),
-    ...(options.accountListMemberWaitMs === undefined ? {} : { memberWaitMs: options.accountListMemberWaitMs }),
-    ...(options.accountListTickMs === undefined ? {} : { tickMs: options.accountListTickMs }),
-    denied: (key) => { devices.closeKeySessions(key); },
-    // what another Ovis server on this folder wrote to the PC's place in its account since this one read it (a pin, a
-    // clear) is taken in at each look at the clock, so this server decides by it within seconds
-    retry: () => { pcAccount.refresh(); },
-  });
-  devices.attachList(accountList);
-  // adding this PC to an account that keeps a list: the number a person compares with the phone that adds it (list-add.ts)
-  const listAdd = accountList === null ? null : new ListAdd({
-    own: () => accountList.own(),
-    listNamed: (account) => accountMailbox.listNamed(account),
-    call: (path, body) => accountMailbox.listRoute(path, body),
-    join: (given) => accountList.joinList(given),
-    joined: () => accountMailbox.joinedByList(),
-    joinedTo: (account, list) => { const status = accountList.status(); return status.pinned && status.account === account && status.pinned_list === list && status.standing === "in"; },
-    inAccount: () => devices.account() !== null,
-    needsKeys: () => accountList.needsKeys(),
-    now: () => Date.now(),
-    pollMs: options.accountListAddPollMs,
-  });
   const accountHolds = new AccountHolds({ enrollingPath: join(stateDir, "account-enrolling.json"), heldPath: join(stateDir, "account-held.json") });
   const accountMailbox = new AccountMailbox({
     pendingPath: join(stateDir, "account-pending.json"), completionPath: join(stateDir, "account-completion.json"), holds: accountHolds,
     ...(opensAll ? { snapshot: { account: () => devices.account(), ports: (readmission?: Readmission) => readPorts?.(readmission) ?? null, used: () => accountRows?.store()?.usedReport() ?? [] } } : {}),
-    devices, identity: () => ovisRelay.currentIdentity(), ...(accountList ? { list: accountList } : {}),
+    devices, identity: () => ovisRelay.currentIdentity(),
     service: (() => { try { return accountServiceUrl(options.accountService?.url); } catch (error) { return error instanceof Error ? error : new Error(String(error)); } })(), ...(options.accountService?.fetch ? { fetch: options.accountService.fetch } : {}),
   });
   const accountMove = pcAccount === null ? null : AccountMove.open({ stateDir, sibling: sibling ?? null, devices, relay: ovisRelay,
@@ -806,33 +712,6 @@ export function createServer(
     ? new KeyProofPairings({ pending: pendingRedemptions, seams: devices }) : undefined;
   devices.onKeyRemoved((key, cause) => pendingRedemptions?.dropKey(key, cause));
   const askScreen = localConfirms && keyProofPairings ? (entry: PendingRedemption) => askScreenForKey(localConfirms, keyProofPairings, entry) : undefined;
-  // A pin this server learns of, whoever wrote it (this server, or another Ovis on this folder whose write it read):
-  // every session open under an account's id ends as one whose row changed, and its next sign-in gets the list's answer
-  let pinSeen = pcAccount?.binding()?.list;
-  const stopPinWatch = pcAccount?.onBindingChange(() => {
-    const pin = pcAccount.binding()?.list;
-    if (pin !== undefined && pin !== pinSeen) {
-      for (const row of accountRows?.rows() ?? []) devices.closeAccountSessions(row.id);
-      const serverId = serverIdNow();
-      if (serverId !== null) devices.closeListGovernedSessions(serverId);
-    }
-    pinSeen = pin;
-  });
-  // A server started with Step 2 off follows no list. Another Ovis on this folder may pin the PC meanwhile: this one
-  // looks at the file every few seconds (it reads it only when it changed) and then closes its account part
-  let pinFile: string | null = null;
-  const pinWatch = pcAccount !== null ? null : () => {
-    let stamp: string | null = null;
-    try { const { mtimeMs, size } = statSync(join(stateDir, ADMISSION_FILE)); stamp = `${mtimeMs} ${size}`; } catch { return; }
-    if (stamp === pinFile) return;
-    pinFile = stamp;
-    const serverId = serverIdNow();
-    if (serverId !== null && listPinOnDisk(stateDir)) {
-      devices.closeAccountPart("This PC is pinned to its account's signed list, and this Ovis was started with Step 2 turned off, so it follows no list: it lets no device in through the account. Start Ovis on this PC again.", serverId);
-    }
-  };
-  const pinTimer = pinWatch === null ? null : setInterval(pinWatch, 5_000);
-  pinTimer?.unref?.();
   const stopBindingWatch = pcAccount?.onBindingChange(() => {
     for (const entry of localConfirms?.pending() ?? []) {
       if (entry.action.kind !== "unlock") localConfirms?.withdraw(entry.id);
@@ -855,7 +734,7 @@ export function createServer(
   const recoverySocket = recoveryReleases && journal && safetyLog ? openPcRecovery({
     stateDir, devices, pcAccount, journal, safetyLog, releases: recoveryReleases, pending: pendingRedemptions, pairings: keyProofPairings,
     sibling, restampEnabled: askedOpensAll, retryRestamp: restamp.retry === true,
-    relay: ovisRelay, accountMailbox, accountList, addedRelayOnlineMs: options.accountAddRelayMs,
+    relay: ovisRelay, accountMailbox, addedRelayOnlineMs: options.accountAddRelayMs,
   }) : null;
   // the lock is written only after this PC's screen approves it, then the rows it does not let in end (T46)
   const lockSignal = safetyLog ? new LockSignal() : undefined;
@@ -878,7 +757,7 @@ export function createServer(
     },
     removalsPending: () => devices.pendingLockRemovals().length > 0,
   } }) : undefined;
-  const accountCatchUp = new AccountCatchUp(devices, accountRows, { pc: pcAccount, releases: recoveryReleases, listFollowed: () => devices.listFollowed() });
+  const accountCatchUp = new AccountCatchUp(devices, accountRows, { pc: pcAccount, releases: recoveryReleases });
   const catchUp = accountCatchUp.gate;
   const accountOrder = safetyLog !== null ? AccountOrder.open(stateDir) : null;
   devices.attachAccountOrder(accountOrder, serverIdNow);
@@ -887,11 +766,9 @@ export function createServer(
       // the read's commit turn: the account rows take its list, idle rows expire (T54), and the wait after a start ends
       commitList: (snapshot) => {
         // an admission by the account: what another Ovis server on this folder wrote to the PC's place in its account
-        // (a pin, a clear) is taken in first, so a snapshot adds nobody to a PC that server pinned a moment ago
+        // (a clear) is taken in first, so a snapshot adds nobody to a PC that server took out of it a moment ago
         pcAccount.refresh();
         accountCatchUp.commitList(snapshot, readmission);
-        const removed = new Set(snapshot.removed.map((row) => row.key));
-        accountList?.shadowSnapshot(snapshot.devices.flatMap((row) => row.eligible && !removed.has(row.key) ? [row.key] : []));
       },
       step2Off: () => accountCatchUp.step2Off() })
     : null;
@@ -910,7 +787,7 @@ export function createServer(
       switchRuntime: () => { const answer = options.runtimeService!.request("herdr-core"); return answer.ok ? null : answer.message; },
       ...(options.herdrCoreInstaller ? { installer: options.herdrCoreInstaller } : {}),
     }) : null,
-    options, relay: ovisRelay, relayReceiptIds: new RelayReceiptIds(), hostname, token, bridgeToken, bootId, devices, joins, accountMailbox, accountList, accountWitness, pinWatch, listAdd, accountIntroductions: new AccountIntroductions(Date.now, join(stateDir, "account-introductions.json")), accountHolds, safetyLog, catchUp, accountRows, preferences, herdrSidebar, identityOf, serveOnly, tailnetNodes, whoisNode: (address: string) => tailnet.node(address), portalGuards, shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, acp, cliProxyRoutes, usageLogin, usage, usageAccounts, systemSampler, fontsDir: join(stateDir, "fonts"), voice, memory, browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, portalStartup, recoveryReleases, lockSignal,
+    options, relay: ovisRelay, relayReceiptIds: new RelayReceiptIds(), hostname, token, bridgeToken, bootId, devices, joins, accountMailbox, accountIntroductions: new AccountIntroductions(Date.now, join(stateDir, "account-introductions.json")), accountHolds, safetyLog, catchUp, accountRows, preferences, herdrSidebar, identityOf, serveOnly, tailnetNodes, whoisNode: (address: string) => tailnet.node(address), portalGuards, shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, acp, cliProxyRoutes, usageLogin, usage, usageAccounts, systemSampler, fontsDir: join(stateDir, "fonts"), voice, memory, browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, portalStartup, recoveryReleases, lockSignal,
     accountMove,
     get localConfirms() { return devices.screenApprovalActive() ? localConfirms : undefined; },
     get pendingRedemptions() { return devices.screenApprovalActive() ? pendingRedemptions : undefined; },
@@ -926,8 +803,6 @@ export function createServer(
   };
   if (restamp.problem === undefined) {
     ovisRelay.resume(services, server.port ?? DEFAULT_PORT);
-    accountList?.start();
-    accountWitness?.start();
   }
   accountMove?.resume();
   accountMailbox.start();
@@ -1025,9 +900,6 @@ export function createServer(
       services.runtimeMove?.stop();
       accountMove?.stop();
       accountMailbox.stop();
-      accountList?.stop();
-      listAdd?.stop();
-      accountWitness?.stop();
       accountRows?.stop();
       accountCatchUp.stop();
       void ovisRelay.shutdown();
@@ -1057,8 +929,6 @@ export function createServer(
       ownerListener?.stop(true);
       stopBindingWatch?.();
       stopRelayAccountWatch?.();
-      stopPinWatch?.();
-      if (pinTimer !== null) clearInterval(pinTimer);
       confirmListener?.stop();
       recoverySocket?.stop();
       desktopOwner?.stop();

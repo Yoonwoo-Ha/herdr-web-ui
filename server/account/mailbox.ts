@@ -9,8 +9,6 @@ import { readFileSync } from "node:fs";
 import { writePrivateState } from "../private-state.ts";
 import { logAccess } from "../connection-diagnostics.ts";
 import { accountServiceOff, DEFAULT_ACCOUNT_SERVICE } from "../../shared/web-policy.ts";
-import { isListHash } from "../../shared/account-list-entry.ts";
-import type { ListPlace } from "../../shared/account-list-signers.ts";
 import { ACCOUNT_RECORDS_MAX, isAccountKeyEncoding, isIsoTime } from "../../shared/account-records.ts";
 import { importPublicKey, importSecretKey } from "../../shared/relay-e2ee.ts";
 import { parseRelayPass } from "../../shared/relay-pass.ts";
@@ -66,8 +64,6 @@ const UNREAD_KEY_MS = 10 * 60_000;
 const UNREAD_KEYS = 512;
 /** How long from its first ask such an id is told to wait for a read at most: past it, it is refused as before. */
 const UNREAD_WAIT_MS = 3 * 60_000;
-/** How long the account service's word on whether an account keeps a signed list is kept (AccountMailbox.listNamed). */
-const LIST_NAMED_MS = 30_000;
 /** The least time between two reads of an account's admissions for links (vouch): a 429 may name a longer one. */
 export const VOUCH_READ_GAP_MS = ASKED_PULL_MS;
 /** How long one such read has for its two calls together. */
@@ -188,23 +184,6 @@ function listingAdmitted(mailbox: Record<string, unknown> | null): boolean | und
   return typeof said === "boolean" ? said : undefined;
 }
 
-/** The account's signed list as a mailbox answer names it: its id and its head. A hint to read, never a word on who is in. */
-export interface NamedList { readonly id: string; readonly head: ListPlace }
-
-/**
- * What a mailbox answer says of the account's signed list (`with_list`): the list, null for none it names to this PC,
- * undefined when it does not say (a service from before the member, or an answer out of form).
- */
-function namedList(mailbox: Record<string, unknown> | null): NamedList | null | undefined {
-  const said = mailbox?.list;
-  if (said === null) return null;
-  if (typeof said !== "object" || said === undefined || Array.isArray(said)) return undefined;
-  const { id, head } = said as { id?: unknown; head?: unknown };
-  if (typeof id !== "string" || !isListHash(id) || typeof head !== "object" || head === null) return undefined;
-  const { seq, hash } = head as { seq?: unknown; hash?: unknown };
-  return typeof seq === "number" && Number.isSafeInteger(seq) && seq >= 0 && typeof hash === "string" && isListHash(hash) ? { id, head: { seq, hash } } : undefined;
-}
-
 /** A completion the service took: its answer names when, as the service writes a time. */
 function completed(answer: Record<string, unknown> | null): boolean {
   return isIsoTime(answer?.completed_at);
@@ -214,25 +193,14 @@ function listingChanged(error: unknown): boolean {
   return error instanceof AccountServiceRefusal && error.path === "/v1/pc/complete" && error.status === 409 && error.code === "listing_changed";
 }
 
-/**
- * A PC that joined `account` by its list under the binding `list_bind_id` owes the account service its completion,
- * and has no listing for it yet (AccountMailbox.listJoined): the receipt's file holds this until a pull names one. An
- * Ovis that reads no such form takes the file for no receipt.
- */
-type ListOwed = { readonly account: string; readonly list_bind_id: string };
-
-const BIND_ID = /^[0-9a-f]{32}$/;
-
-function readCompletion(path: string | undefined): { receipt: CompletionScope | null; owed: ListOwed | null } {
-  const none = { receipt: null, owed: null };
-  if (!path) return none;
+/** The completion receipt kept on disk. What an Ovis that followed a signed list owed for its join by the list is no receipt. */
+function readCompletion(path: string | undefined): CompletionScope | null {
+  if (!path) return null;
   try {
-    const kept = JSON.parse(readFileSync(path, "utf8")) as Partial<Record<keyof CompletionScope | keyof ListOwed, unknown>> | null;
-    if (kept === null || typeof kept !== "object" || typeof kept.account !== "string") return none;
-    if (typeof kept.listing_id === "string" && LISTING_ID.test(kept.listing_id)) return { receipt: { account: kept.account, listing_id: kept.listing_id }, owed: null };
-    if (typeof kept.list_bind_id === "string" && BIND_ID.test(kept.list_bind_id)) return { receipt: null, owed: { account: kept.account, list_bind_id: kept.list_bind_id } };
-    return none;
-  } catch { return none; }
+    const kept = JSON.parse(readFileSync(path, "utf8")) as Partial<Record<keyof CompletionScope, unknown>> | null;
+    if (kept === null || typeof kept !== "object" || typeof kept.account !== "string") return null;
+    return typeof kept.listing_id === "string" && LISTING_ID.test(kept.listing_id) ? { account: kept.account, listing_id: kept.listing_id } : null;
+  } catch { return null; }
 }
 
 export interface AccountMailboxOptions {
@@ -249,12 +217,6 @@ export interface AccountMailboxOptions {
    * apply it, or null for none now. The server gives it only while OVIS_ACCOUNT_OPENS_ALL is on.
    */
   readonly snapshot?: { account(): string | null; ports(readmission?: Readmission): SnapshotPorts | null; used?(): UsedReport };
-  /**
-   * Whoever follows the account's signed list on this PC (server/account/list-follow.ts): each pull asks the mailbox
-   * for the list's head (`with_list`) and tells it what the answer named for `account`. Told, never awaited: a list
-   * that is slow to read holds no pull back. Without it nothing is asked.
-   */
-  readonly list?: { heard(account: string, named: NamedList | null, asked?: string | null): void; scopeToken?(): string | null };
 }
 
 export class AccountMailbox {
@@ -290,10 +252,6 @@ export class AccountMailbox {
 
   /** A bind's completion receipt the account service has not taken yet (account#57): sent again after each pull. */
   private completion: CompletionScope | null;
-  /** The completion this PC owes for a join by its list, before a pull named its listing (listJoined); on disk in the receipt's file. */
-  private listOwed: ListOwed | null;
-  /** Whether listOwed is on disk: one the disk did not take at the join is written again at each pull until it is. */
-  private owedOnDisk = true;
 
   private listingConfirmed: { readonly key: string; readonly at: number; readonly wallAt: number; readonly seq: number } | null = null;
   /** What the pull under way read from its mailbox of this PC's listing in its account; undefined when it failed, or no link bound the PC. */
@@ -304,7 +262,7 @@ export class AccountMailbox {
   private listingCheck: { readonly key: string; readonly verdict: Promise<ListingVerdict> } | null = null;
 
   constructor(private readonly options: AccountMailboxOptions) {
-    ({ receipt: this.completion, owed: this.listOwed } = readCompletion(options.completionPath));
+    this.completion = readCompletion(options.completionPath);
     const pending = readPending(options.pendingPath);
     this.pending = pending ?? [];
     this.pendingError = pending === null ? `Cannot read ${options.pendingPath}: account adds wait until it is restored or fixed.` : null;
@@ -579,74 +537,6 @@ export class AccountMailbox {
     return now === "changed" ? "unpinnable" : now;
   }
 
-  /**
-   * A PC route of the account's signed list (`/v2/pc/list…`): `body` beside this PC's relay key and a fresh, single-use
-   * proof of it, as for its mailbox. Throws AccountServiceRefusal for an answer that is not 2xx. `ready` runs once the
-   * proof is made (a request of its own), right before the route's request goes out: what it throws stops that
-   * request, so what the caller checks there holds at the moment its body leaves this PC.
-   */
-  async listRoute(path: string, body: Record<string, unknown>, ready?: () => void): Promise<Record<string, unknown>> {
-    const identity = this.options.identity();
-    if (!identity) throw new Error("This PC has no relay identity");
-    if (this.options.service instanceof Error) throw this.options.service;
-    const proof = await this.prove(identity);
-    ready?.();
-    const answer = await this.call(path, { server_id: identity.server_id, public_key: bytesToHex(importPublicKey(identity.public_key)), ...proof, ...body });
-    if (answer === null || typeof answer !== "object" || Array.isArray(answer)) throw new Error(`The account service sent a malformed answer to ${path}`);
-    return answer;
-  }
-
-  /** Drops what this PC remembers of whether `account` keeps a signed list (listNamed): the next ask goes to the account service. */
-  forgetListNamed(account: string): void {
-    for (const scope of [...this.listNames.keys()]) if (scope.endsWith(` ${account}`)) this.listNames.delete(scope);
-  }
-
-  /**
-   * This PC joined `account` by the account's signed list under the binding `bindId`, and its copy holds it: it owes
-   * the account service the word that its add is complete (POST /v1/pc/complete), which the account's page waits
-   * for to show it as more than listed. The listing that receipt names is the one this PC's own mailbox pull names
-   * (`with_listing_id`), never an admission: an account with a list takes none (Part D11.9). So what is owed goes on
-   * disk now, in the receipt's file, and the next pull that names a listing turns it into the receipt, which is sent
-   * once and kept and sent again as any receipt until it is answered. A PC that stops before that pull sends it after
-   * its next start. Nothing waits for it, and it never throws.
-   */
-  listJoined(account: string, bindId: string): void {
-    this.listOwed = { account, list_bind_id: bindId };
-    this.completion = null;
-    this.owedOnDisk = this.writeCompletionFile(this.listOwed);
-  }
-
-  /** A join by the list was answered: the pull that turns what it owes into its receipt starts now. It never throws. */
-  joinedByList(): void {
-    if (!this.stopped) void this.pull().catch(() => undefined);
-  }
-
-  private readonly listNames = new Map<string, { readonly list: string | null; readonly at: number }>();
-
-  /**
-   * The list the account service names for `account` to this PC (POST /v2/pc/list), or null for none: its word, good
-   * for telling a PC in no account that the account keeps a signed list, and for nothing else. Null on a PC that
-   * follows no list, which asks nothing. Kept for half a minute. Throws when the service could not be asked.
-   */
-  async listNamed(account: string, now = Date.now()): Promise<string | null> {
-    if (this.options.list === undefined) return null;
-    const identity = this.options.identity();
-    if (!identity) throw new Error("This PC has no relay identity");
-    const scope = `${identity.server_id} ${account}`;
-    const kept = this.listNames.get(scope);
-    if (kept !== undefined && now - kept.at >= 0 && now - kept.at < LIST_NAMED_MS) return kept.list;
-    let list: string | null = null;
-    try {
-      const said = (await this.listRoute("/v2/pc/list", { account })).list;
-      if (typeof said === "string" && isListHash(said)) list = said;
-    } catch (error) {
-      // the unknown route: an account with no list, one that does not list this PC, a service from before lists
-      if (!(error instanceof AccountServiceRefusal && error.status === 404)) throw error;
-    }
-    this.listNames.set(scope, { list, at: now });
-    return list;
-  }
-
   /** `answer`: what this read's own mailbox call named as the PC's listing (a pull's drain, or askListingNamed). */
   /** `whole`: the account's rows were read whole, or there were none to read, or the service reads none (step2_off): what unreadKey may rest on. */
   /** `switching`: the read right before a move's switch, where a source that no longer exists has nothing left to apply. */
@@ -668,9 +558,7 @@ export class AccountMailbox {
     // an answer is for the binding and account it was asked for: one that came back to another names nothing
     const named = answer !== undefined && answer.binding === linked && answer.account === account ? answer.listing : undefined;
     const pinned = linked === null ? undefined : this.options.devices.serviceListing();
-    // a PC pinned to its signed list stays in its account whatever listing the service names: it reads on, and the read
-    // widens nothing (`widen` below), so the members' signed blocks still reach it
-    if (pinned !== undefined && typeof named === "string" && named !== pinned && !this.options.devices.listFollowed()) {
+    if (pinned !== undefined && typeof named === "string" && named !== pinned) {
       logAccess({ event: "account.listing.replaced" });
       this.options.devices.clearAccountBinding("unlisted", "account");
       return empty;
@@ -697,8 +585,7 @@ export class AccountMailbox {
         // the snapshot is whole and checked, so the service answered this PC: the listing's answer is the newest thing the commit rests on
         // one a link bound lets more in only under the listing its rows were let in under, named by this read's own mailbox
         widen: async () => binding !== null ? await this.checkListing(binding) === "confirmed" && this.listingFresh(binding) : pinned === undefined || named === pinned,
-        // on a PC pinned to its signed list the rows are the list's: the snapshot's word that a key was removed drops none
-        narrow: (snapshot) => { if (!this.options.devices.listFollowed()) this.options.devices.dropListedRemoved(snapshot.removed.map((row) => row.key)); this.options.devices.narrowedRead(); },
+        narrow: (snapshot) => { this.options.devices.dropListedRemoved(snapshot.removed.map((row) => row.key)); this.options.devices.narrowedRead(); },
         commit: (stage) => {
         // Validate pins and persist the safety decisions before applying staged adds.
         const committedLifts = ports.commit(stage);
@@ -801,22 +688,17 @@ export class AccountMailbox {
     await this.sendCompletion();
   }
 
-  /** The receipt goes on disk first: sendCompletion sends it, now or after a pull. It takes the place of what a join by the list owed. */
+  /** The receipt goes on disk first: sendCompletion sends it, now or after a pull. */
   private keepCompletion(scope: CompletionScope): void {
     this.completion = scope;
-    this.listOwed = null;
-    this.owedOnDisk = true;
     this.writeCompletionFile(scope);
   }
 
-  /** False when the disk did not take it. */
-  private writeCompletionFile(value: CompletionScope | ListOwed | null): boolean {
+  private writeCompletionFile(value: CompletionScope | null): void {
     try { if (this.options.completionPath) writePrivateState(this.options.completionPath, value); }
     catch (error) {
       console.error(`[account] the completion receipt could not be kept: ${error instanceof Error ? error.message : String(error)}`);
-      return false;
     }
-    return true;
   }
 
   private async confirmCompletion(identity: RelayIdentity, scope: CompletionScope) {
@@ -832,15 +714,6 @@ export class AccountMailbox {
   }
 
   private async sendCompletion(): Promise<void> {
-    const owed = this.listOwed;
-    if (owed !== null && this.options.devices.linkBinding() !== owed.list_bind_id) {
-      // the binding that joined by its list is gone (Revoke all, its removal): nothing of it is owed any more
-      this.listOwed = null;
-      if (this.completion === null) this.writeCompletionFile(null);
-    } else if (owed !== null && !this.owedOnDisk) {
-      // the disk did not take it at the join: offered to it again, so a stop after this pull still sends it
-      this.owedOnDisk = this.writeCompletionFile(owed);
-    }
     const scope = this.completion;
     const identity = this.options.identity();
     if (scope === null || !identity) return;
@@ -856,12 +729,8 @@ export class AccountMailbox {
         return;
       }
     } catch (error) {
-      // On a PC pinned to its list the list says the PC is in, not the listing: a final refusal of the receipt drops the
-      // receipt, and nothing else (confirmCompletion clears no binding but one on the service's word). A 429, a lapsed
-      // proof (401), a request that timed out and a 5xx are no word on the receipt: it is sent again after the next pull
-      const final = error instanceof AccountServiceRefusal && error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 408 && error.status !== 429;
-      const refusedOnList = devices.listFollowed() && final;
-      if (!listingChanged(error) && !refusedOnList) {
+      // a 429, a lapsed proof (401), a request that timed out and a 5xx are no word on the receipt: it is sent again after the next pull
+      if (!listingChanged(error)) {
         console.warn(`[account] the account service did not take this PC's completed add yet: ${error instanceof Error ? error.message : String(error)}`);
         return;
       }
@@ -1115,7 +984,9 @@ export class AccountMailbox {
     const waiting = this.waiting();
     const text = JSON.stringify(record);
     if (waiting.some((kept) => JSON.stringify(kept) === text)) return true;
-    if (this.pendingError !== null) return false;
+    // a PC whose account state cannot be trusted keeps nothing for later: the record is undecided, and its sender tries
+    // again once the state is repaired, as apply() answers it (records.ts)
+    if (this.pendingError !== null || this.options.devices.accountError !== null) return false;
     const next = [...this.pending, record];
     // full: a waiting add makes room (it can come again); with none, the remove is undecided and its sender tries again
     if (waiting.length >= PENDING_MAX) {
@@ -1171,16 +1042,8 @@ export class AccountMailbox {
       const admissions = new Map<string, number>();
       await retry();
       for (let page = 0; ; page++) {
-        // which PC the answer is for: the binding and relay identity it has as the page is asked for
-        const asked = this.options.list?.scopeToken?.();
-        const { entries, waiting, listing, list } = await this.page(identity, account, ack);
+        const { entries, waiting, listing } = await this.page(identity, account, ack);
         if (page === 0 && linked !== null) this.drainedListing = { binding: linked, account, listing };
-        // a PC that joined by its list completes its add with the listing its own pull names (listJoined)
-        const owed = this.listOwed;
-        if (page === 0 && typeof listing === "string" && owed !== null && owed.account === account && owed.list_bind_id === linked && this.options.devices.listFollowed()) {
-          this.keepCompletion({ account, listing_id: listing });
-        }
-        if (page === 0 && list !== undefined) this.tellList(account, list, asked);
         for (const admission of waiting) admissions.set(scope(account, identity.server_id, admission.key), Date.parse(admission.at));
         if (entries.length === 0) { complete = true; break; }
         if (page === MAX_PAGES) break;
@@ -1239,12 +1102,6 @@ export class AccountMailbox {
       this.draining = [];
     }
     return applied;
-  }
-
-  /** Never throws: what follows the list is no part of the pull. */
-  private tellList(account: string, named: NamedList | null, asked?: string | null): void {
-    try { this.options.list?.heard(account, named, asked); }
-    catch (error) { console.error(`[account] the list's head was not taken: ${error instanceof Error ? error.message : String(error)}`); }
   }
 
   private trim(early: unknown[]): void {
@@ -1314,8 +1171,8 @@ export class AccountMailbox {
     return page === null ? { snapshot_gone: true } : { page };
   }
 
-  private async page(identity: RelayIdentity, account: string, ack: number | null): Promise<{ entries: { seq: number; record: unknown }[]; waiting: { key: string; at: string }[]; listing: string | null | undefined; admitted: boolean | undefined; list: NamedList | null | undefined }> {
-    const mailbox = (await this.proved(identity, "/v1/pc/mailbox", { account, ack, with_listing_id: true, ...(this.options.list ? { with_list: true } : {}) }))!;
+  private async page(identity: RelayIdentity, account: string, ack: number | null): Promise<{ entries: { seq: number; record: unknown }[]; waiting: { key: string; at: string }[]; listing: string | null | undefined; admitted: boolean | undefined }> {
+    const mailbox = (await this.proved(identity, "/v1/pc/mailbox", { account, ack, with_listing_id: true }))!;
     const records = mailbox.records;
     if (!Array.isArray(records) || !records.every((entry) => typeof entry === "object" && entry !== null && Number.isSafeInteger((entry as { seq?: unknown }).seq))) {
       throw new Error("The account service sent a malformed mailbox");
@@ -1323,6 +1180,6 @@ export class AccountMailbox {
     const admissions = Array.isArray(mailbox.admissions) ? mailbox.admissions : [];
     const waiting = admissions.filter((a): a is { key: string; at: string } => typeof a === "object" && a !== null
       && isAccountKeyEncoding((a as { key?: unknown }).key) && typeof (a as { at?: unknown }).at === "string" && !Number.isNaN(Date.parse((a as { at: string }).at)));
-    return { entries: records as { seq: number; record: unknown }[], waiting, listing: namedListing(mailbox), admitted: listingAdmitted(mailbox), list: namedList(mailbox) };
+    return { entries: records as { seq: number; record: unknown }[], waiting, listing: namedListing(mailbox), admitted: listingAdmitted(mailbox) };
   }
 }

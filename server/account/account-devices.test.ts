@@ -319,85 +319,15 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
   });
 });
 
-describe("what the record of how long a key has been let in reads of the rows (witnessed)", () => {
-  test("a row counts once it is out of its hold; a waiting row lets nobody in unless a release of this PC's own lets that row in", () => {
-    const dir = stateDir();
-    const released = new Set<string>();
-    let off = false;
-    const { ports: p } = ports(dir, { releaseOf: (id) => released.has(id) ? "release-1" : null, serviceStep2Off: () => off });
-    const store = new AccountDeviceStore(dir, SERVER, p);
-    store.commitList(list(["k-1", "k-2"]));
-    // in their hold: no row of the record yet
-    expect(store.witnessed()).toEqual([]);
-    clock.now += JOIN_HOLD_MS;
-    for (const row of store.rows()) expect(store.access(row.id)).toEqual({ ok: true });
-    expect(store.witnessed()).toEqual([{ key: keyOf("k-1"), lets: true, seen: null }, { key: keyOf("k-2"), lets: true, seen: null }]);
-    // after a start every row waits for a whole read
-    const again = new AccountDeviceStore(dir, SERVER, p);
-    const [one] = again.rows();
-    expect(again.witnessed()?.map((row) => row.lets)).toEqual([false, false]);
-    // a release a person at this PC gave lets that one row in while it waits, as its sign-in is let in
-    released.add(one!.id);
-    expect(again.access(one!.id)).toEqual({ ok: true });
-    expect(again.witnessed()?.map((row) => row.lets)).toEqual([true, false]);
-    // with Step 2 off here no row of the account is let in, a released one included
-    off = true;
-    expect(again.witnessed()?.map((row) => row.lets)).toEqual([false, false]);
-    off = false;
-    again.commitList(list(["k-1", "k-2"]));
-    expect(again.witnessed()?.map((row) => row.lets)).toEqual([true, true]);
-  });
-});
-
-describe("a key a person at this PC has just let in", () => {
-  test("waits no join hold on its row, also while no notice can be made: making that row live takes none", () => {
-    const dir = stateDir();
-    const slots = { free: true };
-    const { ports: p } = ports(dir, { hasNoticeSlot: () => slots.free });
-    const store = new AccountDeviceStore(dir, SERVER, p);
-    store.commitList(list(["k-1", "k-2"]));
-    expect(store.rows().map((row) => row.state)).toEqual(["hold", "hold"]);
-    // every notice is taken: nobody new is admitted, and the row of the key a person let in goes live all the same
-    slots.free = false;
-    expect(store.commitList(list(["k-1", "k-2", "k-3"], [], 2), undefined, (key) => key === keyOf("k-2")).admitted).toEqual([]);
-    expect(store.rows().map((row) => [nameOf(row.key), row.state])).toEqual([["k-1", "hold"], ["k-2", "live"]]);
-  });
-});
-
-describe("a row that moves with its device's hand-over (a list's `moved`)", () => {
-  test("a held row that waits for a whole read keeps waiting under its new key, and gets a fresh hold when the read comes, as it would have under the old", () => {
-    const dir = stateDir();
-    const { ports: p } = ports(dir);
-    const store = new AccountDeviceStore(dir, SERVER, p);
-    store.commitList(list(["k-old"]));
-    const [held] = store.rows();
-    expect(held).toMatchObject({ state: "hold" });
-    // no whole read for an hour: every row waits for one (T56), and the hold's deadline passes meanwhile
-    store.waitForRead();
-    clock.now += 2 * JOIN_HOLD_MS;
-    const moved = { ...list(["k-new"]), moved: [{ from: keyOf("k-old"), to: keyOf("k-new") }] };
-    store.commitList(moved);
-    const row = store.rows().find((candidate) => candidate.key === keyOf("k-new"))!;
-    expect(row).toMatchObject({ no: held!.no, state: "hold" });
-    // the read that ended its wait starts its hold again: it is not let in at once
-    expect(Date.parse(row.hold_until!)).toBe(clock.now + JOIN_HOLD_MS);
-    expect(store.access(row.id)).toMatchObject({ refused: "join_hold" });
-  });
-});
-
 describe("the names of the rows", () => {
-  test("a row still named by the placeholder takes the list's name for it, from the list's commits alone: a snapshot's leaves it as it is", () => {
+  test("a row keeps the name it came in with: a later whole read of the snapshot names nothing anew", () => {
     const dir = stateDir();
     const store = new AccountDeviceStore(dir, SERVER, ports(dir).ports);
     const named = (label: string) => ({ ...list(["k-1"]), devices: list(["k-1"]).devices.map((entry) => ({ ...entry, label })) });
     store.commitList(named("Device"));
     expect(store.rows()[0]?.label).toBe("Device");
-    // a whole read of the account service's snapshot (a PC that follows no list) names nothing anew
     store.commitList(named("Dana's tablet"));
     expect(store.rows()[0]?.label).toBe("Device");
-    // the list's own commit (names: true) does
-    store.commitList({ ...named("Dana's tablet"), names: true });
-    expect(store.rows()[0]?.label).toBe("Dana's tablet");
   });
 });
 

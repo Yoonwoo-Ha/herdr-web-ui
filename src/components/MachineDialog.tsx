@@ -355,13 +355,7 @@ function addedWords(outcome: SshAddOutcome | "adding" | "other-pc", t: ReturnTyp
     case "number": return t("Add it with the number on the server's Ovis page.");
     case "sign-in-again": return t("Sign in again on this PC, then add it again.");
     case "list-cannot-add": return t("This PC cannot add PCs to your account's list. On that PC, run ovis add and add it with the number it shows.");
-    case "update-that-pc": return t("Update Ovis on that PC, then add it again: its Ovis cannot join your account's list.");
-    case "list-not-added": return t("That PC was not put in your account's list. Add it again.");
-    case "list-placed": return t("That PC is in your account's list, and has not taken it yet. Add it again to finish.");
-    case "list-later": return t("Your account's list takes no more PCs for now. Add that PC again later.");
-    case "list-removed": return t("That PC was removed from your account. It comes back only as a new PC: run ovis add on it and type yes when it asks to add it as a new PC.");
     case "account-changed": return t("This PC's account changed while that PC was being added. Look for that PC in the account you added it to.");
-    case "pc-error": return t("That PC could not answer. Try again.");
     case "refused": case "disconnected": return t("It was not added to your account. Try again.");
   }
 }

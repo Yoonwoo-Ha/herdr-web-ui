@@ -8,34 +8,29 @@ import { shownTo, type JoinViewer } from "./join-notices.ts";
 
 /**
  * The joins that wait at this PC, as a device on the relay is told them (`remote-pairings`): a member of this PC's
- * own devices that may approve, or a device of the account's list that may add devices to it (on a PC pinned to
- * that list). Whether it is told is asked for again at every telling, as its read of them is (relay/routes.ts), from
- * what this PC holds at that moment: its devices' word for a member, its copy of the list's for a device of the
- * list. The right it had when it subscribed (before this PC pinned its list, say) gives it nothing once it is gone:
- * it is then told, once, that nothing waits. Anybody else is told nothing, and subscribes to nothing.
+ * own devices that may approve. Whether it is told is asked for again at every telling, as its read of them is
+ * (relay/routes.ts), from what this PC holds at that moment. The right it had when it subscribed gives it nothing once
+ * it is gone: it is then told, once, that nothing waits. Anybody else is told nothing, and subscribes to nothing.
  */
 export function remotePairingEvents({ services, peer }: ServerContext): (listener: (event: RemotePairingsEvent) => void) => () => void {
-  const { devices, relay, accountList } = services;
+  const { devices, relay } = services;
   return (listener) => {
     const remote = peer.kind === "relay" ? peer : null;
     const member = () => remote !== null && devices.isAccountApproverSession(remote.device.id, remote.key);
-    const listed = () => remote !== null && remote.key !== "" && accountList?.allowsJoins(remote.key) === true;
+    if (!member()) return () => {};
     let shown = false;
-    const tell = (as: "member" | "listed") => (list: RemotePairingRequest[]) => {
-      const now = member() ? "member" : listed() ? "listed" : null;
-      if (now === null) {
+    const stopJoins = relay.approvals.subscribeRemote((list: RemotePairingRequest[]) => {
+      if (!member()) {
         if (shown) listener({ type: "remote-pairings", pairings: [] });
         shown = false;
         return;
       }
       shown = true;
-      listener({ type: "remote-pairings", pairings: now === as ? list : now === "member" ? relay.approvals.remoteList() : relay.approvals.listJoins() });
-    };
-    const stopJoins = member() ? relay.approvals.subscribeRemote(tell("member")) : listed() ? relay.approvals.subscribeList(tell("listed")) : undefined;
-    if (stopJoins === undefined) return () => {};
-    // the list itself changed what it lets in: a device that lost the right is told so then, not at the next join
+      listener({ type: "remote-pairings", pairings: list });
+    });
+    // what the PC lets in changed: a device that lost the right is told so then, not at the next join
     const stopRights = devices.onListedChange(() => {
-      if (!shown || member() || listed()) return;
+      if (!shown || member()) return;
       shown = false;
       listener({ type: "remote-pairings", pairings: [] });
     });

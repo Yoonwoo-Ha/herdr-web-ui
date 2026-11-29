@@ -18,29 +18,15 @@ import { ADMISSION_FILE, type OriginFrom, type OriginHow, type RowOrigin } from 
 import { DEVICE_JOURNAL_FILE } from "./safety-log.ts";
 
 /**
- * Whether the account file of `stateDir` holds a binding that is pinned to a signed list. Read before anything else at
- * a start, with no handle taken: a pin is one-way, so a PC that holds one follows its list whatever this start was
- * told of Step 2. A file that is not there, or does not read, says no; what is wrong with it is said where it is opened.
+ * Whether the account file of `stateDir` was written by an Ovis that followed its account's signed list (PcDoc.v 2).
+ * Read before anything else at a start, with no handle taken: such a PC reads that file whatever this start was told
+ * of Step 2, so it fails closed (parsePcAccount) instead of going by the account service's word. A file that is not
+ * there, or does not read, says no; what is wrong with it is said where it is opened.
  */
-export function listPinOnDisk(stateDir: string): boolean {
+export function signedListOnDisk(stateDir: string): boolean {
   try {
-    const doc = parsePcAccount(JSON.parse(readFileSync(join(realFolder(stateDir), ADMISSION_FILE), "utf8")));
-    if (typeof doc === "string") return false;
-    const { binding } = doc;
-    return binding !== null && binding.pending !== true && binding.list !== undefined && !doc.clears.some((clear) => clear.bind_id === binding.bind_id);
-  } catch { return false; }
-}
-
-/**
- * Whether the folder's account state keeps that an account's signed list removed this PC while it had the relay
- * identity `serverId`: read at a start, where that word must stand whatever the start is told (a PC that is no
- * longer pinned, with Step 2 off, would otherwise know nothing of it and be linked back).
- */
-export function listRemovalOnDisk(stateDir: string, serverId: string | undefined): boolean {
-  if (serverId === undefined) return false;
-  try {
-    const doc = parsePcAccount(JSON.parse(readFileSync(join(realFolder(stateDir), ADMISSION_FILE), "utf8")));
-    return typeof doc !== "string" && doc.clears.some((clear) => clear.removed_as?.server_id === serverId);
+    const doc: unknown = JSON.parse(readFileSync(join(realFolder(stateDir), ADMISSION_FILE), "utf8"));
+    return typeof doc === "object" && doc !== null && (doc as { v?: unknown }).v === 2;
   } catch { return false; }
 }
 
@@ -50,21 +36,14 @@ export type ClearReason = "revoke_all" | "identity_reset" | "unlisted";
 export const FIRST_LISTING_MS = 10 * 60_000;
 /** Who made an `unlisted` clear when the PC did it itself: its older one-press binding named no listing the account service still confirms. */
 export const UNPINNED_CLEAR = "unpinned";
-/** Who made an `unlisted` clear when the account's signed list removed this PC: an entry a member signed, never the account service's word. */
-export const LIST_REMOVED = "list";
 const MOVE_CLEAR = "move";
 // A receipt written by an older version still invalidates its bind_id; new clears cannot emit that reason.
 /** `admits`: this PC's next admission number when it cleared, so what it admitted since can be told from what it kept. */
-/**
- * `removed_as`: the account's signed list removed this PC (`by` LIST_REMOVED): the account it was removed from and the
- * relay identity it had. That identity joins that account again on no path.
- */
 export interface AccountClear {
   readonly bind_id: string;
   readonly reason: ClearReason | "left_on_pc";
   readonly by: string;
   readonly admits?: number;
-  readonly removed_as?: { readonly account: string; readonly server_id: string };
   readonly moved?: { readonly from: string; readonly into: string; readonly at: string };
 }
 export interface AccountBinding {
@@ -85,18 +64,6 @@ export interface AccountBinding {
    * or the first listing named, a read that finds the PC not listed is no removal.
    */
   readonly listing_due?: string;
-  /**
-   * The account's signed list this PC is pinned to (server/account/list-follow.ts): from then on it lets the account's
-   * devices in by that list alone. Set once, by a person's act at this PC and an entry of that list for this PC's own
-   * key; it ends only with the binding.
-   */
-  readonly list?: string;
-  /**
-   * The PC was shown two histories of that list that members signed. Kept with the pin, not with the copy of the list:
-   * a copy that is lost and read again shows one history only, and must not lift what the alarm held back. It ends
-   * only with the binding.
-   */
-  readonly list_alarm?: true;
 }
 
 interface ServiceStep2 {
@@ -107,11 +74,12 @@ interface ServiceStep2 {
 
 interface PcDoc {
   /**
-   * 2 on disk while the file holds a pin or a list's removal of the PC, 1 otherwise (onDisk). An Ovis from before the
-   * list reads version 1 alone and takes any other for a file it cannot trust: it then lets nobody of the account in,
-   * where it would otherwise hold the binding with no pin and go by the account service's word again.
+   * Always 1. An Ovis from 0.5.10 to 0.5.13 wrote 2 while the PC was pinned to its account's signed list, or that list
+   * had removed it. This Ovis follows no list and takes such a file for one it cannot trust (parsePcAccount): it then
+   * lets nobody of the account in, where it would otherwise hold the binding with no pin and go by the account
+   * service's word again. Only an act at the PC that repairs the account state opens it again.
    */
-  v: 1 | 2;
+  v: 1;
   next_admit: number;
   binding: AccountBinding | null;
   clears: AccountClear[];
@@ -128,14 +96,18 @@ interface PcDoc {
 }
 
 const REASONS: ReadonlySet<string> = new Set(["revoke_all", "identity_reset", "left_on_pc", "unlisted"]);
+const SIGNED_LIST_WRITTEN = "it was written while this PC followed its account's signed list, which this Ovis no longer does";
+
+/** A file an Ovis that followed its account's signed list wrote (PcDoc.v 2), met while this server runs: it fails closed as at a start. */
+class SignedListFileError extends Error {}
 const ID = /^[0-9a-f]{32}$/;
 const ACCOUNT = /^[A-Za-z0-9_-]{1,64}$/;
-const LIST = /^[0-9a-f]{64}$/;
 
 export function parsePcAccount(value: unknown): (PcDoc & { counterOnly?: true }) | string {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return "it is not this PC's account state";
   const doc = value as Partial<PcDoc>;
-  if (doc.v !== 1 && doc.v !== 2) return "unknown version";
+  if ((doc.v as unknown) === 2) return SIGNED_LIST_WRITTEN;
+  if (doc.v !== 1) return "unknown version";
   if (!Number.isSafeInteger(doc.next_admit) || doc.next_admit! < 1) return "invalid next_admit";
   // S2-03 wrote the counter alone: the binding is not migrated yet, and the upgrade takes it from the rows (T50)
   if (doc.binding === undefined && doc.clears === undefined && doc.first === undefined && doc.others_ever === undefined) {
@@ -145,12 +117,8 @@ export function parsePcAccount(value: unknown): (PcDoc & { counterOnly?: true })
   if (binding !== null && !(typeof binding === "object" && binding !== undefined && typeof binding.account === "string" && ACCOUNT.test(binding.account) && typeof binding.bind_id === "string" && ID.test(binding.bind_id) && (binding.pending === undefined || binding.pending === true) && (binding.service === undefined || (binding.service === true && binding.pending === undefined)))) return "invalid binding";
   if (binding?.listing_id !== undefined && (binding.pending === true || typeof binding.listing_id !== "string" || !ID.test(binding.listing_id))) return "invalid listing";
   if (binding?.listing_due !== undefined && (binding.service === true || typeof binding.listing_due !== "string" || Number.isNaN(Date.parse(binding.listing_due)))) return "invalid listing wait";
-  if (binding?.list !== undefined && (binding.pending === true || typeof binding.list !== "string" || !LIST.test(binding.list))) return "invalid list";
-  if (binding?.list_alarm !== undefined && (binding.list_alarm !== true || binding.list === undefined)) return "invalid list alarm";
   if (!Array.isArray(doc.clears) || !doc.clears.every((clear) => typeof clear === "object" && clear !== null && typeof clear.bind_id === "string" && ID.test(clear.bind_id) && REASONS.has(clear.reason) && typeof clear.by === "string"
     && (clear.admits === undefined || (Number.isSafeInteger(clear.admits) && clear.admits >= 0))
-    && (clear.removed_as === undefined || (typeof clear.removed_as === "object" && clear.removed_as !== null && typeof clear.removed_as.account === "string" && ACCOUNT.test(clear.removed_as.account)
-      && typeof clear.removed_as.server_id === "string" && ID.test(clear.removed_as.server_id)))
     && (clear.moved === undefined || (typeof clear.moved === "object" && clear.moved !== null
       && typeof clear.moved.from === "string" && ACCOUNT.test(clear.moved.from)
       && typeof clear.moved.into === "string" && ACCOUNT.test(clear.moved.into) && clear.moved.from !== clear.moved.into
@@ -204,9 +172,6 @@ function settleLink(binding: AccountBinding | null, firstKey: string | null, row
 export function restampMemberProblem(path: string, pc: (PcDoc & { counterOnly?: true }) | null, sibling: PcDoc | null, rows: readonly Member[]): string | null {
   const merge = sibling === null ? null : mergePcBinding(pc, sibling);
   if (merge?.conflict) return "The two folders bind this PC to two accounts";
-  if (merge?.inherited?.list !== undefined && (merge.ownBinding?.pending || merge.ownBinding?.list !== merge.inherited.list || merge.ownBinding.bind_id !== merge.inherited.bind_id)) {
-    return "The folders do not hold the same signed-list binding";
-  }
   if (merge?.ownBinding && merge.siblingBinding && merge.ownBinding.account !== merge.siblingBinding.account) {
     return "A pending binding names a different account from the other folder's binding";
   }
@@ -308,7 +273,7 @@ export const bindingFs = { openSync, unlinkSync, readFileSync };
 /**
  * The document a file holds now; null only when there is no file. A file that is there and cannot be read, or does
  * not read as this PC's account state, throws: it is never taken for no document, since a write made on that word
- * would replace whatever the file holds (a pin another server wrote) with what this server remembers.
+ * would replace whatever the file holds (a clear another server wrote) with what this server remembers.
  */
 function docOnDisk(path: string): PcDoc | null {
   let text: string;
@@ -318,7 +283,7 @@ function docOnDisk(path: string): PcDoc | null {
   }
   let parsed: ReturnType<typeof parsePcAccount>;
   try { parsed = parsePcAccount(JSON.parse(text)); } catch { throw new Error(`${path} is not JSON`); }
-  if (typeof parsed === "string") throw new Error(`${path} cannot be trusted: ${parsed}`);
+  if (typeof parsed === "string") throw new (parsed === SIGNED_LIST_WRITTEN ? SignedListFileError : Error)(`${path} cannot be trusted: ${parsed}`);
   const { counterOnly: _counterOnly, ...doc } = parsed;
   return doc;
 }
@@ -337,10 +302,7 @@ const standingIn = (doc: PcDoc): AccountBinding | null => {
  * What a server may write over the file as it is on disk (`disk`), when it held `base` and meant to write `next`.
  * Two Ovis servers can run on one state folder, so what one holds in memory may be older than the file:
  * - a clear the file holds is never lost, and a binding it holds cleared never comes back from memory;
- * - a pin the file holds, and an alarm beside it, are never lost;
  * - a write that touches no binding leaves the file's binding as it is;
- * - a write that would end, on the account service's word, a binding the file holds pinned is refused
- *   (PinnedOnDiskError): only an act at the PC, or the list's own removal of the PC, ends a pinned binding;
  * - the counters never go back, and a number given is one the file had not given.
  */
 function reconciled(base: PcDoc, next: PcDoc, disk: PcDoc | null, path: string): PcDoc {
@@ -350,13 +312,10 @@ function reconciled(base: PcDoc, next: PcDoc, disk: PcDoc | null, path: string):
   if (moving) {
     const held = disk === null ? null : standingIn(disk);
     if (held?.bind_id !== from.bind_id) throw new AccountRebindError(`${path}: the binding to move no longer stands`);
-    if (held.list !== undefined) throw new PinnedOnDiskError(`${path}: the binding to move is pinned to a signed list`);
   }
   if (disk === null) return next;
   const clears = mergeClears(disk.clears, next.clears);
   const cleared = (binding: AccountBinding | null) => binding !== null && clears.some((clear) => clear.bind_id === binding.bind_id);
-  const pinOf = (binding: AccountBinding | null) => binding !== null && binding.pending !== true && binding.list !== undefined ? binding : null;
-  const diskPin = cleared(disk.binding) ? null : pinOf(standingIn(disk));
   const same = (a: AccountBinding | null, b: AccountBinding | null) => JSON.stringify(a) === JSON.stringify(b);
   let binding: AccountBinding | null;
   if (same(base.binding, next.binding)) {
@@ -364,13 +323,7 @@ function reconciled(base: PcDoc, next: PcDoc, disk: PcDoc | null, path: string):
     // this server holds, unless a clear ends it
     binding = disk.binding !== null && !cleared(disk.binding) ? disk.binding : cleared(next.binding) ? null : next.binding;
   } else if (next.binding === null) {
-    // this server ends the binding it held. One the file holds pinned is ended only by an act at the PC or by its list
-    const ended = base.binding === null ? undefined : next.clears.find((clear) => clear.bind_id === base.binding!.bind_id);
-    const pin = pinOf(standingIn(disk));
-    if (pin !== null && base.binding?.bind_id === pin.bind_id && ended !== undefined && ended.reason === "unlisted" && ended.removed_as === undefined) {
-      throw new PinnedOnDiskError(`${path} holds this PC pinned to its account's list: nothing but an act at this PC, or the list itself, ends that`);
-    }
-    // another binding the file holds meanwhile is not this server's to end
+    // this server ends the binding it held; another binding the file holds meanwhile is not this server's to end
     binding = disk.binding !== null && disk.binding.bind_id !== base.binding?.bind_id && !cleared(disk.binding) ? disk.binding : null;
   } else if (cleared(next.binding)) {
     binding = cleared(disk.binding) ? null : disk.binding;
@@ -379,10 +332,6 @@ function reconciled(base: PcDoc, next: PcDoc, disk: PcDoc | null, path: string):
     binding = disk.binding;
   } else {
     binding = next.binding;
-    if (diskPin !== null && diskPin.bind_id === binding.bind_id) {
-      if (binding.list !== undefined && binding.list !== diskPin.list) throw new PinnedOnDiskError(`${path} holds this PC pinned to another list`);
-      binding = { ...binding, list: diskPin.list, ...(diskPin.list_alarm === true || binding.list_alarm === true ? { list_alarm: true as const } : {}) };
-    }
   }
   const step = (now: number, was: number, held: number) => Math.max(now, held + Math.max(0, now - was));
   const doc: PcDoc = {
@@ -397,31 +346,17 @@ function reconciled(base: PcDoc, next: PcDoc, disk: PcDoc | null, path: string):
   return doc;
 }
 
-/** The binding the file holds after a PC bound itself by its list (PcAccountState.bindByList). `won`: it is the one this write made. */
-export interface ListBound { readonly id: string; readonly account: string; readonly list: string | null; readonly won: boolean }
-
-/** A bind of a PC that the account's list removed under this relay identity, found in the file under its lock: nothing is written. */
-export class RemovedOnDiskError extends Error {}
-
-/** A write that would end, on the account service's word, a binding the file on disk holds pinned: refused, whoever holds an older document. */
-export class PinnedOnDiskError extends Error {}
 export class AccountRebindError extends Error {}
 
-/** The file as it is written: its version says whether an Ovis that knows no list may read it (PcDoc.v). */
-function onDisk(doc: PcDoc): PcDoc {
-  return { ...doc, v: doc.binding?.list !== undefined || doc.clears.some((clear) => clear.removed_as !== undefined) ? 2 : 1 };
-}
-
 /**
- * The clears of two folders of one PC, one per binding. Where both cleared the same binding, the one that says the
- * account's list removed the PC stands, whichever folder holds it and whichever of them reads the other: a removal
- * by the list is never lost to an owner's clear of the same binding. Otherwise the other folder's, as before.
+ * The clears of two folders of one PC, one per binding. Where both cleared the same binding, the other folder's
+ * stands, unless only this folder's says the binding moved to another account.
  */
 function mergeClears(mine: readonly AccountClear[], theirs: readonly AccountClear[]): AccountClear[] {
   const merged = new Map<string, AccountClear>();
   for (const clear of [...mine, ...theirs]) {
     const held = merged.get(clear.bind_id);
-    if (held === undefined || clear.removed_as !== undefined || (held.removed_as === undefined && (held.moved === undefined || clear.moved !== undefined))) {
+    if (held === undefined || held.moved === undefined || clear.moved !== undefined) {
       merged.set(clear.bind_id, clear);
     }
   }
@@ -560,10 +495,6 @@ export class PcAccountState {
    * The sibling folder's account file, read before this folder's binding is trusted (P12, T59): a bind_id either folder
    * lists among its clears never stands, and two standing bindings to different accounts fail closed. The clears of
    * both are kept here; the count stays this folder's own. A file that cannot be read fails closed (S19).
-   *
-   * A pin is never taken from the other folder: the list knows this PC by the keys in the folder that pinned, and that
-   * folder holds the copy and what it owes. A folder whose other folder holds a pin it does not hold itself is closed
-   * (it lets only this PC itself in and writes nothing of its own), and says which folder holds the pin.
    */
   takeSibling(siblingDir: string): void {
     if (this.problem !== null) return;
@@ -580,12 +511,8 @@ export class PcAccountState {
     const mine = standing(this.doc.binding);
     const theirs = standing(parsed.binding);
     if (mine !== null && theirs !== null && mine.account !== theirs.account) { this.problem = `${this.path} and ${path} bind this PC to two accounts`; return; }
-    if (mine !== null && theirs !== null && mine.bind_id === theirs.bind_id && mine.list !== undefined && theirs.list !== undefined && mine.list !== theirs.list) { this.problem = `${this.path} and ${path} pin this PC to two lists`; return; }
-    const shared = mine !== null && theirs !== null && mine.bind_id === theirs.bind_id;
-    // an alarm either folder kept for a pin both hold is the binding's
-    const own = shared && mine.list !== undefined && theirs.list === mine.list && theirs.list_alarm === true && mine.list_alarm !== true ? { ...mine, list_alarm: true as const } : mine;
     this.siblingBinding = theirs;
-    const doc = { ...this.doc, binding: own, clears, others_ever: this.doc.others_ever || parsed.others_ever };
+    const doc = { ...this.doc, binding: mine, clears, others_ever: this.doc.others_ever || parsed.others_ever };
     const sharedStep2 = (binding: AccountBinding | null) => {
       const mine = serviceStep2(this.doc, binding);
       const other = serviceStep2(parsed, binding);
@@ -594,32 +521,23 @@ export class PcAccountState {
         || (other.revision === mine.revision && other.off)))) return other;
       return mine;
     };
-    const activeBinding = own ?? theirs;
-    const activeStep2 = sharedStep2(activeBinding);
+    const activeStep2 = sharedStep2(mine ?? theirs);
     if (activeStep2) doc.service_step2 = activeStep2;
-    // A pin the other folder holds and this one does not: this folder takes no part in the account. The list knows
-    // this PC by the keys of the folder that pinned, which also holds the copy and what it owes; a second copy of
-    // them here could disagree with it. It is decided here, before anything is written: a closed folder writes nothing, to itself or to the other
-    if (theirs !== null && theirs.list !== undefined && !(mine !== null && mine.bind_id === theirs.bind_id && mine.list === theirs.list)) {
-      this.problem = `This PC is pinned to its account's signed list in ${realFolder(siblingDir)}, and this copy of Ovis (${realFolder(join(this.path, ".."))}) does not hold that pin. Use Ovis from ${realFolder(siblingDir)}`;
-      return;
-    }
     // Both folders keep the clears and the service opt-out for the binding they hold.
     const siblingStep2 = sharedStep2(theirs);
-    // the other folder learns a clear it does not hold, and a list's removal where it holds the same binding's clear without it
-    const siblingLacks = parsed.clears.length !== clears.length
-      || clears.some((clear) => clear.removed_as !== undefined && !parsed.clears.some((held) => held.bind_id === clear.bind_id && held.removed_as !== undefined));
+    // the other folder learns a clear it does not hold
+    const siblingLacks = parsed.clears.length !== clears.length;
     if (siblingLacks || (siblingStep2 && JSON.stringify(siblingStep2) !== JSON.stringify(parsed.service_step2))) {
       try {
-        // under that file's own lock, onto what it holds at that moment: a pin, a binding or a clear a server in that
-        // folder wrote since this one read it is kept
+        // under that file's own lock, onto what it holds at that moment: a binding or a clear a server in that folder
+        // wrote since this one read it is kept
         withFileLock(path, () => {
           const current = docOnDisk(path) ?? parsed;
           const merged = mergeClears(current.clears, clears);
           const kept = current.binding !== null && !merged.some((clear) => clear.bind_id === current.binding!.bind_id) ? current.binding : null;
           const written: PcDoc = { ...current, clears: merged, binding: kept };
           if (siblingStep2) written.service_step2 = siblingStep2;
-          writePrivateState(path, onDisk(written));
+          writePrivateState(path, written);
         });
       } catch (error) {
         this.problem = `${path} cannot learn this PC's account denials (${error instanceof Error ? error.message : String(error)})`;
@@ -627,7 +545,7 @@ export class PcAccountState {
       }
     }
     if (this.fresh) { this.doc = doc; return; }
-    if (own === null && theirs !== null) { doc.binding = theirs; doc.first = this.doc.first ?? parsed.first; }
+    if (mine === null && theirs !== null) { doc.binding = theirs; doc.first = this.doc.first ?? parsed.first; }
     if (JSON.stringify(doc) !== JSON.stringify(this.doc)) this.write(doc);
   }
 
@@ -735,32 +653,10 @@ export class PcAccountState {
     if (binding === null || binding.bind_id !== fromBindId || binding.pending === true) {
       throw new AccountRebindError(`${this.path}: the binding to move no longer stands`);
     }
-    if (binding.list !== undefined) throw new PinnedOnDiskError(`${this.path}: the binding to move is pinned to a signed list`);
     const clear: AccountClear = { bind_id: fromBindId, reason: "unlisted", by: MOVE_CLEAR, admits: this.doc.next_admit,
       moved: { from: binding.account, into: account, at } };
     this.write({ ...this.doc, binding: { account, listing_id, bind_id: randomBytes(16).toString("hex"), service: true },
       clears: [...this.doc.clears, clear], first: null, others_ever: true, gen: this.doc.gen + 1 });
-  }
-
-  /**
-   * Binds a PC in no account to `account` by the account's signed list `list`: the PC has read that list itself and
-   * found the entry that adds its own key, on a list a person at this PC confirmed. The binding is pinned to the list
-   * from its first moment, so nothing the account service says ever let a device in under it. No row is written with it
-   * and no device is its first (T67). Answers the binding the file holds once the write is done: another Ovis on this
-   * folder that bound the PC meanwhile keeps its binding (reconciled), and `won` is false then.
-   */
-  bindByList(account: string, list: string, serverId: string): ListBound {
-    if (this.doc.binding !== null) throw new Error("This PC is already in an account");
-    if (!ACCOUNT.test(account) || !LIST.test(list)) throw new Error("A PC joins an account's list by the account's id and the list's id");
-    const bind_id = randomBytes(16).toString("hex");
-    // a PC that account's list removed under this relay identity joins it again on no path: asked of the file under its
-    // lock, so a removal another Ovis on this folder wrote a moment ago counts
-    this.write({ ...this.doc, binding: { account, bind_id, list }, first: null, others_ever: this.doc.others_ever || this.doc.clears.length > 0, gen: this.doc.gen + 1 }, (doc) => {
-      if (doc.clears.some((clear) => clear.removed_as?.account === account && clear.removed_as.server_id === serverId)) throw new RemovedOnDiskError("This PC was removed from that account");
-    });
-    const held = standingIn(this.doc);
-    if (held === null) throw new Error("This PC's binding was not written");
-    return { id: held.bind_id, account: held.account, list: held.list ?? null, won: held.bind_id === bind_id };
   }
 
   pinListing(bindId: string, listingId: string): void {
@@ -771,57 +667,6 @@ export class PcAccountState {
     }
   }
 
-  /**
-   * Pins the binding `bindId` to the account's signed list `list`. One-way: a binding pinned to a list is pinned to no
-   * other, and nothing here unpins. It raises `gen`, so no decision that widens on the account service's word and noted
-   * the gen before commits after it (P14). False when that binding does not stand or is pinned to another list.
-   */
-  pinToList(bindId: string, list: string): boolean {
-    const binding = this.doc.binding;
-    if (binding === null || binding.pending === true || binding.bind_id !== bindId || !LIST.test(list)) return false;
-    if (binding.list !== undefined) return binding.list === list;
-    try { this.write({ ...this.doc, binding: { ...binding, list }, gen: this.doc.gen + 1 }); } catch (error) {
-      // another server of this folder pinned it to another list meanwhile
-      if (error instanceof PinnedOnDiskError) return false;
-      throw error;
-    }
-    return this.doc.binding?.list === list;
-  }
-
-  /** Keeps with the binding `bindId` that its list raised an alarm. One-way, as the pin is. False when that binding is not pinned, or the write failed. */
-  alarmList(bindId: string): boolean {
-    const binding = this.doc.binding;
-    if (binding === null || binding.pending === true || binding.bind_id !== bindId || binding.list === undefined) return false;
-    if (binding.list_alarm === true) return true;
-    try { this.write({ ...this.doc, binding: { ...binding, list_alarm: true } }); } catch { return false; }
-    return this.doc.binding?.list_alarm === true;
-  }
-
-  /** Whether the account's signed list removed this PC from `account` while it had the relay identity `serverId` (AccountClear.removed_as). */
-  removedByList(account: string, serverId: string): boolean {
-    return this.doc.clears.some((clear) => clear.removed_as?.account === account && clear.removed_as.server_id === serverId);
-  }
-
-  /**
-   * Whether the PC may be reset as the new PC that the account's list removed it from `account` under the relay
-   * identity `serverId` (`removed`), read from the file under its lock, so what another Ovis on this folder wrote
-   * counts: `in_account` while the PC is in an account (one it joined since included, or one it is joining), and
-   * `not_removed` where that list did not remove that identity. The reset asks it in the turn that resets.
-   */
-  readdReset(account: string, serverId: string): "removed" | "in_account" | "not_removed" {
-    if (this.problem !== null) return "not_removed";
-    let doc: PcDoc;
-    try {
-      doc = withFileLock(this.path, () => {
-        const disk = docOnDisk(this.path);
-        return disk === null ? this.doc : reconciled(this.doc, this.doc, disk, this.path);
-      });
-    } catch { return "not_removed"; }
-    const binding = doc.binding;
-    if (binding !== null && !doc.clears.some((clear) => clear.bind_id === binding.bind_id)) return "in_account";
-    return doc.clears.some((clear) => clear.removed_as?.account === account && clear.removed_as.server_id === serverId) ? "removed" : "not_removed";
-  }
-
   /** Whether this binding still waits for the device that made it to list the PC (AccountBinding.listing_due). */
   awaitsFirstListing(now = Date.now()): boolean {
     const due = this.doc.binding?.listing_due;
@@ -830,17 +675,11 @@ export class PcAccountState {
   }
 
   /** The PC leaves its account: only for one of the named reasons. The clear is kept, and the file stays. */
-  /** `removedAs`: the relay identity this PC has, when the account's signed list removed it (`by` LIST_REMOVED). */
-  clear(reason: ClearReason, by: string, removedAs?: string): boolean {
+  clear(reason: ClearReason, by: string): boolean {
     const binding = this.doc.binding;
     // a PC already strict writes nothing: what it was told to clear waits for its repair, and it serves nobody meanwhile
     if (binding === null || this.problem !== null) return false;
-    const removed = removedAs === undefined ? {} : { removed_as: { account: binding.account, server_id: removedAs } };
-    try { this.write({ ...this.doc, binding: null, clears: [...this.doc.clears, { bind_id: binding.bind_id, reason, by, admits: this.doc.next_admit, ...removed }], gen: this.doc.gen + 1 }); } catch (error) {
-      // pinned on disk by another server of this folder: the account service's word clears nothing
-      if (error instanceof PinnedOnDiskError) return false;
-      throw error;
-    }
+    this.write({ ...this.doc, binding: null, clears: [...this.doc.clears, { bind_id: binding.bind_id, reason, by, admits: this.doc.next_admit }], gen: this.doc.gen + 1 });
     logAccess({ event: "account.binding.cleared", reason });
     return true;
   }
@@ -873,30 +712,27 @@ export class PcAccountState {
     return true;
   }
 
-  /** `check`: asked of what would be written, under the lock; a throw writes nothing. */
-  private write(next: PcDoc, check?: (doc: PcDoc) => void): void {
+  private write(next: PcDoc): void {
     if (this.problem !== null) throw new Error(this.strict!);
     // The provisional first-link write and its rollback both represent no committed binding.
     const committedId = (binding: AccountBinding | null) => binding?.pending ? undefined : binding?.bind_id;
     const before = committedId(this.doc.binding);
-    const pinned = this.doc.binding?.list;
     withFileLock(this.path, () => {
       // read, reconcile, write, as one turn: what another server of this folder wrote meanwhile is never written over
-      const doc = reconciled(this.doc, next, docOnDisk(this.path), this.path);
-      check?.(doc);
-      writePrivateState(this.path, onDisk(doc));
+      const doc = reconciled(this.doc, next, this.onDisk(), this.path);
+      writePrivateState(this.path, doc);
       this.doc = doc;
       this.seen = stamp(this.path);
     });
-    if (before !== committedId(this.doc.binding) || pinned !== this.doc.binding?.list) for (const listener of this.bindingListeners) listener();
+    if (before !== committedId(this.doc.binding)) for (const listener of this.bindingListeners) listener();
   }
 
   /**
-   * Takes into memory what another Ovis server on this folder wrote since this one read the file: a pin and its
-   * alarm, and a clear of the binding this one still holds. Called at the moments that matter (before an unlisting,
-   * before a read of the account's snapshot admits anybody) and every few seconds, so a second server decides as a
-   * pinned PC, or as one that left its account, without waiting for a write of its own. It writes nothing; a file that
-   * does not read changes nothing.
+   * Takes into memory what another Ovis server on this folder wrote since this one read the file: a clear of the
+   * binding this one still holds. Called at the moments that matter (before an unlisting, before a read of the
+   * account's snapshot admits anybody, a device signs in), so a second server decides as one that left its account
+   * without waiting for a write of its own. It writes nothing; a file that does not read changes nothing, except a v 2
+   * file an older Ovis wrote, after which this PC fails closed (onDisk).
    */
   refresh(): void {
     if (this.problem !== null || this.fresh) return;
@@ -904,17 +740,29 @@ export class PcAccountState {
     const now = stamp(this.path);
     if (now === null || now === this.seen) return;
     let disk: PcDoc | null;
-    try { disk = docOnDisk(this.path); } catch { return; }
+    try { disk = this.onDisk(); } catch { return; }
     this.seen = now;
     if (disk === null) return;
     let doc: PcDoc;
     try { doc = reconciled(this.doc, this.doc, disk, this.path); } catch { return; }
-    // told as a write of this server's own is: for another binding, or a pin, and for nothing else the file holds
+    // told as a write of this server's own is: for another binding, and for nothing else the file holds
     const committedId = (binding: AccountBinding | null) => binding?.pending ? undefined : binding?.bind_id;
-    const changed = committedId(doc.binding) !== committedId(this.doc.binding) || doc.binding?.list !== this.doc.binding?.list;
+    const changed = committedId(doc.binding) !== committedId(this.doc.binding);
     this.doc = doc;
     if (changed) for (const listener of this.bindingListeners) listener();
   }
   /** The file as this server last read or wrote it (stamp); null before either. */
   private seen: string | null = null;
+
+  /**
+   * docOnDisk for this folder's own file. An older Ovis on this PC that followed its account's signed list can write
+   * v 2 over it while this server runs: from then on this PC fails closed, as a start that read that file does, and the
+   * binding this server held in memory admits nobody.
+   */
+  private onDisk(): PcDoc | null {
+    try { return docOnDisk(this.path); } catch (error) {
+      if (error instanceof SignedListFileError) this.problem ??= error.message;
+      throw error;
+    }
+  }
 }

@@ -40,12 +40,12 @@ describe("approving a device that asks to join the account", () => {
   const request: RemotePairingRequest = { id: "r1", label: "Hako's iPhone", intent: "account", choices: ["111111", "222222", "333333"], expires_at: "", key: "k" };
 
   type Decision = [decision: "approve" | "decline", digits?: string];
-  async function onCard<T>(asker: Asker | undefined, decided: Decision[], walk: (root: Page) => Promise<T>, pc?: { name?: string }, told: { list?: true; confirmed?: true; list_unknown?: true } = {}, followsList = false): Promise<T> {
+  async function onCard<T>(asker: Asker | undefined, decided: Decision[], walk: (root: Page) => Promise<T>, pc?: { name?: string }): Promise<T> {
     const page = openPage("http://127.0.0.1:7421/");
     const saved = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
     Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: page.window.HTMLElement });
     try {
-      await page.render(createElement(SettingsProvider, null, createElement(AccountApprovalCard, { request: pc ? { ...request, intent: "pc", vouched: true } : { ...request, ...told }, vouchedName: pc?.name, pcName: "p620", pcCount: 2, asker, followsList, onDecide: async (...decision: Decision) => { decided.push(decision); } })));
+      await page.render(createElement(SettingsProvider, null, createElement(AccountApprovalCard, { request: pc ? { ...request, intent: "pc", vouched: true } : request, vouchedName: pc?.name, pcName: "p620", pcCount: 2, asker, onDecide: async (...decision: Decision) => { decided.push(decision); } })));
       return await walk(page);
     } finally {
       await page.close();
@@ -89,38 +89,6 @@ describe("approving a device that asks to join the account", () => {
       after: { checked: ["false", "true", "false"], approveHeld: false },
     });
     expect(decided).toEqual([["approve", "222222"]]);
-  });
-
-  it("holds Approve for a join into the account's list until the new device's person said that the numbers match, and says what to press there", async () => {
-    const held = (told: { list?: true; confirmed?: true }) => onCard({ os: null, country: null, city: null }, [], async (root) => {
-      await act(async () => { radios(root)[1]!.click(); });
-      return { approveHeld: approveOf(root).disabled, says: [...root.container.querySelectorAll('[class="account-approval-hint"][role="status"]')].map((node) => node.textContent) };
-    }, undefined, told);
-    expect(await held({ list: true })).toEqual({ approveHeld: true, says: ["First press “The numbers match” on Hako's iPhone"] });
-    expect(await held({ list: true, confirmed: true })).toEqual({ approveHeld: false, says: [] });
-    // any other join is approved as before, whether or not the device confirmed yet
-    expect(await held({})).toEqual({ approveHeld: false, says: [] });
-  });
-
-  it("holds Approve for a join the PC cannot let in (an app older than lists), and says to update that app, never to approve it on the PC", async () => {
-    const held = (followsList: boolean) => onCard({ os: null, country: null, city: null }, [], async (root) => {
-      await act(async () => { radios(root)[1]!.click(); });
-      return { approveHeld: approveOf(root).disabled, says: [...root.container.querySelectorAll('[class="account-approval-hint"][role="status"]')].map((node) => node.textContent) };
-    }, undefined, { list_unknown: true }, followsList);
-    const words = "p620 cannot let Hako's iPhone in: p620 lets devices into your account by its signed list, and Hako's iPhone asked as an Ovis older than 0.5.10 does. Update Ovis on Hako's iPhone, then have it ask to join again.";
-    expect(await held(true)).toEqual({ approveHeld: true, says: [words] });
-    expect(await held(false)).toEqual({ approveHeld: true, says: [words] });
-  });
-
-  it("holds Approve for a join that brought no card on a PC that lets devices in by the list, and says to approve it on that PC's own screen", async () => {
-    const held = (told: { list?: true; confirmed?: true }, followsList: boolean) => onCard({ os: null, country: null, city: null }, [], async (root) => {
-      await act(async () => { radios(root)[1]!.click(); });
-      return { approveHeld: approveOf(root).disabled, says: [...root.container.querySelectorAll('[class="account-approval-hint"][role="status"]')].map((node) => node.textContent) };
-    }, undefined, told, followsList);
-    expect(await held({}, true)).toEqual({ approveHeld: true, says: ["Approve Hako's iPhone on p620's own screen"] });
-    // a carded join there waits for the press as before, and on a PC that follows no list nothing changes
-    expect(await held({ list: true, confirmed: true }, true)).toEqual({ approveHeld: false, says: [] });
-    expect(await held({}, false)).toEqual({ approveHeld: false, says: [] });
   });
 
   it("waits to approve until it knows who is asking, then lets a picked number approve", async () => {

@@ -190,32 +190,13 @@ test("a connection made again after Sign in again that reaches another PC adds n
   expect(shown.takes).toEqual([{ job_id: "job-1", server_id: shown.fields.server_id }]);
 });
 
-// An account that keeps a signed list: this PC signs that PC into the list itself (server/account/ssh-add-list.ts), so
-// what stops it there is said in words of its own, with what to do (docs/account.md, "Adding a PC over SSH to an account
-// that keeps a list")
+// An account that keeps a signed list: the account service takes no add of that PC on its word (`list_add`)
 const CANNOT_ADD = "This PC cannot add PCs to your account's list. On that PC, run ovis add and add it with the number it shows.";
 
-test("on a list account, a PC that cannot sign another into the list says to add that PC with its number, never Added", async () => {
-  for (const code of ["list_cannot_add", "list_add"]) {
-    const shown = await dialog({ admit: [null], takes: [Response.json({ error: { code, message: "no" } }, { status: 409 })] });
-    expect(shown.status()).toContain(CANNOT_ADD);
-    expect(shown.status()).not.toContain("Added to your account.");
-  }
-});
-
-test("on a list account, an Ovis on that PC too old to be named the list: update it there, then add it again", async () => {
-  const shown = await dialog({ admit: [null], takes: [Response.json({ error: { code: "that_pc_old", message: "That PC's Ovis is too old" } }, { status: 409 })] });
-  expect(shown.status()).toContain("Update Ovis on that PC, then add it again: its Ovis cannot join your account's list.");
-});
-
-test("on a list account, a run that stopped says where: not in the list yet, or in it and not taken yet; one that may be in says to connect again", async () => {
-  const notPlaced = await dialog({ admit: [null], takes: [Response.json({ error: { code: "list_not_added", message: "not placed" } }, { status: 409 })] });
-  expect(notPlaced.status()).toContain("That PC was not put in your account's list. Add it again.");
-  const placed = await dialog({ admit: [null], takes: [Response.json({ error: { code: "list_unbound", message: "in the list, not taken" } }, { status: 409 })] });
-  expect(placed.status()).toContain("That PC is in your account's list, and has not taken it yet. Add it again to finish.");
-  expect(placed.status()).not.toContain("Added to your account.");
-  const unread = await dialog({ admit: [null], takes: [Response.json({ error: { code: "take_unanswered", message: "may be in" } }, { status: 409 })] });
-  expect(unread.status()).toContain("It may have been added. Connect again to check.");
+test("on a list account, an add the account service refuses says to add that PC with its number, never Added", async () => {
+  const shown = await dialog({ admit: [null], takes: [Response.json({ error: { code: "list_add", message: "no" } }, { status: 409 })] });
+  expect(shown.status()).toContain(CANNOT_ADD);
+  expect(shown.status()).not.toContain("Added to your account.");
 });
 
 // astra-sshapp: what a reply proves, and the words for where an add stopped
@@ -232,20 +213,9 @@ test("a reply that took for another PC, another account, or one that does not re
   }
 });
 
-test("a PC the account's list removed: said so, with how it comes back as a new PC, never Try again", async () => {
-  const shown = await dialog({ admit: [null], takes: [Response.json({ error: { code: "list_removed", message: "removed" } }, { status: 409 })] });
-  expect(shown.status()).toContain("That PC was removed from your account. It comes back only as a new PC: run ovis add on it and type yes when it asks to add it as a new PC.");
-  expect(shown.status()).not.toContain("It was not added to your account. Try again.");
-});
-
 test("this PC's own account changed during the take: said so, and where to look for that PC", async () => {
   const shown = await dialog({ admit: [null], takes: [Response.json({ error: { code: "account_changed", message: "changed" } }, { status: 409 })] });
   expect(shown.status()).toContain("This PC's account changed while that PC was being added. Look for that PC in the account you added it to.");
-});
-
-test("the account's list taking no more additions for now: said so, to add it again later", async () => {
-  const shown = await dialog({ admit: [null], takes: [Response.json({ error: { code: "list_budget", message: "budget" } }, { status: 409 })] });
-  expect(shown.status()).toContain("Your account's list takes no more PCs for now. Add that PC again later.");
 });
 
 test("a sign-in store that fails during the add ends it as not added, never stuck on Adding", async () => {
@@ -255,14 +225,3 @@ test("a sign-in store that fails during the add ends it as not added, never stuc
   expect(shown.takes).toEqual([]);
 });
 
-// review-ssh-p8 L2 and U2: an Ovis that could not answer is no old Ovis; one too old to read the list is
-test("that PC could not answer the take (an error of its own): Try again, never Update Ovis", async () => {
-  const shown = await dialog({ admit: [null], takes: [Response.json({ error: { code: "that_pc_error", message: "That PC could not answer. Try again." } }, { status: 409 })] });
-  expect(shown.status()).toContain("That PC could not answer. Try again.");
-  expect(shown.status()).not.toContain("Update Ovis on that PC, then add it again: its Ovis cannot join your account's list.");
-});
-
-test("that PC's Ovis cannot read the account's list: update Ovis there", async () => {
-  const shown = await dialog({ admit: [null], takes: [Response.json({ error: { code: "that_pc_behind", message: "behind" } }, { status: 409 })] });
-  expect(shown.status()).toContain("Update Ovis on that PC, then add it again: its Ovis cannot join your account's list.");
-});

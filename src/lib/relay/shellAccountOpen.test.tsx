@@ -763,19 +763,3 @@ it("T34 wire: the shell stays Connecting until the decoded hold deadline, then r
   expect(rows).toEqual(Array(2).fill(accountDeviceId(run.serverId, key.key.public_spki)));
 });
 
-/** How a sign-in came: with the key its sign-in registered, or not. */
-const cameBy = async (offer: Parameters<NonNullable<RelayShellMount["open"]>>[0], options: Parameters<NonNullable<RelayShellMount["open"]>>[1]) => {
-  const device = await options?.store?.get(offer.server_id);
-  return { how: options?.accountOpensAll === true ? "sign-in" : "other", key: device?.public_spki, id: device?.device_id };
-};
-
-it("a PC that wants the list key from a device that is in no list leads to the join, and nothing says the device was removed", async () => {
-  const came: string[] = [];
-  const run = await accountPc({ open: async (offer, options) => { came.push((await cameBy(offer, options)).how); throw new MuxProtocolError("account_list_required", ""); } });
-  await run.openPage();
-  await run.settled(() => run.current().state.kind === "failed" || run.navigations.length > 0);
-  expect(came).toEqual(["sign-in"]);
-  expect(run.navigations[0]).toStartWith(`/s/${run.serverId}/#offer=`);
-  expect(removedPcs()[run.serverId]).toBeUndefined();
-});
-

@@ -29,8 +29,8 @@ If you lack the id, ask for it (and for an invite) in one message before you ins
 - **Never run `ovis logout` on a PC that is in another account**, or anything else that takes a PC out of
   an account, unless the person says so for this PC, after you told them which account it is in.
 - **Never pass `--takeover`** to anything: it cuts off whoever holds a terminal.
-- **Never answer for the person.** A sign-in code, an **Add** press, a `yes`, six digits or a number to
-  confirm are theirs to enter. Relay what Ovis prints and wait.
+- **Never answer for the person.** A sign-in code, an **Add** press, a `yes` or six digits are theirs to
+  enter. Relay what Ovis prints and wait.
 - **Never use `sudo`, and never stop herdr** (`herdr server stop`) or the person's terminals. When the
   installer names an administrator's command (lingering), tell the person; do not run it.
 - **On Windows, never pass `-Headless` without asking:** herdr then runs with no desktop, where programs in
@@ -115,9 +115,6 @@ your browser at:` on a PC with a desktop), give the person both in one message: 
 device, check the code, sign in with GitHub or Google, and then press **Add** for this PC in Ovis on a device
 of that account. `install-exit=0` and `Added. Open (this PC) from My PCs.` mean the PC is in: check it as in
 step 6.
-On an account with a signed member list, the add then shows a number: the person compares it with the one
-their device shows and confirms it at this PC with `ovis add --confirm <number>`; relay the number, and never
-type it for them.
 
 ## When it fails
 
@@ -155,5 +152,5 @@ start by itself after a restart until an administrator turns lingering on: tell 
 
 Tell the person, for this PC: the system; the installer's `Ovis runs now at …` line and what it says starts
 herdr again; the account (the first 12 characters of `account`); whether the relay is connected; and anything
-left for them to do (an **Add** to press, a number to confirm, an administrator's command). Quote the failing
+left for them to do (an **Add** to press, an administrator's command). Quote the failing
 `Ovis:` line when there is one. Never include the invite, a token, or the log's other lines.

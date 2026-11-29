@@ -355,4 +355,5 @@ export const DEVICES_KO: Record<string, string> = {
   "This PC is still listed in {account}; remove it there if you don't want it.": "{account} 계정의 PC 목록에 이 PC가 남아 있어요. 필요 없으면 거기서 삭제하세요.",
   "This PC is in another account. Sign in the way you used when you first added this PC.": "이 PC는 다른 계정에 있어요. 처음 이 PC를 추가할 때 쓴 방법으로 로그인하세요.",
   "Revoke": "폐기",
+  "This PC did not take the request. Try again.": "이 PC가 요청을 받지 않았어요. 다시 해 보세요.",
 };

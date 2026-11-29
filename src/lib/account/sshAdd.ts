@@ -3,9 +3,7 @@
  * it once the setup job reached that PC's own Ovis: the window lists that PC and admits it with its own sign-in, then
  * asks this PC to hand that PC only the account (POST /api/account/ssh-add); that PC takes the admission itself and turns
  * its relay on. "added" only once that PC is bound and says its relay is online: a listing or an admission alone adds
- * nobody, and a PC nobody can open through its relay is not what was asked for. On an account that keeps a signed list,
- * this PC signs that PC into the list itself, over the same connection ("Adding a PC over SSH to an account that keeps a
- * list"); the window's steps are the same, and only its words for what stops that are its own.
+ * nobody, and a PC nobody can open through its relay is not what was asked for.
  */
 import { accountAddRelay, type AccountAddRelay, type AccountAddTarget } from "../../../shared/machines.ts";
 import { importPublicKey } from "../../../shared/relay-e2ee.ts";
@@ -28,29 +26,21 @@ import type { AccountSession } from "./store.ts";
  * - `other-account`: that PC is in another account; nothing was listed.
  * - `number`: the service refused the admission for want of two-step sign-in: that PC adds itself with its number.
  * - `sign-in-again`: the service refused this sign-in (not fresh, or not this device's own).
- * - `list-cannot-add`: the account keeps a signed list, and this PC cannot sign another PC into it (it joined by an
- *   invite, or follows no list): that PC is added with the number `ovis add` shows there.
- * - `update-that-pc`: the account keeps a signed list, and that PC's Ovis is too old to be named it, or to read it.
- * - `pc-error`: that PC's Ovis could not answer the take (an error of its own): asking again may do.
- * - `list-not-added`: that PC posted its keys, and its entry did not go into the list: adding it again goes on from there.
- * - `list-placed`: its entry is in the list, and that PC has not taken it yet: adding it again finishes, signing nothing more.
- * - `list-later`: the account's list takes no more additions for now (its budget): adding it again later goes on.
- * - `list-removed`: the account's list removed that PC: it comes back only as a new PC, from `ovis add` there.
+ * - `list-cannot-add`: the account keeps a signed list, so the account service takes no add of that PC on its word
+ *   (`list_add`): that PC is added with the number `ovis add` shows there.
  * - `account-changed`: this PC's own account changed while that PC was being added: that PC may be in the account it was
  *   added to, which is where to look.
  * - `disconnected`: the SSH connection the take needs ended before it was sent (or the job is gone): connecting again goes on.
  * - `refused`: anything else, the attempt given up or the sign-in changed included.
  */
 export type SshAddOutcome = "added" | "already" | "added-unchecked" | "already-unchecked" | "added-unanswered" | "already-unanswered"
-  | "not-online" | "relay-off" | "maybe" | "other-account" | "number" | "sign-in-again" | "list-cannot-add" | "update-that-pc" | "list-not-added" | "list-placed"
-  | "list-later" | "list-removed" | "account-changed" | "pc-error" | "disconnected" | "refused";
+  | "not-online" | "relay-off" | "maybe" | "other-account" | "number" | "sign-in-again" | "list-cannot-add" | "account-changed" | "disconnected" | "refused";
 
 /**
  * What this PC said of the take: that PC's relay as it answered (null: not said; `unanswered`: the take's answer was lost and
- * a second look found that PC in the account), whether that PC joined the account's signed list by this very take
- * (`listJoined`), or the refusal's code.
+ * a second look found that PC in the account), or the refusal's code.
  */
-export type SshTake = { readonly relay: AccountAddRelay | null; readonly unanswered?: true; readonly listJoined?: true } | { readonly refused: string };
+export type SshTake = { readonly relay: AccountAddRelay | null; readonly unanswered?: true } | { readonly refused: string };
 
 /** Whether this window may offer it: this PC's own window, signed in to the very account this PC is bound to. */
 export function sshAddOffered(here: { ownWindow: boolean; signedInAccount: string | null; pcAccount: string | null }): boolean {
@@ -78,33 +68,27 @@ const hex = (key: string): string => Array.from(importPublicKey(key), (byte) => 
  */
 async function takeHere(jobId: string, serverId: string, account: string): Promise<SshTake> {
   const answer = await apiFetch("/api/account/ssh-add", { method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ job_id: jobId, server_id: serverId }) });
-  const body = await answer.json().catch(() => null) as { account?: unknown; server_id?: unknown; relay?: unknown; unanswered?: unknown; list_joined?: unknown; error?: { code?: unknown } } | null;
+  const body = await answer.json().catch(() => null) as { account?: unknown; server_id?: unknown; relay?: unknown; unanswered?: unknown; error?: { code?: unknown } } | null;
   // this PC failed on its own side: the take may have gone out already
   if (answer.status >= 500) return { refused: "take_unanswered" };
   if (!answer.ok) return { refused: typeof body?.error?.code === "string" ? body.error.code : "refused" };
   if (body === null || typeof body !== "object" || body.account !== account || body.server_id !== serverId) return { refused: "take_unknown" };
-  return { relay: accountAddRelay(body.relay), ...(body.unanswered === true ? { unanswered: true as const } : {}), ...(body.list_joined === true ? { listJoined: true as const } : {}) };
+  return { relay: accountAddRelay(body.relay), ...(body.unanswered === true ? { unanswered: true as const } : {}) };
 }
 
 /** A take's refusal, by its code, as the dialog says it. */
 const REFUSED: Readonly<Record<string, SshAddOutcome>> = {
   disconnected: "disconnected", job_not_found: "disconnected",
-  // `list_add`: this PC follows no list, and that PC's account keeps one, so it takes no add on the account service's word
-  list_cannot_add: "list-cannot-add", list_add: "list-cannot-add",
-  // too old to be named a list, or to read the one it was named
-  that_pc_old: "update-that-pc", that_pc_behind: "update-that-pc",
-  // a current Ovis there that could not answer (its own error): asking again may do
-  that_pc_error: "pc-error",
-  list_not_added: "list-not-added", list_unbound: "list-placed", list_budget: "list-later",
-  list_removed: "list-removed", account_changed: "account-changed",
+  // that PC's account keeps a signed list, so the account service takes no add on its word
+  list_add: "list-cannot-add",
+  account_changed: "account-changed",
   // the take may have gone out, or its reply said nothing of this add: never "not added"
   take_unanswered: "maybe", take_unknown: "maybe",
 };
 
 /**
  * The take, and what it came to. `already`: inspect found that PC in this account before it. `now`: the take confirmed,
- * for that PC and this account, that it is in the account by this add: it was not there, or the take put it in the
- * account's signed list.
+ * for that PC and this account, that it is in the account by this add.
  */
 async function taken(take: (jobId: string, serverId: string) => Promise<SshTake>, jobId: string, serverId: string, before: boolean): Promise<{ readonly outcome: SshAddOutcome; readonly now: boolean }> {
   let said: SshTake;
@@ -115,8 +99,7 @@ async function taken(take: (jobId: string, serverId: string) => Promise<SshTake>
     return { outcome: "maybe", now: false };
   }
   if ("refused" in said) return { outcome: REFUSED[said.refused] ?? "refused", now: false };
-  // in the account before, and put in its list by this take: this add put it there
-  const already = before && said.listJoined !== true;
+  const already = before;
   const outcome = ((): SshAddOutcome => {
     if (said.unanswered === true) return already ? "already-unanswered" : "added-unanswered";
     if (said.relay === null) return already ? "already-unchecked" : "added-unchecked";

@@ -18,8 +18,6 @@ export async function pullForRefusedSignIn(
   mux.extendSetup(SIGN_IN_WAIT_MS + 10_000);
   // an id with no row here: when it first asked is noted before the read it starts, which then counts for it (unreadKey)
   if (joined === null) accountMailbox.askedFirst(deviceId);
-  // a PC pinned to its signed list reads that list too: there a member's word that let the device in a moment ago is an entry
-  await Promise.all([accountMailbox.pullForRefusedSignIn(SIGN_IN_WAIT_MS, Date.now(), joined?.readmission),
-    options.services.accountList?.readForSignIn(SIGN_IN_WAIT_MS, joined?.readmission)]);
+  await accountMailbox.pullForRefusedSignIn(SIGN_IN_WAIT_MS, Date.now(), joined?.readmission);
   return mux.active;
 }

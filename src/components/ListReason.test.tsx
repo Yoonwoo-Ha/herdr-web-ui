@@ -6,7 +6,7 @@ import { SettingsProvider } from "../lib/settings.ts";
 import { nativeTransport, setTransport } from "../lib/transport.ts";
 import { ListReason } from "./ListReason.tsx";
 
-describe("why this PC lets nobody of its account's list in, in Settings", () => {
+describe("why this PC lets nobody of its account in, in Settings", () => {
   let page: Page;
   let answer: () => Response | Promise<Response>;
 
@@ -33,21 +33,13 @@ describe("why this PC lets nobody of its account's list in, in Settings", () => 
     return page.container.querySelector('[data-testid="list-reason"]')?.textContent ?? null;
   };
 
-  it("says what the PC pinned to its list says of itself", async () => {
-    answer = () => Response.json({ account: "acct_1", list: { pinned_list: "ab".repeat(32), standing: "in", reason: "A device this PC lets into your account's list waits behind an entry this PC signed earlier, until 2026-11-25T07:00:00.000Z." } });
-    expect(await shown()).toContain("waits behind an entry this PC signed earlier");
-  });
-
   it("says what a PC that cannot read its own account state says", async () => {
     answer = () => Response.json({ error: { code: "strict", message: "strict", reason: "account-pc.json cannot be trusted: unknown version" } }, { status: 403 });
     expect(await shown()).toContain("account-pc.json cannot be trusted");
   });
 
-  it("shows nothing for a PC that follows no list, or one with nothing to say", async () => {
+  it("shows nothing for a PC that reads its account state", async () => {
     answer = () => Response.json({ account: "acct_1" });
-    expect(await shown()).toBeNull();
-    await page.render(null);
-    answer = () => Response.json({ account: "acct_1", list: { pinned_list: "ab".repeat(32), standing: "in", reason: null } });
     expect(await shown()).toBeNull();
   });
 
@@ -60,12 +52,12 @@ describe("why this PC lets nobody of its account's list in, in Settings", () => 
     Object.defineProperty(page.window.document, "hidden", { configurable: true, value: true });
     await act(async () => { jest.advanceTimersByTime(15_000); });
     expect(reads).toBe(1);
-    answer = () => { reads++; return Response.json({ account: "acct_1", list: { pinned_list: "ab".repeat(32), standing: "in", reason: "A device waits behind an entry this PC signed earlier." } }); };
+    answer = () => { reads++; return Response.json({ error: { code: "strict", message: "strict", reason: "account-pc.json cannot be trusted" } }, { status: 403 }); };
     Object.defineProperty(page.window.document, "hidden", { configurable: true, value: false });
     await act(async () => { page.window.document.dispatchEvent(new page.window.Event("visibilitychange")); });
     await act(async () => { for (let turn = 0; turn < 10; turn++) await Promise.resolve(); });
     expect(reads).toBe(2);
-    expect(page.container.querySelector('[data-testid="list-reason"]')?.textContent).toContain("waits behind an entry");
+    expect(page.container.querySelector('[data-testid="list-reason"]')?.textContent).toContain("cannot be trusted");
   });
 
   it("keeps the newest read when an older one answers after it", async () => {

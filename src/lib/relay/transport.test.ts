@@ -30,14 +30,8 @@ afterEach(async () => {
   setTransport(nativeTransport);
 });
 
-async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "wss://relay.example", unreachable = 0, features, featuresOf, listPlace, listKey = false }: {
+async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "wss://relay.example", unreachable = 0 }: {
   relay?: string; unreachable?: number;
-  /** what the PC selected in its answer to HELLO, and the place in its account's list it handed a device it let in */
-  features?: readonly string[]; listPlace?: { readonly id: string; readonly seq: number; readonly hash: string };
-  /** what the PC selects for each carrier as it comes up, where that changes between carriers (in place of `features`) */
-  featuresOf?: () => readonly string[] | undefined;
-  /** the device signs in with the key its account's list holds for it */
-  listKey?: boolean;
 } = {}) {
   const app = relayFixture();
   cleanups.push(() => app.close());
@@ -57,8 +51,6 @@ async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "ws
     server_public_key: "", relay };
   const transport = await openRelayTransport(offer, {
     clock,
-    // a session opened with the key the account's signed list holds for this device
-    ...(listKey ? { accountListKey: true } : {}),
     onFatal: (error) => fatal.push(error),
     onPcAway: () => { attempts.away++; },
     openChannel: async (channelOffer, config = {}) => {
@@ -90,8 +82,7 @@ async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "ws
       return {
         get carrierOpen() { return carrier.open; },
         mux: connection.mux, role: "drive", connectionId: "ef".repeat(16), sessionId: "ab".repeat(16),
-        server: (() => { const selected = featuresOf?.() ?? features; return { version: "0.4.20", relayProtocol: 1, ...(selected === undefined ? {} : { features: selected }) }; })(),
-        ...(listPlace === undefined ? {} : { listPlace }),
+        server: { version: "0.4.20", relayProtocol: 1 },
         device: { server_id: offer.server_id, device_id: device.id, private_key: device.keys.privateKey,
           public_spki: device.publicKey, label: "Test", server_public_key: "", relay: offer.relay },
         close: () => connection.stop(),
@@ -137,31 +128,6 @@ async function saturated() {
   const responses = await Promise.all(Array.from({ length: 12 }, (_, i) => f.transport.fetch(`/api/held/${i}`)));
   return { ...f, requested, responses };
 }
-
-it("says whether the PC lets its account's devices in by the list", async () => {
-  for (const [features, follows] of [[["account", "account-list-1"], true], [["account"], false], [undefined, false]] as const) {
-    const { transport } = await fixture({}, features === undefined ? {} : { features });
-    expect(transport.followsList).toBe(follows);
-  }
-});
-
-it("tells whoever listens for the route the features of the carrier that just came up, not those of the one before", async () => {
-  let selected: readonly string[] = ["account"];
-  const f = await fixture({}, { featuresOf: () => selected });
-  expect(f.transport.followsList).toBe(false);
-  const seen: boolean[] = [];
-  f.transport.onRouteChange(() => { if (f.transport.route !== undefined) seen.push(f.transport.followsList); });
-  // the PC pins its account's list between two carriers: the listener of the second one hears it
-  selected = ["account", "account-list-1"];
-  await f.drop();
-  await f.transport.connect();
-  expect(seen).toEqual([true]);
-  // and the other way round
-  selected = ["account"];
-  await f.drop();
-  await f.transport.connect();
-  expect(seen).toEqual([true, false]);
-});
 
 it("queues HTTP behind eight WS and twelve HTTP streams until a receive reservation is released", async () => {
   const f = await saturated();

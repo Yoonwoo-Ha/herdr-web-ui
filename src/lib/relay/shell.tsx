@@ -33,7 +33,7 @@ import { offerFromCode, shellRelayOf, TypedCodeError } from "./pairCode.ts";
 import { ADMISSION_WAIT_MS, ConsentChangedError, createAccountController } from "./accountController.ts";
 import { keepShellAccount } from "../account/hostedSignIn.ts";
 import { AccountPcError } from "../account/join.ts";
-import { listRemovedLink, refusalOf } from "./firstLink.ts";
+import { refusalOf } from "./firstLink.ts";
 import { CHECK_GAP_MS, createPcSweep } from "./pcSweep.ts";
 import type { PcFinding, ProbeTarget } from "./pcStatus.ts";
 import { accountOpenablePcs, keepLaunchTried, lastFirst, launchTried, openablePcs } from "./pcPick.ts";
@@ -751,10 +751,6 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const failed = async (error: unknown, attempt: Attempt): Promise<void> => {
     if (last !== attempt) return;
     comparison = null;
-    // A PC that lets its account's devices in by a signed list alone (`account_list_required`) holds a pairing of this
-    // device no more, which is what `auth_failed` tells it: it is read as that, and never leads to a join. (A sign-in
-    // through the account that is not let in asks to join, as before.)
-    if (attempt.accountOpen === undefined && error instanceof MuxProtocolError && error.code === "account_list_required") { await failed(new MuxProtocolError("auth_failed", error.message), attempt); return; }
     const refusal = attempt.accountOpen === undefined ? null : openRefusalOf(error);
     // a PC answers a key it does not list with a bare auth_failed (server/relay/session.ts): after a press on a new PC's
     // sheet, that is the account's way refused too, and the join follows; this device was never in, so nothing is removed.
@@ -762,9 +758,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     // the account's, such as a sign-in without two-step): only one that did says it removed this device
     const unlisted = error instanceof MuxProtocolError && error.code === "auth_failed"
       && (attempt.pressed === true || (attempt.accountOpen !== undefined && !letInBefore(attempt.accountOpen.account, attempt.offer)));
-    // a sign-in through the account that a PC letting devices in by its list alone did not let in: the way in is the join
-    const notLetIn = error instanceof MuxProtocolError && error.code === "account_list_required";
-    const step = notLetIn || (attempt.accountOpen !== undefined && (error instanceof AccountOpenUnsupportedError || unlisted)) ? { kind: "pair" as const }
+    const step = (attempt.accountOpen !== undefined && (error instanceof AccountOpenUnsupportedError || unlisted)) ? { kind: "pair" as const }
       : refusal === null ? null : nextOpenStep(refusal, attempt.retriedAccountOpen === true);
     if (step !== null) {
       switch (step.kind) {
@@ -904,22 +898,19 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
           },
         } : {}),
         // a link without a code: the digits wait on screen until this phone says they match
-        compare: (digits, approveOn, intoList) => new Promise<void>((resolve) => {
+        compare: (digits, approveOn) => new Promise<void>((resolve) => {
           if (controller.signal.aborted) return;
           attempt.compared = true;
           // a join a PC's own page started for itself: the PC (or a device of the account) takes this number there, and that
           // is the comparison, so the join goes on at once and the screen only shows the number. So does a first join, typed
-          // or not: the PC shows this number beside its Allow, and nobody else can approve it. Never a join into the
-          // account's list: a member signs the device in on its person's word, so the number waits for this press too
-          if (intoList !== true && ((sheetJoin?.alone && attempt.typed !== true) || approveOn !== undefined)) {
+          // or not: the PC shows this number beside its Allow, and nobody else can approve it
+          if ((sheetJoin?.alone && attempt.typed !== true) || approveOn !== undefined) {
             show({ kind: "compare", name: attempt.offer.name ?? null, digits, confirmed: true, challenge: ++challenge, ...(sheetJoin?.alone ? { alone: true as const } : {}), ...(approveOn === undefined ? {} : { approveOn }) });
             resolve();
             return;
           }
-          // the sheet and the line that say where to approve stay on screen around the press
-          const around = intoList === true && attempt.typed !== true ? { ...(sheetJoin?.alone ? { alone: true as const } : {}), ...(approveOn === undefined ? {} : { approveOn }) } : {};
-          comparison = { name: attempt.offer.name ?? null, digits, matched: resolve, typed: attempt.typed === true, ...around };
-          show({ kind: "compare", name: comparison.name, digits: comparison.typed ? "" : digits, confirmed: false, challenge: ++challenge, ...(comparison.typed ? { typed: true } : {}), ...around });
+          comparison = { name: attempt.offer.name ?? null, digits, matched: resolve, typed: attempt.typed === true };
+          show({ kind: "compare", name: comparison.name, digits: comparison.typed ? "" : digits, confirmed: false, challenge: ++challenge, ...(comparison.typed ? { typed: true } : {}) });
         }),
         onPcAway: () => { void moveAway(opened); },
         // the PC turned this phone away after it was in: the app goes, and the reason takes its place
@@ -1086,16 +1077,6 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       if (app === null && last === attempt && shown?.kind === "ready") show({ ...shown, enrollment });
     }, (error: unknown) => {
       if (linkRefused(opened, attempt, error)) return;
-      // The account's signed list removed this PC, and it takes no link into that account until it is a new PC. This
-      // pairing was not made for the account alone (no mark), so it stands and nothing is forgotten; while its own
-      // screen is still up, that screen says why the account did not take the PC, in place of the app.
-      if (listRemovedLink(error) && app === null && last === attempt && transport === opened && (shown?.kind === "connecting" || shown?.kind === "ready")) {
-        frontSteps?.abort();
-        frontSteps = null;
-        transport = null;
-        show({ kind: "failed", failure: "list-removed", name: attempt.offer.name ?? null, detail: null, server_id: attempt.offer.server_id });
-        return;
-      }
       console.warn("Ovis: this PC did not join the account yet", error instanceof Error ? error.name : error);
       if (app === null && last === attempt && shown?.kind === "ready") show({ ...shown, enrollment: "failed" });
     }).finally(() => { enrolling.delete(opened); if (transport !== opened) opened.close(); });

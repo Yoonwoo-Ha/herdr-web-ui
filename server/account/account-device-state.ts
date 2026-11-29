@@ -39,12 +39,8 @@ export interface AccountRowSource {
 
 export type AccountRow = AccountJoinedRow;
 
-/**
- * A whole read's list, as S2-24's commit hands it over. `moved`: a device of a signed list that handed its place on to
- * another key of its own (`from` the key a row may hold, `to` the key it is in by now); never a snapshot's.
- */
-/** `names`: the devices' labels are the names the account's signed list gives them (list-follow.ts listCommit), which a row still named by the placeholder takes. */
-export type ListCommit = Pick<AccountSnapshot, "account" | "snapshot" | "version" | "devices" | "removed"> & { readonly moved?: readonly { readonly from: string; readonly to: string }[]; readonly names?: true };
+/** A whole read's list, as S2-24's commit hands it over. */
+export type ListCommit = Pick<AccountSnapshot, "account" | "snapshot" | "version" | "devices" | "removed">;
 
 export interface JournalEntry extends Pick<SnapshotDevice, "provider" | "two_step"> {
   readonly kind: "admit" | "drop" | "its_me";
@@ -82,8 +78,6 @@ export interface AccountRowPorts {
    * start, a republish or a sign-in.
    */
   admitted?(rows: readonly AccountRow[]): void;
-  /** The rows changed and are on disk: a row was let in, left its hold, was used or went. */
-  rowsWritten?(): void;
   now(): number;
   /**
    * Numbers one admission on this PC and returns its origin (PcAccountState.admit in pc-binding.ts, P12, P22): its

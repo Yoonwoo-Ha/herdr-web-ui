@@ -355,4 +355,5 @@ export const DEVICES_ZH: Record<string, string> = {
   "This PC is still listed in {account}; remove it there if you don't want it.": "这台 PC 仍在 {account} 的 PC 列表中。如果不需要，请在该列表中移除。",
   "This PC is in another account. Sign in the way you used when you first added this PC.": "这台 PC 在另一个账号中。请使用首次添加这台 PC 时的方式登录。",
   "Revoke": "撤销",
+  "This PC did not take the request. Try again.": "这台 PC 没有接受该请求。请重试。",
 };

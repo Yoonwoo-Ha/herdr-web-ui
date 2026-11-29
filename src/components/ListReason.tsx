@@ -3,14 +3,13 @@ import { useEffect, useState } from "react";
 import { fetchListReason } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
 
-/** How often Settings reads again why this PC lets nobody of its account's list in. */
+/** How often Settings reads again why this PC lets nobody of its account in. */
 const LIST_REASON_POLL_MS = 15_000;
 
 /**
- * Why this PC lets no device of its account in by the account's signed list, or no new one, as the PC says it
- * (docs/account.md: a pinned PC's `reason`, and a PC that cannot read its own account state): a row of its own in
- * Devices and PCs while there is something to say, and nothing otherwise. Read while the page shows, and at once when it
- * shows again.
+ * Why this PC lets no device of its account in, as a PC that cannot read its own account state says it (403 `strict`):
+ * a row of its own in Devices and PCs while there is something to say, and nothing otherwise. Read while the page shows,
+ * and at once when it shows again.
  */
 export function ListReason() {
   const t = useT();

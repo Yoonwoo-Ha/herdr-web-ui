@@ -355,4 +355,5 @@ export const DEVICES_JA: Record<string, string> = {
   "This PC is still listed in {account}; remove it there if you don't want it.": "この PC は {account} の PC 一覧に残っています。不要ならその一覧から削除してください。",
   "This PC is in another account. Sign in the way you used when you first added this PC.": "この PC は別のアカウントに接続されています。この PC を最初に追加したときと同じ方法でサインインしてください。",
   "Revoke": "取り消す",
+  "This PC did not take the request. Try again.": "この PC は要求を受け付けませんでした。もう一度お試しください。",
 };

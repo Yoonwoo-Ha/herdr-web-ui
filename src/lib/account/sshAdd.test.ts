@@ -300,16 +300,6 @@ describe("what this device keeps as its own evidence of an add over SSH, and whe
     });
   });
 
-  it("a PC in the account from before its list that this take put in the list: added, and kept as this device's add", async () => {
-    await withStorage(async () => {
-      const { service } = await window({ twoStep: true, said: { ...ONLINE, listJoined: true } });
-      const target = pcFields(ACCOUNT);
-      const take = async (): Promise<SshTake> => ({ ...ONLINE, listJoined: true });
-      expect(await addOverSsh(service, { id: "job-1", account_add: target }, { account: ACCOUNT, running: () => true, take })).toBe("added");
-      expect(readSeenPcs(ACCOUNT).pcs[endpointOf(target)]).toEqual({ how: "ssh" });
-    });
-  });
-
   it("an attempt that ended while its take was out (the dialog closed, or another attempt took its place) writes no record (PR #4649 review)", async () => {
     await withStorage(async () => {
       const { service } = await window({ twoStep: true });
