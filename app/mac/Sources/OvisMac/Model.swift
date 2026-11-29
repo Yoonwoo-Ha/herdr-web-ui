@@ -317,8 +317,12 @@ final class Model: ObservableObject {
 
     static func runningCode(launcher: Int32, root: String) async -> String? {
         guard let args = processArguments(launcher), isLauncher(args, root: root) else { return nil }
-        for supervisor in await children(of: launcher) {
-            guard let args = processArguments(supervisor), args.count >= 2, args[1].hasSuffix("/server/supervisor.ts") else { continue }
+        // the Rust launcher (crates/ovis-launcher) runs the bridge itself; the TypeScript one through its supervisor
+        let supervisors = isRustLauncher(args, root: root) ? [launcher] : await children(of: launcher).filter { pid in
+            guard let args = processArguments(pid), args.count >= 2 else { return false }
+            return args[1].hasSuffix("/server/supervisor.ts")
+        }
+        for supervisor in supervisors {
             for bridge in await children(of: supervisor) {
                 guard let args = processArguments(bridge), args.count >= 2, args[1] == "server/index.ts",
                       let dir = processDirectory(bridge) else { continue }
@@ -334,11 +338,19 @@ final class Model: ObservableObject {
         return result.output.split(separator: "\n").compactMap { Int32($0.trimmingCharacters(in: .whitespaces)) }
     }
 
-    /// `bun <root>/server/managed.ts`: the launcher `plugin.ts start` of this checkout runs, not another one.
+    /// `bun <root>/server/managed.ts`, or the Rust launcher running `bun <root>/server/launch-plan.ts`: the launcher
+    /// `plugin.ts start` of this checkout runs, not another one.
     nonisolated static func isLauncher(_ args: [String], root: String) -> Bool {
-        let suffix = "/server/managed.ts"
-        guard args.count >= 2, args[1].hasPrefix("/"), args[1].hasSuffix(suffix) else { return false }
-        return URL(fileURLWithPath: String(args[1].dropLast(suffix.count))).resolvingSymlinksInPath().path
+        isRustLauncher(args, root: root) || names(args, at: 1, entry: "/server/managed.ts", root: root)
+    }
+
+    nonisolated static func isRustLauncher(_ args: [String], root: String) -> Bool {
+        args.count >= 3 && args[0].hasSuffix("/ovis-launcher") && names(args, at: 2, entry: "/server/launch-plan.ts", root: root)
+    }
+
+    private nonisolated static func names(_ args: [String], at index: Int, entry suffix: String, root: String) -> Bool {
+        guard args.count > index, args[index].hasPrefix("/"), args[index].hasSuffix(suffix) else { return false }
+        return URL(fileURLWithPath: String(args[index].dropLast(suffix.count))).resolvingSymlinksInPath().path
             == URL(fileURLWithPath: root).resolvingSymlinksInPath().path
     }
 

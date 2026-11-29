@@ -10,6 +10,7 @@ export const ENTRIES = {
   serve: "server/index.ts",
   managed: "server/managed.ts",
   supervisor: "server/supervisor.ts",
+  "launch-plan": "server/launch-plan.ts",
   remote: "server/remote-entry.ts",
   machine: "server/herdr-core/machine-entry.ts",
   plugin: "scripts/plugin.ts",

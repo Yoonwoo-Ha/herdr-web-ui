@@ -485,6 +485,81 @@ function Exit-InstallLock([string]$Lock) {
     $holder = Get-Content -LiteralPath (Join-Path $Lock 'pid') -ErrorAction SilentlyContinue | Select-Object -First 1
     if ("$holder" -eq "$PID") { Remove-Item -LiteralPath $Lock -Recurse -Force -ErrorAction SilentlyContinue }
 }
+# Whether $Path answers as the Ovis launcher: run with no arguments it exits 2 and its stderr starts with its usage line
+function Test-OvisLauncher([string]$Path) {
+    $info = New-Object Diagnostics.ProcessStartInfo $Path
+    $info.UseShellExecute = $false
+    $info.RedirectStandardError = $true
+    $info.RedirectStandardOutput = $true
+    $info.CreateNoWindow = $true
+    try { $process = [Diagnostics.Process]::Start($info) } catch { return $false }
+    $errors = $process.StandardError.ReadToEndAsync()
+    $null = $process.StandardOutput.ReadToEndAsync()
+    if (-not $process.WaitForExit(5000)) { try { $process.Kill() } catch { }; return $false }
+    $process.ExitCode -eq 2 -and $errors.Result.StartsWith('Usage: ovis-launcher ')
+}
+# The Ovis launcher (plugin start runs it in place of the Bun launcher), optional: kept in $Release\bin only when its
+# own signed ovis-launcher-server.json names it for this very ovis-server.json and version, as install.sh and
+# scripts/install-keeper.ts check it. Any problem leaves it out and says so; the server installs as before.
+function Install-OvisLauncher([string]$At, [string]$Release, [string]$Version) {
+    $name = 'ovis-launcher-server.json'
+    $without = 'the plugin keeps Ovis running with its Bun launcher'
+    $bin = Join-Path $Release 'bin'
+    $installed = Join-Path $bin 'ovis-launcher.exe'
+    $work = Join-Path $ovisHome ('releases\.launcher-' + [IO.Path]::GetRandomFileName().Replace('.', ''))
+    $key = [Convert]::FromBase64String($releasePublicKey)
+    try {
+        New-Item -ItemType Directory -Path $work | Out-Null
+        $serverFile = Join-Path $Release 'ovis-server.json'
+        $serverSignature = [IO.File]::ReadAllText("$serverFile.sig")
+        if ($serverSignature -cnotmatch '^[A-Za-z0-9+/]{86}==\n$' -or -not (Test-Ed25519 $key ([IO.File]::ReadAllBytes($serverFile)) ([Convert]::FromBase64String($serverSignature.TrimEnd("`n"))))) {
+            throw 'the ovis-server.json it would be bound to is not signed by the release key'
+        }
+        $doc = Join-Path $work $name
+        if (-not (Save-ReleaseFile "$At/$name" $doc 65536 $name)) { Write-Host "Ovis: no $name in this release, so $without"; return }
+        if (-not (Save-ReleaseFile "$At/$name.sig" "$doc.sig" 1024 "$name.sig")) { throw "no signature for $name" }
+        $signature = [IO.File]::ReadAllText("$doc.sig")
+        if ($signature -cnotmatch '^[A-Za-z0-9+/]{86}==\n$') { throw "$name.sig is not one line of base64 holding a signature" }
+        if (-not (Test-Ed25519 $key ([IO.File]::ReadAllBytes($doc)) ([Convert]::FromBase64String($signature.TrimEnd("`n"))))) {
+            throw "$name.sig is not a valid signature of $name by the key $releasePublicKey"
+        }
+        # rebuilt from fixed names, lowercase digests and decimal sizes, then compared byte for byte: a duplicate or
+        # extra field, another spacing, version or server release is refused
+        $companion = [IO.File]::ReadAllText($doc) | ConvertFrom-Json
+        $serverSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $serverFile).Hash.ToLowerInvariant()
+        $entries = foreach ($build in @('linux-x64', 'linux-arm64', 'darwin-universal', 'windows-x64')) {
+            $entry = $companion.assets.$build
+            $file = "ovis-launcher-$build" + $(if ($build -eq 'windows-x64') { '.exe' } else { '' })
+            if (-not $entry -or $entry.file -cne $file -or "$($entry.sha256)" -cnotmatch '^[0-9a-f]{64}$' -or -not ($entry.size -is [int] -or $entry.size -is [long]) -or $entry.size -lt 0) {
+                throw "$name has an invalid launcher asset"
+            }
+            "    `"$build`": {`n      `"file`": `"$file`",`n      `"sha256`": `"$($entry.sha256)`",`n      `"size`": $($entry.size)`n    }"
+        }
+        $expected = "{`n  `"schema`": 1,`n  `"version`": `"$Version`",`n  `"serverSha256`": `"$serverSha`",`n  `"assets`": {`n" + ($entries -join ",`n") + "`n  }`n}`n"
+        if ([IO.File]::ReadAllText($doc) -cne $expected) { throw "$name does not name this ovis-server.json and version in its canonical form" }
+        $entry = $companion.assets.'windows-x64'
+        if ($entry.size -gt 33554432) { throw 'the launcher exceeds the 32 MiB limit' }
+        $record = "{`"sha256`":`"$($entry.sha256)`",`"version`":`"$Version`"}`n"
+        if ((Test-Path -LiteralPath $installed -PathType Leaf) -and (Test-Path -LiteralPath "$installed.json" -PathType Leaf) -and
+            [IO.File]::ReadAllText("$installed.json") -ceq $record -and (Get-FileHash -Algorithm SHA256 -LiteralPath $installed).Hash.ToLowerInvariant() -eq $entry.sha256) {
+            Write-Host 'Ovis: verified Ovis launcher already installed'
+            return
+        }
+        $target = Join-Path $work 'ovis-launcher.exe'
+        Save-CheckedFile $At $entry $entry.file $target
+        if (-not (Test-OvisLauncher $target)) { throw 'it does not run on this PC' }
+        [IO.File]::WriteAllText("$target.json", $record, (New-Object Text.UTF8Encoding $false))
+        New-Item -ItemType Directory -Force -Path $bin | Out-Null
+        # the record first: a launcher left without its own record is never run (server/native-binary.ts)
+        Move-Item -LiteralPath "$target.json" -Destination "$installed.json" -Force
+        Move-Item -LiteralPath $target -Destination $installed -Force
+        Write-Host "Ovis: the Ovis launcher checked against $name"
+    } catch {
+        Write-Host "Ovis: the Ovis launcher was not taken ($($_.Exception.Message)), so $without"
+    } finally {
+        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 function Install-OvisBinary([string]$Version) {
     New-Item -ItemType Directory -Force -Path $ovisHome | Out-Null
     $lock = Join-Path $ovisHome '.install.lock'
@@ -504,10 +579,12 @@ function Install-OvisBinaryLocked([string]$Version) {
         if ($aside) { Rename-Item -LiteralPath $aside.FullName -NewName 'bin' }
     }
     Get-ChildItem -LiteralPath $releases -Directory -Force -Filter '.stage-*' | Remove-Item -Recurse -Force
+    Get-ChildItem -LiteralPath $releases -Directory -Force -Filter '.launcher-*' | Remove-Item -Recurse -Force
     $exe = Join-Path $bin 'ovis-server.exe'
     try {
         $running = Get-Content -Raw -LiteralPath (Join-Path $bin 'ovis-server.json') | ConvertFrom-Json
         if ($running.version -eq $Version -and (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant() -eq $running.assets.'windows-x64'.sha256 -and (Test-Path -LiteralPath (Join-Path $bin 'dist\index.html'))) {
+            Install-OvisLauncher $at $bin $Version
             Write-Host "Ovis: Ovis $Version is installed already in $ovisHome; nothing to do"
             return $false
         }
@@ -532,6 +609,7 @@ function Install-OvisBinaryLocked([string]$Version) {
         Save-CheckedFile $at $manifest.dist 'ovis-dist.tar.gz' $archive
         Expand-Client $archive (Join-Path $stage 'dist')
         Remove-Item -LiteralPath $archive
+        Install-OvisLauncher $at $stage $Version
         # checked: the server the old release runs is stopped, since Windows keeps a running program's folder in place
         if (Test-Path -LiteralPath $exe) { try { & $exe plugin stop *> $null } catch { } }
         $aside = 'bin.old-' + [IO.Path]::GetRandomFileName().Replace('.', '')

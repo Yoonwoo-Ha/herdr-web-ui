@@ -380,7 +380,7 @@ describe("server entries", () => {
   // path works only from a checkout.
   const START_BY_PATH = /\bprocess\.execPath\s*,\s*\[?\s*(?:join\s*\(|resolve\s*\(|["'`][^"'`\n]*\.(?:ts|tsx|js|mjs)["'`])/;
   const ALLOWED: Record<string, string> = {
-    "server/supervisor.ts": "installs the Rust PTY host with the script of a release checked out from source, which only the source updater makes",
+    "server/rust-host-install.ts": "installs the Rust PTY host with the script of a release checked out from source, which only the source updater makes",
     "server/updater.ts": "builds a release checked out from source with that release's own scripts",
   };
 

@@ -4,6 +4,7 @@ const RUN: Record<EntryName, () => Promise<unknown>> = {
   serve: () => import("./index.ts").then((entry) => entry.serve()),
   managed: () => import("./managed.ts").then((entry) => entry.runManaged()),
   supervisor: () => import("./supervisor.ts").then((entry) => entry.runSupervisor(process.env["OVIS_SOURCE_ROOT"] || ROOT)),
+  "launch-plan": () => import("./launch-plan.ts").then((entry) => entry.runLaunchPlan()),
   remote: () => import("./remote-entry.ts"),
   machine: () => import("./herdr-core/machine-entry.ts"),
   plugin: () => import("../scripts/plugin.ts").then((entry) => entry.runPlugin()),

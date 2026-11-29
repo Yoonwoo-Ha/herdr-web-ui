@@ -413,7 +413,7 @@ j_own_ovis() {
     [ -O "$p" ] || continue
     cmd=$({ tr '\000' ' ' <"$p/cmdline"; } 2>/dev/null) || continue
     case $cmd in *"$J_HOME/"*) continue ;; esac
-    case $cmd in *server/index.ts* | *server/managed.ts* | *"ovis-server serve"* | *"ovis-server managed"* | *"ovis-server supervisor"*) j_own=${p#/proc/}; return 0 ;; esac
+    case $cmd in *server/index.ts* | *server/managed.ts* | *"ovis-server serve"* | *"ovis-server managed"* | *"ovis-server supervisor"* | *ovis-launcher*launch-plan*) j_own=${p#/proc/}; return 0 ;; esac
   done
 }
 

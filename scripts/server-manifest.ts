@@ -12,7 +12,7 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { isAsset, KEEPER_MANIFEST, keeperAssets, keeperFile, keeperManifestText, nativeAssets, type NativeAssets, PTY_ASSETS, type PtyAsset, sameKeys, sha256 } from "./release-assets.ts";
+import { type Companion, companionAssets, companionManifestText, isAsset, KEEPER, LAUNCHER, type LauncherAsset, nativeAssets, type NativeAssets, PTY_ASSETS, type PtyAsset, sameKeys, sha256 } from "./release-assets.ts";
 export { PTY_ASSETS, type PtyAsset } from "./release-assets.ts";
 
 export const SERVER_PLATFORMS = ["linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64", "windows-x64"] as const;
@@ -52,7 +52,10 @@ export interface ServerManifest {
   /** the Rust PTY hosts, signed with the server: an installer runs no host but the one named here */
   pty: Record<PtyAsset, ReleaseAsset>;
 }
-const releaseFiles = (keepers: boolean): string[] => [...SERVER_PLATFORMS.map(releaseFile), DIST_ARCHIVE, ...PTY_ASSETS.map(ptyFile), ...(keepers ? PTY_ASSETS.map(keeperFile) : [])];
+/** each signed in its own document, so ovis-server.json stays what every older reader reads */
+const COMPANIONS = [KEEPER, LAUNCHER] as readonly Companion[];
+const companionFiles = (companions: readonly Companion[]): string[] => companions.flatMap((companion) => companion.builds.map(companion.file));
+const releaseFiles = (companions: readonly Companion[]): string[] => [...SERVER_PLATFORMS.map(releaseFile), DIST_ARCHIVE, ...PTY_ASSETS.map(ptyFile), ...companionFiles(companions)];
 
 const root = resolve(import.meta.dir, "..");
 
@@ -87,11 +90,11 @@ export function sourceTrees(cwd = root): { server: string; shared: string } | { 
 
 /** Writes the manifest and the sums for the five binaries and the client archive in `dir`, and drops a signature an earlier manifest had. */
 export function writeManifest(dir: string, release: { version: string; sources: ServerManifest["sources"] }): ServerManifest {
-  const keepers = PTY_ASSETS.some((build) => existsSync(join(dir, keeperFile(build))));
-  const names = new Set(releaseFiles(keepers));
+  const companions = COMPANIONS.filter((companion) => companion.builds.some((build) => existsSync(join(dir, companion.file(build)))));
+  const names = new Set(releaseFiles(companions));
   const missing = [...names].filter((name) => !existsSync(join(dir, name)));
   if (missing.length > 0) throw new Error(`${dir} has no ${missing.join(", ")}`);
-  const metadata = [MANIFEST, SUMS, SIGNATURE, KEEPER_MANIFEST, `${KEEPER_MANIFEST}.sig`];
+  const metadata = [MANIFEST, SUMS, SIGNATURE, ...COMPANIONS.flatMap(({ manifest }) => [manifest, `${manifest}.sig`])];
   const extra = readdirSync(dir).filter((name) => !names.has(name) && !metadata.includes(name));
   if (extra.length > 0) throw new Error(`Unexpected files in ${dir}: ${extra.join(", ")}`);
   const asset = (file: string): ReleaseAsset => {
@@ -102,12 +105,13 @@ export function writeManifest(dir: string, release: { version: string; sources: 
   const manifest: ServerManifest = { schema: MANIFEST_SCHEMA, version: release.version, sources: release.sources, assets, dist: asset(DIST_ARCHIVE), pty: nativeAssets((build) => asset(ptyFile(build))) };
   const bytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
   rmSync(join(dir, SIGNATURE), { force: true });
-  rmSync(join(dir, `${KEEPER_MANIFEST}.sig`), { force: true });
+  for (const { manifest: name } of COMPANIONS) rmSync(join(dir, `${name}.sig`), { force: true });
   writeFileSync(join(dir, MANIFEST), bytes);
   writeFileSync(join(dir, SUMS), sumsOf(manifest));
-  if (keepers) {
-    writeFileSync(join(dir, KEEPER_MANIFEST), keeperManifestText(dir, release.version, bytes));
-  } else rmSync(join(dir, KEEPER_MANIFEST), { force: true });
+  for (const companion of COMPANIONS) {
+    if (companions.includes(companion)) writeFileSync(join(dir, companion.manifest), companionManifestText(companion, dir, release.version, bytes));
+    else rmSync(join(dir, companion.manifest), { force: true });
+  }
   return manifest;
 }
 
@@ -143,7 +147,7 @@ export function generateKeyPair(): { privateKeyPem: string; publicKey: string } 
 export function signManifest(dir: string, privateKeyPem: string): string {
   const key = createPrivateKey(privateKeyPem);
   if (key.asymmetricKeyType !== "ed25519") throw new Error(`${SIGNING_KEY_VARIABLE} is not an Ed25519 private key`);
-  for (const name of existsSync(join(dir, KEEPER_MANIFEST)) ? [MANIFEST, KEEPER_MANIFEST] : [MANIFEST]) {
+  for (const name of [MANIFEST, ...COMPANIONS.map(({ manifest }) => manifest).filter((name) => existsSync(join(dir, name)))]) {
     const signature = sign(null, readFileSync(join(dir, name)), key);
     writeFileSync(join(dir, `${name}.sig`), `${signature.toString("base64")}\n`);
   }
@@ -227,9 +231,13 @@ export function checkManifest(bytes: Buffer, signatureText: string, publicKey: s
   return manifest;
 }
 
-export function checkKeeperManifest(bytes: Buffer, signature: string, release: { publicKey: string; version: string; serverBytes: Uint8Array }): NativeAssets | string {
-  return signatureProblem(KEEPER_MANIFEST, bytes, signature, release.publicKey) ?? keeperAssets(bytes, release.version, release.serverBytes);
+export function checkCompanionManifest<B extends string>(companion: Companion<B>, bytes: Buffer, signature: string, release: { publicKey: string; version: string; serverBytes: Uint8Array }): Record<B, ReleaseAsset> | string {
+  return signatureProblem(companion.manifest, bytes, signature, release.publicKey) ?? companionAssets(companion, bytes, release.version, release.serverBytes);
 }
+export const checkKeeperManifest = (bytes: Buffer, signature: string, release: { publicKey: string; version: string; serverBytes: Uint8Array }): NativeAssets | string =>
+  checkCompanionManifest(KEEPER, bytes, signature, release);
+export const checkLauncherManifest = (bytes: Buffer, signature: string, release: { publicKey: string; version: string; serverBytes: Uint8Array }): Record<LauncherAsset, ReleaseAsset> | string =>
+  checkCompanionManifest(LAUNCHER, bytes, signature, release);
 
 /**
  * Checks `dir` as an installer will, and stops at the first part that fails:
@@ -249,22 +257,26 @@ export function verifyRelease(dir: string, publicKey: string, expected: { versio
     const serverBytes = readFileSync(join(dir, MANIFEST));
     const manifest = checkManifest(serverBytes, readFileSync(join(dir, SIGNATURE), "utf8"), publicKey, expected);
     if (typeof manifest === "string") return { ok: false, problems: [manifest] };
-    const companion = present.includes(KEEPER_MANIFEST);
-    const allowed = new Set([...releaseFiles(companion), MANIFEST, SIGNATURE, SUMS, ...(companion ? [KEEPER_MANIFEST, `${KEEPER_MANIFEST}.sig`] : [])]);
+    const companions = COMPANIONS.filter(({ manifest: name }) => present.includes(name));
+    const allowed = new Set([...releaseFiles(companions), MANIFEST, SIGNATURE, SUMS, ...companions.flatMap(({ manifest: name }) => [name, `${name}.sig`])]);
     const extra = present.filter((name) => !allowed.has(name));
     if (extra.length > 0) return { ok: false, problems: [`${dir} holds files a release does not: ${extra.join(", ")}`] };
     const problems: string[] = [];
     const entries = entriesOf(manifest);
-    if (companion) {
-      const result = checkKeeperManifest(readFileSync(join(dir, KEEPER_MANIFEST)), readFileSync(join(dir, `${KEEPER_MANIFEST}.sig`), "utf8"), { publicKey, version: manifest.version, serverBytes });
+    const signedIn = new Map<string, string>();
+    for (const companion of companions) {
+      const result = checkCompanionManifest(companion, readFileSync(join(dir, companion.manifest)), readFileSync(join(dir, `${companion.manifest}.sig`), "utf8"), { publicKey, version: manifest.version, serverBytes });
       if (typeof result === "string") return { ok: false, problems: [result] };
-      for (const build of PTY_ASSETS) entries.push([`ACP keeper ${build}`, result[build]]);
+      for (const build of companion.builds) {
+        entries.push([`${companion === KEEPER ? "ACP keeper" : "Ovis launcher"} ${build}`, result[build]!]);
+        signedIn.set(result[build]!.file, companion.manifest);
+      }
     }
     for (const [name, { file, sha256: digest, size }] of entries) {
       if (!present.includes(file)) problems.push(`${name}: ${file} is missing`);
       else {
         const bytes = readFileSync(join(dir, file));
-        if (bytes.length !== size || sha256(bytes) !== digest) problems.push(`${name}: ${file} does not match its SHA-256 and size in ${file.startsWith("ovis-acp-keeper-") ? KEEPER_MANIFEST : MANIFEST}`);
+        if (bytes.length !== size || sha256(bytes) !== digest) problems.push(`${name}: ${file} does not match its SHA-256 and size in ${signedIn.get(file) ?? MANIFEST}`);
       }
     }
     if (readFileSync(join(dir, SUMS), "utf8") !== sumsOf(manifest)) problems.push(`${SUMS} does not list exactly the sums ${MANIFEST} names`);

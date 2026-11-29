@@ -296,6 +296,16 @@ jobs:
         env:
           OVIS_REQUIRE_ACP_KEEPER: '1'
         run: bun test ./server/acp ./server/agent-tools/turns.test.ts ./server/agent-tools/child.contract.test.ts ./server/agent-tools/pane.test.ts ./server/agent-tools/stop.contract.test.ts ./server/approvals/acp.test.ts ./server/core/acp-composer.test.ts
+      - name: Ovis launcher unit tests and build
+        if: needs.changes.outputs.draft != 'true'
+        run: |
+          cargo test --locked --manifest-path crates/ovis-launcher/Cargo.toml
+          cargo build --release --locked --manifest-path crates/ovis-launcher/Cargo.toml
+      - name: The Ovis launcher's start, crash restart, update and rollback
+        if: needs.changes.outputs.draft != 'true'
+        env:
+          OVIS_LAUNCHER_BIN: ${{ github.workspace }}/crates/ovis-launcher/target/release/ovis-launcher
+        run: bun test ./server/launcher.test.ts
       - name: PtySession on the Rust PTY host
         if: needs.changes.outputs.draft != 'true'
         run: bun test ./server/pty/host.test.ts

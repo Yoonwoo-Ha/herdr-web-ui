@@ -1,0 +1,25 @@
+[package]
+name = "ovis-launcher"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Keeps the Ovis server running: starts it, checks it answers, restarts it after a crash or a runtime switch, swaps in an update and rolls it back (what server/managed.ts and server/supervisor.ts do, as one small process)"
+
+[[bin]]
+name = "ovis-launcher"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+getrandom = "0.2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+opt-level = "s"

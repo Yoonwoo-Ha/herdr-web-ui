@@ -1,9 +1,10 @@
 /**
- * The Rust PTY host (crates/pty-sidecar) and the ACP keeper (crates/acp-keeper) as a release ships them, on Linux and macOS:
+ * The Rust PTY host (crates/pty-sidecar), the ACP keeper (crates/acp-keeper) and the Ovis launcher (crates/ovis-launcher)
+ * as a release ships them, on Linux and macOS, and the launcher alone on Windows:
  *
- *   bun scripts/pty-sidecar.ts build <linux-x64|linux-arm64|darwin-universal> <dir>   CI: each binary's asset into <dir>
- *   bun scripts/pty-sidecar.ts manifest <dir>   CI: ovis-pty-sidecar.json, ovis-acp-keeper.json and SHA256SUMS for the assets in <dir>
- *   bun scripts/pty-sidecar.ts install [--strict]   this checkout: the release's binaries into bin/ovis-pty-sidecar and bin/ovis-acp-keeper
+ *   bun scripts/pty-sidecar.ts build <linux-x64|linux-arm64|darwin-universal|windows-x64> <dir>   CI: each binary's asset into <dir>
+ *   bun scripts/pty-sidecar.ts manifest <dir>   CI: ovis-pty-sidecar.json, ovis-acp-keeper.json, ovis-launcher.json and SHA256SUMS for the assets in <dir>
+ *   bun scripts/pty-sidecar.ts install [--strict]   this checkout: the release's binaries into bin/ovis-pty-sidecar, bin/ovis-acp-keeper and bin/ovis-launcher
  *
  * Each binary has its own crate tree, assets, manifest and record, and installs on its own: one that cannot be installed
  * never keeps the other out. Both are published beside each other, in the release and in the beta prerelease named
@@ -15,7 +16,7 @@
  * package.json's version, only when that release was built from this checkout's crate sources
  * (their git tree), checks its SHA-256 against the release's manifest and that it runs here, and
  * moves it into place in one rename. A checkout whose crate sources no release was built from (a beta
- * build of main, .github/workflows/beta.yml) takes the host of the `pty-sidecar-<host tree>-<keeper tree>` prerelease
+ * build of main, .github/workflows/beta.yml) takes the host of the `pty-sidecar-<host tree>-<keeper tree>-<launcher tree>` prerelease
  * the beta workflow publishes for those sources instead, checked the same way. Without one, it says
  * why and exits 0: the server then mirrors herdr's panes and runs no ACP keeper. `--strict` exits 1 instead.
  */
@@ -30,26 +31,35 @@ export const ASSETS: Record<string, string[]> = {
   "linux-x64": ["x86_64-unknown-linux-musl"],
   "linux-arm64": ["aarch64-unknown-linux-musl"],
   "darwin-universal": ["aarch64-apple-darwin", "x86_64-apple-darwin"],
+  "windows-x64": ["x86_64-pc-windows-msvc"],
 };
 export const PLATFORM_ASSET: Record<string, string> = {
   "linux-x64": "linux-x64",
   "linux-arm64": "linux-arm64",
   "darwin-x64": "darwin-universal",
   "darwin-arm64": "darwin-universal",
+  "win32-x64": "windows-x64",
 };
+const UNIX_ASSETS = ["linux-x64", "linux-arm64", "darwin-universal"] as const;
 
 /** a binary a release ships from a crate of its own, how it answers when run without arguments, and what runs without it */
-export interface Part { crate: string; name: string; usage: string; label: string; without: string }
+export interface Part { crate: string; name: string; usage: string; label: string; without: string; assets: readonly string[] }
 export const PTY_HOST: Part = {
-  crate: "crates/pty-sidecar", name: "ovis-pty-sidecar", usage: "pty-sidecar: usage:", label: "Rust PTY host",
+  crate: "crates/pty-sidecar", name: "ovis-pty-sidecar", usage: "pty-sidecar: usage:", label: "Rust PTY host", assets: UNIX_ASSETS,
   without: "herdr's terminals are mirrored until a host runs here: build one with cargo build --release --manifest-path crates/pty-sidecar/Cargo.toml (a checkout of main whose crates/pty-sidecar no release was built from gets one from the next daily beta's prerelease), or set OVIS_PTY_SIDECAR_BIN to a built one",
 };
 export const ACP_KEEPER: Part = {
-  crate: "crates/acp-keeper", name: "ovis-acp-keeper", usage: "Usage: ovis-acp-keeper ", label: "ACP keeper",
+  crate: "crates/acp-keeper", name: "ovis-acp-keeper", usage: "Usage: ovis-acp-keeper ", label: "ACP keeper", assets: UNIX_ASSETS,
   without: "Ovis runs no ACP agent through a keeper of its own",
 };
-export const PARTS = [PTY_HOST, ACP_KEEPER] as const;
+export const OVIS_LAUNCHER: Part = {
+  crate: "crates/ovis-launcher", name: "ovis-launcher", usage: "Usage: ovis-launcher ", label: "Ovis launcher", assets: Object.keys(ASSETS),
+  without: "the plugin keeps Ovis running with its Bun launcher",
+};
+export const PARTS = [PTY_HOST, ACP_KEEPER, OVIS_LAUNCHER] as const;
 const manifestOf = (part: Part): string => `${part.name}.json`;
+const exe = (asset: string): string => (asset === "windows-x64" ? ".exe" : "");
+export const assetFile = (part: Part, asset: string): string => `${part.name}-${asset}${exe(asset)}`;
 
 export interface Manifest {
   version: string;
@@ -60,8 +70,8 @@ export interface Manifest {
 const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 const packageVersion = (): string => (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string }).version;
 
-function command(argv: string[], timeout = 600_000): string {
-  const result = Bun.spawnSync(argv, { cwd: root, timeout, stdout: "pipe", stderr: "pipe" });
+function command(argv: string[], env?: Record<string, string>): string {
+  const result = Bun.spawnSync(argv, { cwd: root, timeout: 600_000, stdout: "pipe", stderr: "pipe", env: env && { ...process.env, ...env } });
   if (result.exitCode !== 0) throw new Error(`${argv.join(" ")} failed: ${result.stderr.toString().trim() || `exit ${result.exitCode}`}`);
   return result.stdout.toString().trim();
 }
@@ -80,9 +90,16 @@ export function crateTree(cwd = root, crate = PTY_HOST.crate): { tree: string } 
   return { tree: tree.stdout.toString().trim() };
 }
 
+/** The crate's git tree in HEAD, whether or not it was edited since: null outside a checkout that has it. */
+function committedTree(cwd: string, crate: string): string | null {
+  const tree = Bun.spawnSync(["git", "rev-parse", `HEAD:${crate}`], { cwd, stdout: "pipe", stderr: "ignore", timeout: 10_000, killSignal: "SIGKILL" });
+  return tree.exitCode === 0 ? tree.stdout.toString().trim() : null;
+}
+
 export function runsHere(path: string, part: Part = PTY_HOST, timeout = 5000): boolean {
   try {
-    const result = Bun.spawnSync([path], { env: { PATH: "/usr/bin:/bin" }, stdin: "ignore", stdout: "ignore", stderr: "pipe", timeout, killSignal: "SIGKILL" });
+    const env: Record<string, string> = process.platform === "win32" ? { SystemRoot: process.env["SystemRoot"] ?? "C:\\Windows" } : { PATH: "/usr/bin:/bin" };
+    const result = Bun.spawnSync([path], { env, stdin: "ignore", stdout: "ignore", stderr: "pipe", timeout, killSignal: "SIGKILL" });
     return result.exitCode === 2 && result.stderr.toString().startsWith(part.usage);
   } catch {
     return false;
@@ -96,27 +113,33 @@ export function architectures(path: string): string[] {
   const cpu = (value: number) => `macho-${({ 0x01000007: "x86_64", 0x0100000c: "aarch64" } as Record<number, string>)[value] ?? "unknown"}`;
   if (bytes.readUInt32BE(0) === 0xcafebabe) return Array.from({ length: Math.min(bytes.readUInt32BE(4), Math.floor((bytes.length - 8) / 20)) }, (_, i) => cpu(bytes.readUInt32BE(8 + i * 20)));
   if (bytes.readUInt32LE(0) === 0xfeedfacf) return [cpu(bytes.readUInt32LE(4))];
+  if (bytes.readUInt16LE(0) === 0x5a4d) {
+    const header = bytes.readUInt32LE(0x3c);
+    if (header + 6 <= bytes.length && bytes.readUInt32LE(header) === 0x00004550) return [`pe-${({ 0x8664: "x86_64", 0xaa64: "aarch64" } as Record<number, string>)[bytes.readUInt16LE(header + 4)] ?? "unknown"}`];
+  }
   return ["unknown"];
 }
 
 export const expectedArchitectures = (targets: string[]): string[] =>
-  targets.map((target) => `${target.includes("-apple-") ? "macho" : "elf"}-${target.split("-")[0]}`).sort();
+  targets.map((target) => `${target.includes("-apple-") ? "macho" : target.includes("-windows-") ? "pe" : "elf"}-${target.split("-")[0]}`).sort();
 
 function build(asset: string, out: string): void {
   const targets = ASSETS[asset];
   if (!targets) throw new Error(`Unknown asset ${asset}; one of ${Object.keys(ASSETS).join(", ")}`);
   mkdirSync(out, { recursive: true });
   for (const target of targets) command(["rustup", "target", "add", target]);
-  for (const part of PARTS) buildPart(part, { asset, targets, out });
+  for (const part of PARTS) if (part.assets.includes(asset)) buildPart(part, { asset, targets, out });
 }
 
 function buildPart(part: Part, { asset, targets, out }: { asset: string; targets: string[]; out: string }): void {
   const built = targets.map((target) => {
-    command(["cargo", "build", "--release", "--locked", "--target", target, "--manifest-path", join(part.crate, "Cargo.toml")]);
+    // the C runtime linked in: a Windows PC without the Visual C++ redistributable still runs it
+    const env = target.endsWith("-windows-msvc") ? { [`CARGO_TARGET_${target.toUpperCase().replaceAll("-", "_")}_RUSTFLAGS`]: "-C target-feature=+crt-static" } : undefined;
+    command(["cargo", "build", "--release", "--locked", "--target", target, "--manifest-path", join(part.crate, "Cargo.toml")], env);
     const targetDir = process.env["CARGO_TARGET_DIR"] ? resolve(process.env["CARGO_TARGET_DIR"]) : join(root, part.crate, "target");
-    return join(targetDir, target, "release", part.name);
+    return join(targetDir, target, "release", `${part.name}${exe(asset)}`);
   });
-  const file = join(out, `${part.name}-${asset}`);
+  const file = join(out, assetFile(part, asset));
   if (built.length > 1) {
     command(["lipo", "-create", "-output", file, ...built]);
     // each slice keeps the linker's ad-hoc signature; one over the whole file is what Apple silicon checks
@@ -140,8 +163,8 @@ function manifest(dir: string): void {
     const sources = crateTree(root, part.crate);
     if ("error" in sources) throw new Error(sources.error);
     const assets: Manifest["assets"] = {};
-    for (const asset of Object.keys(ASSETS)) {
-      const file = `${part.name}-${asset}`;
+    for (const asset of part.assets) {
+      const file = assetFile(part, asset);
       const digest = sha256(readFileSync(join(dir, file)));
       files.push(file);
       sums.push(`${digest}  ${file}`);
@@ -194,7 +217,7 @@ function verifiedFor(target: string, crate: string): boolean {
  */
 export async function install(options: { releases?: string; target?: string; platform?: string; part?: Part } = {}): Promise<{ ok: boolean; message: string }> {
   const part = options.part ?? PTY_HOST;
-  const target = options.target ?? join(root, "bin", part.name);
+  const target = options.target ?? join(root, "bin", `${part.name}${process.platform === "win32" ? ".exe" : ""}`);
   let sources: ReturnType<typeof crateTree> = { error: "the crate sources could not be read" };
   let result: { ok: boolean; message: string; elsewhere?: boolean };
   try {
@@ -206,17 +229,20 @@ export async function install(options: { releases?: string; target?: string; pla
       const local = { ...options, part };
       result = await attempt(sources.tree, target, local, { base: `${releases}/v${version}`, name: `release v${version}`, version });
       if (!result.ok && result.elsewhere) {
-        const host = part === PTY_HOST ? sources : crateTree(root, PTY_HOST.crate);
-        const keeper = part === ACP_KEEPER ? sources : crateTree(root, ACP_KEEPER.crate);
-        if ("tree" in host) {
-          const legacy = `${TREE_RELEASE}${host.tree}`;
-          const tags = "tree" in keeper ? [`${legacy}-${keeper.tree}`, legacy] : [legacy];
-          for (const tag of tags) {
-            const built = await attempt(sources.tree, target, local,
-              { base: `${releases}/${tag}`, name: `prerelease ${tag.slice(0, TREE_RELEASE.length + 12)}` });
-            result = built.ok || !built.elsewhere ? built : { ok: false, message: `${result.message}, and ${built.message}` };
-            if (!built.elsewhere) break;
-          }
+        // a beta's prerelease names every part's tree; older ones named only the parts there were then
+        const trees: string[] = [];
+        for (const each of PARTS) {
+          // the part installed must be these very sources; the others count as committed, which is what the tag names
+          const tree = each === part ? sources.tree : committedTree(root, each.crate);
+          if (tree === null) break;
+          trees.push(tree);
+        }
+        const tags = trees.map((_, i) => `${TREE_RELEASE}${trees.slice(0, trees.length - i).join("-")}`);
+        for (const tag of tags) {
+          const built = await attempt(sources.tree, target, local,
+            { base: `${releases}/${tag}`, name: `prerelease ${tag.slice(0, TREE_RELEASE.length + 12)}` });
+          result = built.ok || !built.elsewhere ? built : { ok: false, message: `${result.message}, and ${built.message}` };
+          if (!built.elsewhere) break;
         }
       }
     }
@@ -245,7 +271,7 @@ async function attempt(crate: string, target: string, options: { platform?: stri
   const { part } = options;
   const platform = options.platform ?? `${process.platform}-${process.arch}`;
   const asset = PLATFORM_ASSET[platform];
-  if (!asset) return { ok: false, message: `no ${part.label} for ${platform}` };
+  if (!asset || !part.assets.includes(asset)) return { ok: false, message: `no ${part.label} for ${platform}` };
   const version = packageVersion();
   const { base, name } = source;
   const signal = AbortSignal.timeout(INSTALL_DEADLINE_MS);
@@ -260,7 +286,7 @@ async function attempt(crate: string, target: string, options: { platform?: stri
   }
   if (found["crate"] !== crate) return { ok: false, message: `${name}'s ${part.label} was built from other ${part.crate} sources than this checkout's`, elsewhere: true };
   const entry = found["assets"][platform];
-  if (!isObject(entry) || typeof entry["sha256"] !== "string" || !/^[0-9a-f]{64}$/.test(entry["sha256"]) || entry["file"] !== `${part.name}-${asset}`) {
+  if (!isObject(entry) || typeof entry["sha256"] !== "string" || !/^[0-9a-f]{64}$/.test(entry["sha256"]) || entry["file"] !== assetFile(part, asset)) {
     return { ok: false, message: `${name}'s manifest names no ${part.label} for ${platform}` };
   }
   const expected = entry["sha256"];
@@ -299,7 +325,7 @@ if (import.meta.main) {
     PARTS.forEach((part, i) => console.log(`Ovis: ${results[i]!.message}${results[i]!.ok ? "" : `; ${part.without}`}`));
     if (results.some((result) => !result.ok) && rest[0] === "--strict") process.exit(1);
   } else {
-    console.error("Usage: bun scripts/pty-sidecar.ts build <linux-x64|linux-arm64|darwin-universal> <dir> | manifest <dir> | install [--strict]");
+    console.error("Usage: bun scripts/pty-sidecar.ts build <linux-x64|linux-arm64|darwin-universal|windows-x64> <dir> | manifest <dir> | install [--strict]");
     process.exit(2);
   }
 }

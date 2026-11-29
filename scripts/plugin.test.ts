@@ -241,6 +241,39 @@ describe("the herdr socket", () => {
   });
 });
 
+describe.skipIf(process.platform === "win32")("the Rust launcher", () => {
+  // a stand-in for crates/ovis-launcher: answers the identity probe as it does, and otherwise records how it was
+  // started, then stops before any server answers
+  const fakeLauncher = () => {
+    const launcher = join(scratch, "ovis-launcher");
+    writeFileSync(launcher, `#!/bin/sh\n[ $# -eq 0 ] && { echo "Usage: ovis-launcher PLAN" >&2; exit 2; }\nprintf '%s\\n' "$@" > ${JSON.stringify(join(scratch, "launcher-argv"))}\nexit 1\n`);
+    chmodSync(launcher, 0o755);
+    return launcher;
+  };
+  const checkout = () => {
+    const root = join(scratch, "root");
+    mkdirSync(join(root, "server"), { recursive: true });
+    writeFileSync(join(root, "server", "managed.ts"), `require("node:fs").writeFileSync(${JSON.stringify(join(scratch, "managed-ran"))}, ""); process.exit(1);\n`);
+    return root;
+  };
+
+  it("runs the launcher on the checkout's launch plan first, and the TypeScript launcher when it stops before Ovis answers", async () => {
+    const root = checkout();
+    const started = await run("start", { HERDR_PLUGIN_ROOT: root, OVIS_LAUNCHER_BIN: fakeLauncher(), PORT: String(quietPort()) });
+    expect(readFileSync(join(scratch, "launcher-argv"), "utf8").trim().split("\n")).toEqual([process.execPath, join(root, "server", "launch-plan.ts")]);
+    expect(existsSync(join(scratch, "managed-ran"))).toBe(true);
+    expect(started.out).toContain("stopped before Ovis answered; starting the TypeScript launcher instead");
+    expect(readFileSync(join(scratch, "state", "server.log"), "utf8")).toContain("start: the Rust launcher");
+  });
+
+  it("runs only the TypeScript launcher with OVIS_NATIVE_LAUNCHER=0", async () => {
+    const root = checkout();
+    await run("start", { HERDR_PLUGIN_ROOT: root, OVIS_LAUNCHER_BIN: fakeLauncher(), OVIS_NATIVE_LAUNCHER: "0", PORT: String(quietPort()) });
+    expect(existsSync(join(scratch, "launcher-argv"))).toBe(false);
+    expect(existsSync(join(scratch, "managed-ran"))).toBe(true);
+  });
+});
+
 describe("server.log", () => {
   const failedStart = async (body: string) => {
     const root = join(scratch, "root");

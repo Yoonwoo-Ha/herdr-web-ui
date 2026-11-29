@@ -27,7 +27,8 @@ import { writeStateDocument } from "../server/state-document.ts";
 import { defaultStateDir } from "../server/update-state.ts";
 import { fleetPreview } from "../server/preview.ts";
 import { stateDirRefusal } from "../server/machine-profile.ts";
-import { COMPILED, entryCommand, ROOT as SERVER_ROOT } from "../server/entries.ts";
+import { COMPILED, ENTRIES, entryCommand, ROOT as SERVER_ROOT } from "../server/entries.ts";
+import { launcherPaths, ovisLauncherBin } from "../server/launcher-bin.ts";
 import { version as builtVersion } from "../package.json";
 import { spawn } from "node:child_process";
 import { appendFileSync, chmodSync, closeSync, constants, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -651,8 +652,24 @@ async function startInTurn(): Promise<number> {
   keepPreviousLog();
   const log = openSync(LOG_FILE, "a+");
   const logged = fstatSync(log).size;
-  const [runtime, managed] = entryCommand("managed", ROOT);
-  const child = spawn(runtime, [managed], {
+  const managed = entryCommand("managed", ROOT);
+  // a compiled server keeps its launcher beside itself, a checkout in its own bin/ (scripts/pty-sidecar.ts install)
+  const launcher = ovisLauncherBin(env, launcherPaths(COMPILED ? SERVER_ROOT : ROOT));
+  // the Rust launcher (crates/ovis-launcher) first: one that stops before Ovis answers hands over to the TypeScript one
+  const forms = launcher === null ? [managed] : [[launcher, ...entryCommand("launch-plan", ROOT)], managed];
+  for (const [index, [program, ...args]] of forms.entries()) {
+    const outcome = await startForm(program!, args, log, logged, index < forms.length - 1);
+    if (outcome !== "fall back") return outcome;
+    const message = `the Rust launcher ${launcher} stopped before Ovis answered; starting the TypeScript launcher instead`;
+    process.stdout.write(`${message}\n`);
+    appendFileSync(log, `start: ${message}\n`);
+  }
+  return 1;
+}
+
+/** One form of the server's launcher, started, recorded and waited for: "fall back" when it stopped before it answered and another form follows. */
+async function startForm(program: string, args: string[], log: number, logged: number, fallback: boolean): Promise<number | "fall back"> {
+  const child = spawn(program, args, {
     cwd: ROOT,
     detached: true,
     windowsHide: true,
@@ -668,7 +685,10 @@ async function startInTurn(): Promise<number> {
     },
   });
   child.unref();
+  // a program that cannot be started reports it here as well as by having no pid: the pid is what is read
+  child.once("error", () => {});
   if (child.pid === undefined) {
+    if (fallback) return "fall back";
     process.stderr.write("could not spawn the server\n");
     return 1;
   }
@@ -684,7 +704,8 @@ async function startInTurn(): Promise<number> {
   }
 
   const deadline = Date.now() + READY_TIMEOUT_MS;
-  while (Date.now() < deadline && child.exitCode === null) {
+  const ended = () => child.exitCode !== null || child.signalCode !== null;
+  while (Date.now() < deadline && !ended()) {
     if (await health()) {
       process.stdout.write(`Ovis listening at ${origin}\n`);
       if ((env["OVIS_TOKEN"] ?? "") === "") {
@@ -694,9 +715,13 @@ async function startInTurn(): Promise<number> {
     }
     await Bun.sleep(250);
   }
-  const why = child.exitCode === null
+  if (fallback && ended()) {
+    forgetServer(child.pid);
+    return "fall back";
+  }
+  const why = !ended()
     ? `server did not answer ${origin}/api/health within ${READY_TIMEOUT_MS / 1000}s`
-    : `the server stopped (exit ${child.exitCode}) before it answered ${origin}/api/health`;
+    : `the server stopped (exit ${child.exitCode ?? child.signalCode}) before it answered ${origin}/api/health`;
   return failStart(why, `; ${LOG_FILE} ends with:\n${logSince(log, logged)}`, log);
 }
 
@@ -779,16 +804,23 @@ const stopDependencies: StopDependencies = {
  * Whether a process (its executable and argv) is this plugin's server in either of the forms it runs in: the form this
  * process would start, Bun running the plugin checkout's server/managed.ts (from source, as before the compiled server),
  * or the checkout's installed ovis-server(.exe) running its managed entry (scripts/plugin-launch.ts). So a stop run by
- * one form finds the server the other started, as after herdr plugin update moved the plugin to the binary.
+ * one form finds the server the other started, as after herdr plugin update moved the plugin to the binary. The Rust
+ * launcher (crates/ovis-launcher) counts in each of those forms too: it runs the launch-plan entry, as the form named
+ * by what follows its own path.
  */
 export function startedByThisPlugin(path: string, argv: string[], env: Record<string, string | undefined> = process.env): boolean {
+  if (/^ovis-launcher(\.exe)?$/i.test(basename(path))) return argv.length >= 3 && startsEntry(argv[1]!, argv.slice(1), "launch-plan", env);
+  return startsEntry(path, argv, "managed", env);
+}
+
+function startsEntry(path: string, argv: string[], name: "managed" | "launch-plan", env: Record<string, string | undefined>): boolean {
   const same = (left: string | undefined, right: string) => left?.toLowerCase() === right.toLowerCase();
-  if (same(path, process.execPath) && same(argv[1], entryCommand("managed", ROOT)[1])) return true;
+  if (same(path, process.execPath) && same(argv[1], entryCommand(name, ROOT)[1])) return true;
   const checkout = env["OVIS_PLUGIN_CHECKOUT"] ?? env["HERDR_PLUGIN_ROOT"];
   if (!checkout) return false;
-  if (same(argv[1], join(checkout, "server", "managed.ts")) && /^bun(\.exe)?$/i.test(basename(path))) return true;
+  if (same(argv[1], join(checkout, ...ENTRIES[name].split("/"))) && /^bun(\.exe)?$/i.test(basename(path))) return true;
   const installed = `${join(checkout, ".ovis", "server").toLowerCase()}${sep}`;
-  return argv[1] === "managed" && path.toLowerCase().startsWith(installed) && /^ovis-server(\.exe)?$/i.test(basename(path));
+  return argv[1] === name && path.toLowerCase().startsWith(installed) && /^ovis-server(\.exe)?$/i.test(basename(path));
 }
 
 /**

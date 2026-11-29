@@ -148,6 +148,13 @@ Publish regenerates this document from the binaries it will attach and compares 
 the release. Older installers never read the companion. New ones skip only the keeper if the companion,
 signature or binary is missing, damaged or for another server; a bad main manifest still fails the install.
 
+The Ovis launcher (`crates/ovis-launcher`, the process `plugin start` leaves running) is signed the same way in its
+own companion, `ovis-launcher-server.json` + `.sig`, which also names `windows-x64` (`ovis-launcher-windows-x64.exe`,
+built by the `build-windows` job of `pty-sidecar.yml`; the PTY host and keeper have no Windows build). `install.sh`,
+`install.ps1` and `scripts/server-install.ts` put a verified copy at `<server root>/bin/ovis-launcher(.exe)` with its
+`.json` record, and skip only the launcher when anything about it fails; `publish` regenerates and `cmp`s this
+companion too (`bun scripts/build-server.ts launcher-manifest`).
+
 `bun scripts/build-server.ts verify <dir> --expect-version <X.Y.Z>` checks a downloaded set against the committed key
 (`--public-key <base64>` names another, for a test's own release), and stops at the first part that fails, with one
 line naming it (exit 1):

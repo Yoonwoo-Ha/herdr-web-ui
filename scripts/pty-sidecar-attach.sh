@@ -1,5 +1,5 @@
 #!/bin/bash
-# Attaches a built Rust PTY host set, with the ACP keeper built beside it (scripts/pty-sidecar.ts build + manifest), to a published release:
+# Attaches a built Rust PTY host set, with the ACP keeper and the Ovis launcher built beside it (scripts/pty-sidecar.ts build + manifest), to a published release:
 # .github/workflows/pty-sidecar-attach.yml runs it, and scripts/pty-sidecar.test.ts runs it with a fake gh.
 #   pty-sidecar-attach.sh <vX.Y.Z> <dir holding the set>   (GH_TOKEN and GH_REPO as gh reads them)
 # Nothing is uploaded unless the release's asset list was read: a lookup that fails (an HTTP 502, a
@@ -31,17 +31,31 @@ mkdir "$scratch/set" "$scratch/docs"
 setdir="$scratch/set"
 hosts=(ovis-pty-sidecar-{linux-x64,linux-arm64,darwin-universal})
 keepers=(ovis-acp-keeper-{linux-x64,linux-arm64,darwin-universal})
+launchers=(ovis-launcher-{linux-x64,linux-arm64,darwin-universal} ovis-launcher-windows-x64.exe)
 for file in "${hosts[@]}" ovis-pty-sidecar.json; do cp "$dir/$file" "$setdir/$file"; done
 if grep -qx ovis-acp-keeper-server.json <<<"$assets"; then
+  # the launcher goes only where its own signed companion is: an older release has none and gets no launcher
+  extras=()
+  if grep -qx ovis-launcher-server.json <<<"$assets"; then extras=("${launchers[@]}")
+  elif grep -q '^ovis-launcher' <<<"$assets"; then echo "Cannot repair an existing launcher without its signed companion" >&2; exit 1
+  fi
   for file in ovis-server.json ovis-server.json.sig ovis-acp-keeper-server.json ovis-acp-keeper-server.json.sig; do
     gh release download "$tag" --pattern "$file" --output "$scratch/docs/$file"
   done
-  for file in "${keepers[@]}" ovis-acp-keeper.json SHA256SUMS; do cp "$dir/$file" "$setdir/$file"; done
+  if [ "${#extras[@]}" -gt 0 ]; then
+    for file in ovis-launcher-server.json ovis-launcher-server.json.sig; do gh release download "$tag" --pattern "$file" --output "$scratch/docs/$file"; done
+  fi
+  for file in "${keepers[@]}" ovis-acp-keeper.json "${extras[@]}"; do cp "$dir/$file" "$setdir/$file"; done
+  [ "${#extras[@]}" -eq 0 ] || cp "$dir/ovis-launcher.json" "$setdir/ovis-launcher.json"
   bun "$(dirname "$0")/verify-repair.ts" "$setdir" "$scratch/docs" "$version"
-  gh release upload "$tag" "${hosts[@]/#/$setdir/}" "${keepers[@]/#/$setdir/}" "$setdir/SHA256SUMS" --clobber
+  # the sums of exactly what is attached
+  (cd "$setdir" && bun -e 'for (const f of process.argv.slice(1)) console.log(new Bun.CryptoHasher("sha256").update(await Bun.file(f).bytes()).digest("hex") + "  " + f)' "${hosts[@]}" "${keepers[@]}" "${extras[@]}" >SHA256SUMS)
+  gh release upload "$tag" "${hosts[@]/#/$setdir/}" "${keepers[@]/#/$setdir/}" "${extras[@]/#/$setdir/}" "$setdir/SHA256SUMS" --clobber
   gh release upload "$tag" "$setdir/ovis-acp-keeper.json" --clobber
+  [ "${#extras[@]}" -eq 0 ] || gh release upload "$tag" "$setdir/ovis-launcher.json" --clobber
 else
   if grep -q '^ovis-acp-keeper' <<<"$assets"; then echo "Cannot repair an existing keeper without its signed companion" >&2; exit 1; fi
+  if grep -q '^ovis-launcher' <<<"$assets"; then echo "Cannot repair an existing launcher without its signed companion" >&2; exit 1; fi
   # Legacy host-only releases have no signed keeper identity. Never attach a keeper to them.
   (cd "$setdir" && bun -e 'for (const f of process.argv.slice(1)) console.log(new Bun.CryptoHasher("sha256").update(await Bun.file(f).bytes()).digest("hex") + "  " + f)' "${hosts[@]}" >SHA256SUMS)
   gh release upload "$tag" "${hosts[@]/#/$setdir/}" "$setdir/SHA256SUMS" --clobber
