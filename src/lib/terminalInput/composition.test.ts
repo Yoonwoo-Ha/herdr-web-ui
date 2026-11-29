@@ -315,3 +315,154 @@ it("disposal discards a commit deferred by compositionend", () => {
   jest.runAllTimers();
   expect(e.sent).toEqual([]);
 });
+
+describe("iOS third-party keyboard IPC-delayed keyCode 229 input", () => {
+  it("delivers insertText that arrives in a later IPC turn after keydown(229) and setTimeout(0)", () => {
+    const { textarea, sent, edit } = appleEditor("iPhone", "AppleWebKit/605.1.15 Safari/605.1.15");
+    dispatch(textarea, "keydown", { key: "你好", keyCode: 229 });
+    // The 0ms fallback fires before the keyboard extension delivers beforeinput/input across IPC.
+    jest.runAllTimers();
+    expect(sent).toEqual([]);
+    edit("insertText", "你好", "你好");
+    dispatch(textarea, "keyup", { key: "你好", keyCode: 229 });
+    jest.runAllTimers();
+    expect(sent).toEqual(["你好"]);
+
+    // Subsequent ASCII / TUI trigger characters arriving the same way send once each without clearing textarea.
+    dispatch(textarea, "keydown", { key: "/", keyCode: 229 });
+    jest.runAllTimers();
+    edit("insertText", "/", "你好/");
+    dispatch(textarea, "keyup", { key: "/", keyCode: 229 });
+    expect(sent).toEqual(["你好", "/"]);
+    expect(textarea.value).toBe("你好/");
+  });
+
+  it("delivers delayed suffix replacement edits with code-point DEL diffs instead of hijacking them as dictation", () => {
+    const { textarea, sent, edit } = appleEditor("iPhone", "AppleWebKit/605.1.15 Safari/605.1.15");
+    dispatch(textarea, "keydown", { key: "hi ", keyCode: 229 });
+    jest.runAllTimers();
+    edit("insertText", "hi ", "hi ");
+    dispatch(textarea, "keyup", { key: "hi ", keyCode: 229 });
+
+    // Suffix replacement (collapsed caret at end, matching dictation's caret check, but armed by keydown 229)
+    dispatch(textarea, "keydown", { key: ". ", keyCode: 229 });
+    jest.runAllTimers();
+    edit("insertReplacementText", ". ", "hi. ");
+    dispatch(textarea, "keyup", { key: ". ", keyCode: 229 });
+    expect(sent).toEqual(["hi ", "\x7f. "]);
+  });
+
+  it("forwards every edit of one keydown(229): a delete then an insertion", () => {
+    const { textarea, sent, edit } = appleEditor("iPhone", "AppleWebKit/605.1.15 Safari/605.1.15");
+    dispatch(textarea, "keydown", { key: "hi ", keyCode: 229 });
+    jest.runAllTimers();
+    edit("insertText", "hi ", "hi ");
+    dispatch(textarea, "keyup", { key: "hi ", keyCode: 229 });
+
+    // A double-space period: the keyboard deletes the space, then inserts ". ".
+    dispatch(textarea, "keydown", { key: " ", keyCode: 229 });
+    jest.runAllTimers();
+    edit("deleteContentBackward", null, "hi");
+    edit("insertText", ". ", "hi. ");
+    dispatch(textarea, "keyup", { key: " ", keyCode: 229 });
+    jest.runAllTimers();
+    expect(sent).toEqual(["hi ", "\x7f", ". "]);
+  });
+
+  it("delivers overlapping rapid keydown(229) bursts without dropping or duplicating trailing chunks", () => {
+    const { textarea, sent, edit } = appleEditor("iPhone", "AppleWebKit/605.1.15 Safari/605.1.15");
+    dispatch(textarea, "keydown", { key: "今天", keyCode: 229 });
+    dispatch(textarea, "keydown", { key: "天气", keyCode: 229 });
+    jest.runAllTimers();
+    edit("insertText", "今天", "今天");
+    dispatch(textarea, "keyup", { key: "今天", keyCode: 229 });
+    edit("insertText", "天气", "今天天气");
+    dispatch(textarea, "keyup", { key: "天气", keyCode: 229 });
+    jest.runAllTimers();
+    expect(sent).toEqual(["今天", "天气"]);
+  });
+
+  it("sends CR and clears textarea on delayed insertLineBreak after keydown(229)", () => {
+    const { textarea, sent, edit } = appleEditor("iPhone", "AppleWebKit/605.1.15 Safari/605.1.15");
+    dispatch(textarea, "keydown", { key: "ls", keyCode: 229 });
+    jest.runAllTimers();
+    edit("insertText", "ls", "ls");
+    dispatch(textarea, "keyup", { key: "ls", keyCode: 229 });
+
+    dispatch(textarea, "keydown", { key: "Enter", keyCode: 229 });
+    jest.runAllTimers();
+    edit("insertLineBreak", null, "ls\n");
+    dispatch(textarea, "keyup", { key: "Enter", keyCode: 229 });
+    expect(sent).toEqual(["ls", "\r"]);
+    expect(textarea.value).toBe("");
+  });
+
+  it("clears an unused keydown(229) on keyup so later Apple dictation still buffers normally", () => {
+    const { term, textarea, sent, edit } = appleEditor("iPhone", "AppleWebKit/605.1.15 Safari/605.1.15");
+    dispatch(textarea, "keydown", { key: "Process", keyCode: 229 });
+    jest.runAllTimers();
+    dispatch(textarea, "keyup", { key: "Process", keyCode: 229 });
+
+    // Apple native dictation has no keydown of its own; it must still buffer until commit.
+    edit("insertReplacementText", "thi", "thi");
+    edit("insertReplacementText", "this is", "this is");
+    expect(sent).toEqual([]);
+    term.paste("!");
+    expect(sent).toEqual(["this is", "!"]);
+  });
+
+  for (const delayed of [true, false]) {
+    it(`sends a whole-string keypress after keydown(229) once (delayed: ${delayed})`, () => {
+      const { textarea, sent, edit } = appleEditor("iPhone", "AppleWebKit/605.1.15 Safari/605.1.15");
+      dispatch(textarea, "keydown", { key: "你好", keyCode: 229 });
+      if (delayed) jest.runAllTimers();
+      dispatch(textarea, "keypress", { key: "你好", charCode: 20320 });
+      edit("insertText", "你好", "你好");
+      dispatch(textarea, "keyup", { key: "你好", keyCode: 229 });
+      jest.runAllTimers();
+      expect(sent).toEqual(["你好"]);
+    });
+  }
+
+  for (const delayed of [true, false]) {
+    it(`sends a one-character keypress after keydown(229) once (delayed: ${delayed})`, () => {
+      const { textarea, sent, edit } = appleEditor("iPhone", "AppleWebKit/605.1.15 Safari/605.1.15");
+      dispatch(textarea, "keydown", { key: "/", keyCode: 229 });
+      if (delayed) jest.runAllTimers();
+      dispatch(textarea, "keypress", { key: "/", charCode: 47 });
+      edit("insertText", "/", "/");
+      dispatch(textarea, "keyup", { key: "/", keyCode: 229 });
+      jest.runAllTimers();
+      expect(sent).toEqual(["/"]);
+    });
+  }
+
+  for (const keyups of [0, 1]) {
+    it(`buffers Apple dictation after keydown(229)s whose keyups were lost (keyups: ${keyups} of 3)`, () => {
+      const { term, textarea, sent, edit } = appleEditor("iPhone", "AppleWebKit/605.1.15 Safari/605.1.15");
+      for (let i = 0; i < 3; i++) dispatch(textarea, "keydown", { key: "x", keyCode: 229 });
+      jest.runAllTimers();
+      edit("insertText", "x", "x");
+      for (let i = 0; i < keyups; i++) dispatch(textarea, "keyup", { key: "x", keyCode: 229 });
+      jest.runAllTimers();
+      expect(sent).toEqual(["x"]);
+
+      // The user starts dictating a few seconds later.
+      jest.advanceTimersByTime(3000);
+      edit("insertReplacementText", "thi", "xthi");
+      edit("insertReplacementText", "this", "xthis");
+      expect(sent).toEqual(["x"]);
+      term.paste("!");
+      expect(sent).toEqual(["x", "this", "!"]);
+    });
+  }
+
+  it("does not double-send when input arrives synchronously before setTimeout(0)", () => {
+    const { textarea, sent, edit } = appleEditor("iPhone", "AppleWebKit/605.1.15 Safari/605.1.15");
+    dispatch(textarea, "keydown", { key: "ok", keyCode: 229 });
+    edit("insertText", "ok", "ok");
+    dispatch(textarea, "keyup", { key: "ok", keyCode: 229 });
+    jest.runAllTimers();
+    expect(sent).toEqual(["ok"]);
+  });
+});

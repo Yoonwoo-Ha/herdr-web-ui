@@ -11,6 +11,13 @@ import type { InputPlatform } from "./platform.ts";
 /** Hangul jamo and syllables: a key or an edit that a Korean input method composes. */
 const HANGUL_KEY = /^[ᄀ-ᇿ㄰-㆏가-힯]$/;
 const HANGUL_TEXT = /^[ᄀ-ᇿ㄰-㆏가-힯]+$/;
+/** Shift, Ctrl, Alt, CapsLock and the Meta keys: holding one is no key of its own. */
+const MODIFIER_KEYS = [16, 17, 18, 20, 91, 93];
+/**
+ * How long an open 229 key keeps its diff armed for an edit delivered in a later IPC turn. A lost
+ * keyup must not keep it armed: dictation's hypotheses would then reach the PTY one by one.
+ */
+const DELAYED_229_MS = 1000;
 
 interface IPosition {
   start: number;
@@ -55,7 +62,14 @@ export class CompositionHelper {
   private _dataAlreadySent: string;
 
   /** The 229 fallback's deferred textarea diff, until it runs or a following key flushes it. */
-  private _pendingTextareaChange: (() => void) | undefined;
+  private _pendingTextareaChange: ((keepIfUnchanged?: boolean, lineBreak?: boolean) => boolean) | undefined;
+  /**
+   * iOS WebKit third-party keyboards deliver keydown(229) in an earlier IPC turn than its
+   * beforeinput/input/keyup, so setTimeout(0) often fires while the textarea is still unchanged.
+   * Track open 229 keys so delayed edits still diff and forward once.
+   */
+  private _open229Keys = 0;
+  private _last229KeyAt = 0;
 
   constructor(
     private readonly _textarea: HTMLTextAreaElement,
@@ -79,6 +93,7 @@ export class CompositionHelper {
     this._commitInsert = undefined;
     this._pendingSends.length = 0;
     this._pendingTextareaChange = undefined;
+    this._open229Keys = 0;
     this._isComposing = false;
     this._sentUpTo = 0;
     this._dataAlreadySent = '';
@@ -129,6 +144,7 @@ export class CompositionHelper {
 
   /** Safari #432: beforeinput supplies the pre-edit range; keydown 229 arrives AFTER input. */
   public beforeinput(ev: InputEvent, keyDownSeen = false): void {
+    this._expireOpen229Keys();
     if (!this._replacementComposition) this._editAwaitingKey = false;
     if (!this.platform.isAppleWebKit || ev.isComposing || this.host.screenReaderMode?.()
       || (this._isComposing && !this._replacementComposition)) return;
@@ -148,6 +164,7 @@ export class CompositionHelper {
     // A replacement of text before the caret (already sent) keeps its existing handling, and a
     // terminal that takes no input (view only) holds no phrase to send once input returns.
     const dictation = ev.inputType === 'insertReplacementText' && !!ev.data
+      && !this._pendingTextareaChange
       && this._textarea.selectionStart === this._textarea.value.length
       && !this.stdinDisabled();
     if ((ev.inputType === 'insertText' && ev.data && HANGUL_TEXT.test(ev.data)) || dictation) {
@@ -183,8 +200,19 @@ export class CompositionHelper {
   }
 
   /** Keep Safari's provisional DOM edits out of Terminal._inputEvent and its 229 fallback. */
-  public input(_ev: InputEvent, keyDownSeen = false): boolean {
-    if (!this._replacementComposition) return false;
+  public input(ev: InputEvent, keyDownSeen = false): boolean {
+    if (!this._replacementComposition) {
+      if (this.platform.isAppleWebKit && this._pendingTextareaChange && !ev.isComposing) {
+        const lineBreak = ev.inputType === 'insertLineBreak';
+        if (this._pendingTextareaChange(this._open229Keys > 0, lineBreak)) {
+          if (lineBreak) this._textarea.value = '';
+          // The same key may edit again before its keyup (a deleted space, then ". "): diff that too.
+          if (this._open229Keys > 0) this._handleAnyTextareaChanges();
+          return true;
+        }
+      }
+      return false;
+    }
     const start = this._compositionPosition.start;
     const before = this._compositionView.textContent;
     this._compositionPosition.end = Math.max(start, this._textarea.selectionEnd ?? this._textarea.value.length);
@@ -205,10 +233,21 @@ export class CompositionHelper {
     return true;
   }
 
+  /**
+   * Its keypress sent this insertion itself (a character, or a whole string as in #1488): the 229
+   * diff waiting for it must not send it again. Called once the insertion is in the textarea.
+   */
+  public skipTextareaChange(): void {
+    if (!this._pendingTextareaChange) return;
+    this._pendingTextareaChange = undefined;
+    if (this._open229Keys > 0) this._handleAnyTextareaChanges();
+  }
+
   /** Commit the corrected DOM range before a following key, paste, syllable or blur. */
   public finishReplacement(): void {
     // A paste, blur or embedder key clears or extends the textarea: diff the 229 edit first.
-    this._pendingTextareaChange?.();
+    this._pendingTextareaChange?.(false);
+    this._open229Keys = 0;
     this._finishReplacementComposition();
   }
 
@@ -278,7 +317,8 @@ export class CompositionHelper {
    */
   public keydown(ev: KeyboardEvent): boolean {
     // Enter, Ctrl+C and Backspace clear the textarea: send the earlier 229 edit before that.
-    this._pendingTextareaChange?.();
+    this._pendingTextareaChange?.(false);
+    if (ev.keyCode !== 229) this._open229Keys = 0;
     const editBefore = this._editAwaitingKey;
     this._editAwaitingKey = false;
     this._commitInsert = undefined;
@@ -291,7 +331,7 @@ export class CompositionHelper {
     }
     if (this._replacementComposition) {
       // Switching layouts and holding modifiers do not commit a provisional syllable.
-      if ([229, 16, 17, 18, 20, 91, 93, 129].includes(ev.keyCode)) return false;
+      if ([229, ...MODIFIER_KEYS, 129].includes(ev.keyCode)) return false;
       // Backspace/Delete edit the pending syllable; input() tracks the DOM edit that follows.
       if (deleteKey) return false;
       this.finishReplacement();
@@ -314,11 +354,32 @@ export class CompositionHelper {
     if (ev.keyCode === 229) {
       // If the "composition character" is used but gets to this point it means a non-composition
       // character (eg. numbers and punctuation) was pressed when the IME was active.
+      if (this.platform.isAppleWebKit) {
+        this._expireOpen229Keys();
+        this._open229Keys++;
+        this._last229KeyAt = performance.now();
+      }
       this._handleAnyTextareaChanges();
       return false;
     }
 
     return true;
+  }
+
+  /** Release an open Apple WebKit 229 key once all pending keys have lifted. */
+  public keyup(ev: KeyboardEvent): void {
+    if (!this.platform.isAppleWebKit || this._open229Keys === 0) return;
+    if (MODIFIER_KEYS.includes(ev.keyCode)) return;
+    this._open229Keys = Math.max(0, this._open229Keys - 1);
+    if (this._open229Keys === 0) this._pendingTextareaChange?.(false);
+  }
+
+  /** Open 229 keys whose keyup never came stop holding the diff armed (see DELAYED_229_MS). */
+  private _expireOpen229Keys(): void {
+    if (this._open229Keys === 0 || performance.now() - this._last229KeyAt < DELAYED_229_MS) return;
+    this._open229Keys = 0;
+    // Called before an edit applies: an armed diff has nothing of its own left to send.
+    this._pendingTextareaChange = undefined;
   }
 
   /**
@@ -382,20 +443,29 @@ export class CompositionHelper {
   private _handleAnyTextareaChanges(): void {
     const oldValue = this._textarea.value;
     const caret = this._textarea.selectionEnd ?? oldValue.length;
-    const change = (): void => {
-      if (this._pendingTextareaChange !== change) return;
-      this._pendingTextareaChange = undefined;
+    const change = (keepIfUnchanged = false, lineBreak = false): boolean => {
+      if (this._pendingTextareaChange !== change) return false;
       // Ignore if a composition has started since the timeout
-      if (this._isComposing) return;
+      if (this._isComposing) {
+        this._pendingTextareaChange = undefined;
+        return false;
+      }
       const newValue = this._textarea.value;
+      if (newValue === oldValue) {
+        if (!keepIfUnchanged) this._pendingTextareaChange = undefined;
+        return false;
+      }
+      this._pendingTextareaChange = undefined;
       let input: string;
       if (caret < oldValue.length) {
         // An edit before the end of what was sent: the PTY cursor is not at the caret, so DEL
         // would erase other text. Forward only a plain insertion at the caret.
         const head = oldValue.substring(0, caret);
         const tail = oldValue.substring(caret);
-        input = newValue.length > oldValue.length && newValue.startsWith(head) && newValue.endsWith(tail)
+        let inserted = newValue.length > oldValue.length && newValue.startsWith(head) && newValue.endsWith(tail)
           ? newValue.substring(caret, newValue.length - tail.length) : '';
+        if (lineBreak && inserted.endsWith('\n')) inserted = inserted.slice(0, -1) + C0.CR;
+        input = inserted;
         this._dataAlreadySent = input;
       } else {
         // Gboard can replace a trailing space with ". ". The old value is then no
@@ -406,14 +476,16 @@ export class CompositionHelper {
         const after = Array.from(newValue);
         let prefix = 0;
         while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix]) prefix++;
-        const inserted = after.slice(prefix).join('');
+        let inserted = after.slice(prefix).join('');
+        if (lineBreak && inserted.endsWith('\n')) inserted = inserted.slice(0, -1) + C0.CR;
         this._dataAlreadySent = inserted;
         input = C0.DEL.repeat(before.length - prefix) + inserted;
       }
       if (input) this.send(input);
+      return true;
     };
     this._pendingTextareaChange = change;
-    setTimeout(change, 0);
+    setTimeout(() => change(this.platform.isAppleWebKit && this._open229Keys > 0), 0);
   }
 
   /**
