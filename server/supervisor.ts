@@ -39,6 +39,21 @@ export async function runSupervisor(root = ROOT) {
   const socketPath = resolve(herdrSocketPath());
   const stateDir = updateStateDir(root, port, appStateDir);
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+  // An update's supervisor that the TypeScript launcher of a checkout from before the Rust launcher started (this
+  // version's own managed.ts says OVIS_TS_LAUNCHER): that checkout's start and stop are its version's until herdr
+  // moves it, so this release's Rust launcher takes over here (scripts/plugin.ts launcherHandover) and this chain exits.
+  const ownLauncher = process.env["OVIS_TS_LAUNCHER"] === "1";
+  delete process.env["OVIS_TS_LAUNCHER"];
+  if (typeof process.send === "function" && process.env["OVIS_LAUNCHER"] === "1" && !ownLauncher && legacyStateDir === null && resolve(ROOT) !== root) {
+    const handover = Bun.spawn([...entryCommand("plugin"), "launcher-handover", String(process.ppid)], {
+      cwd: root, windowsHide: true, stdin: "ignore", stdout: "inherit", stderr: "inherit",
+    });
+    if (await handover.exited === 0) {
+      // the old managed.ts exits with this once it was told the supervisor is ready; told otherwise it starts another
+      await new Promise<void>((done) => process.send!({ type: "supervisor-ready" }, undefined, undefined, () => done()));
+      process.exit(0);
+    }
+  }
   // A crash or a forced Windows shutdown skips lock cleanup, and the old PID may belong to
   // someone else by now: the lock records the owner's birth, so only a provably gone owner is replaced.
   const lock = acquireOwnerDirectory(join(stateDir, "supervisor.lock"), {

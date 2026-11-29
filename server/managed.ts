@@ -41,7 +41,7 @@ export async function runManaged(root = ROOT) {
     let ready = false;
     child = Bun.spawn([process.execPath, file], {
       cwd: root, windowsHide: true, stdin: "ignore", stdout: "inherit", stderr: "inherit",
-      env: { ...process.env, OVIS_SOURCE_ROOT: root, OVIS_LAUNCHER: "1", ...(fallback ? { OVIS_SUPERVISOR_FALLBACK: "1" } : {}) },
+      env: { ...process.env, OVIS_SOURCE_ROOT: root, OVIS_LAUNCHER: "1", OVIS_TS_LAUNCHER: "1", ...(fallback ? { OVIS_SUPERVISOR_FALLBACK: "1" } : {}) },
       ipc(message) { if (message?.type === "supervisor-ready") ready = true; },
     });
     const code = await child.exited;

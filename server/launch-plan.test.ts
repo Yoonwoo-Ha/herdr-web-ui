@@ -30,6 +30,16 @@ describe("launchPlan", () => {
     expect(plan.source).toEqual({ directory: root, revision: "" });
   });
 
+  it("refuses, for a launcher that took over with a release, a plan naming the checkout instead, and falls back to that release only", async () => {
+    const root = join(scratch, "root");
+    mkdirSync(root);
+    const env = { OVIS_SOURCE_ROOT: root, OVIS_STATE_DIR: join(scratch, "state"), PORT: "7400" };
+    expect(await launchPlan({ ...env, OVIS_LAUNCHER_RELEASE: join(scratch, "release-x") }, "linux")).toContain("runs only the release it took over with");
+    const plan = await launchPlan({ ...env, OVIS_LAUNCHER_RELEASE: root }, "linux");
+    if (typeof plan === "string") throw new Error(plan);
+    expect(plan.source).toEqual(plan.release);
+  });
+
   it("names herdr's socket as the named pipe Windows reaches it at", async () => {
     const plan = await launchPlan({ OVIS_SOURCE_ROOT: scratch, OVIS_STATE_DIR: join(scratch, "state"), HERDR_SOCKET: "C:\\Users\\me\\AppData\\Roaming\\herdr\\herdr.sock" }, "win32");
     if (typeof plan === "string") throw new Error(plan);

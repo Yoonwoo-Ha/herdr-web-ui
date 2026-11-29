@@ -8,7 +8,7 @@
  * when that switch is not the saved one; the launcher asks it when the server failed to start on the choice.
  */
 import "./adopt-legacy-env.ts";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DEFAULT_PORT } from "../shared/protocol.ts";
 import { COMPILED, ENTRIES, ROOT } from "./entries.ts";
@@ -53,6 +53,15 @@ export async function launchPlan(env: Env = process.env, platform: NodeJS.Platfo
     activate: () => Promise.reject(new Error("a launch plan installs nothing")),
   });
   const active = await updater.initialize();
+  const release = { directory: active?.directory ?? root, revision: active?.revision ?? "" };
+  // a launcher that took over from an older checkout's TypeScript launcher (scripts/plugin.ts launcherHandover) runs
+  // only the release it came with: any other one here would be that checkout, whose server never speaks to a launcher.
+  // Refused, the launcher stops before Ovis answers, and the TypeScript launcher runs Ovis as before.
+  const pinned = env["OVIS_LAUNCHER_RELEASE"];
+  const real = (path: string): string => { try { return realpathSync(path); } catch { return resolve(path); } };
+  if (pinned !== undefined && real(release.directory) !== real(pinned)) {
+    return `This launcher runs only the release it took over with (${pinned}); this checkout's plan names ${release.directory}.`;
+  }
   const socketPath = resolve(env["HERDR_SOCKET"] || herdrSocketPath());
   return {
     lock: join(stateDir, "launcher.lock"),
@@ -61,8 +70,9 @@ export async function launchPlan(env: Env = process.env, platform: NodeJS.Platfo
     herdr: platform === "win32" && !socketPath.startsWith("\\\\.\\pipe\\") ? `\\\\.\\pipe\\${socketPath}` : socketPath,
     argv: COMPILED ? [process.execPath, "serve"] : [process.execPath, ENTRIES.serve],
     env: { OVIS_MANAGED: "1", OVIS_RUNTIME_SWITCH: "1", OVIS_LAUNCHER: "1", OVIS_STATE_DIR: appStateDir, OVIS_SOURCE_ROOT: root, HERDR_SOCKET: socketPath },
-    release: { directory: active?.directory ?? root, revision: active?.revision ?? "" },
-    source: { directory: root, revision: active?.source_revision ?? "" },
+    release,
+    // the launcher falls back to `source` when the release fails: for a pinned one that is the release again, never the checkout
+    source: pinned !== undefined ? release : { directory: root, revision: active?.source_revision ?? "" },
   };
 }
 

@@ -272,6 +272,57 @@ describe.skipIf(process.platform === "win32")("the Rust launcher", () => {
     expect(existsSync(join(scratch, "launcher-argv"))).toBe(false);
     expect(existsSync(join(scratch, "managed-ran"))).toBe(true);
   });
+
+  // a stand-in that runs as the launcher does once its server answers: Ovis's health at PORT, its pid where the test reads it
+  const servingLauncher = () => {
+    const server = join(scratch, "serving.ts");
+    writeFileSync(server, `require("node:fs").writeFileSync(${JSON.stringify(join(scratch, "launcher-pid"))}, String(process.pid));\nBun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch: () => Response.json(${JSON.stringify(APP_HEALTH)}) });\n`);
+    const launcher = join(scratch, "ovis-launcher");
+    writeFileSync(launcher, `#!/bin/sh\n[ $# -eq 0 ] && { echo "Usage: ovis-launcher PLAN" >&2; exit 2; }\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(server)}\n`);
+    chmodSync(launcher, 0o755);
+    return launcher;
+  };
+  const appeared = (file: string) => new Promise<void>((resolve) => {
+    const watcher = watch(scratch, () => { if (existsSync(file)) { watcher.close(); resolve(); } });
+    if (existsSync(file)) { watcher.close(); resolve(); }
+  });
+
+  it("takes over from the TypeScript launcher of a checkout from before it once Ovis answers, and that checkout's stop stops it", async () => {
+    // the old managed.ts, as an update's supervisor under it runs the handover: up until it returns, then gone with it
+    const root = join(scratch, "root");
+    mkdirSync(join(root, "server"), { recursive: true });
+    const handed = join(scratch, "handed");
+    writeFileSync(join(root, "server", "managed.ts"), [
+      // the start below ran it with OVIS_NATIVE_LAUNCHER=0, as a start from before the Rust launcher never ran one
+      `const env = { ...process.env, OVIS_LAUNCHER_BIN: ${JSON.stringify(servingLauncher())} };`,
+      `delete env.OVIS_NATIVE_LAUNCHER;`,
+      `const handover = Bun.spawn([process.execPath, ${JSON.stringify(join(ROOT, "scripts", "plugin.ts"))}, "launcher-handover", String(process.pid)], { env, stdio: ["ignore", "inherit", "inherit"] });`,
+      `const code = await handover.exited;`,
+      `require("node:fs").writeFileSync(${JSON.stringify(handed)}, String(code));`,
+      `process.exit(code);`,
+    ].join("\n"));
+    const port = String(quietPort());
+    const started = await run("start", { HERDR_PLUGIN_ROOT: root, OVIS_NATIVE_LAUNCHER: "0", OVIS_LAUNCHER_BIN: undefined, PORT: port });
+    expect(started.exitCode).toBe(0);
+    await appeared(handed);
+    expect(readFileSync(handed, "utf8")).toBe("0");
+    const launcherPid = Number(readFileSync(join(scratch, "launcher-pid"), "utf8"));
+    expect(Number(readFileSync(join(scratch, "state", "server.pid"), "utf8"))).toBe(launcherPid);
+    expect(readFileSync(join(scratch, "state", "server.log"), "utf8")).toContain(`The Rust launcher (pid ${launcherPid}) runs Ovis in place of the TypeScript launcher`);
+    const stopped = await run("stop", { HERDR_PLUGIN_ROOT: root, PORT: port });
+    expect([stopped.exitCode, stopped.out]).toEqual([0, `stopped Ovis (pid ${launcherPid})\n`]);
+    expect(() => process.kill(launcherPid, 0)).toThrow();
+  });
+
+  it("leaves no launcher running, and records none, in place of a server the plugin does not record", async () => {
+    mkdirSync(join(scratch, "state"));
+    const result = await run("launcher-handover", { OVIS_LAUNCHER_BIN: servingLauncher() }, { args: [String(process.pid)] });
+    expect(result.exitCode).toBe(1);
+    expect(result.err).toContain(`pid ${process.pid} is not the Ovis server`);
+    const launcherPid = Number(readFileSync(join(scratch, "launcher-pid"), "utf8"));
+    expect(() => process.kill(launcherPid, 0)).toThrow();
+    expect(existsSync(join(scratch, "state", "server.pid"))).toBe(false);
+  });
 });
 
 describe("server.log", () => {

@@ -29,6 +29,7 @@ import { fleetPreview } from "../server/preview.ts";
 import { stateDirRefusal } from "../server/machine-profile.ts";
 import { COMPILED, ENTRIES, entryCommand, ROOT as SERVER_ROOT } from "../server/entries.ts";
 import { launcherPaths, ovisLauncherBin } from "../server/launcher-bin.ts";
+import { compareVersions } from "../server/release-notes.ts";
 import { version as builtVersion } from "../package.json";
 import { spawn } from "node:child_process";
 import { appendFileSync, chmodSync, closeSync, constants, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -723,6 +724,92 @@ async function startForm(program: string, args: string[], log: number, logged: n
     ? `server did not answer ${origin}/api/health within ${READY_TIMEOUT_MS / 1000}s`
     : `the server stopped (exit ${child.exitCode ?? child.signalCode}) before it answered ${origin}/api/health`;
   return failStart(why, `; ${LOG_FILE} ends with:\n${logSince(log, logged)}`, log);
+}
+
+/**
+ * `launcher-handover <pid>`: run by a release's supervisor (server/supervisor.ts) that the TypeScript launcher of a
+ * plugin checkout from before the Rust launcher started. That checkout's own `start` and `stop` stay its version's until
+ * herdr moves the checkout, so every start of an install updated in Settings comes through its managed.ts. This starts
+ * the release's Rust launcher in its place and, once Ovis answers, records it where the start recorded `pid` (that
+ * managed.ts), by the pid and birth the old `stop` identifies a server by; the old chain then exits. Exit 0 once the
+ * launcher runs and is recorded; any other exit leaves nothing of it running, and the supervisor runs Ovis as before.
+ */
+async function launcherHandover(args: readonly string[]): Promise<number> {
+  const former = Number(args[0]);
+  if (args.length !== 1 || !Number.isInteger(former) || former <= 0) {
+    process.stderr.write("usage: plugin.ts launcher-handover <pid of the launcher it replaces>\n");
+    return 2;
+  }
+  // this release's own launcher: the checkout's (plugin start's launcherPaths) is that version's, which had none
+  const launcher = ovisLauncherBin(env, launcherPaths(SERVER_ROOT));
+  if (launcher === null) return 1;
+  // a Windows stop before 0.5.4 knows the server only as Bun running managed.ts, not by the birth recorded here
+  const checkout = env["OVIS_SOURCE_ROOT"] ?? ROOT;
+  if (process.platform === "win32") {
+    let version = "";
+    try { version = String((JSON.parse(readFileSync(join(checkout, "package.json"), "utf8")) as { version?: unknown }).version); } catch {}
+    if ((compareVersions(version, "0.5.4") ?? -1) < 0) return 1;
+  }
+  // a stop of the old launcher before the new one is recorded ends this process with it: the new one goes too, since
+  // that stop cannot find it. Listened for before the spawn: a signal with no listener would end this process at once
+  let child: ReturnType<typeof spawn> | undefined;
+  let recorded = false;
+  let abandoned = false;
+  const abandon = () => {
+    if (recorded || abandoned) return;
+    abandoned = true;
+    void (child ? stopSpawned(child) : Promise.resolve()).finally(() => process.exit(1));
+  };
+  for (const signal of ["SIGTERM", "SIGHUP", "SIGINT"] as const) process.once(signal, abandon);
+  // OVIS_LAUNCHER_RELEASE: the launcher runs this release only (server/launch-plan.ts), and its updates keep it
+  child = spawn(launcher, entryCommand("launch-plan", SERVER_ROOT), {
+    cwd: checkout, detached: true, windowsHide: true, stdio: ["ignore", "inherit", "inherit"], env: { ...env, OVIS_LAUNCHER_RELEASE: SERVER_ROOT },
+  });
+  child.unref();
+  child.once("error", () => {});
+  if (child.pid === undefined || abandoned) return 1;
+  const launcherPid = child.pid;
+  const ended = () => child.exitCode !== null || child.signalCode !== null;
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  let answered = false;
+  while (!answered && Date.now() < deadline && !ended()) {
+    answered = await health();
+    if (!answered) await Bun.sleep(250);
+  }
+  const giveUp = async (why: string): Promise<number> => {
+    await stopSpawned(child);
+    process.stderr.write(`The Rust launcher ${launcher} did not take over (${why}); the TypeScript launcher keeps running Ovis.\n`);
+    return 1;
+  };
+  if (!answered || ended()) return await giveUp(ended() ? `it stopped (exit ${child.exitCode ?? child.signalCode})` : `Ovis did not answer ${origin}/api/health within ${READY_TIMEOUT_MS / 1000}s`);
+  // the start that ran the old launcher holds the turn until Ovis answers, and records that launcher before then (on
+  // Windows only after a slow query for its birth): its record is read, and the new one written, once the turn is had
+  const turn = await takeTurn();
+  if (typeof turn === "string") return await giveUp(turn);
+  let owner: string | null = null;
+  try {
+    settleStateDir();
+    // a launcher nothing records could not be stopped: it only ever takes a recorded server's place
+    if (recordedPid() !== former || recordedServer(former) !== "ours") return await giveUp(`pid ${former} is not the Ovis server ${PID_FILE} records`);
+    // a signal's cleanup is stopping it already: never record what it stops
+    if (abandoned) return 1;
+    const birth = readProcessBirth(launcherPid);
+    if (ended() || birth.state === "absent") return await giveUp(`it stopped (exit ${child.exitCode ?? child.signalCode}) while this waited for its turn`);
+    // the old stop signals only a server whose recorded birth it can match
+    if (birth.state !== "identified") return await giveUp("its start time could not be read");
+    owner = readFileSync(OWNER_FILE, "utf8");
+    writeRecord(OWNER_FILE, `${JSON.stringify({ pid: launcherPid, birth: birth.birth })}\n`);
+    writeRecord(PID_FILE, `${launcherPid}\n`);
+    recorded = true;
+  } catch (error) {
+    // the pid file still names the old launcher: its owner record must name it again, or its stop refuses
+    if (owner !== null) try { writeRecord(OWNER_FILE, owner); } catch {}
+    return await giveUp(`it could not be recorded: ${(error as Error).message}`);
+  } finally {
+    turn.release();
+  }
+  process.stdout.write(`The Rust launcher (pid ${launcherPid}) runs Ovis in place of the TypeScript launcher (pid ${former}).\n`);
+  return 0;
 }
 
 /** Written whole or not at all, and flushed before it replaces the old one: a reader never finds half a record, nor an empty one after a power cut. */
@@ -1618,6 +1705,8 @@ const cliContext = (): CliContext => ({ account: accountOpensAll(), tui: platfor
 // checkout that knows a command from one that predates it: keep each of them named here
 export async function runPlugin(): Promise<void> {
   const words = process.argv.slice(2);
+  // internal (server/supervisor.ts), so it is no command of the CLI's
+  if (words[0] === "launcher-handover") process.exit(await launcherHandover(words.slice(1)));
   if (isBareTui(words)) process.exit(await status());
   const parsed = parseCommand(words, cliContext());
   if (parsed.kind === "help") {

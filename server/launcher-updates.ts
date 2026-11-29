@@ -89,7 +89,9 @@ export function launcherUpdates(env: Env = process.env): SupervisorChannel {
   // this server would take the release it runs for an old one and remove it
   const ready = accepted.promise.then(() => updater.initialize()).then((active) => {
     // the folder this server runs from is kept whatever current.json says now (the checkout may have moved since the plan)
-    if (updater.status.managed) dropOtherReleases(stateDir, [resolve(process.cwd()), active?.directory, (active as Recorded | null)?.previous_directory]);
+    // and the release a launcher that took over from an older checkout runs from (scripts/plugin.ts launcherHandover):
+    // its launch plan answers the launcher's restore-runtime
+    if (updater.status.managed) dropOtherReleases(stateDir, [resolve(process.cwd()), active?.directory, (active as Recorded | null)?.previous_directory, env["OVIS_LAUNCHER_RELEASE"]]);
     // started again after an update failed to start: the status says so as the supervisor's failed install did
     if (env["OVIS_UPDATE_NOTICE"]) { updater.status = { ...updater.status, phase: "error" }; publish(); }
     updater.start();
