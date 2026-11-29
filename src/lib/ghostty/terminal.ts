@@ -77,6 +77,12 @@ const TRACKING_NAME = { none: "none", x10: "x10", normal: "vt200", button: "drag
 const WRITE_BUDGET_MS = 12;
 /** how long a synchronized update may hold the screen before it is shown anyway (xterm's limit) */
 const SYNC_HOLD_MS = 1000;
+/** a scroll that goes further than this many rows at once (a mouse wheel's notch) glides there over a few frames */
+const GLIDE_PAST_ROWS = 3;
+/** the part of a glide left after each 60 Hz frame */
+const GLIDE_KEEP = 0.6;
+/** how long after the last scroll a view left part of a row down glides to the nearest whole row */
+const SETTLE_MS = 140;
 /** how many times in a row a terminal starts over with a new engine before it gives up */
 const MAX_RESTARTS = 3;
 const RESTART_DELAY_MS = 500;
@@ -174,6 +180,14 @@ export class GhosttyTerminal {
   );
   private dims: CellDimensions | null = null;
   private fromBottom = 0;
+  /** pixels the view sits further up than `fromBottom`, under one row: a trackpad or a swipe scrolls between rows */
+  private subRow = 0;
+  /** the view the row drawn over the first was read for (renderer.shift), or null */
+  private edgeFor: number | null = null;
+  /** pixels a glide has yet to scroll, toward the bottom when positive */
+  private glideLeft = 0;
+  private cancelGlide: (() => void) | null = null;
+  private settleTimer: ReturnType<typeof setTimeout> | null = null;
   /** the kept row the view showed first after the last write, while it is scrolled back */
   private viewTop: number | null = null;
   private cancelFrame: (() => void) | null = null;
@@ -331,20 +345,18 @@ export class GhosttyTerminal {
     this.underline = underline;
     this.cleanups.push(linkifier.onUnderlineChange((range) => this.drawUnderline(range)));
 
-    // a wheel over history this terminal keeps scrolls its view, a line a line or the pixels of one row; the input
+    // a wheel over history this terminal keeps scrolls its view by its pixels, a line the height of a row; the input
     // layer turns it into a report or arrow keys where the program reads the mouse or its screen keeps no history
-    let wheelPixels = 0;
     const onWheel = (event: WheelEvent): void => {
       // a wheel that pans a grid wider than the screen (terminalWheel.ts) moves only that
       if (this.disposed || wheelPansGrid(event) || this.options.scrollback === 0 || this.vt?.alternate() !== false || this.modes.mouseTrackingMode !== "none") return;
       const cellH = this.dims?.cell.height ?? 0;
-      wheelPixels += event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * cellH : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? event.deltaY * cellH * this.rows : event.deltaY;
-      const lines = cellH > 0 ? Math.trunc(wheelPixels / cellH) : 0;
-      if (lines === 0) return;
-      wheelPixels -= lines * cellH;
-      this.scrollLines(lines);
+      this.scrollPixels(event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * cellH : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? event.deltaY * cellH * this.rows : event.deltaY);
     };
     host.addEventListener("wheel", onWheel, { passive: true });
+    // a mouse press lands on whole rows: the selection and the program read the row under the pointer from the grid
+    const onPress = (event: PointerEvent): void => { if (event.pointerType === "mouse" && this.subRow > 0) this.moveView(this.fromBottom); };
+    host.addEventListener("pointerdown", onPress, { capture: true });
     // on herdr's own server nothing scrolls here: a wheel or a swipe scrolls herdr's screen, which comes back as
     // written bytes, and the frames until a moment after it tell nothing new to a screen reader
     const viewMoved = (): void => { if (this.options.scrollback === 0) this.announceUntil = performance.now() + 1000; };
@@ -353,6 +365,7 @@ export class GhosttyTerminal {
     resize.observe(screen);
     this.cleanups.push(() => {
       host.removeEventListener("wheel", onWheel);
+      host.removeEventListener("pointerdown", onPress, { capture: true });
       for (const gesture of ["wheel", "touchmove", VIEW_MOVED_EVENT]) host.removeEventListener(gesture, viewMoved, { capture: true });
       resize.disconnect();
     });
@@ -445,6 +458,8 @@ export class GhosttyTerminal {
     this.pictures.reset();
     this.selection?.clearSelection();
     this.fromBottom = 0;
+    this.stopGlide();
+    this.subRow = 0;
     this.viewTop = null;
     this.failed = null;
     this.pending = true;
@@ -506,9 +521,12 @@ export class GhosttyTerminal {
       const history = vt.history();
       const max = vt.alternate() ? 0 : Math.min(history.scrollback, vt.scrollback);
       this.fromBottom = Math.max(0, Math.min(max, history.scrollback - history.viewportTop));
+      // history let go of the rows over the view: there is no row left to show a strip of
+      if (this.fromBottom >= max) { this.stopGlide(); this.subRow = 0; }
       vt.scrollFromBottom(this.fromBottom);
       this.selection?.refresh(top !== null ? Math.max(0, top - vt.history().viewportTop) : 0);
     } else this.selection?.refresh();
+    if (this.subRow > 0 && !this.pixelsScroll()) { this.stopGlide(); this.subRow = 0; }
     this.viewTop = vt && this.fromBottom > 0 ? vt.history().viewportTop : null;
     this.clearPicturesBetweenSequences();
     this.written = true;
@@ -541,6 +559,8 @@ export class GhosttyTerminal {
     this.selection?.clearSelection();
     this.inputLayer?.reset();
     this.fromBottom = 0;
+    this.stopGlide();
+    this.subRow = 0;
     this.viewTop = null;
     try { this.vt?.reset(); } catch (error) { this.fail(error); }
     this.schedule();
@@ -663,7 +683,14 @@ export class GhosttyTerminal {
     this.moveView(Math.min(this.fromBottom, max));
   }
 
+  /** a view moved by whole rows (a key, a page, a find, the bottom) stands on a whole row */
   private moveView(rows: number): void {
+    this.stopGlide();
+    if (this.subRow > 0) { this.subRow = 0; this.schedule(); }
+    this.showRows(rows);
+  }
+
+  private showRows(rows: number): void {
     if (rows === this.fromBottom) return;
     this.fromBottom = rows;
     try {
@@ -682,6 +709,97 @@ export class GhosttyTerminal {
     if (!this.vt || this.vt.alternate()) return;
     const max = Math.min(this.vt.history().scrollback, this.vt.scrollback);
     this.moveView(Math.max(0, Math.min(max, this.fromBottom - amount)));
+  }
+
+  /**
+   * Scrolls the history by pixels, toward the bottom when positive, as Ghostty's own view follows a trackpad: the rows
+   * move with it between whole rows. A move of more than a few rows at once glides there, and a view left part of a
+   * row down glides to the nearest whole one a moment after the last move.
+   */
+  scrollPixels(pixels: number): void {
+    if (!this.vt || this.vt.alternate() || !(pixels !== 0) || !Number.isFinite(pixels)) return;
+    const cellH = this.dims?.cell.height ?? 0;
+    if (!(cellH > 0)) return;
+    this.glideLeft += pixels;
+    if (this.cancelGlide === null && Math.abs(this.glideLeft) <= GLIDE_PAST_ROWS * cellH) {
+      this.stepPixels(this.glideLeft);
+      this.glideLeft = 0;
+    } else this.glide();
+    if (this.settleTimer !== null) clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(() => this.settle(), SETTLE_MS);
+    this.markMoving();
+  }
+
+  /**
+   * whether the history scrolls by pixels: the alternate screen keeps none, and a program that reads the mouse gets the
+   * wheel, so a glide or a strip under a row left from before stands on whole rows again
+   */
+  private pixelsScroll(): boolean {
+    return this.vt !== null && !this.vt.alternate() && this.modes.mouseTrackingMode === "none";
+  }
+
+  /** moves the view `pixels` toward the bottom at once, within the history; false when an end stopped it */
+  private stepPixels(pixels: number): boolean {
+    const vt = this.vt;
+    const cellH = this.dims?.cell.height ?? 0;
+    if (!vt || !(cellH > 0)) return false;
+    if (!this.pixelsScroll()) {
+      if (this.subRow > 0) { this.subRow = 0; this.schedule(); }
+      return false;
+    }
+    const max = Math.min(vt.history().scrollback, vt.scrollback) * cellH;
+    const wanted = this.fromBottom * cellH + this.subRow - pixels;
+    const at = Math.max(0, Math.min(max, wanted));
+    let rows = Math.floor(at / cellH);
+    let sub = at - rows * cellH;
+    // a strip under a hundredth of a pixel is float error, not a move
+    if (sub < 0.01) sub = 0;
+    else if (cellH - sub < 0.01) { rows += 1; sub = 0; }
+    this.showRows(rows);
+    if (sub !== this.subRow) { this.subRow = sub; this.schedule(); }
+    return at === wanted;
+  }
+
+  private glide(): void {
+    if (this.cancelGlide !== null) return;
+    let last = performance.now();
+    const frame = (now: number): void => {
+      const share = 1 - GLIDE_KEEP ** (Math.max(0, now - last) / (1000 / 60));
+      last = now;
+      let step = this.glideLeft * share;
+      if (Math.abs(this.glideLeft - step) < 0.5) step = this.glideLeft;
+      this.glideLeft -= step;
+      if (!this.stepPixels(step)) this.glideLeft = 0;
+      this.cancelGlide = this.glideLeft !== 0 && !this.disposed ? requestShownFrame(frame) : null;
+      // a glide that outlasted the settle wait ends part of a row down: it settles after it
+      if (this.cancelGlide === null && this.subRow > 0 && this.settleTimer === null) this.settleTimer = setTimeout(() => this.settle(), SETTLE_MS);
+      this.markMoving();
+    };
+    this.cancelGlide = requestShownFrame(frame);
+  }
+
+  private settle(): void {
+    this.settleTimer = null;
+    const cellH = this.dims?.cell.height ?? 0;
+    if (this.subRow !== 0 && this.glideLeft === 0 && cellH > 0) {
+      this.glideLeft = this.subRow < cellH / 2 ? this.subRow : this.subRow - cellH;
+      this.glide();
+    }
+    this.markMoving();
+  }
+
+  /** `data-scrolling` is on the terminal while a glide or a settle is still to move its view: a script waits it out */
+  private markMoving(): void {
+    this.element?.toggleAttribute("data-scrolling", this.cancelGlide !== null || this.settleTimer !== null);
+  }
+
+  private stopGlide(): void {
+    this.glideLeft = 0;
+    this.cancelGlide?.();
+    this.cancelGlide = null;
+    if (this.settleTimer !== null) clearTimeout(this.settleTimer);
+    this.settleTimer = null;
+    this.markMoving();
   }
 
   scrollPages(pages: number): void { this.scrollLines(pages * (this.rows - 1)); }
@@ -703,6 +821,12 @@ export class GhosttyTerminal {
     if (!vt || !renderer || this.disposed || this.failed !== null) return;
     try {
       vt.scrollFromBottom(this.fromBottom);
+      // the row over the first is read again only when the view moved a row or output came, not on every pixel
+      let above: ReturnType<GhosttyVt["rowAbove"]> | undefined;
+      if (this.subRow > 0 && (this.written || this.edgeFor !== this.fromBottom)) {
+        above = vt.rowAbove(this.fromBottom);
+        this.edgeFor = this.fromBottom;
+      } else if (this.subRow === 0) this.edgeFor = null;
       const drawn = this.selection?.drawnSelection() ?? null;
       const viewportY = this.buffer.active.viewportY;
       const selected = (y: number): readonly [number, number] | null => {
@@ -718,6 +842,8 @@ export class GhosttyTerminal {
       const announce = this.written && performance.now() >= this.announceUntil;
       this.written = false;
       const changed = renderer.draw(selected, this.fromBottom === 0, announce);
+      renderer.shift(this.subRow, above);
+      if (this.selectionLayer) this.selectionLayer.style.transform = this.subRow > 0 ? `translateY(${this.subRow}px)` : "";
       this.drawSelection(selected);
       if (changed) {
         // a row a link was read from may have been written over: the link under the pointer is read again, once a frame
@@ -811,6 +937,7 @@ export class GhosttyTerminal {
     if (this.disposed) return;
     this.disposed = true;
     this.cancelFrame?.();
+    this.stopGlide();
     if (this.holdTimer !== null) clearTimeout(this.holdTimer);
     this.writes.length = 0;
     if (this.draining !== null) clearTimeout(this.draining);

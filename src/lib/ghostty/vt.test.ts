@@ -184,6 +184,25 @@ describe("textCells", () => {
   });
 });
 
+describe("the row above a view scrolled part of a row", () => {
+  it("reads the row over the view's first and leaves the view, every row drawn again, where it was", async () => {
+    const vt = await GhosttyVt.create(20, 3);
+    try {
+      vt.setScrollback(100);
+      vt.write(Array.from({ length: 10 }, (_, line) => `L${line + 1}`).join("\r\n"));
+      vt.scrollFromBottom(2);
+      vt.frame(() => {});
+      const text = (runs: { cells: { text: string }[] }[] | null) => runs?.flatMap((run) => run.cells.map((cell) => cell.text)).join("").trim();
+      const above = text(vt.rowAbove(2));
+      const view: string[] = [];
+      vt.frame((y, runs) => { view[y] = text(runs)!; });
+      expect({ above, view }).toEqual({ above: "L5", view: ["L6", "L7", "L8"] });
+    } finally {
+      vt.dispose();
+    }
+  });
+});
+
 describe("resize after a program changed its columns", () => {
   it("draws the size it is given again after the program switched to 132 columns", async () => {
     const vt = await GhosttyVt.create(80, 24);

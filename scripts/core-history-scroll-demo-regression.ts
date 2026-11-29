@@ -163,6 +163,37 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       assert.ok(box);
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
       const topBefore = await topShown(page);
+      if (kind === "core") {
+        // a trackpad's few pixels move the rows that far, between whole rows, as Ghostty's own view follows a trackpad,
+        // and a moment after the view comes to rest on a whole row again
+        const firstRowTop = () => page.evaluate(() => {
+          const host = document.querySelector<HTMLElement>(".pane-frame.is-current .pane-terminal")!;
+          return host.querySelector(".ghostty-row")!.getBoundingClientRect().top - host.querySelector(".xterm-screen")!.getBoundingClientRect().top;
+        });
+        const resting = await firstRowTop();
+        await page.mouse.wheel(0, -5);
+        await page.waitForFunction((rest) => {
+          const host = document.querySelector<HTMLElement>(".pane-frame.is-current .pane-terminal")!;
+          const top = host.querySelector(".ghostty-row")!.getBoundingClientRect().top - host.querySelector(".xterm-screen")!.getBoundingClientRect().top;
+          return Math.abs(top - rest - 5) < 0.5;
+        }, resting, { timeout: 5000 }).catch(async (cause: unknown) => {
+          throw new Error(`core: a 5px trackpad scroll left the rows at ${await firstRowTop()}px, not 5px under ${resting}px`, { cause });
+        });
+        await page.waitForFunction((rest) => {
+          const host = document.querySelector<HTMLElement>(".pane-frame.is-current .pane-terminal")!;
+          return host.querySelector(".ghostty-row")!.getBoundingClientRect().top - host.querySelector(".xterm-screen")!.getBoundingClientRect().top === rest;
+        }, resting, { timeout: 5000 });
+        assert.equal(await topShown(page), topBefore, "core: under half a row comes back to the rows it left");
+        // a program that opens the alternate screen while the view is part of a row up is drawn on whole rows
+        await page.mouse.wheel(0, -5);
+        await page.waitForFunction(() => document.querySelector<HTMLElement>(".pane-frame.is-current .ghostty-text")?.style.transform !== "", undefined, { timeout: 5000 });
+        await page.evaluate(() => window.historyFixture.output("\x1b[?1049h"));
+        await page.waitForFunction(() => document.querySelector<HTMLElement>(".pane-frame.is-current .ghostty-text")?.style.transform === "", undefined, { timeout: 5000 })
+          .catch((cause: unknown) => { throw new Error("core: the alternate screen opened part of a row down", { cause }); });
+        await page.locator(".pane-frame.is-current .pane-terminal .terminal[data-scrolling]").waitFor({ state: "detached" });
+        await page.evaluate(() => window.historyFixture.output("\x1b[?1049l"));
+        await showsNewest(page);
+      }
       await page.mouse.wheel(0, -600);
       await settled(page);
       if (kind === "core") {
@@ -387,6 +418,8 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       await page.mouse.move(at.x, at.y);
       await page.mouse.wheel(0, -600);
       await scrolledAbove(page, landed.viewportY, at, `${theme}: read up after the switch`);
+      // the wheel's long scroll glides there and settles on a whole row: the reader's scroll is where it ends
+      await page.locator(".pane-frame.is-current .pane-terminal .terminal[data-scrolling]").waitFor({ state: "detached" });
       const readUp = (await history(page))!;
       await settled(page);
       assert.equal((await history(page))!.viewportY, readUp.viewportY, `${theme}: after the switch the reader's own scroll stands`);

@@ -2146,25 +2146,27 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           return;
         }
         if (scrollableMirror() && !fold.active && across !== 0) host.scrollBy(across, 0);
+        touchTravel += delta;
+        touchVelocity.add(event.timeStamp, touchTravel);
+        if (scrollsOwnHistory()) {
+          term.scrollPixels(delta);
+          return;
+        }
         // xterm sends herdr one report per wheel event however far it went, and herdr scrolls a
         // few lines per report: one line-mode wheel per that many rows of finger travel keeps a
         // swipe as far as a slow drag, and the text under the finger
         const { steps, rest } = wheelSteps(touchPixels + delta, cellHeight() * HERDR_MOUSE_SCROLL_LINES);
         touchPixels = rest;
-        touchTravel += delta;
-        touchVelocity.add(event.timeStamp, touchTravel);
         sendTouchWheels(steps);
       };
+      // history this terminal keeps itself (syncHistory) moves under the finger pixel by pixel, as a real
+      // wheel scrolls it: a wheel dispatched past xterm's viewport would type arrow keys to the program
+      const scrollsOwnHistory = (): boolean => (term.options.scrollback ?? 0) > 0 && !terminalScreen(term).alternate
+        && term.modes.mouseTrackingMode === "none" && !scrollableMirror() && !wheelStateRef.current.omoQuestion;
       const sendTouchWheels = (steps: number): void => {
         if (steps === 0) return;
         if (scrollableMirror() || wheelStateRef.current.omoQuestion) {
           lineScroll.current?.(-steps * HERDR_MOUSE_SCROLL_LINES);
-          return;
-        }
-        // history this terminal keeps itself (syncHistory) scrolls here, as a real wheel scrolls it: the
-        // wheel dispatched below lands past xterm's viewport, which would type arrow keys to the program
-        if ((term.options.scrollback ?? 0) > 0 && !terminalScreen(term).alternate && term.modes.mouseTrackingMode === "none") {
-          term.scrollLines(steps * HERDR_MOUSE_SCROLL_LINES);
           return;
         }
         const target = term.element ?? host;
@@ -2235,6 +2237,10 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
             if (!current()) {
               delete host.dataset.touchFling;
               return false;
+            }
+            if (scrollsOwnHistory()) {
+              term.scrollPixels(pixels);
+              return true;
             }
             const { steps, rest } = wheelSteps(left + pixels, cellHeight() * HERDR_MOUSE_SCROLL_LINES);
             left = rest;

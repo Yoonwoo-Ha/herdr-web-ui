@@ -487,8 +487,11 @@
 .pane-terminal[data-folded] .ghostty-layer { visibility: hidden; }
 .pane-terminal .ghostty-layer { position: absolute; inset: 0 auto auto 0; pointer-events: none; overflow: hidden; z-index: 1; }
 .pane-terminal .ghostty-layer > * { position: absolute; inset: 0; }
-.pane-terminal .ghostty-row { position: relative; height: var(--ghostty-ch); line-height: var(--ghostty-ch); white-space: pre; font-variant-ligatures: none; }
-.pane-terminal .ghostty-row > span { position: absolute; top: 0; height: 100%; }
+.pane-terminal :is(.ghostty-row, .ghostty-edge) { position: relative; height: var(--ghostty-ch); line-height: var(--ghostty-ch); white-space: pre; font-variant-ligatures: none; }
+.pane-terminal :is(.ghostty-row, .ghostty-edge) > span { position: absolute; top: 0; height: 100%; }
+/* the row over the view's first, shown a strip of while the view is scrolled part of a row (terminal.ts subRow) */
+.pane-terminal .ghostty-edge { position: absolute; left: 0; right: 0; top: calc(-1 * var(--ghostty-ch)); }
+.pane-terminal .ghostty-edge[hidden] { display: none; }
 .pane-terminal .ghostty-wide { display: inline-block; width: calc(var(--ghostty-cw) * 2); text-align: center; letter-spacing: 0; text-decoration: inherit; }
 /* an inline-block takes no underline or strikethrough from the run around it: each asks for its own (terminalGlyphs.ts) */
 .pane-terminal .ghostty-fit { display: inline-block; text-decoration: inherit; }

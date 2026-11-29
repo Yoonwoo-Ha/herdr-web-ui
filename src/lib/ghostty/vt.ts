@@ -262,6 +262,18 @@ export class GhosttyVt {
     this.engine.scrollFromBottom(rowsAboveBottom);
   }
 
+  /**
+   * the row just above a view `rowsAboveBottom` rows up, which a view scrolled part of a row shows a strip of; the view
+   * is left where it was, and the next frame() draws every row again
+   */
+  rowAbove(rowsAboveBottom: number): GhosttyRun[] | null {
+    let above: GhosttyRun[] | null = null;
+    this.engine.scrollFromBottom(rowsAboveBottom + 1);
+    this.engine.frameAll((y, runs) => { if (y === 0) above = runs; });
+    this.engine.scrollFromBottom(rowsAboveBottom);
+    return above;
+  }
+
   setColors(colors: GhosttyColors): void {
     // the 256-colour palette: the 16 named ones from the theme, the cube and greys as xterm computes them
     const palette: Rgb[] = [];
