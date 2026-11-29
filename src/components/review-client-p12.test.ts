@@ -29,7 +29,6 @@ import { beginSignIn, finishSignIn, signInReturn } from "../lib/account/signin.t
 import { memoryAccountStore, memoryLock, newKey, type AccountStore } from "../lib/account/store.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { AddPcByNumber } from "./AddPcByNumber.tsx";
-import { InvitePc } from "./InvitePc.tsx";
 import { deviceListKeys } from "../lib/account/listKeys.ts";
 import { ACCOUNT_FEATURE, RELAY_PROTOCOL } from "../../shared/relay-mux.ts";
 import { exportPublicKey, generateKeyPair } from "../../shared/relay-e2ee.ts";
@@ -318,7 +317,7 @@ describe("RED findings", () => {
       ? Response.json({ id: "ab".repeat(16), account: w.account, expires_at: new Date(w.clock.now + 900_000).toISOString(), auto: false }) : null;
     const made = await makeInvite(first.list, { auto: false, ...noWait });
     const state = made.made ? invitesOf(first.list, w.clock.now + clock.skew).find((row) => row.key === made.invite.key)?.state : null;
-    // on 1cb5f8afa: made, with an `exp` under the list's own time: the list calls it `invite_expired`, InvitePc shows no
+    // on 1cb5f8afa: made, with an `exp` under the list's own time: the list calls it `invite_expired`, the invites panel showed no
     // line and no reason, and the service's invite is not ended
     expect(made.made && state !== "open").toBe(false);
   });
@@ -337,37 +336,6 @@ describe("RED findings", () => {
     // on 1cb5f8afa: the invite is still open (refusal null) and listed with Revoke, so the same line gets a second
     // PC a one-tap card for the rest of its fourteen minutes
     expect(listView(held().state).invites.map((row) => row.refusal)).not.toEqual([null]);
-  });
-
-  it("RED P12b-F7: a line whose placement is not known survives the invites panel leaving the screen, and the next Make an invite settles it", async () => {
-    const w = listWorld();
-    const first = await w.device({ label: "Dana's Mac" });
-    await first.list.sync();
-    const id = w.held().id;
-    let reads = true;
-    let placements = 0;
-    first.wire.answer = async (request) => {
-      const path = new URL(request.url).pathname;
-      // the first placement goes through, and the log cannot be read right after it
-      if (request.method === "POST" && path.endsWith("/entries") && placements++ === 0) { const answer = await w.fake.fetch(request); reads = false; return answer; }
-      return !reads && request.method === "GET" && path.startsWith(`/v2/lists/${id}`) ? Response.json({ error: { code: "unavailable", message: "" } }, { status: 503 }) : null;
-    };
-    const mountPanel = async (): Promise<void> => {
-      await page.render(null);
-      await page.render(createElement(SettingsProvider, { children: createElement(InvitePc, { list: first.list, now: () => w.clock.now }) }));
-      await settle();
-    };
-    await mountPanel();
-    await pressWhere((node) => node.getAttribute("data-action") === "make-invite");
-    expect([...page.container.querySelectorAll('[data-testid="invite-pc"]')].map(textOf).join(" ")).toContain("It is not known yet whether the invite was made.");
-    // the person goes to another tab of Add PC and comes back: the panel is drawn anew
-    reads = true;
-    await mountPanel();
-    await pressWhere((node) => node.getAttribute("data-action") === "make-invite");
-    const shownLine = [...page.container.querySelectorAll('[data-invite-line=""]')].map(textOf)[0];
-    const key = (await readJoinLine(shownLine!, { service: w.origin, followsLists: true })).key;
-    // on 1cb5f8afa: the first invite is in the list with a line nobody holds any more, and a second one is made
-    expect(listView(w.held().state).invites.map((row) => row.key)).toEqual([key]);
   });
 
   it("RED P12b-F10: a Revoke placed right after another PC's entry is said as Revoked, not Used", async () => {

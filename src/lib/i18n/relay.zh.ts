@@ -220,4 +220,7 @@ export const RELAY_ZH: Record<string, string> = {
   "It was added for a limited time. To go on, add it again from a device of your account.": "此设备只被添加了一段时间。要继续使用，请从账户的其他设备重新添加。",
   "Whether the other devices left your account is not known yet, and nobody was signed out. Try again in a moment.": "还不知道其他设备是否已离开你的账户，也没有设备退出登录。请稍后重试。",
   "New PC": "新电脑",
+  "Your sign-in changed while this was asked. Nothing was removed.": "确认期间登录已变更。没有移除任何内容。",
+  "The account service cannot change the list right now. To remove a device, use Revoke on each PC.": "账户服务现在无法更改列表。要移除设备，请在每台电脑上撤销。",
+  "Unnamed device": "未命名的设备",
 };

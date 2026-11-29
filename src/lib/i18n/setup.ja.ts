@@ -76,4 +76,5 @@ export const SETUP_JA: Record<string, string> = {
   "Agents they may call": "呼び出せるエージェント",
   "{agents} runs code and commands without asking.": "{agents} は確認せずにコードとコマンドを実行します。",
   "Not saved: this PC did not answer. Try again.": "保存できませんでした: この PC が応答しませんでした。もう一度お試しください。",
+  "Expired": "期限切れ",
 };

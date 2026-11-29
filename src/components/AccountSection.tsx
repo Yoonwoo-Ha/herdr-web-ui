@@ -9,7 +9,7 @@ import { Check } from "lucide-react";
 
 import type { ListAddState } from "../../shared/machines.ts";
 import type { AccountLimits } from "../../shared/protocol.ts";
-import { AddPcWaitOver, addByList, addInOnePress, closeAddWindow, holdListNumber, keepAddPcWaiting, listedInAccount, listThisPc, onAddPcWaiting, pagePc, pcAnswers, readAddPcWaiting, reopenAddWindow, thisPcInNoAccount, thisPcMembership, type AddPcWaiting, type OnePress, type ListedPc } from "../lib/account/addThisPc.ts";
+import { AddPcWaitOver, addByList, addInOnePress, closeAddWindow, keepAddPcWaiting, listedInAccount, listThisPc, onAddPcWaiting, pagePc, pcAnswers, readAddPcWaiting, reopenAddWindow, thisPcInNoAccount, thisPcMembership, type AddPcWaiting, type OnePress, type ListedPc } from "../lib/account/addThisPc.ts";
 import { deleteAccount, holdingSessionStore, installSignInAgain } from "../lib/account/deleteAccount.ts";
 import { availableFrom, settlingUntil, useSettlingDeadline } from "../lib/account/methodSettling.ts";
 import { desktopAccount, desktopProviders, desktopSignIn, type DesktopAccountBridge } from "../lib/account/desktop.ts";
@@ -419,7 +419,7 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
   const listEnded = useEffectEvent((why: string) => setState({ kind: "error", message: listAddRefusal(t, why) }));
   /**
    * The number the PC shows for its add by the list, for the wait that ends `until`: drawn in the wait itself, where the
-   * person just pressed Add this PC (the window's own prompt of it may sit behind the dialog this screen is in), with
+   * person just pressed Add this PC, with
    * its yes and its No. `refused`: why the last yes confirmed nothing.
    */
   const [listNumber, setListNumber] = useState<{ readonly until: number; readonly run: string; readonly digits: string; readonly refused: string | null } | null>(null);
@@ -435,9 +435,6 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
       setListNumber((prior) => prior === null ? null : { ...prior, refused });
     }).finally(() => setAnswering(false));
   };
-  // while this wait shows a run's number, the window's own prompt leaves it to the wait (one place takes the yes)
-  const heldRun = state.kind === "waiting" && listNumber?.until === state.until ? listNumber.run : null;
-  useEffect(() => heldRun === null ? undefined : holdListNumber(heldRun), [heldRun]);
   useEffect(() => {
     if (begun === null) return;
     const until = begun.until;

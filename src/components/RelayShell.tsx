@@ -24,9 +24,7 @@ import { AddPcSheet } from "./AddPcSheet.tsx";
 import { AccountlessRelayPanel, AccountRelayPanel, AddPcTabs, type CheckedPc, type CodeWays, type ConnectWay, MyPcs, OfflineLine, savedWayTag, SHELL, SignedOutRelayPanel, usePhoneSaved } from "./ConnectStart.tsx";
 import { codeFailureText, type TypedCodeFailure } from "./codeFailureText.ts";
 import { KeyId } from "./KeyId.tsx";
-import { ListAlarmLine } from "./ListAlarmNotice.tsx";
 import { ListWaitingNotice } from "./ListChangeNotice.tsx";
-import { ListMoveNotices } from "./ListMoveNotice.tsx";
 import { NoPcOnline } from "./NoPcOnline.tsx";
 import { EnrollmentStatus } from "./EnrollmentStatus.tsx";
 import { ADD_PC_FROM_KEY } from "./MachineSidebar.tsx";
@@ -346,11 +344,9 @@ export function RelayShell(props: RelayShellProps) {
       <main className={frontClass(myPcsShown)} data-relay-state={stateName} data-account-state={account.kind}>
         {/* one wrapper whether the dialog is open or not: swapping it in would remount the page, losing the control that opened it before its focus trap records it */}
         <div className="relay-shell account-centered relay-shell-signin" inert={addingPc || undefined}>
-          {frontView(<>{noneOnline}<JoinedNotice /><AccountJoinRequests /><UnconfirmedPcNotices onSignInAgain={props.onSignInAgain ?? onSignIn} /><ListAlarmLine />{listUnread}{directoryError}</>, true)}
+          {frontView(<>{noneOnline}<JoinedNotice /><AccountJoinRequests /><UnconfirmedPcNotices onSignInAgain={props.onSignInAgain ?? onSignIn} />{listUnread}{directoryError}</>, true)}
           {/* a change here (a Remove) that was refused because an earlier one still waits: that one's card, to try it again or cancel it */}
           <ListWaitingNotice />
-          {/* the one-time notice of the move of an account that was in use onto its list, or why this device did not join it */}
-          <ListMoveNotices />
           {!myPcsShown && listUnread}
           {!myPcsShown && directoryError}
         </div>

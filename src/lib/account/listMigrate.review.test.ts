@@ -2,19 +2,14 @@
  * The independent review of the app's part of the move onto the account's list (at 406e6ad34), kept: each finding is a
  * test that failed there and holds now, and each guard the review checked is pinned.
  */
-import { afterEach, describe, expect, test } from "bun:test";
-import { act, createElement } from "react";
-import { openPage, type Page } from "../page.fixture.ts";
+import { describe, expect, test } from "bun:test";
 import { MIGRATION_ANSWER_SECONDS, type PcAnswer } from "../../../shared/account-list-migrate.ts";
 import { listView, readKind } from "../../../shared/account-list.ts";
 import { entryFromText, readBody } from "../../../shared/account-list-entry.ts";
 import type { RemoveRecord } from "../../../shared/account-records.ts";
-import { ListMoveNotice } from "../../components/ListMoveNotice.tsx";
-import { SettingsProvider } from "../settings.ts";
-import type { AccountList, AccountListView } from "./accountList.ts";
 import { askingPc, listWorld, type AskingPc, type WorldDevice } from "./accountList.test-helpers.ts";
 import { rememberDevice } from "./join.ts";
-import { MOVE_AGAIN_SECONDS, ownRemovals, pcAnswers, readBirth, type MoveNoticeView } from "./listMigrate.ts";
+import { MOVE_AGAIN_SECONDS, ownRemovals, pcAnswers, readBirth } from "./listMigrate.ts";
 import type { SeenPcs } from "./seenPcs.ts";
 import { AccountServiceError } from "./service.ts";
 import { keepUnsent, postKept } from "./unsentBlocks.ts";
@@ -249,29 +244,6 @@ describe("M1: a carried device's notice leaves out its own row", () => {
     const notice = await laptop.device.list.notice!(world.account);
     expect(notice!.devices.map((row) => row.key)).not.toContain(laptop.signIn);
     expect(notice!.devices.map((row) => row.key)).not.toContain(laptop.member);
-  });
-});
-
-describe("M2: who made the list has Not me (R-G)", () => {
-  let page: Page;
-  afterEach(async () => { await page.close(); });
-  const LIST = "5c".repeat(32);
-  const following: AccountListView = { account: "acct_moved", reached: true, status: { at: "following", list: LIST, standing: "in", head: 5, read_at: 1, trouble: null }, devices: [], pcs: [] };
-  const listWith = (notice: MoveNoticeView) => ({ view: () => following, subscribe: () => () => {}, notice: async () => notice, noticeSeen: async () => {} }) as unknown as AccountList;
-  const settle = async (): Promise<void> => { await act(async () => { for (let turn = 0; turn < 5; turn += 1) await Promise.resolve(); }); };
-
-  test("M2: on a device the move carried in, the device that made the list can be answered Not me", async () => {
-    page = openPage("https://app.ovis.sh/");
-    Object.defineProperty(page.window.navigator, "languages", { configurable: true, value: ["en"] });
-    const notice: MoveNoticeView = { list: LIST, first: { self: false, key: "G", name: { label: "Phone", os: null } }, devices: [], pcs: [], removed: [] };
-    const asked: [string, string][] = [];
-    await page.render(createElement(SettingsProvider, null, createElement(ListMoveNotice, { list: listWith(notice), notMeDevice: (key: string, name: string) => { asked.push([key, name]); } })));
-    await settle();
-    expect(page.window.document.body.textContent).toContain("Phone made your account's list.");
-    const notMe = [...page.window.document.body.querySelectorAll("button")].filter((button) => button.textContent === "Not me");
-    expect(notMe).toHaveLength(1);
-    await act(async () => { notMe[0]?.click(); });
-    expect(asked).toEqual([["G", "Phone"]]);
   });
 });
 

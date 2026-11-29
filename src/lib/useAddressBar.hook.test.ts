@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, jest, mock } from "bun:test";
-import { act, createElement, useReducer } from "react";
+import { act, createElement, Fragment, useLayoutEffect, useReducer } from "react";
 import { flushSync } from "react-dom";
 import { openPage, type Page } from "./page.fixture.ts";
 import type { HerdrPane } from "../../shared/protocol.ts";
@@ -322,6 +322,28 @@ it("writes the pane shown on the entry Settings steps back onto after a reload o
     place.linkLanded = false;
     await mount([P1, `${P2}&settings=devices`]);
     await back();
+    await act(async () => { place.linkLanded = true; draw(); });
+
+    expect(writes).toEqual([`replaceState 0 ${P2}`]);
+  } finally {
+    mock.module("./settingsHistory.ts", () => ({ ...loaded.settings, settingsSteppedOff: () => false }));
+  }
+});
+
+it("writes the pane shown on the entry Settings steps back onto after a reload when that step lands after the first draw, before the address bar listens", async () => {
+  Object.defineProperty(window, "navigation", { value: { get currentEntry() { return { key: String(index) }; } } });
+  mock.module("./settingsHistory.ts", () => ({ ...loaded.settings, settingsSteppedOff: () => true }));
+  function StepOutOnFirstDraw() {
+    useLayoutEffect(() => { window.history.go(-1); }, []);
+    return null;
+  }
+  try {
+    place.linkLanded = false;
+    entries = [P1, `${P2}&settings=devices`].map((search) => ({ state: null, url: new URL(`http://localhost:7317/${search}`) }));
+    index = 1;
+    await page.render(createElement(Fragment, null, createElement(Probe), createElement(StepOutOnFirstDraw)));
+    writes = [];
+    expect(index).toBe(0);
     await act(async () => { place.linkLanded = true; draw(); });
 
     expect(writes).toEqual([`replaceState 0 ${P2}`]);

@@ -1322,7 +1322,6 @@ describe("the relay tab's QR code behind a press", () => {
   /** "refused": the account service refuses to list this PC (PUT /v1/pcs/:id); "silent": it never answers its list */
   let listing: "ok" | "refused" | "silent";
   /** the signed list of its account this PC follows (`list` of GET /api/account/status); null: none */
-  let pcList: string | null;
   /** how the owner who named this PC's account signed in to it (`account_provider` of GET /api/account/status); null: not said */
   let pcProvider: string | null;
 
@@ -1347,7 +1346,6 @@ describe("the relay tab's QR code behind a press", () => {
     removable = true;
     offerMarks = [];
     offerAnswer = null;
-    pcList = null;
     pcProvider = null;
     offerAccount = undefined;
     listing = "ok";
@@ -1369,7 +1367,7 @@ describe("the relay tab's QR code behind a press", () => {
       if (init?.keepalive === true) keptAlive.push(path);
       const expires_at = new Date(Date.now() + 600_000).toISOString();
       if (path === "/api/account/status") await statusGate;
-      if (path === "/api/account/status") return Response.json({ account: pcAccount, ...(pcProvider === null ? {} : { account_provider: pcProvider }), unlinked: [], removals: [], adds: [], blocked: [], ...(pcList === null ? {} : { list: { pinned_list: pcList, standing: "in", reason: null } }) });
+      if (path === "/api/account/status") return Response.json({ account: pcAccount, ...(pcProvider === null ? {} : { account_provider: pcProvider }), unlinked: [], removals: [], adds: [], blocked: [] });
       if (path === "/api/relay") return Response.json(ONLINE);
       if (path === "/api/devices") return Response.json({ devices });
       if (path.startsWith("/api/devices/") && init?.method === "DELETE") {
@@ -1440,29 +1438,6 @@ describe("the relay tab's QR code behind a press", () => {
     await act(async () => { found[0]!.click(); });
     await flush();
   };
-  it("signed in to the account of a PC that follows its signed list, says where an invite for another PC is made: a PC's page makes none", async () => {
-    const WHERE = "To give an agent an invite that adds a PC, make one in the Ovis phone app or at app.ovis.sh: Add PC → Ovis relay → Invite a PC.";
-    pcAccount = ACCOUNT_ID;
-    pcList = "f".repeat(64);
-    await mount({ pcAdd: true, joinBySignIn: true, provider: "github" });
-    expect(all('[data-testid="invite-elsewhere"]').map(text)).toEqual([WHERE]);
-    expect(all('[data-testid="invite-pc"]')).toHaveLength(0);
-    await page.render(null);
-    // an account with no list has no invites: nothing is said of them
-    pcList = null;
-    await mount({ pcAdd: true, joinBySignIn: true, provider: "github" });
-    expect(text(document.body)).not.toContain(WHERE);
-    await page.render(null);
-    // a PC in no account, and a PC that follows another account's list than the one signed in to, say nothing of it either
-    pcAccount = null;
-    pcList = "f".repeat(64);
-    await mount();
-    expect(text(document.body)).not.toContain(WHERE);
-    await page.render(null);
-    pcAccount = "acct_otheraccount000000";
-    await mount({ pcAdd: true, joinBySignIn: true, provider: "github" });
-    expect(text(document.body)).not.toContain(WHERE);
-  });
 
   it("signed in to a bound PC's own account, the tab is the signed-in line and the phone's QR code: no list of the account's PCs, no prompt", async () => {
     pcAccount = ACCOUNT_ID;

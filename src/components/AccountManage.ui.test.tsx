@@ -475,17 +475,6 @@ it("PCR-1: a removal that wants a fresh sign-in closes the confirm, and Sign in 
     } finally { setPageAccountList(null); }
   });
 
-  it("H1: Disconnect passes the account, the list and the member key its question was drawn for", async () => {
-    const shown = listShowing(["Tablet"]);
-    try {
-      let asked: unknown = null;
-      const root = await openSheet(hosted(async (question?: unknown) => { asked = question; return { left: true, message: null }; }));
-      await act(async () => { action(root, "leave-account").click(); });
-      await act(async () => { press(root, "Disconnect"); });
-      expect(asked).toEqual({ account: "acct", scope: { account: "acct", list: shown.LIST, member: "member-key" } });
-    } finally { setPageAccountList(null); }
-  });
-
   it("keeps the sheet up with the reason when every device could not be signed out", async () => {
     const root = await openSheet(hosted(async () => ({ left: true, message: null }), async () => "Could not sign out every device. Try again."));
     await act(async () => { action(root, "sign-out-everywhere").click(); });

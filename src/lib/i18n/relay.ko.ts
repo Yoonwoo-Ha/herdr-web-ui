@@ -220,4 +220,7 @@ export const RELAY_KO: Record<string, string> = {
   "It was added for a limited time. To go on, add it again from a device of your account.": "정해진 시간 동안만 추가된 기기예요. 계속 쓰려면 계정의 다른 기기에서 다시 추가하세요.",
   "Whether the other devices left your account is not known yet, and nobody was signed out. Try again in a moment.": "다른 기기가 계정에서 빠졌는지 아직 알 수 없고, 아무도 로그아웃하지 않았어요. 잠시 뒤 다시 시도하세요.",
   "New PC": "새 PC",
+  "Your sign-in changed while this was asked. Nothing was removed.": "확인하는 사이에 로그인이 바뀌었어요. 아무것도 빼지 않았어요.",
+  "The account service cannot change the list right now. To remove a device, use Revoke on each PC.": "지금은 계정 서비스가 목록을 바꿀 수 없어요. 기기를 빼려면 각 PC에서 폐기하세요.",
+  "Unnamed device": "이름 없는 기기",
 };

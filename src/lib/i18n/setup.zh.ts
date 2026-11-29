@@ -76,4 +76,5 @@ export const SETUP_ZH: Record<string, string> = {
   "Agents they may call": "可调用的 Agent",
   "{agents} runs code and commands without asking.": "{agents} 会不经询问直接运行代码和命令。",
   "Not saved: this PC did not answer. Try again.": "未保存：此 PC 没有响应。请重试。",
+  "Expired": "已过期",
 };

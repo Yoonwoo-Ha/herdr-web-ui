@@ -20,9 +20,7 @@ import { DEVICES_CHANGED_EVENT, inRelayShell } from "../lib/useRelay.ts";
 import { signInOfAccount } from "./AccountPcs.tsx";
 import { AddPcByNumber } from "./AddPcByNumber.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
-import { ListAlarmNotice } from "./ListAlarmNotice.tsx";
 import type { Shown } from "../lib/account/listLeave.ts";
-import { ListDevices, showsListDevices, useListView } from "./ListDevices.tsx";
 import { StatusDot } from "./StatusDot.tsx";
 import { heldRemoval, pcRemovalFailure, usePcRemoval, type HeldRemoval } from "./usePcRemoval.tsx";
 
@@ -54,22 +52,14 @@ export function offlinePc(pc: { readonly last_seen_at: string | null; readonly a
 export function AccountManageLists({ account, watching, pcHere = true, settling = false, onLeave }: { readonly account: string; readonly watching: boolean; readonly pcHere?: boolean; readonly settling?: boolean; readonly onLeave?: (shown: Shown) => Promise<void> }) {
   return (
     <>
-      <ListAlarmNotice account={account} />
       <AccountDevices account={account} pcHere={pcHere} {...(onLeave ? { onLeave } : {})} />
       <AccountPcs account={account} watching={watching} settling={settling} />
     </>
   );
 }
 
-/** The account's devices: from its signed list where this device is in one (ListDevices.tsx), otherwise as the PC here pairs them. */
+/** The account's devices, as the PC here pairs them. */
 function AccountDevices({ account, pcHere, onLeave }: { readonly account: string; readonly pcHere: boolean; readonly onLeave?: (shown: Shown) => Promise<void> }) {
-  const list = pageAccountList();
-  const view = useListView(list);
-  if (list !== null && showsListDevices(view, account)) return <ListDevices list={list} view={view} {...(onLeave ? { onLeave } : {})} />;
-  return <PairedAccountDevices account={account} pcHere={pcHere} {...(onLeave ? { onLeave } : {})} />;
-}
-
-function PairedAccountDevices({ account, pcHere, onLeave }: { readonly account: string; readonly pcHere: boolean; readonly onLeave?: (shown: Shown) => Promise<void> }) {
   const t = useT();
   // "failed": the PC did not answer, which says nothing of the account's devices
   const [devices, setDevices] = useState<PairedDevice[] | "failed" | null>(pcHere ? null : []);

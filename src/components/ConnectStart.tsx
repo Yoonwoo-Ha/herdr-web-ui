@@ -17,7 +17,6 @@ import { AddPcByNumber } from "./AddPcByNumber.tsx";
 import { followUnlessOffline, useOffline } from "../lib/useOffline.ts";
 import { AddressForm, atDots, canScanQr, clearOutcome, offlineOpenText, OpenError, OpenStatus, OtherWayButton, scanQr, sshHandoff, TailscaleOff, tailscaleOn, useAddressOpen, Way, type AddressOpen, type SavedPc } from "./RelayAddPc.tsx";
 import { codeFailureText, type TypedCodeFailure } from "./codeFailureText.ts";
-import { InvitePc } from "./InvitePc.tsx";
 import { SheepMascot } from "./SheepMascot.tsx";
 import { StatusDot, type StatusDotState } from "./StatusDot.tsx";
 
@@ -684,19 +683,14 @@ export function SignedOutRelayPanel({ signIn, signingIn, code }: { readonly sign
 
 /**
  * The relay tab signed in: a PC joins the account from its own Ovis, signed in with the same account, so this says so; a
- * PC in no account pairs by its QR code where the phone app can scan, or by its code in a browser. Every device that
- * may write its account's signed list also makes invites here, the way a PC is set up through an agent.
+ * PC in no account pairs by its QR code where the phone app can scan, or by its code in a browser.
  */
 export function AccountRelayPanel({ code }: { readonly code: CodeWays }) {
   const t = useT();
-  // the page's list, in the phone apps and the hosted app in a browser alike (InvitePc draws nothing for a device that
-  // may not write it); a PC's own page has none, and says where invites are made instead (ConnectPhoneDialog)
-  const list = pageAccountList();
   return (
     <>
       <p className="relay-shell-copy">{t("Turn on Ovis on the PC and sign in with the same account.")}</p>
       <QrOrCode code={code} />
-      {list !== null && <InvitePc list={list} />}
     </>
   );
 }

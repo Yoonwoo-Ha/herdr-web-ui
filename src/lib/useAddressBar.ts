@@ -209,6 +209,9 @@ export function useAddressBar({ inbox, mode, newSessionOpen, newSessionMachineId
   }, [linkLanded, locked, selectedMachine?.state, snapshot, selectedPane, selectedMachineId, viewing, openFile]);
 
   useEffect(() => {
+    // A step that landed after the first draw and before this listener is unheard (Settings' step out of
+    // the entries a reload left, on a slow device): the place's entry is the one the history is on now.
+    ownEntry.current = entryNow();
     const listHere = (): boolean => modeRef.current?.lands() ?? inboxRef.current.enabled;
     // The entry the history is on is not the place's: its key says so, and where the browser tells none, no entry is the place's until one is taken.
     const strayed = (): void => { if (entryNow() === NO_KEY) ownEntry.current = null; };

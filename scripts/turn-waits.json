@@ -39,7 +39,6 @@
   "src/components/AddPcByNumber.test.tsx": 1,
   "src/components/ConnectPhoneDialog.test.tsx": 1,
   "src/components/FileViewer.save.test.tsx": 1,
-  "src/components/ListMoveNotices.test.tsx": 1,
   "src/components/RelayShell.history.test.tsx": 1,
   "src/components/RelayShell.test.tsx": 1,
   "src/components/UnconfirmedPcNotices.test.tsx": 2,

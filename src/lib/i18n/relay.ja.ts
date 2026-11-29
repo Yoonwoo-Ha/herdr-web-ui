@@ -220,4 +220,7 @@ export const RELAY_JA: Record<string, string> = {
   "It was added for a limited time. To go on, add it again from a device of your account.": "一定の時間だけ追加された端末です。続けるには、アカウントの別の端末からもう一度追加してください。",
   "Whether the other devices left your account is not known yet, and nobody was signed out. Try again in a moment.": "ほかのデバイスがアカウントから外れたかはまだ分からず、誰もサインアウトしていません。少ししてからもう一度お試しください。",
   "New PC": "新しいPC",
+  "Your sign-in changed while this was asked. Nothing was removed.": "確認している間にサインインが変わりました。何も外していません。",
+  "The account service cannot change the list right now. To remove a device, use Revoke on each PC.": "今はアカウントサービスが一覧を変更できません。デバイスを外すには、各PCで取り消してください。",
+  "Unnamed device": "名前のないデバイス",
 };
