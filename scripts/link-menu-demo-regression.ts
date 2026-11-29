@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import panes from "../site/demo/fixtures/panes.json";
-import { appContext } from "./app-context.ts";
+import { appContext, installClock } from "./app-context.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 
 // A desktop Chromium turns no held touch into a contextmenu,
-// so each long press is the touch-typed contextmenu the Android WebView sends for one (checked on
-// an emulator in the PR). Loopback only; no herdr.
+// so each Android long press is the touch-typed contextmenu the Android WebView sends for one (checked on
+// an emulator in the PR); the iOS case holds real CDP touches and a pen. Loopback only; no herdr.
 const evidence = process.env["UI_EVIDENCE_DIR"];
 
 const PANE = panes.flaky;
@@ -50,14 +50,18 @@ const harness = `<script>(() => {
   };
 })();</script>`;
 
-interface Setup { android: boolean; share?: boolean; language?: string }
+const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
+
+interface Setup { android: boolean; ios?: boolean; reuseTab?: boolean; share?: boolean; language?: string }
 
 async function open(browser: Browser, origin: string, url: string, setup: Setup, ready = ".chat-turn-agent .markdown a"): Promise<{ context: BrowserContext; page: Page; errors: string[] }> {
-  const context = await appContext(browser, { viewport: { width: 390, height: 664 }, screen: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+  const context = await appContext(browser, { viewport: { width: 390, height: 664 }, screen: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, ...(setup.ios ? { userAgent: IPHONE } : {}) });
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
   // the address a link opens: answered here, so nothing leaves the machine
   await context.route(/^https:\/\/(datatracker\.ietf\.org|github\.com)\//, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>opened</title>" }));
-  await context.addInitScript(([paneId, { android, share, language }]) => {
+  await context.addInitScript(([paneId, { android, ios, reuseTab, share, language }]) => {
+    if (ios) Object.defineProperty(navigator, "standalone", { configurable: true, value: true });
+    if (reuseTab) localStorage.setItem("ovis:reuse-external-link-tab", "true");
     localStorage.setItem(`ovis:view:${paneId}`, "chat");
     if (language) localStorage.setItem("ovis:settings", JSON.stringify({ language }));
     if (android) (window as unknown as { Capacitor: unknown }).Capacitor = { isNativePlatform: () => true, getPlatform: () => "android" };
@@ -69,6 +73,8 @@ async function open(browser: Browser, origin: string, url: string, setup: Setup,
   page.setDefaultTimeout(10_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  // the iOS case passes time with the page's clock, so a hold or a quiet stretch needs no real wait
+  if (setup.ios) await installClock(page);
   await page.goto(url);
   await page.locator(".terminal-stack.is-chat").waitFor();
   await page.locator(ready).first().waitFor();
@@ -208,6 +214,132 @@ await withDemoBrowser({ tempPrefix: "herdr-link-menu-demo-", afterTransport: `\n
       const menus = await page.evaluate(() => (window as unknown as { linkMenus: { prevented: boolean }[] }).linkMenus);
       assert.deepEqual(menus, [{ prevented: false, pointerType: "touch" }]);
       console.log("PASS browser: a long press on a link is left to the browser's own menu");
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+
+  {
+    // iOS fires no contextmenu for a touch, so the press is a real touch held still, as Safari sends it
+    // with "Reuse tab for external links" on, a Markdown link opens itself before `ExternalLink` reads `defaultPrevented`, so only a stopped click keeps the lift from opening it
+    const { context, page, errors } = await open(browser, origin, url, { android: false, ios: true, reuseTab: true });
+    try {
+      const cdp = await context.newCDPSession(page);
+      type Touch = { held?: number; moves?: { x: number; y: number }; cancel?: boolean };
+      const touch = async (selector: string, text: string, { held = 700, moves, cancel = false }: Touch = {}): Promise<void> => {
+        const target = page.locator(selector, { hasText: text }).first();
+        await target.scrollIntoViewIfNeeded();
+        const box = (await target.boundingBox())!;
+        const x = Math.round(box.x + Math.min(box.width / 2, 20)), y = Math.round(box.y + box.height / 2);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+        for (let step = 1; step <= 10 && moves; step += 1) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + step * moves.x, y: y + step * moves.y }] });
+        // a long press is a touch held still past `LONG_PRESS_MS` (450), a tap one lifted well before it
+        await page.clock.runFor(held);
+        await cdp.send("Input.dispatchTouchEvent", { type: cancel ? "touchCancel" : "touchEnd", touchPoints: [] });
+      };
+      const opens = (): Promise<string[]> => page.evaluate(() => (window as unknown as { opens: string[] }).opens);
+      const address = page.url();
+      // the app hands Safari its address by clicking an anchor of its own (`createWebLinkOpener`)
+      await page.evaluate(() => { const opens: string[] = []; (window as unknown as { opens: string[] }).opens = opens; const click = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) { if (this.href.startsWith("x-safari-")) opens.push(this.href); else click.call(this); }; });
+
+      // Chromium has no -webkit-touch-callout to read back; Safari does
+      const selectable = (): Promise<string> => page.locator(link, { hasText: WORDS }).evaluate((node) => getComputedStyle(node).webkitUserSelect);
+      assert.notEqual(await selectable(), "none", "a link at rest stays selectable");
+      const sentence = await page.locator(".chat-turn-agent .markdown p", { hasText: WORDS }).evaluate((node) => { const range = document.createRange(); range.selectNodeContents(node); getSelection()!.removeAllRanges(); getSelection()!.addRange(range); const text = getSelection()!.toString(); getSelection()!.removeAllRanges(); return text; });
+      assert.equal(sentence, `Read ${WORDS} first.`, "a selection over a sentence keeps its link's words");
+
+      await touch(link, WORDS, { held: 100 });
+      assert.deepEqual(await opens(), [`x-safari-${HREF}`], "a tap on a link opens it in Safari");
+      // past `LONG_PRESS_MS` (450), where a press the lift did not end would open the sheet
+      await page.clock.runFor(700);
+      assert.equal(await page.locator(".row-sheet").count(), 0, "and opens no sheet");
+
+      const pressed = page.locator(link, { hasText: WORDS }).first();
+      const box = (await pressed.boundingBox())!;
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: Math.round(box.x + 10), y: Math.round(box.y + box.height / 2) }] });
+      await page.locator(".row-sheet").waitFor();
+      assert.equal(await selectable(), "none", "a long press does not select a link's words");
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      // Chromium sends the lift's click to the sheet's scrim; WebKit may send it to the link, which is sent here
+      const lifted = await pressed.evaluate((node) => node.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+      assert.equal(lifted, false, "the lift's click on the link is cancelled, so it opens no view");
+      assert.deepEqual(await opens(), [`x-safari-${HREF}`], "the lift opens no link under the sheet");
+      assert.equal(page.url(), address, "and leaves the app where it was");
+      assert.deepEqual(await sheetItems(page), ["Copy link", "Open link"], "a held touch on a link opens the link sheet");
+      assert.equal(await page.locator(".row-sheet-title").textContent(), WORDS);
+      await sheetAtRest(page);
+      if (evidence) await page.screenshot({ path: join(evidence, "link-menu-390-ios-home-screen.png") });
+      await page.locator(".row-sheet-item", { hasText: "Copy link" }).tap();
+      await page.locator(".row-sheet").waitFor({ state: "detached" });
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), HREF, "Copy link copies the address");
+      console.log("PASS ios home screen: a tap opens Safari, a held touch opens the link sheet, and its lift opens nothing");
+
+      await touch(link, WORDS);
+      await page.locator(".row-sheet").waitFor();
+      // within `LONG_PRESS_CLICK_MS` (600) of the lift: a key (or VoiceOver) right away still opens the link
+      await page.locator(".row-sheet-item", { hasText: "Open link" }).focus();
+      await page.keyboard.press("Enter");
+      await page.locator(".row-sheet").waitFor({ state: "detached" });
+      assert.deepEqual(await opens(), [`x-safari-${HREF}`, `x-safari-${HREF}`], "Open link chosen by a key opens the link");
+      console.log("PASS ios home screen: Open link chosen without a touch opens the link");
+
+      await touch(link, WORDS);
+      await page.locator(".row-sheet").waitFor();
+      await page.locator(".row-sheet-item", { hasText: "Open link" }).tap();
+      await page.locator(".row-sheet").waitFor({ state: "detached" });
+      assert.deepEqual(await opens(), Array(3).fill(`x-safari-${HREF}`), "Open link tapped right after the lift opens the link");
+      console.log("PASS ios home screen: Open link tapped right after the lift opens the link");
+
+      const noSheet = async (what: string): Promise<void> => assert.equal(await page.locator(".row-sheet").count(), 0, `${what} opens no sheet`);
+      await touch(words, "plain words here");
+      await noSheet("a press on other words");
+      await touch(link, WORDS, { moves: { x: 0, y: 20 } });
+      await noSheet("a swipe from a link");
+      // 10 px: past `LONG_PRESS_SLOP` (8), short of the distance at which Chromium starts a scroll
+      await pressed.scrollIntoViewIfNeeded();
+      const at = (await pressed.boundingBox())!;
+      const finger = { x: Math.round(at.x + 10), y: Math.round(at.y + at.height / 2) };
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [finger] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...finger, x: finger.x + 10 }] });
+      await page.clock.runFor(700);
+      await noSheet("a drift from a link");
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await touch(link, WORDS, { held: 200, cancel: true });
+      await page.clock.runFor(700);
+      await noSheet("a cancelled touch");
+      const first = (await page.locator(words, { hasText: "plain words here" }).boundingBox())!;
+      const firstFinger = { x: Math.round(first.x + 10), y: Math.round(first.y + first.height / 2), id: 0 };
+      // a second finger on a link, and a second finger beside one held on a link, as a pinch starts
+      const pairs: [typeof firstFinger, typeof firstFinger][] = [[firstFinger, { ...finger, id: 1 }], [{ ...finger, id: 0 }, { ...firstFinger, id: 1 }]];
+      for (const [one, two] of pairs) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [one] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [one, two] });
+        await page.clock.runFor(700);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await noSheet(`a second finger ${one === firstFinger ? "held on a link" : "beside a held link"}`);
+      }
+      await pressed.hover();
+      await page.mouse.down();
+      await page.clock.runFor(700);
+      await noSheet("a mouse held on a link");
+      await page.mouse.up();
+      assert.notEqual(await selectable(), "none", "the link is selectable again once the touch ends");
+      console.log("PASS ios home screen: other words, a swipe, a drift, a cancelled touch, a second finger and a mouse open no sheet");
+
+      // an Apple Pencil sends `pointerType: "pen"`, and its long press is a finger's
+      await pressed.scrollIntoViewIfNeeded();
+      const penBox = (await pressed.boundingBox())!;
+      const pen = { x: Math.round(penBox.x + 10), y: Math.round(penBox.y + penBox.height / 2), button: "left" as const, clickCount: 1, pointerType: "pen" as const };
+      const opensBefore = await opens();
+      await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...pen });
+      await page.clock.runFor(700);
+      assert.equal(await page.locator(".row-sheet").count(), 1, "a pen held on a link opens the sheet");
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...pen });
+      assert.deepEqual(await opens(), opensBefore, "the pen's lift opens no link under the sheet");
+      await page.keyboard.press("Escape");
+      await page.locator(".row-sheet").waitFor({ state: "detached" });
+      console.log("PASS ios home screen: a pen held on a link opens the link sheet as a finger does");
       assert.deepEqual(errors, []);
     } finally {
       await context.close();

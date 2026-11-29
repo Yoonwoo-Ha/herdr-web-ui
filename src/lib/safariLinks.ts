@@ -24,8 +24,12 @@ function linkEnvironment(): LinkEnvironment {
   };
 }
 
+export function inIosHomeScreenApp(env: LinkEnvironment = linkEnvironment()): boolean {
+  return onIos(env) && env.standalone === true && !inNativeApp();
+}
+
 function inSupportedIosHomeScreenApp(env: LinkEnvironment): boolean {
-  if (!onIos(env) || env.standalone !== true || inNativeApp()) return false;
+  if (!inIosHomeScreenApp(env)) return false;
 
   const { userAgent } = env;
   const osMajor = /\bCPU (?:iPhone )?OS (\d+)(?:_\d+)*\b/.exec(userAgent)?.[1];

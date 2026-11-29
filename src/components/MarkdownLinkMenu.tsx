@@ -1,18 +1,16 @@
 /**
- * A long press on a rendered Markdown link in the Android app. Its WebView draws no link menu of
- * its own (Chrome, Safari and the iOS app's WKWebView do, and keep theirs), so the app offers
- * Copy link, Open link and, where the WebView can share, Share link, in the phone's sheet
- * (RowMenu). Only the press the WebView itself reads as a long press, its `contextmenu`, opens
- * it: a tap still opens the link, a swipe over one still scrolls, and a press on other words still
- * selects them.
+ * A long press on a rendered Markdown link in the Android app and the iOS Home Screen app opens the
+ * phone's link sheet; why and how: DESIGN.md, Markdown.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, Link2, Share2 } from "lucide-react";
 
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
+import { LONG_PRESS_CLICK_MS, LONG_PRESS_MS, LONG_PRESS_SLOP } from "./TabStrip.tsx";
 import { copyText } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { inAndroidApp } from "../lib/nativeApp.ts";
+import { inIosHomeScreenApp } from "../lib/safariLinks.ts";
 import { useSettings } from "../lib/settings.ts";
 import { openExternal } from "../lib/externalLink.ts";
 
@@ -36,6 +34,8 @@ export function MarkdownLinkMenu() {
   const { settings } = useSettings();
   const [pressed, setPressed] = useState<{ link: HTMLAnchorElement; point: { x: number; y: number } } | null>(null);
   const close = useCallback(() => setPressed(null), []);
+  // the iOS long press whose lift may still click its link; Open link clears it, so its own click is not dropped
+  const opened = useRef<{ link: HTMLAnchorElement; until: number } | null>(null);
   useEffect(() => {
     if (!inAndroidApp()) return;
     const onContextMenu = (event: MouseEvent): void => {
@@ -48,6 +48,68 @@ export function MarkdownLinkMenu() {
     document.addEventListener("contextmenu", onContextMenu);
     return () => document.removeEventListener("contextmenu", onContextMenu);
   }, []);
+  useEffect(() => {
+    if (!inIosHomeScreenApp()) return;
+    // iOS fires no contextmenu for a touch: https://bugs.webkit.org/show_bug.cgi?id=213953
+    const root = document.documentElement;
+    root.toggleAttribute("data-ios-link-menu", true);
+    let held: { x: number; y: number; timer: number } | null = null;
+    // the link under a touch is not selectable while the touch lasts, so a selection over a sentence keeps its words
+    let touched: HTMLAnchorElement | null = null;
+    const cancel = (): void => {
+      if (held !== null) window.clearTimeout(held.timer);
+      held = null;
+    };
+    const lift = (): void => {
+      cancel();
+      touched?.removeAttribute("data-held");
+      touched = null;
+      if (opened.current !== null && opened.current.until === Infinity) opened.current.until = performance.now() + LONG_PRESS_CLICK_MS;
+    };
+    const onDown = (event: PointerEvent): void => {
+      lift();
+      // the lift's click always comes before the next touch, so a click after this one is the user's
+      opened.current = null;
+      if (!event.isPrimary) return;
+
+      const link = pressedLink(event);
+      if (link === null) return;
+
+      touched = link;
+      link.toggleAttribute("data-held", true);
+      const point = { x: event.clientX, y: event.clientY };
+      held = { ...point, timer: window.setTimeout(() => {
+        held = null;
+        opened.current = { link, until: Infinity };
+        setPressed({ link, point });
+      }, LONG_PRESS_MS) };
+    };
+    const onMove = (event: PointerEvent): void => {
+      if (held !== null && Math.hypot(event.clientX - held.x, event.clientY - held.y) > LONG_PRESS_SLOP) cancel();
+    };
+    // the lift may still click the link, which would open it under its own sheet; a later click is the user's
+    const onClick = (event: MouseEvent): void => {
+      const lifted = opened.current;
+      if (lifted === null || performance.now() > lifted.until || !(event.target instanceof Node) || !lifted.link.contains(event.target)) return;
+      opened.current = null;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", lift);
+    document.addEventListener("pointercancel", lift);
+    document.addEventListener("click", onClick, true);
+    return () => {
+      lift();
+      root.removeAttribute("data-ios-link-menu");
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", lift);
+      document.removeEventListener("pointercancel", lift);
+      document.removeEventListener("click", onClick, true);
+    };
+  }, []);
   if (pressed === null) return null;
   const { link, point } = pressed;
   const href = link.href;
@@ -57,6 +119,7 @@ export function MarkdownLinkMenu() {
   const items: RowMenuItem[] = [
     { id: "copy", label: t("Copy link"), icon: Link2, run: () => { void copyText(href); } },
     { id: "open", label: t("Open link"), icon: ExternalLink, run: () => {
+      opened.current = null;
       if (link.isConnected) link.click();
       else openExternal(href, "link", settings.reuseExternalLinkTab);
     } },
