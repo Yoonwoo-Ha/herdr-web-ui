@@ -262,4 +262,5 @@ export const CHAT_JA: Record<string, string> = {
   "Searched the whole conversation.": "会話全体を検索しました。",
   "This message is no longer in the conversation.": "このメッセージはもう会話にありません。",
   "Couldn't load the earlier messages.": "以前のメッセージを読み込めませんでした。",
+  "Waiting for the PC…": "PC の応答を待っています…",
 };

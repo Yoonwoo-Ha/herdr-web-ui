@@ -124,6 +124,6 @@ it("Not my account signs the hosted shell out of the account the notice named", 
   try {
     await show();
     await act(async () => { page.one<HTMLElement>('[data-testid="joined-notice"] [data-action="not-my-account"]').click(); });
-    expect(signOut.mock.calls).toEqual([[{ account: "acct_made", scope: null }]]);
+    expect(signOut.mock.calls).toEqual([[{ account: "acct_made" }]]);
   } finally { keepShellAccount(null); }
 });

@@ -1,9 +1,7 @@
 import { UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { shellAccountActions } from "../lib/account/hostedSignIn.ts";
-import { shownOf } from "../lib/account/listLeave.ts";
 import { closePcNotice, pcNoticeClosed } from "../lib/account/newPcNotice.ts";
-import { pageAccountList } from "../lib/account/pageList.ts";
 import { ACCOUNT_SIGN_OUT_EVENT, AccountServiceError, indexedAccountService, SignedOutError, type JoinedAccount } from "../lib/account/service.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type AccountSession } from "../lib/account/store.ts";
 import { useLocale, useT } from "../lib/i18n.ts";
@@ -91,7 +89,7 @@ export function JoinedNotice() {
     close();
     const shell = shellAccountActions();
     // the account this notice named: a sign-in to another one stored meanwhile is not the one ended
-    if (shell !== null) shell.signOut(shownOf(pageAccountList(), session.account));
+    if (shell !== null) shell.signOut({ account: session.account });
     else await indexedAccountService.forSignIn(session).signOut();
   };
   const madeWith = joined.methods.find((provider) => provider !== session.provider) ?? joined.methods[0];

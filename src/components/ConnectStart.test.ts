@@ -12,10 +12,7 @@ describe("the relay PCs of My PCs", () => {
     expect(rows.map((row) => [row.name, row.status ?? "", row.saved])).toEqual([["code-paired", "", true], ["pc-b", "online", false], ["pc-c", "off", false]]);
   });
 
-  it("keeps a PC the account's list holds that the account service names no way to: under its signed name, off, with nothing to open", () => {
-    const rows = relayTabPcs([], [accountPc("b", { byList: true }), { ...accountPc("c", { byList: true, state: "offline", name: "Laptop" }), join: undefined }]);
-    expect(rows.map((row) => [row.name, row.status, row.noWay ?? false])).toEqual([["pc-b", "online", false], ["Laptop", "off", true]]);
-    // a PC the account service alone names with no way to it is still left out: nothing says it is the account's
+  it("leaves out an account PC the account service names no way to", () => {
     expect(relayTabPcs([], [{ ...accountPc("d"), join: undefined }])).toEqual([]);
   });
 

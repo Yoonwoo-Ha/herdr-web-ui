@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useId, useRef, useState, type React
 import { createPortal } from "react-dom";
 import { EllipsisVertical, LogOut, Trash2, UserRound, X } from "lucide-react";
 
-import { useHostedSignIn, type HostedSignIn } from "../lib/account/hostedSignIn.ts";
+import { useHostedSignIn, type HostedSignIn, type Shown } from "../lib/account/hostedSignIn.ts";
 import type { AccountProvider } from "../lib/account/store.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
@@ -10,8 +10,6 @@ import { useSheetSwipe } from "../lib/sheets.ts";
 import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { AccountManageLists } from "./AccountManage.tsx";
 import { HostedAccountMethods } from "./AccountMethods.tsx";
-import { otherDevices, shownOf, type EverywhereAsked, type Shown } from "../lib/account/listLeave.ts";
-import { pageAccountList } from "../lib/account/pageList.ts";
 import { PROVIDER_NAMES, ProviderMark } from "./AccountPcs.tsx";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
 import { SettingsGroup, SettingsQuery, SettingsRow } from "./SettingsControls.tsx";
@@ -96,8 +94,8 @@ function HostedManageSheet({ signIn, watching, pcHere, onClose }: { signIn: Host
   const [deleting, setDeleting] = useState<"asked" | "out" | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [everywhere, setEverywhere] = useState<"asked" | "out" | null>(null);
-  // Sign out every device's question as it was drawn: the press passes on the devices it named and what it was drawn for
-  const [question, setQuestion] = useState<EverywhereAsked | null>(null);
+  // Sign out every device's question as it was drawn: the press passes on the account it was drawn for
+  const [question, setQuestion] = useState<Shown | null>(null);
   const [everywhereError, setEverywhereError] = useState<string | null>(null);
   const [leaveNote, setLeaveNote] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -121,9 +119,7 @@ function HostedManageSheet({ signIn, watching, pcHere, onClose }: { signIn: Host
   };
   const signOutEverywhere = (from: HostedSignIn): void => {
     if (everywhere !== "asked") {
-      // the other devices the question names as it is drawn: on an account with a signed list, these and no others leave it first
-      const list = pageAccountList();
-      setQuestion({ confirmed: list === null ? [] : otherDevices(list.view(), from.account), shown: shownOf(list, from.account) });
+      setQuestion({ account: from.account });
       setEverywhere("asked");
       setEverywhereError(null);
       return;

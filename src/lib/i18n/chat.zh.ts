@@ -262,4 +262,5 @@ export const CHAT_ZH: Record<string, string> = {
   "Searched the whole conversation.": "已搜索整个对话。",
   "This message is no longer in the conversation.": "此消息已不在对话中。",
   "Couldn't load the earlier messages.": "无法加载更早的消息。",
+  "Waiting for the PC…": "正在等待电脑响应…",
 };

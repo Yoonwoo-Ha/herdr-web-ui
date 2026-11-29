@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
 
-import { shownOf, type EverywhereAsked, type Shown } from "./listLeave.ts";
-import { pageAccountList } from "./pageList.ts";
 import { ACCOUNT_SIGN_OUT_EVENT, type AccountIdentityList } from "./service.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type AccountProvider, type AccountSession } from "./store.ts";
+
+/**
+ * The account a question was drawn for: where the sign-in stored by the time it is acted on is another account's
+ * (another tab signed in meanwhile), nothing is signed out or left.
+ */
+export interface Shown { readonly account: string }
 
 /** A fresh own sign-in in `from`'s place, for the same account: the sign-in stored, or null when none was. */
 export type FreshSignIn = (from: AccountSession, blocked: (link: string) => void) => Promise<AccountSession | null>;
@@ -23,13 +27,13 @@ export interface LeaveOutcome {
  * out every device, which answers the same way.
  */
 export interface ShellAccount {
-  /** `shown`: the account (and its list and this device's key in it) the person signed out of, as the page showed it. */
+  /** `shown`: the account the person signed out of, as the page showed it. */
   readonly signOut: (shown?: Shown) => void;
   /** `shown`: what the Disconnect question was drawn for. */
   readonly leave: (shown?: Shown) => Promise<LeaveOutcome>;
   readonly deleteAccount: () => Promise<string | null>;
-  /** `asked`: on an account with a signed list, the other devices the question named, which leave the list first, and what it was drawn for. */
-  readonly signOutEverywhere: (asked?: EverywhereAsked) => Promise<string | null>;
+  /** `asked`: the account the question was drawn for. */
+  readonly signOutEverywhere: (asked?: Shown) => Promise<string | null>;
   /** a fresh own sign-in with `provider`, whose return comes back to the PC page that asked for it */
   readonly signInAgain?: (provider: AccountProvider) => void;
   /** a fresh own sign-in with the shown method, whose return may continue Add on that account */
@@ -95,6 +99,6 @@ export function useHostedSignIn(): HostedSignIn | null {
   // its Sign out names the account it shows, so a sign-in another tab stored meanwhile is not the one ended
   return actions === null || signedIn === null ? null : {
     ...actions, provider: signedIn.provider, account: signedIn.account, session: signedIn,
-    signOut: () => actions.signOut(shownOf(pageAccountList(), signedIn.account)),
+    signOut: () => actions.signOut({ account: signedIn.account }),
   };
 }

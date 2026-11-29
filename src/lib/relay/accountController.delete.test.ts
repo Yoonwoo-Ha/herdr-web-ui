@@ -211,17 +211,17 @@ describe("deleting the account from the hosted shell", () => {
       now += 11 * 60_000;
       const sheet = Promise.withResolvers<{ idToken: string }>();
       const opened = Promise.withResolvers<void>();
-      const tokened = Promise.withResolvers<void>();
       Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth" }], nativePromise: () => { opened.resolve(); return sheet.promise; } } });
-      globalThis.fetch = Object.assign(async () => { tokened.resolve(); return Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-again", expires_in: 3600, account: ACCOUNT, provider: "apple" }); }, { preconnect: savedFetch.preconnect });
+      globalThis.fetch = Object.assign(async () => { return Response.json({ access_token: fake.issueToken(ACCOUNT), refresh_token: "refresh-again", expires_in: 3600, account: ACCOUNT, provider: "apple" }); }, { preconnect: savedFetch.preconnect });
       let settled = false;
       const done = shellAccountActions()?.deleteAccount();
       void done?.then(() => { settled = true; });
       await opened.promise;
       shellAccountActions()?.signOut();
       await until(() => accountView()?.kind === "signed-out", "the signed-out front page");
+      // the sheet answers after the sign-out: it is either exchanged and not stored, or refused as a sign-in of a
+      // generation that ended; either way the delete is called off
       sheet.resolve({ idToken: "apple-id-token" });
-      await tokened.promise;
       await until(() => settled, "the delete to end");
       expect(fake.requests.filter((line) => line === "DELETE /v1/account")).toHaveLength(1);
       expect(fake.deleted(ACCOUNT)).toBe(false);

@@ -1,21 +1,13 @@
 import { Monitor, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ACCOUNT_OS_NAMES, accountLabel, placeName, type AccountAsker } from "../../shared/account-asker.ts";
-import { addPostedPc, NUMBER_TRIES, numberWith, postedPcs, type AddNumber, type AddPcOutcome, type NumberRefusal } from "../lib/account/listAdd.ts";
-import { listNames } from "../lib/account/listGenesis.ts";
-import { inviteLetsIn, invitedPcs, type InvitedPc } from "../lib/account/listInvited.ts";
-import { endInviteAtService, serviceInviteId } from "../lib/account/listInvite.ts";
-import { accountHasList, pageListReading, readPageList } from "../lib/account/listPcs.ts";
-import type { ListWriter } from "../lib/account/accountList.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT } from "../lib/account/myPcs.ts";
-import { pageAccountList } from "../lib/account/pageList.ts";
-import { noteAct } from "../lib/account/seenPcs.ts";
 import { closePcNotice, pcNoticeClosed, unconfirmedPcNoticeKey } from "../lib/account/newPcNotice.ts";
 import { ACCOUNT_SIGN_OUT_EVENT, AccountServiceError, indexedAccountService, SignedOutError, type AccountService, type DirectoryPc } from "../lib/account/service.ts";
 import type { AccountProvider, AccountSession } from "../lib/account/store.ts";
-import { useT, type Translate } from "../lib/i18n.ts";
+import { useT } from "../lib/i18n.ts";
 import { useSettings } from "../lib/settings.ts";
-import { addRefusal, numberRefusal, refusal, type Problem } from "./pcAddRefusals.ts";
+import { refusal, type Problem } from "./pcAddRefusals.ts";
 import { usePcRemoval } from "./usePcRemoval.tsx";
 
 import "./DevicePairedNotice.css";
@@ -76,40 +68,6 @@ export function listedWhen(at: number, now: number, language: string): string {
     : date.toLocaleString(language, { ...(date.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }), month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-/** What the card says when its number ran out: a new one at Add, while the card has tries left. */
-const numberEnded = (t: Translate, tries: number): Problem => ({ text: tries >= NUMBER_TRIES ? numberRefusal(t, "spent") : t("That number ran out. Press Add for a new one; if the PC already said the numbers match, start again on the PC."), signInAgain: false });
-
-/** What a card places, and goes on placing at Try again: the very post the number came from, by the member key it was worked out with. */
-type Placing = {
-  readonly post: AddNumber["post"]; readonly member: string;
-  /**
-   * The invite the PC joined with: ended in the same request, and at the account service after it. `optional` beside a
-   * compared number (an invite that is over refuses nothing then); the one-press Add of an invited PC needs it open.
-   */
-  readonly invite?: { readonly key: string; readonly optional: boolean };
-  /** the invite the one-press Add needed ended after the admission: Try again cannot place it, so only No is offered */
-  readonly ended?: true;
-};
-
-/** A card held by the parent while its Add places the PC (`admitted`: the account took it already). */
-type Held = { readonly pc: DirectoryPc; readonly placing: Placing; readonly admitted: boolean };
-
-/** No number came for a PC that asks to be added (listAdd.ts). */
-class NumberError extends Error {
-  constructor(readonly why: NumberRefusal) {
-    super(`No number for that PC (${why})`);
-    this.name = "NumberError";
-  }
-}
-
-/** The list did not take the PC, or the account did not admit it. */
-class AddRefused extends Error {
-  constructor(readonly outcome: Extract<AddPcOutcome, { readonly added: false }>) {
-    super(`The PC was not added to the account's list (${outcome.why})`);
-    this.name = "AddRefused";
-  }
-}
-
 /**
  * PCL-1: the PCs a device code listed in the account (anyone may type one for any PC) and no app's own sign-in confirmed,
  * each offered to this device while its sign-in is an app's own; a device code's sign-in is offered nothing. Read on
@@ -117,10 +75,8 @@ class AddRefused extends Error {
  * confirms its listing: the PC then takes it with its own key's proof (`ovis add` waits for it; docs/relay.md, "A PC
  * with no screen"). `onSignInAgain`: a fresh own sign-in, after which the add goes on.
  */
-export function UnconfirmedPcNotices({ service = indexedAccountService, enabled = true, now = Date.now, numberWaitMs, onSignInAgain }: {
+export function UnconfirmedPcNotices({ service = indexedAccountService, enabled = true, now = Date.now, onSignInAgain }: {
   readonly service?: AccountService;
-  /** how long a card waits for a PC's answer before it shows a number; a test's own */
-  readonly numberWaitMs?: number | undefined;
   readonly enabled?: boolean;
   readonly now?: () => number;
   readonly onSignInAgain?: ((provider: AccountProvider) => void) | undefined;
@@ -133,12 +89,6 @@ export function UnconfirmedPcNotices({ service = indexedAccountService, enabled 
   // account, and Manage account's PCs still lists it with Remove
   // (kept here too, so a browser that keeps nothing still closes it for this page)
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
-  // The cards whose Add is placing a PC, with what they place, held here from before the admission: once the account
-  // admitted the PC its directory no longer lists it as asking, and a read of it while the entry goes out would take
-  // the card away. They stay until the device's own copy holds the PC or the person says No (`admitted`: the account
-  // took the PC, so Try again places it with no admission)
-  const [kept, setKept] = useState<readonly Held[]>([]);
-  const release = (serverId: string): void => setKept((prior) => prior.filter((each) => each.pc.server_id !== serverId));
   useEffect(() => {
     if (!enabled) { setListing(null); return; }
     let version = 0;
@@ -161,7 +111,7 @@ export function UnconfirmedPcNotices({ service = indexedAccountService, enabled 
       }
     };
     const visibleRead = (): void => { if (document.visibilityState === "visible") void read(); };
-    const signInChanged = (): void => { setListing(null); setTold(new Set()); setKept([]); void read(); };
+    const signInChanged = (): void => { setListing(null); setTold(new Set()); void read(); };
     void read();
     document.addEventListener("visibilitychange", visibleRead);
     window.addEventListener("focus", visibleRead);
@@ -178,47 +128,27 @@ export function UnconfirmedPcNotices({ service = indexedAccountService, enabled 
 
   if (listing === null) return null;
   const { session } = listing;
-  const asking = new Set(listing.pcs.map((pc) => pc.server_id));
-  const cards = [...listing.pcs, ...kept.map((each) => each.pc).filter((pc) => !asking.has(pc.server_id))];
   return (
     <>
-      {cards.filter((pc) => !told.has(pc.server_id) && !removed.has(pc.server_id) && !closed.has(unconfirmedPcNoticeKey(session.account, pc)) && !pcNoticeClosed(unconfirmedPcNoticeKey(session.account, pc))).map((pc) => (
-        <UnconfirmedPcNotice key={`${session.account}:${pc.server_id}:${pc.listing_id ?? pc.added_at}`} pc={pc} session={session} service={service} now={now} retry={pendingFor(listing.pending, pc)} numberWaitMs={numberWaitMs}
+      {listing.pcs.filter((pc) => !told.has(pc.server_id) && !removed.has(pc.server_id) && !closed.has(unconfirmedPcNoticeKey(session.account, pc)) && !pcNoticeClosed(unconfirmedPcNoticeKey(session.account, pc))).map((pc) => (
+        <UnconfirmedPcNotice key={`${session.account}:${pc.server_id}:${pc.listing_id ?? pc.added_at}`} pc={pc} session={session} service={service} now={now} retry={pendingFor(listing.pending, pc)}
           {...(onSignInAgain ? { onSignInAgain } : {})}
           onConfirmed={() => setTold((prior) => new Set([...prior, pc.server_id]))}
-          placing={kept.find((each) => each.pc.server_id === pc.server_id && each.admitted)?.placing ?? null}
-          onHold={(placing, admitted) => setKept((prior) => [...prior.filter((each) => each.pc.server_id !== pc.server_id), { pc, placing, admitted }])}
-          onRelease={() => release(pc.server_id)}
           onClose={() => { const key = unconfirmedPcNoticeKey(session.account, pc); closePcNotice(key); setClosed((prior) => new Set([...prior, key])); }}
-          onRemoved={() => { setRemoved((prior) => new Set([...prior, pc.server_id])); release(pc.server_id); }} />
+          onRemoved={() => setRemoved((prior) => new Set([...prior, pc.server_id]))} />
       ))}
     </>
   );
 }
 
-/** The question for a PC that joined with an invite of the account: whose invite it was, where this device can read that. */
-export function invitedTitle(t: Translate, invited: Pick<InvitedPc, "by">, members: readonly { readonly key: string; readonly self: boolean; readonly name: { readonly label: string } | null }[] = pageAccountList()?.view().devices ?? []): string {
-  const placer = members.find((device) => device.key === invited.by);
-  if (placer?.self === true) return t("Add this PC to your account? (joined with your invite)");
-  const name = placer?.name?.label;
-  return name === undefined ? t("Add this PC to your account? (joined with an invite of your account)") : t("Add this PC to your account? (joined with the invite from {device})", { device: name });
-}
-
-function UnconfirmedPcNotice({ pc, session, service, now, retry, numberWaitMs, onSignInAgain, onConfirmed, placing, onHold, onRelease, onRemoved, onClose }: {
+function UnconfirmedPcNotice({ pc, session, service, now, retry, onSignInAgain, onConfirmed, onRemoved, onClose }: {
   readonly pc: DirectoryPc;
   readonly session: AccountSession;
   readonly service: AccountService;
   readonly now: () => number;
   readonly retry: boolean;
-  /** how long the card waits for the PC's answer before it shows a number (listAdd.ts, NUMBER_WAIT_MS); a test's own */
-  readonly numberWaitMs?: number | undefined;
   readonly onSignInAgain?: (provider: AccountProvider) => void;
   readonly onConfirmed: () => void;
-  /** what this card goes on placing once the account admitted the PC and the list did not take its entry; null otherwise */
-  readonly placing: Placing | null;
-  /** the parent holds the card and what it places from before the admission on, whatever the directory says since */
-  readonly onHold: (placing: Placing, admitted: boolean) => void;
-  readonly onRelease: () => void;
   readonly onRemoved: () => void;
   /** hides the card on this device; the PC stays in the account, unconfirmed */
   readonly onClose: () => void;
@@ -238,54 +168,6 @@ function UnconfirmedPcNotice({ pc, session, service, now, retry, numberWaitMs, o
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const inFlight = useRef(false);
-  // On an account with a signed list, for a PC that posted its keys for it: the number both screens show, worked out
-  // with the PC (listAdd.ts). The person confirms it at the PC first; the Add beside it then signs the PC into the list.
-  const [number, setNumber] = useState<AddNumber | null>(null);
-  // The PC joined with an invite of this account, by this device's own check of the line's signature over the PC's
-  // card (listInvited.ts): its Add needs no number. null: it did not, or that is not known.
-  const [invited, setInvited] = useState<InvitedPc | null>(null);
-  // Read again whenever what it stands on may have changed: the list (an entry placed, a revoke), the posts (a proof
-  // that came after the card was drawn), the account's PCs, the page coming back to the front, and the invite's end
-  const [reread, setReread] = useState(0);
-  useEffect(() => {
-    const again = (): void => setReread((count) => count + 1);
-    const unsubscribe = pageAccountList()?.subscribe(again);
-    window.addEventListener("focus", again);
-    window.addEventListener(ACCOUNT_PCS_CHANGED_EVENT, again);
-    return () => { unsubscribe?.(); window.removeEventListener("focus", again); window.removeEventListener(ACCOUNT_PCS_CHANGED_EVENT, again); };
-  }, [session.account]);
-  useEffect(() => {
-    let live = true;
-    void (async () => {
-      const list = pageListReading(session.account) === "in" ? pageAccountList() : null;
-      const writer = list?.writer() ?? null;
-      if (list === null || writer === null) { if (live) setInvited(null); return; }
-      const found = (await invitedPcs(list, await writer.service.listPosts(writer.list), now())).find((each) => each.server_id === pc.server_id) ?? null;
-      if (live) setInvited(found);
-    })().catch((error: unknown) => { console.warn("Ovis: the PCs that joined with an invite could not be read", error instanceof Error ? error.name : error); });
-    return () => { live = false; };
-  }, [session.account, pc, now, reread]);
-  useEffect(() => {
-    if (invited === null) return;
-    // at the invite's end by this device's clock the card stops offering the one press, whatever a read of the posts
-    // answers then; and it reads them again
-    const timer = setTimeout(() => {
-      setInvited((current) => (current !== null && now() >= current.exp * 1000 ? null : current));
-      setReread((count) => count + 1);
-    }, Math.max(0, invited.exp * 1000 - now()) + 1_000);
-    return () => clearTimeout(timer);
-  }, [invited, now]);
-  // the numbers this card asked for: NUMBER_TRIES at most, Not the same and a number that ran out included
-  const [tries, setTries] = useState(0);
-  const spent = tries >= NUMBER_TRIES && number === null;
-  const numberEnd = useRef<AbortController | null>(null);
-  useEffect(() => () => numberEnd.current?.abort(new DOMException("The card closed", "AbortError")), []);
-  useEffect(() => {
-    if (number === null) return;
-    // the PC takes a yes for a number only so long: after that the card asks for a new one
-    const timer = setTimeout(() => { setNumber(null); setProblem(numberEnded(t, tries)); }, Math.max(0, number.until - now()));
-    return () => clearTimeout(timer);
-  }, [number, t, tries, now]);
   const removal = usePcRemoval(service, () => {
     window.dispatchEvent(new Event(ACCOUNT_PCS_CHANGED_EVENT));
     onRemoved();
@@ -317,42 +199,6 @@ function UnconfirmedPcNotice({ pc, session, service, now, retry, numberWaitMs, o
   // the ten minutes are checked again at the press: a page left open never adds an old listing
   const add = (): Promise<void> => act(async () => {
     if (!youngAt(now())) { setYoung(false); return; }
-    // The account has a list, by this device's own knowledge of it: a PC that posted for the list is added by the
-    // number, and nothing else (no admission of the directory's alone, whatever became of the post or of this
-    // device's standing). A page that has not read its list yet says so, and reads it for the next press
-    const page = pageAccountList();
-    const known = page !== null && await accountHasList(page, session.account);
-    const list = known && pageListReading(session.account) === "in" ? page : null;
-    if (known && (list === null || list.writer() === null)) {
-      if (page.view().account !== session.account) void readPageList(session.account);
-      throw new AddRefused({ added: false, why: "blocked", retryAfterMs: null });
-    }
-    // A PC that joined with an invite of this account: the line's own signature says that it is this PC, so the one
-    // press admits it, signs its entry and ends the invite. It is checked again at the press.
-    // The press is for the card that was shown: the very keys, card and invite. A post that changed since (other keys
-    // under the same relay key, another invite) is drawn again for a press of its own, and nothing is signed for it
-    const shownCard = invited;
-    const writer = list?.writer() ?? null;
-    if (list !== null && writer !== null && shownCard !== null) {
-      const posted = (await invitedPcs(list, await writer.service.listPosts(shownCard.list), now())).find((each) => each.server_id === pc.server_id) ?? null;
-      const same = posted !== null && posted.endpoint === shownCard.endpoint && posted.key === shownCard.key && posted.enc === shownCard.enc && posted.card === shownCard.card && posted.invite === shownCard.invite && posted.list === shownCard.list;
-      if (!same) { setInvited(posted); return; }
-      await place({ post: shownCard, member: writer.keys.key, invite: { key: shownCard.invite, optional: false } });
-      return;
-    }
-    const post = list === null ? undefined : (await postedPcs(list)).find((each) => each.server_id === pc.server_id);
-    if (known && post === undefined) throw new NumberError("gone");
-    if (list !== null && post !== undefined) {
-      if (tries >= NUMBER_TRIES) throw new NumberError("spent");
-      setTries((count) => count + 1);
-      numberEnd.current?.abort(new DOMException("Another number was asked for", "AbortError"));
-      const end = new AbortController();
-      numberEnd.current = end;
-      const outcome = await numberWith(list, post, { signal: end.signal, now, ...(numberWaitMs === undefined ? {} : { waitMs: numberWaitMs }) });
-      if (!outcome.shown) throw new NumberError(outcome.why);
-      setNumber(outcome.number);
-      return;
-    }
     // account#67: the admit names no listing, so the one waiting is read first. When it is no longer the one this card
     // showed (another device said No, the PC listed itself again), nothing is admitted and the card is drawn again
     const waiting = (await directory.listUnconfirmedPcs()).find((each) => each.server_id === pc.server_id);
@@ -376,77 +222,9 @@ function UnconfirmedPcNotice({ pc, session, service, now, retry, numberWaitMs, o
     // Nothing of this press goes into the device's own record of its PCs (seenPcs.ts): no number was compared and no
     // QR code scanned, so the press proves nothing about whose PC the account service listed.
     onConfirmed();
-  }, (error) => error instanceof NumberError ? { text: numberRefusal(t, error.why), signInAgain: false } : error instanceof AddRefused ? addRefusal(t, error.outcome) : refusal(t, error));
-  /** Add, beside the number: the account admits the PC, and this device signs it into the list with the card the number came from. */
-  /**
-   * Signs the PC into the list with the card the number came from. Once the account admitted the PC and the list did
-   * not take its entry, the card stays (held by the parent, onHold) and says so, and Try again goes again with the same card and member key:
-   * the request kept for it is sent again, or signed anew on a new head. Nothing is admitted a second time.
-   */
-  const place = async (shown: Placing, until?: number): Promise<void> => {
-    const list = pageAccountList();
-    if (list === null) return;
-    let admitted = placing !== null;
-    const invite = shown.invite;
-    // the service's id of the invite this request ends, found before its end is placed
-    const serviceId = invite === undefined ? null : await serviceInviteId(list, invite.key);
-    // held by the parent before the admission: a read of the account's PCs while the entry goes out keeps the card
-    // a number lives so long: checked again after the last lookup, right before the admission (a retry of a PC the
-    // account admitted already goes on)
-    if (!admitted && until !== undefined && now() >= until) { setNumber(null); setProblem(numberEnded(t, tries)); return; }
-    onHold(shown, admitted);
-    const outcome = await addPostedPc(list, shown.post, listNames(accountLabel(pc.label), pc.asking?.os ?? null), {
-      expect: { account: session.account, list: shown.post.list }, member: shown.member,
-      admit: async () => {
-        if (admitted) return;
-        await directory.admitPc(pc.server_id, undefined, typeof pc.listing_id === "string" ? pc.listing_id : undefined);
-        admitted = true;
-        onHold(shown, true);
-      },
-      ...(invite === undefined ? {} : { invite: { key: invite.key, open: (writer: ListWriter) => inviteLetsIn(writer, invite.key, writer.issued_at), ...(invite.optional ? { optional: true as const } : {}) } }),
-    });
-    // the service's own window for the listing ended: nothing was admitted, and the request is started again on the PC
-    if (!outcome.added && outcome.why === "admit" && outcome.code === "listing_expired") { onRelease(); setNumber(null); setToldExpired(true); setYoung(false); return; }
-    // nothing admitted: the card is the directory's again; admitted, it stays with Try again (the parent holds it)
-    if (!outcome.added && !admitted) onRelease();
-    if (!outcome.added && admitted) setNumber(null);
-    // the invite ended after the admission: the card stays with No alone (Try again would need that very invite)
-    if (!outcome.added && admitted && outcome.why === "invite_ended") onHold({ ...shown, ended: true }, true);
-    if (!outcome.added) throw new AddRefused(outcome);
-    // The person pressed Add where a number was compared on both screens (`added`), or on the card of a PC whose line's
-    // own proof says it joined with a member's invite (`invited`): kept in this device's own record of its PCs, by the
-    // relay key, before the card goes (a tab closed right after keeps it). It only records.
-    await noteAct(session.account, shown.post.endpoint, invite !== undefined && !invite.optional ? "invited" : "added").catch(() => undefined);
-    // the invite this request ended in the list is ended at the account service too, whoever made it
-    if (invite !== undefined) void endInviteAtService(list, invite.key, serviceId);
-    setNumber(null);
-    window.dispatchEvent(new Event(ACCOUNT_PCS_CHANGED_EVENT));
-    onRemoved();
-  };
-  const placed = (error: Error): Problem => error instanceof AddRefused ? addRefusal(t, error.outcome) : refusal(t, error);
-  const addByNumber = (shown: AddNumber): Promise<void> => act(async () => {
-    // the number lives so long: a press after it adds nothing, whatever the timer did not draw yet
-    if (now() >= shown.until) { setNumber(null); setProblem(numberEnded(t, tries)); return; }
-    // A PC that joined with a member's invite, as the line's own proof for this very card says now: the invite is ended
-    // beside its entry, so the same line adds no second PC (it was compared by the number all the same)
-    const list = pageAccountList();
-    const writer = list?.writer() ?? null;
-    let joined: InvitedPc | undefined;
-    if (list !== null && writer !== null) {
-      try { joined = (await invitedPcs(list, await writer.service.listPosts(writer.list), now())).find((each) => each.endpoint === shown.post.endpoint && each.key === shown.post.key && each.enc === shown.post.enc && each.card === shown.post.card); }
-      catch { joined = undefined; }
-    }
-    await place({ post: shown.post, member: shown.member, ...(joined === undefined ? {} : { invite: { key: joined.invite, optional: true } }) }, shown.until);
-  }, placed);
-  const placeAgain = (shown: Placing): Promise<void> => act(() => place(shown), placed);
-  const notTheSame = (): void => {
-    numberEnd.current?.abort(new DOMException("The numbers were not the same", "AbortError"));
-    setNumber(null);
-    setProblem({ text: tries >= NUMBER_TRIES ? numberRefusal(t, "spent") : t("The numbers did not match. This PC was not added."), signInAgain: false });
-  };
-  // No: a listing that asks is removed by its id (account#67); a PC the account admitted already no longer asks, so
-  // the PC itself is removed, which the account service takes for an admitted PC
-  const remove = (): Promise<void> => act(async () => { await removal.remove(session, pc.server_id, placing === null && typeof pc.listing_id === "string" ? pc.listing_id : undefined); },
+  }, (error) => refusal(t, error));
+  // No: a listing that asks is removed by its id (account#67)
+  const remove = (): Promise<void> => act(async () => { await removal.remove(session, pc.server_id, typeof pc.listing_id === "string" ? pc.listing_id : undefined); },
     () => ({ text: t("The PC could not be removed. Try again."), signInAgain: false }));
   const latestAdd = useRef(add);
   latestAdd.current = add;
@@ -458,20 +236,12 @@ function UnconfirmedPcNotice({ pc, session, service, now, retry, numberWaitMs, o
     <div className="update-notice is-paired device-notice" role="status" data-unconfirmed-pc={pc.server_id} {...(asking ? { "data-asking": young ? "open" : "ran-out" } : {})}>
       <Monitor aria-hidden="true" />
       <span className="device-notice-text">
-        {young && <span>{invited === null ? t("Add this PC to your account?") : invitedTitle(t, invited)}</span>}
-        {number !== null && young && (
-          <>
-            <span>{t("Check that the PC shows this number and confirm it there, then Add")}</span>
-            <span className="relay-shell-digits" aria-label={number.digits.split("").join(" ")}>{`${number.digits.slice(0, 3)} ${number.digits.slice(3)}`}</span>
-          </>
-        )}
+        {young && <span>{t("Add this PC to your account?")}</span>}
         <span>{t("Name the PC gave itself: \"{name}\"", { name: accountLabel(pc.label) })}</span>
         {asker !== null && <span className="settings-hint" data-asker>{asker}</span>}
-        {/* a PC that joined with an invite, by the line's own proof, came with no sign-in code: nothing is said of one */}
-        {invited === null && <span className="settings-hint">{t("A PC was added to your account with a sign-in code at {time}.", { time })}{young ? ` ${t("Add it only if you started adding that PC yourself and entered the code it showed. If someone else gave you the code, or you did not start this, press No.")}` : ""}</span>}
+        <span className="settings-hint">{t("A PC was added to your account with a sign-in code at {time}.", { time })}{young ? ` ${t("Add it only if you started adding that PC yourself and entered the code it showed. If someone else gave you the code, or you did not start this, press No.")}` : ""}</span>
         {asking && young && <span className="settings-hint">{t("Expires in {minutes} min", { minutes: Math.min(10, Math.max(1, Math.ceil((until - now()) / 60_000))) })}</span>}
         {ranOut && <span>{t("This request ran out. To add this PC, start again on the PC.")}</span>}
-        {placing !== null && <span>{placing.ended ? t("This request ran out. To add this PC, start again on the PC.") : t("{name} is not in your account's list yet. Try again.", { name: accountLabel(pc.label) })}</span>}
         {problem !== null && <span className="account-error" role="alert">{problem.text}</span>}
         {removal.prompt}
       </span>
@@ -479,24 +249,13 @@ function UnconfirmedPcNotice({ pc, session, service, now, retry, numberWaitMs, o
         {!ranOut && problem?.signInAgain === true && onSignInAgain !== undefined && (
           <button type="button" className="btn" disabled={busy} onClick={() => { keepPendingAdd(session.account, pc); onSignInAgain(session.provider); }}>{t("Sign in again")}</button>
         )}
-        {placing !== null ? (
+        {young ? (
           <>
-            {!placing.ended && <button type="button" className="btn" disabled={busy} onClick={() => void placeAgain(placing)}>{t("Try again")}</button>}
-            <button type="button" className="btn" disabled={busy} onClick={remove}>{t("No|account pc")}</button>
-          </>
-        ) : young && number !== null ? (
-          <>
-            <button type="button" className="btn" disabled={busy} onClick={() => void addByNumber(number)}>{t("Add|account pc")}</button>
-            <button type="button" className="btn" disabled={busy} onClick={notTheSame}>{t("Not the same")}</button>
-          </>
-        ) : young ? (
-          <>
-            {!spent && <button type="button" className="btn" disabled={busy} onClick={add}>{t("Add|account pc")}</button>}
+            <button type="button" className="btn" disabled={busy} onClick={add}>{t("Add|account pc")}</button>
             <button type="button" className="btn" disabled={busy} onClick={remove}>{t("No|account pc")}</button>
           </>
         ) : <button type="button" className="btn" disabled={busy} onClick={remove}>{ranOut ? t("No|account pc") : t("Remove from my account")}</button>}
-        {/* a PC the account admitted already waits on Try again or No: that card is not closed */}
-        {placing === null && <button type="button" className="icon-button update-notice-dismiss" disabled={busy} aria-label={t("Close")} title={t("Close")} onClick={onClose}><X aria-hidden="true" /></button>}
+        <button type="button" className="icon-button update-notice-dismiss" disabled={busy} aria-label={t("Close")} title={t("Close")} onClick={onClose}><X aria-hidden="true" /></button>
       </div>
     </div>
   );

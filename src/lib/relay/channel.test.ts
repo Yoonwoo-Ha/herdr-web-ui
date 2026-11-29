@@ -23,8 +23,9 @@ import { ACCOUNT_LIST_ALLOW, ACCOUNT_LIST_FEATURE, ACCOUNT_OPENS_ALL_FEATURE } f
 import { pairFingerprint, verifyPairProof } from "../../../shared/pair-fingerprint.ts";
 import { ADMISSION_MS, ASSIGNMENT_MS, openRelayChannel, PC_ANSWER_MS, RelayAdmissionTimeoutError, RelayNewSessionsRefusedError, RelayPcOfflineError, RelayUnreachableError } from "./channel.ts";
 import { AccountListUnsupportedError, ListMismatchError, probePc } from "../../../shared/relay-channel.ts";
-import { deviceCard, deviceListKeys } from "../account/listKeys.ts";
 import { memoryAccountStore } from "../account/store.ts";
+import { signCard } from "../../../shared/account-list.ts";
+import { generateDeviceEncryptionKey } from "../../../shared/account-list-seal.ts";
 import { isFatalRelayError } from "./transport.ts";
 import { RELAY_NEW_SESSIONS_CLOSE, RELAY_NEW_SESSIONS_REFUSED } from "../../../shared/relay-pass.ts";
 import type { RelaySocket } from "./channel.ts";
@@ -774,10 +775,11 @@ function scriptedJoin(pc: { features: readonly string[]; list?: string; place?: 
 describe("a new device that joins through a PC pinned to its account's list", () => {
   const LIST = "5c".repeat(32);
   const OTHER = "6d".repeat(32);
+  // a device's card as the list library makes one: the channel carries it as it is
   const card = async () => {
-    const store = memoryAccountStore();
-    const keys = await deviceListKeys(store);
-    return { key: await store.key(), listCard: { list: LIST, enc: keys.enc.key, card: (await deviceCard(keys, LIST)).card } };
+    const key = await memoryAccountStore().key();
+    const enc = (await generateDeviceEncryptionKey()).key;
+    return { key, listCard: { list: LIST, enc, card: await signCard({ key: key.public_spki, enc, list: LIST, endpoint: null, invite: null }, key.private_key) } };
   };
 
   it("offers to bring its card only when it holds one, sends it only to a PC that took the offer, and is handed its place with no pairing saved", async () => {

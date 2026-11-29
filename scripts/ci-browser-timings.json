@@ -219,8 +219,6 @@
   "scripts/core-kept-grid-demo-regression.ts": 3,
   "scripts/terminal-cjk-punctuation-regression.ts": 3,
   "scripts/terminal-late-faces-regression.ts": 3,
-  "scripts/account-list-device-browser-qa.ts": 3,
-  "scripts/account-list-gossip-browser-qa.ts": 3,
   "scripts/tab-agent-mark-demo-regression.ts": 3,
   "scripts/artifacts-browser-regression.ts": 3,
   "scripts/touch-long-press-demo-regression.ts": 3,

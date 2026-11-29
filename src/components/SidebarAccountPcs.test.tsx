@@ -3,15 +3,11 @@ import { act } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 
 import type { Machine } from "../../shared/machines.ts";
-import { generateKeyPair } from "../../shared/relay-e2ee.ts";
-import { deriveServerId } from "../../shared/relay-server-proof.ts";
 import type { AccountPcEntry } from "../lib/api.ts";
-import { addListPc, listWorld } from "../lib/account/accountList.test-helpers.ts";
-import { setPageAccountList } from "../lib/account/pageList.ts";
 import { ACCOUNT_SESSION_EVENT } from "../lib/account/store.ts";
 import { SignedOutError } from "../lib/account/service.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { signedInAccount, type AccountPcsSource } from "../lib/account/useAccountPcs.ts";
+import type { AccountPcsSource } from "../lib/account/useAccountPcs.ts";
 import { SidebarAccountPcs } from "./SidebarAccountPcs.tsx";
 
 const pc = (id: string, name: string): AccountPcEntry => ({ server_id: id.repeat(32).slice(0, 32), server_public_key: "key", relay: "wss://relay.ovis.example", name });
@@ -101,7 +97,6 @@ describe("the account's PCs in the sidebar", () => {
 
   afterEach(async () => {
     jest.useRealTimers();
-    setPageAccountList(null);
     await page.close();
     mock.restore();
     if (savedStorage) Object.defineProperty(globalThis, "localStorage", savedStorage);
@@ -151,66 +146,6 @@ describe("the account's PCs in the sidebar", () => {
     expect(text(row("Away"))).toContain("Can't reach the PC");
     expect(text(row("Away"))).not.toContain("may be off");
     expect(text(row("Away"))).not.toContain("Switched off");
-  });
-
-  it("adds no PC by itself that the account's list does not hold, asks nothing of one it has no way to, and says which is which", async () => {
-    source.list = async () => ({ account: "acct", pcs: [
-      { ...DESK, outside: true as const },
-      { ...AWAY, server_public_key: "", relay: "", unreachable: true as const },
-    ] });
-    await page.render(tree(() => {}, [local]));
-    await settle();
-    expect(groups().map(([label]) => label)).toEqual(["PC Desk", "PC Away"]);
-    expect(text(row("Desk"))).toContain("Not in your account's list yet");
-    // the account service gives no way to it: it keeps saying only that it cannot be reached
-    expect(text(row("Away"))).toContain("Can't reach the PC");
-    expect(text(row("Away"))).not.toContain("may be off");
-    // nothing was admitted or paired, and the PC with no way to it was asked nothing
-    expect(admitted).toEqual([]);
-    expect(requests.filter(({ path, body }) => path === "/api/machines/relay/account/check" && (body as { pcs: AccountPcEntry[] }).pcs.some((pc) => pc.server_id === AWAY.server_id))).toEqual([]);
-    expect(requests.filter(({ path }) => path === "/api/machines/relay/account/start")).toEqual([]);
-  });
-
-  it("keeps signed and outside rows visible but waits for the signed PC to check in before pairing", async () => {
-    const world = listWorld("acct", Date.now());
-    const member = await world.device();
-    const target = await addListPc(world, member, "Signed PC");
-    await addListPc(world, member, "No route");
-    const key = generateKeyPair().publicKey;
-    const outside = { server_id: deriveServerId(key), endpoint: Buffer.from(key).toString("hex") };
-    const at = new Date(world.clock.now).toISOString();
-    const route = (pc: { server_id: string; endpoint: string }, label: string, completed_at: string | null) => ({
-      server_id: pc.server_id, public_key: pc.endpoint, relay: "wss://relay.test",
-      label, added_at: at, last_seen_at: null, completed_at,
-    });
-    let completed: string | null = null;
-    member.wire.answer = (request) => new URL(request.url).pathname === "/v1/pcs"
-      ? Response.json({ pcs: [route(target, "Directory name", completed), route(outside, "Outside PC", null)] })
-      : null;
-    setPageAccountList(member.list);
-    source = { ...signedInAccount(member.service), admit: source.admit };
-    extraReady = new Set([target.server_id, outside.server_id]);
-
-    await mount();
-    expect(groups().map(([label]) => label).sort()).toEqual(["PC No route", "PC Outside PC", "PC Signed PC"]);
-    expect(text(row("No route"))).toContain("Can't reach the PC");
-    expect(text(row("Outside PC"))).toContain("Not in your account's list yet");
-    expect(starts()).toBe(0);
-
-    completed = at;
-    await comeBack();
-    expect(starts()).toBe(1);
-    expect(admitted).toEqual([target.server_id]);
-  });
-
-  it("adds by itself no PC of the list that is still new to this device: it waits for a person, as it does on My PCs", async () => {
-    const soon = new Date(Date.now() + 3_600_000).toISOString();
-    source.list = async () => ({ account: "acct", pcs: [{ ...DESK, byList: true as const, new_until: soon }] });
-    await page.render(tree(() => {}, [local]));
-    await settle();
-    expect(groups().map(([label, state]) => [label, state])).toEqual([["PC Desk", "ready"]]);
-    expect(admitted).toEqual([]);
-    expect(requests.filter(({ path }) => path === "/api/machines/relay/account/start")).toEqual([]);
   });
 
   it("adds one PC at a time: the next waits, Connecting…, until the one pairing ends", async () => {

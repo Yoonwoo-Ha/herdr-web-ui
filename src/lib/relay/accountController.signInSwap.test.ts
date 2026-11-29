@@ -34,7 +34,7 @@ describe("the account's PCs when another tab changes the sign-in between reads",
   };
   const controller = () => {
     const made_ = createAccountController({
-      container: Object.create(null), entryUrl: "https://app.ovis.sh/", store: empty, accountStore, accountService: SERVICE, accountList: null,
+      container: Object.create(null), entryUrl: "https://app.ovis.sh/", store: empty, accountStore, accountService: SERVICE,
       accountFetch: async (input, init) => {
         const { pathname } = new URL(new Request(input).url);
         if (pathname !== "/v1/pcs") return Response.json({ error: { code: "not_found", message: "No such route" } }, { status: 404 });

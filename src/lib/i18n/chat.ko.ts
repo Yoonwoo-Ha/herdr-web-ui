@@ -262,4 +262,5 @@ export const CHAT_KO: Record<string, string> = {
   "Searched the whole conversation.": "대화 전체를 검색했습니다.",
   "This message is no longer in the conversation.": "이 메시지는 더 이상 대화에 없습니다.",
   "Couldn't load the earlier messages.": "이전 메시지를 불러오지 못했습니다.",
+  "Waiting for the PC…": "PC 응답 기다리는 중…",
 };
