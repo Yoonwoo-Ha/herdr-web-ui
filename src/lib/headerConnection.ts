@@ -56,12 +56,17 @@ export function connectionWord(connection: Exclude<HeaderConnection, null>, t: T
 
 const noChange = (): (() => void) => () => {};
 const subscribeTransport = (listener: () => void): (() => void) => getTransport().onRouteChange?.(listener) ?? noChange();
-const unreachedNow = (): string | undefined => getTransport().unreached;
+const unreachedNow = (): "pc" | "relay" | undefined => getTransport().unreached;
+
+/** What the relay transport's last failed connect found (Transport.unreached), drawn again as it changes. */
+export function useUnreached(): "pc" | "relay" | undefined {
+  return useSyncExternalStore(subscribeTransport, unreachedNow, unreachedNow);
+}
 
 export function useHeaderConnection(facts: ConnectionFacts): HeaderConnection {
   const [track, setTrack] = useState<ConnectionTrack>(NO_TRACK);
   // what a reconnect found changes the failed line's words: the page draws it again
-  useSyncExternalStore(subscribeTransport, unreachedNow, unreachedNow);
+  useUnreached();
   const isLost = lost(facts);
   useEffect(() => {
     setTrack((previous) => stepConnection(previous, facts));

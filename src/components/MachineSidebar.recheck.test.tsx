@@ -7,6 +7,7 @@ import type { AppActions } from "../lib/actions.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { MachineSidebar } from "./MachineSidebar.tsx";
 import { RECHECK_HOLD_MS } from "./MachineOffLine.tsx";
+import { getTransport, setTransport } from "../lib/transport.ts";
 
 const actions = new Proxy({}, { get: () => () => {} }) as AppActions;
 const activity = { seqs: () => new Map<string, number>(), status: () => undefined };
@@ -151,6 +152,37 @@ it("offers no Check again for a connected PC or an off PC of the relay, and to a
   await mount([local, sshPc({})], true);
   expect(recheckButtons()).toHaveLength(0);
   expect(page.one('[class="machine-off"]').textContent).toContain("refused the SSH connection");
+});
+
+it("tells a lost relay carrier as a mark beside the PC's own name that opens why and Retry, the lone PC's header kept", async () => {
+  const transport = getTransport();
+  let retried = 0;
+  const at = Date.now() - 120_000;
+  // the page lays nothing out: a placed menu would find its anchor out of view and close
+  Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: () => 1 });
+  const open = async () => {
+    await page.render(createElement(SettingsProvider, null, createElement(MachineSidebar, {
+      machines: [local], selectedMachineId: "local", selectedPaneId: null, activity, actions,
+      onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {}, carrierLost: { at, retry: () => { retried++; } },
+    })));
+    const mark = page.one('section[aria-label="PC Desk"] header button.machine-lost');
+    const words = [mark.getAttribute("aria-label"), page.one('[class="machine-state visually-hidden"]').textContent];
+    await act(async () => { (mark as HTMLButtonElement).click(); });
+    return words;
+  };
+  // the menu is drawn on the page's body, outside the sidebar
+  const note = () => page.container.ownerDocument.querySelector(".machine-menu-note")?.textContent;
+  try {
+    expect(await open()).toEqual(["Could not reach this machine", "Could not reach this machine"]);
+    expect(note()).toBe("Checked 2 min ago.");
+    await page.render(null);
+    // the reconnect found the relay, and nobody there for the PC: #4909's words for it
+    setTransport({ ...transport, unreached: "pc" });
+    expect(await open()).toEqual(["The PC is not answering", "The PC is not answering"]);
+    expect(note()).toBe("The relay answered, but the PC did not. Checked 2 min ago.");
+    await act(async () => { [...page.container.ownerDocument.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent?.includes("Retry"))!.click(); });
+    expect(retried).toBe(1);
+  } finally { setTransport(transport); }
 });
 
 it("draws a PC this one only watches there as view only: it says so and offers no new workspace", async () => {

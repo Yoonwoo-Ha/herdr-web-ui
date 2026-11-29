@@ -123,6 +123,10 @@ button.machine-title:focus-visible { outline-offset: calc(var(--ring-offset) * -
 
 .machine-new { width: var(--side-box); }
 
+/* the PC this device reaches through the relay, its carrier lost: the dot is the button that says why */
+.machine-lost { width: var(--side-action); }
+.machine-lost > .machine-dot { margin-left: 0; }
+
 .machine-new-row {
   display: flex;
   align-items: center;

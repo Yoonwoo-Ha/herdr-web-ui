@@ -37,3 +37,13 @@ export function outOfReachReason(pc: { readonly displayState: PcReachState; read
     case "paired": case "unchecked": case "needs-approval": case "needs-update": return null;
   }
 }
+
+/**
+ * The PC this device reaches through the relay, while that carrier stays down: what its reconnect found (`found`,
+ * Transport.unreached; undefined while it has found nothing yet) and `at`, when a read last failed on it.
+ */
+export function carrierLostWords(found: "pc" | "relay" | undefined, at: number, t: Translate, now?: number): { word: string; reason: string | null } {
+  if (found === "pc") return { word: t("The PC is not answering"), reason: outOfReachReason({ displayState: "offline", last_seen_at: null, check: { kind: "offline", reason: "pc", at } }, t, now) };
+  // nothing found yet says only when it was tried: with no relay reached, the relay's own reason is told
+  return { word: outOfReachWord("unreachable", t), reason: outOfReachReason({ displayState: found === "relay" ? "unreachable" : "offline", last_seen_at: null, check: { kind: "offline", reason: "relay", at } }, t, now) };
+}

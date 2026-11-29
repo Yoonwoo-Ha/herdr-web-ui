@@ -13,7 +13,6 @@ import { openPage, type Page } from "./page.fixture.ts";
 import type { ServerMessage } from "../../shared/protocol.ts";
 import { SettingsProvider } from "./settings.ts";
 import { CarrierDownError, getTransport, setTransport, type EventSourceLike } from "./transport.ts";
-import { setCurrentLanguage } from "./i18n.ts";
 import { sameData, useRosterEvents, useRosterLoader } from "./useMachineRoster.ts";
 import { expandMachineEvent, wireMachineEvent } from "../../shared/compact-agents.ts";
 import { HerdrSocket } from "./ws.ts";
@@ -23,6 +22,7 @@ const noop = () => {};
 let said: string | null = null;
 let saids: (string | null)[] = [];
 let errorShown: string | null = null;
+let carrierLost: number | null = null;
 let pendingShown: readonly PendingKey[] = [];
 let shown: Machine[] = [];
 describe("roster and health polling beside the event stream", () => {
@@ -60,7 +60,8 @@ describe("roster and health polling beside the event stream", () => {
     const [machines, setMachines] = useState<Machine[]>([]);
     const machinesRef = useRef(machines); machinesRef.current = machines; shown = machines;
     const loader = useRosterLoader({ locked, healthFailing, lockedRef, refetchTimer, loadHealth, rosterIn: noop, setMachines, setMachineRosterLoaded: noop, setLocked: noop,
-      setError: (value) => { errorShown = typeof value === "function" ? value(errorShown) : value; } });
+      setError: (value) => { errorShown = typeof value === "function" ? value(errorShown) : value; },
+      setCarrierLost: (value) => { carrierLost = typeof value === "function" ? value(carrierLost) : value; } });
     said = loader.rosterConnection; saids.push(said);
     useRosterEvents({
       ...loader, locked, machineSessions, onPaneMoved: noop, receivePreferencesRef: { current: noop }, onRoster: noop,
@@ -79,7 +80,7 @@ describe("roster and health polling beside the event stream", () => {
   beforeEach(async () => {
     page = openPage();
     locked = false; visibility = "visible"; now = 0; next = 1; timers = new Map(); reads = [];
-    socketEvents = false; socketListeners = new Set(); disconnectListeners = new Set(); healthUp = true; readState = "connected"; carrierUp = true; errorShown = null; saids = [];
+    socketEvents = false; socketListeners = new Set(); disconnectListeners = new Set(); healthUp = true; readState = "connected"; carrierUp = true; errorShown = null; carrierLost = null; saids = [];
     eventSocket = socket; pendingShown = []; pendingChanged = noop;
     Object.defineProperty(page.window.navigator, "languages", { configurable: true, value: ["en"] });
     Object.defineProperties(page.window, {
@@ -178,17 +179,29 @@ describe("roster and health polling beside the event stream", () => {
       expect(errorShown).toBeNull();
     });
 
-    it("shows the translated card once it has failed for ten seconds, and clears it when the carrier is back", async () => {
-      setCurrentLanguage("ko");
-      try {
-        await dropCarrier();
-        await advance(9_999);
-        expect(errorShown).toBeNull();
-        await advance(1);
-        expect(errorShown).toBe("PC에 연결할 수 없습니다. 연결을 확인한 뒤 다시 시도하세요.");
-        await carrierBack("This PC");
-        expect(errorShown).toBeNull();
-      } finally { setCurrentLanguage("en"); }
+    it("clears the row's word on a roster pushed over the carrier, though no read has got through yet", async () => {
+      await dropCarrier();
+      await advance(10_000);
+      expect(carrierLost).not.toBeNull();
+      // on a busy PC every read is overtaken by the PC's own news (SnapshotRequests), and this read still fails: the
+      // roster that came over the carrier is proof enough it is back
+      await stream("opened");
+      expect(carrierLost).not.toBeNull();
+      await stream([local()]);
+      expect(carrierLost).toBeNull();
+      await advance(15_000);
+      expect(carrierLost).toBeNull();
+    });
+
+    it("tells the PC's row, not the list, once it has failed for ten seconds, and clears it when the carrier is back", async () => {
+      await dropCarrier();
+      await advance(9_999);
+      expect(carrierLost).toBeNull();
+      await advance(1);
+      expect(carrierLost).not.toBeNull();
+      expect(errorShown).toBeNull();
+      await carrierBack("This PC");
+      expect([carrierLost, errorShown]).toEqual([null, null]);
     });
 
     it("still shows another failure's message at once", async () => {

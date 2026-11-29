@@ -25,7 +25,6 @@ import { paneLifetimes } from "./paneLifetime.ts";
 import { displayPaneTitle } from "../components/Sidebar.tsx";
 import { useHeaderConnection, type HeaderConnection } from "./headerConnection.ts";
 import { CarrierDownError } from "./transport.ts";
-import { t } from "./i18n.ts";
 import type { usePreferencesSync } from "./preferencesSync.ts";
 import type { useAlertSignals } from "./useAlertSignals.ts";
 
@@ -107,7 +106,10 @@ export function useMachinesRef({ machines }: { machines: Machine[] }) {
 
 export function useRosterError() {
   const [error, setError] = useState<string | null>(null);
-  return { error, setError };
+  // when the roster last failed on a relay carrier that stayed down CARRIER_GRACE_MS (epoch ms): told beside the PC's
+  // own row, not as the list's error, since the PC never saw those reads
+  const [carrierLost, setCarrierLost] = useState<number | null>(null);
+  return { error, setError, carrierLost, setCarrierLost };
 }
 
 export function useRefetchTimer() {
@@ -117,13 +119,14 @@ export function useRefetchTimer() {
 
 const localConnectedIn = (machines: readonly Machine[]): boolean => machines.some((machine) => machine.id === "local" && machine.state === "connected");
 
-export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, setMachineRosterLoaded, setError, setLocked, loadHealth, lockedRef, refetchTimer }: {
+export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, setMachineRosterLoaded, setError, setCarrierLost, setLocked, loadHealth, lockedRef, refetchTimer }: {
   locked: boolean | null;
   healthFailing: boolean;
   rosterIn: () => void;
   setMachines: Dispatch<SetStateAction<Machine[]>>;
   setMachineRosterLoaded: Dispatch<SetStateAction<boolean>>;
   setError: Dispatch<SetStateAction<string | null>>;
+  setCarrierLost: Dispatch<SetStateAction<number | null>>;
   setLocked: Dispatch<SetStateAction<boolean | null>>;
   loadHealth: () => Promise<void>;
   lockedRef: RefObject<boolean | null>;
@@ -133,17 +136,22 @@ export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, 
   const stream = useRef({ open: false, localConnected: false });
   const polling = useRef<((readNow: boolean) => void) | null>(null);
   const [link, setLink] = useState<RosterLink>({ open: false, before: false });
-  // reads failed on a reconnecting carrier: the header says Reconnecting, and the card waits CARRIER_GRACE_MS from
-  // the first of them (`timer` null once the card is shown); the carrier's return reads again at once
+  // reads failed on a reconnecting carrier: the header says Reconnecting, and the PC's row waits CARRIER_GRACE_MS from
+  // the first of them (`timer` null once the row says it); the carrier's return reads again at once
   const carrierDown = useRef<{ timer: number | null } | null>(null);
   const carrierBack = useCallback(() => {
     if (carrierDown.current?.timer != null) window.clearTimeout(carrierDown.current.timer);
     carrierDown.current = null;
+    setCarrierLost(null);
+    // a state setter, like setError in read: it never changes, and the reads that depend on this must not either
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const rosterConnection: HeaderConnection = useHeaderConnection({ scope: "roster", reportedBy: "roster", connected: link.open, connectedBefore: link.before, outputStopped: false });
   const onRosterStream = useCallback((update: RosterStreamUpdate) => {
     setLink((previous) => rosterLinkAfter(previous, update));
-    if (Array.isArray(update)) stateWatch.pushed();
+    // a roster pushed over the carrier proves it is back, though no read has got through: on a busy PC the PC's own
+    // news overtakes every read (SnapshotRequests), and the lost carrier would be told on long after its return
+    if (Array.isArray(update)) { stateWatch.pushed(); carrierBack(); }
     else stateWatch.subscription(update);
     const previous = stream.current.open && stream.current.localConnected;
     if (Array.isArray(update)) stream.current.localConnected = localConnectedIn(update);
@@ -155,7 +163,7 @@ export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, 
     const reread = update === "opened" && carrierDown.current !== null;
     // Repeated pushed rosters must not postpone the backstop.
     if (previous !== slow || reread) polling.current?.((!slow || reread) && lockedRef.current !== true);
-  }, []);
+  }, [carrierBack]);
   const healthFailingRef = useRef(healthFailing);
   useEffect(() => {
     if (healthFailingRef.current === healthFailing) return;
@@ -220,9 +228,10 @@ export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, 
       // an account-joined device on a PC from before it answered this read: the roster comes over the socket alone
       if (err instanceof ApiError && err.status === 403 && err.code === "local_only") { carrierBack(); setError(null); return; }
       if (err instanceof CarrierDownError) {
+        if (carrierDown.current?.timer === null) setCarrierLost(Date.now());
         carrierDown.current ??= { timer: window.setTimeout(() => {
           if (carrierDown.current) carrierDown.current.timer = null;
-          setError(t("Can't reach the PC. Check your connection, then try again."));
+          setCarrierLost(Date.now());
         }, CARRIER_GRACE_MS) };
         return;
       }
