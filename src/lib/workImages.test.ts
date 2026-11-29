@@ -31,9 +31,10 @@ describe("cachedImageRef", () => {
   const codex = `codex-${"ab".repeat(32)}`;
   const opencode = "opencode:msg_01HZY8K2:0";
 
-  it("keeps Claude's, pi's, Grok's and Copilot's pictures, which are served immutable", () => {
+  it("keeps Claude's, pi's, Grok's, Copilot's and Antigravity's pictures, which are served immutable", () => {
     expect(cachedImageRef(`grok-image:${"cd".repeat(32)}`)).toBe(true);
     expect(cachedImageRef(`copilot:${"cd".repeat(32)}`)).toBe(true);
+    expect(cachedImageRef("agy-media:4:0:0123456789abcdef")).toBe(true);
     expect(cachedImageRef(claude)).toBe(true);
     expect(cachedImageRef("6f1c2a9e-4b7d-4e2a-9c1f-0a2b3c4d5e6f:2")).toBe(true);
     expect(cachedImageRef("pi:call_7:0")).toBe(true);
@@ -44,6 +45,7 @@ describe("cachedImageRef", () => {
     expect(cachedImageRef(codex)).toBe(false);
     expect(cachedImageRef(opencode)).toBe(false);
     expect(cachedImageRef("grok:turn-3:0")).toBe(false);
+    expect(cachedImageRef("agy-media:4:0:short")).toBe(false);
     expect(cachedImageRef("")).toBe(false);
   });
 

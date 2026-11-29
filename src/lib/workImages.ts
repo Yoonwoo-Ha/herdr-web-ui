@@ -31,7 +31,7 @@ export function workImages(parts: readonly ConversationPart[]): WorkImage[] {
     : part.images.map((image, ordinal) => ({ part, ref: image.ref, mediaType: image.media_type, ordinal })));
 }
 
-const CACHED_IMAGE_REFS = [/^[0-9a-f-]{8,64}:\d{1,3}(?::\d{1,3})?$/i, /^pi:/, /^pi-prompt:/, /^grok-image:[a-f0-9]{64}$/, /^copilot:[a-f0-9]{64}$/];
+const CACHED_IMAGE_REFS = [/^[0-9a-f-]{8,64}:\d{1,3}(?::\d{1,3})?$/i, /^pi:/, /^pi-prompt:/, /^grok-image:[a-f0-9]{64}$/, /^copilot:[a-f0-9]{64}$/, /^agy-media:\d+:\d+:[A-Za-z0-9_-]{16}$/];
 
 export function cachedImageRef(ref: string): boolean {
   return CACHED_IMAGE_REFS.some((pattern) => pattern.test(ref));

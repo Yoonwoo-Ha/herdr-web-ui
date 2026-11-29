@@ -3,12 +3,15 @@ import type { Database } from "bun:sqlite";
 import { createHash, randomUUID, type Hash } from "node:crypto";
 import { closeSync, fstatSync, openSync, read as readFd, readSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { ConversationPart, ConversationTurn } from "../shared/protocol.ts";
+import { imageType, MAX_IMAGE_BYTES } from "./codex-images.ts";
 import { ConversationReadPending } from "./conversation-shared.ts";
 import { readSqliteSnapshot, type SnapshotCache } from "./sqlite-snapshot.ts";
 import type { AgyPendingStep } from "./dialogs/agy-record.ts";
 import { FileBusyError, fileTask } from "./file-pool.ts";
+import { type Held, heldOpenPlatform, openHeldDirectory } from "./held-open.ts";
 import { agyInvokedSkills } from "./skill-invocations/agy.ts";
 import { skillDocument } from "./skill-activity.ts";
 import { trimOutput } from "./tool-output.ts";
@@ -345,6 +348,23 @@ function agyEnvelope(text: string): { request: string; metadata: string } | null
 export function agyUserText(text: string): string {
   return agyEnvelope(text)?.request ?? text;
 }
+const AGY_RASTER_MIME = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+export const AGY_MEDIA_REF = /^agy-media:(\d+):(\d+):([A-Za-z0-9_-]{16})$/;
+
+function agyMediaImages(value: Record<string, unknown>, line: string, stepIndex: number): { media_type: string; ref: string }[] {
+  if (!Array.isArray(value.media) || value.media.length === 0) return [];
+  const digest = hash(line).slice(0, 16);
+  const images: { media_type: string; ref: string }[] = [];
+  for (let idx = 0; idx < value.media.length; idx++) {
+    const item = record(value.media[idx]);
+    const mime = typeof item.mime_type === "string" ? item.mime_type.toLowerCase() : "";
+    const uri = typeof item.uri === "string" ? item.uri : "";
+    if (!AGY_RASTER_MIME.has(mime) || !uri.startsWith("file://")) continue;
+    images.push({ media_type: mime, ref: `agy-media:${stepIndex}:${idx}:${digest}` });
+  }
+  return images;
+}
+
 function outputRef(path: string, step: Step): string {
   const index = indexes.get(path)!;
   return `agy:${hash(JSON.stringify([path, index.identity, index.revision, step.start, step.digest]))}`;
@@ -355,7 +375,7 @@ export function parseAgyTranscript(text: string, path?: string): ConversationTur
   let idle = false;
   let woken = false;
   type ToolPart = Extract<ConversationPart, { kind: "tool" }>;
-  let pendingBatch: { plannerIndex: number; calls: ToolPart[]; generics: { stepIndex: number; content: string; line: string; ts: string | null; step: Step | undefined }[] } | null = null;
+  let pendingBatch: { plannerIndex: number; calls: ToolPart[]; generics: { stepIndex: number; content: string; images: { media_type: string; ref: string }[]; line: string; ts: string | null; step: Step | undefined }[] } | null = null;
   const appendAssistant = (parts: ConversationPart[], ts: string | null, fromPlanner: boolean): void => {
     if (!parts.length) return;
     const previous = turns.at(-1);
@@ -379,17 +399,18 @@ export function parseAgyTranscript(text: string, path?: string): ConversationTur
     if (generics.length === calls.length && generics.every((entry, idx) => entry.stepIndex === plannerIndex + 1 + idx)) {
       for (let idx = 0; idx < calls.length; idx++) {
         const result = generics[idx]!;
-        if (!result.content) continue;
-        trimOutput(calls[idx]!, result.content, path && result.step ? outputRef(path, result.step) : `agy:${hash(result.line)}`);
+        if (result.images.length > 0) calls[idx]!.images = result.images;
+        if (!result.content && result.images.length === 0) continue;
+        if (result.content) trimOutput(calls[idx]!, result.content, path && result.step ? outputRef(path, result.step) : `agy:${hash(result.line)}`);
         const previous = turns.at(-1);
         if (previous?.role === "assistant" && !woken && !idle) previous.end_ts = result.ts ?? undefined;
       }
       return;
     }
     for (const result of generics) {
-      if (!result.content) continue;
-      const part: ToolPart = { kind: "tool", name: "Tool output", summary: `Step ${result.stepIndex}`, input: "", output: "" };
-      trimOutput(part, result.content, path && result.step ? outputRef(path, result.step) : `agy:${hash(result.line)}`);
+      if (!result.content && result.images.length === 0) continue;
+      const part: ToolPart = { kind: "tool", name: "Tool output", summary: `Step ${result.stepIndex}`, input: "", output: "", ...(result.images.length > 0 ? { images: result.images } : {}) };
+      if (result.content) trimOutput(part, result.content, path && result.step ? outputRef(path, result.step) : `agy:${hash(result.line)}`);
       appendAssistant([part], result.ts, false);
     }
   };
@@ -400,7 +421,7 @@ export function parseAgyTranscript(text: string, path?: string): ConversationTur
     const content = typeof value.content === "string" ? value.content : "";
     const ts = typeof value.created_at === "string" ? value.created_at : null;
     if (value.type === "GENERIC" && pendingBatch !== null) {
-      pendingBatch.generics.push({ stepIndex: value.step_index as number, content, line, ts, step: steps?.get(value.step_index as number) });
+      pendingBatch.generics.push({ stepIndex: value.step_index as number, content, images: agyMediaImages(value, line, value.step_index as number), line, ts, step: steps?.get(value.step_index as number) });
       continue;
     }
     flushBatch();
@@ -422,11 +443,12 @@ export function parseAgyTranscript(text: string, path?: string): ConversationTur
     const callParts: ToolPart[] = [];
     let malformedCall = false;
     if (value.type === "GENERIC") {
-      if (!content) continue;
+      const images = agyMediaImages(value, line, value.step_index as number);
+      if (!content && images.length === 0) continue;
       // Native exports provide no call ID. Keep this result independent of planner calls.
-      const part: ToolPart = { kind: "tool", name: "Tool output", summary: `Step ${value.step_index}`, input: "", output: "" };
+      const part: ToolPart = { kind: "tool", name: "Tool output", summary: `Step ${value.step_index}`, input: "", output: "", ...(images.length > 0 ? { images } : {}) };
       const step = steps?.get(value.step_index as number);
-      trimOutput(part, content, path && step ? outputRef(path, step) : `agy:${hash(line)}`);
+      if (content) trimOutput(part, content, path && step ? outputRef(path, step) : `agy:${hash(line)}`);
       parts.push(part);
     } else {
       if (content) parts.push({ kind: "text", text: content });
@@ -473,5 +495,84 @@ export async function agyToolOutput(path: string, ref: string): Promise<string |
   } catch (error) {
     if (error instanceof FileBusyError) throw error;
     return null;
+  }
+}
+
+/** The raster `file://` URI at `mediaIndex` of the visible GENERIC step `stepIndex` whose digest starts with `digestPrefix`, its line read from `fd` and hashed again. */
+function visibleMediaUri(fd: number, visible: readonly Step[], stepIndex: number, mediaIndex: number, digestPrefix: string): string | null {
+  const step = visible.find((candidate) => candidate.type === "GENERIC" && candidate.index === stepIndex && candidate.digest.startsWith(digestPrefix));
+  if (step === undefined) return null;
+  const bytes = Buffer.alloc(step.end - step.start);
+  if (readSync(fd, bytes, 0, bytes.length, step.start) !== bytes.length) return null;
+  const line = bytes.toString("utf8", 0, bytes.length - 1);
+  if (hash(line) !== step.digest) return null;
+  const value = entry(line);
+  if (!Array.isArray(value.media)) return null;
+  const item = record(value.media[mediaIndex]);
+  const mime = typeof item.mime_type === "string" ? item.mime_type.toLowerCase() : "";
+  return AGY_RASTER_MIME.has(mime) && typeof item.uri === "string" && item.uri.startsWith("file://") ? item.uri : null;
+}
+
+/**
+ * The step as the conversation's last read left it (agyReduce), without copying the catalog again: a thumbnail row asks
+ * for each picture, and a long session's catalog is copied on every read while a turn writes. Null when no read holds
+ * this very transcript or that step in it, for withAgyHistory to read it afresh.
+ */
+function heldMediaUri(path: string, stepIndex: number, mediaIndex: number, digestPrefix: string): string | null {
+  const index = indexes.get(path);
+  if (index === undefined) return null;
+  const fd = openSync(path, "r");
+  try {
+    const stat = fstatSync(fd);
+    if (`${stat.dev}:${stat.ino}` !== index.identity || realpathSync(path) !== path) return null;
+    return visibleMediaUri(fd, index.visible, stepIndex, mediaIndex, digestPrefix);
+  } finally { closeSync(fd); }
+}
+
+export async function agyImage(path: string, ref: string): Promise<{ mediaType: string; bytes: Uint8Array<ArrayBuffer> } | null> {
+  const match = AGY_MEDIA_REF.exec(ref);
+  if (!match) return null;
+  const stepIndex = Number(match[1]);
+  const mediaIndex = Number(match[2]);
+  const digestPrefix = match[3]!;
+  if (!Number.isSafeInteger(stepIndex) || !Number.isSafeInteger(mediaIndex)) return null;
+  let uri: string | null;
+  try {
+    uri = heldMediaUri(path, stepIndex, mediaIndex, digestPrefix)
+      ?? await withAgyHistory(path, (_projection, fd) => visibleMediaUri(fd, indexes.get(path)?.visible ?? [], stepIndex, mediaIndex, digestPrefix));
+  } catch (error) {
+    if (error instanceof FileBusyError) throw error;
+    return null;
+  }
+  if (uri === null || !heldOpenPlatform(process.platform)) return null;
+  let filePath: string;
+  // a URI naming a host (file://server/share/...) would reach another machine: only local paths
+  try { if (new URL(uri).host !== "") return null; filePath = fileURLToPath(uri); } catch { return null; }
+  // the transcript's path is canonical (withAgyHistory), so its media/ is named without a link only when none stands there
+  const mediaDir = join(dirname(path), "media");
+  try { if (realpathSync(dirname(filePath)) !== mediaDir) return null; } catch { return null; }
+  // media/ is opened and held, and the image opened through it (held-open.ts): a link or another directory
+  // put in media/'s place, or above it, between the check and the read cannot stand in for it
+  let dir: Held;
+  try { dir = openHeldDirectory(mediaDir); } catch { return null; }
+  try {
+    if (!dir.isAt(mediaDir)) return null;
+    const file = dir.open(basename(filePath), "file");
+    try {
+      const stat = file.stat();
+      if (!stat.file || stat.size <= 0 || stat.size > MAX_IMAGE_BYTES) return null;
+      const buf = Buffer.alloc(stat.size);
+      for (let offset = 0; offset < stat.size;) {
+        const n = file.read(buf, offset, stat.size - offset, offset);
+        if (n <= 0) return null;
+        offset += n;
+      }
+      const mediaType = imageType(buf);
+      return mediaType === null ? null : { mediaType, bytes: new Uint8Array(buf) };
+    } finally { file.close(); }
+  } catch {
+    return null;
+  } finally {
+    dir.close();
   }
 }

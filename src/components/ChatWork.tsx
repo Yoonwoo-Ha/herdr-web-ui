@@ -149,14 +149,16 @@ function ToolInputView({ part }: { part: ToolPartType }) {
     {item.prompt.length > 0 && <pre className="chat-tool-io chat-task-call-prompt">{item.prompt}</pre>}
   </li>)}</ol>;
   const str = (key: string): string | undefined => typeof parsed[key] === "string" ? parsed[key] : undefined;
-  const command = str("command") ?? str("cmd");
-  if (command !== undefined) return <div className="chat-tool-io"><pre>{linkFilePaths(command, open)}</pre>{(str("cwd") ?? str("description")) !== undefined && <p className="chat-tool-io-meta">{str("cwd") ?? str("description")}</p>}</div>;
-  const oldString = str("old_string");
-  const newString = str("new_string");
-  if (oldString !== undefined || newString !== undefined) return <div className="chat-tool-io">{str("file_path") !== undefined && <ToolFile path={str("file_path")!} />}<EditDiff before={oldString ?? ""} after={newString ?? ""} /></div>;
+  const filePath = str("file_path") ?? str("path") ?? str("Path") ?? str("AbsolutePath") ?? str("TargetFile");
+  const command = str("command") ?? str("cmd") ?? str("CommandLine");
+  const commandMeta = str("cwd") ?? str("description") ?? str("toolSummary");
+  if (command !== undefined) return <div className="chat-tool-io"><pre>{linkFilePaths(command, open)}</pre>{commandMeta !== undefined && <p className="chat-tool-io-meta">{commandMeta}</p>}</div>;
+  const oldString = str("old_string") ?? (str("Replacement") !== undefined ? str("Target") : undefined);
+  const newString = str("new_string") ?? (str("Target") !== undefined ? str("Replacement") : undefined);
+  if (oldString !== undefined || newString !== undefined) return <div className="chat-tool-io">{filePath !== undefined && <ToolFile path={filePath} />}<EditDiff before={oldString ?? ""} after={newString ?? ""} /></div>;
   if (Array.isArray(parsed["edits"]) && parsed["edits"].every((item) => item !== null && typeof item === "object")) {
     const edits = parsed["edits"] as Array<Record<string, unknown>>;
-    return <div className="chat-tool-io">{str("file_path") !== undefined && <ToolFile path={str("file_path")!} />}{edits.map((item, index) =>
+    return <div className="chat-tool-io">{filePath !== undefined && <ToolFile path={filePath} />}{edits.map((item, index) =>
       <EditDiff key={index} before={typeof item["old_string"] === "string" ? item["old_string"] : ""} after={typeof item["new_string"] === "string" ? item["new_string"] : ""} />)}</div>;
   }
   const sendUserFile = sendUserFileCall(parsed);
@@ -166,10 +168,15 @@ function ToolInputView({ part }: { part: ToolPartType }) {
   </div>;
   const editScript = str("input");
   if (editScript !== undefined) return <pre className="chat-tool-io chat-diff">{editScript.split("\n").map((line, index) => <span key={index} className={ompEditLineClass(line)}>{line}{"\n"}</span>)}</pre>;
-  const content = str("content");
-  if (content !== undefined) return <div className="chat-tool-io">{(str("file_path") ?? str("path")) !== undefined && <ToolFile path={(str("file_path") ?? str("path"))!} />}<pre>{content}</pre></div>;
-  const path = str("file_path") ?? str("path");
-  if (path !== undefined) return <div className="chat-tool-io"><ToolFile path={path} suffix={str("pattern") !== undefined ? ` — /${str("pattern")}/` : undefined} /></div>;
+  const content = str("content") ?? (filePath !== undefined ? str("Content") : undefined);
+  if (content !== undefined) return <div className="chat-tool-io">{filePath !== undefined && <ToolFile path={filePath} />}<pre>{content}</pre></div>;
+  if (filePath !== undefined) {
+    const startLine = typeof parsed["StartLine"] === "number" ? parsed["StartLine"] : undefined;
+    const endLine = typeof parsed["EndLine"] === "number" ? parsed["EndLine"] : undefined;
+    const lineSuffix = startLine !== undefined ? (endLine !== undefined ? `:${startLine}-${endLine}` : `:${startLine}`) : undefined;
+    const suffix = str("pattern") !== undefined ? ` — /${str("pattern")}/` : lineSuffix;
+    return <div className="chat-tool-io"><ToolFile path={filePath} suffix={suffix} /></div>;
+  }
   for (const [key, toRows] of [["list", phaseRows], ["todos", todoRows], ["plan", planRows], ["tasks", taskRows]] as const) {
     const value = parsed[key];
     if (Array.isArray(value)) {
