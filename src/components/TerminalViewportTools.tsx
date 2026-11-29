@@ -21,6 +21,8 @@ interface Props {
   pageScroll?: { current: ((direction: -1 | 1) => void) | null };
   lineScroll?: { current: ((lines: number) => void) | null };
   onApplicationPage?: (direction: -1 | 1) => void;
+  /** A wheel over a screen herdr keeps no history for; true when the program took it. */
+  onApplicationWheel?: (lines: number) => boolean;
   enabled: boolean;
   interactive: boolean;
   search: TerminalSearchState | null;
@@ -31,7 +33,7 @@ interface Props {
 const HELD_PAGE_MS = 1000;
 const HELD_PAGE_RETURN_MS = 3 * HELD_PAGE_MS;
 
-export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageScroll, lineScroll, onApplicationPage, enabled, interactive, search, onError }: Props) {
+export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageScroll, lineScroll, onApplicationPage, onApplicationWheel, enabled, interactive, search, onError }: Props) {
   const t = useT();
   const api = useMachineApi();
   const layer = useRef<HTMLDivElement>(null);
@@ -69,6 +71,9 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
     let metricsOutput = -1;
     let metricsAt = 0;
     let outputAt = -Infinity, burstFrom = -Infinity;
+    // the latest output that did not come right after a wheel we handed the program (its repaint): a program leaving
+    // its screen. Wheel lines on zero-history metrics read before it wait for a read, as a page does.
+    let programWheelAt = -Infinity, foreignOutput = -1;
     let gestureUntil = 0;
     let heldPage: { steps: number; at: number; strict: boolean } | null = null;
     let heldLines: { lines: number; at: number } | null = null;
@@ -238,6 +243,17 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
       if (!interactive || !alive || viewportIntent.isSearching() || !showing()) return;
       const metrics = scrollRef.current;
       const stale = !fresh && metricsOutput !== outputVersion && Date.now() - metricsAt > SCROLL_POLL_BUSY_MS;
+      const holdLines = () => {
+        heldLines = { lines: (heldLines && Date.now() - heldLines.at < HELD_PAGE_MS ? heldLines.lines : 0) + lines, at: Date.now() };
+        dirty = true; idle = 0; schedule(0);
+      };
+      // no history to move (a full-screen program on a mirror): the program scrolls its own screen, if it says it can.
+      // Output since the read that was not its repaint waits for a read first: the program may have left that screen,
+      // and the shell behind it has history.
+      if (lines !== 0 && validScroll(metrics) && metrics.max_offset_from_bottom === 0 && onApplicationWheel) {
+        if (!fresh && foreignOutput > metricsOutput) { holdLines(); return; }
+        if (onApplicationWheel(lines)) { programWheelAt = Date.now(); return; }
+      }
       if (validScroll(metrics) && !stale) {
         // lines held on stale metrics go out with a line these metrics are fresh enough for: the read that would release
         // them waits while the wheel's own writes run back to back, past the hold. The hold stays, empty, so the poll and
@@ -254,10 +270,7 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
           heldLines = { lines: 0, at: heldLines.at };
         }
         writeRef.current((held ? Math.max(0, from + held) : from) + lines);
-      } else {
-        heldLines = { lines: (heldLines && Date.now() - heldLines.at < HELD_PAGE_MS ? heldLines.lines : 0) + lines, at: Date.now() };
-        dirty = true; idle = 0; schedule(0);
-      }
+      } else holdLines();
     };
     if (lineScroll) lineScroll.current = scrollLines;
     const unregisterCancellation = viewportIntent.registerScrollCancellation(() => {
@@ -269,6 +282,7 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
     const parsed = terminal.onWriteParsed(() => {
       outputVersion++; clearHits(); dirty = true; idle = 0;
       const now = Date.now();
+      if (now - programWheelAt > SCROLL_POLL_BUSY_MS) foreignOutput = outputVersion;
       if (now - outputAt > SCROLL_POLL_SETTLE_MS) burstFrom = now;
       outputAt = now;
       schedule(scrollPollDelay(true, 0, scrollRef.current, following()));
@@ -314,7 +328,7 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
       document.removeEventListener("visibilitychange", visibility);
       refreshRef.current = () => {}; writeRef.current = () => {};
     };
-  }, [terminal, paneId, enabled, interactive, query, api, t, viewportIntent, pageScroll, lineScroll, onApplicationPage]);
+  }, [terminal, paneId, enabled, interactive, query, api, t, viewportIntent, pageScroll, lineScroll, onApplicationPage, onApplicationWheel]);
 
   useEffect(() => { refreshRef.current(); }, [search?.result]);
   return <div ref={layer} className="terminal-viewport-tools" aria-hidden={!enabled || undefined}>

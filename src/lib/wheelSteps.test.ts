@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { finalStep, HERDR_MOUSE_SCROLL_LINES, wheelSteps } from "./wheelSteps.ts";
+import { finalStep, HERDR_MOUSE_SCROLL_LINES, mirrorWheelReports, wheelSteps } from "./wheelSteps.ts";
 
 function reports(moves: number[], cellHeight: number): number {
   let pixels = 0;
@@ -58,5 +58,23 @@ describe("finalStep", () => {
   test("an unlaid-out terminal makes no step", () => {
     expect(finalStep(36, 0)).toBe(0);
     expect(finalStep(Number.NaN, 60)).toBe(0);
+  });
+});
+
+describe("mirrorWheelReports", () => {
+  test("sends a shell, any other agent and an attached pane nothing", () => {
+    for (const agent of [null, undefined, "", "claude", "codex", "omo"]) expect(mirrorWheelReports(true, agent, 3, 80, 24)).toBeNull();
+    expect(mirrorWheelReports(false, "pi", 3, 80, 24)).toBeNull();
+    expect(mirrorWheelReports(true, "pi", 0, 80, 24)).toBeNull();
+  });
+
+  test("sends pi on a mirror one SGR wheel report per herdr scroll step, at the grid's centre", () => {
+    expect(mirrorWheelReports(true, "pi", 3, 80, 24)).toBe("\x1b[<64;40;12M");
+    expect(mirrorWheelReports(true, "pi", -6, 81, 25)).toBe("\x1b[<65;41;13M".repeat(2));
+    expect(mirrorWheelReports(true, "pi", 1, 0, 0)).toBe("\x1b[<64;1;1M");
+  });
+
+  test("sends pi run by a launcher the same reports", () => {
+    expect(mirrorWheelReports(true, "gentle-shell", 3, 80, 24)).toBe("\x1b[<64;40;12M");
   });
 });

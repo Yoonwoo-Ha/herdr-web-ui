@@ -55,6 +55,7 @@ import { learnFromSend } from "../lib/tabLabels.ts";
 import { useT } from "../lib/i18n.ts";
 import { isAppShortcut } from "../lib/shortcuts.ts";
 import { plainPageDirection } from "../lib/pageScroll.ts";
+import { mirrorWheelReports } from "../lib/wheelSteps.ts";
 import { keyboardTypingField, keyboardUp } from "../lib/keyboard.ts";
 import { keyboardControl } from "../lib/keyboardControl.ts";
 import { OpenFileContext } from "../lib/filePaths.ts";
@@ -933,6 +934,17 @@ export function PaneTerminal({
     socket.sendInput(pane, direction < 0 ? "\x1b[5~" : "\x1b[6~");
   }, []);
 
+  const sendApplicationWheel = useCallback((lines: number): boolean => {
+    const pane = paneRef.current, socket = socketRef.current, term = termRef.current;
+    if (!pane || !term || !socket?.connected || !activeRef.current
+        || !presentedRef.current || chatViewRef.current || modalOpen() || observeRef.current || heldRef.current || endedRef.current
+        || releasedRef.current || secretRef.current !== null || composingRef.current || compositionCommitPendingRef.current) return false;
+    const reports = mirrorWheelReports(mirroredRef.current === true, agentRef.current, lines, term.cols, term.rows);
+    if (reports === null) return false;
+    socket.sendInput(pane, reports);
+    return true;
+  }, []);
+
   useLayoutEffect(() => {
     if (!controls || !active || !paneId) return;
     const current: PaneControls = {
@@ -1143,6 +1155,7 @@ export function PaneTerminal({
           pageScroll={chatView ? undefined : pageScroll}
           lineScroll={chatView ? undefined : lineScroll}
           onApplicationPage={sendApplicationPage}
+          onApplicationWheel={sendApplicationWheel}
           enabled={presented && connected && outputReady && !chatView && !held && !ended && !released && !unsupported}
           interactive={!viewOnly && !secretActive && !viewportSearching} search={searchState} onError={setInputError} />}
         {paneId !== null && chatMounted && (
