@@ -360,17 +360,43 @@ export async function claudeBoxReads(paneId: string): Promise<[string, string | 
  * not within the viewport's rows from the bottom, is an older one, and the record is read.
  */
 async function refuseClaudeDialog(paneId: string, screen: string): Promise<void> {
-  if (claudeInputBoxContent(screen) !== null) {
-    const rows = (await paneScrollInfo(paneId).catch(() => null))?.viewport_rows;
-    // claudeBoxRows counts to the last row with text: the blank rows under it are on the live screen too
-    const lines = stripVTControlCharacters(screen).split(/\r?\n/);
-    let blank = 0;
-    while (blank < lines.length && lines[lines.length - 1 - blank]!.trim() === "") blank++;
-    if (rows === undefined || (claudeBoxRows(screen) ?? 0) + blank <= rows) return;
-  }
+  if (await claudeBoxLive(paneId, screen)) return;
   const waiting = await claudeProcesses(paneId).then((processes) => claudeForegroundWaiting(processes), () => null);
-  if (waiting !== null) throw new HerdrError("agent_blocked", `Claude Code is waiting in the terminal (${waiting}); answer or close it there, then send`);
+  if (waiting !== null) throw new ClaudeDialogRefusal(`Claude Code is waiting in the terminal (${waiting}); answer or close it there, then send`);
 }
+
+/** Whether `screen` shows Claude's input box within the viewport's rows from the bottom (refuseClaudeDialog). */
+async function claudeBoxLive(paneId: string, screen: string): Promise<boolean> {
+  if (claudeInputBoxContent(screen) === null) return false;
+  const rows = (await paneScrollInfo(paneId).catch(() => null))?.viewport_rows;
+  // claudeBoxRows counts to the last row with text: the blank rows under it are on the live screen too
+  const lines = stripVTControlCharacters(screen).split(/\r?\n/);
+  let blank = 0;
+  while (blank < lines.length && lines[lines.length - 1 - blank]!.trim() === "") blank++;
+  return rows === undefined || (claudeBoxRows(screen) ?? 0) + blank <= rows;
+}
+
+/**
+ * Whether the dialog a send was refused for (ClaudeDialogRefusal) has closed: Claude draws its input box at the live
+ * bottom again, where the dialog was, and a send goes on whatever the PID record says. A record that names no dialog is
+ * no proof: one that cannot be read says so too. Rejects when the screen cannot be read.
+ */
+export async function claudeDialogClosed(paneId: string): Promise<boolean> {
+  return claudeBoxLive(paneId, (await paneRead({ paneId, source: "detection", format: "text" })).text);
+}
+
+/**
+ * `agent_blocked` for a dialog Claude's PID record names (refuseClaudeDialog). herdr reports Claude at rest under it and
+ * says nothing when it closes, so a queued message refused for it is tried again once the dialog has closed.
+ */
+export class ClaudeDialogRefusal extends HerdrError {
+  constructor(message: string) { super("agent_blocked", message); }
+}
+
+/** How often a queued message refused for a Claude dialog reads the screen again. */
+export const CLAUDE_DIALOG_POLL_MS = 2_000;
+/** How long that message reads it before it is left to the pane's next status event. */
+export const CLAUDE_DIALOG_WAIT_MS = 10 * 60_000;
 
 /**
  * Claude puts the chat's last message back as typed text when the send right after it is cancelled.
