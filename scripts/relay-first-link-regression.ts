@@ -38,8 +38,8 @@ import { chromePath } from "./chrome-path.ts";
 import { servePagesSite } from "./pages-static.ts";
 import { openSettingsPage } from "./settings-page.ts";
 
-/** What the signed-in page reads of its account by itself, whatever is pressed: the directory, and which signed list the account has. */
-const OWN_READS: ReadonlySet<string> = new Set(["GET /v1/pcs", "GET /v2/lists/mine"]);
+/** What the signed-in page reads of its account by itself, whatever is pressed: the directory. */
+const OWN_READS: ReadonlySet<string> = new Set(["GET /v1/pcs"]);
 
 const APP = "https://app.ovis.sh";
 const ACCOUNT_SERVICE = "https://account.ovis.sh";

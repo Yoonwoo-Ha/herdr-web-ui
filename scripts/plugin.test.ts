@@ -16,7 +16,7 @@ import { exportPublicKey, generateKeyPair } from "../shared/relay-e2ee.ts";
 import { trustRefusal } from "../server/herdr-core/discovery.ts";
 import { profileGroups } from "../server/herdr-discovery.ts";
 import { decodeOffer, encodeOffer } from "../shared/relay-offer.ts";
-import { newInvite } from "../shared/account-list-join.ts";
+import { newInvite } from "../shared/pc-invite.ts";
 import { writeSaved } from "../app/electron/src/children.ts";
 import { processStartSync } from "../shared/desktop-process.ts";
 import { recordDesktopListener } from "../server/desktop-listener.ts";

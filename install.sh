@@ -88,7 +88,7 @@ HERDR_AGENT_LABEL="sh.ovis.herdr-server"
 # the first release whose `ovis add` takes --account (scripts/plugin-link.ts): an older one would not check the account
 ACCOUNT_SINCE="0.5.10"
 # the first release with `ovis join` (scripts/plugin-join.ts), and the shape of the line it takes
-# (shared/account-list-join.ts: JOIN_LINE_PREFIX, then base64url, JOIN_LINE_MAX_CHARS in all)
+# (shared/pc-invite.ts: JOIN_LINE_PREFIX, then base64url, JOIN_LINE_MAX_CHARS in all)
 JOIN_SINCE="0.5.10"
 JOIN_PREFIX="ovis-join:1:"
 JOIN_MAX=1024
@@ -2075,7 +2075,7 @@ EOF
 }
 
 # The invite's line, from where it was given ($join_given: argument, file or env), trimmed as `ovis join` trims it, and
-# refused before anything is installed unless it has a join line's shape (shared/account-list-join.ts): its prefix,
+# refused before anything is installed unless it has a join line's shape (shared/pc-invite.ts): its prefix,
 # then base64url only, at most JOIN_MAX characters. `ovis join` reads the rest. Nothing of it is ever printed: it holds the
 # invite's key. A file is read only when it is a regular file (a FIFO would hold the install), and never named back.
 read_join() {

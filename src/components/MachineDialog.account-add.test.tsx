@@ -190,15 +190,6 @@ test("a connection made again after Sign in again that reaches another PC adds n
   expect(shown.takes).toEqual([{ job_id: "job-1", server_id: shown.fields.server_id }]);
 });
 
-// An account that keeps a signed list: the account service takes no add of that PC on its word (`list_add`)
-const CANNOT_ADD = "This PC cannot add PCs to your account's list. On that PC, run ovis add and add it with the number it shows.";
-
-test("on a list account, an add the account service refuses says to add that PC with its number, never Added", async () => {
-  const shown = await dialog({ admit: [null], takes: [Response.json({ error: { code: "list_add", message: "no" } }, { status: 409 })] });
-  expect(shown.status()).toContain(CANNOT_ADD);
-  expect(shown.status()).not.toContain("Added to your account.");
-});
-
 // astra-sshapp: what a reply proves, and the words for where an add stopped
 test("a reply that took for another PC, another account, or one that does not read, never says Added: it may have been added", async () => {
   const MAYBE = "It may have been added. Connect again to check.";

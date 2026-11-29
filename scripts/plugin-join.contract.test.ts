@@ -13,8 +13,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { pairingPc, type Pc } from "../server/account/pairing.test-helpers.ts";
 import { bounded } from "../server/relay/test-helpers.ts";
 import { importPublicKey } from "../shared/relay-e2ee.ts";
-import { signInviteRedeem } from "../shared/account-list-invite.ts";
-import { newInvite, readJoinLine } from "../shared/account-list-join.ts";
+import { newInvite, readJoinLine, signInviteRedeem } from "../shared/pc-invite.ts";
 import { join, JOIN_EXIT } from "./plugin-join.ts";
 
 const pcs: Pc[] = [];
@@ -143,7 +142,7 @@ test("past a plain invite's ten minutes this PC answers one press with listing_e
   const proof = await made.local("/api/account/pc-proof", { method: "POST", headers: { "x-herdr-machine": "1", "x-herdr-update": "1" }, body: {} });
   const offer = await made.local("/api/relay/link", { method: "POST", headers: { "x-herdr-update": "1", "x-ovis-local-only": "1" } });
   expect(offer.status).toBe(200);
-  const read = await readJoinLine(line, { service: SERVICE, followsLists: false });
+  const read = await readJoinLine(line, { service: SERVICE });
   const publicKey = bytesToHex(importPublicKey(identity.public_key));
   const redeemed = await made.account.fetch(new Request(`${SERVICE}/v1/pc-invites/redeem`, { method: "POST", body: JSON.stringify({
     invite_key: read.key, invite_signature: await signInviteRedeem(read, { server_id: identity.server_id, public_key: publicKey, challenge_id: proof.body.challenge_id as string }),

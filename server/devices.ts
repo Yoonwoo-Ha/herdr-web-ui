@@ -15,7 +15,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { admissionPosition, compareAdmission, compareAdmissionPositions, isRowOrigin, legacyOrigin, type AdmissionPosition, type RowOrigin } from "./account/admission-order.ts";
 import { type AccountBinding, type AccountClear, type ClearReason, PcAccountState } from "./account/pc-binding.ts";
-import { isAccountId } from "../shared/account-list-invite.ts";
+import { isAccountId } from "../shared/pc-invite.ts";
 import { unusedUntil } from "./account/row-expiry.ts";
 import type { BlockAsOf, LiftCause, SafetyGot, SafetyLog, SafetyState } from "./account/safety-log.ts";
 import type { RemovalEvidence } from "./account/removal-evidence.ts";

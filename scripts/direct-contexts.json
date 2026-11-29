@@ -1,6 +1,5 @@
 {
   "scripts/acceptance/first-run.ts": 1,
-  "scripts/account-list-seal-browser-qa.ts": 1,
   "scripts/add-pc-more-relay-regression.ts": 1,
   "scripts/alert-sound-regression.ts": 1,
   "scripts/app-web-connect.test.ts": 2,

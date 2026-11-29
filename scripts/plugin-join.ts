@@ -7,9 +7,9 @@
  * (plugin-link.ts addByPress): a plain invite waits for Add on a device of the account, an auto invite is admitted at
  * once, and this PC takes that admission and binds itself through the same route.
  *
- * The invite is the signed list's join line (shared/account-list-join.ts): it carries the invite's private key, a key to
- * the account's list for 15 minutes. It is never printed, logged, written anywhere or sent: the PC proves it holds it by
- * a signature over this account, this PC and this one challenge (shared/account-list-invite.ts), and the account
+ * The invite is a join line (shared/pc-invite.ts): it carries the invite's private key, good for 15 minutes. It is
+ * never printed, logged, written anywhere or sent: the PC proves it holds it by a signature over this account, this
+ * PC and this one challenge (signInviteRedeem), and the account
  * service, which has only the invite's public key, checks that. A line acts only on this PC's own account service. A
  * line on the command line shows in the process list, so the help and the docs name the file and standard input forms
  * first.
@@ -18,8 +18,7 @@ import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { accountOsOfPlatform } from "../shared/account-asker.ts";
-import { InviteRedeemError } from "../shared/account-list-invite.ts";
-import { JoinLineError, readJoinLine, type JoinLine } from "../shared/account-list-join.ts";
+import { InviteRedeemError, JoinLineError, readJoinLine, type JoinLine } from "../shared/pc-invite.ts";
 import { isLoopbackHost } from "../server/access.ts";
 import { shortAccount } from "./plugin-cli.ts";
 import {
@@ -250,7 +249,7 @@ async function joinRun(args: readonly string[], parsed: ReturnType<typeof parseJ
     if (line.length > INVITE_READ_MAX) throw new JoinLineError("length", "too long");
     // the reader takes only a line for this PC's own account service, so a pasted line never points this PC's account
     // traffic, its proof or its listing elsewhere; and, as this command follows no signed list, none that names one
-    invite = await readJoinLine(line.trim(), { service: options.accountService, followsLists: false });
+    invite = await readJoinLine(line.trim(), { service: options.accountService });
   } catch (error) {
     // a refusal names no part of the line; anything else is a fault of this runtime, not the line's
     if (!(error instanceof JoinLineError)) throw error;

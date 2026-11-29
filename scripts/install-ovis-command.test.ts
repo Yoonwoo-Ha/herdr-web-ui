@@ -1074,7 +1074,7 @@ describe.skipIf(platform() === "win32")("install.sh --add", () => {
   });
 });
 
-// An invite a device of the account made (shared/account-list-join.ts): the stand-in never reads past its shape
+// An invite a device of the account made (shared/pc-invite.ts): the stand-in never reads past its shape
 const JOIN_PAYLOAD = Buffer.from(JSON.stringify({ v: 1, service: "https://accounts.ovis.test", account: "TEST-ONLY-account", list: "", secret: "TEST-ONLY-secret" })).toString("base64url");
 const JOIN_LINE = `ovis-join:1:${JOIN_PAYLOAD}`;
 const JOINED_LINE = "this PC is in the Ovis account the invite is for. Check: ";
@@ -1270,12 +1270,12 @@ esac
   });
 
   // ovis join and its line as main has them: this branch started before them, and CI runs it merged with main
-  it.skipIf(!existsSync(join(ROOT, "scripts", "plugin-join.ts")))("reads ovis join's exit codes, its line and its variable as scripts/plugin-join.ts and shared/account-list-join.ts have them", () => {
+  it.skipIf(!existsSync(join(ROOT, "scripts", "plugin-join.ts")))("reads ovis join's exit codes, its line and its variable as scripts/plugin-join.ts and shared/pc-invite.ts have them", () => {
     const exits = readFileSync(join(ROOT, "scripts", "plugin-join.ts"), "utf8");
     for (const [name, code] of [["ok", 0], ["invite_invalid", 3], ["not_confirmed", 4], ["account_mismatch", 5], ["other_account", 6], ["rate_limited", 7], ["pc_add_cap", 8], ["directory_full", 9], ["service_unreachable", 10], ["relay_unavailable", 12], ["not_running", 13], ["no_add", 14]] as const) {
       expect(exits).toMatch(new RegExp(`\\n  ${name}: ${code},\\n`));
     }
-    const line = readFileSync(join(ROOT, "shared", "account-list-join.ts"), "utf8");
+    const line = readFileSync(join(ROOT, "shared", "pc-invite.ts"), "utf8");
     expect(line).toContain('export const JOIN_LINE_PREFIX = "ovis-join:1:";');
     expect(line).toContain("export const JOIN_LINE_MAX_CHARS = 1024;");
     expect(INSTALLER).toContain('JOIN_PREFIX="ovis-join:1:"');

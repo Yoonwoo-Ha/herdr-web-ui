@@ -6,11 +6,10 @@ import { assembleSnapshot, parseSnapshotPage, type AccountSnapshotPage } from ".
 import { SNAPSHOT_PAGE, ACCESS_TOKEN_TTL_S, ADMISSION_TTL_MS, ACCOUNT_RING, ADMISSIONS_PER_WINDOW, DEVICE_POLL_S, DIRECTORY_MAX, FakeAccountService, isAllowedRedirect, LISTING_ASKS_MS, MAILBOX_TTL_MS, PC_ADD_CHALLENGE_TTL_MS, PC_LEFT_MS, WEB_REDIRECT, type FakePc } from "./account-service-fake.ts";
 import { toBase64Url } from "./relay-pair-sas.ts";
 import { answerServerChallenge, deriveServerId, serverChallenge, verifyServerProof, type ProofRoute } from "./relay-server-proof.ts";
-import { signInviteRedeem, type InviteRedeem } from "./account-list-invite.ts";
-import { newInvite, readJoinLine } from "./account-list-join.ts";
+import { newInvite, readJoinLine, signInviteRedeem, type InviteRedeem } from "./pc-invite.ts";
 
-/** How a PC on the test service reads a join line: lines for that service only, and none that names a list. */
-const READER = { service: "https://account.test", followsLists: false } as const;
+/** How a PC on the test service reads a join line: lines for that service only. */
+const READER = { service: "https://account.test" } as const;
 
 const BASE = "https://account.test";
 

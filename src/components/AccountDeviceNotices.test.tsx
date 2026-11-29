@@ -704,11 +704,9 @@ it("S32-1: a final refusal from the service shows the line with no Try again, an
 });
 
 it("F6: Not me claims the account's number of the device, not the PC's own admission number, so the account service keeps the block too", async () => {
-  // an account with no list on the migrate switch, its four devices numbered by the account service; this is the first
+  // an account whose four devices the account service numbered; this is the first
   const fake = new FakeAccountService();
   fake.opensAll = true;
-  fake.listAccounts = "*";
-  fake.listMigrateAccounts = "acct";
   const keys = await Promise.all([newKey(), newKey(), newKey(), newKey()]);
   const tokens = keys.map(() => fake.issueToken("acct"));
   expect(keys.map((key, at) => fake.registerSessionKey(tokens[at]!, key.public_spki, `Device ${at + 1}`))).toEqual([1, 2, 3, 4]);

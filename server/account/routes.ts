@@ -1,4 +1,4 @@
-import { isAccountId } from "../../shared/account-list-invite.ts";
+import { isAccountId } from "../../shared/pc-invite.ts";
 import { isSignInMethod } from "../../shared/account-devices-api.ts";
 import { ACCOUNT_ENROLL_MAX, ACCOUNT_RECORDS_MAX, isAccountKeyEncoding } from "../../shared/account-records.ts";
 import type { AccountAddRelay, AccountAddTaken } from "../../shared/machines.ts";

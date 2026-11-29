@@ -161,7 +161,6 @@ export const MACHINES_JA: Record<string, string> = {
   "That address now reaches another PC. Nothing was added.": "そのアドレスは今は別の PC につながります。何も追加していません。",
   "It is in your account, but its relay is not online yet, so your devices cannot open it. Run ovis status on that PC to see why.": "アカウントには入っていますが、リレーがまだオンラインでないため、デバイスから開けません。その PC で ovis status を実行して理由を確認してください。",
   "That PC is in another account.": "その PC は別のアカウントにあります。",
-  "This PC cannot add PCs to your account's list. On that PC, run ovis add and add it with the number it shows.": "この PC はアカウントの名簿に PC を追加できません。その PC で ovis add を実行し、表示される番号で追加してください。",
   "This PC's account changed while that PC was being added. Look for that PC in the account you added it to.": "その PC を追加している間に、この PC のアカウントが変わりました。追加先のアカウントでその PC を確認してください。",
   "Add it with the number on the server's Ovis page.": "サーバーの Ovis ページに表示された番号で追加してください。",
   "Sign in again on this PC, then add it again.": "この PC でもう一度サインインしてから、もう一度追加してください。",

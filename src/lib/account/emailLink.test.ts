@@ -87,14 +87,6 @@ describe("a first sign-in is linked by its verified email", () => {
     });
     expect(await made.service.joined()).toBeNull();
   });
-
-  it("leaves an account that keeps a signed list alone: the sign-in makes an account of its own", async () => {
-    const { signIn, fake } = world();
-    const made = await signIn("github");
-    await fake.forgeBirth("acct_made");
-    expect((await signIn("google")).session.account).toBe("acct_new");
-    expect((await made.service.identities()).identities.map(({ provider }) => provider)).toEqual(["github"]);
-  });
 });
 
 describe("the device flow and the link page", () => {

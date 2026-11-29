@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { bytesToHex } from "@noble/hashes/utils.js";
 
-import { newInvite } from "../shared/account-list-join.ts";
+import { newInvite } from "../shared/pc-invite.ts";
 import { FakeAccountService } from "../shared/account-service-fake.ts";
 import { importPublicKey, importSecretKey } from "../shared/relay-e2ee.ts";
 import { encodeOffer } from "../shared/relay-offer.ts";

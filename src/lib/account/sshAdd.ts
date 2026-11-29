@@ -26,15 +26,13 @@ import type { AccountSession } from "./store.ts";
  * - `other-account`: that PC is in another account; nothing was listed.
  * - `number`: the service refused the admission for want of two-step sign-in: that PC adds itself with its number.
  * - `sign-in-again`: the service refused this sign-in (not fresh, or not this device's own).
- * - `list-cannot-add`: the account keeps a signed list, so the account service takes no add of that PC on its word
- *   (`list_add`): that PC is added with the number `ovis add` shows there.
  * - `account-changed`: this PC's own account changed while that PC was being added: that PC may be in the account it was
  *   added to, which is where to look.
  * - `disconnected`: the SSH connection the take needs ended before it was sent (or the job is gone): connecting again goes on.
  * - `refused`: anything else, the attempt given up or the sign-in changed included.
  */
 export type SshAddOutcome = "added" | "already" | "added-unchecked" | "already-unchecked" | "added-unanswered" | "already-unanswered"
-  | "not-online" | "relay-off" | "maybe" | "other-account" | "number" | "sign-in-again" | "list-cannot-add" | "account-changed" | "disconnected" | "refused";
+  | "not-online" | "relay-off" | "maybe" | "other-account" | "number" | "sign-in-again" | "account-changed" | "disconnected" | "refused";
 
 /**
  * What this PC said of the take: that PC's relay as it answered (null: not said; `unanswered`: the take's answer was lost and
@@ -79,8 +77,6 @@ async function takeHere(jobId: string, serverId: string, account: string): Promi
 /** A take's refusal, by its code, as the dialog says it. */
 const REFUSED: Readonly<Record<string, SshAddOutcome>> = {
   disconnected: "disconnected", job_not_found: "disconnected",
-  // that PC's account keeps a signed list, so the account service takes no add on its word
-  list_add: "list-cannot-add",
   account_changed: "account-changed",
   // the take may have gone out, or its reply said nothing of this add: never "not added"
   take_unanswered: "maybe", take_unknown: "maybe",

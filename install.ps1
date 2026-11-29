@@ -63,7 +63,7 @@ if ($Account -and $Account -cnotmatch '^(?!-)[A-Za-z0-9_-]{1,64}\z') {
 # Whether someone can answer at this console: a script's or an agent's run has its input or output redirected, or CI set
 function Test-Terminal { -not ($env:CI -or [Console]::IsInputRedirected -or [Console]::IsOutputRedirected) }
 # An invite's line (-JoinFile, -Join, or OVIS_JOIN where neither is given), as install.sh reads it: trimmed as `ovis join`
-# trims it, and refused before anything is installed unless it has a join line's shape (shared/account-list-join.ts: its
+# trims it, and refused before anything is installed unless it has a join line's shape (shared/pc-invite.ts: its
 # prefix, then base64url, at most 1024 characters). Never printed, nor a path that may be the line put where a path goes:
 # it holds the invite's key. Once the line passes, OVIS_JOIN leaves this session, so nothing the installer starts (herdr,
 # and every terminal in it) is given it; a run refused here leaves it for the run that follows.
