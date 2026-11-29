@@ -384,15 +384,40 @@ describe("close pane", () => {
 });
 
 describe("previous and next tab and workspace", () => {
-  const ids = ["previous-tab", "next-tab", "previous-workspace", "next-workspace"] as const;
+  const bracket = (key: "{" | "}", code: "BracketLeft" | "BracketRight", patch: Partial<ShortcutEventLike> = {}) => keyEvent(key, { code, ...patch });
 
-  it("are listed with no key until one is chosen in Settings, and then work like any other binding", () => {
-    for (const id of ids) {
+  it("switches tabs with the browser's own tab keys, which the installed app's page gets", () => {
+    for (const id of ["previous-tab", "next-tab"] as const) expect(SHORTCUTS.some((shortcut) => shortcut.id === id)).toBe(true);
+    expect(shortcutKeys("previous-tab", {})).toEqual(["["]);
+    expect(shortcutKeys("next-tab", {})).toEqual(["]"]);
+    expect(shortcutDisplayKeys("previous-tab", {})).toEqual(["Mod", "Shift", "["]);
+    expect(shortcutDisplayKeys("next-tab", {})).toEqual(["Mod", "Shift", "]"]);
+    expect(matchShortcut(bracket("{", "BracketLeft", { metaKey: true }), true)).toBe("previous-tab");
+    expect(matchShortcut(bracket("}", "BracketRight", { metaKey: true }), true)).toBe("next-tab");
+    expect(matchShortcut(bracket("}", "BracketRight", { ctrlKey: true }), false)).toBe("next-tab");
+    expect(matchShortcut(bracket("}", "BracketRight", { ctrlKey: true }), true)).toBeNull();
+    expect(matchShortcut(keyEvent("[", { code: "BracketLeft", metaKey: true }), true)).toBe("previous-tab");
+    expect(matchShortcut(keyEvent("ArrowLeft", { ctrlKey: true }), false)).toBeNull();
+    expect(shortcutConflict("previous-tab", shortcutKeys("previous-tab", {}), {})).toBe(false);
+    expect(matchShortcut(bracket("{", "BracketLeft", { metaKey: true }), true, { "previous-tab": null })).toBeNull();
+  });
+
+  it("keep a key already recorded on them, and flag it as the new default's conflict", () => {
+    const overrides = sanitizeShortcutOverrides({ "previous-workspace": "[" }, true);
+    expect(matchShortcut(bracket("{", "BracketLeft", { metaKey: true }), true, overrides)).toBe("previous-workspace");
+    expect(shortcutConflict("previous-tab", shortcutKeys("previous-tab", {}), overrides)).toBe(true);
+    expect(shortcutConflict("previous-tab", shortcutKeys("previous-tab", {}), { "previous-tab": "ArrowLeft" })).toBe(false);
+    expect(shortcutDisplayKeys("previous-tab", overrides)).toEqual([]);
+    expect(shortcutDisplayKeys("next-tab", overrides)).toEqual(["Mod", "Shift", "]"]);
+    expect(shortcutDisplayKeys("next-tab", { "next-workspace": "]" })).toEqual([]);
+  });
+
+  it("leaves the workspace steps with no key until one is chosen in Settings, and then work like any other binding", () => {
+    for (const id of ["previous-workspace", "next-workspace"] as const) {
       expect(SHORTCUTS.some((shortcut) => shortcut.id === id)).toBe(true);
       expect(shortcutKeys(id, {})).toEqual([]);
       expect(shortcutDisplayKeys(id, {})).toEqual([]);
     }
-    expect(matchShortcut(keyEvent("ArrowLeft", { ctrlKey: true }), false)).toBeNull();
     const overrides = sanitizeShortcutOverrides({ "previous-tab": "ArrowLeft", "next-tab": "ArrowRight", "previous-workspace": "[", "next-workspace": "meta+End" }, true);
     expect(overrides).toEqual({ "previous-tab": "ArrowLeft", "next-tab": "ArrowRight", "previous-workspace": "[", "next-workspace": "meta+End" });
     expect(matchShortcut(keyEvent("ArrowLeft", { metaKey: true }), true, overrides)).toBe("previous-tab");

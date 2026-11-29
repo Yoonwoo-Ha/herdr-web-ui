@@ -6518,8 +6518,12 @@ until then the card's hairline is its edge in light.
   page gets it: a browser tab (an installed web app's window too) keeps ⌘, for the browser's settings,
   and a ⌘ chord never reaches a shell. A key recorded on Settings' row, or Off, replaces both keys as it
   replaces any default; Ovis for Mac's Ovis → Settings… item opens Settings whatever key it has.
-  Previous/Next tab and Previous/Next workspace follow Zed's and Warp's previous/next tab actions,
-  with no default key (their ⌘⇧[ and ⌘⇧] are the browser's own tab switch): a step goes through the
+  Previous/Next tab follow Zed's and Warp's previous/next tab actions on Mod+Shift+[ and ]. On a Mac,
+  ⌘⇧[ and ⌘⇧] are Chrome's, Brave's and Safari's own tab switch: a browser tab keeps them for its browser
+  tabs, while the installed app's page (app/mac, the desktop app) gets them, as New session keeps
+  Mod+Shift+N. Off a Mac no browser switches tabs with Ctrl+Shift+[ and ] (Chrome's are Ctrl+Tab and
+  Ctrl+PgUp/PgDn), so a browser tab's page gets them too. Previous/Next workspace keep no default key, and
+  a default another binding already has shows as no key. A step goes through the
   selected pane's tabs in the strip's order, or this PC's workspace rows as the sidebar draws them
   (pins first, a folded group's worktrees and the rows a filter leaves out passed over), wraps around, and opens the pane a click there opens. A draft gives the key back at its edge, as
   for the pane steps.

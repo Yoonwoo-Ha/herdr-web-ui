@@ -30,8 +30,8 @@ export const SHORTCUTS = [
   { id: "close-tab", label: "Close tab", keys: [] },
   { id: "previous-pane", label: "Previous pane", keys: ["Mod", "Shift", "ArrowUp"] },
   { id: "next-pane", label: "Next pane", keys: ["Mod", "Shift", "ArrowDown"] },
-  { id: "previous-tab", label: "Previous tab", keys: [] },
-  { id: "next-tab", label: "Next tab", keys: [] },
+  { id: "previous-tab", label: "Previous tab", keys: ["Mod", "Shift", "["] },
+  { id: "next-tab", label: "Next tab", keys: ["Mod", "Shift", "]"] },
   { id: "previous-workspace", label: "Previous workspace", keys: [] },
   { id: "next-workspace", label: "Next workspace", keys: [] },
   { id: "settings", label: "Settings", keys: ["Mod", "Shift", ","] },
@@ -69,6 +69,8 @@ const KEY_TO_ID: Readonly<Record<string, ShortcutId>> = {
   o: "new-session",
   ArrowUp: "previous-pane",
   ArrowDown: "next-pane",
+  "[": "previous-tab",
+  "]": "next-tab",
   ",": "settings",
 };
 
@@ -87,12 +89,14 @@ export function shortcutKeys(id: ShortcutId, overrides: ShortcutOverrides, setti
   return id === "settings" && settingsComma ? [...keys, "meta+,"] : keys;
 }
 
+const NEWER_DEFAULTS: ReadonlySet<ShortcutId> = new Set(["quote-chat", "previous-tab", "next-tab"]);
+
 export function shortcutDisplayKeys(id: ShortcutId, overrides: ShortcutOverrides): string[] {
   const shortcut = SHORTCUTS.find((candidate) => candidate.id === id)!;
   if (overrides[id] === null) return [];
   if (fixedShortcut(id) || !Object.hasOwn(overrides, id)) {
-    // An existing custom binding can already own the newly introduced Quote default.
-    return id === "quote-chat" && shortcutConflict(id, shortcutKeys(id, {}), overrides) ? [] : [...shortcut.keys];
+    // An existing custom binding can already own a newly introduced default (Quote, Previous/Next tab).
+    return NEWER_DEFAULTS.has(id) && shortcutConflict(id, shortcutKeys(id, {}), overrides) ? [] : [...shortcut.keys];
   }
   const value = overrides[id];
   return value ? bindingDisplayKeys(value) : [];
