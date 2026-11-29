@@ -56,7 +56,7 @@ const LOGIN: Spec = {
 };
 
 const SPECS: Readonly<Record<string, Spec>> = {
-  agent: { command: "agent", passThrough: true, summary: "Use this coding agent's local harness tools", usage: "ovis agent <machines|harnesses|ls|read|start|send|wait|result|ask|answer|stop> [arguments] --json\n  ovis agent answer <session> --question-id <id> [--choice <index>] --json  (when waiting_parent)", more: HARNESS_SKILL },
+  agent: { command: "agent", passThrough: true, summary: "Use this coding agent's local harness tools", usage: "ovis agent <scope|machines|harnesses|ls|open|send|read|interrupt|close|events> [arguments] --json\n  ovis agent events [--session <session>] [--after-epoch <epoch> --after-seq <seq>] --json  (one line per event until stopped)\n  ovis agent send <session> --question-id <id> [--choice <index>] --json  (when waiting_parent)\n  start, wait, result, ask, answer and stop still work for one release (ovis-harness/0)", more: HARNESS_SKILL },
   login: LOGIN,
   add: LOGIN,
   link: LOGIN,

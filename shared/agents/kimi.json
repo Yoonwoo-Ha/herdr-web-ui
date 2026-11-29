@@ -1,0 +1,25 @@
+{
+  "id": "kimi",
+  "wires": [
+    {
+      "wire": "acp",
+      "command": {
+        "binary": "kimi",
+        "args": [
+          "acp"
+        ]
+      },
+      "modes": {
+        "ordinary": "default"
+      },
+      "set_mode": "default",
+      "note": "Kimi Code 2.8 reports `default` on every new ACP session, though it runs in the mode the person saved (`default_permission_mode`, e.g. yolo); setting the mode makes the report true.",
+      "tested": {
+        "agent": {
+          "from": "2.8.1",
+          "below": "2.9.0"
+        }
+      }
+    }
+  ]
+}

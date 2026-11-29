@@ -1,0 +1,47 @@
+{
+  "id": "omp",
+  "wires": [
+    {
+      "wire": "terminal",
+      "screen_end": null,
+      "interrupt": {
+        "only_when": "working"
+      },
+      "launch": {
+        "binary": "omp",
+        "mode_args": [
+          "--approval-mode",
+          "always-ask"
+        ]
+      },
+      "mode": {
+        "pinned": "always-ask"
+      },
+      "transcript": {
+        "reader": "omp-transcript"
+      },
+      "turn_end": [
+        "terminal"
+      ],
+      "approvals": {
+        "hook": "omp"
+      },
+      "input": {
+        "refuse_prefixes": [
+          "/",
+          "!",
+          "$"
+        ],
+        "max_chars": 20000,
+        "box": "agent"
+      },
+      "note": "The flag sets omp's runtime layer, above a saved yolo, omp's default (fixtures/omp-18.14.0-approval-mode.json). omp's hook answers approvals and tells no turns.",
+      "tested": {
+        "agent": {
+          "from": "18.14.0",
+          "below": "18.15.0"
+        }
+      }
+    }
+  ]
+}

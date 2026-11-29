@@ -47,14 +47,14 @@ describe("Settings > Agents > Let agents call other agents", () => {
     await act(async () => { openCode.click(); });
     await act(async () => { toggle().click(); });
     expect(saved).toEqual([
-      { level: "start", depth: 1, harnesses: ["claude", "codex", "copilot", "agy", "gjc", "gemini", "kiro", "kimi", "qwen"] },
-      { level: "view", depth: 1, harnesses: ["claude", "codex", "copilot", "agy", "gjc", "gemini", "kiro", "kimi", "qwen"] },
+      { level: "start", depth: 1, harnesses: ["claude", "codex", "copilot", "agy", "gjc", "gemini", "kiro", "kimi", "qwen", "omo", "omp"] },
+      { level: "view", depth: 1, harnesses: ["claude", "codex", "copilot", "agy", "gjc", "gemini", "kiro", "kimi", "qwen", "omo", "omp"] },
     ]);
     expect(chips()).toHaveLength(0);
   });
 
-  it("offers installed ACP agents even at unknown versions but omits agents without an ACP launch", async () => {
-    await mount(false, [agent("opencode", "OpenCode", true, "2.2.3"), agent("claude", "Claude Code", true), agent("pi", "pi", true)]);
+  it("offers installed ACP agents even at unknown versions but omits agents no wire can open for an agent", async () => {
+    await mount(false, [agent("opencode", "OpenCode", true, "2.2.3"), agent("claude", "Claude Code", true), agent("letta", "Letta Code", true)]);
     expect(chips().map((chip) => chip.textContent)).toEqual(["OpenCode", "Claude Code"]);
   });
 
@@ -65,11 +65,11 @@ describe("Settings > Agents > Let agents call other agents", () => {
     expect(gjc.getAttribute("aria-pressed")).toBe("true");
     await act(async () => { gjc.click(); });
     expect(chips().map((chip) => [chip.textContent, chip.getAttribute("aria-pressed")])).toEqual([["GJC", "false"]]);
-    expect(saved).toEqual([{ level: "start", depth: 1, harnesses: ["claude", "codex", "copilot", "opencode", "agy", "gemini", "kiro", "kimi", "qwen"] }]);
+    expect(saved).toEqual([{ level: "start", depth: 1, harnesses: ["claude", "codex", "copilot", "opencode", "agy", "gemini", "kiro", "kimi", "qwen", "omo", "omp"] }]);
   });
 
-  it("offers Codex and Copilot but not installed agents without an ACP launch", async () => {
-    await mount(false, [agent("codex", "Codex", true, "0.171.0"), agent("copilot", "GitHub Copilot", true, "1.0.109"), agent("omo", "OmO", true)]);
+  it("offers Codex and Copilot but not installed agents no wire can open for an agent", async () => {
+    await mount(false, [agent("codex", "Codex", true, "0.171.0"), agent("copilot", "GitHub Copilot", true, "1.0.109"), agent("muse", "Muse", true)]);
     expect(chips().map((chip) => chip.textContent)).toEqual(["Codex", "GitHub Copilot"]);
   });
 

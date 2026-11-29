@@ -406,15 +406,16 @@ export const CLAUDE_DIALOG_WAIT_MS = 10 * 60_000;
  * `authorize` throws once the sender may no longer send: it is asked before each Esc, and again
  * right before herdr is written to. A send with less than RESTORED_CLEAR_RESERVE_MS left before its
  * `deadline` clears nothing: it would erase the copy, then time out without sending.
+ * `sent` is the last message the sender itself typed there: the chat's own by default, a FAP turn's when its driver asks.
  */
-export async function freeClaudeBox(paneId: string, working: boolean, authorize: () => void, deadline: number, automatic = false): Promise<void> {
+export async function freeClaudeBox(paneId: string, working: boolean, authorize: () => void, deadline: number, automatic = false, sent = lastChatSubmitted(paneId)): Promise<void> {
   let refused: unknown;
   const allowed = (): boolean => { try { authorize(); return true; } catch (error) { refused = error; return false; } };
   const refusal = (error: unknown): never => { throw refused ?? error; };
   const [live, colors] = await claudeBoxReads(paneId);
   if (!claudeInputDraft(live, colors)) return;
-  const typed = claudeRestoredDraft(live, colors, lastChatSubmitted(paneId)) !== null;
-  if (working || automatic || (!typed && !await restoredPaste(paneId, live))) {
+  const typed = claudeRestoredDraft(live, colors, sent) !== null;
+  if (working || automatic || (!typed && !await restoredPaste(paneId, live, sent))) {
     throw new InputDraftError(claudeClearableDraft(live, colors), undefined, claudeSendAnywayBox(live), claudeRefusalMessage(live));
   }
   // Claude's records were read meanwhile: the box they were checked for must still be the one the Esc presses clear
@@ -437,8 +438,7 @@ export async function freeClaudeBox(paneId: string, working: boolean, authorize:
 }
 
 /** The chat's own last message, which Claude put back folded into one paste placeholder, by Claude's own records (#3563). */
-async function restoredPaste(paneId: string, live: string): Promise<boolean> {
-  const sent = lastChatSubmitted(paneId);
+async function restoredPaste(paneId: string, live: string, sent: string | null): Promise<boolean> {
   const box = claudeInputBoxContent(live);
   if (sent === null || box === null || !foldedPlaceholder(box, true)) return false;
   return claudeRestoredPaste((await paneProcessRoots(paneId, "claude")).processes?.foreground_processes ?? [], box, sent);

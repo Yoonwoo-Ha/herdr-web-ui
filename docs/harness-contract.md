@@ -15,10 +15,84 @@ fallback and starts on other machines below describe future work.
 - Revised on the owner's direction (2026-11-23 and 2026-11-24, relayed by Dori): Ovis drives the
   harness an agent asks for as the ACP client, and every approval goes to a person. See
   [the goal](#decisions) and [where ACP stands](#what-ovis-is-in-this-contract).
-- Not in this draft: the M15 result table that H0's exit asks for. M15 is a measurement (does the
-  Ovis path report turn end, the turn's last answer and a pending approval better than `hc wait` and
-  `hc read`?). It has not run. If it fails, the harness tool keeps only the view and safety verbs and
-  leaves send, wait and result to hc (plan, M15).
+- M15, the measurement H0's exit asks for (does the Ovis path report turn end, the turn's last answer
+  and a pending approval better than `hc wait` and `hc read`?), ran on 2026-11-29 for FAP stage 1
+  against the owner's pass bar (FAP open decision 13): over at least 200 turns per agent, no turn
+  reported ended while still running for `strong`, `weak` never early, and the answer equal to the
+  agent's own record in every tied turn. Each turn went through `fap/1` from an hc pane, in an
+  isolated HOME on a private hc 0.1.18, with a cheap model (claude-haiku-4-5) and a mix of one-word,
+  file-reading and two-sentence tasks. Truth was read raw, not through Ovis's readers: Claude Code's
+  transcript JSONL with times, and OpenCode's own message store with each turn's completion time; a
+  turn counts as early when the agent wrote after the report, or hc said `working` at the report or
+  1.5 s after it.
+
+  | Agent, wire | Turns | `strong` | `weak` | Early (`strong` / `weak`) | Answer equal | Ended from |
+  |---|---|---|---|---|---|---|
+  | Claude Code 2.1.330, terminal | 210 | 210 | 0 | 0 / 0 | 210 of 210 | `hook` (with hc at rest) |
+  | OpenCode 2.2.2, ACP | 208 | 208 | 0 | 0 / 0 | 208 of 208 | `acp` |
+
+  Two more OpenCode turns fell in an Ovis server restart and answered `unavailable` instead of a
+  result. Verdict: pass. Not covered: a turn that waits on an approval, a Stop kept going by another
+  Stop hook, a person typing into the child, and other agents. The fallback of the plan (keep only
+  view and safety verbs, leave send, wait and result to hc) is not needed.
+
+## fap/1
+
+The wire id is `fap/1` (FAP, design `~/.dori-sa/reports/fap-design/DESIGN.md`; the owner took every
+recommendation of its section 7 on 2026-11-29). It is `ovis-harness/0` plus the changes below;
+`shared/harness-contract.schema.json` stays the one source, and its `legacy_tools` keep the `/0`
+verbs.
+
+- **Five session calls**: `open`, `send`, `read`, `interrupt`, `close`, beside `machines`,
+  `harnesses` and `ls`. A request sent as `ovis-harness/0` is still answered, in its own envelope
+  and kind tags, by the same code through one verb table (`server/agent-tools/verbs.ts`):
+
+  | `/0` verb | `fap/1` call |
+  |---|---|
+  | `start` | `open` |
+  | `ask` | `open` with `task` and `wait_s` (the `/0` answer keeps kind `ask`) |
+  | `send` | `send` with `task` |
+  | `answer` | `send` with `answer: {question_id, choice \| choices \| text}` |
+  | `wait` | `read` with `what: state` and `wait_s` (30 s when `/0` named none) |
+  | `result` | `read` with `what: result` and optional `turn` |
+  | `stop` | `close` (the `/0` answer keeps kind `stopped`) |
+
+  The MCP tools are `agent_<call>`; the `/0` tool names stay callable for one release.
+- **`interrupt`** stops a running turn and keeps the session (stage 2). ACP: `session/cancel`
+  through the keeper, then a 10 s watch; refused while a request waits on a person, since the keeper
+  cancels pending requests with the turn. Terminal wire: hc's `terminal.interrupt` (Esc for a TUI
+  that reports status) only on a turn that runs; `already_ended` with no key pressed otherwise,
+  `waiting_human` on a dialog, `unsupported` without status reports. A cancelled terminal turn
+  ends `cancelled`, `end_from: terminal`, `weak`.
+- **Events** (stage 2): `{"verb":"events","args":{"session"?,"after"?:{"epoch","seq"}}}` on the hub's
+  socket keeps the connection open: `missed` first (or the events after `after`, while the last 4096
+  of this epoch are kept), then `event` lines (`session_opened`, `state`, `turn_started`,
+  `turn_ended`, `session_closed`) for the caller's own children, rechecked before every line, and a
+  `heartbeat` every 15 s. Facts only, never text. Not offered over MCP; `ovis agent events` prints it.
+- **People win and own** (stage 2): a person's keys in a terminal child through Ovis make it theirs
+  (`taken_over` for send, interrupt and close, G9). Terminals a person opens in Ovis are labelled
+  `ovis.owner=user` (L1); an agent's send, interrupt or close there answers `not_owner` with the
+  reason and writes an audit row with `refusal` (L2). Ownership always comes from the ledger, so the
+  label grants nothing. The terminal wire's send and interrupt checks are named guard lists, and a
+  test takes each out in turn to show its case then fails (G12).
+- **Receipts.** `open`, `send`, an answer and `close` carry `receipt {id, verb, at, session,
+  turn_id, key, duplicate, via, delivery}`; `id` is the row the call wrote to `audit.jsonl`, which
+  now also records `id`, `principal` (`agent` or `pane`) and `via` (the wire). A repeated key
+  changes nothing and carries no receipt.
+- **Trust on every result.** `TurnResult` gains `turn_end` (`strong`, `weak`) and `fidelity`
+  (`exact`, `derived`, `guess`); `end_from` gains `sdk` and `screen`, `answer_from` gains `sdk`.
+  An ACP turn is `strong`/`exact`; a read of another agent's transcript is `weak`/`derived` with
+  `turn_id: null`.
+- **`unsupported`**, a new refusal code: this wire or agent can never do this here, so open the
+  terminal. `unavailable` still means "it may have happened; read before repeating".
+- **Where and whose.** `open` takes `wire` (`acp`, `sdk`, `terminal`) and `place` (`{in: parent}`,
+  `{in: other}`, or `{workspace, tab?, name?}`). `SessionRef` gains `uid`, `tier` (A, B, C),
+  `real_tui` (`attached`, `handoff`, `none`), `owner` (`user`, `agent`, or null when unknown) and
+  `place` (`{workspace_id, tab_id}`, or null when Ovis chose none: an ACP child follows its
+  parent's tab). `drive` gains `sdk`; `SessionState.on` gains `auth`.
+
+The sections below were written for `ovis-harness/0`; where they name a `/0` verb, read the
+`fap/1` call from the table above.
 
 ## Decisions
 
@@ -44,7 +118,7 @@ The owner decided the four questions H0 waited on (2026-11-24, in the Dori sessi
 | D23 | Default limits of the harness tool | Depth 1, settable up to 3. No limit on running children per parent (owner decision 2026-11-24). 60 minutes per child. 30 calls per minute per run. Cost is shown wherever the harness reports it. No further limit. | `Limits`; rules G4, G5 and G7 |
 
 **D19 clarification (2026-11-25):** An agent may answer its own child's structured question, never
-its permission request. `agent_answer` takes a session and question ID, not a card's permission
+its permission request. `agent_send` with an `answer` (`/0`: `agent_answer`) takes a session and question ID, not a card's permission
 option ID. A successful answer or pass is audited without the question or answer text (G6).
 No answer within 30 seconds, or an explicit pass, hands the question to the person. See
 [question support by harness](harness-tool.md#when-the-child-asks-a-question). G8 is unchanged.
@@ -139,7 +213,7 @@ The draft is written below as TypeScript for reading.
 
 ```ts
 // Every --json line and every MCP tool answer is one of these, one JSON object per line.
-type Envelope<K extends string, B> = { contract: "ovis-harness/0"; kind: K } & B;
+type Envelope<K extends string, B> = { contract: "fap/1" | "ovis-harness/0"; kind: K } & B;   // fields fap/1 added: see "fap/1" above
 
 // ---- identity --------------------------------------------------------------
 interface Machine {
@@ -296,16 +370,28 @@ is not offered. `harnessCapabilities` in `server/agent-tools/harnesses.ts` build
 flags in that one place. This section was read at `origin/main` 7d9229772 (2026-11-25), not at the
 commit named at the top.
 
+Since FAP stage 3 the facts come from one description file per first-class agent,
+`shared/agents/<id>.json` (checked against `$defs.AgentDescription` in the schema file by
+`shared/agent-descriptions.test.ts`): its wires in the order they are tried, each ACP launch
+(command, adapter, environment, ordinary and full-access modes, config options, session meta, own
+daemon) and each terminal wire (launch with the arguments that pin the ordinary mode, how the mode
+is held: pinned, told by the hook, or none; reader; ranked turn-end sources; `sdk` side channel;
+approvals; input rules; interrupt), with the versions it was measured on. `resolveHarness`, the
+mode tables, the callable harness lists and the default grant read them. Adding an agent is a file
+plus fixtures. What a harness reports is the file intersected with proof on this PC, built in
+`harnessCapabilities` alone:
+
 What `agent_harnesses` reports today, and from what:
 
 | Flag | Reported today | From |
 |---|---|---|
-| `drive` | `["terminal", "acp"]` when Ovis finds an ACP command here, else `["terminal"]` | `resolveHarness`: GJC, OpenCode, agy, Copilot, Gemini CLI (`gemini`), Kiro (`kiro-cli`), Kimi Code (`kimi`), Qwen Code (`qwen`) and Prime Agent (`prime-agent`) on the PATH; Claude Code and Codex with their installed adapters. No version pin (read, `server/agent-tools/harnesses.ts`). |
-| `level` | `structured` with ACP drive, else `terminal` | as `drive` |
+| `drive` | `acp` when its file's ACP launch resolves here; `terminal` when its file has a terminal wire whose mode is pinned, told or absent and its program is here; in that order | `resolveHarness` and `terminalOpens` (`server/agent-tools/harnesses.ts`) |
+| `tier` | The best tier a new child gets here: A for ACP, or a terminal wire whose `sdk` serves this version; B with a reader; C without; one lower when the version is outside the file's `tested` window (an ACP wire measured only through its adapter keeps its tier, as Ovis does not read the adapter's version; a wire never measured drops one). `null` when nothing opens | `harnessTier`, `childTier` |
+| `level` | `structured` with ACP drive or a served `sdk`, else `terminal` | as `drive` |
 | `acp_protocol` | `1` with ACP drive, else `null` | the version the checked launches answered; not read again from each launch's `initialize` |
 | `approvals` | `keys` always; `hook` when the approval hub has an adapter for the harness (Claude Code, pi, OmO, omp), whether or not the launched version gets the hook; `acp` with ACP drive. Codex's app-server answers are not announced yet | `approvals.handles` (read, `server/approvals/hub.ts`) |
-| `transcript` | `acp` with ACP drive, else `none` | the file readers are not announced here yet |
-| `turn_end`, `turn_end_from` | `strong` from `acp` with ACP drive (the `session/prompt` response); else `weak` from `terminal` | as `drive` |
+| `transcript` | `acp` with ACP drive, `file` with a terminal wire that has a reader, else `none` | the file |
+| `turn_end`, `turn_end_from` | `strong` with ACP drive; else `weak` from the terminal wire's sources (`sdk` where the version runs on its server, `hook` only where the hub has the hook), `none` without any. `turn_end` is the end a path always gives, never the best it sometimes gives: a Codex or Claude terminal result is mostly `strong`, but a task typed before Codex's server knows the thread, or a server that is down, ends `weak` | the file and the approval hub |
 | `tool_delivery`, `browser_tool` | `mcp` and `shell` for a browser-tool harness (Claude Code, Codex, Copilot) or with ACP drive; `browser_tool` for the first three. OmO and pi report none, though their launch extension adds the server (`server/agent-tools/launch.ts`) | `BROWSER_TOOL_AGENTS` (read, `shared/browser-tools.ts`) |
 | `model_switch`, `resume`, `images`, `slash_commands`, `subagents`, `memory_tool` | the safe value (`none`, `false`) | not gathered per harness yet (H4) |
 
@@ -337,6 +423,54 @@ Otherwise the child is a real TUI in a herdr-core terminal and is driven as one:
 The calling agent uses the same verbs either way and reads `drive` on the `SessionRef`. The same
 fallback applies when the ACP start fails, for example a missing adapter or an `initialize` with no
 answer.
+
+Built in `fap/1` for every agent whose description has a terminal wire with its mode held (owner
+decision 4 of the FAP design): Claude Code, Codex, OmO and omp (`server/agent-tools/drivers/terminal.ts`).
+A program that does not tell its version is not opened: a pin is measured on a version. An `open` without `wire` takes ACP where it works here
+and otherwise this wire; a `/0` `start` stays ACP only. How each holds its mode, recorded in an
+isolated HOME against a saved full-access setting (`server/agent-tools/fixtures/`):
+
+| Agent | Launch | Held by | Turn ends from |
+|---|---|---|---|
+| Claude Code | `claude --permission-mode default` | the flag, and the hook tells the mode with every prompt | hook + hc agreeing (`strong`), else one alone (`weak`) |
+| Codex | `codex --sandbox workspace-write --ask-for-approval on-request -c approvals_reviewer="user"`, on its own app server (0.169 to 0.171) | the flags, which outrank a saved `never`, `danger-full-access` and `auto_review` | `sdk`: a task goes as `turn/start` and its own `turn/completed` ends it (`strong`; `unknown` where the server said it failed); a task sent before the server names a thread is typed and ends from hc (`weak`). Once the server is up, a task it does not take (its thread is not at rest, another is shown, a person took over) is refused, never typed. Tier A only where the launch went through the server |
+| OmO | `omo --permission-preset read-only` (reads freely, asks before edits and shell) | the flag, above a saved `full-access`, OmO's default | hook (its runs) + hc |
+| omp | `omp --approval-mode always-ask` | the flag (omp's runtime layer), above a saved `yolo`, omp's default | hc alone after the grace (`weak`): its hook tells no turns |
+
+OpenCode's TUI is described too, with its service as its rank (a) source for a person's pane (`ls`
+says tier A while Ovis has proven the pane's service), but it is no agent's child: OpenCode 2.2.2
+allows everything but `.env` reads by default, and no launch flag or environment pins an asking
+mode for one launch (`OPENCODE_PERMISSION` is gone, and the shared service owns the configuration).
+FAP opens OpenCode over ACP only. pi is described the same way: it has no permission modes (it
+runs every tool unasked; Ovis's hook holds only shell commands), so neither a pin nor a hook holds
+an ordinary mode, and it is a person's TUI only. Settings lists, and the default grant includes,
+only agents some wire can open for an agent.
+
+**One contract per driver.** `server/agent-tools/drivers/contract.test.ts` replays a recording per
+agent version (`fixtures/terminal/`, recorded with `OVIS_FAP_TRACE` set: every fact the driver saw)
+on the recording's clock (the trace file is the recorder's own, written 0600, and holds the session's
+words: it is for recordings in an isolated HOME), and the same script (open, two sends, read each result, interrupt) must
+give the recorded tier, receipts, turn ids, ends and answers. `child.contract.test.ts` runs that
+script over every recorded ACP adapter. The rules below were first built for Claude Code:
+
+- `open` runs `claude --permission-mode default` with the approval hook, under the caller's pane
+  (`parent`, with `no_notify` so hc types no note into the parent), labelled `ovis.fap=<uid>` and
+  `ovis.owner=agent`, under the parent's tab or in a new tab of the caller's own workspace. It
+  answers once the TUI reported its first status. That the flag outranks a default mode the person
+  saved was recorded on 2.1.330 (`server/agent-tools/fixtures/claude-2.1.330-permission-mode.json`).
+- `send` types one line through hc's own input path (never `force`, never `caller`) and refuses,
+  typing nothing: Claude's command characters (`/`, `!`, `#`) at the start, more than one line, a
+  control character, a dialog on screen (`waiting_human`), a running turn (`busy`), and a session
+  whose hook reports a mode other than `default` (`not_granted`). The receipt's `delivery` is
+  `started` when hc saw the TUI start working, else `typed`.
+- A turn ends `strong` only when Claude's Stop hook for the prompt that began after our send agrees
+  with a second source (hc's OSC 7501 status left `working`, or the transcript holds the answer);
+  one source alone is `weak`; hc alone ends it only after the hook had 15 s. A dialog never ends a
+  turn. `final_message` is the transcript text after our own entry and before the next one.
+- Not built yet: answering the child's questions (`unsupported`; a person answers in Ovis),
+  multi-line tasks, handing a child back after a person took it over, reading the mode Codex's
+  server tells (`thread/settings/updated`) or OmO's extension can read, and a terminal wire for
+  agents without a description file.
 
 ## Three harnesses
 

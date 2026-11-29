@@ -33,7 +33,8 @@ import { useAgentToolHub } from "./agent-tools/launch.ts";
 import { harnessToolSetting } from "../shared/harness-tool.ts";
 
 import { APPROVAL_ADAPTERS } from "./approvals/adapters.ts";
-import { CodexServers } from "./approvals/codex.ts";
+import { terminalWire } from "../shared/agent-descriptions.ts";
+import { CodexServers, servedStatus, servedTurn, servedTurnEnd } from "./approvals/codex.ts";
 import { SeenStore } from "./seen.ts";
 import type { SeenFinish } from "../shared/seen.ts";
 import { TailnetIdentitySource } from "./tailscale.ts";
@@ -60,7 +61,7 @@ import { mergeSiblingState, recordedLegacyCredential, siblingStateDir } from "./
 import { mergeTailnetNodes, TailnetNodes } from "./tailnet-nodes.ts";
 import { moveLegacyStateDir } from "./update-state.ts";
 import { sweepSshDirs } from "./ssh.ts";
-import { noteHookCommand, OpenCodePromptState, readHeldApprovals } from "./prompt.ts";
+import { noteHookCommand, onChatSubmitted, OpenCodePromptState, readHeldApprovals } from "./prompt.ts";
 import { readToldModes, readToldSessions } from "./conversation.ts";
 import { connectUpdater, type UpdateService } from "./update-api.ts";
 import { HerdrUpdater } from "./herdr-update.ts";
@@ -107,7 +108,7 @@ import { loopbackRelay, registerBridge, relayTarget } from "./bridge.ts";
 import { PiSessionReader } from "./pi-session-metadata.ts";
 import { HerdrSidebarConfig, herdrConfigPath, snapshotWithoutHiddenTokens } from "./herdr-sidebar.ts";
 import { closeCodexDaemonSources } from "./codex-daemon.ts";
-import { holdOpenCodeNative } from "./opencode-native.ts";
+import { holdOpenCodeNative , openCodeNativeState } from "./opencode-native.ts";
 import { holdCommandHistory } from "./claude-command-history.ts";
 import { holdFilePool } from "./file-pool.ts";
 import type { MachineHc } from "./herdr-core/machine-files.ts";
@@ -461,7 +462,7 @@ export function createServer(
   // before the core below starts an agent
   const approvals = new ApprovalHub(join(stateDir, "approval hooks"), APPROVAL_ADAPTERS, {
     chatConnected: (paneId): boolean => core.chatConnected(paneId),
-    onTurn: (paneId, kind, turn) => core.hookTurn(paneId, kind, turn),
+    onTurn: (paneId, kind, turn) => { core.hookTurn(paneId, kind, turn); agentTools?.hookTurn(paneId, turn); },
     onCommand: (paneId, kind, command) => noteHookCommand(paneId, kind, command),
     onContext: (paneId, context) => core.hookContextChanged(paneId, context),
     // pi's approvals stay on until a browser turns the shared setting off
@@ -873,7 +874,17 @@ export function createServer(
   // No deferred listener from a failed HTTP/LAN bind may replace a running server's hub.
   if (acp && process.platform !== "win32" && hcMachine() === null) {
     try {
-      agentTools = new AgentToolHub({ dir: join(stateDir, "agent-tools"), acp, detector: agentDetector, machines: () => machines?.list() ?? [], hasHook: kind => approvals.answers(kind), setting: () => harnessToolSetting(preferences.get().settings.agentHarnessTool), paneRunEpoch: () => preferences.paneRunEpoch });
+      agentTools = new AgentToolHub({ dir: join(stateDir, "agent-tools"), acp, detector: agentDetector, machines: () => machines?.list() ?? [], hasHook: kind => approvals.answers(kind), approvals, freeInput: (pane, kind, sent, deadline, mayType) => core.freeAgentInput(pane, kind, sent, deadline, mayType),
+        servedBy: (pane, kind) => {
+          const sdk = terminalWire(kind)?.sdk;
+          return sdk === "codex-server" ? servedStatus(pane) !== null : sdk === "opencode-service" ? openCodeNativeState().panes.includes(pane) : false;
+        },
+        servers: { codex: {
+          launch: (pane, args, version) => codexServers.launch(pane, args, version), rebind: (from, to) => codexServers.rebind(from, to), forget: pane => codexServers.forget(pane),
+          serving: pane => servedStatus(pane) !== null,
+          lastEnd: pane => { const end = servedTurnEnd(pane); return end === "answered" || end === "failed" ? end : null; },
+          startTurn: async (pane, input, clientId, mayWrite) => { const thread = servedStatus(pane)?.threadId; return thread ? servedTurn(pane, thread, input, clientId, mayWrite) : "unsent"; },
+        } }, setting: () => harnessToolSetting(preferences.get().settings.agentHarnessTool), paneRunEpoch: () => preferences.paneRunEpoch });
       const hub = agentTools;
       void acpReady?.then(async restored => {
         if (!restored) throw new Error("ACP restore incomplete.");
@@ -884,6 +895,8 @@ export function createServer(
         if (agentTools !== hub) return;
         hub.listen();
         useAgentToolHub(hub);
+        // a message a person sends from the chat is their input too: a FAP terminal child there becomes theirs (G9)
+        onChatSubmitted(pane => agentTools?.personTyped(pane));
       }).catch(() => { hub.close(); if (agentTools === hub) agentTools = null; });
       preferences.subscribe(() => agentTools?.settingsChanged());
     } catch { console.warn("Agent tools unavailable for this state directory."); }

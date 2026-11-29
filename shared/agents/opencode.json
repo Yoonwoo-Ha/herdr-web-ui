@@ -1,0 +1,60 @@
+{
+  "id": "opencode",
+  "wires": [
+    {
+      "wire": "acp",
+      "command": {
+        "binary": "opencode",
+        "args": [
+          "acp"
+        ]
+      },
+      "modes": {},
+      "tested": {
+        "agent": {
+          "from": "2.2.2",
+          "below": "2.3.0"
+        }
+      }
+    },
+    {
+      "wire": "terminal",
+      "launch": {
+        "binary": "opencode",
+        "mode_args": []
+      },
+      "mode": {},
+      "transcript": {
+        "reader": "opencode-transcript"
+      },
+      "turn_end": [
+        "sdk",
+        "terminal"
+      ],
+      "sdk": "opencode-service",
+      "input": {
+        "refuse_prefixes": [
+          "/",
+          "!"
+        ],
+        "max_chars": 20000,
+        "box": "agent"
+      },
+      "interrupt": {
+        "only_when": "working"
+      },
+      "screen_end": null,
+      "note": "A person's OpenCode v2 TUI on its own service (server/opencode-native.ts): the service's turn events are its rank (a) source. Never an agent's child: OpenCode 2.2.2 allows everything but .env reads by default and has no launch flag or environment that pins an asking mode for one launch (OPENCODE_PERMISSION is gone; the shared service owns the configuration), so FAP opens OpenCode over ACP only.",
+      "tested": {
+        "agent": {
+          "from": "2.0.32",
+          "below": "2.3.0"
+        },
+        "sdk": {
+          "from": "2.0.32",
+          "below": "2.3.0"
+        }
+      }
+    }
+  ]
+}

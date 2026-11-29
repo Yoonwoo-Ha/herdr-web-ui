@@ -1,0 +1,28 @@
+{
+  "id": "qwen",
+  "wires": [
+    {
+      "wire": "acp",
+      "command": {
+        "binary": "qwen",
+        "args": [
+          "--acp",
+          "--approval-mode",
+          "default",
+          "--exclude-tools",
+          "agent"
+        ]
+      },
+      "modes": {
+        "ordinary": "default"
+      },
+      "note": "Qwen Code 0.28 opens ACP sessions in `auto` (a model approves actions) or in the person's saved approval mode; the flag outranks both. Its `agent` tool starts a subagent in `auto-edit` in a trusted folder (every folder, unless the person turned folder trust on), so one approved launch would let edits run unasked: the child has none.",
+      "tested": {
+        "agent": {
+          "from": "0.28.7",
+          "below": "0.29.0"
+        }
+      }
+    }
+  ]
+}

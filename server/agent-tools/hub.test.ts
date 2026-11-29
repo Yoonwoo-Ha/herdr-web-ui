@@ -5,7 +5,7 @@ import * as conversation from "../conversation.ts";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HARNESS_CONTRACT, harnessToolSetting, type HarnessToolSetting } from "../../shared/harness-tool.ts";
+import { FAP_CONTRACT, LEGACY_CONTRACT, harnessToolSetting, type HarnessToolSetting } from "../../shared/harness-tool.ts";
 import { AcpChildren } from "../acp/children.ts";
 import { lineCall } from "../line-call.ts";
 import { PreferenceStore } from "../preferences.ts";
@@ -24,8 +24,62 @@ beforeEach(() => {
 });
 afterEach(() => { hub.close(); rmSync(dir, { recursive: true, force: true }); });
 const call = (verb: string, args: object = {}, credential = token) =>
-  lineCall(hub.address, { id: 1, contract: HARNESS_CONTRACT, token: credential, verb, args }, 2000);
+  lineCall(hub.address, { id: 1, contract: LEGACY_CONTRACT, token: credential, verb, args }, 2000);
+const fap = (verb: string, args: object = {}, credential = token) =>
+  lineCall(hub.address, { id: 1, contract: FAP_CONTRACT, token: credential, verb, args }, 2000);
 const start = () => { setting = { level: "start", depth: 1, harnesses: ["gjc"] }; };
+
+it("fap/1 offers the five calls and /0 its own verbs, each in its own envelope", async () => {
+  start();
+  expect(await fap("scope")).toEqual({ contract: "fap/1", kind: "scope", verbs: ["machines", "harnesses", "ls", "open", "send", "read", "interrupt", "close", "events"] });
+  expect(await call("scope")).toEqual({ contract: "ovis-harness/0", kind: "scope", verbs: ["machines", "harnesses", "ls", "read", "start", "send", "wait", "answer", "result", "ask", "stop"] });
+  expect(await lineCall(hub.address, { id: 1, contract: "ovis-harness/9", token, verb: "scope", args: {} }, 2000)).toMatchObject({ contract: "fap/1", error: { code: "unknown_contract" } });
+  // each contract knows only its own verbs
+  expect(await fap("start", { harness: "gjc" })).toMatchObject({ contract: "fap/1", error: { code: "bad_request" } });
+  expect(await call("open", { harness: "gjc" })).toMatchObject({ contract: "ovis-harness/0", error: { code: "bad_request" } });
+});
+it("fap/1 send takes a task or an answer, never both, and a key only with a task", async () => {
+  start();
+  for (const args of [{ session: "t9" }, { session: "t9", task: "x", answer: { question_id: "q" } }, { session: "t9", answer: { question_id: "q" }, key: "k" },
+    { session: "t9", answer: { question_id: "q", choice: "1" } }, { session: "t9", answer: { question_id: "q", other: 1 } }]) {
+    expect(await fap("send", args)).toMatchObject({ error: { code: "bad_request" } });
+  }
+  expect(await fap("send", { session: "t9", answer: { question_id: "q", choices: [0, 2] } })).toMatchObject({ error: { code: "unknown_session" } });
+  expect(await fap("open", { harness: "gjc", wait_s: 5 })).toMatchObject({ error: { code: "bad_request" } });
+  expect(await fap("read", { session: "t9", what: "screen", wait_s: 5 })).toMatchObject({ error: { code: "bad_request" } });
+});
+it("fap/1 says unsupported, not unavailable, for a wire or place this child cannot have", async () => {
+  start();
+  // what this PC has installed does not decide it: gjc has an ACP launch here, and no agent a terminal program
+  hub.close();
+  hub = new AgentToolHub({ dir, setting: () => setting, acp: new AcpChildren(join(dir, "acp")), resolve: () => ({ argv: ["/bin/true"] }), which: () => null });
+  hub.listen();
+  expect(await fap("open", { harness: "gjc", wire: "terminal" })).toMatchObject({ error: { code: "unsupported" } });
+  expect(await fap("open", { harness: "gjc", place: { workspace: "w1" } })).toMatchObject({ error: { code: "unsupported" } });
+  expect(await fap("open", { harness: "gjc", place: { in: "elsewhere" } })).toMatchObject({ error: { code: "bad_request" } });
+  expect(await fap("open", { harness: "gjc", place: { in: "parent", workspace: "w1" } })).toMatchObject({ error: { code: "bad_request" } });
+});
+it("a view policy refuses open and owner reads, and interrupt and close still need a child", async () => {
+  setting = { level: "view", depth: 1, harnesses: ["gjc"] };
+  expect(await fap("open", { harness: "gjc" })).toMatchObject({ error: { code: "not_granted" } });
+  expect(await fap("read", { session: "t9", what: "state", wait_s: 1 })).toMatchObject({ error: { code: "not_granted" } });
+  expect(await fap("interrupt", { session: "t9" })).toMatchObject({ error: { code: "unknown_session" } });
+  expect(await fap("close", { session: "t9" })).toMatchObject({ error: { code: "unknown_session" } });
+  expect(await fap("scope")).toMatchObject({ verbs: ["machines", "harnesses", "ls", "read"] });
+});
+it("the MCP relay lists the fap/1 tools and still answers an ovis-harness/0 tool name", async () => {
+  start();
+  const relay = Bun.spawn([process.execPath, join(import.meta.dir, "mcp.ts"), "--socket", hub.address, "--token-file", join(dir, "agent-tools-token")], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+  const key = hub.runs.verify(token);
+  if (!key) throw new Error("missing run");
+  await Bun.write(join(dir, "agent-tools-token"), token);
+  relay.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "agent_stop", arguments: { session: "t9" } } })}\n`);
+  relay.stdin.end();
+  const replies = (await new Response(relay.stdout).text()).trim().split("\n").map(line => JSON.parse(line)).sort((a, b) => a.id - b.id);
+  expect(await relay.exited).toBe(0);
+  expect(replies[0].result.tools.map((tool: { name: string }) => tool.name)).toEqual(["agent_machines", "agent_harnesses", "agent_ls", "agent_open", "agent_send", "agent_read", "agent_interrupt", "agent_close"]);
+  expect(replies[1].result.structuredContent).toMatchObject({ contract: "ovis-harness/0", error: { code: "unknown_session" } });
+});
 
 it("a pane registry that cannot be written does not stop a token run", async () => {
   mkdirSync(join(dir, "pane-runs.json"));
@@ -60,7 +114,7 @@ it("drops a terminal result when its agent returns to work during the read", asy
 it("defaults to local delegation after an unrelated preference is saved and reloaded", async () => {
   new PreferenceStore(dir).set({ settings: { theme: "dark" } });
   setting = harnessToolSetting(new PreferenceStore(dir).get().settings.agentHarnessTool);
-  expect(setting).toEqual({ level: "start", depth: 1, harnesses: ["claude", "codex", "copilot", "opencode", "agy", "gjc", "gemini", "kiro", "kimi", "qwen"] });
+  expect(setting).toEqual({ level: "start", depth: 1, harnesses: ["claude", "codex", "copilot", "opencode", "agy", "gjc", "gemini", "kiro", "kimi", "qwen", "omo", "omp"] });
   expect(await call("scope")).toMatchObject({ verbs: expect.arrayContaining(["start", "send"]) });
 });
 

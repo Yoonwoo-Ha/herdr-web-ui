@@ -1,0 +1,33 @@
+{
+  "id": "copilot",
+  "wires": [
+    {
+      "wire": "acp",
+      "command": {
+        "binary": "copilot",
+        "args": [
+          "--acp",
+          "--stdio",
+          "--no-auto-update"
+        ]
+      },
+      "env": {
+        "COPILOT_ALLOW_ALL": "false"
+      },
+      "modes": {
+        "full_access": [
+          "autopilot",
+          "allow-all",
+          "https://agentclientprotocol.com/protocol/session-modes#autopilot",
+          "https://agentclientprotocol.com/protocol/session-modes#allow-all"
+        ]
+      },
+      "tested": {
+        "agent": {
+          "from": "1.0.109",
+          "below": "1.1.0"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "id": "claude",
+  "wires": [
+    {
+      "wire": "acp",
+      "command": {
+        "binary": "claude-agent-acp",
+        "args": [
+          "--hide-claude-auth"
+        ],
+        "adapter": {
+          "binary": "claude-agent-acp",
+          "agent_path_env": "CLAUDE_CODE_EXECUTABLE",
+          "installed_by": "user"
+        }
+      },
+      "modes": {
+        "ordinary": "default"
+      },
+      "config_options": [
+        {
+          "configId": "mode",
+          "value": "default"
+        }
+      ],
+      "session_meta": {
+        "claudeCode": {
+          "options": {
+            "allowDangerouslySkipPermissions": false
+          }
+        }
+      },
+      "tested": {
+        "adapter": {
+          "from": "0.110.0",
+          "below": "0.113.0"
+        }
+      }
+    },
+    {
+      "wire": "terminal",
+      "launch": {
+        "binary": "claude",
+        "mode_args": [
+          "--permission-mode",
+          "default"
+        ]
+      },
+      "mode": {
+        "pinned": "default",
+        "told_by": "hook"
+      },
+      "transcript": {
+        "reader": "claude-transcript"
+      },
+      "turn_end": [
+        "hook",
+        "terminal"
+      ],
+      "approvals": {
+        "hook": "claude"
+      },
+      "input": {
+        "refuse_prefixes": [
+          "/",
+          "!",
+          "#"
+        ],
+        "max_chars": 20000,
+        "box": "claude"
+      },
+      "interrupt": {
+        "only_when": "working"
+      },
+      "screen_end": null,
+      "note": "--permission-mode outranks a mode the person saved (fixtures/claude-2.1.330-permission-mode.json); the hook tells the mode with every prompt.",
+      "tested": {
+        "agent": {
+          "from": "2.1.330",
+          "below": "2.2.0"
+        }
+      }
+    }
+  ]
+}

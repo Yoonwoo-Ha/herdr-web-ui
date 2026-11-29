@@ -1,9 +1,18 @@
 import schema from "./harness-contract.schema.json";
+import { AGENT_DESCRIPTIONS, acpWire, modeHeld, terminalWire } from "./agent-descriptions.ts";
 
+/** The FAP calls: discovery plus the five session calls. */
 export const TOOL_SCHEMAS = schema.tools;
-export const HARNESS_CONTRACT = "ovis-harness/0";
+/** The `ovis-harness/0` verbs, still answered for children started before fap/1 (server/agent-tools/verbs.ts). */
+export const LEGACY_TOOL_SCHEMAS = schema.legacy_tools;
+/** Calls answered by a stream of lines on the hub's socket, not offered over MCP (one request, one answer there). */
+export const STREAM_SCHEMAS = schema.streams;
+export const FAP_CONTRACT = "fap/1";
+export const LEGACY_CONTRACT = "ovis-harness/0";
+export type Contract = typeof FAP_CONTRACT | typeof LEGACY_CONTRACT;
 export const harnessStopReason = (value: string): string => schema.$defs.TurnResult.properties.stop_reason.enum.includes(value) ? value : "unknown";
 export type HarnessVerb = keyof typeof TOOL_SCHEMAS;
+export type LegacyVerb = keyof typeof LEGACY_TOOL_SCHEMAS;
 export const VIEW_VERBS = ["machines", "harnesses", "ls", "read"] as const;
 export const HARNESS_LIMITS = { child_minutes: 60, calls_per_minute: 30, wait_seconds: 45 } as const;
 
@@ -12,11 +21,21 @@ export interface HarnessToolSetting {
   readonly depth: 1 | 2 | 3;
   readonly harnesses: readonly string[];
 }
-/** Harness kinds with an ACP launch in server/agent-tools/harnesses.ts (resolveHarness). */
-export const ACP_LAUNCH_HARNESSES = ["claude", "codex", "copilot", "opencode", "agy", "gjc", "gemini", "kiro", "kimi", "qwen", "prime-agent"] as const;
-/** Of those, the ones that have no permission modes and run every action without asking: never callable by default. */
-export const UNASKED_HARNESSES: readonly string[] = ["prime-agent"];
-export const HARNESS_TOOL_DEFAULT: HarnessToolSetting = { level: "start", depth: 1, harnesses: ACP_LAUNCH_HARNESSES.filter(id => !UNASKED_HARNESSES.includes(id)) };
+/** Harness kinds with an ACP launch: the description files with an `acp` wire (shared/agents, resolveHarness). */
+export const ACP_LAUNCH_HARNESSES: readonly string[] = AGENT_DESCRIPTIONS.filter(d => acpWire(d.id) !== null).map(d => d.id);
+/**
+ * Harness kinds an agent may open as their real TUI: the description files with a `terminal` wire whose ordinary mode
+ * the launch pins, a hook tells, or which has none (FAP open decision 4). A wire with neither is a person's TUI only.
+ */
+export const TERMINAL_HARNESSES: readonly string[] = AGENT_DESCRIPTIONS.map(d => d.id).filter(id => { const wire = terminalWire(id); return wire !== null && modeHeld(wire); });
+/** Every kind an agent may be granted, by either wire. */
+export const CALLABLE_HARNESSES: readonly string[] = [...new Set([...ACP_LAUNCH_HARNESSES, ...TERMINAL_HARNESSES])];
+/**
+ * The ones whose first wire has no permission modes and runs every action without asking: never callable by default,
+ * only once a person grants them in Settings.
+ */
+export const UNASKED_HARNESSES: readonly string[] = CALLABLE_HARNESSES.filter(id => (acpWire(id)?.modes.none ?? terminalWire(id)?.mode.none) === true);
+export const HARNESS_TOOL_DEFAULT: HarnessToolSetting = { level: "start", depth: 1, harnesses: CALLABLE_HARNESSES.filter(id => !UNASKED_HARNESSES.includes(id)) };
 export const HARNESS_TOOL_OFF: HarnessToolSetting = { level: "off", depth: 1, harnesses: [] };
 export function parseHarnessSetting(stored: unknown): HarnessToolSetting | null {
   if (!isRecord(stored) || !Object.keys(stored).every(k => ["level","depth","harnesses"].includes(k))) return null;
@@ -33,6 +52,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 export const harnessVerb = (value: unknown): value is HarnessVerb => typeof value === "string" && Object.hasOwn(TOOL_SCHEMAS, value);
-export const isView = (verb: HarnessVerb) => VIEW_VERBS.some(v => v === verb);
-export const answer = <K extends string, B extends object>(kind: K, body: B) => ({ contract: HARNESS_CONTRACT, kind, ...body });
+export const legacyVerb = (value: unknown): value is LegacyVerb => typeof value === "string" && Object.hasOwn(LEGACY_TOOL_SCHEMAS, value);
+export const isView = (verb: string) => VIEW_VERBS.some(v => v === verb);
+export const answer = <K extends string, B extends object>(kind: K, body: B) => ({ contract: FAP_CONTRACT, kind, ...body });
 export const refuse = (code: string, message: string) => answer("refusal", { error: { code, message } });

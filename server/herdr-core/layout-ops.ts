@@ -199,6 +199,8 @@ export function newShellLabels(place: ShellPlace): Record<string, string> {
     case "other": return place.name ? { [TAB_NAME_LABEL]: place.name } : {};
   }
 }
+/** Who opened a terminal: `user` for one a person opened in Ovis, `agent` for a FAP child. */
+export const OWNER_LABEL = "ovis.owner";
 
 /** What a close ends: a pane, a tab's panes, or a workspace's (with the rest of its repository's group when `group`). */
 export type CloseTarget = { pane: string } | { tab: string } | { workspace: string; group: boolean };
@@ -361,8 +363,9 @@ export class LayoutStore {
   private async runShell(labels: Record<string, string>, { cwd, env }: { cwd?: string; env?: Record<string, string> } = {}): Promise<string> {
     const given = { ...await this.options.terminalEnv?.(), ...env };
     const used = Object.keys(given).length > 0 ? given : undefined;
-    // a terminal a client starts has had nothing finish yet (herdr-app docs/labels.md)
-    return (await this.hc.call("terminal.run", { keep: true, labels: { [SEEN_LABEL]: "0", ...labels }, ...(cwd !== undefined ? { cwd } : {}), ...(used ? { env: used } : {}) })).address;
+    // a terminal a client starts has had nothing finish yet (herdr-app docs/labels.md); every shell a person opens in
+    // Ovis (a workspace, a tab, a split, a worktree) is theirs (FAP design 5.2, L1): an agent's send there is not_owner
+    return (await this.hc.call("terminal.run", { keep: true, labels: { [SEEN_LABEL]: "0", ...labels, [OWNER_LABEL]: "user" }, ...(cwd !== undefined ? { cwd } : {}), ...(used ? { env: used } : {}) })).address;
   }
 
   /**

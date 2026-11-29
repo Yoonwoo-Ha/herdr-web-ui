@@ -1,0 +1,28 @@
+{
+  "id": "kiro",
+  "wires": [
+    {
+      "wire": "acp",
+      "command": {
+        "binary": "kiro-cli",
+        "args": [
+          "acp",
+          "--agent-engine=v3"
+        ]
+      },
+      "env": {
+        "KIRO_AGENT_CONFIG_DIR": "/nonexistent/ovis-kiro-agents"
+      },
+      "modes": {
+        "ordinary": "vibe"
+      },
+      "note": "The V3 engine, as Kiro's own chat runs by default; it refuses V2's launch flags. Started on V3, Kiro 3.6 rewrites the person's V2 agent files (~/.kiro/agents, the folder's .kiro/agents) unless its agent folder is elsewhere: a folder that does not exist leaves them as they are, and the child keeps Kiro's own modes.",
+      "tested": {
+        "agent": {
+          "from": "3.6.2",
+          "below": "3.7.0"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "id": "pi",
+  "wires": [
+    {
+      "wire": "terminal",
+      "screen_end": null,
+      "interrupt": {
+        "only_when": "working"
+      },
+      "launch": {
+        "binary": "pi",
+        "mode_args": []
+      },
+      "mode": {},
+      "transcript": {
+        "reader": "pi-transcript"
+      },
+      "turn_end": [
+        "terminal"
+      ],
+      "approvals": {
+        "hook": "pi"
+      },
+      "input": {
+        "refuse_prefixes": [
+          "/",
+          "!"
+        ],
+        "max_chars": 20000,
+        "box": "agent"
+      },
+      "note": "pi 1.x has no permission modes: it runs every tool unasked, and Ovis's hook holds only shell commands. With neither a pin nor a mode a hook tells, it is no agent's child (FAP open decision 4): a person's TUI only, its transcript read for its pane.",
+      "tested": {
+        "agent": {
+          "from": "1.4.0",
+          "below": "2.0.0"
+        }
+      }
+    }
+  ]
+}

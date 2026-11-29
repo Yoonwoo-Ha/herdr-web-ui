@@ -107,6 +107,11 @@ export interface InitialSize {
   rows: number;
 }
 
+export interface InterruptResult {
+  key: string;
+  outcome: string;
+}
+
 export interface KeysResult {
   status?: string | null;
   turn: number;
@@ -291,6 +296,11 @@ export interface TerminalGetParams {
   terminal: string;
 }
 
+export interface TerminalInterruptParams {
+  terminal: string;
+  timeout?: number | null;
+}
+
 export interface TerminalKeysParams {
   caller?: string | null;
   keys: string[];
@@ -384,6 +394,7 @@ export interface HcMethods {
   "server.status": { params: ServerStatusParams; result: StatusResult };
   "terminal.attach": { params: TerminalAttachParams; result: AttachResult };
   "terminal.get": { params: TerminalGetParams; result: Terminal };
+  "terminal.interrupt": { params: TerminalInterruptParams; result: InterruptResult };
   "terminal.keys": { params: TerminalKeysParams; result: KeysResult };
   "terminal.kill": { params: TerminalKillParams; result: Terminal };
   "terminal.label": { params: TerminalLabelParams; result: Terminal };

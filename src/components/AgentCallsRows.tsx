@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Network, Users } from "lucide-react";
 
 import type { AgentCatalogRow } from "../../shared/agent-catalog.ts";
-import { ACP_LAUNCH_HARNESSES, UNASKED_HARNESSES, harnessToolSetting, type HarnessToolSetting } from "../../shared/harness-tool.ts";
+import { CALLABLE_HARNESSES, UNASKED_HARNESSES, harnessToolSetting, type HarnessToolSetting } from "../../shared/harness-tool.ts";
 import { savePreferences } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
 import { useSettings } from "../lib/settings.ts";
@@ -24,7 +24,7 @@ export function AgentCallsRows({ agents, watching }: { agents: readonly AgentCat
   useEffect(() => { if (saved !== null && JSON.stringify(saved) === JSON.stringify(held)) setSaved(null); }, [saved, held]);
   const setting = saved ?? held;
   const on = setting.level === "start";
-  const callable = agents.filter((agent) => agent.state.installed === true && ACP_LAUNCH_HARNESSES.some((id) => id === agent.id));
+  const callable = agents.filter((agent) => agent.state.installed === true && CALLABLE_HARNESSES.some((id) => id === agent.id));
   const unasked = callable.filter((agent) => UNASKED_HARNESSES.includes(agent.id)).map((agent) => agent.name).join(", ");
   const label = t("Let agents call other agents");
   const save = (next: HarnessToolSetting): void => {

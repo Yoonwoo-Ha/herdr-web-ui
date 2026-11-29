@@ -266,6 +266,8 @@ export class ApprovalHub {
   private stopped = false;
   private readonly launches = new Map<string, Launch>();
   private readonly pending = new Map<string, Pending[]>();
+  /** the pane a held request moved to with its terminal (rebind), where it is no longer under the one it was held for */
+  private readonly paneOf = new Map<Pending, string>();
   /** each pane's agent's permission mode, as its hook last told */
   private readonly modes = new Map<string, ToldMode>();
   /** each pane's agent's session, as its hook last told, with the launch whose hook told it */
@@ -439,6 +441,27 @@ export class ApprovalHub {
     return hooked;
   }
 
+  /**
+   * Moves the launches made for `from` to the terminal `to`: FAP's terminal wire adds the hook before hc has run the
+   * agent, so it names the pane only once hc answered (server/agent-tools/drivers/terminal.ts).
+   */
+  rebind(from: string, to: string): void {
+    for (const launch of this.launches.values()) if (launch.paneId === from) launch.paneId = to;
+    // what the hook told before the address was known (its mode, its session) is the terminal's too
+    for (const told of [this.contexts, this.modes, this.sessions] as Map<string, unknown>[]) {
+      const value = told.get(from);
+      if (value !== undefined) { told.delete(from); told.set(to, value); }
+    }
+    // a request held before the terminal's address was known (a Codex server comes up beside its TUI) shows there now
+    const held = this.pending.get(from);
+    if (held !== undefined) {
+      this.pending.delete(from);
+      this.pending.set(to, [...this.pending.get(to) ?? [], ...held]);
+      for (const entry of held) this.paneOf.set(entry, to);
+      this.options.onHeld?.(to);
+    }
+  }
+
   private receive(socket: Socket): void {
     let received = "";
     let read = false;
@@ -528,11 +551,13 @@ export class ApprovalHub {
       settle: (decision, answered) => {
         if (done) return;
         done = true;
-        const left = (this.pending.get(paneId) ?? []).filter((other) => other !== entry);
-        if (left.length) this.pending.set(paneId, left);
-        else this.pending.delete(paneId);
+        const pane = this.paneOf.get(entry) ?? paneId;
+        this.paneOf.delete(entry);
+        const left = (this.pending.get(pane) ?? []).filter((other) => other !== entry);
+        if (left.length) this.pending.set(pane, left);
+        else this.pending.delete(pane);
         reply(decision, answered);
-        this.options.onSettled?.(paneId);
+        this.options.onSettled?.(pane);
       },
     };
     this.pending.set(paneId, [...this.pending.get(paneId) ?? [], entry]);

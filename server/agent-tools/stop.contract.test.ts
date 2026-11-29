@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HARNESS_CONTRACT, HARNESS_TOOL_OFF, isRecord, type HarnessToolSetting } from "../../shared/harness-tool.ts";
+import { LEGACY_CONTRACT, HARNESS_TOOL_OFF, isRecord, type HarnessToolSetting } from "../../shared/harness-tool.ts";
 import { AcpChildren, type AcpHc } from "../acp/children.ts";
 import { FAKE_AGENT, KEEPER_BUILD, keeperBuilt, until } from "../acp/keeper.fake.ts";
 import { HcConnection } from "../herdr-core/connection.ts";
@@ -97,7 +97,7 @@ describe.skipIf(!keeperBuilt)("stopping delegated work", () => {
       const parent = depth === 0 ? root : hub.runs.reserve(depth);
       if (depth > 0) parent.bind({ self: "parent", harness: "fixture", depth, root: root.id, started_by: root.id });
       const token = readFileSync(parent.tokenFile, "utf8");
-      const call = (verb: string, args: object = {}) => lineCall(hub.address, { id: 1, contract: HARNESS_CONTRACT, token, verb, args }, 5000);
+      const call = (verb: string, args: object = {}) => lineCall(hub.address, { id: 1, contract: LEGACY_CONTRACT, token, verb, args }, 5000);
       const started = await call("start", { harness: "agy", cwd: dir, task: "do the recorded action" });
       if (!isRecord(started) || !isRecord(started.session) || typeof started.session.address !== "string") throw new Error(JSON.stringify(started));
       const session = started.session.address;

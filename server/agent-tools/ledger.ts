@@ -1,9 +1,10 @@
+import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isRecord } from "../../shared/harness-tool.ts";
 import { writePrivate } from "./runs.ts";
 import type { AcpChildren } from "../acp/children.ts";
-import type { AuditRecord } from "../../shared/harness-contract.generated.ts";
+import type { AuditRecord, Receipt, SessionRef, Wire } from "../../shared/harness-contract.generated.ts";
 
 export interface ToolChild {
   id: string;
@@ -15,17 +16,52 @@ export interface ToolChild {
   run: string;
   created: number;
   held: boolean;
-  turns: { key: string | null; n: number; seq: number | null; end: string | null }[];
+  /** Absent on rows written before fap/1: those are ACP children started by an agent run. */
+  readonly drive?: Wire;
+  readonly principal?: AuditRecord["principal"];
+  /** where a terminal child shows; an ACP child follows its parent's tab */
+  readonly place?: SessionRef["place"];
+  /** a terminal child launched with the agent's turn hook, which alone may then end its turns */
+  readonly hooked?: boolean;
+  /** a terminal child launched on the agent's own server (the Codex app server), its rank (a) source */
+  readonly sdk?: boolean;
+  /** `seq`: the keeper's turn sequence for an ACP child, hc's turn number when typed for a terminal child (`term`) */
+  turns: { key: string | null; n: number; seq: number | null; end: string | null; term?: TermTurn }[];
 }
-type Launch = Pick<ToolChild, "run" | "starter" | "parent" | "harness" | "version" | "created">;
+/**
+ * What the terminal driver keeps of one of its turns (drivers/terminal.ts): hc's turn number before the send, when it
+ * was sent and what, the prompt id the hook said began after it, and the end once known.
+ */
+export interface TermTurn {
+  base: number; at: number; text: string;
+  began: string | null; hook: "ended" | "failed" | null; hook_at?: number; ended_at: number | null;
+  end_from?: "sdk" | "hook" | "terminal"; turn_end?: "strong" | "weak"; told_start?: boolean;
+  /** sent as data through the agent's own server (turn/start), whose end for this turn alone ends it while it is up */
+  sdk?: boolean; sdk_lost?: boolean;
+}
+type Launch = Pick<ToolChild, "run" | "starter" | "parent" | "harness" | "version" | "created" | "drive" | "principal" | "place" | "hooked">;
 function isLaunch(v: unknown): v is Launch {
   return isRecord(v) && ["run","starter","parent","harness"].every(k => typeof v[k] === "string") && typeof v.created === "number"
-    && (v.version === undefined || typeof v.version === "string");
+    && (v.version === undefined || typeof v.version === "string")
+    && (v.drive === undefined || v.drive === "acp" || v.drive === "sdk" || v.drive === "terminal") && (v.principal === undefined || v.principal === "agent" || v.principal === "pane")
+    && (v.hooked === undefined || typeof v.hooked === "boolean") && (v.sdk === undefined || typeof v.sdk === "boolean")
+    && (v.place === undefined || v.place === null || isRecord(v.place) && typeof v.place.workspace_id === "string" && typeof v.place.tab_id === "string");
+}
+/** A terminal turn as saved: every fact its end is decided from, so that one missing is never read as one that came. */
+function isTermTurn(term: unknown): boolean {
+  return isRecord(term) && typeof term.text === "string" && typeof term.base === "number" && typeof term.at === "number"
+    && (term.began === null || typeof term.began === "string") && (term.hook === null || term.hook === "ended" || term.hook === "failed")
+    && (term.ended_at === null || typeof term.ended_at === "number");
 }
 function isChild(row: unknown): row is ToolChild {
   return isRecord(row) && typeof row.id === "string" && typeof row.terminal === "string" && typeof row.held === "boolean"
-    && Array.isArray(row.turns) && row.turns.every(t => isRecord(t) && Number.isSafeInteger(t.n) && (t.seq === null || Number.isSafeInteger(t.seq)) && (t.key === null || typeof t.key === "string") && (t.end === null || typeof t.end === "string"))
+    && Array.isArray(row.turns) && row.turns.every(t => isRecord(t) && Number.isSafeInteger(t.n) && (t.seq === null || Number.isSafeInteger(t.seq)) && (t.key === null || typeof t.key === "string") && (t.end === null || typeof t.end === "string")
+      && (t.term === undefined || isTermTurn(t.term)))
     && isLaunch(row);
+}
+/** What an answer that changed something carries: its audit row, named by the row's id (G6). */
+export function receiptOf(record: AuditRecord, verb: Receipt["verb"], key: string | null, duplicate: boolean, delivery: Receipt["delivery"]): Receipt {
+  return { id: record.id, verb, at: record.at, session: record.child, turn_id: record.turn_id, key, duplicate, via: record.via, delivery };
 }
 export class Ledger {
   readonly children = new Map<string, ToolChild>();
@@ -58,7 +94,7 @@ export class Ledger {
       const intent = this.launches.get(run);
       if (!intent || intent.parent !== terminal.parent || intent.harness !== child.harness) throw new Error("Unverified keeper ownership.");
       const row: ToolChild = { ...intent, id: child.id, terminal: terminal.address, held: false, turns: [] };
-      this.children.set(row.terminal, row); this.save(); this.audit(row, "start", null);
+      this.children.set(row.terminal, row); this.save(); this.audit(row, "open", null);
     }
     for (const key of this.launches.keys()) this.finish(key);
     return terminals;
@@ -66,10 +102,20 @@ export class Ledger {
   begin(intent: Launch): void { this.launches.set(intent.run, intent); this.saveLaunches(); }
   finish(run: string): void { if (this.launches.delete(run)) this.saveLaunches(); }
   private saveLaunches(): void { writePrivate(join(this.dir, "launches.json"), JSON.stringify([...this.launches.values()])); }
-  audit(row: ToolChild, verb: "start" | "stop" | "send" | "answer" | "turn", turn: number | null, end: string | null = null): void {
+  /** `start` and `stop` are an ovis-harness/0 caller's own names for open and close, kept in its rows as before */
+  audit(row: ToolChild, verb: "open" | "close" | "start" | "stop" | "send" | "answer" | "interrupt" | "turn", turn: number | null, end: string | null = null): AuditRecord {
+    return this.write({ id: randomBytes(8).toString("hex"), at: new Date().toISOString(), principal: row.principal ?? "agent", via: row.drive ?? "acp",
+      run: row.starter, parent: row.parent, child: row.terminal, machine: "local", harness: row.harness, verb, turn_id: turn === null ? null : `${row.id}.${turn}`, stop_reason: end });
+  }
+  /** The one refusal a person would want to see (FAP design 5.3): an agent acting on a terminal a person owns. */
+  auditRefusal(caller: { run: string; self: string; principal: AuditRecord["principal"] }, terminal: string, harness: string, verb: "send" | "interrupt" | "close"): AuditRecord {
+    return this.write({ id: randomBytes(8).toString("hex"), at: new Date().toISOString(), principal: caller.principal, via: "terminal", run: caller.run, parent: caller.self,
+      child: terminal, machine: "local", harness, verb, turn_id: null, stop_reason: null, refusal: "not_owner" });
+  }
+  private write(record: AuditRecord): AuditRecord {
     const file = join(this.dir, "audit.jsonl");
     if ((statSync(file, { throwIfNoEntry: false })?.size ?? 0) >= 10 * 1024 * 1024) renameSync(file, join(this.dir, "audit.1.jsonl"));
-    const record: AuditRecord = { at: new Date().toISOString(), run: row.starter, parent: row.parent, child: row.terminal, machine: "local", harness: row.harness, verb, turn_id: turn === null ? null : `${row.id}.${turn}`, stop_reason: end };
     appendFileSync(file, `${JSON.stringify(record)}\n`, { mode: 0o600 });
+    return record;
   }
 }

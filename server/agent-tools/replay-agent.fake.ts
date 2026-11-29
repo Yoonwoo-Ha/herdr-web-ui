@@ -22,6 +22,7 @@ const asks = recorded.filter(m => m.method === "session/request_permission");
 /** Requests of the agent's own (Qwen Code's `craft/drainMidTurnQueue`): asked again in each turn, and the turn ends only once answered. */
 const extensions = recorded.filter(m => m.method !== undefined && m.id !== undefined && m.method !== "session/request_permission");
 const ended = recorded.filter(m => "result" in m).at(-1)!;
+const said = recorded.filter(m => m.params?.update?.sessionUpdate === "agent_message_chunk").map(m => String(m.params.update.content?.text ?? "")).join("");
 const sessionId: string = opened!.result.sessionId;
 
 const send = (message: object) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -59,7 +60,8 @@ async function turn(id: unknown, text: string) {
     send({ id: ours, method: request.method, params: { ...request.params, sessionId } });
     note({ extension: request.method, answer: await answered });
   }
-  send({ method: "session/update", params: { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "all asked" } } } });
+  // the recorded agent's own words where it said any, so a result can be held to them
+  send({ method: "session/update", params: { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: said || "all asked" } } } });
   send({ id, result: ended.result });
 }
 

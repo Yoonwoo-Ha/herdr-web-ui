@@ -1,0 +1,30 @@
+{
+  "id": "agy",
+  "wires": [
+    {
+      "wire": "acp",
+      "command": {
+        "binary": "agy",
+        "args": [
+          "--mode=default",
+          "acp",
+          "--disable-telemetry",
+          "--log-file",
+          "/dev/null"
+        ]
+      },
+      "env": {
+        "AGY_CLI_DISABLE_AUTO_UPDATE": "1"
+      },
+      "modes": {
+        "ordinary": "default"
+      },
+      "tested": {
+        "agent": {
+          "from": "1.5.16",
+          "below": "1.6.0"
+        }
+      }
+    }
+  ]
+}

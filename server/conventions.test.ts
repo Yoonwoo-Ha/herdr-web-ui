@@ -248,6 +248,7 @@ describe("herdr socket", () => {
     "server/runtime-move-lock.ts": "the herdr-core move's own lock socket, not herdr's: asks which Ovis server holds it",
     "server/omo-control.ts": "OmO's own terminal-control socket, the one the pane's OmO process listens on, not herdr's: one request per connection",
     "server/acp/client.ts": "an ACP keeper's own socket in this server's state folder (crates/acp-keeper), not herdr's: one connection the keeper streams its log on",
+    "server/agent-tools/mcp.ts": "the agent tool hub's own private socket, not herdr's: the one connection its events stream keeps open (FAP)",
   };
 
   it("opens herdr's socket only in server/herdr/client.ts", () => {

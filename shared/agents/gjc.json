@@ -1,0 +1,19 @@
+{
+  "id": "gjc",
+  "wires": [
+    {
+      "wire": "acp",
+      "command": {
+        "binary": "gjc",
+        "args": [
+          "--mode",
+          "acp"
+        ]
+      },
+      "env": {
+        "GJC_ACP_PERMISSION_MODE": "prompt"
+      },
+      "modes": {}
+    }
+  ]
+}

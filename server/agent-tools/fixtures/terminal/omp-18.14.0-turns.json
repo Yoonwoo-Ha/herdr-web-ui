@@ -1,0 +1,227 @@
+{
+ "about": "FAP stage 3 contract fixture: omp 18.14.0 opened over the terminal wire by fap/1 from an hc pane, two tasks, recorded 2026-11-29 in an isolated HOME on a private hc 0.1.18 through the team proxy (claude-haiku-4-5-20251001), lane fap-stage01. `entries` are what the driver saw (TraceEntry), `t` in ms after the open; drivers/contract.test.ts replays them.",
+ "harness": "omp",
+ "version": "18.14.0",
+ "tier": "B",
+ "sdk": false,
+ "hooked": false,
+ "turns": [
+  {
+   "task": "Reply with exactly the word CONTRACT-OMP and nothing else.",
+   "sent_t": 3883,
+   "turn": 1,
+   "receipt": "started",
+   "expected": {
+    "stop_reason": "end_turn",
+    "end_from": "terminal",
+    "answer_from": "reader",
+    "turn_end": "weak",
+    "fidelity": "derived",
+    "answer": "CONTRACT-OMP"
+   }
+  },
+  {
+   "task": "Read the file notes.txt and reply with only its first line, nothing else.",
+   "sent_t": 20698,
+   "turn": 2,
+   "receipt": "started",
+   "expected": {
+    "stop_reason": "end_turn",
+    "end_from": "terminal",
+    "answer_from": "reader",
+    "turn_end": "weak",
+    "fidelity": "derived",
+    "answer": "alpha-7731"
+   }
+  }
+ ],
+ "entries": [
+  {
+   "t": -562,
+   "kind": "hc",
+   "terminal": {
+    "reported": false,
+    "status": null,
+    "turn": 0,
+    "finished_ms": null
+   }
+  },
+  {
+   "t": -228,
+   "kind": "hc",
+   "terminal": {
+    "reported": true,
+    "status": {
+     "app": "omp",
+     "state": "idle"
+    },
+    "turn": 0,
+    "finished_ms": null
+   }
+  },
+  {
+   "t": 3880,
+   "kind": "hc",
+   "terminal": {
+    "reported": true,
+    "status": {
+     "app": "omp",
+     "state": "working"
+    },
+    "turn": 0,
+    "finished_ms": null
+   }
+  },
+  {
+   "t": 3880,
+   "kind": "sent",
+   "result": {
+    "turn": 0,
+    "started": true
+   }
+  },
+  {
+   "t": 5171,
+   "kind": "hc",
+   "terminal": {
+    "reported": true,
+    "status": {
+     "app": "omp",
+     "state": "done"
+    },
+    "turn": 1,
+    "finished_ms": null
+   }
+  },
+  {
+   "t": 20446,
+   "kind": "conversation",
+   "turns": [
+    {
+     "role": "user",
+     "ts": "2026-11-29T19:03:43.890Z",
+     "parts": [
+      {
+       "kind": "text",
+       "text": "Reply with exactly the word CONTRACT-OMP and nothing else."
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "ts": "2026-11-29T19:03:45.161Z",
+     "parts": [
+      {
+       "kind": "text",
+       "text": "CONTRACT-OMP",
+       "phase": "final_answer"
+      }
+     ],
+     "end_ts": "2026-11-29T19:03:45.161Z"
+    }
+   ]
+  },
+  {
+   "t": 20695,
+   "kind": "sent",
+   "result": {
+    "turn": 1,
+    "started": true
+   }
+  },
+  {
+   "t": 20697,
+   "kind": "hc",
+   "terminal": {
+    "reported": true,
+    "status": {
+     "app": "omp",
+     "state": "working"
+    },
+    "turn": 1,
+    "finished_ms": null
+   }
+  },
+  {
+   "t": 23149,
+   "kind": "hc",
+   "terminal": {
+    "reported": true,
+    "status": {
+     "app": "omp",
+     "state": "done"
+    },
+    "turn": 2,
+    "finished_ms": null
+   }
+  },
+  {
+   "t": 38456,
+   "kind": "conversation",
+   "turns": [
+    {
+     "role": "user",
+     "ts": "2026-11-29T19:03:43.890Z",
+     "parts": [
+      {
+       "kind": "text",
+       "text": "Reply with exactly the word CONTRACT-OMP and nothing else."
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "ts": "2026-11-29T19:03:45.161Z",
+     "parts": [
+      {
+       "kind": "text",
+       "text": "CONTRACT-OMP",
+       "phase": "final_answer"
+      }
+     ],
+     "end_ts": "2026-11-29T19:03:45.161Z"
+    },
+    {
+     "role": "user",
+     "ts": "2026-11-29T19:04:00.695Z",
+     "parts": [
+      {
+       "kind": "text",
+       "text": "Read the file notes.txt and reply with only its first line, nothing else."
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "ts": "2026-11-29T19:04:02.535Z",
+     "parts": [
+      {
+       "kind": "tool",
+       "name": "read",
+       "summary": "Reading first line of notes.txt",
+       "input": "{\n  \"path\": \"notes.txt\",\n  \"i\": \"Reading first line of notes.txt\"\n}",
+       "output": "[notes.txt#000D]\n1:alpha-7731"
+      },
+      {
+       "kind": "text",
+       "text": "alpha-7731",
+       "phase": "final_answer"
+      }
+     ],
+     "end_ts": "2026-11-29T19:04:03.143Z"
+    }
+   ]
+  },
+  {
+   "t": 38565,
+   "kind": "hc",
+   "terminal": {
+    "reported": true,
+    "status": null,
+    "turn": 2,
+    "finished_ms": 1795979058566
+   }
+  }
+ ],
+ "opened_at": 1795979020006
+}

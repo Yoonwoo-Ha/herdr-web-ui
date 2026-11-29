@@ -1,22 +1,33 @@
-import { TOOL_SCHEMAS, harnessVerb, refuse } from "../shared/harness-tool.ts";
+import { FAP_CONTRACT, LEGACY_CONTRACT, LEGACY_TOOL_SCHEMAS, TOOL_SCHEMAS, harnessVerb, legacyVerb, refuse, type Contract } from "../shared/harness-tool.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { mergeEnvLayers } from "../server/legacy-env.ts";
-import { callAsPane, callHarness } from "../server/agent-tools/mcp.ts";
+import { callAsPane, callHarness, streamEvents } from "../server/agent-tools/mcp.ts";
 import { defaultStateDir } from "../server/update-state.ts";
 import { readPluginSettings } from "./plugin-settings.ts";
 
+const ANSWER_FLAGS = ["question_id", "choice", "choices", "text"];
 /**
  * This command has no fallback to the owner's HTTP door or another run. With a launch's token (OVIS_AGENT_SOCKET and
  * OVIS_AGENT_TOKEN_FILE, even one alone) it uses that run only; with neither it asks as the hc pane it runs in, which
  * the server proves on every call while local starts are enabled (docs/harness-tool.md).
+ * The fap/1 calls are `open`, `send`, `read`, `interrupt` and `close`; the ovis-harness/0 verbs (`start`, `wait`,
+ * `result`, `ask`, `answer`, `stop`) still work for one release and answer as they did.
  */
 export async function runAgent(words: readonly string[]): Promise<number> {
   const [word, ...rest] = words;
   const verb = word === "list" ? "ls" : word === "cancel" ? "stop" : word;
   const bad = () => { console.log(JSON.stringify(refuse("bad_request", "Invalid command. See ovis agent --help."))); return 2; };
-  if (!harnessVerb(verb)) return bad();
+  if (verb === undefined) return bad();
+  if (verb === "events") return events(rest, bad);
+  const contract: Contract = verb === "scope" || harnessVerb(verb) ? FAP_CONTRACT : LEGACY_CONTRACT;
+  const schema = verb === "scope" ? { properties: {} } : harnessVerb(verb) ? TOOL_SCHEMAS[verb] : legacyVerb(verb) ? LEGACY_TOOL_SCHEMAS[verb] : null;
+  if (!schema) return bad();
+  const properties: Record<string, unknown> = schema.properties;
+  // fap/1 send takes an answer to the child's question as its second body
+  const nested = contract === FAP_CONTRACT && verb === "send";
   const args: Record<string, unknown> = {};
+  const answer: Record<string, unknown> = {};
   const positional: string[] = [];
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i];
@@ -28,20 +39,54 @@ export async function runAgent(words: readonly string[]): Promise<number> {
     let value: unknown;
     if (verb === "read" && ["screen","state","result","transcript"].includes(name)) { value = name; name = "what"; }
     else { value = rest[++i]; if (value === undefined) return bad(); }
-    if (!Object.hasOwn(TOOL_SCHEMAS[verb].properties, name) || Object.hasOwn(args, name)) return bad();
+    const target = nested && ANSWER_FLAGS.includes(name) ? answer : args;
+    if (target === args && !Object.hasOwn(properties, name) || Object.hasOwn(target, name)) return bad();
     if (name === "choice" || name === "choices") {
       const indexes = String(value).split(",");
       if (!indexes.every(v => /^\d+$/.test(v)) || name === "choice" && indexes.length !== 1) return bad();
-      args[name] = name === "choice" ? Number(value) : indexes.map(Number);
-    } else args[name] = name === "timeout_s" ? Number(value) : value;
+      target[name] = name === "choice" ? Number(value) : indexes.map(Number);
+    } else if (name === "timeout_s" || name === "wait_s") target[name] = Number(value);
+    else if (name === "place") {
+      if (value === "parent" || value === "other") target[name] = { in: value };
+      else { try { target[name] = JSON.parse(String(value)); } catch { return bad(); } }
+    } else target[name] = value;
   }
-  for (const key of ["session","task"]) if (positional.length && Object.hasOwn(TOOL_SCHEMAS[verb].properties, key) && !(key in args)) args[key] = positional.shift();
+  if (Object.keys(answer).length) args.answer = answer;
+  for (const key of ["session","task"]) if (positional.length && Object.hasOwn(properties, key) && !(key in args)) args[key] = positional.shift();
   if (positional.length) return bad();
   const socket = process.env["OVIS_AGENT_SOCKET"], tokenFile = process.env["OVIS_AGENT_TOKEN_FILE"];
   const value = socket !== undefined || tokenFile !== undefined
-    ? socket && tokenFile ? await callHarness({ socket, tokenFile }, verb, args) : refuse("not_granted", "This shell has no Ovis agent run.")
+    ? socket && tokenFile ? await callHarness({ socket, tokenFile }, verb, args, contract) : refuse("not_granted", "This shell has no Ovis agent run.")
     // the state folder the running Ovis uses: a settings file may set OVIS_STATE_DIR over the environment, as plugin.ts reads it
-    : await callAsPane(join(defaultStateDir(mergeEnvLayers([process.env, readPluginSettings(process.env, homedir())])), "agent-tools", "hub.sock"), verb, args, process.env["HC_TERMINAL_ID"]);
+    : await callAsPane(join(defaultStateDir(mergeEnvLayers([process.env, readPluginSettings(process.env, homedir())])), "agent-tools", "hub.sock"), verb, args, process.env["HC_TERMINAL_ID"], contract);
   console.log(JSON.stringify(value));
   return value.kind === "refusal" ? 1 : 0;
+}
+
+/** `ovis agent events [--session s] [--after-epoch e --after-seq n] --json`: one JSON line per event until the stream ends. */
+async function events(words: readonly string[], bad: () => number): Promise<number> {
+  const args: Record<string, unknown> = {};
+  let epoch: string | undefined, seq: number | undefined;
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i], value = words[i + 1];
+    if (word === "--json") continue;
+    if (value === undefined) return bad();
+    if (word === "--session") args.session = value;
+    else if (word === "--after-epoch") epoch = value;
+    else if (word === "--after-seq" && /^\d+$/.test(value)) seq = Number(value);
+    else return bad();
+    i++;
+  }
+  if ((epoch === undefined) !== (seq === undefined)) return bad();
+  if (epoch !== undefined) args.after = { epoch, seq };
+  const socket = process.env["OVIS_AGENT_SOCKET"], tokenFile = process.env["OVIS_AGENT_TOKEN_FILE"];
+  let refused = false;
+  const print = (line: Record<string, unknown>) => { if (line.kind === "refusal") refused = true; console.log(JSON.stringify(line)); };
+  if (socket !== undefined || tokenFile !== undefined) {
+    if (!socket || !tokenFile) { print(refuse("not_granted", "This shell has no Ovis agent run.")); return 1; }
+    await streamEvents({ door: { socket, tokenFile } }, args, print);
+  } else {
+    await streamEvents({ pane: join(defaultStateDir(mergeEnvLayers([process.env, readPluginSettings(process.env, homedir())])), "agent-tools", "hub.sock"), hint: process.env["HC_TERMINAL_ID"] }, args, print);
+  }
+  return refused ? 1 : 0;
 }

@@ -17,6 +17,7 @@ export const HC_METHODS = [
   "server.status",
   "terminal.attach",
   "terminal.get",
+  "terminal.interrupt",
   "terminal.keys",
   "terminal.kill",
   "terminal.label",

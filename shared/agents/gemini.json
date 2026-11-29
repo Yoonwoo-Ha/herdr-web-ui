@@ -1,0 +1,23 @@
+{
+  "id": "gemini",
+  "wires": [
+    {
+      "wire": "acp",
+      "command": {
+        "binary": "gemini",
+        "args": [
+          "--acp"
+        ]
+      },
+      "modes": {
+        "ordinary": "default"
+      },
+      "tested": {
+        "agent": {
+          "from": "0.71.1",
+          "below": "0.72.0"
+        }
+      }
+    }
+  ]
+}

@@ -369,7 +369,7 @@ class Connection {
    * `done`: the questions of this pane answered lately, by Ovis or the terminal, and when, newest last (at most
    * DONE_KEPT); the pane's, so they outlast this connection.
    */
-  constructor(path: string, private readonly paneId: string, private readonly hub: ApprovalHub, private readonly onClose: () => void,
+  constructor(path: string, private paneId: string, private readonly hub: ApprovalHub, private readonly onClose: () => void,
     private readonly done: Done[] = []) {
     this.socket = new WebSocket(`ws+unix://${path}:/`);
     this.socket.onopen = () => void this.start();
@@ -696,6 +696,9 @@ class Connection {
     this.hub.tellTurn(this.paneId, SOURCE.kind, { turn: "ended", prompt: turnId, failed: true });
   }
 
+  /** The pane this server's TUI runs in moved its address (CodexServers.rebind): cards and turns go there from now on. */
+  moveTo(paneId: string): void { this.paneId = paneId; }
+
   status(): ServedStatus | null {
     return this.thread === null ? null : {
       threadId: this.thread, context: this.context, model: this.rerouted?.model ?? null,
@@ -923,7 +926,7 @@ const DONE_MS = 10_000;
 
 interface Done { ask: CodexAsk; at: number }
 
-interface Served { dir: string; connection: Connection | null; stopWaiting: () => void; done: Done[] }
+interface Served { pane: string; dir: string; connection: Connection | null; stopWaiting: () => void; done: Done[] }
 
 const instances = new Set<CodexServers>();
 
@@ -1101,14 +1104,14 @@ export class CodexServers {
       rmSync(dir, { recursive: true, force: true });
       return null;
     }
-    const served: Served = { dir, connection: null, stopWaiting: () => {}, done: [] };
+    const served: Served = { pane: paneId, dir, connection: null, stopWaiting: () => {}, done: [] };
     this.panes.set(paneId, served);
-    this.await(paneId, served, socket);
+    this.await(served, socket);
     return program;
   }
 
   /** Waits for the server's socket in the launch's own folder (serverSocket), then connects to it. */
-  private await(paneId: string, served: Served, socket: string): void {
+  private await(served: Served, socket: string): void {
     let done = false;
     let look: ReturnType<typeof setTimeout> | undefined;
     const finish = (connect: boolean) => {
@@ -1117,7 +1120,7 @@ export class CodexServers {
       watcher?.close();
       clearTimeout(timer);
       clearTimeout(look);
-      if (connect && this.panes.get(paneId) === served) served.connection = new Connection(socket, paneId, this.hub, () => { if (served.connection?.closed) served.connection = null; }, served.done);
+      if (connect && this.panes.get(served.pane) === served) served.connection = new Connection(socket, served.pane, this.hub, () => { if (served.connection?.closed) served.connection = null; }, served.done);
     };
     // the link can come before the socket it names is up
     const check = () => {
@@ -1134,6 +1137,21 @@ export class CodexServers {
     } catch {
       return finish(false);
     }
+  }
+
+  /**
+   * A launch written for a pane whose address was not known yet (a FAP child, launched before herdr-core names its
+   * terminal) now runs in `to`. Called right after the terminal starts, before its server can be up; a connection made
+   * already is moved to the new address too.
+   */
+  rebind(from: string, to: string): void {
+    const served = this.panes.get(from);
+    if (served === undefined || from === to) return;
+    this.forget(to);
+    this.panes.delete(from);
+    served.pane = to;
+    this.panes.set(to, served);
+    served.connection?.moveTo(to);
   }
 
   launchedHere(paneId: string): boolean {

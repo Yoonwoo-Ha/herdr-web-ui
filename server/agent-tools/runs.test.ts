@@ -28,6 +28,18 @@ it("a reserved run is nobody; after bind its depth survives restart, and revocat
     ], address => address === "t2" ? "keeper" : undefined);
     expect(restored.verify(token)).toBeNull();
     expect(restored.verify(childToken)).not.toBeNull();
+    // a child on the terminal wire is found again by its run label, and only by its own
+    const terminalChild = restored.reserve(1), other = restored.reserve(1);
+    terminalChild.bind({ self: "t3", depth: 1, root: reservation.id, harness: "claude", started_by: reservation.id });
+    other.bind({ self: "t4", depth: 1, root: reservation.id, harness: "claude", started_by: reservation.id });
+    const [terminalToken, otherToken] = [terminalChild, other].map(r => readFileSync(r.tokenFile, "utf8"));
+    restored.reconcile([
+      { address: "t2", state: "live", labels: { "ovis.run": child.id, "ovis.acp": "keeper" } },
+      { address: "t3", state: "live", labels: { "ovis.fap": "u1", "ovis.fap-run": terminalChild.id } },
+      { address: "t4", state: "live", labels: { "ovis.fap": "u2", "ovis.fap-run": terminalChild.id } },
+    ], address => address === "t2" ? "keeper" : undefined);
+    expect(restored.verify(terminalToken!)).toMatchObject({ self: "t3" });
+    expect(restored.verify(otherToken!)).toBeNull();
     restored.revokeAll();
     expect(existsSync(child.tokenFile)).toBe(false);
     expect(new RunStore(dir).verify(childToken)).toBeNull();

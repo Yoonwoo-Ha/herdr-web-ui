@@ -3,7 +3,7 @@ import type { PaneContext, SessionSnapshot } from "../../shared/protocol.ts";
 import type { DeviceStore } from "../devices.ts";
 import type { AcpChildren } from "../acp/children.ts";
 import { acpPrompt } from "../approvals/acp.ts";
-import { ping } from "../herdr/client.ts";
+import { ping, HerdrError } from "../herdr/client.ts";
 import { windowsControlBinary } from "../windows-control.ts";
 import { capabilities } from "../runtime/capabilities.ts";
 import type { PreferenceStore } from "../preferences.ts";
@@ -11,7 +11,7 @@ import { type OmpLookups, OpenCodePromptState, shownPromptText } from "../prompt
 import { attachableIdentity, sidecarAvailable } from "../pty/sidecar.ts";
 import type { UsageLoginService } from "../usage-login.ts";
 import type { UsageService } from "../usage.ts";
-import { claudeBoxReads, createSubmitText } from "./composer.ts";
+import { claudeBoxReads, createSubmitText, freeAgentInput, freeClaudeBox } from "./composer.ts";
 import { claudeInputEmpty } from "../claude-input.ts";
 import { type Client, createConnections, send, type SocketData } from "./connections.ts";
 import { createInputLane } from "./input.ts";
@@ -134,6 +134,15 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
   return {
     sidecar, serialize, settleAfterTyping, push, alertWebhook, logPushError, omo, claudeAgents, opencodeAgents, taskAgents, plans, clientSnapshot, machines, broadcastAll, collector, websocket, queueFirstMessage, askFirstMessage, hookTurn,
     chatConnected,
+    /**
+     * Readies an agent's input box for a send that is not the chat's (a FAP terminal child): for Claude Code, `sent` is
+     * that sender's own last message, whose copy Claude put back may be cleared; any other text there throws input_draft.
+     */
+    freeAgentInput(paneId: string, kind: string, sent: string | null, deadline: number, mayType: () => boolean): Promise<void> {
+      // asked before each key it presses: a person who took the child over meanwhile stops it
+      const authorize = () => { if (!mayType()) throw new HerdrError("taken_over", "A person took this session over."); };
+      return kind === "claude" ? freeClaudeBox(paneId, false, authorize, deadline, false, sent) : freeAgentInput(paneId, kind);
+    },
     hookContextChanged(paneId: string, context: PaneContext | null): void {
       contextChanged(paneId, context);
       // A model's window or its live token count can change without a transcript append.

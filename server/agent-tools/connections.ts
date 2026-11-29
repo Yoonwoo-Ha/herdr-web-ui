@@ -1,5 +1,22 @@
 import type { Socket } from "node:net";
-import { HARNESS_LIMITS, refuse } from "../../shared/harness-tool.ts";
+import { HARNESS_LIMITS, LEGACY_CONTRACT, isRecord, refuse } from "../../shared/harness-tool.ts";
+
+/** A refusal in the envelope of the request it answers: an ovis-harness/0 caller drops any other as unanswered. */
+const refuseIn = (request: unknown, code: string, message: string) => {
+  const reply = refuse(code, message);
+  return isRecord(request) && request.contract === LEGACY_CONTRACT ? { ...reply, contract: LEGACY_CONTRACT } : reply;
+};
+
+/**
+ * An answer that is a stream of lines (`events`): its connection stays open past a call's deadline, and no longer holds
+ * one of the active call slots, until the stream ends or the caller leaves (`signal`).
+ */
+export class LineStream {
+  constructor(readonly run: (write: (line: object) => void, signal: AbortSignal) => Promise<void>) {}
+}
+
+/** what a stream may have waiting for a slow reader before the connection is ended */
+const STREAM_BUFFER_BYTES = 1024 * 1024;
 
 /** A connection and an operation have separate lifetimes: an accepted launch may finish
  * after disconnect. It retains its work slot until it actually settles. */
@@ -25,15 +42,24 @@ export class HubConnections {
       const at = buffer.indexOf("\n");
       if (at < 0) return;
       clearTimeout(header); s.off("data", data);
-      if (this.active >= 32) { s.end(`${JSON.stringify(refuse("rate_limited", "Too many active calls."))}\n`); return; }
       let request: unknown;
       try { request = JSON.parse(buffer.slice(0, at)); } catch { s.end(`${JSON.stringify(refuse("bad_request", "Invalid JSON."))}\n`); return; }
+      if (this.active >= 32) { s.end(`${JSON.stringify(refuseIn(request, "rate_limited", "Too many active calls."))}\n`); return; }
       buffer = ""; this.active++;
-      void call(request, controller.signal, s).catch(() => refuse("unavailable", "The requested session is unavailable.")).then(reply => {
+      let counted = true;
+      const release = () => { if (counted) { counted = false; this.active--; } };
+      void call(request, controller.signal, s).catch(() => refuseIn(request, "unavailable", "The requested session is unavailable.")).then(async reply => {
         if (controller.signal.aborted) return;
+        if (reply instanceof LineStream) {
+          clearTimeout(deadline); release();
+          // a reader that stopped reading is let go, rather than buffered for without end
+          await reply.run(line => { if (!s.destroyed) s.write(`${JSON.stringify(line)}\n`); if (s.writableLength > STREAM_BUFFER_BYTES) end(); }, controller.signal);
+          s.end();
+          return;
+        }
         const text = JSON.stringify(reply);
-        s.end(`${Buffer.byteLength(text) <= 262144 ? text : JSON.stringify(refuse("unavailable", "This response is too large."))}\n`);
-      }).finally(() => this.active--);
+        s.end(`${Buffer.byteLength(text) <= 262144 ? text : JSON.stringify(refuseIn(request, "unavailable", "This response is too large."))}\n`);
+      }).finally(release);
     };
     s.on("data", data);
   }

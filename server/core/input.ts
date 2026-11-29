@@ -11,6 +11,7 @@ import { insertTextProblem } from "../../shared/terminal-insert.ts";
 import { mirrorInput, needsMirrorPaste } from "../mirror-input.ts";
 import { WindowsControl } from "../windows-control.ts";
 import { CoreAttachSession, CURSOR_KEY, CURSOR_KEY_NAMES } from "../herdr-core/attach-session.ts";
+import { personTypedInto } from "../agent-tools/launch.ts";
 
 /** Keys that may wait to join one `pane.send_keys` while herdr answers the one before (a held arrow repeats ~30/s). */
 const MAX_WAITING_KEYS = 256;
@@ -35,6 +36,8 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, acp, 
   const lastTyped = new Map<string, number>();
   const typedInto = new Map<string, number>();
   const personTyped = (paneId: string): void => {
+    // every way a person's input reaches a pane comes here: a FAP terminal child there becomes theirs (G9)
+    personTypedInto(paneId);
     const count = (typedInto.get(paneId) ?? 0) + 1;
     typedInto.delete(paneId);
     typedInto.set(paneId, count);

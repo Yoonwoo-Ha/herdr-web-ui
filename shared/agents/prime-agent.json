@@ -1,0 +1,37 @@
+{
+  "id": "prime-agent",
+  "wires": [
+    {
+      "wire": "acp",
+      "command": {
+        "binary": "prime-agent",
+        "args": [
+          "--mode",
+          "acp"
+        ]
+      },
+      "env": {
+        "PRIME_AGENT_TELEMETRY": "0"
+      },
+      "modes": {
+        "none": true
+      },
+      "own_daemon": {
+        "socket_arg": "--daemon-socket",
+        "stop_args": [
+          "shutdown",
+          "--force"
+        ],
+        "socket_env": "PRIME_AGENT_DAEMON_SOCKET",
+        "folder_env": "PRIME_AGENT_CODING_AGENT_DIR"
+      },
+      "note": "Prime Agent 0.10 serves ACP over a background daemon that it starts detached and that outlives it, with its workers and Python kernels; the default daemon may be the person's own, which a child must not share. Its shutdown, scoped to the child's socket and folder, stops no daemon of the person's (measured on 0.10.5).",
+      "tested": {
+        "agent": {
+          "from": "0.10.5",
+          "below": "0.11.0"
+        }
+      }
+    }
+  ]
+}

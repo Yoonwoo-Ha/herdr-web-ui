@@ -1,0 +1,80 @@
+{
+  "id": "codex",
+  "wires": [
+    {
+      "wire": "acp",
+      "command": {
+        "binary": "codex-acp",
+        "args": [],
+        "adapter": {
+          "binary": "codex-acp",
+          "agent_path_env": "CODEX_PATH",
+          "installed_by": "user"
+        }
+      },
+      "modes": {
+        "full_access": [
+          "agent-full-access"
+        ]
+      },
+      "tested": {
+        "adapter": {
+          "from": "2.10.0",
+          "below": "2.12.0"
+        }
+      }
+    },
+    {
+      "wire": "terminal",
+      "launch": {
+        "binary": "codex",
+        "mode_args": [
+          "--sandbox",
+          "workspace-write",
+          "--ask-for-approval",
+          "on-request",
+          "-c",
+          "approvals_reviewer=\"user\""
+        ],
+        "via": "codex-server"
+      },
+      "mode": {
+        "pinned": "on-request"
+      },
+      "transcript": {
+        "reader": "codex-transcript"
+      },
+      "turn_end": [
+        "sdk",
+        "terminal"
+      ],
+      "sdk": "codex-server",
+      "approvals": {
+        "server": "codex"
+      },
+      "input": {
+        "refuse_prefixes": [
+          "/",
+          "!"
+        ],
+        "max_chars": 20000,
+        "box": "agent"
+      },
+      "interrupt": {
+        "only_when": "working"
+      },
+      "screen_end": null,
+      "note": "The TUI on Codex's own app server (server/approvals/codex.ts): a task goes as turn/start and its own turn/completed ends it. The flags outrank a saved never, danger-full-access and auto_review (fixtures/codex-0.171.0-approval-flags.json).",
+      "tested": {
+        "agent": {
+          "from": "0.171.0",
+          "below": "0.172.0"
+        },
+        "sdk": {
+          "from": "0.169.0",
+          "below": "0.172.0"
+        }
+      }
+    }
+  ]
+}

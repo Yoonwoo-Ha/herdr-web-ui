@@ -119,6 +119,17 @@ describe("the command a card shows", () => {
     expect(hub.shown("w1:p1", { command: "make check", kind: "command" })?.command).toBe("make check");
   });
 
+  it("moves a request held before its terminal's address was known to that terminal, where its answer still settles it", () => {
+    const hub = new ApprovalHub(join(root(), "h"), []);
+    cleanups.push(() => hub.stop());
+    const answers: (string | null)[] = [];
+    hub.hold("fap-1", { kind: "codex", decision: codexDecision }, codexCard(RECORDED.method, RECORDED.params)!, decision => answers.push(decision));
+    hub.rebind("fap-1", "t9");
+    expect([hub.held("fap-1").length, hub.held("t9").map(card => card.command)]).toEqual([0, ["ls -la"]]);
+    expect(hub.answer("t9", { command: "ls -la", kind: "command" }, hub.held("t9")[0]!.id, "deny")).toBeTrue();
+    expect([answers, hub.held("t9")]).toEqual([["deny"], []]);
+  });
+
   it("comes from the recorded request with its reason and where it runs", () => {
     expect(codexCard(RECORDED.method, RECORDED.params))
       .toEqual({ command: "ls -la", description: "Do you approve running ls -la in the workspace with escalated permissions?\nin /home/user/work", dialog: "command" });
