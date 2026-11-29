@@ -1588,15 +1588,21 @@ describe("herdr-core adapter, new and closed terminals", () => {
   });
 
   it("starts a new tab in the app's space, where that space's first pane works, and one in Other terminals on its own", async () => {
-    const { socket, runs } = await living([terminal("t1", { cwd: "/repo/api" })]);
+    const { socket, runs } = await living([terminal("t1", { cwd: tmpdir() })]);
     const tab = await tabCreate({ workspaceId: "s1", label: "logs" }, socket);
-    expect(runs[0]).toMatchObject({ keep: true, cwd: "/repo/api" });
+    expect(runs[0]).toMatchObject({ keep: true, cwd: tmpdir() });
     expect(runs[0]!["labels"]).toMatchObject({ "herdr.space": "s1", "ovis.tab": "logs" });
     expect(tab.tab).toMatchObject({ workspace_id: "s1", label: "logs" });
     expect(tab.root_pane.pane_id).toBe("t2");
     await tabCreate({ workspaceId: "hc-other" }, socket);
     expect(runs[1]!["labels"]).toEqual({ "herdr.seen": "0" });
     await expect(tabCreate({ workspaceId: "nope" }, socket)).rejects.toMatchObject({ code: "workspace_not_found" });
+  });
+
+  it("starts a new tab at this PC's home when the folder the space's first pane worked in is gone", async () => {
+    const { socket, runs } = await living([terminal("t1", { cwd: "/nonexistent/removed-worktree" })]);
+    await tabCreate({ workspaceId: "s1" }, socket);
+    expect(runs[0]!["cwd"]).toBe(homedir());
   });
 
   it("closes a pane, a tab or a workspace by ending each of its terminals and removing its record", async () => {
@@ -2159,6 +2165,31 @@ describe("herdr-core adapter, Ovis's layout document", () => {
 
   it("splits a pane on another machine in its folder, which this PC's disk does not hold", async () => {
     expect(await splitRun("/nonexistent/only-on-lab", "lab")).toMatchObject({ on: "lab-id", cwd: "/nonexistent/only-on-lab" });
+  });
+
+  const tabRun = async (folder: string, given: { cwd?: string } = {}, machine?: string): Promise<Record<string, unknown>> => {
+    const runs: Record<string, unknown>[] = [];
+    const prefix = machine ? `${machine}/` : "";
+    const terminals = [terminal(`${prefix}t1`, { cwd: folder, labels: { "herdr.space": "S", "herdr.tab": "T" } })];
+    const { socket } = await setup(terminals, {
+      ...documents().handlers,
+      "terminal.run": (params) => {
+        runs.push(params);
+        const record = terminal(`${prefix}t2`, { labels: params["labels"] as Record<string, string> });
+        terminals.push(record);
+        return record;
+      },
+    }, undefined, machine);
+    await herdrRpc("tab.create", { workspace_id: "S", ...given }, socket);
+    return runs[0]!;
+  };
+
+  it("starts a new tab in the folder its caller gives, also when the space's first pane's folder is gone", async () => {
+    expect((await tabRun("/nonexistent/removed-worktree", { cwd: "/nonexistent/given" }))["cwd"]).toBe("/nonexistent/given");
+  });
+
+  it("starts a new tab on another machine in its first pane's folder, which this PC's disk does not hold", async () => {
+    expect(await tabRun("/nonexistent/only-on-lab", {}, "lab")).toMatchObject({ on: "lab-id", cwd: "/nonexistent/only-on-lab" });
   });
 
   it("splits a pane that reports no folder into a shell given none", async () => {

@@ -303,7 +303,7 @@ export interface LayoutStoreOptions {
   terminal: (address: string) => Promise<HcTerminal>;
   /** what every shell the store starts runs in, over the core's own and under a call's `env`; unset, the core's own */
   terminalEnv?: () => Promise<Record<string, string>>;
-  /** where a split starts in place of the pane's own folder; unset, that folder */
+  /** where a split or a new tab starts in place of the folder it would use; unset, that folder */
   startFolder?: (folder: string | undefined) => string | undefined;
 }
 
@@ -414,14 +414,16 @@ export class LayoutStore {
   }
 
   /**
-   * A new tab of a workspace, starting where that workspace's first pane works, as herdr's does, unless
-   * `cwd` says. "Other terminals" is no space of the app's: a tab there is a terminal of its own.
+   * A new tab of a workspace, starting where that workspace's first pane works, as herdr's does, or
+   * at home once that folder is gone, unless `cwd` says. "Other terminals" is no space of the app's:
+   * a tab there is a terminal of its own.
    */
   async createTab(workspaceId: string, { name, cwd, env, labels }: NewShell & { name?: string }) {
     const { shown } = await this.options.snapshot();
     const workspace = shown.workspaces.find((candidate) => candidate.workspace_id === workspaceId);
     if (!workspace && workspaceId !== OTHER_WORKSPACE_ID) throw new AdapterError("workspace_not_found", `workspace ${workspaceId} not found`);
-    const folder = cwd ?? (shown.panes.find((pane) => pane.workspace_id === workspaceId)?.cwd || undefined);
+    const worked = shown.panes.find((pane) => pane.workspace_id === workspaceId)?.cwd || undefined;
+    const folder = cwd ?? (this.options.startFolder ? this.options.startFolder(worked) : worked);
     const place: ShellPlace = workspaceId === OTHER_WORKSPACE_ID
       ? { kind: "other", name }
       : { kind: "tab", space: workspaceId, tab: this.options.newId(), workspaceName: workspace!.label, worktree: await this.worktreeLabelOf(shown, workspaceId), name };
