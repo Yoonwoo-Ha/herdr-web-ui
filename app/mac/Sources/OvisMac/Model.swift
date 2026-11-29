@@ -159,6 +159,10 @@ final class Model: ObservableObject {
         reloads += 1
     }
 
+    func openSettings() {
+        page?.openSettings()
+    }
+
     /// The page as it is now (a pane's address), or the server's own address: only a web address, never
     /// another app's link, goes to the browser.
     func openInBrowser() {

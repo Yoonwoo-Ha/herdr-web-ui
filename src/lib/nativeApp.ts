@@ -30,6 +30,11 @@ export function inMacApp(): boolean {
   return typeof navigator !== "undefined" && /\bOvisMac\//.test(navigator.userAgent);
 }
 
+/** The desktop app (Electron, app/electron), whose user agent names Electron. */
+export function inDesktopApp(): boolean {
+  return typeof navigator !== "undefined" && /\bElectron\//.test(navigator.userAgent);
+}
+
 /** Whether this page runs inside the Android app, whose WebView draws no menu of its own for a long-pressed link. */
 export function inAndroidApp(): boolean {
   return inNativeApp() && bridge()?.getPlatform?.() === "android";

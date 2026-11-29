@@ -1,6 +1,6 @@
 import type { AlertPrefs } from "../../shared/notify-policy.ts";
 import { ApiError, fetchPushKey, registerPushSubscription, sendTestPush, unregisterPushSubscription } from "./api.ts";
-import { callNative, hasNativePlugin, PUSH_PLUGIN } from "./nativeApp.ts";
+import { callNative, hasNativePlugin, inDesktopApp, PUSH_PLUGIN } from "./nativeApp.ts";
 import { notificationState } from "./notifications.ts";
 import { recordConfirmation, recordTestFailure } from "./pushConfirm.ts";
 
@@ -30,10 +30,8 @@ async function appSubscription(): Promise<AppSubscription | null> {
  * The desktop app (Electron, app/electron) offers a PushManager with no push service behind it: its
  * subscribe always fails.
  */
-const desktopApp = (): boolean => typeof navigator !== "undefined" && /\bElectron\//.test(navigator.userAgent);
-
 export function pushSupported(): boolean {
-  return appPush() || (typeof navigator !== "undefined" && "serviceWorker" in navigator && typeof globalThis.PushManager !== "undefined" && !desktopApp());
+  return appPush() || (typeof navigator !== "undefined" && "serviceWorker" in navigator && typeof globalThis.PushManager !== "undefined" && !inDesktopApp());
 }
 
 export async function testDevicePush(tested?: (endpoint: string) => void): Promise<"sent" | "unsupported" | "permission" | "missing"> {

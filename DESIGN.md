@@ -6514,6 +6514,10 @@ until then the card's hairline is its edge in light.
   uses, saves only after Save anyway.
   Reservations vary by browser and installed-app mode; a warning is not a guarantee of delivery.
   Bindings belong to this browser, not the remote PC or pane. Hold-to-dictate remains fixed.
+  Settings also opens with macOS's own settings chord, ⌘, (no Shift), in the Mac and desktop apps, whose
+  page gets it: a browser tab (an installed web app's window too) keeps ⌘, for the browser's settings,
+  and a ⌘ chord never reaches a shell. A key recorded on Settings' row, or Off, replaces both keys as it
+  replaces any default; Ovis for Mac's Ovis → Settings… item opens Settings whatever key it has.
   Previous/Next tab and Previous/Next workspace follow Zed's and Warp's previous/next tab actions,
   with no default key (their ⌘⇧[ and ⌘⇧] are the browser's own tab switch): a step goes through the
   selected pane's tabs in the strip's order, or this PC's workspace rows as the sidebar draws them

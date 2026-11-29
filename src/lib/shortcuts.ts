@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useSettings } from "./settings.ts";
 import { bindingChord, FIXED_SHORTCUT_IDS, formatExactChord, isMacPlatform, parseExactChord, type ExactChord, type ShortcutOverrides } from "./shortcutBindings.ts";
 import { physicalKey } from "./keys.ts";
+import { inDesktopApp, inMacApp } from "./nativeApp.ts";
 
 import type { AppActions } from "./actions.ts";
 import type { TelemetryAction } from "../../shared/telemetry.ts";
@@ -71,10 +72,19 @@ const KEY_TO_ID: Readonly<Record<string, ShortcutId>> = {
   ",": "settings",
 };
 
-export function shortcutKeys(id: ShortcutId, overrides: ShortcutOverrides): string[] {
+/**
+ * ⌘, is every Mac app's Settings key. Only the Mac and desktop apps' page gets it: Chrome hands it to a
+ * tab's page first, and a browser tab keeps it for the browser's own settings.
+ */
+export function settingsCommaHere(platformIsMac = isMacPlatform()): boolean {
+  return platformIsMac && (inMacApp() || inDesktopApp());
+}
+
+export function shortcutKeys(id: ShortcutId, overrides: ShortcutOverrides, settingsComma = settingsCommaHere()): string[] {
   if (fixedShortcut(id)) return [];
   if (Object.hasOwn(overrides, id)) return overrides[id] ? [overrides[id]!] : [];
-  return Object.entries(KEY_TO_ID).filter(([, action]) => action === id).map(([key]) => key);
+  const keys = Object.entries(KEY_TO_ID).filter(([, action]) => action === id).map(([key]) => key);
+  return id === "settings" && settingsComma ? [...keys, "meta+,"] : keys;
 }
 
 export function shortcutDisplayKeys(id: ShortcutId, overrides: ShortcutOverrides): string[] {
@@ -98,7 +108,7 @@ export function bindingDisplayKeys(value: string): string[] {
 
 export function shortcutConflict(id: ShortcutId, keys: string[], overrides: ShortcutOverrides, platformIsMac = isMacPlatform()): boolean {
   const wanted = new Set(keys.map((key) => formatExactChord(bindingChord(key, platformIsMac))));
-  return SHORTCUTS.some((other) => other.id !== id && shortcutKeys(other.id, overrides).some((key) => wanted.has(formatExactChord(bindingChord(key, platformIsMac)))));
+  return SHORTCUTS.some((other) => other.id !== id && shortcutKeys(other.id, overrides, settingsCommaHere(platformIsMac)).some((key) => wanted.has(formatExactChord(bindingChord(key, platformIsMac)))));
 }
 
 export function shortcutEventKey(event: ShortcutEventLike): string {
@@ -142,7 +152,7 @@ export function exactChordFromEvent(event: ShortcutEventLike): ExactChord {
   return { ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey, key };
 }
 
-export function matchShortcut(event: ShortcutEventLike, platformIsMac: boolean, overrides: ShortcutOverrides = {}): ShortcutId | null {
+export function matchShortcut(event: ShortcutEventLike, platformIsMac: boolean, overrides: ShortcutOverrides = {}, settingsComma = settingsCommaHere(platformIsMac)): ShortcutId | null {
   if (event.isComposing || event.keyCode === 229) return null;
   if (event.ctrlKey || event.altKey || event.metaKey) {
     const pressed = formatExactChord(exactChordFromEvent(event));
@@ -154,6 +164,7 @@ export function matchShortcut(event: ShortcutEventLike, platformIsMac: boolean, 
     }
   }
   const hasMod = platformIsMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  if (settingsComma && hasMod && !event.shiftKey && !event.altKey && shortcutEventKey(event) === "," && !Object.hasOwn(overrides, "settings")) return "settings";
   if (!hasMod || !event.shiftKey || event.altKey) return null;
   const key = shortcutEventKey(event);
   for (const shortcut of SHORTCUTS) {
@@ -263,6 +274,8 @@ const SHORTCUT_ACTIONS: Partial<Record<ShortcutId, TelemetryAction>> = {
   "toggle-sidebar": "sidebar", "new-session": "new_workspace", "new-tab": "new_tab", "split-right": "split", "split-down": "split", "close-pane": "close_pane", settings: "settings",
 };
 
+const SETTINGS_MENU_EVENT = "ovis:open-settings";
+
 export function useShortcuts(actions: AppActions, enabled: boolean): void {
   const { settings } = useSettings();
   useEffect(() => {
@@ -350,7 +363,17 @@ export function useShortcuts(actions: AppActions, enabled: boolean): void {
           break;
       }
     };
+    // Ovis for Mac's Settings… menu item (app/mac WebPage.swift): Settings opens whatever key it has, or none
+    const onSettingsMenu = (event: Event): void => {
+      event.preventDefault();
+      tally(() => actions.counted?.("settings", "menu"));
+      actions.openSettings();
+    };
     window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    window.addEventListener(SETTINGS_MENU_EVENT, onSettingsMenu);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener(SETTINGS_MENU_EVENT, onSettingsMenu);
+    };
   }, [actions, enabled, settings.shortcutOverrides]);
 }

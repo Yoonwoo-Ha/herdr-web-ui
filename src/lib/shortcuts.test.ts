@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { SHORTCUTS, bindingDisplayKeys, closePaneKeyStep, isAppShortcut, shortcutEventKey, isMacPlatform, matchShortcut, type ShortcutEventLike, keepsArrowsForText, keepsKeyForText, shortcutConflict, shortcutDisplayKeys, shortcutKeys } from "./shortcuts.ts";
+import { SHORTCUTS, bindingDisplayKeys, closePaneKeyStep, isAppShortcut, shortcutEventKey, isMacPlatform, matchShortcut, type ShortcutEventLike, keepsArrowsForText, keepsKeyForText, settingsCommaHere, shortcutConflict, shortcutDisplayKeys, shortcutKeys } from "./shortcuts.ts";
 import { isReservedShortcutKey, sanitizeShortcutOverrides } from "./shortcutBindings.ts";
 import { sanitizeSettings } from "./settings.ts";
 
@@ -113,6 +113,60 @@ describe("keepsArrowsForText", () => {
     expect(shortcut).toBe("palette");
     expect(keepsKeyForText(event, shortcut!)).toBe(true);
     expect(keepsKeyForText(event, "previous-pane")).toBe(false);
+  });
+});
+
+describe("settings on a Mac", () => {
+  const comma = (patch: Partial<ShortcutEventLike> = {}) => keyEvent(",", { code: "Comma", metaKey: true, shiftKey: false, ...patch });
+
+  it("opens with ⌘, in the Mac and desktop apps, as every Mac app's does, and still with ⌘⇧,", () => {
+    expect(matchShortcut(comma(), true, {}, true)).toBe("settings");
+    expect(matchShortcut(keyEvent(",", { metaKey: true }), true, {}, true)).toBe("settings");
+    expect(matchShortcut(comma({ key: "<" }), true, {}, true)).toBe("settings");
+  });
+
+  it("leaves ⌘, to a browser tab's own settings, where ⌘⇧, still opens Settings", () => {
+    expect(matchShortcut(comma(), true, {}, false)).toBeNull();
+    expect(matchShortcut(keyEvent(",", { metaKey: true }), true, {}, false)).toBe("settings");
+  });
+
+  it("is the Mac and desktop apps' page alone, on a Mac", () => {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    const as = (userAgent: string) => Object.defineProperty(globalThis, "navigator", { value: { userAgent, platform: "MacIntel" }, configurable: true });
+    try {
+      as("Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15 OvisMac/1.0.0");
+      expect([settingsCommaHere(true), settingsCommaHere(false)]).toEqual([true, false]);
+      expect(shortcutConflict("palette", ["meta+,"], {}, true)).toBe(true);
+      expect(shortcutConflict("palette", ["meta+,"], { settings: null }, true)).toBe(false);
+      as("Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/140.0.0.0 Electron/38.0.0 Safari/537.36");
+      expect(settingsCommaHere(true)).toBe(true);
+      as("Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36");
+      expect(settingsCommaHere(true)).toBe(false);
+      expect(shortcutConflict("palette", ["meta+,"], {}, true)).toBe(false);
+    } finally {
+      if (saved) Object.defineProperty(globalThis, "navigator", saved);
+    }
+  });
+
+  it("is macOS alone: Ctrl+, stays the terminal's, and other modifiers are no binding", () => {
+    expect(matchShortcut(comma({ metaKey: false, ctrlKey: true }), false)).toBeNull();
+    expect(matchShortcut(comma({ metaKey: false, ctrlKey: true }), true, {}, true)).toBeNull();
+    expect(matchShortcut(comma({ altKey: true }), true, {}, true)).toBeNull();
+    expect(matchShortcut(comma({ shiftKey: true }), true, {}, true)).toBe("settings");
+    expect(matchShortcut(comma({ key: ".", code: "Period" }), true, {}, true)).toBeNull();
+  });
+
+  it("gives the key up when Settings is rebound or turned off, as another default does", () => {
+    expect(matchShortcut(comma(), true, { settings: null }, true)).toBeNull();
+    expect(matchShortcut(comma(), true, { settings: "p" }, true)).toBeNull();
+    expect(matchShortcut(keyEvent("p", { metaKey: true }), true, { settings: "p" }, true)).toBe("settings");
+    expect(matchShortcut(keyEvent(",", { metaKey: true }), true, { settings: "ctrl+k" }, true)).toBeNull();
+  });
+
+  it("counts ⌘, as Settings' key when another binding records it, where the page gets it", () => {
+    expect(shortcutKeys("settings", {}, true)).toEqual([",", "meta+,"]);
+    expect(shortcutKeys("settings", {}, false)).toEqual([","]);
+    expect(shortcutKeys("settings", { settings: "p" }, true)).toEqual(["p"]);
   });
 });
 

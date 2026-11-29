@@ -258,6 +258,15 @@ final class WebPageController: NSObject, ObservableObject {
         }
     }
 
+    /// Asks the page for its Settings (src/lib/shortcuts.ts), whatever key Settings has there, or none. A page
+    /// from a server too old to answer gets Settings' long-standing key, ⌘⇧, instead.
+    func openSettings() {
+        webView.evaluateJavaScript("""
+        if (window.dispatchEvent(new Event('ovis:open-settings', { cancelable: true })))
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, shiftKey: true }))
+        """)
+    }
+
     /// The page's unsent drafts, read before it goes for a page at another address (another port is
     /// another origin, whose storage holds none of them).
     func unsentDrafts() async -> [String: String] {
