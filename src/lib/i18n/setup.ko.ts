@@ -77,4 +77,5 @@ export const SETUP_KO: Record<string, string> = {
   "{agents} runs code and commands without asking.": "{agents}은(는) 묻지 않고 코드와 명령을 실행해요.",
   "Not saved: this PC did not answer. Try again.": "저장하지 못했습니다: 이 PC가 답하지 않았습니다. 다시 시도하세요.",
   "Expired": "만료됨",
+  "pi asks before each command it runs, here and in its terminal. Off: pi runs them without asking. Applies from the next start.": "pi가 명령을 실행하기 전에 여기와 터미널에서 묻습니다. 끄면 묻지 않고 실행합니다. 다음 실행부터 적용됩니다.",
 };

@@ -109,6 +109,20 @@ function BrowserToolRow({ agent }: { agent: BrowserToolAgent }) {
   );
 }
 
+/** Whether a pi this PC's server starts asks before each shell command (server/approvals/pi.ts). Kept on this PC, as the browser tool is. */
+function PiApprovalsRow() {
+  const { settings, update } = useSettings();
+  const t = useT();
+  if (useMachineId() !== "local") return null;
+  const label = t("Ask before shell commands");
+  return (
+    <SettingsRow icon={ShieldCheck} label={label} reset={["piApprovals"]}
+      description={t("pi asks before each command it runs, here and in its terminal. Off: pi runs them without asking. Applies from the next start.")}>
+      <Toggle label={label} checked={settings.piApprovals} onChange={(piApprovals) => update({ piApprovals })} />
+    </SettingsRow>
+  );
+}
+
 function AgentOwnRows({ agentId }: { agentId: string }) {
   const { settings, update } = useSettings();
   const t = useT();
@@ -134,6 +148,7 @@ function AgentOwnRows({ agentId }: { agentId: string }) {
       <BrowserToolRow agent="codex" />
     </>;
     case "copilot": return <BrowserToolRow agent="copilot" />;
+    case "pi": return <PiApprovalsRow />;
     default: return null;
   }
 }
@@ -305,7 +320,7 @@ function AgentItem({ entry, open, onToggle, allProviders, removed, read, limitsO
         {!usesGeminiApiKey && provider === null && signIn !== null && (local && signIn.provider === null
           ? <p className="agents-detail-note">{signIn.in_agent !== null ? t("{agent} signs in inside the agent ({how}). Ovis cannot read that sign-in, so it shows none here.", { agent: agent.name, how: signIn.in_agent }) : t("Ovis cannot read {agent}'s sign-in, so it shows none here.", { agent: agent.name })}</p>
           : !local && signIn.provider !== null ? <p className="agents-detail-note">{t("Accounts are read on the PC Ovis runs on: they are under Other accounts.")}</p> : null)}
-        {(OWN_ROWS.has(agent.id) || (isBrowserToolAgent(agent.id) && local)) && <div className="settings-card agents-detail-card"><AgentOwnRows agentId={agent.id} /></div>}
+        {(OWN_ROWS.has(agent.id) || ((isBrowserToolAgent(agent.id) || agent.id === "pi") && local)) && <div className="settings-card agents-detail-card"><AgentOwnRows agentId={agent.id} /></div>}
         {entry.integration !== null
           ? <div className="settings-card agents-detail-card"><IntegrationRow integration={entry.integration} label={t("Session resume")} /></div>
           : integrationsRead && <p className="agents-detail-note">{t("herdr has no session resume for {agent}.", { agent: agent.name })}</p>}

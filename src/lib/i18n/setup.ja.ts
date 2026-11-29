@@ -77,4 +77,5 @@ export const SETUP_JA: Record<string, string> = {
   "{agents} runs code and commands without asking.": "{agents} は確認せずにコードとコマンドを実行します。",
   "Not saved: this PC did not answer. Try again.": "保存できませんでした: この PC が応答しませんでした。もう一度お試しください。",
   "Expired": "期限切れ",
+  "pi asks before each command it runs, here and in its terminal. Off: pi runs them without asking. Applies from the next start.": "pi はコマンドを実行する前に、ここと端末で確認します。オフにすると確認せずに実行します。次回の起動から適用されます。",
 };

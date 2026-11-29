@@ -8,7 +8,7 @@ import { parsedByPublicPrompt } from "../dialogs/shared.ts";
 import { parseInteractivePrompt } from "../prompt.ts";
 import { permissionDecision } from "./extension.ts";
 import { ApprovalHub } from "./hub.ts";
-import { piApprovals } from "./pi.ts";
+import { ALLOW_SESSION_LABEL, piApprovals } from "./pi.ts";
 
 const posix = process.platform !== "win32";
 const roots: string[] = [];
@@ -108,7 +108,7 @@ describe.skipIf(!posix)("pi's approval hook", () => {
       await holding;
       const dialog = pi.dialogs.at(-1)!;
       expect(dialog.title).toBe("Permission required: bash\n\nCommand: $ touch a b");
-      expect(dialog.options).toEqual(["Allow once", "Deny"]);
+      expect(dialog.options).toEqual(["Allow once", ALLOW_SESSION_LABEL, "Deny"]);
       const [request] = hub.held("p1");
       expect(request).toMatchObject({ kind: "pi", command: "touch a b", description: null });
       expect(hub.settle("p1", request!.id, decision)).toBe(true);
@@ -131,6 +131,54 @@ describe.skipIf(!posix)("pi's approval hook", () => {
       await releasing;
       expect(hub.held("p1")).toEqual([]);
     }
+  });
+
+  it("lets every later command of that pi process run once allowed for this session, in that pane only", async () => {
+    const { hub, held, settled } = hubIn();
+    const args = hub.launchArgs("pi", "p1", undefined, "1.4.0")!;
+    const pi = await loaded(args);
+    const holding = held();
+    const asked = pi.call({ command: "npm test" });
+    await holding;
+    const releasing = settled();
+    pi.dialogs.at(-1)!.choose(ALLOW_SESSION_LABEL);
+    expect(await asked).toBeUndefined();
+    await releasing;
+    // asked nothing more: no dialog, no card
+    expect(await pi.call({ command: "rm -rf build" })).toBeUndefined();
+    expect(await pi.call({ command: "git push" })).toBeUndefined();
+    expect(pi.dialogs).toHaveLength(1);
+    expect(hub.held("p1")).toEqual([]);
+
+    // a pi in another pane asks as before
+    const other = await loaded(hub.launchArgs("pi", "p2", undefined, "1.4.0")!);
+    const otherHolding = held();
+    const otherAsked = other.call({ command: "ls" });
+    await otherHolding;
+    expect(other.dialogs).toHaveLength(1);
+    other.dialogs.at(-1)!.choose("Allow once");
+    expect(await otherAsked).toBeUndefined();
+
+    // pi started again loads the extension again (pi calls its factory once per process): it asks again
+    const again = await loaded(args);
+    const againHolding = held();
+    const againAsked = again.call({ command: "rm -rf build" });
+    await againHolding;
+    again.dialogs.at(-1)!.choose("Deny");
+    expect(await againAsked).toMatchObject({ block: true });
+  });
+
+  it("adds no extension while pi approvals are turned off", () => {
+    let on = false;
+    const hub = new ApprovalHub(join(tempRoot(), "h"), [piApprovals], { wanted: () => on });
+    started.push(hub);
+    expect(hub.launchArgs("pi", "p1", ["--x"], "1.4.0")).toEqual(["--x"]);
+    expect(hub.launchArgs("pi", "p1", undefined, "1.4.0")).toBeUndefined();
+    // nor does Ovis tell another agent a pi it starts answers approvals through a hook
+    expect(hub.answers("pi")).toBe(false);
+    on = true;
+    expect(hub.launchArgs("pi", "p1", ["--x"], "1.4.0")![0]).toBe("-e");
+    expect(hub.answers("pi")).toBe(true);
   });
 
   it("leaves the dialog alone to answer once the hub gives no decision", async () => {
@@ -206,6 +254,12 @@ if (runs > 2) process.stdout.write(process.argv[2]!);
     const own = parseInteractivePrompt("pi", readFileSync(new URL("../fixtures/pi-permission-1.4.0.txt", import.meta.url), "utf8")
       .replace("Command: $ touch qa-allow-1.flag", `Command: $ ${quoted}`))!;
     expect(parsedByPublicPrompt.get(own)?.approvalCommand).toBe(quoted);
+    // the dialog the extension draws now: Allow all for this session is an option of the card, picked on the dialog by
+    // its keys, as it is no decision the hub can give
+    const withSession = parseInteractivePrompt("pi", readFileSync(new URL("../fixtures/pi-permission-1.4.0.txt", import.meta.url), "utf8")
+      .replace(" → Allow once\n", ` → Allow once\n   ${ALLOW_SESSION_LABEL}\n`))!;
+    expect(withSession).toMatchObject({ question: "Permission required: bash", body: "touch qa-allow-1.flag", options: [{ label: "Allow once" }, { label: ALLOW_SESSION_LABEL }, { label: "Deny" }] });
+    expect(permissionDecision(ALLOW_SESSION_LABEL)).toBeNull();
     expect(permissionDecision("Allow once")).toBe("allow");
     expect(permissionDecision("Deny")).toBe("deny");
     expect(permissionDecision("Allow always")).toBeNull();

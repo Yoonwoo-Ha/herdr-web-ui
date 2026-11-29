@@ -77,4 +77,5 @@ export const SETUP_ZH: Record<string, string> = {
   "{agents} runs code and commands without asking.": "{agents} 会不经询问直接运行代码和命令。",
   "Not saved: this PC did not answer. Try again.": "未保存：此 PC 没有响应。请重试。",
   "Expired": "已过期",
+  "pi asks before each command it runs, here and in its terminal. Off: pi runs them without asking. Applies from the next start.": "pi 在运行每条命令前会在这里和终端中询问。关闭后将直接运行，不再询问。下次启动时生效。",
 };

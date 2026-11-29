@@ -459,6 +459,8 @@ export function createServer(
     onTurn: (paneId, kind, turn) => core.hookTurn(paneId, kind, turn),
     onCommand: (paneId, kind, command) => noteHookCommand(paneId, kind, command),
     onContext: (paneId, context) => core.hookContextChanged(paneId, context),
+    // pi's approvals stay on until a browser turns the shared setting off
+    wanted: (kind) => kind !== "pi" || preferences.get().settings.piApprovals !== false,
   });
   const codexServers = new CodexServers(approvals);
   // the agents this server drives over ACP run under keepers in this PC's own herdr-core; the ones an earlier run

@@ -1584,6 +1584,12 @@ it("keeps a known browser tool only for an agent that takes one, none by default
   expect(sanitizeSettings({ agentBrowserTools: "playwright" }).agentBrowserTools).toEqual({});
 });
 
+it("keeps pi's approvals on unless turned off", () => {
+  expect(DEFAULT_SETTINGS.piApprovals).toBe(true);
+  expect(sanitizeSettings({ piApprovals: false }).piApprovals).toBe(false);
+  for (const bad of ["off", 0, null]) expect(sanitizeSettings({ piApprovals: bad }).piApprovals).toBe(true);
+});
+
 describe("shared settings", () => {
   it("shares exactly the settings SETTING_SCOPE marks shared", () => {
     const shared = Object.entries(SETTING_SCOPE).filter(([, scope]) => scope === "shared").map(([key]) => key).sort();

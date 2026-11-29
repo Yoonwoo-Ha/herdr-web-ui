@@ -554,6 +554,7 @@ const BASE: Record<string, string> = {
   "One model name, without spaces.": "空白を含まないモデル名を一つ指定してください。",
   "Effort": "推論レベル",
   "Browser tool": "ブラウザツール",
+  "Ask before shell commands": "シェルコマンドの前に確認",
   "Sandbox and approvals": "サンドボックスと承認",
   "Add this PC to my account": "このPCをアカウントに追加",
   "Signed in. Adding this PC to your account…": "サインインしました。このPCをアカウントに追加しています…",
