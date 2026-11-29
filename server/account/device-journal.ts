@@ -4,7 +4,8 @@
  * its row is (G14); each row is told what it has not seen at its next connect, before anything else on its stream
  * (T57). An acknowledgement only moves that row's `seen`. An `admit` nobody decided stays in `open`, which is never
  * trimmed, until "It's me", "Not me", PC-local or a marker decides it; at OPEN_NOTICES_MAX the list admits nobody
- * new (G15). Read only while OVIS_ACCOUNT_OPENS_ALL is on.
+ * new (G15). An admission with no account (a pairing code on a PC with no account) is told, never opened: nobody may
+ * answer it (DeviceStore.mayAnswerNotice). Read only while OVIS_ACCOUNT_OPENS_ALL is on.
  */
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -200,6 +201,13 @@ export class DeviceJournal {
     if (open.length !== this.doc.open.length || entries.length !== this.doc.entries.length) this.write({ ...this.doc, open, entries });
   }
 
+  /** Journals written before admissions with no account were told only kept them open, where no answer could close them. */
+  closeUnanswerable(): void {
+    if (this.problem !== null) return;
+    const open = this.doc.open.filter(notice => notice.account !== null);
+    if (open.length !== this.doc.open.length) this.write({ ...this.doc, open });
+  }
+
   /** Whether the list may admit anybody new: fewer than OPEN_NOTICES_MAX join notices wait for an answer (G15). */
   admitsFromList(): boolean { return this.problem === null && this.doc.open.length < OPEN_NOTICES_MAX; }
 
@@ -275,7 +283,7 @@ export class DeviceJournal {
       if (entry.kind === "remove" && entry.how === "recover") return false;
       return !drop || notice.row !== drop.row || notice.no !== drop.admit_no || notice.account !== entry.account;
     });
-    const open = entry.kind === "admit" && !entry.awaitingListCheck ? [...remaining, entry] : remaining;
+    const open = entry.kind === "admit" && !entry.awaitingListCheck && entry.account !== null ? [...remaining, entry] : remaining;
     if (!this.exists) this.companions();
     this.write({ ...this.doc, ...restamp, next_seq: entry.seq + 1, entries: [...this.doc.entries, entry], open,
       ...(drop && { last_row_drop: { ...drop, journalled: entry.seq } }),

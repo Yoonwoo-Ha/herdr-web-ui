@@ -86,7 +86,7 @@ describe("the device journal (P10, P15)", () => {
     expect(replay.notices).toMatchObject([{ kind: "admit", row: paired.device.id, method: null, two_step: null }]);
   });
 
-  test("T57: reconnect replays unseen notices before other events and ack never decides a notice", async () => {
+  test("T57, #5035: reconnect replays unseen notices before other events, and a code pairing with no account is told once", async () => {
     const f = relayFixture(false, { accountOpensAll: true, token: "a-token-long-enough-to-be-a-real-one" });
     fixtures.push(f);
     const devices = f.app.context.services.devices;
@@ -100,11 +100,12 @@ describe("the device journal (P10, P15)", () => {
     expect(first.list.map((frame) => frame.type)).toEqual(["features", "device-notice-replay"]);
     const replay = first.list[1]!["replay"] as NoticeReplay;
     const notice = replay.notices.find((n) => n.row === newer.device.id && n.kind === "admit") as DeviceNotice;
-    expect(notice).toMatchObject({ open: true, label: "Phone" });
+    // nobody may answer an admission with no account, so it never waits for an answer
+    expect(notice).toMatchObject({ open: false, label: "Phone" });
     // the newer row is not told of the older one's admission
     expect(replay.notices.some((n) => n.row === older.device.id)).toBe(false);
 
-    // an acknowledgement marks it seen for this row and decides nothing; the pong behind it says it was handled
+    // an acknowledgement marks it seen for this row; the pong behind it says it was handled
     const pong = new Promise<void>((resolve) => {
       first.socket.onmessage = (event) => { if ((JSON.parse(String(event.data)) as { type: string }).type === "pong") resolve(); };
     });
@@ -112,13 +113,32 @@ describe("the device journal (P10, P15)", () => {
     first.socket.send(JSON.stringify({ type: "ping", id: 1 }));
     await pong;
     first.socket.close();
-    expect(devices.openNotices().map((n) => n.id)).toContain(notice.id);
+    expect(devices.openNotices()).toEqual([]);
     const again = await frames(f.app.port, cookie, 2);
-    const replayed = (again.list[1]!["replay"] as NoticeReplay).notices;
-    // still offered while undecided, and no longer unseen
-    expect(replayed.filter((n) => n.id === notice.id)).toEqual([expect.objectContaining({ open: true })]);
-    expect(replayed.filter((n) => n.seq > notice.seq || n.id !== notice.id)).toEqual([]);
+    expect((again.list[1]!["replay"] as NoticeReplay).notices).toEqual([]);
     again.socket.close();
+  });
+
+  test("#5035: a journal that kept an admission with no account open closes it once, and a row that saw it is told", () => {
+    const dir = stateDir();
+    const journal = DeviceJournal.open(dir);
+    const listed = admit(journal, "aaaaaaaaaaaaaaaa", 5);
+    const coded = journal.append({ kind: "admit", how: "code", key: null, no: 6, row: "bbbbbbbbbbbbbbbb", label: "iPhone", by: null, account: null });
+    // what a build before #5035 wrote: the code pairing waits in `open` for an answer nobody may give
+    const file = join(dir, JOURNAL_FILE);
+    const old = JSON.parse(readFileSync(file, "utf8")) as { open: unknown[] };
+    writeFileSync(file, JSON.stringify({ ...old, open: [...old.open, coded] }));
+    const observer = "cccccccccccccccc";
+    const stuck = DeviceJournal.open(dir);
+    stuck.ack(observer, coded.seq);
+
+    stuck.closeUnanswerable();
+    const reopened = DeviceJournal.open(dir);
+    expect(reopened.openNotices().map((entry) => entry.id)).toEqual([listed.id]);
+    const replayed = reopened.replay(observer, () => true).notices.filter((n) => n.id === coded.id);
+    expect(replayed).toEqual([expect.objectContaining({ open: false })]);
+    reopened.ack(observer, replayed[0]!.seq);
+    expect(reopened.replay(observer, () => true).notices.filter((n) => n.id === coded.id)).toEqual([]);
   });
 
   test("T57: a departed row's undecided admission survives trimming and stays actionable", () => {

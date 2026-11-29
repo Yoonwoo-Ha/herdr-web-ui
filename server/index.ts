@@ -446,6 +446,9 @@ export function createServer(
   // Device migration creates the journal's companions. Recover interrupted notices before their whole records fold.
   if (devices.error === null && devices.accountError === null && safetyLog && journal) {
     journal.recordSnapshotLifts(safetyLog);
+    try { journal.closeUnanswerable(); } catch (error) {
+      console.warn(`[devices] notices nobody can answer stay open this run: ${error instanceof Error ? error.message : String(error)}`);
+    }
     try { safetyLog.fold(); } catch (error) { console.error(`[account] the safety log could not be folded: ${error instanceof Error ? error.message : String(error)}`); }
   }
   for (const strict of [safetyLog?.strict, pcAccount?.strict, removals?.strict, journal?.strict]) if (strict) console.error(strict);

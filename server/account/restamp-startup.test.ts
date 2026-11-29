@@ -209,7 +209,12 @@ posix("restamp leaves the approved journal alone when the bindings conflict on r
   for (const [dir, account, hex] of [[active, "first", "a"], [sibling, "second", "b"]] as const) {
     put(dir, "account-pc.json", { v: 1, next_admit: 1, binding: { account, bind_id: hex.repeat(32) }, clears: [], first: null, others_ever: true, gen: 0 });
   }
-  const journal = join(active, "device-journal.json"), before = readFileSync(journal);
+  const journal = join(active, "device-journal.json");
+  // a code pairing an earlier build left open, which a start that may write closes (#5035)
+  const doc = JSON.parse(readFileSync(journal, "utf8")) as { next_seq: number; entries: unknown[]; open: unknown[] };
+  const stuck = { seq: doc.next_seq, id: "c".repeat(32), at: new Date(past).toISOString(), kind: "admit", how: "code", key: null, no: null, row: "d".repeat(16), label: "Phone", by: null, account: null };
+  writeFileSync(journal, JSON.stringify({ ...doc, next_seq: doc.next_seq + 1, entries: [...doc.entries, stuck], open: [...doc.open, stuck] }));
+  const before = readFileSync(journal);
   expect(start(active, sibling).devices.accountError).toContain("two accounts");
   expect(readFileSync(journal).equals(before)).toBe(true);
 });
