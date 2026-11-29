@@ -8,6 +8,7 @@ import type { RelaySocket } from "../../shared/relay-channel.ts";
 import type { AgentStatus, HerdrPane, PaneContext, PlanSummary, ServerMessage, SessionSnapshot } from "../../shared/protocol.ts";
 import { alertStatus, paneAlertsMuted, pushPaneTitle } from "../../shared/notify-policy.ts";
 import { AgentTaskStatus, isTaskAgent } from "../agent-tasks.ts";
+import { resolvePiRuns } from "../pi-subagents.ts";
 import { resolveAgyStore } from "../agy-store.ts";
 import { BackgroundWait } from "../background-wait.ts";
 import { CardWaits, changedHands, type Roster } from "../card-waits.ts";
@@ -371,6 +372,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   });
   const taskAgents = new AgentTaskStatus({
     resolve: async (pane) => {
+      if (pane.agent === "pi") return resolvePiRuns(pane);
       if (pane.agent === "grok") {
         // no owner: a Grok restarted on the same session keeps the pane's turn, and its start drops what the old one ran
         const session = await resolveGrokSession(pane);

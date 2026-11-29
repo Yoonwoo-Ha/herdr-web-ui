@@ -55,7 +55,7 @@ export function isPiProcess(argv: readonly string[]): boolean {
 }
 
 /** Linux Herdr versions can omit argv; recover it from this foreground PID, never its name. */
-function processArgv(pid: number): readonly string[] | null {
+export function processArgv(pid: number): readonly string[] | null {
   if (process.platform !== "linux") return null;
   try { return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean); }
   catch { return null; }

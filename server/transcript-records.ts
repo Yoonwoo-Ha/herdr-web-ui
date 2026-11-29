@@ -311,6 +311,56 @@ export function omoTaskResults(value: unknown, titles: ReadonlyMap<string, strin
 }
 
 /**
+ * pi's `pi-subagents` extension (seen on 0.90.0) wakes its parent when background runs end with a
+ * `custom_message` (`subagent-notify`, `display: false`) whose `details.runs` has one entry per run
+ * that ended, in the order of its text: the record its docs name for rebuilding what ran. Its text
+ * is what the parent reads, the runs' output included; the paragraph telling the parent what to do
+ * next is the extension's, not the run's. A notice for several runs gives each its own block, which
+ * starts `<n>. <agent>` in the order of `details.runs`; where one cannot be found, no run is given text.
+ */
+export function piSubagentResults(value: unknown, titles: ReadonlyMap<string, string>): OmoTaskResult[] | null {
+  const entry = record(value);
+  const details = record(entry.details);
+  if (entry.type !== "custom_message" || entry.customType !== "subagent-notify" || !Array.isArray(details.runs)) return null;
+  const said = typeof entry.content === "string" ? entry.content.split(/\n\nParent action:/)[0]!.trim() : "";
+  const texts = details.runs.length === 1 ? [said] : groupedTexts(said, details.runs.map((run) => label(record(run).agent) ?? ""));
+  const tasks = details.runs.flatMap((value, index): OmoTaskResult[] => {
+    const run = record(value);
+    const agent = label(run.agent);
+    const raw = label(run.status);
+    const id = label(run.runId) ?? `${index}`;
+    if (raw === null) return [];
+    const result = texts[index] ?? "";
+    return [{
+      id,
+      title: titles.get(id) ?? agent ?? id,
+      agent,
+      model: null,
+      status: raw === "completed" ? "completed" : raw === "paused" || raw === "stopped" ? "cancelled" : "failed",
+      duration_ms: amount(run.durationMs),
+      turns: null,
+      tool_calls: null,
+      tokens: null,
+      result: result.slice(0, OMO_TASK_RESULT_MAX),
+      ...(result.length > OMO_TASK_RESULT_MAX ? { result_cut: true } : {}),
+    }];
+  });
+  return tasks.length > 0 ? tasks : null;
+}
+
+function groupedTexts(text: string, agents: string[]): string[] {
+  const lines = text.split("\n");
+  const starts: number[] = [];
+  for (const [index, agent] of agents.entries()) {
+    const from = (starts.at(-1) ?? -1) + 1;
+    const at = lines.findIndex((line, n) => n >= from && line.startsWith(`${index + 1}. ${agent}`));
+    if (at < 0 || agent === "") return [];
+    starts.push(at);
+  }
+  return starts.map((start, index) => lines.slice(start, starts[index + 1] ?? lines.length).join("\n").trim());
+}
+
+/**
  * The card for a Claude Code subagent that ended, from its `<task-notification>` alone and the
  * subagent's meta file (its description and agent type, which never change after it starts), so
  * that a page reads the same from a cold start as from a warm one. The turns, tool calls and
@@ -339,6 +389,11 @@ export function toolSummary(name: string, input: Record<string, unknown>): strin
     const items = Array.isArray(input["tasks"]) ? input["tasks"].map(record) : [input];
     const titles = items.map((item) => label(item["task_summary"]) ?? label(item["description"])).filter((title) => title !== null);
     if (titles.length > 0) return titles.join(" · ").slice(0, 120);
+  }
+  // pi-subagents' `subagent` call: the few words it names the run by, else its task
+  if (name === "subagent") {
+    const said = label(input["label"]) ?? label(input["task"]);
+    if (said !== null) return said.slice(0, 120);
   }
   const asked = askedQuestions(name, input);
   if (asked !== null) return asked.map((question) => question.question).join(" · ").slice(0, 120);
@@ -461,7 +516,7 @@ function ompTranscriptParser(state: OmpParseState, images: boolean, callIds: boo
         turns.push({ role: "user", ts: timestamp ?? null, parts: [notice] });
         continue;
       }
-      const results = omoTaskResults(entry, taskTitles);
+      const results = omoTaskResults(entry, taskTitles) ?? piSubagentResults(entry, taskTitles);
       if (results !== null) {
         turns.push({ role: "user", ts: timestamp ?? null, parts: [{ kind: "task_result", tasks: results }] });
         continue;
@@ -483,6 +538,9 @@ function ompTranscriptParser(state: OmpParseState, images: boolean, callIds: boo
           const tool = pending.get(result.id);
           if (!tool) continue;
           pending.delete(result.id);
+          // a pi-subagents run is named on its completion by the run id its call's result gives
+          const runId = tool.name === "subagent" ? label(record(message.details).runId) : null;
+          if (runId !== null && tool.summary !== tool.name) taskTitles.set(runId, tool.summary);
           trimOutput(tool, result.text, result.id);
           if (result.error) tool.error = true;
           if (images && result.images.length > 0) {

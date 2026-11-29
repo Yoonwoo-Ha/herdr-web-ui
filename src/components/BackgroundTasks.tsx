@@ -25,7 +25,7 @@ const NODE_ICONS: Record<OmoRunNode["state"], ComponentType<LucideProps>> = {
 /**
  * The status line's one chip for what the agent works through besides its answer: the plan it
  * keeps (Claude Code's task list, Codex's checklist: `plan`, read again while open) and its
- * background tasks. A Claude Code or OpenCode pane's tasks are its subagents (`subagents`).
+ * background tasks. A Claude Code, OpenCode or pi pane's tasks are its subagents (`subagents`).
  */
 export function BackgroundTasks({ paneId, count, omo, subagents = false, plan = null }: { paneId: string; count: number; omo: boolean; subagents?: boolean; plan?: PlanSummary | null }) {
   const t = useT();

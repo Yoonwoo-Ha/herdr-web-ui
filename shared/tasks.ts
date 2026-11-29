@@ -1,4 +1,4 @@
-/** One background task of an OmO session, one subagent of a Claude Code session, or one subagent or background command of an OpenCode session (GET /api/pane/omo-tasks), from OmO's task record, the subagent's files, or OpenCode's store. */
+/** One background task of an OmO session, one subagent of a Claude Code session, one subagent or background command of an OpenCode session, or one `pi-subagents` run of a pi session (GET /api/pane/omo-tasks), from OmO's task record, the subagent's files, OpenCode's store, or the run's status file. */
 export interface OmoTask {
   id: string;
   /** the task's summary, else its description or name */
