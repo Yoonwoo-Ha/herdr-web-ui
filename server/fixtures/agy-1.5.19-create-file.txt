@@ -1,0 +1,12 @@
+Create file
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/home/user/project/notes.txt  +1
+  1  +  hi from agy
+
+Allow creation of this file?
+> 1. Yes, allow creation
+  2. No, deny creation
+
+  ↑/↓ Navigate · f full diff
+esc to cancel                                                                                     Gemini 3.8 Flash · low

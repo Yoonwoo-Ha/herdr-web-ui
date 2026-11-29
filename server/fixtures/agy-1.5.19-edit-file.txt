@@ -1,0 +1,14 @@
+Pending edit
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/home/user/project/notes.txt  +1 -1
+  1  -  hi from agy
+  1  +  bye from agy
+
+  shift+tab to auto-approve file edits
+Accept this file edit?
+> 1. Yes, accept this change
+  2. No, reject this change
+
+  ↑/↓ Navigate · f full diff
+esc to cancel                                                                                     Gemini 3.8 Flash · low

@@ -211,3 +211,44 @@ describe("Antigravity CLI (agy) approval dialog reader", () => {
     expect(agyApprovalWaits(ask)).toBe(false);
   });
 });
+
+describe("Antigravity CLI 1.5.19 file approval dialogs", () => {
+  const screen = (name: string) => readFileSync(join(import.meta.dir, `../fixtures/agy-1.5.19-${name}.txt`), "utf8");
+  test.each([
+    ["create-file", "Create file", "Allow creation of this file?", ["Yes, allow creation", "No, deny creation"], "/home/user/project/notes.txt  +1\n1  +  hi from agy"],
+    ["edit-file", "Pending edit", "Accept this file edit?", ["Yes, accept this change", "No, reject this change"], "/home/user/project/notes.txt  +1 -1\n1  -  hi from agy\n1  +  bye from agy"],
+  ] as const)("reads %s as an approval card whose body is the file and its diff", (name, title, question, labels, body) => {
+    const prompt = parseInteractivePrompt("agy", screen(name))!;
+    expect(prompt).not.toBeNull();
+    expect(prompt.kind).toBe("approval");
+    expect(prompt.title).toBe(title);
+    expect(prompt.question).toBe(question);
+    expect(prompt.options.map((option) => option.label)).toEqual([...labels]);
+    expect(prompt.body).toBe(body);
+    expect(waitingKindOf(prompt)).toBe("permission");
+    expect(answerKeys(prompt, { option_index: 1 })).toEqual([{ keys: ["down"] }, { keys: ["enter"] }]);
+    expect(agyApprovalWaits(screen(name))).toBe(true);
+  });
+
+  test.each([["command-review", "Command", "touch r1.flag"], ["create-file-review", "Create file", "/home/user/project/todo.txt  +1\n1  +  buy milk"]] as const)(
+    "reads %s, whose hint adds the ctrl+r Review an artifact brings", (name, title, body) => {
+      const prompt = parseInteractivePrompt("agy", screen(name))!;
+      expect(prompt).not.toBeNull();
+      expect(prompt.title).toBe(title);
+      expect(prompt.body).toBe(body);
+      expect(agyApprovalWaits(screen(name))).toBe(true);
+    },
+  );
+
+  test("keeps a command line that reads like the edit tip", () => {
+    const tip = "shift+tab to auto-approve file edits";
+    const command = screen("command-review").replace("   touch r1.flag\n", `   cat <<'EOF'\n   ${tip}\n   EOF\n`);
+    expect(parseInteractivePrompt("agy", command)!.body).toBe(`cat <<'EOF'\n${tip}\nEOF`);
+  });
+
+  test("reads a file outside the workspace with its third choice and reason", () => {
+    const prompt = parseInteractivePrompt("agy", screen("create-outside"))!;
+    expect(prompt.options.map((option) => option.label)).toEqual(["Yes, allow creation", "Yes, and always allow non-workspace access", "No, deny creation"]);
+    expect(prompt.body?.split("\n").at(-1)).toBe("Reason: outside workspace");
+  });
+});

@@ -61,8 +61,11 @@ export const AGY_ASK_HINT_RE = /↑\/↓\s+Navigate\b[\s\S]*?\benter\s+(?:Submit
  *
  * On narrow panes (47 cols), `ctrl+g edit/expand command` can clip to `ctrl+g edit/expand`.
  */
-export const AGY_APPROVAL_HINT_RE = /↑\/↓\s+Navigate\b[\s\S]*?(?:\btab\s+Amend\b|\bctrl\+g\s+edit\/expand\b|\benter\s+(?:Confirm|Select)\b)/i;
-const AGY_APPROVAL_HINT_WHOLE_RE = /^↑\/↓\s+Navigate(?:\s*·\s*(?:tab\s+Amend|ctrl\+g\s+edit\/expand(?:\s+command)?|enter\s+(?:Confirm|Select)))+$/i;
+export const AGY_APPROVAL_HINT_RE = /↑\/↓\s+Navigate\b[\s\S]*?(?:\btab\s+Amend\b|\bctrl\+g\s+edit\/expand\b|\benter\s+(?:Confirm|Select)\b|\bf\s+full\s+diff\b)/i;
+// 1.5.19: a file creation or edit names `f full diff`; once the conversation holds an artifact, a command adds `ctrl+r Review`
+const AGY_APPROVAL_HINT_WHOLE_RE = /^↑\/↓\s+Navigate(?:\s*·\s*(?:tab\s+Amend|ctrl\+g\s+edit\/expand(?:\s+command)?|enter\s+(?:Confirm|Select)|f\s+full\s+diff|ctrl\+r\s+Review))+$/i;
+/** The tip a 1.5.19 file edit prints above its question: Antigravity's own key, not part of what is asked about. */
+const AGY_EDIT_TIP_RE = /^shift\+tab to auto-approve file edits$/u;
 const AGY_APPROVAL_COMMAND_HINT_RE = /\btab\s+Amend\b|\bctrl\+g\s+edit\/expand\b/i;
 
 const AGY_HIDDEN_LINES_RE = /^⋯\s*\(\d+\s+lines?\s+hidden\)$/u;
@@ -400,7 +403,9 @@ function readAgyApproval(screen: string): ParsedAgyApproval | null {
   const question = cleanLine(lines[questionIndex]!);
   if (!question.endsWith("?")) return null;
 
-  const rawBodyLines = lines.slice(headerIndex + 2, questionIndex).map(cleanLine).filter(Boolean);
+  const shownBody = lines.slice(headerIndex + 2, questionIndex).map(cleanLine).filter(Boolean);
+  // the edit dialog's tip stands right above its question; the same words inside a command stay in it
+  const rawBodyLines = title === "Pending edit" && AGY_EDIT_TIP_RE.test(shownBody.at(-1) ?? "") ? shownBody.slice(0, -1) : shownBody;
   if (rawBodyLines.length === 0) return null;
   // A command's own lines can draw a title over a rule: the header found is then inside the command, and the rows
   // above it (and any fold marker there) would be missing from the card. Only the dialog's one
