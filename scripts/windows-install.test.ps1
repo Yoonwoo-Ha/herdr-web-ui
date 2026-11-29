@@ -6,6 +6,11 @@ $originalUserProfile = $env:USERPROFILE
 $originalFromSource = $env:OVIS_FROM_SOURCE
 $env:OVIS_FROM_SOURCE = '1'
 $originalStateHome = $env:XDG_STATE_HOME
+# the herdr plugin's cases: herdr-core on this PC, and Ovis's own settings in this account's profile, must not move them to
+# herdr-core (the herdr-core cases below set their own)
+$originalRuntime = $env:OVIS_RUNTIME
+$originalHcBin = $env:OVIS_HC_BIN
+$env:OVIS_RUNTIME = 'herdr'
 $state = @{ installed = $false; installs = 0; uninstalls = 0; ref = ''; running = $true; started = $false; failInstall = $false; bunVersion = '1.4.2'; failBun = $false; windowsRelease = $true; refId = 'devswha.ovis'; installedId = ''; manifestBlocked = $false; startedLegacy = $false; legacyInstalled = $false; stopStateDirs = @(); handStarted = $false; pluginSource = ''; launcherCalls = @(); failBuild = $false; cutBuild = $null; annotated = @(); moved = @(); offline = $false; releaseDown = $false; noGit = $false; serverRecord = ''; builtUnderServer = $false; gitPrefix = ''; badBinary = $false; headMoves = $false; gitFails = $false }
 $global:herdrInstallOpened = @()
 $star = @{ asked = 0; answer = ''; failAsk = $false }
@@ -95,6 +100,10 @@ function bun {
     # `status --json` as the release that runs answers it ($state.statusJson): one line of JSON, or a release from before it
     # that takes the flag for plain `status`
     elseif ($args[-1] -eq '--json' -and $args[-2] -eq 'status') { $state.statusJson }
+    # the release's server on herdr-core: down until a start in the desktop ($state.coreDown), and its stop, with the state
+    # dir it was told
+    elseif ($args[0] -like '*\bin\ovis-server.exe' -and $args[-1] -eq 'status' -and $state.coreDown) { 'down http://127.0.0.1:7317' }
+    elseif ($args[0] -like '*\bin\ovis-server.exe' -and $args[-1] -eq 'stop') { $state.coreStops += "$env:HERDR_PLUGIN_STATE_DIR"; 'stopped Ovis (pid 1234)' }
     elseif ($args[-1] -eq 'status') { 'running http://127.0.0.1:7317 (pid 1234)'; 'config: none' }
     elseif ($args[-1] -eq 'stop' -and $args[0] -like '*legacy root*') {
         $state.stopStateDirs += "$env:HERDR_PLUGIN_STATE_DIR"
@@ -167,7 +176,7 @@ function herdr {
         'status server --json' { @{ running = $state.running } | ConvertTo-Json -Compress }
         'plugin action invoke devswha.ovis.start-windows' { $state.started = $true; '{}' }
         'plugin action invoke devswha.herdr-web-ui.start-windows' { $state.started = $true; $state.startedLegacy = $true; '{}' }
-        'plugin uninstall devswha.ovis' { $state.installed = $false; $state.uninstalls++; 'Uninstalled' }
+        'plugin uninstall devswha.ovis' { $state.installed = $false; $state.linkedRoot = ''; $state.uninstalls++; 'Uninstalled' }
         'plugin uninstall devswha.herdr-web-ui' { $state.legacyInstalled = $false; 'Uninstalled' }
         'plugin config-dir devswha.ovis' { Join-Path $ghStandIn 'config\devswha.ovis' }
         'plugin config-dir devswha.herdr-web-ui' { Join-Path $ghStandIn 'config\devswha.herdr-web-ui' }
@@ -206,6 +215,7 @@ function Start-ScheduledTask {
     [CmdletBinding()] param($TaskName)
     if ($state.tasks -notcontains $TaskName) { throw "No task $TaskName" }
     $state.herdrStarts += 'desktop'
+    $state.coreDown = $false
     if (-not $state.herdrDies) { $state.running = $true }
 }
 function Unregister-ScheduledTask { [CmdletBinding()] param($TaskName, [switch]$Confirm) $state.tasks = @($state.tasks | Where-Object { $_ -ne $TaskName }) }
@@ -226,20 +236,22 @@ function Invoke-CimMethod {
     }
     throw "Unexpected CIM method: $ClassName $MethodName"
 }
+# herdr's value (Ovis, $state.runValue) and Ovis on herdr-core's ($state.coreRunValue)
 function Get-ItemProperty {
     [CmdletBinding()] param($Path, $Name)
-    if ($Path -ne $runKey -or $Name -ne 'Ovis') { throw "Unexpected registry read: $Path $Name" }
-    if ($null -ne $state.runValue) { [pscustomobject]@{ Ovis = $state.runValue } }
+    if ($Path -ne $runKey -or $Name -notin 'Ovis', 'Ovis on herdr-core') { throw "Unexpected registry read: $Path $Name" }
+    $value = if ($Name -eq 'Ovis') { $state.runValue } else { $state.coreRunValue }
+    if ($null -ne $value) { [pscustomobject]@{ $Name = $value } }
 }
 function Set-ItemProperty {
     [CmdletBinding()] param($Path, $Name, $Value)
-    if ($Path -ne $runKey -or $Name -ne 'Ovis') { throw "Unexpected registry write: $Path $Name" }
-    $state.runValue = $Value
+    if ($Path -ne $runKey -or $Name -notin 'Ovis', 'Ovis on herdr-core') { throw "Unexpected registry write: $Path $Name" }
+    if ($Name -eq 'Ovis') { $state.runValue = $Value } else { $state.coreRunValue = $Value }
 }
 function Remove-ItemProperty {
     [CmdletBinding()] param($Path, $Name)
-    if ($Path -ne $runKey -or $Name -ne 'Ovis') { throw "Unexpected registry removal: $Path $Name" }
-    $state.runValue = $null
+    if ($Path -ne $runKey -or $Name -notin 'Ovis', 'Ovis on herdr-core') { throw "Unexpected registry removal: $Path $Name" }
+    if ($Name -eq 'Ovis') { $state.runValue = $null } else { $state.coreRunValue = $null }
 }
 
 function Invoke-WebRequest {
@@ -1355,7 +1367,10 @@ console.log(key.publicKey);
     # and whose release binary (a stand-in file here) is run as the stand-in bun runs a script: its status and its add
     $binaryCli = '$ovisCli = @($exe, ''plugin'')'
     Assert ($shipped.Contains($binaryCli)) 'control: the release binary is run through one command line'
-    Set-Content -LiteralPath $copy -Encoding UTF8 -Value $shipped.Replace($keyLine, "`$releasePublicKey = '$testKey'").Replace('[int]$WaitSeconds = 600', '[int]$WaitSeconds = 2').Replace($binaryCli, '$ovisCli = @(''bun'', $exe)')
+    # and which writes the ovis command, but not into this account's PATH
+    $pathWrite = "if ([Environment]::OSVersion.Platform -ne 'Win32NT') { return }"
+    Assert ($shipped.Contains($pathWrite)) 'control: the ovis command reaches the user PATH past one line'
+    Set-Content -LiteralPath $copy -Encoding UTF8 -Value $shipped.Replace($keyLine, "`$releasePublicKey = '$testKey'").Replace('[int]$WaitSeconds = 600', '[int]$WaitSeconds = 2').Replace($binaryCli, '$ovisCli = @(''bun'', $exe)').Replace($pathWrite, 'return')
     $env:OVIS_FROM_SOURCE = ''
     $env:OVIS_RELEASES_URL = ([Uri]$releaseDir).AbsoluteUri
     $env:LOCALAPPDATA = Join-Path $binaryScratch 'local app data'
@@ -1486,6 +1501,86 @@ try { $null = Install-OvisBinary $Version; exit 0 } catch { Write-Output $_.Exce
     $env:OVIS_FROM_SOURCE = '1'; $env:LOCALAPPDATA = $testLocalAppData; Remove-Item Env:\OVIS_RELEASES_URL
     Write-Host 'PASS one install at a time: a live holder waited out and named, a dead holder''s lock taken over, overlapping installs in two processes leave one whole release'
 
+    # Ovis on herdr-core with no herdr (#4299): the release outside herdr's plugins, its settings, a sign-in start of its
+    # own, started in the desktop; a herdr plugin switched to herdr-core moved to it with its settings, or refused,
+    # changing nothing, where other settings are there already. herdr-core is a stand-in that answers --version alone.
+    $hcExe = Join-Path $binaryScratch 'hc stand-in\hc.exe'
+    New-Item -ItemType Directory -Force -Path (Split-Path $hcExe) | Out-Null
+    Add-Type -OutputType ConsoleApplication -OutputAssembly $hcExe -TypeDefinition @'
+public static class HcStandIn {
+    public static int Main(string[] args) {
+        if (args.Length == 1 && args[0] == "--version") { System.Console.Out.WriteLine("hc 0.1.21"); return 0; }
+        System.Console.Error.WriteLine("only --version may be run"); return 9;
+    }
+}
+'@
+    $env:OVIS_FROM_SOURCE = ''; $env:OVIS_RELEASES_URL = ([Uri]$releaseDir).AbsoluteUri; $env:OVIS_HC_BIN = $hcExe
+    $coreRun = { param([string]$Name) $env:LOCALAPPDATA = Join-Path $binaryScratch "$Name app data"; $env:USERPROFILE = Join-Path $binaryScratch "$Name profile"; $state.coreStops = @(); $state.herdrStarts = @(); $state.coreDown = $true; $state.coreRunValue = $null }
+    & $coreRun 'core'
+    $env:OVIS_RUNTIME = 'herdr-core'; $state.installed = $false; $state.linkedRoot = ''; $state.runValue = $null
+    $said = & $copy -Ref 'v1.2.3' 6>&1 | Out-String
+    $ovisHome = Join-Path $env:LOCALAPPDATA 'ovis'
+    $settings = Join-Path $env:USERPROFILE '.config\ovis\env'
+    $launcherFile = Join-Path $ovisHome 'start-ovis.ps1'
+    Assert ((Test-Path (Join-Path $ovisHome 'bin\ovis-server.exe')) -and -not $state.linkedRoot -and -not (Test-Path (Join-Path $ovisHome 'plugin'))) "On herdr-core the release must be installed with no herdr plugin: $said"
+    Assert (([IO.File]::ReadAllText($settings)) -ceq "OVIS_RUNTIME=herdr-core`nOVIS_HC_BIN=$hcExe`n" -and (Get-Content -Raw (Join-Path $ovisHome 'runtime')).Trim() -eq 'herdr-core') "The runtime and its hc must be written to Ovis's settings: $([IO.File]::ReadAllText($settings))"
+    Assert ($state.coreRunValue -eq "`"$powershellExe`" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$launcherFile`"" -and $null -eq $state.runValue) "Ovis, not herdr, must start at sign-in: $($state.coreRunValue) / $($state.runValue)"
+    $launcherText = Get-Content -Raw $launcherFile
+    Assert ($launcherText.Contains("HERDR_PLUGIN_CONFIG_DIR = '$(Join-Path $env:USERPROFILE '.config\ovis')'") -and $launcherText.Contains("HERDR_PLUGIN_STATE_DIR = '$(Join-Path $env:USERPROFILE '.local\state\ovis')'")) "The sign-in start must name Ovis's own settings and state: $launcherText"
+    Assert ((Get-Content -Raw (Join-Path $ovisHome 'cmd\ovis.cmd')).Contains('set "HERDR_PLUGIN_CONFIG_DIR=%USERPROFILE%\.config\ovis"')) 'The ovis command must name the same settings'
+    Assert (($state.herdrStarts -join ',') -eq 'desktop') "Ovis must be started in the desktop: $($state.herdrStarts -join ',') $said"
+    Assert ($said -match 'starts at your sign-in' -and $said -notmatch 'herdr was started') "The closing lines must say Ovis starts at sign-in: $said"
+    Remove-Item Env:\OVIS_RUNTIME
+    $state.coreDown = $false; $state.herdrStarts = @()
+    $again = & $copy -Ref 'v1.2.3' 6>&1 | Out-String
+    Assert ($again -match 'nothing to do' -and -not $state.herdrStarts -and ([IO.File]::ReadAllText($settings)) -ceq "OVIS_RUNTIME=herdr-core`nOVIS_HC_BIN=$hcExe`n") "A rerun must stay on herdr-core and start nothing that runs: $again"
+    $message = ''
+    try { & $copy -Ref 'feat/windows-install' } catch { $message = $_.Exception.Message }
+    Assert ($message -match 'OVIS_RUNTIME=herdr') "A branch must be refused on herdr-core: $message"
+
+    & $coreRun 'move'
+    $pluginConfig = Join-Path $ghStandIn 'config\devswha.ovis'
+    New-Item -ItemType Directory -Force -Path $pluginConfig | Out-Null
+    [IO.File]::WriteAllText((Join-Path $pluginConfig 'env'), "OVIS_TOKEN=kept`nOVIS_RUNTIME=herdr-core`n")
+    $herdrStartValue = "`"$powershellExe`" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $env:LOCALAPPDATA 'ovis\start-herdr.ps1')`""
+    $state.installed = $false; $state.linkedRoot = Join-Path $env:LOCALAPPDATA 'ovis\plugin'; $state.runValue = $herdrStartValue
+    $moved = & $copy -Ref 'v1.2.3' 6>&1 | Out-String
+    $settings = Join-Path $env:USERPROFILE '.config\ovis\env'
+    Assert (-not $state.linkedRoot -and ($state.coreStops -join '|') -eq (Join-Path $env:XDG_STATE_HOME 'herdr\plugins\devswha.ovis')) "The plugin's server must be stopped with herdr's state dir, and the plugin uninstalled: $($state.coreStops -join '|') $moved"
+    Assert (([IO.File]::ReadAllText($settings)) -ceq "OVIS_TOKEN=kept`nOVIS_RUNTIME=herdr-core`nOVIS_HC_BIN=$hcExe`n") "The plugin's settings must come along: $([IO.File]::ReadAllText($settings))"
+    Assert ($null -eq $state.runValue -and $state.coreRunValue) "herdr's sign-in start must give way to Ovis's: $($state.runValue) / $($state.coreRunValue)"
+
+    & $coreRun 'refused'
+    New-Item -ItemType Directory -Force -Path (Join-Path $env:USERPROFILE '.config\ovis') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $env:USERPROFILE '.config\ovis\env'), "OVIS_TOKEN=other`n")
+    $state.linkedRoot = Join-Path $env:LOCALAPPDATA 'ovis\plugin'; $state.runValue = $herdrStartValue
+    $message = ''
+    try { & $copy -Ref 'v1.2.3' } catch { $message = $_.Exception.Message }
+    Assert ($message -match 'holds other settings' -and $message -match 'Nothing was changed' -and $state.linkedRoot -and -not (Test-Path (Join-Path $env:LOCALAPPDATA 'ovis\bin')) -and -not $state.coreStops -and $state.runValue) "Other settings must refuse the move before anything changes: $message"
+    # the same token but for its case is another token
+    [IO.File]::WriteAllText((Join-Path $env:USERPROFILE '.config\ovis\env'), "OVIS_TOKEN=KEPT`n")
+    $message = ''
+    try { & $copy -Ref 'v1.2.3' } catch { $message = $_.Exception.Message }
+    Assert ($message -match 'holds other settings' -and $state.linkedRoot) "A token that differs in case must refuse the move: $message"
+    # a plugin on herdr-core asked to install from source is refused, not moved to the release
+    Remove-Item -LiteralPath (Join-Path $env:USERPROFILE '.config\ovis\env')
+    $env:OVIS_FROM_SOURCE = '1'
+    $message = ''
+    try { & $copy -Ref 'v1.2.3' } catch { $message = $_.Exception.Message }
+    Assert ($message -match 'not a branch or its sources' -and $state.linkedRoot -and -not $state.coreStops) "A source install must not move the plugin to herdr-core: $message"
+    $env:OVIS_FROM_SOURCE = ''
+    # a plugin on herdr's terminals stays a plugin where herdr-core answers, and is told how to move
+    & $coreRun 'kept'
+    [IO.File]::WriteAllText((Join-Path $pluginConfig 'env'), "OVIS_TOKEN=kept`n")
+    $state.linkedRoot = Join-Path $env:LOCALAPPDATA 'ovis\plugin'; $state.runValue = $null; $state.running = $true; $state.coreDown = $false
+    $kept = & $copy -Ref 'v1.2.3' 6>&1 | Out-String
+    Assert ($state.linkedRoot -and -not $state.coreStops -and -not $state.coreRunValue -and -not (Test-Path (Join-Path $env:LOCALAPPDATA 'ovis\runtime')) -and $kept -match 'switch in Settings > About > Terminals') "A plugin on herdr's terminals must stay a plugin: $kept"
+    $state.linkedRoot = ''; $state.running = $true; $state.coreDown = $false; $state.runValue = $null; $state.coreRunValue = $null
+    $env:OVIS_RUNTIME = 'herdr'; Remove-Item Env:\OVIS_HC_BIN
+    $env:OVIS_FROM_SOURCE = '1'; $env:LOCALAPPDATA = $testLocalAppData; $env:USERPROFILE = $originalUserProfile; Remove-Item Env:\OVIS_RELEASES_URL
+    Remove-Item -LiteralPath $pluginConfig -Recurse -Force
+    Write-Host 'PASS herdr-core: installed with no herdr plugin, its runtime and hc in its settings, started now and at sign-in; a plugin on herdr-core moved with its settings; other settings refuse the move'
+
     $scratch = Join-Path ([IO.Path]::GetTempPath()) "herdr-installer-test-$PID"
     New-Item -ItemType Directory -Force -Path $scratch | Out-Null
     $runs = Join-Path $scratch 'runs.txt'
@@ -1519,6 +1614,8 @@ try { $null = Install-OvisBinary $Version; exit 0 } catch { Write-Output $_.Exce
     $env:LOCALAPPDATA = $originalLocalAppData
     $env:USERPROFILE = $originalUserProfile
     $env:OVIS_FROM_SOURCE = $originalFromSource
+    $env:OVIS_RUNTIME = $originalRuntime
+    $env:OVIS_HC_BIN = $originalHcBin
     if ($null -eq $originalStateHome) { Remove-Item Env:\XDG_STATE_HOME -ErrorAction SilentlyContinue } else { $env:XDG_STATE_HOME = $originalStateHome }
     Remove-Item Env:\OVIS_RELEASES_URL -ErrorAction SilentlyContinue
     if ($binaryScratch) { Remove-Item -LiteralPath $binaryScratch -Recurse -Force -ErrorAction SilentlyContinue }
