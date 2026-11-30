@@ -6,6 +6,7 @@ import { clipboardKey, controlCode, hasModifiers, physicalKey, terminalChord, na
 import { EMPTY_DRAFT, applyToDraft, draftIsEmpty, holdBefore, type InputDraft } from "./draft.ts";
 import { pendingMessages } from "./pendingMessages.ts";
 import { FrameGate } from "./inputRow.ts";
+import { demoBuild } from "./demo.ts";
 import { AttachmentTooLargeError, assertAttachable, fetchPaneConversation, fetchPaneScroll, fetchPaneSelection, scrollPane } from "./api.ts";
 import { parseOsc52 } from "./osc52.ts";
 import { reserveOsc52Copy, type Osc52Reservation } from "./osc52Clipboard.ts";
@@ -1043,8 +1044,6 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       // the masked prompt the screen shows now, if any (lib/secretScreen.ts). An attached pane's cursor is the
       // program's; a mirrored pane's repaints carry none, and a pane not known to be attached is read the same way
       const secretScreen = createSecretScreen(term, () => mirroredRef.current === false);
-      // the pane whose last frame parsed was whole (read for its prompt), null after one that ended inside a frame
-      let wholeFrameOf: string | null = null;
       // What the field shows: the prompt, and whether its answer is typed unchecked (HerdrSocket.typesSecret). That
       // changes when the bridge says what it takes, which can come after the prompt was drawn
       const showSecret = (pane: string, prompt: string | null): void => {
@@ -1061,7 +1060,6 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         else if (recoveringPane !== null) rejoin = true;
         frameGateRef.current.reset();
         if (!writingOutput) replayOscOpen = oscMayCopy();
-        wholeFrameOf = null;
       };
       retireOutputRef.current = retireOutput;
       // libghostty answers the program's questions itself: only in the live output of the pane shown, never in a replay,
@@ -1415,24 +1413,27 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
               setParsedTarget(target);
             }
             followCursor();
+            const currentOutput = lifetime === outputLifetime && recoveringPane !== owner;
+            const frameGate = frameGateRef.current;
+            const frameSettled = frameGate.settle(stamp, currentOutput && gridMatches());
             // A masked prompt does not close the grid: a desktop answers it there, as in any terminal,
             // and the masked input stands by for a phone (#1031). onData keeps what is typed then out
             // of every draft.
-            // Read at a whole frame only: herdr hides the cursor, draws its rows and places the cursor last, so a
-            // chunk that ends inside a frame has the cursor wherever drawing stopped. Read there, the prompt would
-            // seem to ask no more, and the field would leave with what was typed in it
+            // A boundary is enough to find a prompt, but only a settled redraw of this grid can dismiss it.
             // A herdr-core pane's stream is the program's own bytes, with no frame of herdr's to wait for: a program
             // that opened a synchronized update and never closed it (a TUI killed mid-draw, `cat` of a raw log)
             // would leave every later chunk inside one, and a later prompt unread
-            wholeFrameOf = stamp.boundary || socket.hasTerminalHistory() ? owner : null;
-            if (wholeFrameOf !== null) {
-              const prompt = secretScreen.read(owner);
+            const coreOutput = socket.hasTerminalHistory();
+            if (stamp.boundary || coreOutput) {
+              const live = !currentOutput || message.replay === true ? null : coreOutput ? "core" : demoBuild() ? "demo" : "terminal";
+              const mayDismiss = frameGate.canDismissPrompt(stamp, live);
+              const prompt = secretScreen.read(owner, mayDismiss);
               secretRef.current = prompt;
-              if (promptUnknownFor === owner && lifetime === outputLifetime && recoveringPane !== owner) promptUnknownFor = null;
+              if (promptUnknownFor === owner && mayDismiss) promptUnknownFor = null;
               showSecret(owner, prompt);
             }
             term.options.disableStdin = observeRef.current || heldRef.current;
-            if (frameGateRef.current.settle(stamp, lifetime === outputLifetime && recoveringPane !== owner && gridMatches())) {
+            if (frameSettled) {
               onInputRowFrameRef.current();
               if (typeof __HERDR_TEST_HOOKS__ === "boolean" && __HERDR_TEST_HOOKS__ && stamp.synchronized && message.flow) {
                 // The write callback has parsed the complete synchronized update in this xterm grid.
@@ -2576,9 +2577,8 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         invalidateArrowModes();
         endRecovery();
         // Reset in stream order: synchronous reset would let old queued writes draw afterward.
-        // A frame the old stream left open is not the new one's, nor is a whole frame it ended on
+        // A frame the old stream left open is not the new one's.
         frameGateRef.current.reset();
-        wholeFrameOf = null;
         const drewView = viewBuffer !== null && viewBuffer.length > 1;
         const viewReset = viewDropped || viewBuffer !== null;
         if (drewView && viewBuffer !== null) {

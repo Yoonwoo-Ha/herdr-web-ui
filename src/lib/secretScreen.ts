@@ -23,13 +23,16 @@ function sameAsking(seen: Asking, now: Asking): boolean {
  * script that prints its prompt with a line break and reads below it (`echo "Password:"; read -s`), or a screen
  * first seen after the answer. What was seen is one pane's: it is kept while that pane's screen is drawn again (a
  * reconnect, a phone that let the pane go while hidden), and dropped when the terminal shows another pane.
+ * An unsettled redraw may reveal a prompt but may not dismiss one: a missing prompt or displaced cursor then
+ * is not proof that typing is safe to keep in a draft.
  */
-export function createSecretScreen(term: Parameters<typeof screenRows>[0] & { readonly cols: number }, cursorKnown: () => boolean): { read: (pane: string) => string | null } {
+export function createSecretScreen(term: Parameters<typeof screenRows>[0] & { readonly cols: number }, cursorKnown: () => boolean): { read: (pane: string, settled?: boolean) => string | null } {
   let seen: Asking | null = null;
   let seenOn: string | null = null;
+  let active: string | null = null;
   return {
-    read(pane: string): string | null {
-      if (pane !== seenOn) { seen = null; seenOn = pane; }
+    read(pane: string, settled = true): string | null {
+      if (pane !== seenOn) { seen = null; active = null; seenOn = pane; }
       const lines: string[] = [];
       const starts: number[] = [];
       const buffer = screenRows(term);
@@ -48,16 +51,26 @@ export function createSecretScreen(term: Parameters<typeof screenRows>[0] & { re
       while (tail >= 0 && !lines[tail]!.trim()) tail--;
       const asked = tail < 0 ? lines : lines.map((text, row) => row === tail ? text.replace(/([:：]) ?\*+\s*$/, "$1 ") : text);
       const prompt = secretPrompt(asked.join("\n"), term.cols);
-      if (!cursorKnown()) return prompt;
-      if (prompt === null) { seen = null; return null; }
+      if (!cursorKnown()) {
+        if (settled || prompt !== null) active = prompt;
+        return active;
+      }
+      if (prompt === null) {
+        if (settled) { seen = null; active = null; }
+        return active;
+      }
       let last = asked.length - 1;
       while (last >= 0 && !asked[last]!.trim()) last--;
       const words = asked[last]!.trimEnd();
       let first = last;
       while (first > 0 && asked[first - 1]!.trimEnd() === words) first--;
       const asking: Asking = { prompt, repeats: last - first, cut: first === 0 };
-      if (promptHasCursor(lines, starts, buffer.baseY + buffer.cursorY, buffer.cursorX, term.cols)) { seen = asking; return prompt; }
-      return seen !== null && sameAsking(seen, asking) ? null : prompt;
+      if (promptHasCursor(lines, starts, buffer.baseY + buffer.cursorY, buffer.cursorX, term.cols)) {
+        seen = asking;
+        active = prompt;
+      } else if (seen === null || !sameAsking(seen, asking)) active = prompt;
+      else if (settled) active = null;
+      return active;
     },
   };
 }

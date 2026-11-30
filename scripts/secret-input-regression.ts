@@ -198,8 +198,20 @@ process.stdin.on("data", chunk => {
         window.WebSocket = class extends Native {
           constructor(url: string | URL, protocols?: string | string[]) { super(blocked ? "ws://127.0.0.1:9/" : url, protocols); sockets.add(this); }
         };
-        (window as any).dropTestSockets = () => { blocked = true; for (const socket of sockets) socket.close(); };
-        (window as any).restoreTestSockets = () => { blocked = false; };
+        window.addEventListener("ovis:test-drop-sockets", () => {
+          blocked = true;
+          const live = [...sockets].filter((socket) => socket.readyState !== Native.CLOSED);
+          let closing = live.length;
+          document.documentElement.toggleAttribute("data-test-sockets-dropped", closing === 0);
+          for (const socket of live) {
+            // Registered after the app's listener: it has handled the close before this marks it.
+            socket.addEventListener("close", () => {
+              if (--closing === 0) document.documentElement.setAttribute("data-test-sockets-dropped", "");
+            }, { once: true });
+            socket.close();
+          }
+        });
+        window.addEventListener("ovis:test-restore-sockets", () => { blocked = false; });
       }, pane);
       // With a mouse the prompt is answered in the grid, as in any terminal: no masked field takes the grid's place
       // (the field is the phone's, where the keyboard would learn what is typed), and the grid keeps the keyboard
@@ -209,19 +221,21 @@ process.stdin.on("data", chunk => {
       await view.goto(`${origin}/?pane=${encodeURIComponent(pane)}`);
       await view.locator(".pane-terminal .xterm-screen").waitFor();
       const masked = view.getByLabel("Password or PIN", { exact: true });
+      const focusedGrid = view.locator(".pane-terminal .xterm-helper-textarea:focus:not([readonly])");
       // the prompt read: the chat lens has no grid to type in, so the field stands there; back on the grid it goes,
       // and the grid has the keyboard (regression: the field stayed over a desktop's grid)
-      const promptRead = async (): Promise<void> => {
+      const promptRead = async (prompt: string): Promise<void> => {
         await openLens(view, "chat");
-        await masked.waitFor();
+        await view.locator(".secret-input").filter({ has: view.getByText(prompt, { exact: true }) })
+          .getByLabel("Password or PIN", { exact: true }).waitFor();
         await openLens(view, "terminal");
         await masked.waitFor({ state: "detached" });
         assert.equal(await view.locator(".secret-input").count(), 0, "no masked field over a desktop's grid");
       };
       rmSync(result, { force: true });
       await paneSendText(pane, "\u0010");
-      await promptRead();
-      await view.waitForFunction(() => document.activeElement?.closest(".pane-terminal") !== null);
+      await promptRead("Enter passphrase for key '/tmp/my private key for testing':");
+      await focusedGrid.waitFor({ state: "attached" });
       await view.keyboard.type("typed-secret");
       await view.keyboard.press("Enter");
       await accepted("typed-secret", "the grid did not take the password typed at its prompt");
@@ -231,22 +245,29 @@ process.stdin.on("data", chunk => {
       assert.equal(await view.locator(".terminal-banner-draft").count(), 0);
       // Offline, a secret keystroke is refused with a note, never held for later like other
       // typing (regression: the note; control: nothing held, nothing delivered afterwards).
-      await paneSendText(pane, "\u0010");
-      await promptRead();
-      await desktop.setOffline(true);
-      await view.evaluate(() => (window as any).dropTestSockets());
+      // A different prompt proves the browser parsed this ask, not the one just answered.
+      const offlinePrompt = "Password for 'https://alice@github.com':";
+      await paneSendText(pane, "\u000e");
+      await promptRead(offlinePrompt);
       await view.locator(".pane-terminal .xterm-screen").click();
+      await focusedGrid.waitFor({ state: "attached" });
+      await view.evaluate(() => window.dispatchEvent(new Event("ovis:test-drop-sockets")));
+      // The close handler can report earlier unconfirmed keys. Let it finish before testing a new refusal.
+      await view.locator("html[data-test-sockets-dropped]").waitFor({ state: "attached" });
+      // Keep Chromium online through the close handshake; the socket fixture already blocks reconnects.
+      await desktop.setOffline(true);
+      await focusedGrid.waitFor({ state: "attached" });
       await view.keyboard.type("offline-secret");
       await view.keyboard.press("Enter");
       await view.locator(".terminal-banner", { hasText: "Not sent: the terminal is not ready, and a password is never held for later." }).waitFor();
       assert.equal(await view.evaluate(() => JSON.stringify({ ...localStorage }).includes("offline-secret")), false);
       assert.equal(await view.locator(".terminal-banner-draft").count(), 0);
       assert.equal(await view.locator(".draft-held").count(), 0);
-      await view.evaluate(() => (window as any).restoreTestSockets());
+      await view.evaluate(() => window.dispatchEvent(new Event("ovis:test-restore-sockets")));
       await desktop.setOffline(false);
       // back online, the prompt read again; the one key then typed is all the program gets: nothing typed offline
       // came with the reconnect, with or without its Enter
-      await promptRead();
+      await promptRead(offlinePrompt);
       assert.equal(await view.locator(".terminal-banner-draft").count(), 0, "nothing typed offline is held for the reconnect");
       await view.locator(".pane-terminal .xterm-screen").click();
       await view.keyboard.type("z");
