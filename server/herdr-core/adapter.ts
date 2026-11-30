@@ -499,7 +499,7 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
   /** A Windows pane's programs are read off this PC's process table, which says nothing of another machine's. */
   const programsUnseen = platform === "win32" && options.otherMachine === true;
   /** Where a shell starts in place of `folder`: hc refuses a folder since removed (a deleted worktree) with `spawn_failed`, so this PC's home instead; another machine's folders are not on this disk, so they go as they are. */
-  const startFolder = (folder: string | undefined): string | undefined => !folder || options.otherMachine || existsSync(folder) ? folder : homedir();
+  const startFolder = (folder: string | undefined): string | undefined => options.otherMachine ? folder : (folder && existsSync(folder) ? folder : homedir());
 
   const terminal = async (address: string, missing = "pane_not_found"): Promise<HcTerminal> => {
     const found = await hc.call("terminal.get", { terminal: address }).catch((error: unknown) => {
@@ -1025,8 +1025,9 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
       return { type: "ok" };
     },
     // A new workspace or tab is a shell hc starts, labeled into place (LayoutStore `createWorkspace`, `createTab`).
+    // A workspace given no folder starts at home, as herdr's does: hc would start it where this server runs (its install folder).
     async "workspace.create"(params) {
-      const pane = await layouts.createWorkspace({ name: shellName(params), cwd: cwdOf(params), env: envOf(params), labels: moveLabel(params) });
+      const pane = await layouts.createWorkspace({ name: shellName(params), cwd: cwdOf(params) ?? startFolder(undefined), env: envOf(params), labels: moveLabel(params) });
       return { type: "workspace_created", ...pane };
     },
     async "tab.create"(params) {

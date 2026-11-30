@@ -2213,8 +2213,32 @@ describe("herdr-core adapter, Ovis's layout document", () => {
     expect(await tabRun("/nonexistent/only-on-lab", {}, "lab")).toMatchObject({ on: "lab-id", cwd: "/nonexistent/only-on-lab" });
   });
 
-  it("splits a pane that reports no folder into a shell given none", async () => {
-    expect(await splitRun("")).not.toHaveProperty("cwd");
+  it("splits a pane that reports no folder into a shell at this PC's home, not where the server runs", async () => {
+    expect((await splitRun(""))["cwd"]).toBe(homedir());
+  });
+
+  const workspaceRun = async (machine?: string): Promise<Record<string, unknown>> => {
+    const runs: Record<string, unknown>[] = [];
+    const prefix = machine ? `${machine}/` : "";
+    const terminals = [terminal(`${prefix}t1`)];
+    const { socket } = await setup(terminals, {
+      "terminal.run": (params) => {
+        runs.push(params);
+        const record = terminal(`${prefix}t2`, { labels: params["labels"] as Record<string, string> });
+        terminals.push(record);
+        return record;
+      },
+    }, undefined, machine);
+    await herdrRpc("workspace.create", { label: "web" }, socket);
+    return runs[0]!;
+  };
+
+  it("starts a workspace given no folder at this PC's home, not where the server runs", async () => {
+    expect((await workspaceRun())["cwd"]).toBe(homedir());
+  });
+
+  it("starts a workspace given no folder on another machine where its core starts it", async () => {
+    expect(await workspaceRun("lab")).not.toHaveProperty("cwd");
   });
 
   it("writes again at the new version when another writer came first, once", async () => {
