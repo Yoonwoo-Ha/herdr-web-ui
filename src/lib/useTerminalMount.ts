@@ -30,7 +30,7 @@ import { fitLineHeight } from "./terminalLineHeight.ts";
 import { keepDeleteRepeatText, keyboardNeedsText, restoreDeleteRepeatCaret } from "./deleteRepeat.ts";
 import { pinchFontSize } from "./pinchFontSize.ts";
 import { finalStep, HERDR_MOUSE_SCROLL_LINES, wheelSteps } from "./wheelSteps.ts";
-import { createTouchFling, createVelocityTracker, FLING_SLOP_PX } from "./touchFling.ts";
+import { createTouchFling, createVelocityTracker, FLING_SLOP_PX, TOUCH_GLIDE_STEP_INTERVAL_MS } from "./touchFling.ts";
 import { createTouchWheelPacer } from "./touchWheelPacer.ts";
 import { layoutScroll } from "./layoutScroll.ts";
 import { terminalTouchSelections, TOUCH_STROKE_CLAIMED } from "./touchClaim.ts";
@@ -1947,6 +1947,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       let touchPane: string | null = null;
       let touchGeneration = -1;
       let touchView = -1;
+      let touchMode = "";
       let selectionHold: number | null = null;
       let touchAnchor: Cell | null = null;
       const selectionCurrent = (): boolean => !disposed && !chatViewRef.current && !fold.active
@@ -2076,6 +2077,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           touchPane = paneRef.current;
           touchGeneration = outputGeneration;
           touchView = viewRef.current.changes;
+          touchMode = touchScrollMode();
           const screen = term.element?.querySelector(".xterm-screen");
           if (!fold.active && event.target instanceof Node && screen?.contains(event.target)) {
             const viewport = terminalScreen(term).viewportY;
@@ -2095,6 +2097,23 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           }
         }
       };
+      const touchScrollRoute = (): "line-api" | "app-wheel" | "wheel" => {
+        if (scrollableMirror() || wheelStateRef.current.omoQuestion) return "line-api";
+        const alternate = terminalScreen(term).alternate;
+        const mouseTracking = term.modes.mouseTrackingMode !== "none";
+        // Codex and Claude Code in fullscreen consume their own wheel reports. Do not infer
+        // a one-row step from mouse mode alone: the bridge and other TUIs use it too. Only
+        // herdr-core streams the program's own modes: herdr's attach is always on the alternate
+        // screen with mouse reporting, and herdr scrolls three rows a report.
+        if (socket.hasTerminalHistory() && alternate && mouseTracking && (agentRef.current === "codex" || agentRef.current === "claude")) return "app-wheel";
+        return "wheel";
+      };
+      const touchStepPixels = (route = touchScrollRoute()): number =>
+        cellHeight() * (route === "app-wheel" ? 1 : HERDR_MOUSE_SCROLL_LINES);
+      // everything that decides where a swipe's travel goes: a program that switches its screen or
+      // mouse mode mid-swipe gets none of the travel or queued reports meant for the mode before
+      const touchScrollMode = (): string =>
+        `${touchScrollRoute()}:${terminalScreen(term).alternate}:${term.modes.mouseTrackingMode}`;
       const onTouchMove = (event: TouchEvent): void => {
         if (!pinchStroke && event.touches.length > 1) {
           cancelTouchRef.current();
@@ -2153,16 +2172,22 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           return;
         }
         if (scrollableMirror() && !fold.active && across !== 0) host.scrollBy(across, 0);
+        const mode = touchScrollMode();
+        if (mode !== touchMode) {
+          touchMode = mode;
+          touchPixels = 0;
+          touchTravel = 0;
+          touchVelocity.reset();
+          touchVelocity.add(event.timeStamp, 0);
+          return;
+        }
         touchTravel += delta;
         touchVelocity.add(event.timeStamp, touchTravel);
         if (scrollsOwnHistory()) {
           term.scrollPixels(delta);
           return;
         }
-        // xterm sends herdr one report per wheel event however far it went, and herdr scrolls a
-        // few lines per report: one line-mode wheel per that many rows of finger travel keeps a
-        // swipe as far as a slow drag, and the text under the finger
-        const { steps, rest } = wheelSteps(touchPixels + delta, cellHeight() * HERDR_MOUSE_SCROLL_LINES);
+        const { steps, rest } = wheelSteps(touchPixels + delta, touchStepPixels());
         touchPixels = rest;
         sendTouchWheels(steps);
       };
@@ -2172,20 +2197,22 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         && term.modes.mouseTrackingMode === "none" && !scrollableMirror() && !wheelStateRef.current.omoQuestion;
       const sendTouchWheels = (steps: number): void => {
         if (steps === 0) return;
-        if (scrollableMirror() || wheelStateRef.current.omoQuestion) {
+        const route = touchScrollRoute();
+        const mode = touchScrollMode();
+        if (route === "line-api") {
           lineScroll.current?.(-steps * HERDR_MOUSE_SCROLL_LINES);
           return;
         }
         const target = term.element ?? host;
-        // each report belongs to this pane, this attach and this role: one that is not current when
-        // its frame comes drops the rest of the swipe instead of sending it
+        // Drop the rest of a queued swipe if its pane, attach, input role or scroll mode changes.
         const pane = paneRef.current;
         const generation = outputGeneration;
         const clientX = touchX;
         const clientY = touchY;
         touchPacer.push(steps, {
           allowed: () => !disposed && pane !== null && paneRef.current === pane && generation === outputGeneration
-            && !chatViewRef.current && !observeRef.current && !heldRef.current && !releasedRef.current && !adopted() && socket.canInput(pane),
+            && !chatViewRef.current && !observeRef.current && !heldRef.current && !releasedRef.current && !adopted() && socket.canInput(pane)
+            && mode === touchScrollMode(),
           emit: (sign) => {
             touchWheelDispatching = true;
             try {
@@ -2227,12 +2254,19 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         // the tap that stops a glide only stops it, as on a native scroll view: no click, focus or mouse report
         if (touchStoppedGlide && event.type === "touchend") event.preventDefault();
         touchStoppedGlide = false;
-        if (tracking && event.type === "touchend" && !pinchStroke && (!adopted() || scrollableMirror())) {
+        if (tracking && event.type === "touchend" && !pinchStroke && (!adopted() || scrollableMirror()) && touchMode === touchScrollMode()) {
           const velocity = touchVelocity.release(event.timeStamp);
           const pane = touchPane;
           const generation = touchGeneration;
           const view = touchView;
           let left = touchPixels;
+          const mode = touchMode;
+          const route = touchScrollRoute();
+          // a one-row step's slow tail is a string of isolated one-row jumps, so that glide stops
+          // early; herdr's three-row step keeps its whole glide and its last half step
+          const oneRow = route === "app-wheel";
+          const stopVelocity = oneRow ? touchStepPixels(route) / TOUCH_GLIDE_STEP_INTERVAL_MS : undefined;
+          let glided = false;
           // the glide belongs to the pane and attach the touch began on: a switch, a lost attach or a
           // role change, even one before the lift, stops it, as they drop the swipe's queued reports
           // (sendTouchWheels' pacer checks them too)
@@ -2245,18 +2279,25 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
               delete host.dataset.touchFling;
               return false;
             }
+            if (mode !== touchScrollMode()) {
+              delete host.dataset.touchFling;
+              return false;
+            }
             if (scrollsOwnHistory()) {
               term.scrollPixels(pixels);
               return true;
             }
-            const { steps, rest } = wheelSteps(left + pixels, cellHeight() * HERDR_MOUSE_SCROLL_LINES);
+            if (pixels !== 0) glided = true;
+            const { steps, rest } = wheelSteps(left + pixels, touchStepPixels(route));
             left = rest;
             sendTouchWheels(steps);
             return true;
           }, () => {
             delete host.dataset.touchFling;
-            if (current()) sendTouchWheels(finalStep(left, cellHeight() * HERDR_MOUSE_SCROLL_LINES));
-          });
+            // Round the finger's release as before, but do not tack one late report on
+            // to a completed glide: terminal motion can only land on discrete steps.
+            if (current() && mode === touchScrollMode() && !(oneRow && glided)) sendTouchWheels(finalStep(left, touchStepPixels(route)));
+          }, stopVelocity);
         }
         touchPixels = 0;
         tracking = false;
