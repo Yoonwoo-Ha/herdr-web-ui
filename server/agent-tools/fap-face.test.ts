@@ -315,6 +315,22 @@ describe("an agent that speaks FAP itself", () => {
     expect(JSON.parse(readFileSync(queued.result_path, "utf8"))).toMatchObject({ status: "error", ovis: { stop_reason: "refused" } });
     await call("thread_close", { thread });
   });
+  it("asks for the schema's block, and returns the answer's JSON as the turn's structured output or says why there is none", async () => {
+    const schema = { type: "object", properties: { task: { type: "string" } }, required: ["task"] };
+    const made = await call("thread_create", { harness: "wire-test", cwd: home, prompt: "first", json_schema: schema });
+    expect(made).toMatchObject({ kind: "ok" });
+    const asked = JSON.parse(made.prompt?.turn?.response ?? (await call("thread_read", { thread: made.thread.thread, wait_ms: 3000 })).turn.response).task as string;
+    expect(asked).toStartWith("first (End your answer with one fenced JSON block that matches this JSON Schema:");
+    const read = await call("thread_read", { thread: made.thread.thread, wait_ms: 3000 });
+    expect(read.turn).toMatchObject({ status: "success", structured_output: { task: asked } });
+    const strict = await call("thread_create", { harness: "wire-test", cwd: home, prompt: "second", json_schema: { ...schema, required: ["missing"] } });
+    const second = await call("thread_read", { thread: strict.thread.thread, wait_ms: 3000 });
+    expect(second.turn).toMatchObject({ status: "success", structured_error: "The answer's last JSON block does not match the schema: $.missing is missing." });
+    expect(second.turn.structured_output).toBeUndefined();
+    expect(await call("thread_create", { harness: "wire-test", cwd: home, json_schema: { type: "object", properties: { a: { $ref: "#/a" } } } }))
+      .toMatchObject({ kind: "error", error: { code: "invalid_arguments", details: { path: "$.properties.a.$ref" } } });
+    await call("thread_close", { thread: made.thread.thread }); await call("thread_close", { thread: strict.thread.thread });
+  });
   it("holds at most eight queued messages, and drops them with the thread", async () => {
     const made = await call("thread_create", { harness: "wire-test", cwd: home, prompt: "hold" });
     const thread = made.thread.thread as string;
@@ -332,12 +348,18 @@ it("lists an attached agent with what its spec says, and the spec files that fai
     exec: async () => ({ contract: "fap/1", kind: "harnesses", rejected: [{ file: "/d/bad.json", reason: "fap: Ovis speaks version 1" }], harnesses: [
       { kind: "claude", installed: true, version: "2.1.330", signed_in: null, tier: "B", capabilities: { resume: false, model_switch: "none" } },
       { kind: "wire-test", installed: true, version: null, signed_in: null, tier: "A", capabilities: { resume: true, model_switch: "launch" }, fap: { label: "Wire fixture", steer: true, usage: "tokens" } },
+      { kind: "codex", installed: true, version: "0.171.0", signed_in: null, tier: "A", capabilities: { resume: true, model_switch: "session" } },
     ] }),
     resolve: thread => thread, child: () => null, named: () => null, rename: () => null, files: () => null, epoch: () => "e1",
+    // the hub's word (structuredOn): Codex on its own server holds the schema itself
+    structured: harness => harness === "codex" ? { mode: "native", strict: true } : { mode: "prompted", strict: false },
   };
   const listed = await faceCall("harnesses", {}, port);
   expect(listed).toMatchObject({ kind: "ok", device: "local", rejected: [{ file: "/d/bad.json" }], harnesses: [
     { id: "claude", origin: "builtin", available: true, capabilities: { steer: false, presets: ["read-only"] } },
     { id: "wire-test", label: "Wire fixture", origin: "external", available: true, capabilities: { steer: true, resume: true, usage: "tokens", presets: ["full-access", "auto", "accept-edits", "read-only"] } },
+    { id: "codex", capabilities: { structured_output: "native", strict_schema: true } },
   ] });
+  // strict_schema is said only where it is enforced
+  expect((listed as Record<string, any>).harnesses.map((h: Record<string, any>) => [h.capabilities.structured_output, h.capabilities.strict_schema])).toEqual([["prompted", undefined], ["prompted", undefined], ["native", true]]);
 });

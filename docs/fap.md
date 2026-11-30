@@ -102,11 +102,26 @@ Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so every
   agent already told its session; the new child opens in a terminal on a copy of that session where
   the agent's launch can fork one (Claude Code `--resume <session> --fork-session`), which
   `capabilities.fork` says per harness. Any other answers `unsupported`.
-- **Not offered**: `json_schema`, `skills`, `handover`, `memory`, `writes`, `checks`,
+- **Structured output**: `thread_create` takes `json_schema`, kept with the thread so every send carries
+  it, on this PC only. A Codex child on its own server holds its final message to the schema itself
+  (`structured_output: native`, `strict_schema: true`): a schema it cannot take (a root that is not an
+  object, an object without `additionalProperties: false` or without every property in `required`,
+  `oneOf`, `allOf`, `not`, `if`/`then`/`else`, `anyOf` at the root, more than 10 levels of nesting)
+  is refused before the thread starts, with `details.path` and `details.needs`; Ovis never rewrites a
+  schema. A schema that reaches a Codex child without that check is asked for in the prompt instead. Every other child is asked in its
+  prompt, on the same line, to end with one fenced JSON block (`prompted`). Either way the turn's last
+  block (or its whole answer, when it is bare JSON) is checked against the schema: `structured_output`
+  when it holds, else `structured_error` says why, and the turn still ends as it did. Ovis checks
+  `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `const`, the length,
+  count and range keywords, `anyOf`, `oneOf` and `allOf`; a schema with any other keyword (`$ref`
+  among them, and `pattern`, whose regex would run on the server unbounded), or over 8 KiB, is
+  refused. An answer longer than Ovis keeps is not checked (`structured_error` says so); the outcome is
+  worked out once, as the turn ends, and kept with the turn.
+- **Not offered**: `skills`, `handover`, `memory`, `writes`, `checks`,
   `thread_retract`, `thread_receipt`, the fleet calls and `threadPort`; `install` installs the
   reference host itself and is no FAP call (the spec says so). A harness row's `capabilities` holds
-  only what Ovis can say (`steer`, `resume`, `fork`, `presets`, `placement`, `live_reconfigure`); the
-  rest of Ovis's flags are under `ovis.capabilities`.
+  only what Ovis can say (`steer`, `resume`, `fork`, `presets`, `placement`, `live_reconfigure`,
+  `structured_output`, `strict_schema`); the rest of Ovis's flags are under `ovis.capabilities`.
 - **Files**: `result_path`, `events_path` and `watch_command` come only for the caller's own children
   on this PC (a child on another PC tells its turns there), and are deleted when the child is closed.
   The events file stops growing at 1 MiB; the stream still tells every event. A watch wakes the caller

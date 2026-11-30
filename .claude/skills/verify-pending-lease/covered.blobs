@@ -5,7 +5,7 @@ f63d541191ff8099a526def1a388bda49c33cae8 server/core/terminals.ts
 37b98ea94e7988deedae1ada7dfd7bd02022ada9 server/core/terminal-process.ts
 b4a2d887eaaedead887e6ffa72c82cc381182490 server/core/connections.ts
 962caa62ee659f3fc04f17baf3570042c7841a57 server/core/socket.ts
-badaaaff55328a4501ffb99b4103343ca1859b63 server/core/server-core.ts
+54cd13609ce9505be835c6e051f3f254bb12e491 server/core/server-core.ts
 1961ab8f0a9946ccdaf9092eaaba26bb40f808c7 server/core/input.ts
 04ff8fb2b926c9b9b88e682cf98251ebf308b990 server/core/composer.ts
 be2220ce2bd7b07d0e6da288a4a324656d50fdbd server/opencode-skill-attach.ts

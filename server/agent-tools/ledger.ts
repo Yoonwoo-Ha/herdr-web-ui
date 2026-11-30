@@ -50,10 +50,14 @@ export interface ToolChild {
   /** the name its owner gave it in FAP (`thread_create`, `thread_rename`): a thread selector for that owner */
   name?: string;
   /** `seq`: the keeper's turn sequence for an ACP child, hc's turn number when typed for a terminal child (`term`) */
-  turns: { key: string | null; n: number; seq: number | null; end: string | null; term?: TermTurn; task?: string; result?: TurnResult }[];
+  turns: { key: string | null; n: number; seq: number | null; end: string | null; term?: TermTurn; task?: string; result?: TurnResult;
+    /** a thread with a json_schema: what the turn's answer gave, worked out once (json-schema.ts structuredAnswer) */
+    structured?: { output: unknown } | { error: string } }[];
   /** messages sent while a turn ran (FAP follow_up), sent in order as turns end (send-queue.ts); `queue_seq` numbers them */
   queue?: QueuedSend[];
   queue_seq?: number;
+  /** FAP json_schema: what each answer of this thread satisfies (json-schema.ts); every send carries it */
+  schema?: Record<string, unknown>;
 }
 /**
  * What the terminal driver keeps of one of its turns (drivers/terminal.ts): hc's turn number before the send, when it
@@ -96,7 +100,7 @@ function isChild(row: unknown): row is ToolChild {
       && (row.native.session === undefined || isRecord(row.native.session) && typeof row.native.session.id === "string" && (row.native.session.file === undefined || typeof row.native.session.file === "string")))
     && Array.isArray(row.turns) && row.turns.every(t => isRecord(t) && Number.isSafeInteger(t.n) && (t.seq === null || Number.isSafeInteger(t.seq)) && (t.key === null || typeof t.key === "string") && (t.end === null || typeof t.end === "string")
       && (t.term === undefined || isTermTurn(t.term)))
-    && (row.name === undefined || typeof row.name === "string") && isQueuePart(row) && isLaunch(row) && isLeadPart(row);
+    && (row.name === undefined || typeof row.name === "string") && isQueuePart(row) && (row.schema === undefined || isRecord(row.schema)) && isLaunch(row) && isLeadPart(row);
 }
 /** What an answer that changed something carries: its audit row, named by the row's id (G6). */
 export function receiptOf(record: AuditRecord, verb: Receipt["verb"], key: string | null, duplicate: boolean, delivery: Receipt["delivery"]): Receipt {

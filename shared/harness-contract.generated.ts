@@ -299,6 +299,8 @@ export interface TurnResult {
   final_message: Untrusted | null;
   model: string | null;
   stop_reason: "cancelled" | "end_turn" | "gone" | "max_tokens" | "max_turn_requests" | "refusal" | "unknown" | (string & {});
+  structured_error?: string;
+  structured_output?: unknown;
   turn_end: "strong" | "weak" | (string & {});
   turn_id: string | null;
   usage: {
