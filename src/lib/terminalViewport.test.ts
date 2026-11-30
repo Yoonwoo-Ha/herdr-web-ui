@@ -108,6 +108,12 @@ describe("scroll metrics poll", () => {
     for (const metrics of [null, undefined, { max_offset_from_bottom: 0, offset_from_bottom: 0, viewport_rows: 0 }]) {
       expect(scrollPollDelay(true, 0, metrics, true)).toBe(SCROLL_POLL_BUSY_MS);
     }
+    expect(scrollPollDelay(true, 0, { max_offset_from_bottom: 0, offset_from_bottom: 0, viewport_rows: 0 }, true, true)).toBe(SCROLL_POLL_BUSY_MS);
+  });
+  it("follows at the follow pace when the server answered the pane keeps no scroll position (herdr-core)", () => {
+    expect(scrollPollDelay(true, 0, null, true, true)).toBe(SCROLL_POLL_FOLLOW_MS);
+    expect(scrollPollDelay(true, 0, null, false, true)).toBe(SCROLL_POLL_BUSY_MS);
+    expect(scrollPollDelay(false, 20, null, true, true)).toBe(SCROLL_POLL_IDLE_MAX_MS);
   });
   it("keeps the follow pace between the busy cadence and the idle cap", () => {
     expect(SCROLL_POLL_FOLLOW_MS).toBeGreaterThan(SCROLL_POLL_BUSY_MS);

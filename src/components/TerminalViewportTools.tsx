@@ -63,6 +63,8 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
     let dirty = false;
     let urgent = false;
     let idle = 0;
+    // the last read was answered with no scroll position (herdr-core keeps none): output alone then reads at the follow pace
+    let noScroll = false;
     let version = 0;
     let outputVersion = 0;
     // the output the current metrics were read after: a program leaving its alternate screen hands the
@@ -146,6 +148,7 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
         const metrics = found?.scroll ?? await api.fetchPaneScroll(paneId);
         if (!alive || revision !== version || cols !== terminal.cols || rows !== terminal.rows) return;
         readMetrics = metrics;
+        noScroll = metrics === null;
         setScroll((old) => validScroll(metrics) ? old && old.offset_from_bottom === metrics.offset_from_bottom && old.max_offset_from_bottom === metrics.max_offset_from_bottom && old.viewport_rows === metrics.viewport_rows ? old : metrics : null);
         if (validScroll(metrics)) {
           const last = scrollRef.current;
@@ -167,10 +170,11 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
           if (startedAt - held.at < HELD_PAGE_MS) scrollLines(held.lines, true);
         }
       } catch {
+        noScroll = false;
         if (alive && revision === version) { clearHits(); if (!query) setScroll(null); idle = 0; }
       } finally {
         pending = false;
-        if (alive) schedule(scrollPollDelay(dirty || !!heldPage || !!heldLines, idle++, readMetrics, following()));
+        if (alive) schedule(scrollPollDelay(dirty || !!heldPage || !!heldLines, idle++, readMetrics, following(), noScroll));
       }
     };
     const following = () => {
@@ -285,7 +289,7 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
       if (now - programWheelAt > SCROLL_POLL_BUSY_MS) foreignOutput = outputVersion;
       if (now - outputAt > SCROLL_POLL_SETTLE_MS) burstFrom = now;
       outputAt = now;
-      schedule(scrollPollDelay(true, 0, scrollRef.current, following()));
+      schedule(scrollPollDelay(true, 0, scrollRef.current, following(), noScroll));
     });
     // libghostty's scrollback is 0 on a herdr server, so its view sits above the screen only on a herdr-core one
     const readLocal = () => {
@@ -302,7 +306,7 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
     const gesture = () => { gestureUntil = Date.now() + SCROLL_POLL_SETTLE_MS; wake(); };
     terminal.element?.addEventListener("wheel", gesture, { passive: true, capture: true });
     terminal.element?.addEventListener("touchmove", gesture, { passive: true, capture: true });
-    const resized = terminal.onResize(() => { version++; clearHits(); setScroll(null); wake(); paint(); });
+    const resized = terminal.onResize(() => { version++; noScroll = false; clearHits(); setScroll(null); wake(); paint(); });
     const visibility = () => {
       if (document.visibilityState === "hidden") { if (timer !== null) clearTimeout(timer); timer = null; clearHits(); }
       else wake();

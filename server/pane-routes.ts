@@ -16,6 +16,7 @@ import { openCodeFlagVersion, openCodeInstalledVersion } from "./opencode-servic
 import { DevinHistoryChanged } from "./devin.ts";
 import { agentRename, HerdrError, integrationList, layoutSetSplitRatio, paneClear, paneClose, paneFind, paneFocus, paneGet, paneMoveBeside, paneRead, paneRename, paneResize, paneScroll, paneScrollInfo, paneSelectionRead, paneSendKeys, paneSendText, paneSplit, paneSwap, paneSwapWith, paneZoom } from "./herdr/client.ts";
 import { paneContext, resolveAgent, versionSourceOf } from "./pane-context.ts";
+import { capabilities } from "./runtime/capabilities.ts";
 import { ompScreenContext } from "./omp-status.ts";
 import { PasteImageError, readImageBody, savePaneImage } from "./paste.ts";
 import { CLAUDE_REWIND_OPEN_MESSAGE } from "./dialogs/claude.ts";
@@ -237,6 +238,9 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
     if (request.method === "GET") {
       const paneId = url.searchParams.get("pane_id");
       if (!paneId) return badRequest("missing_pane_id", "pane_id query parameter is required");
+      // hc keeps no viewport to scroll (the browser keeps the history), so its pane has no scroll: a viewer polls
+      // this every 250 ms while output flows, and asking would read the whole core for that null each time
+      if (capabilities().attach === "hc") return jsonResponse({ scroll: null });
       try {
         return jsonResponse({ scroll: await paneScrollInfo(paneId) });
       } catch (error) {

@@ -16,6 +16,7 @@ import { paneAgentOf, resolveAgent } from "./pane-context.ts";
 import { openCodeServiceOptions } from "./opencode-service.ts";
 import * as conversation from "./conversation.ts";
 import { requestIdContext } from "./http.ts";
+import { HERDR, HERDR_CORE, serveRuntime } from "./runtime/capabilities.ts";
 import { PANE_SUMMARY_DEADLINE_MS, PANE_SUMMARY_KEEP_MS, PANE_SUMMARY_MAX_IDS, PANE_SUMMARY_PANE_MS, type PaneSummaries } from "../shared/pane-summary.ts";
 import type { ConversationResponse, ConversationTurn, PaneContext } from "../shared/protocol.ts";
 
@@ -972,5 +973,22 @@ it("ends the request at once when the asker goes away during a read, reading no 
     held.resolve(said("first", "2026-11-12T10:00:00Z"));
     await held.promise;
     read.mockRestore(); timers.restore();
+  }
+});
+
+it("answers a scroll read on herdr-core without asking it, as hc keeps no viewport to scroll", async () => {
+  const url = new URL("http://x/api/pane/scroll?pane_id=t1");
+  herdr.herdrRpcCountingForTests(true);
+  try {
+    for (const [runtime, asked] of [[HERDR_CORE, {}], [HERDR, { "pane.get": 1 }]] as const) {
+      serveRuntime(runtime);
+      herdr.herdrRpcCountingForTests(true);
+      const response = await handlePaneRequest(new Request(url), url, url.pathname, {});
+      expect(await response!.json()).toEqual({ scroll: null });
+      expect(herdr.herdrRpcCounts()).toEqual(asked);
+    }
+  } finally {
+    serveRuntime(null);
+    herdr.herdrRpcCountingForTests(false);
   }
 });
