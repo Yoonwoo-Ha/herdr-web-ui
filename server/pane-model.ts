@@ -1,83 +1,24 @@
 /**
  * GET and POST /api/pane/model (shared/pane-model.ts): the composer's model switch, for the panes whose agent Ovis can
- * ask and tell as data. Which path a pane has is decided here, once: an ACP child this server drives, then a Codex on
- * the server Ovis started for it, then an OmO terminal's control socket. A change names one of the choices the agent
- * listed just before, and the answer is what the agent reports right after: nothing here guesses a value.
+ * ask and tell as data. The FAP session drivers own how each wire asks and tells (agent-tools/drivers: ModelControl);
+ * which wire a pane has is decided here, once: an ACP child this server drives, else the TUI in its terminal. A change
+ * names one of the choices the agent listed just before, and the answer is what the agent reports right after: nothing
+ * here guesses a value.
  */
-import { changeApplied, type PaneModelChange, type PaneModelState } from "../shared/pane-model.ts";
-import { changeAcpModel, acpModelState } from "./acp/model-options.ts";
+import { changeApplied, type PaneModelChange } from "../shared/pane-model.ts";
 import type { AcpChildren } from "./acp/children.ts";
-import { KeeperDisconnected, KeeperRequestError } from "./acp/client.ts";
-import { servedModelChange, servedModels, servedStatus } from "./approvals/codex.ts";
-import { codexDisagrees, omoPaneSocket } from "./command-data-send.ts";
-import { paneGet } from "./herdr/client.ts";
+import { acpModelControl } from "./agent-tools/drivers/acp-model.ts";
+import { ModelChangeFailed, type ModelControl } from "./agent-tools/drivers/driver.ts";
+import { terminalModelControl } from "./agent-tools/drivers/terminal-model.ts";
 import { badRequest, conflictResponse, errorResponse, jsonResponse, readJsonObject, setRequestRoute } from "./http.ts";
-import { changeOmoModel, OmoControlFailed, omoModelState } from "./omo-model.ts";
 
-type Change = { model: string } | { effort: string };
-
-/** A change the agent did not take, or that may not have reached it; `message` is the user's to read. */
-export class ModelChangeFailed extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ModelChangeFailed";
-  }
-}
-
-/** One pane's model controls: `read` is null once the agent offers nothing; `change` throws ModelChangeFailed. */
-export interface ModelControl {
-  read(): Promise<PaneModelState | null>;
-  change(change: Change): Promise<void>;
-}
-
-const codexWords: Record<"refused" | "unsent" | "unknown", string> = {
-  refused: "Codex refused the change",
-  unsent: "Codex shows another conversation in this pane now; change the model in its terminal",
-  unknown: "Codex did not answer the change; check its terminal",
-};
+// the controls a source hands this route, and the failure that becomes its 409
+export { ModelChangeFailed, type ModelControl };
 
 /** The pane's model controls, or null where its agent cannot be asked as data. */
 export async function paneModelControl(paneId: string, acp: Pick<AcpChildren, "forPane"> | null): Promise<ModelControl | null> {
   const child = acp?.forPane(paneId);
-  if (child) {
-    const { client } = child;
-    return {
-      read: async () => acpModelState(client),
-      change: (change) => changeAcpModel(client, change).catch((error: unknown) => {
-        if (error instanceof KeeperRequestError) throw new ModelChangeFailed(error.message);
-        if (error instanceof KeeperDisconnected) throw new ModelChangeFailed("The agent's session is not reachable now");
-        throw error;
-      }),
-    };
-  }
-  const pane = await paneGet(paneId);
-  if (pane.agent === "codex") {
-    // the thread herdr says the pane shows, asked again before each call: the pane may have left Codex meanwhile
-    const thread = async (): Promise<string | null> => {
-      const threadId = servedStatus(paneId)?.threadId;
-      const now = await paneGet(paneId);
-      return threadId !== undefined && now.agent === "codex" && !codexDisagrees(now, threadId) ? threadId : null;
-    };
-    return {
-      read: async () => await thread() === null ? null : await servedModels(paneId),
-      change: async (change) => {
-        const threadId = await thread();
-        const answer = threadId === null ? "unsent" : await servedModelChange(paneId, threadId, change);
-        if (answer !== "applied") throw new ModelChangeFailed(codexWords[answer]);
-      },
-    };
-  }
-  if (pane.agent !== "omo" && pane.agent !== "pi") return null;
-  const socket = await omoPaneSocket(pane);
-  if (socket === null) return null;
-  return {
-    // a socket that did not answer is no path to change the model through, as one that is not there
-    read: () => omoModelState(socket).catch((error: unknown) => { if (error instanceof OmoControlFailed) return null; throw error; }),
-    change: (change) => changeOmoModel(socket, change).catch((error: unknown) => {
-      if (error instanceof OmoControlFailed) throw new ModelChangeFailed(error.message);
-      throw error;
-    }),
-  };
+  return child ? acpModelControl(child.client) : terminalModelControl(paneId);
 }
 
 const noControl = () => jsonResponse({ error: { code: "no_model_control", message: "This pane's agent takes no model change from here" } }, 404);

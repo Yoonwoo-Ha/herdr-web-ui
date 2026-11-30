@@ -38,7 +38,7 @@ export function reportedModelName(id: string, offered: readonly PaneModelChoice[
   return spelled.length === 1 ? { text: spelled[0]!.label, named: spelled[0]!.label !== id } : known;
 }
 
-/** The id a conversation will give the model an agent answered with: OmO names a model `<provider>/<id>` (server/omo-model.ts) and its conversation reports that id alone; any other agent's id is the same in both. */
+/** The id a conversation will give the model an agent answered with: OmO names a model `<provider>/<id>` (server/agent-tools/drivers/omo-model.ts) and its conversation reports that id alone; any other agent's id is the same in both. */
 const conversationId = (via: PaneModelVia, id: string | null): string | null => via === "omo" && id !== null && id.includes("/") ? id.slice(id.indexOf("/") + 1) : id;
 type Phase = { kind: "idle" } | { kind: "changing"; of: "model" | "effort" } | { kind: "failed"; reason: string };
 
