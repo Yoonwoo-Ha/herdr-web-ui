@@ -306,7 +306,8 @@
   outline-offset: var(--ring-offset);
 }
 
-.composer-context:focus-visible::after {
+/* the ring's number: while a keyboard's focus is on a desktop's ring, and once a touch screen's is pressed */
+.composer-context:is(span:focus-visible, [aria-expanded="true"])::after {
   content: attr(data-tooltip);
   position: absolute;
   right: 0;
@@ -322,6 +323,62 @@
   line-height: var(--lh-tight);
   white-space: nowrap;
   pointer-events: none;
+}
+
+/* A touch screen's ring is a button (ComposerContextRing.tsx) and not a positioned box: what it draws around itself
+   stands on the card, at the place the ring has in its row (the static position of both). No box of the row clips
+   it there, and the card, not the ring, bounds the number, which so never leaves a narrow phone's screen. */
+button.composer-context {
+  --context-hit: var(--pointer-target);
+  position: static;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  button.composer-context {
+    --context-hit: var(--touch-target);
+  }
+}
+
+/* its hit area, the glyph drawn no larger: a pointer's or a finger's target tall, and as wide as nothing else
+   answers: the pill's gap before the glyph, the pill's and the row's padding after it, up to Send's own area */
+button.composer-context::before {
+  content: "";
+  position: absolute;
+  align-self: flex-start;
+  width: calc(var(--icon-size-sm) + 2 * var(--space-2) + var(--space-3));
+  height: var(--context-hit);
+  margin: calc((var(--icon-size-sm) - var(--context-hit)) / 2) 0 0 calc(-1 * var(--space-2));
+}
+
+/* the number over the ring's row, from the card's end: one line where the card has the room, else wrapped between
+   its words into lines of a like length (a large Interface font size on a narrow phone) */
+button.composer-context[aria-expanded="true"]::after {
+  box-sizing: border-box;
+  right: var(--space-3);
+  bottom: auto;
+  align-self: flex-start;
+  max-width: calc(100% - 2 * var(--space-3));
+  transform: translateY(calc(-100% - var(--space-2)));
+  text-align: center;
+  text-wrap: balance;
+  white-space: normal;
+  word-break: keep-all;
+}
+
+/* under the pointer, pressed or open, the ring takes the strong ink at once, as the model beside it does; a ring
+   with little left keeps its red */
+@media (hover: hover) {
+  button.composer-context:not(.is-low):hover {
+    color: var(--text-strong);
+  }
+}
+
+button.composer-context:not(.is-low):is(:active, [aria-expanded="true"]) {
+  color: var(--text-strong);
 }
 
 .composer-context svg {

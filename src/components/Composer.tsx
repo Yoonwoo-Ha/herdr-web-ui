@@ -41,13 +41,11 @@ import {
   composerStatusCompact,
   composerStatusHint,
   composerStatusWord,
-  contextLeftPercent,
   type DraftRefusal,
   draftSendNote,
   editBetween,
   followMention,
   followPlace,
-  formatTokens,
   imageMention,
   insertMentionAt,
   mentionWhole,
@@ -69,6 +67,7 @@ import { composerLabelDraw } from "../lib/composerLabelFit.ts";
 import { composerFull, formatChars, pasteOverflow } from "../lib/composerLength.ts";
 import { normalizeComposerImageFile } from "../lib/composerImageMime.ts";
 import { paneStatus } from "../lib/status.ts";
+import { ContextRing } from "./ComposerContextRing.tsx";
 import { ModelSwitch, reportedModelName, usePaneModel } from "./ComposerModel.tsx";
 import { useFacesArrived } from "../lib/fontFaces.ts";
 import { activeTrigger, applyCompletion, type ActiveTrigger } from "../lib/mentions.ts";
@@ -167,25 +166,6 @@ function readSlashUsage(): Record<string, number> {
   } catch {
     return {};
   }
-}
-
-/** `focusable`: on desktop a keyboard reaches the ring and its focus shows the number; a phone keeps it inert */
-function ContextRing({ context, focusable }: { context: NonNullable<ConversationMetadata["context"]>; focusable: boolean }) {
-  const t = useT();
-  const left = contextLeftPercent(context);
-  if (left === null || context.window === null) return null;
-  const label = t("Context {percent}% left", { percent: left });
-  const detail = t("{used} of {window} tokens", { used: formatTokens(context.used), window: formatTokens(context.window) });
-  const radius = 6;
-  const circumference = 2 * Math.PI * radius;
-  return <span className={`composer-context${left <= 20 ? " is-low" : ""}`} tabIndex={focusable ? 0 : undefined} data-tooltip={`${label} · ${detail}`} title={`${label} · ${detail}`}>
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <circle className="composer-context-track" cx="8" cy="8" r={radius} />
-      <circle className="composer-context-used" cx="8" cy="8" r={radius}
-        strokeDasharray={`${circumference * (100 - left) / 100} ${circumference}`} transform="rotate(-90 8 8)" />
-    </svg>
-    <span className="visually-hidden">{label} · {detail}</span>
-  </span>;
 }
 
 export function Composer({
@@ -1779,8 +1759,9 @@ export function Composer({
             <span className="composer-agent-label visually-hidden">{agentLabel}</span>
             <span className="composer-status-separator visually-hidden" aria-hidden="true">·</span>
             <strong className="visually-hidden">{t(composerStatusWord(shownStatus))}</strong>
-            {/* the mark, the model, the level and the context ring as one quiet pill. Nothing to press but the ring
-                inside it, and the model where its agent takes a change from here (ComposerModel.tsx). A pane that names no model draws no pill
+            {/* the mark, the model, the level and the context ring as one quiet pill. Nothing to press but the model where
+                its agent takes a change from here (ComposerModel.tsx), and on a touch screen the ring, which shows its
+                number (ComposerContextRing.tsx). A pane that names no model draws no pill
                 (.is-bare): the mark, a level if it has one, and the ring stand in the row as they are */}
             <span className={`composer-pill${shownModel ? "" : " is-bare"}`}>
               {agent && <AgentMark agent={agent} size={14} />}
@@ -1794,7 +1775,7 @@ export function Composer({
                 : <span className="composer-mode is-text">
                   <span className="composer-reasoning-dot" aria-hidden="true">·</span>{t("Plan mode")}
                 </span>)}
-              {metadata?.context && <ContextRing context={metadata.context} focusable={!mobile} />}
+              {metadata?.context && <ContextRing context={metadata.context} pressable={mobile} />}
               {usage !== undefined && isCurrent(usage) && usageLimit !== undefined && <span
                 className={`composer-usage${usageLimit.used_percent >= HIGH_PERCENT ? " is-high" : ""}${usage.recorded ? " is-recorded" : ""}`}
                 title={`${usageName(usage)}${usageRecorded ? `\n${usageRecorded.join("\n")}` : ""}\n${usageDetail}`}

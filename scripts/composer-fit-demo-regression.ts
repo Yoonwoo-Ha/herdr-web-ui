@@ -35,6 +35,87 @@ const countMeasures = (page: Page) => page.evaluate(() => {
   } });
 });
 
+type Box = { left: number; top: number; right: number; bottom: number };
+
+/** Where an element's `::before` or `::after` is drawn (no DOM call measures a pseudo-element), in viewport px; null while it draws none. */
+const pseudoBox = async (page: Page, selector: string, part: "before" | "after"): Promise<Box | null> => {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { root } = await cdp.send("DOM.getDocument", { depth: 0 });
+    const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector });
+    const { node } = await cdp.send("DOM.describeNode", { nodeId, depth: 1 });
+    const drawn = node.pseudoElements?.find((pseudo) => pseudo.pseudoType === part);
+    if (drawn === undefined) return null;
+    const { model } = await cdp.send("DOM.getBoxModel", { backendNodeId: drawn.backendNodeId });
+    const [left = 0, top = 0, right = 0, , , bottom = 0] = model.border;
+    return { left, top, right, bottom };
+  } finally {
+    await cdp.detach();
+  }
+};
+
+/** The context ring's number, which is its `::after`. */
+const ringNumberBox = (page: Page): Promise<Box | null> => pseudoBox(page, ".composer-context", "after");
+
+/**
+ * A tap on a phone's context ring, with a draft written (#5020). A touch screen has no hover and no focus to read the
+ * number by: the tap opens it over the ring's row and inside the card, takes no room in the row and leaves the focus
+ * where it is, so the keyboard stays up. A tap outside the ring then only takes the number away: Send, under that tap,
+ * sends nothing.
+ */
+const ringTap = async (page: Page, what: string): Promise<void> => {
+  const ring = page.locator(".composer-context");
+  const text = page.getByRole("textbox", { name: "Message", exact: true });
+  const sends = (): Promise<number> => page.evaluate(() => (window as unknown as { fitSubmitCount?: number }).fitSubmitCount ?? 0);
+  const row = await measure(page);
+  await ring.tap();
+  await page.locator('.composer-context[aria-expanded="true"]').waitFor();
+  assert.deepEqual(await ring.evaluate((node) => [getComputedStyle(node, "::after").content === JSON.stringify(node.getAttribute("data-tooltip")), document.activeElement?.classList.contains("composer-text") === true]),
+    [true, true], `${what}: a tap draws the ring's number and leaves the focus in the message box`);
+  assert.equal(await ring.evaluate((node) => {
+    for (let box: Element | null = node; box && !box.classList.contains("composer-surface"); box = box.parentElement) if (getComputedStyle(box).position !== "static") return false;
+    return true;
+  }), true, `${what}: the card places the number: neither the ring nor a box between them is positioned, so none of them clips it or bounds its width`);
+  const [number, glyph, card] = [await ringNumberBox(page), await ring.boundingBox(), await page.locator(".composer-surface").boundingBox()];
+  assert.ok(number && glyph && card && number.left >= card.x && number.right <= card.x + card.width && number.top >= card.y && number.bottom <= glyph.y,
+    `${what}: the number stands over the ring's row and inside the card: ${JSON.stringify({ number, glyph, card })}`);
+  const open = await measure(page);
+  assert.equal(open.draw, row.draw, `${what}: the open number leaves the row as drawn`);
+  assert.equal(open.card.height, row.card.height);
+  const held = [await text.inputValue(), await sends()];
+  await page.locator(".composer-send").tap();
+  await page.locator('.composer-context[aria-expanded="false"]').waitFor();
+  assert.equal(await ringNumberBox(page), null, `${what}: a tap outside the ring takes its number away`);
+  assert.deepEqual([await text.inputValue(), await sends()], held, `${what}: and does nothing else: Send, under that tap, sent nothing`);
+};
+
+/**
+ * A phone's model switch and its context ring, side by side in one pill, with a draft written (#5020). Each answers its
+ * own tap: one on the model's name opens the picker and no number, one on the ring shows its number and no picker. What
+ * a finger reaches of each is its `::before`, drawn no larger than the control: the two share no point, the ring's none
+ * with Send either, and each is as tall as Send, the row's touch target.
+ */
+const modelAndRingTaps = async (page: Page, what: string): Promise<void> => {
+  const ring = page.locator(".composer-context");
+  const picker = page.locator(".composer-model-menu");
+  await page.locator(".composer-model-switch").waitFor();
+  await drawn(page, (await measure(page)).draw as Draw, `${what}, a model to pick`);
+  await page.locator(".composer-model").tap({ timeout: 5_000 });
+  await picker.waitFor({ timeout: 5_000 }).catch(async () => assert.fail(`${what}: a tap on the model's name opens no picker; the ring's number is ${await ring.getAttribute("aria-expanded") === "true" ? "shown" : "not shown"}`));
+  assert.equal(await ring.getAttribute("aria-expanded"), "false", `${what}: a tap on the model's name opens the picker and no number`);
+  await page.keyboard.press("Escape");
+  await picker.waitFor({ state: "detached" });
+  await ring.tap({ timeout: 5_000 });
+  await page.locator('.composer-context[aria-expanded="true"]').waitFor({ timeout: 5_000 }).catch(async () => assert.fail(`${what}: a tap on the ring shows no number; the picker is ${await picker.count() > 0 ? "open" : "closed"}`));
+  assert.equal(await picker.count(), 0, `${what}: a tap on the ring shows its number and opens no picker`);
+  const [model, context, send] = [await pseudoBox(page, ".composer-model-switch", "before"), await pseudoBox(page, ".composer-context", "before"), await page.locator(".composer-send").boundingBox()];
+  assert.ok(model && context && send, `${what}: the model switch and the ring each draw a hit area, beside Send: ${JSON.stringify({ model, context, send })}`);
+  const shared = (one: Box, other: Box): boolean => Math.min(one.right, other.right) - Math.max(one.left, other.left) > 0.5 && Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top) > 0.5;
+  assert.equal(shared(model, context), false, `${what}: the model switch's hit area and the ring's share no point: ${JSON.stringify({ model, context })}`);
+  assert.equal(shared(context, { left: send.x, top: send.y, right: send.x + send.width, bottom: send.y + send.height }), false, `${what}: nor do the ring's and Send: ${JSON.stringify({ context, send })}`);
+  assert.ok(model.bottom - model.top >= send.height - 0.5 && context.bottom - context.top >= send.height - 0.5, `${what}: each hit area is as tall as Send: ${JSON.stringify({ model, context, send })}`);
+};
+
 const repo = join(import.meta.dir, "..");
 const app = mkdtempSync(join(tmpdir(), "herdr-composer-fit-demo-"));
 try {
@@ -304,9 +385,10 @@ try {
       for (const agent of ["claude", "codex"] as const) for (const width of [350, 390, 800, 1440]) for (const mic of [false, true]) await withCard(browser, width, { agent, model: "gpt-5.6", mic }, async (page) => {
         const rest = await measure(page);
         assert.ok(rest.stop && !rest.send && !rest.sendOptions && !rest.queue, JSON.stringify(rest));
-        assert.equal(await page.locator(".composer-context").evaluate((node, desktop) =>
-          node.tagName === "SPAN" && node.getAttribute("title")?.includes("%") === true && !node.hasAttribute("aria-expanded") && node.hasAttribute("tabindex") === desktop && (!desktop || node.tabIndex === 0), width >= 800), true,
-          width >= 800 ? "the context ring is keyboard-focusable without expanding inline" : "a phone keeps the context ring out of the tab order");
+        assert.equal(await page.locator(".composer-context").evaluate((node, desktop) => node.getAttribute("title")?.includes("%") === true && (desktop
+          ? node.tagName === "SPAN" && !node.hasAttribute("aria-expanded") && node.hasAttribute("tabindex") && node.tabIndex === 0
+          : node.tagName === "BUTTON" && node.getAttribute("aria-expanded") === "false" && node.textContent?.includes("%") === true), width >= 800), true,
+          width >= 800 ? "the context ring is keyboard-focusable without expanding inline" : "a phone's context ring is a button named by its number, closed until it is pressed");
         await draft(page);
         const row = await measure(page);
         await drawn(page, row.draw as Draw, `${agent} ${width}px, a written follow-up`);
@@ -334,10 +416,25 @@ try {
           assert.equal(pressed.draw, row.draw, `${agent} ${width}px: a press on the ring leaves the row as drawn`);
           assert.equal(pressed.card.height, row.card.height);
           assert.equal(await page.locator(".composer-context-text").count(), 0, "a press opens no context number");
+        } else {
+          await ringTap(page, `${agent} ${width}px`);
         }
         await page.getByRole("textbox", { name: "Message", exact: true }).fill("");
         assert.equal((await measure(page)).stop, true);
       });
+      // the narrowest phone, where the model has stepped out of the row and the ring stands bare beside Send
+      await withCard(browser, 320, { model: LONG_MODEL }, async (page) => {
+        await draft(page);
+        await ringTap(page, "320px");
+      });
+      console.log("PASS a tap opens a phone's context ring over its row and inside the card at 320, 350 and 390px, and a tap outside it only closes it");
+      // an agent that lists its models (a Codex Ovis started): the name is then a button, next to the ring. The Flip's
+      // cover screen is the shortest of the three
+      for (const [width, height] of [[390, 844], [360, 800], [360, 374]] as const) await withCard(browser, width, { agent: "codex", model: "gpt-5.6", models: [{ id: "gpt-5.6", label: "GPT-5.6" }, { id: "gpt-5.6-mini", label: "GPT-5.6 mini" }], height }, async (page) => {
+        await draft(page);
+        await modelAndRingTaps(page, `${width}x${height}px`);
+      });
+      console.log("PASS a phone's model switch and context ring each answer their own tap at 390x844, 360x800 and 360x374px, and their hit areas share no point");
       for (const agent of ["pi", "omo"] as const) await withCard(browser, 390, { agent, model: LONG_MODEL, mic: true }, async (page) => {
         await draft(page);
         const row = await measure(page);
@@ -484,7 +581,7 @@ try {
       });
       await withCard(browser, 390, { agent: "codex", model: "gpt-5.6", showUsage: true }, async (page) => {
         assert.equal(await page.locator(".composer-status .composer-usage").count(), 0, "mobile omits the desktop quota even when sidebar limits are enabled");
-        assert.equal(await page.locator(".composer-context").evaluate((node) => node.tagName === "SPAN" && !node.hasAttribute("aria-expanded")), true);
+        assert.equal(await page.locator(".composer-context").evaluate((node) => node.tagName === "BUTTON" && node.getAttribute("aria-expanded") === "false"), true);
       });
       for (const [agent, provider, text, account] of [["pi", "openai-codex", "5h 22%", /sam@work\.example/], ["omo", "anthropic-subscription", "5h 38%", /Claude · sam@example\.com/]] as const) {
         await withCard(browser, 1440, { agent, model: "gpt-5.6", provider, showUsage: true }, async (page) => {
@@ -499,7 +596,7 @@ try {
         await page.locator(".composer-status").waitFor();
         assert.equal(await page.locator(".composer-status .composer-usage").count(), 0, "no plan without a provider that names one");
       });
-      console.log("PASS desktop quota is read-only and session-first with weekly fallback; mobile keeps only the inert context ring; a pi pane follows its provider's plan");
+      console.log("PASS desktop quota is read-only and session-first with weekly fallback; mobile keeps only the context ring; a pi pane follows its provider's plan");
     } finally {
       await browser.close();
     }

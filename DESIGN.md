@@ -4408,7 +4408,25 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   focus, no hover or pressed state, no pointer cursor and no chevron; the ring inside it is the
   one thing a keyboard reaches on desktop (`tabindex="0"`; while its focus is visible its number
   stands in a tooltip above it, `--bg-elevated` on `--border-strong`, which no box around it
-  clips); mobile keeps the ring inert and out of the tab order. The `title` of the model is the id as received, and the level's is its
+  clips). A touch screen has no hover and no such focus to read the number by, so where the
+  composer is `mobile` (a coarse pointer, or a window `640px` wide or less) the ring is a `button`
+  named by its number (its hidden text alone, by `aria-labelledby`: the drawn tooltip is not read
+  into the name a second time; `ContextRing`, `ComposerContextRing.tsx`, #5020). A press shows the
+  same tooltip; a second press, a press outside it, Escape, typing in the message box or the focus
+  arriving on another control takes it away. A press outside does nothing else: the click it ends
+  in goes no further, so Send or a key of the phone's key row under it does not act. The press on
+  the ring leaves the focus where it is, so a phone's keyboard stays up. Escape goes no further, nor
+  do its repeats while the key is held (in the message box each would also stop the agent's turn),
+  unless a dialog came up over the app, which keeps its own Escape. The button is drawn no larger than the ring: its
+  hit area is `--touch-target` tall under a finger and `--pointer-target` under a mouse, and as wide
+  as nothing else answers, from the model before it to Send's own area after it. This tooltip is the
+  card's to place, not the ring's: it stands over the ring's row from the card's end, on one line
+  where the card has the room and wrapped where it has not (a large Interface font size: between
+  its words, into centered lines of a like length, the dot ending a line and never starting one),
+  so it never leaves a `320px` screen and no box of the row clips it. Under the pointer, pressed or open the ring takes `--text-strong`; a
+  ring with little left keeps `--status-blocked`. The Codex and Claude Code status lines print this
+  percentage in words; the composer's row keeps the ring alone, so here the number is one press
+  away, as it is one focus away on a desktop. The `title` of the model is the id as received, and the level's is its
   sentence; behind a name the id is also repeated as `.visually-hidden` text, since a touch
   cannot reach a title. A pane that names no model draws no pill: the mark and the ring stand
   alone, with a dim `Model —` and the level between them if the pane records only a level.
@@ -4569,7 +4587,8 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   The title names the account and reset times. A limit another tool recorded is underlined dotted, as
   its chip's bar is, and its title names that tool and when, whatever the state of this PC's own
   sign-in of the account; a stale record is left out like a failed limit. This is not active-account detection. Mobile and
-  remote panes omit it. The context ring only shows: its number is in the tooltip, and a press does nothing.
+  remote panes omit it. The context ring draws no number: it is in the tooltip, which a keyboard's
+  focus shows on a desktop, where a press does nothing, and a press shows on a touch screen (above).
 - Working Send on a supporting bridge adds a pending message above the input card, before the
   prompt dock. `PendingMessages` uses the chat's column and user-bubble surface (`--bubble-bg`,
   `--bubble-edge`): plain
