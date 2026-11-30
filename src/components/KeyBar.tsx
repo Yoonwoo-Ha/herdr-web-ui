@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ClipboardPaste, CornerDownLeft, Delete, Ellipsis, Eraser, History, Keyboard, KeyboardOff, Move, PanelBottomClose, PanelBottomOpen, Paperclip, TextQuote, Trash2 } from "lucide-react";
+import { ClipboardPaste, CornerDownLeft, Delete, Ellipsis, Eraser, History, Keyboard, KeyboardOff, Move, Paperclip, TextCursorInput, TextQuote, Trash2 } from "lucide-react";
 
 import "./KeyBar.css";
 
@@ -477,7 +477,7 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
   const directToggle = <>
     {onToggleDirect && (
       <Key disabled={disabled || directDisabled} command describedBy={note ? noteId : undefined} dataKey="direct" label={t("Input line")} pressed={!directTyping} onPress={onToggleDirect}>
-        <Keyboard aria-hidden="true" />
+        <TextCursorInput aria-hidden="true" />
       </Key>
     )}
   </>;
@@ -503,8 +503,7 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
     {mic}
     {onToggleKeyboard && (
       <Key disabled={keyboardDisabled} refused={keyboardRefused} command dataKey="keyboard" label={t(keyboard.direction === "hide" ? "Hide keyboard" : "Show keyboard")} pressed={keyboard.direction === "hide"} onPress={onToggleKeyboard}>
-        {floating ? keyboard.direction === "hide" ? <KeyboardOff aria-hidden="true" /> : <Keyboard aria-hidden="true" />
-          : keyboard.direction === "hide" ? <PanelBottomClose aria-hidden="true" /> : <PanelBottomOpen aria-hidden="true" />}
+        {keyboard.direction === "hide" ? <KeyboardOff aria-hidden="true" /> : <Keyboard aria-hidden="true" />}
       </Key>
     )}
   </div>;
