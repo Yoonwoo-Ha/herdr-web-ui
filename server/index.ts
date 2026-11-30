@@ -890,7 +890,7 @@ export function createServer(
         if (!restored) throw new Error("ACP restore incomplete.");
         const terminals = await hub.reconcileLaunches();
         if (agentTools !== hub) return;
-        hub.runs.reconcile(terminals, pane => acp.forPane(pane)?.id);
+        hub.runs.reconcile(terminals, pane => acp.forPane(pane)?.id, run => hub.ownsNativeRun(run));
         await hub.reconcilePanes().catch(() => undefined);
         if (agentTools !== hub) return;
         hub.listen();

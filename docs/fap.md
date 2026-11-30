@@ -1,0 +1,91 @@
+# FAP in Ovis
+
+FAP (for agent protocol) is the specification by [Sisyphus Labs](https://github.com/sisyphuslabs) for
+running agents in the background.
+<!-- TODO: link https://github.com/sisyphuslabs/fap here once it is public. -->
+Ovis follows that spec for what a caller sees and keeps its own implementation and safety layer.
+This page lists only what Ovis adds and where it differs; for the calls themselves, read the spec.
+How a child is run and held is in [Ask another coding agent](harness-tool.md), the design record and
+the safety rules in [Harness contract](harness-contract.md).
+
+## Where the calls are
+
+| Caller | How |
+| --- | --- |
+| An agent Ovis launched (Claude Code, Codex, Copilot, OmO, pi) | MCP tools named as the spec's calls |
+| Any shell in that launch, or a pane hc started | `ovis agent call <name> [--params '<json>']`, the JSON on stdin otherwise |
+| A program on the hub's socket | one line `{"contract": "fap", "token" or "principal": "pane", "verb": "<call>", "args": {...}}` |
+| A person's device | `POST /api/fap` with `{"contract": "fap", "verb", "args"}` |
+
+Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so every rule of the
+[safety rules](harness-contract.md#safety-rules-g1g12) holds whichever name is used:
+
+| Spec call | Ovis's own call |
+| --- | --- |
+| `harnesses`, `devices` | `harnesses`, `machines` |
+| `thread_create` | `open`, then `model` for `model` and `reasoning` |
+| `thread_send` | `send` |
+| `thread_read` | `read` of the state (with the wait), the result and the transcript |
+| `thread_interrupt`, `thread_close` | `interrupt`, `close` |
+| `thread_rename` | the name kept with the child in Ovis's ledger |
+| `thread_set_model`, `thread_set_reasoning` | `model` |
+| `thread_list` | `ls` |
+| `events` | the events stream |
+
+## Ovis's extensions
+
+- **`ovis` on every answer**: the session reference (wire, tier, owner, place, parent), its state
+  (`waiting_human` and `waiting_parent` included), the audit receipt, and on a turn its trust:
+  `stop_reason`, `end_from`, `turn_end` (`strong` or `weak`) and `fidelity` (`exact`, `derived`,
+  `guess`). The turn's words come again as Ovis's untrusted text, marked as another agent's.
+- **Extra parameters**: `thread_create` takes `wire`, `place` and a lead's `env`; `thread_send` takes
+  `answer` to answer the child's question instead of a message; `thread_read` takes `what` and `turn`
+  for one of Ovis's views (state, transcript, result, screen, a lead child's reports).
+- **Extra calls**: `ovis_report` (a lead's child reports to its lead) and `ovis_claim` (a restarted
+  lead takes its child back), offered only while the person has Lead agents on.
+- **Extra event lines**: Ovis's facts keep their own kinds (`session_opened`, `state`,
+  `session_closed`, `report`, `claimed`, `missed`, `heartbeat`), with `epoch` and the rest under
+  `ovis`. A stream armed with `until_idle` also ends when the child waits on a person or on its
+  parent, with that state under `ovis`, so the caller is woken for the card.
+- **Errors**: each carries Ovis's own code in `details.ovis_code` (`not_owner`, `taken_over`,
+  `waiting_human`, `depth_exceeded`, ...). Ovis's refusals map onto the spec's codes: refusals of
+  a person's rule (owner protection, take-over, the policy, depth, time and rate limits, a waiting
+  card) are `scope_denied`, an unknown session `not_found`, a call that may have reached the agent
+  `device_unavailable` with `reason: delivery_unknown`.
+- **Safety**: a person's terminal (`ovis.owner=user`) and a child a person took over refuse an
+  agent's send, interrupt and close; only a person answers a permission card (G8); a start on
+  another PC waits for the owner's card or his Always allow (G3); a person's device acts as that
+  person, with its own principal in the audit log.
+- **Attached agents**: an agent that speaks FAP itself is attached with a spec file in
+  `~/.config/ovis/drivers/` (only `wire: "fap"`; a `wire: "terminal"` file is listed under `rejected`,
+  since Ovis cannot hold its permission mode). The file alone grants nothing: a lead agent may open it
+  while the person has Lead agents on, and any other agent only once the person lists it in its
+  grant. It starts `read-only`; a wider preset is a lead's to ask, as the write mode is.
+
+## Where Ovis differs
+
+- **No queue.** Ovis starts no new turn while one runs: a send then answers `unsupported` with
+  `ovis_code: busy`. `delivery: steer` works only on an agent that speaks FAP itself and said
+  `steer: true`, and only while a turn runs; `expected_turn_id` is refused. A receipt's `delivery` is
+  what the agent confirmed.
+- **Permission presets.** A child runs in its harness's ordinary mode, which asks a person, and reads
+  as `read-only`; `full-access` is a lead agent's write mode, and `auto` and `accept-edits` are refused.
+- **Threads** are Ovis's sessions, named by their address (`t12`, or `<pc>/t12` on another PC), or
+  by the name their owner gave them, which is never a session's address. A prefix names nothing.
+  `alias` is refused. `max_bytes` is accepted and not applied: a read pages the transcript its own way.
+- **Waits** last at most 45 seconds per call; `wait.ended: false` says to read again.
+- **Not offered**: `fork_from`, `json_schema`, `skills`, `handover`, `memory`, `writes`, `checks`,
+  `models`, `thread_retract`, `thread_receipt`, `install`, the fleet calls and `threadPort`. A
+  harness row's `capabilities` holds only what Ovis can say (`steer`, `resume`, `presets`,
+  `placement`, `live_reconfigure`); the rest of Ovis's flags are under `ovis.capabilities`.
+- **Files**: `result_path`, `events_path` and `watch_command` come only for the caller's own children
+  on this PC (a child on another PC tells its turns there), and are deleted when the child is closed.
+  The events file stops growing at 1 MiB; the stream still tells every event. A watch wakes the caller
+  once the turn's result file is written. A device gets its events on its WebSocket (`fap-events`), not from
+  `events`.
+
+## Earlier names
+
+Ovis's earlier calls answer as before for one release: `fap/1` (`open`, `send`, `read`, `interrupt`,
+`close`, `model`, `report`, `claim`, the `agent_*` MCP tools and `ovis agent <verb>`) and
+`ovis-harness/0` (`start`, `wait`, `result`, `ask`, `answer`, `stop`).

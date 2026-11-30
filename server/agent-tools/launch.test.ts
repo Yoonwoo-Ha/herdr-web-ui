@@ -10,7 +10,8 @@ import { FakeHcCore } from "../herdr-core/core.fake.ts";
 import * as runtime from "../herdr-core/runtime.ts";
 import { HERDR_CORE, serveRuntime } from "../runtime/capabilities.ts";
 import { HARNESS_SKILL } from "../../shared/harness-skill.ts";
-import { TOOL_SCHEMAS, type HarnessToolSetting } from "../../shared/harness-tool.ts";
+import { FAP_CALL_SCHEMAS, TOOL_SCHEMAS, type HarnessToolSetting } from "../../shared/harness-tool.ts";
+import { faceCalls } from "./fap-face.ts";
 import { AgentToolHub } from "./hub.ts";
 import { forgetLocalRun, launchHarnessTool, useAgentToolHub } from "./launch.ts";
 import { mcpMessage } from "./mcp.ts";
@@ -45,7 +46,7 @@ it.skipIf(process.platform === "win32")("one launch config holds both relays; no
       const door = { socket: launch.socket, tokenFile: launch.tokenFile };
       expect(await mcpMessage(door, { method: "initialize", id: 1 })).toMatchObject({result:{ instructions: HARNESS_SKILL }});
       const tools = await mcpMessage(door, { method: "tools/list", id: 2 });
-      expect(tools).toMatchObject({ result: { tools: Object.entries(TOOL_SCHEMAS).filter(([v]) => v !== "report" && v !== "claim").map(([v,schema]) => ({ name: `agent_${v}`, inputSchema: schema })) } });
+      expect(tools).toMatchObject({ result: { tools: faceCalls(Object.keys(TOOL_SCHEMAS).filter(v => v !== "report" && v !== "claim")).map(name => ({ name, inputSchema: FAP_CALL_SCHEMAS[name] })) } });
       expect(JSON.stringify(tools)).not.toContain(token);
       const replacement = spyOn(shell, "startShellAgent").mockRejectedValueOnce(new Error("fixture: replacement missing"));
       try {
@@ -104,7 +105,7 @@ it.skipIf(process.platform === "win32")("OmO and pi get the relay from a launch 
     const relay = Bun.spawn([server.command, ...server.args], { stdin: "pipe", stdout: "pipe" });
     relay.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n`); relay.stdin.end();
     const reply = JSON.parse((await new Response(relay.stdout).text()).trim());
-    expect(reply.result.tools.map((t: { name: string }) => t.name)).toContain("agent_ls");
+    expect(reply.result.tools.map((t: { name: string }) => t.name)).toContain("thread_list");
     // an OmO without the call loads the extension and gets no tool
     expect(() => extension({})).not.toThrow();
     forgetLocalRun("t1");

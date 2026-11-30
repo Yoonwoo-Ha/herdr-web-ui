@@ -7,9 +7,20 @@ export const TOOL_SCHEMAS = schema.tools;
 export const LEGACY_TOOL_SCHEMAS = schema.legacy_tools;
 /** Calls answered by a stream of lines on the hub's socket, not offered over MCP (one request, one answer there). */
 export const STREAM_SCHEMAS = schema.streams;
+/**
+ * The FAP calls as the Sisyphus Labs FAP spec names them (docs/fap.md), answered `{kind: "ok"}` or `{kind: "error"}` by
+ * Ovis's own calls (server/agent-tools/fap-face.ts); `ovis_report` and `ovis_claim` are Ovis's extensions.
+ */
+export const FAP_CALL_SCHEMAS = schema.fap_calls;
+/** The face's event stream: `events`, on the hub's socket only. */
+export const FAP_STREAM_SCHEMAS = schema.fap_streams;
+export const FAP_FACE = "fap";
 export const FAP_CONTRACT = "fap/1";
 export const LEGACY_CONTRACT = "ovis-harness/0";
-export type Contract = typeof FAP_CONTRACT | typeof LEGACY_CONTRACT;
+/** `fap` is the spec's face; `fap/1` and `ovis-harness/0`, Ovis's earlier names, still answer for one release. */
+export type Contract = typeof FAP_FACE | typeof FAP_CONTRACT | typeof LEGACY_CONTRACT;
+export type FapCallName = keyof typeof FAP_CALL_SCHEMAS;
+export const fapCallName = (value: unknown): value is FapCallName => typeof value === "string" && Object.hasOwn(FAP_CALL_SCHEMAS, value);
 export const harnessStopReason = (value: string): string => schema.$defs.TurnResult.properties.stop_reason.enum.includes(value) ? value : "unknown";
 export type HarnessVerb = keyof typeof TOOL_SCHEMAS;
 export type LegacyVerb = keyof typeof LEGACY_TOOL_SCHEMAS;
@@ -34,14 +45,15 @@ export const ACP_LAUNCH_HARNESSES: readonly string[] = AGENT_DESCRIPTIONS.filter
  * the launch pins, a hook tells, or which has none (FAP open decision 4). A wire with neither is a person's TUI only.
  */
 export const TERMINAL_HARNESSES: readonly string[] = AGENT_DESCRIPTIONS.map(d => d.id).filter(id => { const wire = terminalWire(id); return wire !== null && modeHeld(wire); });
-/** Every kind an agent may be granted, by either wire. */
-export const CALLABLE_HARNESSES: readonly string[] = [...new Set([...ACP_LAUNCH_HARNESSES, ...TERMINAL_HARNESSES])];
+const nativeHarnesses = AGENT_DESCRIPTIONS.filter(d => d.wires.some(w => w.wire === "fap")).map(d => d.id);
+/** All first-class kinds a person can grant. User-installed native specs are resolved locally by the hub. */
+export const CALLABLE_HARNESSES: readonly string[] = [...new Set([...ACP_LAUNCH_HARNESSES, ...TERMINAL_HARNESSES, ...nativeHarnesses])];
 /**
  * The ones whose first wire has no permission modes and runs every action without asking: never callable by default,
  * only once a person grants them in Settings.
  */
 export const UNASKED_HARNESSES: readonly string[] = CALLABLE_HARNESSES.filter(id => (acpWire(id)?.modes.none ?? terminalWire(id)?.mode.none) === true);
-export const HARNESS_TOOL_DEFAULT: HarnessToolSetting = { level: "start", depth: 1, harnesses: CALLABLE_HARNESSES.filter(id => !UNASKED_HARNESSES.includes(id)) };
+export const HARNESS_TOOL_DEFAULT: HarnessToolSetting = { level: "start", depth: 1, harnesses: CALLABLE_HARNESSES.filter(id => !UNASKED_HARNESSES.includes(id) && !nativeHarnesses.includes(id)) };
 export const HARNESS_TOOL_OFF: HarnessToolSetting = { level: "off", depth: 1, harnesses: [] };
 export function parseHarnessSetting(stored: unknown): HarnessToolSetting | null {
   if (!isRecord(stored) || !Object.keys(stored).every(k => ["level","depth","harnesses","lead"].includes(k))) return null;

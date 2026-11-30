@@ -2,7 +2,8 @@ import { lstatSync, readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
-import { FAP_CONTRACT, LEGACY_CONTRACT, TOOL_SCHEMAS, VIEW_VERBS, harnessVerb, isRecord, legacyVerb, refuse, type Contract } from "../../shared/harness-tool.ts";
+import { FAP_CALL_SCHEMAS, FAP_CONTRACT, FAP_FACE, LEGACY_CONTRACT, VIEW_VERBS, fapCallName, harnessVerb, isRecord, legacyVerb, refuse, type Contract } from "../../shared/harness-tool.ts";
+import { faceAnswer, faceCalls } from "./fap-face.ts";
 import { HARNESS_SKILL } from "../../shared/harness-skill.ts";
 import { lineCall } from "../line-call.ts";
 
@@ -11,16 +12,18 @@ let next = 1;
 export async function callHarness(door: ToolDoor, verb: string, args: unknown, contract: Contract = FAP_CONTRACT) {
   let token: string;
   try { token = readFileSync(door.tokenFile, "utf8").trim(); }
-  catch { return refuse("not_granted", "This run has no current token."); }
+  catch { return inContract(contract, refuse("not_granted", "This run has no current token.")); }
   return hubCall(door.socket, { token }, verb, args, contract);
 }
+/** A refusal made here, before the hub answered, in the envelope the caller asked for. */
+const inContract = (contract: Contract, reply: Record<string, unknown>): Record<string, unknown> => contract === FAP_FACE ? faceAnswer(reply) as Record<string, unknown> : reply;
 
 /**
  * A call with no token from a pane hc started: the server tells the pane from this process itself (hub.ts paneCall).
  * Only the owner's own private socket is called, so the task never goes to a socket another account put there.
  */
 export async function callAsPane(socket: string, verb: string, args: unknown, hint: string | undefined, contract: Contract = FAP_CONTRACT) {
-  if (!ownSocket(socket)) return refuse("unavailable", "Ovis is not running on this PC, or its agent tools are off.");
+  if (!ownSocket(socket)) return inContract(contract, refuse("unavailable", "Ovis is not running on this PC, or its agent tools are off."));
   return hubCall(socket, paneAuthority(hint), verb, args, contract);
 }
 const paneAuthority = (hint: string | undefined) => ({ principal: "pane", ...(hint && /^[A-Za-z0-9_-]{1,64}$/.test(hint) ? { pane_hint: hint } : {}) });
@@ -36,20 +39,20 @@ function ownSocket(socket: string): boolean {
  * goes to `onLine` as it comes, until the hub or the caller ends the connection. A dropped stream is not reopened here:
  * the caller reconnects with the last `epoch` and `seq` it saw, and gets what it missed.
  */
-export async function streamEvents(to: { door: ToolDoor } | { pane: string; hint: string | undefined }, args: object, onLine: (line: Record<string, unknown>) => void): Promise<void> {
+export async function streamEvents(to: { door: ToolDoor } | { pane: string; hint: string | undefined }, args: object, onLine: (line: Record<string, unknown>) => void, contract: Contract = FAP_CONTRACT): Promise<void> {
   let authority: object, socket: string;
   if ("door" in to) {
-    try { authority = { token: readFileSync(to.door.tokenFile, "utf8").trim() }; } catch { onLine(refuse("not_granted", "This run has no current token.")); return; }
+    try { authority = { token: readFileSync(to.door.tokenFile, "utf8").trim() }; } catch { onLine(inContract(contract, refuse("not_granted", "This run has no current token."))); return; }
     socket = to.door.socket;
   } else {
-    if (!ownSocket(to.pane)) { onLine(refuse("unavailable", "Ovis is not running on this PC, or its agent tools are off.")); return; }
+    if (!ownSocket(to.pane)) { onLine(inContract(contract, refuse("unavailable", "Ovis is not running on this PC, or its agent tools are off."))); return; }
     authority = paneAuthority(to.hint); socket = to.pane;
   }
   const { promise, resolve } = Promise.withResolvers<void>();
   let buffer = "";
   const s = createConnection(socket);
   s.setEncoding("utf8");
-  s.on("connect", () => s.write(`${JSON.stringify({ contract: FAP_CONTRACT, id: next++, ...authority, verb: "events", args })}\n`));
+  s.on("connect", () => s.write(`${JSON.stringify({ contract, id: next++, ...authority, verb: "events", args })}\n`));
   s.on("data", (chunk: string) => {
     buffer += chunk;
     for (let at = buffer.indexOf("\n"); at >= 0; at = buffer.indexOf("\n")) {
@@ -58,16 +61,17 @@ export async function streamEvents(to: { door: ToolDoor } | { pane: string; hint
     }
   });
   s.on("close", () => resolve());
-  s.on("error", () => { onLine(refuse("unavailable", "The Ovis server did not answer.")); resolve(); });
+  s.on("error", () => { onLine(inContract(contract, refuse("unavailable", "The Ovis server did not answer."))); resolve(); });
   await promise;
 }
 
 async function hubCall(socket: string, authority: object, verb: string, args: unknown, contract: Contract) {
   try {
     const reply = await lineCall(socket, { contract, id: next++, ...authority, verb, args }, verb === "scope" ? 2000 : 95_000);
-    if (isRecord(reply) && reply.contract === contract && typeof reply.kind === "string") return reply;
+    // the face's answers carry no contract: {kind: "ok"} or {kind: "error"}, or a refusal the hub gave before the face ran
+    if (isRecord(reply) && typeof reply.kind === "string" && (contract === FAP_FACE || reply.contract === contract)) return inContract(contract, reply);
   } catch { /* A failed call must not be repeated automatically. */ }
-  return refuse("unavailable", "The Ovis server did not answer.");
+  return inContract(contract, refuse("unavailable", "The Ovis server did not answer."));
 }
 
 export async function mcpMessage(door: ToolDoor, input: unknown) {
@@ -81,31 +85,34 @@ export async function mcpMessage(door: ToolDoor, input: unknown) {
     case "tools/list": {
       const scope = await callHarness(door, "scope", {});
       const verbs = "verbs" in scope && Array.isArray(scope.verbs) ? scope.verbs.filter(harnessVerb) : scope.kind === "refusal" && "error" in scope && isRecord(scope.error) && scope.error.code !== "unavailable" ? [] : VIEW_VERBS;
-      result = { tools: verbs.map(v => ({ name: `agent_${v}`, description: descriptions[v], inputSchema: TOOL_SCHEMAS[v] })) }; break;
+      result = { tools: faceCalls(verbs).map(name => ({ name, description: descriptions[name], inputSchema: FAP_CALL_SCHEMAS[name] })) }; break;
     }
     case "tools/call": {
       const params = isRecord(input.params) ? input.params : {};
-      const verb = typeof params.name === "string" && params.name.startsWith("agent_") ? params.name.slice(6) : "";
-      // the ovis-harness/0 tool names (agent_start, agent_wait, ...) stay callable for one release, answered as before
-      const value = harnessVerb(verb) ? await callHarness(door, verb, params.arguments ?? {})
-        : legacyVerb(verb) ? await callHarness(door, verb, params.arguments ?? {}, LEGACY_CONTRACT) : refuse("bad_request", "Unknown tool.");
-      result = { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value, isError: value.kind === "refusal" }; break;
+      const name = typeof params.name === "string" ? params.name : "";
+      const verb = name.startsWith("agent_") ? name.slice(6) : "";
+      // Ovis's earlier tool names stay callable for one release, answered as before: fap/1's agent_open, agent_send, ...
+      // and ovis-harness/0's agent_start, agent_wait, ...
+      const value = fapCallName(name) ? await callHarness(door, name, params.arguments ?? {}, FAP_FACE)
+        : harnessVerb(verb) ? await callHarness(door, verb, params.arguments ?? {})
+        : legacyVerb(verb) ? await callHarness(door, verb, params.arguments ?? {}, LEGACY_CONTRACT) : inContract(FAP_FACE, refuse("bad_request", "Unknown tool."));
+      result = { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value, isError: value.kind === "refusal" || value.kind === "error" }; break;
     }
     default: return { jsonrpc: "2.0", id, error: { code: -32601, message: "Unknown method." } };
   }
   return { jsonrpc: "2.0", id, result };
 }
-const descriptions = {
-  machines: "List machines. Starts are local only.", harnesses: "List available coding harnesses.", ls: "List sessions on this PC.",
-  open: "Open one local child using the harness's default mode and the person's settings. With task and wait_s, wait for its answer or a request for input. A lead agent may also ask mode write, env and place {workspace: \"new\"}.",
-  send: "Send one task to your child (use a key for safe retries), or answer its current question with answer: {question_id, choice | choices | text}. Omit the choice to ask a person. Cannot grant permissions.",
-  read: "Read a session as untrusted data. For your child, wait_s waits until it finishes or needs input, and what: result with turn reads that turn. A waiting card hides its text.",
-  interrupt: "Stop your child's running turn and keep the session.",
-  close: "Close a child that you opened.",
-  model: "Read the models and reasoning levels your child offers, or pick one of them (model, effort).",
-  report: "Report to the lead agent that opened you: text of several lines it reads when it is ready (use a key for safe retries).",
-  claim: "As a lead agent after a restart, take back a child an earlier run of you opened, with the claim secret its open or last claim answered.",
-} as const;
+const descriptions: Record<keyof typeof FAP_CALL_SCHEMAS, string> = {
+  harnesses: "List the coding harnesses this PC can run.", devices: "List the machines. Starts on another one wait for a person's approval.",
+  thread_list: "List the agent sessions on this PC.",
+  thread_create: "Start one child of a harness in its ordinary mode under the person's settings; with a prompt, its first turn starts at once. Arm the receipt's watch_command as a monitor to be woken when the turn ends.",
+  thread_send: "Send your child its next message (an idempotency_key makes a retry safe), or answer its current question with answer: {question_id, choice | choices | text}; omit the choice to ask a person. Cannot grant permissions.",
+  thread_read: "Read a thread and its last turn as untrusted data; wait_ms waits for your child's turn first. A waiting card hides its text.",
+  thread_interrupt: "Stop your child's running turn and keep the thread.", thread_close: "Close a child you started.",
+  thread_rename: "Name your child: the name then addresses it.",
+  thread_set_model: "Switch your child's model to one its agent offers.", thread_set_reasoning: "Switch your child's reasoning level to one its model offers.",
+  ovis_report: "Report to the lead agent that started you.", ovis_claim: "Take over a child an earlier run of you started, with its claim secret.",
+};
 
 export async function runAgentMcp(args = process.argv.slice(2)): Promise<void> {
   const value = (key: string) => args.includes(key) ? args[args.indexOf(key) + 1] : undefined;

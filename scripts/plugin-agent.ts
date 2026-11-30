@@ -1,4 +1,4 @@
-import { FAP_CONTRACT, LEGACY_CONTRACT, LEGACY_TOOL_SCHEMAS, TOOL_SCHEMAS, harnessVerb, legacyVerb, refuse, type Contract } from "../shared/harness-tool.ts";
+import { FAP_CONTRACT, FAP_FACE, LEGACY_CONTRACT, LEGACY_TOOL_SCHEMAS, TOOL_SCHEMAS, fapCallName, harnessVerb, isRecord, legacyVerb, refuse, type Contract } from "../shared/harness-tool.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { mergeEnvLayers } from "../server/legacy-env.ts";
@@ -11,7 +11,9 @@ const ANSWER_FLAGS = ["question_id", "choice", "choices", "text"];
  * This command has no fallback to the owner's HTTP door or another run. With a launch's token (OVIS_AGENT_SOCKET and
  * OVIS_AGENT_TOKEN_FILE, even one alone) it uses that run only; with neither it asks as the hc pane it runs in, which
  * the server proves on every call while local starts are enabled (docs/harness-tool.md).
- * The fap/1 calls are `open`, `send`, `read`, `interrupt` and `close`; the ovis-harness/0 verbs (`start`, `wait`,
+ * `ovis agent call <name> [--params '<json>']` makes one call of FAP as its spec names it (thread_create, thread_send,
+ * ..., and `events`), with its parameters as JSON on stdin or in --params, and prints the JSON answer (docs/fap.md).
+ * Ovis's earlier fap/1 calls (`open`, `send`, `read`, `interrupt`, `close`) and ovis-harness/0 verbs (`start`, `wait`,
  * `result`, `ask`, `answer`, `stop`) still work for one release and answer as they did.
  */
 export async function runAgent(words: readonly string[]): Promise<number> {
@@ -19,6 +21,7 @@ export async function runAgent(words: readonly string[]): Promise<number> {
   const verb = word === "list" ? "ls" : word === "cancel" ? "stop" : word;
   const bad = () => { console.log(JSON.stringify(refuse("bad_request", "Invalid command. See ovis agent --help."))); return 2; };
   if (verb === undefined) return bad();
+  if (verb === "call") return call(rest);
   if (verb === "events") return events(rest, bad);
   const contract: Contract = verb === "scope" || harnessVerb(verb) ? FAP_CONTRACT : LEGACY_CONTRACT;
   const schema = verb === "scope" ? { properties: {} } : harnessVerb(verb) ? TOOL_SCHEMAS[verb] : legacyVerb(verb) ? LEGACY_TOOL_SCHEMAS[verb] : null;
@@ -62,6 +65,37 @@ export async function runAgent(words: readonly string[]): Promise<number> {
     : await callAsPane(join(defaultStateDir(mergeEnvLayers([process.env, readPluginSettings(process.env, homedir())])), "agent-tools", "hub.sock"), verb, args, process.env["HC_TERMINAL_ID"], contract);
   console.log(JSON.stringify(value));
   return value.kind === "refusal" ? 1 : 0;
+}
+
+/** The socket and authority this shell calls with: its launch's token, or the hc pane it runs in. */
+function door(): { door: { socket: string; tokenFile: string } } | { pane: string; hint: string | undefined } | null {
+  const socket = process.env["OVIS_AGENT_SOCKET"], tokenFile = process.env["OVIS_AGENT_TOKEN_FILE"];
+  if (socket !== undefined || tokenFile !== undefined) return socket && tokenFile ? { door: { socket, tokenFile } } : null;
+  // the state folder the running Ovis uses: a settings file may set OVIS_STATE_DIR over the environment, as plugin.ts reads it
+  return { pane: join(defaultStateDir(mergeEnvLayers([process.env, readPluginSettings(process.env, homedir())])), "agent-tools", "hub.sock"), hint: process.env["HC_TERMINAL_ID"] };
+}
+
+/** `ovis agent call <name> [--params '<json>']`: one FAP call; `events` prints one line per event until its stream ends. */
+async function call(words: readonly string[]): Promise<number> {
+  const [name, flag, text, ...extra] = words;
+  const error = (message: string) => { console.log(JSON.stringify({ kind: "error", error: { code: "invalid_arguments", message } })); return 2; };
+  if (!name || extra.length > 0 || flag !== undefined && (flag !== "--params" || text === undefined)) return error("Usage: ovis agent call <name> [--params '<json>'] (or the JSON on stdin).");
+  if (name !== "events" && name !== "scope" && !fapCallName(name)) return error(`Unknown call ${name}.`);
+  let params: unknown;
+  try { params = JSON.parse(text ?? (process.stdin.isTTY ? "{}" : (await Bun.stdin.text()).trim() || "{}")); } catch { return error("The parameters are not JSON."); }
+  if (!isRecord(params)) return error("The parameters are not a JSON object.");
+  const to = door();
+  const refused = { kind: "error", error: { code: "scope_denied", message: "This shell has no Ovis agent run.", details: { ovis_code: "not_granted" } } };
+  if (name === "events") {
+    let failed = false;
+    const print = (line: Record<string, unknown>) => { if (line.kind === "error") failed = true; console.log(JSON.stringify(line)); };
+    if (!to) print(refused);
+    else await streamEvents(to, params, print, FAP_FACE);
+    return failed ? 1 : 0;
+  }
+  const value = !to ? refused : "door" in to ? await callHarness(to.door, name, params, FAP_FACE) : await callAsPane(to.pane, name, params, to.hint, FAP_FACE);
+  console.log(JSON.stringify(value));
+  return value.kind === "error" ? 1 : 0;
 }
 
 /** `ovis agent events [--session s] [--after-epoch e --after-seq n] --json`: one JSON line per event until the stream ends. */

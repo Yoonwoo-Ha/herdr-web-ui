@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { isRecord } from "../../shared/harness-tool.ts";
 import { privateDir, writePrivate } from "./runs.ts";
 import type { AcpChildren } from "../acp/children.ts";
-import type { AuditRecord, Receipt, SessionRef, Wire } from "../../shared/harness-contract.generated.ts";
+import type { AuditRecord, Receipt, SessionRef, TurnResult, Wire } from "../../shared/harness-contract.generated.ts";
+import type { NativeThread } from "./drivers/fap.ts";
 
 export interface ToolChild {
   id: string;
@@ -18,6 +19,7 @@ export interface ToolChild {
   held: boolean;
   /** Absent on rows written before fap/1: those are ACP children started by an agent run. */
   readonly drive?: Wire;
+  readonly native?: NativeThread;
   readonly principal?: AuditRecord["principal"];
   /** where a terminal child shows; an ACP child follows its parent's tab */
   readonly place?: SessionRef["place"];
@@ -39,8 +41,10 @@ export interface ToolChild {
   claim?: string;
   /** the open key a lead's child was opened under, kept with it so that a claim carries it to the new run (design 11.9) */
   open_key?: string;
+  /** the name its owner gave it in FAP (`thread_create`, `thread_rename`): a thread selector for that owner */
+  name?: string;
   /** `seq`: the keeper's turn sequence for an ACP child, hc's turn number when typed for a terminal child (`term`) */
-  turns: { key: string | null; n: number; seq: number | null; end: string | null; term?: TermTurn }[];
+  turns: { key: string | null; n: number; seq: number | null; end: string | null; term?: TermTurn; task?: string; result?: TurnResult }[];
 }
 /**
  * What the terminal driver keeps of one of its turns (drivers/terminal.ts): hc's turn number before the send, when it
@@ -61,7 +65,7 @@ type Launch = Pick<ToolChild, "run" | "starter" | "parent" | "harness" | "versio
 function isLaunch(v: unknown): v is Launch {
   return isRecord(v) && ["run","starter","parent","harness"].every(k => typeof v[k] === "string") && typeof v.created === "number"
     && (v.version === undefined || typeof v.version === "string")
-    && (v.drive === undefined || v.drive === "acp" || v.drive === "sdk" || v.drive === "terminal") && (v.principal === undefined || v.principal === "agent" || v.principal === "pane" || v.principal === "device" || v.principal === "pc")
+    && (v.drive === undefined || v.drive === "acp" || v.drive === "sdk" || v.drive === "terminal" || v.drive === "fap") && (v.principal === undefined || v.principal === "agent" || v.principal === "pane" || v.principal === "device" || v.principal === "pc")
     && (v.machine === undefined || typeof v.machine === "string") && (v.grant === undefined || typeof v.grant === "string") && (v.remote === undefined || isRecord(v.remote) && typeof v.remote.address === "string")
     && (v.hooked === undefined || typeof v.hooked === "boolean") && (v.sdk === undefined || typeof v.sdk === "boolean")
     && (v.place === undefined || v.place === null || isRecord(v.place) && typeof v.place.workspace_id === "string" && typeof v.place.tab_id === "string");
@@ -76,9 +80,12 @@ function isTermTurn(term: unknown): boolean {
 }
 function isChild(row: unknown): row is ToolChild {
   return isRecord(row) && typeof row.id === "string" && typeof row.terminal === "string" && typeof row.held === "boolean"
+    && (row.native === undefined ? row.drive !== "fap" || row.remote !== undefined : row.drive === "fap" && isRecord(row.native) && row.native.thread === row.id
+      && ["cwd","model","preset","reasoning","specHash"].every(k => typeof (row.native as Record<string, unknown>)[k] === "string")
+      && (row.native.session === undefined || isRecord(row.native.session) && typeof row.native.session.id === "string" && (row.native.session.file === undefined || typeof row.native.session.file === "string")))
     && Array.isArray(row.turns) && row.turns.every(t => isRecord(t) && Number.isSafeInteger(t.n) && (t.seq === null || Number.isSafeInteger(t.seq)) && (t.key === null || typeof t.key === "string") && (t.end === null || typeof t.end === "string")
       && (t.term === undefined || isTermTurn(t.term)))
-    && isLaunch(row) && isLeadPart(row);
+    && (row.name === undefined || typeof row.name === "string") && isLaunch(row) && isLeadPart(row);
 }
 /** What an answer that changed something carries: its audit row, named by the row's id (G6). */
 export function receiptOf(record: AuditRecord, verb: Receipt["verb"], key: string | null, duplicate: boolean, delivery: Receipt["delivery"]): Receipt {
@@ -87,6 +94,7 @@ export function receiptOf(record: AuditRecord, verb: Receipt["verb"], key: strin
 export class Ledger {
   readonly children = new Map<string, ToolChild>();
   readonly launches = new Map<string, Launch>();
+  private hasNativeFile = false;
   constructor(private readonly dir: string) {
     const pending = join(dir, "launches.json");
     if (existsSync(pending)) {
@@ -94,13 +102,26 @@ export class Ledger {
       if (!Array.isArray(items) || !items.every(isLaunch)) throw new Error("Unreadable launch intents.");
       for (const item of items) this.launches.set(item.run, item);
     }
-    const path = join(dir, "children.json");
-    if (!existsSync(path)) return;
-    const rows: unknown = JSON.parse(readFileSync(path, "utf8"));
-    if (!Array.isArray(rows) || !rows.every(isChild)) throw new Error("Cannot read agent tool children.");
-    for (const row of rows) this.children.set(row.terminal, row);
+    for (const name of ["children.json", "fap-children.json"]) {
+      const path = join(dir, name), native = name === "fap-children.json";
+      if (!existsSync(path)) continue;
+      const rows: unknown = JSON.parse(readFileSync(path, "utf8"));
+      if (!Array.isArray(rows) || !rows.every(isChild)) throw new Error("Cannot read agent tool children.");
+      for (const row of rows) {
+        if ((row.drive === "fap") !== native || this.children.has(row.terminal)) throw new Error("Conflicting agent tool children.");
+        this.children.set(row.terminal, row);
+      }
+      if (native) this.hasNativeFile = true;
+    }
   }
-  save(): void { writePrivate(join(this.dir, "children.json"), JSON.stringify([...this.children.values()])); }
+  save(): void {
+    // Older bridges reject an unfamiliar wire in children.json, which would hide even their own ACP and terminal children.
+    const rows = [...this.children.values()], native = rows.filter(r => r.drive === "fap");
+    if (native.length || this.hasNativeFile) {
+      writePrivate(join(this.dir, "fap-children.json"), JSON.stringify(native)); this.hasNativeFile = true;
+    }
+    writePrivate(join(this.dir, "children.json"), JSON.stringify(rows.filter(r => r.drive !== "fap")));
+  }
   async reconcile(acp: AcpChildren) {
     const terminals = await acp.terminals();
     const found = new Set<string>();

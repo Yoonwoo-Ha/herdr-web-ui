@@ -230,9 +230,10 @@ export class RunStore {
       this.save();
     }
   }
-  reconcile(terminals: readonly LiveToolTerminal[], keeper: (address: string) => string | undefined): void {
+  reconcile(terminals: readonly LiveToolTerminal[], keeper: (address: string) => string | undefined, nativeChild?: (run: Run) => boolean): void {
     const live = new Map(terminals.filter(t => t.state === "live").map(t => [t.address, t]));
     for (const { run, foreground } of this.entries.values()) {
+      if (run.started_by !== null && nativeChild?.(run)) continue;
       const t = live.get(run.self);
       const config = join(this.dir, "mcp", `${run.id}.json`), extension = join(this.dir, "mcp", `${run.id}.js`), tokenFile = join(this.dir, "tokens", `${run.id}.token`);
       const argv = t?.foreground?.argv ?? [];

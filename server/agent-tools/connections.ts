@@ -1,10 +1,12 @@
 import type { Socket } from "node:net";
-import { HARNESS_LIMITS, LEGACY_CONTRACT, isRecord, refuse } from "../../shared/harness-tool.ts";
+import { FAP_FACE, HARNESS_LIMITS, LEGACY_CONTRACT, isRecord, refuse } from "../../shared/harness-tool.ts";
+import { fromRefusal } from "./fap-errors.ts";
 
 /** A refusal in the envelope of the request it answers: an ovis-harness/0 caller drops any other as unanswered. */
 const refuseIn = (request: unknown, code: string, message: string) => {
   const reply = refuse(code, message);
-  return isRecord(request) && request.contract === LEGACY_CONTRACT ? { ...reply, contract: LEGACY_CONTRACT } : reply;
+  if (!isRecord(request)) return reply;
+  return request.contract === LEGACY_CONTRACT ? { ...reply, contract: LEGACY_CONTRACT } : request.contract === FAP_FACE ? fromRefusal(reply) : reply;
 };
 
 /**

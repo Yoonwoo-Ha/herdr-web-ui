@@ -11,6 +11,8 @@ import { readPrompt } from "../prompt.ts";
 import { childTier, harnessCapabilities, harnessTier, terminalTier } from "./harnesses.ts";
 import { childState, ChildTurns, untrusted } from "./turns.ts";
 import type { Ledger } from "./ledger.ts";
+import type { NativeFapDriver } from "./drivers/fap.ts";
+import { findProgram } from "./drivers/fap-process.ts";
 
 export interface ViewOptions {
   readonly detector?: AgentDetector;
@@ -22,27 +24,36 @@ export interface ViewOptions {
 const eligible = (pane: { pane_id: string; agent?: string | null }) => !!pane.agent && !pane.pane_id.includes("/");
 export class HarnessView {
   readonly signInNeeded = new Set<string>();
-  constructor(private readonly options: ViewOptions, private readonly acp: AcpChildren, private readonly ledger: Ledger) {}
+  constructor(private readonly options: ViewOptions, private readonly acp: AcpChildren, private readonly ledger: Ledger, private readonly native: NativeFapDriver) {}
   async query(verb: string, args: Record<string, unknown>, turns: ChildTurns, reader: string) {
     switch (verb) {
       case "machines": return answer("machines", { machines: (this.options.machines?.() ?? []).map(m => ({ id: m.id, name: m.name, online: m.state === "connected", versions: {}, reach: m.kind === "local" ? "local" : m.kind === "hc" ? "hc-via" : m.kind === "ssh" ? "hc-ssh" : m.kind })) });
       case "harnesses": {
         if (!this.options.detector) return refuse("unavailable", "No harness catalog.");
         const { agents } = await agentCatalogFor(catalogPlatform(process.platform), this.options.detector);
+        // agents attached by a spec file speak FAP themselves (drivers/fap.ts); a file that failed to load is listed with its reason
+        const attached = this.native.attached();
         return answer("harnesses", { harnesses: agents.map(agent => ({ kind: agent.id, installed: agent.state.installed, version: agent.state.version,
           signed_in: this.signInNeeded.has(agent.id) ? false : null, capabilities: harnessCapabilities(agent.id, this.options.hasHook?.(agent.id) ?? false, agent.state.version ?? null),
-          tier: agent.state.installed === true ? harnessTier(agent.id, agent.state.version ?? null) : null })) });
+          tier: agent.state.installed === true ? harnessTier(agent.id, agent.state.version ?? null) : null })).concat(attached.specs.map(spec => {
+            const installed = findProgram(spec.command[0]) !== null;
+            return { kind: spec.id, installed, version: null, signed_in: null, tier: installed ? "A" : null,
+              capabilities: { level: "structured", drive: ["fap"], acp_protocol: null, transcript: "none", approvals: [], turn_end: "strong", turn_end_from: ["fap"], model_switch: "launch",
+                resume: spec.resume === true, images: false, slash_commands: false, subagents: false, tool_delivery: [], browser_tool: false, memory_tool: false },
+              fap: { label: spec.label, steer: spec.steer === true, usage: spec.usage ?? "none", ...(spec.default_model && { default_model: spec.default_model }) } };
+          })), rejected: attached.rejected });
       }
       case "ls": {
         const { panes } = await sessionSnapshot();
-        return answer("sessions", { sessions: panes.filter(eligible).map(p => {
+        const native = await Promise.all([...this.ledger.children.values()].filter(row => row.native).map(async row => ({ ...this.native.ref(row), state: await this.native.state(row) })));
+        return answer("sessions", { sessions: [...native, ...panes.filter(eligible).map(p => {
           const child = this.acp.forPane(p.pane_id), row = this.ledger.children.get(p.pane_id);
           const own = !!row && (row.drive === "terminal" || row.id === child?.id);
           return { address: p.pane_id, uid: own ? row.id : child?.id ?? null, drive: child ? "acp" : "terminal", tier: child ? childTier(p.agent ?? "", "acp", own ? row?.version ?? null : null) : this.options.servedBy?.(p.pane_id, p.agent ?? "") ? "A" : terminalTier(p.agent ?? ""), real_tui: child ? "handoff" : "attached",
             owner: own ? "agent" : null, place: { workspace_id: p.workspace_id, tab_id: p.tab_id }, harness: p.agent, machine: "local", parent: panes.some(parent => parent.pane_id === p.parent_pane_id) ? p.parent_pane_id : null, agent_session_id: child?.client.session ?? p.agent_session?.value ?? null,
             ...(own && row?.version && { version: row.version }),
             started_by: own ? "agent" : "human", state: child ? childState(child, row) : { state: p.agent_status === "blocked" ? "waiting_human" : p.agent_status, turn: null } };
-        }) });
+        })] });
       }
       default: return this.read(args, turns, reader);
     }
@@ -51,6 +62,11 @@ export class HarnessView {
     const session = String(args.session);
     if (session.includes("/")) return refuse("unknown_session", "Only sessions on this PC can be read.");
     const child = this.acp.forPane(session), row = this.ledger.children.get(session);
+    if (row?.native) {
+      if (args.what === "state") return answer("state", { session, state: await this.native.state(row) });
+      if (args.what === "result") return row.starter === reader ? this.native.result(row, args.turn) : refuse("not_owner", "Not your child.");
+      return refuse("unsupported", "A native FAP thread provides a result, not a terminal or pane transcript.");
+    }
     const target = child ? null : (await sessionSnapshot()).panes.find(p => p.pane_id === session && eligible(p));
     if (!child && !target) return refuse("unknown_session", "No eligible agent in this pane.");
     let uncertain = false;

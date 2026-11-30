@@ -84,16 +84,22 @@ from an extension Ovis adds to that launch with `-e`; an older version without
 
 | MCP tool | Use |
 | --- | --- |
-| `agent_machines`, `agent_harnesses`, `agent_ls` | Discover machines, available harnesses and local sessions. |
-| `agent_open` | Open one child. With `task`, send its first task; with `task` and `wait_s` (1 to 45), also wait for its answer or a request for input. |
-| `agent_send` | Submit one task (supply a `key` when retrying), or answer your child's clarification with `answer: {question_id, choice \| choices \| text}`. With only `question_id` the question passes to the person. Never answers a permission request. |
-| `agent_read` | Read state, transcript, result or screen. For your own child, `wait_s` waits for a question, a human card or the end, and `turn` names the turn whose result you want. Check `stop_reason`, `turn_end` and `error`, not just `done`. |
-| `agent_interrupt` | Stop your child's running turn and keep the session. Answers `interrupted` with an `outcome`: `stopped`, `already_ended` (no turn ran, so nothing was sent or pressed), `still_working`, `exited` or `unknown`. Refused while a person's card or dialog is open (`waiting_human`), and on a terminal child that reports no status (`unsupported`). |
-| `agent_close` | Close a child this run opened. |
+| `devices`, `harnesses`, `thread_list` | Discover machines, available harnesses and local sessions. |
+| `thread_create` | Start one child. With `prompt`, its first turn starts at once; the answer's `prompt.watch_command` wakes you when it ends. |
+| `thread_send` | Send the next message (supply an `idempotency_key` when retrying), or answer your child's clarification with `answer: {question_id, choice \| choices \| text}`. With only `question_id` the question passes to the person. Never answers a permission request. |
+| `thread_read` | Read a thread and its last turn. For your own child, `wait_ms` waits for a question, a human card or the end. Check `turn.status`, `turn.error` and `turn.ovis.turn_end`, not just the thread's `status`. `what` (`state`, `transcript`, `result`, `screen`, `reports`) reads one of Ovis's views. |
+| `thread_interrupt` | Stop your child's running turn and keep the thread. `ovis.outcome` says what happened: `stopped`, `already_ended` (no turn ran, so nothing was sent or pressed), `still_working`, `exited` or `unknown`. Refused while a person's card or dialog is open (`waiting_human`), and on a terminal child that reports no status (`unsupported`). |
+| `thread_close` | Close a child this run opened. |
+| `thread_rename`, `thread_set_model`, `thread_set_reasoning` | Name your child; switch its model or reasoning level to one its agent offers. |
 
-These are the `fap/1` calls. The earlier tool names (`agent_start`, `agent_wait`, `agent_result`,
-`agent_answer`, `agent_ask`, `agent_stop`) still work for one release and answer in
-`ovis-harness/0`, so a child started by an older Ovis keeps working.
+These are the FAP calls as Sisyphus Labs' spec names them; [FAP in Ovis](fap.md) lists what Ovis
+adds and where it differs. Every answer is `{kind: "ok", ...}` or `{kind: "error", error: {code,
+message, next_action, details}}`, with Ovis's own code in `details.ovis_code`. Ovis's earlier tool
+names still work for one release and answer as before: the `fap/1` ones (`agent_open`, `agent_send`,
+`agent_read`, `agent_interrupt`, `agent_close`, `agent_model`, ...) and the `ovis-harness/0` ones
+(`agent_start`, `agent_wait`, `agent_result`, `agent_answer`, `agent_ask`, `agent_stop`), so a child
+started by an older Ovis keeps working. The rest of this page names the `fap/1` fields those FAP
+calls carry under `ovis`.
 
 Depth defaults to 1 and may be set to 2 or 3. A parent may run any number of children. A child
 takes new work for 60 minutes; an ongoing turn is not interrupted. Each run can make 30 calls
@@ -107,9 +113,13 @@ child can never do here (another wire, another place) answers
 `unsupported`: open the terminal instead. Results say how far to trust them: `turn_end`
 (`strong` or `weak`) and `fidelity` (`exact`, `derived` or `guess`).
 
-Inside a launch with the tool, `ovis agent <verb> --json` calls the same socket. For example:
+Inside a launch with the tool, `ovis agent call <name>` makes one FAP call on the same socket, its
+parameters as JSON in `--params` or on stdin, and `ovis agent <verb> --json` makes a `fap/1` one. For example:
 
 ```sh
+ovis agent call thread_create --params '{"harness":"opencode","prompt":"Summarize the README.","idempotency_key":"readme"}'
+echo '{"thread":"t12","wait_ms":30000}' | ovis agent call thread_read
+ovis agent call events --params '{"thread":"t12","until_idle":true}'
 ovis agent ls --json
 ovis agent open --harness opencode --key readme "Summarize the README." --json
 ovis agent read t12 --state --wait-s 30 --json
@@ -188,7 +198,7 @@ agent you started on this PC (a depth-0 run: a pane, or an agent Ovis launched) 
   (`place: {"workspace": "new", "name": "..."}`, shown under the checkout's repository);
 - keep giving it tasks for 24 hours instead of 60 minutes (at most 32 such children on the PC), tasks
   of several lines for OmO;
-- read what the child reports (`agent_report` in the child, `read {what: "reports"}` in the lead; the
+- read what the child reports (`ovis_report` in the child, `thread_read` with `what: "reports"` in the lead; the
   lead's event stream says when one came), never typed into the lead's terminal;
 - take its children back after it restarts: `open` answers a `claim` secret once, and
   `claim {session, secret}` from the restarted lead moves the child to it and answers a new secret.
@@ -237,14 +247,14 @@ The token travels only over the private Unix socket, not HTTP. A same-account pr
 the token file: this is run attribution, not isolation from other programs of the same OS user.
 An agent with no ACP launch here opens as its real TUI instead, where Ovis can hold its permission
 mode: Claude Code with no `claude-agent-acp` installed (a Claude subscription, for one), Codex, OmO
-and omp. `agent_harnesses` names each one's `drive` and `tier` on
+and omp. `harnesses` names each one's `drive` and `tier` (under `ovis`) on
 this PC. Such a child is `drive: "terminal"`, `real_tui: "attached"`; a Codex child runs on its own
 app server and its results say `end_from: "sdk"`. A `place` of `{"workspace": "<your workspace>"}` puts it in a new tab
 there; another workspace answers `not_granted`. Its tasks are one line, and its results say
 `end_from: "hook"` with `turn_end: "strong"` when Claude's Stop hook and a second fact agree.
 See [the terminal wire](harness-contract.md#capability-flags) for every rule.
 
-A start on another PC (`agent_open` with `on`: a PC `agent_machines` lists, and a `key`) shows a card on your
+A start on another PC (`thread_create` with `device`: a PC `devices` lists, and an `idempotency_key`) shows a card on your
 pane that the owner answers; nothing starts there before an Allow. When the owner chose "Always allow this agent
 on <PC>", your later starts there need no card, until he removes that in Settings (then the sessions you opened
 under it refuse new tasks with `not_granted`). Until then the call answers

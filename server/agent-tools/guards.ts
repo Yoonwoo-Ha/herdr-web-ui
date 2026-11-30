@@ -19,8 +19,8 @@ function valid(field: Field, val: unknown): boolean {
     return isRecord(val) && !field.required?.some(k => !Object.hasOwn(val, k))
       && Object.entries(val).every(([name, v]) => Object.hasOwn(properties, name) && properties[name] !== undefined && valid(properties[name], v));
   }
-  if (field.type === "array") return Array.isArray(val) && val.length > 0 && val.length <= (field.maxItems ?? 0)
-    && val.every(i => Number.isSafeInteger(i) && i >= (field.items?.minimum ?? 0) && i <= (field.items?.maximum ?? 0));
+  if (field.type === "array") return Array.isArray(val) && val.length > 0 && val.length <= (field.maxItems ?? 0) && val.every(i => field.items !== undefined && valid(field.items, i));
+  if (field.type === "boolean") return typeof val === "boolean";
   if (field.type === "integer") return typeof val === "number" && Number.isSafeInteger(val) && val >= (field.minimum ?? 1) && val <= (field.maximum ?? 45);
   return typeof val === "string" && val.trim() !== "" && (!field.maxLength || val.length <= field.maxLength) && (!field.enum || field.enum.includes(val)) && (!field.pattern || new RegExp(field.pattern).test(val));
 }

@@ -49,3 +49,13 @@ it("the checker refuses what the schema does not allow", () => {
   expect(errors({ $ref: "#/$defs/AgentDescription" }, { id: "x", wires: [{ wire: "acp", command: { binary: "x", args: [] } }] })).toHaveLength(1);
   expect(errors({ $ref: "#/$defs/AgentDescription" }, { id: "x", wires: [] })).toEqual(["$.wires: too few items"]);
 });
+
+it("allows native wire settings alongside an existing agent's other wires", () => {
+  const description = { fap: 1, label: "Native test", id: "native-test", wires: [
+    { wire: "fap", command: ["test-agent", "--stdio"], steer: true, resume: true, usage: "tokens+cost", env: { REGION: "west" } },
+    { wire: "acp", command: { binary: "test-agent", args: [] }, modes: {} },
+  ] };
+  expect(errors(schema.$defs.AgentDescription, description)).toEqual([]);
+  expect(errors(schema.$defs.AgentDescription, { ...description, fap: 2 })).toHaveLength(1);
+  expect(errors(schema.$defs.AgentDescription, { ...description, wires: [{ wire: "fap", command: "test-agent" }] })).toHaveLength(1);
+});

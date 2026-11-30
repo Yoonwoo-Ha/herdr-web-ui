@@ -68,9 +68,9 @@ export interface Receipt {
   via: Wire;
 }
 
-export type Wire = "acp" | "sdk" | "terminal" | (string & {});
+export type Wire = "acp" | "fap" | "sdk" | "terminal" | (string & {});
 
-export type EndFrom = "acp" | "hook" | "reader" | "screen" | "sdk" | "terminal" | (string & {});
+export type EndFrom = "acp" | "fap" | "hook" | "process" | "reader" | "screen" | "sdk" | "terminal" | (string & {});
 
 export interface Screen {
   cols: number;
@@ -181,11 +181,23 @@ export interface MissedSession {
 }
 
 export interface AgentDescription {
+  fap?: 1;
   id: string;
+  label?: string;
   wires: AgentWire[];
 }
 
-export type AgentWire = AcpWire | TerminalWire;
+export type AgentWire = AcpWire | TerminalWire | FapWire;
+
+export interface FapWire {
+  command: string[];
+  default_model?: string;
+  env?: Record<string, string>;
+  resume?: boolean;
+  steer?: boolean;
+  usage?: "none" | "tokens" | "tokens+cost" | (string & {});
+  wire: "fap";
+}
 
 export interface VersionWindow {
   below: string;
@@ -268,9 +280,10 @@ export interface TerminalWire {
 export type InterruptOutcome = "already_ended" | "exited" | "still_working" | "stopped" | "unknown" | (string & {});
 
 export interface TurnResult {
-  answer_from: "acp" | null | "reader" | "sdk" | "terminal" | (string & {});
+  answer_from: "acp" | "fap" | null | "reader" | "sdk" | "terminal" | (string & {});
   end_from: EndFrom;
   error: Untrusted | null;
+  failures?: number;
   fidelity: "derived" | "exact" | "guess" | (string & {});
   final_message: Untrusted | null;
   model: string | null;
@@ -278,10 +291,15 @@ export interface TurnResult {
   turn_end: "strong" | "weak" | (string & {});
   turn_id: string | null;
   usage: {
+    cache_read_tokens?: number;
     cost?: {
       amount: number;
       currency: string;
     };
+    cost_usd?: number;
+    input_tokens?: number;
+    output_tokens?: number;
+    thinking_tokens?: number;
     tokens?: number;
   } | null;
 }

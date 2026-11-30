@@ -67,18 +67,22 @@ it("a view policy refuses open and owner reads, and interrupt and close still ne
   expect(await fap("close", { session: "t9" })).toMatchObject({ error: { code: "unknown_session" } });
   expect(await fap("scope")).toMatchObject({ verbs: ["machines", "harnesses", "ls", "read"] });
 });
-it("the MCP relay lists the fap/1 tools and still answers an ovis-harness/0 tool name", async () => {
+it("the MCP relay lists the FAP calls and still answers Ovis's fap/1 and ovis-harness/0 tool names", async () => {
   start();
   const relay = Bun.spawn([process.execPath, join(import.meta.dir, "mcp.ts"), "--socket", hub.address, "--token-file", join(dir, "agent-tools-token")], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
   const key = hub.runs.verify(token);
   if (!key) throw new Error("missing run");
   await Bun.write(join(dir, "agent-tools-token"), token);
-  relay.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "agent_stop", arguments: { session: "t9" } } })}\n`);
+  const calls = [["agent_stop", { session: "t9" }], ["agent_close", { session: "t9" }], ["thread_close", { thread: "t9" }]] as const;
+  relay.stdin.write([{ jsonrpc: "2.0", id: 1, method: "tools/list" }, ...calls.map(([name, args], at) => ({ jsonrpc: "2.0", id: at + 2, method: "tools/call", params: { name, arguments: args } }))].map(m => `${JSON.stringify(m)}\n`).join(""));
   relay.stdin.end();
   const replies = (await new Response(relay.stdout).text()).trim().split("\n").map(line => JSON.parse(line)).sort((a, b) => a.id - b.id);
   expect(await relay.exited).toBe(0);
-  expect(replies[0].result.tools.map((tool: { name: string }) => tool.name)).toEqual(["agent_machines", "agent_harnesses", "agent_ls", "agent_open", "agent_send", "agent_read", "agent_interrupt", "agent_close", "agent_model"]);
+  expect(replies[0].result.tools.map((tool: { name: string }) => tool.name)).toEqual(["harnesses", "devices", "thread_list", "thread_read", "thread_create", "thread_send", "thread_rename",
+    "thread_interrupt", "thread_close", "thread_set_model", "thread_set_reasoning"]);
   expect(replies[1].result.structuredContent).toMatchObject({ contract: "ovis-harness/0", error: { code: "unknown_session" } });
+  expect(replies[2].result.structuredContent).toMatchObject({ contract: "fap/1", error: { code: "unknown_session" } });
+  expect(replies[3].result).toMatchObject({ isError: true, structuredContent: { kind: "error", error: { code: "not_found", details: { ovis_code: "unknown_session" } } } });
 });
 
 it("a pane registry that cannot be written does not stop a token run", async () => {
