@@ -7,7 +7,7 @@
  * one send: nothing is typed by this page afterwards.
  */
 import type { CreateTabRequest, CreateWorkspaceRequest, WorkspaceCreated } from "../../shared/protocol.ts";
-import type { ClaudeLaunchMode, CodexLaunchMode } from "./agentLaunchMode.ts";
+import type { LaunchModes } from "./agentLaunchMode.ts";
 import { firstPromptDelivery, launchAgent, launchCapabilities, launchChoiceFault } from "./agentLaunchMode.ts";
 
 export interface NewSessionFields {
@@ -24,7 +24,7 @@ export type NewSessionLaunch =
   | { agent: { kind: string; args?: string[] } | null; prompt: FirstPrompt | null }
   | { fault: "model" | "effort" | "ultracode" | "prompt" };
 
-export function newSessionLaunch(fields: NewSessionFields, modes: { claudeLaunchMode: ClaudeLaunchMode; codexLaunchMode: CodexLaunchMode }): NewSessionLaunch {
+export function newSessionLaunch(fields: NewSessionFields, modes: LaunchModes): NewSessionLaunch {
   const fault = launchChoiceFault(fields.agent, fields);
   if (fault !== null) return { fault };
   const via = firstPromptDelivery(fields.agent, fields.prompt);
@@ -35,7 +35,7 @@ export function newSessionLaunch(fields: NewSessionFields, modes: { claudeLaunch
   };
 }
 
-export function dialogLaunch(fields: NewSessionFields, modes: { claudeLaunchMode: ClaudeLaunchMode; codexLaunchMode: CodexLaunchMode }): NewSessionLaunch {
+export function dialogLaunch(fields: NewSessionFields, modes: LaunchModes): NewSessionLaunch {
   return newSessionLaunch({ ...fields, ultracode: fields.ultracode && launchCapabilities(fields.agent).ultracode }, modes);
 }
 

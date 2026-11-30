@@ -326,11 +326,15 @@ async function foldedGroups(browser: import("playwright-core").Browser, url: str
       await dialog.getByRole("searchbox", { name: "Search settings", exact: true }).fill("background workspaces");
       await dialog.getByRole("region", { name: "Search results", exact: true }).getByRole("switch", { name: "Background workspaces apart", exact: true }).waitFor();
       await dialog.getByRole("searchbox", { name: "Search settings", exact: true }).fill("sandbox");
-      await dialog.getByRole("region", { name: "Search results", exact: true }).getByLabel("Sandbox and approvals", { exact: true }).waitFor();
+      // Codex's sandbox and approvals is its row on Permissions, named by the agent
+      await dialog.getByRole("region", { name: "Search results", exact: true }).locator("#settings-codex-launch-mode").waitFor();
       await dialog.getByRole("searchbox", { name: "Search settings", exact: true }).fill("effort");
       const found = dialog.getByRole("region", { name: "Search results", exact: true });
-      await found.locator("[data-section='agent-codex']").waitFor();
-      assert.deepEqual(await found.locator("[data-section='agent-claude'] > h3, [data-section='agent-codex'] > h3").allTextContents(), ["Claude Code", "Codex"], `${width}px: a found agent's rows sit under its name`);
+      await found.locator("[data-section='agent-models'] #settings-codex-launch-model").waitFor();
+      // Models lists, after Claude Code and Codex, every catalog agent whose launch takes a model; "effort" finds those
+      // with an effort select (agentLaunchMode.ts CAPABILITIES), in the catalog's order
+      assert.deepEqual(await found.locator("[data-section='agent-models'] .settings-row .settings-label").allTextContents(),
+        ["Claude Code", "Codex", "GitHub Copilot", "Antigravity", "Command Code", "Hermes"], `${width}px: a found agent's model and effort sit on its own row, under its name`);
       await closeSettings(page);
 
       await page.goto(`${url}?settings=chat&section=chat-more`);
@@ -358,27 +362,32 @@ async function runtimeInUse(browser: import("playwright-core").Browser, url: str
       const page = await context.newPage();
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`${url}?settings=about`);
-      const panel = dialogOf(page).getByRole("tabpanel", { name: "About", exact: true });
-      const row = panel.locator(".settings-row").filter({ hasText: "In use" });
-      await row.getByText("herdr 0.9.0", { exact: true }).waitFor();
-      assert.equal(await row.getByRole("group", { name: "In use" }).count(), 0, `${width}px: one runtime installed, no switch`);
-      await page.goto(`${url}?demo_runtime=both&settings=about`);
-      const choice = row.getByRole("group", { name: "In use" });
-      await choice.getByRole("button", { name: "herdr-core 0.1.17", exact: true }).waitFor();
-      assert.equal(await choice.getByRole("button", { name: "herdr 0.9.0", exact: true }).getAttribute("aria-pressed"), "true", `${width}px: the runtime served is the one pressed`);
-      await choice.getByRole("button", { name: "herdr-core 0.1.17", exact: true }).click();
+      // this PC's runtimes are Runtime's: one row each, herdr-core (the default) first, the one served saying In use
+      await page.goto(`${url}?settings=runtime`);
+      const panel = dialogOf(page).getByRole("tabpanel", { name: "Runtime", exact: true });
+      const rowOf = (name: string) => panel.locator(".settings-row").filter({ has: page.locator(".settings-label").getByText(name, { exact: true }) });
+      const core = rowOf("herdr-core"), tui = rowOf("herdr TUI");
+      await tui.locator(".settings-fact").filter({ hasText: /^In use · 0\.9\.0$/ }).waitFor();
+      assert.equal((await core.locator(".settings-fact").innerText()).trim(), "Default", `${width}px: herdr-core is the default, not installed here`);
+      assert.equal(await panel.getByRole("button", { name: "Use this", exact: true }).count(), 0, `${width}px: one runtime installed, no switch`);
+      await page.goto(`${url}?demo_runtime=both&settings=runtime`);
+      const use = core.getByRole("button", { name: "Use this", exact: true });
+      await use.waitFor();
+      assert.equal((await core.locator(".settings-fact").innerText()).trim(), "Default · 0.1.17", `${width}px: herdr-core installed, its version beside Use this`);
+      assert.equal((await tui.locator(".settings-fact").innerText()).trim(), "In use · 0.9.0", `${width}px: the runtime served is the one in use`);
+      assert.equal(await tui.getByRole("button", { name: "Use this", exact: true }).count(), 0, `${width}px: the runtime in use offers no switch to itself`);
+      await use.click();
       const confirm = page.getByRole("alertdialog", { name: "Show the Herdr app's terminals?" });
       await confirm.waitFor();
       await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
       await confirm.waitFor({ state: "detached" });
-      assert.equal(await choice.getByRole("button", { name: "herdr 0.9.0", exact: true }).getAttribute("aria-pressed"), "true", `${width}px: cancelled, nothing switched`);
+      assert.equal((await tui.locator(".settings-fact").innerText()).trim(), "In use · 0.9.0", `${width}px: cancelled, nothing switched`);
       assert.deepEqual(errors, []);
     } finally {
       await context.close();
     }
   }
-  console.log("PASS About names the runtime in use, and offers the switch only with two installed, asking first");
+  console.log("PASS Runtime lists herdr-core and herdr TUI, names the one in use, and offers Use this only with two installed, asking first");
 }
 
 async function installedNotes(browser: import("playwright-core").Browser, url: string): Promise<void> {
@@ -489,7 +498,7 @@ async function accountPcList(browser: import("playwright-core").Browser, url: st
         };
       }), service);
       await openSettings(page);
-      await openSettingsPage(page, "Devices and PCs");
+      await openSettingsPage(page, "PCs & devices");
       const list = page.locator("[data-section='devices'] .my-pcs");
       const accountRows = list.locator(".devices-row").filter({ hasText: /home-server|office-mac/ });
       await accountRows.nth(1).waitFor();
@@ -603,7 +612,7 @@ async function accountGoogle(browser: import("playwright-core").Browser, url: st
             }), service);
           }
           await openSettings(page);
-          await openSettingsPage(page, "Devices and PCs");
+          await openSettingsPage(page, "PCs & devices");
           let account = page.locator("[data-section='account']");
           const shot = async (name: string) => {
             if (!process.env.UI_EVIDENCE_DIR) return;
@@ -614,7 +623,7 @@ async function accountGoogle(browser: import("playwright-core").Browser, url: st
             // signed out, the page draws no account card: Add a connection's relay tab is where this page signs in
             const add = page.locator("[data-section='devices']").getByRole("button", { name: "Add a connection", exact: true });
             await add.waitFor();
-            assert.equal(await account.count(), 0, `signed out, Devices and PCs has no account card (${width}px)`);
+            assert.equal(await account.count(), 0, `signed out, PCs & devices has no account card (${width}px)`);
             await add.click();
             const sheet = page.getByRole("dialog", { name: "Add a connection", exact: true });
             await sheet.locator('.connect-tabs [data-tab="relay"]').click();
@@ -752,7 +761,9 @@ async function rowSentences(browser: import("playwright-core").Browser, url: str
     await page.locator(".theme-cards:has([data-theme-card])").waitFor();
   };
 
-  const desktop = await appContext(browser, { viewport: { width: 1440, height: 900 }, locale: "en" });
+  // Settings is a page of its own beside a phone's width, its rows the content width at 1440: at 900 the page's column
+  // is as narrow as the dialog's was, where a row's sentence can lie on another row's control
+  const desktop = await appContext(browser, { viewport: { width: 900, height: 900 }, locale: "en" });
   try {
     await desktop.addInitScript((settings) => { if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", settings); }, JSON.stringify(SETTINGS));
     const page = await desktop.newPage();

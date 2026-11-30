@@ -664,7 +664,7 @@ floor of `--fs-meta` holds at scale 1 and only grows with it.
 | Heading 2 | `--fs-h2` | `calc(24px * var(--ui-scale))` | `calc(23px * var(--ui-scale))` | Markdown h2 (1.25x+ over h3) |
 | Heading 1 | `--fs-h1` | `calc(30px * var(--ui-scale))` | `calc(29px * var(--ui-scale))` | Markdown h1 (1.25x+ over h2) |
 | Input | `--fs-input` | `16px` | `16px` | Mobile-safe text input |
-| Pairing | `--fs-pairing` | `calc(32px * var(--ui-scale))` | `calc(26px * var(--ui-scale))` | The pairing code in Settings → Devices |
+| Pairing | `--fs-pairing` | `calc(32px * var(--ui-scale))` | `calc(26px * var(--ui-scale))` | The pairing code in Settings → PCs & devices |
 
 | Token | Value | Usage |
 |-------|-------|-------|
@@ -1160,7 +1160,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   one piece. A device pairing with this server while a window is open (`device-paired` on the
   machines event stream) is one `.update-notice.is-paired` line there: a `--accent` phone glyph
   (`--icon-size`), one sentence naming the device and the time with the warning in words ("If that
-  was not you, revoke it."), a neutral **Phone & devices** button that opens Settings there and
+  was not you, revoke it."), a neutral **Connect devices** button that opens Settings → PCs & devices and
   takes the line down, and an X (**Dismiss**). It has no tint of its own, since the usual case is
   the owner's own phone: the words carry the other case, so no colour has to. Up to three lines
   wait, the oldest giving way, until read; on a phone the two controls sit together on a row
@@ -1277,7 +1277,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
 ### Button (`.btn`, `.icon-button`)
 - `.btn` is a medium text control. Variants: neutral, `.btn-primary`, `.btn-danger`, `.btn-ghost`.
   Primary uses `--primary`; danger uses danger tint plus blocked border; ghost removes fill/edge.
-  A destructive action that asks twice (Settings → Phone & devices, Revoke) is a neutral
+  A destructive action that asks twice (Settings → PCs & devices, Revoke) is a neutral
   `.icon-button` (the trash glyph, named "Revoke {name}") at rest and becomes `.btn-danger` with
   its "Revoke?" label only while it asks to confirm; the same element through both steps, so focus
   stays on it. A trust decision (the SSH host key) shows the fingerprint to compare
@@ -1373,7 +1373,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   named (git refusing a dirty checkout) turns the action into its escalation (**Delete anyway**),
   with the refusal's words above it. Closing a repository workspace over open worktrees says so
   and closes the group, as herdr's `--group` does.
-- Revoking every paired device (Settings → Phone & devices, **Revoke every device**) is one Settings
+- Revoking every paired device (Settings → PCs & devices → More settings → Devices and access, **Revoke every device**) is one Settings
   row under the pairing controls, parted from them by a hairline: the label, one sentence that says
   the caller's own pairing goes too and what does not (the access token, this PC, its Tailscale
   login), and a neutral `.btn` **Revoke all** at the line's end. It opens the confirm above, whose
@@ -1621,7 +1621,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
 ### Sidebar roster row and footer
 - No top bar. The sidebar opens with the plan panel (when Settings puts it there), the PC workspace groups and a separate **Agents** list spanning the connected PCs. A workspace starts from **New workspace** in its PC's menu (the lone Host's **New workspace** row, below), from the `+` beside the logo that a desktop's One line rows draw for the selected PC, or from the **New workspace**
   button in the dashed **No workspaces yet** box of an empty PC. **Add PC** lives in Settings →
-  Remote PCs and in the command palette. Search, as in finding anything and acting on it (panes by
+  PCs & devices and in the command palette. Search, as in finding anything and acting on it (panes by
   status, path or folder, actions, plugins), lives in the command palette, as the Codex and Claude
   apps keep it; the roster has only the label filter below, which the maintainer approved in #1043
   and which differs from the palette-only design on purpose: it narrows the lists in place, by the
@@ -1758,7 +1758,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   top row draws no `+` (the PC group header, below). A Host's menu holds only New workspace, and Add PC is in Settings
   and the palette. A lone PC that is not the Host keeps its header: its name says which PC this is, and its menu has
   no other place. No setting turns this off, since nothing is lost.
-- **Settings → Remote PCs → Show in sidebar**, and the PC menu's **Hide on this device**, hide a PC on this device (`lib/hiddenMachines.ts`,
+- **Settings → PCs & devices → More settings → Show in sidebar**, and the PC menu's **Hide on this device**, hide a PC on this device (`lib/hiddenMachines.ts`,
   its own `ovis:hidden-pcs` key, like the fold): it leaves the PC groups, the Agents list and the
   command palette, stays connected, and a link or an alert to its pane still opens that pane. The
   list shows when there are two PCs or more, the Host first; the last PC shown cannot be hidden, and
@@ -2275,7 +2275,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   It carries no product name or version: the running versions are read in Settings. Nor does it
   offer **Install app**: the page can only tell it is installed from inside the app's own window,
   so a footer row kept showing in every browser tab and in browsers that never prompt. Settings →
-  Phone & devices → Install offers it when the browser can install, and the steps otherwise,
+  PCs & devices → More settings → This device → Install app offers it when the browser can install, and the steps otherwise,
   as the Claude web app keeps getting its apps in the account menu rather than a sidebar row.
 - **Inbox** sits beside the gear in the footer's row (`.sidebar-footer-inbox`, the gear's own
   `--side-box` square with lucide `Inbox`, titled **Inbox**): the way into the inbox mode (Inbox mode,
@@ -2884,7 +2884,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   Codex's `/status` (its "Credits" row), whose own readings these are; no code is borrowed.
 
 ### PC load (`.machine-stats`)
-- Shown while Settings → Devices and PCs → **PC load in the status bar** is on, for this device
+- Shown while Settings → PCs & devices → **PC load in the status bar** is on, for this device
   only. It is on until it is turned off: the reading is one small ask every 5 s for the selected PC
   while the page is visible, read from counters the kernel keeps anyway.
 - In the desktop status bar (a `.status-bar-text` item), as one line of plain text for the selected PC:
@@ -5125,14 +5125,41 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   above the preview). Settings owns Escape until it closes; the preview keeps its history entry
   underneath for the next Back or close. With no preview open Settings stays at `--z-modal`. The
   command palette opened from its shortcut shows above both (`--z-palette`).
-- One page at a time. From 641px the dialog is two columns at a fixed size (`--content-w` wide,
-  `40rem` tall, so turning a page never moves its edge): a `13rem` list of pages on `--bg`
-  (icon + name, the open one on `--bg-hover` with its glyph in `--accent`) and the open page
-  beside it under its own title and the close button. A phone shows one of the two: the sheet
-  (`92%` tall) opens on the list, drawn as one card of rows with a chevron each, and a page
-  replaces it under a Back to settings control. The dialog's accessible name stays **Settings**
-  on every page; the list is a vertical `tablist` with one Tab stop, and the arrows walk it
-  (beside an open page they turn the page too). Escape closes the dialog from any page.
+- One page at a time, laid out as T3 Code's settings (its `_chat.settings` route): from 641px
+  Settings is a page of its own over the app, the full window without a border or shadow, with a
+  `15rem` list of pages down the left on `--bg-nav` and the open page beside it in one column of
+  `--content-w` under its own title and the close button. The list is grouped under small titles
+  as T3 Code's: the general pages (Appearance, Chat, Terminal, Alerts, Shortcuts), **Agents**
+  (Agents, Permissions, Models, Usage, Memory while it is on, Browser), **Connections** (Runtime,
+  PCs & devices), then Experimental and About. A phone shows one of the two: the sheet (`92%` tall)
+  opens on the list, drawn as one card of rows per group with a chevron each, and a page replaces
+  it under a Back to settings control. The dialog's accessible name stays **Settings** on every
+  page; the list is a vertical `tablist` with one Tab stop, and the arrows walk it (beside an open
+  page they turn the page too). Escape closes the dialog from any page.
+- What concerns every agent is set by topic, one page each listing every agent Ovis supports as a
+  row with the agent's own mark in the icon's place (`SettingsRow`'s `mark`), as T3 Code lists
+  its providers: **Permissions** (one row per agent whose launch takes a permission flag, from one
+  table read from each CLI's `--help`, `lib/agentLaunchMode.ts` `AGENT_PERMISSIONS`, plus Claude
+  Code's mode, Codex's sandbox and approvals and pi's **Run without asking**; an agent with no such
+  flag is not listed, and **Skip confirmations for every agent…** at the list's head sets every row
+  to skip asking, through a confirmation), **Models** (the model, and the effort where the CLI has
+  an effort flag, a new agent starts with: Claude Code, Codex and every agent whose launch takes
+  `--model`), **Usage** (Plan limits and Limit shown, each account's limits as bars, then Other
+  accounts with Add account and the hub; **Read Claude's limits from its status line** shows there
+  only while it is on, and is turned on from the usage popover's offer) and **Browser** (links, the
+  built-in browser in the desktop app, blocked sites and the agents' browser tool). **Agents** keeps the list
+  of agents with each one's sign-in, binary, version and session resume, read only, in two columns
+  beside a phone's width (list and detail, as T3 Code's providers page). Ovis only adds launch
+  flags: no agent's own settings file is written.
+- **Runtime** lists this PC's two runtimes, herdr-core (Default) and herdr TUI, the one in use
+  marked with its version. **Use this** switches where both are installed, and a herdr TUI PC that
+  can move offers **Move everything to herdr-core** (or **Install herdr-core and move everything**).
+- **PCs & devices** (page id `environments`; `?settings=devices`, `remote` and `environments` land
+  there) is the released app's Devices and PCs, renamed: the account groups first, then one card
+  with this PC (its **This PC** tag), the paired devices, the other PCs (each with a menu: rename,
+  connect or disconnect, setup, update bridge, hide, remove) and the account's PCs, then **Add a
+  connection**. Its More settings: Update PC bridges automatically, PC load in the status bar, Show
+  in sidebar, Devices and access, This device and Ovis relay.
 - Each page shows first what people change (set by the install counts of which settings differ
   from their defaults) and folds the rest under one quiet line at its end, as herdr-app keeps its
   Settings to a dozen rows and leaves the rest to its settings file: **More settings**, and
@@ -5181,14 +5208,14 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   **Voice input**: microphone button), **Terminal** (font size, font family, input mode, Key bar),
   **Alerts** (the test, sound and other destinations; which alerts come is the **Alert me when**
   group of its More settings, as almost every install keeps them), **Agents**, **Shortcuts** (the
-  platform-resolved global bindings), **Devices and PCs**
-  (**Account**, one line; **My devices**: Connect a device, this PC, the other PCs and the paired
-  phones and browsers in one list; its More settings: This device, Ovis relay, Show in sidebar,
-  Access, the PCs' bridge updates and load line), **About** (Updates,
+  platform-resolved global bindings), **PCs & devices**
+  (the account; this PC, the paired devices, the other PCs and the account's PCs in one card; Add a
+  connection; its More settings: the PCs' bridge updates and load line, Show in sidebar, Devices
+  and access, This device, Ovis relay), **About** (Updates,
   herdr, the repository links). Each page's other rows are in its folds (above). Voice input was a
   page and is Chat's group (its dictation language, speech recognition, tidying and OpenAI key in
   Chat's More settings);
-  Remote PCs was a page and is a group of Devices and PCs; a link or a history entry naming either
+  Remote PCs was a page and is a group of PCs & devices; a link or a history entry naming either
   old page opens the page it went to (lib/deepLink.ts). A button that points at Updates opens the
   dialog on About.
 - Three rows each stand for two settings and keep both as they are stored: **Agents order** is
@@ -5327,7 +5354,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   held modifiers. Restore defaults returns the original row. The keyboard mode control stays first.
 - A font family is a text field saved when it is left, on Enter or when the dialog closes, not
   per keystroke.
-- Devices and PCs follows WhatsApp's **Linked devices**: the account on top, then one list of
+- PCs & devices follows WhatsApp's **Linked devices**: the account on top, then one list of
   everything connected (**My devices**) under one **Connect a device** row whose **Connect** button
   opens every way in, as Tailscale's admin **Add device** does. The page has no sentence of its own
   under its title. The account is one line, as the ChatGPT and Claude apps keep the signed-in
@@ -5361,7 +5388,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   because to the person they are one thing: something connected to this PC. Rows are as short as
   the page allows; what pairing means is one folded sentence, and what few people change is in
   More settings. Old links to the Phone, Remote PCs and Portal groups land on My devices.
-- While the relay is on, Devices and PCs has one **Direct connection** row in More settings, under Devices and access
+- While the relay is on, PCs & devices has one **Direct connection** row in More settings, under Devices and access
   (`RelayDirectRow` in `components/RelayPanel.tsx`; not in My devices, which lists what is connected),
   its label the same whether on or off and its switch named the same, with one line under it: off, "Relay connections
   stay on the relay."; on, "The Ovis app on a phone that reaches this PC on the same Wi-Fi or over Tailscale moves to a
@@ -5569,7 +5596,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   account pages behind Settings. An old link to
   `#overview`, `#pcs`, `#devices`, `#relay`, `#settings` or `#relay-dash-*` lands like the bare address:
   the hash is dropped and the launch goes on. The account's devices and PCs are managed in Settings →
-  Devices and PCs → Manage account.
+  PCs & devices → Manage account.
   A launch is asked once a page; an address taken while it waits wins over it, and a page Back restores whole from
   the browser's cache loads again rather than keep the launch's wait. A PC page restored that way connects again: in a
   browser its transports take their sockets as gone and reconnect in place; in the phone app, whose bridge dropped its
@@ -5632,20 +5659,8 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   key and relay in a QR `#offer=` fragment the phone confirms, shown while the relay is up); this
   differs in keeping the state a sentence in the switch's row rather than a status badge, and in
   sharing one pending code with the pairing code route instead of a code of its own.
-- Access, a group of Devices and PCs' More settings, is read-only: one row per fact the server reports
-  (`security` on `/api/health`), each a label, its dim sentence and the value in place of a
-  control (`.settings-fact`: `--fs-md`, `--fw-medium`, `--text-strong`, end-aligned, at most 45%
-  of the line). Access token Set or Not set; Pairing gate Not yet closed, Closed or Unavailable;
-  Listens on Loopback, Tailscale address or Other address; This connection No proxy seen (with a line saying a proxy that adds nothing looks the same), Through a proxy,
-  Through Tailscale, Through Tailscale Funnel or Unknown; Public internet Reachable (only seen on a
-  Funnel request) or Unknown. No colour, icon or summary line carries a meaning, and nothing reads
-  "safe", "secure" or "local only": a proxy or router in front can expose any bind, and only this
-  request's own path is known. Before the server answers the group is one Loading line; a server
-  that answers without the facts (an older one) and a check that failed are one sentence each, and
-  neither shows an earlier answer or rebuilds one from `auth` or a missing LAN warning. The open-LAN
-  warning stays where and as it was. Neither the Codex nor the Claude app shows such a summary, so
-  there is no app to follow; Agent of Empires' security page was the prompt, but its short summary
-  calls a loopback bind local-only, which this group does not.
+- PCs & devices has no Access group: its read-only list of the server's facts was removed. The
+  open-LAN warning stays where and as it was.
 - The running versions are always written, since the sidebar carries none. Updates opens with
   **Running vX.Y.Z (commit)**: the server's version and commit, or the client's own build version
   before the server answers and where it names neither. While the server runs another version than
@@ -6285,7 +6300,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
 - The phone and alerts step's right column has a plain "Connect your phone", which opens a `--bg-panel` box under it.
   On a first run on the PC itself (the desktop app, or a browser on its loopback) the box is open from
   the start, as a phone is the next device to add; it leads with the relay only, so where the relay
-  cannot lead it stays closed instead of sending the page to Settings → Phone untapped. The relay stays
+  cannot lead it stays closed instead of sending the page to Settings → PCs & devices untapped. The relay stays
   off until "Turn on the Ovis relay", as Paseo keeps its relay off until Enable relay; unlike Paseo,
   which leaves pairing in Settings, the first run shows it.
   Where the Ovis relay can lead (offered here, nothing blocks it, not a watching device or a Portal
@@ -6298,11 +6313,11 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   it, and the whole box where the relay cannot lead, shows the other way: a QR code that opens the app on the phone with a fresh pairing code filled in, the address and the
   code. The code is asked for when the box opens and never renewed behind the user's back (it would
   replace one Settings shows); once a phone pairs ("Paired: …") or it runs out, New code asks again.
-  A browser in only because nothing is paired yet pairs itself first, as Settings → Phone's Pair this
+  A browser in only because nothing is paired yet pairs itself first, as Settings → PCs & devices' Pair this
   device now does (a paired phone turns the app's sign-in on), and a line says other browsers now need
   pairing too; one such pairing runs at a time across the guide and Settings, and none runs for a
   browser the server already lists. Where the page has no address a phone can open (the PC's
-  loopback), or the server does not say how this browser got in, it opens Settings → Phone instead. Start opens the folder this browser used last, else the server's home, without asking.
+  loopback), or the server does not say how this browser got in, it opens Settings → PCs & devices instead. Start opens the folder this browser used last, else the server's home, without asking.
   A failed check says "Couldn't
   check this PC" with its error and Look again.
 - The tile is `AgentTile` (`AgentTile.css`), shared with a creation dialog's Add another agent… and
@@ -6410,12 +6425,11 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   starts pairing at once on `/s/<id>/` (`start` -> `connecting` -> `compare`) without a second
   "Pair with {name}?" step; "Pair with {name}?" with **Pair** remains only for pairing links and QR
   codes opened from outside Add a PC (or when `sessionStorage` is blocked). **Add a
-  PC** with no PC says how one is added ("On the PC, open Settings → Devices and PCs → Add a connection →
+  PC** with no PC says how one is added ("On the PC, open Settings → PCs & devices → Add a connection →
   Ovis relay, sign in, then choose Add this PC to my account. It then shows here.") and leads to the QR and code
   modal sheet (`PairQrDialog`, over the scrimmed inert page), whose QR and code screens name
-  only the current path ("On the PC, open Settings → Devices and PCs → Add a connection → Ovis relay
-  and scan the QR code." and "On the PC, open Settings → Devices and PCs → Add a connection → Ovis
-  relay and type the code it shows."). The sheet drives the
+  only the current path ("On the PC, open Settings → PCs & devices and scan the QR code." and "On
+  the PC, open Settings → PCs & devices and type the code it shows."). The sheet drives the
   shell's existing join, Pair, match and Cancel; failure stays in the sheet, in words of the sheet's
   own flow where the cause differs from a pairing link's (a new PC that is no longer waiting says
   to keep its Account screen open; a join nobody approved says to approve it on a device of the

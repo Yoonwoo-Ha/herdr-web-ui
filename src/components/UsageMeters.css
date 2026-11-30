@@ -282,3 +282,26 @@
     animation: none;
   }
 }
+
+/* Settings → Usage: each account a block of the card, as in the popover */
+.settings-card > .usage-settings-account {
+  gap: var(--space-1-5);
+  margin: 0;
+  padding-top: var(--space-2);
+}
+
+/* the card draws the lines between accounts; the popover's own line above each is not wanted here */
+.settings-card > .usage-settings-account:first-child {
+  border-top: 0;
+}
+
+.usage-read-on {
+  margin-left: auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

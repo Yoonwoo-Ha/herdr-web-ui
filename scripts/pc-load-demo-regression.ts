@@ -98,7 +98,7 @@ async function noLoadAnywhere(page: Page, label: string): Promise<void> {
 }
 async function setPcLoad(page: Page, on: boolean): Promise<void> {
   await page.locator(".sidebar-footer-settings").click();
-  await openSettingsPage(page, "Devices and PCs");
+  await openSettingsPage(page, "PCs & devices");
   const toggle = page.locator(".settings-dialog").getByRole("switch", { name: "PC load in the status bar", exact: true });
   assert.equal(await toggle.getAttribute("aria-checked"), String(!on));
   await toggle.click();

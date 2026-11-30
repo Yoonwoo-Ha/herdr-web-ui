@@ -374,7 +374,7 @@ export function App() {
     ? <SetupProgressRow facts={{ workspace: localSnapshot.workspaces.length > 0, phone: otherDevicePaired !== null, alerts: rowAlerts === "done" }} actions={{
       workspace: () => actions.openNewSession(),
       // Add a connection on the Ovis relay tab, which needs no Tailscale; Tailscale only when picked there
-      phone: () => { askAddConnection("relay"); setSettingsLinkPage("devices"); setSettingsOpen(true); },
+      phone: () => { askAddConnection("relay"); setSettingsLinkPage("environments"); setSettingsOpen(true); },
       // the guide's alerts step's own call; a browser that refused says why in Settings → Alerts
       alerts: () => { void enableNotifications().then((result) => { if (alertsFailed(result, desktopUpdateBridge() !== null)) { setSettingsLinkPage("alerts"); setSettingsOpen(true); } }); },
     }} />
@@ -746,14 +746,14 @@ export function App() {
         setAddPcPreset(preset ?? null);
         setMachineDialog("new");
       },
-      connectPc: (machine) => {
+      connectPc: (machine, update = false) => {
         setSettingsOpen(false);
-        if (pairedPc(machine)) {
+        if (pairedPc(machine) && !update) {
           const at = picks.current;
           void load().finally(() => { if (picks.current === at) selectTarget(machine.id, null); });
           return;
         }
-        setUpdateRemote(false);
+        setUpdateRemote(update);
         addPcFocusReturn.current = true;
         setMachineDialog(machine);
       },
@@ -878,7 +878,7 @@ export function App() {
     ...(modeOffered && !footShown ? [{ id: "enter-inbox", label: t("Open agent inbox"), icon: Inbox, divider: true, run: () => { actions.counted?.("inbox", "menu"); enterInbox(); } }] : []),
     // a phone's account and Sign out of the hosted app, last, as the overview's foot had it: a desktop has them in
     // Settings → Devices and PCs, which the account line opens
-    ...(isSheetWidth ? hostedAccountItems(hostedSignIn, t, () => { setSettingsLinkPage("devices"); setSettingsLinkSection("account"); setSettingsOpen(true); }) : []),
+    ...(isSheetWidth ? hostedAccountItems(hostedSignIn, t, () => { setSettingsLinkPage("environments"); setSettingsLinkSection("account"); setSettingsOpen(true); }) : []),
   ];
   const fromMore = (id: string): RowMenuItem[] => moreItems.filter((item) => item.id === id);
   const moreOnList = inbox.shown;
@@ -1205,8 +1205,8 @@ export function App() {
         <MachineActionBanner machines={machines} onSetup={(machine, update = false) => { setDrawerOpen(false); setUpdateRemote(update); setMachineDialog(machine); }} />
         {layoutNotice && <p className="pane-notice" role="alert">{layoutNotice}</p>}
         {/* the last answer that got through: a listener does not stop because herdr's ping failed */}
-        {exposure && !(exposureDirect && directNotice.dismissed) && <LanExposureNotice host={exposure.host} direct={exposureDirect} onOpen={() => { setSettingsLinkPage("devices"); setSettingsOpen(true); }} onDismiss={directNotice.dismiss} />}
-        {relayNoticeInfo && !relayNotice.dismissed && <RelayNotice notice={relayNoticeInfo} onOpen={() => { setSettingsLinkPage("devices"); setSettingsLinkSection("account"); setSettingsOpen(true); }} onDismiss={relayNotice.dismiss} />}
+        {exposure && !(exposureDirect && directNotice.dismissed) && <LanExposureNotice host={exposure.host} direct={exposureDirect} onOpen={() => { setSettingsLinkPage("environments"); setSettingsOpen(true); }} onDismiss={directNotice.dismiss} />}
+        {relayNoticeInfo && !relayNotice.dismissed && <RelayNotice notice={relayNoticeInfo} onOpen={() => { setSettingsLinkPage("environments"); setSettingsLinkSection("account"); setSettingsOpen(true); }} onDismiss={relayNotice.dismiss} />}
         <PushHealthNotice onRepair={repairNotifications} onOpen={() => { setSettingsLinkPage("alerts"); setSettingsOpen(true); }} />
         <InstallHint />
         {setupGuide.guide !== null && setupGuide.paused && <SetupGuideResume onResume={setupGuide.resume} />}
@@ -1215,7 +1215,7 @@ export function App() {
         {ownWindow && locked === false && <OwnJoinCard joins={ownJoins} onDecided={rereadOwnJoins} />}
         {/* always there: it keeps what an approval left to say after its request is gone from this PC */}
         <AccountApprovals pairings={remotePairings} />
-        {pairedNotices.length > 0 && <DevicePairedNotice events={pairedNotices} onDismiss={dismissPairedNotice} onOpen={(event) => { dismissPairedNotice(event); setSettingsLinkPage("devices"); setSettingsOpen(true); }} />}
+        {pairedNotices.length > 0 && <DevicePairedNotice events={pairedNotices} onDismiss={dismissPairedNotice} onOpen={(event) => { dismissPairedNotice(event); setSettingsLinkPage("environments"); setSettingsOpen(true); }} />}
         {deviceNotices}
         {health !== null && <JoinedNotice />}
         {/* the hosted app's sign-in again comes back to this page, which goes on with the add */}

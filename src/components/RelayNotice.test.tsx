@@ -303,7 +303,7 @@ describe("RelayNotice", () => {
       actionLabel: "Sign in",
     });
     expect(relayNoticeText(t, { kind: "not-listed", enforceAt: null }).actionLabel).toBe("Account");
-    expect(relayNoticeText(t, { kind: "pc-limit", enforceAt: null }).actionLabel).toBe("Devices and PCs");
-    expect(relayNoticeText(t, { kind: "data-limit", enforceAt: null }).actionLabel).toBe("Devices and PCs");
+    expect(relayNoticeText(t, { kind: "pc-limit", enforceAt: null }).actionLabel).toBe("PCs & devices");
+    expect(relayNoticeText(t, { kind: "data-limit", enforceAt: null }).actionLabel).toBe("PCs & devices");
   });
 });

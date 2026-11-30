@@ -4,6 +4,7 @@
  * so a key lives in only one of them; its header lists the settings files and the register.
  */
 export const SETTINGS_LAYOUT_KO: Record<string, string> = {
+  "Connections": "연결",
   "Search settings": "모든 설정 검색",
   "No settings match.": "일치하는 설정이 없습니다.",
   "Search results": "검색 결과",

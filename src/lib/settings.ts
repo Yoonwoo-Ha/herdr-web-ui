@@ -63,7 +63,7 @@ import { sanitizeGroupNames, sanitizeGroupOf } from "./namedAgentGroups.ts";
 import { WEB_LINK_TARGETS, type WebLinkTarget } from "./webPanel.ts";
 import { FILE_OPEN_TARGETS, type FilePresentation } from "./filePresentation.ts";
 import { browserToolChoices, type BrowserToolChoices } from "../../shared/browser-tools.ts";
-import { CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES, CODEX_EFFORTS, CODEX_LAUNCH_MODES, launchChoiceFault, type ClaudeLaunchMode, type CodexLaunchMode } from "./agentLaunchMode.ts";
+import { CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES, CODEX_EFFORTS, CODEX_LAUNCH_MODES, launchChoiceFault, sanitizeAgentModels, sanitizeAgentPermissions, type AgentModels, type AgentPermissions, type ClaudeLaunchMode, type CodexLaunchMode } from "./agentLaunchMode.ts";
 
 export interface Settings {
   terminalInputMode: "auto" | "line" | "direct";
@@ -222,6 +222,10 @@ export interface Settings {
   agentHarnessTool: HarnessToolSetting;
   /** Settings -> Agents -> pi: a pi this PC's server starts asks before each shell command (server/approvals/pi.ts); off, it gets no approval extension */
   piApprovals: boolean;
+  /** Settings -> Permissions: the permission flag each other agent starts with from Ovis (lib/agentLaunchMode.ts AGENT_PERMISSIONS); an agent absent adds none */
+  agentPermissions: AgentPermissions;
+  /** Settings -> Models: the model and effort each agent other than Claude Code and Codex starts with (lib/agentLaunchMode.ts) */
+  agentModels: AgentModels;
 }
 
 export const DIFF_STYLES = ["unified", "split"] as const;
@@ -233,7 +237,7 @@ type TelemetrySourceSettings = Omit<Settings,
   "keyBarExtras" | "keyBarItems" | "keyBarExpanded" | "shortcutOverrides" | "herdrPrefixKeys" | "terminalFontFamily" | "chatFontFamily" | "uiFontFamily"
   | "quickReplies" | "agentLocks" | "lockedAgents" | "opencodeParentEnds" | "ompHeldFiles" | "restoreReplacedServer" | "agentNamedGroups" | "agentGroupNames" | "agentGroupOf" | "usageOrder" | "usageHidden" | "fileOpen" | "filesPanel" | "webLinks" | "reuseExternalLinkTab" | "builtInBrowser" | "browserBlockedSites" | "claudeLaunchMode" | "codexLaunchMode"
   | "claudeLaunchModel" | "claudeLaunchEffort" | "codexLaunchModel" | "codexLaunchEffort" | "agentBrowserTools"
-  | "agentHarnessTool" | "piApprovals"
+  | "agentHarnessTool" | "piApprovals" | "agentPermissions" | "agentModels"
   | "followHerdrFocus" | "sidebarPeek" | "phoneInbox" | "sidebarBackgroundWorkspaces" | "codexDrag" | "memoryNotes" | "composerArtifacts" | "composerPasteSend" | "composerBtw" | "terminalMirrorWrap" | "sidebarFilter" | "sidebarContext" | "sidebarAgentTree" | "foldHelpers" | "pcLoad"
   | "expandThinking" | "foldWork" | "customThemes" | "markdownStyle" | "autoTabNames" | "voiceEngine" | "agentGroups" | "agentGroupSort" | "terminalImages" | "terminalAttachButton"
   | "terminalKeyboardOnRequest" | "terminalFoldKeyBar" | "terminalSecretField" | "fileFontSize" | "fileFontBase" | "editTextFiles" | "reopenFileOnReturn" | "phoneTabs">;
@@ -342,6 +346,8 @@ export const SETTING_SCOPE = {
   agentBrowserTools: "shared",
   agentHarnessTool: "shared",
   piApprovals: "shared",
+  agentPermissions: "shared",
+  agentModels: "shared",
   customThemes: "shared",
 } as const satisfies Record<keyof Settings, "shared" | "device">;
 
@@ -457,6 +463,8 @@ export const DEFAULT_SETTINGS: Settings = {
   agentBrowserTools: {},
   agentHarnessTool: HARNESS_TOOL_DEFAULT,
   piApprovals: true,
+  agentPermissions: {},
+  agentModels: {},
 };
 
 export const QUICK_REPLIES_MAX = 12;
@@ -681,6 +689,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     agentBrowserTools: browserToolChoices(record["agentBrowserTools"]),
     agentHarnessTool: harnessToolSetting(record["agentHarnessTool"]),
     piApprovals: typeof record["piApprovals"] === "boolean" ? record["piApprovals"] : DEFAULT_SETTINGS.piApprovals,
+    agentPermissions: sanitizeAgentPermissions(record["agentPermissions"]),
+    agentModels: sanitizeAgentModels(record["agentModels"]),
   };
 }
 

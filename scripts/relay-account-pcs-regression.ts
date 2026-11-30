@@ -185,7 +185,7 @@ async function accountWindow(browser: Browser, pageErrors: string[], relation: "
 
 async function openRelayTab(page: Page, expected = "This PC is in an account. Add PCs from your account.") {
   await page.keyboard.press("ControlOrMeta+Shift+Comma");
-  await openSettingsPage(page, "Devices and PCs");
+  await openSettingsPage(page, "PCs & devices");
   await page.locator('.settings-dialog [data-section="devices"]').getByRole("button", { name: "Add a connection", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Add a connection", exact: true });
   await sheet.locator('.connect-tabs [data-tab="relay"]').click();
@@ -310,7 +310,7 @@ try {
       await first.waitFor();
       assert.equal(await first.isEnabled(), true);
       // signing in on this PC, already in that account, leaves nothing to add: Add a connection closes, and Settings stays
-      // on Devices and PCs with the account and its PCs
+      // on PCs & devices with the account and its PCs
       const settings = page.locator(".settings-dialog");
       const awayInSettings = settings.locator(".my-pcs .devices-row .settings-label").filter({ hasText: /^Away/ });
       assert.equal(await awayInSettings.count(), 0, "signed out, Settings lists no PC of the account");
@@ -323,7 +323,7 @@ try {
       await page.locator(".connect-phone-dialog").waitFor({ state: "detached" });
       await settings.locator('[data-section="account"]').getByRole("button", { name: "Sign out of GitHub", exact: true }).waitFor();
       await awayInSettings.waitFor();
-      assert.equal(await settings.locator('[data-section="devices"]').getByRole("button", { name: "Add a connection", exact: true }).isVisible(), true, "Settings is still on Devices and PCs");
+      assert.equal(await settings.locator('[data-section="devices"]').getByRole("button", { name: "Add a connection", exact: true }).isVisible(), true, "Settings is still on PCs & devices");
       await shot(page, "signed-in-settings");
     } else {
       // signed in to another account than this PC's (owner #25): the sign-in buttons alone, so the right one can be picked;

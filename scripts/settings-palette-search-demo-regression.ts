@@ -24,7 +24,7 @@ const MATRIX: readonly (readonly ["en" | "ko" | "ja" | "zh", string, string, str
   ["en", "terminal font", "appearance", "typography"],
   ["en", "notifications", "alerts", "-"],
   ["en", "shortcuts", "shortcuts", "-"],
-  ["en", "phone", "devices", "-"],
+  ["en", "phone", "environments", "-"],
   ["en", "OpenAI API key", "chat", "openai-key"],
   ["en", "Return inserts a new line", "chat", "composer"],
   ["en", "Send queued messages automatically", "chat", "composer-more"],
@@ -81,7 +81,7 @@ const landing = async (page: Page, label: (name: string) => string): Promise<{ p
   }
   return { page: id, section, visible };
   });
-  const ids: Record<string, string> = { Appearance: "appearance", Chat: "chat", Terminal: "terminal", Alerts: "alerts", Agents: "agents", Shortcuts: "shortcuts", "Devices and PCs": "devices", Experimental: "experimental", About: "about" };
+  const ids: Record<string, string> = { Appearance: "appearance", Chat: "chat", Terminal: "terminal", Alerts: "alerts", Shortcuts: "shortcuts", Agents: "agents", Permissions: "permissions", Models: "models", Usage: "usage", Browser: "browser", Runtime: "runtime", "PCs & devices": "environments", Experimental: "experimental", About: "about" };
   const name = PAGES.find((name) => label(name) === shown.page);
   return { ...shown, page: shown.page === null ? null : name === undefined ? `unknown: ${shown.page}` : ids[name] };
 };

@@ -7,7 +7,7 @@ talks to [herdr-core](https://herdr.dev/core). It works without the Ovis server 
 and deleting worktree checkouts, and never needs an Ovis token. It runs on Linux and macOS.
 
 Coming from herdr's own screen? herdr's session lives in herdr's server, which this screen doesn't
-show. Ovis's web UI can move it over: **Settings → About → Terminals → Move everything to
+show. Ovis's web UI can move it over: **Settings → Runtime → Move everything to
 herdr-core** rebuilds every workspace, tab and split on herdr-core
 ([Moving herdr's session to herdr-core](runtime-move.md)).
 

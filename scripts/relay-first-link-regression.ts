@@ -198,7 +198,7 @@ async function pcPageAt(browser: Browser, origin: string, size: (typeof WIDTHS)[
     throw error;
   }
   await page.keyboard.press("ControlOrMeta+Shift+Comma");
-  await openSettingsPage(page, "Devices and PCs");
+  await openSettingsPage(page, "PCs & devices");
   await page.locator('.settings-dialog [data-section="devices"]').getByRole("button", { name: "Add a connection", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Add a connection", exact: true });
   await sheet.locator('.connect-tabs [data-tab="relay"]').click();

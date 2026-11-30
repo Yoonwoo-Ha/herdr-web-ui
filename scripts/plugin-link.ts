@@ -263,7 +263,7 @@ export async function relayOn(options: LinkOptions, api: Api): Promise<{ phase: 
   let status = await api<{ phase: string; blocked: string | null }>("GET", "/api/relay");
   if (status.blocked) throw new LocalError(`The Ovis relay cannot run here (${status.blocked}).`);
   if (status.phase === "off") {
-    options.out("Turning on the Ovis relay (Settings → Devices and PCs → Ovis relay turns it off again).\n");
+    options.out("Turning on the Ovis relay (Settings → PCs & devices → Ovis relay turns it off again).\n");
     status = await api<{ phase: string; blocked: string | null }>("POST", "/api/relay/start");
     if (status.blocked) throw new LocalError(`The Ovis relay cannot run here (${status.blocked}).`);
   }
@@ -999,7 +999,7 @@ function removals(outcomes: readonly Outcome[], unkept: boolean): string {
   const one = removed.length === 1;
   return [
     ...removed.length === 0 ? [] : [` ${labels(removed)} paired with this PC since the code was shown and ${one ? "was" : "were"} removed${unkept ? `: nobody kept ${one ? "it" : "them"}` : ""}.`],
-    ...outcomes.flatMap(({ device, result }) => typeof result === "string" ? [] : [` ${plainLabel(device.label)} could not be removed (${result.failed}): revoke it in Settings → Devices and PCs on this PC.`]),
+    ...outcomes.flatMap(({ device, result }) => typeof result === "string" ? [] : [` ${plainLabel(device.label)} could not be removed (${result.failed}): revoke it in Settings → PCs & devices on this PC.`]),
   ].join("");
 }
 
@@ -1310,7 +1310,7 @@ async function addByQr(options: LinkOptions, api: Api, joining: Joining): Promis
   const sweep = async (): Promise<string> => {
     const { outcomes, open } = await clear(null, AbortSignal.timeout(SWEEP_MS));
     const left = open === null || !offered ? ""
-      : `${open === "more" ? " More devices paired with this PC while these were removed" : ` The devices paired with this PC could not be read as the run ended (${open.unread})`}: one that paired since the code was shown may still be paired. Open Settings → Devices and PCs on this PC and revoke any device there that is not yours.`;
+      : `${open === "more" ? " More devices paired with this PC while these were removed" : ` The devices paired with this PC could not be read as the run ended (${open.unread})`}: one that paired since the code was shown may still be paired. Open Settings → PCs & devices on this PC and revoke any device there that is not yours.`;
     return `${removals(outcomes, true)}${left}`;
   };
   /** The run ends unfinished: the code goes back and the devices nobody kept go, then `text` is said, with what went. */
@@ -1386,7 +1386,7 @@ async function addByQr(options: LinkOptions, api: Api, joining: Joining): Promis
             }
           }
           if (unread !== null) {
-            say(`${said} What is paired with this PC now could not be read (${unread}): devices of that account may still be paired. Open Settings → Devices and PCs on this PC and choose Revoke all if that account is not yours.\n`);
+            say(`${said} What is paired with this PC now could not be read (${unread}): devices of that account may still be paired. Open Settings → PCs & devices on this PC and choose Revoke all if that account is not yours.\n`);
             return 1;
           }
           if (left === joining.signedIn) {
@@ -1399,7 +1399,7 @@ async function addByQr(options: LinkOptions, api: Api, joining: Joining): Promis
             // more kept pairing than was looked again for: the last of them is paired still, and the next run would
             // take it for one this PC had before
             say(open === "more"
-              ? `${said} This PC is in no account again, but more devices paired with it while these were removed, and one may still be paired. Open Settings → Devices and PCs on this PC and revoke any device there that is not yours, then run ${cli(options)} add again.\n`
+              ? `${said} This PC is in no account again, but more devices paired with it while these were removed, and one may still be paired. Open Settings → PCs & devices on this PC and revoke any device there that is not yours, then run ${cli(options)} add again.\n`
               : `${said} This PC is in no account again. Run ${cli(options)} add again, and scan the code with a device signed in to the account you signed in to here.\n`);
             return 1;
           }
@@ -1407,7 +1407,7 @@ async function addByQr(options: LinkOptions, api: Api, joining: Joining): Promis
           // pointed at that account from here: a PC's members' account is the one it is asked under anyway
           const holders = rows.filter((device) => known.has(device.id) && device.account === left);
           const unlisted = await joining.unlist();
-          say(`${said} This PC is still in that account${holders.length === 0 ? "" : `, by ${labels(holders)}, paired before this run`}. ${unlisted ? "It was taken off the list of the account you signed in to." : "It could not be taken off the list of the account you signed in to; remove it there."} If that account is not yours, open Settings → Devices and PCs on this PC and choose Revoke all.\n`);
+          say(`${said} This PC is still in that account${holders.length === 0 ? "" : `, by ${labels(holders)}, paired before this run`}. ${unlisted ? "It was taken off the list of the account you signed in to." : "It could not be taken off the list of the account you signed in to; remove it there."} If that account is not yours, open Settings → PCs & devices on this PC and choose Revoke all.\n`);
           return 1;
         }
         if (parting !== null) {
@@ -1479,7 +1479,7 @@ async function addByQr(options: LinkOptions, api: Api, joining: Joining): Promis
                 out(`${name} is in your account by now, so it stays.\n`);
               } else if (result !== "removed") {
                 unremoved = true;
-                out(`${name} could not be removed (${result.failed}): revoke it in Settings → Devices and PCs on this PC.\n`);
+                out(`${name} could not be removed (${result.failed}): revoke it in Settings → PCs & devices on this PC.\n`);
               }
             }
             if (outcomes.some(({ result }) => result === "removed")) out("Removed.\n");
@@ -1885,7 +1885,7 @@ export async function addByPress(options: LinkOptions, api: Api, press: Pressing
   // in another account than the one this PC was to join: taken off that one's list, and both named
   const elsewhere = async (account: string): Promise<number> => {
     const off = await press.unlist();
-    tell(`This PC joined another Ovis account (${shortAccount(account)}), not the one ${chosen} (${mine}). ${off === "removed" || off === "gone" ? `It is not on the list of the account ${chosen}.` : `It could not be taken off the list of the account ${chosen}; remove it there.`} If that was not you, open Settings → Devices and PCs on this PC and choose Revoke all.\n`);
+    tell(`This PC joined another Ovis account (${shortAccount(account)}), not the one ${chosen} (${mine}). ${off === "removed" || off === "gone" ? `It is not on the list of the account ${chosen}.` : `It could not be taken off the list of the account ${chosen}; remove it there.`} If that was not you, open Settings → PCs & devices on this PC and choose Revoke all.\n`);
     return ended({ kind: "elsewhere", account }, 1);
   };
   // one ask: `added` once this PC took the admission, `none` while there is none, `slow` when the account service did
@@ -2231,7 +2231,7 @@ async function linkToAccount(options: LinkOptions, api: Api, forced: DeviceProvi
       pending.listing = null;
       const unlistedThere = await service.deletePc(first.serverId).then(() => true, () => false);
       await api("POST", "/api/account/relay-account", { body: { account } }).catch(() => undefined);
-      say(`This PC joined another Ovis account (${shortAccount(account)}), not the one you signed in to (${shortAccount(signedIn)}). ${unlistedThere ? "It was taken off the list of the account you signed in to." : "It could not be taken off the list of the account you signed in to; remove it there."} If that was not you, open Settings → Devices and PCs on this PC and choose Revoke all.\n`);
+      say(`This PC joined another Ovis account (${shortAccount(account)}), not the one you signed in to (${shortAccount(signedIn)}). ${unlistedThere ? "It was taken off the list of the account you signed in to." : "It could not be taken off the list of the account you signed in to; remove it there."} If that was not you, open Settings → PCs & devices on this PC and choose Revoke all.\n`);
       return 1;
     };
     let lastListed = false;

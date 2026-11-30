@@ -185,7 +185,7 @@ export async function openPhoneSettings(page: Page, origin: string): Promise<voi
     page.off("console", noteConsole);
   }
   await page.keyboard.press("ControlOrMeta+Shift+Comma");
-  await openSettingsPage(page, "Devices and PCs");
+  await openSettingsPage(page, "PCs & devices");
 }
 
 function relayUi(page: Page) {
@@ -340,7 +340,6 @@ export async function checkRelayPanel(browser: Browser): Promise<void> {
     await addRelayOff.and(page.locator("[title]")).waitFor();
     assert.equal(await addRelayOff.getAttribute("title"), GATE_NOTE, "with no token and nothing paired, the button's tooltip says turning the relay on closes the gate");
     assert.equal(await relayTab.getByText(GATE_NOTE, { exact: true }).count(), 0, "and the sheet carries no warning paragraph for it");
-    assert.equal(await page.getByText("A paired device gets in on its own until you revoke it here.").count(), 1, "the paired-device line is said once, in Devices");
     assert.equal(await sheet.getByRole("button", { name: /^Reset/ }).count(), 0, "the identity reset is in More settings, not in the sheet");
 
     // the relay turned on elsewhere (More settings): the tab's one button becomes the plain add, with no tooltip

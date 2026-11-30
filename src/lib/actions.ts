@@ -36,7 +36,8 @@ export interface AppActions {
   openFind: () => void;
   openSettings: () => void;
   openAddPc: (preset?: AddPcPreset) => void;
-  connectPc: (machine: Machine) => void;
+  /** a PC's setup (`update`: its bridge's update), or a paired PC selected */
+  connectPc: (machine: Machine, update?: boolean) => void;
   toggleSidebar: () => void;
   inboxMode: { on: boolean; go: () => void } | null;
   openSidebarFilter: () => void;

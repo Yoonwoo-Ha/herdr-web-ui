@@ -166,7 +166,7 @@ await withDemoBrowser({ tempPrefix: "herdr-theme-file-demo-" }, async ({ browser
         await picker.setInputFiles(file("harbor-night.yaml", SCHEME));
         await dialog.getByRole("status").filter({ hasText: "Imported Harbor Night." }).waitFor();
         assert.equal(await cards.count(), 2);
-        assert.equal(await dialog.getByRole("button", { name: "Show dark themes", exact: true }).getAttribute("aria-pressed"), "true", `${where}: Dark is the side shown`);
+        assert.equal(await dialog.getByRole("radiogroup", { name: "Dark theme", exact: true }).count(), 1, `${where}: Dark is the side shown`);
         const night = dialog.locator('[data-theme-card^="custom:"]', { hasText: "Harbor Night" });
         assert.equal(await night.getAttribute("aria-checked"), "true", `${where}: the scheme is the dark side's theme`);
         const after = await stored(page);

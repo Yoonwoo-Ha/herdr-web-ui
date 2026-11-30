@@ -16,7 +16,7 @@ async function run(browser: Browser, origin: string, width: number, theme: "ligh
   await page.goto(`${origin}?demo_relay=on`);
   await page.locator(".conn-live").waitFor();
   await page.keyboard.press("ControlOrMeta+Shift+Comma");
-  await openSettingsPage(page, "Devices and PCs");
+  await openSettingsPage(page, "PCs & devices");
   await openSettingsFolds(page);
   const group = page.locator('[data-section="devices-more"]');
   const row = group.locator(".settings-row", { has: page.getByRole("switch", { name: "Direct connection" }) });

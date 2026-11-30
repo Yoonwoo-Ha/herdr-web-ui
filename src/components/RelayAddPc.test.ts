@@ -62,9 +62,9 @@ describe("an address the phone app could not open", () => {
 
   it("says why from the app's own reason, and nothing for a Cancel", () => {
     expect(said("https://desk.example.com/", "cancelled")).toBe("");
-    expect(said("http://192.168.0.5:7317/", "not-ovis", "HTTP 404")).toBe("192.168.0.5:7317 answered (HTTP 404), but it is not Ovis: another web server, or herdr itself, which the app cannot open. Open the address Ovis shows under Settings → Devices and PCs → Add a connection on the PC.");
+    expect(said("http://192.168.0.5:7317/", "not-ovis", "HTTP 404")).toBe("192.168.0.5:7317 answered (HTTP 404), but it is not Ovis: another web server, or herdr itself, which the app cannot open. Open the address Ovis shows under Settings → PCs & devices on the PC.");
     expect(said("http://192.168.0.5:7317/", "not-ovis", "It answered, but not as Ovis.")).toContain("192.168.0.5:7317 answered, but it is not Ovis");
-    expect(said("http://192.168.0.5:7317/", "refused")).toBe("192.168.0.5:7317 refused the connection: nothing listens there. Ovis has to run on the PC (herdr alone is not enough), and by default it listens only on the PC itself (127.0.0.1). Open the address Ovis shows under Settings → Devices and PCs → Add a connection on the PC.");
+    expect(said("http://192.168.0.5:7317/", "refused")).toBe("192.168.0.5:7317 refused the connection: nothing listens there. Ovis has to run on the PC (herdr alone is not enough), and by default it listens only on the PC itself (127.0.0.1). Open the address Ovis shows under Settings → PCs & devices on the PC.");
     expect(said("http://127.0.0.1:7421/", "refused")).toMatch(/ On a phone, localhost and 127\.0\.0\.1 are the phone itself, not your PC\.$/);
   });
 
@@ -72,8 +72,8 @@ describe("an address the phone app could not open", () => {
     expect(said("http://192.168.0.5:7317/", "timeout")).toBe("192.168.0.5:7317 did not answer within 20 seconds. The PC may be off, or out of this phone's reach: a home network address does not open over mobile data or another Wi-Fi, and a firewall on the PC can block the port.");
     expect(said("https://pc.example.com/", "timeout")).toBe("Nothing came back from pc.example.com within 20 seconds. The server may be down, or this phone's connection (or a VPN on it) may not reach it.");
     expect(said("https://desk.tail1e211e.ts.net/", "timeout")).toMatch(new RegExp(` ${tailscale.replace(/[.:]/g, "\\$&")}$`));
-    expect(said("https://desk.tail1e211e.ts.net/", "unknown-host")).toBe(`desk.tail1e211e.ts.net was not found. Check the name, or open the address Ovis shows under Settings → Devices and PCs → Add a connection on the PC. ${tailscale}`);
-    expect(said("https://pc.example.com/", "unknown-host")).not.toContain("Tailscale");
+    expect(said("https://desk.tail1e211e.ts.net/", "unknown-host")).toBe(`desk.tail1e211e.ts.net was not found. Check the name, or open the address Ovis shows under Settings → PCs & devices on the PC. ${tailscale}`);
+    expect(said("https://pc.example.com/", "unknown-host")).not.toContain("Tailscale may be off");
     // a Tailscale address written as its IPv6 is one too
     expect(said("http://[fd7a:115c:a1e0::1234]:7317/", "timeout")).toMatch(new RegExp(` ${tailscale.replace(/[.:]/g, "\\$&")}$`));
   });

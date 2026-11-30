@@ -3,7 +3,7 @@
 [← User guide](guide.md#through-the-ovis-relay) · [Trust model](#trust-model) · [Connecting](#how-a-connection-is-made) · [Ovis Mux v1](#ovis-mux-v1) · [Errors](#errors-and-close-codes) · [Versions](#versions) · [Operations](#operations) · [Code](#code)
 
 The Ovis relay lets a phone use Ovis on a PC from anywhere, with no Tailscale, port forwarding or
-account. It's off until it's turned on in **Settings → Phone & devices** on the PC. Then the PC and
+account. It's off until it's turned on in **Settings → PCs & devices** on the PC. Then the PC and
 the phone each open a connection out to the relay, which joins the two. Everything they say to each
 other is end-to-end encrypted: the relay passes it on, but it can't read it, change it or add to it.
 The phone runs the same Ovis app a browser on the PC does, loaded from `app.ovis.sh` instead of from
@@ -106,7 +106,7 @@ To take `app.ovis.sh` out of the picture, [host the app yourself](guide.md#runni
 
 ### Who gets in
 
-**Pairing.** While the relay is online, **Settings → Devices and PCs → Connect** on the PC shows a QR code
+**Pairing.** While the relay is online, **Settings → PCs & devices** on the PC shows a QR code
 holding a link of the form `https://app.ovis.sh/s/<server_id>/#offer=<data>`. The data names the PC
 (`server_id`), its public key, the relay's address, a pairing code and the PC's host name (at most 64
 characters), which the phone lists the PC under
@@ -284,8 +284,8 @@ paired device with drive access instead.
 The hosted shell hides the group because mutations
 over the relay answer 403 `local_required`. While the relay is off an offer answers 409
 `relay_off`; while it is in error it answers 409 `relay_offline`, so wait for **Online** before pairing.
-An offer asked for with the header `x-ovis-no-account-only: 1` (the QR code of Add a connection's
-relay tab, which puts the PC in the account named for it) is made only while the PC is in no
+An offer asked for with the header `x-ovis-no-account-only: 1` (the QR code of the Ovis relay tab
+of Add a connection, which puts the PC in the account named for it) is made only while the PC is in no
 account and an account is named for it: a PC in an account answers 409 `in_account`, one that no
 account was named for 409 `no_account_named`, and the code of such an offer ends when the PC joins
 an account ([account.md](account.md#who-may-admit-a-device)). That code pairs through the relay
@@ -532,7 +532,7 @@ for it before they show or ask anything.
     to be dead, and the next comes when it would have run out. When this PC runs an older Ovis, the
     command says so on the screen of each QR code it draws (once, before its first code, with
     `--print`), and once a device paired, through the relay or with the six digits at this PC's
-    own address, no code is shown again. Update Ovis on that PC in Settings → Updates before you
+    own address, no code is shown again. Update Ovis on that PC in Settings → About before you
     pair. The command
     asks for its QR code with `x-ovis-pairing`: the code to type it just made, else a fresh one.
     It shows only a QR code that this PC's answer names as that code; when another code was made
@@ -555,7 +555,7 @@ for it before they show or ask anything.
     (`POST /api/account/relay-account`), and the command fails with **Run ovis add again**. When
     a device paired before this run holds this PC in that account, or a device could not be
     removed, the command says so, takes this PC off the list of the account that signed in and
-    names **Revoke all** in Settings → Devices and PCs. When this PC's devices or its account
+    names **Revoke all** in Settings → PCs & devices. When this PC's devices or its account
     cannot be read after the removal, or more devices keep pairing than the command looks again
     for (four times), it says that one **may still be paired** and where to revoke it, also when
     this PC is out of that account again. It never names the other account for the relay pass.
@@ -583,7 +583,7 @@ for it before they show or ask anything.
     and fails only when the device could not be removed. As a run ends, this PC's devices are read
     up to three times. When they cannot be read, or more keep pairing than the command looks again
     for, it removes the devices it knew of and says that one **may still be paired**, and where to
-    revoke it (Settings → Devices and PCs on this PC). Only a line typed at least a second and
+    revoke it (Settings → PCs & devices on this PC). Only a line typed at least a second and
     a half after the question showed answers it. And the first line that comes after a question
     left the screen unanswered (other devices to ask about, this PC joined an account meanwhile,
     or the device became a member) answers nothing, whenever it comes and whatever it says: what
@@ -674,7 +674,7 @@ for it before they show or ask anything.
   once the PC is in the account that signed in and the adding device has brought in the account's
   other devices (**Added. Bringing in your account's other devices…** while it does), and names
   the account by the start of its id. A PC that ended in another account is reported with both ids
-  and what to do (**Revoke all** in Settings → Devices and PCs), is taken off the list of the
+  and what to do (**Revoke all** in Settings → PCs & devices), is taken off the list of the
   account that signed in, and the command fails. After 30 minutes of waiting it stops by itself;
   run it again to keep waiting. The server keeps a window ten minutes from when it was last asked
   for, so the command stops asking, and stops listing the PC anew, ten minutes before its end: a run
@@ -795,7 +795,7 @@ for it before they show or ask anything.
   folder), and the other account fields are unknown. `server_id` comes from this PC's own window or CLI only (`GET /api/relay`
   names it, and the account named for the relay pass, `relay_account`, to no other caller). Nothing in it is a token, a key or an e-mail address.
 
-**Which copy runs.** An in-app update (**Settings → Updates**) installs a new release beside the
+**Which copy runs.** An in-app update (**Settings → About**) installs a new release beside the
 plugin checkout and does not replace the checkout. `link` follows the release that runs, as
 `phone-setup` does, from the first checkout that has it on. A checkout from before `link` prints
 the usage line without it: reinstall the plugin (`herdr plugin install devswha/ovis`), which
@@ -813,7 +813,7 @@ and anyone who can forward a port to it. On a PC that others log in to, set `OVI
 
 ### Ending access
 
-- **Revoke**, under **Phone & devices** on the PC, closes that phone's relay connections at once:
+- **Revoke**, under **PCs & devices** on the PC, closes that phone's relay connections at once:
   its terminal sockets close with code 1008, its requests are cancelled and the session ends with
   `auth_revoked`. The phone deletes its key for that PC and says it was removed.
 - Turning the relay off closes every relay connection (terminal sockets with code 1001) and the PC's
@@ -1436,7 +1436,7 @@ plugin ([native-app.md](native-app.md#direct-on-the-same-network)); a browser st
   Tailscale), then the relay, probing earlier routes after admission, every 5 minutes at most and
   when its own addresses change or it wakes. It opens the session on the proven carrier before it
   closes the relay one, so the PC never shows as lost.
-- **Said where it is.** While the relay is on, Settings → Devices and PCs → More settings → Devices and
+- **Said where it is.** While the relay is on, Settings → PCs & devices → More settings → Devices and
   access shows **Direct connection** with its one switch, which governs the home network and the Tailscale
   listener together, and one line: off, "Relay connections stay on the relay."; on, that the Ovis
   app on a phone that reaches this PC on the same Wi-Fi or over Tailscale moves to a direct

@@ -76,7 +76,7 @@ export async function checkUsageMeters(browser: Browser, origin: string): Promis
     assert.equal(await strip.count(), 0);
     assert.deepEqual(asked, [], "no usage request before the user turns it on");
     await settingsButton.click();
-    await openSettingsPage(page, "Agents");
+    await openSettingsPage(page, "Usage");
     assert.equal(await limits.getByRole("button", { name: "Off", exact: true }).getAttribute("aria-pressed"), "true");
     await limits.getByRole("button", { name: "Remaining", exact: true }).click();
     await page.keyboard.press("Escape");
@@ -123,19 +123,21 @@ export async function checkUsageMeters(browser: Browser, origin: string): Promis
 
     const names = () => page.locator(".usage-popover .usage-provider").evaluateAll((sections) => sections.map((section) => section.getAttribute("aria-label")));
     await settingsButton.click();
-    await openSettingsPage(page, "Agents");
+    await openSettingsPage(page, "Usage");
     if (process.env.UI_EVIDENCE_DIR) {
-      await page.getByRole("tabpanel", { name: "Agents", exact: true }).screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "usage-settings.png") });
+      await page.getByRole("tabpanel", { name: "Usage", exact: true }).screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "usage-settings.png") });
     }
     await page.locator('.segmented[aria-label="Limit shown"]').getByRole("button", { name: "Weekly", exact: true }).click();
     await page.keyboard.press("Escape");
     assert.match(await strip.getAttribute("aria-label") ?? "", /^Subscription usage: Claude · me@example\.com 37% left, Codex · me@work\.example 9% left, Codex · me@example\.com 70% left,/);
     assert.equal(await page.locator(".usage-chip").nth(1).evaluate((chip) => chip.classList.contains("is-high")), true);
     await settingsButton.click();
-    await openSettingsPage(page, "Agents");
+    await openSettingsPage(page, "Usage");
     const orderSaved = page.waitForResponse((response) => response.request().method() === "PUT" && new URL(response.url()).pathname === "/api/preferences"
       && (response.request().postDataJSON() as { settings?: Record<string, unknown> } | null)?.settings?.["usageOrder"] !== undefined, { timeout: 10_000 });
     await page.getByRole("button", { name: "Used", exact: true }).click();
+    // no agent on this fixture's PC signs in to these providers, so their accounts (each one's switch and order) are
+    // Usage's Other accounts, under the meters
     await page.getByRole("switch", { name: "Show Codex · me@work.example", exact: true }).click();
     await page.getByRole("button", { name: "Move Codex · me@example.com up", exact: true }).click();
     await page.keyboard.press("Escape");
@@ -153,7 +155,7 @@ export async function checkUsageMeters(browser: Browser, origin: string): Promis
     assert.equal((await orderSaved).status(), 200, "the moved order reached the server before this page closes");
 
     await settingsButton.click();
-    await openSettingsPage(page, "Agents");
+    await openSettingsPage(page, "Usage");
     // The strip disappears before the shared preference's debounced save. Reload only once
     // the server has taken OFF, or its older ON value will turn usage back on during hydration.
     const usageOffSaved = page.waitForResponse((response) => response.request().method() === "PUT"
@@ -205,13 +207,14 @@ export async function checkUsageMeters(browser: Browser, origin: string): Promis
 
     await page.keyboard.press("Escape");
     await page.locator(".sidebar-footer-settings").click();
-    await openSettingsPage(page, "Agents");
+    // accounts no agent here signs in to are Usage's Other accounts
+    await openSettingsPage(page, "Usage");
     const accounts = page.locator(".usage-accounts");
     await accounts.first().scrollIntoViewIfNeeded();
     assert.equal(await accounts.locator(".usage-accounts-row").count(), 7);
     assert.equal(await accounts.evaluateAll((cards) => cards.every((card) => [...card.querySelectorAll(".usage-accounts-row")].every((row) => row.scrollWidth <= row.clientWidth))), true, "each account row fits the phone");
     if (process.env.UI_EVIDENCE_DIR) {
-      await page.getByRole("tabpanel", { name: "Agents", exact: true }).screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "usage-settings-phone.png") });
+      await page.getByRole("tabpanel", { name: "Usage", exact: true }).screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "usage-settings-phone.png") });
     }
   } finally {
     await phone.close();
@@ -324,7 +327,8 @@ async function checkRecordedAccounts(browser: Browser, origin: string): Promise<
     await page.keyboard.press("Escape");
     await page.locator(".sidebar-footer-settings").click();
     await openSettingsPage(page, "Agents");
-    const row = page.locator('.agents-item[data-agent="claude"]');
+    // a wide page shows the chosen agent (the only one here) beside the list, with its actions and accounts
+    const row = page.locator('.agents-detail-panel[data-agent="claude"]');
     await row.getByRole("button", { name: "Sign in to Claude Code", exact: true }).waitFor();
     assert.equal(await row.locator(".agents-state").textContent(), "Not signed in");
     await row.locator(".agents-toggle").click();
@@ -369,8 +373,9 @@ async function checkRecordedAccounts(browser: Browser, origin: string): Promise<
     await page.keyboard.press("Escape");
     await page.locator(".sidebar-footer-settings").click();
     await openSettingsPage(page, "Agents");
-    const row = page.locator('.agents-item[data-agent="claude"]');
-    await row.getByRole("button", { name: "Sign in again to Claude · me@team.example", exact: true }).waitFor();
+    const row = page.locator('.agents-detail-panel[data-agent="claude"]');
+    // the agent's own Sign in again, at its head (the details list it on the account too)
+    await row.locator(".agents-summary").getByRole("button", { name: "Sign in again to Claude · me@team.example", exact: true }).waitFor();
     assert.equal(await row.locator(".agents-state").textContent(), "4 accounts · 3 need attention");
     assert.equal(await row.getByRole("button", { name: "Sign in to Claude Code", exact: true }).count(), 0);
     await row.locator(".agents-toggle").click();
@@ -469,16 +474,17 @@ async function checkStatuslineSwitch(browser: Browser, origin: string): Promise<
 
     await page.keyboard.press("Escape");
     await page.locator(".sidebar-footer-settings").click();
-    await openSettingsPage(page, "Agents");
+    await openSettingsPage(page, "Usage");
     const statusline = page.getByRole("switch", { name: "Read Claude's limits from its status line", exact: true });
     await page.waitForFunction(() => document.querySelector('[role="switch"][aria-label="Read Claude\'s limits from its status line"]')?.getAttribute("aria-checked") === "true");
     await statusline.click();
-    await page.waitForFunction(() => document.querySelector('[role="switch"][aria-label="Read Claude\'s limits from its status line"]')?.getAttribute("aria-checked") === "false");
+    // the row is there only while the status line is on, to turn it off: turning it on is the popover's offer
+    await statusline.waitFor({ state: "detached" });
     assert.deepEqual(posted, [{ enabled: true }, { enabled: false }]);
   } finally {
     await context.close();
   }
-  console.log("PASS a refused Claude sign-in offers the status line in place; Settings' switch shows and undoes it, sending only on or off");
+  console.log("PASS a refused Claude sign-in offers the status line in place; Settings' switch, shown only while it is on, undoes it, sending only on or off");
 }
 
 /** Each failed read says what it ran into; Claude's on this PC offers its status line for a failure and a 429 too. */
@@ -614,8 +620,9 @@ export async function checkUsageSignInAgain(browser: Browser, origin: string): P
 
       await openDrawer();
       await page.locator(".sidebar-footer-settings").click();
-      await openSettingsPage(page, "Agents");
-      const rows = page.locator(".usage-accounts-row");
+      // no agent on this fixture's PC signs in to these providers: the four accounts are Usage's Other accounts
+      await openSettingsPage(page, "Usage");
+      const rows = page.locator(".settings-body:not([hidden]) .usage-accounts-row");
       await rows.nth(3).waitFor();
       assert.equal(await rows.count(), 4);
       const rowAgain = page.locator(".settings-dialog").getByRole("button", { name: /^Sign in again/ });
@@ -660,7 +667,7 @@ export async function checkUsageSignInAgain(browser: Browser, origin: string): P
     assert.equal(await popover.locator(".usage-note.is-problem").first().textContent(), "Sign-in expired. Open Claude to renew it.");
     await page.keyboard.press("Escape");
     await page.locator(".sidebar-footer-settings").click();
-    await openSettingsPage(page, "Agents");
+    await openSettingsPage(page, "Usage");
     await page.locator(".usage-accounts-row").nth(3).waitFor();
     assert.equal(await page.locator(".usage-accounts-row").count(), 4);
     assert.equal(await page.locator(".settings-dialog").getByRole("button", { name: /^Sign in again/ }).count(), 0, "no Sign in again in a watching device's Settings");

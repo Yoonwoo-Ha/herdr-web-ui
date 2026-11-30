@@ -38,8 +38,3 @@ export function recordShortcut(event: ShortcutEventLike, platformIsMac: boolean)
   return { kind: "exact", value: formatExactChord(chord), risk: exactChordRisk(chord, platformIsMac) };
 }
 
-export function shortcutMatchesQuery(label: string, keysText: string, query: string): boolean {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const haystack = `${label} ${keysText}`.toLowerCase();
-  return words.every((word) => haystack.includes(word));
-}

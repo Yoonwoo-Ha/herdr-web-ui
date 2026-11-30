@@ -767,7 +767,7 @@ try {
 
     assert.equal(await page.locator(".sidebar").getByRole("button", { name: "Add PC", exact: true }).count(), 0, "the sidebar has no Add PC button");
     await page.keyboard.press("ControlOrMeta+Shift+Comma");
-    await openSettingsPage(page, "Devices and PCs");
+    await openSettingsPage(page, "PCs & devices");
     await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Add a connection", exact: true }).click();
     const connectSheet = page.getByRole("dialog", { name: "Add a connection", exact: true });
     await connectSheet.locator('.connect-tabs [data-tab="ssh"]').click();
@@ -2468,7 +2468,7 @@ try {
     await securedPage.keyboard.press("Escape");
     await securedPage.getByRole("dialog", { name: "Command palette", exact: true }).waitFor({ state: "hidden" });
     await securedPage.keyboard.press("ControlOrMeta+Shift+Comma");
-    await openSettingsPage(securedPage, "Devices and PCs");
+    await openSettingsPage(securedPage, "PCs & devices");
     await openSettingsFolds(securedPage);
     const settingsSignOut = securedPage.getByRole("dialog", { name: "Settings", exact: true }).getByRole("button", { name: "Sign out of this PC", exact: true });
     const signOutConfirm = securedPage.getByRole("alertdialog", { name: "Sign out of this browser?", exact: true });
@@ -2496,7 +2496,7 @@ try {
     await securedPage.reload();
     await securedPage.locator(".app-header.is-zoned").waitFor();
     await securedPage.keyboard.press("ControlOrMeta+Shift+Comma");
-    await openSettingsPage(securedPage, "Devices and PCs");
+    await openSettingsPage(securedPage, "PCs & devices");
     await settingsSignOut.click();
     await signOutConfirm.getByRole("button", { name: "Sign out", exact: true }).click();
     await securedPage.getByTestId("token-gate").waitFor();

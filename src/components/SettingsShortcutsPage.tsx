@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Command, Search } from "lucide-react";
+import { Command } from "lucide-react";
 
 import { SHORTCUTS, bindingDisplayKeys, fixedShortcut, formatKeys, isMacPlatform, setShortcutRecording, shortcutDisplayKeys, shortcutKeys, shortcutConflict, type ShortcutId } from "../lib/shortcuts.ts";
-import { MENU_SHORTCUT_KEYS, recordShortcut, shortcutMatchesQuery } from "../lib/shortcutRecorder.ts";
+import { MENU_SHORTCUT_KEYS, recordShortcut } from "../lib/shortcutRecorder.ts";
 import { exactChordRisk, isReservedShortcutKey, parseExactChord } from "../lib/shortcutBindings.ts";
 import { compileHerdrKeys } from "../lib/herdrKeys.ts";
 import { herdrKeys, loadHerdrUi } from "../lib/herdrUi.ts";
@@ -19,7 +19,6 @@ export function ShortcutsPage() {
   const { settings, update } = useSettings();
   const t = useT();
   const platformIsMac = isMacPlatform();
-  const [query, setQuery] = useState("");
   const [recording, setRecording] = useState<{ id: ShortcutId; problem: string | null } | null>(null);
   const [pending, setPending] = useState<{ id: ShortcutId; value: string; risk: "terminal" | "browser" } | null>(null);
   const recordButtons = useRef(new Map<ShortcutId, HTMLButtonElement>());
@@ -58,53 +57,30 @@ export function ShortcutsPage() {
       setShortcutRecording(false);
     };
   }, [recordingId, platformIsMac, settings.shortcutOverrides, update, t]);
-  const visible = SHORTCUTS.filter((shortcut) => {
-    const keys = shortcutDisplayKeys(shortcut.id, settings.shortcutOverrides);
-    return shortcutMatchesQuery(t(shortcut.label), `${formatKeys(keys).join(" ")} ${compactKeys(keys)}`, query);
-  });
+  // Settings' own search finds a shortcut by its name, so the page keeps no search of its own
   return (
     <>
-      {/* the same glass as Settings' own search (G-178) */}
-      <div className="settings-search">
-        <Search aria-hidden="true" />
-        <input
-          type="search"
-          className="input settings-search-input settings-shortcut-search"
-          value={query}
-          placeholder={t("Search shortcuts")}
-          aria-label={t("Search shortcuts")}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </div>
-      {visible.length === 0 && <p className="settings-hint" role="status">{t("No shortcuts match.")}</p>}
       <SettingsGroup className="settings-shortcuts" section="shortcuts">
-        {visible.map((shortcut) => {
+        {SHORTCUTS.map((shortcut) => {
           const displayedKeys = shortcutDisplayKeys(shortcut.id, settings.shortcutOverrides);
           const selectedKey = displayedKeys[displayedKeys.length - 1];
           const override = Object.hasOwn(settings.shortcutOverrides, shortcut.id) ? settings.shortcutOverrides[shortcut.id] : null;
           const exact = override ? parseExactChord(override) : null;
-          const risk = exact ? exactChordRisk(exact, platformIsMac) : selectedKey !== undefined && isReservedShortcutKey(selectedKey, platformIsMac) ? "browser" : null;
+          // a warning only for a key someone chose: an untouched default says nothing
+          const risk = override === null ? null : exact ? exactChordRisk(exact, platformIsMac) : selectedKey !== undefined && isReservedShortcutKey(selectedKey, platformIsMac) ? "browser" : null;
           const selectedRisk = risk === "terminal" && shortcut.id === "quote-chat" ? null : risk;
           const confirming = pending?.id === shortcut.id ? pending : null;
           const defaultKeys = shortcutDisplayKeys(shortcut.id, {});
-          const defaultKey = defaultKeys[defaultKeys.length - 1];
-          const defaultReserved = defaultKey !== undefined && isReservedShortcutKey(defaultKey, platformIsMac);
           const unbound = defaultKeys.length === 0;
           const fixed = fixedShortcut(shortcut.id);
           const rowText = recording?.id === shortcut.id ? (recording.problem ?? t("Press the new shortcut, or Escape to cancel.")) : confirming ? riskText(confirming.risk, compactKeys(bindingDisplayKeys(confirming.value))) : selectedRisk ? riskText(selectedRisk, compactKeys(displayedKeys)) : undefined;
-          // a terminal app's close key is the browser's tab close, which Record refuses (exactChordRefusal); and
-          // the two closes differ: the tab's leaves the pane running, the pane's ends it
-          const help = shortcut.id === "close-pane" ? t("{key} closes the browser tab, so it cannot be used here: record another key. Closing a browser tab only disconnects this view; Close pane stops what runs in the pane.", { key: platformIsMac ? "⌘W" : "Ctrl+W" })
-            : shortcut.id === "close-tab" ? t("{key} closes the browser tab, so it cannot be used here: record another key. Closing a browser tab only disconnects this view; Close tab stops what runs in the tab.", { key: platformIsMac ? "⌘W" : "Ctrl+W" }) : undefined;
           const resetShortcut = (): void => {
             const next = { ...settings.shortcutOverrides };
             delete next[shortcut.id];
             update({ shortcutOverrides: next });
           };
           return (
-            <SettingsRow key={shortcut.id} label={t(shortcut.label)} onReset={Object.hasOwn(settings.shortcutOverrides, shortcut.id) && !shortcutConflict(shortcut.id, shortcutKeys(shortcut.id, {}), settings.shortcutOverrides) ? resetShortcut : undefined} held={recording?.id === shortcut.id || confirming !== null} wide description={rowText === undefined ? help : <span role="status">{rowText}</span>}>
+            <SettingsRow key={shortcut.id} label={t(shortcut.label)} onReset={Object.hasOwn(settings.shortcutOverrides, shortcut.id) && !shortcutConflict(shortcut.id, shortcutKeys(shortcut.id, {}), settings.shortcutOverrides) ? resetShortcut : undefined} held={recording?.id === shortcut.id || confirming !== null} wide description={rowText === undefined ? undefined : <span role="status">{rowText}</span>}>
                 <span className="settings-shortcut-control">
                 {!fixed && <button type="button" className="btn settings-shortcut-record" ref={(button) => { if (button) recordButtons.current.set(shortcut.id, button); else recordButtons.current.delete(shortcut.id); }} aria-pressed={recording?.id === shortcut.id} aria-label={t("Record shortcut for {name}", { name: t(shortcut.label) })} onClick={() => { setPending(null); setRecording(recording?.id === shortcut.id ? null : { id: shortcut.id, problem: null }); }}>{recording?.id === shortcut.id ? t("Press keys…") : t("Record")}</button>}
                 {confirming ? <>
@@ -119,14 +95,13 @@ export function ShortcutsPage() {
                   else next[shortcut.id] = event.target.value === "off" ? null : event.target.value;
                   update({ shortcutOverrides: next });
                 }}>
-                  <option value="default" title={t("Default")} disabled={shortcutConflict(shortcut.id, shortcutKeys(shortcut.id, {}), settings.shortcutOverrides)}>{unbound ? t("Off") : compactKeys(defaultKeys)}{defaultReserved ? ` — ${t("Reserved")}` : ""}</option>
+                  <option value="default" title={t("Default")} disabled={shortcutConflict(shortcut.id, shortcutKeys(shortcut.id, {}), settings.shortcutOverrides)}>{unbound ? t("Off") : compactKeys(defaultKeys)}</option>
                   {!unbound && <option value="off" title={fixed ? undefined : t("Send keys to terminal")}>{t("Off")}</option>}
                   {/* a recorded chord the list below does not offer (exact modifiers, Home, End, punctuation) is listed as itself */}
                   {override && (exact || !MENU_SHORTCUT_KEYS.includes(override)) && <option value={override}>{compactKeys(displayedKeys)}</option>}
                   {!fixed && MENU_SHORTCUT_KEYS.map((key) => {
                     const conflict = shortcutConflict(shortcut.id, [key], settings.shortcutOverrides);
-                    const reserved = isReservedShortcutKey(key, platformIsMac);
-                    return <option key={key} value={key} disabled={conflict}>{compactKeys(["Mod", "Shift", key])}{reserved ? ` — ${t("Reserved")}` : ""}{conflict ? " — " + t("Already assigned") : ""}</option>;
+                    return <option key={key} value={key} disabled={conflict}>{compactKeys(["Mod", "Shift", key])}{conflict ? " — " + t("Already assigned") : ""}</option>;
                   })}
                 </SettingsSelect>}
                 </span>

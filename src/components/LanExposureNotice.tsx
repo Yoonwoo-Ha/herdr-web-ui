@@ -27,7 +27,7 @@ export function LanExposureNotice({ host, direct = false, onOpen, onDismiss }: {
           : t("This PC takes connections at {host} on your home network. Only devices paired through the relay can sign in there; nothing new pairs.", { host })
         : t("Anyone who can reach {host} on your network can type into every pane: no access token is set and no device is paired yet.", { host })}</span>
       <div className="lan-exposure-actions">
-        <button type="button" className="btn" onClick={onOpen}>{t("Devices and PCs")}</button>
+        <button type="button" className="btn" onClick={onOpen}>{t("Connect devices")}</button>
         {direct && <button type="button" className="icon-button update-notice-dismiss" aria-label={t("Dismiss")} title={t("Dismiss")} onClick={onDismiss}><X /></button>}
       </div>
     </div>

@@ -91,6 +91,24 @@ export interface Taken {
   tabLabels: Record<string, string> | null;
 }
 
+/** settings kept per agent: two devices changing two agents keep both, and a reset on one is not undone by the other */
+const PER_AGENT_KEYS: ReadonlySet<string> = new Set(["agentPermissions", "agentModels"]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** another device's map with this device's own changes since `reference` laid over it, an entry at a time */
+export function rebasePreferenceMap(reference: Record<string, unknown>, mine: Record<string, unknown>, theirs: Record<string, unknown>): Record<string, unknown> {
+  const merged = { ...theirs };
+  for (const key of new Set([...Object.keys(reference), ...Object.keys(mine)])) {
+    if (same(reference[key], mine[key])) continue;
+    if (Object.hasOwn(mine, key)) merged[key] = mine[key];
+    else delete merged[key];
+  }
+  return merged;
+}
+
 /**
  * With `force` (a watching device, which sends nothing) every value is taken. `refused` is the last change
  * the server refused (it has taken none since): a value of it this browser still holds as sent gives
@@ -123,6 +141,9 @@ export function takePreferences(base: Baseline, local: Local, remote: SharedPref
     if (force || !edited || overtaken) patch[key] = value;
     else if (Array.isArray(reference) && Array.isArray(mine) && Array.isArray(value)) {
       const merged = rebasePreferenceList(reference, mine, value);
+      if (!same(merged, mine)) patch[key] = merged;
+    } else if (PER_AGENT_KEYS.has(key) && isRecord(reference) && isRecord(mine) && isRecord(value)) {
+      const merged = rebasePreferenceMap(reference, mine, value);
       if (!same(merged, mine)) patch[key] = merged;
     }
   }

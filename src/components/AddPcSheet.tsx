@@ -127,13 +127,13 @@ export function AddPcSheet({ mode, pc, state, onJoin, onPair, onMatch, onRetry, 
   // the request reaches a device with this PC open in Ovis (server/dispatch.ts remote-pairings), and a signed-in phone
   // app with notifications allowed as a ring that opens this PC (account/doorbell.ts): the line names the way that works
   // everywhere
-  sub = joinStart ? t("Open {name} in Ovis on a device you already use and approve there, or on {name} itself: Settings → Devices and PCs, then type the number this device shows.", { name }) : mode === "new"
+  sub = joinStart ? t("Open {name} in Ovis on a device you already use and approve there, or on {name} itself: Settings → PCs & devices, then type the number this device shows.", { name }) : mode === "new"
     ? phase === "start" && onAskToJoin
       ? t("Type the number {name} shows on its own screen after you start Add, then approve there. If {name} is already in your account, ask to join instead.", { name })
       : t("Type the number {name} shows on its own screen, then approve there.", { name })
     // a device connected to the PC hears its join request (docs/account.md "Who may admit a device"), or the PC itself
     // while its own Add screen waits; an instruction, not a claim: the directory cannot say which, so both are named
-    : t("Approve this device on a device of your account connected to {name}, or on {name} itself: Settings → Devices and PCs, then type the number this device shows.", { name });
+    : t("Approve this device on a device of your account connected to {name}, or on {name} itself: Settings → PCs & devices, then type the number this device shows.", { name });
   switch (phase) {
     case "start":
       if (mode === "new" && onAskToJoin) {

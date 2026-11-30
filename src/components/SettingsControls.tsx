@@ -369,10 +369,12 @@ function describedByRow(children: ReactNode, sentence: string | undefined): Reac
   });
 }
 
-export function SettingsRow({ label, description, keywords, held = false, htmlFor, wide = false, reset, onReset, resetAlso, icon: Icon, preview, condition, children }: { label: string; description?: ReactNode; keywords?: string; held?: boolean; htmlFor?: string; wide?: boolean; reset?: readonly (keyof Settings)[];
+export function SettingsRow({ label, description, keywords, held = false, htmlFor, wide = false, reset, onReset, resetAlso, icon: Icon, mark, preview, condition, children }: { label: string; description?: ReactNode; keywords?: string; held?: boolean; htmlFor?: string; wide?: boolean; reset?: readonly (keyof Settings)[];
   onReset?: () => void;
   resetAlso?: { changed: boolean; restore: () => void };
   icon?: LucideIcon;
+  /** an agent's own mark in the icon's place (Settings → Permissions, Models, Browser) */
+  mark?: ReactNode;
   preview?: ReactNode;
   condition?: ReactNode;
   children: ReactNode }) {
@@ -395,10 +397,10 @@ export function SettingsRow({ label, description, keywords, held = false, htmlFo
   const label_ = htmlFor !== undefined ? <label className="settings-label" htmlFor={htmlFor}>{label}</label> : <span className="settings-label">{label}</span>;
   return (
     <div ref={sentence.row} className={`settings-row${wide ? " is-wide" : ""}${sentence.opened ? " is-explained" : ""}`} data-setting="" {...sentence.rowEvents}>
-      <div className={`settings-row-text${Icon !== undefined ? " has-icon" : ""}`}>
-        {changed || Icon !== undefined ? (
+      <div className={`settings-row-text${Icon !== undefined || mark !== undefined ? " has-icon" : ""}`}>
+        {changed || Icon !== undefined || mark !== undefined ? (
           <span className="settings-label-line">
-            {Icon !== undefined && <Icon className="settings-row-icon" aria-hidden="true" />}
+            {mark !== undefined ? <span className="settings-row-icon settings-row-mark" aria-hidden="true">{mark}</span> : Icon !== undefined && <Icon className="settings-row-icon" aria-hidden="true" />}
             {label_}
             {changed && <button type="button" className="settings-reset" title={t("Restore defaults")} aria-label={`${t("Restore defaults")}: ${label}`} onClick={(event) => {
               event.currentTarget.closest(".settings-row")?.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled), [role='radio'], button:not(.settings-reset):not(:disabled)")?.focus();

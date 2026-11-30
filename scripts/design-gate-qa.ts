@@ -336,7 +336,7 @@ const pcLoad = (on: boolean): Surface => ({
   },
 });
 
-const SETTINGS_PAGES = ["appearance", "chat", "terminal", "alerts", "agents", "shortcuts", "devices", "experimental", "about"] as const;
+const SETTINGS_PAGES = ["appearance", "chat", "terminal", "alerts", "shortcuts", "agents", "permissions", "models", "usage", "browser", "environments", "devices", "experimental", "about"] as const;
 
 const SURFACES: Surface[] = [
   {
@@ -472,7 +472,7 @@ const SURFACES: Surface[] = [
     },
   },
   {
-    id: "account-sign-in", pane: panes.api, query: "&settings=devices&section=account", stage: { account: ACCOUNT },
+    id: "account-sign-in", pane: panes.api, query: "&settings=environments&section=account", stage: { account: ACCOUNT },
     run: async (page, env) => {
       await settingsPage(page, env);
       const group = page.locator('.settings-dialog [data-section="account"]');
@@ -560,7 +560,7 @@ const SURFACES: Surface[] = [
     run: async (page) => { await page.locator(".update-notice.is-line").first().waitFor(); await settle(page); },
   },
   {
-    id: "runtime-move", pane: panes.api, query: "&demo_runtime=both&settings=about&section=runtime", stage: { move: { plan: MOVE_PLAN } },
+    id: "runtime-move", pane: panes.api, query: "&demo_runtime=both&settings=environments&section=runtime", stage: { move: { plan: MOVE_PLAN } },
     run: openRuntimeMove,
   },
   {

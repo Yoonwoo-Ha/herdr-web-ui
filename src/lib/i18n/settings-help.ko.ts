@@ -11,7 +11,7 @@ export const SETTINGS_HELP_KO: Record<string, string> = {
   "On this device, a tap on the terminal no longer brings up the keyboard; the key bar's keyboard key shows and hides it.": "이 기기에서 터미널을 눌러도 키보드가 올라오지 않고, 키 바의 키보드 키로 올리고 내립니다.",
   "On this device, with Input line chosen, the key bar stays folded under the line until its Terminal keys button opens it.": "이 기기에서 입력창 방식일 때 키 바를 입력창 아래에 접어 두고, 터미널 키 버튼을 누르면 펼칩니다.",
   "Adds a button that picks files on this device, uploads them to the PC and puts their paths in the terminal. It sits in the input line, or in the key bar while you type directly.": "이 기기에서 파일을 골라 PC에 올리고 그 경로를 터미널에 넣어 주는 버튼을 더합니다. 입력창 방식에서는 입력창 안에, 직접 입력에서는 키 바에 나옵니다.",
-  "The colors used in dark mode and in light mode, one theme for each. Dark and Light on this row only switch which themes you are choosing from; Theme, above, sets the mode.": "다크 모드와 라이트 모드에서 쓸 색상 테마를 하나씩 고릅니다. 이 줄의 어둡게·밝게는 고를 목록만 바꾸고, 실제 모드는 위의 테마에서 정합니다.",
+  "The colors used in dark mode and in light mode, one theme for each. The strip shows the mode in use; the link at the right shows the other mode's themes.": "다크 모드와 라이트 모드에 쓰는 색으로, 모드마다 테마를 하나씩 고릅니다. 띠에는 지금 모드의 테마가 보이고, 오른쪽 링크로 다른 모드의 테마를 볼 수 있습니다.",
   "The font of menus, lists, dialogs and the sidebar; chat text follows it until Chat font names one. System is this device's own interface font, and the terminal and code keep theirs.": "메뉴, 목록, 대화 상자, 사이드바의 글꼴입니다. 채팅 본문은 채팅 글꼴을 따로 정하기 전까지 이 글꼴을 따릅니다. 시스템은 이 기기의 기본 글꼴이며, 터미널과 코드는 각자 글꼴을 유지합니다.",
   "Font names separated by commas: the first one this device has is used. If it has none of them, the default font is used.": "글꼴 이름을 쉼표로 구분해 적으면, 이 기기에 있는 글꼴 중 맨 앞의 것을 씁니다. 하나도 없으면 기본 글꼴을 씁니다.",
   "Dark and Light keep one look; System follows each device's own dark or light mode. The choice applies on every device.": "어둡게와 밝게는 그 화면으로 고정하고, 시스템은 기기마다 그 기기의 다크·라이트 모드를 따릅니다. 이 선택은 모든 기기에 함께 적용됩니다.",
@@ -70,8 +70,6 @@ export const SETTINGS_HELP_KO: Record<string, string> = {
   "Drops filler words and fixes spacing in what you dictated, in the chat, the terminal's input line or both; code and paths stay as spoken. Where it is off, the text stays exactly as transcribed.": "받아쓴 글에서 군말을 빼고 띄어쓰기를 고치며, 채팅, 터미널 입력줄, 둘 다 중에서 어디에 적용할지 고릅니다. 코드와 경로는 말한 그대로 두고, 꺼 둔 곳에서는 받아쓴 그대로 둡니다.",
   "Keeps this device's screen from turning off while a terminal or chat pane is open and the app is in front.": "터미널이나 채팅 패널이 열려 있고 앱이 화면에 보이는 동안, 이 기기의 화면이 꺼지지 않게 합니다.",
   "The herdr plugins on this PC, to read only: a plugin is installed, enabled or removed in herdr.": "이 PC의 herdr 플러그인 목록이며 읽기 전용입니다. 플러그인의 설치, 켜기, 제거는 herdr에서 합니다.",
-  "Where this PC's terminals come from: herdr's TUI, or herdr-core, the Herdr app's core. With both installed, choosing the other restarts Ovis and shows its terminals; the panes of both keep running.": "이 PC의 터미널이 herdr TUI에서 오는지, Herdr 앱 코어(herdr-core)에서 오는지입니다. 둘 다 설치되어 있으면 다른 쪽을 고를 수 있으며, 고르면 Ovis가 다시 시작되어 그쪽 터미널을 보여 주고 양쪽 패널은 계속 실행됩니다.",
-  "Also installed on this PC. Ovis is not showing its terminals now.": "이 PC에 함께 설치되어 있습니다. 지금 Ovis가 보여 주는 터미널은 아닙니다.",
   "Adds a theme from a file of colors: a Base16 scheme, or a file with a dark and a light side. Only colors are read from it; the theme is chosen at once and joins the cards above.": "Base16 테마나, 어두운 쪽과 밝은 쪽을 함께 담은 색상 파일에서 테마를 추가합니다. 파일에서는 색만 읽으며, 추가한 테마는 바로 선택되어 위 카드 목록에 나타납니다.",
   "Gives this PC a new identity on the relay. Phones paired through the relay will then need to scan a new code.": "이 PC의 릴레이 신원을 새로 만듭니다. 릴레이로 페어링된 폰은 새 코드를 다시 스캔해야 합니다.",
 };

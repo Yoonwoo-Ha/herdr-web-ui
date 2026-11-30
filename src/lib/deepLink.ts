@@ -50,7 +50,7 @@ export function slugOf(label: string | null | undefined): string {
   return (end > SLUG_MAX / 2 ? cut.slice(0, end) : words.slice(0, SLUG_MAX)).replace(/-+$/, "");
 }
 
-const MOVED_SETTINGS: Readonly<Record<string, string>> = { usage: "agents", integrations: "agents", voice: "chat", remote: "devices" };
+const MOVED_SETTINGS: Readonly<Record<string, string>> = { integrations: "agents", voice: "chat", remote: "environments", devices: "environments" };
 const MOVED_SECTIONS: Readonly<Record<string, string>> = { voice: "voice", remote: "remote" };
 
 export function currentSettingsPage(page: string): string;
@@ -68,13 +68,19 @@ export function fileFromLink(link: Pick<AppLink, "file" | "pane">): string | nul
   return link.file && (link.pane || /^(?:\/|[A-Za-z]:[\\/])/.test(link.file)) ? link.file : null;
 }
 
+/** what Settings → Usage itself still holds; any other group a usage link names moved to Agents */
+const USAGE_SECTIONS: ReadonlySet<string> = new Set(["plan-limits", "other-accounts", "usage-connection"]);
+
 export function readLink(search: string): AppLink {
   const query = new URLSearchParams(search);
   const view = query.get("view");
   // the first hyphen starts the slug; herdr-core's ids hold hyphens, and resolveLink joins those again
   const ws = named(query.get("ws"));
   const cut = ws?.indexOf("-") ?? -1;
-  const settings = currentSettingsPage(named(query.get("settings")));
+  const asked = named(query.get("settings"));
+  // Usage, a page of its own again, holds Plan limits alone: a link to any other group it once held stays on Agents
+  const askedSection = named(query.get("section"));
+  const settings = asked === "usage" && askedSection !== null && !USAGE_SECTIONS.has(askedSection) ? "agents" : currentSettingsPage(asked);
   return {
     machine: named(query.get("machine")) ?? LOCAL,
     workspace: ws && cut > 0 ? ws.slice(0, cut) : ws,

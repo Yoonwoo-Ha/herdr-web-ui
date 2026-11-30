@@ -70,18 +70,27 @@ return (u.pathname==='/api/usage'||u.pathname==='/api/cliproxy'||u.pathname.star
   browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: "en-US" });
   await page.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ showUsage: true })));
-  await page.goto(`${origin}/?settings=agents`);
-  await openSettingsPage(page, "Agents");
+  // with no agent listed, every account is Usage's, under Other accounts with its Add account
+  await page.goto(`${origin}/?settings=usage`);
+  await openSettingsPage(page, "Usage");
   await page.locator(".usage-accounts-row").first().waitFor();
   const add = page.locator("[data-section='other-accounts'] .settings-row").getByRole("button", { name: "Add account", exact: true });
   const modal = page.locator(".usage-account-dialog");
   const before = await page.locator(".usage-accounts-row").count();
 
+  // Claude's status line row is there only while it is on, to turn it off (turning it on is the popover's offer): off
+  // here at first, so no row; on, the row comes next in the keyboard's order after Limit shown, and turned off it goes
   const statusline = page.getByRole("switch", { name: "Read Claude's limits from its status line", exact: true });
+  assert.equal(await statusline.count(), 0, "no status line row while it is off");
+  await page.evaluate(async () => { await fetch("/api/usage/statusline", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: true }) }); });
+  await openSettingsPage(page, "Appearance");
+  await openSettingsPage(page, "Usage");
   await statusline.waitFor();
   await page.getByRole("button", { name: "Session", exact: true }).focus();
   await page.keyboard.press("Tab");
   assert.equal(await statusline.evaluate((toggle) => toggle === document.activeElement), true);
+  await statusline.click();
+  await statusline.waitFor({ state: "detached" });
   await add.focus();
   await page.keyboard.press("Enter");
   await modal.waitFor();
@@ -188,6 +197,7 @@ return (u.pathname==='/api/usage'||u.pathname==='/api/cliproxy'||u.pathname.star
   console.log("PASS: Escape cancels the pending hub state and removes its session");
   const config: { url: string } = await (await page.request.get(`${origin}/api/cliproxy`)).json();
   const connection = page.locator('[data-section="usage-connection"]');
+  await openSettingsPage(page, "Usage");
   await page.locator('.segmented[aria-label="Plan limits"]').getByRole("button", { name: "Off", exact: true }).click();
   assert.equal(await page.locator(".usage-provider").count(), 0);
   let usageRequests = 0;
@@ -243,6 +253,7 @@ return (u.pathname==='/api/usage'||u.pathname==='/api/cliproxy'||u.pathname.star
   await modal.getByRole("button", { name: "Done", exact: true }).click();
   assert.equal(usageRequests, 0, "editing or removing a connection with plan limits off never requests usage");
   assert.equal(usageRequests, 0, "all connection actions with meters off avoid /api/usage");
+  await openSettingsPage(page, "Usage");
   await page.locator('.segmented[aria-label="Plan limits"]').getByRole("button", { name: "Used", exact: true }).click();
   await page.locator(".usage-accounts-row").first().waitFor();
   await connection.getByRole("button", { name: "Edit", exact: true }).click();

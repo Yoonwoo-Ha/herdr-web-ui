@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { OWN_UPDATE_OFFER, type Machine, type RemoteOvis } from "../../shared/machines.ts";
 import { setCurrentLanguage } from "../lib/i18n.ts";
 import { collapsedKey } from "./MachineHeader.tsx";
-import { ADD_PC_FROM_KEY, addPcExit, addPcMoreItem, machineAway, openAddPc, manageActions, ownOvisAction, ownUpdateFailure, pcListExit, removablePc } from "./MachineSidebar.tsx";
+import { ADD_PC_FROM_KEY, addPcExit, addPcMoreItem, machineAway, openAddPc, manageActions, ownOvisAction, ownUpdateFailure, pcListExit } from "./MachineSidebar.tsx";
 
 const offer = (updatable: boolean): RemoteOvis => ({ version: "0.4.16", latest_version: updatable ? "0.4.18" : null, updatable, reason: updatable ? null : "it cannot", address: "pc.invalid:4000", url: null });
 const pc = (patch: Partial<Pick<Machine, "remote_ovis" | "action_required" | "error">>) => ({ remote_ovis: null, action_required: null, error: null, ...patch });
@@ -133,14 +133,6 @@ describe("a PC that does not answer", () => {
     expect(machineAway(failing("ssh", "pc: Permission denied (publickey)."))).toBeNull();
     expect(machineAway(failing("ssh", "ssh: connect to host pc port 22: Connection refused", { herdr_profile_id: "p1" }))).toBeNull();
     expect(machineAway(failing("hc", "This machine's server connection was lost"))).toBeNull();
-  });
-});
-
-describe("Remove in Settings", () => {
-  it("offers it for a PC added here over SSH, through the relay or by its address once it is not connected", () => {
-    const removable = (kind: Machine["kind"], state: Machine["state"] = "error", herdr_profile_id?: string) => removablePc({ kind, state, herdr_profile_id });
-    expect(["ssh", "relay", "address"].map((kind) => removable(kind as Machine["kind"]))).toEqual([true, true, true]);
-    expect([removable("address", "connected"), removable("ssh", "disconnected", "p1"), removable("hc"), removable("local")]).toEqual([false, false, false, false]);
   });
 });
 

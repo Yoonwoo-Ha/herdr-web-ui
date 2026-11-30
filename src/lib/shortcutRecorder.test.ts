@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { MENU_SHORTCUT_KEYS, SHORTCUT_KEYS, recordShortcut, shortcutMatchesQuery } from "./shortcutRecorder.ts";
+import { MENU_SHORTCUT_KEYS, SHORTCUT_KEYS, recordShortcut } from "./shortcutRecorder.ts";
 import type { ShortcutEventLike } from "./shortcuts.ts";
 
 function press(key: string, patch: Partial<ShortcutEventLike> = {}): ShortcutEventLike {
@@ -82,15 +82,6 @@ describe("recordShortcut", () => {
     expect(recordShortcut(press("Shift"), false)).toEqual({ kind: "ignore" });
     expect(recordShortcut(press("Control"), false)).toEqual({ kind: "ignore" });
     expect(recordShortcut(press("g", { isComposing: true }), false)).toEqual({ kind: "ignore" });
-  });
-});
-
-describe("shortcutMatchesQuery", () => {
-  it("needs every word in the name or the keys", () => {
-    expect(shortcutMatchesQuery("Toggle sidebar", "Ctrl Shift B", "")).toBe(true);
-    expect(shortcutMatchesQuery("Toggle sidebar", "Ctrl Shift B", "side")).toBe(true);
-    expect(shortcutMatchesQuery("Toggle sidebar", "Ctrl Shift B", "shift b")).toBe(true);
-    expect(shortcutMatchesQuery("Toggle sidebar", "Ctrl Shift B", "palette")).toBe(false);
   });
 });
 

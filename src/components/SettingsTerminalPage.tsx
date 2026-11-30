@@ -8,7 +8,9 @@ import { KeyBarToggles } from "./KeyBarSettings.tsx";
 import { SettingsBare, Segmented, SettingsFold, SettingsGroup, SettingsQuery, SettingsRow, SettingsSelect, Stepper, Toggle, useTouchPhone } from "./SettingsControls.tsx";
 import { HERDR_WINDOW_CHOICES, type HerdrWindowChoice } from "../lib/herdrWindow.ts";
 
-export function TerminalPage({ keyBarButtonRef, onEditKeyBar, picturesByDefault }: { keyBarButtonRef: RefObject<HTMLButtonElement | null>; onEditKeyBar: () => void; picturesByDefault: boolean }) {
+/** `picturesArrive`: a PC Ovis reaches runs herdr-core, the one runtime that passes a pane's pictures on (herdr's TUI redraws
+ *  a pane from its own grid, which keeps none), so only then is there a picture switch to show */
+export function TerminalPage({ keyBarButtonRef, onEditKeyBar, picturesByDefault, picturesArrive, herdrTui }: { keyBarButtonRef: RefObject<HTMLButtonElement | null>; onEditKeyBar: () => void; picturesByDefault: boolean; picturesArrive: boolean; herdrTui: boolean }) {
   const { settings, update } = useSettings();
   const t = useT();
   const searching = useContext(SettingsQuery).length > 0;
@@ -34,14 +36,15 @@ export function TerminalPage({ keyBarButtonRef, onEditKeyBar, picturesByDefault 
         <button type="button" ref={keyBarButtonRef} className="btn" onClick={onEditKeyBar}>{t("Edit key bar")}</button>
       </SettingsRow>
       {/* the three choices fold two settings (G-095) */}
-      <SettingsRow label={t("herdr window")} description={t("For when you also use herdr's own window on this PC. Separate keeps a pane attached to Ovis, at its size here, when you leave Ovis; Use alongside gives a pane you are not using back to herdr after a short delay; Follow its focus does that and also shows in Ovis the pane you select in herdr.")} icon={AppWindow} wide reset={["releasePaneAway", "followHerdrFocus"]} keywords={`${t("Use alongside herdr's own window")} ${t("Follow herdr's focus")}`}>
+      {/* herdr's own window is herdr TUI's: herdr-core runs with none */}
+      {herdrTui && <SettingsRow label={t("herdr window")} description={t("For when you also use herdr's own window on this PC. Separate keeps a pane attached to Ovis, at its size here, when you leave Ovis; Use alongside gives a pane you are not using back to herdr after a short delay; Follow its focus does that and also shows in Ovis the pane you select in herdr.")} icon={AppWindow} wide reset={["releasePaneAway", "followHerdrFocus"]} keywords={`${t("Use alongside herdr's own window")} ${t("Follow herdr's focus")}`}>
         <Segmented<HerdrWindowChoice> label={t("herdr window")} value={herdrWindow} onChange={(choice) => {
           if (choice !== herdrWindow) {
             const { releasePaneAway, followHerdrFocus } = HERDR_WINDOW_CHOICES[choice];
             update({ releasePaneAway, followHerdrFocus });
           }
         }} options={[{ value: "separate", label: t("Separate") }, { value: "alongside", label: t("Use alongside") }, { value: "follow", label: t("Follow its focus") }]} />
-      </SettingsRow>
+      </SettingsRow>}
     </SettingsGroup>
     {/* the key bar's own rows live in its editor; a search here still finds them */}
     {searching && <KeyBarToggles />}
@@ -50,9 +53,9 @@ export function TerminalPage({ keyBarButtonRef, onEditKeyBar, picturesByDefault 
         <SettingsRow label={t("Clipboard from a pane")} description={t("Lets a program in a pane put text on this device's clipboard, which is how vim, tmux and Claude Code copy; when off, such a copy does not arrive. Any program in a pane can use it, so turn it off before running something you do not trust.")} icon={ClipboardCopy} reset={["paneClipboard"]}>
           <Toggle label={t("Clipboard from a pane")} checked={settings.paneClipboard} onChange={(paneClipboard) => update({ paneClipboard })} />
         </SettingsRow>
-        <SettingsRow label={t("Show pictures in the terminal")} description={t("Draws the pictures a program prints in a terminal pane on this device, as imgcat or yazi do. They only arrive where this PC's terminals come from herdr-core, the Herdr app's core: herdr's TUI does not pass them on.")} icon={ImageIcon} reset={["terminalImages"]}>
+        {picturesArrive && <SettingsRow label={t("Show pictures in the terminal")} description={t("Draws the pictures a program prints in a terminal pane on this device, as imgcat or yazi do. They only arrive where this PC's terminals come from herdr-core, the Herdr app's core: herdr's TUI does not pass them on.")} icon={ImageIcon} reset={["terminalImages"]}>
           <Toggle label={t("Show pictures in the terminal")} checked={settings.terminalImages ?? picturesByDefault} onChange={(terminalImages) => update({ terminalImages })} />
-        </SettingsRow>
+        </SettingsRow>}
       </SettingsGroup>
     </SettingsFold>
     </SettingsBare.Provider>

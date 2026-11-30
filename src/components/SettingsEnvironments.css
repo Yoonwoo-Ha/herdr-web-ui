@@ -1,0 +1,14 @@
+/* Settings → PCs & devices: a PC's row (its state dot, the rename field) */
+.devices-row > .status-dot {
+  align-self: center;
+}
+
+.devices-pc-rename {
+  width: min(100%, 16rem);
+}
+
+/* More settings' Devices and access holds rows only where they apply (strict mode, the relay's direct line, revoking,
+   signing out): with none, the group and its heading go */
+.settings-section[data-section="devices-more"]:not(:has(.settings-row, .settings-hint, .settings-description, button)) {
+  display: none;
+}

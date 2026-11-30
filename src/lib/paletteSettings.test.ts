@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
 import { translate } from "./i18n.ts";
 import { actionAliases, rankByTitle, requestedSettingsPage, requestSettingsPage, settingsPageEntries, type SettingsPageEntry, type SettingsPageId } from "./paletteSettings.ts";
@@ -19,7 +19,7 @@ const MATRIX: readonly (readonly [Language, string, SettingsPageId, string])[] =
   ["en", "terminal font", "appearance", "typography"],
   ["en", "notifications", "alerts", "-"],
   ["en", "shortcuts", "shortcuts", "-"],
-  ["en", "phone", "devices", "-"],
+  ["en", "phone", "environments", "-"],
   ["en", "OpenAI API key", "chat", "openai-key"],
   ["en", "Return inserts a new line", "chat", "composer"],
   ["en", "Send queued messages automatically", "chat", "composer-more"],
@@ -128,6 +128,8 @@ describe("settings entries", () => {
 
 describe("requested page", () => {
   beforeEach(() => requestSettingsPage(null));
+  // a request left behind would open the next file's Settings on its page
+  afterEach(() => requestSettingsPage(null));
   it("is held until cleared", () => {
     requestSettingsPage({ page: "terminal" });
     expect(requestedSettingsPage()).toEqual({ page: "terminal" });

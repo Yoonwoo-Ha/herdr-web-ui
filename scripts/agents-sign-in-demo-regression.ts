@@ -39,11 +39,13 @@ await withDemoBrowser({ tempPrefix: "ovis-agents-sign-in-", prefix: "/app/" }, a
         await page.screenshot({ path: join(evidence, `${name}-${at}.png`) });
       };
       const press = (locator: ReturnType<Page["locator"]>) => width === 390 ? locator.tap() : locator.click();
+      // a wide page lists the agents beside the chosen one's details, where its actions are; a phone opens each under its row
+      const agentOf = (id: string) => page.locator(`.agents-item[data-agent='${id}'], .agents-detail-panel[data-agent='${id}']`);
       try {
         await page.goto(`${root}&settings=agents`);
-        const claude = page.locator(".agents-item[data-agent='claude']");
+        const claude = agentOf("claude").first();
         await claude.waitFor();
-        const signIn = claude.getByRole("button", { name: "Sign in to Claude Code", exact: true });
+        const signIn = agentOf("claude").getByRole("button", { name: "Sign in to Claude Code", exact: true });
         await signIn.waitFor();
         await press(signIn);
         const dialog = page.getByRole("dialog", { name: "Sign in to Claude Code", exact: true });
@@ -68,8 +70,8 @@ await withDemoBrowser({ tempPrefix: "ovis-agents-sign-in-", prefix: "/app/" }, a
         await dialog.waitFor({ state: "detached" });
         console.log(`PASS Claude Code signs in from its Agents row: its page on claude.com, the pasted code, the account named (${at})`);
 
-        const codex = page.locator(".agents-item[data-agent='codex']");
-        await press(codex.locator(".agents-toggle"));
+        const codex = agentOf("codex");
+        await press(page.locator(".agents-item[data-agent='codex'] .agents-toggle"));
         await press(codex.getByRole("button", { name: "Add account", exact: true }));
         const add = page.locator(".usage-account-dialog").first();
         await press(add.getByRole("button", { name: /^On this PC/ }));
@@ -89,8 +91,8 @@ await withDemoBrowser({ tempPrefix: "ovis-agents-sign-in-", prefix: "/app/" }, a
         // the dialog that just closed steps off its history entry first: a page load asked for before that is dropped
         await sheetEntryLeft(page);
         await page.goto(`${root}&demo_usage=refused&settings=agents`);
-        const expired = page.locator(".agents-item[data-agent='claude']");
-        const renew = expired.getByRole("button", { name: /^Sign in again/ });
+        // the row's own Sign in again (a wide page also lists it on the account under the details)
+        const renew = agentOf("claude").getByRole("button", { name: /^Sign in again/ }).first();
         await renew.waitFor();
         await press(renew);
         const renewing = page.getByRole("dialog", { name: "Sign in to Claude Code", exact: true });
@@ -98,7 +100,7 @@ await withDemoBrowser({ tempPrefix: "ovis-agents-sign-in-", prefix: "/app/" }, a
         await renewBox.waitFor();
         await press(renewBox);
         await press(renewing.locator(".usage-sign-in-host"));
-        assert.equal(await expired.locator(".agents-toggle").getAttribute("aria-expanded"), "false", `a click in the dialog leaves its row shut ${at}`);
+        if (width === 390) assert.equal(await page.locator(".agents-item[data-agent='claude'] .agents-toggle").getAttribute("aria-expanded"), "false", `a click in the dialog leaves its row shut ${at}`);
         await renewBox.fill("demo-code#demo-state");
         await press(renewing.getByRole("button", { name: "Send code", exact: true }));
         await renewing.getByRole("status").filter({ hasText: /^(Signed in as me@example\.test\.|The sign-in finished\.)$/ }).waitFor();
@@ -120,7 +122,7 @@ await withDemoBrowser({ tempPrefix: "ovis-agents-sign-in-", prefix: "/app/" }, a
             return passing(input, init);
           };
         });
-        await press(page.locator(".agents-item[data-agent='claude']").getByRole("button", { name: "Sign in to Claude Code", exact: true }));
+        await press(agentOf("claude").getByRole("button", { name: "Sign in to Claude Code", exact: true }));
         const closing = page.getByRole("dialog", { name: "Sign in to Claude Code", exact: true });
         await closing.getByLabel("Paste the code the page shows", { exact: true }).waitFor();
         await page.keyboard.press("Escape");
@@ -135,7 +137,7 @@ await withDemoBrowser({ tempPrefix: "ovis-agents-sign-in-", prefix: "/app/" }, a
         await sheetEntryLeft(page);
         await page.goto(`${root}&settings=agents`);
         await page.locator(".agents-item").first().waitFor();
-        await press(page.getByRole("button", { name: "Open setup guide", exact: true }));
+        await press(page.getByRole("button", { name: "Setup guide", exact: true }));
         const guide = page.getByRole("dialog", { name: "Set up Ovis", exact: true });
         await guide.waitFor();
         const guideSignIn = guide.getByRole("button", { name: "Sign in to Claude Code", exact: true });

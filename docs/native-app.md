@@ -196,7 +196,7 @@ What is there:
     (Change PC where one did not open) it opens that PC's Manage (the one last opened, else the only SSH PC), with
     "‹ Back" to home.
   - In a bundled-home build (`OVIS_APP_HOME=bundled`, or `OVIS_APP_ACCOUNT=0`) it is the first screen, Connect a PC with
-    the desktop's Add a connection tabs in its order, picked without a history entry (the phone's Back leaves the app):
+    the desktop's ways to connect in their order, picked without a history entry (the phone's Back leaves the app):
     Ovis relay (the default; the sign-ins the account service names at `/v1/providers`, a press opens the hosted app
     on that sign-in, `#sign-in=<provider>`, and Scan the QR on the PC's screen), Tailscale (the PCs this phone opened
     at a Tailscale address, with Connect, a Tailscale address and Scan a QR code; on Android, while no interface holds
@@ -328,7 +328,7 @@ What is there:
   pages set them, through `SystemBars`.
 - In the client, `src/lib/nativeApp.ts` notices the app through `window.Capacitor`, as the app
   injects it; the browser build carries no Capacitor code. Inside the app:
-  - Settings → Phone & devices has a Change PC row, and so does the pairing screen (a PC that
+  - Settings → PCs & devices → More settings has a Change PC row, and so does the pairing screen (a PC that
     asks for pairing would otherwise leave the app no way out).
   - The app counts as installed, so Install app is not offered.
   - Alerts are pushed through the app (see [Push in the app](#push-in-the-app)).
@@ -374,7 +374,7 @@ server on an isolated herdr session:
 - With the server's gate closed, a pairing link (`…/?pair=CODE`, what the PC's QR code holds)
   typed into the connect screen paired the app; the PC listed it as a device. After the app was
   quit and started again, it opened the client without asking again.
-- Settings → Phone & devices shows Change PC only in the app; a desktop browser at the same
+- Settings → PCs & devices → More settings shows Change PC only in the app; a desktop browser at the same
   address does not have it. Change PC, from Settings, the pairing screen or the demo, goes back
   to the connect screen with the PCs kept.
 - Try the demo opens the bundled demo with no server.
@@ -638,7 +638,7 @@ that origin as every build did before.
 - **Push.** An endpoint is kept by the PC's key (`ovis.push.endpoint.<key>`), so a hosted build's endpoints for relay
   PCs stay under their old keys, unread and not deleted, and a PC signed in to or paired again registers a new one
   under its new key. The PC keeps pushing to the old endpoint for the device it knew, which the phone still shows,
-  until that device is removed on the PC (Settings → Devices and PCs) or the relay retires the endpoint; until then an
+  until that device is removed on the PC (Settings → PCs & devices) or the relay retires the endpoint; until then an
   alert for a pane can arrive by both, the later one replacing the earlier (the same thread). The app cannot stop
   them itself: every alert is encrypted for the phone's one key, whichever pairing it is for, and an alert that
   arrived cannot be held back without an entitlement Apple grants for it. So the notice says it, in one line: old
@@ -943,7 +943,7 @@ were read through the WebView's DevTools socket (`webview_devtools_remote_<pid>`
 - With the gate closed, the pairing screen shows Change PC. A pairing link typed into the
   connect screen paired the app. After Home, a force stop and a new start, the client opened
   without asking again.
-- Settings → Phone & devices shows Change PC; tapping it returns to the connect screen with the
+- Settings → PCs & devices → More settings shows Change PC; tapping it returns to the connect screen with the
   PC kept.
 - Try the demo opens the bundled demo; all 14 of its requests stayed on `https://localhost`.
 - A closed port shows `error.html` naming the PC. Try again after the port opened requested

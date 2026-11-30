@@ -559,7 +559,7 @@ describe("ovis link, on the PC itself", () => {
   it("fails, naming both accounts and the way out, when this PC ended in another account than the one that signed in", async () => {
     const { code, text, out, writes, pc, named, service } = await waiting((polls) => ({ account: polls >= 2 ? "acct_someone_else_entirely" : null, enrolling: true }));
     expect(code).toBe(1);
-    expect(out.at(-1)).toBe("This PC joined another Ovis account (acct_someone), not the one you signed in to (acct_1). It was taken off the list of the account you signed in to. If that was not you, open Settings → Devices and PCs on this PC and choose Revoke all.\n");
+    expect(out.at(-1)).toBe("This PC joined another Ovis account (acct_someone), not the one you signed in to (acct_1). It was taken off the list of the account you signed in to. If that was not you, open Settings → PCs & devices on this PC and choose Revoke all.\n");
     expect(writes).toEqual([`PUT /v1/pcs/${pc.server_id} at poll 0`, `DELETE /v1/pcs/${pc.server_id} at poll 2`]);
     expect(service.pcs("acct_1")).toEqual([]);
     expect(named).toEqual(["acct_1", "acct_someone_else_entirely"]);
@@ -2034,7 +2034,7 @@ describe("ovis link, on the PC itself", () => {
   it("says which other account this PC joined meanwhile, and takes it off the list of the one that signed in", async () => {
     const run = await pressing({ answer: (asks, state) => { if (asks === 2) state.account = "acct_other0000"; return undefined; } });
     expect(run.code).toBe(1);
-    expect(run.text).toContain("This PC joined another Ovis account (acct_other00), not the one you signed in to (acct_1). It is not on the list of the account you signed in to. If that was not you, open Settings → Devices and PCs on this PC and choose Revoke all.\n");
+    expect(run.text).toContain("This PC joined another Ovis account (acct_other00), not the one you signed in to (acct_1). It is not on the list of the account you signed in to. If that was not you, open Settings → PCs & devices on this PC and choose Revoke all.\n");
     expect(run.listed()).toEqual([]);
   });
 
@@ -2546,7 +2546,7 @@ describe("ovis link, on the PC itself", () => {
       step: (state, looks, _elapsed, stop) => { if (looks === 2) { state.devices = [OLD, PHONE]; stop.abort(); } },
       revoke: () => Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 }),
     });
-    expect(stuck.out.at(-1)).toBe("Stopped. Run ovis add again to add this PC. Hako's iPhone could not be removed (/api/devices/00000000000000a1: this device can only watch): revoke it in Settings → Devices and PCs on this PC.\n");
+    expect(stuck.out.at(-1)).toBe("Stopped. Run ovis add again to add this PC. Hako's iPhone could not be removed (/api/devices/00000000000000a1: this device can only watch): revoke it in Settings → PCs & devices on this PC.\n");
   });
 
   it("takes the code back when the run fails, and says when that was not confirmed", async () => {
@@ -2647,7 +2647,7 @@ describe("ovis link, on the PC itself", () => {
     });
     expect(before.code).toBe(1);
     expect(before.revoked).toEqual([PHONE.id]);
-    expect(before.out.at(-1)).toBe("This PC joined another Ovis account (acct_2), added by Old tablet, not the one you signed in to (acct_1). Hako's iPhone paired with this PC since the code was shown and was removed. This PC is still in that account, by Old tablet, paired before this run. It was taken off the list of the account you signed in to. If that account is not yours, open Settings → Devices and PCs on this PC and choose Revoke all.\n");
+    expect(before.out.at(-1)).toBe("This PC joined another Ovis account (acct_2), added by Old tablet, not the one you signed in to (acct_1). Hako's iPhone paired with this PC since the code was shown and was removed. This PC is still in that account, by Old tablet, paired before this run. It was taken off the list of the account you signed in to. If that account is not yours, open Settings → PCs & devices on this PC and choose Revoke all.\n");
     expect(before.service.pcs("acct_1")).toEqual([]);
     expect(before.named.filter((account) => account !== "acct_1")).toEqual([]);
     const stuck = await scanning({
@@ -2655,7 +2655,7 @@ describe("ovis link, on the PC itself", () => {
       revoke: () => Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 }),
     });
     expect(stuck.code).toBe(1);
-    expect(stuck.out.at(-1)).toBe("This PC joined another Ovis account (acct_2), added by Hako's iPhone, not the one you signed in to (acct_1). Hako's iPhone could not be removed (/api/devices/00000000000000a1: this device can only watch): revoke it in Settings → Devices and PCs on this PC. This PC is still in that account. It was taken off the list of the account you signed in to. If that account is not yours, open Settings → Devices and PCs on this PC and choose Revoke all.\n");
+    expect(stuck.out.at(-1)).toBe("This PC joined another Ovis account (acct_2), added by Hako's iPhone, not the one you signed in to (acct_1). Hako's iPhone could not be removed (/api/devices/00000000000000a1: this device can only watch): revoke it in Settings → PCs & devices on this PC. This PC is still in that account. It was taken off the list of the account you signed in to. If that account is not yours, open Settings → PCs & devices on this PC and choose Revoke all.\n");
     let gone = false;
     const unread = await scanning({
       step: (state, looks) => { if (looks === 2) { state.account = "acct_2"; state.devices = [OLD, { ...PHONE, account: "acct_2" }]; } },
@@ -2664,7 +2664,7 @@ describe("ovis link, on the PC itself", () => {
     });
     expect(unread.code).toBe(1);
     expect(unread.revoked).toEqual([PHONE.id]);
-    expect(unread.out.at(-1)).toBe("This PC joined another Ovis account (acct_2), added by Hako's iPhone, not the one you signed in to (acct_1). Hako's iPhone paired with this PC since the code was shown and was removed. What is paired with this PC now could not be read (/api/account/status: internal error (y)): devices of that account may still be paired. Open Settings → Devices and PCs on this PC and choose Revoke all if that account is not yours.\n");
+    expect(unread.out.at(-1)).toBe("This PC joined another Ovis account (acct_2), added by Hako's iPhone, not the one you signed in to (acct_1). Hako's iPhone paired with this PC since the code was shown and was removed. What is paired with this PC now could not be read (/api/account/status: internal error (y)): devices of that account may still be paired. Open Settings → PCs & devices on this PC and choose Revoke all if that account is not yours.\n");
     let cut = false;
     let again = 0;
     const blind = await scanning({
@@ -2675,7 +2675,7 @@ describe("ovis link, on the PC itself", () => {
     expect(blind.code).toBe(1);
     expect(blind.revoked).toEqual([PHONE.id]);
     expect(again).toBe(3);
-    expect(blind.out.at(-1)).toBe("This PC joined another Ovis account (acct_2), added by Hako's iPhone, not the one you signed in to (acct_1). Hako's iPhone paired with this PC since the code was shown and was removed. What is paired with this PC now could not be read (/api/devices: the Ovis on this PC did not answer (connection refused)): devices of that account may still be paired. Open Settings → Devices and PCs on this PC and choose Revoke all if that account is not yours.\n");
+    expect(blind.out.at(-1)).toBe("This PC joined another Ovis account (acct_2), added by Hako's iPhone, not the one you signed in to (acct_1). Hako's iPhone paired with this PC since the code was shown and was removed. What is paired with this PC now could not be read (/api/devices: the Ovis on this PC did not answer (connection refused)): devices of that account may still be paired. Open Settings → PCs & devices on this PC and choose Revoke all if that account is not yours.\n");
     expect(unread.service.pcs("acct_1").length).toBe(1);
   });
 
@@ -2689,7 +2689,7 @@ describe("ovis link, on the PC itself", () => {
     });
     expect(code).toBe(1);
     expect(revoked).toEqual([PHONE.id, "00000000000000d1", "00000000000000d2", "00000000000000d3"]);
-    expect(out.at(-1)).toBe("This PC joined another Ovis account (acct_2), added by Hako's iPhone, not the one you signed in to (acct_1). Hako's iPhone, Stray 1, Stray 2, Stray 3 paired with this PC since the code was shown and were removed. This PC is in no account again, but more devices paired with it while these were removed, and one may still be paired. Open Settings → Devices and PCs on this PC and revoke any device there that is not yours, then run ovis add again.\n");
+    expect(out.at(-1)).toBe("This PC joined another Ovis account (acct_2), added by Hako's iPhone, not the one you signed in to (acct_1). Hako's iPhone, Stray 1, Stray 2, Stray 3 paired with this PC since the code was shown and were removed. This PC is in no account again, but more devices paired with it while these were removed, and one may still be paired. Open Settings → PCs & devices on this PC and revoke any device there that is not yours, then run ovis add again.\n");
     expect(named.filter((account) => account !== "acct_1")).toEqual([]);
   });
 
@@ -2897,7 +2897,7 @@ describe("ovis link, on the PC itself", () => {
       terminal: false, step: (state, looks) => { if (looks === 2) state.devices = [OLD, PHONE]; },
       revoke: () => Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 }),
     });
-    expect(failing.out.at(-2)).toBe("Hako's iPhone could not be removed (/api/devices/00000000000000a1: this device can only watch): revoke it in Settings → Devices and PCs on this PC.\n");
+    expect(failing.out.at(-2)).toBe("Hako's iPhone could not be removed (/api/devices/00000000000000a1: this device can only watch): revoke it in Settings → PCs & devices on this PC.\n");
   });
 
   it("drops the question when that device signs in after all and adds the PC", async () => {
@@ -3192,7 +3192,7 @@ describe("ovis link, on the PC itself", () => {
   });
 
   it("says that devices may still be paired when this PC's devices cannot be read as the run ends, after trying again", async () => {
-    const UNREAD = (why: string) => ` The devices paired with this PC could not be read as the run ended (${why}): one that paired since the code was shown may still be paired. Open Settings → Devices and PCs on this PC and revoke any device there that is not yours.\n`;
+    const UNREAD = (why: string) => ` The devices paired with this PC could not be read as the run ended (${why}): one that paired since the code was shown may still be paired. Open Settings → PCs & devices on this PC and revoke any device there that is not yours.\n`;
     let halt: AbortController | null = null;
     let reads = 0;
     const silent = await scanning({
@@ -3247,7 +3247,7 @@ describe("ovis link, on the PC itself", () => {
       revoke: (state) => { brought++; state.devices = [...state.devices, { ...PHONE, id: `00000000000000d${brought}`, label: `Mallory ${brought}`, account: "acct_2", added_by: OLD.id }]; return undefined; },
     });
     expect(endless.revoked).toEqual([PHONE.id, "00000000000000d1", "00000000000000d2", "00000000000000d3"]);
-    expect(endless.out.at(-1)).toBe("Stopped. Run ovis add again to add this PC. Hako's iPhone, Mallory 1, Mallory 2, Mallory 3 paired with this PC since the code was shown and were removed: nobody kept them. More devices paired with this PC while these were removed: one that paired since the code was shown may still be paired. Open Settings → Devices and PCs on this PC and revoke any device there that is not yours.\n");
+    expect(endless.out.at(-1)).toBe("Stopped. Run ovis add again to add this PC. Hako's iPhone, Mallory 1, Mallory 2, Mallory 3 paired with this PC since the code was shown and were removed: nobody kept them. More devices paired with this PC while these were removed: one that paired since the code was shown may still be paired. Open Settings → PCs & devices on this PC and revoke any device there that is not yours.\n");
   });
 
   it("removes a device that links itself to another account as the run is stopped, and keeps one that links itself to the account that signed in", async () => {

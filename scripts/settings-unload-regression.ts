@@ -43,7 +43,7 @@ export async function checkSettingSurvivesReload(browser: Browser, origin: strin
     await page.goto(origin);
     await page.locator(".conn-live").waitFor();
     await page.keyboard.press("ControlOrMeta+Shift+Comma");
-    await openSettingsPage(page, "Agents");
+    await openSettingsPage(page, "Usage");
     const limits = page.locator('.segmented[aria-label="Plan limits"]');
     const choose = (on: boolean) => limits.getByRole("button", { name: on ? "Used" : "Off", exact: true }).click();
 

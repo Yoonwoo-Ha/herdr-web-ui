@@ -180,7 +180,7 @@ export interface LogoutIo extends RecoverIo {
  */
 export async function runLogout(io: LogoutIo): Promise<number> {
   if (io.platform === "win32") {
-    io.out("On Windows, leave the account in Ovis on this PC: Settings → Devices and PCs → Revoke all.\n");
+    io.out("On Windows, leave the account in Ovis on this PC: Settings → PCs & devices → Revoke all.\n");
     return 1;
   }
   const state = await io.account();
@@ -214,7 +214,7 @@ export async function runLogout(io: LogoutIo): Promise<number> {
   const unlisted = await io.leave(state.account);
   io.out([
     `Left. This PC is in no account; ${answer.revoked} device${answer.revoked === 1 ? " was" : "s were"} revoked.`,
-    unlisted ? "Taken off your account's list of PCs." : "Your account may still list this PC: remove it in the Ovis app (Settings → Devices and PCs → Manage account).",
+    unlisted ? "Taken off your account's list of PCs." : "Your account may still list this PC: remove it in the Ovis app (Settings → PCs & devices → Manage account).",
     "To join again: ovis login",
     "",
   ].join("\n"));

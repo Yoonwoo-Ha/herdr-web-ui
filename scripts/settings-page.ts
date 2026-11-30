@@ -37,9 +37,18 @@ export async function openSettingsFolds(page: Page): Promise<void> {
   while (await closed.count() > 0) await closed.first().click();
 }
 
+/**
+ * One side of Appearance's theme strip: the strip shows the mode in use, and one button beside it (Show dark themes or
+ * Show light themes) shows the other mode's themes.
+ */
 export function themeSide(page: Page, side: "dark" | "light") {
-  const switchTo = () => page.getByRole("group", { name: "Dark theme · Light theme", exact: true }).getByRole("button", { name: side === "dark" ? "Show dark themes" : "Show light themes", exact: true }).click();
   const cards = page.getByRole("radiogroup", { name: side === "dark" ? "Dark theme" : "Light theme", exact: true });
+  const switchTo = async (): Promise<void> => {
+    const show = page.getByRole("button", { name: side === "dark" ? "Show dark themes" : "Show light themes", exact: true });
+    await cards.or(show).first().waitFor();
+    if (await cards.count() === 0) await show.click();
+    await cards.waitFor();
+  };
   return {
     async selectOption(id: string): Promise<void> {
       await switchTo();

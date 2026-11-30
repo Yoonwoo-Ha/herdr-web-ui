@@ -1,6 +1,6 @@
 /**
  * A device that only watches (`?demo_devices=watch`) gets no Add another agent…, no Install and no
- * Open setup guide: an install types into a terminal on the PC, which it may not do.
+ * Setup guide: an install types into a terminal on the PC, which it may not do.
  */
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -76,7 +76,10 @@ await withDemoBrowser({ tempPrefix: "ovis-agent-entry-" }, async ({ newContext, 
         assert.ok(await body.locator(".settings-agent-tiles .setup-tile-install").count() > 0, `Install another agent has its tiles with Install ${at}`);
         assert.equal(await body.getByRole("button", { name: /^Sign in/ }).count(), 0, `no Sign in ${at}`);
         await press(body.locator(".agents-item[data-agent='codex'] .agents-toggle"));
-        assert.ok(await body.locator(".agents-item[data-agent='codex'] code").count() > 0, `herdr's session resume is in the agent's row ${at}`);
+        // a wide page shows the picked agent's details beside the list, a phone under its row
+        const codexDetails = body.locator(".agents-item[data-agent='codex'] .agents-details, .agents-detail-panel[data-agent='codex']");
+        await codexDetails.waitFor();
+        assert.ok(await codexDetails.locator("code.settings-integration-command").count() > 0, `herdr's session resume is in the agent's details ${at}`);
         await shot("4-settings-agents");
         await page.evaluate(() => {
           const counted = window as unknown as { asked: number };
@@ -84,16 +87,16 @@ await withDemoBrowser({ tempPrefix: "ovis-agent-entry-" }, async ({ newContext, 
           window.addEventListener("ovis:open-setup-guide", () => { counted.asked += 1; });
         });
         assert.equal(await page.getByRole("dialog", { name: "Set up Ovis", exact: true }).count(), 0, `an existing user's app shows no guide by itself ${at}`);
-        await press(body.getByRole("button", { name: "Open setup guide", exact: true }));
+        await press(body.getByRole("button", { name: "Setup guide", exact: true }));
         await page.getByRole("dialog", { name: "Settings" }).waitFor({ state: "detached" });
-        assert.equal(await page.evaluate(() => (window as unknown as { asked: number }).asked), 1, `Open setup guide asks for the guide once ${at}`);
+        assert.equal(await page.evaluate(() => (window as unknown as { asked: number }).asked), 1, `Setup guide asks for the guide once ${at}`);
         const guide = page.getByRole("dialog", { name: "Set up Ovis", exact: true });
         await guide.waitFor();
         await guide.locator(".setup-found .setup-tile").first().waitFor();
         await shot("5-guide-reopened");
         await page.keyboard.press("Escape");
         await guide.waitFor({ state: "detached" });
-        console.log(`PASS Settings lists ${installed.map((row) => `${row.name} ${row.version}`).join(", ")} and the tiles to install; Open setup guide opens the guide (${at})`);
+        console.log(`PASS Settings lists ${installed.map((row) => `${row.name} ${row.version}`).join(", ")} and the tiles to install; Setup guide opens the guide (${at})`);
 
         if (width === 1280) {
           await page.goto(base);
@@ -122,7 +125,7 @@ await withDemoBrowser({ tempPrefix: "ovis-agent-entry-" }, async ({ newContext, 
         await body.locator(".settings-agent-tiles .setup-tile-install").first().waitFor();
         await becomeWatching();
         await body.locator(".settings-agent-tiles").waitFor({ state: "detached" });
-        assert.equal(await body.getByRole("button", { name: "Open setup guide", exact: true }).count(), 0, `no Open setup guide once watching ${at}`);
+        assert.equal(await body.getByRole("button", { name: "Setup guide", exact: true }).count(), 0, `no Setup guide once watching ${at}`);
         await driveAgain();
         await page.goto(`${base}&new=workspace`);
         const opened = page.getByRole("dialog", { name: /^New workspace · / });
@@ -157,7 +160,7 @@ await withDemoBrowser({ tempPrefix: "ovis-agent-entry-" }, async ({ newContext, 
           await page.getByRole("dialog", { name: /^(New worktree|Install an agent) · / }).waitFor({ state: "detached" });
           await driveAgain();
         }
-        console.log(`PASS turning into a watching device takes away the tiles to install, Open setup guide, the Add another agent… panel${width === 1280 ? " and New worktree" : ""} (${at})`);
+        console.log(`PASS turning into a watching device takes away the tiles to install, Setup guide, the Add another agent… panel${width === 1280 ? " and New worktree" : ""} (${at})`);
 
         // a device that only watches may not type into the PC's terminal: no install anywhere
         await page.goto(`${root}&demo_devices=watch&new=workspace`);
@@ -172,8 +175,8 @@ await withDemoBrowser({ tempPrefix: "ovis-agent-entry-" }, async ({ newContext, 
         await page.goto(`${root}&demo_devices=watch&settings=agents`);
         await body.locator(".agents-item").first().waitFor();
         assert.equal(await body.locator(".setup-tile-install").count(), 0, `a watching device gets no Install ${at}`);
-        assert.equal(await body.getByRole("button", { name: "Open setup guide", exact: true }).count(), 0, `a watching device gets no Open setup guide ${at}`);
-        console.log(`PASS a watching device lists the agents but gets no ${ADD_ROW}, Install or Open setup guide (${at})`);
+        assert.equal(await body.getByRole("button", { name: "Setup guide", exact: true }).count(), 0, `a watching device gets no Setup guide ${at}`);
+        console.log(`PASS a watching device lists the agents but gets no ${ADD_ROW}, Install or Setup guide (${at})`);
 
         assert.deepEqual(errors, [], `no page errors ${at}`);
       } finally {

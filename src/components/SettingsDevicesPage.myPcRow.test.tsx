@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, jest, mock, spyOn } from "bun:test";
 import { act, createElement } from "react";
+import { Trash2 } from "lucide-react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 
 import type { Machine } from "../../shared/machines.ts";
@@ -32,7 +33,7 @@ afterEach(async () => {
 });
 
 const draw = async (props: { outside?: boolean; removable?: boolean; onRemove?: () => void } = {}) => {
-  await page.render(createElement(SettingsProvider, null, createElement("ul", null, createElement(MyPcRow, { machine: ssh, removable: props.removable ?? true, outside: props.outside ?? false, onRemove: props.onRemove ?? (() => {}) }))));
+  await page.render(createElement(SettingsProvider, null, createElement("ul", null, createElement(MyPcRow, { machine: ssh, outside: props.outside ?? false, items: props.removable === false ? [] : [{ id: "remove", label: "Remove PC…", icon: Trash2, run: props.onRemove ?? (() => {}) }] }))));
   return page.one<HTMLLIElement>("li.devices-row");
 };
 const items = () => [...document.querySelectorAll<HTMLElement>("[data-item]")];

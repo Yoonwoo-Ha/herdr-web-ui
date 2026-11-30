@@ -1147,7 +1147,7 @@ async function pair(args: readonly string[], parts?: Awaited<ReturnType<typeof p
         if (!decodeOffer(offer.url)) throw new Error("invalid relay offer URL");
         out.push("", "Ovis relay", link(offer.url), "", qr(offer.url));
       } else {
-        out.push("To turn on Ovis relay: Settings -> Devices and PCs -> Ovis relay.");
+        out.push("To turn on Ovis relay: Settings -> PCs & devices -> Ovis relay.");
       }
     }
   } catch (error) {

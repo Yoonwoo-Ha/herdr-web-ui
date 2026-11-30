@@ -58,7 +58,7 @@ export interface SetupGuideProps {
   dispatch: (event: GuideEvent) => void;
   onClose: () => void;
   onOpenTerminal: (paneId: string) => void;
-  onOpenSettings: (page: "devices") => void;
+  onOpenSettings: (page: "environments") => void;
   onOpenTelemetry: () => void;
   /** how this browser got in: one in only because nothing is paired yet pairs itself first (Connect your phone) */
   auth: HealthAuth | null;
@@ -412,7 +412,7 @@ function Steps({ page, setPage, onEnableAlerts, notifications, settingsOpen = fa
         <aside className="setup-side setup-side-phone" aria-labelledby="setup-phone-label">
           <span className="setup-label" id="setup-phone-label">{t("On your phone")}</span>
           {phoneName !== null && <p className="setup-paired"><CircleCheck aria-hidden="true" />{t("{name} is connected.", { name: phoneName })}</p>}
-          <PhonePanel auth={auth} security={security} opensAll={opensAll} onOpenSettings={() => onOpenSettings("devices")} onPaired={onPaired} onPhonePaired={setPairedNow} />
+          <PhonePanel auth={auth} security={security} opensAll={opensAll} onOpenSettings={() => onOpenSettings("environments")} onPaired={onPaired} onPhonePaired={setPairedNow} />
         </aside>
       </div>
       <footer className="modal-footer setup-foot">
@@ -507,7 +507,7 @@ function Steps({ page, setPage, onEnableAlerts, notifications, settingsOpen = fa
               <div className="setup-actions">
                 <button type="button" className="btn" aria-expanded={phone !== null} onClick={() => setPhone(phone === null ? "tap" : null)}><Smartphone aria-hidden="true" />{t("Connect your phone")}</button>
               </div>
-              {phone !== null && <PhoneBox opening={phone} auth={auth} security={security} opensAll={opensAll} onOpenSettings={() => { setPhone(null); onOpenSettings("devices"); }} onPaired={onPaired} onPhonePaired={setPairedNow} onWithdraw={() => setPhone(null)} />}
+              {phone !== null && <PhoneBox opening={phone} auth={auth} security={security} opensAll={opensAll} onOpenSettings={() => { setPhone(null); onOpenSettings("environments"); }} onPaired={onPaired} onPhonePaired={setPairedNow} onWithdraw={() => setPhone(null)} />}
             </>
           )}
         </aside>

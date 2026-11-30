@@ -30,11 +30,13 @@ const said = (reason: unknown): string => reason instanceof ApiError ? reason.de
 interface Props {
   bootId: string | null;
   hidden: boolean;
+  /** told whether a move (or the install before one) is offered, so the page drops its how-to line for it */
+  onOffered?: (offered: boolean) => void;
   onServerRestarted?: () => void;
   onOpenPane?: (machineId: string, paneId: string) => void;
 }
 
-export function RuntimeMove({ bootId, hidden, onServerRestarted, onOpenPane }: Props) {
+export function RuntimeMove({ bootId, hidden, onOffered, onServerRestarted, onOpenPane }: Props) {
   const t = useT();
   const [answer, setAnswer] = useState<MovePlanResponse | null>(null);
   const [open, setOpen] = useState(false);
@@ -49,6 +51,8 @@ export function RuntimeMove({ bootId, hidden, onServerRestarted, onOpenPane }: P
     return () => { live = false; };
   }, [bootId]);
 
+  const offered = answer !== null && (answer.available || answer.install !== undefined);
+  useEffect(() => { onOffered?.(offered); }, [offered, onOffered]);
   if (answer === null) return null;
   const { state } = answer.status;
   const openDialog = (): void => {

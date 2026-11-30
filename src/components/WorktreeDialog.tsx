@@ -18,7 +18,8 @@ import { useT } from "../lib/i18n.ts";
 import { homeRelative } from "../lib/paletteFolders.ts";
 import { latestRead, READ_AGAIN_MS, READ_AGAIN_TIMES, readAgainUntil } from "../lib/latestRead.ts";
 import { useSettings } from "../lib/settings.ts";
-import { launchAgent, launchDefaults } from "../lib/agentLaunchMode.ts";
+import { launchAgent, launchDefaults, savedPermission, withPermission } from "../lib/agentLaunchMode.ts";
+import { permissionOptions } from "./AgentsSettings.tsx";
 import { suggestWorktreeBranch, worktreeLabel } from "../lib/worktreeName.ts";
 import { useSheetSwipe } from "../lib/sheets.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
@@ -91,6 +92,11 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
   const { createWorktree, fetchAgentKinds, fetchDirectories, listWorktrees, openWorktree } = useMachineApi();
   const [agents, setAgents] = useState<AgentKind[]>([]);
   const [agentKind, setAgentKind] = useState(() => initialDraft?.agentKind ?? rememberedAgent());
+  // this launch's permission mode: the agent's saved one (Settings → Permissions) until one is picked here
+  const [permission, setPermission] = useState<string | null>(null);
+  useEffect(() => { setPermission(null); }, [agentKind]);
+  const modes = withPermission(settings, agentKind, permission);
+  const permissions = permissionOptions(agentKind, t);
   const [made, setMade] = useState<WorktreeOpened | null>(null);
   const [branch, setBranch] = useState(() => initialDraft?.branch ?? suggestWorktreeBranch());
   const [base, setBase] = useState(() => initialDraft?.base ?? "");
@@ -226,7 +232,7 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
     const name = branch.trim();
     if (!name) return;
     void run(t("Creating the checkout…"), async () => {
-      const result = await createWorktree({ workspace_id: workspace.workspace_id, branch: name, base: base.trim() || null, label: label.trim() || null, agent: launchAgent(agentKind, settings, launchDefaults(agentKind, settings)) });
+      const result = await createWorktree({ workspace_id: workspace.workspace_id, branch: name, base: base.trim() || null, label: label.trim() || null, agent: launchAgent(agentKind, modes, launchDefaults(agentKind, settings)) });
       if (!agentKind || result.agent_started === true) rememberAgent(agentKind);
       return result;
     });
@@ -243,7 +249,7 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
   };
   const onKeyDown = (event: ReactKeyboardEvent<HTMLFormElement>): void => {
     if (event.key !== "Tab" || !surface.current) return;
-    const stops = [...surface.current.querySelectorAll<HTMLElement>("input:not(:disabled), button:not(:disabled)")];
+    const stops = [...surface.current.querySelectorAll<HTMLElement>("input:not(:disabled), select:not(:disabled), button:not(:disabled)")];
     if (stops.length === 0) return;
     const index = stops.indexOf(document.activeElement as HTMLElement);
     const next = event.shiftKey ? (index <= 0 ? stops.length - 1 : index - 1) : (index < 0 || index === stops.length - 1 ? 0 : index + 1);
@@ -294,6 +300,13 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
                 <span className="field-label" id={`${id}-agent`}>{t("Agent")}</span>
                 <AgentPicker ref={picker} agents={agents} value={agentKind} disabled={locked} labelledBy={`${id}-agent`} addAgent={{ label: t("Add another agent…"), onSelect: () => setAdding(true) }} onChange={setAgentKind} />
               </div>
+              {permissions !== null && <label className="field">
+                <span className="field-label">{t("Permissions")}</span>
+                <select className="select" value={savedPermission(modes, agentKind)} disabled={locked} onChange={(event) => setPermission(event.target.value)}>
+                  {permissions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+                <span className="field-hint">{t("This launch only")}</span>
+              </label>}
             </>
           ) : others === null && !error ? (
             <p className="field-hint" role="status">{t("Reading worktrees…")}</p>

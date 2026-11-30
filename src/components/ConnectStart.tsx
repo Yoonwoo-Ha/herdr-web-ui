@@ -632,7 +632,7 @@ export function AccountlessRelayPanel({ code }: { readonly code: CodeWays }) {
   const t = useT();
   return (
     <>
-      <p className="relay-shell-copy">{t("On the PC, open Settings → Devices and PCs → Add a connection → Ovis relay and scan the QR code.")}</p>
+      <p className="relay-shell-copy">{t("On the PC, open Settings → PCs & devices → Add a connection → Ovis relay and scan the QR code.")}</p>
       <QrOrCode code={code} />
     </>
   );

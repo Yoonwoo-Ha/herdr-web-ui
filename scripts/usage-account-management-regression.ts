@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium, type Browser } from "playwright-core";
+import { chromium, type Browser, type Locator } from "playwright-core";
 import { buildDemoApp } from "./demo-build.ts";
 import { chromePath } from "./chrome-path.ts";
 import type { UsageContext } from "../server/usage.ts";
@@ -99,16 +99,18 @@ for await (const code of console) {
       await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity)).map((animation) => animation.finished.catch(() => undefined))));
       await page.screenshot({ path: join(evidence, `${name}-${at}.png`) });
     };
+    // a wide page shows the picked agent's details beside the list, a phone under its row
+    const claudeDetails: Locator = page.locator(".agents-item[data-agent='claude'] .agents-details, .agents-detail-panel[data-agent='claude']");
     const open = async () => {
       await page.goto(`${web?.url.origin}/?settings=agents`);
       const toggle = page.locator(".agents-item[data-agent='claude'] .agents-toggle");
       await toggle.waitFor();
       if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
-      await page.locator(".agents-item[data-agent='claude'] .usage-accounts-row").first().waitFor();
+      await claudeDetails.locator(".usage-accounts-row").first().waitFor();
     };
     try {
       await open();
-      const agent = page.locator(".agents-item[data-agent='claude']");
+      const agent = claudeDetails;
       const rows = agent.locator("ol.agents-accounts > .usage-accounts-row");
       const removedRows = agent.locator(".usage-removed .usage-accounts-row");
       const dialogFits = async () => {

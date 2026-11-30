@@ -27,12 +27,12 @@ export function relayNoticeText(t: Translate, notice: RelayNoticeInfo, locale?: 
     case "pc-limit":
       return {
         text: t("This account has reached its PC limit on the Ovis relay. Remove a PC you no longer use, or connect over the same Wi-Fi or Tailscale."),
-        actionLabel: t("Devices and PCs"),
+        actionLabel: t("PCs & devices"),
       };
     case "data-limit":
       return {
         text: t("This account has reached its relay data limit for new connections. Existing sessions stay open, or connect over the same Wi-Fi or Tailscale."),
-        actionLabel: t("Devices and PCs"),
+        actionLabel: t("PCs & devices"),
       };
   }
 }

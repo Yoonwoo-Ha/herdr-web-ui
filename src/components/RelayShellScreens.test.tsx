@@ -64,7 +64,7 @@ describe("RelayShellScreens", () => {
     expect(codeHtml).toMatch(/<label[^>]*class="relay-shell-field-label"[^>]*for="[^"]+"/);
     expect(codeHtml).toMatch(/<input[^>]*class="input relay-shell-code-input"/);
     expect(codeHtml).toMatch(/<p[^>]*class="account-error"[^>]*role="alert"/);
-    expect(codeHtml).toContain("Settings → Devices and PCs → Add a connection → Ovis relay");
+    expect(codeHtml).toContain("Settings → PCs &amp; devices");
     expect(codeHtml).not.toContain("older Ovis");
 
     const digitsHtml = render(
@@ -248,7 +248,7 @@ describe("RelayShellScreens", () => {
     it("signed in with a PC the account lists, says this device joins it with the account's key", () => {
       const html = confirm("listed");
       expect(html).toContain("Pair with Desk PC?");
-      expect(html).toContain("This device joins Desk PC with your account&#x27;s key. The PC lists it under Settings → Devices and PCs, where it can be removed.");
+      expect(html).toContain("This device joins Desk PC with your account&#x27;s key. The PC lists it under Settings → PCs &amp; devices, where it can be removed.");
       expect(html).toContain('<button type="button" class="btn btn-primary">Pair</button>');
       expect(html).not.toContain("a key of its own");
       expect(html).not.toContain("Add Desk PC to your account?");

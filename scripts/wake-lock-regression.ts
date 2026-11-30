@@ -35,7 +35,7 @@ export async function checkWakeLock(browser: Browser, origin: string, paneId: st
     await page.goto(`${origin}/?pane=${encodeURIComponent(paneId)}`);
     await page.locator(".conn-live").waitFor();
     await page.keyboard.press("ControlOrMeta+Shift+Comma");
-    await openSettingsPage(page, "Devices and PCs");
+    await openSettingsPage(page, "PCs & devices");
     await openMoreSettings(page);
     const toggle = page.getByRole("switch", { name: "Keep screen on", exact: true });
     assert.equal(await toggle.getAttribute("aria-checked"), "false");
@@ -66,7 +66,7 @@ export async function checkWakeLock(browser: Browser, origin: string, paneId: st
     await page.reload();
     await page.waitForFunction(() => (window as any).wakeLockStats.requests === 1);
     await page.keyboard.press("ControlOrMeta+Shift+Comma");
-    await openSettingsPage(page, "Devices and PCs");
+    await openSettingsPage(page, "PCs & devices");
     await openMoreSettings(page);
     assert.equal(await toggle.getAttribute("aria-checked"), "true", "setting survives a reload");
     await toggle.click();
@@ -103,7 +103,7 @@ export async function checkWakeLock(browser: Browser, origin: string, paneId: st
     ]);
     await page.locator(".pane-split").waitFor();
     await page.keyboard.press("ControlOrMeta+Shift+Comma");
-    await openSettingsPage(page, "Devices and PCs");
+    await openSettingsPage(page, "PCs & devices");
     await openMoreSettings(page);
     await toggle.waitFor();
     assert.equal(await toggle.getAttribute("aria-checked"), "true");

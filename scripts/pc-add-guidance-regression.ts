@@ -54,7 +54,7 @@ try {
       await page.goto(base, { waitUntil: "domcontentloaded" });
       await page.locator(".conn-live").waitFor({ state: "attached" });
       await page.keyboard.press("ControlOrMeta+Shift+Comma");
-      await openSettingsPage(page, language === "en" ? "Devices and PCs" : "기기와 PC", language === "en" ? "Back to settings" : "설정으로 돌아가기");
+      await openSettingsPage(page, language === "en" ? "PCs & devices" : "PC와 기기", language === "en" ? "Back to settings" : "설정으로 돌아가기");
       await page.locator('.settings-dialog [data-section="devices"]').getByRole("button", { name: language === "en" ? "Add a connection" : "연결 추가", exact: true }).click();
       const sheet = page.locator(".connect-phone-dialog");
       await sheetRisen(page, ".connect-phone-dialog");

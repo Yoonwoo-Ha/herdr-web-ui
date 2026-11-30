@@ -1577,6 +1577,13 @@ it("keeps where web links open to a tab or the panel, a tab by default", () => {
   for (const bad of ["minimal", "High", null]) expect(sanitizeSettings({ codexLaunchEffort: bad }).codexLaunchEffort).toBe("");
 });
 
+it("keeps each agent's permission only where its launch takes it, and none by default", () => {
+  expect(DEFAULT_SETTINGS.agentPermissions).toEqual({});
+  expect(sanitizeSettings({ agentPermissions: { copilot: "on", devin: "smart", grok: "yolo", gjc: "on", omo: 1, kiro: "off" } }).agentPermissions).toEqual({ copilot: "on", devin: "smart" });
+  expect(sanitizeSettings({ agentPermissions: ["copilot"] }).agentPermissions).toEqual({});
+  expect(sanitizeSettings({}).agentPermissions).toEqual({});
+});
+
 it("keeps a known browser tool only for an agent that takes one, none by default", () => {
   expect(DEFAULT_SETTINGS.agentBrowserTools).toEqual({});
   expect(sanitizeSettings({ agentBrowserTools: { claude: "playwright", copilot: "chrome-devtools", grok: "playwright", codex: "npx evil" } }).agentBrowserTools)

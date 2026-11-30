@@ -558,7 +558,7 @@ try {
     // the guide comes back from Settings → Agents: the sidebar's setup row is a checklist now
     await page.keyboard.press("Control+Shift+Comma");
     await openSettingsPage(page, "Agents");
-    await page.locator(".settings-dialog").getByRole("button", { name: "Open setup guide", exact: true }).click();
+    await page.locator(".settings-dialog").getByRole("button", { name: "Setup guide", exact: true }).click();
     await dialog.waitFor();
     await settled(page);
     assert.equal((await page.evaluate(() => (window as unknown as { sent: string[] }).sent)).includes("GET /api/usage"), false, "a guide reopened without Continue reads no usage");
@@ -646,7 +646,7 @@ try {
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     await page.keyboard.press("Control+Shift+Comma");
-    await openSettingsPage(page, "Agents");
+    await openSettingsPage(page, "Usage");
     await page.locator(".settings-dialog").getByRole("group", { name: "Plan limits" }).getByRole("button", { name: "Off", exact: true }).click();
     await page.waitForFunction(() => localStorage.getItem("ovis:setup-usage-armed") === null);
     await context.close();

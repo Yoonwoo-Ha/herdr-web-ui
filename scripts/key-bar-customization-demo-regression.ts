@@ -526,10 +526,10 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-demo-", afterTransport: `\n  
 
     dialog = await openShortcutSettings();
     sidebarShortcut = dialog.getByRole("combobox", { name: "Toggle sidebar", exact: true });
-    assert.match(await sidebarShortcut.locator('option[value="t"]').innerText(), /Reserved/);
     await sidebarShortcut.selectOption("t");
     await dialog.getByRole("button", { name: "Restore defaults: Toggle sidebar", exact: true }).waitFor({ timeout: 5_000 });
-    assert.match(await sidebarShortcut.evaluate((select: HTMLSelectElement) => select.selectedOptions[0]?.textContent ?? ""), /Reserved/);
+    // the options carry no Reserved note: a key the browser may keep is said under its row once it is chosen
+    await dialog.getByRole("status").filter({ hasText: /^Your browser or operating system may intercept / }).first().waitFor({ timeout: 5_000 });
     assert.equal(((await settingsOf(page)).shortcutOverrides as Record<string, string>)["toggle-sidebar"], "t", "a reservation warns without silently changing the configured key");
     await dialog.getByRole("button", { name: "Reset shortcuts", exact: true }).click();
     await page.waitForFunction((key) => Object.keys(JSON.parse(localStorage.getItem(key)!).shortcutOverrides).length === 0, SETTINGS_KEY, { timeout: 5_000 });

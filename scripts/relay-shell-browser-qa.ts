@@ -71,14 +71,14 @@ export async function defaultStep2BrowserQa({ createServer }: RelayServerTree): 
         await page.locator(".sidebar-footer").getByRole("button", { name: "Settings", exact: true }).click();
         const lockState = () => page.waitForResponse(response => new URL(response.url()).pathname === "/api/account/lock" && response.request().method() === "GET");
         const unbound = lockState();
-        await openSettingsPage(page, "Devices and PCs");
+        await openSettingsPage(page, "PCs & devices");
         assert.ok((await unbound).status() >= 400);
         assert.equal(await page.locator(".strict-mode").count(), 0);
         assert.equal(await page.getByText("Strict mode needs this PC signed in to an Ovis account.", { exact: true }).count(), 0);
         app.context.services.devices.bindByService("acct_browser_qa");
         await page.reload();
         await page.locator(".sidebar-footer").getByRole("button", { name: "Settings", exact: true }).click();
-        await openSettingsPage(page, "Devices and PCs");
+        await openSettingsPage(page, "PCs & devices");
         // one row of More settings, its switch; what it ends is named once it is turned on
         await openSettingsFolds(page);
         await page.getByRole("switch", { name: "Strict mode (Linux)", exact: true }).waitFor();
@@ -1093,7 +1093,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       assert.equal((await renamed.json() as { label: string }).label, "Renamed QA phone");
       const statusesBefore = await relayStatuses();
       await page.keyboard.press("ControlOrMeta+Shift+Comma");
-      await openSettingsPage(page, "Devices and PCs");
+      await openSettingsPage(page, "PCs & devices");
       await page.getByRole("button", { name: "Rename Renamed QA phone", exact: true }).waitFor();
       // the hosted shell offers no relay at all (a relayed phone can neither pair nor reset there:
       // relayOffered in components/ConnectPhoneDialog.tsx): no Ovis relay group in More settings, checked once the page consumed the relay status the group would follow,
@@ -1101,8 +1101,8 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       await page.waitForFunction((seen) => ((window as unknown as { qaRelayStatuses?: number }).qaRelayStatuses ?? 0) > seen, statusesBefore);
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const settings = page.locator(".settings-dialog");
-      assert.equal(await settings.locator('[data-section="devices"]').count(), 1, "the shell's Devices and PCs lists the devices");
-      assert.equal(await settings.locator('[data-section="relay"]').count(), 0, "the hosted shell's Devices and PCs has no Ovis relay group");
+      assert.equal(await settings.locator('[data-section="devices"]').count(), 1, "the shell's PCs & devices lists the devices");
+      assert.equal(await settings.locator('[data-section="relay"]').count(), 0, "the hosted shell's PCs & devices has no Ovis relay group");
       assert.equal(await settings.getByRole("switch", { name: "Ovis relay", exact: true }).count(), 0, "no relay switch under the shell");
       note(`settings: Phone & devices in the shell lists the phone and has no relay group (relay statuses consumed: ${await relayStatuses()})`);
       await inApp(page);

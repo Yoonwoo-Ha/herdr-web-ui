@@ -134,7 +134,7 @@ export function KeyIds({ mismatch, named }: { readonly mismatch: KeyMismatch; re
         <dt>{received}</dt>
         <dd>{mismatch.received === null ? <span className="relay-shell-copy">{t("Not a valid key")}</span> : <KeyId id={mismatch.received} against={mismatch.expected} label={received} />}</dd>
       </dl>
-      <p className="relay-shell-detail">{t("Only the PC itself shows its ID, at the top of Settings → Devices and PCs. Marked groups differ.")}</p>
+      <p className="relay-shell-detail">{t("Only the PC itself shows its ID, at the top of Settings → PCs & devices. Marked groups differ.")}</p>
     </>
   );
 }
@@ -189,8 +189,8 @@ function PairConfirm({ state, pc, onPair }: { state: Extract<RelayShellProps["st
       <SheepMascot screen="header" size={56} badge />
       <h1 className="relay-shell-title">{said === "unlisted" ? t("Add {name} to your account?", { name: pc }) : t("Pair with {name}?", { name: pc })}</h1>
       {said === "unlisted" && <p className="relay-shell-copy">{t("Pairing adds this PC to your Ovis account, so every device of your account can open it. Pair only with a PC you are setting up yourself.")}</p>}
-      {said === "listed" && <p className="relay-shell-copy">{t("This device joins {name} with your account's key. The PC lists it under Settings → Devices and PCs, where it can be removed.", { name: pc })}</p>}
-      {said === "own" && <p className="relay-shell-copy">{t("This device gets a key of its own for {name}. The PC lists it under Settings → Devices and PCs, where it can be removed.", { name: pc })}</p>}
+      {said === "listed" && <p className="relay-shell-copy">{t("This device joins {name} with your account's key. The PC lists it under Settings → PCs & devices, where it can be removed.", { name: pc })}</p>}
+      {said === "own" && <p className="relay-shell-copy">{t("This device gets a key of its own for {name}. The PC lists it under Settings → PCs & devices, where it can be removed.", { name: pc })}</p>}
       <PcCard name={pc} detail={said === "unlisted" ? t("Your Ovis account") : null} />
       {/* the PC's ID is there for whoever wants to compare it, not in the way; the frame's Back says Not now */}
       {said === "unlisted" && (
@@ -263,7 +263,7 @@ export function RelayShellCardContent({ props, other = null }: RelayShellCardCon
               );
             })}
           </ul>
-          <p className="relay-shell-copy">{t("To add another PC, open Settings → Devices and PCs → Add a connection → Ovis relay on it and scan the QR code.")}</p>
+          <p className="relay-shell-copy">{t("To add another PC, open Settings → PCs & devices on it and scan the QR code.")}</p>
           <div className="relay-shell-actions"><button type="button" className="btn" onClick={onCodeStart}>{t("Pair with a code")}</button></div>
         </>
       )}

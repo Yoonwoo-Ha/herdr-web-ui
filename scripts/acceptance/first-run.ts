@@ -411,7 +411,7 @@ const steps: Step<World>[] = [
     const id = w.laptop.offer!.server_id;
     await openFromList(w.desktop!, w.laptop);
     await page.locator(".sidebar-footer").getByRole("button", { name: "Settings", exact: true }).click();
-    await openSettingsPage(page, "Devices and PCs");
+    await openSettingsPage(page, "PCs & devices");
     await page.locator(".settings-dialog").getByRole("button", { name: "Forget this PC", exact: true }).click();
     await page.getByRole("button", { name: "Forget", exact: true }).click();
     // Forget goes to the front page; My PCs lists the PC, still in the account, as the account's alone: On or Off, no Forget

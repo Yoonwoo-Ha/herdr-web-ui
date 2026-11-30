@@ -225,7 +225,7 @@ describe("the Add-a-PC sheet", () => {
     const sub = () => text(one('[class="add-pc-sub"]'));
     // the start says what must be open before the press: only a device with the PC open hears the request
     expect(text(one('[class="modal-title"]'))).toBe(translate("en", "Get approved on a device you already use"));
-    expect(sub()).toBe(translate("en", "Open {name} in Ovis on a device you already use and approve there, or on {name} itself: Settings → Devices and PCs, then type the number this device shows.", { name: "desk2" }));
+    expect(sub()).toBe(translate("en", "Open {name} in Ovis on a device you already use and approve there, or on {name} itself: Settings → PCs & devices, then type the number this device shows.", { name: "desk2" }));
     expect(all()).not.toContain("Add window closed");
     expect(all()).toContain("Check the number on a device connected to desk2");
     expect(all()).not.toContain("Work MacBook");
@@ -235,7 +235,7 @@ describe("the Add-a-PC sheet", () => {
     await update(props("join", pc, { kind: "compare", name: "desk2", digits: "123456", confirmed: false }));
     // the approvers it names are a device connected to desk2 and desk2 itself, never the unrelated paired PC
     expect(text(one('[class="modal-title"]'))).toBe(translate("en", "Add this device to {name}", { name: "desk2" }));
-    expect(sub()).toBe(translate("en", "Approve this device on a device of your account connected to {name}, or on {name} itself: Settings → Devices and PCs, then type the number this device shows.", { name: "desk2" }));
+    expect(sub()).toBe(translate("en", "Approve this device on a device of your account connected to {name}, or on {name} itself: Settings → PCs & devices, then type the number this device shows.", { name: "desk2" }));
     expect(sub()).not.toContain("Work MacBook");
     expect(all()).toContain("Check that this number matches where you approve, then approve.");
     const digits = one('[class="relay-shell-digits"]');
@@ -268,7 +268,7 @@ describe("the Add-a-PC sheet", () => {
     const expired = pcOf({ added_at: new Date(Date.now() - 15 * 60_000).toISOString() });
     await mount(props("new", pcOf(), { kind: "failed", failure: "pair-unavailable", name: "desk2", detail: null, server_id: SERVER_ID }));
     expect(problem()).toBe("desk2 is no longer waiting to be added");
-    expect(all()).toContain("On desk2, open Settings → Devices and PCs → Add a connection → Ovis relay and keep that screen open (choose Keep waiting or Add this PC to my account if it shows one), then try again here. If it still refuses, wait a few minutes: it pauses after too many tries.");
+    expect(all()).toContain("On desk2, open Settings → PCs & devices and keep that screen open (choose Keep waiting or Add this PC to my account if it shows one), then try again here. If it still refuses, wait a few minutes: it pauses after too many tries.");
     expect(all()).not.toContain("Copy a new link");
     expect(buttons()).toEqual(["Close", "Try again"]);
     await click("Try again");

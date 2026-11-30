@@ -17,6 +17,14 @@ describe("preferences sync", () => {
     expect(preferencesChange(taken.base, local({ ...cached, ...taken.patch }, []))).toBeNull();
   });
 
+  it("keeps another device's reset of one agent's permission while this one changes another agent's", () => {
+    const before: Settings = { ...DEFAULT_SETTINGS, agentPermissions: { copilot: "on" } };
+    const mine: Settings = { ...before, agentPermissions: { copilot: "on", grok: "plan" } };
+    const taken = takePreferences(base(before, null), local(mine, []), { revision: 2, settings: { agentPermissions: {} } }, null);
+    expect(taken.patch.agentPermissions).toEqual({ grok: "plan" });
+    expect(preferencesChange(taken.base, local({ ...mine, ...taken.patch }, []))?.settings).toEqual({ agentPermissions: { grok: "plan" } });
+  });
+
   it("sends the tab labels learned and dropped here, key by key", () => {
     const known: Baseline = { ...base(DEFAULT_SETTINGS, [], []), tabLabels: { "w1:p1|t1": "Server" } };
     expect(preferencesChange(known, { ...local(DEFAULT_SETTINGS, [], []), tabLabels: { "w1:p1|t1": "Server", "w1:p2|t2": "Learned" } })).toEqual({ settings: {}, tab_labels: { "w1:p2|t2": "Learned" } });

@@ -146,9 +146,11 @@ const setPictures = async (page: Page, on: boolean) => {
 
 await withDemoBrowser({ tempPrefix: "terminal-images-demo-", afterTransport: `\n<script>(${installImagesFixture.toString()})()</script>` }, async ({ newContext, baseUrl }) => {
   const context = await newContext({ viewport: { width: 1280, height: 900 } });
+  // a PC on herdr-core: only there does Terminal offer the switch these steps turn off and on
   await context.addInitScript(() => {
     localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", defaultView: "terminal", terminalInputMode: "direct", alertsOn: false }));
     localStorage.setItem("ovis:terminal-pictures", "true");
+    window.imagesConfig = { core: true };
   });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
@@ -213,10 +215,15 @@ await withDemoBrowser({ tempPrefix: "terminal-images-demo-", afterTransport: `\n
       assert.equal(await pixel(page, 4, 4), null, "herdr, nothing stored: a later picture is not drawn");
     }
     const toggle = await picturesSwitch(page);
-    assert.equal(await toggle.getAttribute("aria-checked"), String(core), `nothing stored: the switch shows what the ${core ? "herdr-core" : "herdr"} terminal does`);
+    if (core) assert.equal(await toggle.getAttribute("aria-checked"), "true", "nothing stored: the switch shows what the herdr-core terminal does");
+    else {
+      // herdr's TUI passes no picture on, so Terminal offers no switch for them: counted once the fold's other row is drawn
+      await page.getByRole("switch", { name: "Clipboard from a pane", exact: true }).waitFor();
+      assert.equal(await toggle.count(), 0, "nothing stored: the herdr terminal offers no picture switch");
+    }
     await closeSettings(page);
     assert.deepEqual(errors, [], "no page errors");
     await fresh.close();
   }
-  console.log("PASS pictures with nothing stored: herdr-core draws them, the first output's included, and shows the switch on; herdr draws none and shows it off");
+  console.log("PASS pictures with nothing stored: herdr-core draws them, the first output's included, and shows the switch on; herdr draws none and offers no switch");
 });

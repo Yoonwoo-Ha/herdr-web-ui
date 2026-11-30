@@ -143,7 +143,7 @@ it.each([
   ["stays open over the pane while a field holds text typed into it", null, "Terminal font", ["Fira Code"], null, ["Settings"]],
   ["closes once the typed field is emptied again", null, "Terminal font", ["Fira Code", ""], null, []],
   ["closes once the typed field went with its page", null, "Terminal font", ["Fira Code"], SHORTCUTS, []],
-  ["closes over a search typed into it: a search is no text to lose", SHORTCUTS, "Search shortcuts", ["palette"], null, []],
+  ["closes over a search typed into it: a search is no text to lose", null, "Search settings", ["palette"], null, []],
 ] as const)("when a link lands, Settings %s (#3971)", async (_case, first, label, typed, then, dialogs) => {
   await withSettingsOpen(async (desk) => {
     if (first !== null) await desk.press(first);

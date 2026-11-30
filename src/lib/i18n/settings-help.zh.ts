@@ -11,7 +11,7 @@ export const SETTINGS_HELP_ZH: Record<string, string> = {
   "On this device, a tap on the terminal no longer brings up the keyboard; the key bar's keyboard key shows and hides it.": "在此设备上，点按终端不再弹出键盘，改用按键栏上的键盘键显示和隐藏。",
   "On this device, with Input line chosen, the key bar stays folded under the line until its Terminal keys button opens it.": "在此设备上，选择输入框模式时，按键栏折叠在输入框下方，按“终端按键”按钮才展开。",
   "Adds a button that picks files on this device, uploads them to the PC and puts their paths in the terminal. It sits in the input line, or in the key bar while you type directly.": "添加一个按钮：从此设备选择文件，上传到 PC，并把路径填入终端。使用输入框时它在输入框里，直接输入时在按键栏上。",
-  "The colors used in dark mode and in light mode, one theme for each. Dark and Light on this row only switch which themes you are choosing from; Theme, above, sets the mode.": "分别为深色模式和浅色模式各选一个配色主题。这一行的“深色”“浅色”只切换可选的主题列表，模式本身由上方的“主题”决定。",
+  "The colors used in dark mode and in light mode, one theme for each. The strip shows the mode in use; the link at the right shows the other mode's themes.": "深色模式和浅色模式使用的颜色，每种模式各选一个主题。条带显示当前模式的主题，右侧链接可显示另一模式的主题。",
   "The font of menus, lists, dialogs and the sidebar; chat text follows it until Chat font names one. System is this device's own interface font, and the terminal and code keep theirs.": "菜单、列表、对话框和侧边栏的字体；在为聊天字体指定字体之前，聊天正文也使用它。“跟随系统”即此设备自带的界面字体，终端和代码保留各自的字体。",
   "Font names separated by commas: the first one this device has is used. If it has none of them, the default font is used.": "用逗号分隔字体名称，会使用其中此设备上有的第一个。如果都没有，则使用默认字体。",
   "Dark and Light keep one look; System follows each device's own dark or light mode. The choice applies on every device.": "“深色”和“浅色”固定为该外观；“跟随系统”让每台设备跟随它自己的深色或浅色模式。这个选择对所有设备生效。",
@@ -70,8 +70,6 @@ export const SETTINGS_HELP_ZH: Record<string, string> = {
   "Drops filler words and fixes spacing in what you dictated, in the chat, the terminal's input line or both; code and paths stay as spoken. Where it is off, the text stays exactly as transcribed.": "去掉听写文本中的口头语并修正空格，可选择应用于聊天、终端输入框，或两者；代码和路径保持你说的原样。未开启的地方，文本保持转写的原样。",
   "Keeps this device's screen from turning off while a terminal or chat pane is open and the app is in front.": "在终端或聊天窗格打开且应用处于前台时，让此设备的屏幕保持常亮。",
   "The herdr plugins on this PC, to read only: a plugin is installed, enabled or removed in herdr.": "此 PC 上的 herdr 插件，仅供查看：插件的安装、启用和移除都在 herdr 中进行。",
-  "Where this PC's terminals come from: herdr's TUI, or herdr-core, the Herdr app's core. With both installed, choosing the other restarts Ovis and shows its terminals; the panes of both keep running.": "此 PC 的终端来自哪里：herdr 的 TUI，或 Herdr 应用的核心（herdr-core）。两者都已安装时可以选择另一个，选择后 Ovis 会重启并显示它的终端；两边的窗格都会继续运行。",
-  "Also installed on this PC. Ovis is not showing its terminals now.": "此 PC 上也已安装。Ovis 当前显示的不是它的终端。",
   "Adds a theme from a file of colors: a Base16 scheme, or a file with a dark and a light side. Only colors are read from it; the theme is chosen at once and joins the cards above.": "从颜色文件添加主题：可以是 Base16 配色方案，或同时包含深色和浅色两面的文件。只从文件中读取颜色；添加的主题会立即被选中，并出现在上方的卡片中。",
   "Gives this PC a new identity on the relay. Phones paired through the relay will then need to scan a new code.": "为此 PC 重新生成中继身份。通过中继配对的手机之后需要重新扫描新代码。",
 };

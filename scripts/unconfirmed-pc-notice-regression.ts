@@ -78,7 +78,7 @@ async function openManagePcs(page: Page, language: Language) {
   await page.keyboard.press("ControlOrMeta+Shift+Comma");
   await page.locator(".settings-dialog").waitFor();
   await sheetRisen(page);
-  await openSettingsPage(page, translate(language, "Devices and PCs"), translate(language, "Back to settings"));
+  await openSettingsPage(page, translate(language, "PCs & devices"), translate(language, "Back to settings"));
   await pressInSettings(page.locator("[data-section='account'] [data-action='manage-account']"));
   return page.locator("[data-testid='manage-account'] [data-testid='account-pcs']");
 }

@@ -14,8 +14,8 @@ import { checkChromeTmpdir } from "./chrome-path.ts";
 // HOME and XDG data dir of its own, so the install's OS integration (desktop entries, icons) lands
 // in this run's directory and never in the user's; no herdr session is opened.
 // The sidebar offers no Install app at any point: it kept showing in every tab of a browser that had
-// the app installed and in browsers that never prompt. Settings → Devices and PCs → More settings → Install offers it:
-// the button while the browser holds a prompt, the steps while it holds none, Installed once it is.
+// the app installed and in browsers that never prompt. Settings → PCs & devices → More settings → This device offers it
+// only while the browser holds a prompt: an Install row with its one button, and no row at all otherwise.
 // HEADED=1 (under xvfb-run where there is no display) runs the same steps in a window.
 const root = mkdtempSync(join(tmpdir(), "herdr-install-state-demo-"));
 const app = join(root, "app");
@@ -38,13 +38,14 @@ const assertNoSidebarInstall = async (page: Page): Promise<void> => {
   const sidebar = page.locator(".sidebar-shell");
   assert.equal(await sidebar.getByText(/install app/i).count() + await sidebar.getByRole("button", { name: /install/i }).count(), 0, "the sidebar offers no Install app");
 };
-const CHROMIUM_HELP = "Use the install icon in the address bar, or the browser menu's Install option.";
 const installRow = async (page: Page): Promise<Locator> => {
   await page.keyboard.press("ControlOrMeta+Shift+Comma");
-  await openSettingsPage(page, "Devices and PCs");
+  await openSettingsPage(page, "PCs & devices");
   const more = page.locator('.settings-body:not([hidden]) .settings-fold[data-fold="more"]');
   if (await more.getAttribute("open") === null) await more.locator(":scope > summary").click();
-  return page.locator(".settings-row").filter({ has: page.locator(".settings-label", { hasText: /^Install$/ }) });
+  // This device's group is drawn (its Keep screen on row): an Install row missing from it is not drawn, not yet to come
+  await more.locator(".settings-row").filter({ has: page.locator(".settings-label", { hasText: /^Keep screen on$/ }) }).waitFor();
+  return more.locator(".settings-row").filter({ has: page.locator(".settings-label", { hasText: /^Install$/ }) });
 };
 const installButton = (row: Locator): Locator => row.getByRole("button", { name: "Install app", exact: true });
 const relatedApps = (page: Page): Promise<number> =>
@@ -115,10 +116,9 @@ try {
       await ready(tab);
       assert.equal(await relatedApps(tab), 0, "nothing is installed yet");
       const tabRow = await installRow(tab);
-      assert.equal((await tabRow.locator(".settings-description").textContent())?.trim(), CHROMIUM_HELP, "Settings > Install says how to install");
-      assert.equal(await installButton(tabRow).count(), 0, "no Install app button without a prompt");
-      await shot(tab, "settings-help");
-      console.log("PASS (a) before install, without a prompt: no sidebar Install app, Settings > Install shows the steps");
+      assert.equal(await tabRow.count(), 0, "no Install row without a prompt");
+      await shot(tab, "settings-no-prompt");
+      console.log("PASS (a) before install, without a prompt: no sidebar Install app, and Settings draws no Install row");
 
       const prompted = watch(await context.newPage());
       await prompted.goto(manifestId);
@@ -146,10 +146,9 @@ try {
       await ready(appWindow);
       assert.equal(await appWindow.evaluate(() => matchMedia("(display-mode: standalone)").matches), true, "the app runs in a standalone window");
       const appRow = await installRow(appWindow);
-      assert.equal(await appRow.locator(".settings-description").textContent(), "Installed");
-      assert.equal(await installButton(appRow).count(), 0, "the app window offers no Install app");
+      assert.equal(await appRow.count(), 0, "the app window draws no Install row");
       await shot(appWindow, "app-window");
-      console.log("PASS (b) the installed app window: display-mode standalone, no Install app, Settings > Install says Installed");
+      console.log("PASS (b) the installed app window: display-mode standalone, and Settings draws no Install row");
 
       // (c) a normal tab of the same origin knows the app is installed (related_applications)
       const related = watch(await nextPage(context, () => send(cdp, "Target.createTarget", { url: manifestId })));
@@ -158,11 +157,9 @@ try {
       const linked = await related.evaluate(async () => (await (await fetch(document.querySelector<HTMLLinkElement>("link[rel=manifest]")!.href)).json()) as { related_applications?: unknown });
       assert.equal(await relatedApps(related), 1, `(c) getInstalledRelatedApps() finds the installed app; the served related_applications: ${JSON.stringify(linked.related_applications)}`);
       const relatedRow = await installRow(related);
-      try { await relatedRow.locator(".settings-description", { hasText: /^Installed$/ }).waitFor({ timeout: 10_000 }); }
-      catch (error) { throw new Error("(c) Settings in the tab of the installed app does not say Installed", { cause: error }); }
-      assert.equal(await installButton(relatedRow).count(), 0, "the tab of the installed app offers no Install app");
+      assert.equal(await relatedRow.count(), 0, "the tab of the installed app draws no Install row");
       await shot(related, "tab");
-      console.log("PASS (c) a tab of the installed origin: getInstalledRelatedApps() has 1 entry, no sidebar Install app, Settings > Install says Installed");
+      console.log("PASS (c) a tab of the installed origin: getInstalledRelatedApps() has 1 entry, no sidebar Install app, and Settings draws no Install row");
 
       // (d) after the uninstall a NEW tab is told how to install again (installedByEvent is per page)
       await send(cdp, "PWA.uninstall", { manifestId });
@@ -171,9 +168,8 @@ try {
       await ready(after);
       assert.equal(await relatedApps(after), 0, "nothing is installed after the uninstall");
       const afterRow = await installRow(after);
-      assert.equal((await afterRow.locator(".settings-description").textContent())?.trim(), CHROMIUM_HELP, "Settings > Install shows the steps again");
-      assert.equal(await installButton(afterRow).count(), 0, "no Install app button without a prompt after the uninstall");
-      console.log("PASS (d) after uninstall, a new tab: no sidebar Install app, Settings > Install shows the steps, getInstalledRelatedApps() is empty");
+      assert.equal(await afterRow.count(), 0, "no Install row without a prompt after the uninstall");
+      console.log("PASS (d) after uninstall, a new tab: no sidebar Install app, no Install row without a prompt, getInstalledRelatedApps() is empty");
       assert.deepEqual(errors, [], "no page error");
     } finally {
       await context.close();

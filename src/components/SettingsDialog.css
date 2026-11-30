@@ -4,10 +4,11 @@
 
 .settings-dialog {
   display: grid;
-  grid-template-columns: 13rem minmax(0, 1fr);
+  grid-template-columns: 15rem minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
-  width: min(100%, var(--content-w));
-  height: min(100%, 40rem);
+  /* a quarter over the content width, so the topic pages' rows sit side by side with room */
+  width: min(100%, calc(var(--content-w) * 1.25));
+  height: min(100%, 50rem);
 }
 
 .settings-dialog .icon-button svg {
@@ -48,7 +49,22 @@
 .settings-tabs {
   display: flex;
   flex-direction: column;
+  gap: var(--space-4);
+}
+
+.settings-tab-group,
+.settings-tab-list {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-half);
+}
+
+.settings-tab-heading {
+  margin: 0;
+  padding: 0 var(--space-3);
+  color: var(--text-dim);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-semibold);
 }
 
 .settings-tabs[hidden] {
@@ -528,7 +544,8 @@
     display: none;
   }
 
-  .settings-tabs {
+  /* a phone lists the groups as cards, a heading above the two that have one */
+  .settings-tab-list {
     gap: 0;
     background: var(--bg-elevated);
     border: var(--hairline) solid var(--border);

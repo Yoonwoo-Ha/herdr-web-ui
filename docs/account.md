@@ -22,7 +22,7 @@ number the new device shows, and the new device confirms **The numbers match**
 where it is a drive member ([rule 4](#rules)). The account's first device on a PC is approved on the PC
 itself, or, on a PC in no account yet, scans the QR code it shows for the account and confirms
 **Pair**, with nothing approved on the PC ([By QR code](#adding-a-pc)). A PC added over Tailscale or
-SSH (Add a connection → Tailscale or Direct) is no account member ([rule 8](#rules)). The steps are
+SSH (PCs & devices → Add a connection → Tailscale or SSH) is no account member ([rule 8](#rules)). The steps are
 in [the guide](guide.md#through-an-account).
 
 Nothing here changes how a device signs in: `AUTH` (`device-key`) and the mux frames stay as they
@@ -59,8 +59,8 @@ are ([Ovis Mux v1](relay.md#ovis-mux-v1)).
    key lets that device in ([The account's word](#the-accounts-word)). With Step 2 on, the PC also
    trusts the service's snapshot of the account's devices: a device it lists gets in unless the PC
    blocks it.
-8. **Tailscale is not membership.** A PC found on your Tailscale is added over SSH (Add a connection →
-   Tailscale, [remote-pcs.md](remote-pcs.md)), and one an older Ovis added through the relay with a code that
+8. **Tailscale is not membership.** A PC found on your Tailscale is added over SSH (PCs & devices →
+   Add a connection → Tailscale, [remote-pcs.md](remote-pcs.md)), and one an older Ovis added through the relay with a code that
    PC handed over to your own Tailscale login is a paired device of that PC. Neither is an account member by itself: membership comes only from the
    rules here (a device linking its own pairing, or an approval by a member).
 
@@ -130,7 +130,7 @@ owner both groups with their names (`account_devices`), and `ovis status` prints
 answer it gets without a token carries them: on a machine profile's owner socket, or over TCP when
 the app lets the command in without one. It sends no token over TCP for them, and otherwise says
 the groups are not shown, naming the token only when the app asks for it. Its first line counts relay devices only: a browser paired on the PC's
-own address is outside the account too, and **Settings → Devices** lists it.
+own address is outside the account too, and **Settings → PCs & devices** lists it.
 
 ## Records
 
@@ -221,7 +221,7 @@ One rule for every way in: a pairing code, comparing digits, and joining through
 - **A pairing code admits whoever holds it**, with no approval on the PC: that is what a code is.
   On a PC that has no member yet, a signed-in device let in by a code links itself and so becomes
   the PC's first member: the PC joins that device's account
-  ([Adding a PC](#adding-a-pc), "By QR code"). In Add a connection's relay tab, where the page has
+  ([Adding a PC](#adding-a-pc), "By QR code"). On the Ovis relay tab of Add a connection, where the page has
   the Ovis account, that code is therefore shown only on its owner's press and as a QR code alone,
   and the page says afterwards which account the PC joined, whether it is the one that browser is
   signed in to, and which member of it added the PC; any other device that came meanwhile is named
@@ -758,7 +758,7 @@ How a person adds a PC to the account in the apps (WhatsApp's linked devices and
 Tailnet Lock follow the same idea: an existing device approves once, and the server only carries
 messages):
 
-**By QR code.** On the new PC, Settings → Devices and PCs → Add a connection → Ovis relay →
+**By QR code.** On the new PC, Settings → PCs & devices → Add a connection → Ovis relay →
 **Phone QR code**, with the relay on and an account named for the PC: signing in on the PC's
 own page and adding it there names one, and so does `ovis add`. A device that is signed in to that
 account scans it: it is paired with its account key, links itself as the PC's first member, lists
@@ -842,18 +842,18 @@ typed and nothing is approved on the PC. Because the code admits whoever holds i
   **Keep it** on an account) is not offered while a device is asked about or still in its 10
   seconds, and when pressed it reads the PC once more, after the code's end was answered, and
   stays for a device that came since the last read. **Not me: remove it** reads the PC the same
-  way before its notice goes. A notice the dialog was closed over waits: Add a connection opens
-  on its relay tab with it the next time Devices and PCs is opened, where the page has the
+  way before its notice goes. A notice the dialog was closed over waits: the relay tab shows
+  it the next time PCs & devices is opened, where the page has the
   account, and reads the PC again from the same press, so what changed meanwhile (the device
   signed in and put the PC in its account) is told then.
 - A device that took the code just before it was ended links only seconds later. So the page goes
   on reading the PC after the QR code came down, also with the dialog or Settings closed
   (`src/lib/accountQrWatch.ts`): until the first read after the PC confirmed the code's end shows
   no new device, and for the code's 10 minutes when it did not confirm. What it finds is told the
-  same way: Add a connection opens again on its relay tab when Devices and PCs is open, or the
+  same way: the relay tab shows it again when PCs & devices is open, or the
   next time it is. After **Keep it** on a PC still in no account the page watches 10 minutes more
   for that device putting the PC in an account. A page that was reloaded or closed watches
-  nothing and keeps no notice: the device list on Devices and PCs is then where a device is
+  nothing and keeps no notice: the device list on PCs & devices is then where a device is
   revoked.
 
 Where Ovis's relay asks for a relay pass, a PC in no account is not online and shows no QR code
@@ -861,7 +861,7 @@ until someone signs in on it; the steps below are then the way.
 
 **By signing in on the PC:**
 
-1. On the new PC, Settings → Devices and PCs → Add a connection → Ovis relay: sign in, then press
+1. On the new PC, Settings → PCs & devices → Add a connection → Ovis relay: sign in, then press
    **Add this PC to my account** (a page without that tab keeps **Sign in and add this PC** in its
    Account card, which does both in one press). A PC in no account is then added: the
    PC lists itself in the account's directory (`PUT /v1/pcs`, its relay key and relay, and as `os` the
@@ -917,7 +917,7 @@ until someone signs in on it; the steps below are then the way.
    act of the PC's own page, so **Stop waiting** on it (or leaving that screen) is what ends the wait.
    A comparison approved before a close makes no device when the other side confirms after it.
    The PC has one pairing window: **Stop waiting**, and the close of a window a given-up listing
-   opened, also end a code-less phone link opened meanwhile from **Add a connection**, and turn
+   opened, also end a code-less phone link opened meanwhile from **PCs & devices**, and turn
    down a phone that was comparing digits through it: that link is asked for again before a phone
    can use it.
 2. On any device already in the account, Add a PC lists the PC as new in the account, with
@@ -1174,7 +1174,7 @@ PC's refusal or the Tailscale tab's SSH connection.
 
 The sidebar of a PC (A) whose page is signed in, with A in that account, lists the account's other
 PCs that A has not added yet, and adds one that would pair on its own ("Update Ovis on that PC" or
-"Offline" for one that would not); **Add a connection → Ovis relay** lists no PCs. Only a member of
+"Offline" for one that would not); the **Ovis relay** tab of **Add a connection** lists no PCs. Only a member of
 B approves such an add: a device of the account paired at B, not one that only opens B through the
 account. A B with none refuses it before asking anyone, and A's row says that only a device of the
 account paired with B can let another PC in there. An add
@@ -1255,13 +1255,13 @@ this way. All other comparison paths still require their original digits.
 From this PC's own window, signed in to the account this PC is in, Add PC over SSH can also add
 the other PC (B) to that account (from Linux, macOS or Windows; B runs Linux or macOS, and a Windows
 B adds itself with its number). SSH only says which machine and OS user was reached; the account's one-press admission
-decides which account B may join. There, Add a connection's Ovis relay tab lists the PCs this PC can
+decides which account B may join. There, the Ovis relay tab of Add a connection lists the PCs this PC can
 reach (its Tailscale login's PCs and its ssh config hosts); Add opens Add PC over SSH with that host.
 A row says **In your account** only for a PC that took its place there: the directory's `completed_at`
 (it completed its add) or `last_seen_at` (it pulled the account's mailbox, which a PC in no account
 never does). A PC only listed or admitted (an add stopped at the sign-in, say) keeps Add; one saved
-here already is added on that same entry (`machine_id`), not saved a second time. Settings → Devices
-and PCs words the account's PCs the same way: **In your account** once joined, **Waiting to be
+here already is added on that same entry (`machine_id`), not saved a second time. Settings →
+PCs & devices words the account's PCs the same way: **In your account** once joined, **Waiting to be
 added** before.
 
 - **SSH.** Public keys only (the user's SSH config, key files and agent): no password or
@@ -1444,7 +1444,7 @@ cannot override that wait.
 A PC that was offline cannot know about a new account block until it contacts the service.
 It reads its mailbox before reconciling the account list. If a **Not me** targets a legacy
 device whose local pairing time cannot be trusted, the PC keeps the request until a reconciled
-read can establish the order of both keys. On that PC, **Settings → Devices and PCs** shows
+read can establish the order of both keys. On that PC, **Settings → PCs & devices** shows
 the pending request beside the device. Choose **Revoke** there to stop its access immediately.
 
 Step 2 is on by default. Only the exact value `0` turns it off. An unset or empty value, `1`,
@@ -1494,7 +1494,7 @@ answers one but these two:
   open it: as the user Ovis runs as, the command reads the port from that file (refusing a file
   or folder another account owns, or one it cannot make yours alone), prints `http://127.0.0.1:<port>/` and opens it in a browser
   where there is a desktop. It never opens an address the file names, only the one it builds.
-  Strict mode in Settings → Devices points there after you ask to turn it on or off: nothing changes
+  Strict mode in Settings → PCs & devices points there after you ask to turn it on or off: nothing changes
   until the act is approved on that page, within its 2 minutes.
 
 Every route of the server refuses these answers (`local_required`), through the relay, the access
@@ -1601,7 +1601,7 @@ OAuth's authorization code flow with PKCE, `S256` only:
    [In one press](#adding-a-pc)). The start may
    carry `label` (1-48 characters, no control characters) and `os`, which the page's confirmation
    shows (Who is asking, below); a provider's own device start takes neither.
-   The relay tab of Add a connection signs in this way too, from its own Sign in rather than Settings:
+   The Ovis relay tab of Add a connection signs in this way too, from its own Sign in rather than Settings:
    it opens `verification_uri_complete` (else `verification_uri`) in a new tab, opened blank in the
    click so no popup blocker takes it (the desktop app hands it to the system browser), shows the code
    beside it, or the page's link and code alone when the tab was blocked, and stops polling when the
@@ -1705,7 +1705,7 @@ one stored meanwhile, then forgets that sign-in and its account key; a pairing k
 of the key. A delete that finds the sign-in already gone (another tab signed out, or the answer to an
 earlier delete was lost and the service now refuses the sign-in) shows the signed-out page and keeps
 the key: nothing here proves the account went, and a key kept too long costs nothing. It is offered behind a second press on the same button that says what goes and what
-stays, wherever the sign-in is one the service lets delete: **Settings → Devices and PCs → Manage account**
+stays, wherever the sign-in is one the service lets delete: **Settings → PCs & devices → Manage account**
 in the desktop app, and **Devices → Account** in the hosted shell and the phone apps. A PC's own page
 in a browser signs in with a device code or the link page, so its Account section offers no delete
 and names those places instead. On `reauth_required` the desktop app signs in again and repeats the
@@ -1723,7 +1723,7 @@ not the one it sent.
 for the desktop app, RFC 8252). Anything else answers 400 `invalid_redirect_uri` before any
 sign-in. The hosted shell is built with `https://account.ovis.sh` unless `OVIS_ACCOUNT_SERVICE_URL` names another https service (none when it is `off`), and its Content-Security-Policy lets it reach `https://account.ovis.sh` (`connect-src`), and no other account service yet. In a browser it offers sign-in only on `https://app.ovis.sh`, the one page the service sends a browser back to: the regional copy beside a relay, a preview or a local run offers none, and the phone app signs in through its own scheme anywhere. The PC's own pages may reach `https://account.ovis.sh` when `OVIS_ACCOUNT_SERVICE_URL` is unset, exactly the origin it names when it is https with a host name or IPv4 address, and no account service when it is `off` or not https.
 
-The desktop app offers sign-in in **Settings → Phone & devices** with `https://account.ovis.sh`
+The desktop app offers sign-in in **Settings → PCs & devices** with `https://account.ovis.sh`
 unless `OVIS_ACCOUNT_SERVICE_URL` names another https service. `OVIS_ACCOUNT_SERVICE_URL=off`
 turns the account off for the app and its server alike: no sign-in, no account origin in the
 pages' policy, no mailbox. A browser on the PC's own address cannot take a redirect (the service
@@ -1775,7 +1775,7 @@ scan.
 No app lists a PC again by opening it: only the enrollment that brings a PC into the account writes
 its directory entry. A PC the directory does not list gets no [relay pass](relay.md#relay-pass)
 (`not_listed`) and none of the account's later records. The apps offer the removal in Settings →
-Devices and PCs → Manage account, as **Remove**, only for a PC the directory has not heard from for
+PCs & devices → Manage account, as **Remove**, only for a PC the directory has not heard from for
 15 minutes (`offlinePc` in [`src/components/AccountManage.tsx`](../src/components/AccountManage.tsx)),
 on any page that has the sheet: a PC's own page, the hosted app and the phone apps. A confirm says
 the PC leaves the account once it is online again and is added again at the PC.
