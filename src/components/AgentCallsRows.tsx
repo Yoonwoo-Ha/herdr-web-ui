@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Network, ShieldCheck, Users, X } from "lucide-react";
+import { Crown, Network, ShieldCheck, Users, X } from "lucide-react";
 
 import type { AgentCatalogRow } from "../../shared/agent-catalog.ts";
 import { CALLABLE_HARNESSES, UNASKED_HARNESSES, harnessToolSetting, type HarnessToolSetting } from "../../shared/harness-tool.ts";
@@ -44,6 +44,9 @@ export function AgentCallsRows({ agents, watching }: { agents: readonly AgentCat
   const turn = (next: boolean): void => save(next
     ? { ...setting, level: "start", harnesses: setting.harnesses.length > 0 ? setting.harnesses : callable.map((agent) => agent.id).filter((id) => !UNASKED_HARNESSES.includes(id)) }
     : { ...setting, level: "view" });
+  // Lead agents (FAP design 11): off unless the person turns it on; stored only while on
+  const lead = (next: boolean): void => { const { lead: _was, ...rest } = setting; save(next ? { ...rest, lead: true } : rest); };
+  const leadLabel = t("Lead agents");
   const choose = (id: string, chosen: boolean): void => save({ ...setting, harnesses: chosen ? [...setting.harnesses, id] : setting.harnesses.filter((harness) => harness !== id) });
   return (
     <SettingsGroup section="agent-calls">
@@ -54,6 +57,9 @@ export function AgentCallsRows({ agents, watching }: { agents: readonly AgentCat
       {on && callable.length > 0 && <SettingsRow icon={Users} label={t("Agents they may call")}
         condition={unasked === "" ? undefined : <span className="settings-condition">{t("{agents} runs code and commands without asking.", { agents: unasked })}</span>}>
         <ChipToggles label={t("Agents they may call")} disabled={watching} chips={callable.map((agent) => ({ label: agent.name, on: setting.harnesses.includes(agent.id), onChange: (chosen) => choose(agent.id, chosen) }))} />
+      </SettingsRow>}
+      {on && <SettingsRow icon={Crown} label={leadLabel} description={t("Agents you start here may open agents that edit files and run commands as you, for up to a day, each in its own workspace.")}>
+        <Toggle label={leadLabel} checked={setting.lead === true} disabled={watching} onChange={lead} />
       </SettingsRow>}
       {pairs.length > 0 && <SettingsRow icon={ShieldCheck} label={t("Always allowed on other PCs")} description={t("They start there with no card. Remove one to be asked each time.")} wide>
         <ol className="quick-replies-list">

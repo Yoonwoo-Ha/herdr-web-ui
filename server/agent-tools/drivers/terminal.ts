@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { HARNESS_LIMITS, answer, isRecord, refuse } from "../../../shared/harness-tool.ts";
-import { parseVersion } from "../../../shared/agent-catalog.ts";
+import { meetsMinVersion, parseVersion } from "../../../shared/agent-catalog.ts";
 import { MAX_FIRST_MESSAGE_CHARS, hasNoControlCharacters } from "../../../shared/launch-rules.ts";
 import type { SessionRef, SessionState, TerminalWire } from "../../../shared/harness-contract.generated.ts";
 import { modeHeld, terminalWire } from "../../../shared/agent-descriptions.ts";
@@ -9,7 +9,9 @@ import type { ConversationTurn } from "../../../shared/protocol.ts";
 import type { Terminal } from "../../herdr-core/hc-api.generated.ts";
 import { SPACE_LABEL, TAB_LABEL, WORKSPACE_NAME_LABEL } from "../../herdr-core/snapshot.ts";
 import { OWNER_LABEL, newLayoutId, newShellLabels } from "../../herdr-core/layout-ops.ts";
-import { WORKTREE_LABEL } from "../../herdr-core/worktrees.ts";
+import { WORKTREE_LABEL, factsOf, realPath, repositoryOf, worktreeLabel, type Repository } from "../../herdr-core/worktrees.ts";
+import { homedir } from "node:os";
+import { relative, isAbsolute, sep } from "node:path";
 import type { TurnEvent } from "../../approvals/hub.ts";
 import { receiptOf, type Ledger, type ToolChild } from "../ledger.ts";
 import { PANE_RUN, PEER_RUN, type RunStore } from "../runs.ts";
@@ -18,6 +20,8 @@ import type { FapCore } from "./core.ts";
 import type { FapEvents } from "../events.ts";
 import type { Interrupted, Launch, Refusal, SessionDriver } from "./driver.ts";
 
+/** The `place.workspace` a lead names for a new workspace of the child's own (FAP design 11.6). */
+export const NEW_WORKSPACE = "new";
 /** The label a FAP terminal session carries: its uid. The ledger, not the label, says whose it is. */
 export const FAP_LABEL = "ovis.fap";
 /** the child's own run, which RunStore.reconcile finds again after a restart */
@@ -33,7 +37,7 @@ export const FAP_RUN_LABEL = "ovis.fap-run";
 function personWire(kind: string): TerminalWire {
   const wire = terminalWire(kind);
   return { wire: "terminal", launch: wire?.launch ?? { binary: kind, mode_args: [] }, mode: {}, transcript: wire?.transcript ?? null, turn_end: wire?.turn_end ?? ["terminal"],
-    input: { refuse_prefixes: [], max_chars: wire?.input.max_chars ?? MAX_FIRST_MESSAGE_CHARS, box: wire?.input.box ?? (kind === "claude" ? "claude" : "agent") },
+    input: { refuse_prefixes: [], max_chars: wire?.input.max_chars ?? MAX_FIRST_MESSAGE_CHARS, box: wire?.input.box ?? (kind === "claude" ? "claude" : "agent"), ...(wire?.input.multiline && { multiline: wire.input.multiline }) },
     interrupt: { only_when: "working" }, tested: wire?.tested ?? { agent: { from: "0.0.0", below: "0.0.0" } } };
 }
 /**
@@ -136,6 +140,10 @@ interface TerminalDriverOptions {
    * Ovis, `hc`: herdr-core's own id for it.
    */
   readonly machine?: { readonly id: string; readonly hc: string };
+  /** the git repository a folder is in (worktrees.ts); tests give their own */
+  readonly repository?: (folder: string) => Promise<Repository>;
+  /** the home folder a write-mode child may not be given, nor any folder above it; tests give their own */
+  readonly home?: string;
   /** the guards a send and an interrupt pass; tests take one out at a time (G12) */
   readonly guards?: { readonly send?: readonly Guard<SendCheck>[]; readonly interrupt?: readonly Guard<InterruptCheck>[] };
 }
@@ -155,6 +163,8 @@ interface SendCheck {
   readonly freeInput: () => Promise<Refusal | null>;
   /** the send goes as data through the agent's own server, which checks the thread is at rest itself */
   readonly sdk: boolean;
+  /** the task may hold line breaks: the agent takes a bracketed paste, at a version it was recorded on (design 11.3) */
+  readonly multiline: boolean;
 }
 interface InterruptCheck {
   readonly row: ToolChild; readonly t: Terminal; readonly last: ToolChild["turns"][number] | undefined; readonly turn_id: string | null;
@@ -171,11 +181,16 @@ export const SEND_GUARDS: readonly Guard<SendCheck>[] = [
   { id: "ended", stage: "before", check: c => !c.t || c.t.finished_ms != null ? refuse("unknown_session", "The child has ended.") : null },
   { id: "waiting_human", stage: "before", check: c => waitsOnPerson(c.t, c.approvals, c.row) ? refuse("waiting_human", "A person must answer the child first.") : null },
   // what the TUI would read as its own command, or as more than one message, is never typed
-  { id: "command_prefix", stage: "before", check: c => c.agent.input.refuse_prefixes.some(p => c.task.trimStart().startsWith(p)) ? refuse("bad_request", "A task may not begin with one of the agent's command characters.") : null },
-  { id: "one_line", stage: "before", check: c => !hasNoControlCharacters(c.task) || /[\r\n]/.test(c.task) || c.task.length > Math.min(MAX_FIRST_MESSAGE_CHARS, c.agent.input.max_chars)
-    ? refuse("bad_request", "A terminal task is one line of at most 20000 characters with no control characters.") : null },
+  { id: "command_prefix", stage: "before", check: c => c.task.split("\n").some(line => c.agent.input.refuse_prefixes.some(p => line.trimStart().startsWith(p)))
+    ? refuse("bad_request", "A task, or any line of it, may not begin with one of the agent's command characters.") : null },
+  // several lines only where the agent's tested versions turn bracketed paste on, so hc pastes them as one message
+  // (FAP design 3.4 step 4); a line break there is LF, and every other control character is refused everywhere
+  { id: "one_line", stage: "before", check: c => { const body = c.multiline ? c.task.replaceAll("\n", " ") : c.task;
+    return !hasNoControlCharacters(body) || /[\r\n]/.test(body) || c.task.length > Math.min(MAX_FIRST_MESSAGE_CHARS, c.agent.input.max_chars)
+      ? refuse("bad_request", c.multiline ? "A task for this agent is at most 20000 characters with no control characters but line breaks."
+        : "A terminal task is one line of at most 20000 characters with no control characters.") : null; } },
   { id: "key_reused", stage: "before", check: c => c.duplicate?.term && c.duplicate.term.text !== c.task ? refuse("bad_request", "This key was used for another task.") : null },
-  { id: "time_limit", stage: "after", check: c => c.now - c.row.created >= HARNESS_LIMITS.child_minutes * 60_000 ? refuse("time_limit", "This child no longer takes new work.") : null },
+  { id: "time_limit", stage: "after", check: c => c.now - c.row.created >= childLimitMs(c.row) ? refuse("time_limit", "This child no longer takes new work.") : null },
   { id: "turn_running", stage: "after", check: async c => c.last && c.last.end === null && !(await c.settled()) ? refuse("busy", "The child's turn is still running.") : null },
   { id: "not_at_prompt", stage: "after", check: c => !c.sdk && c.t?.status?.state !== "idle" && c.t?.status?.state !== "done" ? refuse("busy", "The child is not at its prompt.") : null },
   { id: "mode_changed", stage: "after", check: c => { const told = c.agent.mode.told_by ? c.approvals?.toldMode(c.row.terminal) : null; return told && told.mode !== c.agent.mode.pinned ? refuse("not_granted", "Child permission mode changed.") : null; } },
@@ -185,6 +200,8 @@ export const SEND_GUARDS: readonly Guard<SendCheck>[] = [
   // last: Claude puts an interrupted task back into its input box, and anything left there would join what is typed next
   { id: "input_draft", stage: "after", check: c => c.freeInput() },
 ];
+/** How long a child takes new work: a lead's child for hours (FAP design 11.2; the hub refuses it once Lead agents is off). */
+export const childLimitMs = (row: Pick<ToolChild, "lead"> | undefined): number => row?.lead ? HARNESS_LIMITS.lead_child_hours * 3_600_000 : HARNESS_LIMITS.child_minutes * 60_000;
 /** Every check an interrupt passes before hc presses a key (FAP design 4.3), in order, named as SEND_GUARDS are. */
 export const INTERRUPT_GUARDS: readonly Guard<InterruptCheck>[] = [
   { id: "taken_over", check: c => c.row.held ? refuse("taken_over", "A person holds this session.") : null },
@@ -322,24 +339,32 @@ export class TerminalDriver implements SessionDriver {
     this.options.events?.emit({ session: row.terminal, type: "turn_ended", turn_id: `${row.id}.${turn.n}`, stop_reason: stop, end_from: from, turn_end: term.turn_end });
   }
 
-  async open({ run, kind, cwd, key, args, regranted }: Launch): Promise<ToolChild | Refusal> {
+  async open({ run, kind, cwd, key, args, regranted, lead = false }: Launch): Promise<ToolChild | Refusal> {
     const wire = wireOf(kind);
     const executable = wire ? this.options.which(wire.launch.binary) : null;
     if (!wire || !executable) return refuse("unsupported", "This agent cannot be opened in a terminal for an agent here.");
     const { machine } = this.options;
+    const write = args.mode === "write";
+    if ((write || args.env !== undefined || isRecord(args.place) && args.place.workspace === NEW_WORKSPACE) && (!lead || machine)) {
+      key.cancel(); return refuse("not_granted", "Only a lead agent opens a child that edits, takes variables or a new workspace: Lead agents is off in Ovis.");
+    }
+    // a pin of the mode that edits and runs commands, only where the agent's own arguments pin it (no hook to tell it)
+    if (write && (!wire.launch.write_args || wire.mode.told_by)) { key.cancel(); return refuse("unsupported", "This agent has no mode that edits which Ovis can pin."); }
+    const checkout = write || isRecord(args.place) && args.place.workspace === NEW_WORKSPACE ? await this.worktreeOf(cwd, write) : null;
+    if (checkout && !("labels" in checkout)) { key.cancel(); return checkout; }
     // a run of another PC has no terminal here, and a child on another machine none of its parent's there
     const parent = run.self && !machine ? await this.options.core.get(run.self) : null;
-    const placed = await this.place(args.place, parent);
+    const placed = await this.place(args.place, parent, lead, checkout?.labels ?? {});
     if ("error" in placed) { key.cancel(); return placed; }
-    // a child on another machine cannot reach this PC's agent tools
-    const env: Record<string, string> = machine ? {} : { OVIS_AGENT_SOCKET: this.options.address, OVIS_AGENT_TOKEN_FILE: key.tokenFile };
+    // a child on another machine cannot reach this PC's agent tools; Ovis's own variables come last, so none is replaced
+    const env: Record<string, string> = machine ? {} : { ...(isRecord(args.env) ? args.env as Record<string, string> : {}), OVIS_AGENT_SOCKET: this.options.address, OVIS_AGENT_TOKEN_FILE: key.tokenFile };
     const output = await this.options.version(executable, { cwd, env });
     const changed = regranted();
     if (changed) { key.cancel(); return changed; }
     const version = output === null ? undefined : parseVersion(output, "reported") ?? undefined;
     const uid = randomBytes(8).toString("hex");
     const pending = `fap-${uid}`;
-    const modeArgs = wire.launch.mode_args;
+    const modeArgs = write ? wire.launch.write_args! : wire.launch.mode_args;
     const withHook = wire.approvals?.hook ? this.options.approvals?.launchArgs(kind, pending, [...modeArgs], version ?? null, cwd) : undefined;
     const hooked = withHook !== undefined && withHook.length > modeArgs.length;
     // a pin is measured on an agent that says what version it is: a program that does not cannot be held to it
@@ -352,7 +377,8 @@ export class TerminalDriver implements SessionDriver {
     let terminal: Terminal;
     try {
       // no_notify: hc would otherwise type a note into the parent agent when this child ends
-      terminal = await this.options.core.run({ argv, cwd: cwd || null, env, ...(parent ? { parent: run.self } : { no_parent: true }), ...(machine && { on: machine.hc }), no_notify: true,
+      // a lead's child outlives its lead's program: hc ends a child with its parent by default (FAP design 11.5)
+      terminal = await this.options.core.run({ argv, cwd: cwd || null, env, ...(parent ? { parent: run.self } : { no_parent: true }), ...(lead && parent && { outlive_parent: true }), ...(machine && { on: machine.hc }), no_notify: true,
         labels: { ...placed.labels, [FAP_LABEL]: uid, [FAP_RUN_LABEL]: key.id, [OWNER_LABEL]: "agent" } });
     } catch {
       if (program) this.options.servers?.codex?.forget(pending);
@@ -362,7 +388,7 @@ export class TerminalDriver implements SessionDriver {
     if (program) this.options.servers?.codex?.rebind(pending, terminal.address);
     const row: ToolChild = { run: key.id, parent: run.self, starter: run.id, harness: kind, ...(version && { version }), created: this.options.now(), drive: "terminal",
       principal: run.harness === PANE_RUN ? "pane" : run.harness === PEER_RUN ? "pc" : "agent", id: uid, terminal: terminal.address, held: false, turns: [], place: placed.ref, hooked, ...(program && { sdk: true }),
-      ...(machine && { machine: machine.id }) };
+      ...(machine && { machine: machine.id }), ...(lead && { lead: true }), ...(write && { mode: "write" as const }) };
     if (typeof args.key === "string") {
       // a run that ended while hc started its child (agent tools turned off) keeps nothing running for it
       try { this.options.runs.rememberStart(run.id, args.key, key.id); }
@@ -389,12 +415,38 @@ export class TerminalDriver implements SessionDriver {
     return refuse("start_failed", "The agent did not come up at its prompt.");
   }
 
-  /** Where the child shows (FAP design 1.3). An agent caller places only inside its own workspace (open decision 11). */
-  private async place(asked: unknown, parent: Terminal | null): Promise<{ labels: Record<string, string>; ref: SessionRef["place"] } | Refusal> {
+  /**
+   * The folder a lead's child works in, as its repository's checkout: a write-mode child's folder must be a git work
+   * tree that is not the home folder or above it, since the mode's "workspace" is that folder (FAP design 11.9).
+   */
+  private async worktreeOf(cwd: string, write: boolean): Promise<{ labels: Record<string, string> } | Refusal> {
+    const repository = await (this.options.repository ?? repositoryOf)(cwd).catch(() => null);
+    const home = realPath(this.options.home ?? homedir());
+    const holdsHome = (folder: string) => { const up = relative(realPath(folder), home); return up === "" || up !== ".." && !up.startsWith(`..${sep}`) && !isAbsolute(up); };
+    if (write && (!repository || holdsHome(cwd) || holdsHome(repository.checkout))) return refuse("bad_request", "A child that edits works in a git checkout, never in the home folder or above it: name its checkout as cwd.");
+    if (!repository) return { labels: {} };
+    const own = repository.checkout === repository.repo_root ? repository.repo_key : repository.git_dir;
+    return { labels: { [WORKTREE_LABEL]: worktreeLabel(factsOf(repository, repository.checkout), own) } };
+  }
+
+  /**
+   * Where the child shows (FAP design 1.3). An agent caller places only inside its own workspace (open decision 11); a
+   * lead also in a new workspace of its own (design 11.6), and its child carries its place as labels, so it stays put
+   * when the lead's pane goes.
+   */
+  private async place(asked: unknown, parent: Terminal | null, lead: boolean, checkout: Record<string, string>): Promise<{ labels: Record<string, string>; ref: SessionRef["place"] } | Refusal> {
     const labels = parent?.labels ?? {};
     const space = labels[SPACE_LABEL], tab = labels[TAB_LABEL];
     const own = space && tab ? { workspace_id: space, tab_id: tab } : null;
-    if (asked === undefined || isRecord(asked) && asked.in === "parent") return { labels: {}, ref: own };
+    if (lead && isRecord(asked) && asked.workspace === NEW_WORKSPACE) {
+      const fresh = { space: newLayoutId(), tab: newLayoutId() };
+      const name = typeof asked.name === "string" ? asked.name : undefined;
+      return { labels: { ...newShellLabels({ kind: "workspace", ...fresh, ...(name && { name }) }), ...checkout }, ref: { workspace_id: fresh.space, tab_id: fresh.tab } };
+    }
+    if (asked === undefined || isRecord(asked) && asked.in === "parent") {
+      if (!lead || !own) return { labels: {}, ref: own };
+      return { labels: { [SPACE_LABEL]: own.workspace_id, [TAB_LABEL]: own.tab_id, ...(labels[WORKSPACE_NAME_LABEL] ? { [WORKSPACE_NAME_LABEL]: labels[WORKSPACE_NAME_LABEL] } : {}) }, ref: own };
+    }
     if (!isRecord(asked) || asked.in === "other") return refuse("not_granted", "An agent places a child only inside its own workspace.");
     if (!space || asked.workspace !== space) return refuse("not_granted", "An agent places a child only inside its own workspace.");
     const name = typeof asked.name === "string" ? asked.name : undefined;
@@ -413,7 +465,8 @@ export class TerminalDriver implements SessionDriver {
   }
   ref(row: ToolChild): SessionRef {
     return { address: row.terminal, uid: row.id, drive: "terminal", tier: row.machine ? "C" : childTier(row.harness, "terminal", row.version ?? null, row.sdk === true), real_tui: "attached", owner: row.principal === "device" ? "user" : "agent", place: row.place ?? null, machine: row.machine ?? "local", harness: row.harness,
-      ...(row.version && { version: row.version }), agent_session_id: this.options.approvals?.toldSession(row.terminal, row.harness)?.session ?? this.options.approvals?.toldMode(row.terminal)?.session ?? null, parent: row.principal === "device" ? null : row.parent, started_by: row.principal === "device" ? "human" : "agent" };
+      ...(row.version && { version: row.version }), agent_session_id: this.options.approvals?.toldSession(row.terminal, row.harness)?.session ?? this.options.approvals?.toldMode(row.terminal)?.session ?? null, parent: row.principal === "device" ? null : row.parent, started_by: row.principal === "device" ? "human" : "agent",
+      ...(row.lead && { lead: true, mode: row.mode ?? "ordinary" }) };
   }
 
   async state(row: ToolChild): Promise<SessionState> {
@@ -437,12 +490,16 @@ export class TerminalDriver implements SessionDriver {
     const person = row.principal === "device";
     const agent = person ? personWire(row.harness) : wireOf(row.harness);
     if (!agent) return refuse("unsupported", "This agent cannot be driven in a terminal.");
-    const task = String(args.task), key = typeof args.key === "string" ? args.key : null;
+    // the versions a paste of several lines was recorded on, not the wire's whole tested window
+    const window = terminalWire(row.harness)?.tested.multiline;
+    const multiline = agent.input.multiline === "bracketed" && !!row.version && !!window && meetsMinVersion(row.version, window.from) && !meetsMinVersion(row.version, window.below);
+    // a line break is one LF where several lines may go; a CRLF is the same break, a lone CR is still refused
+    const task = multiline ? String(args.task).replaceAll("\r\n", "\n") : String(args.task), key = typeof args.key === "string" ? args.key : null;
     const t = await this.options.core.get(row.terminal);
     const last = row.turns.at(-1);
     const c: SendCheck = { row, task, agent, t, last, duplicate: key === null ? undefined : row.turns.find(x => x.key === key), now: this.options.now(),
       approvals: this.options.approvals, settled: () => last !== undefined && t !== null && this.settle(row, last, t),
-      freeInput: () => this.freeInput(row, last), sdk: this.server(row)?.serving(row.terminal) === true };
+      freeInput: () => this.freeInput(row, last), sdk: this.server(row)?.serving(row.terminal) === true, multiline };
     const guards = (this.options.guards?.send ?? SEND_GUARDS).filter(guard => !person || !PERSON_SKIPS.has(guard.id));
     for (const guard of guards) if (guard.stage === "before") { const refused = await guard.check(c); if (refused) return refused; }
     if (c.duplicate) return c.duplicate.seq === null ? refuse("unavailable", "Delivery of the original prompt is unconfirmed.")

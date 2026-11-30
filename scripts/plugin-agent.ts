@@ -46,6 +46,7 @@ export async function runAgent(words: readonly string[]): Promise<number> {
       if (!indexes.every(v => /^\d+$/.test(v)) || name === "choice" && indexes.length !== 1) return bad();
       target[name] = name === "choice" ? Number(value) : indexes.map(Number);
     } else if (name === "timeout_s" || name === "wait_s") target[name] = Number(value);
+    else if (name === "env") { try { target[name] = JSON.parse(String(value)); } catch { return bad(); } }
     else if (name === "place") {
       if (value === "parent" || value === "other") target[name] = { in: value };
       else { try { target[name] = JSON.parse(String(value)); } catch { return bad(); } }

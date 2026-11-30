@@ -5,9 +5,15 @@ interface Field {
   readonly type?: string; readonly enum?: readonly unknown[]; readonly pattern?: string; readonly minimum?: number; readonly maximum?: number;
   readonly maxLength?: number; readonly maxItems?: number; readonly items?: Field;
   readonly required?: readonly string[]; readonly properties?: Readonly<Record<string, Field>>; readonly oneOf?: readonly Field[];
+  /** a map of free names (`env`): each name matches `propertyNames`, each value `additionalProperties`, at most `maxProperties` */
+  readonly additionalProperties?: Field | false; readonly propertyNames?: Field; readonly maxProperties?: number;
 }
 function valid(field: Field, val: unknown): boolean {
   if (field.oneOf) return field.oneOf.filter(f => valid(f, val)).length === 1;
+  if (field.type === "object" && field.additionalProperties) {
+    const values = field.additionalProperties, names = field.propertyNames ?? {};
+    return isRecord(val) && Object.keys(val).length <= (field.maxProperties ?? 0) && Object.entries(val).every(([name, v]) => valid(names, name) && valid(values, v));
+  }
   if (field.type === "object") {
     const properties = field.properties ?? {};
     return isRecord(val) && !field.required?.some(k => !Object.hasOwn(val, k))

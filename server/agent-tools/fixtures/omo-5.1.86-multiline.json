@@ -1,0 +1,25 @@
+{
+  "about": "FAP stage 6 (lead agents): a task of several lines typed by hc's terminal.send into OmO 5.1.86 arrives as one user message, because OmO turns bracketed paste on and hc pastes bracketed when the program asked for it. Recorded 2026-11-30 in an isolated HOME on a private hc 0.1.18 through the team proxy (claude-haiku-4-5-20251001), lane fap-dori.",
+  "argv": [
+    "omo",
+    "--permission-preset",
+    "read-only"
+  ],
+  "sent_with": "hc send --wait t2 \"$(cat ml.txt)\"",
+  "task": "Read these three lines and reply with only the count of lines you received.\nLINE-B second line\nLINE-C third line",
+  "hc_answer": {
+    "started": true,
+    "wait": {
+      "ended": true,
+      "reason": "status",
+      "status": "idle",
+      "turn": 1
+    }
+  },
+  "session_file": {
+    "user_messages": 1,
+    "user_text": "Read these three lines and reply with only the count of lines you received.\nLINE-B second line\nLINE-C third line",
+    "assistant_first_text": "**3**"
+  },
+  "verdict": "one message of three lines, one turn: the terminal wire may type LF-separated lines into OmO (shared/agents/omo.json input.multiline)"
+}

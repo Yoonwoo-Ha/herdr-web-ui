@@ -14,12 +14,18 @@ export const harnessStopReason = (value: string): string => schema.$defs.TurnRes
 export type HarnessVerb = keyof typeof TOOL_SCHEMAS;
 export type LegacyVerb = keyof typeof LEGACY_TOOL_SCHEMAS;
 export const VIEW_VERBS = ["machines", "harnesses", "ls", "read"] as const;
-export const HARNESS_LIMITS = { child_minutes: 60, calls_per_minute: 30, wait_seconds: 45 } as const;
+export const HARNESS_LIMITS = { child_minutes: 60, lead_child_hours: 24, lead_children: 32, calls_per_minute: 30, wait_seconds: 45 } as const;
 
 export interface HarnessToolSetting {
   readonly level: "off" | "view" | "start";
   readonly depth: 1 | 2 | 3;
   readonly harnesses: readonly string[];
+  /**
+   * Lead agents (FAP design 11): an agent a person started on this PC may open children that edit and run commands, run
+   * for hours, take its own variables and their own workspace, report back to it and stay its own across its restart.
+   * Off unless the person turns it on; absent means off.
+   */
+  readonly lead?: boolean;
 }
 /** Harness kinds with an ACP launch: the description files with an `acp` wire (shared/agents, resolveHarness). */
 export const ACP_LAUNCH_HARNESSES: readonly string[] = AGENT_DESCRIPTIONS.filter(d => acpWire(d.id) !== null).map(d => d.id);
@@ -38,12 +44,13 @@ export const UNASKED_HARNESSES: readonly string[] = CALLABLE_HARNESSES.filter(id
 export const HARNESS_TOOL_DEFAULT: HarnessToolSetting = { level: "start", depth: 1, harnesses: CALLABLE_HARNESSES.filter(id => !UNASKED_HARNESSES.includes(id)) };
 export const HARNESS_TOOL_OFF: HarnessToolSetting = { level: "off", depth: 1, harnesses: [] };
 export function parseHarnessSetting(stored: unknown): HarnessToolSetting | null {
-  if (!isRecord(stored) || !Object.keys(stored).every(k => ["level","depth","harnesses"].includes(k))) return null;
-  const { level, depth, harnesses } = stored;
+  if (!isRecord(stored) || !Object.keys(stored).every(k => ["level","depth","harnesses","lead"].includes(k))) return null;
+  const { level, depth, harnesses, lead } = stored;
+  if (lead !== undefined && typeof lead !== "boolean") return null;
   if (level === "off" && depth === undefined && harnesses === undefined) return HARNESS_TOOL_OFF;
   if (!(level === "view" || level === "start" || level === "off") || !(depth === 1 || depth === 2 || depth === 3)
     || !Array.isArray(harnesses) || !harnesses.every((id): id is string => typeof id === "string" && /^[a-z][a-z0-9-]*$/.test(id))) return null;
-  return { level, depth, harnesses: [...new Set(harnesses)] };
+  return { level, depth, harnesses: [...new Set(harnesses)], ...(lead === true && { lead }) };
 }
 export function harnessToolSetting(stored: unknown): HarnessToolSetting {
   return stored === undefined ? HARNESS_TOOL_DEFAULT : parseHarnessSetting(stored) ?? HARNESS_TOOL_OFF;

@@ -76,6 +76,8 @@ export const SETUP_JA: Record<string, string> = {
   "They start there with no card. Remove one to be asked each time.": "カードなしでその PC で開始します。削除すると毎回確認します。",
   "{agent} on {pc}": "{pc} の {agent}",
   "Agents they may call": "呼び出せるエージェント",
+  "Lead agents": "リードエージェント",
+  "Agents you start here may open agents that edit files and run commands as you, for up to a day, each in its own workspace.": "ここで起動したエージェントが、ファイルを編集しあなたの権限でコマンドを実行するエージェントを、最長1日、それぞれのワークスペースで起動できます。",
   "{agents} runs code and commands without asking.": "{agents} は確認せずにコードとコマンドを実行します。",
   "Not saved: this PC did not answer. Try again.": "保存できませんでした: この PC が応答しませんでした。もう一度お試しください。",
   "Expired": "期限切れ",

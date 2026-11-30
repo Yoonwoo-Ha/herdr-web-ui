@@ -176,6 +176,26 @@ Only delegated children with a supported adapter advertise form elicitation, nev
 Unknown session forms are not accepted on the parent's behalf. This follows the question/approval
 split of T3 Code's `DelegatedTaskQuestionReactor` (MIT); no code was copied.
 
+### Lead agents
+
+**Lead agents** (Settings, under **Let agents call other agents**; off unless you turn it on) is for an
+agent that runs other agents for hours, such as an orchestrator with one worker per task. With it on, an
+agent you started on this PC (a depth-0 run: a pane, or an agent Ovis launched) may:
+
+- open an OmO child that edits files and runs commands as you (`mode: "write"`: OmO's `full-access`
+  preset, under any preset or rule you saved in OmO), only with a git checkout as its `cwd` (never the home folder or a folder above it);
+- give it `env` (`TMPDIR` and `DORI_*` only) and a workspace of its own
+  (`place: {"workspace": "new", "name": "..."}`, shown under the checkout's repository);
+- keep giving it tasks for 24 hours instead of 60 minutes (at most 32 such children on the PC), tasks
+  of several lines for OmO;
+- read what the child reports (`agent_report` in the child, `read {what: "reports"}` in the lead; the
+  lead's event stream says when one came), never typed into the lead's terminal;
+- take its children back after it restarts: `open` answers a `claim` secret once, and
+  `claim {session, secret}` from the restarted lead moves the child to it and answers a new secret.
+
+Its children run past the lead's own pane. A person typing into one still takes it over. Turning the
+setting off stops every new task for those children at once; running turns are not stopped.
+
 ### From a pane hc started
 
 A pane opened outside Ovis (`hc run omo`, a lane another tool started) has no token. With neither

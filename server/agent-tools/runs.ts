@@ -176,6 +176,18 @@ export class RunStore {
     return chain;
   }
   previousStart(id: string, key: string): string | undefined { return this.row(id)?.starts?.find(s => s.key === key)?.run; }
+  /**
+   * A lead's child claimed by a new run of its lead (FAP design 11.5): the child's own run now descends from that run,
+   * and the open key it was started under is the new run's, so the same `open {key}` finds it instead of starting another.
+   */
+  moveChild(child: string, from: string, to: Run): void {
+    const own = this.entries.get(child);
+    if (own) { this.entries.set(child, { ...own, run: { ...own.run, started_by: to.id, root: to.root } }); this.save(); }
+    const before = this.row(from), after = this.row(to.id);
+    const moved = before?.starts?.filter(s => s.run === child) ?? [];
+    if (before && moved.length) { this.put(from, { ...before, starts: before.starts!.filter(s => s.run !== child) }); this.saveFor(from); }
+    if (after && moved.length) { this.put(to.id, { ...after, starts: [...(after.starts ?? []).filter(s => !moved.some(m => m.key === s.key)), ...moved] }); this.saveFor(to.id); }
+  }
   forgetFailedStart(id: string, failed: string): void {
     const row = this.row(id);
     if (!row?.starts?.some(s => s.run === failed)) return;

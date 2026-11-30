@@ -15,6 +15,8 @@ export interface Launch {
   readonly args: Record<string, unknown>;
   /** null while the run may still open this child; the refusal once its grant changed or its time ran out */
   readonly regranted: () => Refusal | null;
+  /** a lead agent opens it (FAP design 11): `args` may then ask the write mode, variables and a new workspace */
+  readonly lead?: boolean;
 }
 /**
  * One wire's way to drive a child (FAP design 2.2): the hub keeps every rule (tokens, depth, ownership, limits, audit)

@@ -52,7 +52,7 @@ export interface AuditRecord {
   run: string;
   stop_reason: string | null;
   turn_id: string | null;
-  verb: "answer" | "approve" | "close" | "interrupt" | "open" | "send" | "start" | "stop" | "turn" | (string & {});
+  verb: "answer" | "approve" | "claim" | "close" | "interrupt" | "model" | "open" | "report" | "send" | "start" | "stop" | "turn" | (string & {});
   via: Wire;
 }
 
@@ -124,7 +124,9 @@ export interface SessionRef {
   agent_session_id: string | null;
   drive: Wire;
   harness: string;
+  lead?: boolean;
   machine: string;
+  mode?: "ordinary" | "write" | (string & {});
   owner: "agent" | null | "user" | (string & {});
   parent: string | null;
   place: PlaceRef | null;
@@ -161,16 +163,18 @@ export interface FapEvent {
   at: string;
   end_from?: EndFrom;
   epoch: string;
+  report_id?: number;
   seq: number;
   session: string;
   state?: SessionState;
   stop_reason?: string;
   turn_end?: "strong" | "weak" | (string & {});
   turn_id?: string;
-  type: "session_closed" | "session_opened" | "state" | "turn_ended" | "turn_started" | (string & {});
+  type: "claimed" | "report" | "session_closed" | "session_opened" | "state" | "turn_ended" | "turn_started" | (string & {});
 }
 
 export interface MissedSession {
+  report_id?: number;
   session: string;
   state: SessionState;
   turn_id: string | null;
@@ -229,6 +233,7 @@ export interface TerminalWire {
   input: {
     box: "agent" | "claude" | (string & {});
     max_chars: number;
+    multiline?: "bracketed" | (string & {});
     refuse_prefixes: string[];
   };
   interrupt: null | {
@@ -238,6 +243,7 @@ export interface TerminalWire {
     binary: string;
     mode_args: string[];
     via?: "codex-server" | (string & {});
+    write_args?: string[];
   };
   mode: {
     none?: true;
@@ -249,6 +255,7 @@ export interface TerminalWire {
   sdk?: "codex-server" | "opencode-service" | (string & {});
   tested: {
     agent: VersionWindow;
+    multiline?: VersionWindow;
     sdk?: VersionWindow;
   };
   transcript: null | {

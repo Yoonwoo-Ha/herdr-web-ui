@@ -76,6 +76,8 @@ export const SETUP_ZH: Record<string, string> = {
   "They start there with no card. Remove one to be asked each time.": "它们无需卡片即可在那台电脑上启动。删除后每次都会询问。",
   "{agent} on {pc}": "{pc} 上的 {agent}",
   "Agents they may call": "可调用的 Agent",
+  "Lead agents": "主导 Agent",
+  "Agents you start here may open agents that edit files and run commands as you, for up to a day, each in its own workspace.": "在此启动的 Agent 可以启动会修改文件、以你的身份运行命令的 Agent，最长一天，各自在独立的工作区中。",
   "{agents} runs code and commands without asking.": "{agents} 会不经询问直接运行代码和命令。",
   "Not saved: this PC did not answer. Try again.": "未保存：此 PC 没有响应。请重试。",
   "Expired": "已过期",

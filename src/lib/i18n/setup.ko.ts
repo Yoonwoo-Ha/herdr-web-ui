@@ -76,6 +76,8 @@ export const SETUP_KO: Record<string, string> = {
   "They start there with no card. Remove one to be asked each time.": "카드 없이 그 PC에서 시작합니다. 지우면 다시 매번 묻습니다.",
   "{agent} on {pc}": "{pc}의 {agent}",
   "Agents they may call": "부를 수 있는 에이전트",
+  "Lead agents": "리드 에이전트",
+  "Agents you start here may open agents that edit files and run commands as you, for up to a day, each in its own workspace.": "여기서 띄운 에이전트가 파일을 고치고 내 권한으로 명령을 실행하는 에이전트를 하루까지, 각자 워크스페이스에 띄울 수 있어요.",
   "{agents} runs code and commands without asking.": "{agents}은(는) 묻지 않고 코드와 명령을 실행해요.",
   "Not saved: this PC did not answer. Try again.": "저장하지 못했습니다: 이 PC가 답하지 않았습니다. 다시 시도하세요.",
   "Expired": "만료됨",

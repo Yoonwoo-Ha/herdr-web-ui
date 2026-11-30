@@ -112,6 +112,26 @@ verbs.
   `real_tui` (`attached`, `handoff`, `none`), `owner` (`user`, `agent`, or null when unknown) and
   `place` (`{workspace_id, tab_id}`, or null when Ovis chose none: an ACP child follows its
   parent's tab). `drive` gains `sdk`; `SessionState.on` gains `auth`.
+- **A child's model** (stage 6): `model {session, model?, effort?}` reads what the owner's child offers
+  (`kind: model`, the composer's `PaneModelState`) or picks one of its ids, through the same controls
+  the composer's switch uses; `unsupported` where the agent offers nothing, `unavailable` with the
+  agent's own words when it refused. Audited as `model`, no values.
+- **Lead agents** (stage 6, design section 11): with **Lead agents** on in Settings (`agentHarnessTool.lead`,
+  off by default), a depth-0 run of this PC is a lead. Its terminal-wire `open` may add `mode: "write"`
+  (the description's `write_args`: OmO's `full-access` preset, which OmO applies under the person's own saved preset and rules; only in a git checkout that is not the home
+  folder or above it), `env` (`TMPDIR` and `DORI_*`, at most 16) and `place: {workspace: "new", name}`;
+  its child runs with hc's `outlive_parent`, carries its place as labels, takes new work for 24 hours
+  instead of 60 minutes, and at most 32 run on a PC. The open answers `claim`, a secret shown once:
+  `claim {session, secret}` by a later lead run moves the child (its run and open key too) to that run
+  and answers a new secret (`kind: claimed`; both owners' streams get a `claimed` event). The child may
+  `report {text, key?}` (several lines, 20000 characters): kept in `reports/<uid>.jsonl` (64, 256 KiB),
+  told to the lead's stream as `{type: report, report_id}` and in `missed`, read with
+  `read {what: "reports", cursor?}` (`kind: reports`, untrusted text) until the child is closed. Turned
+  off, a lead's child takes no task (`not_granted`), reports nothing and is claimed by no one. Lead
+  children are terminal-wire children only: a lead's ACP child is an ordinary one (`session.lead` absent).
+- **Several lines** (stage 6): a terminal wire whose description says `input.multiline: "bracketed"`
+  (OmO, `fixtures/omo-5.1.86-multiline.json`) takes a task of lines (LF, or CRLF taken as LF) as one paste, at a version inside its recorded window; every
+  line is checked for the agent's command characters, and every other control character is refused.
 
 The sections below were written for `ovis-harness/0`; where they name a `/0` verb, read the
 `fap/1` call from the table above.

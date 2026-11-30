@@ -45,7 +45,7 @@ it.skipIf(process.platform === "win32")("one launch config holds both relays; no
       const door = { socket: launch.socket, tokenFile: launch.tokenFile };
       expect(await mcpMessage(door, { method: "initialize", id: 1 })).toMatchObject({result:{ instructions: HARNESS_SKILL }});
       const tools = await mcpMessage(door, { method: "tools/list", id: 2 });
-      expect(tools).toMatchObject({ result: { tools: Object.entries(TOOL_SCHEMAS).map(([v,schema]) => ({ name: `agent_${v}`, inputSchema: schema })) } });
+      expect(tools).toMatchObject({ result: { tools: Object.entries(TOOL_SCHEMAS).filter(([v]) => v !== "report" && v !== "claim").map(([v,schema]) => ({ name: `agent_${v}`, inputSchema: schema })) } });
       expect(JSON.stringify(tools)).not.toContain(token);
       const replacement = spyOn(shell, "startShellAgent").mockRejectedValueOnce(new Error("fixture: replacement missing"));
       try {

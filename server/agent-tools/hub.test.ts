@@ -31,7 +31,7 @@ const start = () => { setting = { level: "start", depth: 1, harnesses: ["gjc"] }
 
 it("fap/1 offers the five calls and /0 its own verbs, each in its own envelope", async () => {
   start();
-  expect(await fap("scope")).toEqual({ contract: "fap/1", kind: "scope", verbs: ["machines", "harnesses", "ls", "open", "send", "read", "interrupt", "close", "events"] });
+  expect(await fap("scope")).toEqual({ contract: "fap/1", kind: "scope", verbs: ["machines", "harnesses", "ls", "open", "send", "read", "interrupt", "close", "model", "events"] });
   expect(await call("scope")).toEqual({ contract: "ovis-harness/0", kind: "scope", verbs: ["machines", "harnesses", "ls", "read", "start", "send", "wait", "answer", "result", "ask", "stop"] });
   expect(await lineCall(hub.address, { id: 1, contract: "ovis-harness/9", token, verb: "scope", args: {} }, 2000)).toMatchObject({ contract: "fap/1", error: { code: "unknown_contract" } });
   // each contract knows only its own verbs
@@ -77,7 +77,7 @@ it("the MCP relay lists the fap/1 tools and still answers an ovis-harness/0 tool
   relay.stdin.end();
   const replies = (await new Response(relay.stdout).text()).trim().split("\n").map(line => JSON.parse(line)).sort((a, b) => a.id - b.id);
   expect(await relay.exited).toBe(0);
-  expect(replies[0].result.tools.map((tool: { name: string }) => tool.name)).toEqual(["agent_machines", "agent_harnesses", "agent_ls", "agent_open", "agent_send", "agent_read", "agent_interrupt", "agent_close"]);
+  expect(replies[0].result.tools.map((tool: { name: string }) => tool.name)).toEqual(["agent_machines", "agent_harnesses", "agent_ls", "agent_open", "agent_send", "agent_read", "agent_interrupt", "agent_close", "agent_model"]);
   expect(replies[1].result.structuredContent).toMatchObject({ contract: "ovis-harness/0", error: { code: "unknown_session" } });
 });
 
