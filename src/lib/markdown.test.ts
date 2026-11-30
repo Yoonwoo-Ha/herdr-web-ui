@@ -281,6 +281,45 @@ describe("inline markdown", () => {
     }
   });
 
+  it("reads a destination in <angle brackets> whole, spaces and parentheses included, as CommonMark does", () => {
+    const file = (path: string, label: string): InlineNode => ({ type: "file", path, children: [{ type: "text", value: label }] });
+    // as Codex writes a local file whose path holds a space
+    expect(parseInline("See [report.md](</home/u/My Project/report.md:3>).")).toEqual([
+      { type: "text", value: "See " }, file("/home/u/My Project/report.md:3", "report.md"), { type: "text", value: "." },
+    ]);
+    expect(parseInline("[보고서](</tmp/여행 자료/결과(v2).html>) 참고")).toEqual([file("/tmp/여행 자료/결과(v2).html", "보고서"), { type: "text", value: " 참고" }]);
+    // the spec's examples of the form, and `\<` `\>` inside it
+    expect(parseInline("[link](</my uri>)")).toEqual([file("/my uri", "link")]);
+    expect(parseInline("[a](<b)c>)")).toEqual([file("b)c", "a")]);
+    expect(parseInline("[link](<foo(and(bar)>)")).toEqual([file("foo(and(bar)", "link")]);
+    expect(parseInline("[a](<b\\>c>) [d](<e\\<f>)")).toEqual([file("b>c", "a"), { type: "text", value: " " }, file("e<f", "d")]);
+    for (const text of ["[link](<foo\nbar>)", "[link](<foo\\>)", "[a](<b)c", "[a](<b)c>", "[a](<b>c)", "[r](<a <b.md>)", "[r](<a.md)"]) {
+      expect(parseInline(text), text).toEqual([{ type: "text", value: text }]);
+    }
+    // any other backslash stays, as in a destination without brackets: a Windows path keeps its separators
+    expect(parseInline("[notes](<docs\\_build\\.cache\\my notes.md>)")).toEqual([file("docs\\_build\\.cache\\my notes.md", "notes")]);
+    // a Windows PC's absolute path, either separator, with its line: a file, not a scheme named `c`
+    expect(parseInline("[report.md](<C:\\My Project\\report.md:3>)")).toEqual([file("C:\\My Project\\report.md:3", "report.md")]);
+    expect(parseInline("[report.md](<C:/My Project/report.md:3>)")).toEqual([file("C:/My Project/report.md:3", "report.md")]);
+    expect(parseInline("[report.md](D:\\work\\report.md)")).toEqual([file("D:\\work\\report.md", "report.md")]);
+    expect(parseInline("[x](c:x)")).toEqual([{ type: "text", value: "x" }]);
+    // with a title, to a web address, as an image, and beside a destination without brackets
+    expect(parseInline('[w](<https://x.dev/a> "t") [y](c.md)')).toEqual([
+      { type: "link", href: "https://x.dev/a", title: "t", children: [{ type: "text", value: "w" }] }, { type: "text", value: " " }, file("c.md", "y"),
+    ]);
+    expect(parseInline("![i](<a b.png>)")).toMatchObject([{ type: "image", alt: "i", src: "a b.png" }]);
+    // a link inside one whose brackets close but whose title does not is still read, title and all
+    expect(parseInline('[a](<x [b](c "t") y> z)')).toEqual([{ type: "text", value: "[a](<x " }, file("c", "b"), { type: "text", value: " y> z)" }]);
+  });
+
+  it("checks an address in <angle brackets> as any other, and links no script or data", () => {
+    for (const target of ["javascript:alert(1)", "data:text/html,x", "vbscript:x"]) {
+      expect(parseInline(`[x](<${target}>)`)).toEqual([{ type: "text", value: "x" }]);
+      expect(parseInline(`[x](<${target}> "t")`)).toEqual([{ type: "text", value: "x" }]);
+      expect(parseInline(`![x](<${target}>)`)).toMatchObject([{ type: "image", fallback: [{ type: "text", value: "!" }, { type: "text", value: "x" }] }]);
+    }
+  });
+
   it("shows a link's title when the pointer rests on it", () => {
     const languages = Object.getOwnPropertyDescriptor(navigator, "languages");
     Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
@@ -644,8 +683,24 @@ describe("text no one wrote by hand", () => {
       if (/^\d+:\[a\]\(b .*\)$/m.test(marks)) titled += 1;
     }
     expect(titled).toBeGreaterThan(40);
+    const withAngles = /\[[^\]\n]+\]\((?:<(?:[^<>\n\\]|\\[^\n])+>|[^\s)<][^\s)]*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\)/gu;
+    let angled = 0;
+    const angles = everyLine(["[a](", "[a](<", "<", ">", "\\", " ", '"', ")", "b"], 5);
+    expect(angles.length).toBeGreaterThan(66_000);
+    for (const line of angles) {
+      const marks = found(inlineMarks(line));
+      expect(`${line}: ${marks}`).toBe(`${line}: ${found(line.matchAll(withAngles))}`);
+      if (/^\d+:\[a\]\(</m.test(marks)) angled += 1;
+    }
+    expect(angled).toBeGreaterThan(100);
     // it counts searches, not time: with titles it runs past bun's 5 s on a loaded host
   }, 20_000);
+
+  it("reads a line of angle destinations that never close in linear time", () => {
+    for (const part of ["[a](<", "[a](<b\\>", '[a](<b> "', "[a](<b> (", "[a](<\\"]) {
+      expect(linear((size) => part.repeat(size / part.length), 200_000, (line) => parseInline(line))).toHaveLength(1);
+    }
+  });
 
   it("reads a line of dollars that never closes in linear time", () => {
     for (const part of ["$a ", "$5 ", "$a\\$", " $a$b"]) linear((size) => part.repeat(size / part.length), 200_000, (line) => parseInline(line));

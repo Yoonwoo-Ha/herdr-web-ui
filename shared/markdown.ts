@@ -97,7 +97,8 @@ export function markdownFileTarget(href: string): string | null {
   if (value === "" || value.startsWith("#")) return null;
   const target = value.replace(/#(?!L\d+(?:-L?\d+)?$).*$/, "");
   const path = target.replace(/(?::\d+){1,2}$|#L\d+(?:-L?\d+)?$/, "");
-  if (path === "" || /^[a-z][a-z0-9+.-]*:/i.test(path) || (path !== target && !/[./]/.test(path))) return null;
+  // `C:\work\a.md` and `C:/work/a.md` are a Windows PC's paths, not a scheme named `c`
+  if (path === "" || (/^[a-z][a-z0-9+.-]*:/i.test(path) && !/^[a-z]:[\\/]/i.test(path)) || (path !== target && !/[./]/.test(path))) return null;
   let decoded = path;
   try { decoded = decodeURIComponent(path); } catch {}
   // a control character belongs to no path, an encoded `%3A12` or `%23L12` names the file, not a
@@ -162,7 +163,7 @@ function codexFileCitation(token: string): { path: string; label: string } | nul
  * once, for every opener before it.
  */
 export function* inlineMarks(source: string): Generator<RegExpExecArray> {
-  const marker = /(`[^`\n]+`|:codex-file-citation\{(?:[ \t]*[a-z_]+="[^"\\\n]*(?:\\(?:["\\/bfnrt]|u[0-9A-Fa-f]{4})[^"\\\n]*)*")+[ \t]*\}|\\\(.+?\\\)|\$(?:[^\s$\\`]|[^\s$`][^\n\r\u2028\u2029$`]*[^\s$\\`])\$(?![A-Za-z0-9_${#@*(`])|\[[^\]\n]+\]\([^\s)]+(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\)|<https?:\/\/[^\s<>]+>|file:\/\/\/[!#-;=?-_a-~]+|https?:\/\/[!-;=?-~]+|www\.[!-;=?-~]+|\*\*[^*\n]+\*\*|__(?=\S)[^\n]*?\S__(?![\p{L}\p{N}\p{M}_])|~~[^~\n]+~~|\*[^*\n]+\*(?!\*)|_(?=\S)[^\n]*?\S_(?![\p{L}\p{N}\p{M}_]))/yu;
+  const marker = /(`[^`\n]+`|:codex-file-citation\{(?:[ \t]*[a-z_]+="[^"\\\n]*(?:\\(?:["\\/bfnrt]|u[0-9A-Fa-f]{4})[^"\\\n]*)*")+[ \t]*\}|\\\(.+?\\\)|\$(?:[^\s$\\`]|[^\s$`][^\n\r\u2028\u2029$`]*[^\s$\\`])\$(?![A-Za-z0-9_${#@*(`])|\[[^\]\n]+\]\((?:<(?:[^<>\n\\]|\\[^\n])+>|[^\s)<][^\s)]*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\)|<https?:\/\/[^\s<>]+>|file:\/\/\/[!#-;=?-_a-~]+|https?:\/\/[!-;=?-~]+|www\.[!-;=?-~]+|\*\*[^*\n]+\*\*|__(?=\S)[^\n]*?\S__(?![\p{L}\p{N}\p{M}_])|~~[^~\n]+~~|\*[^*\n]+\*(?!\*)|_(?=\S)[^\n]*?\S_(?![\p{L}\p{N}\p{M}_]))/yu;
   const emphasis = /_(?=\S)[^\n]*?\S_(?![\p{L}\p{N}\p{M}_])/yu;
   const strong = /\*\*[^*\n]+\*\*/y;
   const word = /^[\p{L}\p{N}\p{M}_]$/u;
@@ -191,21 +192,41 @@ export function* inlineMarks(source: string): Generator<RegExpExecArray> {
   const dollarClose = next(/\$/g);
   const labelEnd = next(/[\]\n]/g);
   const targetEnd = next(/[\s)]/g);
-  const titleStart = next(/[^ \t]/g);
-  const doubleQuoteEnd = next(/["\n]/g);
-  const singleQuoteEnd = next(/['\n]/g);
-  const parenthesisEnd = next(/[()\n]/g);
+  // `[x](<a b.md>)`, CommonMark's other form of a destination: it may hold spaces and parentheses,
+  // and ends at the first `<` or `>` no backslash escapes, or at the line's end
+  const escaped = (index: number): boolean => {
+    let before = index;
+    while (source[before - 1] === "\\") before -= 1;
+    return (index - before) % 2 === 1;
+  };
+  const angleEnd = next(/[<>\n]/g, (index) => source[index] === "\n" || !escaped(index));
+  // what may follow a destination: `)`, or a title and then `)`. Each closer is asked from a
+  // position that only grows, and the two forms end apart, so each reads its title with its own
+  const titled = (): ((end: number) => boolean) => {
+    const titleStart = next(/[^ \t]/g);
+    const doubleQuoteEnd = next(/["\n]/g);
+    const singleQuoteEnd = next(/['\n]/g);
+    const parenthesisEnd = next(/[()\n]/g);
+    return (end) => {
+      if (source[end] === ")") return true;
+      if (source[end] !== " " && source[end] !== "\t") return false;
+      const open = titleStart(end);
+      const quote = source[open];
+      const close = quote === '"' ? doubleQuoteEnd(open + 1) : quote === "'" ? singleQuoteEnd(open + 1) : quote === "(" ? parenthesisEnd(open + 1) : null;
+      return close !== null && source[close] === (quote === "(" ? ")" : quote) && source[close + 1] === ")";
+    };
+  };
+  const closesTarget = titled();
+  const closesAngle = titled();
   const emphasisClose = next(/_(?![\p{L}\p{N}\p{M}_])/gu, afterNonSpace);
   const strongClose = next(/__(?![\p{L}\p{N}\p{M}_])/gu, afterNonSpace);
   const closesLink = (target: number): boolean => {
+    if (source[target] === "<") {
+      const close = angleEnd(target + 1);
+      return close > target + 1 && source[close] === ">" && closesAngle(close + 1);
+    }
     const end = targetEnd(target);
-    if (!(end > target)) return false;
-    if (source[end] === ")") return true;
-    if (source[end] !== " " && source[end] !== "\t") return false;
-    const open = titleStart(end);
-    const quote = source[open];
-    const close = quote === '"' ? doubleQuoteEnd(open + 1) : quote === "'" ? singleQuoteEnd(open + 1) : quote === "(" ? parenthesisEnd(open + 1) : null;
-    return close !== null && source[close] === (quote === "(" ? ")" : quote) && source[close + 1] === ")";
+    return end > target && closesTarget(end);
   };
   let from = 0;
   for (;;) {
@@ -244,6 +265,10 @@ export function* inlineMarks(source: string): Generator<RegExpExecArray> {
 }
 
 function inlineLink(inside: string): { destination: string; title?: string } {
+  // the brackets are not part of the destination. Only `\<` and `\>` are read as escapes: any other
+  // backslash stays, as in a destination without them, so a Windows path keeps its separators
+  const angle = /^<((?:[^<>\n\\]|\\[^\n])+)>/u.exec(inside);
+  if (angle !== null) return { destination: angle[1]!.replace(/\\([<>])/g, "$1"), title: inside.slice(angle[0].length).trim().slice(1, -1) };
   const space = inside.search(/\s/);
   return space === -1 ? { destination: inside } : { destination: inside.slice(0, space), title: inside.slice(space).trim().slice(1, -1) };
 }
