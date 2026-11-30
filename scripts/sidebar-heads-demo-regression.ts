@@ -153,6 +153,9 @@ await withDemoBrowser({ tempPrefix: "ovis-sidebar-heads-", prefix: "/", afterTra
       if (scene.hybrid) hybridBrowser ??= await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox", HYBRID] });
       const context = await appContext(scene.hybrid ? hybridBrowser! : browser, { viewport: { width: scene.width, height: scene.height ?? 844 }, colorScheme: scene.mode, hasTouch: phone && !scene.hybrid, isMobile: phone && !scene.hybrid, deviceScaleFactor: 1, forcedColors: scene.forcedColors ? "active" : "none" });
       try {
+        // the demo ends its opening turn 4.5 s in, and that turn's droplet drops over the open drawer's first PC:
+        // a press or a tap on that PC's header would land on the droplet instead
+        await context.addInitScript(() => Reflect.set(window, "__ovisDemoHoldTurn", true));
         await context.addInitScript((scene) => {
           if (localStorage.getItem("heads-fixture:ready") === "1") return;
           localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: scene.mode, palette: "codex", defaultView: "chat" }));
