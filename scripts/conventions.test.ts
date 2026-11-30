@@ -640,10 +640,13 @@ describe("demo transport", () => {
     "/api/workspace/git/branches": "a repository's history, for API clients: no screen of the app asks for it yet",
     "/api/workspace/git/log": "a repository's history, for API clients: no screen of the app asks for it yet",
     "/api/workspace/git/show": "a repository's history, for API clients: no screen of the app asks for it yet",
+    "/api/agent-tools/always": "Always allow pairs exist only where agent tools run: Settings lists none for the demo",
+    "/api/fap": "FAP for a device: the chat's Stop asks it only of a PC that lists the fap-events feature, which the demo does not",
   };
   const DEMO_IGNORES: Record<string, string> = {
     "pty-ack": "the demo has no output flow control to release; its switch's default branch drops it",
     "prompt-watch": "the demo does not advertise the prompt-watch feature, and the browser never sends it; its switch's default branch drops it",
+    "fap-events": "the demo does not advertise the fap-events feature, and the browser never sends it; its switch's default branch drops it",
   };
 
   it("answers every /api route the server handles", () => {

@@ -48,6 +48,12 @@ function readRows(path: string): readonly unknown[] | null {
   return [];
 }
 
+/** Another PC's agent runs (RunStore.bindPeer): their starts, so one card's key starts once here, a restart between or not. */
+export const peerRegistry = (dir: string): string => join(dir, "peer-runs.json");
+export function readPeerRuns(dir: string): readonly RunState[] {
+  return (readRows(peerRegistry(dir)) ?? []).filter((row): row is RunState => runState(row) && row.run.harness === "pc" && row.run.depth === 0 && row.run.self === "" && row.run.started_by === null);
+}
+
 export function readTokenRuns(dir: string): readonly Saved[] {
   const rows = readRows(join(dir, "runs.json"));
   return rows?.every(saved) ? rows : [];

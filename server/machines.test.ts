@@ -135,6 +135,37 @@ describe("independently managed bridge updates", () => {
 });
 
 describe("machine boundaries", () => {
+  it("lets only this PC's owner answer, through it, another PC's card for a start there", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "herdr-fap-card-proxy-"));
+    const manager = new MachineManager(dir, {} as PushService, new CompletionTracker(null), async () => { throw new Error("fixture offline"); });
+    const received: unknown[] = [];
+    const bridge = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async request => { received.push(await request.json()); return Response.json({ ok: true }); } });
+    const endpoint = spyOn(manager, "endpoint").mockReturnValue({ url: `http://127.0.0.1:${bridge.port}`, token: "fixture" });
+    const answer = (body: object, owner: boolean) => handleMachineRequest(new Request("http://localhost/api/machines/fixture/pane/prompt/answer", { method: "POST", headers: { "x-herdr-machine": "1", "content-type": "application/json" }, body: JSON.stringify(body) }),
+      manager, undefined, undefined, false, undefined, undefined, undefined, undefined, owner);
+    try {
+      const card = { pane_id: "t1", prompt_id: "fap-on.0123", option_index: 1 }, other = { pane_id: "t1", prompt_id: "cmd.1", option_index: 0 };
+      expect((await answer(card, false)).status).toBe(403);
+      expect((await answer(other, false)).status).toBe(200);
+      expect((await answer(card, true)).status).toBe(200);
+      expect(received).toEqual([other, card]);
+    } finally { endpoint.mockRestore(); bridge.stop(true); manager.stop(); rmSync(dir, { recursive: true, force: true }); }
+  });
+  it("passes a device's FAP call to another PC as the device's own, never as an approved agent start (caller)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "herdr-fap-proxy-"));
+    const manager = new MachineManager(dir, {} as PushService, new CompletionTracker(null), async () => { throw new Error("fixture offline"); });
+    const received: unknown[] = [];
+    const bridge = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async request => { received.push(await request.json()); return Response.json({ contract: "fap/1", kind: "interrupted" }); } });
+    const endpoint = spyOn(manager, "endpoint").mockReturnValue({ url: `http://127.0.0.1:${bridge.port}`, token: "fixture" });
+    const call = (body: object) => handleMachineRequest(new Request("http://localhost/api/machines/fixture/fap", { method: "POST", headers: { "x-herdr-machine": "1", "content-type": "application/json" }, body: JSON.stringify(body) }), manager);
+    try {
+      const own = { contract: "fap/1", verb: "interrupt", args: { session: "t1" } };
+      expect((await call(own)).status).toBe(200);
+      const asAgent = await call({ contract: "fap/1", verb: "open", args: { harness: "claude" }, caller: { run: "x" } });
+      expect(asAgent.status).toBe(400);
+      expect(received).toEqual([own]);
+    } finally { endpoint.mockRestore(); bridge.stop(true); manager.stop(); rmSync(dir, { recursive: true, force: true }); }
+  });
   for (const older of [false, true]) it(`strips command previews for observers while preserving ${older ? "older" : "current"} bridge responses`, async () => {
     const dir = mkdtempSync(join(tmpdir(), "herdr-outcome-proxy-"));
     const manager = new MachineManager(dir, {} as PushService, new CompletionTracker(null), async () => { throw new Error("fixture offline"); });

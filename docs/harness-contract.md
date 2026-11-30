@@ -5,7 +5,7 @@ harness tool Ovis hands to agents it starts, and the safety rules around both. T
 D18, D19, D21 and D23 on 2026-11-24 and updated the D19 default on 2026-11-25
 ([decisions](#decisions)). For the local ACP implementation, see
 [Ask another coding agent](harness-tool.md) and `shared/harness-contract.schema.json`. The terminal
-fallback and starts on other machines below describe future work.
+fallback (FAP's terminal wire) and starts on other machines (G3) are built; Windows transport is not.
 
 - Source: the direction plan `ovis-direction-1123` (`PLAN.ko.md`, revision 2), chapters 11 and 12
   and step H0 of 4.7. ACP background is in its chapters 10 and 13.
@@ -75,6 +75,28 @@ verbs.
   reason and writes an audit row with `refusal` (L2). Ownership always comes from the ledger, so the
   label grants nothing. The terminal wire's send and interrupt checks are named guard lists, and a
   test takes each out in turn to show its case then fails (G12).
+- **Devices** (stage 4): `POST /api/fap` takes the same envelope without a token,
+  `{"contract":"fap/1","verb","args"}`; the request's own access is the authority (this PC's window, a
+  paired device, the relay). A device that watches gets `scope`, `machines`, `harnesses`, `ls` and
+  `read`; one that drives also `send`, `interrupt` and `close`, on any session, as the person it is:
+  no takeover, mode, command-character or time checks (those guard agents), the one-line, dialog,
+  running-turn and input-box checks as for anyone; its `interrupt` stops whatever hc says runs, also a
+  turn typed in the terminal itself, and presses nothing at rest. Its sends get turn ids, ends and receipts like an
+  agent's: the terminal driver keeps the pane's turns in memory, never in the agents' ledger, so the
+  pane stays the person's (`owner: user`) and no agent reaches it through them; an agent's child a
+  device touches becomes the person's (G9), and the device's turns there are read by their own ids.
+  Each audit row names the device that acted. A device opens nothing through FAP (`unsupported`):
+  Ovis's own New session does that. On an ACP child its `interrupt` is the chat's hold. Audit rows
+  name `principal: device`. Its events come on the WebSocket: `{"type":"fap-events","enabled":true,
+  "after"?}` (feature `fap-events`), answered by `{"type":"fap","line"}` frames with the stream's lines,
+  every session's facts, as long as the connection is open.
+- **The chat through the drivers** (stage 4, design 2.5): a person's Stop on an agent whose file has a
+  terminal wire goes as `POST /api/fap` `interrupt`, so the stop key is pressed only while hc says its
+  turn runs (it falls back to the old key on a refusal other than `unavailable`, or an older PC); on an ACP child the Stop
+  stays its hold, and `/api/pane/turn/cancel` now answers with the hold's `receipt` too. A message
+  the chat types at once keeps its own checks and typing, and its `submit-result` carries the FAP
+  `turn_id` and `receipt` (`delivery: typed`), so a device can read that turn's end and answer. A line
+  that starts no turn (a command) ends `unknown` once the agent rests past the hook's grace.
 - **Receipts.** `open`, `send`, an answer and `close` carry `receipt {id, verb, at, session,
   turn_id, key, duplicate, via, delivery}`; `id` is the row the call wrote to `audit.jsonl`, which
   now also records `id`, `principal` (`agent` or `pane`) and `via` (the wire). A repeated key
@@ -113,7 +135,7 @@ The owner decided the four questions H0 waited on (2026-11-24, in the Dori sessi
 | # | Question | Decision | Where it lands |
 |---|---|---|---|
 | D18 | Does Ovis own a common harness-layer interface? | (c), as far as H2: this contract, the read-only commands for people (H1) and the harness tool handed to agents on this PC (H2). Another machine (H3) is not part of it yet. Ovis still never decides or hands out work (D22): it runs the one ask the calling agent made. | [Commands](#commands-and-the-code-they-use), the ACP drive path, [the safety rules](#safety-rules-g1g12) |
-| D19 | What may an agent do through the harness tool? | View, start and send on this PC by default, subject to the launch checks. A child starts over ACP with its harness's ordinary mode and the person's settings. The person may narrow the list of harnesses, switch to view only or turn the tool off. Starting on another machine requires a person's approval each time. Only a person can answer a child's approval. Machine commands (`exec`, `file`) stay hc's and Ovis does not open them. | The `Scope` values in [the schema](#schema-draft); rules G2, G3 and G8; [child defaults](harness-tool.md#child-defaults-and-approvals) |
+| D19 | What may an agent do through the harness tool? | View, start and send on this PC by default, subject to the launch checks. A child starts over ACP with its harness's ordinary mode and the person's settings. The person may narrow the list of harnesses, switch to view only or turn the tool off. Starting on another machine requires a person's approval: each time, unless the owner chose Always allow for that agent and machine (G3). Only a person can answer a child's approval. Machine commands (`exec`, `file`) stay hc's and Ovis does not open them. | The `Scope` values in [the schema](#schema-draft); rules G2, G3 and G8; [child defaults](harness-tool.md#child-defaults-and-approvals) |
 | D21 | What shape is the contract? | (a): one schema generates the types, and the commands' `--json` output is the stable surface. It survives a Rust port of the inside unchanged (plan 11.3). | [Schema](#schema-draft) |
 | D23 | Default limits of the harness tool | Depth 1, settable up to 3. No limit on running children per parent (owner decision 2026-11-24). 60 minutes per child. 30 calls per minute per run. Cost is shown wherever the harness reports it. No further limit. | `Limits`; rules G4, G5 and G7 |
 
@@ -557,9 +579,9 @@ program of the same OS account (as R20).
 
 | # | Rule | Default (D23) | Enforced at | Proof (G12) |
 |---|---|---|---|---|
-| G1 Visible | Every agent an agent starts shows under its parent in the sidebar. A terminal child is a real TUI in a herdr-core terminal that a person can step into and take over at any time. An ACP child is drawn as a chat in Ovis's view, and a person can cancel it at any time. | always | Terminal: `start` sets hc `parent`; the sidebar already nests by `parent_pane_id` (read, `shared/agent-roster.ts`, `src/components/AgentSidebar.tsx`). Across machines the parent is not found today (same machine only): H3. ACP: the keeper's terminal, started with `parent`, so the same nesting applies; its chat and cards in Ovis, F4 for the real TUI. | A started child of either drive appears under its parent; one started on another machine shows its parent. |
+| G1 Visible | Every agent an agent starts shows under its parent in the sidebar. A terminal child is a real TUI in a herdr-core terminal that a person can step into and take over at any time. An ACP child is drawn as a chat in Ovis's view, and a person can cancel it at any time. | always | Terminal: `start` sets hc `parent`; the sidebar already nests by `parent_pane_id` (read, `shared/agent-roster.ts`, `src/components/AgentSidebar.tsx`). A child on another PC has no parent there (hc parents stay on one machine): it shows in that PC's Other terminals, and this PC's ledger names the run that opened it. ACP: the keeper's terminal, started with `parent`, so the same nesting applies; its chat and cards in Ovis, F4 for the real TUI. | A started child of either drive appears under its parent; one started on another machine shows its parent. |
 | G2 Local delegation by default | An agent caller may view (list, state, transcript), start and send locally by default. The policy includes the ACP launch harnesses but does not bypass launch checks. With a valid run token, a parent may still stop a child it started after a switch to `view`, a lower depth limit or removal of the child's harness. | `start` on this PC; saved `view` and `off` stay in effect | Start and send check the run token and grant; stop checks the token and child ownership. Agent callers are a new kind of principal: neither `drive` nor `watch` (read, `shared/access.ts`). | An explicit view-only grant still refuses `start` and `send` with `not_granted`. |
-| G3 Other machine | Starting on another machine goes through a person's approval card showing who, which machine, which harness and what task. "Always allow" binds to one parent and one machine. | card each time | `start --on`; the card reuses the approval card surface. Touches authentication: owner check and a real review. | Zero starts elsewhere without an approval. |
+| G3 Other machine | Starting on another machine goes through a person's approval card showing who, which machine, which harness, the folder and what task. Only the owner answers it, Deny first: Allow once starts one session there, once; "Always allow this agent on <PC>" lets that agent (its run) start there with no card until the owner removes the pair in Settings (at once: its sessions there take no more tasks) or the run ends. Every start is audited. | card, or the owner's Always allow for that agent and PC | `open {on, key}`: the card shows on the caller's pane through the approval card surface (`server/agent-tools/cards.ts`); the other PC's own Ovis runs the child for the `pc` principal (its own children only, a leaf), a machine with no Ovis runs it through hc with results marked `fidelity: "guess"`. | Zero starts elsewhere without an approval. |
 | G4 Depth | An agent may start agents only while its depth is below the limit. At the default of 1, a child cannot start agents; at 2 or 3, descendants may start agents until the limit. | 1, settable to 3 | Depth carried in the run token, one more for each generation. | Past the depth, `depth_exceeded`, at 1, 2 and 3. |
 | G5 Limits | No limit on running children per parent (owner decision 2026-11-24); 60 minutes per child; cost shown wherever the harness reports it, with no cost cap. Past a limit no new work is taken and a person is told; a running child is never killed. | 60 min | `start` and `send`. | Past the limit, `time_limit`, and the running child still runs. |
 | G6 Record | Each parent → child act is recorded: who, machine, harness, when, turn id, stop reason. What was sent is in the session's own transcript and is not copied. | always | `AuditRecord` on every start, send and stop; a screen for it in H3. | Every start, send and stop leaves exactly one record. |
@@ -580,7 +602,7 @@ The same few gaps keep turning up in other tools that let one agent run another.
 - **A child starts in its own harness's default mode.** The person's rules still apply. Ovis
   refuses an ACP child in a known full-access mode at start and refuses `send` if the mode
   differs from the one the child started in.
-- **Cards only offer one-time choices.** No delegated permission answer applies to future calls.
+- **Cards only offer one-time choices.** No delegated permission answer applies to future calls. (This is about a child's permission cards; the owner's Always allow for starts on another machine, G3, is his own standing answer, listed and removable in Settings.)
 - **A child waiting on a person wakes its parent.** `wait` returns as soon as the child is
   `waiting_human`, so a parent does not sit blocked on an approval nobody has seen.
 - **Grandchildren are visible.** Ovis announces `subagents` in ACP `initialize`, so a harness's

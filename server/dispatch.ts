@@ -5,6 +5,7 @@ import { connectionData, type createCore, type SocketData } from "./core/index.t
 import type { ClientConnectionLog } from "./client-connection-log.ts";
 import type { RequestLog } from "./request-log.ts";
 import { handlePaneRequest } from "./pane-routes.ts";
+import { alwaysAllowed, fapDevice, fapRunning, personHeldReceipt, revokeAlways } from "./agent-tools/launch.ts";
 import { handleIntegrationsRequest } from "./integrations-routes.ts";
 import type { OrderSequence } from "./order-sequence.ts";
 import type { HealthAuth, ObservedIngress, SecuritySummary, SessionSnapshot } from "../shared/protocol.ts";
@@ -444,7 +445,9 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   // rights, and sends one mutation: its own link, which makes it a device (server/account/routes.ts). Its relay
   // session refuses it every other call but the read of its own account status (server/relay/session.ts)
   const ownLink = relayPeer?.provisional === true && request.method === "POST" && pathname === "/api/account/link";
-  if (readOnly && (fileRead || directoryListing || repositoryDiff || pullRequest || sessionHistory || commandRows || paneFiles || pluginRun || worktreeList || pairingDigits || mutating && !ownPreferences && !ownLink)) {
+  // a FAP call (POST /api/fap) answers a watching device its view calls itself and refuses it the rest (AgentToolHub.device)
+  const fapCall = pathname === "/api/fap";
+  if (readOnly && (fileRead || directoryListing || repositoryDiff || pullRequest || sessionHistory || commandRows || paneFiles || pluginRun || worktreeList || pairingDigits || mutating && !ownPreferences && !ownLink && !fapCall)) {
     setRequestRoute("watch-refusal");
     return jsonResponse({ error: { code: "read_only", message: "this device can only watch" } }, 403);
   }
@@ -1037,6 +1040,25 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   const pluginResponse = await handlePluginRequest(request, url, pathname, options);
   if (pluginResponse) return pluginResponse;
 
+  // where agent tools do not run (a machine profile) there is no FAP: the route is not found, as the keeper's turn routes
+  if (fapCall && fapRunning()) {
+    setRequestRoute(pathname);
+    if (request.method !== "POST") return badRequest("method_not_allowed", "Use POST.");
+    const body = await readJsonObject(request);
+    if (body instanceof Response) return body;
+    const who = { id: access.level === "full" ? access.device?.id ?? access.via : "unknown", role: readOnly ? "watch" as const : "drive" as const };
+    return jsonResponse(await fapDevice(body, who, request.signal));
+  }
+  // Settings → Agents: the owner's "Always allow" pairs for starts on other PCs; any device that gets in sees them, only the
+  // owner takes one back (a pair lets an agent start work on another PC with no card)
+  if (pathname === "/api/agent-tools/always" && fapRunning()) {
+    setRequestRoute(pathname);
+    if (request.method === "GET") return jsonResponse({ pairs: alwaysAllowed() });
+    if (request.method !== "DELETE") return badRequest("method_not_allowed", "Use GET or DELETE.");
+    const removed = revokeAlways(url.searchParams.get("id") ?? "", ownerAccess(access));
+    return removed === "removed" ? jsonResponse({ ok: true }) : removed === "owner_only"
+      ? jsonResponse({ error: { code: "owner_only", message: "Only the owner can take back an Always allow." } }, 403) : jsonResponse({ error: { code: "not_found", message: "No such pair." } }, 404);
+  }
   const paneResponse = await handlePaneRequest(request, url, pathname, { ...options, approvals });
   if (paneResponse) return paneResponse;
 
@@ -1101,7 +1123,11 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
     const cancel = pathname.endsWith("/cancel");
     if (!cancel && (body.child_id !== child.id || !Number.isSafeInteger(body.generation))) return badRequest("hold_changed", "The child and hold generation are required.");
     try {
-      if (cancel) return jsonResponse({ ok: true, child_id: child.id, generation: await child.client.hold(child.client.session) });
+      if (cancel) {
+        const generation = await child.client.hold(child.client.session);
+        const receipt = personHeldReceipt(body.pane_id, access.level === "full" ? access.device?.id ?? access.via : "unknown");
+        return jsonResponse({ ok: true, child_id: child.id, generation, ...(receipt && { receipt }) });
+      }
       const receipt = await child.client.request("_keeper/release", { sessionId: child.client.session, generation: body.generation });
       if (!receipt || typeof receipt !== "object" || !("released" in receipt && receipt.released === true)) return badRequest("unavailable", "No keeper receipt.");
       return jsonResponse({ ok: true, child_id: child.id, ...receipt });
@@ -1109,7 +1135,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   }
   if (pathname.startsWith("/api/pane/prompt")) {
     try {
-      const response = await handlePromptRequest(request, url, { serialize, codexHome: options.codexHome, claudeTranscript: (paneId) => claudeAgents.sessionOf(paneId)?.path ?? null, readOnly, openCodeStateDir: options.openCodeStateDir, openCodeState, approvals, ...(acp ? { acp } : {}), ...(options.telemetry ? { onAnswering: (paneId: string) => options.telemetry!.answering(paneId) } : {}) });
+      const response = await handlePromptRequest(request, url, { serialize, codexHome: options.codexHome, claudeTranscript: (paneId) => claudeAgents.sessionOf(paneId)?.path ?? null, readOnly, openCodeStateDir: options.openCodeStateDir, openCodeState, approvals, ...(acp ? { acp } : {}), ...(ownerAccess(access) && access.level === "full" ? { answeredBy: access.device?.id ?? access.via } : {}), ...(options.telemetry ? { onAnswering: (paneId: string) => options.telemetry!.answering(paneId) } : {}) });
       if (response) return response;
     } catch (error) {
       return errorResponse(error);

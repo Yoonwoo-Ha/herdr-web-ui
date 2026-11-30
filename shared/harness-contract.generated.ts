@@ -40,18 +40,19 @@ export interface Capabilities {
 }
 
 export interface AuditRecord {
+  asked_by?: string;
   at: string;
   child: string;
   harness: string;
   id: string;
   machine: string;
   parent: string;
-  principal: "agent" | "pane" | (string & {});
+  principal: "agent" | "device" | "pane" | "pc" | (string & {});
   refusal?: RefusalCode;
   run: string;
   stop_reason: string | null;
   turn_id: string | null;
-  verb: "answer" | "close" | "interrupt" | "open" | "send" | "start" | "stop" | "turn" | (string & {});
+  verb: "answer" | "approve" | "close" | "interrupt" | "open" | "send" | "start" | "stop" | "turn" | (string & {});
   via: Wire;
 }
 

@@ -94,3 +94,24 @@ describe("Settings > Agents > Let agents call other agents", () => {
     expect(toggle().disabled).toBe(true);
   });
 });
+
+describe("Settings > Agents > Always allowed on other PCs", () => {
+  it("lists the owner's pairs and takes one back from its row", async () => {
+    const page = openPage();
+    let pairs = [{ id: "g1", caller: "claude", pane: "t1", machine: { id: "m-desk", name: "desk" }, by: "phone", at: 1 }];
+    const asked: string[] = [];
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (url: string | URL | Request, init?: RequestInit) => {
+      asked.push(`${init?.method ?? "GET"} ${String(url)}`);
+      if (init?.method === "DELETE") { pairs = []; return Response.json({ ok: true }); }
+      return Response.json({ pairs });
+    }, { preconnect: globalThis.fetch.preconnect }));
+    try {
+      await page.render(createElement(SettingsProvider, null, createElement(AgentCallsRows, { agents, watching: false })));
+      const remove = page.one<HTMLButtonElement>(".quick-replies-list button");
+      expect(page.one(".always-pair").textContent).toBe("claude on desk");
+      await act(async () => { remove.click(); });
+      expect(asked).toContain("DELETE /api/agent-tools/always?id=g1");
+      expect(page.container.querySelector(".always-pair")).toBeNull();
+    } finally { await page.close(); fetchSpy.mockRestore(); }
+  });
+});

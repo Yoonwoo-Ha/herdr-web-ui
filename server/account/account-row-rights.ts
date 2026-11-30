@@ -62,6 +62,8 @@ export function accountRowMay(caller: AccountCaller, request: RowAction): RowVer
 const ROW = /^\/api\/devices\/([0-9a-f]{16})$/;
 const ROUTES: Readonly<Record<string, RowAction>> = {
   "POST /api/devices/revoke-all": { action: "revoke_all" },
+  // taking back an Always allow only narrows what agents may do: a driving device of the account may
+  "DELETE /api/agent-tools/always": { action: "drive" },
   "POST /api/devices/pair/start": { action: "pair_start" },
   "POST /api/devices/pair/cancel": { action: "pair_cancel" },
   "POST /api/account/link": { action: "link" },

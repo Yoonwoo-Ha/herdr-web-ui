@@ -27,6 +27,7 @@ import { heldQuestionAnswer, showsHeldQuestion } from "./claude-question.ts";
 import { heldBody, type ApprovalDialog, type ApprovalHub, type CommandEvent } from "./approvals/hub.ts";
 import { acpPrompt, answerAcpPrompt, type AcpCards } from "./approvals/acp.ts";
 import { answerCmdCard, cmdCard, cmdPending } from "./approvals/cmd-card.ts";
+import { crossPcCard, crossPcCards } from "./agent-tools/cards.ts";
 import { listPendingPermissions, listPendingQuestionForms, openCodePermissionsRead, openCodeService, replyOpenCodeForm, replyOpenCodePermission, withShellInput } from "./opencode-service.ts";
 import { opencodeSessionId } from "./opencode.ts";
 import { agentPickerWaits, registry, SCREEN_READ_AGENTS } from "./dialogs/registry.ts";
@@ -1582,6 +1583,8 @@ export interface PromptRequestOptions {
   approvals?: ApprovalHub;
   /** the ACP children this server runs: a child's pane gets its keeper's cards, never a read of its screen */
   acp?: AcpCards;
+  /** the owner who answers (the paired device, else how he got in), absent for anyone else: only he answers a start on another PC */
+  answeredBy?: string;
   answerDeadlineMs?: number;
   beforeKey?: (paneId: string, agent: string, deadline: AbortSignal) => Promise<void>;
 }
@@ -1655,6 +1658,8 @@ export async function currentPrompt(paneId: string, options: { codexHome?: strin
  * an answer stands on.
  */
 export async function shownPromptText(pane: HerdrPane, panes: HerdrPane[], options: { codexHome?: string; openCodeStateDir?: string; openCodeState: OpenCodePromptState; ompLookups: OmpLookups; answers?: OpenCodePromptState }): Promise<string | null | undefined> {
+  const card = crossPcCards.shown(pane.pane_id);
+  if (card) return card.id;
   const cmd = cmdPending(approvalHub, pane.pane_id);
   if (cmd) return cmd.id;
   const agent = labelledAgent(pane.agent) ?? "";
@@ -1693,6 +1698,8 @@ export function waitingKindOf(prompt: InteractivePrompt): "permission" | "questi
  * ends no asking.
  */
 export async function waitingCard(pane: HerdrPane, panes: HerdrPane[], options: { codexHome?: string; openCodeStateDir?: string; openCodeState: OpenCodePromptState; ompLookups: OmpLookups }): Promise<{ kind: "permission" | "question" | null; id: string } | null | undefined> {
+  const card = crossPcCards.shown(pane.pane_id);
+  if (card) return { kind: "permission", id: card.id };
   const cmd = cmdPending(approvalHub, pane.pane_id);
   if (cmd) return { kind: cmd.question ? "question" : "permission", id: cmd.id };
   const agent = pane.agent;
@@ -1745,6 +1752,9 @@ export async function handlePromptRequest(request: Request, url: URL, options: P
       if (request.method !== "GET") return badRequest("method_not_allowed", "GET is required.");
       const paneId = url.searchParams.get("pane_id")?.trim();
       if (!paneId) return badRequest("missing_pane_id", "pane_id is required.");
+      // a start on another PC an agent of this pane asks for waits on this card before anything the pane shows
+      const card = crossPcCards.shown(paneId);
+      if (card) return jsonResponse({ prompt: crossPcCard(card), suggestion: null, restored: null } satisfies PanePromptResponse);
       const acpChild = options.acp?.forPane(paneId);
       if (acpChild) return jsonResponse({ prompt: acpPrompt(acpChild), suggestion: null, restored: null } satisfies PanePromptResponse);
       const cmd = cmdPending(options.approvals, paneId);
@@ -1799,6 +1809,13 @@ export async function handlePromptRequest(request: Request, url: URL, options: P
     if (typeof body.pane_id !== "string" || !body.pane_id.trim()) return badRequest("missing_pane_id", "pane_id is required.");
     if (typeof body.prompt_id !== "string" || !body.prompt_id) return badRequest("invalid_answer", "prompt_id is required.");
     answerEnded = options.onAnswering?.(body.pane_id);
+    if (body.prompt_id.startsWith("fap-on.")) {
+      // a start on another PC is the owner's to allow: not an open install's visitor, a Portal guest or a watching device
+      if (options.answeredBy === undefined) { endAnswer(null); return jsonResponse({ error: { code: "owner_only", message: "Only the owner may answer this card." } }, 403); }
+      const result = request.signal.aborted ? "changed" : crossPcCards.answer(body, options.answeredBy);
+      endAnswer(result === "answered" ? "native" : null);
+      return result === "changed" ? promptChanged() : result === "invalid" ? badRequest("invalid_answer", "Choose an answer from the card.") : jsonResponse({ ok: true });
+    }
     if (body.prompt_id.startsWith("cmd.") || cmdPending(options.approvals, body.pane_id)) {
       const result = request.signal.aborted ? "changed" : answerCmdCard(options.approvals, body);
       endAnswer(result === "answered" ? "native" : null);

@@ -366,6 +366,12 @@
   min-width: 0;
 }
 
+.quick-replies-list .always-pair {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .agent-group-add {
   display: flex;
   gap: var(--space-2);

@@ -1092,6 +1092,11 @@ export class HerdrSocket {
     return this.connected && this.mode === "interact" && this.features.has("take-over");
   }
 
+  /** Whether this PC answers FAP for a device (POST /api/fap, stage 4): the chat's Stop then goes through its driver. */
+  drivesFap(): boolean {
+    return this.connected && this.mode === "interact" && this.features.has("fap-events");
+  }
+
   /** Explicitly takes the pane's attach slot; never queued or replayed on reconnect. */
   takeOver(paneId: string, grid?: { cols: number; rows: number }): boolean {
     const state = this.attached.get(paneId);

@@ -25,6 +25,8 @@ export const ADDRESS_PC_FAILURES = ["address", "target", "code", "wrong_code", "
 export type AddressPcFailure = typeof ADDRESS_PC_FAILURES[number];
 /** A PC this server is paired with as one of its devices (relay, address): it runs its own Ovis, which it is revoked on. */
 export function pairedPc(machine: Pick<Machine, "kind">): boolean { return machine.kind === "relay" || machine.kind === "address"; }
+/** The PC's relay ID as far as this server knows it: a relay PC's from its pairing, any other's from its own server. */
+export function pcServerId(machine: Pick<Machine, "relay" | "server_id">): string | undefined { return machine.relay?.server_id ?? machine.server_id; }
 export interface Machine {
   /** Read-only identity inherited from the local herdr catalog. */
   herdr_profile_id?: string;

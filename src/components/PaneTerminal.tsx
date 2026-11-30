@@ -46,7 +46,8 @@ import { Composer } from "./Composer.tsx";
 import { ComposerNotices, type ComposerNoticeRow } from "./ComposerNotices.tsx";
 import { PendingMessages } from "./PendingMessages.tsx";
 import type { AcpHold, AgentStatus, ClientRole, PlanSummary, ServerMessage } from "../../shared/protocol.ts";
-import { holdAcpChild, releaseAcpChild } from "../lib/api.ts";
+import { fapInterrupt, holdAcpChild, releaseAcpChild } from "../lib/api.ts";
+import { TERMINAL_HARNESSES } from "../../shared/harness-tool.ts";
 import type { PaneControls, PaneView } from "../lib/actions.ts";
 import { usePaneLane } from "../lib/chatLane.ts";
 import { secretFieldOn, useSettings } from "../lib/settings.ts";
@@ -686,9 +687,13 @@ export function PaneTerminal({
   // a PC whose Ovis has no hold yet, or a child whose real TUI has the conversation, takes the Stop key instead
   const [acpError, setAcpError] = useState<string | null>(null);
   useEffect(() => { setAcpError(null); }, [paneId, acpHold?.child_id, acpHold?.generation]);
+  // an agent the terminal driver knows (its description has a terminal wire) stops through FAP, on a PC that has it:
+  // the key goes only while its turn runs; a refusal, or an older PC, presses the Stop key here as before
   const abortTurn = acpChild && paneId !== null
     ? () => { setAcpError(null); void holdAcpChild(paneId, machineId).catch(() => abortTyped()); }
-    : abortTyped;
+    : paneId !== null && agent !== null && TERMINAL_HARNESSES.includes(agent) && socketRef.current?.drivesFap()
+      ? () => { void fapInterrupt(paneId, machineId).then((handled) => { if (!handled) abortTyped(); }, () => abortTyped()); }
+      : abortTyped;
 
   // what a paste into the line is for: this PC's pane on this connection, while it can type there.
   // Read at the tap and once the clipboard answers (TerminalInput.tsx): any difference drops the paste

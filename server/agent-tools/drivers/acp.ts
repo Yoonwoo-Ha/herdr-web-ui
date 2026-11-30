@@ -4,7 +4,7 @@ import { AcpStartFailed, AcpUnavailable, type AcpChildren } from "../../acp/chil
 import { KeeperDisconnected, KeeperRequestError } from "../../acp/client.ts";
 import { harnessVersionExecutable, resolveHarness, type HarnessCommand } from "../harnesses.ts";
 import type { Ledger, ToolChild } from "../ledger.ts";
-import { PANE_RUN, type RunStore } from "../runs.ts";
+import { PANE_RUN, PEER_RUN, type RunStore } from "../runs.ts";
 import { ChildTurns, childRef, childState, delegatedMode } from "../turns.ts";
 import type { FapEvents } from "../events.ts";
 import type { Interrupted, Launch, Refusal, SessionDriver } from "./driver.ts";
@@ -116,10 +116,11 @@ export class AcpDriver implements SessionDriver {
       const changed = regranted();
       if (changed) { key.cancel(); return changed; }
       const version = output === null ? undefined : parseVersion(output, "reported") ?? undefined;
-      const intent = { run: key.id, parent: run.self, starter: run.id, harness: kind, version, created: this.options.now(), drive: "acp" as const, principal: run.harness === PANE_RUN ? "pane" as const : "agent" as const };
+      const intent = { run: key.id, parent: run.self, starter: run.id, harness: kind, version, created: this.options.now(), drive: "acp" as const,
+        principal: run.harness === PANE_RUN ? "pane" as const : run.harness === PEER_RUN ? "pc" as const : "agent" as const };
       if (typeof args.key === "string") runs.rememberStart(run.id, args.key, key.id);
       ledger.begin(intent);
-      const child = await acp.start({ ...launch, harness: kind, parentPane: run.self, runId: key.id, mcpServers: [this.options.tools(key.tokenFile)], askEveryTime: true });
+      const child = await acp.start({ ...launch, harness: kind, ...(run.self && { parentPane: run.self }), runId: key.id, mcpServers: [this.options.tools(key.tokenFile)], askEveryTime: true });
       started = child;
       this.options.signInNeeded.delete(kind);
       const modeSet = command.setMode === undefined || await child.client.request("session/set_mode", { sessionId: child.client.session, modeId: command.setMode }, AbortSignal.timeout(5000))

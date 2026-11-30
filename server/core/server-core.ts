@@ -3,6 +3,7 @@ import type { PaneContext, SessionSnapshot } from "../../shared/protocol.ts";
 import type { DeviceStore } from "../devices.ts";
 import type { AcpChildren } from "../acp/children.ts";
 import { acpPrompt } from "../approvals/acp.ts";
+import { crossPcCards } from "../agent-tools/cards.ts";
 import { ping, HerdrError } from "../herdr/client.ts";
 import { windowsControlBinary } from "../windows-control.ts";
 import { capabilities } from "../runtime/capabilities.ts";
@@ -17,6 +18,7 @@ import { type Client, createConnections, send, type SocketData } from "./connect
 import { createInputLane } from "./input.ts";
 import { createPendingDelivery } from "./pending.ts";
 import { createPromptWatch } from "./prompt-watch.ts";
+import { createFapEvents } from "./fap-events.ts";
 import { createSocket } from "./socket.ts";
 import { createStatusHub } from "./status.ts";
 import { ATTACH_HELD_RETRY_MS, ATTACH_HOLD_MS, ATTACH_RELOOKUP_FOR_MS, ATTACH_RETRY_FOR_MS } from "./terminal-process.ts";
@@ -77,16 +79,18 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
 
   const watchedOpenCode = new OpenCodePromptState();
   const watchedOmp: OmpLookups = new Map();
+  const fapEvents = createFapEvents();
   const promptWatch = createPromptWatch({ clients, read: async (pane, panes) => {
     const child = options.acp?.forPane(pane.pane_id);
-    return child ? acpPrompt(child)?.id ?? null : shownPromptText(pane, panes, { codexHome: options.codexHome, openCodeStateDir: options.openCodeStateDir, openCodeState: watchedOpenCode, ompLookups: watchedOmp, answers: options.openCodeState });
+    // an ACP child that asks for a start on another PC shows that card before its keeper's (shownPromptText does it for any other pane)
+    return child ? crossPcCards.shown(pane.pane_id)?.id ?? acpPrompt(child)?.id ?? null : shownPromptText(pane, panes, { codexHome: options.codexHome, openCodeStateDir: options.openCodeStateDir, openCodeState: watchedOpenCode, ompLookups: watchedOmp, answers: options.openCodeState });
   } });
 
   const stopAcp = options.acp?.onStatus(child => {
     if (child.client.status === "unknown") holdPendingPane(child.terminal, { code: "input_not_ready", message: "The ACP connection changed; review the pending message before sending" });
   });
   const { mayType, chatConnected, authorizeSocket, admit, setRole, watchPane, unwatchPane, killWatches, end } = createConnections({ clients, present, pending: { close: closeConnection }, devices, detachClaimed,
-    dropClaims: (client) => { dropClaims(client); promptWatch.drop(client); } });
+    dropClaims: (client) => { dropClaims(client); promptWatch.drop(client); fapEvents.drop(client); } });
   const { push, alertWebhook, omo, gjc, letta, claudeAgents, opencodeAgents, taskAgents, plans, clientSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector, waitTimer, hookTurn, contextChanged } = createStatusHub({ options, devices, preferences, clients, present, pending, drainPending, holdPendingPane, usage, usageLogin,
     // the messages first: the old ID's terminal closing holds what it still leases
     paneMoved: (from, to) => { movePendingPane(from, to); paneMoved(from, to); } });
@@ -104,6 +108,7 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
       detach: terminalFrames.detach,
       "conversation-watch": terminalFrames["conversation-watch"],
       "prompt-watch": promptWatch.frames["prompt-watch"],
+      "fap-events": fapEvents.frames["fap-events"],
       "pty-ack": terminalFrames["pty-ack"],
       resize: terminalFrames.resize,
       "release-size": terminalFrames["release-size"],

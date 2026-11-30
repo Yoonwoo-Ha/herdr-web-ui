@@ -1,3 +1,4 @@
+import { refuse } from "../../shared/harness-tool.ts";
 import { join } from "node:path";
 import { browserToolChoices, browserToolCommand, isBrowserToolAgent, mcpLaunchArgs, mcpLaunchConfig, withBrowserToolArgs } from "../../shared/browser-tools.ts";
 import { coreConnection, hcMachine } from "../herdr-core/runtime.ts";
@@ -31,6 +32,37 @@ const extensionSource = (server: { name: string; command: string; args: readonly
 let hub: AgentToolHub | null = null;
 export const OVIS_AGENT_LAUNCH_LABEL = "ovis.agent-launch";
 export function useAgentToolHub(current: AgentToolHub | null): void { hub = current; }
+/** Whether this PC runs agent tools: only then has it FAP for a device (`/api/fap`, the `fap-events` feature). */
+export function fapRunning(): boolean { return hub !== null; }
+/** POST /api/fap: a person's device calls FAP with its own access as the authority (AgentToolHub.device). */
+export function fapDevice(input: unknown, who: { id: string; role: "drive" | "watch" }, signal: AbortSignal): Promise<object> {
+  return hub ? hub.device(input, who, signal) : Promise.resolve(refuse("unavailable", "Agent tools are not running on this PC."));
+}
+/** FAP's events for a device's WebSocket (AgentToolHub.deviceEvents); one refusal line where agent tools are not running. */
+export function deviceFapEvents(who: string, after: { epoch: string; seq: number } | undefined, alive: () => boolean, write: (line: object) => void, signal: AbortSignal): Promise<void> {
+  if (!hub) { write(refuse("unavailable", "Agent tools are not running on this PC.")); return Promise.resolve(); }
+  return hub.deviceEvents(who, after, alive, write, signal);
+}
+/** The owner's "Always allow" pairs for starts on other PCs (AgentToolHub.alwaysAllowed), for Settings. */
+export function alwaysAllowed(): ReturnType<AgentToolHub["alwaysAllowed"]> { return hub?.alwaysAllowed() ?? []; }
+/** Takes one back at once (AgentToolHub.revokeAlways); false when there is no such pair. */
+export function revokeAlways(id: string, owner: boolean): "removed" | "owner_only" | "not_found" {
+  // a pair is the owner's word: only he takes it back, as only he gives it
+  if (!owner) return "owner_only";
+  return hub?.revokeAlways(id) ? "removed" : "not_found";
+}
+/** What the chat typed into a pane, as a FAP turn with its receipt (AgentToolHub.chatSent); null where none is kept. */
+export function chatSentThroughFap(pane: string, agent: string, text: string, who: string, at: number): { turn_id: string; receipt: object } | null {
+  // the message went already: a record that cannot be written costs its receipt, never the send's answer
+  try { return hub?.chatSent(pane, agent, text, who, at) ?? null; }
+  catch (error) { console.warn(`Agent tools: the chat's turn could not be recorded (${error instanceof Error ? error.message : String(error)}).`); return null; }
+}
+/** The receipt of a person's Stop on an ACP child (AgentToolHub.personHeld), or null where agent tools are not running. */
+export function personHeldReceipt(pane: string, who: string): object | null {
+  // the Stop went already: a record that cannot be written costs its receipt, never the Stop's answer
+  try { return hub?.personHeld(pane, who) ?? null; }
+  catch (error) { console.warn(`Agent tools: the Stop could not be recorded (${error instanceof Error ? error.message : String(error)}).`); return null; }
+}
 /** A person typed into `pane` through Ovis: a FAP terminal child there becomes theirs (G9). */
 export function personTypedInto(pane: string): void { hub?.personTyped(pane); }
 export function forgetLocalRun(pane: string, keep?: string): void { if (hcMachine() === null) hub?.runs.forgetTerminal(pane, keep); }

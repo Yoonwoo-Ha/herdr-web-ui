@@ -19,6 +19,7 @@
 import type { AcpChildren } from "../acp/children.ts";
 import { servedStatus, type CodexServers } from "../approvals/codex.ts";
 import { codexDisagrees, sendCodexTextAsData } from "../command-data-send.ts";
+import { chatSentThroughFap } from "../agent-tools/launch.ts";
 import { AGENT_PICKER_MESSAGE, CLAUDE_DIALOG_POLL_MS, CLAUDE_DIALOG_WAIT_MS, claudeDialogClosed, ClaudeDialogRefusal, closeBackslash, closeMention, codexTakesAsData, type createSubmitText, freeAgentInput, freeClaudeBox, freeHermesInput, InputDraftError, modelSwitchText, OMP_REPORT_POLL_MS, OMP_STARTUP_MS, ompStartingUntil, pendingFault, pendingIdentity, pendingText, refusedFirstWrite, submitFraming, untilOmpReported } from "./composer.ts";
 import { grokEcho, grokQueue, sendGrokQueuedNow } from "./grok-queue.ts";
 import { type Client, connectionOf, send } from "./connections.ts";
@@ -1570,6 +1571,8 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
       let claim: { key: string; hash: string } | undefined;
       let uncertain = false;
       const afterWriteFailure = (): void => { uncertain = true; };
+      // the agent a message typed at once went to, as the submit read it: its FAP turn is kept under that kind
+      let typedAgent: string | null = null;
       const result = (ok: boolean, code?: string, text?: string, accepted?: PendingMessage, draft?: string | null, box?: string | null, typedNow = false, sendingAt?: string) => {
         const fault = !ok && code && uncertain ? { code, message: text } : undefined;
         if ((ok || fault) && claim) {
@@ -1578,11 +1581,14 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
             state: message.delivery === "hold" ? "held" as const : "queued" as const };
           commands.set(claim.key, { hash: claim.hash, at: elapsed(), pending, fault });
         }
-        send(client, {
-          type: "submit-result", id: message.id, pane_id: message.pane_id, ok, ...(accepted ? { pending: accepted } : {}), ...(typedNow ? { typed_now: true as const } : {}), ...(code ? { code, message: text } : {}),
+        const frame = {
+          type: "submit-result" as const, id: message.id, pane_id: message.pane_id, ok, ...(accepted ? { pending: accepted } : {}), ...(typedNow ? { typed_now: true as const } : {}), ...(code ? { code, message: text } : {}),
           ...(ok && sendingAt ? { sending_at: sendingAt } : {}),
           ...(draft ? { draft } : {}), ...(!draft && typeof box === "string" ? { box } : {}),
-        });
+        };
+        // a message typed now is a turn the terminal driver keeps (FAP design 2.5): its id and receipt go with the answer
+        const fap = ok && !accepted && sendingAt && typedAgent ? chatSentThroughFap(message.pane_id, typedAgent, message.text, client.data.deviceId ?? "window", Date.parse(sendingAt)) : null;
+        send(client, fap ? { ...frame, turn_id: fap.turn_id, receipt: fap.receipt as Record<string, unknown> } : frame);
       };
       if (!Number.isSafeInteger(message.id) || typeof message.pane_id !== "string" || !message.pane_id
         || typeof message.text !== "string" || typeof message.payload !== "string") {
@@ -1778,6 +1784,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
             const receiptText = identity === null ? undefined : piReceiptText(identity, framed.text);
             const piAnchor = identity === null ? null : await preparePiReceipt(message.pane_id, identity).catch(() => null);
             sendingAt = new Date().toISOString();
+            typedAgent = current?.pane.agent ?? null;
             const turn = await submitText(message.pane_id, framed.text, framed.payload, arrivedAt, message.typed === true, () => authorizeSocket(client), message.clear_draft,
               draftConfirmations.get(client)?.get(message.pane_id), message.send_anyway === true, agentOnly, message.resend_id !== undefined, afterWriteFailure);
             // sent at once as a turn of Codex's thread: what is queued from here on waits for that turn's own end
