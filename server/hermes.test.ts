@@ -25,6 +25,7 @@ import { ConversationNotStarted, ConversationUnavailable, HistoryChanged, TRANSC
 import type { ConversationPart, ConversationTurn } from "../shared/protocol.ts";
 import { toolSummary } from "./transcript-records.ts";
 import { hermesLauncherArgv } from "./fixtures/hermes-installed-launcher.ts";
+import { conversationFinishPresented } from "../src/lib/panePresentation.ts";
 
 describe("hermes paths", () => {
   it("computes default hermes home and db path", () => {
@@ -193,6 +194,72 @@ describe("hermes message rows parsing", () => {
     expect(user("```js\nLook\n```text\n\n[Image attached at: /tmp/a.png]\n[screenshot]")).toEqual({ kind: "text", text: "![a.png](/tmp/a.png)\n\n```js\nLook\n```text" });
     const skill = readFileSync(new URL("./fixtures/skill-invocations/hermes.txt", import.meta.url), "utf8");
     expect(parseHermesRows([{ ...rows[0]!, content: `${skill}\n\n[Image attached at: /tmp/a.png]\n[screenshot]` }])[0]!.parts[0]).toEqual({ kind: "text", text: "![a.png](/tmp/a.png)\n\n/probe-skill hello" });
+  });
+
+  // what the chat needs to count a finish as read (panePresentation.ts): the turn's answer, which Hermes marks by the
+  // provider's `stop` on that row (agent/turn_final_response.py); a reply it wrote on the way (a verify hook's, a partial)
+  // has another reason or none
+  it("marks a reply final only where Hermes recorded its stop, never one mid-turn, compacted away, a summary or a failed turn", () => {
+    const row = (id: number, role: string, extra: Record<string, unknown>) => ({ id, role, content: null, tool_call_id: null, tool_calls: null, tool_name: null, reasoning: null, timestamp: 1700000000 + id, ...extra });
+    const call = JSON.stringify([{ id: "c1", type: "function", function: { name: "terminal", arguments: "{\"command\":\"ls\"}" } }]);
+    const phases = (rows: ReturnType<typeof row>[]) => parseHermesRows(rows).flatMap((turn) => turn.parts.filter((part) => part.kind === "text" && turn.role === "assistant").map((part) => part.kind === "text" ? part.phase ?? null : null));
+    const go = row(1, "user", { content: "go" });
+    const reply = (id: number, content: string, extra: Record<string, unknown> = {}) => row(id, "assistant", { content, finish_reason: "stop", ...extra });
+    const ended = [go, row(2, "assistant", { content: "Looking.", tool_calls: call, finish_reason: "tool_calls" }), row(3, "tool", { tool_call_id: "c1", content: "ok" }), reply(4, "All done.")];
+    expect(phases(ended)).toEqual([null, "final_answer"]);
+    expect(phases(ended.slice(0, 3))).toEqual([null]);
+    expect(phases([...ended, row(5, "user", { content: "again" }), reply(6, "Second.")])).toEqual([null, "final_answer", "final_answer"]);
+    // two replies with no call between them are one turn, and only its last is the answer
+    expect(phases([go, reply(2, "First."), reply(3, "Second.")])).toEqual([null, "final_answer"]);
+    // a reply a verify hook sent on is no answer, even as the last row read
+    expect(phases([go, reply(2, "Checked.", { finish_reason: "verify_hook_continue" })])).toEqual([null]);
+    // the page's size cap leaves a reply's calls out: it called tools
+    expect(phases([go, row(2, "assistant", { content: "Running.", tool_calls: null, tool_calls_bytes: 5 * 1024 * 1024, finish_reason: "tool_calls" })])).toEqual([null]);
+    expect(phases([go, row(2, "assistant", { content: "Running.", tool_calls: null, tool_calls_bytes: 5 * 1024 * 1024 })])).toEqual([null]);
+    // an empty call list called nothing
+    expect(phases([go, reply(2, "Done.", { tool_calls: "[]" })])).toEqual(["final_answer"]);
+    // a row compaction kept only for history, its summary, a failed or hidden turn's row, a store that records no reason
+    expect(phases([go, reply(2, "Old.", { active: 0, compacted: 1 })])).toEqual([null]);
+    expect(phases([go, reply(2, "[CONTEXT COMPACTION — REFERENCE ONLY] …", { summary: 1 })])).toEqual([null]);
+    expect(phases([go, reply(2, "Failed.", { display_kind: "failed_turn" })])).toEqual([null]);
+    expect(phases([go, reply(2, "…", { display_kind: "hidden" })])).toEqual([null]);
+    expect(phases([go, row(2, "assistant", { content: "Partial." })])).toEqual([null]);
+    expect(conversationFinishPresented({ source: "hermes-transcript", turns: parseHermesRows(ended) })).toBe(true);
+    expect(conversationFinishPresented({ source: "hermes-transcript", turns: parseHermesRows(ended.slice(0, 3)) })).toBe(false);
+  });
+
+  // Hermes' deferred-tool bridge (tools/tool_search.py): a batch of local tools is split before it is stored, one
+  // `tool_call` per call, each answered by its own row; a batch of connector calls stays whole and its one row holds
+  // `{"results": [{index, name, response | error}]}` (tools/connectors/dispatch.py)
+  it("unpacks a batched tool_call into its calls, each with its own result, and leaves one it cannot read as tool_call", () => {
+    const row = (id: number, role: string, extra: Record<string, unknown>) => ({ id, role, content: null, tool_call_id: null, tool_calls: null, tool_name: null, reasoning: null, timestamp: 1700000000 + id, ...extra });
+    const batch = (id: string, calls: unknown) => JSON.stringify([{ id, type: "function", function: { name: "tool_call", arguments: JSON.stringify({ calls }) } }]);
+    const envelope = JSON.stringify({ output: "a.txt\nb.txt", exit_code: 0, error: null });
+    const turns = parseHermesRows([
+      row(1, "user", { content: "plan it" }),
+      row(2, "assistant", { tool_calls: batch("call-1", [{ name: "todo_list", arguments: { todos: [{ id: "a", content: "Write the test", status: "in_progress" }] } }]) }),
+      row(3, "tool", { tool_call_id: "call-1", tool_name: "todo_list", content: JSON.stringify({ todos: [{ id: "a", content: "Write the test", status: "in_progress" }], revision: 1 }) }),
+      row(4, "assistant", { tool_calls: batch("call-2", [{ name: "terminal", arguments: { command: "ls" } }]) }),
+      row(5, "tool", { tool_call_id: "call-2", tool_name: "terminal", content: envelope }),
+      row(6, "assistant", { tool_calls: batch("call-3", [{ name: "connectors__a", arguments: {} }, { name: "connectors__b", arguments: "{\"q\":1}" }]) }),
+      row(7, "tool", { tool_call_id: "call-3", tool_name: "tool_call", content: JSON.stringify({ results: [{ index: 0, name: "connectors__a", response: "first" }, { index: 1, name: "connectors__b", error: { code: "TOOL_ERROR", message: "no" } }], success_count: 1, error_count: 1, total_count: 2 }) }),
+      row(8, "assistant", { tool_calls: batch("call-4", [{ name: "connectors__a", arguments: {} }, { name: "connectors__b", arguments: {} }]) }),
+      row(9, "tool", { tool_call_id: "call-4", tool_name: "tool_call", content: JSON.stringify({ error: "too many calls" }) }),
+      row(10, "assistant", { tool_calls: JSON.stringify([{ id: "call-cut", type: "function", function: { name: "tool_call", arguments: "{\"calls\":[{\"name\":\"todo_l" } }]) }),
+      row(11, "assistant", { tool_calls: batch("call-5", [{ arguments: {} }]) }),
+    ]);
+    const tools = turns[1]!.parts.filter((part) => part.kind === "tool");
+    expect(tools.map((part) => part.name)).toEqual(["todo_list", "terminal", "connectors__a", "connectors__b", "connectors__a", "connectors__b", "tool_call", "tool_call"]);
+    expect(tools[0]).toMatchObject({ name: "todo_list", input: JSON.stringify({ todos: [{ id: "a", content: "Write the test", status: "in_progress" }] }) });
+    expect(tools[0]!.output).toContain("\"revision\":1");
+    // a terminal call through the bridge reads as one called directly: its envelope's output
+    expect(tools[1]!.output).toBe("a.txt\nb.txt");
+    expect(tools[2]).toMatchObject({ output: "first" });
+    expect(tools[2]!.error).toBeUndefined();
+    expect(tools[3]).toMatchObject({ output: JSON.stringify({ code: "TOOL_ERROR", message: "no" }), error: true });
+    // a whole batch's one error is the batch's: shown once, on its first call
+    expect(tools[4]).toMatchObject({ output: JSON.stringify({ error: "too many calls" }) });
+    expect(tools[5]).toMatchObject({ output: "" });
   });
 
   it("uses the first nonblank code line for Hermes code calls, falling back to file and other fields", () => {
@@ -407,6 +474,31 @@ describe("hermesConversationPage SQLite integration", () => {
     db.close();
 
     expect(() => hermesConversationPage("empty_session", dbPath)).toThrow(ConversationNotStarted);
+  });
+
+  it("marks the answer from the reason a current store records for each row, on every page and never on a row compaction set aside", () => {
+    const db = new Database(dbPath);
+    try {
+      db.exec("ALTER TABLE messages ADD COLUMN finish_reason TEXT; ALTER TABLE messages ADD COLUMN _compressed_summary INTEGER NOT NULL DEFAULT 0; ALTER TABLE messages ADD COLUMN display_kind TEXT");
+      db.query("INSERT INTO sessions (id, model, started_at) VALUES ('s', 'm', 1700000000)").run();
+      const insert = db.query("INSERT INTO messages (session_id, role, content, timestamp, finish_reason, active, compacted, _compressed_summary) VALUES ('s', ?, ?, ?, ?, ?, ?, ?)");
+      insert.run("user", "old question", 1700000001, null, 0, 1, 0);
+      insert.run("assistant", "old answer", 1700000002, "stop", 0, 1, 0);
+      insert.run("assistant", "[CONTEXT COMPACTION — REFERENCE ONLY] summary", 1700000003, "stop", 1, 0, 1);
+      for (let id = 4; id <= 250; id++) insert.run(id % 2 ? "assistant" : "user", `Message ${id}`, 1700000000 + id, id % 2 ? "stop" : null, 1, 0, 0);
+      insert.run("user", "check it", 1700000251, null, 1, 0, 0);
+      insert.run("assistant", "Checked.", 1700000252, "verify_hook_continue", 1, 0, 0);
+    } finally { db.close(); }
+    const finals = (page: RecognizedConversation) => page.turns.flatMap((turn) => turn.parts.flatMap((part) => part.kind === "text" && part.phase === "final_answer" ? [part.text] : []));
+    const newest = hermesConversationPage("s", dbPath);
+    // the turn still running (its reply was a verify hook's) has no answer yet; each earlier one has its own
+    expect(finals(newest).at(-1)).toBe("Message 249");
+    expect(finals(newest)).not.toContain("Checked.");
+    let page = newest;
+    while (page.cursor) page = hermesConversationPage("s", dbPath, { before: page.cursor });
+    expect(finals(page)).not.toContain("old answer");
+    expect(finals(page).some((text) => text.startsWith("[CONTEXT COMPACTION"))).toBe(false);
+    expect(finals(page)).toContain("Message 5");
   });
 
   it("reads structured conversation turns and metadata", () => {
@@ -626,6 +718,74 @@ describe("hermesConversationPage SQLite integration", () => {
     expect(hermesToolOutput("s", dbPath, tool!.output_ref!, 2_000_000)).toBe(output);
     expect(hermesToolOutput("s", dbPath, "missing-call", 2_000_000)).toBeNull();
     expect(hermesToolOutput("s", dbPath, tool!.output_ref!, 20)).toBe(output.slice(0, 20));
+  });
+
+  const readConnectorBatch = (calls: unknown, entries: unknown[]) => {
+    const db = new Database(dbPath);
+    try {
+      db.exec("INSERT INTO sessions (id, started_at) VALUES ('batch', 1700000000)");
+      db.query("INSERT INTO messages (session_id, role, tool_calls, timestamp) VALUES ('batch', 'assistant', ?, 1700000001)").run(
+        JSON.stringify([{ id: "call_batch", function: { name: "tool_call", arguments: JSON.stringify({ calls }) } }]),
+      );
+      db.query("INSERT INTO messages (session_id, role, content, tool_call_id, tool_name, timestamp) VALUES ('batch', 'tool', ?, 'call_batch', 'tool_call', 1700000002)")
+        .run(JSON.stringify({ results: entries, total_count: entries.length }));
+    } finally { db.close(); }
+    return hermesConversationPage("batch", dbPath).turns.flatMap((turn) => turn.parts).filter((part) => part.kind === "tool");
+  };
+
+  it("keeps large connector batch previews and expanded results with their own calls", () => {
+    const names = ["connectors__files__read", "connectors__files__search"] as const;
+    const response = "a".repeat(4500);
+    const error = { code: "TOOL_ERROR", message: "🦀".repeat(2200) };
+    const tools = readConnectorBatch(names.map((name) => ({ name, arguments: {} })), [
+      { index: 1, name: names[1], error },
+      { index: 0, name: names[0], response },
+    ]);
+    expect(tools.map((part) => ({ name: part.name, output: part.output.slice(0, 32), error: part.error }))).toEqual([
+      { name: names[0], output: response.slice(0, 32), error: undefined },
+      { name: names[1], output: JSON.stringify(error).slice(0, 32), error: true },
+    ]);
+    expect(tools.map((part) => part.output_size)).toEqual([response.length, JSON.stringify(error).length]);
+    const expand = (maxChars: number) => tools.map((part) => part.output_ref && hermesToolOutput("batch", dbPath, part.output_ref, maxChars));
+    expect(expand(2_000_000)).toEqual([response, JSON.stringify(error)]);
+    expect(expand(20)).toEqual([response.slice(0, 20), JSON.stringify(error).slice(0, 20)]);
+  });
+
+  it("shows a tool error for a one-call connector batch", () => {
+    const name = "connectors__files__read";
+    const error = { code: "TOOL_ERROR", message: "too many requests" };
+    const tools = readConnectorBatch([{ name, arguments: {} }], [{ index: 0, name, error }]);
+    expect(tools).toEqual([expect.objectContaining({ name, error: true, output: JSON.stringify(error) })]);
+  });
+
+  it("unwraps connector calls stored as a JSON string", () => {
+    const name = "connectors__files__read";
+    const tools = readConnectorBatch(JSON.stringify([{ name, arguments: {} }]), [{ index: 0, name, response: "contents" }]);
+    expect(tools).toEqual([expect.objectContaining({ name, output: "contents" })]);
+  });
+
+  it("marks only the last stopped reply final when a page splits the turn", () => {
+    const db = new Database(dbPath);
+    try {
+      db.exec("ALTER TABLE messages ADD COLUMN finish_reason TEXT; INSERT INTO sessions (id, started_at) VALUES ('s', 1700000000)");
+      const insert = db.query("INSERT INTO messages (session_id, role, content, timestamp, finish_reason) VALUES ('s', ?, ?, 1700000001, ?)");
+      insert.run("user", "Go.", null);
+      insert.run("assistant", "First.", "stop");
+      insert.run("assistant", "Last.", "stop");
+      for (let i = 0; i < 99; i++) insert.run("user", `Later ${i}`, null);
+    } finally { db.close(); }
+    const newest = hermesConversationPage("s", dbPath);
+    if (!newest.cursor) throw new Error("Expected two pages");
+    const older = hermesConversationPage("s", dbPath, { before: newest.cursor });
+    expect(older.turns.at(-1)?.parts).toEqual([{ kind: "text", text: "First." }]);
+    expect(newest.turns[0]?.parts).toEqual([{ kind: "text", text: "Last.", phase: "final_answer" }]);
+
+    // A correction just outside the cached page can change where the turn ends.
+    using writer = new Database(dbPath);
+    writer.exec("UPDATE messages SET content = ' ', reasoning = char(9), tool_calls = '[ ]' WHERE id = 3");
+    const corrected = hermesConversationPage("s", dbPath, { before: newest.cursor });
+    expect(corrected.turns.at(-1)?.parts).toEqual([{ kind: "text", text: "First.", phase: "final_answer" }]);
+    expect(corrected.version).not.toBe(older.version);
   });
 
   it("changes history identity and refuses held cursors after database replacement", () => {

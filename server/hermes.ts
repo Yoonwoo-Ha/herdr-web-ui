@@ -33,6 +33,14 @@ export interface HermesMessageRow {
   output_size?: number | null;
   content_bytes?: number | null;
   reasoning_chars?: number | null;
+  /** the provider's reason the row ended (`stop` for a turn's answer); absent where the store records none */
+  finish_reason?: string | null;
+  /** 0 for a row compaction or a rewind took out of the conversation, kept for its history */
+  active?: number;
+  /** 1 for the summary compaction wrote (`_compressed_summary`) */
+  summary?: number;
+  /** `failed_turn`, `hidden`, … for a row Hermes shows otherwise than as a reply */
+  display_kind?: string | null;
 }
 
 function clipOversizedNonTool(content: string, maxBytes: number): string {
@@ -233,6 +241,13 @@ export function forgetHermesTranscriptState(path?: string): void {
 const PAGE_SIZE = 100;
 const BOUNDARY_TOOL_CALLS_BYTES = 64 * 1024;
 const PAGE_TOOL_CALLS_BYTES = 4 * 1024 * 1024;
+// Batch JSON must be complete to decode. Charge the whole envelope against the page budget, but
+// keep the ordinary raw preview fallback for envelopes too large to read into memory.
+const BATCH_RESULT_BYTES = 2 * 1024 * 1024;
+const TOOL_PREVIEW_SQL = `CASE
+  WHEN tool_name = 'tool_call' AND length(CAST(content AS BLOB)) <= ${BATCH_RESULT_BYTES} THEN content
+  ELSE substr(content, 1, ${TOOL_OUTPUT_CHARS})
+END`;
 function reasoningChars(): number {
   return Math.floor((TRANSCRIPT_WINDOW_BYTES - Buffer.byteLength("\n… trimmed", "utf8")) / 4);
 }
@@ -250,7 +265,13 @@ export function hermesOutputRef(identity: string, callId: string): string {
   return `${identity}:${callId}`;
 }
 
-export function parseHermesOutputRef(ref: string): { identity: string; callId: string } | null {
+export function parseHermesOutputRef(ref: string): { identity: string; callId: string; index?: number } | null {
+  if (ref.startsWith("batch:")) {
+    const match = /^batch:([^:]{16}):(\d+):([\s\S]{1,120})$/.exec(ref);
+    if (!match?.[1] || !match[3]) return null;
+    const index = Number(match[2]);
+    return Number.isSafeInteger(index) ? { identity: match[1], callId: match[3], index } : null;
+  }
   const colon = ref.indexOf(":");
   if (colon <= 0 || colon === ref.length - 1) return null;
   const identity = ref.slice(0, colon);
@@ -286,6 +307,58 @@ export function decodeTerminalEnvelope(raw: string): { output: string; failed: b
   }
 }
 
+/**
+ * What a result row says, as the list and the full-output read both show it: a terminal call's envelope
+ * (`{"output", "exit_code", "error"}`) as its output, anything else as written.
+ */
+function hermesToolResult(name: string, raw: string): { output: string; failed: boolean } {
+  const decoded = isTerminalTool(name) ? decodeTerminalEnvelope(raw) : null;
+  return decoded ?? { output: raw, failed: /^(?:error|failed|exception)\b/i.test(raw.trim()) };
+}
+
+function parseJson(raw: string): unknown {
+  try { return JSON.parse(raw); }
+  catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
+/** The results indexed by their original call position (Hermes tools/connectors/dispatch.py). */
+function batchResults(raw: string, callCount = Infinity): Map<number, { output: string; failed: boolean }> {
+  const entries = new Map<number, { output: string; failed: boolean }>();
+  const parsed = parseJson(raw);
+  if (typeof parsed !== "object" || parsed === null || !("results" in parsed) || !Array.isArray(parsed.results)) return entries;
+  for (const entry of parsed.results) {
+    if (typeof entry !== "object" || entry === null || !("index" in entry) || typeof entry.index !== "number"
+      || !Number.isSafeInteger(entry.index) || entry.index < 0 || entry.index >= callCount || entries.has(entry.index)) continue;
+    const failed = "error" in entry;
+    if (!failed && !("response" in entry)) continue;
+    const value = failed ? entry.error : entry.response;
+    entries.set(entry.index, { output: typeof value === "string" ? value : JSON.stringify(value ?? null), failed });
+  }
+  return entries;
+}
+
+/**
+ * The calls inside a batched `tool_call` (`{"calls": [{"name": "todo_list", "arguments": {…}}]}`), Hermes' bridge to
+ * the tools it loads when called (tools/tool_search.py); null when the input does not hold them (cut short, or another
+ * shape), so the call shows as the `tool_call` it is.
+ */
+function batchedCalls(input: Record<string, unknown>): { name: string; input: string; obj: Record<string, unknown> }[] | null {
+  const list = typeof input["calls"] === "string" ? parseJson(input["calls"]) : input["calls"];
+  if (!Array.isArray(list) || list.length === 0) return null;
+  const calls: { name: string; input: string; obj: Record<string, unknown> }[] = [];
+  for (const entry of list) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return null;
+    const call = entry as Record<string, unknown>;
+    if (typeof call["name"] !== "string" || call["name"] === "") return null;
+    const { inputStr, inputObj } = parseToolInput(call["arguments"]);
+    calls.push({ name: call["name"], input: inputStr, obj: inputObj });
+  }
+  return calls;
+}
+
 export function hermesToolSummary(name: string, input: Record<string, unknown>): string {
   if (typeof input["code"] === "string") {
     const firstLine = input["code"].split("\n").map(l => l.trim()).find(l => l.length > 0);
@@ -308,15 +381,16 @@ export function hermesToolOutput(sessionId: string, dbPath: string, ref: string,
     const currentIdentity = hermesTranscriptIdentity(dbPath, sessionRow?.started_at ?? "");
     if (!currentIdentity || currentIdentity !== parsed.identity) return null;
 
+    const projection = parsed.index === undefined ? "substr(content, 1, ?)"
+      : `CASE WHEN length(CAST(content AS BLOB)) <= ? THEN content END`;
     const row = db.query<{ content: string | null; tool_name: string | null }, [number, string, string]>(
-      `SELECT substr(content, 1, ?) AS content, tool_name FROM messages
+      `SELECT ${projection} AS content, tool_name FROM messages
        WHERE session_id = ? AND role = 'tool' AND tool_call_id = ? AND (active = 1 OR compacted = 1)
        ORDER BY id DESC LIMIT 1`,
-    ).get(maxChars, sessionId, parsed.callId);
+    ).get(parsed.index === undefined ? maxChars : BATCH_RESULT_BYTES, sessionId, parsed.callId);
+    if (parsed.index !== undefined) return row?.content ? batchResults(row.content).get(parsed.index)?.output.slice(0, maxChars) ?? null : null;
     if (!row?.content) return row?.content ?? null;
-    const decoded = isTerminalTool(row.tool_name) ? decodeTerminalEnvelope(row.content) : null;
-    const text = decoded !== null ? decoded.output : row.content;
-    return text.slice(0, maxChars);
+    return hermesToolResult(row.tool_name ?? "", row.content).output.slice(0, maxChars);
   } catch {
     return null;
   } finally {
@@ -345,13 +419,27 @@ function toolGroupEnd(rows: readonly Pick<HermesMessageRow, "role" | "tool_call_
   }
 }
 
+/**
+ * The columns a page reads beyond the ones every Hermes store has: how a row ended (`finish_reason`), whether it is
+ * compaction's summary (`_compressed_summary`) and how Hermes shows it (`display_kind`), each where this store has it.
+ */
+function rowFacts(db: Database): string {
+  const columns = new Set(db.query<{ name: string }, []>("SELECT name FROM pragma_table_info('messages')").all().map((column) => column.name));
+  return [
+    "active",
+    ...(columns.has("finish_reason") ? ["finish_reason"] : []),
+    ...(columns.has("_compressed_summary") ? ["_compressed_summary AS summary"] : []),
+    ...(columns.has("display_kind") ? ["display_kind"] : []),
+  ].map((column) => `, ${column}`).join("");
+}
+
 function hermesRowsBefore(db: Database, sessionId: string, before: number, floor: number): HermesMessageRow[] {
-  const boundary = db.query<Pick<HermesMessageRow, "id" | "role" | "tool_call_id" | "tool_calls"> & { text_bytes: number }, [number, number, string, number, number, number]>(
+  const boundary = db.query<Pick<HermesMessageRow, "id" | "role" | "tool_call_id" | "tool_calls"> & { text_bytes: number }, [number, string, number, number, number]>(
     `SELECT id, role, tool_call_id,
        CASE WHEN length(CAST(tool_calls AS BLOB)) <= ? THEN tool_calls ELSE NULL END AS tool_calls,
        COALESCE(
          CASE
-           WHEN role = 'tool' THEN length(CAST(substr(content, 1, ?) AS BLOB))
+           WHEN role = 'tool' THEN length(CAST((${TOOL_PREVIEW_SQL}) AS BLOB))
            ELSE length(CAST(content AS BLOB))
          END,
          0
@@ -359,7 +447,7 @@ function hermesRowsBefore(db: Database, sessionId: string, before: number, floor
      FROM messages
      WHERE session_id = ? AND (active = 1 OR compacted = 1) AND id >= ? AND id < ?
      ORDER BY id DESC LIMIT ?`,
-  ).all(BOUNDARY_TOOL_CALLS_BYTES, TOOL_OUTPUT_CHARS, sessionId, floor, before, PAGE_SIZE * 2);
+  ).all(BOUNDARY_TOOL_CALLS_BYTES, sessionId, floor, before, PAGE_SIZE * 2);
   boundary.reverse();
 
   let accumulatedBytes = 0;
@@ -394,18 +482,18 @@ function hermesRowsBefore(db: Database, sessionId: string, before: number, floor
   }
 
   const start = boundary[selected]?.id ?? before;
-  const rows = db.query<HermesMessageRow, [number, number, number, number, string, number, number, number]>(
+  const rows = db.query<HermesMessageRow, [number, number, number, string, number, number, number]>(
     `SELECT id, role,
-       CASE WHEN role = 'tool' THEN substr(content, 1, ?) ELSE substr(content, 1, ?) END AS content,
+       CASE WHEN role = 'tool' THEN (${TOOL_PREVIEW_SQL}) ELSE substr(content, 1, ?) END AS content,
        tool_call_id, CASE WHEN length(CAST(tool_calls AS BLOB)) <= ? THEN tool_calls ELSE NULL END AS tool_calls,
        length(CAST(tool_calls AS BLOB)) AS tool_calls_bytes,
        tool_name, substr(reasoning, 1, ?) AS reasoning, length(reasoning) AS reasoning_chars, timestamp,
        CASE WHEN role = 'tool' THEN length(content) ELSE NULL END AS output_size,
-       CASE WHEN role != 'tool' THEN length(CAST(content AS BLOB)) ELSE NULL END AS content_bytes
+       CASE WHEN role != 'tool' THEN length(CAST(content AS BLOB)) ELSE NULL END AS content_bytes${rowFacts(db)}
      FROM messages
      WHERE session_id = ? AND (active = 1 OR compacted = 1) AND id >= ? AND id < ?
      ORDER BY id ASC LIMIT ?`,
-  ).all(TOOL_OUTPUT_CHARS, TRANSCRIPT_WINDOW_BYTES + 1, PAGE_TOOL_CALLS_BYTES, reasoningChars(), sessionId, start, before, PAGE_SIZE);
+  ).all(TRANSCRIPT_WINDOW_BYTES + 1, PAGE_TOOL_CALLS_BYTES, reasoningChars(), sessionId, start, before, PAGE_SIZE);
 
   for (const row of rows) {
     if (row.role !== "tool" && typeof row.content === "string") {
@@ -421,11 +509,11 @@ function hermesRowsBefore(db: Database, sessionId: string, before: number, floor
 }
 
 function hermesRowsFrom(db: Database, sessionId: string, start: number): HermesMessageRow[] {
-  const boundary = db.query<Pick<HermesMessageRow, "id" | "role" | "tool_call_id" | "tool_calls"> & { text_bytes: number }, [number, string, number, number]>(
+  const boundary = db.query<Pick<HermesMessageRow, "id" | "role" | "tool_call_id" | "tool_calls"> & { text_bytes: number }, [string, number, number]>(
     `SELECT id, role, tool_call_id, NULL AS tool_calls,
        COALESCE(
          CASE
-           WHEN role = 'tool' THEN length(CAST(substr(content, 1, ?) AS BLOB))
+           WHEN role = 'tool' THEN length(CAST((${TOOL_PREVIEW_SQL}) AS BLOB))
            ELSE length(CAST(content AS BLOB))
          END,
          0
@@ -433,7 +521,7 @@ function hermesRowsFrom(db: Database, sessionId: string, start: number): HermesM
      FROM messages
      WHERE session_id = ? AND (active = 1 OR compacted = 1) AND id >= ?
      ORDER BY id ASC LIMIT ?`,
-  ).all(TOOL_OUTPUT_CHARS, sessionId, start, PAGE_SIZE);
+  ).all(sessionId, start, PAGE_SIZE);
 
   let accumulatedBytes = 0;
   let endId: number | null = null;
@@ -454,18 +542,18 @@ function hermesRowsFrom(db: Database, sessionId: string, start: number): HermesM
 
   if (endId === null) return [];
 
-  const rows = db.query<HermesMessageRow, [number, number, number, number, string, number, number, number]>(
+  const rows = db.query<HermesMessageRow, [number, number, number, string, number, number, number]>(
     `SELECT id, role,
-       CASE WHEN role = 'tool' THEN substr(content, 1, ?) ELSE substr(content, 1, ?) END AS content,
+       CASE WHEN role = 'tool' THEN (${TOOL_PREVIEW_SQL}) ELSE substr(content, 1, ?) END AS content,
        tool_call_id, CASE WHEN length(CAST(tool_calls AS BLOB)) <= ? THEN tool_calls ELSE NULL END AS tool_calls,
        length(CAST(tool_calls AS BLOB)) AS tool_calls_bytes,
        tool_name, substr(reasoning, 1, ?) AS reasoning, length(reasoning) AS reasoning_chars, timestamp,
        CASE WHEN role = 'tool' THEN length(content) ELSE NULL END AS output_size,
-       CASE WHEN role != 'tool' THEN length(CAST(content AS BLOB)) ELSE NULL END AS content_bytes
+       CASE WHEN role != 'tool' THEN length(CAST(content AS BLOB)) ELSE NULL END AS content_bytes${rowFacts(db)}
      FROM messages
      WHERE session_id = ? AND (active = 1 OR compacted = 1) AND id >= ? AND id <= ?
      ORDER BY id ASC LIMIT ?`,
-  ).all(TOOL_OUTPUT_CHARS, TRANSCRIPT_WINDOW_BYTES + 1, PAGE_TOOL_CALLS_BYTES, reasoningChars(), sessionId, start, endId, count);
+  ).all(TRANSCRIPT_WINDOW_BYTES + 1, PAGE_TOOL_CALLS_BYTES, reasoningChars(), sessionId, start, endId, count);
 
   for (const row of rows) {
     if (row.role !== "tool" && typeof row.content === "string") {
@@ -478,6 +566,26 @@ function hermesRowsFrom(db: Database, sessionId: string, start: number): HermesM
   }
 
   return rows;
+}
+
+/** A later visible assistant part before the next prompt belongs to the same turn. */
+function hermesTurnContinues(db: Database, sessionId: string, after: number): boolean {
+  const whitespace = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+  const next = db.query<{ role: string }, [string, number, string]>(
+    `SELECT role FROM messages
+     WHERE session_id = ?1 AND id > ?2 AND (active = 1 OR compacted = 1)
+       AND (role IN ('user', 'tool') OR (role = 'assistant' AND (
+         trim(content, ?3) <> '' OR trim(reasoning, ?3) <> '' OR
+         CASE
+           WHEN length(CAST(tool_calls AS BLOB)) > ${PAGE_TOOL_CALLS_BYTES} THEN 1
+           WHEN json_valid(tool_calls) THEN json_type(tool_calls) = 'array'
+             AND EXISTS (SELECT 1 FROM json_each(tool_calls) WHERE type IN ('object', 'array'))
+           ELSE 0
+         END
+       )))
+     ORDER BY id ASC LIMIT 1`,
+  ).get(sessionId, after, whitespace);
+  return next !== null && next.role !== "user";
 }
 
 function hermesMetadata(session: { model?: string | null; model_config?: string | null } | null): ConversationMetadata {
@@ -602,13 +710,16 @@ export function hermesConversationPage(
       }
       const cursor = start > firstRow.id ? `${prefix}${start}` : null;
       const metadata = hermesMetadata(sessionRow);
-      const signature = createHash("sha256").update(JSON.stringify([rows, metadata, cursor])).digest("base64url");
+      const lastRow = rows.at(-1);
+      const turnContinues = lastRow !== undefined && lastRow.role !== "user"
+        && hermesTurnContinues(db, sessionId, lastRow.id);
+      const signature = createHash("sha256").update(JSON.stringify([rows, metadata, cursor, turnContinues])).digest("base64url");
       const version = answerVersion(cacheKey, signature);
       const cached = hermesCache.get(cacheKey);
       if (cached?.signature === signature) {
         return { source: "hermes-transcript", turns: cached.turns, metadata, cursor, history_id: historyId, version };
       }
-      const turns = parseHermesRows(rows, identity);
+      const turns = parseHermesRows(rows, identity, turnContinues);
       hermesCache.set(cacheKey, { signature, turns });
       if (hermesCache.size > 64) hermesCache.delete(hermesCache.keys().next().value!);
 
@@ -662,9 +773,12 @@ export function hermesPromptPictures(text: string): { caption: string; images: s
   return { caption, images: (paths as string[]).map((path) => `![${path.slice(path.lastIndexOf("/") + 1)}](${markdownPath(path)})`).join("\n") };
 }
 
-export function parseHermesRows(rows: readonly HermesMessageRow[], identity?: string): ConversationTurn[] {
+export function parseHermesRows(rows: readonly HermesMessageRow[], identity?: string, turnContinues = false): ConversationTurn[] {
   const turns: ConversationTurn[] = [];
-  const pendingTools = new Map<string, Extract<ConversationPart, { kind: "tool" }>>();
+  /** each call id's parts: one, or each call of a batch Hermes kept whole, answered by one row */
+  const pendingTools = new Map<string, { parts: Extract<ConversationPart, { kind: "tool" }>[]; batched: boolean }>();
+  /** the replies Hermes ended a turn with: the last part of a turn, one of these is its final answer */
+  const answers = new Set<ConversationPart>();
   const makeRef = (callId: string) => identity ? hermesOutputRef(identity, callId) : callId;
   for (const row of rows) {
     try {
@@ -693,10 +807,12 @@ export function parseHermesRows(rows: readonly HermesMessageRow[], identity?: st
           turn.parts.push({ kind: "thinking", text: row.reasoning.trim() });
         }
 
+        let called = row.tool_calls !== null && row.tool_calls !== "" || (row.tool_calls_bytes ?? 0) > 0;
         if (row.tool_calls) {
           try {
             const parsed = JSON.parse(row.tool_calls) as unknown;
             if (Array.isArray(parsed)) {
+              called = parsed.length > 0;
               for (const item of parsed) {
                 if (typeof item !== "object" || item === null) continue;
                 const call = item as Record<string, unknown>;
@@ -705,16 +821,22 @@ export function parseHermesRows(rows: readonly HermesMessageRow[], identity?: st
                 const name = String(fn.name ?? call.name ?? "tool");
                 const rawArgs = "arguments" in fn ? fn.arguments : "arguments" in call ? call.arguments : "{}";
                 const { inputStr, inputObj } = parseToolInput(rawArgs);
-                const summary = hermesToolSummary(name, inputObj);
-                const toolPart: Extract<ConversationPart, { kind: "tool" }> = {
-                  kind: "tool",
-                  name,
-                  summary,
-                  input: inputStr,
-                  output: "",
-                };
-                turn.parts.push(toolPart);
-                if (callId) pendingTools.set(callId, toolPart);
+                // a `tool_call` carrying `{"calls":[{name, arguments}]}` is a batch: each call shows as its own tool
+                const calls = name === "tool_call" ? batchedCalls(inputObj) : null;
+                const wanted = calls ?? [{ name, input: inputStr, obj: inputObj }];
+                const parts: Extract<ConversationPart, { kind: "tool" }>[] = [];
+                for (const wantedCall of wanted) {
+                  const toolPart: Extract<ConversationPart, { kind: "tool" }> = {
+                    kind: "tool",
+                    name: wantedCall.name,
+                    summary: hermesToolSummary(wantedCall.name, wantedCall.obj),
+                    input: wantedCall.input,
+                    output: "",
+                  };
+                  turn.parts.push(toolPart);
+                  parts.push(toolPart);
+                }
+                if (callId) pendingTools.set(callId, { parts, batched: calls !== null });
               }
             }
           } catch {}
@@ -723,23 +845,42 @@ export function parseHermesRows(rows: readonly HermesMessageRow[], identity?: st
         }
 
         if (typeof row.content === "string" && row.content.trim().length > 0) {
-          turn.parts.push({ kind: "text", text: row.content });
+          const text: Extract<ConversationPart, { kind: "text" }> = { kind: "text", text: row.content };
+          turn.parts.push(text);
           (turn.text_rows ??= []).push(row.id);
+          // the turn's answer: a reply that called no tool and ended on the provider's stop (Hermes writes its replies
+          // on the way with another reason or none), in the conversation as it stands, neither compaction's summary
+          // nor a failed or hidden turn's row
+          if (!called && row.finish_reason === "stop" && row.active !== 0 && row.summary !== 1 && row.display_kind !== "failed_turn" && row.display_kind !== "hidden") answers.add(text);
         }
       } else if (row.role === "tool") {
         const callId = row.tool_call_id ?? "";
-        const toolPart = pendingTools.get(callId);
+        const pending = pendingTools.get(callId);
         const rawOutput = typeof row.content === "string" ? row.content : "";
-        const toolName = toolPart?.name ?? row.tool_name ?? "";
-        const decoded = isTerminalTool(toolName) ? decodeTerminalEnvelope(rawOutput) : null;
-        const output = decoded !== null ? decoded.output : rawOutput;
-        const isFailed = decoded !== null ? decoded.failed : /^(?:error|failed|exception)\b/i.test(output.trim());
+        // the tool the row names, as the full-output read takes it (hermesToolOutput): for a call through the bridge, the
+        // tool it ran (agent/tool_executor.py); the call's own name only where the row names none
+        const named = (name: string | undefined) => row.tool_name || name || "";
 
-        if (toolPart) {
-          trimOutput(toolPart, output, makeRef(callId), row.output_size ?? undefined);
-          if (isFailed) toolPart.error = true;
+        if (pending) {
+          const { parts, batched } = pending;
+          const entries = batched ? batchResults(rawOutput, parts.length) : null;
+          if (entries?.size) {
+            parts.forEach((part, index) => {
+              const entry = entries.get(index);
+              if (!entry) return;
+              const ref = identity ? `batch:${identity}:${index}:${callId}` : callId;
+              trimOutput(part, entry.output, ref);
+              if (entry.failed) part.error = true;
+            });
+          } else {
+            const first = parts[0]!;
+            const { output, failed } = hermesToolResult(named(first.name), rawOutput);
+            trimOutput(first, output, makeRef(callId), row.output_size ?? undefined);
+            if (failed) first.error = true;
+          }
           pendingTools.delete(callId);
         } else {
+          const { output, failed: isFailed } = hermesToolResult(named(undefined), rawOutput);
           let turn = turns[turns.length - 1];
           if (!turn || turn.role !== "assistant") {
             turn = { role: "assistant", ts, parts: [], text_rows: [] };
@@ -760,5 +901,10 @@ export function parseHermesRows(rows: readonly HermesMessageRow[], identity?: st
     } catch {}
   }
 
+  for (const turn of turns) {
+    const last = turn.parts.at(-1);
+    if (turn.role === "assistant" && last?.kind === "text" && answers.has(last)
+      && !(turnContinues && turn === turns.at(-1))) last.phase = "final_answer";
+  }
   return turns;
 }
