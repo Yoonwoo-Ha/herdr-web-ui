@@ -40,6 +40,10 @@ export class KeeperClient {
   turnSequence = 0;
   usage: { tokens?: number; cost?: { amount: number; currency: string } } | null = null;
   model: string | null = null;
+  /** The session's `configOptions` as the agent last reported them (its session's opening, an update, a change's answer). */
+  configOptions: readonly unknown[] | null = null;
+  /** The `models.availableModels` the agent opened its session with: the older form, without config options (Gemini). */
+  availableModels: readonly unknown[] | null = null;
   sessionMode: string | null = null;
   allowAll: boolean | null = null;
   /** The keeper logs the opening selection before publishing the session, including on replay. */
@@ -80,6 +84,8 @@ export class KeeperClient {
   private readonly requests = new KeeperRequests(message => this.write(message));
   /** the keeper's ids of the `session/prompt` requests the agent has not answered yet */
   private readonly prompts = new Set<string>();
+  /** the keeper's ids of the `session/set_config_option` requests any client sent that the agent has not answered yet */
+  private readonly configChanges = new Set<unknown>();
   private readonly listeners = new Set<() => void>();
   private readonly waiting = new Set<() => void>();
   private readonly connectTo: (path: string) => Socket;
@@ -284,6 +290,7 @@ export class KeeperClient {
           this.opening = message.id;
           this.sessionError = null;
         }
+        if (method === "session/set_config_option" && message.id !== undefined) this.configChanges.add(message.id);
         if (method === "session/prompt" && typeof message.id === "string") {
           this.turnSequence = row.seq;
           this.usage = null;
@@ -315,6 +322,16 @@ export class KeeperClient {
       if (message.error) this.sessionError = { code: typeof message.error.code === "number" ? message.error.code : 0, message: text(message.error.message) ?? "error" };
       this.model = text(record(message.result?.models)?.currentModelId) ?? this.model;
       this.sessionMode = text(record(message.result?.modes)?.currentModeId) ?? this.sessionMode;
+      const { configOptions, models } = message.result ?? {};
+      this.configOptions = Array.isArray(configOptions) ? configOptions : null;
+      const available = record(models)?.availableModels;
+      this.availableModels = Array.isArray(available) ? available : null;
+      return true;
+    }
+    if (method === null && this.configChanges.delete(message.id)) {
+      const configOptions = message.result?.configOptions;
+      if (!Array.isArray(configOptions)) return false;
+      this.configOptions = configOptions;
       return true;
     }
     if (method === "session/request_permission" && typeof message.id === "string") {
@@ -334,6 +351,10 @@ export class KeeperClient {
         const cost = record(update.cost);
         this.usage = { ...(typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens >= 0 ? { tokens } : {}),
           ...(typeof cost?.amount === "number" && Number.isFinite(cost.amount) && cost.amount >= 0 && typeof cost.currency === "string" && /^[A-Z]{3}$/.test(cost.currency) ? { cost: { amount: cost.amount, currency: cost.currency } } : {}) };
+        return true;
+      }
+      if (update?.sessionUpdate === "config_option_update" && Array.isArray(update.configOptions)) {
+        this.configOptions = update.configOptions;
         return true;
       }
       if (update?.sessionUpdate === "current_mode_update" && typeof update.currentModeId === "string") {

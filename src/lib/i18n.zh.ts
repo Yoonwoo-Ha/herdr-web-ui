@@ -556,6 +556,7 @@ const BASE: Record<string, string> = {
   "{used} of {window} tokens": "{used} / {window} Token",
   "Permission mode": "权限模式",
   "Model": "模型",
+  "Default": "默认",
   "One model name, without spaces.": "填写一个不含空格的模型名称。",
   "Effort": "推理强度",
   "Browser tool": "浏览器工具",

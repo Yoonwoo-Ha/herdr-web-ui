@@ -1,0 +1,422 @@
+/* the pill's model and level as a button (ComposerModel.tsx): a box of its own, which display: contents would take
+   away with its hit area and focus ring; the glyph keeps one slot for the chevron, the spinner and the alert, so the
+   button keeps its size in every state */
+.composer-status:not([data-model="out"]) .composer-model-info.composer-model-switch {
+  display: inline-flex;
+}
+
+.composer-model-switch {
+  flex: 0 1 auto;
+  align-items: center;
+  align-self: stretch;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .composer-model-switch:hover .composer-model,
+  .composer-model-switch:hover .composer-model-switch-glyph {
+    color: var(--text-strong);
+  }
+}
+
+/* pressed, the words and the glyph take the strong ink at once, as under a mouse; a busy button takes no press */
+.composer-model-switch:active:not([aria-disabled="true"]) .composer-model,
+.composer-model-switch:active:not([aria-disabled="true"]) .composer-model-switch-glyph {
+  color: var(--text-strong);
+}
+
+.composer-model-switch[aria-expanded="true"] .composer-model-switch-glyph {
+  color: var(--text-strong);
+}
+
+.composer-model-switch:focus-visible {
+  outline: var(--ring);
+  outline-offset: var(--ring-offset);
+}
+
+/* while a change is out the button opens nothing: a second choice would not be sent */
+.composer-model-switch[aria-disabled="true"] {
+  cursor: progress;
+}
+
+/* under a finger the button answers a touch target tall while the pill is drawn no taller: the pill lets through what
+   stands over and under it (its ends still cut what is too wide), and a touch on those rows is the button's */
+@media (pointer: coarse) {
+  .composer-pill:has(.composer-model-switch) {
+    overflow: clip visible;
+  }
+
+  .composer-status:not([data-model="out"]) .composer-model-switch {
+    position: relative;
+  }
+
+  .composer-status:not([data-model="out"]) .composer-model-switch::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: var(--touch-target);
+    transform: translateY(-50%);
+  }
+}
+
+.composer-pill:has(.composer-model-switch:focus-visible),
+.composer-status:has(.composer-model-switch:focus-visible),
+.composer-status[data-hint] > .composer-status-meta:has(.composer-model-switch:focus-visible) {
+  overflow: visible;
+}
+
+/* where the row has no room for the model, the button is read but not drawn, until the keyboard reaches it */
+.composer-status[data-model="out"] .composer-model-switch:focus-visible {
+  position: static;
+  display: inline-flex;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+}
+
+.composer-model-switch-glyph {
+  display: inline-flex;
+  flex: none;
+  width: var(--icon-size-xs);
+  height: var(--icon-size-xs);
+  color: var(--text-dim);
+}
+
+.composer-model-switch-glyph svg {
+  width: 100%;
+  height: 100%;
+}
+
+.composer-model-switch.is-failed .composer-model-switch-glyph {
+  color: var(--status-blocked);
+}
+
+.composer-model-switch-spinner {
+  animation: composer-model-spin var(--dur-spin) steps(8) infinite;
+}
+
+@keyframes composer-model-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-model-switch-spinner {
+    animation: none;
+  }
+}
+
+/* the panel the switch opens (ModelMenu): a .menu through a portal, over the drawer as the row menu is, its right edge
+   on the pill's. Its parts and their measures are adapted from T3 Code's model picker, in this app's tokens: the field
+   and the rows of apps/web/src/components/ui/combobox.tsx and chat/ModelListRow.tsx, the column of
+   chat/ComposerModelEffort.tsx, the two widths of chat/ProviderModelPicker.tsx (MIT, Copyright (c) 2026 T3 Tools Inc.;
+   THIRD_PARTY_NOTICES.md). Side by side: the models under their field and, where the agent reports any, the reasoning
+   levels. Every size in it is told by what the agent lists, never by what is typed or picked, so the panel keeps its
+   size while it is open */
+.menu.composer-model-menu {
+  /* a row, a step under a menu's own, and the distance from one row's top to the next */
+  --model-row: calc(var(--control-h) - var(--space-half));
+  --model-pitch: calc(var(--model-row) + var(--space-half));
+  position: fixed;
+  z-index: calc(var(--z-drawer) + 1);
+  width: max-content;
+  max-width: calc(100vw - var(--space-4));
+  padding: 0;
+}
+
+/* why the agent did not take the last change, over both lists in the panel its alerted pill opens: a touch has no
+   tooltip to read it from. It takes the panel's width and never sets it, its words can be selected (an error is
+   copied into a report), and its lines are whole pixels tall so the panel's edge stays on one */
+.composer-model-refused {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+  padding: var(--space-2-5) var(--space-3);
+  border-bottom: var(--hairline) solid var(--border);
+  color: var(--status-blocked);
+  font-size: var(--fs-md);
+  line-height: var(--lh-base);
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* the words take the rest of the line, so a drag past their end still selects them */
+.composer-model-refused span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* the glyph stands on the first line's middle */
+.composer-model-refused svg {
+  flex: none;
+  width: var(--icon-size-md);
+  height: var(--icon-size-md);
+  margin-top: calc((1lh - var(--icon-size-md)) / 2);
+}
+
+/* the parts, side by side under what stands over both of them */
+.composer-model-parts {
+  display: flex;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.composer-model-models,
+.composer-model-efforts {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* T3's two widths, 90 units of models to 48 of levels; an agent that lists no model gets the levels' column alone.
+   The models' rows stand in a box of one height whatever the field leaves of them (--model-count, from the list: its
+   own rows, or six and Show more with half a row to spare), so typing moves nothing; a list that scrolls there is cut
+   through the middle of a row and reads as going on. On a screen too short for it the box gives way, down to a row and
+   a half */
+.composer-model-models {
+  --model-shown: var(--model-count);
+  /* 1 where the box holds fewer rows than the list has, 0 where the list stands whole in it */
+  --model-cut: var(--model-long);
+  /* a whole list has its padding above and below; one that goes on is cut through the middle of a row, where the
+     padding under its last row would stand: its last words are cut, and the list reads as going on */
+  --model-box: calc(var(--model-pitch) * var(--model-shown) - var(--space-half) + 2 * var(--space-2-5) - var(--model-cut) * (var(--space-2-5) - var(--space-half) / 2));
+  --model-floor: min(calc(var(--model-pitch) * 1.5 - var(--space-half) / 2 + var(--space-2-5)), var(--model-box));
+  flex: 0 1 auto;
+  width: var(--popover-w);
+}
+
+.composer-model-efforts {
+  flex: none;
+  width: calc(var(--popover-w) * 8 / 15);
+}
+
+.composer-model-models + .composer-model-efforts {
+  border-left: var(--hairline) solid var(--border);
+}
+
+/* each part starts with one row in one box, the models' field and the levels' head: a rule runs under each, short of
+   the part's edges, and the lists under them start on one line */
+.composer-model-search,
+.composer-model-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: calc(var(--model-row) + var(--hairline));
+  margin: var(--space-2-5) var(--space-3) 0;
+  padding-bottom: var(--space-1-5);
+  border-bottom: var(--hairline) solid var(--border);
+  color: var(--text-dim);
+  font-size: var(--fs-md);
+  line-height: var(--lh-tight);
+}
+
+.composer-model-search {
+  gap: var(--space-1);
+  cursor: text;
+}
+
+.composer-model-search svg {
+  flex: none;
+  width: var(--icon-size-md);
+  height: var(--icon-size-md);
+}
+
+/* the field is the row: no box of its own */
+.composer-model-search .input {
+  --field-fs: var(--fs-md);
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  appearance: none;
+}
+
+.composer-model-search .input:focus-visible {
+  outline: none;
+}
+
+/* the browser's own cancel glyph is not this app's: the field is cleared by its keys */
+.composer-model-search .input::-webkit-search-cancel-button,
+.composer-model-search .input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* the field's focus is the rule under it, in the accent and as thick as a ring */
+.composer-model-search:focus-within {
+  border-bottom-color: var(--accent);
+  box-shadow: 0 var(--hairline) 0 var(--accent);
+}
+
+.composer-model-head {
+  gap: var(--space-2);
+}
+
+/* the model the levels are of, small at the head's end, cut short before the head's own word is */
+.composer-model-head-model {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-model-rows {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--space-half);
+  min-height: 0;
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.composer-model-models > .composer-model-rows {
+  height: var(--model-box);
+  min-height: var(--model-floor);
+  padding: var(--space-2-5) var(--space-3);
+}
+
+/* the levels' rows end where the rule under their head does, as the models' do under the field's */
+.composer-model-efforts > .composer-model-rows {
+  padding: var(--space-2-5) var(--space-3) var(--space-1-5);
+}
+
+/* one line of words, tight, so a row keeps its height at the largest interface size and the lists keep their boxes */
+.composer-model-menu .menu-item {
+  min-height: var(--model-row);
+  font-size: var(--fs-md);
+  line-height: var(--lh-tight);
+}
+
+.composer-model-menu .menu-item:focus-visible {
+  outline: var(--ring);
+  outline-offset: var(--ring-inset-offset);
+  background: var(--bg-hover);
+  color: var(--text-strong);
+}
+
+/* a model's name is as wide as its words, so its check follows it; a level's takes the row, so its check and Default
+   end the row */
+.composer-model-models .menu-item-main {
+  flex: 0 1 auto;
+}
+
+.composer-model-mark,
+.composer-model-mark .agent-mark {
+  display: inline-flex;
+  flex: none;
+}
+
+/* a model with no name but its id is drawn as the pill draws one, in the identifier face */
+.composer-model-models .menu-item.is-id .menu-item-main {
+  font-family: var(--font-mono);
+}
+
+.composer-model-menu .composer-model-check {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+
+.composer-model-efforts .composer-model-check {
+  color: inherit;
+}
+
+.composer-model-default {
+  flex: none;
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+}
+
+/* a level reads as the pill draws it: the agent's own word, its first letter a capital */
+.composer-model-efforts .menu-item-main::first-letter {
+  text-transform: uppercase;
+}
+
+.composer-model-more,
+.composer-model-none {
+  color: var(--text-dim);
+}
+
+/* No matches, on the line the first model would stand on */
+.composer-model-none {
+  display: block;
+  font-size: var(--fs-md);
+  line-height: var(--model-row);
+  text-align: center;
+}
+
+@media (pointer: coarse) {
+  .menu.composer-model-menu {
+    --model-row: var(--touch-target);
+  }
+}
+
+/* a phone, and a window as narrow: the same parts in one column, the levels' under the models'. The models keep to
+   four and a half rows there, so both lists fit one screen over the message box. On a screen that leaves them less the
+   models' rows give way first (the shrink factor: all of what is missing, down to their floor), then the levels' */
+@media (max-width: 640px) {
+  .menu.composer-model-menu {
+    width: min(var(--menu-w-wide), calc(100vw - var(--space-4)));
+  }
+
+  .composer-model-parts {
+    flex-direction: column;
+  }
+
+  .composer-model-models {
+    --model-shown: min(var(--model-count), 4.5);
+    --model-cut: clamp(0, (var(--model-count) - 4.25) * 1000, 1);
+    flex: 0 999 auto;
+    width: auto;
+    min-height: calc(var(--space-2-5) + var(--model-row) + var(--hairline) + var(--model-floor));
+  }
+
+  .composer-model-efforts {
+    flex: 0 1 auto;
+    width: auto;
+  }
+
+  .composer-model-models + .composer-model-efforts {
+    border-top: var(--hairline) solid var(--border);
+    border-left: 0;
+  }
+}
+
+/* a phone whose field has the focus has its keyboard over half the screen, and what is typed is looked for among the
+   models: there the levels give way first, down to a row and a half under their head, and then the models */
+@media (max-width: 640px) and (pointer: coarse) {
+  .composer-model-menu:has(.composer-model-search:focus-within) .composer-model-models {
+    flex-shrink: 1;
+  }
+
+  .composer-model-menu:has(.composer-model-search:focus-within) .composer-model-efforts {
+    flex-shrink: 999;
+    min-height: calc(var(--space-2-5) + var(--model-row) + var(--hairline) + var(--model-pitch) * min(var(--effort-count), 1.5) - var(--space-half) + var(--space-2-5) + var(--space-1-5));
+  }
+}

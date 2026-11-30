@@ -1,6 +1,6 @@
 /**
  * Korean for the keys only the composer files use:
- * components/Composer.tsx (with SOURCE_LABEL), components/ComposerNotices.tsx,
+ * components/Composer.tsx (with SOURCE_LABEL), components/ComposerModel.tsx, components/ComposerNotices.tsx,
  * components/VoiceInput.tsx, components/SecretInput.tsx, components/TerminalInput.tsx,
  * components/PendingMessages.tsx, lib/compose.ts, components/PromptCard.tsx, lib/promptAnswer.ts,
  * and ../../../shared/card-text.ts (CARD_TEXT, the card text the bridge writes itself).
@@ -284,4 +284,11 @@ export const COMPOSER_KO: Record<string, string> = {
   "Not sent: no agent is running in this pane. Your message stayed here.": "보내지 않음: 이 패널에서 실행 중인 에이전트가 없습니다. 메시지는 그대로 남아 있습니다.",
   "1 comment": "코멘트 1개",
   "{count} comments": "코멘트 {count}개",
+  "Search models…": "모델 검색…",
+  "Show more": "더 보기",
+  "Reasoning": "추론",
+  "The agent did not take that choice": "에이전트가 그 선택을 받아들이지 않았습니다",
+  "Change the model": "모델 바꾸기",
+  "Changing the model…": "모델 바꾸는 중…",
+  "Changing the reasoning level…": "추론 수준 바꾸는 중…",
 };

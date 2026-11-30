@@ -26,6 +26,7 @@ import { handleTasksRequest } from "./tasks-routes.ts";
 import { handlePlanRequest } from "./plan-routes.ts";
 import { handleArtifactsRequest } from "./claude-artifacts.ts";
 import { handleBtwRequest } from "./omp-btw.ts";
+import { handlePaneModelRequest, paneModelControl } from "./pane-model.ts";
 import { paneTranscript } from "./conversation.ts";
 import { ConversationUnavailable } from "./conversation-shared.ts";
 import type { ShellAgentLocator } from "./shell-agent.ts";
@@ -1133,6 +1134,9 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
       return jsonResponse({ ok: true, child_id: child.id, ...receipt });
     } catch { return badRequest("hold_changed", "The keeper could not confirm that operation."); }
   }
+  const modelResponse = await handlePaneModelRequest(request, url, pathname, { control: (paneId) => paneModelControl(paneId, acp), readOnly });
+  if (modelResponse) return modelResponse;
+
   if (pathname.startsWith("/api/pane/prompt")) {
     try {
       const response = await handlePromptRequest(request, url, { serialize, codexHome: options.codexHome, claudeTranscript: (paneId) => claudeAgents.sessionOf(paneId)?.path ?? null, readOnly, openCodeStateDir: options.openCodeStateDir, openCodeState, approvals, ...(acp ? { acp } : {}), ...(ownerAccess(access) && access.level === "full" ? { answeredBy: access.device?.id ?? access.via } : {}), ...(options.telemetry ? { onAnswering: (paneId: string) => options.telemetry!.answering(paneId) } : {}) });

@@ -11,11 +11,18 @@ interface Options {
   readonly point?: { readonly x: number; readonly y: number };
   readonly align: "start" | "end";
   readonly sheet: boolean;
+  /**
+   * A menu whose rows come and go while it is open: it stands on the side of its anchor with more room and grows from
+   * the edge at the anchor, so the rows next to the anchor stay where they were pressed.
+   */
+  readonly pinned?: boolean;
   readonly onClose: () => void;
 }
 
-export function useRowMenuPosition({ anchor, surface, point, align, sheet, onClose }: Options) {
-  const [place, setPlace] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
+type Place = { left: number; maxHeight: number } & ({ top: number } | { bottom: number });
+
+export function useRowMenuPosition({ anchor, surface, point, align, sheet, pinned = false, onClose }: Options) {
+  const [place, setPlace] = useState<Place | null>(null);
   const close = useEffectEvent(onClose);
 
   useLayoutEffect(() => {
@@ -56,6 +63,11 @@ export function useRowMenuPosition({ anchor, surface, point, align, sheet, onClo
       const below = rect.bottom + GAP;
       const roomBelow = maxY - below;
       const roomAbove = rect.top - GAP - minY;
+      if (pinned) {
+        // the side is told by the anchor alone, never by the menu's height: a list that opens in it cannot move it across
+        setPlace(roomAbove >= roomBelow ? { bottom: height - rect.top + GAP, left, maxHeight: Math.max(EDGE, roomAbove) } : { top: below, left, maxHeight: Math.max(EDGE, roomBelow) });
+        return;
+      }
       const up = below + menuHeight > maxY && roomAbove > roomBelow;
       const top = up ? Math.max(minY, rect.top - GAP - menuHeight) : below;
       setPlace({ top, left, maxHeight: Math.max(EDGE, up ? roomAbove : roomBelow) });
@@ -98,7 +110,7 @@ export function useRowMenuPosition({ anchor, surface, point, align, sheet, onClo
     position(origin);
     let frame = window.requestAnimationFrame(follow);
     return () => window.cancelAnimationFrame(frame);
-  }, [align, anchor, point, sheet, surface]);
+  }, [align, anchor, pinned, point, sheet, surface]);
 
   return place;
 }

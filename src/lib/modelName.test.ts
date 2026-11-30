@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { modelLabel } from "./modelName.ts";
+import { modelLabel, modelMakerMark } from "./modelName.ts";
+
+describe("modelMakerMark", () => {
+  test("draws the maker from the vendor prefix of the id's last path part, behind any router's own path", () => {
+    expect(modelMakerMark("team-claude/claude-sonnet-5-5")).toBe("claude");
+    expect(modelMakerMark("teamproxy/axwith/gpt-6.1-sol")).toBe("codex");
+    expect(modelMakerMark("gemini-3.5-pro")).toBe("gemini");
+    for (const id of ["openai/o3", "o4-mini", "openai/codex-mini-latest"]) expect(modelMakerMark(id)).toBe("codex");
+    for (const id of ["axwith-gpt", "glm-5.3", "sonnet", "gpt/claude", "opus", "omni-1"]) expect(modelMakerMark(id)).toBeNull();
+  });
+});
 
 describe("modelLabel", () => {
   test("names a Claude id by the vendor's family and version", () => {

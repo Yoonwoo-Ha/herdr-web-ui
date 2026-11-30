@@ -26,7 +26,6 @@ export const SETTINGS_KO: Record<string, string> = {
   "Reserved": "브라우저 단축키와 겹침",
   "Already assigned": "이미 지정됨",
   "Send keys to terminal": "키를 터미널로 전달",
-  "Default": "기본값",
   "Close settings": "설정 닫기",
   "Appearance": "모양",
   "Shown in dark mode": "다크 모드에서 표시됩니다",

@@ -554,7 +554,7 @@ const walkQuery = `?${new URLSearchParams({ ...ids, offset: "1", index: "0", sta
 const walkBody = { ...ids, keys: ["Enter"], direction: "right", cols: 80, rows: 24, lines: 10, offset: 1, index: 0 };
 const OWN: Record<string, Record<string, string>> = {
   "/api/sessions/history": { agent: "claude" }, "/api/pane/find": { direction: "forward" },
-  "/api/pane/move": { side: "right" },
+  "/api/pane/move": { side: "right" }, "/api/pane/model": { model: "opus" },
   "/api/worktree/create-checked": { expected_core: "c1", expected_repo: "/repo/.git" },
   "/api/worktree/remove-checked": { expected_core: "c1", expected_repo: "/repo/.git", expected_checkout: "/checkout", expected_git_id: "1:2:3" },
 };

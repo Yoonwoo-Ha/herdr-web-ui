@@ -1,6 +1,6 @@
 /**
  * Japanese for the keys only the composer files use:
- * components/Composer.tsx (with SOURCE_LABEL), components/ComposerNotices.tsx,
+ * components/Composer.tsx (with SOURCE_LABEL), components/ComposerModel.tsx, components/ComposerNotices.tsx,
  * components/VoiceInput.tsx, components/SecretInput.tsx, components/TerminalInput.tsx,
  * components/PendingMessages.tsx, lib/compose.ts, components/PromptCard.tsx, lib/promptAnswer.ts,
  * and ../../../shared/card-text.ts (CARD_TEXT, the card text the bridge writes itself).
@@ -284,4 +284,11 @@ export const COMPOSER_JA: Record<string, string> = {
   "Not sent: no agent is running in this pane. Your message stayed here.": "未送信: このペインではエージェントが動いていません。メッセージはここに残っています。",
   "1 comment": "コメント1件",
   "{count} comments": "コメント{count}件",
+  "Search models…": "モデルを検索…",
+  "Show more": "さらに表示",
+  "Reasoning": "推論",
+  "The agent did not take that choice": "エージェントはその選択を受け付けませんでした",
+  "Change the model": "モデルを変更",
+  "Changing the model…": "モデルを変更中…",
+  "Changing the reasoning level…": "推論レベルを変更中…",
 };

@@ -549,6 +549,7 @@ const BASE: Record<string, string> = {
   "{used} of {window} tokens": "{window} 토큰 중 {used}",
   "Permission mode": "권한 모드",
   "Model": "모델",
+  "Default": "기본값",
   "One model name, without spaces.": "띄어쓰기 없는 모델 이름 하나를 적으세요.",
   "Effort": "노력 수준",
   "Browser tool": "브라우저 도구",

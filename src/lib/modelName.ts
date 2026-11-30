@@ -32,6 +32,19 @@ const CLAUDE = new RegExp(`^(?:anthropic/)?claude-(opus|sonnet|haiku|fable|mytho
 const GPT = new RegExp(`^gpt-(${NUMBER}(?:\\.${NUMBER})?)(-sol)?$`, "u");
 const GLM = new RegExp(`^glm-(${NUMBER}(?:\\.${NUMBER})?)$`, "u");
 
+/**
+ * The agent mark drawn for a model's maker, from the vendor's own id prefix on the id's last path part (a router or
+ * proxy names its own path before it: `teamproxy/axwith/gpt-6.1-sol`, `team-claude/claude-sonnet-5-5`): `claude-` is
+ * Anthropic's (Claude's mark), `gpt-`, `codex-` and the o-series (`o3`, `o4-mini`) OpenAI's (Codex's mark), `gemini-`
+ * Google's. Any other id has no maker here: null.
+ */
+export function modelMakerMark(id: string): "claude" | "codex" | "gemini" | null {
+  const model = id.slice(id.lastIndexOf("/") + 1);
+  return model.startsWith("claude-") ? "claude"
+    : /^(?:gpt-|codex-|o\d+(?:-|$))/u.test(model) ? "codex"
+    : model.startsWith("gemini-") ? "gemini" : null;
+}
+
 export function modelLabel(id: string): ModelLabel {
   const claude = CLAUDE.exec(id);
   if (claude) {

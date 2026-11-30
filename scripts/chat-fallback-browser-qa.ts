@@ -42,6 +42,8 @@ try {
     const url = new URL(request.url), pane = url.searchParams.get("pane_id");
     if (url.pathname === "/api/pane/prompt") return Response.json({ prompt, outcomes: [] });
     if (url.pathname === "/api/pane/commands") return Response.json({ commands: [] });
+    // the composer's model pill asks whether the pane's agent takes a model change; these fictional agents do not
+    if (url.pathname === "/api/pane/model") return Response.json({ error: { code: "no_model_control", message: "This pane's agent takes no model change from here" } }, { status: 404 });
     if (url.pathname === "/api/pane/conversation") {
       if (pane === "screen") return Response.json({ cursor: null, turns: [], ...screenAnswer });
       if (copilotWaiting && pane === "agent") return Response.json({ source: "scrollback", turns: [], recovery: "waiting" });

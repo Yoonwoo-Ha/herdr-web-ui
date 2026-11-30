@@ -26,7 +26,6 @@ export const SETTINGS_JA: Record<string, string> = {
   "Reserved": "予約済み",
   "Already assigned": "割り当て済み",
   "Send keys to terminal": "キーを端末に送る",
-  "Default": "既定",
   "Close settings": "設定を閉じる",
   "Appearance": "外観",
   "Shown in dark mode": "ダークモードで表示されます",

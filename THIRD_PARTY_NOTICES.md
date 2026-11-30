@@ -293,6 +293,15 @@ Copyright (c) 2026 T3 Tools Inc.
 - `src/lib/userMessageFold.ts`, `src/components/ChatTurn.tsx` <-
   `apps/web/src/components/chat/MessagesTimeline.logic.ts`,
   `apps/web/src/components/chat/MessagesTimeline.tsx`
+- `src/components/ComposerModel.tsx`, `src/components/ComposerModel.css` <-
+  `apps/web/src/components/chat/ModelPickerContent.tsx`,
+  `apps/web/src/components/chat/ModelListRow.tsx`,
+  `apps/web/src/components/chat/ComposerModelEffort.tsx`,
+  `apps/web/src/components/chat/ProviderModelPicker.tsx`,
+  `apps/web/src/components/ui/combobox.tsx`, at revision
+  `571c999606c5aee8f8041f1995a8fbad701832d6`: the model picker's parts and their measures (the
+  search row, a model's row, the reasoning column and its head, the two widths), drawn in this
+  app's own components and tokens
 
 ## TanStack Highlight
 

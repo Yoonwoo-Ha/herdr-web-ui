@@ -1605,6 +1605,8 @@ async function route(url: URL, method: string, init: RequestInit | undefined, in
   }
   if (path === "/api/pane/artifacts") return json({ artifacts: [] });
   if (path === "/api/pane/btw") return json({ topics: [], more: false });
+  // the demo's agents are recordings, with no session to take a model change: each pill stays display-only, as for a pane without a data path
+  if (path === "/api/pane/model") return error("no_model_control", "This pane's agent takes no model change from here", 404);
   if (path === "/api/pane/omo-tasks") return json({ tasks: keyOfPane.get(paneId) === "flaky" ? BACKGROUND_TASKS : [], runs: [], server_time: new Date().toISOString() } satisfies OmoActivity);
   if (path === "/api/pane/background-agent") {
     if (method !== "GET") return error("method_not_allowed", "use GET", 400);
