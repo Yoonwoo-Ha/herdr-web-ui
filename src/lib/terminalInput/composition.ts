@@ -60,6 +60,22 @@ export class CompositionHelper {
    * Data already sent due to keydown event.
    */
   private _dataAlreadySent: string;
+  /**
+   * The text before the caret that the composition in progress took over: an Android keyboard starts one on the
+   * word it already let out (Samsung Keyboard re-checks each word on space, a suggestion tap replaces it). The pty
+   * holds that text, so it is neither drawn nor sent again.
+   */
+  private _recomposed = '';
+  /** Text put in the textarea for a native copy (a right-click's selection): never sent, so nothing a composition takes over. */
+  private _staged: string | undefined;
+  /** Counts compositions: a deferred commit reads up to where the next one began. */
+  private _compositions = 0;
+  /** The textarea as the composition in progress found it. */
+  private _startValue = '';
+  /** Whether the composition in progress knows where it starts: Chrome selects its range before its first edit. */
+  private _placed = true;
+  /** What the composition in progress holds, as its last update named it. */
+  private _preedit = '';
 
   /** The 229 fallback's deferred textarea diff, until it runs or a following key flushes it. */
   private _pendingTextareaChange: ((keepIfUnchanged?: boolean, lineBreak?: boolean) => boolean) | undefined;
@@ -97,6 +113,10 @@ export class CompositionHelper {
     this._isComposing = false;
     this._sentUpTo = 0;
     this._dataAlreadySent = '';
+    this._recomposed = '';
+    this._staged = undefined;
+    this._placed = true;
+    this._preedit = '';
     this._compositionPosition = { start: 0, end: 0 };
     this._textarea.value = '';
     this._compositionView.textContent = '';
@@ -144,6 +164,7 @@ export class CompositionHelper {
 
   /** Safari #432: beforeinput supplies the pre-edit range; keydown 229 arrives AFTER input. */
   public beforeinput(ev: InputEvent, keyDownSeen = false): void {
+    if (ev.inputType === 'insertCompositionText' && this._isComposing && !this._placed) this._placeComposition();
     this._expireOpen229Keys();
     if (!this._replacementComposition) this._editAwaitingKey = false;
     if (!this.platform.isAppleWebKit || ev.isComposing || this.host.screenReaderMode?.()
@@ -199,8 +220,14 @@ export class CompositionHelper {
     return true;
   }
 
+  /** The textarea now holds the terminal's selection for a native copy, which the pty never got. */
+  public stageSelection(): void {
+    this._staged = this._textarea.value;
+  }
+
   /** Keep Safari's provisional DOM edits out of Terminal._inputEvent and its 229 fallback. */
   public input(ev: InputEvent, keyDownSeen = false): boolean {
+    this._staged = undefined;
     if (!this._replacementComposition) {
       if (this.platform.isAppleWebKit && this._pendingTextareaChange && !ev.isComposing) {
         const lineBreak = ev.inputType === 'insertLineBreak';
@@ -303,11 +330,17 @@ export class CompositionHelper {
   }
 
   /**
-   * Handles the compositionstart event, activating the composition view.
+   * Handles the compositionstart event, activating the composition view. A composition event (native) may begin on
+   * text already in the textarea, which its first edit shows (_placeComposition).
    */
-  public compositionstart(): void {
+  public compositionstart(native = false): void {
     this.finishReplacement();
     this._isComposing = true;
+    this._compositions++;
+    this._startValue = this._textarea.value;
+    this._placed = !native;
+    this._recomposed = '';
+    this._preedit = '';
     this._compositionPosition = { start: this._textarea.value.length, end: this._textarea.value.length };
     this._sentUpTo = Math.min(this._sentUpTo, this._compositionPosition.start);
     this._compositionView.textContent = '';
@@ -322,7 +355,8 @@ export class CompositionHelper {
    */
   public compositionupdate(ev: Pick<CompositionEvent, 'data'>): void {
     if (!this._isComposing) return;
-    this._compositionView.textContent = ev.data;
+    this._preedit = ev.data;
+    this._drawPreedit();
     this.updateCompositionElements();
     const generation = this._generation;
     setTimeout(() => {
@@ -338,6 +372,43 @@ export class CompositionHelper {
   public compositionend(): void {
     if (!this._isComposing) return;
     this._finalizeComposition(true);
+  }
+
+  /**
+   * The text at the end of the textarea the composition in progress is on. Chrome selects a composition's range
+   * before each edit of it: a range on text already there is the word a keyboard composes again (Samsung Keyboard on
+   * space, a suggestion; setComposingRegion). Before that first edit, a preedit that names the text the textarea
+   * ends with is that word too, but only for drawing (a new syllable can match the one before it).
+   */
+  private _takenText(editing: boolean): string {
+    const value = this._textarea.value;
+    if (value !== this._startValue || value === this._staged || this._textarea.selectionEnd !== value.length) return '';
+    const start = this._textarea.selectionStart ?? value.length;
+    if (start < value.length) return value.substring(start);
+    return !editing && this._preedit && value.endsWith(this._preedit) ? this._preedit : '';
+  }
+
+  /** The first edit of a composition: whether it is on text the pty holds, which then counts as sent. */
+  private _placeComposition(): void {
+    this._placed = true;
+    const taken = this._takenText(true);
+    if (taken) {
+      // a word ended just before and taken over now goes out first, while this composition is under way
+      this.flushCommits();
+      this._recomposed = taken;
+      this._compositionPosition.start = this._textarea.value.length - taken.length;
+      this._sentUpTo = this._textarea.value.length;
+    }
+    this._drawPreedit();
+  }
+
+  /**
+   * The word taken over is on the screen already: only what the preedit adds after it is drawn. A preedit that
+   * changed the word draws nothing, as its commit sends nothing (_sliceComposed).
+   */
+  private _drawPreedit(): void {
+    const taken = this._placed ? this._recomposed : this._takenText(false);
+    this._compositionView.textContent = this._preedit.startsWith(taken) ? this._preedit.slice(taken.length) : '';
   }
 
   /**
@@ -428,22 +499,30 @@ export class CompositionHelper {
     // what was composed is sent: the hidden view keeps none of it (a password typed at a prompt included)
     this._compositionView.textContent = '';
     this._isComposing = false;
+    const recomposed = this._recomposed;
+    this._recomposed = '';
+    this._placed = true;
+    const composition = this._compositions;
 
     if (!waitForPropagation) {
       // Drain older commits before the key that interrupts the current composition.
       for (const send of this._pendingSends.splice(0)) send();
       const end = Math.max(this._compositionPosition.end, this._textarea.selectionEnd ?? 0);
-      const input = this._sliceUnsent(this._compositionPosition.start, end);
+      const start = this._compositionPosition.start;
+      const input = this._sliceComposed(start, end, recomposed, this._textarea.value.substring(start, end));
       if (input) this.send(input);
     } else {
       const start = this._compositionPosition.start;
+      // what the composition ended with, before a key after it (a space) adds to the textarea
+      const composed = this._textarea.value.substring(start);
       // Read the textarea after DOM edits propagate. compositionend.data can still contain
       // the previous final consonant when Korean moves it to the following syllable.
       const send = (): void => {
         const from = start + this._dataAlreadySent.length;
-        const end = this._compositionPosition.start > from
+        // a composition begun since owns the text from its start, even one begun where this one did
+        const end = this._compositions !== composition
           ? this._compositionPosition.start : this._textarea.value.length;
-        const input = this._sliceUnsent(from, end);
+        const input = this._sliceComposed(from, end, from === start ? recomposed : '', composed);
         if (input) this.send(input);
       };
       this._pendingSends.push(send);
@@ -455,6 +534,19 @@ export class CompositionHelper {
         }
       }, 0);
     }
+  }
+
+  /**
+   * What a commit from start to end sends. A composition that took over a word the pty holds (recomposed) sends what
+   * it adds after that word. A word the keyboard changed (a suggestion) stays as the pty has it, as before: nothing
+   * shows which text a DEL would erase there (a right-click's copy, an arrow key, a cleared textarea). Only what was
+   * typed after the composition (composed) goes then.
+   */
+  private _sliceComposed(start: number, end: number, recomposed: string, composed: string): string {
+    const text = this._textarea.value.substring(start, end);
+    if (!recomposed || text.startsWith(recomposed)) return this._sliceUnsent(start, end);
+    this._sentUpTo = Math.max(this._sentUpTo, end);
+    return text.startsWith(composed) ? text.substring(composed.length) : '';
   }
 
   private _sliceUnsent(start: number, end: number): string {
