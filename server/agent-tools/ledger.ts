@@ -69,6 +69,8 @@ export interface TermTurn {
   end_from?: "sdk" | "hook" | "terminal"; turn_end?: "strong" | "weak"; told_start?: boolean;
   /** sent as data through the agent's own server (turn/start), whose end for this turn alone ends it while it is up */
   sdk?: boolean; sdk_lost?: boolean;
+  /** a turn the agent began by itself, sent by no one (TerminalDriver.selfStarted) */
+  self?: boolean;
 }
 /** One report a lead child gave its lead (FAP design 11.4). */
 export interface Report { readonly id: number; readonly at: string; readonly text: string; readonly key?: string }

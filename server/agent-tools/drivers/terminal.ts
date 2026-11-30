@@ -131,6 +131,8 @@ interface TerminalDriverOptions {
   /** the transcript turns Ovis's reader gives for a pane, newest last */
   readonly conversation: (paneId: string) => Promise<readonly ConversationTurn[]>;
   readonly answerGraceMs?: number;
+  /** how long after a self-started turn's rest it is looked at again, when no hook end came (tests give their own) */
+  readonly restCheckMs?: number;
   readonly events?: FapEvents;
   readonly sidebar?: SidebarObserver;
   readonly servers?: { readonly codex?: AgentServer };
@@ -229,6 +231,8 @@ export const INTERRUPT_GUARDS: readonly Guard<InterruptCheck>[] = [
 export class TerminalDriver implements SessionDriver {
   readonly wire = "terminal" as const;
   private readonly told = new Map<string, string>();
+  /** self-started turns at rest whose end the hook has not told, with a look again pending */
+  private readonly restChecks = new WeakSet<ToolChild["turns"][number]>();
   private readonly options: TerminalDriverOptions;
   constructor(options: TerminalDriverOptions) { this.options = options.trace ? traced(options, options.trace) : options; }
   opens(kind: string): boolean { const wire = wireOf(kind); return wire !== null && this.options.which(wire.launch.binary) !== null; }
@@ -284,7 +288,7 @@ export class TerminalDriver implements SessionDriver {
     const open = row?.turns.at(-1);
     const term = open?.term;
     // the row is written before anything is typed, and Claude may tell of the prompt before hc answers the send
-    if (!row || !open || !term || open.end !== null) return;
+    if (!row || !open || !term || open.end !== null) { if (turn.turn === "began") this.selfStarted(paneId, turn); return; }
     // what the chat typed is written once its typing is done, after the agent may have told of the prompt: the end that
     // comes then is that prompt's (the chat types into an agent at rest)
     const typedFirst = row.principal === "device" && term.began === null;
@@ -292,6 +296,23 @@ export class TerminalDriver implements SessionDriver {
     else if (typedFirst || (term.began !== null && (term.began === "" || turn.prompt === null || turn.prompt === term.began))) { term.hook = turn.failed ? "failed" : "ended"; term.hook_at = this.options.now(); }
     else return;
     this.options.ledger.save();
+    // hc may have told the rest before the hook told the end (OmO's agent_end comes 10-20 ms after its idle report):
+    // looked at now, or the end waits for hc's next report, which a quiet session may not give for minutes
+    if (turn.turn === "ended") void this.observe(row).catch(() => undefined);
+  }
+
+  /**
+   * A turn the agent's hook told began while none of this child's is open: one it began by itself (woken by its own
+   * background work, a monitor or a schedule), or one typed into its terminal outside Ovis. It is kept as a turn of the
+   * child's, with its own turn id and events, so that a parent sees it run and nothing is sent into it.
+   */
+  private selfStarted(paneId: string, turn: TurnEvent): void {
+    const row = this.options.ledger.children.get(paneId);
+    if (row?.drive !== "terminal" || row.held || !row.hooked || row.turns.at(-1)?.end === null) return;
+    const self: ToolChild["turns"][number] = { key: null, n: (row.turns.at(-1)?.n ?? 0) + 1, seq: 0, end: null,
+      term: { base: 0, at: this.options.now(), text: "", began: turn.prompt ?? "", hook: null, ended_at: null, self: true } };
+    row.turns.push(self); this.options.ledger.save();
+    this.started(row, self);
   }
 
   /**
@@ -580,6 +601,8 @@ export class TerminalDriver implements SessionDriver {
     confirmSidebar?.();
     // a start hc saw; one only typed is told once hc reports the TUI working (observe)
     if (sent.started === true) this.started(row, turn);
+    // a short turn may have begun and ended while hc was still answering the send, its end left waiting for this count
+    if (turn.term!.hook !== null) void this.observe(row).catch(() => undefined);
     return answer("accepted", { session: row.terminal, accepted: true, turn_id: `${row.id}.${n}`, key, duplicate: false,
       receipt: receiptOf(record, "send", key, false, sent.started === true ? "started" : "typed") });
   }
@@ -700,7 +723,8 @@ export class TerminalDriver implements SessionDriver {
     if (term.sdk && !term.sdk_lost && this.server(row)?.serving(row.terminal)) return false;
     const state = t.status?.state ?? null;
     if (state === "working" || state === "blocked") { term.ended_at = null; return false; }
-    const hcEnded = (t.turn ?? 0) > term.base && (state === "idle" || state === "done");
+    // a turn the agent began itself was sent by no one, so no count was read before it: hc at rest is its second source
+    const hcEnded = (term.self === true || (t.turn ?? 0) > term.base) && (state === "idle" || state === "done");
     if (hcEnded && term.ended_at === null) term.ended_at = this.options.now();
     if (!hcEnded) term.ended_at = null;
     // a person's line may start no turn (a command, a menu's answer), or end before hc's count was read: once hc rests
@@ -714,11 +738,24 @@ export class TerminalDriver implements SessionDriver {
       if (!hcEnded && (state !== null || this.options.now() - (term.hook_at ?? 0) < CONFIRM_MS)) return false;
       end = { from: "hook", strong: hcEnded };
     }
-    // with the hook in, only the hook ends a turn: Claude tells no Stop while background work or a schedule goes on
-    else if (!(row.hooked && terminalWire(row.harness)?.turn_end.includes("hook")) && hcEnded && term.ended_at !== null && this.options.now() - term.ended_at >= HOOK_GRACE_MS) end = { from: "terminal", strong: false };
+    // with the hook in, only the hook ends a turn we sent: Claude tells no Stop while background work or a schedule goes
+    // on. A turn the agent began itself is no one's to wait for: its end may never come (a restart lost the hook, or
+    // the run was stopped in the terminal), so hc's rest past the hook's grace ends it, as not known how
+    else if ((term.self || !(row.hooked && terminalWire(row.harness)?.turn_end.includes("hook"))) && hcEnded && term.ended_at !== null && this.options.now() - term.ended_at >= HOOK_GRACE_MS) end = { from: "terminal", strong: false };
+    else if (term.self && hcEnded) this.lookAgain(row, turn);
     if (!end) return false;
-    this.ended(row, turn, term.hook === "failed" ? "unknown" : "end_turn", end.from, end.strong);
+    this.ended(row, turn, term.hook === "failed" || term.self && term.hook === null ? "unknown" : "end_turn", end.from, end.strong);
     return true;
+  }
+
+  /** A self-started turn at rest is looked at again once the hook's grace is over: no report of hc's may come to do it. */
+  private lookAgain(row: ToolChild, turn: ToolChild["turns"][number]): void {
+    if (this.restChecks.has(turn)) return;
+    this.restChecks.add(turn);
+    setTimeout(() => {
+      this.restChecks.delete(turn);
+      if (turn.end === null && this.options.ledger.children.get(row.terminal) === row) void this.observe(row).catch(() => undefined);
+    }, this.options.restCheckMs ?? HOOK_GRACE_MS).unref();
   }
 
   /**
@@ -731,14 +768,15 @@ export class TerminalDriver implements SessionDriver {
     let turns: readonly ConversationTurn[];
     try { turns = await this.options.conversation(row.terminal); } catch { return null; }
     const until = row.turns.find(t => t.n > turn.n)?.term?.at ?? Infinity;
-    const at = turns.findIndex(entry => {
-      const ts = entry.ts === null ? NaN : Date.parse(entry.ts);
-      return entry.role === "user" && ts >= term.at && ts < until && textOf(entry).trim() === term.text.trim();
-    });
-    if (at < 0) return null;
+    const inTurn = (entry: ConversationTurn) => { const ts = entry.ts === null ? NaN : Date.parse(entry.ts); return ts >= term.at && ts < until; };
+    // a turn the agent began itself has no entry of ours: its words are its own, from the first written after it began
+    const from = term.self ? turns.findIndex(entry => entry.role === "assistant" && inTurn(entry))
+      : turns.findIndex(entry => entry.role === "user" && inTurn(entry) && textOf(entry).trim() === term.text.trim()) + 1;
+    if (from < (term.self ? 0 : 1)) return null;
     const words: string[] = [];
-    for (const entry of turns.slice(at + 1)) {
-      if (entry.role === "user") break;
+    for (const entry of turns.slice(from)) {
+      // up to the next turn: one the agent began itself after this one has no entry of ours to stop at
+      if (entry.role === "user" || entry.ts !== null && Date.parse(entry.ts) >= until) break;
       const text = textOf(entry);
       if (text) words.push(text);
     }

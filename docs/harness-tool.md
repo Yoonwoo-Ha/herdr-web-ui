@@ -131,8 +131,11 @@ ovis agent events --json
 
 `ovis agent events` (not an MCP tool: MCP has one answer per call) prints one line per event about
 your own children until you stop it: `session_opened`, `state`, `turn_started`, `turn_ended`
-(with `stop_reason`, `end_from` and `turn_end`) and `session_closed`. Events carry facts, never a
-session's words: read the session for those. The first line is `missed`, each child's state and last
+(with `stop_reason`, `end_from` and `turn_end`) and `session_closed`. A turn a terminal child's hook
+says began while none of yours was open (OmO woken by its own background work, or a prompt typed in
+its terminal outside Ovis) is told too, under a turn id no send returned; while it runs a send
+answers `busy` or waits in the queue. Events carry facts,
+never a session's words: read the session for those. The first line is `missed`, each child's state and last
 turn. Events are numbered (`epoch`, `seq`); reconnect with `--after-epoch` and `--after-seq` from
 the last one you saw to get what you missed, or a new `missed` line when that is no longer kept
 (the last 4096 events, and only since the Ovis server started). A `heartbeat` line comes every 15
