@@ -496,7 +496,8 @@ const POSIX_SHELL_FLAGS = new Set(["-l", "--login", "-i", "--noprofile", "--norc
 
 /** A POSIX shell that was not started to run a command or script. */
 export function plainPosixShell(argv: readonly string[]): boolean {
-  return POSIX_SHELL.test(argv[0] ?? "") && argv.slice(1).every((arg) => POSIX_SHELL_FLAGS.has(arg));
+  // `-il` is `-i -l`
+  return POSIX_SHELL.test(argv[0] ?? "") && argv.slice(1).every((arg) => POSIX_SHELL_FLAGS.has(arg) || /^-[il]{2}$/.test(arg));
 }
 
 export function paneShell(argv0: string): PaneShell {

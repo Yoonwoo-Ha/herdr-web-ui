@@ -6,7 +6,8 @@ import { OMO_FOOTER_LINES, OMO_HINT_LINES, OMO_NOT_FOOTER_RE, OMO_OPTIONS_HINT_R
 import { CLAUDE_ASK_HINT_RE, CLAUDE_CONFIRM_HINT_RE, CLAUDE_EFFORT_HINT_RE, claudeModelListWaits, withoutClaudeSidePanel, withoutClaudeTasks } from "./claude.ts";
 import { OMP_CLIPPED_SINGLE_HINT_RE, OMP_MULTI_CLIPPED_HINT_RE, OMP_MULTI_HINT_RE, OMP_REVIEW_HINT_RE, OMP_SINGLE_CLIPPED_HINT_RE, OMP_SINGLE_HINT_RE, ompApprovalPanelShown } from "./omp.ts";
 import { HERMES_HINT_RE } from "./hermes.ts";
-import { AGY_APPROVAL_HINT_RE, AGY_ASK_HINT_RE } from "./agy.ts";
+import { AGY_APPROVAL_HINT_RE, AGY_ASK_HINT_RE, parseAgyTrust } from "./agy.ts";
+import { parseDevinTrust } from "./devin.ts";
 import { KIRO_APPROVAL_HINT_RE } from "./kiro.ts";
 import { PI_INPUT_HINT_RE, PI_MENU_HINT_RE, PI_THINKING_HINT_LINES } from "./pi.ts";
 import { openCodeV1QuestionActive } from "./opencode.ts";
@@ -109,6 +110,9 @@ export function promptTailIsActive(prompt: ParsedPrompt, screen: string): boolea
   if (prompt.responder === "hermes-question" || prompt.responder === "hermes-input") return shown.slice(-4).some((line) => HERMES_HINT_RE.test(line));
   if (prompt.responder === "agy-question") return shown.slice(-6).some((_, at, tail) => AGY_ASK_HINT_RE.test(tail.slice(at, at + 3).join(" ")));
   if (prompt.responder === "agy-approval") return shown.slice(-6).some((_, at, tail) => AGY_APPROVAL_HINT_RE.test(tail.slice(at, at + 3).join(" ")));
+  // the folder trust's readers take it only with its hint ending the screen
+  if (prompt.responder === "agy-trust") return parseAgyTrust(screen) !== null;
+  if (prompt.responder === "devin-trust") return parseDevinTrust(screen) !== null;
   if (prompt.responder === "hermes-approval") return true;
   if (prompt.responder === "codex-menu") return ends(CODEX_CONTINUE_HINT_RE);
   if (prompt.responder === "codex-question") return ends(CODEX_ASK_HINT_RE);

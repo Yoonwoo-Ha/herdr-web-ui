@@ -69,6 +69,12 @@ describe("a polled prompt card (#2220 review)", () => {
     expect(polledPrompt(moved, plain)!.option_preview).toBeUndefined();
   });
 
+  it("moves the highlighted row with the agent's cursor over the same card", () => {
+    const moved = polledPrompt({ ...plain, default_option_index: 0 }, { ...plain, default_option_index: 1 })!;
+    expect(moved.default_option_index).toBe(1);
+    expect(polledPrompt(moved, plain)!.default_option_index).toBeUndefined();
+  });
+
   it("keeps the same object for a card that did not change, and gives another card as it is", () => {
     expect(polledPrompt(markdown, { ...markdown })).toBe(markdown);
     const other = { ...plain, id: "b" };

@@ -72,7 +72,6 @@ test.each([
   ["copilot", "copilot-1.0.109-trust-logo-a", "Do you trust the files in this folder?"],
   ["copilot", "copilot-1.0.109-ask-32s", "Which color?"],
   ["grok", "grok-1.0.77-ask", "┃  Option A or option B?"],
-  ["agy", "agy-1.5.6-trust", "Do you trust the contents of this project?"],
 ])("answers %s's fallback card on a screen that stands still (%s)", async (agent, name, question) => {
   await withPane(agent, "blocked", recorded(name), async (pane) => {
     const prompt = (await card())!;
@@ -444,13 +443,78 @@ test("tells a picker whose worded key hint wraps inside a word", () => {
   expect(agentPickerOwnsScreen(screen)).toBe(true);
 });
 
-test("offers and answers Devin's folder trust while herdr reports Devin at rest", async () => {
-  await withPane("devin", "idle", recorded("devin-3000.12.43-trust"), async (pane) => {
+// Antigravity's and Devin's folder trust at start: a card of its two answers in the user's words, over the folder, the
+// row under the agent's cursor highlighted; herdr reports Devin at rest meanwhile
+test.each([
+  ["agy", "blocked", "agy-1.5.20-trust", "/home/user/projects/new-app"],
+  ["agy", "blocked", "agy-1.5.6-trust", "/home/user/scratch/agy"],
+  ["devin", "idle", "devin-3000.12.43-trust", "~/scratch/devin"],
+])("offers %s's folder trust as a trust card and trusts with Enter (%s, %s)", async (agent, status, name, folder) => {
+  await withPane(agent, status, recorded(name), async (pane) => {
     const prompt = (await card())!;
-    expect(prompt.fallback).toBe(true);
-    expect(prompt.question).toBe("\u2731 Do you trust the authors of this directory?");
-    expect(await answer(prompt.id, { option_index: labels(prompt).indexOf("Enter") })).toEqual({ status: 200, code: undefined });
+    expect(prompt.fallback).not.toBe(true);
+    expect(prompt.own_text?.question).toEqual({ key: "Trust this folder?" });
+    expect(Object.values(prompt.own_text?.labels ?? {})).toEqual([{ key: "Trust this folder" }, { key: "Cancel (exit)" }]);
+    expect(prompt.default_option_index).toBe(0);
+    expect(prompt.body?.split("\n")[0]).toBe(folder);
+    expect(await answer(prompt.id, { option_index: 0 })).toEqual({ status: 200, code: undefined });
     expect(pane.sent).toEqual(["enter"]);
+    // still drawn a moment after its Enter: not asked again, so no second Enter goes after it
+    expect(await card()).toBeNull();
+    expect((await answer(prompt.id, { option_index: 0 })).status).toBe(409);
+    expect(pane.sent).toEqual(["enter"]);
+    // redrawn by the agent, then the same trust again (another start in the folder) is asked again
+    pane.screen = "";
+    expect((await card())?.own_text?.question).not.toEqual({ key: "Trust this folder?" });
+    pane.screen = recorded(name);
+    expect((await card())?.own_text?.question).toEqual({ key: "Trust this folder?" });
+  });
+});
+
+// a narrow pane wraps the question, the hint (inside a word too) and the folder, whose rows stay as drawn
+test.each([
+  ["agy", "blocked", recorded("agy-1.5.20-trust").replace("contents of this project?", "contents of this\nproject?")
+    .replace("enter Confirm", "enter Con\n  firm").replace("/home/user/projects/new-app", "/home/user/My \nProject"), "/home/user/My\nProject"],
+  ["devin", "idle", recorded("devin-3000.12.43-trust").replace("authors of this directory?", "authors of\n   this directory?")
+    .replace("↵ confirm ·", "↵ con\n firm ·").replace("\n ~/scratch/devin\n", "\n ~/My \n Project\n"), "~/My\nProject"],
+])("reads %s's folder trust wrapped on a narrow pane", async (agent, status, screen, folder) => {
+  await withPane(agent, status, screen, async () => {
+    const prompt = (await card())!;
+    expect(prompt.own_text?.question).toEqual({ key: "Trust this folder?" });
+    expect(prompt.body?.startsWith(`${folder}\n`)).toBe(true);
+  });
+});
+
+// an interactive login shell (`bash -il`) back in front under agy's or Devin's trust takes no key
+test.each([
+  ["agy", "agy-1.5.20-trust"],
+  ["devin", "devin-3000.12.43-trust"],
+])("offers no %s trust card while a shell holds the pane", async (agent, name) => {
+  await withPane(agent, "blocked", recorded(name), async (pane) => {
+    const live = (await card())!;
+    pane.front = ["bash", "-il"];
+    expect(await card()).toBeNull();
+    expect((await answer(live.id, { option_index: 0 })).status).toBe(409);
+    expect(pane.sent).toEqual([]);
+  });
+});
+
+// Devin gone to the shell under its trust: neither the trust card nor raw keys for the shell
+test("offers no card for Devin's trust left above the shell it exited to", async () => {
+  await withPane("devin", "idle", `${recorded("devin-3000.12.43-trust").trimEnd()}\nuser@host:~/scratch/devin$ \n`, async (pane) => {
+    pane.front = ["bash"];
+    expect(await card()).toBeNull();
+  });
+});
+
+// agy's first start draws its color scheme over the trust's own hint, and a trust frame whose hint names another key is
+// not the one read: both stay with the fallback card
+test.each([
+  ["the first-start color scheme", recorded("agy-1.5.20-color-scheme")],
+  ["a trust frame whose Enter toggles", recorded("agy-1.5.20-trust").replace("enter Confirm", "space Toggle")],
+])("offers no trust card for agy's %s", async (_, screen) => {
+  await withPane("agy", "blocked", screen, async () => {
+    expect((await card())!.fallback).toBe(true);
   });
 });
 

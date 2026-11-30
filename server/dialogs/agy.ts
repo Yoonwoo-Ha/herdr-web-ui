@@ -4,6 +4,7 @@ import {
   ANSI_RE,
   CARD_BODY_MAX,
   KEY,
+  SELECTED_RE,
   SOLID_RULE_RE,
   cleanLine,
   findLastIndex,
@@ -19,6 +20,7 @@ import {
   type ParsedPrompt,
   type PromptDraft,
 } from "./shared.ts";
+import { folderTrustPrompt, trustRows } from "./trust.ts";
 
 /**
  * Antigravity CLI's (`agy`) `ask_question` TUI (`third_party/jetski/cli/model/ask_question.go`):
@@ -80,9 +82,9 @@ const AGY_FOOTER_RE = /^(?:esc to cancel {2,}| {20,})(?:[a-z][\w-]* · )?[\p{L}\
  * output, a shell's prompt after Antigravity exited among it: the question above is then an old one, and its keys
  * would go to whatever has the pane now.
  */
-function agyHintEndsScreen(lines: string[], hintIndex: number, hint: RegExp): boolean {
+function agyHintEndsScreen(lines: string[], hintIndex: number, hint: RegExp, rows?: number): boolean {
   // a narrow pane wraps the hint: its rows are the fewest from hintIndex on that hold all of it
-  const span = [1, 2, 3].find((rows) => hint.test(lines.slice(hintIndex, hintIndex + rows).join(" "))) ?? 1;
+  const span = rows ?? [1, 2, 3].find((count) => hint.test(lines.slice(hintIndex, hintIndex + count).join(" "))) ?? 1;
   const below = lines.slice(hintIndex + span).filter((line) => cleanLine(line) !== "");
   if (below.length === 0) return true;
   if (below.length !== 1) return false;
@@ -474,6 +476,58 @@ export function parseAgyApproval(screen: string): ParsedPrompt | null {
   });
 }
 
+/**
+ * Antigravity's folder trust, drawn at start in a folder not yet trusted (1.5.6, 1.5.20):
+ *
+ *   Accessing workspace:
+ *
+ *   /home/user/project
+ *
+ *   Do you trust the contents of this project?
+ *
+ *   Antigravity CLI requires permission to read, edit, and execute files here.
+ *
+ *   > Yes, I trust this folder
+ *     No, exit
+ *
+ *     ↑/↓ Navigate · enter Confirm
+ *                                                              Gemini 4 Neon · high
+ *
+ * Its first start draws its color scheme and terms over the same hint: only the folder's header and question make
+ * it the trust.
+ */
+const AGY_TRUST_HINT_RE = /^↑\/↓\s+Navigate\s*·\s*enter\s+Confirm$/i;
+const AGY_TRUST_QUESTION_RE = /^Do you trust\b/i;
+
+export function parseAgyTrust(screen: string): ParsedPrompt | null {
+  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const hintIndex = findLastIndex(lines, (line) => /^↑\/↓\s+Navigate\b/i.test(cleanLine(line)));
+  // the whole hint, on one row or wrapped onto a second, at a space or inside a word
+  const [first, second] = [cleanLine(lines[hintIndex] ?? ""), cleanLine(lines[hintIndex + 1] ?? "")];
+  const hintRows = AGY_TRUST_HINT_RE.test(first) ? 1 : [" ", ""].some((glue) => AGY_TRUST_HINT_RE.test(`${first}${glue}${second}`)) ? 2 : 0;
+  if (hintIndex < 0 || hintRows === 0 || !agyHintEndsScreen(lines, hintIndex, AGY_TRUST_HINT_RE, hintRows)) return null;
+  let end = hintIndex - 1;
+  while (end >= 0 && !cleanLine(lines[end]!)) end -= 1;
+  let start = end;
+  while (start > 0 && cleanLine(lines[start - 1]!)) start -= 1;
+  const rows = lines.slice(start, end + 1).map(cleanLine);
+  const named = trustRows(rows.map((row) => row.replace(SELECTED_RE, "")));
+  const selectedIndex = rows.findIndex((row) => SELECTED_RE.test(row));
+  if (named === null || selectedIndex < 0 || rows.filter((row) => SELECTED_RE.test(row)).length !== 1) return null;
+
+  // the question, on as many rows as the pane wraps it onto
+  const questionIndex = findLastIndex(lines.slice(0, start), (line) => AGY_TRUST_QUESTION_RE.test(cleanLine(line)));
+  let questionEnd = questionIndex;
+  while (questionEnd >= 0 && questionEnd + 1 < start && cleanLine(lines[questionEnd + 1]!)) questionEnd += 1;
+  const headerIndex = findLastIndex(lines.slice(0, Math.max(0, questionIndex)), (line) => cleanLine(line) === "Accessing workspace:");
+  if (questionIndex < 0 || headerIndex < 0 || !cleanLine(lines[questionEnd]!).endsWith("?")) return null;
+  // a long path wraps with nothing marking where, so its rows stay rows
+  const folder = lines.slice(headerIndex + 1, questionIndex).map(cleanLine).filter(Boolean).join("\n");
+  const note = joinWrapped(lines.slice(questionEnd + 1, start), screenWidth(lines));
+  if (!folder || !note) return null;
+  return folderTrustPrompt("agy", "agy-trust", { folder, note, ...named, selectedIndex });
+}
+
 export const readers: readonly DialogReader[] = [{
   id: "agy-question",
   agents: ["agy"],
@@ -491,5 +545,14 @@ export const readers: readonly DialogReader[] = [{
   list: "none",
   parse(screen) {
     return parseAgyApproval(screen);
+  },
+}, {
+  id: "agy-trust",
+  agents: ["agy"],
+  priority: 10,
+  reread: "before-commit",
+  list: "none",
+  parse(screen) {
+    return parseAgyTrust(screen);
   },
 }];

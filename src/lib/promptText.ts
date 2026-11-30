@@ -86,14 +86,15 @@ export function screenWordsToShow(prompt: InteractivePrompt, turns: readonly Con
 
 export function polledPrompt(current: InteractivePrompt | null, next: InteractivePrompt | null): InteractivePrompt | null {
   if (current === null || next === null || current.id !== next.id) return next;
-  const shown = (prompt: InteractivePrompt) => JSON.stringify([prompt.steps, prompt.can_step_back, prompt.own_text, prompt.question, prompt.body, prompt.options, prompt.text_format ?? null, prompt.screen_words ?? null, prompt.option_preview ?? null]);
+  const shown = (prompt: InteractivePrompt) => JSON.stringify([prompt.steps, prompt.can_step_back, prompt.own_text, prompt.question, prompt.body, prompt.options, prompt.text_format ?? null, prompt.screen_words ?? null, prompt.option_preview ?? null, prompt.default_option_index ?? null]);
   if (shown(current) === shown(next)) return current;
-  const { text_format: _format, screen_words: _words, option_preview: _preview, ...kept } = current;
+  const { text_format: _format, screen_words: _words, option_preview: _preview, default_option_index: _default, ...kept } = current;
   return {
     ...kept, steps: next.steps, can_step_back: next.can_step_back, own_text: next.own_text,
     question: next.question, body: next.body, options: next.options, ...(next.text_format ? { text_format: next.text_format } : {}),
     ...(next.screen_words !== undefined ? { screen_words: next.screen_words } : {}),
     ...(next.option_preview !== undefined ? { option_preview: next.option_preview } : {}),
+    ...(next.default_option_index !== undefined ? { default_option_index: next.default_option_index } : {}),
   };
 }
 

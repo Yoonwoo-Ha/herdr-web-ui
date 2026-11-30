@@ -205,7 +205,7 @@ describe("Antigravity CLI (agy) approval dialog reader", () => {
   test("does not hijack folder trust or ask_question screens", () => {
     const trust = readFileSync(new URL("../fixtures/agy-1.5.6-trust.txt", import.meta.url), "utf8");
     const ask = readFileSync(new URL("../fixtures/agy-1.5.6-ask.txt", import.meta.url), "utf8");
-    expect(parseInteractivePrompt("agy", trust)).toBeNull();
+    expect(parsedByPublicPrompt.get(parseInteractivePrompt("agy", trust)!)?.responder).toBe("agy-trust");
     expect(agyApprovalWaits(trust)).toBe(false);
     expect(parsedByPublicPrompt.get(parseInteractivePrompt("agy", ask)!)?.responder).toBe("agy-question");
     expect(agyApprovalWaits(ask)).toBe(false);

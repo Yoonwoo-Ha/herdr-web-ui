@@ -58,7 +58,8 @@ test("accepts an aligned Antigravity model footer, not indented output", () => {
 });
 
 test("does not read the folder-trust picker as a question", () => {
-  expect(parseInteractivePrompt("agy", readFileSync(new URL("../fixtures/agy-1.5.6-trust.txt", import.meta.url), "utf8"))).toBeNull();
+  const trust = parseInteractivePrompt("agy", readFileSync(new URL("../fixtures/agy-1.5.6-trust.txt", import.meta.url), "utf8"))!;
+  expect(parsedByPublicPrompt.get(trust)?.responder).toBe("agy-trust");
 });
 
 test("ticks rows and types a write-in in one answer on Antigravity 1.5.6's multiple choice", () => {
