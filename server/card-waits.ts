@@ -77,6 +77,7 @@ export class CardWaits {
     private readonly read: (pane: HerdrPane, panes: HerdrPane[]) => Promise<CardRead>,
     /** a wait began (true) or ended (false) */
     private readonly changed: (paneId: string, waiting: boolean) => void,
+    private readonly sidebar?: (snapshot: SessionSnapshot) => SessionSnapshot,
   ) {}
 
   waiting(paneId: string): boolean {
@@ -182,7 +183,12 @@ export class CardWaits {
   }
 
   /** A snapshot with each waiting pane blocked, its card's kind where the agent's own report gives none. */
-  apply(snapshot: SessionSnapshot): SessionSnapshot {
+  apply(raw: SessionSnapshot): SessionSnapshot {
+    const snapshot = this.withCards(raw);
+    return this.sidebar?.(snapshot) ?? snapshot;
+  }
+
+  private withCards(snapshot: SessionSnapshot): SessionSnapshot {
     if (this.waits.size === 0) return snapshot;
     const waiting = (pane: { pane_id: string; agent_status: AgentStatus }) => this.waits.has(pane.pane_id) && pane.agent_status !== "blocked";
     return {

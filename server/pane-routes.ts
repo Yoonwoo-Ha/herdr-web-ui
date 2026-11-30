@@ -24,7 +24,7 @@ import { claudeRewindOpen } from "./prompt.ts";
 import { expandedDirectory } from "./directories.ts";
 import { ConversationDiagnostics } from "./conversation-diagnostics.ts";
 import type { ApprovalHub } from "./approvals/hub.ts";
-import { personTypedInto } from "./agent-tools/launch.ts";
+import { personClosedPane, personTypedInto } from "./agent-tools/launch.ts";
 
 const conversationDiagnostics = new ConversationDiagnostics();
 
@@ -62,7 +62,7 @@ async function paneReason(paneId: string, reason: ReturnType<typeof unavailableR
   }
 }
 
-export type PaneStores = { codexHome?: string; grokHome?: string; museData?: string; opencodeDb?: string; devinDbPath?: string; hermesHome?: string; openCodeStateDir?: string; approvals?: Pick<ApprovalHub, "contextOf"> };
+export type PaneStores = { codexHome?: string; grokHome?: string; museData?: string; opencodeDb?: string; devinDbPath?: string; hermesHome?: string; openCodeStateDir?: string; approvals?: Pick<ApprovalHub, "contextOf">; /** the device that asks, as FAP's audit names it */ closer?: string };
 
 /** the sides herdr's pane.swap and pane.resize take, and a move's side of its target; anything else is refused before the RPC, which would answer invalid_request */
 const isPaneDirection = (value: unknown): value is PaneDirection => value === "left" || value === "right" || value === "up" || value === "down";
@@ -481,6 +481,8 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
       // every client refetches and the pane leaves sidebars on its own
       await paneClose(payload.pane_id);
       forgetPaneTranscriptState(payload.pane_id);
+      // an agent's child closed here is the person's close, written as a device's close through FAP would be
+      personClosedPane(payload.pane_id, options.closer ?? "unknown");
       return jsonResponse({ ok: true });
     } catch (error) {
       return errorResponse(error);

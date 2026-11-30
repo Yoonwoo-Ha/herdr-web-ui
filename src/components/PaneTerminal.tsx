@@ -696,11 +696,26 @@ export function PaneTerminal({
   const [acpError, setAcpError] = useState<string | null>(null);
   useEffect(() => { setAcpError(null); }, [paneId, acpHold?.child_id, acpHold?.generation]);
   // an agent the terminal driver knows (its description has a terminal wire) stops through FAP, on a PC that has it:
-  // the key goes only while its turn runs; a refusal, or an older PC, presses the Stop key here as before
+  // the key goes only while its turn runs. A dialog open (Esc would answer it: Codex reads it as "No") or a person's
+  // hold is said here (a notice in Chat, the banner in Terminal) and no key goes; another refusal, or an older PC,
+  // presses the Stop key here as before. The next Stop, or another pane, clears it, and a refusal that answers an
+  // earlier Stop or another pane is not shown
+  const [stopRefused, setStopRefused] = useState<string | null>(null);
+  const stopRequestRef = useRef(0);
+  useEffect(() => { stopRequestRef.current++; setStopRefused(null); }, [paneId, machineId]);
   const abortTurn = acpChild && paneId !== null
     ? () => { setAcpError(null); void holdAcpChild(paneId, machineId).catch(() => abortTyped()); }
     : paneId !== null && agent !== null && TERMINAL_HARNESSES.includes(agent) && socketRef.current?.drivesFap()
-      ? () => { void fapInterrupt(paneId, machineId).then((handled) => { if (!handled) abortTyped(); }, () => abortTyped()); }
+      ? () => {
+        const request = ++stopRequestRef.current;
+        setStopRefused(null);
+        void fapInterrupt(paneId, machineId, abortTyped, (why) => {
+          if (stopRequestRef.current !== request) return;
+          setStopRefused(why === "waiting_human"
+            ? t("Not stopped: the agent is waiting for an answer in the terminal. Answer it first.")
+            : t("Not stopped: a person took this session over. Check the terminal."));
+        });
+      }
       : abortTyped;
 
   // what a paste into the line is for: this PC's pane on this connection, while it can type there.
@@ -998,6 +1013,7 @@ export function PaneTerminal({
         <button type="button" className="icon-button" aria-label={t("Discard held input")} title={t("Discard held input")} onClick={discardDraft}><Trash2 aria-hidden="true" /></button>
       </>,
     });
+    if (stopRefused !== null) noticeItems.push({ id: `${owner}:stop-refused`, priority: "urgent", revision: stopRefused, warning: true, mark: <TriangleAlert />, text: stopRefused });
     if (clipboardNote) noticeItems.push({ id: `${owner}:clipboard`, priority: "notice", revision: clipboardNote, warning: false, mark: <ClipboardCheck />, text: clipboardNote });
     // a peek ended by hand over a screen still open in the terminal: the next message would land in it
     if (stillOpen !== null && stillOpen.pane === paneId) noticeItems.push({
@@ -1012,6 +1028,7 @@ export function PaneTerminal({
   const composerNotices = shownNotices.length > 0
     ? <ComposerNotices notices={shownNotices} onDismiss={(notice) => {
       if (notice.id.endsWith(":still-open")) { setStillOpen(null); return; }
+      if (notice.id.endsWith(":stop-refused")) { setStopRefused(null); return; }
       setDismissedNotices((dismissed) => dismissNotice(dismissed, notice));
     }} />
     : null;
@@ -1179,6 +1196,7 @@ export function PaneTerminal({
           </div>
         )}
         {!chatView && inputError && <div className="terminal-banner" role="status">{inputError}<button type="button" className="btn terminal-banner-action" onClick={() => setInputError(null)}>{t("Dismiss")}</button></div>}
+        {!chatView && stopRefused && <div className="terminal-banner" role="status">{stopRefused}<button type="button" className="btn terminal-banner-action" onClick={() => setStopRefused(null)}>{t("Dismiss")}</button></div>}
         <div className={waitingWords === null ? "visually-hidden" : "terminal-banner"} role="status">{waitingWords}</div>
         {paneId !== null && !chatView && released && <div className="terminal-banner" role="status">{t(watching ? idleView ? "View only while you are not typing here · type or click to type" : "View only while you use another window · click to type" : "Paused while you use another window")}</div>}
         {paneId !== null && !chatView && ended && !outputError && (

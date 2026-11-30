@@ -1058,13 +1058,15 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   const pluginResponse = await handlePluginRequest(request, url, pathname, options);
   if (pluginResponse) return pluginResponse;
 
+  // who acts, as FAP writes a person's device in its audit (its own call, or a pane it closed)
+  const fapWho = access.level === "full" ? access.device?.id ?? access.via : "unknown";
   // where agent tools do not run (a machine profile) there is no FAP: the route is not found, as the keeper's turn routes
   if (fapCall && fapRunning()) {
     setRequestRoute(pathname);
     if (request.method !== "POST") return badRequest("method_not_allowed", "Use POST.");
     const body = await readJsonObject(request);
     if (body instanceof Response) return body;
-    const who = { id: access.level === "full" ? access.device?.id ?? access.via : "unknown", role: readOnly ? "watch" as const : "drive" as const };
+    const who = { id: fapWho, role: readOnly ? "watch" as const : "drive" as const };
     return jsonResponse(await fapDevice(body, who, request.signal));
   }
   // Settings → Agents: the owner's "Always allow" pairs for starts on other PCs; any device that gets in sees them, only the
@@ -1077,7 +1079,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
     return removed === "removed" ? jsonResponse({ ok: true }) : removed === "owner_only"
       ? jsonResponse({ error: { code: "owner_only", message: "Only the owner can take back an Always allow." } }, 403) : jsonResponse({ error: { code: "not_found", message: "No such pair." } }, 404);
   }
-  const paneResponse = await handlePaneRequest(request, url, pathname, { ...options, approvals });
+  const paneResponse = await handlePaneRequest(request, url, pathname, { ...options, approvals, closer: fapWho });
   if (paneResponse) return paneResponse;
 
   const tasksResponse = await handleTasksRequest(request, url, pathname, { omo, claudeAgents, opencodeAgents, taskAgents });

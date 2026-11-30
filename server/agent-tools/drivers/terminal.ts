@@ -5,6 +5,7 @@ import { MAX_FIRST_MESSAGE_CHARS, hasNoControlCharacters } from "../../../shared
 import type { SessionRef, SessionState, TerminalWire } from "../../../shared/harness-contract.generated.ts";
 import { modeHeld, terminalWire } from "../../../shared/agent-descriptions.ts";
 import { childTier } from "../harnesses.ts";
+import { HOOK_GRACE_MS, sendingToSidebar, type SidebarObserver } from "../sidebar-turn.ts";
 import type { ConversationTurn } from "../../../shared/protocol.ts";
 import type { Terminal } from "../../herdr-core/hc-api.generated.ts";
 import { SPACE_LABEL, TAB_LABEL, WORKSPACE_NAME_LABEL } from "../../herdr-core/snapshot.ts";
@@ -55,8 +56,6 @@ function wireOf(kind: string): TerminalWire | null {
 }
 /** how long an opened TUI has to report its first status before the open fails */
 const READY_MS = 45_000;
-/** how long a turn hc reports ended may wait for the hook that ends it before the hc report alone ends it (weak) */
-const HOOK_GRACE_MS = 15_000;
 /** how long the hook's end waits for a second source (hc or the transcript) before it stands alone, as weak */
 const CONFIRM_MS = 3_000;
 /** how long a result whose end is known waits, in real time, for the transcript to hold the answer */
@@ -129,6 +128,7 @@ interface TerminalDriverOptions {
   readonly conversation: (paneId: string) => Promise<readonly ConversationTurn[]>;
   readonly answerGraceMs?: number;
   readonly events?: FapEvents;
+  readonly sidebar?: SidebarObserver;
   readonly servers?: { readonly codex?: AgentServer };
   /** records what the driver sees (TraceEntry), for a fixture */
   readonly trace?: (entry: TraceEntry) => void;
@@ -260,6 +260,7 @@ export class TerminalDriver implements SessionDriver {
     const turn: ToolChild["turns"][number] = { key: null, n, seq: 0, end: null, term: { base: Number.MAX_SAFE_INTEGER, at, text, began: null, hook: null, ended_at: null } };
     row.turns.push(turn); this.options.ledger.save();
     const record = this.options.ledger.audit({ ...row, starter: by }, "send", n);
+    sendingToSidebar(this.options.sidebar, row)?.();
     void this.options.core.get(row.terminal).then(t => {
       turn.seq = t?.turn ?? 0; turn.term!.base = t?.turn ?? 0;
       if (t?.status?.state === "working" && turn.end === null) this.started(row, turn);
@@ -340,6 +341,7 @@ export class TerminalDriver implements SessionDriver {
     turn.end = stop; term.end_from = from; term.turn_end = strong ? "strong" : "weak";
     this.options.ledger.save();
     this.options.ledger.audit(row, "turn", turn.n, stop);
+    this.options.sidebar?.ended(row.terminal, `${row.id}.${turn.n}`);
     this.options.events?.emit({ session: row.terminal, type: "turn_ended", turn_id: `${row.id}.${turn.n}`, stop_reason: stop, end_from: from, turn_end: term.turn_end });
   }
 
@@ -525,6 +527,7 @@ export class TerminalDriver implements SessionDriver {
     if (signal?.aborted) return refuse("unavailable", "The request ended before anything was typed.");
     const turn: ToolChild["turns"][number] = { key, n, seq: null, end: null, term: { base: t?.turn ?? 0, at: this.options.now(), text: task, began: null, hook: null, ended_at: null } };
     row.turns.push(turn); this.options.ledger.save();
+    const confirmSidebar = sendingToSidebar(this.options.sidebar, row);
     if (c.sdk) {
       const served = await this.server(row)!.startTurn(row.terminal, task, `fap-${row.id}-${n}`, () => !row.held);
       if (served === "unknown") return refuse("unavailable", "Delivery could not be confirmed. Read before sending again.");
@@ -538,6 +541,7 @@ export class TerminalDriver implements SessionDriver {
           else { turn.term!.sdk_lost = true; this.options.ledger.save(); }
         });
         const record = this.options.ledger.audit(row, "send", n);
+        confirmSidebar?.();
         this.started(row, turn);
         return answer("accepted", { session: row.terminal, accepted: true, turn_id: `${row.id}.${n}`, key, duplicate: false, receipt: receiptOf(record, "send", key, false, "confirmed") });
       }
@@ -558,6 +562,7 @@ export class TerminalDriver implements SessionDriver {
     }
     turn.seq = sent.turn; this.options.ledger.save();
     const record = this.options.ledger.audit(row, "send", n);
+    confirmSidebar?.();
     // a start hc saw; one only typed is told once hc reports the TUI working (observe)
     if (sent.started === true) this.started(row, turn);
     return answer("accepted", { session: row.terminal, accepted: true, turn_id: `${row.id}.${n}`, key, duplicate: false,

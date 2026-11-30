@@ -69,6 +69,12 @@ export function typeAgentCommand(pane: string, harness: string, text: string, ru
 }
 /** A person typed into `pane` through Ovis: a FAP terminal child there becomes theirs (G9). */
 export function personTypedInto(pane: string): void { hub?.personTyped(pane); }
+/** A person closed `pane` in Ovis: an agent's child there is written as their close (AgentToolHub.personClosed). */
+export function personClosedPane(pane: string, who: string): void {
+  // the pane is closed already: a record that cannot be written costs the record, never the close's answer
+  try { hub?.personClosed(pane, who); }
+  catch (error) { console.warn(`Agent tools: the close could not be recorded (${error instanceof Error ? error.message : String(error)}).`); }
+}
 export function forgetLocalRun(pane: string, keep?: string): void { if (hcMachine() === null) hub?.runs.forgetTerminal(pane, keep); }
 export async function markLocalAgentLaunch(pane: string, platform: string): Promise<void> {
   if (platform !== "linux" || pane.includes("/") || hcMachine() !== null || capabilities().attach !== "hc") return;

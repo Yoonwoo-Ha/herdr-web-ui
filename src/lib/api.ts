@@ -1101,13 +1101,20 @@ export async function holdAcpChild(paneId: string, machineId = "local"): Promise
 
 /**
  * POST /api/fap `interrupt`: a person's Stop through the terminal driver (FAP design 2.5, step 2), which presses the
- * agent's stop key only while hc says its turn runs. True when FAP answered with an outcome, or `unavailable` (hc may
- * have pressed the key already); false on another refusal or an older PC, where the caller presses the Stop key itself
- * as before.
+ * agent's stop key only while hc says its turn runs. Nothing more when FAP answered with an outcome, or `unavailable`
+ * (hc may have pressed the key already). `refused` when it kept the key back on purpose: a dialog is open, where Esc
+ * would answer it (Codex reads it as "No"), or a person holds the session; no key may go then. `press` on another
+ * refusal, a failed request or an older PC, where the caller presses the Stop key itself as before.
  */
-export async function fapInterrupt(paneId: string, machineId = "local"): Promise<boolean> {
-  const answer = await (await sendJson(machinePath(machineId, "fap"), "POST", { contract: "fap/1", verb: "interrupt", args: { session: paneId } })).json() as { kind?: unknown; error?: { code?: unknown } };
-  return answer.kind === "interrupted" || answer.error?.code === "unavailable";
+export async function fapInterrupt(paneId: string, machineId: string, press: () => void, refused: (why: "waiting_human" | "taken_over") => void): Promise<void> {
+  let code: unknown;
+  try {
+    const answer = await (await sendJson(machinePath(machineId, "fap"), "POST", { contract: "fap/1", verb: "interrupt", args: { session: paneId } })).json() as { kind?: unknown; error?: { code?: unknown } };
+    if (answer.kind === "interrupted") return;
+    code = answer.error?.code;
+  } catch { return press(); }
+  if (code === "waiting_human" || code === "taken_over") refused(code);
+  else if (code !== "unavailable") press();
 }
 
 /** One of the owner's "Always allow" pairs: an agent (as its card named it) that starts on another PC with no card. */

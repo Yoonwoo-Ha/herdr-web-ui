@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createServer, type Server, type Socket } from "node:net";
 import { HubConnections, LineStream } from "./connections.ts";
 import { FapEvents } from "./events.ts";
+import type { SidebarObserver } from "./sidebar-turn.ts";
 import { sessionSnapshot } from "../herdr/client.ts";
 import { FAP_CALL_SCHEMAS, FAP_CONTRACT, FAP_FACE, FAP_STREAM_SCHEMAS, HARNESS_LIMITS, LEGACY_CONTRACT, LEGACY_TOOL_SCHEMAS, STREAM_SCHEMAS, TOOL_SCHEMAS, UNASKED_HARNESSES, VIEW_VERBS, answer, fapCallName, harnessVerb, isRecord, isView, legacyVerb, refuse, type Contract, type HarnessToolSetting } from "../../shared/harness-tool.ts";
 import { eventLine, faceAnswer, faceCall, faceEvents, turnView, type FacePort } from "./fap-face.ts";
@@ -71,6 +72,7 @@ function callerName(run: Run, row: ToolChild | undefined): string {
 }
 
 interface Options extends ViewOptions {
+  readonly sidebar?: SidebarObserver;
   readonly specsDir?: string;
   readonly acp: AcpChildren;
   readonly dir: string;
@@ -162,6 +164,7 @@ export class AgentToolHub {
     this.terminal = new TerminalDriver({ core: options.core ?? hcFapCore, ledger: this.ledger, runs: this.runs, now: this.now, address: this.address,
       which: options.which ?? (binary => Bun.which(binary, { PATH: process.env["PATH"] })), version: (executable, launch) => options.acp.versionOutput(executable, launch),
       approvals: options.approvals ?? null, conversation: options.conversation ?? (async pane => (await paneConversation(pane, undefined, { prompts: 3 })).turns), events: this.events,
+      sidebar: options.sidebar,
       ...(options.freeInput && { freeInput: (pane: string, kind: string, sent: string | null, mayType: () => boolean) => options.freeInput!(pane, kind, sent, Date.now() + FREE_INPUT_MS, mayType) }),
       ...(options.servers && { servers: options.servers }),
       // a fixture recording run (drivers/contract.test.ts): every fact the terminal wire sees, one JSON line each
@@ -501,6 +504,8 @@ export class AgentToolHub {
       }
       const refused = await driver.close(row, signal);
       if (refused) return refused;
+      // a person's close in Ovis that landed while the kill ran wrote it already: not again here
+      if (this.ledger.children.get(session) !== row) return refuse("unknown_session", "The child has ended.");
       return this.drop(row, call.legacy === "stop" ? "stop" : "close");
     });
   }
@@ -607,13 +612,19 @@ export class AgentToolHub {
   }
   /** Drops a closed child: its audit row, its row and token, and its session_closed unless its end already told it. */
   private drop(row: ToolChild, verb: "close" | "stop" = "close") {
-    const record = this.ledger.audit(row, verb, null);
-    if (!this.closedBy.has(row.terminal)) this.events.emit({ session: row.terminal, type: "session_closed" });
-    this.ledger.children.delete(row.terminal); this.ledger.save(); this.runs.revoke(row.run);
-    this.files.drop(row.terminal);
-    if (row.lead) this.ledger.dropReports(row.id);
-    if (!row.remote) this.terminalOf(row).forget(row.terminal);
-    for (const wake of this.wakes) wake();
+    let record: ReturnType<Ledger["audit"]>;
+    // the row, its token and its event end even where the audit or the ledger cannot be written: the child is closed
+    // either way (a ledger left unsaved still names it after a restart, where its terminal is found gone)
+    try { record = this.ledger.audit(row, verb, null); }
+    finally {
+      if (!this.closedBy.has(row.terminal)) this.events.emit({ session: row.terminal, type: "session_closed" });
+      this.ledger.children.delete(row.terminal); this.runs.revoke(row.run);
+      this.files.drop(row.terminal);
+      if (row.lead) this.ledger.dropReports(row.id);
+      if (!row.remote) this.terminalOf(row).forget(row.terminal);
+      for (const wake of this.wakes) wake();
+      this.ledger.save();
+    }
     return answer("closed", { session: row.terminal, closed: true, receipt: receiptOf(record, "close", null, false, "confirmed") });
   }
   /** A child's event in its FAP files; at a turn's end, that turn's result, read once from its driver. */
@@ -770,6 +781,17 @@ export class AgentToolHub {
     const row = this.terminal.adopt(pane, agent);
     this.watchCore();
     return this.terminal.typedByPerson(row, `device:${who}`, text, at);
+  }
+  /**
+   * A person closed a pane in Ovis (POST /api/pane/close): an agent's child there is written as a device's close is (its
+   * audit row, its row and token dropped, session_closed), not kept until its parent closes it. A person's own pane
+   * keeps its row until hc tells it gone, so a turn the chat sent there still ends on the device's events; an ACP
+   * child ends with its keeper, as before.
+   */
+  personClosed(pane: string, who: string): void {
+    if (this.closed) return;
+    const child = this.ledger.children.get(pane);
+    if (child?.drive === "terminal" && !child.remote) this.drop({ ...child, starter: `device:${who}`, principal: "device" });
   }
   /** A line of the agent's own typed into a terminal pane for its model switch (TerminalDriver.command), in the pane's one queue of acts. */
   typeCommand(pane: string, harness: string, text: string, runs: () => Promise<boolean>): Promise<Refusal | null> {
