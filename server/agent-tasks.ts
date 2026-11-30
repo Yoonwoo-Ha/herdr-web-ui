@@ -1,21 +1,25 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import type { HerdrPane, OmoTask } from "../shared/protocol.ts";
+import { readAgyTask, type AgyTaskState } from "./agy-task-ledger.ts";
 import { piRunLive, piSubagentTasks, readPiRuns, sessionRuns, type PiRun } from "./pi-subagents.ts";
 
 /**
- * The background tasks an agy or grok session runs, for the pane's count and its turn's hold
- * (server/background-wait.ts), as Claude Code's are read from its transcript
- * (server/claude-subagents.ts). Both start a turn by themselves when a task ends, with no prompt,
- * and herdr reads the pane at rest meanwhile: it read DONE and alerted while a deploy, a CI watch
- * or a timer the turn started still ran.
+ * The background tasks an agy, grok or pi session runs, for the pane's count, its turn's hold
+ * (server/background-wait.ts), and (for agy and pi) its task list (GET /api/pane/omo-tasks), as
+ * Claude Code's are read from its transcript (server/claude-subagents.ts). Each starts a turn by
+ * itself when a task ends, with no prompt, and herdr reads the pane at rest meanwhile: it read
+ * DONE and alerted while a deploy, a CI watch, a subagent or a timer the turn started still ran.
  *
  * - agy (`brain/<session>/.system_generated/logs/transcript_full.jsonl`): a `GENERIC` step at
- *   `RUNNING` saying "Tool is running as a background task with task id: <id>" starts one (a
- *   command past its `WaitMsBeforeAsync`, or a `schedule` timer: "Task Description: Timer: 1h 30m").
- *   A `SYSTEM_MESSAGE` from `sender=<id>` (its result, or the timer's prompt) ends it, as does a
- *   status check answering "Task: <id>" with a `Status:` other than RUNNING. A `USER_INPUT` step is
- *   the person's prompt.
+ *   `RUNNING` saying "Tool is running as a background task with task id: <id>" starts a command
+ *   or `schedule` timer ("Task Description: Timer: 1h 30m"). A `GENERIC` step at `DONE` saying
+ *   "Created the following subagent:" with `"conversationId": "<uuid>"` starts a subagent (paired
+ *   with the preceding `PLANNER_RESPONSE` `invoke_subagent` call's `Role`, `TypeName` and `Model`).
+ *   A `SYSTEM_MESSAGE` from `sender=<id>` or saying "Subagent <uuid> has gone idle" ends it, as
+ *   does a status check answering "Task: <id>" with a `Status:` other than RUNNING or a
+ *   confirmed kill notice. A successful `send_message` to `<uuid>` wakes that subagent again. A
+ *   `USER_INPUT` step is the person's prompt.
  * - grok (`updates.jsonl`): each `background_tasks` update lists every task with its status, so the
  *   newest one is the truth; a `user_message_chunk` that is no `<system-reminder>` notice is the
  *   person's prompt.
@@ -27,7 +31,7 @@ import { piRunLive, piSubagentTasks, readPiRuns, sessionRuns, type PiRun } from 
  * What the turn started is what started since the prompt. A task started before the pane's process
  * is a gone process's (START_SLACK_MS as in claude-subagents.ts). A Grok restarted on the same
  * session appends to the same file, so its start is looked up again with the session and is a bound
- * from below with no slack: a task its old process began seconds before the restart is not its own. A timer due within TIMER_LIMIT_MS
+ * from below with no slack: a task its old process began seconds before the restart is not its own. A timer due within 24 hours
  * is held until it is due, past the hold's limit: it surely resumes the turn, and a command may be a
  * server. Only its process fires it, so while one is held its pane is looked up again each RESOLVE_MS,
  * and a pane whose session can no longer be looked up holds nothing: not on one lookup that failed,
@@ -40,7 +44,8 @@ const RESOLVE_MS = 30_000;
 const RETRY_MS = 10_000;
 const START_SLACK_MS = 60_000;
 const DUE_GRACE_MS = 120_000;
-const TIMER_LIMIT_MS = 24 * 3_600_000;
+const RECENT_MS = 24 * 3_600_000;
+const RECENT_LIMIT = 10;
 const READ_CHUNK = 1024 * 1024;
 /** O_NONBLOCK: a FIFO put there is opened without waiting for a writer, and refused as no plain file */
 const READ_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0);
@@ -48,42 +53,20 @@ const READ_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants
 export type TaskAgent = "agy" | "grok" | "pi";
 export const isTaskAgent = (agent: string | null | undefined): agent is TaskAgent => agent === "agy" || agent === "grok" || agent === "pi";
 
-interface Task { at: number; due: number | null }
 type GrokReminder =
   | { kind: "prefix"; index: number | null; prefix: string; at: number }
   | { kind: "notice"; index: number | null; tail: string };
-export interface SessionTasks { tasks: Map<string, Task>; promptAt: number | null; grokReminder?: GrokReminder }
+export interface SessionTasks extends AgyTaskState {
+  promptAt: number | null;
+  grokReminder?: GrokReminder;
+}
 export interface TaskCount { running: number; turnRunning: number; promptAt: number | null; capped: boolean }
 
 type Row = Record<string, unknown>;
 const row = (value: unknown): Row | null => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Row : null;
-
-/**
- * - agy (`brain/<session>/.system_generated/logs/transcript_full.jsonl`): a `GENERIC` step at
- *   `RUNNING` saying "Tool is running as a background task with task id: <id>" starts one (a
- *   command past its `WaitMsBeforeAsync`, or a `schedule` timer: "Task Description: Timer: 1h 30m").
- *   A `SYSTEM_MESSAGE` from `sender=<id>` (its result, or the timer's prompt) ends it, as does a
- *   status check answering "Task: <id>" with a `Status:` other than RUNNING. A `USER_INPUT` step is
- *   the person's prompt.
- * - grok (`updates.jsonl`): each `background_tasks` update lists every task with its status, so the
- *   newest one is the truth; a `user_message_chunk` that is no `<system-reminder>` notice is the
- *   person's prompt.
- */
-const AGY_START = /background task with task id: ([\w-]+\/task-\d+)/;
-const AGY_SENDER = /sender=([\w-]+\/task-\d+)/g;
-const AGY_STATUS = /Task: ([\w-]+\/task-\d+)\s+Status: (\w+)/g;
-const AGY_TIMER = /Task Description: Timer: ((?:\d+[hms]\s?)+)/;
-const UNIT_MS: Record<string, number> = { h: 3_600_000, m: 60_000, s: 1000 };
 const GROK_REMINDER = "<system-reminder>";
 const GROK_REMINDER_END = "</system-reminder>";
 const GROK_ANSWER = new Set<unknown>(["agent_message_chunk", "agent_thought_chunk", "tool_call", "turn_completed"]);
-
-function timerDue(content: string, at: number): number | null {
-  const timer = content.match(AGY_TIMER)?.[1];
-  if (timer === undefined) return null;
-  const due = at + [...timer.matchAll(/(\d+)([hms])/g)].reduce((sum, [, n, unit]) => sum + Number(n) * UNIT_MS[unit!]!, 0);
-  return Number.isFinite(due) && due - at <= TIMER_LIMIT_MS ? due : null;
-}
 
 function grokNoticeChunk(state: SessionTasks, index: number | null, text: string, tail = ""): void {
   // Indexed chunks stay in the same prompt; older logs need the closing tag as their boundary.
@@ -97,7 +80,7 @@ function grokNoticeChunk(state: SessionTasks, index: number | null, text: string
 }
 
 export function readTaskLine(agent: Exclude<TaskAgent, "pi">, state: SessionTasks, line: string): void {
-  if (agent === "agy" ? !/USER_INPUT|SYSTEM_MESSAGE|\/task-\d/.test(line)
+  if (agent === "agy" ? !state.agyDispatch?.size && !/USER_INPUT|SYSTEM_MESSAGE|\/task-\d|"invoke_subagent"|"send_message"/.test(line)
     : !/"(?:background_tasks|user_message_chunk|rewind_marker)"/.test(line)
       && (!state.grokReminder || !/"(?:agent_message_chunk|agent_thought_chunk|tool_call|turn_completed)"/.test(line))) return;
   let entry: Row | null;
@@ -105,14 +88,9 @@ export function readTaskLine(agent: Exclude<TaskAgent, "pi">, state: SessionTask
   if (entry === null) return;
   if (agent === "agy") {
     const at = Date.parse(String(entry["created_at"]));
-    const content = typeof entry["content"] === "string" ? entry["content"] : "";
     if (!Number.isFinite(at)) return;
     if (entry["type"] === "USER_INPUT") state.promptAt = at;
-    else if (entry["type"] === "SYSTEM_MESSAGE") for (const [, id] of content.matchAll(AGY_SENDER)) state.tasks.delete(id!);
-    else if (entry["type"] === "GENERIC" && entry["status"] === "RUNNING") {
-      const id = content.match(AGY_START)?.[1];
-      if (id !== undefined) state.tasks.set(id, { at, due: timerDue(content, at) });
-    } else if (entry["type"] === "GENERIC") for (const [, id, status] of content.matchAll(AGY_STATUS)) if (status !== "RUNNING") state.tasks.delete(id!);
+    readAgyTask(state, entry);
     return;
   }
   const update = row(row(entry["params"])?.["update"]);
@@ -162,6 +140,40 @@ export function readTaskLine(agent: Exclude<TaskAgent, "pi">, state: SessionTask
   }
 }
 
+export function agyTasks(state: SessionTasks, started: number | null, now: number, slack = START_SLACK_MS): OmoTask[] {
+  const running: OmoTask[] = [];
+  const ended: Array<{ at: number; task: OmoTask }> = [];
+  for (const rec of state.agyHistory?.values() ?? []) {
+    let status = rec.status;
+    let endedAt = rec.endedAt;
+    if (status === "running") {
+      if (started !== null && rec.startedAt < started - slack) status = "lost";
+      else if (rec.due !== null && now >= rec.due + DUE_GRACE_MS) { status = "completed"; endedAt = rec.due; }
+    }
+    const task: OmoTask = {
+      id: rec.id,
+      title: rec.title,
+      category: rec.category,
+      model: rec.model,
+      status,
+      started_at: new Date(rec.startedAt).toISOString(),
+      ended_at: endedAt === null ? null : new Date(endedAt).toISOString(),
+      turns: null,
+      tool_calls: null,
+      tokens: null,
+      detail_kind: null,
+    };
+    if (status === "running") running.push(task);
+    else {
+      const at = endedAt ?? rec.startedAt;
+      if (now - at <= RECENT_MS) ended.push({ at, task });
+    }
+  }
+  running.sort((a, b) => Date.parse(b.started_at ?? "") - Date.parse(a.started_at ?? ""));
+  ended.sort((a, b) => b.at - a.at);
+  return [...running, ...ended.slice(0, RECENT_LIMIT).map((entry) => entry.task)];
+}
+
 export function taskCount(state: SessionTasks, started: number | null, now: number, slack = START_SLACK_MS): TaskCount {
   const live = [...state.tasks.values()].filter((task) => (started === null || task.at >= started - slack) && (task.due === null || now < task.due + DUE_GRACE_MS));
   const turn = live.filter((task) => state.promptAt === null || task.at >= state.promptAt);
@@ -196,7 +208,9 @@ function readOn(tracked: Tracked, now: number): void {
     const { ino, size } = stat;
     if (ino !== tracked.ino || size < tracked.offset) {
       delete tracked.grokReminder;
-      Object.assign(tracked, { ino, offset: 0, decoder: new StringDecoder("utf8"), partial: "", promptAt: null, tasks: new Map() });
+      delete tracked.agyHistory;
+      delete tracked.agyDispatch;
+      Object.assign(tracked, { ino, offset: 0, told: null, decoder: new StringDecoder("utf8"), partial: "", promptAt: null, tasks: new Map() });
     }
     const buffer = Buffer.alloc(Math.min(READ_CHUNK, Math.max(0, size - tracked.offset)));
     while (tracked.offset < size) {
@@ -212,7 +226,7 @@ function readOn(tracked: Tracked, now: number): void {
 
 export interface AgentTaskDeps {
   resolve: (pane: HerdrPane & { agent: TaskAgent }) => Promise<{ path: string; started: number | null; owner: string | null; runs?: string } | null>;
-  onChange: (paneId: string, count: TaskCount) => void;
+  onChange: (paneId: string, count: TaskCount, baseline: boolean) => void;
   onReset: (paneId: string) => void;
   now?: () => number;
 }
@@ -252,11 +266,20 @@ export class AgentTaskStatus {
     return this.panes.get(paneId)?.running ?? 0;
   }
 
+  /** A pi or agy pane's background tasks for its task list, read now; null when the pane runs neither. */
+  tasksOf(paneId: string): OmoTask[] | null {
+    const tracked = this.panes.get(paneId);
+    if (tracked?.agent === "pi") return piSubagentTasks(readPi(tracked, this.now(), true), this.now());
+    if (tracked?.agent === "agy") {
+      readOn(tracked, this.now());
+      return agyTasks(tracked, tracked.started, this.now(), START_SLACK_MS);
+    }
+    return null;
+  }
+
   /** A pi pane's subagent runs for its task list, read now; null for a pane not known to run pi. */
   piTasksOf(paneId: string): OmoTask[] | null {
-    const tracked = this.panes.get(paneId);
-    if (tracked?.agent !== "pi") return null;
-    return piSubagentTasks(readPi(tracked, this.now(), true), this.now());
+    return this.panes.get(paneId)?.agent === "pi" ? this.tasksOf(paneId) : null;
   }
 
   stale(paneId: string): boolean {
@@ -345,9 +368,10 @@ export class AgentTaskStatus {
       if ((!count.capped || this.failed.has(paneId)) && this.now() - tracked.resolvedAt >= RESOLVE_MS && !this.resolving.has(paneId)) void this.track(tracked.pane).catch(() => undefined);
       const told = `${count.running}:${count.turnRunning}:${count.promptAt}:${count.capped}`;
       if (told === tracked.told) continue;
+      const baseline = tracked.told === null;
       tracked.told = told;
       tracked.running = count.running;
-      this.deps.onChange(paneId, count);
+      this.deps.onChange(paneId, count, baseline);
     }
   }
 
@@ -376,6 +400,6 @@ export class AgentTaskStatus {
     this.endLifetime(paneId);
     const tracked = this.panes.get(paneId);
     this.panes.delete(paneId);
-    if (tracked !== undefined && tracked.told !== null) this.deps.onChange(paneId, { running: 0, turnRunning: 0, promptAt: null, capped: true });
+    if (tracked !== undefined && tracked.told !== null) this.deps.onChange(paneId, { running: 0, turnRunning: 0, promptAt: null, capped: true }, true);
   }
 }

@@ -3,7 +3,7 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { AgentTaskStatus, readTaskLine, taskCount, type SessionTasks, type TaskCount } from "./agent-tasks.ts";
+import { AgentTaskStatus, agyTasks, readTaskLine, taskCount, type SessionTasks, type TaskCount } from "./agent-tasks.ts";
 import type { HerdrPane } from "../shared/protocol.ts";
 
 const T0 = Date.parse("2026-11-09T04:00:00Z");
@@ -44,6 +44,62 @@ describe("agy background tasks", () => {
     readTaskLine("agy", state, JSON.stringify(agy.start(5, 2)));
     expect(taskCount(state, null, T0 + 3 * 60_000).capped).toBe(false);
     expect(taskCount(state, T0 + 10 * 60_000, T0 + 11 * 60_000)).toEqual(count(0, 0, T0));
+  });
+
+  it("tracks subagents from invoke_subagent through idle, send_message resume, and kill, and lists running and ended tasks", () => {
+    const sub1 = "11111111-1111-4111-8111-111111111111";
+    const sub2 = "22222222-2222-4222-8222-222222222222";
+    const state = read("agy", [
+      agy.prompt(0),
+      agy.start(3, 1, "bun test"),
+      { step_index: 4, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: iso(1), tool_calls: [
+        { name: "invoke_subagent", args: { Role: "Codebase Researcher", TypeName: "research", Model: "flash_lite" } },
+        { name: "invoke_subagent", args: { Role: "Build Checker", TypeName: "self", Model: "inherit" } },
+      ] },
+      { step_index: 5, source: "MODEL", type: "GENERIC", status: "DONE", created_at: iso(2), content: `Created the following subagent:\n{\n  "conversationId":  "${sub1}"\n}\n` },
+      { step_index: 6, source: "MODEL", type: "GENERIC", status: "DONE", created_at: iso(3), content: `Created the following subagent:\n{\n  "conversationId":  "${sub2}"\n}\n` },
+    ]);
+    expect(taskCount(state, null, T0 + 4 * 60_000)).toEqual(count(3, 3, T0));
+    expect(agyTasks(state, null, T0 + 4 * 60_000)).toMatchObject([
+      { id: sub2, title: "Build Checker", category: "self", model: null, status: "running", detail_kind: null },
+      { id: sub1, title: "Codebase Researcher", category: "research", model: "flash_lite", status: "running", detail_kind: null },
+      { id: `${SID}/task-3`, title: "bun test", category: "command", model: null, status: "running", detail_kind: null },
+    ]);
+    readTaskLine("agy", state, JSON.stringify({
+      step_index: 7, source: "SYSTEM", type: "SYSTEM_MESSAGE", status: "DONE", created_at: iso(5),
+      content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${iso(5)} sender=system priority=MESSAGE_PRIORITY_HIGH content=Subagent ${sub1} has gone idle. This was the subagent's most recent response: OK\n</SYSTEM_MESSAGE>`,
+    }));
+    expect(taskCount(state, null, T0 + 6 * 60_000)).toEqual(count(2, 2, T0));
+    // Resuming a subagent with send_message marks it running again.
+    readTaskLine("agy", state, JSON.stringify({
+      step_index: 8, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: iso(6),
+      tool_calls: [{ name: "send_message", args: { Recipient: sub1, Message: "check one more file" } }],
+    }));
+    expect(taskCount(state, null, T0 + 6 * 60_000)).toEqual(count(2, 2, T0));
+    readTaskLine("agy", state, JSON.stringify({
+      step_index: 9, type: "GENERIC", status: "DONE", created_at: iso(6), content: "Message sent",
+    }));
+    expect(taskCount(state, null, T0 + 7 * 60_000)).toEqual(count(3, 3, T0));
+    // Killing sub2 and failing task-3 moves both to ended states.
+    readTaskLine("agy", state, JSON.stringify({
+      step_index: 10, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: iso(7),
+      tool_calls: [{ name: "manage_subagents", args: { Action: "kill", ConversationIds: [sub2] } }],
+    }));
+    expect(taskCount(state, null, T0 + 7 * 60_000)).toEqual(count(3, 3, T0));
+    readTaskLine("agy", state, JSON.stringify({
+      step_index: 11, type: "SYSTEM_MESSAGE", status: "DONE", created_at: iso(7),
+      content: `[Message] sender=system content=Subagent ${sub2} was killed.`,
+    }));
+    readTaskLine("agy", state, JSON.stringify({
+      step_index: 12, source: "SYSTEM", type: "SYSTEM_MESSAGE", status: "DONE", created_at: iso(8),
+      content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${iso(8)} sender=${SID}/task-3 priority=MESSAGE_PRIORITY_HIGH content=Task id "${SID}/task-3" finished with result:\nCommand exited with code 1.\n</SYSTEM_MESSAGE>`,
+    }));
+    expect(taskCount(state, null, T0 + 9 * 60_000)).toEqual(count(1, 1, T0));
+    expect(agyTasks(state, null, T0 + 9 * 60_000).map((task) => [task.id, task.status])).toEqual([
+      [sub1, "running"],
+      [`${SID}/task-3`, "failed"],
+      [sub2, "cancelled"],
+    ]);
   });
 });
 

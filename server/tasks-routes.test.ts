@@ -82,3 +82,27 @@ describe("handleTasksRequest with an OmO session", () => {
     }
   });
 });
+
+describe("handleTasksRequest with an agy session", () => {
+  it("lists agy background tasks and subagents from taskAgents", async () => {
+    const claudeAgents = { sessionOf: () => null, ensure: async () => undefined };
+    const opencodeAgents = { sessionOf: () => null, ensure: () => false, tasksOf: async () => null, beginRead: () => 0 };
+    const taskAgents = {
+      tasksOf: (paneId: string) => paneId === "w1:p2" ? [{
+        id: "11111111-1111-4111-8111-111111111111", title: "Codebase Researcher", category: "research", model: "flash_lite",
+        status: "running" as const, started_at: "2026-11-30T10:00:00.000Z", ended_at: null, turns: null, tool_calls: null, tokens: null, detail_kind: null,
+      }] : null,
+      track: async () => undefined,
+    };
+    const response = await handleTasksRequest(
+      new Request("http://localhost/api/pane/omo-tasks?pane_id=w1:p2"),
+      new URL("http://localhost/api/pane/omo-tasks?pane_id=w1:p2"),
+      "/api/pane/omo-tasks",
+      { omo: { sessionOf: () => null }, claudeAgents, opencodeAgents, taskAgents },
+    );
+    expect(response?.status).toBe(200);
+    const body = await response!.json() as { tasks: { id: string; title: string; status: string }[]; runs: unknown[] };
+    expect(body.tasks).toMatchObject([{ id: "11111111-1111-4111-8111-111111111111", title: "Codebase Researcher", status: "running" }]);
+    expect(body.runs).toEqual([]);
+  });
+});

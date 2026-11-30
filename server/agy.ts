@@ -6,6 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { ConversationPart, ConversationTurn } from "../shared/protocol.ts";
+import { readAgyTask, type AgyTaskState } from "./agy-task-ledger.ts";
 import { imageType, MAX_IMAGE_BYTES } from "./codex-images.ts";
 import { ConversationReadPending } from "./conversation-shared.ts";
 import { readSqliteSnapshot, type SnapshotCache } from "./sqlite-snapshot.ts";
@@ -374,6 +375,7 @@ export function parseAgyTranscript(text: string, path?: string): ConversationTur
   const steps = path ? new Map(indexes.get(path)?.visible.map((step) => [step.index, step])) : undefined;
   let idle = false;
   let woken = false;
+  const tasks: AgyTaskState = { tasks: new Map() };
   type ToolPart = Extract<ConversationPart, { kind: "tool" }>;
   let pendingBatch: { plannerIndex: number; calls: ToolPart[]; generics: { stepIndex: number; content: string; images: { media_type: string; ref: string }[]; line: string; ts: string | null; step: Step | undefined }[] } | null = null;
   const appendAssistant = (parts: ConversationPart[], ts: string | null, fromPlanner: boolean): void => {
@@ -417,9 +419,10 @@ export function parseAgyTranscript(text: string, path?: string): ConversationTur
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     const value = entry(line);
-    if (value.status !== "DONE") continue;
     const content = typeof value.content === "string" ? value.content : "";
     const ts = typeof value.created_at === "string" ? value.created_at : null;
+    const card = readAgyTask(tasks, value);
+    if (value.status !== "DONE") continue;
     if (value.type === "GENERIC" && pendingBatch !== null) {
       pendingBatch.generics.push({ stepIndex: value.step_index as number, content, images: agyMediaImages(value, line, value.step_index as number), line, ts, step: steps?.get(value.step_index as number) });
       continue;
@@ -434,6 +437,12 @@ export function parseAgyTranscript(text: string, path?: string): ConversationTur
       continue;
     }
     if (value.type === "SYSTEM_MESSAGE") {
+      if (card !== null) {
+        const prev = turns.at(-1);
+        const existing = prev?.role === "user" && prev.parts.length === 1 && prev.parts[0]?.kind === "task_result" ? prev.parts[0] : null;
+        if (existing !== null) existing.tasks.push(card);
+        else turns.push({ role: "user", ts, parts: [{ kind: "task_result", tasks: [card] }] });
+      }
       // A background task, timer or subagent notification after a tool-free answer resumes the planner in a new turn.
       if (idle) { woken = true; idle = false; }
       continue;

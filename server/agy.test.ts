@@ -303,6 +303,34 @@ it("starts a new assistant turn when a SYSTEM_MESSAGE wakes the planner after a 
   ]);
 });
 
+it("renders completed agy background commands and subagents as task_result cards", () => {
+  const sid = "8bdcc0e6-168b-4e00-9cd7-11e6fc25a662";
+  const sub = "11111111-1111-4111-8111-111111111111";
+  const step = (step_index: number, type: string, created_at: string, content = "", extra: Record<string, unknown> = {}) =>
+    JSON.stringify({ step_index, type, status: "DONE", created_at, content, ...extra });
+  const turns = parseAgyTranscript([
+    step(0, "USER_INPUT", "2026-11-09T11:00:00Z", "Run checks"),
+    step(1, "PLANNER_RESPONSE", "2026-11-09T11:00:01Z", "", { tool_calls: [
+      { name: "run_command", args: { CommandLine: "bun test" } },
+      { name: "invoke_subagent", args: { Role: "Audit Docs", TypeName: "research", Model: "flash_lite" } },
+    ] }),
+    step(2, "GENERIC", "2026-11-09T11:00:02Z", `Tool is running as a background task with task id: ${sid}/task-2\nTask Description: bun test`, { status: "RUNNING" }),
+    step(3, "GENERIC", "2026-11-09T11:00:03Z", `Created the following subagent:\n{\n  "conversationId": "${sub}"\n}`),
+    step(4, "PLANNER_RESPONSE", "2026-11-09T11:00:04Z", "Waiting for both."),
+    step(5, "SYSTEM_MESSAGE", "2026-11-09T11:00:12Z", `<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-09T11:00:12Z sender=${sid}/task-2 priority=MESSAGE_PRIORITY_HIGH content=Task id "${sid}/task-2" finished with result:\nCommand exited with code 0.\n\nCommand output:\nAll passed\n</SYSTEM_MESSAGE>`),
+    step(6, "SYSTEM_MESSAGE", "2026-11-09T11:00:18Z", `<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-09T11:00:18Z sender=system priority=MESSAGE_PRIORITY_HIGH content=Subagent ${sub} has gone idle. This was the subagent's most recent response: Docs look clean.\n</SYSTEM_MESSAGE>`),
+    step(7, "PLANNER_RESPONSE", "2026-11-09T11:00:20Z", "Both finished cleanly."),
+  ].join("\n"));
+  const cardTurn = turns.find((turn) => turn.parts.some((part) => part.kind === "task_result"));
+  expect(cardTurn?.parts).toEqual([{
+    kind: "task_result",
+    tasks: [
+      { id: `${sid}/task-2`, title: "bun test", agent: "command", model: null, status: "completed", duration_ms: 10_000, turns: null, tool_calls: null, tokens: null, result: "Command exited with code 0.\n\nCommand output:\nAll passed" },
+      { id: sub, title: "Audit Docs", agent: "research", model: "flash_lite", status: "completed", duration_ms: 15_000, turns: null, tool_calls: null, tokens: null, result: "Docs look clean." },
+    ],
+  }]);
+});
+
 it("summarizes ask_question and Path-based file tool calls", () => {
   const turns = parseAgyTranscript(JSON.stringify({
     step_index: 1,
