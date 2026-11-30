@@ -306,12 +306,12 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     setRestingOpen(!restingOpen);
     try { window.localStorage.setItem(RESTING_OPEN_KEY, restingOpen ? "0" : "1"); } catch {}
   };
+  const waits = useCallback((row: AgentRow) => rowStatus(row) === "blocked", [rowStatus]);
   const people = useMemo(() => {
     if (settings.agentOrder !== "waiting" || groups !== null || named !== null) return parts.people;
     const families = agentFamilies(parts.people);
-    const waits = (family: AgentRow[]) => family.some((row) => rowStatus(row) === "blocked");
-    return [...families.filter(waits), ...families.filter((family) => !waits(family))].flat();
-  }, [settings.agentOrder, groups, named, parts, rowStatus]);
+    return [...families.filter((family) => family.some(waits)), ...families.filter((family) => !family.some(waits))].flat();
+  }, [settings.agentOrder, groups, named, parts, waits]);
   const stamps = useAgentStateStamps();
   useEffect(() => { setNow(Date.now()); }, [stamps]);
   const [pointerIn, setPointerIn] = useState(false);
@@ -513,6 +513,17 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     }
     return { restDepths, restLines, helpersOf, foldedHelpers };
   }, [parts, shownPeople, groups, named, foldHelpers, openHelpers, selectedMachineId, selectedPaneId, rowStatus]);
+  // one line, Waiting first: the families above the resting line and the rows under it. A helper stays with the agent
+  // that started it (a family is above the line while any of it is). A row under the line that starts to wait while the
+  // list is held keeps its place and shows through the closed fold, as the selected row does: the line counts the rows
+  // under it that do not wait, and goes when none is left
+  const underLine = !restingFold || named !== null || groups !== null ? null : (() => {
+    const inActive = (row: AgentRow) => holding ? held.current?.active.has(rowKey(row)) === true : busy(row);
+    const above = new Set(agentFamilies(shownPeople).filter((family) => family.some(inActive)).flat());
+    const resting = shownPeople.filter((row) => !above.has(row));
+    return { active: shownPeople.filter((row) => above.has(row)), resting, count: resting.filter((row) => !waits(row)).length };
+  })();
+  const restingLine = underLine !== null && underLine.count > 0;
   useLayoutEffect(() => {
     const active = document.activeElement;
     const inList = Boolean(active && sectionRef.current?.contains(active));
@@ -521,7 +532,14 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     const focused = inList ? active : !active || active === document.body ? held : null;
     const item = focused?.closest("li") ?? null;
     if (item?.hidden) foldControlAbove(item)?.focus({ preventScroll: true });
-  }, [foldedHelpers, groups, stateFolds]);
+    // the resting line went with the focus on it, and nothing blurs for a control that is gone, so the list would stay
+    // held: the focus goes to the row that took the line's place, else to the section's head, and leaving ends the hold
+    else if (item && !item.isConnected && item.matches(".agent-resting-label")) {
+      const next = underLine?.resting[0];
+      const row = next && [...sectionRef.current?.querySelectorAll(".agent-item") ?? []].find((li) => li.getAttribute("data-pin-key") === rowKey(next));
+      (row?.querySelector<HTMLElement>(".agent-select") ?? sectionRef.current?.querySelector<HTMLElement>(".agent-section-toggle"))?.focus({ preventScroll: true });
+    }
+  }, [foldedHelpers, groups, stateFolds, restingLine]);
   const toggleHelpers = (key: string): void => {
     const stored = loadOpenHelpers();
     const live = new Set(machines.flatMap((machine) => machine.snapshot?.panes.map((pane) => sidebarPinKey(machine.id, pane.pane_id)) ?? []));
@@ -674,29 +692,18 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
         </li>,
         ...groupRows.flatMap((row) => listItems([row], groupFolded && !isSelected(row), group)),
       ];
-    }) : restingFold && named === null && groups === null ? (() => {
-      // a helper stays with the agent that started it: a family is above the line while any of it is
-      const inActive = (row: AgentRow) => holding ? held.current?.active.has(rowKey(row)) === true : busy(row);
-      const families = agentFamilies(shownPeople);
-      const activeFamilies = (rowActive: (row: AgentRow) => boolean) => new Set(families.filter((family) => family.some(rowActive)).flat());
-      const above = activeFamilies(inActive);
-      const active = shownPeople.filter((row) => above.has(row));
-      const resting = shownPeople.filter((row) => !above.has(row));
-      const busyNow = activeFamilies(busy);
-      const restingCount = shownPeople.filter((row) => !busyNow.has(row)).length;
-      if (resting.length === 0) return listItems(shownPeople);
-      return [...listItems(active),
-        <li className="agent-background-label agent-resting-label" key="resting">
+    }) : underLine !== null ? [...listItems(underLine.active),
+        ...!restingLine ? [] : [<li className="agent-background-label agent-resting-label" key="resting">
           <button type="button" className="agent-background-toggle" aria-expanded={restingShown} onClick={() => {
             if (filter.active) { setRestingFilterOpen(!restingShown); return; }
             toggleResting();
           }}>
             {restingShown ? <ChevronDown className="agent-section-caret" aria-hidden="true" /> : <ChevronRight className="agent-section-caret" aria-hidden="true" />}
-            <span>{t("+{n} resting", { n: restingCount })}</span>
+            <span>{t("+{n} resting", { n: underLine.count })}</span>
           </button>
-        </li>,
-        ...resting.flatMap((row) => listItems([row], !restingShown && !isSelected(row)))];
-    })() : listItems(shownPeople);
+        </li>],
+        ...underLine.resting.flatMap((row) => listItems([row], !restingShown && !isSelected(row) && !waits(row)))]
+      : listItems(shownPeople);
   const runPin = (state: PinMenu): void => {
     const back = state.previousFocus === undefined ? state.anchor : state.previousFocus;
     const control = back?.closest(`.agent-item[data-pin-key="${CSS.escape(state.key)}"]`) ? back.classList.contains("row-menu-toggle") ? "row-menu-toggle" : "agent-select" : null;

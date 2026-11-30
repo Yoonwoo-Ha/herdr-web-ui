@@ -15,6 +15,7 @@ import type { AgentStatus, PaneLayoutSnapshot } from "../../shared/herdr-api.gen
 import { folderName } from "../../shared/pane-title.ts";
 import { worktreeGroups } from "../../shared/worktree-groups.ts";
 import { branchOf } from "./git-head.ts";
+import { TERMINAL_LIST_RETRY_MS } from "../model/deadlines.ts";
 import type { World } from "../model/focus.ts";
 import type { LinkNotice } from "./link.ts";
 
@@ -179,12 +180,16 @@ export class CoreWorld {
   private dated = false;
   private wanted = false;
   private reading: CoreRead | null = null;
+  private retryAt: number | undefined;
+  private retries = 0;
   private shown: CoreView = EMPTY;
   private stale = false;
   /** each workspace's first pane's folder and the branch read there when the view was last built */
   private readonly firstFolders = new Map<string, string>();
   private readonly branches = new Map<string, string | null>();
   private version = "";
+
+  constructor(private readonly now: () => number = Date.now) {}
 
   /**
    * What the link's core model is made with: the first turn each terminal had when this screen first saw it, and this
@@ -203,6 +208,11 @@ export class CoreWorld {
 
   /** Takes one notice of the link; answers whether what the screen shows may have changed. */
   notice(notice: LinkNotice): boolean {
+    if (notice.type === "snapshot" || (notice.type === "state" && notice.state.kind !== "Online")) {
+      this.wanted = false;
+      this.reading = null;
+      this.retryAt = undefined;
+    }
     switch (notice.type) {
       case "state":
         return false;
@@ -210,8 +220,6 @@ export class CoreWorld {
         this.records = byAddress(notice.terminals);
         for (const address of this.firstTurns.keys()) if (!this.records.has(address)) this.firstTurns.delete(address);
         this.told.clear();
-        this.wanted = false;
-        this.reading = null;
         break;
       case "doc":
         if (notice.name !== LAYOUT_DOC && notice.name !== OVIS_LAYOUT_DOC) return false;
@@ -239,22 +247,34 @@ export class CoreWorld {
     return shown;
   }
 
-  /** The read to make now: one at a time, and only after a change asked for it; null when none is due. */
+  readDeadline(): number | undefined {
+    return this.retryAt;
+  }
+
+  /** The read to make now: one at a time, after a change or when its failed read is due to retry. */
   nextRead(): CoreRead | null {
-    if (!this.wanted || this.reading) return null;
+    if (this.reading) return null;
+    if (this.wanted) this.retries = 0;
+    else if (this.retryAt !== undefined && this.now() >= this.retryAt) this.retries++;
+    else return null;
     this.wanted = false;
+    this.retryAt = undefined;
     this.reading = { method: "terminal.list", params: { all: true }, told: this.tellings };
     return this.reading;
   }
 
   /**
-   * The core's answer to `read` (null: the call failed; a change since asks again). An answer to a read made before the
-   * last snapshot is dropped. Answers whether what the screen shows may have changed.
+   * The core's answer to `read` (null: back off unless a fresh read is already wanted). A snapshot or link loss
+   * invalidates the old read. Answers whether what the screen shows may have changed.
    */
   answer(read: CoreRead, terminals: readonly unknown[] | null): boolean {
     if (read !== this.reading) return false;
     this.reading = null;
-    if (terminals === null) return false;
+    if (terminals === null) {
+      const delay: number | undefined = TERMINAL_LIST_RETRY_MS[this.retries];
+      if (!this.wanted && delay !== undefined) this.retryAt = this.now() + delay;
+      return false;
+    }
     this.records = byAddress(terminals);
     for (const [address, told] of this.told) if (told.at <= read.told) this.told.delete(address);
     this.stale = true;

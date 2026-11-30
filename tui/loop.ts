@@ -3,7 +3,7 @@
  * core and the painter. The loop holds no rule of its own; it moves what one module answers to the module that acts
  * on it, in this order within a turn:
  *   1. host input -> the framer -> the reducer -> its effects, performed at once (typed bytes leave here, before any frame);
- *   2. when the one timer fires: whatever is due in the framer, the link, the panes, the model, a hold, a refused paste;
+ *   2. when the one timer fires: whatever is due in the framer, the link, the world, the panes, the model, a hold, a refused paste;
  *   3. a frame pass, at most every FRAME_PASS_MS: each shown pane's picture copied, ONE write, then credit (at most
  *      PASS_CREDIT_BYTES, the focused pane first, none when the write was not taken), then panes whose first paint was
  *      drawn go live after stdin was drained;
@@ -120,7 +120,7 @@ interface Met {
 export function startLoop(options: LoopOptions): Loop {
   const { host, clock } = options;
   const framer = new Framer(true);
-  const world = new CoreWorld();
+  const world = new CoreWorld(() => clock.now());
   const actions: string[] = [];
   const act = (code: string) => {
     actions.push(code);
@@ -283,6 +283,7 @@ export function startLoop(options: LoopOptions): Loop {
     keepAhead();
     panes.notice(notice);
     if (notice.type === "state") {
+      world.notice(notice);
       act(`link:${notice.state.kind}${"code" in notice.state ? `:${notice.state.code}` : ""}`);
       if (notice.state.kind !== "Connecting" && firstState) {
         const told = firstState;
@@ -376,6 +377,7 @@ export function startLoop(options: LoopOptions): Loop {
 
   /** The read of the core the world asks for, its answer handed back to it. */
   function readCore(): void {
+    if (closing || link.state.kind !== "Online") return;
     const read = world.nextRead();
     if (!read) return;
     const answered = (terminals: readonly unknown[] | null) => {
@@ -1087,6 +1089,7 @@ export function startLoop(options: LoopOptions): Loop {
       act("paste_reset");
     }
     link.fire();
+    readCore();
     panes.fire();
     for (const [name, at] of state.deadlines) if (at <= now) dispatch({ type: "deadline", name, at: now });
     for (const [terminal, since] of holds) {
@@ -1263,6 +1266,8 @@ export function startLoop(options: LoopOptions): Loop {
     if (pasteAt !== null) all.set("paste", pasteAt);
     if (behindWrite?.awaiting) all.set("layout_shown", behindWrite.awaiting.until);
     if (firstAgain !== null) all.set("first_workspace", firstAgain.at);
+    const readAt = world.readDeadline();
+    if (readAt !== undefined) all.set("terminal_list", readAt);
     for (const [name, at] of link.deadlines()) all.set(`link:${name}`, at);
     for (const [name, at] of panes.deadlines()) all.set(`panes:${name}`, at);
     for (const [name, at] of state.deadlines) all.set(`model:${name}`, at);

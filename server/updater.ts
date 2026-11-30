@@ -156,6 +156,9 @@ export function runCommand(cwd: string, argv: string[], signal?: AbortSignal, ti
 /** The unshallow fetch downloads the whole missing history in one go: a slow link needs minutes,
  * not the 30 s bound of an ordinary command (#1252). */
 const UNSHALLOW_TIMEOUT_MS = 10 * 60_000;
+/** The tag fetch of a check: a shallow checkout's first one brings every newer release's objects,
+ * past 30 s on a slow link (#5056). */
+const TAG_FETCH_TIMEOUT_MS = 5 * 60_000;
 /** After a failed unshallow fetch, the next attempt waits this long: retried on every 5-minute
  * check, the same history was re-downloaded for days on slow links (#1252). */
 const UNSHALLOW_RETRY_MS = 6 * 60 * 60_000;
@@ -212,6 +215,7 @@ export class Updater {
   installed: InstalledNotes = noInstalledNotes();
   private busy = false;
   private installing: AbortController | null = null;
+  private fetching: AbortController | null = null;
   private cancelledRevision: string | null = null;
   private cancelPending = false;
   private runId: string | null = null;
@@ -359,7 +363,7 @@ export class Updater {
     const reason = await this.sourceBlock();
     if (reason) { this.patch({ blocked_reason: reason, checked_at: new Date().toISOString(), available: false }); return; }
     const betas = channel === "beta" ? ["+refs/tags/beta/*:refs/tags/beta/*"] : [];
-    await this.fetchInto(() => this.git("fetch", "--no-tags", "origin", "+refs/tags/v*:refs/tags/v*", ...betas));
+    await this.fetchInto(() => this.tagFetch(betas));
     const tags = (await this.git("for-each-ref", "--format=%(refname:short)", "refs/tags/v*", "refs/tags/beta/")).split("\n");
     const checked_at = new Date().toISOString();
     const latest = latestTag(tags, channel);
@@ -437,6 +441,17 @@ export class Updater {
     }
   }
 
+  /** A cancelled install's check waits for its tag fetch no longer than for an ordinary command: cancel() ends one in flight. */
+  protected async tagFetch(betas: string[]): Promise<string> {
+    const fetching = this.fetching = new AbortController();
+    try {
+      return await runCommand(this.options.root, ["git", "fetch", "--no-tags", "origin", "+refs/tags/v*:refs/tags/v*", ...betas],
+        AbortSignal.any([this.controller.signal, fetching.signal]), this.cancelPending ? undefined : TAG_FETCH_TIMEOUT_MS);
+    } finally {
+      this.fetching = null;
+    }
+  }
+
   protected async unshallowFetch(timeout: number, run: typeof runCommand = runCommand): Promise<string> {
     return run(this.options.root, ["git", "fetch", "--no-tags", "--unshallow", "origin"], this.controller.signal, timeout);
   }
@@ -448,7 +463,7 @@ export class Updater {
   cancel(installId: string): boolean {
     if (!this.runId || installId !== this.runId) return false;
     if (this.installing && this.status.phase === "building") { this.installing.abort(new Error("Update cancelled")); return true; }
-    if (this.busy && this.status.phase === "checking") { this.cancelPending = true; return true; }
+    if (this.busy && this.status.phase === "checking") { this.cancelPending = true; this.fetching?.abort(new Error("Update cancelled")); return true; }
     return false;
   }
 
@@ -543,8 +558,8 @@ export class Updater {
       }
       this.patch({ phase: "idle", step: null });
     } catch (error) {
-      if (this.installing?.signal.aborted && !this.controller.signal.aborted) {
-        this.cancelledRevision = attempted;
+      if ((this.installing?.signal.aborted || this.cancelPending) && !this.controller.signal.aborted) {
+        this.cancelledRevision = attempted ?? expectedRevision ?? null;
         this.patch({ phase: "error", step: null, error_code: "update_cancelled", error: "The update was cancelled before it was installed." });
         return;
       }

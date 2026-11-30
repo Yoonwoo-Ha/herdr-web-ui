@@ -136,12 +136,22 @@
   background: var(--border-strong);
 }
 
+/* the name, the place, what the row waits for and its tokens are not the app's words and can be of any length:
+   past three tenths of the screen (of what a keyboard leaves of it, as the sheet's own height is) the head
+   scrolls as one box, from the name down, so the actions and Cancel stay in reach on the shortest phone (#3439).
+   The gap under it is a margin, which stays where padding would scroll away with the words. While it scrolls it
+   takes the keyboard's focus (RowMenu.tsx), in the rows' ring and corners */
 .row-sheet-head {
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
   gap: var(--space-half);
-  padding: var(--space-1) var(--space-2) var(--space-3);
+  max-height: calc(var(--app-height, 100dvh) * 0.3);
+  margin-bottom: var(--space-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1) var(--space-2) 0;
+  border-radius: var(--radius-md);
 }
 
 .row-sheet-title {
@@ -207,13 +217,8 @@
 }
 
 /* what the row waits for, in the agent's own words: the first thing under its name and place, in the waiting
-   state's colour, since a one-line row has no room to say it. It wraps and can be copied, as the name can. The
-   words are the agent's, of any length: past a fifth of the screen they scroll here instead of pushing the name
-   and the actions out of the sheet, and a fifth, not the detail's third, since both can be at their limit at once */
+   state's colour, since a one-line row has no room to say it. It wraps and can be copied, as the name can */
 .row-sheet-alert {
-  max-height: 20vh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   padding-top: var(--space-1);
   color: var(--status-blocked);
   font-size: var(--fs-sm);
@@ -224,9 +229,6 @@
 }
 
 .row-sheet-detail {
-  max-height: 30vh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   color: var(--text-dim);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
@@ -312,6 +314,7 @@
 .row-sheet-aside:active { outline: none; }
 
 .row-sheet-aside:focus-visible,
+.row-sheet-head:focus-visible,
 .row-sheet-item:focus-visible {
   outline: var(--ring);
   outline-offset: calc(var(--ring-offset) * -1);

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, type LucideIcon } from "lucide-react";
 
@@ -63,6 +63,19 @@ export function RowMenu({ anchor, point, restoreFocusTo, title, subtitle, alert,
   const surface = useRef<HTMLDivElement>(null);
   const alertId = useId();
   const typed = useRef<{ text: string; at: number }>({ text: "", at: 0 });
+  // a sheet's head scrolls past its share of the screen (RowMenu.css). While it does, a keyboard has to reach the
+  // rest of its words: it is a named region and a stop of Tab, and its other keys scroll it
+  const head = useRef<HTMLDivElement>(null);
+  const [headScrolls, setHeadScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const node = head.current;
+    if (node === null || typeof ResizeObserver === "undefined") return;
+    const read = (): void => setHeadScrolls(node.scrollHeight > node.clientHeight);
+    read();
+    const resized = new ResizeObserver(read);
+    resized.observe(node);
+    return () => resized.disconnect();
+  }, [sheet]);
   useSheetSwipe(surface, sheet ? onClose : null);
   useSheetHistory(useMediaQuery(BACK_QUERY), onClose);
   const place = useRowMenuPosition({ anchor, surface, point, align, sheet, onClose });
@@ -128,24 +141,28 @@ export function RowMenu({ anchor, point, restoreFocusTo, title, subtitle, alert,
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     const stops = [...(surface.current?.querySelectorAll<HTMLElement>(sheet ? SHEET_ITEMS : POPOVER_ITEMS) ?? [])];
     const focused = document.activeElement as HTMLElement;
+    const scroller = sheet && headScrolls ? head.current : null;
+    if (scroller !== null && focused === scroller && event.key !== "Tab") return;
+    const tabStops = scroller === null ? stops : [scroller, ...stops];
     const choices = sheet && choice ? stops.filter((button) => button.getAttribute("role") === "menuitemradio") : [];
     const inChoice = choices.includes(focused);
     const buttons = inChoice && event.key !== "Tab" ? choices : stops;
     const index = buttons.indexOf(focused);
-    const move = (next: number): void => {
+    const step = (list: readonly HTMLElement[], next: number): void => {
       event.preventDefault();
-      buttons[point ? Math.max(0, Math.min(buttons.length - 1, next)) : (next + buttons.length) % buttons.length]?.focus();
+      list[point ? Math.max(0, Math.min(list.length - 1, next)) : (next + list.length) % list.length]?.focus();
     };
+    const move = (next: number): void => step(buttons, next);
     if (event.key === "ArrowDown") move(index + 1);
     else if (event.key === "ArrowUp") move(index - 1);
     else if (event.key === "Home") move(0);
     else if (event.key === "End") move(buttons.length - 1);
     else if (event.key === "Tab" && sheet && choices.length > 0) {
       const stop = inChoice ? focused : choices.find((button) => button.getAttribute("aria-checked") === "true") ?? choices[0]!;
-      const ring = stops.filter((button) => !choices.includes(button) || button === stop);
+      const ring = tabStops.filter((button) => !choices.includes(button) || button === stop);
       event.preventDefault();
       ring[(ring.indexOf(inChoice ? stop : focused) + (event.shiftKey ? -1 : 1) + ring.length) % ring.length]?.focus();
-    } else if (event.key === "Tab" && sheet) move(index + (event.shiftKey ? -1 : 1));
+    } else if (event.key === "Tab" && sheet) step(tabStops, tabStops.indexOf(focused) + (event.shiftKey ? -1 : 1));
     else if (event.key === "Tab") { event.preventDefault(); onClose(); }
     else if (event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const now = event.timeStamp;
@@ -188,14 +205,14 @@ export function RowMenu({ anchor, point, restoreFocusTo, title, subtitle, alert,
       <div className={`modal-scrim${overModal ? " is-over-modal" : ""}`} onPointerDown={(event) => { pressedScrim.current = event.target === event.currentTarget; }} onMouseDown={(event) => { if (event.target === event.currentTarget) event.preventDefault(); }} onClick={(event) => { if (event.target === event.currentTarget && pressedScrim.current) onClose(); }}>
         <div ref={surface} className="modal row-sheet" role="dialog" aria-modal="true" aria-label={title} onKeyDown={onKeyDown} onBlur={onBlur}>
           <span className="row-sheet-grip" aria-hidden="true" />
-          {header ? <div className="row-sheet-head">{header}{alert && <span className="row-sheet-alert">{alert}</span>}{detail && <span className="row-sheet-detail">{detail}</span>}</div> : (
-            <div className="row-sheet-head">
+          <div ref={head} className="row-sheet-head" {...(headScrolls ? { tabIndex: 0, role: "region", "aria-label": title } : {})}>
+            {header || <>
               <span className="row-sheet-title">{title}</span>
               {subtitle && <span className="row-sheet-subtitle">{subtitle}</span>}
-              {alert && <span className="row-sheet-alert">{alert}</span>}
-              {detail && <span className="row-sheet-detail">{detail}</span>}
-            </div>
-          )}
+            </>}
+            {alert && <span className="row-sheet-alert">{alert}</span>}
+            {detail && <span className="row-sheet-detail">{detail}</span>}
+          </div>
           <div className="row-sheet-items" role={choice ? "menu" : undefined} aria-label={choice ? title : undefined}>
             {items.map((item) => {
               const button = (

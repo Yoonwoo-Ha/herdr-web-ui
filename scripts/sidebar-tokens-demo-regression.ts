@@ -43,6 +43,8 @@ const patch = `(() => {
     report(paneId, tokens) { reports[paneId] = { ...reports[paneId], tokens }; for (const source of sources) source.tell({ type: "machines", machines: roster(last) }); },
     // a roster with what a waiting agent says it waits for (OSC 7501's message)
     says(paneId, agent_message) { reports[paneId] = { ...reports[paneId], agent_message }; for (const source of sources) source.tell({ type: "machines", machines: roster(last) }); },
+    // a roster with a pane the user gave a name
+    named(paneId, label) { reports[paneId] = { ...reports[paneId], label }; for (const source of sources) source.tell({ type: "machines", machines: roster(last) }); },
     // herdr's agent rows, as the server tells them
     rows(agents) { for (const source of sources) source.tell({ type: "herdr-sidebar", agents }); },
   };
@@ -65,9 +67,10 @@ const patch = `(() => {
 const row = (page: Page, pane: string) => page.locator(`.agent-list .agent-item[data-pane="${pane}"]`);
 const tokensOf = (page: Page, pane: string) => row(page, pane).locator(".agent-tokens");
 const box = async (page: Page, pane: string, selector: string) => (await row(page, pane).locator(selector).boundingBox())!;
-async function sheetReach(page: Page, scroller: string): Promise<{ title: boolean; pin: boolean; cancel: boolean; scrolls: boolean }> {
+/** What a thumb reaches in the open sheet, whose head (the name, the place, the reason, the tokens) is the one box that scrolls over the actions. */
+async function sheetReach(page: Page): Promise<{ title: boolean; pin: boolean; cancel: boolean; scrolls: boolean }> {
   await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished)));
-  return page.evaluate((selector) => {
+  return page.evaluate(() => {
     const hittable = (target: string): boolean => {
       const element = document.querySelector(target);
       if (!element) return false;
@@ -75,9 +78,9 @@ async function sheetReach(page: Page, scroller: string): Promise<{ title: boolea
       const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
       return box.top >= 0 && box.bottom <= innerHeight && !!hit && element.contains(hit);
     };
-    const long = document.querySelector(selector)!;
-    return { title: hittable(".row-sheet .row-menu-target-name"), pin: hittable(".row-sheet .row-sheet-item"), cancel: hittable(".row-sheet .row-sheet-cancel"), scrolls: long.scrollHeight > long.clientHeight };
-  }, scroller);
+    const head = document.querySelector(".row-sheet .row-sheet-head")!;
+    return { title: hittable(".row-sheet .row-menu-target-name"), pin: hittable(".row-sheet .row-sheet-item"), cancel: hittable(".row-sheet .row-sheet-cancel"), scrolls: head.scrollHeight > head.clientHeight };
+  });
 }
 
 await withDemoBrowser({ tempPrefix: "herdr-sidebar-tokens-", prefix: "/", afterTransport: '<script src="./sidebar-tokens.js"></script>' }, async ({ app, newContext, baseUrl }) => {
@@ -145,7 +148,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-tokens-", prefix: "/", afterT
         await page.waitForFunction((pane) => document.querySelector(`.agent-list .agent-item[data-pane="${pane}"] .agent-tokens`)?.textContent?.startsWith("value 0 "), panes.api);
         await row(page, panes.api).locator(".row-menu-toggle").click();
         await detail.waitFor();
-        assert.deepEqual(await sheetReach(page, ".row-sheet .row-sheet-detail"), { title: true, pin: true, cancel: true, scrolls: true }, "long tokens scroll in the sheet and leave its title and actions in reach");
+        assert.deepEqual(await sheetReach(page), { title: true, pin: true, cancel: true, scrolls: true }, "long tokens scroll in the sheet and leave its title and actions in reach");
         if (evidence && rows === "one") await page.screenshot({ path: join(evidence, "tokens-phone-sheet-many.png") });
         await page.locator(".row-sheet-cancel").click();
         await page.locator(".row-sheet").waitFor({ state: "detached" });
@@ -157,12 +160,42 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-tokens-", prefix: "/", afterT
         const waitsFor = page.locator(".row-sheet .row-sheet-alert");
         await waitsFor.waitFor();
         assert.equal(await waitsFor.textContent(), reason, "the sheet says what the agent waits for, whole");
-        const reasonReach = await sheetReach(page, ".row-sheet .row-sheet-alert");
+        const reasonReach = await sheetReach(page);
         if (evidence && rows === "one") await page.screenshot({ path: join(evidence, "tokens-phone-sheet-long-reason.png") });
         assert.deepEqual(reasonReach, { title: true, pin: true, cancel: true, scrolls: true }, "a long waiting reason scrolls in the sheet and leaves its title and actions in reach");
         await page.locator(".row-sheet-cancel").click();
         await page.locator(".row-sheet").waitFor({ state: "detached" });
         await page.evaluate((pane) => (window as unknown as { __tokens: { says(paneId: string, message: string): void } }).__tokens.says(pane, ""), panes.web);
+
+        // a short phone and a name of any length (#3439): the name is taller than the head, so only the actions are asked for
+        const name = (pane: string, label: string) => page.evaluate(([paneId, value]) => (window as unknown as { __tokens: { named(paneId: string, label: string): void } }).__tokens.named(paneId, value), [pane, label] as const);
+        const title = row(page, panes.api).locator(".agent-title");
+        const given = await title.textContent() ?? "";
+        const longName = Array.from({ length: 12 }, () => LONG).join(" ");
+        await page.setViewportSize({ width: 375, height: 500 });
+        await name(panes.api, longName);
+        await page.waitForFunction(([pane, label]) => document.querySelector(`.agent-list .agent-item[data-pane="${pane}"] .agent-title`)?.textContent === label, [panes.api, longName] as const);
+        await row(page, panes.api).locator(".row-menu-toggle").click();
+        await page.locator(".row-sheet .row-menu-target-name").waitFor();
+        const { pin, cancel, scrolls } = await sheetReach(page);
+        if (evidence && rows === "one") await page.screenshot({ path: join(evidence, "tokens-phone-sheet-long-name.png") });
+        assert.deepEqual({ pin, cancel, scrolls }, { pin: true, cancel: true, scrolls: true }, "on a short phone a long name scrolls in the sheet's head and leaves the actions and Cancel in reach");
+        // a keyboard reaches the rest of the name: the head that scrolls is a named stop of Tab, and its own keys scroll it
+        const focusIs = (selector: string): Promise<boolean> => page.evaluate((target) => document.activeElement?.matches(target) === true, selector);
+        assert.ok(await focusIs(".row-sheet-item"), "the sheet still opens on its first action");
+        const stops = await page.locator(".row-sheet-item, .row-sheet-aside, .row-sheet-cancel").count();
+        for (let press = 0; press < stops; press += 1) await page.keyboard.press("Tab");
+        assert.ok(await focusIs('.row-sheet-head[role="region"][aria-label]'), "Tab goes from Cancel round to the head, a region with a name");
+        await page.keyboard.press("ArrowDown");
+        await page.waitForFunction(() => (document.querySelector(".row-sheet-head")?.scrollTop ?? 0) > 0);
+        if (evidence && rows === "one") await page.screenshot({ path: join(evidence, "tokens-phone-sheet-long-name-keyboard.png") });
+        await page.keyboard.press("Tab");
+        assert.ok(await focusIs(".row-sheet-item"), "and Tab goes on from the head to the first action");
+        await page.locator(".row-sheet-cancel").click();
+        await page.locator(".row-sheet").waitFor({ state: "detached" });
+        await name(panes.api, given);
+        await page.waitForFunction(([pane, label]) => document.querySelector(`.agent-list .agent-item[data-pane="${pane}"] .agent-title`)?.textContent === label, [panes.api, given] as const);
+        await page.setViewportSize({ width: 390, height: 844 });
       }
 
       await page.evaluate(() => (window as unknown as { __tokens: { rows(agents: unknown): void } }).__tokens.rows({

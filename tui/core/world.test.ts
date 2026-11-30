@@ -73,8 +73,8 @@ const record = (address: string, space: string, tab: string, extra: Record<strin
  * A world told what the link tells it: the snapshot, then each event with the change records the shared core model (the
  * link's own, made from the world's options) makes of it. `answer` is what the core's terminal.list answers next.
  */
-function linked(terminals: Record<string, unknown>[]) {
-  const world = new CoreWorld();
+function linked(terminals: Record<string, unknown>[], now?: () => number) {
+  const world = new CoreWorld(now);
   const model = coreModel(world.model);
   model.seed(terminals);
   world.notice({ type: "snapshot", epoch: 1, cause: "connect", seq: 1, terminals });
@@ -205,12 +205,20 @@ describe("the world's reads of the core", () => {
     expect(world.nextRead()).toBeNull();
   });
 
-  it("a failed read changes nothing, and the next change reads again", () => {
-    const { world, tell } = linked([record("t1", "w1", "a")]);
-    const read = tell({ type: "created", terminal: "t2", data: record("t2", "w1", "a") }).read!;
+  it("retries a failed terminal list read while Online without another change", () => {
+    let now = 0;
+    const first = record("t1", "w1", "a");
+    const added = record("t2", "w1", "a");
+    const { world, tell, names } = linked([first], () => now);
+    world.notice({ type: "state", state: { kind: "Online", epoch: 1 } });
+    const { read } = tell({ type: "created", terminal: "t2", data: added });
+    if (!read) throw new Error("the new terminal did not trigger a list read");
     expect(world.answer(read, null)).toBe(false);
     expect(world.nextRead()).toBeNull();
-    expect(tell({ type: "created", terminal: "t3", data: record("t3", "w1", "a") }).read).not.toBeNull();
+    now += 250;
+    const retry = world.nextRead();
+    if (retry) world.answer(retry, [first, added]);
+    expect(names()).toEqual([["w1", [["a", ["t1", "t2"]]]]]);
   });
 
   it("a status told after a read was asked for outlives its answer; one told before gives way to it", () => {
