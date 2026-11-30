@@ -44,7 +44,7 @@ function agentFrame(raw: Record<string, unknown>): AgentFrame | null {
   }
 }
 interface PendingTurn {
-  readonly id: string; readonly ack: ReturnType<typeof Promise.withResolvers<Ack>>; readonly done: ReturnType<typeof Promise.withResolvers<FapOutcome>>;
+  readonly id: string; readonly turnId: string; readonly ack: ReturnType<typeof Promise.withResolvers<Ack>>; readonly done: ReturnType<typeof Promise.withResolvers<FapOutcome>>;
   readonly emit: (frame: AgentFrame) => void;
   accepted: boolean; response: string; failures: number; usage?: FapUsage;
 }
@@ -65,7 +65,7 @@ export class FapConversation {
   }
   prompt(turnId: string, message: string, emit: (frame: AgentFrame) => void) {
     if (this.phase !== "ready") throw new Error(this.closedReason ?? "FAP channel is not ready.");
-    const turn: PendingTurn = { id: `p${++this.seq}`, ack: Promise.withResolvers<Ack>(), done: Promise.withResolvers<FapOutcome>(),
+    const turn: PendingTurn = { id: `p${++this.seq}`, turnId, ack: Promise.withResolvers<Ack>(), done: Promise.withResolvers<FapOutcome>(),
       accepted: false, emit, response: "", failures: 0 };
     this.turns.push(turn);
     this.send({ type: "prompt", id: turn.id, turn_id: turnId, message });
@@ -106,7 +106,11 @@ export class FapConversation {
       return;
     }
     const turn = this.turns[0];
-    if (!turn?.accepted) return;
+    if (!turn) return;
+    // a frame that names another turn is late (or early): it never fills or ends this one
+    if (typeof raw.turn_id === "string" && raw.turn_id !== turn.turnId) return;
+    // before the ack only the session may come: it names the conversation, not a turn
+    if (!turn.accepted && raw.type !== "session") return;
     if (raw.type === "turn_ended") {
       if (raw.status !== "success" && raw.status !== "error" && raw.status !== "interrupted") return;
       this.turns.shift();

@@ -103,7 +103,7 @@ export interface Refusal {
 
 export type Scope = "send" | "start" | "start_elsewhere" | "view" | (string & {});
 
-export type RefusalCode = "ancestor_target" | "approval_required" | "bad_request" | "busy" | "depth_exceeded" | "not_granted" | "not_owner" | "rate_limited" | "self_target" | "start_failed" | "taken_over" | "time_limit" | "tools_off" | "unavailable" | "unknown_contract" | "unknown_session" | "unsupported" | "waiting_human" | (string & {});
+export type RefusalCode = "ancestor_target" | "approval_required" | "bad_request" | "busy" | "depth_exceeded" | "not_granted" | "not_owner" | "queue_full" | "rate_limited" | "self_target" | "start_failed" | "taken_over" | "time_limit" | "tools_off" | "unavailable" | "unknown_contract" | "unknown_session" | "unsupported" | "waiting_human" | (string & {});
 
 export interface Untrusted {
   from: string;
@@ -259,6 +259,7 @@ export interface TerminalWire {
   };
   launch: {
     binary: string;
+    fork_args?: string[];
     mode_args: string[];
     preset_args?: {
       "accept-edits"?: PresetLaunch;

@@ -166,6 +166,16 @@ describe("send", () => {
     expect(await driver.send(row, { task: "two\nlines" })).toMatchObject({ error: { code: "bad_request" } });
     expect(core.sent).toEqual([]);
   });
+  it("opens a copy of a stored session where the agent's launch forks one, and nothing else", async () => {
+    const open = (kind: string, fork_session: string) => driver.open({ run, kind, cwd: dir, key: runs.reserve(1), args: { fork_session }, regranted: () => null });
+    const row = await open("claude", "5f3c1a2e-8b44-4d0e-9a51-2c8e6f0b1d77");
+    if ("error" in row) throw new Error(JSON.stringify(row));
+    expect(core.runs.at(-1)!.argv).toEqual(["/bin/claude", "--settings", "/hooks.json", "--permission-mode", "default", "--resume", "5f3c1a2e-8b44-4d0e-9a51-2c8e6f0b1d77", "--fork-session"]);
+    expect(await open("claude", "--dangerously-skip-permissions")).toMatchObject({ error: { code: "unsupported" } });
+    versionOut = "omp 1.0.0";
+    expect(await open("omp", "5f3c1a2e-8b44-4d0e-9a51-2c8e6f0b1d77")).toMatchObject({ error: { code: "unsupported" } });
+    expect(core.runs).toHaveLength(1);
+  });
   it("pins Claude Code's own mode for a lead's accept-edits child, holds its sends to that mode, and refuses a preset the agent has no mode for", async () => {
     // what Claude Code 2.1.330's hook told for each launch mode, recorded live: the pinned values are those
     const recorded = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/claude-2.1.330-preset-modes.json"), "utf8")) as { runs: { permission_mode_arg: string; told: string }[] };

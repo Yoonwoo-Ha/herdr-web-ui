@@ -8,7 +8,7 @@ import { paneRead, sessionSnapshot } from "../herdr/client.ts";
 import { coreConnection } from "../herdr-core/runtime.ts";
 import type { Machine } from "../../shared/machines.ts";
 import { readPrompt } from "../prompt.ts";
-import { childTier, harnessCapabilities, harnessPresets, harnessTier, terminalTier } from "./harnesses.ts";
+import { childTier, harnessCapabilities, harnessForks, harnessPresets, harnessTier, terminalTier } from "./harnesses.ts";
 import { childState, ChildTurns, untrusted } from "./turns.ts";
 import type { Ledger } from "./ledger.ts";
 import type { NativeFapDriver } from "./drivers/fap.ts";
@@ -35,10 +35,10 @@ export class HarnessView {
         const attached = this.native.attached();
         return answer("harnesses", { harnesses: agents.map(agent => ({ kind: agent.id, installed: agent.state.installed, version: agent.state.version,
           signed_in: this.signInNeeded.has(agent.id) ? false : null, capabilities: harnessCapabilities(agent.id, this.options.hasHook?.(agent.id) ?? false, agent.state.version ?? null),
-          tier: agent.state.installed === true ? harnessTier(agent.id, agent.state.version ?? null) : null, presets: harnessPresets(agent.id) })).concat(attached.specs.map(spec => {
+          tier: agent.state.installed === true ? harnessTier(agent.id, agent.state.version ?? null) : null, fork: harnessForks(agent.id), presets: harnessPresets(agent.id) })).concat(attached.specs.map(spec => {
             const installed = findProgram(spec.command[0]) !== null;
             // an agent that speaks FAP enforces its preset itself, so it takes all four
-            return { kind: spec.id, installed, version: null, signed_in: null, tier: installed ? "A" : null, presets: ["full-access", "auto", "accept-edits", "read-only"],
+            return { kind: spec.id, installed, version: null, signed_in: null, tier: installed ? "A" : null, fork: false, presets: ["full-access", "auto", "accept-edits", "read-only"],
               capabilities: { level: "structured", drive: ["fap"], acp_protocol: null, transcript: "none", approvals: [], turn_end: "strong", turn_end_from: ["fap"], model_switch: "launch",
                 resume: spec.resume === true, images: false, slash_commands: false, subagents: false, tool_delivery: [], browser_tool: false, memory_tool: false },
               fap: { label: spec.label, steer: spec.steer === true, usage: spec.usage ?? "none", ...(spec.default_model && { default_model: spec.default_model }) } };

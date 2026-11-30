@@ -24,3 +24,21 @@ it("correlates queued prompts and counts only their own answer, failures, and us
   expect(events.slice(0, 4)).toEqual([{ type: "thinking", text: "private thought" }, { type: "notice", text: "progress" },
     { type: "tool_start", id: "tid", name: "lookup", input: { q: "name" } }, { type: "tool_end", id: "tid", output: "missing", failed: true }]);
 });
+
+it("drops a frame naming another turn, and every frame but the session before the ack", async () => {
+  const sent: { id: string }[] = [], events: AgentFrame[] = [];
+  const wire = new FapConversation(line => sent.push(JSON.parse(line)));
+  const feed = (frame: object) => wire.line(JSON.stringify(frame));
+  feed({ type: "ready", id: sent[0]?.id });
+  await wire.ready;
+  const turn = wire.prompt("t0002", "two", e => events.push(e));
+  feed({ type: "turn_ended", status: "success", response: "EARLY" });
+  feed({ type: "session", id: "s-2" });
+  feed({ type: "ack", id: sent[1]?.id, status: "active" });
+  feed({ type: "turn_ended", status: "success", response: "STALE", turn_id: "t0001" });
+  feed({ type: "assistant", text: "late text", turn_id: "t0001" });
+  feed({ type: "assistant", text: "two", turn_id: "t0002" });
+  feed({ type: "turn_ended", status: "success" });
+  expect(await turn.done).toMatchObject({ status: "success", response: "two" });
+  expect(events).toEqual([{ type: "session", session: { id: "s-2" } }, { type: "assistant", text: "two" }]);
+});

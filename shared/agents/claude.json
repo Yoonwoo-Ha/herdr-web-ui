@@ -45,6 +45,11 @@
           "--permission-mode",
           "default"
         ],
+        "fork_args": [
+          "--resume",
+          "{session}",
+          "--fork-session"
+        ],
         "preset_args": {
           "accept-edits": {
             "args": [

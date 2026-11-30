@@ -109,6 +109,9 @@ export function terminalOpens(kind: string): boolean {
   return wire !== null && modeHeld(wire) && onPath(wire.launch.binary) !== null;
 }
 
+/** Whether a child of `kind` can go on in a copy of another child's session here: its terminal launch forks one. */
+export const harnessForks = (kind: string): boolean => terminalWire(kind)?.launch.fork_args !== undefined && terminalOpens(kind);
+
 /**
  * The FAP presets a harness's child can be opened with here: its ordinary mode (read-only), the write mode its launch
  * pins (full-access), and the presets whose own mode its launch pins (accept-edits, auto). The wider ones are a lead's.

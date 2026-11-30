@@ -1,4 +1,4 @@
-import { chmodSync, lstatSync, rmSync, statSync, appendFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, rmSync, statSync, appendFileSync } from "node:fs";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -39,6 +39,7 @@ import { paneModelControl } from "../pane-model.ts";
 import { FAP_LABEL, NEW_WORKSPACE, TerminalDriver, childLimitMs, type AgentServer, type TerminalApprovals, type TraceEntry } from "./drivers/terminal.ts";
 import { hasNoControlCharacters } from "../../shared/launch-rules.ts";
 import { untrusted } from "./turns.ts";
+import { enqueue, keySent, markRefused, markSent, pending, queueAhead, queuedAs, queuedEntry, sentAs, type QueuedSend } from "./send-queue.ts";
 import { OWNER_LABEL } from "../herdr-core/layout-ops.ts";
 
 /** event streams one run may hold open at once */
@@ -151,6 +152,12 @@ export class AgentToolHub {
   private leadStarting = 0;
   /** the open keys of starts under way, run and key: a claim does not give a run a second child under one of them */
   private readonly opening = new Set<string>();
+  /** children whose oldest queued message is being sent */
+  private readonly pumping = new Set<string>();
+  /** children something woke while their queue was being sent: looked at again once that send settles */
+  private readonly pumpAgain = new Set<string>();
+  /** the queued turn ids whose end was told under them */
+  private readonly queuedTold = new Set<string>();
   constructor(private readonly options: Options) {
     this.address = join(options.dir, "hub.sock");
     this.runs = new RunStore(options.dir, options.paneRunEpoch);
@@ -189,8 +196,20 @@ export class AgentToolHub {
       if (this.closedBy.size > 4096) this.closedBy.delete(this.closedBy.keys().next().value!);
     });
     this.events.listen(event => this.record(event));
+    // a turn's end, or a child back at rest, sends the next message queued behind it
+    this.events.listen(event => {
+      const rests = event.type === "turn_ended" || event.type === "state" && (event.state?.state === "idle" || event.state?.state === "done");
+      const row = rests ? this.ledger.children.get(event.session) : undefined;
+      if (row) this.pump(row);
+    });
     // turns a FAP agent left open when Ovis stopped end now, once their ends reach the child's files
     this.fap.recover();
+    // queued messages outlive a restart: one whose send was under way may have reached the agent and is never sent again;
+    // the rest go as their child comes to rest, and a child already at rest is asked now
+    for (const row of this.ledger.children.values()) {
+      for (const entry of pending(row).filter(e => e.sending)) this.refuseQueued(row, entry, "Ovis stopped while this queued message was being sent: it may have reached the agent. Read the thread before sending it again.");
+      this.pump(row);
+    }
     if ([...this.ledger.children.values()].some(row => row.drive === "terminal")) this.watchCore();
   }
   /** hc's reports on terminal children feed their state and turn-end events; opened with the first terminal child. */
@@ -202,7 +221,12 @@ export class AgentToolHub {
     });
   }
   /** A person typed into a pane through Ovis: a terminal child there is theirs from now on (G9). */
-  personTyped(paneId: string): void { this.terminal.personTyped(paneId); }
+  personTyped(paneId: string): void {
+    this.terminal.personTyped(paneId);
+    // what its agent parent queued there will never go: it ends now
+    const row = this.ledger.children.get(paneId);
+    if (row) this.pump(row);
+  }
   get setting() { return this.options.setting(); }
   /** A turn a hook told of, for the terminal child it ran in (the approval hub's onTurn). */
   hookTurn(paneId: string, turn: TurnEvent): void { this.terminal.hookTurn(paneId, turn); }
@@ -286,6 +310,8 @@ export class AgentToolHub {
     if (this.setting.level === "off") this.runs.revokeAll();
     else if (this.setting.level === "view") this.runs.clearPaneRuns();
     for (const wake of this.wakes) wake();
+    // a queued message whose sender lost its grant ends now, not when its child next comes to rest
+    for (const row of this.ledger.children.values()) this.pump(row);
   }
   /** Drops runs of panes that closed or changed root while Ovis was away. */
   async reconcilePanes(): Promise<void> {
@@ -423,7 +449,9 @@ export class AgentToolHub {
       if (!allowed()) return refuse("depth_exceeded", "This run is at its depth limit.");
       if (!call.legacy && args.on !== undefined && args.on !== "local") return this.openOn(run, args, allowed, deny, signal, began);
       // an ovis-harness/0 caller knows ACP children only
-      const driver = !call.legacy ? this.driverFor(String(args.harness), args.wire, args.permission_preset)
+      // a fork opens where a session can be forked: a terminal, when no wire is named
+      const wire = args.wire ?? (args.fork_from !== undefined && this.terminal.opens(String(args.harness)) ? "terminal" : undefined);
+      const driver = !call.legacy ? this.driverFor(String(args.harness), wire, args.permission_preset)
         : this.acp.opens(String(args.harness)) ? this.acp : refuse("start_failed", "This harness has no supported ACP adapter.");
       if (isRefusal(driver) && !call.legacy) return driver;
       if (!isRefusal(driver) && driver.wire === "fap" && args.place !== undefined) return refuse("unsupported", "A native FAP child has no terminal to place.");
@@ -471,12 +499,14 @@ export class AgentToolHub {
     if (!(await driver.ready(row, signal))) return verb === "close" && !call.legacy && mine() ? this.drop(row) : refuse("unknown_session", "The child has ended.");
     if (!mine()) return allowed() ? refuse("not_owner", "Not your child.") : deny();
     if (verb === "read") {
+      // a queued turn id names the turn it was sent as
+      const turn = typeof args.turn === "string" ? sentAs(row, args.turn) ?? args.turn : args.turn;
       if (args.what === "state" || args.wait_s !== undefined) {
-        const waited = await this.wait(run, row, args.turn, Number(args.wait_s ?? 0), signal);
+        const waited = await this.wait(run, row, turn, Number(args.wait_s ?? 0), signal);
         if (!mine()) return allowed() ? refuse("not_owner", "Not your child.") : deny();
         if (args.what === "state" || !("state" in waited)) return waited;
       }
-      const result = await driver.result(row, args.turn);
+      const result = await driver.result(row, turn);
       return mine() ? result : allowed() ? refuse("not_owner", "Not your child.") : deny();
     }
     if (verb === "model") return this.serial(run.id, async () => mine() ? this.model(row, args, mine) : allowed() ? refuse("not_owner", "Not your child.") : deny());
@@ -499,8 +529,32 @@ export class AgentToolHub {
       if (verb === "send" && row.lead && this.setting.lead !== true) return refuse("not_granted", "Lead agents was turned off in Ovis: this lead's child takes no more tasks.");
       if (verb === "send") {
         if (args.delivery === "steer" && driver !== this.fap) return refuse("unsupported", "This wire cannot steer a running turn.");
-        return isRecord(args.answer) ? driver.answer(row, args.answer) : driver === this.fap
-          ? this.fap.send(row, args, () => mine() && this.granted(row.harness, row.lead === true) && (!row.lead || this.setting.lead === true)) : driver.send(row, args);
+        if (isRecord(args.answer)) return driver.answer(row, args.answer);
+        // only a send that asks for it waits (the FAP face always says auto or follow_up); an earlier caller hears busy as before
+        // another PC's run is held to its own PC's grant at every call: nothing of it waits here to go later without that check
+        const follows = (args.delivery === "auto" || args.delivery === "follow_up") && run.harness !== PEER_RUN;
+        const task = String(args.task), key = typeof args.key === "string" ? args.key : null;
+        // FAP: auto steers the running turn of an agent that said it can (steer: true), and queues anywhere else; an
+        // unkeyed steer it declined, or one with no turn to steer, goes on as follow_up below. The steer is a send of the
+        // FAP driver, under the same grant, takeover and lead checks
+        if (args.delivery === "auto" && driver === this.fap && key === null) {
+          const steered = await this.fap.send(row, { ...args, delivery: "steer" }, () => mine() && this.granted(row.harness, row.lead === true) && (!row.lead || this.setting.lead === true));
+          if (!isRefusal(steered) || steered.error.code !== "busy" && steered.error.code !== "unsupported") return steered;
+        }
+        // a key that already named a sent turn is a retry of it: the driver answers the first; one a queued message took
+        // answers with that message's queued id, as its first receipt did
+        const retry = keySent(row, key) && !row.queue?.some(entry => entry.key === key);
+        const queued = follows && !retry ? queueAhead(row, task, key, this.now(), run.id) : null;
+        if (queued) { this.ledger.save(); return queued; }
+        if (args.delivery === undefined && !retry && pending(row).length > 0) return refuse("busy", "Messages queued before this one go first.");
+        const sent = await (driver === this.fap
+          ? this.fap.send(row, args, () => mine() && this.granted(row.harness, row.lead === true) && (!row.lead || this.setting.lead === true)) : driver.send(row, args));
+        // a running turn, or a card a person answers first: the message waits behind it (FAP follow_up)
+        if (!follows || !isRefusal(sent) || sent.error.code !== "busy" && sent.error.code !== "waiting_human") return sent;
+        const held = enqueue(row, task, key, this.now(), run.id);
+        this.ledger.save();
+        this.pump(row);
+        return held;
       }
       const refused = await driver.close(row, signal);
       if (refused) return refused;
@@ -583,7 +637,8 @@ export class AgentToolHub {
     const offered = await control?.read().catch(() => null);
     if (!control || !offered) return refuse("unsupported", "This agent offers no model or reasoning level to pick here: open its terminal.");
     const model = typeof args.model === "string" ? args.model : null, effort = typeof args.effort === "string" ? args.effort : null;
-    if (model === null && effort === null) return answer("model", { session: row.terminal, ...offered });
+    // the lookup took a while: a person who took the child over, or a grant that went, ends what it read
+    if (model === null && effort === null) return held() ? refuse("taken_over", "A person holds this session.") : mine() ? answer("model", { session: row.terminal, ...offered }) : refuse("not_owner", "Not your child.");
     if (model !== null && !offered.models.some(m => m.id === model)) return refuse("bad_request", "The agent does not offer that model: read the models it offers first.");
     // a level is checked against what is offered now before anything changes; a new model may offer other levels
     if (effort !== null && model === null && !offered.efforts.some(e => e.id === effort)) return refuse("bad_request", "The agent does not offer that reasoning level for its model.");
@@ -638,8 +693,84 @@ export class AgentToolHub {
     // a watch that sees this end waits for the file, so the result_path it was given exists when it wakes the caller
     const key = `${event.session}\0${turn}`;
     this.writing.set(key, this.driverOf(row).result(row, turn).then(result => {
-      if (isRecord(result) && result.kind === "result" && this.ledger.children.get(event.session) === row) keep(() => this.files.result(event.session, turn, turnView(result, this.files.paths(event.session, turn))));
+      if (!isRecord(result) || result.kind !== "result" || this.ledger.children.get(event.session) !== row) return;
+      keep(() => this.files.result(event.session, turn, turnView(result, this.files.paths(event.session, turn))));
+      // a turn that waited in the queue: its result is also where its queued receipt said it would be
+      const queued = queuedAs(row, turn);
+      if (queued) keep(() => { const view = turnView(result, this.files.paths(event.session, queued)); this.files.result(event.session, queued, { ...view, turn_id: queued, ovis: { ...view.ovis as object, sent_as: turn } }); });
     }, () => undefined).finally(() => this.writing.delete(key)));
+    // a watch on the queued id hears the end under that id
+    const queued = queuedAs(row, turn);
+    if (queued) this.tellQueuedEnd(row, queued, turn, event.stop_reason ?? "unknown");
+  }
+  /** A sent queued turn's end, told under its queued id (once its result is written, as for any turn). */
+  private tellQueuedEnd(row: ToolChild, queued: string, sent: string, stop: string): void {
+    const told = `${row.terminal}\0${queued}`;
+    if (this.queuedTold.has(told)) return;
+    this.queuedTold.add(told);
+    if (this.queuedTold.size > 4096) this.queuedTold.delete(this.queuedTold.values().next().value!);
+    void (this.writing.get(`${row.terminal}\0${sent}`) ?? Promise.resolve()).then(async () => {
+      // a turn that ended before its send answered had its result written under the driver's id alone: the queued receipt's file comes first
+      const path = this.files.paths(row.terminal, queued).result_path;
+      if (typeof path === "string" && !existsSync(path)) {
+        const result = await this.driverOf(row).result(row, sent).catch(() => null);
+        if (isRecord(result) && result.kind === "result" && this.ledger.children.get(row.terminal) === row) {
+          try { const view = turnView(result, this.files.paths(row.terminal, queued)); this.files.result(row.terminal, queued, { ...view, turn_id: queued, ovis: { ...view.ovis as object, sent_as: sent } }); }
+          catch (error) { console.warn(`Agent tools: a FAP file could not be written (${error instanceof Error ? error.message : String(error)}).`); }
+        }
+      }
+      this.events.emit({ session: row.terminal, type: "turn_ended", turn_id: queued, stop_reason: stop });
+    });
+  }
+  /** Sends the oldest queued message of a child once nothing runs, in its owner's queue, after the checks a send has. */
+  private pump(row: ToolChild): void {
+    if (pending(row).length === 0) return;
+    // a wake while a send is under way is kept, not lost: that send's end looks again
+    if (this.pumping.has(row.terminal)) { this.pumpAgain.add(row.terminal); return; }
+    this.pumping.add(row.terminal);
+    const owner = row.starter;
+    // in its owner's queue; a claim that moved the child meanwhile has it looked at again in the new owner's
+    void this.serial(owner, async () => row.starter === owner ? this.sendQueued(row) : true).catch(() => false)
+      .then(moved => {
+        this.pumping.delete(row.terminal);
+        if (this.pumpAgain.delete(row.terminal) || moved) this.pump(row);
+      });
+  }
+  /** Whether the oldest queued message left the queue (sent, or ended as refused); false while it still waits. */
+  private async sendQueued(row: ToolChild): Promise<boolean> {
+    const head = pending(row)[0];
+    if (!head || this.closed || this.ledger.children.get(row.terminal) !== row) return false;
+    // the run that sent it must still be the child's owner and still allowed to send, as a send of its own would be:
+    // read here and again at every check the driver makes before the message goes
+    const senderMay = () => { if (head.run === undefined) return true; const sender = this.runs.run(head.run); return !!sender && row.starter === head.run && this.verbs(sender).includes("send"); };
+    const driver = this.driverOf(row), granted = () => this.ledger.children.get(row.terminal) === row && this.granted(row.harness, row.lead === true) && (!row.lead || this.setting.lead === true) && senderMay();
+    if (!senderMay()) return this.refuseQueued(row, head, "The run that sent this message may no longer send to this thread.");
+    const args = { task: head.task, ...(head.key !== null && { key: head.key }) };
+    const blocked = row.held ? refuse("taken_over", "A person took this session over before the queued message was sent.")
+      : this.revokedGrant(row) ?? (granted() ? null : refuse("not_granted", "The grant ended before the queued message was sent."));
+    if (blocked) return this.refuseQueued(row, head, blocked.error.message);
+    // marked before it goes: a restart that finds the mark cannot tell whether it reached the agent, and never sends it again
+    head.sending = true; this.ledger.save();
+    const sent = await (driver === this.fap ? this.fap.send(row, args, granted) : driver.send(row, args));
+    // still running, or a card first: nothing went, and the next turn end or rest sends it
+    if (isRefusal(sent) && (sent.error.code === "busy" || sent.error.code === "waiting_human")) { delete head.sending; this.ledger.save(); return false; }
+    if (!isRefusal(sent) && isRecord(sent) && typeof sent.turn_id === "string") {
+      markSent(row, head, sent.turn_id); this.ledger.save();
+      // a turn that ended before its send answered told its end under the driver's id alone: tell it under the queued one too
+      const ended = row.turns.find(t => `${row.id}.${t.n}` === sent.turn_id)?.end;
+      if (ended !== null && ended !== undefined) this.tellQueuedEnd(row, head.id, sent.turn_id, ended);
+      return true;
+    }
+    // it can never go (or may have gone, unconfirmed): it ends as refused, never sent twice, and the next one is tried
+    return this.refuseQueued(row, head, isRefusal(sent) ? sent.error.message : "The queued message was not accepted.");
+  }
+  /** A queued message that will never be sent: it leaves the queue and its turn ends as refused, with its result file. */
+  private refuseQueued(row: ToolChild, entry: QueuedSend, message: string): true {
+    markRefused(row, entry, message); this.ledger.save();
+    try { this.files.result(row.terminal, entry.id, { turn_id: entry.id, status: "error", error: message, ...this.files.paths(row.terminal, entry.id), ovis: { stop_reason: "refused" } }); }
+    catch (error) { console.warn(`Agent tools: a FAP file could not be written (${error instanceof Error ? error.message : String(error)}).`); }
+    this.events.emit({ session: row.terminal, type: "turn_ended", turn_id: entry.id, stop_reason: "refused" });
+    return true;
   }
   /** A child's name in the face: the one its owner gave it, else its harness and the end of its id. */
   private threadName(row: ToolChild): string { return row.name ?? `${row.harness}-${row.id.slice(-8)}`; }
@@ -650,7 +781,9 @@ export class AgentToolHub {
     return {
       exec: async (verb, args) => await exec(verb, args) as Record<string, unknown>,
       resolve: thread => this.ledger.children.has(thread) ? thread : mine().find(row => this.threadName(row) === thread)?.terminal ?? thread,
-      child: session => { const row = own(session); return row ? { name: this.threadName(row), created: row.created, harness: row.harness, ref: this.driverOf(row).ref(row), ...(row.native && { preset: row.native.preset, model: row.native.model }) } : null; },
+      child: session => { const row = own(session); return row ? { name: this.threadName(row), created: row.created, harness: row.harness, ref: this.driverOf(row).ref(row), queued: pending(row).map(entry => entry.id), ...(row.native && { preset: row.native.preset, model: row.native.model }) } : null; },
+      sentAs: (session, turn) => { const row = own(session); return row ? sentAs(row, turn) : null; },
+      refusedQueued: (session, turn) => { const row = own(session); return row ? queuedEntry(row, turn)?.refused ?? null : null; },
       named: name => this.ledger.children.has(name) ? name : mine().find(row => this.threadName(row) === name)?.terminal ?? null,
       rename: (session, name) => {
         const row = own(session);
@@ -669,6 +802,7 @@ export class AgentToolHub {
       seq: () => this.events.seq,
       epoch: () => this.events.epoch,
       wire: (harness, wire) => { const driver = this.driverFor(harness, wire); return isRefusal(driver) ? null : driver.wire; },
+      childrenOf: harness => mine().filter(row => row.harness === harness && !row.remote && !row.held).map(row => row.terminal).reverse(),
     };
   }
   /** One call of the face (fap-face.ts), counted as one call of the run however many of Ovis's own it takes. */
@@ -921,6 +1055,8 @@ export class AgentToolHub {
     if (typeof args.key !== "string") return refuse("bad_request", "A start on another PC needs a key: a person answers its card, and the same key reads the outcome.");
     if (args.place !== undefined) return refuse("unsupported", "A session on another PC shows in that PC's Other terminals: leave place out.");
     if (args.mode !== undefined || args.env !== undefined) return refuse("unsupported", "A lead's write mode and variables are for children on this PC.");
+    // the card shows no fork, and that PC holds no session of this one: a fork there would open an unforked child
+    if (args.fork_from !== undefined) return refuse("unsupported", "A fork goes on in a session of this PC: fork without device.");
     // the card shows no preset, and that PC holds no mode this one pins: a start there is its ordinary mode or nothing
     if (args.permission_preset !== undefined && args.permission_preset !== "read-only") return refuse("unsupported", "A preset wider than read-only is for children on this PC.");
     if (typeof args.task === "string" && !cardShows(args.task)) return refuse("bad_request", "A task for another PC must show in full on its card: at most 4000 characters, no control characters.");
@@ -1102,6 +1238,20 @@ export class AgentToolHub {
       return refuse("unknown_session", "This key named a child that is no longer available.");
     }
     if (isRefusal(driver)) return driver;
+    // a fork goes on in a copy of the caller's own child's conversation: same harness, on a terminal whose agent forks a session
+    if (args.fork_from !== undefined) {
+      const source = this.ledger.children.get(String(args.fork_from));
+      if (!source || source.starter !== run.id) return refuse("unknown_session", "Fork only a thread you started.");
+      if (source.harness !== kind || source.remote) return refuse("bad_request", "Fork a thread of the same harness on this PC.");
+      if (driver !== this.terminal) return refuse("unsupported", "Only a child in a terminal forks: name wire terminal.");
+      // the source is a live terminal child of this run that no person holds: an ACP or app-server session is not one its launch forks
+      if (source.held) return refuse("taken_over", "A person holds that thread: its session is theirs.");
+      if (source.drive !== "terminal" || source.sdk || source.machine) return refuse("unsupported", "Only a terminal child's session on this PC can be forked.");
+      if (!(await this.terminal.ready(source))) return refuse("unknown_session", "That thread has ended.");
+      const session = this.driverOf(source).ref(source).agent_session_id;
+      if (!session) return refuse("unsupported", "That thread's agent has told no session yet: send it a turn first.");
+      args = { ...args, fork_session: session };
+    }
     // counted with the lead children starting now, so two leads cannot both take the last place
     if (lead && [...this.ledger.children.values()].filter(row => row.lead).length + this.leadStarting >= HARNESS_LIMITS.lead_children) return refuse("rate_limited", `A PC runs at most ${HARNESS_LIMITS.lead_children} children of lead agents: close one first.`);
     const opening = typeof args.key === "string" ? `${run.id}\0${args.key}` : null;

@@ -130,7 +130,7 @@ export class NativeFapDriver implements SessionDriver {
       const ack = await until(pending.ack, REPLY_MS);
       if (!ack) throw new Error("Agent did not acknowledge delivery.");
       if (ack.status === "unknown" || ack.status === "rejected") {
-        finish(await pending.done); return refuse(ack.status === "rejected" ? "busy" : "unavailable", ack.reason);
+        finish(await pending.done); return refuse(ack.status === "rejected" ? "bad_request" : "unavailable", ack.reason);
       }
       turn.seq = n; this.options.ledger.save();
       const record = this.options.ledger.audit(row, "send", n);

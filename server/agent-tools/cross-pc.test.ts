@@ -184,6 +184,11 @@ it("the other PC takes a pc call only from a paired device that drives it, on it
   const opened = await peer({ id: A_AT_B, role: "drive" }, "open", open);
   expect(opened).toMatchObject({ kind: "session", session: { address: "t21" } });
   expect(runs).toHaveLength(1);
+  // another PC's run is held to its own PC's grant at every call: nothing of it waits here to go later
+  terminals.set("t21", { ...terminals.get("t21")!, status: { state: "working" } });
+  expect(await peer({ id: A_AT_B, role: "drive" }, "send", { session: "t21", task: "more", delivery: "follow_up" })).toMatchObject({ error: { code: "busy" } });
+  expect(JSON.parse(readFileSync(join(dir, "b", "children.json"), "utf8")).find((row: { terminal: string }) => row.terminal === "t21").queue).toBeUndefined();
+  terminals.set("t21", { ...terminals.get("t21")!, status: { state: "idle" } });
   // another run of the same PC, or the same run through another device, does not reach it; nor any person's pane
   terminals.set("t7", { address: "t7", labels: { "ovis.owner": "user" }, reported: true, status: { state: "idle" }, turn: 0, finished_ms: null });
   expect(await peer({ id: A_AT_B, role: "drive" }, "close", { session: "t21" }, "r2")).toMatchObject({ error: { code: "unknown_session" } });
@@ -343,6 +348,8 @@ it("an SSH bridge, a PC this one only watches, and a named wire on a PC with no 
   desk = { ...desk, view_only: undefined, kind: "ssh" };
   expect(await call("open", { ...ask, key: "k2" }, 5_000)).toMatchObject({ error: { code: "unsupported" } });
   expect(await call("open", { ...ask, key: "k3", on: "lab", wire: "acp" }, 5_000)).toMatchObject({ error: { code: "unsupported" } });
+  // the card shows no fork: a fork goes on in a session of this PC
+  expect(await call("open", { ...ask, key: "k4", on: "lab", fork_from: "t5" }, 5_000)).toMatchObject({ error: { code: "unsupported", message: expect.stringContaining("fork without device") } });
   // the card shows no preset: a wider one is for children on this PC
   expect(await call("open", { ...ask, key: "k4", on: "lab", permission_preset: "auto" }, 5_000)).toMatchObject({ error: { code: "unsupported", message: expect.stringContaining("preset wider than read-only") } });
   expect(shown).toBe(0);

@@ -206,9 +206,11 @@ orchestrator (dori, omo, a skill) or by the agent itself. Ovis has three roles (
 3. **The safety rails.** Limits, human approval and a record for every agent an agent starts.
 
 The harness tool therefore offers one start, one send and one result at a time, done safely. It has
-no queue, schedule, automatic retry, fan-out, "look at the result and decide the next step", no
+no schedule, automatic retry, fan-out, "look at the result and decide the next step", no
 approval verb and no machine commands (plan 12.2). If any of these comes in, Ovis has become an
-orchestrator.
+orchestrator. A message a caller sends while its child's turn runs waits behind that turn (FAP
+`delivery: follow_up`, at most eight per child) and goes, unchanged, when the turn ends: the order
+is the caller's, and Ovis decides nothing about what to send.
 
 **Where ACP stands.** ACP is a secondary channel beside the terminal (plan 10, 13; this replaces
 the earlier "ACP is not Ovis's path"). In this contract it is four things:
