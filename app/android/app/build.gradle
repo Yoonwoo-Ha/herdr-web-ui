@@ -143,6 +143,15 @@ android {
             matchingFallbacks = ['release']
             buildConfigField "String", "PREVIEW_FEED", "\"${previewFeed}\""
         }
+        // The nightly APK of main (beta.yml's android job), for anyone to try: an app of its own beside the store one,
+        // a release build signed with the debug key of the machine that built it (never the upload key), with no feed.
+        nightly {
+            initWith release
+            signingConfig signingConfigs.debug
+            applicationIdSuffix ".nightly"
+            versionNameSuffix "-nightly"
+            matchingFallbacks = ['release']
+        }
     }
 }
 

@@ -934,6 +934,22 @@ To put the APK on a phone in the tailnet, use `tailscale file cp app-debug.apk <
 open it from the phone's Tailscale app. With USB, `adb install -r app-debug.apk` works too. A
 debug APK asks to allow installs from that source.
 
+To try main without building, take the nightly APK from the `android-nightly` prerelease
+(<https://github.com/devswha/ovis/releases/tag/android-nightly>). The daily **Beta** run
+(`.github/workflows/beta.yml`, its `android` and `android-publish` jobs) builds it from the same green
+main commit as the desktop beta, with `./gradlew assembleNightly`: the build type `nightly`, a release
+build with the application ID `sh.ovis.app.nightly` and the name Ovis Nightly, so it installs beside
+the store app, carrying the shell built from that commit and no update feed. It is signed with the
+runner's own debug key, never the upload key, so each nightly has another key: uninstall the previous
+one before installing the next. The prerelease holds only the newest APK, named
+`Ovis-android-nightly-<YYYYMMDD>-<commit>.apk` after its commit's date (UTC) and commit, with its
+SHA-256 beside it; its tag is not a `v*` tag and the release is never GitHub's latest, so no updater
+sees it. A commit whose APK is there is not built again, a commit whose build failed is tried again
+the next day, and a rerun of an older run leaves a newer commit's APK in place. Sign-in with an Ovis
+account comes back to `ovis://account/callback`, the one address the account service takes, which
+the store app claims too: with both installed, pick Ovis Nightly when Android asks which app opens
+it (Tailscale and SSH PCs need no sign-in).
+
 What was checked on 2026-10-19, on an Android 16 (API 36) emulator against a server on an
 isolated herdr session. Taps and typing were real touches through `adb shell input`; the pages
 were read through the WebView's DevTools socket (`webview_devtools_remote_<pid>`):
