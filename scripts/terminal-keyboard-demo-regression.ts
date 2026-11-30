@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
+import { DEFAULT_KEY_BAR_ITEMS, type KeyBarItem } from "../src/lib/keyBar.ts";
 import panes from "../site/demo/fixtures/panes.json";
 import { appContext, installClock } from "./app-context.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
@@ -85,10 +86,13 @@ const RECORDER = `<script>(() => {
 
 const settled = (page: Page): Promise<void> => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
+// a Custom bar (All keys plus F5): it keeps the Input line switch both ways, which switchMode taps
+const CUSTOM_KEY_BAR: KeyBarItem[] = [...DEFAULT_KEY_BAR_ITEMS, { type: "key", key: "F5" }];
+
 async function phone(browser: Browser, settings: Settings, viewport = PHONE): Promise<BrowserContext> {
   const context = await appContext(browser, { viewport, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
-  await context.addInitScript(({ key, settings, pane, height }) => {
-    if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify(settings));
+  await context.addInitScript(({ key, settings, pane, height, keyBarItems }) => {
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify({ keyBarItems, ...settings }));
     localStorage.setItem(`ovis:view:${pane}`, "terminal");
     if (localStorage.getItem("ovis:phone-tabs") === null) localStorage.setItem("ovis:phone-tabs", JSON.stringify("header"));
     const visual = window.visualViewport!;
@@ -97,7 +101,7 @@ async function phone(browser: Browser, settings: Settings, viewport = PHONE): Pr
     (window as unknown as { viewportQA: Recorded["viewportQA"] }).viewportQA = {
       resize: (value) => { current = value; visual.dispatchEvent(new Event("resize")); },
     };
-  }, { key: SETTINGS_KEY, settings, pane: panes.shell, height: viewport.height });
+  }, { key: SETTINGS_KEY, settings, pane: panes.shell, height: viewport.height, keyBarItems: CUSTOM_KEY_BAR });
   return context;
 }
 
@@ -204,7 +208,8 @@ async function tapAnyway(key: Locator): Promise<void> {
 async function tabTo(page: Page): Promise<string[]> {
   await lineOf(page).focus();
   const stops: string[] = [];
-  for (let step = 0; step < 6; step++) {
+  // the keyboard control is pinned at the bar's end, after the row's panel keys (History among them)
+  for (let step = 0; step < 10; step++) {
     const stop = await page.evaluate(() => {
       const active = document.activeElement as HTMLElement | null;
       return { name: active?.getAttribute("aria-label") ?? active?.className ?? "none", control: active?.matches('.pane-frame:not(.is-hidden) .key-bar [data-key="keyboard"]:focus-visible') === true };

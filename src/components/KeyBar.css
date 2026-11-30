@@ -27,15 +27,22 @@
   overflow-y: hidden;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
+  /* a finger moves the row sideways only: never the page, never a zoom */
+  touch-action: pan-x;
 }
 
-.key-bar::-webkit-scrollbar,
 .key-bar-row::-webkit-scrollbar {
   display: none;
 }
 
-.key-bar[data-overflow-start],
-.key-bar[data-overflow-end],
+/* the mic and the keyboard control, at the right end beside the row that scrolls */
+.key-bar-pinned {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 .key-bar-row[data-overflow-start],
 .key-bar-row[data-overflow-end] {
   mask-image: linear-gradient(
@@ -47,12 +54,10 @@
   );
 }
 
-.key-bar[data-overflow-start],
 .key-bar-row[data-overflow-start] {
   --keybar-fade-start: var(--keybar-fade);
 }
 
-.key-bar[data-overflow-end],
 .key-bar-row[data-overflow-end] {
   --keybar-fade-end: var(--keybar-fade);
 }
@@ -98,6 +103,13 @@
 .key svg {
   width: var(--icon-size);
   height: var(--icon-size);
+}
+
+/* a name or text of the person's own: a long one ends in an ellipsis, the key stays a key */
+.key-label {
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Paste reads the clipboard: a stray tap on a neighbour is not one, so it keeps 8px clear of them */
@@ -181,24 +193,15 @@
   }
 }
 
-@media (max-width: 359px) {
-  /* the floating bar never scrolls (its keys share the row), and a scroller would clip the
-     recording pill above it */
-  .key-bar:not(.is-floating) {
-    align-items: center;
-    overflow-x: auto;
-    overflow-y: hidden;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-  }
-
-  .key-bar:not(.is-floating) .key-bar-row {
-    display: contents;
-  }
+.key-bar:not(.is-floating) .key-bar-mic .voice-mic {
+  min-width: var(--touch-target);
+  height: var(--key-h);
+  border-color: var(--border);
+  border-radius: var(--radius-sm);
 }
 
-/* the Lean layout's bar: one rounded row floating over the keyboard, every key a thumb wide and
-   sharing the row, so 390px holds it without a scroll */
+/* the Lean layout's bar: one rounded row floating over the keyboard, every key at least a thumb
+   wide; keys the row cannot hold scroll under the finger, the mic and keyboard control stay */
 .key-bar.is-floating {
   position: relative;
   height: auto;
@@ -216,14 +219,23 @@
   padding-bottom: var(--space-half);
 }
 
-.key-bar.is-floating .key-bar-row {
+.key-bar.is-floating .key-bar-row,
+.key-bar.is-floating .key-bar-pinned {
   gap: var(--space-half);
 }
 
-.key-bar.is-floating .key,
+.key-bar.is-floating .key-bar-row .key {
+  flex: 1 0 var(--touch-target);
+}
+
+.key-bar.is-floating .key-bar-row .key:has(.key-label) {
+  padding-inline: var(--space-2);
+}
+
+.key-bar.is-floating .key-bar-pinned .key,
 .key-bar.is-floating .key-bar-mic {
-  flex: 1 1 var(--touch-target);
-  min-width: 0;
+  flex: none;
+  width: var(--touch-target);
 }
 
 .key-bar.is-floating .key {
@@ -320,6 +332,35 @@
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: start;
+}
+
+/* what was sent before, newest first: one line each, the command's own font */
+.key-panel-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: min(22rem, calc(100vw - 4 * var(--space-2)));
+  max-height: 45dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.key-panel-history .key {
+  justify-content: flex-start;
+  height: auto;
+  min-height: var(--touch-target);
+  padding: var(--space-1) var(--space-2);
+}
+
+.key-panel-history .key-label {
+  max-width: 100%;
+}
+
+.key-panel-history .key[data-key="history-clear"] {
+  gap: var(--space-1);
+  border-color: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
 }
 
 .key-panel-empty {

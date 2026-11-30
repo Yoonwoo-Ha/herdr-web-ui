@@ -15,7 +15,7 @@ import { AGENT_GROUP_SORTS, type AgentGroupSort } from "../../shared/attention.t
 import { chatFontStack, sanitizeFontFamily } from "./fontFamily.ts";
 import { fontScale, sanitizeUiFontSize, uiFontStack } from "./typography.ts";
 import { sanitizeKeyBarExtras, type KeyBarExtra } from "./keys.ts";
-import { DEFAULT_KEY_BAR_ITEMS, migrateKeyBarItems, sanitizeKeyBarItems, type KeyBarItem } from "./keyBar.ts";
+import { DEFAULT_KEY_BAR_ITEMS, migrateKeyBarItems, sanitizeKeyBarItems, withHistoryKey, type KeyBarItem } from "./keyBar.ts";
 import { applyThemeEntry, CUSTOM_ROWS_STORAGE_KEY, CUSTOM_THEMES_STORAGE_KEY, DARK_QUERY, DEFAULT_MARKDOWN_STYLE, defaultThemeSetting, MARKDOWN_STYLE_STORAGE_KEY, MARKDOWN_STYLES, readStoredAppearance, resolveTheme, sanitizeAppearance, sanitizeMarkdownStyle, savedMarkdownStyle, SETTINGS_STORAGE_KEY, THEMES_STORAGE_KEY, type MarkdownStyle, type ResolvedTheme, type ThemeSetting } from "./themeBoot.ts";
 
 export { DEFAULT_MARKDOWN_STYLE, MARKDOWN_STYLE_STORAGE_KEY, MARKDOWN_STYLES, resolveTheme };
@@ -769,18 +769,23 @@ export const PHONE_INBOX_STORAGE_KEY = "ovis:phone-inbox";
  */
 export const ENTER_SENDS_STORAGE_KEY = "ovis:enter-sends";
 
+/** what a tab older than the panel keys, sequences, text keys and key names reads back as it wrote it */
 function plainKeyBarItems(items: readonly KeyBarItem[]): KeyBarItem[] {
-  return items.filter((item) => item.type === "key" || item.type === "modifier");
+  return items.filter((item) => (item.type === "key" && item.label === undefined) || item.type === "modifier");
 }
 
-/** the main record's plain keys differ from the mirror this code wrote: an older tab edited the bar, and its edit wins */
+/**
+ * The main record's plain keys differ from the mirror this code wrote: an older tab edited the bar, and its edit wins.
+ * A bar not saved since the History key came (no `history` mark) that is one of the fixed layouts gets it (withHistoryKey).
+ */
 function readKeyBar(fallback: Pick<Settings, "keyBarItems" | "keyBarCustomItems">): Pick<Settings, "keyBarItems" | "keyBarCustomItems"> {
   const stored = readStorageJson(KEY_BAR_STORAGE_KEY);
-  if (typeof stored !== "object" || stored === null || !Array.isArray((stored as { items?: unknown }).items)) return fallback;
+  if (typeof stored !== "object" || stored === null || !Array.isArray((stored as { items?: unknown }).items)) return { ...fallback, keyBarItems: withHistoryKey(fallback.keyBarItems) };
   const { keyBarItems, keyBarCustomItems } = sanitizeSettings({ keyBarItems: (stored as { items: unknown }).items, keyBarCustomItems: (stored as { custom?: unknown }).custom });
+  const marked = (stored as { history?: unknown }).history === true;
   const mirror = plainKeyBarItems(keyBarItems);
-  if (JSON.stringify(mirror) !== JSON.stringify(fallback.keyBarItems)) return { keyBarItems: fallback.keyBarItems, keyBarCustomItems };
-  return { keyBarItems, keyBarCustomItems };
+  const items = JSON.stringify(mirror) !== JSON.stringify(plainKeyBarItems(fallback.keyBarItems)) ? fallback.keyBarItems : keyBarItems;
+  return { keyBarItems: marked ? items : withHistoryKey(items), keyBarCustomItems };
 }
 
 function readStorageJson(key: string): unknown {
@@ -941,7 +946,7 @@ export function saveSettings(settings: Settings): boolean {
     // the earlier key's true would come back under a reset to null
     if (window.localStorage.getItem(LEGACY_TERMINAL_IMAGES_STORAGE_KEY) !== null) window.localStorage.removeItem(LEGACY_TERMINAL_IMAGES_STORAGE_KEY);
     window.localStorage.setItem(ENTER_SENDS_STORAGE_KEY, JSON.stringify(mirrored.enterSends));
-    window.localStorage.setItem(KEY_BAR_STORAGE_KEY, JSON.stringify({ items: mirrored.keyBarItems, custom: mirrored.keyBarCustomItems }));
+    window.localStorage.setItem(KEY_BAR_STORAGE_KEY, JSON.stringify({ items: mirrored.keyBarItems, custom: mirrored.keyBarCustomItems, history: true }));
     main["keyBarItems"] = plainKeyBarItems(mirrored.keyBarItems);
     delete main["keyBarCustomItems"];
     window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(main));

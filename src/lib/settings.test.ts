@@ -8,7 +8,7 @@ import baseline from "./themes.legacy-baseline.json";
 import { DEFAULT_THEME, ROLES, SHADOW_GEOMETRY, SUPPORTED_ENTRIES, THEME_IDS, themeColor as tableThemeColor } from "./themes.ts";
 import { DEFAULT_ID } from "../../scripts/generate-themes.ts";
 import { FONT_FAMILY_MAX_CHARS } from "./fontFamily.ts";
-import { DEFAULT_KEY_BAR_ITEMS, migrateKeyBarItems , type KeyBarItem } from "./keyBar.ts";
+import { DEFAULT_KEY_BAR_ITEMS, KEY_BAR_LEAN_ITEMS, migrateKeyBarItems , type KeyBarItem } from "./keyBar.ts";
 import { SHARED_SETTING_KEYS } from "../../shared/preferences.ts";
 import { TELEMETRY_SETTINGS_KEYS, TELEMETRY_THEME_SIDE_KEYS, telemetrySettings } from "../../shared/telemetry.ts";
 import { NOTICE_VERSION } from "../../shared/telemetry-notice.ts";
@@ -108,6 +108,41 @@ describe("saved theme migration", () => {
     saveSettings(sanitizeSettings({ keyBarItems: [{ type: "key", key: "Escape" }, { type: "panel", panel: "arrows" }] }));
     oldSaveSettings({ ...readOld(), keyBarItems: [{ type: "key", key: "Escape" }, { type: "key", key: "F5" }] });
     expect(loadSettings().keyBarItems).toEqual([{ type: "key", key: "Escape" }, { type: "key", key: "F5" }]);
+  });
+
+  it("gives a fixed layout stored before the History key that key once, and keeps a bar saved without it", () => {
+    const leanBefore: KeyBarItem[] = [{ type: "modifier", modifier: "ctrl" }, { type: "key", key: "Escape" }, { type: "key", key: "Tab" }, { type: "panel", panel: "arrows" }, { type: "panel", panel: "replies" }];
+    putOld({ keyBarItems: leanBefore.slice(0, 3) });
+    records.set("ovis:key-bar", JSON.stringify({ items: leanBefore, custom: null }));
+    expect(loadSettings().keyBarItems).toEqual(KEY_BAR_LEAN_ITEMS);
+    saveSettings(sanitizeSettings({ ...loadSettings(), keyBarItems: leanBefore }));
+    expect(loadSettings().keyBarItems).toEqual(leanBefore);
+
+    // a record from before the separate key bar record: All keys as it was then
+    records.clear();
+    putOld({ keyBarItems: DEFAULT_KEY_BAR_ITEMS.filter((item) => item.type !== "panel") });
+    expect(loadSettings().keyBarItems).toEqual(DEFAULT_KEY_BAR_ITEMS);
+  });
+
+  it("keeps a stored bar whose main record holds no plain keys at all", () => {
+    const items: KeyBarItem[] = [...DEFAULT_KEY_BAR_ITEMS, { type: "panel", panel: "arrows" }];
+    putOld({ language: "en" });
+    records.set("ovis:key-bar", JSON.stringify({ items, custom: null, history: true }));
+    expect(loadSettings().keyBarItems).toEqual(items);
+  });
+
+  it("keeps text keys and key names through a save and an older tab's whole-record save", () => {
+    const items: KeyBarItem[] = [
+      { type: "key", key: "Escape" },
+      { type: "key", key: "c", modifiers: { ctrl: true, alt: false, shift: false }, label: "Stop" },
+      { type: "text", text: "git status", enter: true, label: "gs" },
+      { type: "text", text: "cd ~/", enter: false },
+    ];
+    saveSettings(sanitizeSettings({ keyBarItems: items }));
+    expect(loadSettings().keyBarItems).toEqual(items);
+    expect(readOld().keyBarItems).toEqual(items.slice(0, 1));
+    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
+    expect(loadSettings().keyBarItems).toEqual(items);
   });
 
   it("survives an old sanitizer and whole-record unrelated save (f)", () => {

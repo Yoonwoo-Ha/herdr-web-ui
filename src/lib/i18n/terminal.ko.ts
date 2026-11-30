@@ -133,4 +133,10 @@ export const TERMINAL_KO: Record<string, string> = {
   "Pane {index} of {count}": "창 {count}개 중 {index}번째",
   "Hand back": "다시 맡기기",
   "Not handed back: Ovis could not reach this agent. Try again.": "다시 맡기지 못했습니다: Ovis가 이 에이전트에 닿지 못했습니다. 다시 시도하세요.",
+  "Clear history": "기록 지우기",
+  "Nothing sent from this device yet. Lines you send to this PC's terminals show here.": "아직 이 기기에서 보낸 것이 없습니다. 이 PC의 터미널에 보낸 줄이 여기에 나옵니다.",
+  "Put {line} in the input line": "{line}을(를) 입력줄에 넣기",
+  "Send {text}": "{text} 보내기",
+  "Type {text}": "{text} 입력",
+  "Not put in the input line: the terminal is asking for a password.": "입력줄에 넣지 않았습니다: 터미널이 비밀번호를 묻고 있습니다.",
 };

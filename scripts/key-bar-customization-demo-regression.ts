@@ -15,12 +15,16 @@ import { keyBarItemLabel } from "../src/lib/keyBar.ts";
 const repo = join(import.meta.dir, "..");
 const evidence = process.env.UI_EVIDENCE_DIR;
 const SETTINGS_KEY = "ovis:settings";
-const MIGRATED_KEYS = ["direct", "paste", "keyboard", "Escape", "Tab", "BackTab", "Control", "Alt", "Shift", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "ctrl-c", "ctrl-d", "ctrl-z", "pipe", "tilde", "slash"];
-const DEFAULT_KEY_BAR_KEYS = ["direct", "paste", "keyboard", "Escape", "Tab", "ctrl-c", "Control", "Alt", "Shift", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+// the row's fixed controls come first, its keys follow, and the keyboard control is pinned after the row
+const withControls = (keys: readonly string[]): string[] => ["direct", "paste", ...keys, "keyboard"];
+const MIGRATED_ITEMS = ["Escape", "Tab", "BackTab", "Control", "Alt", "Shift", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "ctrl-c", "ctrl-d", "ctrl-z", "pipe", "tilde", "slash"];
+const MIGRATED_KEYS = withControls(MIGRATED_ITEMS);
+// All keys has no Input line switch while typing goes straight to the terminal; a Custom bar keeps it
+const DEFAULT_KEY_BAR_KEYS = withControls(["Escape", "Tab", "ctrl-c", "Control", "Alt", "Shift", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "panel:history"]).slice(1);
 
 interface InputFrame { type: "input" | "keys"; pane_id: string; text?: string; keys?: string[] }
 const framesOf = (page: Page): Promise<InputFrame[]> => page.evaluate(() => (window as unknown as { keyBarFrames: InputFrame[] }).keyBarFrames);
-const keysOf = (page: Page): Promise<string[]> => page.locator(".key-bar-row [data-key]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-key")!));
+const keysOf = (page: Page): Promise<string[]> => page.locator(".key-bar-row [data-key], .key-bar-pinned [data-key]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-key")!));
 const settingsOf = (page: Page): Promise<Record<string, unknown>> => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), SETTINGS_KEY);
 const settled = (page: Page): Promise<void> => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 const settingsScrolls = new WeakMap<Page, number>();
@@ -30,7 +34,7 @@ let capturedDetail = false;
 const ready = async (page: Page): Promise<void> => {
   await page.locator(".conn-live").waitFor({ state: "attached" });
   await page.locator(".key-bar").waitFor();
-  await page.waitForFunction(() => document.querySelector<HTMLButtonElement>('.key-bar [data-key="direct"]')?.disabled === false);
+  await page.waitForFunction(() => document.querySelector<HTMLButtonElement>('.key-bar [data-key="paste"]')?.disabled === false);
 };
 const openMainSettings = async (page: Page): Promise<Locator> => {
   const mac = await page.evaluate(() => /mac/i.test(navigator.platform));
@@ -161,7 +165,7 @@ async function checkHandleReorder(page: Page): Promise<void> {
     if (evidence) await page.screenshot({ path: join(evidence, "key-bar-drag-after-phone.png") });
     await closeSettings(page, dialog);
     const terminalOrder = await keysOf(page);
-    assert.deepEqual(terminalOrder, ["direct", "paste", "keyboard", MIGRATED_KEYS.at(-1)!, ...MIGRATED_KEYS.slice(3, -1)]);
+    assert.deepEqual(terminalOrder, withControls([MIGRATED_ITEMS.at(-1)!, ...MIGRATED_ITEMS.slice(0, -1)]));
     await page.reload();
     await ready(page);
     assert.deepEqual(await keysOf(page), terminalOrder, "the dragged order persists through reload");

@@ -9,6 +9,7 @@ import { hasModifiers, terminalChord, type StickyModifiers } from "./keys.ts";
 import type { InputRowState } from "./inputRow.ts";
 import { paneStorageId } from "../../shared/machines.ts";
 import { pendingMessages } from "./pendingMessages.ts";
+import { beforeCursor, cursorRow, echoed, forgetTyped, noteTyped, rememberOnceEchoed } from "./sentHistory.ts";
 import type { PaneSubmitRetention } from "./paneSubmitRetention.ts";
 import type { Translate } from "./i18n.ts";
 import type { GhosttyTerminal } from "./ghostty/terminal.ts";
@@ -163,16 +164,23 @@ export function useTerminalSends(deps: TerminalSendsDeps) {
     const payload = message.includes("\n") ? composerPayload(text, term.modes.bracketedPasteMode) : message;
     reassertIfStaleRef.current();
     cancelTouchRef.current();
+    // History looks for the line's echo from here down, never in what the screen showed before
+    const sentAt = cursorRow(term);
     const sent = socket.submit(pane, message, payload, true);
     if (sent === null) return false;
     consumeModifiers();
     const releaseSubmit = submitRetention?.retain(pane);
     term.scrollToBottom();
-    return sent.then((result) => (result.ok ? true : submitNote(result.code, result.message))).finally(() => {
+    forgetTyped(paneStorageId(machineId, pane));
+    return sent.then((result) => {
+      if (!result.ok) return submitNote(result.code, result.message);
+      rememberOnceEchoed(term, machineId, text, sentAt);
+      return true;
+    }).finally(() => {
       releaseSubmit?.();
       if (paneRef.current === pane && socketRef.current === socket) releaseRef.current();
     });
-  }, [submitRetention]);
+  }, [submitRetention, machineId]);
 
   const insertTerminalText = useCallback((text: string): false | Promise<true | string> => {
     const term = termRef.current;
@@ -185,11 +193,16 @@ export function useTerminalSends(deps: TerminalSendsDeps) {
     if (sent === null) return false;
     const releaseInsert = submitRetention?.retain(pane);
     term.scrollToBottom();
-    return sent.then((result) => (result.ok ? true : insertNote(result.code, result.message))).finally(() => {
+    return sent.then((result) => {
+      if (!result.ok) return insertNote(result.code, result.message);
+      // typed into the line being typed straight in: its Enter keeps it with the rest (sentHistory.ts)
+      noteTyped(machineId, paneStorageId(machineId, pane), text, false, () => false);
+      return true;
+    }).finally(() => {
       releaseInsert?.();
       if (paneRef.current === pane && socketRef.current === socket) releaseRef.current();
     });
-  }, [submitRetention]);
+  }, [submitRetention, machineId]);
 
   const reassertGrid = useCallback(() => {
     if (keyboardToggleFocusRef.current) return;
@@ -208,9 +221,12 @@ export function useTerminalSends(deps: TerminalSendsDeps) {
     const sent = modified
       ? socket.sendKeys(pane, [terminalChord("Enter", modifiersRef.current)!]) : socket.sendInput(pane, "\r");
     if (modified) consumeModifiers();
-    termRef.current?.scrollToBottom();
+    // the input row's Enter ends the line typed straight in, as a typed Enter does (sentHistory.ts)
+    const term = termRef.current;
+    if (sent && !modified && term) noteTyped(machineId, paneStorageId(machineId, pane), "\r", false, (line) => echoed(beforeCursor(term.buffer.active), line));
+    term?.scrollToBottom();
     return sent;
-  }, []);
+  }, [machineId]);
 
   const toggleDirect = useCallback(() => {
     if (composingRef.current || lineComposingRef.current) return;

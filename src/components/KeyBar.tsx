@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ClipboardPaste, CornerDownLeft, Delete, Ellipsis, Eraser, Keyboard, KeyboardOff, Move, PanelBottomClose, PanelBottomOpen, Paperclip, TextQuote } from "lucide-react";
+import { ClipboardPaste, CornerDownLeft, Delete, Ellipsis, Eraser, History, Keyboard, KeyboardOff, Move, PanelBottomClose, PanelBottomOpen, Paperclip, TextQuote, Trash2 } from "lucide-react";
 
 import "./KeyBar.css";
 
 import type { KeyBarKey, StickyModifiers } from "../lib/keys.ts";
-import { CLEAR_LINE_KEY, keyBarItemId, keyBarItemLabel, keyBarStepItems, type KeyBarItem, type KeyBarKeyItem, type KeyBarPanel } from "../lib/keyBar.ts";
+import { CLEAR_LINE_KEY, keyBarItemId, keyBarItemLabel, keyBarStepItems, type KeyBarItem, type KeyBarKeyItem, type KeyBarPanel, type KeyBarTextItem } from "../lib/keyBar.ts";
 import { createKeyRepeat, isRepeatableKeyBarItem, type KeyRepeat } from "../lib/keyRepeat.ts";
 import { keyboardUp } from "../lib/keyboard.ts";
 import { keyboardControl } from "../lib/keyboardControl.ts";
@@ -38,6 +38,12 @@ export interface KeyBarProps {
   /** the saved quick replies the bar's Quick replies key offers; a tap sends one as a line */
   replies?: readonly string[];
   onReply?: (reply: string) => void;
+  /** what was sent to this PC's terminals before, newest first, for the History key; a tap puts one back in the input line */
+  history?: readonly string[];
+  onRecall?: (line: string) => void;
+  onClearHistory?: () => void;
+  /** a text key of the person's own: its text typed in, and Enter after it when it says so */
+  onText?: (item: KeyBarTextItem) => void;
   /** a short vibration on each key's touch, where the device has one (Android) */
   haptics?: boolean;
   /**
@@ -45,8 +51,13 @@ export interface KeyBarProps {
    * mic and the keyboard control; the Input line switch shows only while the line is on, to put it away
    */
   floating?: boolean;
-  /** the floating bar's mic, between Paste and the keyboard control; absent where dictation is off */
+  /** the mic, pinned beside the keyboard control at the right end; absent where dictation is off */
   mic?: ReactNode;
+  /**
+   * the Input line switch shows while typing goes straight to the terminal too: a Custom bar's. Lean
+   * and All keys show it only while the input line is on, to put it away
+   */
+  lineSwitch?: boolean;
   /** the pane is the one in front: a panel of a pane switched away from closes, so it cannot send there */
   active?: boolean;
 }
@@ -354,7 +365,7 @@ function KeyPanel({ bar, anchorKey, label, className, onClose, children }: { bar
  * them. Hence role="group", not toolbar: a toolbar promises arrow-key navigation between items,
  * which these skip.
  */
-export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onToggleModifier, items, directTyping, onToggleDirect, directDisabled, onPaste, pasteDisabled, note, onNoteDismiss, onToggleKeyboard, keyboardOwner = "", keyboardDisabled, keyboardRefused, onAttach, disabled, holdScope, replies = [], onReply, haptics = false, floating = false, mic, active = true }: KeyBarProps) {
+export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onToggleModifier, items, directTyping, onToggleDirect, directDisabled, onPaste, pasteDisabled, note, onNoteDismiss, onToggleKeyboard, keyboardOwner = "", keyboardDisabled, keyboardRefused, onAttach, disabled, holdScope, replies = [], onReply, history = [], onRecall, onClearHistory, onText, haptics = false, floating = false, mic, lineSwitch = true, active = true }: KeyBarProps) {
   const t = useT();
   const [panel, setPanel] = useState<KeyBarPanel | null>(null);
   const closePanel = useCallback(() => setPanel(null), []);
@@ -392,20 +403,17 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
     const row = rowRef.current;
     if (!bar || !row) return;
     let frame = 0;
+    // the row scrolls under a finger; the pinned mic and keyboard control beside it never do
     const measure = (): void => {
       frame = 0;
-      const scroller = getComputedStyle(row).display === "contents" ? bar : row;
-      for (const node of [bar, row]) {
-        const hidden = node.scrollWidth - node.clientWidth;
-        node.toggleAttribute("data-overflow-start", node === scroller && node.scrollLeft >= 1);
-        node.toggleAttribute("data-overflow-end", node === scroller && hidden - node.scrollLeft >= 1);
-      }
+      const hidden = row.scrollWidth - row.clientWidth;
+      row.toggleAttribute("data-overflow-start", row.scrollLeft >= 1);
+      row.toggleAttribute("data-overflow-end", hidden - row.scrollLeft >= 1);
     };
     const schedule = (): void => {
       if (frame === 0) frame = requestAnimationFrame(measure);
     };
     measure();
-    bar.addEventListener("scroll", schedule, { passive: true });
     row.addEventListener("scroll", schedule, { passive: true });
     const observer = new ResizeObserver(schedule);
     observer.observe(bar);
@@ -413,7 +421,6 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
     for (const key of row.children) observer.observe(key);
     return () => {
       cancelAnimationFrame(frame);
-      bar.removeEventListener("scroll", schedule);
       row.removeEventListener("scroll", schedule);
       observer.disconnect();
     };
@@ -428,11 +435,18 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
     const label = item.modifiers !== undefined
       ? t("Press {key}", { key: [item.modifiers.ctrl && "Ctrl", item.modifiers.alt && "Alt", item.modifiers.shift && "Shift", spoken].filter(Boolean).join("+") })
       : spoken === keyBarItemLabel(item) ? undefined : spoken;
-    return <Key key={keyBarItemId(item)} disabled={disabled} holdsKeyboard dataKey={item.modifiers === undefined ? item.key : keyBarItemId(item)} label={label} onPress={(repeat) => { onNoteDismiss?.(); onKey(item, repeat); }}
+    const named = item.label === undefined ? label : `${item.label}, ${label ?? spoken}`;
+    return <Key key={keyBarItemId(item)} disabled={disabled} holdsKeyboard dataKey={item.modifiers === undefined && item.label === undefined ? item.key : keyBarItemId(item)} label={named} onPress={(repeat) => { onNoteDismiss?.(); onKey(item, repeat); }}
       onHoldEnd={item.modifiers === undefined ? onKeyHoldEnd : undefined} repeatable={isRepeatableKeyBarItem(item)} holdScope={holdScope}>
-      {arrow && item.modifiers === undefined ? <Chevron direction={arrow.direction} /> : keyBarItemLabel(item)}
+      {item.label !== undefined ? <span className="key-label">{item.label}</span>
+        : arrow && item.modifiers === undefined ? <Chevron direction={arrow.direction} /> : keyBarItemLabel(item)}
     </Key>;
   };
+  const renderText = (item: KeyBarTextItem) =>
+    <Key key={keyBarItemId(item)} disabled={disabled || onText === undefined} holdsKeyboard dataKey={keyBarItemId(item)}
+      label={[item.label, item.enter ? t("Send {text}", { text: item.text }) : t("Type {text}", { text: item.text })].filter(Boolean).join(", ")} onPress={() => { onNoteDismiss?.(); onText?.(item); }}>
+      <span className="key-label">{keyBarItemLabel(item)}</span>
+    </Key>;
   const renderModifier = (modifier: keyof StickyModifiers) => {
     const cap = { ctrl: "Ctrl", alt: "Alt", shift: "Shift" }[modifier];
     const dataKey = { ctrl: "Control", alt: "Alt", shift: "Shift" }[modifier];
@@ -443,15 +457,17 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
   };
   const renderPanelKey = (which: KeyBarPanel) => {
     const id = keyBarItemId({ type: "panel", panel: which });
-    return <Key key={id} disabled={disabled} command holdsKeyboard dataKey={id} label={t(which === "arrows" ? "Arrow pad" : "Quick replies")} expanded={panel === which}
+    return <Key key={id} disabled={disabled} command holdsKeyboard dataKey={id} label={which === "arrows" ? t("Arrow pad") : which === "replies" ? t("Quick replies") : t("History")} expanded={panel === which}
       onPress={() => { onNoteDismiss?.(); setPanel((open) => open === which ? null : which); }}>
-      {which === "arrows" ? <Move aria-hidden="true" /> : <TextQuote aria-hidden="true" />}
+      {which === "arrows" ? <Move aria-hidden="true" /> : which === "replies" ? <TextQuote aria-hidden="true" /> : <History aria-hidden="true" />}
     </Key>;
   };
   const renderSteps = (item: Extract<KeyBarItem, { type: "steps" }>) => {
-    const name = keyBarItemLabel(item);
-    return <Key key={keyBarItemId(item)} disabled={disabled} holdsKeyboard dataKey={keyBarItemId(item)} label={t("Press {key}", { key: name })}
-      onPress={() => { onNoteDismiss?.(); for (const step of keyBarStepItems(item.steps)) onKey(step, false); }}>{name}</Key>;
+    const keys = keyBarItemLabel({ type: "steps", steps: item.steps });
+    return <Key key={keyBarItemId(item)} disabled={disabled} holdsKeyboard dataKey={keyBarItemId(item)} label={item.label === undefined ? t("Press {key}", { key: keys }) : `${item.label}, ${t("Press {key}", { key: keys })}`}
+      onPress={() => { onNoteDismiss?.(); for (const step of keyBarStepItems(item.steps)) onKey(step, false); }}>
+      {item.label === undefined ? keys : <span className="key-label">{item.label}</span>}
+    </Key>;
   };
   const padKey = (item: KeyBarKeyItem, label: string, face: ReactNode) =>
     <Key key={keyBarItemId(item)} disabled={disabled} command holdsKeyboard dataKey={item.modifiers === undefined ? item.key : "clear-line"} label={label}
@@ -472,13 +488,6 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
         <ClipboardPaste aria-hidden="true" />
       </Key>
     )}
-    {floating && mic}
-    {onToggleKeyboard && (
-      <Key disabled={keyboardDisabled} refused={keyboardRefused} command dataKey="keyboard" label={t(keyboard.direction === "hide" ? "Hide keyboard" : "Show keyboard")} pressed={keyboard.direction === "hide"} onPress={onToggleKeyboard}>
-        {floating ? keyboard.direction === "hide" ? <KeyboardOff aria-hidden="true" /> : <Keyboard aria-hidden="true" />
-          : keyboard.direction === "hide" ? <PanelBottomClose aria-hidden="true" /> : <PanelBottomOpen aria-hidden="true" />}
-      </Key>
-    )}
     {onAttach && (
       <Key disabled={disabled} command dataKey="attach" label={t("Attach files")} onPress={() => {
         attachTo.current = onAttach();
@@ -488,6 +497,17 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
       </Key>
     )}
   </>;
+  // pinned at the right end, outside the row that scrolls: always one thumb away, and the mic's
+  // recording pill above it is never clipped by a scroller
+  const pinned = (mic || onToggleKeyboard) && <div className="key-bar-pinned">
+    {mic}
+    {onToggleKeyboard && (
+      <Key disabled={keyboardDisabled} refused={keyboardRefused} command dataKey="keyboard" label={t(keyboard.direction === "hide" ? "Hide keyboard" : "Show keyboard")} pressed={keyboard.direction === "hide"} onPress={onToggleKeyboard}>
+        {floating ? keyboard.direction === "hide" ? <KeyboardOff aria-hidden="true" /> : <Keyboard aria-hidden="true" />
+          : keyboard.direction === "hide" ? <PanelBottomClose aria-hidden="true" /> : <PanelBottomOpen aria-hidden="true" />}
+      </Key>
+    )}
+  </div>;
   const bar = barRef.current;
   return (
     <HapticsContext.Provider value={haptics}>
@@ -508,16 +528,29 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
           : replies.map((reply, index) => <Key key={`reply:${index}`} disabled={disabled} command dataKey={`reply:${index}`} label={t("Send {reply}", { reply })}
             onPress={() => { setPanel(null); onReply(reply); }}>{reply}</Key>)}
       </KeyPanel>}
+      {panelShown && bar !== null && panel === "history" && <KeyPanel bar={bar} anchorKey="panel:history" label={t("History")} className="key-panel-history" onClose={closePanel}>
+        {history.length === 0 || onRecall === undefined
+          ? <p className="key-panel-empty">{t("Nothing sent from this device yet. Lines you send to this PC's terminals show here.")}</p>
+          : <>
+            {history.map((line, index) => <Key key={`history:${index}`} disabled={disabled} command dataKey={`history:${index}`} label={t("Put {line} in the input line", { line })}
+              onPress={() => { setPanel(null); onRecall(line); }}><span className="key-label">{line}</span></Key>)}
+            {onClearHistory && <Key command dataKey="history-clear" label={t("Clear history")} onPress={() => { setPanel(null); onClearHistory(); }}>
+              <Trash2 aria-hidden="true" />{t("Clear history")}
+            </Key>}
+          </>}
+      </KeyPanel>}
       <div className="key-bar-row" ref={rowRef}>
-        {(!floating || directTyping === false) && directToggle}
+        {(lineSwitch || directTyping === false) && directToggle}
         {!floating && commandKeys}
         {note && <p id={noteId} className="key-bar-note" role="status">{note}</p>}
         {items.map((item) => item.type === "modifier" ? renderModifier(item.modifier)
           : item.type === "panel" ? renderPanelKey(item.panel)
           : item.type === "steps" ? renderSteps(item)
+          : item.type === "text" ? renderText(item)
           : renderKey(item))}
         {floating && commandKeys}
       </div>
+      {pinned}
       {onAttach && <input ref={picker} type="file" multiple hidden onChange={(event) => {
         const picked = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = "";

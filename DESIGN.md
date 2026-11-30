@@ -6001,6 +6001,26 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   a terminal line. A press outside the panel or its key, or Escape, closes it. **Then another key**
   in Custom combination chains up to four keys into one key that sends them in order (Ctrl+B,
   then T), for a multiplexer's prefix.
+- A third panel key, **History** (`History`), is in both fixed layouts (a bar stored before it
+  that is exactly Lean or All keys gets it once, `withHistoryKey`; one saved without it stays so).
+  It lists what was sent to this PC's terminals from this device, newest first (`sentHistory.ts`):
+  input-line sends (a quick reply and a text key's line too) and lines typed straight into the
+  terminal and ended with Enter, followed as they are typed and let go when an arrow, Tab, Escape
+  or a multi-line paste may have changed them. Per PC, not per pane (a pane's id goes when it
+  closes); in `localStorage` only, never sent to the server; at most 50 a PC, each line once at
+  its newest place, a line over 1,000 characters not kept. Never a password: a line is kept only
+  when the terminal shows it echoed at the end of a line (`echoed`): a typed line on the cursor's
+  line as Enter goes, an input-line send on the screen within 2 s (a password prompt does not
+  echo, recognised or not; a prompt's own words never end in what was typed at it), nothing while a masked prompt is recognised, nothing through the secret
+  field, no line shaped like a key (`looksLikeKey`). A line starting with a space is not kept (a
+  shell's ignorespace), and nothing is kept while the bar has no History key. A tap puts the line in the input line, opening it when typing goes straight to
+  the terminal, after what the line holds; nothing is sent. **Clear history** at the list's end
+  forgets the PC's lines.
+- The editor adds keys of the person's own, up to 64 keys in all: a **Text key** (text on one
+  line, no control characters, typed in, with **Press Enter after it** sending it as a line), and
+  an optional **Key name** (16 characters) for a text key, a combination or a sequence, drawn on
+  its cap (`.key-label`, ending in an ellipsis past `9rem`) while its accessible name says what it
+  sends.
 - Settings → Terminal → **Key bar layout** offers three cards, each with its keys drawn as tiny
   caps: **Lean**, **All keys** (the default row
   above, still the default) and **Custom** (whatever the editor holds; any edit there makes the bar
@@ -6008,9 +6028,10 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   brings it back; with none kept, Custom opens the editor.
 - **Lean** draws the bar as one rounded row floating over the keyboard (`.key-bar.is-floating`:
   `--radius-pill`, `--bg-elevated`, `--shadow-pop`, `--space-2` from the screen's sides), its
-  keys sharing the row at `--touch-target` high so 390px holds them without a scroll: Ctrl (its
-  latch drawn as on every bar), Esc and Tab as text, then Arrow pad (`Move`), Quick replies
-  (`TextQuote`), Paste, the mic and the keyboard control (`KeyboardOff` / `Keyboard`). It has
+  keys at least `--touch-target` wide and high, growing to fill the row: Ctrl (its latch drawn as
+  on every bar), Esc and Tab as text, then Arrow pad (`Move`), Quick replies (`TextQuote`),
+  History (`History`) and Paste; the mic and the keyboard control (`KeyboardOff` / `Keyboard`)
+  are pinned at its right end. It has
   no Input line switch (Settings → Terminal input mode keeps it), so with typing going straight to
   the terminal its Paste reads the clipboard in the tap and opens the input line with the text in
   it, never typing into the grid and sending nothing. Its mic (`KeyBarMic`) shows only where
@@ -6023,9 +6044,19 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   Heeler's key row under its agent view; the composer gets no button), **Double-tap the terminal
   to paste** (the Paste key's action, off because a double tap also selects a word) and
   **Vibrate on key press** (shown only where `navigator.vibrate` exists, i.e. Android).
+- Every layout splits the bar in two: the row (`.key-bar-row`), which scrolls sideways under a
+  finger (`touch-action: pan-x`, momentum, no page scroll, `--keybar-fade` at an end with keys
+  hidden past it), and `.key-bar-pinned` at the right end, which never scrolls: the mic (where
+  dictation can record and typing goes straight to the terminal) and the keyboard control. A touch
+  that turns into the row's scroll brings no click and cancels a held key's repeat; the mic's
+  recording pill above it is never clipped by the scroller.
 - On a touch screen the row starts with controls that are not keys: the **Input line** switch
-  (the keyboard glyph, `aria-pressed` while the input line is on), **Paste** (below) and, after
-  them, **Show keyboard** / **Hide keyboard** (#1046), which moves the soft keyboard without changing the input mode. Its glyph
+  (the keyboard glyph, `aria-pressed` while the input line is on) and **Paste** (below). Lean and
+  All keys show the switch only while the input line is on, to put it away: typing straight into
+  the terminal keeps Korean and Japanese composition, and Settings → Terminal input mode and Chat
+  keep the line reachable. Their Paste, with typing going straight in, reads the clipboard in the
+  tap and opens the input line with it (Lean's below). A Custom bar keeps the switch. Pinned at
+  the right end, **Show keyboard** / **Hide keyboard** (#1046), which moves the soft keyboard without changing the input mode. Its glyph
   is the panel at the screen's bottom with the way it goes next (`PanelBottomOpen` to show,
   `PanelBottomClose` to hide), its name says the same, and its `aria-pressed` is its tap's word
   (lib/keyboardControl.ts): a tap turns the control to what it will do next the moment it lands, the

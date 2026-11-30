@@ -42,6 +42,7 @@ import { adoptPaneGrid, visibleTerminalInputBounds } from "./terminalViewport.ts
 import type { PaneSubmitRetention } from "./paneSubmitRetention.ts";
 import type { ShortcutOverrides } from "./shortcutBindings.ts";
 import { takeTypeAhead, type CaughtKey } from "./typeAhead.ts";
+import { beforeCursor, echoed, noteTyped } from "./sentHistory.ts";
 import { RESIZE_SETTLE_MS, RELEASE_AFTER_MS, IDLE_RELEASE_MS, RESUME_INPUT_WAIT_MS, VIEW_BUFFER_MAX, afterSwitch, dropViewChange, holdViews, inUse, keepsCoreGrid as keptCoreGrid, takeKeptCoreGrid, connectedSockets, plainError, releaseViews, setTerminalTimeout, CONTROL_CHARACTER } from "./paneTerminalShared.ts";
 import { copyOnSelect, herdrUiKnown, loadHerdrUi } from "./herdrUi.ts";
 import { GhosttyTerminal, TERMINAL_FAILED_EVENT, type GhosttyFit, type TerminalFailure } from "./ghostty/terminal.ts";
@@ -1682,17 +1683,23 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         const rawArrow = typed.arrowModeEpoch !== undefined && typed.arrowModeEpoch !== null
           && typed.arrowModeEpoch === arrowModeEpoch && socket.typesArrows();
         if (typed.keys !== null && (typed.chord || !rawArrow)) {
-          if (socket.sendKeys(current, typed.keys, typed.typedAt)) return true;
+          if (socket.sendKeys(current, typed.keys, typed.typedAt)) { noteSentTyped(current, typed); return true; }
           // A named arrow that could not be sent must never fall through as its possibly stale CSI bytes.
           if (typed.arrowModeEpoch !== undefined) {
             retainTyped(current, typed, false);
             return false;
           }
         }
-        if (!typed.chord && !holdPendingTextRef.current && socket.sendInput(current, typed.input, typed.stop, typed.automatic === true, typed.secret, typed.typedAt)) return true;
+        if (!typed.chord && !holdPendingTextRef.current && socket.sendInput(current, typed.input, typed.stop, typed.automatic === true, typed.secret, typed.typedAt)) { noteSentTyped(current, typed); return true; }
         retainTyped(current, typed, false);
         return false;
       };
+      // the key bar's History keeps a line typed here once Enter sends it (sentHistory.ts); a mouse report is no typing
+      const noteSentTyped = (current: string, typed: Typed): void => {
+        if (typed.automatic !== true && !/^\x1b\[(<|M)/.test(typed.input)) noteTyped(machineId, paneStorageId(machineId, current), typed.input, typed.secret, onCursorLine);
+      };
+      // the line is on screen as Enter goes: a prompt that does not echo (a password) never shows it
+      const onCursorLine = (line: string): boolean => echoed(beforeCursor(term.buffer.active), line);
       // what the pane could not take: told, or held for review (`secretNow`: a masked prompt is on screen now)
       const retainTyped = (current: string, typed: Typed, secretNow: boolean): void => {
         if (typed.chord) {

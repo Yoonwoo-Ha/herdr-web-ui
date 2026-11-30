@@ -11,7 +11,8 @@ const unbracket = (text: string): string => text.replace(/^\x1b\[200~/, "").repl
 async function openPhone(browser: Browser, origin: string, pane: string, attach: boolean) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await context.addInitScript(([id, on]) => {
-    localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
+    // a Custom bar: it keeps the Input line switch while typing goes straight to the terminal (All keys does not)
+    localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", keyBarItems: [{ type: "key", key: "Escape" }] }));
     localStorage.setItem(`ovis:view:${id}`, "terminal");
     if (on) localStorage.setItem("ovis:terminal-attach-button", "true");
   }, [pane, attach] as const);
@@ -76,7 +77,7 @@ export async function checkTerminalAttach(browser: Browser, origin: string, pane
   const { context, page, errors, sent, nextFrame } = await openPhone(browser, origin, pane, true);
   const key = page.locator('.key-bar [data-key="attach"]');
   assert.equal(await key.getAttribute("aria-label"), "Attach files");
-  assert.equal(await page.locator('.key-bar [data-key="keyboard"] + [data-key="attach"]').count(), 1, "the Attach key follows the keyboard control");
+  assert.equal(await page.locator('.key-bar-row [data-key="paste"] + [data-key="attach"]').count(), 1, "the Attach key follows Paste in the row (the keyboard control is pinned at the bar's end)");
   const typed = sent.length;
   const files = [
     { name: "screen shot.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64") },

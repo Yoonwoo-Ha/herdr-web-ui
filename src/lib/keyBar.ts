@@ -4,6 +4,8 @@ export interface KeyBarKeyItem {
   type: "key";
   key: string;
   modifiers?: StickyModifiers;
+  /** the person's own name for the key, drawn on its cap */
+  label?: string;
 }
 
 /** one key of a key sequence: its modifiers are its own, never the held ones */
@@ -13,18 +15,33 @@ export interface KeyBarStep {
 }
 
 /** a key that opens a small panel over the bar instead of typing */
-export type KeyBarPanel = "arrows" | "replies";
-export const KEY_BAR_PANELS: readonly KeyBarPanel[] = ["arrows", "replies"];
+export type KeyBarPanel = "arrows" | "replies" | "history";
+export const KEY_BAR_PANELS: readonly KeyBarPanel[] = ["arrows", "replies", "history"];
+
+/** a key of the person's own that types its text, and presses Enter after it when `enter` is on */
+export interface KeyBarTextItem {
+  type: "text";
+  text: string;
+  enter: boolean;
+  label?: string;
+}
 
 export type KeyBarItem =
   | { type: "modifier"; modifier: keyof StickyModifiers }
   | { type: "panel"; panel: KeyBarPanel }
   /** keys sent one after another from one press, such as a multiplexer's Ctrl+B then T */
-  | { type: "steps"; steps: KeyBarStep[] }
+  | { type: "steps"; steps: KeyBarStep[]; label?: string }
+  | KeyBarTextItem
   | KeyBarKeyItem;
 
-export const KEY_BAR_ITEMS_MAX = 32;
+/** where the terminal key bar is drawn (KeyBar.css): a touch screen or a narrow window */
+export const KEY_BAR_SHOWN_QUERY = "(pointer: coarse), (max-width: 768px)";
+
+export const KEY_BAR_ITEMS_MAX = 64;
 export const KEY_BAR_STEPS_MAX = 4;
+/** a text key's text: one line, no control characters, so it can never carry a terminal sequence */
+export const KEY_BAR_TEXT_MAX = 500;
+export const KEY_BAR_LABEL_MAX = 16;
 
 /** Ctrl+U: kills the line before the cursor in a shell, readline and the agents' prompts */
 export const CLEAR_LINE_KEY: KeyBarKeyItem = { type: "key", key: "u", modifiers: { ctrl: true, alt: false, shift: false } };
@@ -75,21 +92,37 @@ export function migrateKeyBarItems(extras: readonly KeyBarExtra[]): KeyBarItem[]
   return items;
 }
 
-export const DEFAULT_KEY_BAR_ITEMS: KeyBarItem[] = [
+const FULL_KEYS_BEFORE_HISTORY: KeyBarItem[] = [
   { type: "key", key: "Escape" }, { type: "key", key: "Tab" }, { type: "key", key: "ctrl-c" },
   { type: "modifier", modifier: "ctrl" }, { type: "modifier", modifier: "alt" }, { type: "modifier", modifier: "shift" },
   { type: "key", key: "Enter" },
   { type: "key", key: "ArrowUp" }, { type: "key", key: "ArrowDown" }, { type: "key", key: "ArrowLeft" }, { type: "key", key: "ArrowRight" },
 ];
-
-/**
- * Lean: one floating row on a phone. The arrows, Enter, Backspace and ^C are one tap away on the
- * Arrow pad, the saved replies on Quick replies; Paste, the mic and the keyboard control follow.
- */
-export const KEY_BAR_LEAN_ITEMS: KeyBarItem[] = [
+const LEAN_KEYS_BEFORE_HISTORY: KeyBarItem[] = [
   { type: "modifier", modifier: "ctrl" }, { type: "key", key: "Escape" }, { type: "key", key: "Tab" },
   { type: "panel", panel: "arrows" }, { type: "panel", panel: "replies" },
 ];
+const HISTORY_KEY: KeyBarItem = { type: "panel", panel: "history" };
+
+export const DEFAULT_KEY_BAR_ITEMS: KeyBarItem[] = [...FULL_KEYS_BEFORE_HISTORY, HISTORY_KEY];
+
+/**
+ * Lean: one floating row on a phone. The arrows, Enter, Backspace and ^C are one tap away on the
+ * Arrow pad, the saved replies on Quick replies, what was sent before on History; Paste follows,
+ * and the mic and the keyboard control stay pinned at the right end while the rest scrolls.
+ */
+export const KEY_BAR_LEAN_ITEMS: KeyBarItem[] = [...LEAN_KEYS_BEFORE_HISTORY, HISTORY_KEY];
+
+/**
+ * A bar stored before the History key existed that is exactly one of the two fixed layouts gets the
+ * key, so it stays that layout. Read only from a record that has not been saved since (settings.ts):
+ * a bar the person took History out of stays without it.
+ */
+export function withHistoryKey(items: readonly KeyBarItem[]): KeyBarItem[] {
+  if (sameItems(items, FULL_KEYS_BEFORE_HISTORY)) return [...DEFAULT_KEY_BAR_ITEMS];
+  if (sameItems(items, LEAN_KEYS_BEFORE_HISTORY)) return [...KEY_BAR_LEAN_ITEMS];
+  return [...items];
+}
 
 /** Settings' key bar layouts: two fixed ones, and Custom for whatever the editor holds */
 export type KeyBarLayout = "lean" | "full" | "custom";
@@ -122,6 +155,7 @@ export function keyBarItemId(item: KeyBarItem): string {
   if (item.type === "modifier") return `modifier:${item.modifier}`;
   if (item.type === "panel") return `panel:${item.panel}`;
   if (item.type === "steps") return `steps:${item.steps.map((step) => keyBarItemId({ type: "key", ...step })).join(",")}`;
+  if (item.type === "text") return `text:${JSON.stringify(item.text)}:${Number(item.enter)}`;
   const modifiers = item.modifiers;
   const policy = modifiers === undefined ? "held" : `${Number(modifiers.ctrl)}${Number(modifiers.alt)}${Number(modifiers.shift)}`;
   return `key:${JSON.stringify(item.key)}:${policy}`;
@@ -135,7 +169,9 @@ const CAPS: Readonly<Record<string, string>> = {
 
 export function keyBarItemLabel(item: KeyBarItem): string {
   if (item.type === "modifier") return ({ ctrl: "Ctrl", alt: "Alt", shift: "Shift" })[item.modifier];
-  if (item.type === "panel") return ({ arrows: "✥", replies: "⚡" })[item.panel];
+  if (item.type === "panel") return ({ arrows: "✥", replies: "⚡", history: "↺" })[item.panel];
+  if (item.label !== undefined) return item.label;
+  if (item.type === "text") return item.text;
   if (item.type === "steps") return item.steps.map((step) => keyBarItemLabel({ type: "key", ...step })).join(", ");
   const cap = CAPS[item.key] ?? item.key;
   if (item.modifiers === undefined) return cap;
@@ -162,10 +198,33 @@ function sanitizeItem(raw: unknown): KeyBarItem | null {
       if (step === null) return null;
       steps.push({ key: step.key, modifiers: step.modifiers ?? { ctrl: false, alt: false, shift: false } });
     }
-    return { type: "steps", steps };
+    return withLabel({ type: "steps", steps }, record["label"]);
+  }
+  if (record["type"] === "text") {
+    const text = record["text"];
+    if (!isKeyBarText(text)) return null;
+    return withLabel({ type: "text", text, enter: record["enter"] === true }, record["label"]);
   }
   if (record["type"] !== "key") return null;
-  return sanitizeKey(record);
+  const key = sanitizeKey(record);
+  return key === null ? null : withLabel(key, record["label"]);
+}
+
+/** a text key's text: printable, on one line, and short */
+export function isKeyBarText(text: unknown): text is string {
+  return typeof text === "string" && text.trim() !== "" && text.length <= KEY_BAR_TEXT_MAX && !/[\x00-\x1f\x7f-\x9f]/.test(text);
+}
+
+/** a cap's own name: printable, trimmed, at most KEY_BAR_LABEL_MAX code points; empty is no name */
+export function keyBarLabel(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const label = Array.from(raw.replace(/[\x00-\x1f\x7f-\x9f]/g, "").trim()).slice(0, KEY_BAR_LABEL_MAX).join("").trim();
+  return label === "" ? undefined : label;
+}
+
+function withLabel<T extends KeyBarItem>(item: T, raw: unknown): T {
+  const label = keyBarLabel(raw);
+  return label === undefined ? item : { ...item, label };
 }
 
 function sanitizeKey(raw: unknown): KeyBarKeyItem | null {

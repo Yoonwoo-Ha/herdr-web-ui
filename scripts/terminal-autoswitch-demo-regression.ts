@@ -140,7 +140,8 @@ try {
     const context = await appContext(browser, { viewport: { width, height: 844 }, isMobile: touch, hasTouch: touch });
     try {
       await context.addInitScript(({ theme, pane }) => {
-        localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme, darkTheme: "amber", lightTheme: "amber", autoSendQueued: true, voiceInput: "auto" }));
+        // a Custom bar, which keeps the Input line switch the touch case opens the input line with
+        localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme, darkTheme: "amber", lightTheme: "amber", autoSendQueued: true, voiceInput: "auto", keyBarItems: [{ type: "key", key: "Escape" }] }));
         localStorage.setItem(`ovis:view:${pane}`, "chat");
       }, { theme, pane: owner });
       const page = await context.newPage();

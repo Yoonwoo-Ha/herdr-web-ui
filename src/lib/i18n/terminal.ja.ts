@@ -133,4 +133,10 @@ export const TERMINAL_JA: Record<string, string> = {
   "Pane {index} of {count}": "ペイン {index}/{count}",
   "Hand back": "再び任せる",
   "Not handed back: Ovis could not reach this agent. Try again.": "任せ直せませんでした: Ovis がこのエージェントに届きませんでした。もう一度お試しください。",
+  "Clear history": "履歴を消去",
+  "Nothing sent from this device yet. Lines you send to this PC's terminals show here.": "このデバイスからはまだ何も送信していません。このPCのターミナルに送った行がここに表示されます。",
+  "Put {line} in the input line": "{line} を入力行に入れる",
+  "Send {text}": "{text} を送信",
+  "Type {text}": "{text} を入力",
+  "Not put in the input line: the terminal is asking for a password.": "入力行に入れませんでした: ターミナルがパスワードを求めています。",
 };

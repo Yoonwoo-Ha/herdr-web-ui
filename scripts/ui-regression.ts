@@ -2368,6 +2368,8 @@ try {
     await checkHeldDraftPaneSwitch(browser, origin, paneA, paneB);
 
     const touch = await appContext(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    // a Custom bar: it keeps the Input line switch both ways (Lean and All keys show it only while the line is on)
+    await touch.addInitScript(() => { if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ keyBarItems: [{ type: "key", key: "Escape" }] })); });
     const touchPage = await touch.newPage();
     const touchEvidence = evidenceDirectory ? await watchBrowserEvidence(touch, touchPage, "touch-terminal-input") : undefined;
     csp.push(await watchCsp(touchPage));

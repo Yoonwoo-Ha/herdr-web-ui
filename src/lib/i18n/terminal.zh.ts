@@ -133,4 +133,10 @@ export const TERMINAL_ZH: Record<string, string> = {
   "Pane {index} of {count}": "第 {index} 个窗格，共 {count} 个",
   "Hand back": "交还",
   "Not handed back: Ovis could not reach this agent. Try again.": "未交还：Ovis 无法连接此 Agent。请重试。",
+  "Clear history": "清除历史",
+  "Nothing sent from this device yet. Lines you send to this PC's terminals show here.": "此设备尚未发送任何内容。你发送到这台电脑终端的行会显示在这里。",
+  "Put {line} in the input line": "将 {line} 放入输入行",
+  "Send {text}": "发送 {text}",
+  "Type {text}": "输入 {text}",
+  "Not put in the input line: the terminal is asking for a password.": "未放入输入行：终端正在询问密码。",
 };
