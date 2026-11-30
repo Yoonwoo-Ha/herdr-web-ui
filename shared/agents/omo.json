@@ -16,7 +16,23 @@
         "write_args": [
           "--permission-preset",
           "full-access"
-        ]
+        ],
+        "preset_args": {
+          "accept-edits": {
+            "args": [
+              "--permission-preset",
+              "accept-edits"
+            ],
+            "pinned": "accept-edits"
+          },
+          "auto": {
+            "args": [
+              "--permission-preset",
+              "auto"
+            ],
+            "pinned": "auto"
+          }
+        }
       },
       "mode": {
         "pinned": "read-only"

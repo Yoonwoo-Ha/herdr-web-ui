@@ -44,7 +44,23 @@
         "mode_args": [
           "--permission-mode",
           "default"
-        ]
+        ],
+        "preset_args": {
+          "accept-edits": {
+            "args": [
+              "--permission-mode",
+              "acceptEdits"
+            ],
+            "pinned": "acceptEdits"
+          },
+          "auto": {
+            "args": [
+              "--permission-mode",
+              "auto"
+            ],
+            "pinned": "auto"
+          }
+        }
       },
       "mode": {
         "pinned": "default",

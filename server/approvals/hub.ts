@@ -149,6 +149,8 @@ export interface ApprovalAdapter {
   turn?(event: unknown): TurnEvent | null;
   /** The permission mode an event the hook sent was sent under, and the agent's session it was in, else null. */
   mode?(event: unknown): ToldMode | null;
+  /** what the hook prints to stop a prompt from running, with the reason the agent shows; absent: the agent cannot be stopped there */
+  refusePrompt?(reason: string): string;
   /** The command an event the hook sent says the agent ran (Claude's PostCompact), else null. */
   command?(event: unknown): CommandEvent | null;
   /** The session an event the hook sent says the agent runs, or ended (Copilot's sessionStart and sessionEnd), else null. */
@@ -168,6 +170,8 @@ interface Launch {
   key: string;
   paneId: string;
   adapter: ApprovalAdapter;
+  /** the mode its launch pinned (a FAP preset's): a prompt told in another is refused there (pinMode) */
+  pinned?: string;
   owner?: { pid: number; start: number | null; watch: ReturnType<typeof setInterval> };
 }
 
@@ -298,6 +302,11 @@ export class ApprovalHub {
 
   private now(): number {
     return (this.options.now ?? Date.now)();
+  }
+
+  /** Pins the mode the agent launched for `paneId` must tell when a prompt begins; one told in another is refused (refusePrompt). */
+  pinMode(paneId: string, mode: string): void {
+    for (const launch of this.launches.values()) if (launch.paneId === paneId) launch.pinned = mode;
   }
 
   /** The permission mode the hook of the agent started in `paneId` last told, and in which of its sessions, or null. */
@@ -503,6 +512,11 @@ export class ApprovalHub {
     if (session !== null) this.tellSession(launch, session, pid);
     // told, not asked: the hook prints nothing, so the agent goes on as it would without it
     const turn = launch.adapter.turn?.(parsed) ?? null;
+    // a prompt told in another mode than its launch pinned never runs: the agent may have started narrower, or moved
+    if (turn?.turn === "began" && launch.pinned !== undefined && mode?.mode !== launch.pinned && launch.adapter.refusePrompt) {
+      const said = launch.adapter.refusePrompt(`Ovis started this agent in its ${launch.pinned} mode, and it reports ${mode?.mode ?? "no mode"}: this prompt was not run.`);
+      return void socket.end(`${JSON.stringify({ sealed: seal(launch.key, "answer", nonce, said) })}\n`);
+    }
     const command = turn === null ? launch.adapter.command?.(parsed) ?? null : null;
     const context = launch.adapter.context?.(parsed);
     if (context !== undefined || turn !== null || command !== null || session !== null) {

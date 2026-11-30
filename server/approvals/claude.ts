@@ -176,6 +176,9 @@ export const claudeApprovals: ApprovalAdapter = {
     return mode === null || session === null || input?.agent_id !== undefined ? null : { mode, session };
   },
 
+  // a UserPromptSubmit hook that prints a block decision stops that prompt before Claude runs it (2.1.330)
+  refusePrompt: reason => JSON.stringify({ decision: "block", reason }),
+
   decision: permissionDecision,
 
   toAnswer(decision, answered) {

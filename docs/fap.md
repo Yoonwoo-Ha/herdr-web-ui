@@ -68,8 +68,17 @@ Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so every
   `ovis_code: busy`. `delivery: steer` works only on an agent that speaks FAP itself and said
   `steer: true`, and only while a turn runs; `expected_turn_id` is refused. A receipt's `delivery` is
   what the agent confirmed.
-- **Permission presets.** A child runs in its harness's ordinary mode, which asks a person, and reads
-  as `read-only`; `full-access` is a lead agent's write mode, and `auto` and `accept-edits` are refused.
+- **Permission presets.** A child runs in its harness's ordinary mode, which asks a person. It reads
+  as `read-only`, the nearest of the spec's four presets, though the spec's `read-only` declines every
+  ask: `ovis.mode` on the thread says which mode it is (`ordinary`, `write`, `accept-edits`, `auto`).
+  `full-access` is a lead agent's write mode. `accept-edits` and `auto` open a terminal child in the
+  agent's own mode of that name, pinned by its launch (Claude Code `--permission-mode acceptEdits` /
+  `auto`, OmO `--permission-preset accept-edits` / `auto`); like the write mode they are a lead
+  agent's. Claude Code's hook tells its mode with every prompt, so a prompt told in another mode is
+  stopped before it runs and later sends are refused; OmO's is held by its launch flag alone. What each mode lets through is the agent's own rule (OmO
+  5.1.86's `auto` still asks before a file edit). Each harness lists in `capabilities.presets` only the
+  presets it can hold here; another, and any preset wider than `read-only` on another PC, answers
+  `unsupported`. What the agent still asks goes to a person, as in every mode (G8).
 - **Threads** are Ovis's sessions, named by their address (`t12`, or `<pc>/t12` on another PC), or
   by the name their owner gave them, which is never a session's address. A prefix names nothing.
   `alias` is refused. `max_bytes` is accepted and not applied: a read pages the transcript its own way.

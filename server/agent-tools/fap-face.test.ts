@@ -76,7 +76,7 @@ describe("the calls", () => {
     expect(await face("thread_send", { thread: "t5", message: "x".repeat(32_769) })).toMatchObject({ kind: "error", error: { code: "message_too_large" } });
     expect(await face("thread_send", { thread: "t5", message: "x", expected_turn_id: "c5.1" })).toMatchObject({ kind: "error", error: { code: "unsupported" } });
     expect(await face("thread_send", { thread: "t5", message: "x", delivery: "steer" })).toMatchObject({ kind: "error", error: { code: "unsupported", details: { ovis_code: "unsupported" } } });
-    expect(await face("thread_create", { harness: "omo", permission_preset: "auto" })).toMatchObject({ kind: "error", error: { code: "unsupported" } });
+    expect(await face("thread_create", { harness: "omo", permission_preset: "auto" })).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "not_granted" } } });
     setting = { ...setting, level: "off" };
     hub.settingsChanged();
     expect(await face("thread_list")).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "tools_off" } } });

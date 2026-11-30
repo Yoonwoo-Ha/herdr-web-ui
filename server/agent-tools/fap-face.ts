@@ -44,6 +44,8 @@ const body = (reply: Json): Json => { const { contract: _contract, kind: _kind, 
 const STATUS: Readonly<Record<string, string>> = { end_turn: "success", cancelled: "interrupted" };
 const statusOf = (stop: unknown) => STATUS[String(stop)] ?? "error";
 const WORKING = new Set(["working", "waiting_human", "waiting_parent"]);
+/** a child's pinned mode as the spec's preset: the write mode is full-access, a preset's own mode is that preset */
+const presetOf = (mode: SessionRef["mode"]) => mode === "write" ? "full-access" : mode === "accept-edits" || mode === "auto" ? mode : "read-only";
 const iso = (ms: number) => new Date(ms).toISOString();
 
 function threadView(session: string, ref: Partial<SessionRef> | null, state: SessionState | null, child: FaceChild | null, last?: Json): Json {
@@ -51,11 +53,12 @@ function threadView(session: string, ref: Partial<SessionRef> | null, state: Ses
   return {
     thread: session, name: child?.name ?? session, harness,
     status: !state ? "idle" : state.state === "gone" ? "archived" : WORKING.has(state.state) ? "running" : "idle",
-    model: child?.model || "default", permission_preset: child?.preset ?? ((ref?.mode ?? child?.ref.mode) === "write" ? "full-access" : "read-only"),
+    model: child?.model || "default", permission_preset: child?.preset ?? presetOf(ref?.mode ?? child?.ref.mode),
     turns: state?.turn ?? 0, queued: 0,
     ...(child && { created_at: iso(child.created) }),
     ...(last && { last_turn: last }),
-    ovis: { session: child?.ref ?? ref, state },
+    // the spec's read-only declines every ask; Ovis's ordinary mode asks a person, so the mode itself is told here
+    ovis: { session: child?.ref ?? ref, state, mode: child?.preset ?? ref?.mode ?? child?.ref.mode ?? "ordinary" },
   };
 }
 
@@ -131,7 +134,7 @@ export async function faceCall(name: FapCallName, params: Json, port: FacePort):
         const caps = isRecord(h.capabilities) ? h.capabilities : {};
         const fap = isRecord(h.fap) ? h.fap : null;
         return { id: h.kind, label: fap?.label ?? h.kind, origin: fap ? "external" : "builtin", ...(typeof fap?.default_model === "string" && { default_model: fap.default_model }), available: h.installed === true && h.tier !== null && h.tier !== undefined, binary: null, version: h.version ?? null, route: "local",
-          capabilities: { steer: fap?.steer === true, resume: caps.resume === true, fork: false, usage: fap?.usage ?? "none", presets: fap ? PRESETS : ["read-only"], reasoning: fap ? LEVELS : [],
+          capabilities: { steer: fap?.steer === true, resume: caps.resume === true, fork: false, usage: fap?.usage ?? "none", presets: fap ? PRESETS : Array.isArray(h.presets) ? h.presets : ["read-only"], reasoning: fap ? LEVELS : [],
             models: fap ? "free" : "listed", placement: "local",
             live_reconfigure: caps.model_switch === "session" },
           ovis: { tier: h.tier ?? null, signed_in: h.signed_in ?? null, capabilities: caps } };
@@ -146,11 +149,10 @@ export async function faceCall(name: FapCallName, params: Json, port: FacePort):
     }
     case "thread_create": {
       const preset = params.permission_preset;
-      // an agent that speaks FAP itself takes model, reasoning and preset at launch, in its environment
+      // an agent that speaks FAP itself takes model, reasoning and preset at launch, in its environment; a terminal
+      // child's launch pins the agent's own mode for accept-edits and auto, where its harness lists them
       const native = port.wire?.(String(params.harness), params.wire) === "fap";
-      if (!native && (preset === "auto" || preset === "accept-edits")) {
-        return fail("unsupported", `Ovis offers no ${String(preset)} preset.`, "Leave permission_preset out (read-only: the harness's ordinary mode, which asks a person), or ask full-access as a lead agent.");
-      }
+      const ownMode = !native && (preset === "auto" || preset === "accept-edits");
       // a retry under the same key finds the thread it made, which already has the name
       if (typeof params.name === "string" && params.idempotency_key === undefined && port.named(params.name)) return fail("name_conflict", "That name already names a thread or session.", "Pick another name, or address that thread.");
       // a model or level asked for is set before the first prompt, so that prompt runs on it
@@ -162,7 +164,7 @@ export async function faceCall(name: FapCallName, params: Json, port: FacePort):
         ...(params.idempotency_key !== undefined && { key: params.idempotency_key }), ...(on && { on }),
         ...(params.wire !== undefined && { wire: params.wire }), ...(params.place !== undefined && { place: params.place }), ...(params.env !== undefined && { env: params.env }),
         ...native ? { ...(params.model !== undefined && { model: params.model }), ...(params.reasoning !== undefined && { reasoning: params.reasoning }), ...(preset !== undefined && { permission_preset: preset }) }
-          : preset === "full-access" && { mode: "write" },
+          : preset === "full-access" ? { mode: "write" } : ownMode && { permission_preset: preset },
       });
       if (refused(r)) return fromRefusal(r);
       const ref = isRecord(r.session) ? r.session as unknown as SessionRef : null;

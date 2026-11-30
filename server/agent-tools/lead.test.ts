@@ -108,7 +108,7 @@ describe("a child's model", () => {
 
 describe("without Lead agents", () => {
   it("opens no child that edits, takes variables or a workspace of its own, and lists no claim", async () => {
-    for (const asked of [{ mode: "write" }, { env: { DORI_LANE: "a" } }, { place: { workspace: "new", name: "x" } }]) {
+    for (const asked of [{ mode: "write" }, { permission_preset: "accept-edits" }, { permission_preset: "auto" }, { env: { DORI_LANE: "a" } }, { place: { workspace: "new", name: "x" } }]) {
       expect(await call("open", { harness: "omo", wire: "terminal", cwd: repo, ...asked })).toMatchObject({ error: { code: "not_granted" } });
     }
     expect(runs).toEqual([]);
@@ -144,6 +144,24 @@ describe("a lead agent", () => {
   it("keeps a lead child in its lead's own tab by labels when it names no place", async () => {
     await openLane({ harness: "omo", wire: "terminal" });
     expect(runs[0]!.labels).toMatchObject({ "herdr.space": "w1", "herdr.tab": "tab1", "ovis.workspace": "Dori" });
+  });
+  it("opens a child in OmO's own accept-edits or auto preset, and reads it back as that preset", async () => {
+    for (const preset of ["accept-edits", "auto"]) {
+      const { opened } = await openLane({ harness: "omo", wire: "terminal", permission_preset: preset });
+      expect(runs.at(-1)!.argv).toEqual(["/bin/omo", "--permission-preset", preset]);
+      expect(opened.session).toMatchObject({ lead: true, mode: preset });
+    }
+  });
+  it("opens the write mode for the preset full-access, never the ordinary mode in its place", async () => {
+    const { opened } = await openLane({ harness: "omo", wire: "terminal", permission_preset: "full-access" });
+    expect(runs.at(-1)!.argv).toEqual(["/bin/omo", "--permission-preset", "full-access"]);
+    expect(opened.session).toMatchObject({ lead: true, mode: "write" });
+  });
+  it("creates an accept-edits thread through the FAP calls and reads it back as that preset and mode", async () => {
+    setting = { ...setting, lead: true };
+    const made = await lineCall(hub.address, { contract: "fap", id: 1, token, verb: "thread_create", args: { harness: "omo", wire: "terminal", cwd: repo, permission_preset: "accept-edits" } }, 5000) as Record<string, any>;
+    expect(made).toMatchObject({ kind: "ok", thread: { permission_preset: "accept-edits", ovis: { mode: "accept-edits" } } });
+    expect(runs.at(-1)!.argv).toEqual(["/bin/omo", "--permission-preset", "accept-edits"]);
   });
   it("gives a lead child tasks of several lines for hours, and none once Lead agents is off", async () => {
     const { opened } = await openLane();

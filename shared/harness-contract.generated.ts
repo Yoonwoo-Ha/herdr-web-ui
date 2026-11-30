@@ -16,6 +16,7 @@ export interface Harness {
   capabilities: Capabilities;
   installed: boolean | null;
   kind: string;
+  presets?: ("accept-edits" | "auto" | "full-access" | "read-only" | (string & {}))[];
   signed_in: boolean | null;
   tier?: "A" | "B" | "C" | null | (string & {});
   version: string | null;
@@ -54,6 +55,11 @@ export interface AuditRecord {
   turn_id: string | null;
   verb: "answer" | "approve" | "claim" | "close" | "interrupt" | "model" | "open" | "report" | "send" | "start" | "stop" | "turn" | (string & {});
   via: Wire;
+}
+
+export interface PresetLaunch {
+  args: string[];
+  pinned: string;
 }
 
 export interface Receipt {
@@ -126,7 +132,7 @@ export interface SessionRef {
   harness: string;
   lead?: boolean;
   machine: string;
-  mode?: "ordinary" | "write" | (string & {});
+  mode?: "accept-edits" | "auto" | "ordinary" | "write" | (string & {});
   owner: "agent" | null | "user" | (string & {});
   parent: string | null;
   place: PlaceRef | null;
@@ -254,6 +260,10 @@ export interface TerminalWire {
   launch: {
     binary: string;
     mode_args: string[];
+    preset_args?: {
+      "accept-edits"?: PresetLaunch;
+      auto?: PresetLaunch;
+    };
     via?: "codex-server" | (string & {});
     write_args?: string[];
   };

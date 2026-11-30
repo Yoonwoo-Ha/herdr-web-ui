@@ -687,6 +687,22 @@ describe("Claude's other tools on a card from the hook's request", () => {
     }
   });
 
+  it("refuses a prompt told in another mode than the one its launch pinned, so it never runs, and tells one in that mode", async () => {
+    const root = tempRoot();
+    const turns: string[] = [];
+    const hooks = new ApprovalHub(join(root, "h"), [claudeApprovals], { onTurn: (_paneId, _kind, { turn }) => { turns.push(turn); } });
+    started.push(hooks);
+    const hook = ourHook(launch(hooks, "pending", undefined)!);
+    hooks.pinMode("pending", "acceptEdits");
+    hooks.rebind("pending", "t9");
+    const stop = recorded.find((event) => event["hook_event_name"] === "Stop")!;
+    const prompt = (mode: string) => ({ ...stop, hook_event_name: "UserPromptSubmit", prompt_id: `p-${mode}`, prompt: "go", permission_mode: mode });
+    // Claude started in its ordinary mode (auto unavailable, say): the first prompt is stopped before it runs
+    expect(await ask(hook, prompt("default")).answer()).toEqual({ decision: "block", reason: expect.stringContaining("acceptEdits") });
+    expect(turns).toEqual([]);
+    expect(hooks.toldMode("t9")?.mode).toBe("default");
+    expect(await ask(hook, prompt("acceptEdits")).answer()).toBeNull();
+  });
   it("tells a turn that began or ended, with nothing printed for Claude", async () => {
     const root = tempRoot();
     const turns: string[] = [];

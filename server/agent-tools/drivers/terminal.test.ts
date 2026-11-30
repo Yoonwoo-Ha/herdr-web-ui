@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ConversationTurn } from "../../../shared/protocol.ts";
@@ -162,6 +162,30 @@ describe("send", () => {
     if ("error" in row) throw new Error(JSON.stringify(row));
     expect(await driver.send(row, { task: "two\nlines" })).toMatchObject({ error: { code: "bad_request" } });
     expect(core.sent).toEqual([]);
+  });
+  it("pins Claude Code's own mode for a lead's accept-edits child, holds its sends to that mode, and refuses a preset the agent has no mode for", async () => {
+    // what Claude Code 2.1.330's hook told for each launch mode, recorded live: the pinned values are those
+    const recorded = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/claude-2.1.330-preset-modes.json"), "utf8")) as { runs: { permission_mode_arg: string; told: string }[] };
+    const told = (arg: string) => recorded.runs.find(r => r.permission_mode_arg === arg)!.told;
+    const row = await driver.open({ run, kind: "claude", cwd: dir, key: runs.reserve(1), args: { permission_preset: "accept-edits" }, regranted: () => null, lead: true });
+    if ("error" in row) throw new Error(JSON.stringify(row));
+    expect(core.runs.at(-1)!.argv).toEqual(["/bin/claude", "--settings", "/hooks.json", "--permission-mode", "acceptEdits"]);
+    expect(row.preset).toBe("accept-edits");
+    expect(row.mode).toBeUndefined();
+    expect(await driver.open({ run, kind: "claude", cwd: dir, key: runs.reserve(1), args: { mode: "write", permission_preset: "auto" }, regranted: () => null, lead: true })).toMatchObject({ error: { code: "bad_request" } });
+    mode = told("manual");
+    expect(await driver.send(row, { task: "hi" })).toMatchObject({ error: { code: "not_granted" } });
+    mode = told("acceptEdits");
+    expect(await driver.send(row, { task: "hi" })).toMatchObject({ kind: "accepted" });
+    expect(await driver.open({ run, kind: "claude", cwd: dir, key: runs.reserve(1), args: { permission_preset: "auto" }, regranted: () => null })).toMatchObject({ error: { code: "not_granted" } });
+    versionOut = "omp 1.0.0";
+    expect(await driver.open({ run, kind: "omp", cwd: dir, key: runs.reserve(1), args: { permission_preset: "accept-edits" }, regranted: () => null, lead: true })).toMatchObject({ error: { code: "unsupported" } });
+  });
+  it("pins for each preset of Claude Code's description the mode its hook told when launched with that preset's mode", () => {
+    const recorded = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/claude-2.1.330-preset-modes.json"), "utf8")) as { runs: { permission_mode_arg: string; told: string }[] };
+    const presets = JSON.parse(readFileSync(join(import.meta.dir, "../../../shared/agents/claude.json"), "utf8")).wires.find((w: { wire: string }) => w.wire === "terminal").launch.preset_args as Record<string, { args: string[]; pinned: string }>;
+    expect(Object.keys(presets).sort()).toEqual(["accept-edits", "auto"]);
+    for (const { args, pinned } of Object.values(presets)) expect(recorded.runs.find(r => r.permission_mode_arg === args.at(-1))?.told).toBe(pinned);
   });
   it("is refused while a dialog waits, while the TUI works, and after its mode changed", async () => {
     const row = await opened();
