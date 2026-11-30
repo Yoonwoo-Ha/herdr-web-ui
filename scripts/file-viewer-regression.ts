@@ -59,8 +59,8 @@ const openFiles = async (page: import("playwright-core").Page) => {
 const transcriptLink = (page: Page, link: Locator): Locator =>
   page.locator(".pane-frame.is-current .chat-view").locator(link);
 const reloadFollowingEnd = async (page: Page): Promise<void> => {
-  await page.evaluate(() => { for (const node of document.querySelectorAll(".chat-view")) node.scrollTop = node.scrollHeight; });
-  await page.waitForFunction(() => (JSON.parse(sessionStorage.getItem("ovis:chat-positions") ?? "[]") as [string, { atEnd: boolean }][]).every(([, place]) => place.atEnd));
+  // Scroll position is not under test; discard it after the app flushes it on pagehide.
+  await page.evaluate(() => window.addEventListener("pagehide", () => sessionStorage.removeItem("ovis:chat-positions"), { once: true }));
   await page.reload();
 };
 // Dispatch waits for the link in the selected chat. It does not need the end of the chat to be
@@ -276,6 +276,19 @@ try {
     await Bun.sleep(50);
   }
   await herdrRpc("pane.report_agent", { pane_id: pane, source: "manual", agent: "codex", state: "idle", agent_session_path: transcript });
+  // Both Codex fixtures must be in the initial snapshot. Selecting a row first seen as a
+  // shell can otherwise settle its lens to Terminal before the agent report reaches the page.
+  const sideCreated = await workspaceCreate({ cwd: side, label: "ovis-test-file-back-side" });
+  sideWorkspace = sideCreated.workspace.workspace_id;
+  const sidePane = sideCreated.root_pane.pane_id;
+  await herdrRpc("pane.send_text", { pane_id: sidePane, text: `${standIn} resume ${sideThread}\n` });
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const info = await herdrRpc<{ process_info?: { foreground_processes?: { argv?: string[] }[] } }>("pane.process_info", { pane_id: sidePane });
+    if (info.process_info?.foreground_processes?.some((process) => process.argv?.includes(standIn))) break;
+    if (attempt === 99) throw new Error("side test Codex process did not start");
+    await Bun.sleep(50);
+  }
+  await herdrRpc("pane.report_agent", { pane_id: sidePane, source: "manual", agent: "codex", state: "idle", agent_session_path: sideTranscript });
   server = createServer({ port: 0, hostname: "127.0.0.1", token: "", stateDir: join(root, "state"), codexHome, tailnetPcs: { readStatus: async () => null }, sshCandidates: { sshDir: join(root, "no-ssh"), readStatus: async () => null } });
   const origin = `http://127.0.0.1:${server.port}`;
   browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
@@ -938,17 +951,6 @@ try {
   assert.equal(await fileEntry(), null, "back on the pane's own entry, which holds no file");
   console.log("PASS Reopen files on return: Back and a sidebar switch show the file again; one closed on its tab stays closed");
 
-  const sideCreated = await workspaceCreate({ cwd: side, label: "ovis-test-file-back-side" });
-  sideWorkspace = sideCreated.workspace.workspace_id;
-  const sidePane = sideCreated.root_pane.pane_id;
-  await herdrRpc("pane.send_text", { pane_id: sidePane, text: `${standIn} resume ${sideThread}\n` });
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const info = await herdrRpc<{ process_info?: { foreground_processes?: { argv?: string[] }[] } }>("pane.process_info", { pane_id: sidePane });
-    if (info.process_info?.foreground_processes?.some((process) => process.argv?.includes(standIn))) break;
-    if (attempt === 99) throw new Error("side test Codex process did not start");
-    await Bun.sleep(50);
-  }
-  await herdrRpc("pane.report_agent", { pane_id: sidePane, source: "manual", agent: "codex", state: "idle", agent_session_path: sideTranscript });
   await setReopen(true);
   await rowOf(sidePane).waitFor();
   const sameStart = await entryIndex();
