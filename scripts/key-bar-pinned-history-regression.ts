@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { BrowserContext, CDPSession, Locator, Page } from "playwright-core";
 import { DEFAULT_KEY_BAR_ITEMS, KEY_BAR_LEAN_ITEMS, type KeyBarItem } from "../src/lib/keyBar.ts";
 import panes from "../site/demo/fixtures/panes.json";
+import terminalFixture from "../site/demo/fixtures/terminal.json";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { shownRows } from "./shown-rows.ts";
 
@@ -39,6 +40,14 @@ async function centerOf(key: Locator): Promise<Point> {
   assert.ok(box, "the key is on screen");
   return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
 }
+
+// The demo's shell replays a recording on attach, frame by frame at fixed rows (site/demo/transport.ts): a line
+// typed before its last frame is drawn over by the rest of it, so typing waits until that frame was written
+const lastFrame = terminalFixture.frames.at(-1)!.data.slice(-512);
+const replayed = (page: Page): Promise<unknown> => page.waitForFunction((tail) => {
+  const probe = (document.querySelector(".pane-frame.is-current .pane-terminal") as unknown as { outputProbe?: () => { inFlight: number; queued: number; written: string } } | null)?.outputProbe?.();
+  return probe !== undefined && probe.written.endsWith(tail) && probe.inFlight === 0 && probe.queued === 0;
+}, lastFrame, { timeout: 10_000 });
 
 const pageErrors = new WeakMap<Page, string[]>();
 const noPageErrors = (page: Page): void => assert.deepEqual(pageErrors.get(page), [], "no page errors");
@@ -120,6 +129,7 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-pinned-history-", afterTransp
   try {
     const page = await openPane(shell, baseUrl, KEY_BAR_LEAN_ITEMS, panes.shell);
     const row = page.locator(".key-bar.is-floating .key-bar-row");
+    await replayed(page);
     await page.locator(".xterm-helper-textarea").focus();
     await page.keyboard.type("echo round2");
     // History keeps a typed line only once the terminal shows it: Enter waits for the echo
@@ -171,6 +181,7 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-pinned-history-", afterTransp
   const desk = await newContext({ viewport: { width: 1280, height: 800 } });
   try {
     const page = await openPane(desk, baseUrl, DEFAULT_KEY_BAR_ITEMS, panes.shell, false);
+    await replayed(page);
     await page.locator(".xterm-helper-textarea").focus();
     await page.keyboard.type("echo desk_only");
     await page.locator(shownRows(), { hasText: "echo desk_only" }).waitFor({ timeout: 5_000 });
