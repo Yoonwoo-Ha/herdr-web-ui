@@ -146,6 +146,22 @@
   background: var(--accent-tint);
 }
 
+/* a locked modifier says so on its cap, under its name where the plain lock's line was: it stays on
+   for every key until tapped again */
+.key .key-lock {
+  position: absolute;
+  bottom: var(--hairline);
+  left: 50%;
+  width: var(--space-2);
+  height: var(--space-2);
+  color: var(--accent);
+  transform: translateX(-50%);
+}
+
+.key.is-locked:has(.key-lock)::after {
+  content: none;
+}
+
 .key.is-locked::after {
   content: "";
   position: absolute;

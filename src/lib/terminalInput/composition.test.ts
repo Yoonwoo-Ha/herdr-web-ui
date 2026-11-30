@@ -466,3 +466,52 @@ describe("iOS third-party keyboard IPC-delayed keyCode 229 input", () => {
     expect(sent).toEqual(["ok"]);
   });
 });
+
+describe("a key-bar key over a composition (commitNow, flushCommits, markCompositionSent)", () => {
+  // a preedit under way: the updates arrive, the input method has not ended it
+  function preedit(e: ReturnType<typeof editor>, text: string) {
+    const prefix = e.textarea.value;
+    e.event("keydown", { keyCode: 229 });
+    e.event("compositionstart");
+    e.event("compositionupdate", { data: text });
+    e.value(prefix + text);
+    e.event("input", { inputType: "insertCompositionText", data: text, isComposing: true });
+  }
+
+  it("sends the whole preedit once, before the key, even before the update's timer ran, and not again at its end", () => {
+    const e = editor();
+    preedit(e, "가나");
+    e.helper.commitNow();
+    e.sent.push("<key>");
+    e.event("compositionend", { data: "가나" });
+    jest.runAllTimers();
+    expect(e.sent).toEqual(["가나", "<key>"]);
+  });
+
+  it("sends a commit the input method ended but whose deferred send has not run yet, before the key", () => {
+    const e = editor();
+    preedit(e, "가");
+    e.event("compositionend", { data: "가" });
+    e.helper.commitNow();
+    e.sent.push("<key>");
+    jest.runAllTimers();
+    expect(e.sent).toEqual(["가", "<key>"]);
+  });
+
+  it("counts a composed letter as sent, keeps the commit before it, and sends what is composed after it", () => {
+    const e = editor();
+    preedit(e, "가");
+    e.event("compositionend", { data: "가" });
+    preedit(e, "c");
+    expect(e.helper.unsentComposition()).toBe("c");
+    e.helper.flushCommits();
+    e.sent.push("<chord>");
+    e.helper.markCompositionSent();
+    e.event("compositionupdate", { data: "cd" });
+    e.value("가cd");
+    e.event("compositionend", { data: "cd" });
+    jest.runAllTimers();
+    expect(e.sent).toEqual(["가", "<chord>", "d"]);
+    expect(e.helper.unsentComposition()).toBe("");
+  });
+});

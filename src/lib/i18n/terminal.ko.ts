@@ -141,4 +141,5 @@ export const TERMINAL_KO: Record<string, string> = {
   "Send {text}": "{text} 보내기",
   "Type {text}": "{text} 입력",
   "Not put in the input line: the terminal is asking for a password.": "입력줄에 넣지 않았습니다: 터미널이 비밀번호를 묻고 있습니다.",
+  "For Ctrl or Alt keys, switch to the English keyboard or use the key bar's ^C.": "Ctrl·Alt 조합은 영문 자판으로 바꾸거나 키 바의 ^C를 쓰세요.",
 };

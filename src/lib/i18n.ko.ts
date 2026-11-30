@@ -461,8 +461,6 @@ const BASE: Record<string, string> = {
   "Queued messages": "대기 메시지",
   "Not confirmed. Check the terminal before sending again.": "전송 여부를 확인하지 못했습니다. 다시 보내기 전에 터미널을 확인하세요.",
   "Too large to attach: {name} ({size}). A file can be up to {limit}.": "첨부하기에는 너무 큽니다: {name} ({size}). 파일은 {limit}까지 첨부할 수 있습니다.",
-  "Move {name} up": "{name} 위로 이동",
-  "Move {name} down": "{name} 아래로 이동",
   "Subscription usage": "구독 사용량",
   "Resets in {time}": "{time} 후 초기화",
   "{n} background task": "백그라운드 작업 {n}개",

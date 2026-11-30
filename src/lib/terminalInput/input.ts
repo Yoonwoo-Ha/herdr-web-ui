@@ -159,6 +159,10 @@ export class TerminalInput {
   }
 
   public finishComposition(): void { this._composition.finishReplacement(); }
+  public commitComposition(): void { this._composition.commitNow(); }
+  public flushCommits(): void { this._composition.flushCommits(); }
+  public unsentComposition(): string { return this._composition.unsentComposition(); }
+  public markCompositionSent(): void { this._composition.markCompositionSent(); }
 
   public setTextAreaViewportBounds(bounds: TextAreaViewportBounds | undefined): void {
     this._composition.setInputViewport(bounds);

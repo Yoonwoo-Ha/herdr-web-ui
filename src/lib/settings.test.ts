@@ -13,7 +13,7 @@ import { SHARED_SETTING_KEYS } from "../../shared/preferences.ts";
 import { TELEMETRY_SETTINGS_KEYS, TELEMETRY_THEME_SIDE_KEYS, telemetrySettings } from "../../shared/telemetry.ts";
 import { NOTICE_VERSION } from "../../shared/telemetry-notice.ts";
 import { SETTING_SCOPE, telemetrySettingsSnapshot, alertPrefs, CHAT_FONT_MAX, CHAT_FONT_MIN, CHAT_LANE_MAX_REM, CHAT_LANE_MIN, CHAT_WIDTHS, chatFontSize, chatLaneLength, chatLaneWidth, DEFAULT_SETTINGS, QUICK_REPLIES_MAX, QUICK_REPLY_MAX_CHARS, quickReplyButtons, sanitizeSettings, terminalTheme, forgetPaneViews, DICTATION_LANGUAGES, VOICE_BUTTONS, VOICE_ENGINES, wantsVoiceInput } from "./settings.ts";
-import { applyToDocument, loadSettings, pcLoadOn, PHONE_INBOX_STORAGE_KEY, phoneInboxOn, saveBootRows, saveSettings, secretFieldOn, TERMINAL_SECRET_FIELD_STORAGE_KEY } from "./settings.ts";
+import { applyToDocument, KEY_BAR_STORAGE_KEY, loadSettings, pcLoadOn, PHONE_INBOX_STORAGE_KEY, phoneInboxOn, saveBootRows, saveSettings, secretFieldOn, TERMINAL_SECRET_FIELD_STORAGE_KEY } from "./settings.ts";
 import { customRow, NO_CUSTOM_THEMES, readThemeFile, withTheme } from "./customThemes.ts";
 import { CUSTOM_ROWS_STORAGE_KEY, CUSTOM_THEMES_STORAGE_KEY } from "./themeBoot.ts";
 import { sanitizeSettings as oldSanitizeSettings, saveSettings as oldSaveSettings } from "./settings.legacy-fixture.ts";
@@ -89,19 +89,29 @@ describe("saved theme migration", () => {
     expect(loadSettings().voiceInput).toBe("auto");
   });
 
-  it("keeps panel keys, key sequences and a kept custom bar through an older tab's whole-record save", () => {
+  it("keeps panel keys, key sequences, a kept custom bar and the person's own keys through an older tab's whole-record save", () => {
     const items: KeyBarItem[] = [
       { type: "modifier", modifier: "ctrl" }, { type: "key", key: "Escape" }, { type: "panel", panel: "arrows" },
       { type: "steps", steps: [{ key: "b", modifiers: { ctrl: true, alt: false, shift: false } }, { key: "t", modifiers: { ctrl: false, alt: false, shift: false } }] },
     ];
     const custom: KeyBarItem[] = [{ type: "key", key: "F5" }, { type: "panel", panel: "replies" }];
-    saveSettings(sanitizeSettings({ keyBarItems: items, keyBarCustomItems: custom }));
+    const own: KeyBarItem[] = [{ type: "text", text: "git status", enter: true, label: "st" }];
+    saveSettings(sanitizeSettings({ keyBarItems: items, keyBarCustomItems: custom, keyBarOwnKeys: own }));
     // the older code reads the plain keys it knows from the main record
     expect(readOld().keyBarItems).toEqual(items.slice(0, 2));
     oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
     expect(loadSettings().keyBarItems).toEqual(items);
     expect(loadSettings().keyBarCustomItems).toEqual(custom);
+    expect(loadSettings().keyBarOwnKeys).toEqual(own);
     expect(loadSettings().terminalFontSize).toBe(18);
+  });
+
+  it("keeps the person's own key bar keys when a tab of the build before them saves the key bar record", () => {
+    const own: KeyBarItem[] = [{ type: "text", text: "git status", enter: true }];
+    saveSettings(sanitizeSettings({ keyBarOwnKeys: own }));
+    // that build writes the record with the fields it knows, and no other key of the key bar's
+    window.localStorage.setItem(KEY_BAR_STORAGE_KEY, JSON.stringify({ items: DEFAULT_SETTINGS.keyBarItems, custom: null, history: true }));
+    expect(loadSettings().keyBarOwnKeys).toEqual(own);
   });
 
   it("lets an older tab's edit of the plain keys win over the stored key bar", () => {
@@ -999,6 +1009,14 @@ it("keeps a set-aside custom key bar on this device only, sanitized like the bar
   expect(sanitizeSettings({ keyBarCustomItems: "x" }).keyBarCustomItems).toBeNull();
   expect(sanitizeSettings({ keyBarCustomItems: [{ type: "key", key: "F5" }, { type: "key", key: "rm -rf /" }] }).keyBarCustomItems).toEqual([{ type: "key", key: "F5" }]);
   expect(SETTING_SCOPE.keyBarCustomItems).toBe("device");
+});
+
+it("keeps the person's own key bar keys on this device only, sanitized like the bar itself", () => {
+  expect(sanitizeSettings({}).keyBarOwnKeys).toEqual([]);
+  expect(sanitizeSettings({ keyBarOwnKeys: "x" }).keyBarOwnKeys).toEqual([]);
+  const text: KeyBarItem = { type: "text", text: "git status", enter: true };
+  expect(sanitizeSettings({ keyBarOwnKeys: [text, { type: "text", text: "clear\u001b[2J", enter: true }, text] }).keyBarOwnKeys).toEqual([text]);
+  expect(SETTING_SCOPE.keyBarOwnKeys).toBe("device");
 });
 
 it("keeps the chat key row, double-tap paste and key vibration off until this device turns them on", () => {

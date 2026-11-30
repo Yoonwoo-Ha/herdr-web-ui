@@ -212,8 +212,8 @@ try {
     await openSettingsPage(page, "Terminal");
     await settings.getByRole("button", { name: "Edit key bar", exact: true }).tap();
     const keyBarSettings = page.getByRole("dialog", { name: "Key bar", exact: true });
-    const heldModifierSettings = keyBarSettings.getByRole("group", { name: "Held modifiers", exact: true });
-    await heldModifierSettings.getByRole("button", { name: "Alt", exact: true }).tap();
+    const altInPalette = keyBarSettings.locator('[data-palette-key][aria-label="Alt"]');
+    await altInPalette.tap();
     await keyBarSettings.getByRole("button", { name: "Close settings", exact: true }).tap();
     assert.equal(await page.locator('[data-key="Alt"]').count(), 0);
     const plainBefore = frames.length;
@@ -230,7 +230,7 @@ try {
     await page.keyboard.press(settingsShortcut);
     await openSettingsPage(page, "Terminal");
     await settings.getByRole("button", { name: "Edit key bar", exact: true }).tap();
-    await heldModifierSettings.getByRole("button", { name: "Alt", exact: true }).tap();
+    await altInPalette.tap();
     await keyBarSettings.getByRole("button", { name: "Close settings", exact: true }).tap();
     previousMask = 0;
     assert.equal(await page.locator('[data-key="Alt"]').getAttribute("aria-pressed"), "false");

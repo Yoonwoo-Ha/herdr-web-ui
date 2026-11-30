@@ -1,0 +1,398 @@
+/* The key bar editor: the palette scrolls, the phone with the real bar stays at the bottom. */
+.key-bar-editor {
+  /* the bar's own key height (KeyBar.css), for the palette's keys */
+  --key-h: calc(var(--keybar-h) - 3 * var(--space-1));
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.key-bar-editor-palette {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  padding: var(--space-4) var(--space-5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.key-bar-editor-palette > * {
+  flex: none;
+}
+
+.key-bar-editor-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.key-bar-editor-heading {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+}
+
+.key-bar-editor-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.key.key-bar-editor-chip,
+.key.key-bar-editor-new {
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  background: var(--bg-panel);
+  cursor: grab;
+}
+
+.key-bar-editor-chip-name,
+.key.key-bar-editor-new {
+  font-family: var(--font-ui);
+}
+
+.key.key-bar-editor-chip[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--accent-tint);
+  color: var(--text-strong);
+}
+
+.key.key-bar-editor-chip[aria-disabled="true"] {
+  color: var(--text-dim);
+  cursor: default;
+}
+
+.key.key-bar-editor-chip.is-lifted {
+  opacity: 0.35;
+}
+
+.key.key-bar-editor-new {
+  border-style: dashed;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.key.key-bar-editor-new[aria-expanded="true"] {
+  color: var(--text-strong);
+}
+
+/* a key of the person's own and the button that deletes it, drawn as one cap */
+.key-bar-editor-own {
+  display: inline-flex;
+}
+
+.key-bar-editor-own .key-bar-editor-chip {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.key-bar-editor-forget {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h);
+  height: var(--key-h);
+  padding: 0;
+  background: var(--bg-panel);
+  border: var(--hairline) solid var(--border);
+  border-inline-start: 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  color: var(--text-dim);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.key-bar-editor-forget::before {
+  content: "";
+  position: absolute;
+  inset: calc((var(--key-h) - var(--touch-target)) / 2 - var(--hairline)) 0;
+}
+
+.key-bar-editor-forget svg {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+
+@media (hover: hover) {
+  .key-bar-editor-forget:hover {
+    background: var(--bg-hover);
+    color: var(--text-strong);
+  }
+}
+
+.key-bar-new-key {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 28rem;
+  padding: var(--space-3);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.key-bar-new-key-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.key-bar-new-key-line > .settings-toggle {
+  align-self: center;
+}
+
+.key-bar-new-key-line > .settings-label {
+  flex: 1 1 auto;
+  align-self: center;
+}
+
+.key-bar-new-key > .segmented {
+  align-self: flex-start;
+}
+
+.key-bar-new-key-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.key-bar-new-key-line > .key-bar-new-key-field {
+  flex: 1 1 8rem;
+}
+
+.key-bar-new-key-field .input {
+  width: 100%;
+  min-width: 0;
+}
+
+.key-bar-new-key-line .btn {
+  flex: none;
+  min-height: var(--touch-target);
+}
+
+.key-bar-new-key-modifier {
+  min-width: var(--touch-target);
+  height: var(--touch-target);
+  padding: 0 var(--space-2);
+  background: transparent;
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.key-bar-new-key-modifier[aria-pressed="true"] {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--text-strong);
+  font-weight: var(--fw-selected);
+}
+
+.key-bar-new-key-preview {
+  flex: 1 1 auto;
+  align-self: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.key-bar-editor-dock {
+  /* on a phone the sheet is the phone: the bar is as wide as the terminal draws it */
+  --key-bar-editor-phone-w: 100%;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  border-top: var(--hairline) solid var(--border);
+  background: var(--bg-panel);
+}
+
+.key-bar-editor-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: min(100%, var(--key-bar-editor-phone-w));
+  min-height: var(--touch-target);
+  padding: 0 var(--space-2);
+}
+
+.key-bar-editor-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.key-bar-editor-tools .icon-button {
+  width: var(--touch-target);
+  height: var(--touch-target);
+  color: var(--text);
+}
+
+.key-bar-editor-tools .icon-button svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.key-bar-editor-tools .icon-button[aria-disabled="true"] {
+  color: var(--text-dim);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.key-bar-editor-tools-rule {
+  flex: none;
+  width: var(--hairline);
+  height: var(--space-4);
+  background: var(--border);
+}
+
+/* a phone's lower end, at a phone's own width: the terminal, then the bar as the terminal draws it */
+.key-bar-editor-phone {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, var(--key-bar-editor-phone-w));
+  overflow: hidden;
+  background: var(--bg-panel);
+}
+
+.key-bar-editor-screen {
+  position: relative;
+  height: calc(1.5 * var(--touch-target));
+  padding: var(--space-2) var(--space-3);
+  background: var(--term-bg);
+  color: var(--term-fg);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.key-bar-editor-prompt::after {
+  content: "";
+  display: inline-block;
+  width: 0.6em;
+  height: 1.1em;
+  margin-inline-start: 0.5em;
+  background: var(--term-cursor);
+  vertical-align: text-bottom;
+}
+
+.key-bar-editor-drop {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  background: var(--bg-elevated);
+  color: var(--text-dim);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+}
+
+.key-bar-editor-drop svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+/* the tint is see-through: laid over the panel colour so the prompt under it does not show */
+.key-bar-editor-drop[data-active] {
+  background: linear-gradient(var(--danger-tint), var(--danger-tint)), var(--bg-panel);
+  color: var(--danger-text);
+}
+
+/* the bar is drawn here at any window width, where the app draws it only on a touch screen or a narrow window */
+.key-bar-editor-phone .key-bar {
+  display: flex;
+}
+
+.key-bar-editor-phone .key-bar-row .key {
+  cursor: grab;
+}
+
+.key-bar-editor-phone .key.is-picked {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--text-strong);
+}
+
+.key-bar-editor-phone .key.is-lifted {
+  opacity: 0;
+}
+
+.key-bar-editor[data-dragging] .key-bar-row .key {
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.key-bar-editor[data-dragging],
+.key-bar-editor[data-dragging] .key {
+  cursor: grabbing;
+}
+
+/* the lifted key, following the pointer (lib/keyBarDrag.ts puts it in document.body) */
+.key.key-bar-editor-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-droplet);
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0 var(--space-2);
+  background: var(--bg-elevated);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-pop);
+  color: var(--text-strong);
+  opacity: 1;
+  pointer-events: none;
+  scale: 1.08;
+  transition: none;
+}
+
+@media (min-width: 481px) {
+  .key-bar-editor-dock {
+    --key-bar-editor-phone-w: 390px;
+    padding-bottom: var(--space-4);
+  }
+
+  .key-bar-editor-phone {
+    border: var(--hairline) solid var(--border-strong);
+    border-radius: var(--radius-lg);
+  }
+}
+
+/* a short screen (a folded phone's cover) keeps the palette in reach */
+@media (max-height: 480px) {
+  .key-bar-editor-palette {
+    padding-block: var(--space-2);
+  }
+
+  /* the terminal strip is there only while a key that can be dropped on it is up */
+  .key-bar-editor-screen {
+    display: none;
+  }
+
+  .key-bar-editor-screen:has(.key-bar-editor-drop) {
+    display: block;
+    height: var(--touch-target);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .key-bar-editor[data-dragging] .key-bar-row .key {
+    transition: none;
+  }
+}

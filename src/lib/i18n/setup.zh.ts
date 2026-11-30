@@ -83,4 +83,6 @@ export const SETUP_ZH: Record<string, string> = {
   "Not saved: this PC did not answer. Try again.": "未保存：此 PC 没有响应。请重试。",
   "Expired": "已过期",
   "On: pi runs each shell command without asking, here and in its terminal. Applies from the next start.": "开启后,pi 会不经询问直接运行每条 shell 命令(此处和终端中均如此)。下次启动时生效。",
+  "Move {name} up": "将 {name} 上移",
+  "Move {name} down": "将 {name} 下移",
 };

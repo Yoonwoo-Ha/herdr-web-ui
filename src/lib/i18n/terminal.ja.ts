@@ -141,4 +141,5 @@ export const TERMINAL_JA: Record<string, string> = {
   "Send {text}": "{text} を送信",
   "Type {text}": "{text} を入力",
   "Not put in the input line: the terminal is asking for a password.": "入力行に入れませんでした: ターミナルがパスワードを求めています。",
+  "For Ctrl or Alt keys, switch to the English keyboard or use the key bar's ^C.": "Ctrl・Alt の組み合わせは英語キーボードに切り替えるか、キーバーの ^C を使ってください。",
 };

@@ -83,4 +83,6 @@ export const SETUP_JA: Record<string, string> = {
   "Not saved: this PC did not answer. Try again.": "保存できませんでした: この PC が応答しませんでした。もう一度お試しください。",
   "Expired": "期限切れ",
   "On: pi runs each shell command without asking, here and in its terminal. Applies from the next start.": "オン: pi はシェルコマンドを確認せずに実行します(ここでも端末でも)。次の起動から適用されます。",
+  "Move {name} up": "{name} を上へ移動",
+  "Move {name} down": "{name} を下へ移動",
 };

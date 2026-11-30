@@ -2,7 +2,7 @@ import { useContext, useLayoutEffect, useRef, type Dispatch, type RefObject, typ
 import { HerdrSocket, markTyped } from "./ws.ts";
 import { sendInOrder } from "./sendInOrder.ts";
 import { MachineSession, type MachineSessionRegistry } from "./machineSession.ts";
-import { clipboardKey, hasModifiers, physicalKey, terminalChord, navigationSequence, keyFromData, altOtherKeySequence, ctrlEnterSequence, mirroredCtrlEnterKey, modifyOtherKeysLevel, NO_STICKY_MODIFIERS, type StickyModifiers } from "./keys.ts";
+import { clipboardKey, controlCode, hasModifiers, physicalKey, terminalChord, navigationSequence, keyFromData, altOtherKeySequence, ctrlEnterSequence, mirroredCtrlEnterKey, modifyOtherKeysLevel, NO_STICKY_MODIFIERS, type StickyModifiers } from "./keys.ts";
 import { EMPTY_DRAFT, applyToDraft, draftIsEmpty, holdBefore, type InputDraft } from "./draft.ts";
 import { pendingMessages } from "./pendingMessages.ts";
 import { FrameGate } from "./inputRow.ts";
@@ -187,6 +187,9 @@ export interface TerminalMountDeps {
   wheelStateRef: RefObject<{ speed: number; omoQuestion: boolean; }>;
 }
 
+/** Hangul jamo and syllables, as a Korean keyboard types them */
+const HANGUL = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/u;
+
 export function useTerminalMount(deps: TerminalMountDeps): void {
   const roster = useContext(MachineRosterContext);
   const { setTerminalHistory, typeAheadRef, activeRef, agentRef, barKeyRef, baseFontRef, pinchingRef, cachedRef, watchedRef, cachedReleaseRef, cancelLeaveRef, cancelTouchRef, chatMountedRef, chatOutputRef, chatViewRef, clearModifiers, clipboardTimerRef, coarseRef, commitPendingText, composingRef, compositionCommitPendingRef, consumeModifiers, deferAttachRef, draftHeldForRef, draftPaneRef, endedRef, findOpenRef, fitRef, fittedRef, fixedGridRef, followCursorRef, followRef, frameGateRef, heldRef, hostRef, hyperlinksRef, keyboardHoldsRef, keyboardToggleFocusRef, leaveRef, lineScroll, machineId, machineSessions, mirroredRef, mirrorWrapRef, modifiersRef, modifyOtherKeysRef, noteClipboard, observeRef, onChatSuggestion, onInputRowFrameRef, onRoleAckRef, onServerMessageRef, openFileRef, openWebRef, reuseExternalLinkTabRef, osc52AllowedRef, codexDragRef, outputTargetRef, colors, paneRef, pendingEpochRef, pendingScopeRef, pendingSubmissionsRef, pinchBadgeRef, pinchStatusRef, presentationRef, presentedRef, reassertIfStaleRef, reattachRef, redrawGreeting, releaseAwayRef, idleReleaseRef, setIdleView, releaseRef, releasedRef, retireOutputRef, secretRef, sessionRef, setChatInvalidation, setChatRefresh, setChatSent, setComposing, setConnected, setConnectedBefore, setConversationPushes, setDraft, setEnded, setHeld, setInputError, setInputReady, setObserving, setOutputError, setOutputReady, setParsedTarget, setReleased, setSecret, setSelectionQuote, setTerminal, setUnsupported, setViewHeld, setWatching, sharedGridRef, shortcutSettings, shownRef, coveredRef, sizesPty, socketRef, stackRef, stalledRef, stopKeyRef, submitRetention, t, tRef, termRef, terminalFontSize, updateSettings, uploadFileRef, attachFilesRef, watchingRef, wheelStateRef } = deps;
@@ -313,8 +316,49 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           compositionCommitPendingRef.current = false;
         }, 0);
       };
+      // A phone keyboard that composes even Latin words (predictive text) lets a letter typed under the key bar's
+      // Ctrl or Alt out only with the whole word, as text: the letter goes out at once as its chord, and the
+      // composition's text so far counts as sent, so the word's commit, whenever it comes, sends none of it.
+      // The blur and focus then start the input method afresh with the keyboard left up. Only a Latin letter:
+      // a Korean jamo says nothing of the key it was typed on (a multi-tap layout's first tap is another jamo)
+      let composedChord: { letter: string; chord: string } | null = null;
+      const composedUnderModifier = (event: Event): void => {
+        if (!(event instanceof InputEvent) || event.inputType !== "insertCompositionText") return;
+        const modifiers = modifiersRef.current;
+        if (!coarseRef.current || !(modifiers.ctrl || modifiers.alt) || term.options.disableStdin) return;
+        // one letter just inserted at the end, as the event says: never an edit inside the line
+        const textarea = term.textarea;
+        const letter = term.unsentComposition();
+        const atEnd = textarea !== undefined && textarea.selectionEnd === textarea.value.length;
+        const chord = atEnd && letter === event.data && /^[a-zA-Z]$/.test(letter) ? terminalChord(letter, modifiers) : null;
+        if (chord === null) return;
+        // a word ended just before goes out first, then only this composition counts as sent
+        term.flushCommits();
+        composedChord = { letter, chord };
+        try { term.input(letter); } finally { composedChord = null; }
+        term.markCompositionSent();
+        // its mark went with the chord: the next composition dates itself
+        beganMark = null;
+        keyboardToggleFocusRef.current = true;
+        try { term.blur(); term.focus(); } finally { keyboardToggleFocusRef.current = false; }
+      };
       host.addEventListener("compositionstart", compositionStart);
       host.addEventListener("compositionend", compositionEnd);
+      host.addEventListener("input", composedUnderModifier);
+      // whether the key bar's Ctrl or Alt was on as the keyboard typed its last text, read when that text goes
+      // out (a composition or Safari's held syllable may go later, after the modifier changed)
+      let hangulUnderModifier = false;
+      const noteEntry = (event: InputEvent): void => {
+        // only a Korean letter's entry: the space that ends its syllable comes after it, under no modifier
+        // an edit with no text (a delete, iOS's replacement) ends it
+        if (event.data === null) {
+          hangulUnderModifier = false;
+          return;
+        }
+        if (!HANGUL.test(event.data)) return;
+        hangulUnderModifier = coarseRef.current && (modifiersRef.current.ctrl || modifiersRef.current.alt);
+      };
+      host.addEventListener("beforeinput", noteEntry, true);
       // iOS repeats a held ⌫ only while the field has text and wraps (#862). These run after
       // xterm's own capturing listeners on its textarea, so they refill it once xterm emptied it.
       const textarea = term.textarea;
@@ -1696,7 +1740,14 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       };
       // the key bar's History keeps a line typed here once Enter sends it (sentHistory.ts); a mouse report is no typing
       const noteSentTyped = (current: string, typed: Typed): void => {
-        if (typed.automatic !== true && !/^\x1b\[(<|M)/.test(typed.input)) noteTyped(machineId, paneStorageId(machineId, current), typed.input, typed.secret, onCursorLine);
+        if (typed.automatic === true || /^\x1b\[(<|M)/.test(typed.input)) return;
+        // a Ctrl chord on a letter is that letter's control, never the letter it was typed with (Ctrl+C or Ctrl+U
+        // starts a fresh line); a Shift chord or a control key keeps what it types; any other chord leaves the line unknown
+        const key = typed.keys?.[0] ?? "";
+        const letter = typed.chord ? /^ctrl\+([a-z])$/i.exec(key)?.[1] : undefined;
+        const input = !typed.chord || /^shift\+[^+]+$/.test(key) || /^[\x00-\x1f\x7f]$/.test(typed.input) ? typed.input
+          : (letter !== undefined ? controlCode(letter) : null) ?? "\x1b";
+        noteTyped(machineId, paneStorageId(machineId, current), input, typed.secret, onCursorLine);
       };
       // the line is on screen as Enter goes: a prompt that does not echo (a password) never shows it
       const onCursorLine = (line: string): boolean => echoed(beforeCursor(term.buffer.active), line);
@@ -1750,6 +1801,14 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         if (stopKey !== null) stopKeyRef.current = null;
         const physicalChord = typedChord;
         typedChord = null;
+        // A Korean keyboard's letter typed while the key bar's Ctrl or Alt was on names no key (a multi-tap layout
+        // starts other letters with the same jamo): nothing is sent for it, the modifier stays, and the person is told
+        // how to send the chord instead. Not a hardware key's chord, a bar key, nor a letter typed before the modifier
+        if (hangulUnderModifier && !automatic && !pasting && physicalChord === null && barKey === null && HANGUL.test(data)) {
+          const t = tRef.current;
+          setInputError(t("For Ctrl or Alt keys, switch to the English keyboard or use the key bar's ^C."));
+          return;
+        }
         // a modified Enter (Shift+Enter's newline, Ctrl+Enter's "send now") is decided on before its
         // rewrite: its sequence may carry no line break at all
         const modifiedEnter = enterAs !== null && data === "\r";
@@ -1773,7 +1832,8 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         const secret = secretRef.current !== null || promptUnknownFor === current;
         const input = data;
         const key = keyFromData(data);
-        const chord = enterChord ?? (!pasting && !composingRef.current && !compositionCommitPendingRef.current
+        const composed = composedChord !== null && input === composedChord.letter ? composedChord.chord : null;
+        const chord = enterChord ?? composed ?? (!pasting && !composingRef.current && !compositionCommitPendingRef.current
           ? barKey !== null ? barKey.chord
             : physicalChord ?? (hasModifiers(modifiersRef.current) && key !== null ? terminalChord(key, modifiersRef.current) : null)
           : null);
@@ -2814,6 +2874,8 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         off();
         if (!machineSessions) session.close();
         host.removeEventListener("compositionstart", compositionStart);
+        host.removeEventListener("input", composedUnderModifier);
+        host.removeEventListener("beforeinput", noteEntry, true);
         host.removeEventListener("compositionend", compositionEnd);
         if (compositionEndTimer !== null) window.clearTimeout(compositionEndTimer);
         compositionCommitPendingRef.current = false;

@@ -468,8 +468,6 @@ const BASE: Record<string, string> = {
   "Queued messages": "排队的消息",
   "Not confirmed. Check the terminal before sending again.": "未确认。重新发送前请检查终端。",
   "Too large to attach: {name} ({size}). A file can be up to {limit}.": "文件过大，无法附加：{name}（{size}）。单个文件最大为 {limit}。",
-  "Move {name} up": "将 {name} 上移",
-  "Move {name} down": "将 {name} 下移",
   "Subscription usage": "订阅用量",
   "Resets in {time}": "{time}后重置",
   "{n} background task": "{n} 个后台任务",

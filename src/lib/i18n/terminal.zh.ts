@@ -141,4 +141,5 @@ export const TERMINAL_ZH: Record<string, string> = {
   "Send {text}": "发送 {text}",
   "Type {text}": "输入 {text}",
   "Not put in the input line: the terminal is asking for a password.": "未放入输入行：终端正在询问密码。",
+  "For Ctrl or Alt keys, switch to the English keyboard or use the key bar's ^C.": "Ctrl、Alt 组合键请切换到英文键盘，或使用键栏的 ^C。",
 };

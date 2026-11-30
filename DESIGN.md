@@ -5314,24 +5314,44 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   but keeps the native select and OS picker rather than a custom popup. The decorative arrow
   passes clicks through; forced-colors mode restores the native indicator.
 - Terminal keeps Key bar as a compact description and Edit key bar button. That button opens
-  a detail screen in the same dialog with its own scroll body and a Back to settings control.
-  Back or Escape returns to the Terminal page's scroll position and focuses Edit key bar;
-  closing the dialog resets it for the next open. The detail lists the terminal keys
-  in their display order. Every key can be
-  removed or moved with up/down buttons; those controls keep `--touch-target` hit areas on phones.
-  A leading Lucide grip gives pointer and touch users a shorter path: press to drag, with an
-  insertion line before or after the target row and a raised fill on the source. Only the grip
-  owns the gesture; swiping the row still scrolls. Holding it at the detail body's edge scrolls
-  that body. Release saves once; Escape or pointer cancellation leaves the order untouched.
-  Like [T3 Code's Arrange threads](https://github.com/pingdotgg/t3code/blob/main/docs/user/thread-sidebar.md#pin-and-reorder-threads),
-  the handle supplements Move up/down rather than replacing the no-drag path. This uses the
-  sidebar's existing hit-testing and edge scrolling, with an insertion line instead of animated
-  gaps. The up/down controls remain the keyboard and screen-reader path; the grip is decorative
-  to assistive technology. No transition is added.
-  Add key offers the supported key catalog, and Ctrl/Alt/Shift toggles add or remove held-modifier
-  buttons. Custom combination chooses one key or printable character plus modifiers, with its cap
+  a detail screen in the same dialog with a Back to settings control. Back or Escape returns to
+  the Terminal page's scroll position and focuses Edit key bar; closing the dialog resets it for
+  the next open. The detail (`KeyBarEditor`) is a palette over a phone. The palette scrolls; the
+  phone's lower end stays at the bottom at a phone's own width (`390px`, the whole sheet on a
+  phone): a strip of terminal, then the real `KeyBar` with this device's layout, so what is
+  arranged is what the terminal draws: on a touch screen with its Input line switch, Paste and
+  keyboard control (and the mic where dictation is on), on a desktop the keys alone. Its keys type
+  nothing there: a press picks a key.
+  The palette has three groups: **Basic keys**, **Function keys** (the three panel keys by name,
+  then the rest of the key catalog) and **My keys** (the person's own, each with a delete button,
+  then **New key**, which opens the form for a text key or a combination in place). A palette key
+  that is on the bar is filled (`--accent-tint`, `aria-pressed`); a tap puts it at the bar's end
+  or takes it off.
+  A key is picked up by holding it (`HOLD_MS`, with a short buzz where the device has one) or,
+  with a mouse, by dragging; a swipe still scrolls the palette and the bar's row. The lifted key
+  follows the pointer as a raised copy, and the bar's keys step aside to show where it lands (a
+  `--dur-base` transform, none under reduced motion); held at an end of the row, the row scrolls.
+  A key passes a neighbour when the middle of its cap passes the middle of that neighbour's place,
+  so a key held and let go where it was stays there, and the slot saved is the slot shown.
+  Dropped on the bar it is added or moved there. A bar key let go off the bar is taken off, and
+  while one is up the terminal strip says so (**Drop here to take it off the bar**, in
+  `--danger-tint` once the pointer has left the bar). Release saves once; Escape or a cancelled
+  touch leaves the bar as it was, and while a key is up the keyboard edits nothing. The mic, the keyboard control, the Input line switch, Paste and
+  Attach are not keys of the bar: they cannot be lifted, and a press says why in the status line.
+  No drag is required. The palette's taps add and remove; a picked key gets **Move left**, **Move
+  right** and **Remove** beside its cap and place (`^C · 3/12`); with a keyboard the bar is one
+  tab stop, where the arrow keys choose a key, Shift with an arrow moves it and Delete takes it
+  off. **Undo** steps back through the visit's own changes (20 at most). A tab still open draws
+  the bar another tab arranged (the settings provider takes the key bar's storage changes up
+  without saving them), an edit here is made on the bar storage holds, and a change of the bar
+  from anywhere else ends what Undo can take back. **Restore defaults** returns the All keys row,
+  keeping the bar that was there as the Custom one.
+  None of the coding-agent apps this file compares against has a key bar to arrange, so the
+  gesture is the phone's own: a home screen's hold, drag and drop into the dock, under a palette
+  of what can be added, as a system's customize-toolbar sheet lays it out.
+  New key's combination chooses one key or printable character plus modifiers, with its cap
   previewed before Add. Saved combinations send exactly those modifiers; ordinary keys inherit the
-  held modifiers. Restore defaults returns the original row. The keyboard mode control stays first.
+  held modifiers. The keyboard mode control stays first.
 - A font family is a text field saved when it is left, on Enter or when the dialog closes, not
   per keystroke.
 - PCs & devices follows WhatsApp's **Linked devices**: the account on top, then one list of
@@ -5983,13 +6003,13 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   terminal key and register exact combinations. Removing a held modifier clears it immediately.
   A deliberately empty row retains only the Input line switch, Paste and the keyboard control on a
   touch screen.
-- The editor's **Panel keys** add two keys that open a panel over the bar, beside the key, instead
+- Three of the editor's **Function keys** open a panel over the bar, beside the key, instead
   of typing (`KeyPanel`, fixed in `document.body` so the scrolling row cannot clip it): **Arrow
   pad** (`Move`), thumb-sized arrows round Enter, with Backspace and Clear line (Ctrl+U) above
   the sides and ^C below on the left, and **Quick replies** (`TextQuote`), Chat's saved replies sent as
   a terminal line. A press outside the panel or its key, or Escape, closes it. **Then another key**
-  in Custom combination chains up to four keys into one key that sends them in order (Ctrl+B,
-  then T), for a multiplexer's prefix.
+  in New key's Custom combination chains up to four keys into one key that sends them in order
+  (Ctrl+B, then T), for a multiplexer's prefix.
 - A third panel key, **History** (`History`), is in both fixed layouts (a bar stored before it
   that is exactly Lean or All keys gets it once, `withHistoryKey`; one saved without it stays so).
   It lists what was sent to this PC's terminals from this device, newest first (`sentHistory.ts`):
@@ -6009,7 +6029,10 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   line, no control characters, typed in, with **Press Enter after it** sending it as a line), and
   an optional **Key name** (16 characters) for a text key, a combination or a sequence, drawn on
   its cap (`.key-label`, ending in an ellipsis past `9rem`) while its accessible name says what it
-  sends.
+  sends. A key of the person's own stays in **My keys** when it leaves the bar (`keyBarOwnKeys`,
+  this device only, under its own key `ovis:key-bar-own`, which a build from before it never
+  writes) until its delete button removes it, from the bar and from a custom bar set aside too.
+  My keys hold 64; past that New key makes none and says so.
 - Settings → Terminal → **Key bar layout** offers three cards, each with its keys drawn as tiny
   caps: **Lean**, **All keys** (the default row
   above, still the default) and **Custom** (whatever the editor holds; any edit there makes the bar

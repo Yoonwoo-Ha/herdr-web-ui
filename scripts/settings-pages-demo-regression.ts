@@ -31,6 +31,8 @@ const cutOff = (page: Page): Promise<string[]> => page.locator(".settings-body:n
       const box = node.getBoundingClientRect();
       const card = node.classList.contains("settings-card") ? null : node.closest<HTMLElement>(".settings-card");
       if (!node.classList.contains("theme-cards") && node.closest(".theme-cards")) return false;
+      // the key bar the editor draws scrolls its own row sideways, as the terminal's does
+      if (node.closest(".key-bar-row")) return false;
       const within = card ? card.getBoundingClientRect() : edge;
       return box.width > 0 && (box.right > within.right + 0.5 || box.left < within.left - 0.5);
     })

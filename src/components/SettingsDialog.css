@@ -211,6 +211,14 @@
   grid-row: 2;
 }
 
+/* the key bar editor scrolls its palette itself, over the phone it keeps at the bottom */
+.modal-body.settings-key-bar-body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
 .settings-body {
   display: flex;
   flex-direction: column;

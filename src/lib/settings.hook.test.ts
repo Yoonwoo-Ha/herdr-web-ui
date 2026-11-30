@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement, StrictMode } from "react";
 import { openPage, type Page } from "./page.fixture.ts";
-import { COMPOSER_ARTIFACTS_STORAGE_KEY, DEFAULT_SETTINGS, ENTER_SENDS_STORAGE_KEY, enterSendsOn, PHONE_TABS_STORAGE_KEY, SettingsProvider, useSettings, VOICE_ENGINE_STORAGE_KEY, type Settings } from "./settings.ts";
+import { COMPOSER_ARTIFACTS_STORAGE_KEY, DEFAULT_SETTINGS, ENTER_SENDS_STORAGE_KEY, enterSendsOn, KEY_BAR_OWN_STORAGE_KEY, KEY_BAR_STORAGE_KEY, PHONE_TABS_STORAGE_KEY, SettingsProvider, useSettings, VOICE_ENGINE_STORAGE_KEY, type Settings } from "./settings.ts";
 import { SETTINGS_STORAGE_KEY } from "./themeBoot.ts";
 
 describe("settings across tabs", () => {
@@ -235,6 +235,27 @@ describe("settings across tabs", () => {
 
     expect(settings.phoneTabs).toBe("header");
     expect(writes).toBe(0);
+  });
+
+  it("draws the key bar another tab arranged, and keeps the keys that tab made, without saving them again", async () => {
+    await open();
+    const drawn = settings.keyBarItems;
+
+    writeRecord(KEY_BAR_STORAGE_KEY, JSON.stringify({ items: [{ type: "key", key: "Escape" }, { type: "key", key: "F5" }], custom: null, history: true }));
+    writeRecord(SETTINGS_STORAGE_KEY, JSON.stringify({ keyBarItems: [{ type: "key", key: "Escape" }, { type: "key", key: "F5" }] }));
+    await storage(KEY_BAR_STORAGE_KEY);
+    expect(settings.keyBarItems).toEqual([{ type: "key", key: "Escape" }, { type: "key", key: "F5" }]);
+
+    writeRecord(KEY_BAR_OWN_STORAGE_KEY, JSON.stringify([{ type: "text", text: "git status", enter: true }]));
+    await storage(KEY_BAR_OWN_STORAGE_KEY);
+    expect(settings.keyBarOwnKeys).toEqual([{ type: "text", text: "git status", enter: true }]);
+    expect(writes).toBe(0);
+
+    // a save of something else in that tab hands this one the same bar, not a new one to redraw
+    const taken = settings.keyBarItems;
+    expect(taken).not.toBe(drawn);
+    await storage(SETTINGS_STORAGE_KEY);
+    expect(settings.keyBarItems).toBe(taken);
   });
 
   it("ignores storage events for unrelated keys", async () => {

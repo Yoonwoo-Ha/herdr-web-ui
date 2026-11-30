@@ -83,4 +83,6 @@ export const SETUP_KO: Record<string, string> = {
   "Not saved: this PC did not answer. Try again.": "저장하지 못했습니다: 이 PC가 답하지 않았습니다. 다시 시도하세요.",
   "Expired": "만료됨",
   "On: pi runs each shell command without asking, here and in its terminal. Applies from the next start.": "켜면 pi가 셸 명령을 묻지 않고 실행합니다(여기와 터미널 모두). 다음 시작부터 적용됩니다.",
+  "Move {name} up": "{name} 위로 이동",
+  "Move {name} down": "{name} 아래로 이동",
 };

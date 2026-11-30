@@ -36,6 +36,9 @@ export function useTypedKeys(deps: TypedKeysDeps) {
   const pressKey = useCallback((item: KeyBarKeyItem, repeat = false) => {
     const term = termRef.current;
     if (!term) return;
+    // a stale grid is told first, as before; a word still composed goes out next (commitPendingText), then the key
+    reassertIfStaleRef.current();
+    commitPendingText();
     if (composingRef.current || compositionCommitPendingRef.current) return;
     const active = item.modifiers ?? modifiersRef.current;
     const modified = (item.key !== "ctrl-c" || item.modifiers !== undefined) && (hasModifiers(active) || item.modifiers !== undefined);
@@ -43,8 +46,6 @@ export function useTypedKeys(deps: TypedKeysDeps) {
     const input = (modified ? navigationSequence(item.key, active) : null)
       ?? keyBarInputSequence(item.key, term.modes.applicationCursorKeysMode);
     if (input === null) return;
-    reassertIfStaleRef.current();
-    commitPendingText();
     barKeyRef.current = { key: item.key, chord };
     try { term.input(input); } finally { barKeyRef.current = null; }
     if (item.modifiers === undefined && !repeat) consumeModifiers();
@@ -52,6 +53,9 @@ export function useTypedKeys(deps: TypedKeysDeps) {
   }, [commitPendingText]);
 
   const toggleModifier = useCallback((modifier: keyof StickyModifiers) => {
+    // a word the keyboard composes goes out before the latch changes; Safari's replacement preedit (no
+    // composition events) stays open, so a Hangul syllable or a dictation phrase is not split by the tap
+    if (composingRef.current) commitPendingText();
     if (composingRef.current) return;
     setLatch(stepModifier({ held: modifiersRef.current, locked: lockedRef.current }, modifier));
     if (!inputLineRef.current && !coarseRef.current) termRef.current?.focus();

@@ -909,6 +909,10 @@ export class GhosttyTerminal {
   input(data: string, wasUserInput = true): void { this.inputLayer?.input(data, wasUserInput); }
   paste(text: string): void { this.inputLayer?.paste(text); }
   finishComposition(): void { this.inputLayer?.finishComposition(); }
+  commitComposition(): void { this.inputLayer?.commitComposition(); }
+  flushCommits(): void { this.inputLayer?.flushCommits(); }
+  unsentComposition(): string { return this.inputLayer?.unsentComposition() ?? ""; }
+  markCompositionSent(): void { this.inputLayer?.markCompositionSent(); }
   attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean): void { this.inputLayer?.attachCustomKeyEventHandler(handler); }
   attachCustomWheelEventHandler(handler: (event: WheelEvent) => boolean): void { this.inputLayer?.attachCustomWheelEventHandler(handler); }
   setTextAreaViewportBounds(bounds: TextAreaViewportBounds | undefined): void { this.inputLayer?.setTextAreaViewportBounds(bounds); }

@@ -8,7 +8,7 @@ import { withDemoBrowser } from "./demo-browser.ts";
 import { openSettingsPage } from "./settings-page.ts";
 import { sheetEntryLeft } from "./sheets-settled.ts";
 import { shownRows } from "./shown-rows.ts";
-import { keyBarItemLabel } from "../src/lib/keyBar.ts";
+import { keyBarItemId, type KeyBarItem } from "../src/lib/keyBar.ts";
 
 // Editing and typing stay in this disposable, loopback-only app; no herdr session or user
 // terminal is opened.
@@ -90,40 +90,65 @@ const expectFrame = async (page: Page, press: () => Promise<unknown>, expected: 
   await page.waitForFunction((count) => (window as unknown as { keyBarFrames: InputFrame[] }).keyBarFrames.length > count, before, { timeout: 5_000 });
   assert.deepEqual((await framesOf(page)).slice(before), [{ pane_id: panes.api, ...expected }]);
 };
-const addKey = async (editor: Locator, key: string): Promise<void> => {
-  await editor.getByRole("combobox", { name: "Add key", exact: true }).selectOption(key);
-  await editor.getByRole("button", { name: "Add key", exact: true }).tap();
+const chip = (editor: Locator, name: string): Locator => editor.locator(`[data-palette-key][aria-label="${name}"]`);
+const openCombination = async (editor: Locator): Promise<Locator> => {
+  const form = editor.locator(".key-bar-new-key");
+  if (await form.count() === 0) await editor.getByRole("button", { name: "New key", exact: true }).tap();
+  await form.getByRole("button", { name: "Custom combination", exact: true }).tap();
+  return form;
 };
-const addCharacter = async (editor: Locator, character: string, wanted: string[]): Promise<void> => {
-  await editor.getByRole("combobox", { name: "Base key", exact: true }).selectOption("character");
-  await editor.getByRole("textbox", { name: "Character", exact: true }).fill(character);
-  const modifiers = editor.getByRole("group", { name: "Combination modifiers", exact: true });
+const setCharacter = async (form: Locator, character: string, wanted: string[]): Promise<void> => {
+  await form.getByRole("combobox", { name: "Base key", exact: true }).selectOption("character");
+  await form.getByRole("textbox", { name: "Character", exact: true }).fill(character);
+  const modifiers = form.getByRole("group", { name: "Combination modifiers", exact: true });
   for (const name of ["Ctrl", "Alt", "Shift"]) {
     const button = modifiers.getByRole("button", { name, exact: true });
     if ((await button.getAttribute("aria-pressed") === "true") !== wanted.includes(name)) await button.tap();
   }
-  await editor.getByRole("button", { name: "Add combination", exact: true }).tap();
+};
+const addCharacter = async (editor: Locator, character: string, wanted: string[]): Promise<void> => {
+  const form = await openCombination(editor);
+  await setCharacter(form, character, wanted);
+  await form.getByRole("button", { name: "Add combination", exact: true }).tap();
+  await form.waitFor({ state: "detached" });
+};
+// a press on a key of the bar the editor draws picks it; the tool beside its name then moves it
+const moveLeft = async (editor: Locator, dataKey: string, name: string): Promise<void> => {
+  await editor.locator(`.key-bar-editor-phone [data-key='${dataKey}']`).tap();
+  await editor.getByRole("button", { name: `Move ${name} left`, exact: true }).tap();
 };
 
-async function checkHandleReorder(page: Page): Promise<void> {
+async function checkDragging(page: Page): Promise<void> {
   const original = await settingsOf(page);
   let dialog = await openSettings(page);
-  const caps = (): Promise<string[]> => dialog.locator(".key-bar-settings-cap").allTextContents();
-  const savedCaps = async (): Promise<string[]> => {
-    const items = (await settingsOf(page)).keyBarItems;
+  // the saved bar and the bar the editor draws, each key by the name the bar gives its button
+  const savedKeys = async (): Promise<string[]> => {
+    const items = (await settingsOf(page)).keyBarItems as KeyBarItem[] | undefined;
     assert.ok(Array.isArray(items), "the layout is saved as an ordered array");
-    return items.map(keyBarItemLabel);
+    return items.map((item) => item.type === "modifier" ? { ctrl: "Control", alt: "Alt", shift: "Shift" }[item.modifier] : item.type === "key" ? item.key : keyBarItemId(item));
   };
-  const before = await caps();
-  const expected = [before.at(-1)!, ...before.slice(0, -1)];
+  const row = (): Locator => dialog.locator(".key-bar-editor-phone .key-bar-row");
+  const barKeys = (): Locator => row().locator(":scope > .key:not([data-key='direct']):not([data-key='paste'])");
+  const barKey = (index: number): Locator => barKeys().nth(index);
+  const shownKeys = (): Promise<string[]> => barKeys().evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-key")!));
+  const before = [...MIGRATED_ITEMS];
+  assert.deepEqual(await shownKeys(), before, "the editor draws the bar the terminal has");
   const cdp = await page.context().newCDPSession(page);
   const touch = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", point?: { x: number; y: number }): Promise<unknown> =>
     cdp.send("Input.dispatchTouchEvent", { type, touchPoints: point ? [point] : [] });
   const center = async (node: Locator): Promise<{ x: number; y: number }> => {
-    await node.scrollIntoViewIfNeeded();
     const box = await node.boundingBox();
     assert.ok(box, "the gesture target is visible");
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  // a finger lifts a key by holding still: the editor says so once the key is up
+  const lifted = (): Promise<unknown> => page.waitForFunction(() => document.querySelector(".key-bar-editor")?.hasAttribute("data-dragging") === true, undefined, { timeout: 5_000 });
+  const putDown = (): Promise<unknown> => page.waitForFunction(() => document.querySelector(".key-bar-editor")?.hasAttribute("data-dragging") === false && document.querySelector(".key-bar-editor-ghost") === null);
+  const slide = async (from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> => {
+    for (let step = 1; step <= 10; step++) {
+      await touch("touchMove", { x: from.x + (to.x - from.x) * step / 10, y: from.y + (to.y - from.y) * step / 10 });
+      await settled(page);
+    }
   };
   const trackSaves = (): Promise<void> => page.evaluate((key) => {
     const originalSet = Storage.prototype.setItem;
@@ -140,27 +165,28 @@ async function checkHandleReorder(page: Page): Promise<void> {
   });
   try {
     await trackSaves();
-    const last = await center(dialog.locator(".key-bar-settings-handle").last());
+    assert.equal(await row().evaluate((node) => node.scrollWidth > node.clientWidth), true, "the migrated bar is wider than the phone, so its row scrolls");
+    await row().evaluate((node) => { node.scrollLeft = node.scrollWidth; });
+    const last = await center(barKey(before.length - 1));
     if (evidence) await page.screenshot({ path: join(evidence, "key-bar-drag-before-phone.png") });
     const framesBefore = await framesOf(page);
     await touch("touchStart", last);
-    const body = await dialog.locator(".settings-key-bar-body").boundingBox();
-    assert.ok(body);
-    const edge = { x: last.x, y: body.y + 8 };
-    for (let step = 1; step <= 12; step++) {
-      await touch("touchMove", { x: last.x, y: last.y + (edge.y - last.y) * step / 12 });
-      await settled(page);
-    }
-    await page.waitForFunction(() => document.querySelector(".settings-key-bar-body")!.scrollTop === 0, undefined, { timeout: 10_000 });
-    const first = await center(dialog.locator(".key-bar-settings-handle").first());
-    await touch("touchMove", first);
+    await lifted();
+    const rowBox = await row().boundingBox();
+    assert.ok(rowBox);
+    // held at the row's left edge, the row scrolls under the finger to its start
+    const edge = { x: rowBox.x + 6, y: last.y };
+    await slide(last, edge);
+    await page.waitForFunction(() => document.querySelector(".key-bar-editor-phone .key-bar-row")!.scrollLeft === 0, undefined, { timeout: 10_000 });
     assert.equal(await saves(), 0, "holding and edge scrolling do not save intermediate orders");
-    assert.deepEqual(await caps(), before, "the source stays in place until release");
+    assert.deepEqual(await shownKeys(), before, "no key changes place in the bar until release");
+    if (evidence) await page.screenshot({ path: join(evidence, "key-bar-drag-during-phone.png") });
     await touch("touchEnd");
-    await settled(page);
-    assert.deepEqual(await caps(), expected, "a touch handle moves the last key to the first slot");
-    assert.deepEqual(await savedCaps(), expected, "the exact rendered order is saved");
-    assert.equal(await saves(), 1, "one release saves once, not once per crossed row");
+    await putDown();
+    const expected = [before.at(-1)!, ...before.slice(0, -1)];
+    assert.deepEqual(await shownKeys(), expected, "a long press moves the last key to the first slot");
+    assert.deepEqual(await savedKeys(), expected, "the exact order drawn is saved");
+    assert.equal(await saves(), 1, "one release saves once, not once per crossed key");
     assert.deepEqual(await framesOf(page), framesBefore, "editing the layout never types into a terminal");
     if (evidence) await page.screenshot({ path: join(evidence, "key-bar-drag-after-phone.png") });
     await closeSettings(page, dialog);
@@ -170,89 +196,133 @@ async function checkHandleReorder(page: Page): Promise<void> {
     await ready(page);
     assert.deepEqual(await keysOf(page), terminalOrder, "the dragged order persists through reload");
     dialog = await openSettings(page);
-    assert.deepEqual(await caps(), expected);
+    assert.deepEqual(await shownKeys(), expected);
     await trackSaves();
     const saved = (await settingsOf(page)).keyBarItems;
 
-    let start = await center(dialog.locator(".key-bar-settings-handle").first());
-    let target = await center(dialog.locator(".key-bar-settings-handle").nth(2));
+    let start = await center(barKey(0));
+    let target = await center(barKey(2));
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(target.x, target.y, { steps: 8 });
+    await lifted();
     await page.keyboard.press("Escape");
     await page.mouse.up();
+    await putDown();
     assert.equal(await dialog.isVisible(), true, "Escape cancels the drag, not the key-bar detail");
-    assert.deepEqual(await caps(), expected);
     assert.deepEqual((await settingsOf(page)).keyBarItems, saved);
     assert.equal(await saves(), 0, "Escape does not persist an intermediate order");
 
     await touch("touchStart", start);
+    await lifted();
     await touch("touchMove", target);
     await touch("touchCancel");
-    await settled(page);
-    assert.deepEqual(await caps(), expected);
+    await putDown();
     assert.deepEqual((await settingsOf(page)).keyBarItems, saved);
-    assert.equal(await saves(), 0, "a cancelled pointer restores without saving");
+    assert.equal(await saves(), 0, "a cancelled touch restores without saving");
     await touch("touchStart", start);
+    await lifted();
     await touch("touchEnd");
-    await settled(page);
+    await putDown();
     assert.equal(await saves(), 0, "releasing in the original slot does not save");
-
-    const swipe = await center(dialog.locator(".key-bar-settings-cap").nth(4));
-    const scrollBefore = await dialog.locator(".settings-key-bar-body").evaluate((node) => node.scrollTop);
-    await touch("touchStart", swipe);
-    for (let step = 1; step <= 12; step++) {
-      await touch("touchMove", { x: swipe.x, y: swipe.y - 160 * step / 12 });
-      await settled(page);
+    // held by its edge and let go there, beside a wider and a narrower neighbour: still its own slot
+    for (const index of [1, 3]) {
+      const held = await barKey(index).boundingBox();
+      assert.ok(held);
+      for (const x of [held.x + 3, held.x + held.width - 3]) {
+        await touch("touchStart", { x, y: start.y });
+        await lifted();
+        await touch("touchEnd");
+        await putDown();
+      }
     }
-    await touch("touchEnd");
-    await page.waitForFunction((before) => document.querySelector(".settings-key-bar-body")!.scrollTop > before, scrollBefore);
-    assert.deepEqual(await caps(), expected, "swiping a row body scrolls without reordering");
-    assert.deepEqual((await settingsOf(page)).keyBarItems, saved);
-    assert.equal(await saves(), 0, "native scrolling does not save");
-
-    start = await center(dialog.locator(".key-bar-settings-handle").first());
-    const currentBody = await dialog.locator(".settings-key-bar-body").boundingBox();
-    assert.ok(currentBody);
-    const lowerEdge = { x: start.x, y: currentBody.y + currentBody.height - 8 };
-    await page.mouse.move(start.x, start.y);
+    assert.equal(await saves(), 0, "a key held by its edge and let go where it was does not move");
+    // Escape puts a palette key back, and the mouse's release on that same key adds nothing
+    const f6 = dialog.locator('[data-palette-key][aria-label="F6"]');
+    await f6.scrollIntoViewIfNeeded();
+    const onF6 = await center(f6);
+    await page.mouse.move(onF6.x - 6, onF6.y);
     await page.mouse.down();
-    await page.mouse.move(lowerEdge.x, lowerEdge.y, { steps: 8 });
-    await page.waitForFunction(() => {
-      const row = document.querySelector(".key-bar-settings-row:last-child")!.getBoundingClientRect();
-      const body = document.querySelector(".settings-key-bar-body")!.getBoundingClientRect();
-      return row.bottom <= body.bottom;
-    }, undefined, { timeout: 10_000 });
-    target = await center(dialog.locator(".key-bar-settings-handle").last());
-    await page.mouse.move(target.x, target.y);
-    assert.equal(await saves(), 0);
+    await page.mouse.move(onF6.x + 6, onF6.y, { steps: 4 });
+    await lifted();
+    await page.keyboard.press("Escape");
+    await putDown();
     await page.mouse.up();
     await settled(page);
-    const mouseOrder = [...expected.slice(1), expected[0]!];
-    assert.deepEqual(await caps(), mouseOrder, "the same handle supports a mouse without a long press");
-    assert.deepEqual(await savedCaps(), mouseOrder);
+    assert.equal(await f6.getAttribute("aria-pressed"), "false", "the release after Escape is no tap on the key");
+    assert.equal(await saves(), 0, "a drag put back with Escape saves nothing");
+    await dialog.locator(".key-bar-editor-palette").evaluate((node) => { node.scrollTop = 0; });
+
+    const swipe = await center(barKey(3));
+    await touch("touchStart", swipe);
+    await slide(swipe, { x: swipe.x - 160, y: swipe.y });
+    await touch("touchEnd");
+    await page.waitForFunction(() => document.querySelector(".key-bar-editor-phone .key-bar-row")!.scrollLeft > 0);
+    assert.deepEqual((await settingsOf(page)).keyBarItems, saved, "a swipe along the bar scrolls it without moving a key");
+    const chip = await center(dialog.locator("[data-palette-key]").nth(2));
+    await touch("touchStart", chip);
+    await slide(chip, { x: chip.x, y: chip.y - 120 });
+    await touch("touchEnd");
+    await page.waitForFunction(() => document.querySelector(".key-bar-editor-palette")!.scrollTop > 0);
+    assert.deepEqual((await settingsOf(page)).keyBarItems, saved, "a swipe over the palette scrolls it without adding a key");
+    assert.equal(await saves(), 0, "native scrolling does not save");
+    await dialog.locator(".key-bar-editor-palette").evaluate((node) => { node.scrollTop = 0; });
+    await row().evaluate((node) => { node.scrollLeft = 0; });
+
+    start = await center(barKey(0));
+    const third = await barKey(2).boundingBox();
+    assert.ok(third);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    // a key passes a neighbour when its middle passes the middle of that neighbour's place
+    await page.mouse.move(third.x + third.width - 4, start.y, { steps: 8 });
+    await lifted();
+    await page.mouse.up();
+    await putDown();
+    const mouseOrder = [expected[1]!, expected[2]!, expected[0]!, ...expected.slice(3)];
+    assert.deepEqual(await savedKeys(), mouseOrder, "a mouse moves a key without a long press");
     assert.equal(await saves(), 1);
 
-    start = await center(dialog.locator(".key-bar-settings-handle").first());
-    target = await center(dialog.locator(".key-bar-settings-handle").nth(2));
+    // from the palette down to the bar: the sheet stays where it is, and the key lands where it is dropped
+    const f5 = dialog.locator('[data-palette-key][aria-label="F5"]');
+    await f5.scrollIntoViewIfNeeded();
+    start = await center(f5);
+    const first = await barKey(0).boundingBox();
+    assert.ok(first);
     const sheetBefore = await dialog.boundingBox();
     assert.ok(sheetBefore);
     await touch("touchStart", start);
-    for (let step = 1; step <= 8; step++) {
-      await touch("touchMove", { x: start.x, y: start.y + (target.y - start.y) * step / 8 });
-      await settled(page);
-    }
+    await lifted();
+    await slide(start, { x: first.x + first.width + 2, y: first.y + first.height / 2 });
     const sheetDuring = await dialog.boundingBox();
     assert.ok(sheetDuring);
-    assert.ok(Math.abs(sheetDuring.y - sheetBefore.y) < 1, "dragging down on the grip icon never drags the Settings sheet");
+    assert.ok(Math.abs(sheetDuring.y - sheetBefore.y) < 1, "dragging a key down to the bar never drags the Settings sheet");
     await touch("touchEnd");
-    await settled(page);
-    const downOrder = [mouseOrder[1]!, mouseOrder[2]!, mouseOrder[0]!, ...mouseOrder.slice(3)];
-    assert.equal(await dialog.isVisible(), true, "a downward touch reorder does not dismiss Settings");
-    assert.deepEqual(await caps(), downOrder);
-    assert.deepEqual(await savedCaps(), downOrder);
-    assert.equal(await saves(), 2, "each completed mouse or touch reorder saves once");
-    console.log("PASS touch handle last-to-first with edge scrolling, one save on release, reload persistence, Escape/pointercancel/no-op cancellation, row-body scrolling and mouse reorder");
+    await putDown();
+    const added = [mouseOrder[0]!, "F5", ...mouseOrder.slice(1)];
+    assert.equal(await dialog.isVisible(), true, "a downward drag does not dismiss Settings");
+    assert.deepEqual(await savedKeys(), added, "a key dragged from the palette is added at the spot it is dropped on");
+    assert.equal(await f5.getAttribute("aria-pressed"), "true");
+    assert.equal(await saves(), 2);
+
+    // off the bar: the key is taken off
+    start = await center(barKey(1));
+    await touch("touchStart", start);
+    await lifted();
+    await slide(start, { x: start.x, y: start.y - 260 });
+    await dialog.locator(".key-bar-editor-drop[data-active]").waitFor();
+    await touch("touchEnd");
+    await putDown();
+    assert.deepEqual(await savedKeys(), mouseOrder, "a key dragged off the bar is taken off it");
+    assert.equal(await saves(), 3, "each completed drag saves once");
+
+    for (const fixed of ["keyboard", "paste"]) {
+      await dialog.locator(`.key-bar-editor-phone [data-key="${fixed}"]`).tap();
+      assert.match(await dialog.locator(".key-bar-editor-status").textContent() ?? "", fixed === "keyboard" ? /stay at the right end/ : /keeps its own place/, `${fixed} says why it cannot be moved`);
+    }
+    assert.equal(await saves(), 3, "a fixed key's press changes nothing");
+    assert.deepEqual(await framesOf(page), framesBefore, "the bar drawn in the editor types nothing");
+    console.log("PASS long-press drag last-to-first with edge scrolling, one save on release, reload persistence, Escape/touchcancel/no-op cancellation, swipes that scroll, mouse reorder, palette-to-bar add, drag off to remove and fixed keys that say why");
   } finally { await cdp.detach(); }
   await page.evaluate(({ key, value }) => localStorage.setItem(key, JSON.stringify(value)), { key: SETTINGS_KEY, value: original });
   await page.reload();
@@ -294,29 +364,30 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-demo-", afterTransport: `\n  
     await ready(page);
     await appFaces(page);
     assert.deepEqual(await keysOf(page), MIGRATED_KEYS, "old extras retain every fixed key, modifier and paired extra in their original order");
-    await checkHandleReorder(page);
+    await checkDragging(page);
 
     let dialog = await openSettings(page);
     let editor = dialog.locator(".key-bar-settings");
-    await editor.getByRole("button", { name: "Remove Tab", exact: true }).tap();
-    await addKey(editor, "Backspace");
-    await addKey(editor, "Delete");
-    await editor.getByRole("button", { name: "Move ⌫ up", exact: true }).tap();
-    const held = editor.getByRole("group", { name: "Held modifiers", exact: true });
-    await held.getByRole("button", { name: "Shift", exact: true }).tap();
-    assert.equal(await held.getByRole("button", { name: "Shift", exact: true }).getAttribute("aria-pressed"), "false");
-    await held.getByRole("button", { name: "Shift", exact: true }).tap();
-    assert.equal(await held.getByRole("button", { name: "Shift", exact: true }).getAttribute("aria-pressed"), "true");
+    await chip(editor, "Tab").tap();
+    await chip(editor, "Backspace").tap();
+    await chip(editor, "Delete").tap();
+    await moveLeft(editor, "Backspace", "Backspace");
+    await chip(editor, "Shift").tap();
+    assert.equal(await chip(editor, "Shift").getAttribute("aria-pressed"), "false");
+    await chip(editor, "Shift").tap();
+    assert.equal(await chip(editor, "Shift").getAttribute("aria-pressed"), "true");
 
-    await editor.getByRole("combobox", { name: "Base key", exact: true }).selectOption("character");
-    await editor.getByRole("textbox", { name: "Character", exact: true }).fill("ww");
-    assert.equal(await editor.getByRole("button", { name: "Add combination", exact: true }).isDisabled(), true, "a combination accepts one character");
+    let form = await openCombination(editor);
+    await setCharacter(form, "ww", []);
+    assert.equal(await form.locator('button[type="submit"]').isDisabled(), true, "a combination accepts one character");
     await addCharacter(editor, "w", ["Ctrl"]);
-    assert.equal(await editor.getByRole("button", { name: "Add combination", exact: true }).isDisabled(), true, "duplicate combinations are refused");
+    form = await openCombination(editor);
+    await setCharacter(form, "w", ["Ctrl"]);
+    assert.equal(await form.locator('button[type="submit"]').isDisabled(), true, "duplicate combinations are refused");
     await addCharacter(editor, "+", ["Alt"]);
     await addCharacter(editor, " ", ["Shift"]);
     await addCharacter(editor, "q", []);
-    await editor.getByRole("button", { name: "Move Ctrl+w up", exact: true }).tap();
+    await moveLeft(editor, 'key:"w":100', "Ctrl+w");
     const beforeBack = (await settingsOf(page)).keyBarItems;
     await dialog.getByRole("button", { name: "Back to settings", exact: true }).tap();
     let edit = await returnedToSettings(page);
@@ -324,14 +395,14 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-demo-", afterTransport: `\n  
     dialog = page.getByRole("dialog", { name: "Key bar", exact: true });
     await dialog.locator(".key-bar-settings").waitFor();
     assert.deepEqual((await settingsOf(page)).keyBarItems, beforeBack, "Back keeps the edited layout when the detail is reopened");
-    await dialog.getByRole("button", { name: "Remove Ctrl+w", exact: true }).waitFor();
+    await chip(dialog, "Ctrl+w").waitFor();
     await page.keyboard.press("Escape");
     await returnedToSettings(page);
     await page.keyboard.press("Escape");
     await page.getByRole("dialog", { name: "Settings", exact: true }).waitFor({ state: "hidden" });
     await ready(page);
     dialog = await openSettings(page);
-    await dialog.getByRole("button", { name: "Remove Ctrl+w", exact: true }).waitFor();
+    await chip(dialog, "Ctrl+w").waitFor();
     assert.deepEqual((await settingsOf(page)).keyBarItems, beforeBack, "Escape backs out of the detail without discarding the saved layout");
     console.log("PASS compact Settings opens the key-bar detail; Back and Escape restore the parent's scroll and focus without losing edits, and a second Escape closes Settings");
     await closeSettings(page, dialog);
@@ -382,7 +453,7 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-demo-", afterTransport: `\n  
     assert.equal(await bar.locator('[data-key="Alt"]').getAttribute("aria-pressed"), "true");
     dialog = await openSettings(page);
     editor = dialog.locator(".key-bar-settings");
-    await editor.getByRole("button", { name: "Remove Alt", exact: true }).tap();
+    await chip(editor, "Alt").tap();
     await closeSettings(page, dialog);
     assert.equal(await bar.locator('[data-key="Alt"]').count(), 0);
     await input.evaluate((node) => { (node as HTMLTextAreaElement).value = ""; });
@@ -392,7 +463,7 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-demo-", afterTransport: `\n  
     await expectFrame(page, () => input.press("z"), { type: "input", text: "z" });
     dialog = await openSettings(page);
     editor = dialog.locator(".key-bar-settings");
-    await editor.getByRole("group", { name: "Held modifiers", exact: true }).getByRole("button", { name: "Alt", exact: true }).tap();
+    await chip(editor, "Alt").tap();
     await closeSettings(page, dialog);
     assert.equal(await bar.locator('[data-key="Alt"]').getAttribute("aria-pressed"), "false");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the phone page has no sideways overflow");
@@ -405,8 +476,10 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-demo-", afterTransport: `\n  
 
     dialog = await openSettings(page);
     editor = dialog.locator(".key-bar-settings");
-    while (await editor.locator(".key-bar-settings-row").count()) await editor.getByRole("button", { name: /^Remove / }).first().tap();
-    await editor.getByText("No keys selected.", { exact: true }).waitFor();
+    const onBar = editor.locator('[data-palette-key][aria-pressed="true"]');
+    while (await onBar.count()) await onBar.first().tap();
+    // the Input line switch and Paste are all the row keeps
+    await page.waitForFunction(() => document.querySelectorAll(".key-bar-editor-phone .key-bar-row > .key").length === 2);
     await closeSettings(page, dialog);
     assert.deepEqual(await keysOf(page), ["direct", "paste", "keyboard"], "an empty list keeps the fixed controls");
     await page.reload();

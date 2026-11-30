@@ -463,8 +463,6 @@ const BASE: Record<string, string> = {
   "Queued messages": "キュー内のメッセージ",
   "Not confirmed. Check the terminal before sending again.": "送信を確認できませんでした。再送信する前にターミナルを確認してください。",
   "Too large to attach: {name} ({size}). A file can be up to {limit}.": "添付するには大きすぎます: {name}（{size}）。ファイルは {limit} まで添付できます。",
-  "Move {name} up": "{name} を上へ移動",
-  "Move {name} down": "{name} を下へ移動",
   "Subscription usage": "サブスクリプション使用量",
   "Resets in {time}": "{time}後にリセット",
   "{n} background task": "バックグラウンドタスク {n} 件",
