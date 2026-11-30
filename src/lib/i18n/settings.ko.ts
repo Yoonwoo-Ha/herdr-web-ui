@@ -274,6 +274,7 @@ export const SETTINGS_KO: Record<string, string> = {
   "Ovis relay|relay switch": "외부에서 이 PC에 연결 허용",
   "Runtime": "런타임",
   "Terminal runtime": "터미널 런타임",
+  "Agent calls": "에이전트 호출",
   "Models": "모델",
   "herdr's own terminal app: Ovis shows the terminals it runs.": "herdr 자체 터미널 앱입니다. Ovis는 그 앱이 돌리는 터미널을 보여 줍니다.",
   "The Herdr app's core: terminals run with no herdr window open.": "Herdr 앱의 코어입니다. herdr 창을 열지 않아도 터미널이 돌아갑니다.",

@@ -1,3 +1,4 @@
+import { noteLocalCatalogPlatform } from "./localPlatform.ts";
 import { apiFetch } from "./api-request-id.ts";
 import { CompactAgentsError, expandMachine, type WireMachine } from "../../shared/compact-agents.ts";
 import { parsePreferencesConflict, type PreferencesConflict, type PreferencesPut, type SharedPreferences } from "../../shared/preferences.ts";
@@ -5,6 +6,7 @@ import type { AlertWebhookSave, AlertWebhookView } from "../../shared/alert-webh
 import type { SeenFinish, SeenPresentation } from "../../shared/seen.ts";
 import type { MemoryView } from "../../shared/memory.ts";
 import type { AgentCatalogResponse, AgentTabStarted } from "../../shared/agent-catalog.ts";
+import { AGENT_MODELS_PATH, type AgentModels } from "../../shared/agent-models.ts";
 import type { ConversationSearchResponse } from "../../shared/conversation-search.ts";
 import { resumeConnectionTraces } from "./connectionTrace.ts";
 import type { PullRequestCheckLog, PullRequestMergeRequest, PullRequestView } from "../../shared/pull-request.ts";
@@ -1135,6 +1137,18 @@ export async function fetchPaneModel(paneId: string, machineId = "local", signal
   return getJson<PaneModelState>(machinePath(machineId, `pane/model?${new URLSearchParams({ pane_id: paneId }).toString()}`), { cache: "no-store", ...(signal ? { signal } : {}) });
 }
 
+/** The installed agent's model list on this PC, or null if that PC has no list for it. */
+export async function fetchAgentModels(agent: string, machineId = "local", signal?: AbortSignal, again = false): Promise<AgentModels | null> {
+  const query = new URLSearchParams({ agent, ...(again && { again: "1" }) });
+  const path = machinePath(machineId, `${AGENT_MODELS_PATH.slice("/api/".length)}?${query}`);
+  try {
+    return await getJson<AgentModels>(path, { cache: "no-store", ...(signal ? { signal } : {}) });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
 /** POST /api/pane/model: what the agent reports after the change. */
 export async function changePaneModel(change: PaneModelChange, machineId = "local"): Promise<PaneModelChanged> {
   return (await sendJson(machinePath(machineId, "pane/model"), "POST", change)).json() as Promise<PaneModelChanged>;
@@ -1211,7 +1225,9 @@ export async function fetchAgentCatalog(machineId = "local", signal?: AbortSigna
   if (signal?.aborted) end();
   else signal?.addEventListener("abort", end, { once: true });
   try {
-    return await getJson<AgentCatalogResponse>(`${machinePath(machineId, "agent-catalog")}?${USAGE_PROVIDERS_QUERY}${recheck ? "&recheck=1" : ""}`, { signal: bounded.signal, cache: "no-store" });
+    const answer = await getJson<AgentCatalogResponse>(`${machinePath(machineId, "agent-catalog")}?${USAGE_PROVIDERS_QUERY}${recheck ? "&recheck=1" : ""}`, { signal: bounded.signal, cache: "no-store" });
+    if (machineId === "local") noteLocalCatalogPlatform(answer.platform);
+    return answer;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", end);

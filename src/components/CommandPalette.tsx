@@ -59,6 +59,8 @@ interface CommandPaletteProps {
   /** this device may only watch: the PCs refuse it their checkouts, so no branch is read (#2250) */
   watching?: boolean;
   inboxMode?: boolean;
+  /** this PC runs herdr-core, so Settings → Agent calls is listed (SettingsDialog useSettingsPages) */
+  agentCalls?: boolean;
 }
 
 interface PaletteAction {
@@ -158,14 +160,14 @@ export function paletteUse(id: string, inInbox: boolean): TelemetryAction | unde
   return id === "inbox-mode" && inInbox ? undefined : PALETTE_ACTIONS[id];
 }
 
-export function CommandPalette({ open, initialQuery = "", onClose, machines, onSelect, snapshot, online, selectedPaneId, view, actions, watching = false, inboxMode = false }: CommandPaletteProps) {
+export function CommandPalette({ open, initialQuery = "", onClose, machines, onSelect, snapshot, online, selectedPaneId, view, actions, watching = false, inboxMode = false, agentCalls = false }: CommandPaletteProps) {
   const t = useT();
   const { settings } = useSettings();
   const firstLines = useSyncExternalStore(subscribeTabLabels, shownTabLabels, shownTabLabels);
   const machineId = useMachineId();
   const api = useMachineApi();
   const touch = useMediaQuery("(pointer: coarse)");
-  const settingsPages = useSettingsPages();
+  const settingsPages = useSettingsPages(agentCalls && machineId === "local");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<PaletteStatusFilter>("all");
   const [selection, setSelection] = useState<PaletteSelection>(NO_SELECTION);

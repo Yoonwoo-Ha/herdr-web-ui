@@ -254,67 +254,114 @@
   display: none;
 }
 
-/* Settings → Terminal's key bar layouts: a card per layout with its keys as tiny caps */
-.key-bar-layouts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-2);
-  width: 100%;
+/* Settings → Terminal: the chosen layout on the bottom of a phone, near its real size */
+.key-bar-preview {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-2) var(--space-3) var(--space-3);
 }
 
-.key-bar-layout {
+/* each layout on a tiny phone, drawn the way the phone shows it: the terminal, the bar, the keyboard */
+.key-bar-mock {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
   gap: var(--space-1-5);
-  min-height: var(--touch-target);
-  padding: var(--space-2);
-  background: var(--bg-panel);
+  width: 100%;
+  max-width: 22.5rem;
+  padding: var(--space-2) var(--space-2) 0;
   border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-md);
-  color: var(--text);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
+  border-bottom: none;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--bg-elevated);
+  overflow: hidden;
 }
 
-.key-bar-layout[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-tint);
-}
-
-.key-bar-layout-name {
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-}
-
-.key-bar-layout-hint {
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-}
-
-.key-bar-layout-preview {
+.key-bar-mock-screen {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-half);
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-half);
 }
 
-.key-bar-layout-cap {
+.key-bar-mock-line {
+  height: var(--space-1);
+  border-radius: var(--hairline);
+  background: var(--bg-hover);
+}
+
+.key-bar-mock-line:nth-child(1) { width: 45%; }
+.key-bar-mock-line:nth-child(2) { width: 80%; }
+.key-bar-mock-line:nth-child(3) { width: 60%; }
+
+.key-bar-mock-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-half);
+  margin-inline: calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  border-top: var(--hairline) solid var(--border);
+  background: var(--bg-panel);
+}
+
+/* keys the row cannot hold run off its end and slide into view, as on the phone */
+.key-bar-mock-row {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--space-half);
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.key-bar-mock-row::-webkit-scrollbar {
+  display: none;
+}
+
+.key-bar-mock-cap {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  min-width: 1.5em;
-  height: 1.5em;
-  padding: 0 var(--space-half);
+  min-width: 2.4em;
+  height: 2.2em;
+  padding: 0 var(--space-1);
   border: var(--hairline) solid var(--border);
   border-radius: var(--radius-xs);
-  background: var(--bg-elevated);
+  color: var(--text);
   font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-xs);
   line-height: 1;
 }
 
-.key-bar-layout-cap svg {
+.key-bar-mock-cap svg {
   width: 1.1em;
   height: 1.1em;
+}
+
+/* Lean: one rounded row floating over the keyboard, its keys round and filled */
+.key-bar-mock[data-floating] .key-bar-mock-bar {
+  margin-inline: 0;
+  padding: var(--space-half);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-pill);
+}
+
+.key-bar-mock[data-floating] .key-bar-mock-cap {
+  border-color: transparent;
+  border-radius: var(--radius-pill);
+  background: var(--bg-hover);
+}
+
+.key-bar-mock-keyboard {
+  height: calc(3 * var(--space-6));
+  margin: 0 calc(-1 * var(--space-2));
+  background:
+    repeating-linear-gradient(to right, transparent 0 var(--space-1), var(--bg-hover) var(--space-1) var(--space-8)) top var(--space-2) left 0 / 100% var(--space-4) no-repeat,
+    repeating-linear-gradient(to right, transparent 0 var(--space-1), var(--bg-hover) var(--space-1) var(--space-8)) top calc(var(--space-2) + var(--space-6)) left var(--space-3) / 100% var(--space-4) no-repeat,
+    repeating-linear-gradient(to right, transparent 0 var(--space-1), var(--bg-hover) var(--space-1) var(--space-8)) top calc(var(--space-2) + 2 * var(--space-6)) left var(--space-6) / 100% var(--space-4) no-repeat,
+    var(--bg-panel);
 }

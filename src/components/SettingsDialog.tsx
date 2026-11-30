@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ArrowLeft, Bell, Bot, Gauge, NotebookPen, ChevronRight, Cpu, FlaskConical, Globe, Info, Keyboard, Layers, MessageSquare, Palette, Server, ShieldCheck, Search, SquareTerminal, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Bell, Bot, Gauge, NotebookPen, ChevronRight, Cpu, FlaskConical, Globe, Info, Keyboard, Layers, MessageSquare, Network, Palette, Server, ShieldCheck, Search, SquareTerminal, X, type LucideIcon } from "lucide-react";
 
 import "./SettingsDialog.css";
 
@@ -30,6 +30,9 @@ import { AboutPage } from "./SettingsAboutPage.tsx";
 import { ThisPcRuntime } from "./SettingsEnvironmentsPage.tsx";
 import { BrowserPage } from "./SettingsBrowserPage.tsx";
 import { ModelsPage, PermissionsPage, UsagePage } from "./SettingsAgentTopics.tsx";
+import { AgentCallsPage } from "./AgentCallsRows.tsx";
+import { useMachineId } from "../lib/machineContext.tsx";
+import { useLocalPcOnWindows } from "../lib/localPlatform.ts";
 import type { MemoryView } from "../../shared/memory.ts";
 import { waitingNotes } from "../lib/memory.ts";
 import { useSheetSwipe } from "../lib/sheets.ts";
@@ -98,6 +101,7 @@ const PAGES: readonly { id: SettingsPage; icon: LucideIcon; group: PageGroup }[]
   { id: "alerts", icon: Bell, group: "general" },
   { id: "shortcuts", icon: Keyboard, group: "general" },
   { id: "agents", icon: Bot, group: "agents" },
+  { id: "agent-calls", icon: Network, group: "agents" },
   { id: "permissions", icon: ShieldCheck, group: "agents" },
   { id: "models", icon: Cpu, group: "agents" },
   { id: "usage", icon: Gauge, group: "agents" },
@@ -109,11 +113,13 @@ const PAGES: readonly { id: SettingsPage; icon: LucideIcon; group: PageGroup }[]
   { id: "about", icon: Info, group: "more" },
 ];
 
-/** The pages this device lists: Memory once its Experimental switch is on, and no Shortcuts on a phone. */
-export function useSettingsPages(): readonly { id: SettingsPage; icon: LucideIcon; group: PageGroup }[] {
+/** The pages this device lists: Memory once its Experimental switch is on, no Shortcuts on a phone, Agent calls only where they work (this PC on herdr-core). */
+export function useSettingsPages(agentCalls = false): readonly { id: SettingsPage; icon: LucideIcon; group: PageGroup }[] {
   const { settings } = useSettings();
   const phone = useTouchPhone();
-  return useMemo(() => PAGES.filter(({ id }) => (id !== "memory" || settings.memoryNotes) && (id !== "shortcuts" || !phone)), [settings.memoryNotes, phone]);
+  const windows = useLocalPcOnWindows();
+  const calls = agentCalls && !windows;
+  return useMemo(() => PAGES.filter(({ id }) => (id !== "memory" || settings.memoryNotes) && (id !== "shortcuts" || !phone) && (id !== "agent-calls" || calls)), [settings.memoryNotes, phone, calls]);
 }
 
 /** the listed pages in their groups, each page keeping its place in the whole list for the arrow keys */
@@ -140,7 +146,7 @@ function shownBy(entry: SettingsLevel | null): { page: SettingsPage | null; keyB
 const MOVED_GROUPS: Readonly<Record<string, string>> = { "agent-claude": "agent-models", "agent-codex": "agent-models", phone: "devices", remote: "devices", portal: "devices", "chat-more": "conversation" };
 
 /** the groups that left a page for one of their own: a link or a request for the old page lands on the new one */
-const MOVED_TO_PAGE: Readonly<Record<string, SettingsPage>> = { connect: "environments", "plan-limits": "usage", "other-accounts": "usage", "usage-connection": "usage", "agent-claude": "models", "agent-codex": "models", runtime: "runtime", account: "environments", pcs: "environments", remote: "environments", portal: "environments", "connect-others": "environments", "sidebar-pcs": "environments", "remote-more": "environments", links: "browser", "agent-browser-tools": "browser" };
+const MOVED_TO_PAGE: Readonly<Record<string, SettingsPage>> = { connect: "environments", "plan-limits": "usage", "other-accounts": "usage", "usage-connection": "usage", "agent-claude": "models", "agent-codex": "models", runtime: "runtime", account: "environments", pcs: "environments", remote: "environments", portal: "environments", "connect-others": "environments", "sidebar-pcs": "environments", "remote-more": "environments", links: "browser", "agent-browser-tools": "browser", "agent-calls": "agent-calls" };
 
 function pageOf(page: SettingsPage | null, section: string | null | undefined): SettingsPage | null {
   const moved = section ? MOVED_TO_PAGE[section] : undefined;
@@ -208,7 +214,8 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
   const [asked] = useState(requestedSettingsPage);
   useEffect(() => requestSettingsPage(null), []);
   const [chosen, setChosen] = useState<SettingsPage | null>(section === "updates" ? "about" : asked ? pageOf(asked.page, asked.section) : restored ? restored.page : pageOf(linked, linkSection));
-  const pages = useSettingsPages();
+  const local = useMachineId() === "local";
+  const pages = useSettingsPages(herdrRuntime === "herdr-core" && local);
   const page = chosen !== null && pages.some(({ id }) => id === chosen) ? chosen : narrow ? null : pages[0]!.id;
   const [keyBarOpen, setKeyBarOpen] = useState(section === "updates" ? false : restored?.keyBar ?? false);
   useEffect(() => { recordSettings(settingsLevels(narrow, page, keyBarOpen)); }, [narrow, page, keyBarOpen]);
@@ -229,7 +236,7 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
   const shown = useRef<{ page: SettingsPage | null; keyBar: boolean } | null>(null);
   const following = useRef<{ group: HTMLElement; page: SettingsPage | null } | null>(null);
   const awaited = useRef<{ named: string; page: SettingsPage | null } | null>(null);
-  const label = (id: SettingsPage): string => t(id === "appearance" ? "Appearance" : id === "chat" ? "Chat" : id === "terminal" ? "Terminal" : id === "alerts" ? "Alerts" : id === "agents" ? "Agents" : id === "memory" ? "Memory|notes" : id === "shortcuts" ? "Shortcuts" : id === "runtime" ? "Runtime" : id === "environments" ? "PCs & devices" : id === "permissions" ? "Permissions" : id === "models" ? "Models" : id === "usage" ? "Usage" : id === "browser" ? "Browser" : id === "experimental" ? "Experimental" : "About");
+  const label = (id: SettingsPage): string => t(id === "appearance" ? "Appearance" : id === "chat" ? "Chat" : id === "terminal" ? "Terminal" : id === "alerts" ? "Alerts" : id === "agents" ? "Agents" : id === "agent-calls" ? "Agent calls" : id === "memory" ? "Memory|notes" : id === "shortcuts" ? "Shortcuts" : id === "runtime" ? "Runtime" : id === "environments" ? "PCs & devices" : id === "permissions" ? "Permissions" : id === "models" ? "Models" : id === "usage" ? "Usage" : id === "browser" ? "Browser" : id === "experimental" ? "Experimental" : "About");
   const openPage = (id: SettingsPage): void => { setKeyBarOpen(false); setChosen(id); };
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -393,13 +400,14 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
       case "terminal": return <TerminalPage keyBarButtonRef={keyBarButtonRef} onEditKeyBar={openKeyBar} picturesByDefault={picturesByDefault}
         picturesArrive={picturesByDefault || herdrRuntime === "herdr-core" || machines.some((machine) => machine.runtime === "herdr-core")} herdrTui={herdrRuntime !== "herdr-core"} />;
       case "alerts": return <AlertsPage onEnableNotifications={onEnableNotifications} machines={machines} />;
-      case "agents": return <AgentsSettings watching={auth?.role === "watch"} agentCalls={herdrRuntime === "herdr-core"} onLocalLogin={onUsageLogin} onOpenPane={onOpenPane} onOpenGuide={onClose} />;
+      case "agents": return <AgentsSettings watching={auth?.role === "watch"} onLocalLogin={onUsageLogin} onOpenPane={onOpenPane} onOpenGuide={onClose} />;
       case "memory": return <MemorySettings view={memory.view} loadError={memory.error} reload={loadMemory} watching={auth?.role === "watch"} />;
       case "shortcuts": return <ShortcutsPage />;
       // after every device went, its own pairing included, a browser asks the server where it stands: the roster answers, or the gate does
       case "runtime": return <ThisPcRuntime version={herdrVersion} runtime={herdrRuntime} core={herdrCore} facts={herdrRuntimeFacts} bootId={bootId} onServerRestarted={onServerRestarted} onOpenPane={onOpenPane} />;
       case "environments": return <DevicesPage opensAll={opensAll} withdrawn={withdrawn} auth={auth} security={security} onSignOut={actions.lock} onRevokedAll={actions.refresh} openAddPc={actions.openAddPc} connectPc={actions.connectPc} onHome={onClose}
         machines={machines} pcSettings={pcSettings} pcSettingsError={pcSettingsError} onPcSettings={(patch) => void updatePcSettings(patch)} />;
+      case "agent-calls": return <AgentCallsPage watching={auth?.role === "watch"} />;
       case "browser": return <BrowserPage />;
       case "permissions": return <PermissionsPage watching={auth?.role === "watch"} />;
       case "models": return <ModelsPage />;

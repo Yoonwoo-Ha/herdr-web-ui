@@ -56,6 +56,7 @@ export function useMachineApi() {
     fetchPaneArtifacts: (pane: string) => api.fetchPaneArtifacts(pane, id),
     fetchPaneBtw: (pane: string, signal?: AbortSignal) => api.fetchPaneBtw(pane, id, signal),
     fetchPaneModel: (pane: string, signal?: AbortSignal) => api.fetchPaneModel(pane, id, signal),
+    fetchAgentModels: (agent: string, signal?: AbortSignal, again?: boolean) => api.fetchAgentModels(agent, id, signal, again),
     changePaneModel: (change: Parameters<typeof api.changePaneModel>[0]) => api.changePaneModel(change, id),
     closePane: (pane: string) => api.closePane(pane, id),
     focusPane: (pane: string) => api.focusPane(pane, id),

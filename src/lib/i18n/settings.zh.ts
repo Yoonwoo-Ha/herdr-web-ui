@@ -274,6 +274,7 @@ export const SETTINGS_ZH: Record<string, string> = {
   "Ovis relay|relay switch": "Ovis 中继",
   "Runtime": "运行时",
   "Terminal runtime": "终端运行时",
+  "Agent calls": "Agent 调用",
   "Models": "模型",
   "herdr's own terminal app: Ovis shows the terminals it runs.": "herdr 自带的终端应用：Ovis 显示它运行的终端。",
   "The Herdr app's core: terminals run with no herdr window open.": "Herdr 应用的核心：不打开 herdr 窗口也能运行终端。",

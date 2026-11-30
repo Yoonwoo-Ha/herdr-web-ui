@@ -339,28 +339,23 @@
 }
 
 /* Settings → Models: one agent's model and effort side by side on its row */
+/* Settings → Models: the model box and the effort choice in two columns every row shares */
 .models-controls {
-  display: inline-flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  display: grid;
+  grid-template-columns: minmax(0, 12rem) minmax(0, 11.5rem);
   gap: var(--space-2);
   min-width: 0;
 }
 
 .models-input {
-  width: 12rem;
+  width: 100%;
   min-width: 0;
 }
 
 @media (max-width: 640px) {
   .models-controls {
-    display: flex;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     width: 100%;
-    justify-content: flex-start;
-  }
-
-  .models-input {
-    flex: 1 1 8rem;
   }
 }
 

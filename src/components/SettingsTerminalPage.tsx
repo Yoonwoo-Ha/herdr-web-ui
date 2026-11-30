@@ -4,7 +4,7 @@ import { AppWindow, ClipboardCopy, Image as ImageIcon, Keyboard, LockKeyhole, Mo
 import { TERMINAL_WHEEL_SPEED_MAX, TERMINAL_WHEEL_SPEED_MIN, secretFieldOn, useSettings } from "../lib/settings.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
-import { KeyBarLayouts, KeyBarToggles } from "./KeyBarSettings.tsx";
+import { KeyBarLayoutPreview, KeyBarLayouts, KeyBarToggles } from "./KeyBarSettings.tsx";
 import { SettingsBare, Segmented, SettingsFold, SettingsGroup, SettingsQuery, SettingsRow, SettingsSelect, Stepper, Toggle, useTouchPhone } from "./SettingsControls.tsx";
 import { HERDR_WINDOW_CHOICES, type HerdrWindowChoice } from "../lib/herdrWindow.ts";
 import { chooseKeyBarLayout, keyBarLayoutOf } from "../lib/keyBar.ts";
@@ -36,6 +36,7 @@ export function TerminalPage({ keyBarButtonRef, onEditKeyBar, picturesByDefault,
       <SettingsRow label={t("Key bar layout")} description={t("Which keys the key bar shows on this device. Lean is one rounded row over the phone keyboard: Ctrl, Esc, Tab, the arrow pad, quick replies, Paste, the mic when dictation is on, and the keyboard control. All keys is the full row. A key changed in Edit key bar makes it Custom, which comes back when you choose it again.")} icon={PanelBottom} wide resetAlso={{ changed: keyBarLayoutOf(settings.keyBarItems) !== "full", restore: () => update(chooseKeyBarLayout("full", settings.keyBarItems, settings.keyBarCustomItems)) }}>
         <KeyBarLayouts onEdit={onEditKeyBar} />
       </SettingsRow>
+      {!searching && <KeyBarLayoutPreview />}
       <SettingsRow label={t("Key bar")} description={t("The row of terminal keys (Esc, Tab, Ctrl, arrows) shown with a terminal pane on a touch screen or a narrow window. Edit key bar chooses its keys and their order, for this device.")} icon={Keyboard} reset={["terminalKeyboardOnRequest", "terminalFoldKeyBar", "terminalAttachButton", "chatKeyRow", "terminalDoubleTapPaste", "keyBarHaptics"]}>
         <button type="button" ref={keyBarButtonRef} className="btn" onClick={onEditKeyBar}>{t("Edit key bar")}</button>
       </SettingsRow>

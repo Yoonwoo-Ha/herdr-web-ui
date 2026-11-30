@@ -194,7 +194,8 @@ await withDemoBrowser({ tempPrefix: "herdr-settings-segmented-" }, async ({ brow
     const { page, errors, close } = await settingsIn(browser, url, "en", 430, PHONE);
     try {
       await openSettingsPage(page, "Terminal");
-      const control = page.locator(".settings-body:not([hidden]) .segmented").filter({ has: page.locator(":scope > button:nth-child(3)") }).first();
+      // the herdr window choice, whose long labels are the ones that need rows: Key bar layout's short ones never do
+      const control = page.locator('.settings-body:not([hidden]) .segmented[aria-label="herdr window"]');
       await control.scrollIntoViewIfNeeded();
       assert.equal(await rowsOf(control), 1, "the three-option control is one line at 430px");
       let width = 430;

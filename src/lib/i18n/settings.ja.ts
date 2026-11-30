@@ -274,6 +274,7 @@ export const SETTINGS_JA: Record<string, string> = {
   "Ovis relay|relay switch": "Ovis リレー",
   "Runtime": "ランタイム",
   "Terminal runtime": "ターミナルランタイム",
+  "Agent calls": "エージェント呼び出し",
   "Models": "モデル",
   "herdr's own terminal app: Ovis shows the terminals it runs.": "herdr 本体のターミナルアプリです。Ovis はそのターミナルを表示します。",
   "The Herdr app's core: terminals run with no herdr window open.": "Herdr アプリのコアです。herdr のウィンドウを開かなくてもターミナルが動きます。",
