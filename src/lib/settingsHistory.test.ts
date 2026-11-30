@@ -5,17 +5,24 @@ const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 
 function fakeWindow() {
   const stack: unknown[] = [null];
+  const urls = ["https://ovis.test/"];
   let index = 0;
   const listeners: Array<(event: { state: unknown }) => void> = [];
+  // an entry keeps its address unless the write names one, as the browser's history does
+  const resolve = (url: string | undefined) => url === undefined ? urls[index]! : new URL(url, urls[index]).href;
   const history = {
     get state() { return stack[index]; },
-    pushState(state: unknown) { stack.splice(index + 1); stack.push(state); index += 1; },
-    replaceState(state: unknown) { stack[index] = state; },
+    pushState(state: unknown, _unused?: string, url?: string) { const next = resolve(url); stack.splice(index + 1); urls.splice(index + 1); stack.push(state); urls.push(next); index += 1; },
+    replaceState(state: unknown, _unused?: string, url?: string) { stack[index] = state; urls[index] = resolve(url); },
     go(by: number) { index = Math.max(0, Math.min(stack.length - 1, index + by)); queueMicrotask(() => { for (const listener of listeners) listener({ state: stack[index] }); }); },
   };
   const window = { history, addEventListener(type: string, listener: (event: { state: unknown }) => void) { if (type === "popstate") listeners.push(listener); } };
   const held = () => stack.slice(0, index + 1).map((state) => (state as Record<string, unknown> | null)?.["ovis:settings"] ?? null);
-  return { window, held };
+  const here = () => new URL(urls[index]!);
+  const location = { get href() { return here().href; }, get pathname() { return here().pathname; }, get search() { return here().search; }, get hash() { return here().hash; } };
+  const addresses = () => urls.slice(0, index + 1).map((url) => { const { pathname, search, hash } = new URL(url); return `${pathname}${search}${hash}`; });
+  const visit = (url: string) => { urls[index] = new URL(url, urls[index]).href; };
+  return { window, held, location, addresses, visit };
 }
 const fake = fakeWindow();
 (globalThis as unknown as { window: unknown }).window = fake.window;
@@ -268,6 +275,44 @@ describe("recordSettings", () => {
     recordSettings([]);
     await settled();
     expect(fake.held()).toEqual([null]);
+  });
+
+  // Settings opened by a link: the address bar has not yet rewritten the link's address when the entries are made
+  describe("from a link", () => {
+    const page = globalThis as unknown as { location?: unknown; document?: unknown };
+    const relayDocument = { querySelector: (selector: string) => selector === 'meta[name="ovis-shell"]' ? { getAttribute: () => "relay" } : null };
+    const opened = async (address: string, relay: boolean): Promise<string[]> => {
+      fake.visit(address);
+      page.location = fake.location;
+      if (relay) page.document = relayDocument;
+      try {
+        recordSettings(settingsLevels(true, "about", false));
+        await settled();
+        expect(fake.held()).toEqual([null, { page: null, keyBar: false, depth: 1 }, { page: "about", keyBar: false, depth: 2 }]);
+        return fake.addresses();
+      } finally {
+        recordSettings([]);
+        await settled();
+        Reflect.deleteProperty(page, "location");
+        Reflect.deleteProperty(page, "document");
+      }
+    };
+
+    it("leaves the entry Settings closes onto without the link's settings and section, and the Settings entries on the link", async () => {
+      const link = "/?ws=1-a&pane=p1&settings=about&section=updates&foo=1#frag";
+      expect(await opened(link, false)).toEqual(["/?ws=1-a&pane=p1&foo=1#frag", link, link]);
+      expect(fake.addresses()).toEqual(["/?ws=1-a&pane=p1&foo=1#frag"]);
+    });
+
+    it("does the same in the relay shell, whose page state is in the fragment", async () => {
+      const link = "/s/abc/#ws=1-a&settings=about&section=updates";
+      expect(await opened(link, true)).toEqual(["/s/abc/#ws=1-a", link, link]);
+      expect(await opened("/s/abc/#settings=about", true)).toEqual(["/s/abc/", "/s/abc/#settings=about", "/s/abc/#settings=about"]);
+    });
+
+    it("leaves every address alone when the page was not opened on a Settings link", async () => {
+      expect(await opened("/?ws=1-a&pane=p1", false)).toEqual(["/?ws=1-a&pane=p1", "/?ws=1-a&pane=p1", "/?ws=1-a&pane=p1"]);
+    });
   });
 });
 

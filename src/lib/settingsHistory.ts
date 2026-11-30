@@ -5,6 +5,7 @@
  */
 
 import { SHEET_HISTORY_KEY, SHEET_UNDER_KEY, sheetStep, silentSheetLandings } from "./historyKeys.ts";
+import { pageAddress, pageSearch } from "./pageQuery.ts";
 
 const KEY = "ovis:settings";
 const BASE_KEY = "ovis:settings-base";
@@ -78,9 +79,9 @@ function sameEntry(a: unknown, b: unknown): boolean {
 
 function releasePending(): void { pending = null; rewinding = 0; clearTimeout(landing); }
 
-function writeState(method: "pushState" | "replaceState", state: unknown): void {
+function writeState(method: "pushState" | "replaceState", state: unknown, url?: string): void {
   writing = true;
-  try { window.history[method](state, ""); }
+  try { window.history[method](state, "", url); }
   finally { writing = false; observed = window.history.state; }
 }
 
@@ -127,11 +128,24 @@ function reconcile(): void {
   while (differs < have && differs < wanted.length && same(held[differs]!, wanted[differs]!)) differs++;
   if (differs < have - 1) { rewind(have - differs - 1); return; }
   let base = state !== null && typeof state === "object" ? state : {};
+  let linkedUrl: string | undefined;
   if (have === 0 && wanted.length > 0) {
     const { [LOST_KEY]: _lost, [ANCHOR_KEY]: _anchor, ...unanchored } = base as Record<string, unknown>;
     opening = Math.random().toString(36).slice(2);
     openedOver = undefined;
-    writeState("replaceState", { ...unanchored, [BASE_KEY]: opening });
+    // A deep link belongs to the entries that show Settings, not the entry closing it returns to.
+    // The address bar can still show the link's own address here: it rewrites it only once it has the workspaces.
+    const location = globalThis.location;
+    const query = new URLSearchParams(location && pageSearch(location));
+    let baseUrl: string | undefined;
+    if (location && query.has("settings")) {
+      linkedUrl = location.href;
+      query.delete("settings");
+      query.delete("section");
+      const search = query.toString();
+      baseUrl = pageAddress(location.pathname, search ? `?${search}` : "", location.hash);
+    }
+    writeState("replaceState", { ...unanchored, [BASE_KEY]: opening }, baseUrl);
     base = window.history.state as object;
   }
   if (have > 0 && differs === have - 1) {
@@ -140,7 +154,7 @@ function reconcile(): void {
   }
   for (let depth = have + 1; depth <= wanted.length; depth++) {
     const takesOver = depth === 1 && fieldOf(window.history.state, SHEET_HISTORY_KEY) !== undefined;
-    writeState("pushState", { ...base, [KEY]: { ...wanted[depth - 1], depth } });
+    writeState("pushState", { ...base, [KEY]: { ...wanted[depth - 1], depth } }, linkedUrl);
     if (takesOver) {
       const { [SHEET_HISTORY_KEY]: _sheet, ...unmarked } = base as Record<string, unknown>;
       const anchor = unmarked[SHEET_UNDER_KEY];
