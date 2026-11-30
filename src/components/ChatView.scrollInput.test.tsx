@@ -170,6 +170,44 @@ test("a mounted Chat withdraws its card watch during Terminal peek and restores 
   expect(changes).toEqual([true, false, true]);
 });
 
+test("the open terminal preview follows the end when only the background wait footer appears", async () => {
+  fetchSpy.mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("pane/conversation?")) return Response.json({ source: "scrollback", turns: [], unavailable: "unreadable" });
+    if (url.includes("pane/read?")) return Response.json({ read: { text: "Terminal output" } });
+    return Response.json({ commands: [], prompt: null });
+  }, { preconnect: globalThis.fetch.preconnect }));
+  const render = (backgroundWait: boolean) => page.render(createElement(SettingsProvider, null, createElement(ChatView, {
+    paneId: "fallback-background-wait", refreshKey: 0, connected: true, ended: false, agent: "claude", agentStatus: "idle", backgroundWait,
+  })));
+  await render(false);
+  await act(async () => {
+    const details = page.one<HTMLDetailsElement>(".chat-terminal-fallback");
+    details.open = true;
+    const toggle = details.ownerDocument.createEvent("Event");
+    toggle.initEvent("toggle");
+    details.dispatchEvent(toggle);
+  });
+  expect(page.one(".chat-terminal-fallback pre").textContent).toBe("Terminal output");
+
+  const node = box();
+  // The simulated browser gives the footer one line of height only when it's rendered.
+  Object.defineProperties(node, {
+    scrollHeight: { get: () => scroller.scrollHeight + (node.querySelector(".chat-activity-line") === null ? 0 : 24) },
+    scrollTop: {
+      get: () => scroller.top,
+      set: (top: number) => { scroller.top = Math.max(0, Math.min(top, node.scrollHeight - node.clientHeight)); },
+    },
+  });
+  const gap = () => node.scrollHeight - node.clientHeight - node.scrollTop;
+  await act(async () => { node.scrollTop = node.scrollHeight; scroll(); });
+  expect(gap()).toBe(0);
+
+  await render(true);
+  expect(page.one(".chat-activity-line").textContent).toBe("Waiting for background tasks…");
+  expect(gap()).toBe(0);
+});
+
 async function mountVirtualChat(paneId: string, pageScroll?: ComponentProps<typeof ChatView>["pageScroll"]) {
   await loadChatTimeline();
   fetchSpy.mockImplementation(Object.assign(async () => Response.json({ source: "grok-transcript", turns: [{ role: "assistant", parts: [{ kind: "text", text: "A transcript to read" }] }] }),

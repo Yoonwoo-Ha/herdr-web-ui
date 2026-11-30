@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { act, createElement } from "react";
+import { act, createElement, type ComponentProps } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 
 import type { ConversationResponse } from "../../shared/protocol.ts";
@@ -96,4 +96,50 @@ test("a send with pasted tabs leaves no waiting copy once Pi's transcript record
     expect(currentWaitingSends(key)).toEqual([]);
     expect(page.container.querySelectorAll(".chat-sent-waiting-list")).toHaveLength(0);
   } finally { act(() => { forgetWaitingSends(key); }); }
+});
+
+const backgroundLine = "Waiting for background tasks…";
+const activityLine = () => page.container.querySelector(".chat-virtual-footer .chat-activity")?.textContent ?? null;
+
+async function mountBackgroundChat(paneId: string, agent: "claude" | "agy", initial: Partial<ComponentProps<typeof ChatView>>) {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const render = (props: Partial<ComponentProps<typeof ChatView>>) =>
+    page.render(createElement(SettingsProvider, null, createElement(ChatView, {
+      paneId, refreshKey: 0, connected: true, ended: false, agent, agentStatus: "done", onMetadata: () => resolve(), ...props,
+    })));
+  await render(initial);
+  await act(async () => { await within(promise, 5_000, "the conversation read"); });
+  return render;
+}
+
+test("the Chat wait line appears and clears as a resting pane's background wait changes", async () => {
+  answer = { source: "claude-transcript", turns: [{ role: "assistant", ts: "2026-11-09T11:36:00.000Z", parts: [{ kind: "text", text: "The build is running.", phase: "final_answer" }] }] };
+  const render = await mountBackgroundChat("claude-background-wait", "claude", {});
+  expect(activityLine()).toBeNull();
+  await render({ backgroundWait: true });
+  expect(activityLine()).toBe(backgroundLine);
+  await render({ backgroundWait: false });
+  expect(activityLine()).toBeNull();
+});
+
+test("a settled Antigravity turn waiting in the background no longer looks like foreground work", async () => {
+  // A background command with no final answer can leave only the user turn and `working` in the read.
+  answer = { source: "agy-transcript", activity: "working", turns: [{ role: "user", ts: "2026-11-09T11:36:00.000Z", parts: [{ kind: "text", text: "Run the build" }] }] };
+  const render = await mountBackgroundChat("agy-background-wait", "agy", { backgroundWait: true });
+  expect(activityLine()).toBe(backgroundLine);
+
+  await render({ backgroundWait: true, agentStatus: "working" });
+  expect(activityLine()).toBe("Working…");
+  await render({ backgroundWait: true, agentStatus: "blocked" });
+  expect(activityLine()).toBeNull();
+  await render({ backgroundWait: false });
+  expect(activityLine()).toBe("Working…");
+});
+
+test("a disconnected empty Chat keeps its empty message even if the last pane snapshot was waiting", async () => {
+  answer = { source: "agy-transcript", activity: "idle", turns: [] };
+  const render = await mountBackgroundChat("empty-background-wait", "agy", { backgroundWait: true });
+  await render({ backgroundWait: true, connected: false });
+  expect(activityLine()).toBeNull();
+  expect(page.one(".chat-empty").textContent).toBe("No conversation yet — say something below");
 });
