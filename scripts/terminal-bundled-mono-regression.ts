@@ -73,7 +73,7 @@ function paneFrames(page: Page, pane: string) {
 }
 
 const rowsFamily = (page: Page): Promise<string> =>
-  page.evaluate((shown) => getComputedStyle(document.querySelector(shown)!).fontFamily, shownRows());
+  page.locator(shownRows()).evaluate((rows) => getComputedStyle(rows).fontFamily, undefined, { timeout: WAIT_MS });
 
 try {
   const program = join(state, "rows.mjs");
@@ -122,6 +122,7 @@ setInterval(() => {}, 1 << 30);
     await page.goto(`http://127.0.0.1:${server.port}/?pane=${encodeURIComponent(pane)}`);
     await page.locator(".conn-live").waitFor();
     await within(faceAsked, "the page to ask for the face");
+    // The socket and the font request can be ready before Ghostty mounts its text layer.
     assert.ok(!(await rowsFamily(page)).includes(FAMILY), "the terminal opens without the face it has not loaded");
     // a slow face is let go only once the font effect gave up waiting for it, waits for its arrival
     // instead, and the pane has been attached without it: the attach must not wait for the face, and a

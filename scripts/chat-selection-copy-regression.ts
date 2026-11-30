@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium, webkit, type Page } from "playwright-core";
+import { chromium, webkit, type Locator, type Page } from "playwright-core";
 import { FOLD_CODE_AFTER_LINES, FOLDED_CODE_LINES } from "../shared/markdown.ts";
 import { checkChromeTmpdir } from "./chrome-path.ts";
 
@@ -31,6 +31,26 @@ async function readClipboard(page: Page): Promise<string> {
   if (copied !== null) assert.equal(value, copied, "native paste preserves copied text/plain");
   return value;
 }
+
+// A copy button writes the clipboard asynchronously: each write is counted once it is done, so a read waits for it
+// (the button that was pressed can be redrawn meanwhile, so its own Copied mark is no signal). A refused write is not
+// counted: the previous copy's text left on the clipboard must not pass for this one.
+const countCopies = (): void => {
+  const clipboard = navigator.clipboard;
+  const write = clipboard.writeText.bind(clipboard);
+  const counted = window as unknown as { copiesDone: number };
+  counted.copiesDone = 0;
+  clipboard.writeText = (text) => write(text).then(() => { counted.copiesDone++; });
+};
+const copiesDone = (page: Page): Promise<number> => page.evaluate(() => (window as unknown as { copiesDone: number }).copiesDone);
+// A desktop's copy row takes pointer events only while its message is hovered: the pointer goes there first, and the
+// click, not forced, waits until the button takes it (a forced click before the hover applies lands on the message).
+async function copyWith(page: Page, button: Locator): Promise<void> {
+  const before = await copiesDone(page);
+  await button.hover({ force: true });
+  await button.click();
+  await page.waitForFunction((count) => (window as unknown as { copiesDone: number }).copiesDone > count, before);
+}
 try {
   const build = await Bun.build({ entrypoints: ["scripts/chat-virtual-fixture.tsx"], outdir: root, target: "browser", define: { "process.env.NODE_ENV": '"development"' } });
   assert.ok(build.success, String(build.logs));
@@ -55,6 +75,7 @@ try {
     try {
       for (const width of [1440, 390]) {
         const context = await browser.newContext({ viewport: { width, height: 900 }, locale: "en-US", hasTouch: width === 390, isMobile: width === 390, permissions: safari ? [] : ["clipboard-read", "clipboard-write"] });
+        await context.addInitScript(countCopies);
         const page = await context.newPage();
         page.setDefaultTimeout(10_000);
         await page.goto(`http://127.0.0.1:${server.port}/`);
@@ -208,9 +229,9 @@ try {
           await page.getByText("Outside end.", { exact: true }).tap();
           assert.notEqual(await page.locator(".chat-turn-agent").first().getAttribute("data-meta-open"), null, "a tap on the reply's words opens its copy row");
         }
-        await page.getByRole("button", { name: "Copy as markdown", exact: true }).click({ force: true });
+        await copyWith(page, page.getByRole("button", { name: "Copy as markdown", exact: true }));
         assert.equal(await readClipboard(page), reply, "per-message Markdown Copy is unchanged");
-        await page.getByRole("button", { name: "Copy as plain text", exact: true }).click({ force: true });
+        await copyWith(page, page.getByRole("button", { name: "Copy as plain text", exact: true }));
         assert.equal(await readClipboard(page), "Outside selection and docs.\n\n- First item\n- Second item\n- Third item\n\nKeep src/main.ts and worker here.\n\nNext paragraph.\n\n  first\n\n  second  \n\n\n| Name | Value |\n| --- | --- |\n| alpha | 1 |\n| beta | 2 |\n\n" + longCode + "\n\n\nOutside end.", "per-message Plain text Copy keeps text and line breaks");
         await context.close();
         console.log(`PASS ${width}: selections copy as shown with safe rich HTML; explicit MD/TXT copy is unchanged`);
@@ -218,6 +239,7 @@ try {
       snapshotMode = true;
       for (const width of [360, 393, 430]) {
         const context = await browser.newContext({ viewport: { width, height: 800 }, locale: "en-US", hasTouch: true, isMobile: true, permissions: safari ? [] : ["clipboard-read", "clipboard-write"] });
+        await context.addInitScript(countCopies);
         const page = await context.newPage();
         page.setDefaultTimeout(10_000);
         await page.goto(`http://127.0.0.1:${server.port}/`);
@@ -226,7 +248,7 @@ try {
         assert.equal(await terminal.locator("pre").textContent(), snapshot, "the terminal read is not split or filtered");
         assert.equal(await page.locator(".chat-turn-agent, .chat-agent-meta").count(), 0, "terminal output is not presented as assistant turns");
         assert.equal(await terminal.getByRole("button", { name: "Copy as plain text" }).count(), 1);
-        await terminal.getByRole("button", { name: "Copy as plain text" }).click();
+        await copyWith(page, terminal.getByRole("button", { name: "Copy as plain text" }));
         assert.equal(await readClipboard(page), snapshot, "the single copy action preserves the snapshot");
         const layout = await page.evaluate(() => {
           const stack = document.querySelector<HTMLElement>(".terminal-stack")!;

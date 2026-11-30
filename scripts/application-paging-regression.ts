@@ -1,6 +1,6 @@
 import "./test-herdr.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -15,17 +15,29 @@ const state = realpathSync(mkdtempSync(join(tmpdir(), "herdr-application-paging-
 let workspace: string | undefined;
 let server: ReturnType<typeof createServer> | undefined;
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+let keyStream: Bun.TCPSocketListener<undefined> | undefined;
+let recorded = "";
+let onInput: ((text: string) => void) | undefined;
 try {
-  const log = join(state, "keys.bin");
-  writeFileSync(join(state, "fixture.py"), `import os, sys, tty
+  // File change notifications can coalesce adjacent writes. Observe the PTY input as a byte stream instead.
+  keyStream = Bun.listen({
+    hostname: "127.0.0.1", port: 0,
+    socket: {
+      data(_socket, chunk) {
+        recorded += chunk.toString("latin1");
+        onInput?.(recorded);
+      },
+    },
+  });
+  writeFileSync(join(state, "fixture.py"), `import os, socket, sys, tty
 tty.setraw(sys.stdin.fileno())
-with open("keys.bin", "wb", buffering=0) as log:
+with socket.create_connection(("127.0.0.1", ${keyStream.port}), timeout=5) as keys:
     sys.stdout.write("\\x1b[?1049h\\x1b[2J\\x1b[Hpaging_fixture_ready")
     sys.stdout.flush()
     while True:
         data = os.read(sys.stdin.fileno(), 1024)
         if not data: break
-        log.write(data)
+        keys.sendall(data)
         if data == b"q": break
 sys.stdout.write("\\x1b[?1049l")
 sys.stdout.flush()
@@ -70,20 +82,18 @@ sys.stdout.flush()
   await page.locator(".xterm-helper-textarea").first().waitFor();
   await page.getByText("Waiting for terminal input…", { exact: true }).waitFor({ state: "hidden" });
   await page.locator(".xterm-helper-textarea").first().evaluate((node: HTMLTextAreaElement) => node.focus());
-  const read = () => readFileSync(log, "utf8");
   const input = async (matches: (text: string) => boolean, message: string, ...keys: string[]) => {
     const received = Promise.withResolvers<void>();
     const signal = AbortSignal.timeout(5000);
-    const expired = () => received.reject(new Error(message));
-    const watcher = watch(log, () => { if (matches(read())) received.resolve(); });
-    watcher.on("error", received.reject);
+    const expired = () => received.reject(new Error(`${message} (received: ${JSON.stringify(recorded)})`));
+    onInput = (text) => { if (matches(text)) received.resolve(); };
     signal.addEventListener("abort", expired, { once: true });
     try {
       await Promise.all([received.promise, (async () => {
         for (const key of keys) await page.keyboard.press(key);
       })()]);
     } finally {
-      watcher.close();
+      onInput = undefined;
       signal.removeEventListener("abort", expired);
     }
   };
@@ -92,9 +102,9 @@ sys.stdout.flush()
   await input((text) => text === "\x1b[5~\x1b[6~\x1b[5~", "plain PageUp remains application input in the terminal lens", "PageUp");
   await page.keyboard.press("ControlOrMeta+Shift+Comma");
   await openSettingsPage(page, "Chat");
-  const before = read();
+  const before = recorded;
   await page.keyboard.press("ControlOrMeta+Shift+PageDown");
-  assert.equal(read(), before, "a modal prevents application paging");
+  assert.equal(recorded, before, "a modal prevents application paging");
   assert.equal((await paneScrollInfo(paneId))?.max_offset_from_bottom, 0);
   await page.keyboard.press("Escape");
   await page.locator(".xterm-helper-textarea").first().evaluate((node: HTMLTextAreaElement) => node.focus());
@@ -117,7 +127,7 @@ sys.stdout.flush()
   holdMetrics = true;
   try {
     const returned = page.locator(shownRows(), { hasText: "paging_shell_back" }).waitFor({ timeout: 5000 });
-    await Promise.all([returned, input((text) => text.endsWith("q"), "the program read its quit key", "q")]);
+    await Promise.all([returned, input((text) => text === "\x1b[5~\x1b[6~\x1b[5~\x1b[5~\x1b[6~q", "the program read its quit key and nothing else", "q")]);
     assert.ok(((await paneScrollInfo(paneId))?.max_offset_from_bottom ?? 0) > 0, "the shell's history is back once the program left its screen");
     const scrolled = page.waitForResponse((response) => scrollRoute(new URL(response.url())) && response.request().method() === "POST", { timeout: 5000 });
     await Promise.all([scrolled, (async () => {
@@ -133,6 +143,7 @@ sys.stdout.flush()
   assert.deepEqual(errors, []);
   console.log("PASS application paging: translated up/down, plain terminal PageUp preserved, modal guard, no native history, no key for the shell after the program quits");
 } finally {
+  keyStream?.stop(true);
   await browser?.close();
   server?.stop();
   if (workspace) await workspaceClose(workspace);
