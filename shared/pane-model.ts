@@ -2,13 +2,15 @@
  * The composer's model switch (GET and POST /api/pane/model): the models and reasoning efforts the agent in a pane
  * reports it can run, and the ones it runs now, read from the agent itself. Only a pane with a data path to its agent
  * answers: an ACP child Ovis drives (its session config options), a Codex on the server Ovis started for it (model/list
- * and thread settings), and an OmO terminal (its control socket). Every other pane answers 404 `no_model_control`, and
- * its pill stays display-only.
+ * and thread settings), an OmO terminal (its control socket), and a Claude Code terminal where Ovis runs agent tools
+ * (its own `/model` and `/effort`, typed at rest and confirmed from its transcript). Every other pane answers 404
+ * `no_model_control`, or `model_in_terminal` with the reason as its message where the agent's own terminal is the place
+ * to pick (omp, Copilot), and its pill stays display-only.
  */
 
 export const PANE_MODEL_PATH = "/api/pane/model";
 
-export type PaneModelVia = "acp" | "codex" | "omo";
+export type PaneModelVia = "acp" | "codex" | "omo" | "claude";
 
 /** One model or effort the agent offers, by the id it takes and the name it gives it. */
 export interface PaneModelChoice {

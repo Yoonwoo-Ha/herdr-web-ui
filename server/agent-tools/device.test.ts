@@ -19,6 +19,8 @@ const pressed: string[] = [];
 const killed: string[] = [];
 // the next send finds a dialog hc reports after the checks (it refuses a blocked program)
 let blockNext = false;
+// what core.inputEmpty answers for a pane's agent box: drawn and empty, or not (a dialog in its place)
+let boxEmpty: boolean | null = true;
 const core: FapCore = {
   run: async () => { throw new Error("not in this test"); },
   get: async address => (terminals.get(address) as Terminal | undefined) ?? null,
@@ -37,7 +39,7 @@ const device = (who: typeof drive | typeof watch, verb: string, args: object = {
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "fap-device-"));
   clock = Date.now(); transcript = [];
-  terminals.clear(); sent.length = 0; pressed.length = 0; killed.length = 0; blockNext = false;
+  terminals.clear(); sent.length = 0; pressed.length = 0; killed.length = 0; blockNext = false; boxEmpty = true;
   // a person's Claude Code pane, and an agent's terminal child
   terminals.set("t7", { address: "t7", labels: { "ovis.owner": "user" }, reported: true, status: { state: "idle" }, turn: 0, finished_ms: null });
   terminals.set("t5", { address: "t5", labels: { "ovis.fap": "c5" }, reported: true, status: { state: "idle" }, turn: 0, finished_ms: null });
@@ -47,7 +49,8 @@ beforeEach(() => {
   token = readFileSync(key.tokenFile, "utf8");
   writeFileSync(join(dir, "children.json"), JSON.stringify([{ id: "c5", terminal: "t5", harness: "claude", parent: "t1", starter: key.id, run: "r5", created: Date.now(), held: false, drive: "terminal", turns: [] }]));
   seed.close();
-  hub = new AgentToolHub({ dir, setting: () => ({ level: "start", depth: 1, harnesses: ["claude"] }), acp: new AcpChildren(join(dir, "acp")), core, which: () => null, now: () => clock, conversation: async () => transcript });
+  hub = new AgentToolHub({ dir, setting: () => ({ level: "start", depth: 1, harnesses: ["claude"] }), acp: new AcpChildren(join(dir, "acp")), core, which: () => null, now: () => clock, conversation: async () => transcript,
+    inputEmpty: async () => boxEmpty });
   hub.listen();
   snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({ protocol: 22, version: "fixture", agents: [], workspaces: [], tabs: [], layouts: [], panes: [pane("t7", "claude"), pane("t5", "claude"), pane("t9", null)] } as never);
 });
@@ -73,6 +76,33 @@ it("a driving device sends to a person's pane as the person, with a turn id and 
   // the pane stays the person's: no agent reaches it through the row
   expect(await lineCall(hub.address, { id: 1, contract: FAP_CONTRACT, token, verb: "send", args: { session: "t7", task: "hi" } }, 2000)).toMatchObject({ error: { code: "not_owner" } });
   expect(await device(drive, "ls")).toMatchObject({ kind: "sessions" });
+});
+
+it("types the model switch's line into a person's Claude only where its own box is drawn and empty and Claude still runs there", async () => {
+  terminals.set("t7", { ...terminals.get("t7"), foreground: { argv: ["claude"], cwd: "/", name: "claude", pid: 7 } });
+  boxEmpty = false;
+  expect(await hub.typeCommand("t7", "claude", "/model claude-sonnet-5-5", async () => true)).toMatchObject({ error: { code: "busy" } });
+  boxEmpty = null;
+  expect(await hub.typeCommand("t7", "claude", "/model claude-sonnet-5-5", async () => true)).toMatchObject({ error: { code: "busy" } });
+  boxEmpty = true;
+  expect(await hub.typeCommand("t7", "claude", "/model claude-sonnet-5-5", async () => false)).toMatchObject({ error: { code: "busy" } });
+  expect(sent).toEqual([]);
+  expect(await hub.typeCommand("t7", "claude", "/model claude-sonnet-5-5", async () => true)).toBeNull();
+  expect(sent).toEqual([{ terminal: "t7", text: "/model claude-sonnet-5-5" }]);
+});
+
+it("types nothing for a model switch that waited in the pane's queue while the hub closed", async () => {
+  terminals.set("t7", { ...terminals.get("t7"), foreground: { argv: ["claude"], cwd: "/", name: "claude", pid: 7 } });
+  let release = (): void => {};
+  const entered = Promise.withResolvers<void>();
+  const first = hub.typeCommand("t7", "claude", "/effort high", () => { entered.resolve(); return new Promise<boolean>((resolve) => { release = () => resolve(false); }); });
+  const second = hub.typeCommand("t7", "claude", "/model claude-sonnet-5-5", async () => true);
+  // the first holds the pane's queue in its checks, the second waits behind it, then the hub closes
+  await entered.promise;
+  hub.close();
+  release();
+  expect([await first, await second]).toMatchObject([{ error: { code: "busy" } }, { error: { code: "unavailable" } }]);
+  expect(sent).toEqual([]);
 });
 
 const audit = () => readFileSync(join(dir, "audit.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));

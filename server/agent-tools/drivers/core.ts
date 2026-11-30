@@ -11,7 +11,8 @@ export interface FapCore {
   run(spec: TerminalRunParams): Promise<Terminal>;
   /** null only when hc says there is no such terminal; a core that does not answer throws, so nothing reads as gone */
   get(terminal: string): Promise<Terminal | null>;
-  send(terminal: string, text: string): Promise<SendResult>;
+  /** `only`: hc types nothing unless the program's status is exactly that when it would type */
+  send(terminal: string, text: string, only?: "idle"): Promise<SendResult>;
   interrupt(terminal: string, seconds: number): Promise<HcMethods["terminal.interrupt"]["result"]>;
   kill(terminal: string): Promise<void>;
   /** tells which terminal hc reported on (its status, turn, labels or end), and `null` after events were missed */
@@ -27,7 +28,7 @@ export const hcFapCore: FapCore = {
     if (error instanceof HcError && error.kind === "not_found") return null;
     throw error;
   }),
-  send: (terminal, text) => coreConnection().call("terminal.send", { terminal, text }),
+  send: (terminal, text, only) => coreConnection().call("terminal.send", { terminal, text, ...(only && { if: only }) }),
   interrupt: (terminal, seconds) => coreConnection().call("terminal.interrupt", { terminal, timeout: seconds }),
   kill: async terminal => { await coreConnection().call("terminal.kill", { terminal }); },
   events(listener) {

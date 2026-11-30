@@ -1396,7 +1396,8 @@ export function Composer({
   const { model: shownModel, effort: shownEffort } = paneModel.shown;
   const listedModel = paneModel.state?.models.find((choice) => choice.id === shownModel);
   const model = !shownModel ? null : listedModel ? { text: listedModel.label, named: listedModel.label !== shownModel } : reportedModelName(shownModel, paneModel.state?.models ?? []);
-  const modelShown = Boolean(shownModel || shownEffort);
+  // a pane whose agent names nothing yet still shows the pill where there is something to say of its model (a read that failed, or why it is picked in its terminal)
+  const modelShown = Boolean(shownModel || shownEffort || paneModel.trouble);
   const usageDetail = usageWindows.map((window) => {
     const reset = formatResetIn(window.resets_at, Date.now());
     return `${windowLabel(window)} ${meterText(window, settings.usageCount)}${reset ? ` · ${t("Resets in {time}", { time: reset })}` : ""}`;
@@ -1783,7 +1784,7 @@ export function Composer({
                 (.is-bare): the mark, a level if it has one, and the ring stand in the row as they are */}
             <span className={`composer-pill${shownModel ? "" : " is-bare"}`}>
               {agent && <AgentMark agent={agent} size={14} />}
-              {modelShown && <ModelSwitch control={paneModel} name={model?.text ?? null}>{modelInner}</ModelSwitch>}
+              {modelShown && <ModelSwitch control={paneModel}>{modelInner}</ModelSwitch>}
               {/* plan mode (Claude Code's, or a Codex Ovis started) is the one mode the pill marks: in words on a desktop, as an
                   icon on a phone, where the row has no room for them; every other mode draws nothing */}
               {metadata?.permission_mode === "plan" && (mobile

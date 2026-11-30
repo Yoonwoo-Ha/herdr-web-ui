@@ -354,16 +354,17 @@ describe("/api/pane/model", () => {
   const post = (body: unknown, path = "/api/pane/model") => fetch(base() + path, { method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify(body) });
   const code = async (response: Response) => [response.status, ((await response.json()) as ApiError).error.code] as const;
 
-  it("answers a pane whose agent it cannot ask as data no_model_control, and refuses a malformed change before asking herdr", async () => {
+  it("answers a pane whose agent it cannot ask as data 404, and refuses a malformed change before asking herdr", async () => {
     const owned = await workspaceCreate({ cwd: tmpdir(), label: "ovis-test-pane-model" });
     const paneId = owned.root_pane.pane_id;
     try {
       expect(await code(await fetch(`${base()}/api/pane/model?pane_id=${paneId}`))).toEqual([404, "no_model_control"]);
-      // an agent herdr reports in the pane is not a data path: a terminal Claude Code stays display-only
+      // an agent herdr reports in the pane is not a data path: where agent tools do not run (no FAP terminal driver to
+      // type its /model), a terminal Claude Code is picked in its terminal, and the answer says so
       await herdrRpc("pane.report_agent", { pane_id: paneId, source: "ovis-test", agent: "claude", state: "idle" });
-      expect(await code(await fetch(`${base()}/api/machines/local/pane/model?pane_id=${paneId}`))).toEqual([404, "no_model_control"]);
-      expect(await code(await post({ pane_id: paneId, model: "opus" }))).toEqual([404, "no_model_control"]);
-      expect(await code(await post({ pane_id: paneId, model: "opus" }, "/api/machines/local/pane/model"))).toEqual([404, "no_model_control"]);
+      expect(await code(await fetch(`${base()}/api/machines/local/pane/model?pane_id=${paneId}`))).toEqual([404, "model_in_terminal"]);
+      expect(await code(await post({ pane_id: paneId, model: "opus" }))).toEqual([404, "model_in_terminal"]);
+      expect(await code(await post({ pane_id: paneId, model: "opus" }, "/api/machines/local/pane/model"))).toEqual([404, "model_in_terminal"]);
     } finally { await workspaceClose(owned.workspace.workspace_id); }
     expect(await code(await fetch(`${base()}/api/pane/model`))).toEqual([400, "missing_pane_id"]);
     expect(await code(await post({ model: "opus" }))).toEqual([400, "missing_pane_id"]);

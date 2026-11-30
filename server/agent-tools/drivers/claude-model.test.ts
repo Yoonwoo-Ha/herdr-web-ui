@@ -1,0 +1,108 @@
+import { expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { refuse } from "../../../shared/harness-tool.ts";
+import { parseConversationMetadata } from "../../conversation-metadata.ts";
+import { claudeChoices, claudeModelControl, claudeModelList, initializeModels, type ClaudeModelSources } from "./claude-model.ts";
+import { ModelChangeFailed } from "./driver.ts";
+
+const fixture = (name: string) => readFileSync(new URL(`../../fixtures/${name}`, import.meta.url), "utf8");
+// Claude Code 2.1.330's answer to `initialize`, and its transcript as recorded: /model sonnet, /effort high, /model
+// nosuchmodel (refused: "model not changed"), /model haiku, /effort max, one prompt answered by Haiku, then
+// /model claude-sonnet-5-5 (a model by its id, as the picker types it)
+const LISTED = initializeModels(JSON.stringify(JSON.parse(fixture("claude-initialize-2.1.330.json"))))!;
+const RECORDED = fixture("claude-model-2.1.330.jsonl").trim().split("\n");
+const ANSWERS = RECORDED.flatMap((line, index) => line.includes("<local-command-stdout>") ? [index] : []);
+
+/** Claude in a pane as recorded: each line typed into it is answered with the next answer it wrote, and the transcript then reads up to it. */
+function recordedClaude(overrides: Partial<ClaudeModelSources> = {}) {
+  const typed: string[] = [];
+  let shown = 0;
+  const sources: ClaudeModelSources = {
+    offered: async () => LISTED,
+    reported: async () => {
+      const metadata = parseConversationMetadata(RECORDED.slice(0, shown).join("\n"), "claude-transcript", { model: "claude-haiku-5-5", reasoning_effort: null });
+      return { model: metadata.model, effort: metadata.reasoning_effort };
+    },
+    type: async (text) => { shown = ANSWERS[typed.length]! + 1; typed.push(text); return null; },
+    confirmMs: 0,
+    ...overrides,
+  };
+  return { control: claudeModelControl(sources), typed };
+}
+
+it("offers Claude's own list by the ids its transcript reports, and leaves out its default", () => {
+  expect(LISTED.map((model) => model.value)).toEqual(["default", "opus", "fable", "sonnet", "haiku"]);
+  expect([...claudeChoices(LISTED).values()]).toEqual([
+    { choice: { id: "claude-opus-5-5", label: "Opus 5.5" }, levels: ["low", "medium", "high", "xhigh", "max"] },
+    { choice: { id: "claude-fable-5-2", label: "Fable 5.2" }, levels: ["low", "medium", "high", "xhigh", "max"] },
+    { choice: { id: "claude-sonnet-5-5", label: "Sonnet 5.5" }, levels: ["low", "medium", "high", "xhigh", "max"] },
+    { choice: { id: "claude-haiku-5-5", label: "Haiku 5.5" }, levels: ["low", "medium", "high", "xhigh", "max"] },
+  ]);
+  expect(initializeModels('{"type":"system"}\nnot json\n')).toBeNull();
+});
+
+it("types Claude's own /model and /effort, and takes a change only once Claude wrote it back (Claude Code 2.1.330)", async () => {
+  const { control, typed } = recordedClaude();
+  expect(await control.read()).toEqual({
+    via: "claude",
+    models: [{ id: "claude-opus-5-5", label: "Opus 5.5" }, { id: "claude-fable-5-2", label: "Fable 5.2" }, { id: "claude-sonnet-5-5", label: "Sonnet 5.5" }, { id: "claude-haiku-5-5", label: "Haiku 5.5" }],
+    efforts: ["low", "medium", "high", "xhigh", "max"].map((level) => ({ id: level, label: level })),
+    current: { model: "claude-haiku-5-5", effort: null },
+  });
+  await control.change({ model: "claude-sonnet-5-5" });
+  await control.change({ effort: "high" });
+  expect((await control.read())?.current).toEqual({ model: "claude-sonnet-5-5", effort: "high" });
+  // Claude answered "model not changed": the transcript keeps the model it had, so the change is not confirmed
+  expect(await control.change({ model: "claude-fable-5-2" }).catch((error: unknown) => error))
+    .toEqual(new ModelChangeFailed("Claude Code did not confirm the change; check its terminal"));
+  expect((await control.read())?.current).toEqual({ model: "claude-sonnet-5-5", effort: "high" });
+  await control.change({ model: "claude-haiku-5-5" });
+  await control.change({ effort: "max" });
+  expect((await control.read())?.current).toEqual({ model: "claude-haiku-5-5", effort: "max" });
+  expect(typed).toEqual(["/model claude-sonnet-5-5", "/effort high", "/model claude-fable-5-2", "/model claude-haiku-5-5", "/effort max"]);
+  // the recorded answer to a model typed by its id is the same as to its alias
+  await control.change({ model: "claude-sonnet-5-5" });
+  expect(typed.at(-1)).toBe("/model claude-sonnet-5-5");
+});
+
+it("types nothing for what Claude reports already: a value that stood before the command cannot confirm it", async () => {
+  const { control, typed } = recordedClaude();
+  await control.change({ model: "claude-haiku-5-5" });
+  await control.change({ model: "claude-sonnet-5-5" });
+  await control.change({ model: "claude-sonnet-5-5" });
+  expect(typed).toEqual(["/model claude-sonnet-5-5"]);
+});
+
+it("types nothing without a read of what Claude runs before it, waits out a later read that is not ready, and fails a read where Claude listed nothing", async () => {
+  const unread = recordedClaude({ reported: async () => { throw new Error("not ready"); } });
+  expect(await unread.control.change({ model: "claude-sonnet-5-5" }).catch((error: unknown) => error))
+    .toEqual(new ModelChangeFailed("Claude Code's conversation could not be read: pick again in a moment"));
+  expect(unread.typed).toEqual([]);
+  const reads = [{ model: "claude-haiku-5-5", effort: null }, null, { model: "claude-sonnet-5-5", effort: null }];
+  const { control, typed } = recordedClaude({ confirmMs: 1_000, reported: async () => { const next = reads.shift(); if (next === null) throw new Error("not ready"); return next!; } });
+  await control.change({ model: "claude-sonnet-5-5" });
+  expect([typed, reads]).toEqual([["/model claude-sonnet-5-5"], []]);
+  expect(await recordedClaude({ offered: async () => null }).control.read().catch((error: unknown) => String(error))).toBe("Error: Claude Code did not list its models");
+});
+
+it("says why nothing was typed where the pane is not at rest at an empty prompt, and types nothing it does not list", async () => {
+  const { control, typed } = recordedClaude({ type: async () => refuse("busy", "The child is not at its prompt.") });
+  expect(await control.change({ model: "claude-sonnet-5-5" }).catch((error: unknown) => error)).toEqual(new ModelChangeFailed("Claude Code is busy: pick again once it is at its prompt"));
+  expect(await control.change({ model: "claude-opus-4-8" }).catch((error: unknown) => error)).toEqual(new ModelChangeFailed("Claude Code does not offer that model now"));
+  expect(typed).toEqual([]);
+});
+
+it("asks Claude for its list once a while, and again sooner after it gave none", async () => {
+  let asks = 0;
+  const answer: { now: typeof LISTED | null } = { now: null };
+  const ask = async () => { asks += 1; return answer.now; };
+  const at = 1e12;
+  expect(await claudeModelList(at, ask)).toBeNull();
+  expect(await claudeModelList(at + 1_000, ask)).toBeNull();
+  answer.now = LISTED;
+  expect(await claudeModelList(at + 31_000, ask)).toBe(LISTED);
+  expect(await claudeModelList(at + 9 * 60_000, ask)).toBe(LISTED);
+  expect(asks).toBe(2);
+  expect(await claudeModelList(at + 42 * 60_000, ask)).toBe(LISTED);
+  expect(asks).toBe(3);
+});

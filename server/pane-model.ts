@@ -21,7 +21,10 @@ export async function paneModelControl(paneId: string, acp: Pick<AcpChildren, "f
   return child ? acpModelControl(child.client) : terminalModelControl(paneId);
 }
 
-const noControl = () => jsonResponse({ error: { code: "no_model_control", message: "This pane's agent takes no model change from here" } }, 404);
+/** 404: `model_in_terminal` with the reason where the agent's own terminal is the place to pick (an older client shows the words alone either way) */
+const noControl = (reason: string | null) => reason === null
+  ? jsonResponse({ error: { code: "no_model_control", message: "This pane's agent takes no model change from here" } }, 404)
+  : jsonResponse({ error: { code: "model_in_terminal", message: reason } }, 404);
 
 function parseChange(body: Record<string, unknown>): PaneModelChange | Response {
   if (typeof body["pane_id"] !== "string" || body["pane_id"] === "") return badRequest("missing_pane_id", "pane_id is required.");
@@ -31,9 +34,10 @@ function parseChange(body: Record<string, unknown>): PaneModelChange | Response 
   return badRequest("invalid_model_change", "Name either a model or an effort.");
 }
 
-export type PaneModelSources = { control: (paneId: string) => Promise<ModelControl | null>; readOnly: boolean };
+export type PaneModelSources = { control: (paneId: string) => Promise<ModelControl | null>; readOnly: boolean; inTerminal?: (paneId: string) => Promise<string | null> };
 
-export async function handlePaneModelRequest(request: Request, url: URL, pathname: string, { control, readOnly }: PaneModelSources): Promise<Response | null> {
+export async function handlePaneModelRequest(request: Request, url: URL, pathname: string, { control, readOnly, inTerminal }: PaneModelSources): Promise<Response | null> {
+  const refused = async (paneId: string) => noControl(await inTerminal?.(paneId).catch(() => null) ?? null);
   if (pathname !== "/api/pane/model") return null;
   setRequestRoute(pathname);
   try {
@@ -42,7 +46,7 @@ export async function handlePaneModelRequest(request: Request, url: URL, pathnam
       if (!paneId) return badRequest("missing_pane_id", "pane_id query parameter is required");
       const found = await control(paneId);
       const state = await found?.read();
-      return state ? jsonResponse(state) : noControl();
+      return state ? jsonResponse(state) : await refused(paneId);
     }
     if (request.method !== "POST") return badRequest("method_not_allowed", "Use GET or POST.");
     if (readOnly) return jsonResponse({ error: { code: "read_only", message: "This device can only watch." } }, 403);
@@ -53,7 +57,7 @@ export async function handlePaneModelRequest(request: Request, url: URL, pathnam
     const { pane_id: paneId, ...change } = parsed;
     const found = await control(paneId);
     const before = await found?.read();
-    if (!found || !before) return noControl();
+    if (!found || !before) return await refused(paneId);
     const offered = "model" in change ? before.models : before.efforts;
     if (!offered.some((choice) => choice.id === ("model" in change ? change.model : change.effort))) {
       return badRequest("invalid_model_choice", "That choice is not one the agent offers now.");

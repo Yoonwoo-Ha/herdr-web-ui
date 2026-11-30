@@ -37,6 +37,13 @@ describe("GET /api/pane/model", () => {
     expect(await ask(null)).toEqual([404, { error: { code: "no_model_control", message: expect.any(String) } }]);
     expect((await ask(agent().control, { query: "" }))[0]).toBe(400);
   });
+
+  it("says why where the agent's own terminal is the place to pick its model", async () => {
+    const url = new URL("http://localhost/api/pane/model?pane_id=w1:p1");
+    const inTerminal = async (paneId: string) => paneId === "w1:p1" ? "pick one in its terminal" : null;
+    const response = (await handlePaneModelRequest(new Request(url), url, url.pathname, { control: async () => null, readOnly: false, inTerminal }))!;
+    expect([response.status, await response.json()]).toEqual([404, { error: { code: "model_in_terminal", message: "pick one in its terminal" } }]);
+  });
 });
 
 describe("POST /api/pane/model", () => {

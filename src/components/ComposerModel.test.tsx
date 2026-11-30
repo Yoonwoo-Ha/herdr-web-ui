@@ -6,10 +6,16 @@ import type { ConversationMetadata } from "../../shared/protocol.ts";
 import * as api from "../lib/api.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { ModelSwitch, reportedModelName, usePaneModel } from "./ComposerModel.tsx";
+import { CHANGE_DEADLINE_MS, ModelSwitch, reportedModelName, rowNames, usePaneModel } from "./ComposerModel.tsx";
 
 const PANE = "w9:p1";
 const NINE = ["Opus 5.5", "Sonnet 5", "Haiku 5", "Opus 5", "Sonnet 4.8", "Opus 4.7", "Haiku 4.6", "Sonnet 4.6", "Opus 4.5"].map((label) => ({ id: label.toLowerCase().replaceAll(" ", "-"), label }));
+
+it("draws a Claude model's row without the maker's word its mark shows, unless two rows would then read the same", () => {
+  const names = rowNames([{ id: "team/claude-opus-4-7", label: "Claude Opus 4.7" }, { id: "team/claude-sonnet-4-5", label: "Claude Sonnet 4.5" }, { id: "other/claude-sonnet-4-5", label: "Sonnet 4.5" },
+    { id: "gpt-6-sol", label: "GPT-6-Sol" }, { id: "claude-x", label: "Claude" }]);
+  expect([...names.values()]).toEqual(["Opus 4.7", "Claude Sonnet 4.5", "Sonnet 4.5", "GPT-6-Sol", "Claude"]);
+});
 
 it.each([
   ["by the name known for its id", "claude-opus-5-5", "Opus 5.5"],
@@ -28,18 +34,20 @@ describe("the composer's model switch", () => {
   let reports: ConversationMetadata | null;
   /** what the agent answers a change with instead of taking it */
   let refuses: string | null;
+  /** the 404 code a pane with no lists answers, and its words */
+  let noControl: { code: string; message: string };
+  /** a read is answered, with what the agent ran when it was asked, once this settles */
+  let readHolds: Promise<void> | null;
   /** a change is answered once this settles */
   let holds: Promise<void> | null;
   let changes: number;
   /** a read fails without saying anything of the pane */
   let breaks: boolean;
   let reads: number;
-  /** the name the pill draws its model by */
-  let drawn: string | null;
 
   function Pill({ kind, status }: { kind: string; status: string }) {
     const control = usePaneModel(PANE, kind, reports, true, status);
-    return <ModelSwitch control={control} name={drawn}>{`${control.shown.model ?? "none"} ${control.shown.effort ?? "none"}`}</ModelSwitch>;
+    return <ModelSwitch control={control}>{`${control.shown.model ?? "none"} ${control.shown.effort ?? "none"}`}</ModelSwitch>;
   }
 
   beforeEach(() => {
@@ -56,21 +64,26 @@ describe("the composer's model switch", () => {
       current: { model: "opus", effort: "high" },
     };
     takesChange = true;
+    noControl = { code: "no_model_control", message: "This pane's agent takes no model change from here" };
     reports = null;
     refuses = null;
     holds = null;
+    readHolds = null;
     changes = 0;
     breaks = false;
     reads = 0;
-    drawn = null;
     spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
       const { pathname } = new URL(input instanceof Request ? input.url : String(input), "http://localhost/");
       if (pathname !== "/api/pane/model") return new Response(null, { status: 404 });
-      if (!takesChange) return Response.json({ error: { code: "no_model_control", message: "This pane's agent takes no model change from here" } }, { status: 404 });
       if (init?.method !== "POST") {
         reads += 1;
+        const asked = structuredClone(agent);
+        await readHolds;
+        if (!takesChange) return Response.json({ error: noControl }, { status: 404 });
+        if (readHolds !== null) return Response.json(asked);
         return breaks ? Response.json({ error: { code: "internal", message: "the server could not ask the agent" } }, { status: 500 }) : Response.json(agent);
       }
+      if (!takesChange) return Response.json({ error: noControl }, { status: 404 });
       changes += 1;
       await holds;
       if (refuses !== null) return Response.json({ error: { code: "model_change_failed", message: refuses } }, { status: 409 });
@@ -150,38 +163,11 @@ describe("the composer's model switch", () => {
     expect(efforts().map((row) => row.querySelectorAll(".agent-mark").length)).toEqual([0, 0]);
   });
 
-  it.each([
-    ["by its listed name", "sonnet", "Sonnet 5"],
-    ["by the id the agent gave, where its list has no such model", "claude-opus-5-5", "claude-opus-5-5"],
-    ["with no word, where the agent names no model", null, undefined],
-  ] as const)("names the model the levels are of in their head, %s", async (_name, model, named) => {
-    agent = { ...agent, current: { model, effort: "high" } };
+  it("marks Default on the level the agent names as its model's own, read and drawn on that level alone", async () => {
+    agent = { ...agent, efforts: [{ id: "low", label: "low" }, { id: "medium", label: "medium", default: true }, { id: "high", label: "high" }], current: { model: "opus", effort: "high" } };
     await open();
-    expect(all(".composer-model-head-model")[0]?.textContent).toBe(named);
-  });
-
-  it.each([
-    ["as the pill draws it, where the conversation spells that model without the agent's provider", "claude-opus-5-5", "Opus 5.5", "Opus 5.5"],
-    ["by its listed name, where the pill draws another model", "claude-sonnet-4", "Sonnet 4", "Claude Opus 5.5"],
-  ] as const)("names the model the levels are of in their head, %s", async (_name, conversation, pillName, head) => {
-    agent = { ...agent, models: [{ id: "team/claude-opus-5-5", label: "Claude Opus 5.5" }, { id: "team/claude-sonnet-5", label: "Claude Sonnet 5" }], current: { model: "team/claude-opus-5-5", effort: "high" } };
-    reports = { model: conversation, reasoning_effort: "high" };
-    drawn = pillName;
-    await open();
-    expect(all(".composer-model-head-model")[0]?.textContent).toBe(head);
-  });
-
-  it.each([
-    ["drawn beside the level the agent names as its model's own", "high", "drawn"],
-    ["read but not drawn on that level while it is the one in force, where its check stands", "medium", "read"],
-  ] as const)("marks Default, %s, and no other level", async (_name, effort, how) => {
-    agent = { ...agent, efforts: [{ id: "low", label: "low" }, { id: "medium", label: "medium", default: true }, { id: "high", label: "high" }], current: { model: "opus", effort } };
-    await open();
-    const marks = efforts().map((row) => {
-      const mark = row.querySelector(".composer-model-default");
-      return [row.querySelector(".menu-item-main")?.textContent, mark === null ? null : mark.classList.contains("visually-hidden") ? "read" : "drawn"];
-    });
-    expect(marks).toEqual([["low", null], ["medium", how], ["high", null]]);
+    expect(efforts().map((row) => [row.querySelector(".menu-item-main")?.textContent, row.querySelector(".composer-model-default")?.textContent ?? null, row.classList.contains("is-default")]))
+      .toEqual([["low", null, false], ["medium", "Default", true], ["high", null, false]]);
   });
 
   it("draws the model as plain words, with nothing to press, once the agent answers that it takes no change from here", async () => {
@@ -324,6 +310,7 @@ describe("the composer's model switch", () => {
   });
 
   it("leaves Escape to the input method while a word is being composed in the field", async () => {
+    agent = { ...agent, models: NINE, current: { model: NINE[0]!.id, effort: "high" } };
     await open();
     const escape = (isComposing: boolean) => act(async () => {
       field().dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing }) as unknown as Event);
@@ -360,26 +347,33 @@ describe("the composer's model switch", () => {
     expect([document.querySelectorAll(".composer-model-menu").length, pill().classList.contains("is-failed")]).toEqual([0, false]);
   });
 
-  it("takes the first match on Enter in the field", async () => {
+  it("searches only a list long enough to need it, and takes the first match on Enter", async () => {
     await open();
+    expect(all("input").length).toBe(0);
+    await press(pill());
+    agent = { ...agent, models: NINE, current: { model: NINE[0]!.id, effort: "high" } };
+    await show("working");
+    await press(pill());
+    await until(() => menu() !== null);
     await page.type(field(), "son");
     await act(async () => { field().dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }) as unknown as Event); });
-    await until(() => pill().textContent === "sonnet high");
+    await until(() => pill().textContent === "sonnet-5 high");
   });
 
-  it("moves within a list with the arrows, and between the models and the levels with Tab", async () => {
+  it("moves within a part with the arrows, and between the models and the levels with Tab", async () => {
     await open();
     const key = (name: string, shiftKey = false) => act(async () => {
       document.activeElement?.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true, cancelable: true }) as unknown as Event);
     });
     const at = () => document.activeElement?.tagName === "INPUT" ? "field" : document.activeElement?.textContent;
-    field().focus();
+    models()[0]!.focus();
     const reached: Array<string | null | undefined> = [];
-    for (const [name, shiftKey] of [["ArrowDown"], ["ArrowDown"], ["Tab"], ["Tab", true], ["ArrowDown"], ["ArrowUp"]] as const) {
+    for (const [name, shiftKey] of [["ArrowDown"], ["Tab"], ["ArrowLeft"], ["ArrowRight"], ["Tab", true], ["ArrowUp"]] as const) {
       await key(name, shiftKey);
       reached.push(at());
     }
-    expect(reached).toEqual(["Opus 5.5", "Sonnet 5", "high", "field", "Opus 5.5", "field"]);
+    // the levels are one row: Left and Right move along it as Up and Down do
+    expect(reached).toEqual(["Sonnet 5", "high", "low", "high", "Opus 5.5", "Sonnet 5"]);
   });
 
   it.each([
@@ -388,5 +382,169 @@ describe("the composer's model switch", () => {
   ] as const)("hangs from the pill's edge, %s", async (_name, y, edge) => {
     await open(new page.window.DOMRect(1000, y, 100, 34));
     expect(edges()).toEqual(edge);
+  });
+
+  it("says so in the panel where the first read failed, and reads again on Try again", async () => {
+    breaks = true;
+    await show();
+    await until(() => page.container.querySelector(".composer-model-switch.is-failed") !== null);
+    await press(pill());
+    await until(() => menu() !== null);
+    expect([all(".composer-model-note")[0]?.textContent, models().length]).toEqual(["Could not read the agent's models: the server could not ask the agent", 0]);
+    breaks = false;
+    await press(all(".composer-model-retry")[0]);
+    await until(() => !pill().classList.contains("is-failed"));
+    await press(pill());
+    await until(() => models().length === 2);
+  });
+
+  it("opens why where the agent's own terminal is the place to pick, and lists nothing", async () => {
+    takesChange = false;
+    noControl = { code: "model_in_terminal", message: "omp lists its models only by refreshing its sign-in: pick one in its terminal with /model" };
+    await page.render(<SettingsProvider><Pill kind="omp" status="idle" /></SettingsProvider>);
+    await until(() => switches() === 1);
+    await press(pill());
+    await until(() => menu() !== null);
+    expect([all(".composer-model-note")[0]?.textContent, all(".menu-item").length, pill().classList.contains("is-failed")])
+      .toEqual(["omp lists its models only by refreshing its sign-in: pick one in its terminal with /model", 0, false]);
+  });
+
+  it("stops waiting for a change the agent has not answered in time, says so, and reads again", async () => {
+    holds = new Promise<void>(() => {});
+    await open();
+    jest.useFakeTimers();
+    try {
+      await press(models()[1]);
+      const before = reads;
+      await act(async () => { jest.advanceTimersByTime(CHANGE_DEADLINE_MS); });
+      expect([pill().getAttribute("aria-busy"), pill().classList.contains("is-failed"), pill().title]).toEqual([null, true, "The agent did not answer in time. Check its terminal."]);
+      jest.useRealTimers();
+      await until(() => reads > before);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("leaves a newer change alone when the answer to one it stopped waiting for comes late", async () => {
+    let first = (): void => {};
+    holds = new Promise<void>((resolve) => { first = resolve; });
+    const posts = spyOn(api, "changePaneModel");
+    await open();
+    jest.useFakeTimers();
+    try {
+      await press(models()[1]);
+      await act(async () => { jest.advanceTimersByTime(CHANGE_DEADLINE_MS); });
+    } finally {
+      jest.useRealTimers();
+    }
+    let second = (): void => {};
+    holds = new Promise<void>((resolve) => { second = resolve; });
+    await press(pill());
+    await until(() => menu() !== null);
+    await press(efforts()[0]);
+    await until(() => changes === 2 && pill().getAttribute("aria-busy") === "true");
+    first();
+    // the pill takes the first answer on the very promise it was handed (its finally, then its then): one as deep settles after it
+    await act(async () => { await (posts.mock.results[0]!.value as Promise<unknown>).finally(() => {}).then(() => {}, () => {}); });
+    expect(pill().getAttribute("aria-busy")).toBe("true");
+    second();
+    await until(() => pill().getAttribute("aria-busy") === null);
+    expect(pill().textContent).toBe("sonnet low");
+  });
+
+  it("leaves the next agent of the pane free to pick while a change for the one before is still out", async () => {
+    holds = new Promise<void>(() => {});
+    await open();
+    await press(models()[1]);
+    await until(() => pill().getAttribute("aria-busy") === "true");
+    await show("idle", "codex");
+    await until(() => pill().getAttribute("aria-busy") === null);
+    await press(pill());
+    await until(() => menu() !== null);
+  });
+
+  it("keeps what a change confirmed when a read that went out while it was out comes back after it", async () => {
+    let answerChange = (): void => {};
+    let answerRead = (): void => {};
+    await open();
+    holds = new Promise<void>((resolve) => { answerChange = resolve; });
+    await press(models()[1]);
+    await until(() => changes === 1);
+    // a status the pane reports sends a read out while the change is out; the agent answers it, with what it ran then,
+    // only after the change
+    readHolds = new Promise<void>((resolve) => { answerRead = resolve; });
+    const before = reads;
+    const read = spyOn(api, "fetchPaneModel");
+    await page.render(<SettingsProvider><Pill kind="claude" status="working" /></SettingsProvider>);
+    await until(() => reads > before);
+    answerChange();
+    await until(() => pill().textContent === "sonnet high");
+    answerRead();
+    // the pill takes the read on the very promise it was handed: one as deep settles after it
+    await act(async () => { await (read.mock.results.at(-1)!.value as Promise<unknown>).then(() => {}, () => {}); });
+    await press(pill());
+    await until(() => menu() !== null);
+    expect(checks(models())).toEqual([["Opus 5.5", "false"], ["Sonnet 5", "true"]]);
+  });
+
+  it("keeps what a change confirmed when a read that went out before it fails after it", async () => {
+    await open();
+    let answerRead = (): void => {};
+    readHolds = new Promise<void>((resolve) => { answerRead = resolve; });
+    const read = spyOn(api, "fetchPaneModel");
+    await page.render(<SettingsProvider><Pill kind="claude" status="working" /></SettingsProvider>);
+    await until(() => read.mock.results.length > 0);
+    await press(models()[1]);
+    await until(() => pill().textContent === "sonnet high");
+    takesChange = false;
+    noControl = { code: "model_in_terminal", message: "pick one in its terminal" };
+    answerRead();
+    // the pill takes the read on the very promise it was handed: one as deep settles after it
+    await act(async () => { await (read.mock.results.at(-1)!.value as Promise<unknown>).then(() => {}, () => {}); });
+    await press(pill());
+    await until(() => menu() !== null);
+    expect([checks(models()), all(".composer-model-note").length]).toEqual([[["Opus 5.5", "false"], ["Sonnet 5", "true"]], 0]);
+  });
+
+  it("gives the focus to a phone sheet that has nothing to press, so it holds it", async () => {
+    page.window.innerWidth = 390;
+    takesChange = false;
+    noControl = { code: "model_in_terminal", message: "pick one in its terminal" };
+    // the panel's focus is placed on its first frame: run that one frame
+    let frames = 0;
+    window.requestAnimationFrame = (frame: FrameRequestCallback) => { if (frames++ === 0) frame(0); return 0; };
+    await page.render(<SettingsProvider><Pill kind="omp" status="idle" /></SettingsProvider>);
+    await until(() => switches() === 1);
+    await press(pill());
+    await until(() => menu() !== null);
+    await until(() => document.activeElement === menu());
+  });
+
+  it("keeps Tab inside the phone sheet, which comes round from its last part to its first", async () => {
+    page.window.innerWidth = 390;
+    await open();
+    efforts()[1]!.focus();
+    await act(async () => {
+      document.activeElement?.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }) as unknown as Event);
+    });
+    expect(document.activeElement?.textContent).toBe("Opus 5.5");
+  });
+
+  it("says under a Claude Code's lists that it may keep the pick for its new sessions", async () => {
+    agent = { ...agent, via: "claude" };
+    await open();
+    expect(all(".composer-model-foot").map((note) => note.textContent)).toEqual(["Claude Code may also keep what you pick as its default for new sessions."]);
+  });
+
+  it("is a bottom sheet on a phone, which its scrim closes", async () => {
+    page.window.innerWidth = 390;
+    await open();
+    expect([menu()?.classList.contains("row-sheet"), document.querySelectorAll(".modal-scrim .row-sheet-grip").length]).toEqual([true, 1]);
+    const scrim = document.querySelector<HTMLElement>(".modal-scrim")!;
+    await act(async () => {
+      scrim.dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true }) as unknown as Event);
+      scrim.click();
+    });
+    expect(menu()).toBeNull();
   });
 });

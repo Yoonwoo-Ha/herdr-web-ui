@@ -288,5 +288,8 @@ export const COMPOSER_KO: Record<string, string> = {
   "The agent did not take that choice": "에이전트가 그 선택을 받아들이지 않았습니다",
   "Change the model": "모델 바꾸기",
   "Changing the model…": "모델 바꾸는 중…",
+  "The agent did not answer in time. Check its terminal.": "에이전트가 제때 답하지 않았습니다. 터미널을 확인하세요.",
+  "Could not read the agent's models: {reason}": "에이전트의 모델 목록을 읽지 못했습니다: {reason}",
+  "Claude Code may also keep what you pick as its default for new sessions.": "Claude Code는 고른 값을 새 세션의 기본값으로도 저장할 수 있습니다.",
   "Changing the reasoning level…": "추론 수준 바꾸는 중…",
 };

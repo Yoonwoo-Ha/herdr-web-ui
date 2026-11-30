@@ -88,6 +88,11 @@ interface Options extends ViewOptions {
   readonly conversation?: (paneId: string) => Promise<readonly ConversationTurn[]>;
   /** readies a terminal child's input box before a send (the core's freeClaudeInput); none in tests that need none */
   readonly freeInput?: (paneId: string, kind: string, sent: string | null, deadline: number, mayType: () => boolean) => Promise<void>;
+  /**
+   * Whether the agent's own input box is drawn and empty (core.inputEmpty): false where a dialog stands in its place,
+   * null for an agent it cannot read. A line typed for the model switch goes only where it is true.
+   */
+  readonly inputEmpty?: (paneId: string, kind: string) => Promise<boolean | null>;
   /** the agents' own servers Ovis runs beside their TUIs, the terminal wire's rank (a) sources */
   readonly servers?: { readonly codex?: AgentServer };
   /** how this PC reaches another PC's own Ovis now (machines.ts endpoint): a start there goes to its FAP */
@@ -765,6 +770,14 @@ export class AgentToolHub {
     const row = this.terminal.adopt(pane, agent);
     this.watchCore();
     return this.terminal.typedByPerson(row, `device:${who}`, text, at);
+  }
+  /** A line of the agent's own typed into a terminal pane for its model switch (TerminalDriver.command), in the pane's one queue of acts. */
+  typeCommand(pane: string, harness: string, text: string, runs: () => Promise<boolean>): Promise<Refusal | null> {
+    if (this.closed) return Promise.resolve(refuse("unavailable", "The Ovis server did not answer."));
+    // still that agent, and its own box drawn and empty: no dialog stands where it would be typed
+    const atPrompt = async () => await runs() && await this.options.inputEmpty?.(pane, harness) === true;
+    // a command that waited in the queue while the hub closed types nothing
+    return this.serial(`pane:${pane}`, async () => this.closed ? refuse("unavailable", "The Ovis server did not answer.") : this.terminal.command(pane, harness, text, atPrompt));
   }
   /** A person's Stop on an ACP child (the chat's hold, design 2.5 step 2), written as their interrupt: its receipt. */
   personHeld(pane: string, who: string): object | null {

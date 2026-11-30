@@ -106,7 +106,7 @@ function traced(options: TerminalDriverOptions, trace: (entry: TraceEntry) => vo
     ...options,
     core: { ...core,
       get: async pane => { const t = await core.get(pane); note({ pane, kind: "hc", terminal: t && { reported: t.reported, status: t.status, turn: t.turn, finished_ms: t.finished_ms } }); return t; },
-      send: async (pane, text) => { const result = await core.send(pane, text); note({ pane, kind: "sent", result: { turn: result.turn, started: result.started ?? null } }); return result; },
+      send: async (pane, text, only) => { const result = await core.send(pane, text, only); note({ pane, kind: "sent", result: { turn: result.turn, started: result.started ?? null } }); return result; },
       events: core.events.bind(core), run: core.run.bind(core), interrupt: core.interrupt.bind(core), kill: core.kill.bind(core) },
     conversation: async pane => { const turns = await options.conversation(pane); note({ pane, kind: "conversation", turns }); return turns; },
     ...(codex && { servers: { codex: { ...codex, startTurn: async (pane, input, id, may) => {
@@ -562,6 +562,37 @@ export class TerminalDriver implements SessionDriver {
     if (sent.started === true) this.started(row, turn);
     return answer("accepted", { session: row.terminal, accepted: true, turn_id: `${row.id}.${n}`, key, duplicate: false,
       receipt: receiptOf(record, "send", key, false, sent.started === true ? "started" : "typed") });
+  }
+  /**
+   * One line of the agent's own (Claude's `/model sonnet`) typed into pane `pane` for its model switch (claude-model.ts),
+   * through every check a person's task passes (not ended, nothing a person must answer, no turn running, at its prompt,
+   * an empty input box: nothing in it is cleared, not even a task Claude put back after an interrupt), and kept as no
+   * turn: it starts none. `atPrompt` says the pane still runs that agent at its own prompt (no dialog over it), asked
+   * once the program in the pane's foreground is read; that program must still be the one there, at rest, on a fresh
+   * read right before the keys, and where that read says idle hc itself types only while it still is (hc has no
+   * compare-and-type for a program done with its turn, so this narrows the window as an interrupt does; it cannot close
+   * it). Null once typed; the refusal where a check stands.
+   */
+  async command(pane: string, harness: string, text: string, atPrompt: () => Promise<boolean>): Promise<Refusal | null> {
+    const row = this.options.ledger.children.get(pane) ?? this.adopt(pane, harness);
+    const t = await this.options.core.get(pane);
+    const program = t?.foreground?.pid;
+    if (!await atPrompt()) return refuse("busy", "The agent is not at its own prompt.");
+    const last = row.turns.at(-1);
+    const c: SendCheck = { row, task: text, agent: personWire(harness), t, last, duplicate: undefined, now: this.options.now(), approvals: this.options.approvals,
+      settled: () => last !== undefined && t !== null && this.settle(row, last, t), freeInput: () => this.freeInput(row, undefined), sdk: false, multiline: false };
+    for (const guard of (this.options.guards?.send ?? SEND_GUARDS).filter(guard => !PERSON_SKIPS.has(guard.id))) {
+      const refused = await guard.check(c);
+      if (refused) return "error" in refused ? refused : refuse("busy", "The agent is not at its prompt.");
+    }
+    const now = await this.options.core.get(pane);
+    if (!now || now.finished_ms != null || program === undefined || now.foreground?.pid !== program) return refuse("unsupported", "The agent no longer runs in this pane.");
+    if (now.status?.state !== "idle" && now.status?.state !== "done") return refuse("busy", "The agent is not at its prompt.");
+    try { await this.options.core.send(pane, text, now.status.state === "idle" ? "idle" : undefined); return null; }
+    catch (error) {
+      return error instanceof Error && /is blocked/.test(error.message) ? refuse("waiting_human", "A person must answer the agent first.")
+        : refuse("unavailable", "The command could not be typed. Check the agent's terminal.");
+    }
   }
   async answer(): Promise<object> { return refuse("unsupported", "A terminal child's questions are answered by a person in Ovis."); }
 
