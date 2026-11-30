@@ -300,8 +300,17 @@
 .key-panel-arrows {
   display: grid;
   grid-template-columns: repeat(3, calc(1.25 * var(--touch-target)));
-  grid-auto-rows: calc(1.25 * var(--touch-target));
+  /* three rows in the room above the bar (KeyPanel sets it), at most thumb-sized and never smaller than
+     an icon's key; a room too small even for that scrolls the pad, never over the bar */
+  grid-auto-rows: clamp(
+    calc(var(--icon-size) + 2 * var(--space-1)),
+    calc((var(--key-panel-room, 100dvh) - 2 * var(--space-1-5) - 2 * var(--space-1) - 2 * var(--hairline)) / 3),
+    calc(1.25 * var(--touch-target))
+  );
   gap: var(--space-1);
+  max-height: var(--key-panel-room, 100dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .key-panel-arrows .key {
@@ -317,7 +326,7 @@
   flex-wrap: wrap;
   gap: var(--space-1);
   max-width: calc(100vw - 4 * var(--space-2));
-  max-height: 45dvh;
+  max-height: min(45dvh, var(--key-panel-room, 45dvh));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -340,7 +349,7 @@
   flex-direction: column;
   gap: var(--space-1);
   width: min(22rem, calc(100vw - 4 * var(--space-2)));
-  max-height: 45dvh;
+  max-height: min(45dvh, var(--key-panel-room, 45dvh));
   overflow-y: auto;
   overscroll-behavior: contain;
 }

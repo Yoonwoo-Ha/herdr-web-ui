@@ -214,4 +214,23 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-pinned-history-", afterTransp
   } finally {
     await custom.close();
   }
+
+  // 4. A short screen (a cover screen with its keyboard up) shrinks the arrow pad into the room above
+  // the bar: never over the bar and the key that closes it
+  const short = await newContext({ ...phone, viewport: { width: 360, height: 220 } });
+  try {
+    const page = await openPane(short, baseUrl, KEY_BAR_LEAN_ITEMS);
+    await page.locator('.key-bar .key[data-key="panel:arrows"]').tap();
+    const pad = page.locator(".key-panel-arrows");
+    await page.waitForFunction(() => document.querySelector<HTMLElement>(".key-panel-arrows")?.style.visibility !== "hidden", undefined, { timeout: 5_000 });
+    await settled(page);
+    const padBox = await pad.boundingBox();
+    const barBox = await page.locator(".key-bar").boundingBox();
+    assert.ok(padBox && barBox && padBox.y >= 0 && padBox.y + padBox.height <= barBox.y, `the pad fits above the bar (${JSON.stringify(padBox)}, bar ${JSON.stringify(barBox)})`);
+    if (evidence) await page.screenshot({ path: `${evidence}/key-bar-arrow-pad-short-360.png` });
+    console.log("PASS the arrow pad fits above the bar on a short screen");
+    noPageErrors(page);
+  } finally {
+    await short.close();
+  }
 });
