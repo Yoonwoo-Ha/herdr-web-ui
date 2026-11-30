@@ -901,6 +901,9 @@ export function createServer(
       preferences.subscribe(() => agentTools?.settingsChanged());
     } catch { console.warn("Agent tools unavailable for this state directory."); }
   }
+  // an agent an earlier run started keeps its hook for its whole life: once the core and the agent tools are here to
+  // take what it tells, its launch is taken up again, so its turns still end and its cards still show (resume)
+  approvals.resume();
 
   return {
     context: socketContext(server),

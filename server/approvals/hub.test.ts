@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, connect, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -79,6 +79,48 @@ describe("which launches get the hook", () => {
     hub.stop();
     expect(hub.launchArgs("fake", "p1", ["--x"], "1.0.0")).toEqual(["--x"]);
     expect(existsSync(hub.address)).toBe(false);
+  });
+});
+
+describe("an agent an earlier run of the server started", () => {
+  const restarted = (root: string) => {
+    const waiting: (() => void)[] = [];
+    const hub = new ApprovalHub(join(root, "h"), [fake, claudeApprovals], { onHeld: () => waiting.shift()?.() });
+    started.push(hub);
+    return { hub, held: () => new Promise<void>((resolve) => waiting.push(resolve)) };
+  };
+  it("still reaches the hub after the server restarted, with the key it was launched with", async () => {
+    const { hub, root } = hubIn();
+    const hook = hookOf(hub.launchArgs("fake", "p1", undefined, "1.0.0")!);
+    hub.stop();
+    const again = restarted(root);
+    again.hub.resume();
+    const holding = again.held();
+    // the relay ends with no decision when no hub takes its request: that must not come first
+    const answer = ask(hook, { command: "make deploy", words: "Deploy" })();
+    expect(await Promise.race([holding.then(() => "held"), answer.then(() => "unheard")])).toBe("held");
+    const [request] = again.hub.held("p1");
+    expect(again.hub.settle("p1", request!.id, "allow")).toBe(true);
+    expect(await answer).toEqual({ decision: "allow" });
+  });
+  it("takes up no launch it forgot, nor one whose key file is gone or names another key", async () => {
+    const { hub, root } = hubIn();
+    const hooks = ["p1", "p2", "p3", "p4"].map((pane) => hookOf(hub.launchArgs("fake", pane, undefined, "1.0.0")!));
+    const keyFile = (hook: { args: string[] }) => hook.args[hook.args.indexOf("--launch-file") + 1]!;
+    hub.forget("p1");
+    hub.stop();
+    rmSync(keyFile(hooks[1]!));
+    writeFileSync(keyFile(hooks[2]!), "another key");
+    const again = restarted(root);
+    again.hub.resume();
+    // p4's launch alone is taken up: its hook is heard, the others' end with no decision and hold nothing
+    for (const hook of hooks.slice(0, 3)) expect(await ask(hook, { command: "make deploy" })()).toBeNull();
+    expect(["p1", "p2", "p3"].flatMap((pane) => again.hub.held(pane))).toEqual([]);
+    const holding = again.held();
+    const answer = ask(hooks[3]!, { command: "make deploy" })();
+    expect(await Promise.race([holding.then(() => "held"), answer.then(() => "unheard")])).toBe("held");
+    expect(again.hub.settle("p4", again.hub.held("p4")[0]!.id, "deny")).toBe(true);
+    expect(await answer).toEqual({ decision: "deny" });
   });
 });
 
