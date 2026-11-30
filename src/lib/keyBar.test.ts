@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { KEY_BAR_EXTRAS, NO_STICKY_MODIFIERS } from "./keys.ts";
-import { DEFAULT_KEY_BAR_ITEMS, KEY_BAR_ARROW_PAD, KEY_BAR_ITEMS_MAX, KEY_BAR_KEYS, KEY_BAR_SECOND_ROW, keyBarInputSequence, keyBarItemId, keyBarItemLabel, keyBarRowItems, migrateKeyBarItems, sanitizeKeyBarItems, type KeyBarItem } from "./keyBar.ts";
+import { chooseKeyBarLayout, CLEAR_LINE_KEY, DEFAULT_KEY_BAR_ITEMS, KEY_BAR_LEAN_ITEMS, keyBarLayoutOf, KEY_BAR_STEPS_MAX, keyBarStepItems, KEY_BAR_ITEMS_MAX, KEY_BAR_KEYS, keyBarInputSequence, keyBarItemId, keyBarItemLabel, migrateKeyBarItems, sanitizeKeyBarItems, type KeyBarItem } from "./keyBar.ts";
 
 describe("key bar migration", () => {
   const caps = (items: KeyBarItem[]) => items.map(keyBarItemLabel);
@@ -91,20 +91,71 @@ describe("key bar input", () => {
   });
 });
 
-describe("keyBarRowItems", () => {
-  it("keeps the first row as saved when compact", () => {
-    expect(keyBarRowItems(DEFAULT_KEY_BAR_ITEMS, false)).toBe(DEFAULT_KEY_BAR_ITEMS);
+describe("panel keys and key sequences", () => {
+  const ctrl = { ctrl: true, alt: false, shift: false };
+  const none = { ctrl: false, alt: false, shift: false };
+
+  it("keeps the Arrow pad and Quick replies keys and drops panels it does not know", () => {
+    const raw = [{ type: "panel", panel: "arrows" }, { type: "panel", panel: "replies" }, { type: "panel", panel: "arrows" }, { type: "panel", panel: "macros" }, { type: "panel" }];
+    expect(sanitizeKeyBarItems(raw)).toEqual([{ type: "panel", panel: "arrows" }, { type: "panel", panel: "replies" }]);
+    expect(keyBarItemId({ type: "panel", panel: "arrows" })).not.toBe(keyBarItemId({ type: "panel", panel: "replies" }));
   });
 
-  it("expanded, leaves out the plain keys the second row and the arrow pad show, keeping modifiers and combinations", () => {
-    const combination: KeyBarItem = { type: "key", key: "ArrowLeft", modifiers: { ctrl: true, alt: false, shift: false } };
-    const items: KeyBarItem[] = [...DEFAULT_KEY_BAR_ITEMS, { type: "key", key: "pipe" }, { type: "key", key: "-" }, { type: "key", key: "Home" }, combination];
-    expect(keyBarRowItems(items, true).map(keyBarItemId)).toEqual([
-      "key:\"ctrl-c\":held", "modifier:ctrl", "modifier:alt", "modifier:shift", "key:\"Enter\":held", "key:\"Home\":held", keyBarItemId(combination),
+  it("keeps a sequence's keys, each with its own modifiers, and labels them in order", () => {
+    const item: KeyBarItem = { type: "steps", steps: [{ key: "b", modifiers: ctrl }, { key: "t", modifiers: none }] };
+    const reloaded = sanitizeKeyBarItems(JSON.parse(JSON.stringify([item])));
+    expect(reloaded).toEqual([item]);
+    expect(keyBarItemLabel(item)).toBe("Ctrl+b, t");
+    expect(keyBarStepItems(item.steps)).toEqual([
+      { type: "key", key: "b", modifiers: ctrl },
+      { type: "key", key: "t", modifiers: none },
     ]);
+    // a sequence is its own key, never the same as its first key alone
+    expect(keyBarItemId(item)).not.toBe(keyBarItemId({ type: "key", key: "b", modifiers: ctrl }));
   });
 
-  it("sends every second-row and arrow-pad key", () => {
-    for (const key of [...KEY_BAR_SECOND_ROW, ...KEY_BAR_ARROW_PAD]) expect(keyBarInputSequence(key, false)).not.toBeNull();
+  it("rejects a sequence that is too short, too long or carries a key the bar cannot type", () => {
+    const step = { key: "a", modifiers: none };
+    const raw: unknown[] = [
+      { type: "steps", steps: [step] },
+      { type: "steps", steps: Array.from({ length: KEY_BAR_STEPS_MAX + 1 }, () => step) },
+      { type: "steps", steps: [step, { key: "\x1b[A" }] },
+      { type: "steps", steps: "ab" },
+      { type: "steps", steps: [step, { key: "b" }] },
+    ];
+    expect(sanitizeKeyBarItems(raw)).toEqual([{ type: "steps", steps: [step, { key: "b", modifiers: none }] }]);
+  });
+
+  it("clears the line with Ctrl+U, whatever modifier is held", () => {
+    expect(CLEAR_LINE_KEY).toEqual({ type: "key", key: "u", modifiers: ctrl });
+  });
+});
+
+describe("key bar layouts", () => {
+  const custom: KeyBarItem[] = [{ type: "key", key: "Escape" }, { type: "key", key: "F5" }];
+
+  it("names the layout a bar matches, and Custom for any other bar", () => {
+    expect(keyBarLayoutOf(DEFAULT_KEY_BAR_ITEMS)).toBe("full");
+    expect(keyBarLayoutOf(sanitizeKeyBarItems(undefined))).toBe("full");
+    expect(keyBarLayoutOf(KEY_BAR_LEAN_ITEMS)).toBe("lean");
+    expect(keyBarLayoutOf(KEY_BAR_LEAN_ITEMS.slice(1))).toBe("custom");
+    expect(keyBarLayoutOf([...KEY_BAR_LEAN_ITEMS].reverse())).toBe("custom");
+    expect(keyBarLayoutOf([])).toBe("custom");
+  });
+
+  it("keeps Lean to one phone row with the arrows behind the pad", () => {
+    expect(KEY_BAR_LEAN_ITEMS.map(keyBarItemLabel)).toEqual(["Ctrl", "Esc", "Tab", "✥", "⚡"]);
+  });
+
+  it("keeps a custom bar aside when a fixed layout replaces it, and brings it back with Custom", () => {
+    const lean = chooseKeyBarLayout("lean", custom, null);
+    expect(lean).toEqual({ keyBarItems: KEY_BAR_LEAN_ITEMS, keyBarCustomItems: custom });
+    const full = chooseKeyBarLayout("full", lean.keyBarItems, lean.keyBarCustomItems);
+    expect(full).toEqual({ keyBarItems: DEFAULT_KEY_BAR_ITEMS, keyBarCustomItems: custom });
+    expect(chooseKeyBarLayout("custom", full.keyBarItems, full.keyBarCustomItems)).toEqual({ keyBarItems: custom, keyBarCustomItems: custom });
+  });
+
+  it("leaves the bar as it is for Custom when no custom bar was ever kept", () => {
+    expect(chooseKeyBarLayout("custom", DEFAULT_KEY_BAR_ITEMS, null)).toEqual({ keyBarItems: DEFAULT_KEY_BAR_ITEMS, keyBarCustomItems: null });
   });
 });

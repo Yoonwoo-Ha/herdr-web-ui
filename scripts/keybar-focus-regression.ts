@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser } from "playwright-core";
 import { paneSendText, workspaceClose, workspaceCreate } from "../server/herdr/client.ts";
+import { DEFAULT_KEY_BAR_ITEMS } from "../src/lib/keyBar.ts";
 import { chromePath } from "./chrome-path.ts";
 import { shownRows } from "./shown-rows.ts";
 
@@ -21,7 +22,11 @@ export async function checkKeyBarKeepsKeyboardDown(browser: Browser, origin: str
       const tag = touch ? mode : `${mode}, fine pointer`;
       const context = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: touch, hasTouch: touch, deviceScaleFactor: 2.625 });
       try {
-        await context.addInitScript((m) => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", terminalInputMode: m })), mode);
+        // the default row, plus the Arrow pad: a key that opens a panel and types nothing itself
+        await context.addInitScript(([m, items]) => {
+          localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", terminalInputMode: m }));
+          localStorage.setItem("ovis:key-bar", JSON.stringify({ items, custom: null }));
+        }, [mode, [...DEFAULT_KEY_BAR_ITEMS, { type: "panel", panel: "arrows" }]] as const);
         await context.addInitScript(() => {
           const typed: InputWindow["typed_"] = [];
           (window as unknown as InputWindow).typed_ = typed;
@@ -88,8 +93,9 @@ export async function checkKeyBarKeepsKeyboardDown(browser: Browser, origin: str
         assert.equal(await page.evaluate((field) => document.activeElement?.matches(field) === true, field), true, `${tag}: the field keeps the focus`);
         await page.waitForFunction(([pane, from]) => (window as unknown as InputWindow).typed_.slice(from).some((frame) => frame.pane === pane && frame.text === "\x1b"), [pane, sentBefore] as const, { timeout: 10_000 });
         await page.waitForFunction(([field, before]) => document.querySelector(field)?.getAttribute("inputmode") === before, [field, modeBefore] as const, { timeout: 10_000 });
-        await page.locator('.key-bar [data-key="more"]').tap();
-        assert.deepEqual(await page.evaluate(() => (window as unknown as { atClick_: (string | null)[] }).atClick_), ["none", "none"], `${tag}: at More keys' click the focused field asks for no keyboard`);
+        await page.locator('.key-bar [data-key="panel:arrows"]').tap();
+        assert.deepEqual(await page.evaluate(() => (window as unknown as { atClick_: (string | null)[] }).atClick_), ["none", "none"], `${tag}: at the Arrow pad key's click the focused field asks for no keyboard`);
+        await page.locator('.key-bar [data-key="panel:arrows"]').tap();
         await page.waitForFunction(([field, before]) => document.querySelector(field)?.getAttribute("inputmode") === before, [field, modeBefore] as const, { timeout: 10_000 });
         // with the keyboard UP (data-keyboard, which lib/viewport.ts sets), the hold must not touch the
         // field at all: inputmode=none on a focused field makes Android's IME hide the keyboard that
@@ -102,7 +108,7 @@ export async function checkKeyBarKeepsKeyboardDown(browser: Browser, origin: str
           new MutationObserver(() => seen.push(target.getAttribute("inputmode"))).observe(target, { attributes: true, attributeFilter: ["inputmode"] });
           document.documentElement.setAttribute("data-keyboard", "");
         }, field);
-        for (const key of ["Escape", "more"]) {
+        for (const key of ["Escape", "panel:arrows"]) {
           await page.evaluate(() => document.documentElement.setAttribute("data-keyboard", ""));
           await page.locator(`.key-bar [data-key="${key}"]`).tap();
           assert.equal(await page.evaluate((field) => document.activeElement?.matches(field) === true, field), true, `${tag}: with the keyboard up a ${key} tap keeps the focus`);

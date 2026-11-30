@@ -50,7 +50,11 @@ import { fapInterrupt, holdAcpChild, releaseAcpChild } from "../lib/api.ts";
 import { TERMINAL_HARNESSES } from "../../shared/harness-tool.ts";
 import type { PaneControls, PaneView } from "../lib/actions.ts";
 import { usePaneLane } from "../lib/chatLane.ts";
-import { secretFieldOn, useSettings } from "../lib/settings.ts";
+import { quickReplyButtons, secretFieldOn, useSettings } from "../lib/settings.ts";
+import { createDoubleTap } from "../lib/doubleTap.ts";
+import { keyBarLayoutOf, type KeyBarItem } from "../lib/keyBar.ts";
+import { readTerminalDraft, TERMINAL_LINE_LIMIT, writeTerminalDraft } from "../lib/terminalDraft.ts";
+import { KeyBarMic } from "./KeyBarMic.tsx";
 import type { TerminalColors } from "../lib/themes.ts";
 import { learnFromSend } from "../lib/tabLabels.ts";
 import { useT } from "../lib/i18n.ts";
@@ -147,6 +151,9 @@ function isDemoWatch(): boolean {
   if (params.get("demo_security") === "watch" || params.get("demo_devices") === "watch") return true;
   try { return window.sessionStorage.getItem("ovis:demo-security") === "watch"; } catch { return false; }
 }
+
+/** Chat's own key row (Settings, off by default): what picking from an agent's menu or stopping it takes */
+const CHAT_KEY_ROW: readonly KeyBarItem[] = ["Escape", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter"].map((key) => ({ type: "key", key }));
 
 export function PaneTerminal({
   presentationKey,
@@ -735,6 +742,81 @@ export function PaneTerminal({
     }
     lineRef.current?.paste();
   }, []);
+  // a quick reply from the key bar's Quick replies key: a line sent as the input line sends one
+  const sendReply = useCallback((reply: string) => {
+    const sent = sendTerminalLine(reply);
+    if (sent !== false) void sent.then((result) => { if (result !== true) setInputError(result); });
+  }, [sendTerminalLine]);
+  // the Lean layout's bar floats over the keyboard without the Input line switch, so its Paste,
+  // with typing going straight to the terminal, reads the clipboard in the tap and opens the input
+  // line with the text in it: still never typed into the grid, and nothing sent
+  // (a browser that cannot read the clipboard opens the line all the same, for the keyboard's own paste)
+  const floatingBar = coarse && keyBarLayoutOf(settings.keyBarItems) === "lean";
+  // a password prompt that shows while the clipboard answers gets nothing either: the draft is kept in the clear
+  const secretActiveRef = useRef(secretActive);
+  secretActiveRef.current = secretActive;
+  const pasteFromBar = useCallback(() => {
+    const pane = paneRef.current;
+    if (inputLineRef.current || !floatingBar || pane === null) {
+      pasteIntoLine();
+      return;
+    }
+    const read = navigator.clipboard?.readText;
+    if (typeof read !== "function") {
+      toggleDirect();
+      setInputError(t("Paste is not available here. Use the keyboard's own paste in the input line."));
+      return;
+    }
+    const owner = paneStorageId(machineId, pane);
+    const reading = read.call(navigator.clipboard);
+    toggleDirect();
+    void reading.then((text) => {
+      const clean = text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
+      if (paneRef.current !== pane || secretActiveRef.current || clean === "") return;
+      writeTerminalDraft(owner, (readTerminalDraft(owner) + clean).slice(0, TERMINAL_LINE_LIMIT));
+    }, () => setInputError(t("Paste is not available here. Use the keyboard's own paste in the input line.")));
+  }, [floatingBar, machineId, pasteIntoLine, t, toggleDirect]);
+  // a terminal asking for a password takes nothing that was said: kept in the draft, it would be
+  // stored in the clear, so it is dropped (the mic is hidden while one asks, but a take can end there)
+  const holdDictation = useCallback((text: string, owner: string) => {
+    const pane = paneRef.current;
+    if (pane !== null && owner === paneStorageId(machineId, pane) && secretActiveRef.current) return;
+    writeTerminalDraft(owner, (readTerminalDraft(owner) + text).slice(0, TERMINAL_LINE_LIMIT));
+  }, [machineId]);
+  const doubleTapPaste = coarse && settings.terminalDoubleTapPaste && !chatView;
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!doubleTapPaste || !host) return;
+    const taps = createDoubleTap();
+    const point = (touch: Touch, event: TouchEvent) => ({ x: touch.clientX, y: touch.clientY, at: event.timeStamp });
+    const onStart = (event: TouchEvent): void => {
+      const touch = event.touches[0];
+      if (touch) taps.start(point(touch, event), event.touches.length);
+    };
+    const onEnd = (event: TouchEvent): void => {
+      const touch = event.changedTouches[0];
+      if (!touch || event.touches.length > 0 || !taps.end(point(touch, event))) return;
+      // the second tap pastes only: no word selection, zoom or focus of its own
+      event.preventDefault();
+      pasteFromBar();
+    };
+    const onMove = (event: TouchEvent): void => {
+      const touch = event.touches[0];
+      if (touch) taps.move(point(touch, event));
+    };
+    const onCancel = (): void => taps.cancel();
+    host.addEventListener("touchstart", onStart, { capture: true, passive: true });
+    host.addEventListener("touchmove", onMove, { capture: true, passive: true });
+    host.addEventListener("touchend", onEnd, { capture: true, passive: false });
+    host.addEventListener("touchcancel", onCancel, { capture: true, passive: true });
+    return () => {
+      host.removeEventListener("touchstart", onStart, { capture: true });
+      host.removeEventListener("touchmove", onMove, { capture: true });
+      host.removeEventListener("touchend", onEnd, { capture: true });
+      host.removeEventListener("touchcancel", onCancel, { capture: true });
+    };
+  }, [doubleTapPaste, pasteFromBar]);
+  const keyboardShown = useSyncExternalStore(keyboardControl.subscribe, keyboardUp, () => false);
 
   // the key bar's keyboard control: the soft keyboard for the current input mode, shown or put away
   // without a key, a mode change, a fit or a resize (the grid under a keyboard stays, #1045). Label
@@ -1361,11 +1443,15 @@ export function PaneTerminal({
         holdScope={`${paneStorageId(machineId, paneId)}:${view}`}
         onKeyHoldEnd={consumeModifiers}
         modifiers={modifiers} lockedModifiers={lockedModifiers} onToggleModifier={toggleModifier} items={settings.keyBarItems}
-        expanded={settings.keyBarExpanded} onToggleExpanded={() => updateSettings({ keyBarExpanded: !settings.keyBarExpanded })}
-        {...(coarse ? { directTyping, onToggleDirect: toggleDirect, directDisabled: lineComposing || viewOnly, onPaste: pasteIntoLine, pasteDisabled: linePasting || viewOnly,
+        {...(coarse ? { directTyping, onToggleDirect: toggleDirect, directDisabled: lineComposing || viewOnly, onPaste: pasteFromBar, pasteDisabled: linePasting || viewOnly,
           note: pasteGuidance ? t("Tap Input line to paste.") : null, onNoteDismiss: dismissPasteGuidance,
           onToggleKeyboard: toggleKeyboard, keyboardOwner, keyboardDisabled: !connected || !inputReady || held || ended || viewOnly, keyboardRefused: composing || lineComposing || linePasting } : {})}
-        {...(coarse && directTyping && settings.terminalAttachButton ? { onAttach: attachTarget } : {})} />}
+        {...(coarse && directTyping && settings.terminalAttachButton ? { onAttach: attachTarget } : {})}
+        replies={quickReplyButtons(settings)} onReply={sendReply} haptics={coarse && settings.keyBarHaptics} floating={floatingBar} active={active}
+        mic={floatingBar && directTyping && !viewOnly && !secretActive ? <KeyBarMic owner={paneStorageId(machineId, paneId)} active={active} connected={connected && !held && inputReady} onInsert={insertTerminalText} onHold={holdDictation} onNote={setInputError} /> : undefined} />}
+      {presented && paneId !== null && !secretField && !observing && chatView && coarse && settings.chatKeyRow && keyboardShown && <KeyBar
+        disabled={!connected || !inputReady || held || ended || viewOnly} onKey={pressKey} holdScope={`${paneStorageId(machineId, paneId)}:chat`}
+        modifiers={NO_STICKY_MODIFIERS} onToggleModifier={toggleModifier} items={CHAT_KEY_ROW} haptics={settings.keyBarHaptics} active={active} />}
     </div>
   );
 }

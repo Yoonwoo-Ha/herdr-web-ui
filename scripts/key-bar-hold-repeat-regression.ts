@@ -18,6 +18,7 @@ const keyBarItems: KeyBarItem[] = [
   { type: "key", key: "ArrowLeft" },
   ...["ArrowUp", "ArrowDown", "ArrowRight", "Tab", "Enter", "Backspace", "Delete", "Home", "End", "PageUp", "PageDown", "F1", "F2", "F3", "F4"].map((key): KeyBarItem => ({ type: "key", key })),
   { type: "key", key: "ArrowRight", modifiers: { ctrl: false, alt: true, shift: false } },
+  { type: "panel", panel: "arrows" },
 ];
 
 type InputFrame =
@@ -244,37 +245,50 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-hold-repeat-", afterTransport
       { value: "", wrap: "nowrap" }, "a non-iOS phone keeps xterm's helper textarea as it was");
     console.log("PASS outside iOS the helper textarea stays empty and unwrapped");
 
-    const more = page.locator('.key-bar > .key[data-key="more"]');
+    const padKey = bar.locator('.key[data-key="panel:arrows"]');
     await helper.focus();
-    assert.equal(await more.getAttribute("aria-expanded"), "false");
-    await more.tap();
-    await page.locator(".key-bar.is-expanded .key-bar-arrow-pad").waitFor();
-    assert.equal(await more.getAttribute("aria-expanded"), "true");
-    assert.equal(await more.getAttribute("aria-label"), "Fewer keys");
-    assert.equal(await helper.evaluate((node) => document.activeElement === node), true, "More keys keeps the typing focus");
-    assert.deepEqual(await page.locator(".key-bar-second-row [data-key]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-key"))),
-      ["Escape", "Tab", "pipe", "tilde", "slash", "-"]);
-    const rowKeys = await bar.locator("[data-key]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-key")));
-    for (const key of ["Escape", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) assert.ok(!rowKeys.includes(key), `the row leaves out ${key} the second row or the pad shows`);
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("ovis:settings")!).keyBarExpanded), true, "the open bar is saved for this device");
-    const padBoxes = await page.locator(".key-bar-arrow-pad .key").evaluateAll((nodes) => Object.fromEntries(nodes.map((node) => {
+    assert.equal(await padKey.getAttribute("aria-expanded"), "false");
+    await padKey.tap();
+    const pad = page.locator(".key-panel-arrows");
+    await pad.waitFor();
+    assert.equal(await padKey.getAttribute("aria-expanded"), "true");
+    assert.equal(await helper.evaluate((node) => document.activeElement === node), true, "the Arrow pad keeps the typing focus");
+    const padBoxes: Record<string, { x: number; y: number; left: number; right: number }> = await pad.locator(".key").evaluateAll((nodes) => Object.fromEntries(nodes.map((node) => {
       const box = node.getBoundingClientRect();
-      return [node.getAttribute("data-key"), { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2), right: box.right }];
+      return [node.getAttribute("data-key"), { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2), left: box.left, right: box.right }];
     })));
-    assert.equal(padBoxes.ArrowUp.x, padBoxes.ArrowDown.x, "Up stands over Down");
-    assert.ok(padBoxes.ArrowUp.y < padBoxes.ArrowDown.y && padBoxes.ArrowLeft.y === padBoxes.ArrowDown.y && padBoxes.ArrowRight.y === padBoxes.ArrowDown.y, "Left, Down and Right share the lower row");
-    assert.ok(padBoxes.ArrowLeft.x < padBoxes.ArrowDown.x && padBoxes.ArrowDown.x < padBoxes.ArrowRight.x && padBoxes.ArrowRight.right <= 393, "the pad fits the screen");
-    const padUp = page.locator('.key-bar-arrow-pad .key[data-key="ArrowUp"]');
+    assert.deepEqual(Object.keys(padBoxes).sort(), ["ArrowDown", "ArrowLeft", "ArrowRight", "ArrowUp", "Backspace", "Enter", "clear-line", "ctrl-c"].sort());
+    const padBox = (key: string) => {
+      const box = padBoxes[key];
+      assert.ok(box, `the pad has ${key}`);
+      return box;
+    };
+    const enter = padBox("Enter");
+    assert.equal(padBox("ArrowUp").x, enter.x, "Up stands over Enter");
+    assert.equal(padBox("ArrowDown").x, enter.x, "Down stands under Enter");
+    assert.ok(padBox("ArrowLeft").y === enter.y && padBox("ArrowRight").y === enter.y, "Left and Right flank Enter");
+    assert.ok(Object.values(padBoxes).every((box) => box.left >= 0 && box.right <= 393), "the pad fits the screen");
+    const padUp = pad.locator('.key[data-key="ArrowUp"]');
     before = (await framesOf(page)).length;
     const padRelease = await hold(page, cdp, padUp, HOLD_MS);
     const upKeys = sentKeys(await framesSince(page, before));
     assert.ok(upKeys.length >= 5 && upKeys.every((key) => key === "up"), `the pad's Up repeats while held: ${JSON.stringify(upKeys)}`);
     assert.equal((await framesOf(page)).length, padRelease, "the pad's Up stops on release with no extra click");
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the open bar adds no sideways page scroll");
-    await more.tap();
-    await page.locator(".key-bar-arrow-pad").waitFor({ state: "detached" });
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("ovis:settings")!).keyBarExpanded), false);
-    console.log(`PASS More keys opens the second row and the arrow pad (Up repeated ${upKeys.length} keys) without taking the focus, and closes again`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the open pad adds no sideways page scroll");
+    await page.locator(".pane-terminal").tap({ position: { x: 20, y: 20 } });
+    await pad.waitFor({ state: "detached" });
+    // Escape closes the pad and is the pad's alone: the terminal gets no Escape from it
+    await padKey.tap();
+    await pad.waitFor();
+    before = (await framesOf(page)).length;
+    await page.keyboard.press("Escape");
+    await pad.waitFor({ state: "detached" });
+    // a key sent after it marks the end: anything the Escape sent would arrive ahead of it
+    await bar.locator('.key[data-key="Tab"]').tap();
+    await page.waitForFunction((from) => (window as unknown as Recorder).keyBarFrames.length > from, before);
+    const afterEscape = (await framesSince(page, before)).map((frame) => frame.type === "input" ? frame.text : frame.keys.join(" "));
+    assert.deepEqual(afterEscape, ["\t"], `the Escape that closes the pad reaches no pane (${JSON.stringify(afterEscape)})`);
+    console.log(`PASS the Arrow pad opens over the bar (Up repeated ${upKeys.length} keys) without taking the focus, and a tap outside closes it`);
 
     if (evidence) {
       mkdirSync(evidence, { recursive: true });

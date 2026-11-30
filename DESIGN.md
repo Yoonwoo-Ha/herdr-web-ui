@@ -5987,22 +5987,42 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   saved combination sends its own chord and leaves it held. Locked, it is also filled
   (`--accent-tint`) and underlined, carries every key, and says "…, locked" in its name. Both end
   on leaving the pane/lens or disconnecting; each exposes `aria-pressed` and `data-latch`.
-- **More keys** (`ChevronUp`, then **Fewer keys** with `ChevronDown`, `aria-expanded`) is pinned at
-  the bar's end, out of the row's scroll, and is a Tab stop like the keyboard control. Under
-  `360px` (a cover screen) it scrolls at the row's end instead, so `^C` stays in the first view. It opens a
-  second row over the first: Esc, Tab, `|`, `~`, `/`, `-` (the keys a phone keyboard hides behind
-  its symbol pages), which narrow below `--touch-target` on a narrow phone rather than scroll, and
-  an arrow pad at the right-hand end of both rows in a hardware keyboard's inverted T (Up over Down,
-  Left and Right beside it), each a `--touch-target` column, whose arrows repeat while held. The
-  first row then leaves out the plain keys the second row and the pad show. Rows are
-  `--touch-target` tall so the keys' expanders meet without overlapping, and the keys keep the
-  compact bar's room above and below them. The choice is the device's (`keyBarExpanded`). Termux's
-  two rows of extra keys with their inverted-T arrows are the model; here the second row is opened
-  on demand, since the terminal gives up a row's height for it.
+- The bar is one row with no More keys: the second row it used to open (Esc, Tab, `|`, `~`, `/`,
+  `-`) is on the phone keyboard's symbol pages or added from the editor, and its arrow cross is the
+  floating **Arrow pad** (below), which any layout can carry.
 - That is the default row. Settings → Terminal → Key bar can add, remove and reorder every
   terminal key and register exact combinations. Removing a held modifier clears it immediately.
   A deliberately empty row retains only the Input line switch, Paste and the keyboard control on a
   touch screen.
+- The editor's **Panel keys** add two keys that open a panel over the bar, beside the key, instead
+  of typing (`KeyPanel`, fixed in `document.body` so the scrolling row cannot clip it): **Arrow
+  pad** (`Move`), thumb-sized arrows round Enter, with Backspace and Clear line (Ctrl+U) above
+  the sides and ^C below on the left, and **Quick replies** (`TextQuote`), Chat's saved replies sent as
+  a terminal line. A press outside the panel or its key, or Escape, closes it. **Then another key**
+  in Custom combination chains up to four keys into one key that sends them in order (Ctrl+B,
+  then T), for a multiplexer's prefix.
+- Settings → Terminal → **Key bar layout** offers three cards, each with its keys drawn as tiny
+  caps: **Lean**, **All keys** (the default row
+  above, still the default) and **Custom** (whatever the editor holds; any edit there makes the bar
+  Custom). Choosing Lean or All keys keeps a custom bar aside (`keyBarCustomItems`) and Custom
+  brings it back; with none kept, Custom opens the editor.
+- **Lean** draws the bar as one rounded row floating over the keyboard (`.key-bar.is-floating`:
+  `--radius-pill`, `--bg-elevated`, `--shadow-pop`, `--space-2` from the screen's sides), its
+  keys sharing the row at `--touch-target` high so 390px holds them without a scroll: Ctrl (its
+  latch drawn as on every bar), Esc and Tab as text, then Arrow pad (`Move`), Quick replies
+  (`TextQuote`), Paste, the mic and the keyboard control (`KeyboardOff` / `Keyboard`). It has
+  no Input line switch (Settings → Terminal input mode keeps it), so with typing going straight to
+  the terminal its Paste reads the clipboard in the tap and opens the input line with the text in
+  it, never typing into the grid and sending nothing. Its mic (`KeyBarMic`) shows only where
+  dictation is on; while typing goes straight to the terminal it holds what is said until the take
+  ends, since a dictation still revises its words and a terminal cannot take them back, then types
+  it in; text the pane cannot take then waits in the input line's draft. With the input line on,
+  the line's own mic is the one.
+- Three touch-only switches in the key bar editor, all off by default: **Keys over the keyboard
+  in Chat** (Esc, Tab, arrows and Enter under the composer while the keyboard is up, after
+  Heeler's key row under its agent view; the composer gets no button), **Double-tap the terminal
+  to paste** (the Paste key's action, off because a double tap also selects a word) and
+  **Vibrate on key press** (shown only where `navigator.vibrate` exists, i.e. Android).
 - On a touch screen the row starts with controls that are not keys: the **Input line** switch
   (the keyboard glyph, `aria-pressed` while the input line is on), **Paste** (below) and, after
   them, **Show keyboard** / **Hide keyboard** (#1046), which moves the soft keyboard without changing the input mode. Its glyph

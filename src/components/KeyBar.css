@@ -34,10 +34,6 @@
   display: none;
 }
 
-.key-bar > .key[data-key="more"] {
-  align-self: center;
-}
-
 .key-bar[data-overflow-start],
 .key-bar[data-overflow-end],
 .key-bar-row[data-overflow-start],
@@ -179,61 +175,16 @@
   color: var(--text-dim);
 }
 
-.key-bar.is-expanded {
-  --keybar-pad-block: calc(1.5 * var(--space-1) - (var(--touch-target) - var(--key-h)) / 2);
-  grid-template-columns: minmax(0, 1fr) repeat(3, var(--touch-target));
-  grid-template-rows: repeat(2, var(--touch-target));
-  align-items: center;
-  height: auto;
-  padding-block: var(--keybar-pad-block);
-}
-
-.key-bar.is-expanded.is-at-screen-bottom {
-  height: auto;
-  padding-bottom: calc(var(--keybar-pad-block) + max(0px, env(safe-area-inset-bottom, 0px) - var(--space-2)));
-}
-
-.key-bar-second-row {
-  display: flex;
-  grid-column: 1 / 3;
-  grid-row: 1;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.key-bar-second-row .key {
-  flex: 0 1 var(--touch-target);
-  min-width: 0;
-}
-
-.key-bar.is-expanded .key-bar-row {
-  grid-column: 1;
-  grid-row: 2;
-  height: 100%;
-}
-
-.key-bar-arrow-pad {
-  display: contents;
-}
-
-.key-bar-arrow-pad .key[data-key="ArrowUp"] { grid-area: 1 / 3; }
-.key-bar-arrow-pad .key[data-key="ArrowLeft"] { grid-area: 2 / 2; }
-.key-bar-arrow-pad .key[data-key="ArrowDown"] { grid-area: 2 / 3; }
-.key-bar-arrow-pad .key[data-key="ArrowRight"] { grid-area: 2 / 4; }
-.key-bar.is-expanded > .key[data-key="more"] { grid-area: 1 / 4; }
-
 @media (pointer: coarse), (max-width: 768px) {
   .key-bar {
     display: flex;
   }
-
-  .key-bar.is-expanded {
-    display: grid;
-  }
 }
 
 @media (max-width: 359px) {
-  .key-bar:not(.is-expanded) {
+  /* the floating bar never scrolls (its keys share the row), and a scroller would clip the
+     recording pill above it */
+  .key-bar:not(.is-floating) {
     align-items: center;
     overflow-x: auto;
     overflow-y: hidden;
@@ -241,9 +192,142 @@
     scrollbar-width: none;
   }
 
-  .key-bar:not(.is-expanded) .key-bar-row {
+  .key-bar:not(.is-floating) .key-bar-row {
     display: contents;
   }
+}
+
+/* the Lean layout's bar: one rounded row floating over the keyboard, every key a thumb wide and
+   sharing the row, so 390px holds it without a scroll */
+.key-bar.is-floating {
+  position: relative;
+  height: auto;
+  margin: 0 var(--space-2) var(--space-2);
+  padding: var(--space-half);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-pop);
+}
+
+.key-bar.is-floating.is-at-screen-bottom {
+  height: auto;
+  margin-bottom: max(var(--space-2), env(safe-area-inset-bottom, 0px));
+  padding-bottom: var(--space-half);
+}
+
+.key-bar.is-floating .key-bar-row {
+  gap: var(--space-half);
+}
+
+.key-bar.is-floating .key,
+.key-bar.is-floating .key-bar-mic {
+  flex: 1 1 var(--touch-target);
+  min-width: 0;
+}
+
+.key-bar.is-floating .key {
+  height: var(--touch-target);
+  padding: 0;
+  border-color: transparent;
+  border-radius: var(--radius-pill);
+  background: var(--bg-panel);
+}
+
+.key-bar.is-floating .key[data-key="paste"] {
+  margin-inline: 0;
+}
+
+.key-bar.is-floating .key:active,
+.key-bar.is-floating .key.is-armed {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+
+/* the keyboard control's pressed state names its next action, not a latch: drawn plain here, so
+   only an armed Ctrl lights up in the row */
+.key-bar.is-floating .key[data-key="keyboard"].is-armed {
+  border-color: transparent;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-weight: inherit;
+}
+
+.key-bar-mic {
+  display: flex;
+}
+
+.key-bar-mic .voice-mic-wrap {
+  display: flex;
+  flex: 1 1 auto;
+}
+
+.key-bar-mic .voice-mic {
+  width: 100%;
+  height: var(--touch-target);
+  background: var(--bg-panel);
+  color: var(--text);
+}
+
+/* the Arrow pad and Quick replies panels, fixed over the bar beside their key (KeyPanel) */
+.key-panel {
+  position: fixed;
+  z-index: var(--z-popover);
+  padding: var(--space-1-5);
+  background: var(--bg-panel);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+}
+
+.key-panel .key {
+  height: var(--touch-target);
+}
+
+/* thumb-sized: three keys a row, Enter in the middle, Backspace and Clear line above the sides */
+.key-panel-arrows {
+  display: grid;
+  grid-template-columns: repeat(3, calc(1.25 * var(--touch-target)));
+  grid-auto-rows: calc(1.25 * var(--touch-target));
+  gap: var(--space-1);
+}
+
+.key-panel-arrows .key {
+  height: auto;
+}
+
+.key-panel-arrows .key[data-key="ArrowDown"] {
+  grid-column: 2;
+}
+
+.key-panel-replies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  max-width: calc(100vw - 4 * var(--space-2));
+  max-height: 45dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.key-panel-replies .key {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--touch-target);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-lg);
+  font-family: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.key-panel-empty {
+  max-width: 16rem;
+  margin: 0;
+  padding: var(--space-1);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
 }
 
 @media (prefers-reduced-motion: reduce) {

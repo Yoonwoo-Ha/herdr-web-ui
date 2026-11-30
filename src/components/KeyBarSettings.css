@@ -247,3 +247,68 @@
 .key-bar-phone[data-keyboard="down"] .key-bar-phone-keyboard {
   display: none;
 }
+
+/* Settings → Terminal's key bar layouts: a card per layout with its keys as tiny caps */
+.key-bar-layouts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.key-bar-layout {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1-5);
+  min-height: var(--touch-target);
+  padding: var(--space-2);
+  background: var(--bg-panel);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.key-bar-layout[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+
+.key-bar-layout-name {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.key-bar-layout-hint {
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+}
+
+.key-bar-layout-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-half);
+}
+
+.key-bar-layout-cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5em;
+  height: 1.5em;
+  padding: 0 var(--space-half);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--bg-elevated);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  line-height: 1;
+}
+
+.key-bar-layout-cap svg {
+  width: 1.1em;
+  height: 1.1em;
+}

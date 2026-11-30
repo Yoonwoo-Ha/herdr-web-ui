@@ -1,10 +1,11 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, ClipboardPaste, Ellipsis, Keyboard, PanelBottomClose, PanelBottomOpen, Paperclip } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { ClipboardPaste, CornerDownLeft, Delete, Ellipsis, Eraser, Keyboard, KeyboardOff, Move, PanelBottomClose, PanelBottomOpen, Paperclip, TextQuote } from "lucide-react";
 
 import "./KeyBar.css";
 
 import type { KeyBarKey, StickyModifiers } from "../lib/keys.ts";
-import { KEY_BAR_SECOND_ROW, keyBarItemId, keyBarItemLabel, keyBarRowItems, type KeyBarItem, type KeyBarKeyItem } from "../lib/keyBar.ts";
+import { CLEAR_LINE_KEY, keyBarItemId, keyBarItemLabel, keyBarStepItems, type KeyBarItem, type KeyBarKeyItem, type KeyBarPanel } from "../lib/keyBar.ts";
 import { createKeyRepeat, isRepeatableKeyBarItem, type KeyRepeat } from "../lib/keyRepeat.ts";
 import { keyboardUp } from "../lib/keyboard.ts";
 import { keyboardControl } from "../lib/keyboardControl.ts";
@@ -21,8 +22,6 @@ export interface KeyBarProps {
   lockedModifiers?: StickyModifiers;
   onToggleModifier: (modifier: keyof StickyModifiers) => void;
   items: readonly KeyBarItem[];
-  expanded?: boolean;
-  onToggleExpanded?: () => void;
   directTyping?: boolean;
   onToggleDirect?: () => void;
   directDisabled?: boolean;
@@ -36,7 +35,24 @@ export interface KeyBarProps {
   keyboardDisabled?: boolean;
   keyboardRefused?: boolean;
   onAttach?: () => ((files: File[]) => void) | null;
+  /** the saved quick replies the bar's Quick replies key offers; a tap sends one as a line */
+  replies?: readonly string[];
+  onReply?: (reply: string) => void;
+  /** a short vibration on each key's touch, where the device has one (Android) */
+  haptics?: boolean;
+  /**
+   * the Lean layout's bar: a rounded row floating over the keyboard, its keys first, then Paste, the
+   * mic and the keyboard control; the Input line switch shows only while the line is on, to put it away
+   */
+  floating?: boolean;
+  /** the floating bar's mic, between Paste and the keyboard control; absent where dictation is off */
+  mic?: ReactNode;
+  /** the pane is the one in front: a panel of a pane switched away from closes, so it cannot send there */
+  active?: boolean;
 }
+
+const HapticsContext = createContext(false);
+const KEY_HAPTIC_MS = 8;
 
 /**
  * Cancelling pointerdown AND mousedown keeps focus, and with it the soft
@@ -49,7 +65,7 @@ function keepFocus(event: PointerEvent<HTMLButtonElement> | MouseEvent<HTMLButto
 /**
  * Android's Back puts the soft keyboard away but leaves the field focused, and Chrome raises the
  * keyboard again on any tap while a text field has the focus, a key's tap too (#3274). For the touch
- * of a key that leaves the focus where it is (a key, a modifier, More keys) while the keyboard is
+ * of a key that leaves the focus where it is (a key, a modifier, a panel key) while the keyboard is
  * down, the focused field asks for no keyboard (inputmode=none); it gets its own inputmode back once
  * the tap's click is handled, at the next press anywhere, or when it loses the focus. With the
  * keyboard up nothing is touched: switching a focused field to inputmode=none makes Android's IME
@@ -104,6 +120,7 @@ interface KeyProps {
 }
 
 function Key({ dataKey, label, pressed, latch, expanded, onPress, onHoldEnd, children, disabled, refused, command, describedBy, holdsKeyboard, repeatable, holdScope }: KeyProps) {
+  const haptics = useContext(HapticsContext);
   const onPressRef = useRef(onPress);
   onPressRef.current = onPress;
   const onHoldEndRef = useRef(onHoldEnd);
@@ -161,6 +178,7 @@ function Key({ dataKey, label, pressed, latch, expanded, onPress, onHoldEnd, chi
       tabIndex={command ? 0 : -1}
       onPointerDown={(event) => {
         keepFocus(event);
+        if (event.pointerType === "touch" && haptics && !disabled && !refused) navigator.vibrate?.(KEY_HAPTIC_MS);
         if (event.pointerType === "touch" && holdsKeyboard) holdKeyboardForTap();
         if (!repeatable || disabled || event.button !== 0 || !event.isPrimary || pointerRef.current.id !== null) return;
         const pointer = pointerRef.current;
@@ -259,13 +277,87 @@ export const KEY_SPOKEN_NAMES: ReadonlyArray<{ key: string; label: string }> = [
   { key: "-", label: "Minus" },
 ];
 
+const PANEL_GAP_PX = 8;
+
+/**
+ * A panel the bar's Arrow pad or Quick replies key opens over the bar, beside that key. It sits in
+ * document.body, fixed, because the bar's row scrolls
+ * and would clip it. A press anywhere outside it or its key, or Escape, closes it; its own keys keep
+ * the focus where it is, as the bar's do, so the keyboard stays as it was.
+ */
+function KeyPanel({ bar, anchorKey, label, className, onClose, children }: { bar: HTMLElement; anchorKey: string; label: string; className: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const anchor = useCallback(() => bar.querySelector<HTMLElement>(`[data-key="${anchorKey}"]`), [bar, anchorKey]);
+  useLayoutEffect(() => {
+    const panel = ref.current;
+    if (!panel) return;
+    const measure = (): void => {
+      const key = anchor();
+      const barBox = bar.getBoundingClientRect();
+      const keyBox = key?.getBoundingClientRect() ?? barBox;
+      const width = panel.offsetWidth;
+      const left = Math.max(PANEL_GAP_PX, Math.min(keyBox.left + keyBox.width / 2 - width / 2, window.innerWidth - width - PANEL_GAP_PX));
+      setPlace({ left, top: Math.max(PANEL_GAP_PX, barBox.top - panel.offsetHeight - PANEL_GAP_PX) });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    observer.observe(bar);
+    window.addEventListener("resize", measure);
+    window.visualViewport?.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+      window.visualViewport?.removeEventListener("resize", measure);
+    };
+  }, [anchor, bar]);
+  // opened from a keyboard (its launcher had the focus), the panel takes the focus, and gives it back
+  useEffect(() => {
+    const launcher = anchor();
+    // a tap keeps the focus in the terminal (keepFocus), so only a keyboard leaves it on the launcher
+    if (launcher === null || document.activeElement !== launcher) return;
+    ref.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+    return () => { if (launcher.isConnected) launcher.focus(); };
+  }, [anchor]);
+  useEffect(() => {
+    const onPointerDown = (event: globalThis.PointerEvent): void => {
+      const target = event.target;
+      if (target instanceof Node && (ref.current?.contains(target) || anchor()?.contains(target))) return;
+      onClose();
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      // the Escape that closes the panel is the panel's: it never reaches the terminal under it
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [anchor, onClose]);
+  return createPortal(
+    <div ref={ref} className={`key-panel ${className}`} role="group" aria-label={label}
+      style={place === null ? { visibility: "hidden" } : { left: place.left, top: place.top }}>
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
 /**
  * Keys are tabIndex -1 on purpose: they exist for touch, a hardware keyboard already has all of
  * them. Hence role="group", not toolbar: a toolbar promises arrow-key navigation between items,
  * which these skip.
  */
-export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onToggleModifier, items, expanded = false, onToggleExpanded, directTyping, onToggleDirect, directDisabled, onPaste, pasteDisabled, note, onNoteDismiss, onToggleKeyboard, keyboardOwner = "", keyboardDisabled, keyboardRefused, onAttach, disabled, holdScope }: KeyBarProps) {
+export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onToggleModifier, items, directTyping, onToggleDirect, directDisabled, onPaste, pasteDisabled, note, onNoteDismiss, onToggleKeyboard, keyboardOwner = "", keyboardDisabled, keyboardRefused, onAttach, disabled, holdScope, replies = [], onReply, haptics = false, floating = false, mic, active = true }: KeyBarProps) {
   const t = useT();
+  const [panel, setPanel] = useState<KeyBarPanel | null>(null);
+  const closePanel = useCallback(() => setPanel(null), []);
   const noteId = useId();
   const keyboardView = useCallback(() => keyboardControl.view(keyboardOwner), [keyboardOwner]);
   const keyboard = useSyncExternalStore(keyboardControl.subscribe, keyboardView, keyboardView);
@@ -285,7 +377,10 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
     window.addEventListener("resize", place);
     return () => { observer.disconnect(); window.removeEventListener("resize", place); };
   }, []);
-  const rowItems = useMemo(() => keyBarRowItems(items, expanded), [items, expanded]);
+  const panelShown = panel !== null && !disabled && active && items.some((item) => item.type === "panel" && item.panel === panel);
+  useEffect(() => {
+    if (panel !== null && !panelShown) setPanel(null);
+  }, [panel, panelShown]);
   const hasDirectToggle = onToggleDirect !== undefined;
   const hasPaste = onPaste !== undefined;
   const hasKeyboardToggle = onToggleKeyboard !== undefined;
@@ -322,7 +417,7 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
       row.removeEventListener("scroll", schedule);
       observer.disconnect();
     };
-  }, [rowItems, hasDirectToggle, hasPaste, hasKeyboardToggle, hasAttach, note, expanded]);
+  }, [items, hasDirectToggle, hasPaste, hasKeyboardToggle, hasAttach, note, floating]);
   const spokenKey = (item: KeyBarKeyItem): string => {
     const spoken = ARROWS.find((candidate) => candidate.key === item.key)?.label ?? KEY_SPOKEN_NAMES.find((candidate) => candidate.key === item.key)?.label;
     return spoken === undefined ? keyBarItemLabel({ type: "key", key: item.key }) : t(spoken);
@@ -346,42 +441,83 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
     const label = latch === "locked" ? t("{key}, locked", { key: name }) : modifier === "ctrl" ? name : undefined;
     return <Key key={`modifier:${modifier}`} disabled={disabled} holdsKeyboard dataKey={dataKey} label={label} pressed={modifiers[modifier]} latch={latch} onPress={() => { onNoteDismiss?.(); onToggleModifier(modifier); }}>{cap}</Key>;
   };
+  const renderPanelKey = (which: KeyBarPanel) => {
+    const id = keyBarItemId({ type: "panel", panel: which });
+    return <Key key={id} disabled={disabled} command holdsKeyboard dataKey={id} label={t(which === "arrows" ? "Arrow pad" : "Quick replies")} expanded={panel === which}
+      onPress={() => { onNoteDismiss?.(); setPanel((open) => open === which ? null : which); }}>
+      {which === "arrows" ? <Move aria-hidden="true" /> : <TextQuote aria-hidden="true" />}
+    </Key>;
+  };
+  const renderSteps = (item: Extract<KeyBarItem, { type: "steps" }>) => {
+    const name = keyBarItemLabel(item);
+    return <Key key={keyBarItemId(item)} disabled={disabled} holdsKeyboard dataKey={keyBarItemId(item)} label={t("Press {key}", { key: name })}
+      onPress={() => { onNoteDismiss?.(); for (const step of keyBarStepItems(item.steps)) onKey(step, false); }}>{name}</Key>;
+  };
+  const padKey = (item: KeyBarKeyItem, label: string, face: ReactNode) =>
+    <Key key={keyBarItemId(item)} disabled={disabled} command holdsKeyboard dataKey={item.modifiers === undefined ? item.key : "clear-line"} label={label}
+      onPress={(repeat) => onKey(item, repeat)} onHoldEnd={item.modifiers === undefined ? onKeyHoldEnd : undefined} repeatable={isRepeatableKeyBarItem(item)} holdScope={holdScope}>
+      {face}
+    </Key>;
+  const directToggle = <>
+    {onToggleDirect && (
+      <Key disabled={disabled || directDisabled} command describedBy={note ? noteId : undefined} dataKey="direct" label={t("Input line")} pressed={!directTyping} onPress={onToggleDirect}>
+        <Keyboard aria-hidden="true" />
+      </Key>
+    )}
+  </>;
+  const commandKeys = <>
+    {/* beside the mode toggle it belongs with: a tap, never a hold (a repeat would read the clipboard again) */}
+    {onPaste && (
+      <Key disabled={disabled || pasteDisabled} command describedBy={note ? noteId : undefined} dataKey="paste" label={t("Paste into the input line")} onPress={onPaste}>
+        <ClipboardPaste aria-hidden="true" />
+      </Key>
+    )}
+    {floating && mic}
+    {onToggleKeyboard && (
+      <Key disabled={keyboardDisabled} refused={keyboardRefused} command dataKey="keyboard" label={t(keyboard.direction === "hide" ? "Hide keyboard" : "Show keyboard")} pressed={keyboard.direction === "hide"} onPress={onToggleKeyboard}>
+        {floating ? keyboard.direction === "hide" ? <KeyboardOff aria-hidden="true" /> : <Keyboard aria-hidden="true" />
+          : keyboard.direction === "hide" ? <PanelBottomClose aria-hidden="true" /> : <PanelBottomOpen aria-hidden="true" />}
+      </Key>
+    )}
+    {onAttach && (
+      <Key disabled={disabled} command dataKey="attach" label={t("Attach files")} onPress={() => {
+        attachTo.current = onAttach();
+        if (attachTo.current !== null) picker.current?.click();
+      }}>
+        <Paperclip aria-hidden="true" />
+      </Key>
+    )}
+  </>;
+  const bar = barRef.current;
   return (
-    <div className={`key-bar${expanded ? " is-expanded" : ""}`} ref={barRef} role="group" aria-label={t("Terminal keys")}>
-      {expanded && <div className="key-bar-second-row">
-        {KEY_BAR_SECOND_ROW.map((key) => renderKey({ type: "key", key }))}
-      </div>}
+    <HapticsContext.Provider value={haptics}>
+    <div className={`key-bar${floating ? " is-floating" : ""}`} ref={barRef} role="group" aria-label={t("Terminal keys")}>
+      {panelShown && bar !== null && panel === "arrows" && <KeyPanel bar={bar} anchorKey="panel:arrows" label={t("Arrow pad")} className="key-panel-arrows" onClose={closePanel}>
+        {padKey({ type: "key", key: "Backspace" }, t("Backspace"), <Delete aria-hidden="true" />)}
+        {padKey({ type: "key", key: "ArrowUp" }, t("Up"), <Chevron direction="up" />)}
+        {padKey(CLEAR_LINE_KEY, t("Clear line"), <Eraser aria-hidden="true" />)}
+        {padKey({ type: "key", key: "ArrowLeft" }, t("Left"), <Chevron direction="left" />)}
+        {padKey({ type: "key", key: "Enter" }, t("Enter"), <CornerDownLeft aria-hidden="true" />)}
+        {padKey({ type: "key", key: "ArrowRight" }, t("Right"), <Chevron direction="right" />)}
+        {padKey({ type: "key", key: "ctrl-c" }, t("Control C"), "^C")}
+        {padKey({ type: "key", key: "ArrowDown" }, t("Down"), <Chevron direction="down" />)}
+      </KeyPanel>}
+      {panelShown && bar !== null && panel === "replies" && <KeyPanel bar={bar} anchorKey="panel:replies" label={t("Quick replies")} className="key-panel-replies" onClose={closePanel}>
+        {replies.length === 0 || onReply === undefined
+          ? <p className="key-panel-empty">{t("No quick replies yet. Add them in Settings, under Chat.")}</p>
+          : replies.map((reply, index) => <Key key={`reply:${index}`} disabled={disabled} command dataKey={`reply:${index}`} label={t("Send {reply}", { reply })}
+            onPress={() => { setPanel(null); onReply(reply); }}>{reply}</Key>)}
+      </KeyPanel>}
       <div className="key-bar-row" ref={rowRef}>
-        {onToggleDirect && (
-          <Key disabled={disabled || directDisabled} command describedBy={note ? noteId : undefined} dataKey="direct" label={t("Input line")} pressed={!directTyping} onPress={onToggleDirect}>
-            <Keyboard aria-hidden="true" />
-          </Key>
-        )}
-        {/* beside the mode toggle it belongs with: a tap, never a hold (a repeat would read the clipboard again) */}
-        {onPaste && (
-          <Key disabled={disabled || pasteDisabled} command describedBy={note ? noteId : undefined} dataKey="paste" label={t("Paste into the input line")} onPress={onPaste}>
-            <ClipboardPaste aria-hidden="true" />
-          </Key>
-        )}
-        {onToggleKeyboard && (
-          <Key disabled={keyboardDisabled} refused={keyboardRefused} command dataKey="keyboard" label={t(keyboard.direction === "hide" ? "Hide keyboard" : "Show keyboard")} pressed={keyboard.direction === "hide"} onPress={onToggleKeyboard}>
-            {keyboard.direction === "hide" ? <PanelBottomClose aria-hidden="true" /> : <PanelBottomOpen aria-hidden="true" />}
-          </Key>
-        )}
-        {onAttach && (
-          <Key disabled={disabled} command dataKey="attach" label={t("Attach files")} onPress={() => {
-            attachTo.current = onAttach();
-            if (attachTo.current !== null) picker.current?.click();
-          }}>
-            <Paperclip aria-hidden="true" />
-          </Key>
-        )}
+        {(!floating || directTyping === false) && directToggle}
+        {!floating && commandKeys}
         {note && <p id={noteId} className="key-bar-note" role="status">{note}</p>}
-        {rowItems.map((item) => item.type === "modifier" ? renderModifier(item.modifier) : renderKey(item))}
+        {items.map((item) => item.type === "modifier" ? renderModifier(item.modifier)
+          : item.type === "panel" ? renderPanelKey(item.panel)
+          : item.type === "steps" ? renderSteps(item)
+          : renderKey(item))}
+        {floating && commandKeys}
       </div>
-      {expanded && <div className="key-bar-arrow-pad">
-        {(["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"] as const).map((key) => renderKey({ type: "key", key }))}
-      </div>}
       {onAttach && <input ref={picker} type="file" multiple hidden onChange={(event) => {
         const picked = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = "";
@@ -389,11 +525,7 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
         attachTo.current = null;
         if (picked.length > 0 && attach !== null) attach(picked);
       }} />}
-      {onToggleExpanded && (
-        <Key command holdsKeyboard dataKey="more" label={t(expanded ? "Fewer keys" : "More keys")} expanded={expanded} onPress={onToggleExpanded}>
-          {expanded ? <ChevronDown aria-hidden="true" /> : <ChevronUp aria-hidden="true" />}
-        </Key>
-      )}
     </div>
+    </HapticsContext.Provider>
   );
 }

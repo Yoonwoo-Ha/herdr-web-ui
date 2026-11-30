@@ -6,7 +6,7 @@ import { withDemoBrowser } from "./demo-browser.ts";
 const BASE_PX = 13;
 const MIN_PX = 10;
 const COLS = 80;
-const APP_COMMANDS = ["direct", "paste", "keyboard", "more"];
+const APP_COMMANDS = ["direct", "paste", "keyboard"];
 
 interface Drawn { id: string; px: number; cols: number | null }
 interface Want { panes: number; font: "base" | "shrunk"; cols: "fits" | "narrow" }

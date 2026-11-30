@@ -6,11 +6,33 @@ export interface KeyBarKeyItem {
   modifiers?: StickyModifiers;
 }
 
+/** one key of a key sequence: its modifiers are its own, never the held ones */
+export interface KeyBarStep {
+  key: string;
+  modifiers: StickyModifiers;
+}
+
+/** a key that opens a small panel over the bar instead of typing */
+export type KeyBarPanel = "arrows" | "replies";
+export const KEY_BAR_PANELS: readonly KeyBarPanel[] = ["arrows", "replies"];
+
 export type KeyBarItem =
   | { type: "modifier"; modifier: keyof StickyModifiers }
+  | { type: "panel"; panel: KeyBarPanel }
+  /** keys sent one after another from one press, such as a multiplexer's Ctrl+B then T */
+  | { type: "steps"; steps: KeyBarStep[] }
   | KeyBarKeyItem;
 
 export const KEY_BAR_ITEMS_MAX = 32;
+export const KEY_BAR_STEPS_MAX = 4;
+
+/** Ctrl+U: kills the line before the cursor in a shell, readline and the agents' prompts */
+export const CLEAR_LINE_KEY: KeyBarKeyItem = { type: "key", key: "u", modifiers: { ctrl: true, alt: false, shift: false } };
+
+/** the steps of a sequence as the key presses the bar sends, in order */
+export function keyBarStepItems(steps: readonly KeyBarStep[]): KeyBarKeyItem[] {
+  return steps.map((step) => ({ type: "key", key: step.key, modifiers: { ...step.modifiers } }));
+}
 
 export const KEY_BAR_KEYS: readonly string[] = [
   "Escape", "Tab", "Enter", "BackTab", "Backspace", "Delete", "Insert",
@@ -60,17 +82,46 @@ export const DEFAULT_KEY_BAR_ITEMS: KeyBarItem[] = [
   { type: "key", key: "ArrowUp" }, { type: "key", key: "ArrowDown" }, { type: "key", key: "ArrowLeft" }, { type: "key", key: "ArrowRight" },
 ];
 
-export const KEY_BAR_SECOND_ROW: readonly string[] = ["Escape", "Tab", "pipe", "tilde", "slash", "-"];
-export const KEY_BAR_ARROW_PAD: readonly string[] = ["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"];
+/**
+ * Lean: one floating row on a phone. The arrows, Enter, Backspace and ^C are one tap away on the
+ * Arrow pad, the saved replies on Quick replies; Paste, the mic and the keyboard control follow.
+ */
+export const KEY_BAR_LEAN_ITEMS: KeyBarItem[] = [
+  { type: "modifier", modifier: "ctrl" }, { type: "key", key: "Escape" }, { type: "key", key: "Tab" },
+  { type: "panel", panel: "arrows" }, { type: "panel", panel: "replies" },
+];
 
-export function keyBarRowItems(items: readonly KeyBarItem[], expanded: boolean): readonly KeyBarItem[] {
-  if (!expanded) return items;
-  return items.filter((item) => item.type === "modifier" || item.modifiers !== undefined
-    || (!KEY_BAR_SECOND_ROW.includes(item.key) && !KEY_BAR_ARROW_PAD.includes(item.key)));
+/** Settings' key bar layouts: two fixed ones, and Custom for whatever the editor holds */
+export type KeyBarLayout = "lean" | "full" | "custom";
+export const KEY_BAR_LAYOUT_ITEMS: Readonly<Record<Exclude<KeyBarLayout, "custom">, readonly KeyBarItem[]>> = {
+  lean: KEY_BAR_LEAN_ITEMS,
+  full: DEFAULT_KEY_BAR_ITEMS,
+};
+
+function sameItems(a: readonly KeyBarItem[], b: readonly KeyBarItem[]): boolean {
+  return a.length === b.length && a.every((item, index) => keyBarItemId(item) === keyBarItemId(b[index]!));
+}
+
+export function keyBarLayoutOf(items: readonly KeyBarItem[]): KeyBarLayout {
+  if (sameItems(items, KEY_BAR_LEAN_ITEMS)) return "lean";
+  if (sameItems(items, DEFAULT_KEY_BAR_ITEMS)) return "full";
+  return "custom";
+}
+
+/**
+ * What choosing a layout writes. A custom bar is kept aside whenever a fixed layout replaces it, and
+ * Custom brings it back, so trying Lean never loses a bar someone built.
+ */
+export function chooseKeyBarLayout(layout: KeyBarLayout, items: readonly KeyBarItem[], saved: readonly KeyBarItem[] | null): { keyBarItems: KeyBarItem[]; keyBarCustomItems: KeyBarItem[] | null } {
+  const kept = keyBarLayoutOf(items) === "custom" ? [...items] : saved === null ? null : [...saved];
+  if (layout === "custom") return { keyBarItems: kept ?? [...items], keyBarCustomItems: kept };
+  return { keyBarItems: [...KEY_BAR_LAYOUT_ITEMS[layout]], keyBarCustomItems: kept };
 }
 
 export function keyBarItemId(item: KeyBarItem): string {
   if (item.type === "modifier") return `modifier:${item.modifier}`;
+  if (item.type === "panel") return `panel:${item.panel}`;
+  if (item.type === "steps") return `steps:${item.steps.map((step) => keyBarItemId({ type: "key", ...step })).join(",")}`;
   const modifiers = item.modifiers;
   const policy = modifiers === undefined ? "held" : `${Number(modifiers.ctrl)}${Number(modifiers.alt)}${Number(modifiers.shift)}`;
   return `key:${JSON.stringify(item.key)}:${policy}`;
@@ -84,6 +135,8 @@ const CAPS: Readonly<Record<string, string>> = {
 
 export function keyBarItemLabel(item: KeyBarItem): string {
   if (item.type === "modifier") return ({ ctrl: "Ctrl", alt: "Alt", shift: "Shift" })[item.modifier];
+  if (item.type === "panel") return ({ arrows: "✥", replies: "⚡" })[item.panel];
+  if (item.type === "steps") return item.steps.map((step) => keyBarItemLabel({ type: "key", ...step })).join(", ");
   const cap = CAPS[item.key] ?? item.key;
   if (item.modifiers === undefined) return cap;
   return [item.modifiers.ctrl && "Ctrl", item.modifiers.alt && "Alt", item.modifiers.shift && "Shift", cap].filter(Boolean).join("+");
@@ -96,8 +149,30 @@ function sanitizeItem(raw: unknown): KeyBarItem | null {
     const modifier = record["modifier"];
     return modifier === "ctrl" || modifier === "alt" || modifier === "shift" ? { type: "modifier", modifier } : null;
   }
+  if (record["type"] === "panel") {
+    const panel = KEY_BAR_PANELS.find((candidate) => candidate === record["panel"]);
+    return panel === undefined ? null : { type: "panel", panel };
+  }
+  if (record["type"] === "steps") {
+    const rawSteps = record["steps"];
+    if (!Array.isArray(rawSteps) || rawSteps.length < 2 || rawSteps.length > KEY_BAR_STEPS_MAX) return null;
+    const steps: KeyBarStep[] = [];
+    for (const rawStep of rawSteps) {
+      const step = sanitizeKey(rawStep);
+      if (step === null) return null;
+      steps.push({ key: step.key, modifiers: step.modifiers ?? { ctrl: false, alt: false, shift: false } });
+    }
+    return { type: "steps", steps };
+  }
+  if (record["type"] !== "key") return null;
+  return sanitizeKey(record);
+}
+
+function sanitizeKey(raw: unknown): KeyBarKeyItem | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
   const key = record["key"];
-  if (record["type"] !== "key" || typeof key !== "string" || keyBarInputSequence(key, false) === null) return null;
+  if (typeof key !== "string" || keyBarInputSequence(key, false) === null) return null;
   if (record["modifiers"] === undefined) return { type: "key", key };
   const rawModifiers = record["modifiers"];
   if (typeof rawModifiers !== "object" || rawModifiers === null || Array.isArray(rawModifiers)) return null;

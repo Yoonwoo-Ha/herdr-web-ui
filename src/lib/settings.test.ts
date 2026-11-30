@@ -8,7 +8,7 @@ import baseline from "./themes.legacy-baseline.json";
 import { DEFAULT_THEME, ROLES, SHADOW_GEOMETRY, SUPPORTED_ENTRIES, THEME_IDS, themeColor as tableThemeColor } from "./themes.ts";
 import { DEFAULT_ID } from "../../scripts/generate-themes.ts";
 import { FONT_FAMILY_MAX_CHARS } from "./fontFamily.ts";
-import { DEFAULT_KEY_BAR_ITEMS, migrateKeyBarItems } from "./keyBar.ts";
+import { DEFAULT_KEY_BAR_ITEMS, migrateKeyBarItems , type KeyBarItem } from "./keyBar.ts";
 import { SHARED_SETTING_KEYS } from "../../shared/preferences.ts";
 import { TELEMETRY_SETTINGS_KEYS, TELEMETRY_THEME_SIDE_KEYS, telemetrySettings } from "../../shared/telemetry.ts";
 import { NOTICE_VERSION } from "../../shared/telemetry-notice.ts";
@@ -87,6 +87,27 @@ describe("saved theme migration", () => {
     records.clear();
     oldSaveSettings({ ...oldSanitizeSettings({}), terminalFontSize: 18 });
     expect(loadSettings().voiceInput).toBe("auto");
+  });
+
+  it("keeps panel keys, key sequences and a kept custom bar through an older tab's whole-record save", () => {
+    const items: KeyBarItem[] = [
+      { type: "modifier", modifier: "ctrl" }, { type: "key", key: "Escape" }, { type: "panel", panel: "arrows" },
+      { type: "steps", steps: [{ key: "b", modifiers: { ctrl: true, alt: false, shift: false } }, { key: "t", modifiers: { ctrl: false, alt: false, shift: false } }] },
+    ];
+    const custom: KeyBarItem[] = [{ type: "key", key: "F5" }, { type: "panel", panel: "replies" }];
+    saveSettings(sanitizeSettings({ keyBarItems: items, keyBarCustomItems: custom }));
+    // the older code reads the plain keys it knows from the main record
+    expect(readOld().keyBarItems).toEqual(items.slice(0, 2));
+    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
+    expect(loadSettings().keyBarItems).toEqual(items);
+    expect(loadSettings().keyBarCustomItems).toEqual(custom);
+    expect(loadSettings().terminalFontSize).toBe(18);
+  });
+
+  it("lets an older tab's edit of the plain keys win over the stored key bar", () => {
+    saveSettings(sanitizeSettings({ keyBarItems: [{ type: "key", key: "Escape" }, { type: "panel", panel: "arrows" }] }));
+    oldSaveSettings({ ...readOld(), keyBarItems: [{ type: "key", key: "Escape" }, { type: "key", key: "F5" }] });
+    expect(loadSettings().keyBarItems).toEqual([{ type: "key", key: "Escape" }, { type: "key", key: "F5" }]);
   });
 
   it("survives an old sanitizer and whole-record unrelated save (f)", () => {
@@ -938,6 +959,22 @@ it("keeps the key bar under the input line until this device folds it", () => {
   expect(SETTING_SCOPE.terminalFoldKeyBar).toBe("device");
 });
 
+it("keeps a set-aside custom key bar on this device only, sanitized like the bar itself", () => {
+  expect(sanitizeSettings({}).keyBarCustomItems).toBeNull();
+  expect(sanitizeSettings({ keyBarCustomItems: "x" }).keyBarCustomItems).toBeNull();
+  expect(sanitizeSettings({ keyBarCustomItems: [{ type: "key", key: "F5" }, { type: "key", key: "rm -rf /" }] }).keyBarCustomItems).toEqual([{ type: "key", key: "F5" }]);
+  expect(SETTING_SCOPE.keyBarCustomItems).toBe("device");
+});
+
+it("keeps the chat key row, double-tap paste and key vibration off until this device turns them on", () => {
+  for (const key of ["chatKeyRow", "terminalDoubleTapPaste", "keyBarHaptics"] as const) {
+    expect(sanitizeSettings({})[key]).toBe(false);
+    expect(sanitizeSettings({ [key]: "true" })[key]).toBe(false);
+    expect(sanitizeSettings({ [key]: true })[key]).toBe(true);
+    expect(SETTING_SCOPE[key]).toBe("device");
+  }
+});
+
 it("draws no Attach files control in the terminal until this device turns it on", () => {
   expect(sanitizeSettings({}).terminalAttachButton).toBe(false);
   expect(sanitizeSettings({ terminalAttachButton: "true" }).terminalAttachButton).toBe(false);
@@ -1521,7 +1558,7 @@ describe("key bar settings", () => {
     const reloaded = sanitizeSettings(JSON.parse(JSON.stringify(settings)));
     expect(reloaded.keyBarItems).toEqual(settings.keyBarItems);
     expect(sanitizeSettings({ ...reloaded, theme: "light" }).keyBarItems).toEqual(settings.keyBarItems);
-    expect(settings.keyBarItems.map((item) => item.type === "modifier" ? item.modifier : item.key)).toEqual(["ArrowLeft", "shift", "Enter"]);
+    expect(settings.keyBarItems.map((item) => item.type === "modifier" ? item.modifier : item.type === "key" ? item.key : item.type)).toEqual(["ArrowLeft", "shift", "Enter"]);
   });
 });
 

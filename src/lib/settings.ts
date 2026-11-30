@@ -69,7 +69,8 @@ export interface Settings {
   terminalInputMode: "auto" | "line" | "direct";
   keyBarExtras: KeyBarExtra[];
   keyBarItems: KeyBarItem[];
-  keyBarExpanded: boolean;
+  /** the custom bar kept aside while a fixed layout (Lean, All keys) is chosen; Custom brings it back */
+  keyBarCustomItems: KeyBarItem[] | null;
   shortcutOverrides: ShortcutOverrides;
   /** herdr's prefix, then a key its config.toml binds, runs the app's action for it (lib/herdrKeys.ts); off until chosen,
    *  since the prefix (Ctrl+B by default) then no longer reaches the pane */
@@ -121,6 +122,12 @@ export interface Settings {
   terminalAttachButton: boolean;
   terminalKeyboardOnRequest: boolean;
   terminalFoldKeyBar: boolean;
+  /** Esc, Tab, arrows and Enter over the keyboard in Chat, on this touch device (off by default) */
+  chatKeyRow: boolean;
+  /** a double tap on the terminal pastes, as the key bar's Paste key does (off by default: it is a word selection's gesture too) */
+  terminalDoubleTapPaste: boolean;
+  /** a short vibration on each key bar key, where the device has one (off by default) */
+  keyBarHaptics: boolean;
   /** a terminal's password prompt is answered in a masked field of its own (SecretInput) instead of the grid; null, not
    *  chosen: on a touch screen, where the keyboard would learn and complete what is typed, and off with a mouse, where
    *  the grid takes it as any terminal does (secretFieldOn). The chat lens has no grid and always shows the field. */
@@ -234,13 +241,13 @@ export type DiffStyle = (typeof DIFF_STYLES)[number];
 /** Raw custom text, key combinations and account keys are never copied. Requiring every other
  * Settings field in the projection makes a new field require an explicit collection decision. */
 type TelemetrySourceSettings = Omit<Settings,
-  "keyBarExtras" | "keyBarItems" | "keyBarExpanded" | "shortcutOverrides" | "herdrPrefixKeys" | "terminalFontFamily" | "chatFontFamily" | "uiFontFamily"
+  "keyBarExtras" | "keyBarItems" | "keyBarCustomItems" | "shortcutOverrides" | "herdrPrefixKeys" | "terminalFontFamily" | "chatFontFamily" | "uiFontFamily"
   | "quickReplies" | "agentLocks" | "lockedAgents" | "opencodeParentEnds" | "ompHeldFiles" | "restoreReplacedServer" | "agentNamedGroups" | "agentGroupNames" | "agentGroupOf" | "usageOrder" | "usageHidden" | "fileOpen" | "filesPanel" | "webLinks" | "reuseExternalLinkTab" | "builtInBrowser" | "browserBlockedSites" | "claudeLaunchMode" | "codexLaunchMode"
   | "claudeLaunchModel" | "claudeLaunchEffort" | "codexLaunchModel" | "codexLaunchEffort" | "agentBrowserTools"
   | "agentHarnessTool" | "piApprovals" | "agentPermissions" | "agentModels"
   | "followHerdrFocus" | "sidebarPeek" | "phoneInbox" | "sidebarBackgroundWorkspaces" | "codexDrag" | "memoryNotes" | "composerArtifacts" | "composerPasteSend" | "composerBtw" | "terminalMirrorWrap" | "sidebarFilter" | "sidebarContext" | "sidebarAgentTree" | "foldHelpers" | "pcLoad"
   | "expandThinking" | "foldWork" | "customThemes" | "markdownStyle" | "autoTabNames" | "voiceEngine" | "agentGroups" | "agentGroupSort" | "terminalImages" | "terminalAttachButton"
-  | "terminalKeyboardOnRequest" | "terminalFoldKeyBar" | "terminalSecretField" | "fileFontSize" | "fileFontBase" | "editTextFiles" | "reopenFileOnReturn" | "phoneTabs">;
+  | "terminalKeyboardOnRequest" | "terminalFoldKeyBar" | "chatKeyRow" | "terminalDoubleTapPaste" | "keyBarHaptics" | "terminalSecretField" | "fileFontSize" | "fileFontBase" | "editTextFiles" | "reopenFileOnReturn" | "phoneTabs">;
 
 function differsFromDefault(value: unknown, defaultValue: unknown): boolean {
   return JSON.stringify(value) !== JSON.stringify(defaultValue);
@@ -310,13 +317,16 @@ export const SETTING_SCOPE = {
   agentMarks: "shared", agentLocks: "shared", lockedAgents: "shared", opencodeParentEnds: "shared", ompHeldFiles: "shared", restoreReplacedServer: "shared", agentNamedGroups: "shared", agentGroupNames: "shared", agentGroupOf: "shared", autoSendQueued: "shared", autoTabNames: "shared", showThinking: "shared", quickReplies: "shared", builtInBrowser: "shared", browserBlockedSites: "shared",
   showQuickReplies: "shared", showUsage: "shared", usageCount: "shared",
   usageGlance: "shared", usageOrder: "shared", usageHidden: "shared", defaultView: "device", suggestionChip: "device",
-  terminalInputMode: "device", keyBarExtras: "device", keyBarItems: "device", keyBarExpanded: "device", shortcutOverrides: "device", herdrPrefixKeys: "device", density: "device", phoneTabs: "device",
+  terminalInputMode: "device", keyBarExtras: "device", keyBarItems: "device", keyBarCustomItems: "device", shortcutOverrides: "device", herdrPrefixKeys: "device", density: "device", phoneTabs: "device",
   terminalFontSize: "device",
   terminalWheelSpeed: "device", terminalFontFamily: "device", paneClipboard: "device", releasePaneAway: "device",
   terminalImages: "device",
   terminalAttachButton: "device",
   terminalKeyboardOnRequest: "device",
   terminalFoldKeyBar: "device",
+  chatKeyRow: "device",
+  terminalDoubleTapPaste: "device",
+  keyBarHaptics: "device",
   terminalSecretField: "device",
   terminalMirrorWrap: "device",
   // a desk that follows herdr's focus must not move a phone open on another pane
@@ -359,7 +369,7 @@ export const DEFAULT_SETTINGS: Settings = {
   terminalInputMode: "auto",
   keyBarExtras: ["alt"],
   keyBarItems: DEFAULT_KEY_BAR_ITEMS,
-  keyBarExpanded: false,
+  keyBarCustomItems: null,
   shortcutOverrides: {},
   herdrPrefixKeys: false,
   theme: "system",
@@ -399,6 +409,9 @@ export const DEFAULT_SETTINGS: Settings = {
   terminalAttachButton: false,
   terminalKeyboardOnRequest: false,
   terminalFoldKeyBar: false,
+  chatKeyRow: false,
+  terminalDoubleTapPaste: false,
+  keyBarHaptics: false,
   terminalSecretField: null,
   terminalMirrorWrap: null,
   releasePaneAway: false,
@@ -574,7 +587,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     terminalInputMode: record["terminalInputMode"] === "line" || record["terminalInputMode"] === "direct" ? record["terminalInputMode"] : "auto",
     keyBarExtras,
     keyBarItems: sanitizeKeyBarItems(record["keyBarItems"], keyBarFallback),
-    keyBarExpanded: typeof record["keyBarExpanded"] === "boolean" ? record["keyBarExpanded"] : DEFAULT_SETTINGS.keyBarExpanded,
+    keyBarCustomItems: Array.isArray(record["keyBarCustomItems"]) ? sanitizeKeyBarItems(record["keyBarCustomItems"], []) : null,
     shortcutOverrides: sanitizeShortcutOverrides(record["shortcutOverrides"]),
     herdrPrefixKeys: typeof record["herdrPrefixKeys"] === "boolean" ? record["herdrPrefixKeys"] : DEFAULT_SETTINGS.herdrPrefixKeys,
     theme,
@@ -627,6 +640,9 @@ export function sanitizeSettings(raw: unknown): Settings {
     terminalAttachButton: record["terminalAttachButton"] === true,
     terminalKeyboardOnRequest: record["terminalKeyboardOnRequest"] === true,
     terminalFoldKeyBar: record["terminalFoldKeyBar"] === true,
+    chatKeyRow: record["chatKeyRow"] === true,
+    terminalDoubleTapPaste: record["terminalDoubleTapPaste"] === true,
+    keyBarHaptics: record["keyBarHaptics"] === true,
     terminalSecretField: typeof record["terminalSecretField"] === "boolean" ? record["terminalSecretField"] : null,
     terminalMirrorWrap: typeof record["terminalMirrorWrap"] === "boolean" ? record["terminalMirrorWrap"] : null,
     releasePaneAway: typeof record["releasePaneAway"] === "boolean" ? record["releasePaneAway"] : DEFAULT_SETTINGS.releasePaneAway,
@@ -726,6 +742,15 @@ const LEGACY_TERMINAL_IMAGES_STORAGE_KEY = "ovis:terminal-images";
 export const TERMINAL_ATTACH_BUTTON_STORAGE_KEY = "ovis:terminal-attach-button";
 export const TERMINAL_KEYBOARD_ON_REQUEST_STORAGE_KEY = "ovis:terminal-keyboard-on-request";
 export const TERMINAL_FOLD_KEY_BAR_STORAGE_KEY = "ovis:terminal-fold-key-bar";
+/**
+ * The key bar with its panel keys and key sequences, and the custom bar kept aside, in a key of its
+ * own: an older tab's sanitizer would drop those entries from the main record and save it back
+ * without them. The main record keeps the plain keys and modifiers as that older code's mirror.
+ */
+export const KEY_BAR_STORAGE_KEY = "ovis:key-bar";
+export const CHAT_KEY_ROW_STORAGE_KEY = "ovis:chat-key-row";
+export const TERMINAL_DOUBLE_TAP_PASTE_STORAGE_KEY = "ovis:terminal-double-tap-paste";
+export const KEY_BAR_HAPTICS_STORAGE_KEY = "ovis:key-bar-haptics";
 export const TERMINAL_SECRET_FIELD_STORAGE_KEY = "ovis:terminal-password-field";
 export const REUSE_EXTERNAL_LINK_TAB_STORAGE_KEY = "ovis:reuse-external-link-tab";
 export const FILES_PANEL_STORAGE_KEY = "ovis:files-panel";
@@ -743,6 +768,20 @@ export const PHONE_INBOX_STORAGE_KEY = "ovis:phone-inbox";
  * so a value there may be stale, and a choice must not flip back after an unrelated save.
  */
 export const ENTER_SENDS_STORAGE_KEY = "ovis:enter-sends";
+
+function plainKeyBarItems(items: readonly KeyBarItem[]): KeyBarItem[] {
+  return items.filter((item) => item.type === "key" || item.type === "modifier");
+}
+
+/** the main record's plain keys differ from the mirror this code wrote: an older tab edited the bar, and its edit wins */
+function readKeyBar(fallback: Pick<Settings, "keyBarItems" | "keyBarCustomItems">): Pick<Settings, "keyBarItems" | "keyBarCustomItems"> {
+  const stored = readStorageJson(KEY_BAR_STORAGE_KEY);
+  if (typeof stored !== "object" || stored === null || !Array.isArray((stored as { items?: unknown }).items)) return fallback;
+  const { keyBarItems, keyBarCustomItems } = sanitizeSettings({ keyBarItems: (stored as { items: unknown }).items, keyBarCustomItems: (stored as { custom?: unknown }).custom });
+  const mirror = plainKeyBarItems(keyBarItems);
+  if (JSON.stringify(mirror) !== JSON.stringify(fallback.keyBarItems)) return { keyBarItems: fallback.keyBarItems, keyBarCustomItems };
+  return { keyBarItems, keyBarCustomItems };
+}
 
 function readStorageJson(key: string): unknown {
   try {
@@ -807,6 +846,9 @@ const SEPARATE_STORAGE_KEYS: readonly (readonly [keyof Settings, string])[] = [
   ["terminalAttachButton", TERMINAL_ATTACH_BUTTON_STORAGE_KEY],
   ["terminalKeyboardOnRequest", TERMINAL_KEYBOARD_ON_REQUEST_STORAGE_KEY],
   ["terminalFoldKeyBar", TERMINAL_FOLD_KEY_BAR_STORAGE_KEY],
+  ["chatKeyRow", CHAT_KEY_ROW_STORAGE_KEY],
+  ["terminalDoubleTapPaste", TERMINAL_DOUBLE_TAP_PASTE_STORAGE_KEY],
+  ["keyBarHaptics", KEY_BAR_HAPTICS_STORAGE_KEY],
   ["terminalSecretField", TERMINAL_SECRET_FIELD_STORAGE_KEY],
 ];
 
@@ -843,6 +885,7 @@ export function loadSettings(): Settings {
   });
   return {
     ...merged,
+    ...readKeyBar(merged),
     enterSends: readEnterSends(merged.enterSends),
     uiFontFamily: sanitizeFontFamily(readStorageJson(UI_FONT_STORAGE_KEY)),
     terminalMirrorWrap: readChosen(MIRROR_WRAP_STORAGE_KEY),
@@ -869,6 +912,9 @@ export function loadSettings(): Settings {
     terminalAttachButton: readBool(TERMINAL_ATTACH_BUTTON_STORAGE_KEY, DEFAULT_SETTINGS.terminalAttachButton),
     terminalKeyboardOnRequest: readBool(TERMINAL_KEYBOARD_ON_REQUEST_STORAGE_KEY, DEFAULT_SETTINGS.terminalKeyboardOnRequest),
     terminalFoldKeyBar: readBool(TERMINAL_FOLD_KEY_BAR_STORAGE_KEY, DEFAULT_SETTINGS.terminalFoldKeyBar),
+    chatKeyRow: readBool(CHAT_KEY_ROW_STORAGE_KEY, DEFAULT_SETTINGS.chatKeyRow),
+    terminalDoubleTapPaste: readBool(TERMINAL_DOUBLE_TAP_PASTE_STORAGE_KEY, DEFAULT_SETTINGS.terminalDoubleTapPaste),
+    keyBarHaptics: readBool(KEY_BAR_HAPTICS_STORAGE_KEY, DEFAULT_SETTINGS.keyBarHaptics),
     terminalSecretField: readChosen(TERMINAL_SECRET_FIELD_STORAGE_KEY),
     customThemes: sanitizeCustomThemes(readStorageJson(CUSTOM_THEMES_STORAGE_KEY)),
     markdownStyle: savedMarkdownStyle(() => window.localStorage),
@@ -895,6 +941,9 @@ export function saveSettings(settings: Settings): boolean {
     // the earlier key's true would come back under a reset to null
     if (window.localStorage.getItem(LEGACY_TERMINAL_IMAGES_STORAGE_KEY) !== null) window.localStorage.removeItem(LEGACY_TERMINAL_IMAGES_STORAGE_KEY);
     window.localStorage.setItem(ENTER_SENDS_STORAGE_KEY, JSON.stringify(mirrored.enterSends));
+    window.localStorage.setItem(KEY_BAR_STORAGE_KEY, JSON.stringify({ items: mirrored.keyBarItems, custom: mirrored.keyBarCustomItems }));
+    main["keyBarItems"] = plainKeyBarItems(mirrored.keyBarItems);
+    delete main["keyBarCustomItems"];
     window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(main));
     return true;
   } catch {

@@ -58,8 +58,8 @@ export async function checkTerminalInputSpacing(browser: Browser, origin: string
             // Chromium's hit test reaches up to a pixel past a box's top edge but not its bottom, so a
             // 42px expander fails below. A key scrolled out of the bar's view cannot be hit, so only
             // the ones in view are tried
-            // the row's own box, not the bar's: a key scrolled under the pinned More keys toggle beside the
-            // row cannot be hit either (on the narrowest screens the whole bar scrolls, KeyBar.css)
+            // the row's own box, not the bar's: a key scrolled out of the row cannot be hit either (on the
+            // narrowest screens the whole bar scrolls, KeyBar.css)
             const scroller = key.closest<HTMLElement>(".key-bar-row");
             const clip = scroller && getComputedStyle(scroller).display !== "contents" ? scroller.getBoundingClientRect() : bar;
             const inView = x > clip.left + 1 && x < Math.min(clip.right, window.innerWidth) - 1;
