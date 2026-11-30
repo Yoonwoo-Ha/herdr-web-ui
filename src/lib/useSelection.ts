@@ -7,7 +7,7 @@ import { pageSearch } from "./pageQuery.ts";
 import type { TerminalPeek } from "./terminalPeek.ts";
 import { markSelection, type SelectionMark } from "./selectionMark.ts";
 import { paneAfterClose } from "./paneAfterClose.ts";
-import { lastViewedPane } from "./lastViewedPane.ts";
+import { lastViewedPane, rememberViewedPane } from "./lastViewedPane.ts";
 import type { PaneView } from "./actions.ts";
 import type { Translate } from "./i18n.ts";
 import { storedSelection, storeSelection } from "./useSplitView.ts";
@@ -238,6 +238,7 @@ export function useSelectTarget({ selectedMachineId, setConnected, setConnectedB
   }, [snapshot, selectedPaneId, selectedMachineId, selectedMachine?.state, linkTick, held]);
   useEffect(() => {
     storeSelection(selectedMachineId, selectedPaneId);
+    if (selectedPaneId !== null) rememberViewedPane("pc", selectedMachineId, selectedMachineId, selectedPaneId);
   }, [selectedMachineId, selectedPaneId]);
   return { selectedMachineRef, selectTarget, selectTargetRef, picks };
 }

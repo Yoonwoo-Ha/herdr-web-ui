@@ -1,0 +1,33 @@
+.pc-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pc-switch-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pc-switch-caret {
+  flex: none;
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+  color: var(--text-dim);
+}
+
+.pc-switch:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: var(--ring);
+  outline-offset: var(--ring-offset);
+}
