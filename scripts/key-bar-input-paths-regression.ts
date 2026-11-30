@@ -68,7 +68,7 @@ async function press(page: Page, key: string): Promise<void> {
 await withDemoBrowser({ tempPrefix: "herdr-key-bar-input-paths-", afterTransport: `\n    ${record}` }, async ({ newContext, baseUrl }) => {
   const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 
-  // 1. One key, one set of bytes, whichever layout shows it: Lean (arrows, Enter and ^C on its pad), All keys
+  // 1. One key, one set of bytes, whichever layout shows it: Lean (arrows, Enter and ^C on its pad), Basic
   // (all in the row) and a Custom bar of the person's own
   const custom: KeyBarItem[] = [{ type: "key", key: "Tab" }, { type: "key", key: "Escape" }, { type: "modifier", modifier: "ctrl" }, { type: "panel", panel: "arrows" }, { type: "key", key: "ctrl-c" }];
   const layouts: Record<string, readonly KeyBarItem[]> = { lean: KEY_BAR_LEAN_ITEMS, full: DEFAULT_KEY_BAR_ITEMS, custom };
@@ -88,9 +88,9 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-input-paths-", afterTransport
     }
   }
   assert.equal(results["lean"]?.length, 6, `six sends: ${JSON.stringify(results)}`);
-  assert.deepEqual(results["full"], results["lean"], `All keys sends what Lean does: ${JSON.stringify(results)}`);
+  assert.deepEqual(results["full"], results["lean"], `Basic sends what Lean does: ${JSON.stringify(results)}`);
   assert.deepEqual(results["custom"], results["lean"], `a Custom bar sends what Lean does: ${JSON.stringify(results)}`);
-  console.log(`PASS Lean, All keys and Custom send the same bytes for the same keys: ${JSON.stringify(results["lean"])}`);
+  console.log(`PASS Lean, Basic and Custom send the same bytes for the same keys: ${JSON.stringify(results["lean"])}`);
 
   // 2. A keyboard that composes even Latin letters (predictive text) under a locked Ctrl: each letter is
   // Ctrl+ that letter at once, never the letter typed

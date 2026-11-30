@@ -19,7 +19,7 @@ const SETTINGS_KEY = "ovis:settings";
 const withControls = (keys: readonly string[]): string[] => ["direct", "paste", ...keys, "keyboard"];
 const MIGRATED_ITEMS = ["Escape", "Tab", "BackTab", "Control", "Alt", "Shift", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "ctrl-c", "ctrl-d", "ctrl-z", "pipe", "tilde", "slash"];
 const MIGRATED_KEYS = withControls(MIGRATED_ITEMS);
-// All keys has no Input line switch while typing goes straight to the terminal; a Custom bar keeps it
+// Basic has no Input line switch while typing goes straight to the terminal; a Custom bar keeps it
 const DEFAULT_KEY_BAR_KEYS = withControls(["Escape", "Tab", "ctrl-c", "Control", "Alt", "Shift", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "panel:history"]).slice(1);
 
 interface InputFrame { type: "input" | "keys"; pane_id: string; text?: string; keys?: string[] }
@@ -204,8 +204,9 @@ async function checkDragging(page: Page): Promise<void> {
     let target = await center(barKey(2));
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
-    await page.mouse.move(target.x, target.y, { steps: 8 });
+    // the bar's row runs past its end, so a mouse lifts its key as a finger does: by holding still
     await lifted();
+    await page.mouse.move(target.x, target.y, { steps: 8 });
     await page.keyboard.press("Escape");
     await page.mouse.up();
     await putDown();
@@ -269,18 +270,36 @@ async function checkDragging(page: Page): Promise<void> {
     await dialog.locator(".key-bar-editor-palette").evaluate((node) => { node.scrollTop = 0; });
     await row().evaluate((node) => { node.scrollLeft = 0; });
 
+    // a mouse's sideways drag over the bar scrolls it as a swipe does: it lifts no key and picks none
+    const dragged = await center(barKey(3));
+    await page.mouse.move(dragged.x, dragged.y);
+    await page.mouse.down();
+    await page.mouse.move(dragged.x - 160, dragged.y, { steps: 8 });
+    await page.waitForFunction(() => document.querySelector(".key-bar-editor-phone .key-bar-row")!.scrollLeft > 0);
+    assert.equal(await page.locator(".key-bar-editor-ghost").count(), 0, "a sideways mouse drag lifts no key");
+    await page.mouse.up();
+    await settled(page);
+    assert.equal(await dialog.locator(".key-bar-editor-phone .key.is-picked").count(), 0, "the release of a drag that scrolled the bar picks no key");
+    // and its wheel turns the row sideways
+    await row().evaluate((node) => { node.scrollLeft = 0; });
+    await page.mouse.wheel(0, 120);
+    await page.waitForFunction(() => document.querySelector(".key-bar-editor-phone .key-bar-row")!.scrollLeft > 0);
+    assert.deepEqual((await settingsOf(page)).keyBarItems, saved, "a mouse that scrolls the bar moves no key");
+    assert.equal(await saves(), 0, "scrolling with a mouse does not save");
+    await row().evaluate((node) => { node.scrollLeft = 0; });
+
     start = await center(barKey(0));
     const third = await barKey(2).boundingBox();
     assert.ok(third);
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
+    await lifted();
     // a key passes a neighbour when its middle passes the middle of that neighbour's place
     await page.mouse.move(third.x + third.width - 4, start.y, { steps: 8 });
-    await lifted();
     await page.mouse.up();
     await putDown();
     const mouseOrder = [expected[1]!, expected[2]!, expected[0]!, ...expected.slice(3)];
-    assert.deepEqual(await savedKeys(), mouseOrder, "a mouse moves a key without a long press");
+    assert.deepEqual(await savedKeys(), mouseOrder, "a mouse moves a key it held still on");
     assert.equal(await saves(), 1);
 
     // from the palette down to the bar: the sheet stays where it is, and the key lands where it is dropped
@@ -322,7 +341,7 @@ async function checkDragging(page: Page): Promise<void> {
     }
     assert.equal(await saves(), 3, "a fixed key's press changes nothing");
     assert.deepEqual(await framesOf(page), framesBefore, "the bar drawn in the editor types nothing");
-    console.log("PASS long-press drag last-to-first with edge scrolling, one save on release, reload persistence, Escape/touchcancel/no-op cancellation, swipes that scroll, mouse reorder, palette-to-bar add, drag off to remove and fixed keys that say why");
+    console.log("PASS long-press drag last-to-first with edge scrolling, one save on release, reload persistence, Escape/touchcancel/no-op cancellation, swipes, mouse drags and a wheel that scroll, mouse reorder, palette-to-bar add, drag off to remove and fixed keys that say why");
   } finally { await cdp.detach(); }
   await page.evaluate(({ key, value }) => localStorage.setItem(key, JSON.stringify(value)), { key: SETTINGS_KEY, value: original });
   await page.reload();
@@ -365,6 +384,40 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-demo-", afterTransport: `\n  
     await appFaces(page);
     assert.deepEqual(await keysOf(page), MIGRATED_KEYS, "old extras retain every fixed key, modifier and paired extra in their original order");
     await checkDragging(page);
+
+    // a Custom bar is drawn in the style its two chips choose, in the editor and in the terminal alike
+    const atScreenBottom = (): Promise<boolean[]> => page.locator(".key-bar").evaluateAll((bars) => bars.map((bar) => bar.classList.contains("is-at-screen-bottom")));
+    const placed = await atScreenBottom();
+    let styled = await openSettings(page);
+    await styled.locator('.key-bar-editor-style[data-style="lean"]').tap();
+    await styled.locator(".key-bar-editor-phone .key-bar.is-floating").waitFor();
+    await closeSettings(page, styled);
+    const terminalBars = (): Promise<boolean[]> => page.locator(".key-bar").evaluateAll((bars) => bars.map((bar) => bar.classList.contains("is-floating")));
+    assert.deepEqual(await terminalBars(), [true], "the terminal draws a Custom bar in Lean's style as the rounded floating row");
+    assert.deepEqual(await keysOf(page), MIGRATED_KEYS, "the style changes how the bar is drawn, and neither its keys nor their order: Paste stays beside the Input line switch, where its note shows");
+    styled = await openSettings(page);
+    await styled.locator('.key-bar-editor-style[data-style="full"]').tap();
+    await styled.locator(".key-bar-editor-phone .key-bar:not(.is-floating)").waitFor();
+    await closeSettings(page, styled);
+    assert.deepEqual(await terminalBars(), [false], "Basic's style puts the bar back across the screen");
+    assert.deepEqual(placed, [true], "the terminal's bar sits at the screen's bottom here, with the room that takes");
+    assert.deepEqual(await atScreenBottom(), placed, "a bar that stops floating has that room again without a resize");
+    assert.deepEqual(await keysOf(page), MIGRATED_KEYS);
+    // the layouts as well: Lean floats, and Basic, back across the screen, has its room at the bottom again
+    const chooseLayout = async (name: string): Promise<void> => {
+      const main = await openMainSettings(page);
+      await main.getByRole("group", { name: "Key bar layout", exact: true }).getByRole("button", { name, exact: true }).tap();
+      await closeSettings(page, main);
+    };
+    await chooseLayout("Lean");
+    assert.deepEqual(await terminalBars(), [true], "Lean floats");
+    await chooseLayout("Basic");
+    assert.deepEqual(await terminalBars(), [false]);
+    assert.deepEqual(await atScreenBottom(), placed, "from Lean to Basic the bar has its room at the screen's bottom again without a resize");
+    await chooseLayout("Custom");
+    assert.deepEqual(await keysOf(page), MIGRATED_KEYS, "Custom brings the bar set aside back");
+    assert.deepEqual(await atScreenBottom(), placed);
+    console.log("PASS a Custom bar floats as Lean's does when its style says so, in the editor and in the terminal, and goes back with Basic's; a bar that stops floating, by its style or its layout, keeps its room at the screen's bottom");
 
     let dialog = await openSettings(page);
     let editor = dialog.locator(".key-bar-settings");

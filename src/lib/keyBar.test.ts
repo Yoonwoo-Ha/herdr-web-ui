@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { KEY_BAR_EXTRAS, NO_STICKY_MODIFIERS } from "./keys.ts";
-import { chooseKeyBarLayout, CLEAR_LINE_KEY, DEFAULT_KEY_BAR_ITEMS, KEY_BAR_LABEL_MAX, KEY_BAR_LEAN_ITEMS, KEY_BAR_TEXT_MAX, keyBarLayoutOf, withHistoryKey, KEY_BAR_STEPS_MAX, keyBarStepItems, KEY_BAR_ITEMS_MAX, KEY_BAR_KEYS, keyBarInputSequence, keyBarItemId, keyBarItemLabel, migrateKeyBarItems, sanitizeKeyBarItems, type KeyBarItem } from "./keyBar.ts";
+import { chooseKeyBarLayout, CLEAR_LINE_KEY, DEFAULT_KEY_BAR_ITEMS, KEY_BAR_LABEL_MAX, KEY_BAR_LEAN_ITEMS, KEY_BAR_TEXT_MAX, keyBarFloats, keyBarLayoutOf, withHistoryKey, KEY_BAR_STEPS_MAX, keyBarStepItems, KEY_BAR_ITEMS_MAX, KEY_BAR_KEYS, keyBarInputSequence, keyBarItemId, keyBarItemLabel, migrateKeyBarItems, sanitizeKeyBarItems, type KeyBarItem } from "./keyBar.ts";
 
 describe("key bar migration", () => {
   const caps = (items: KeyBarItem[]) => items.map(keyBarItemLabel);
@@ -186,6 +186,13 @@ describe("key bar layouts", () => {
     expect(keyBarLayoutOf(KEY_BAR_LEAN_ITEMS.slice(1))).toBe("custom");
     expect(keyBarLayoutOf([...KEY_BAR_LEAN_ITEMS].reverse())).toBe("custom");
     expect(keyBarLayoutOf([])).toBe("custom");
+  });
+
+  it("floats Lean's bar, and a Custom bar only when it is drawn in Lean's style", () => {
+    expect(keyBarFloats(KEY_BAR_LEAN_ITEMS, "full")).toBe(true);
+    expect(keyBarFloats(DEFAULT_KEY_BAR_ITEMS, "lean")).toBe(false);
+    expect(keyBarFloats(custom, "lean")).toBe(true);
+    expect(keyBarFloats(custom, "full")).toBe(false);
   });
 
   it("keeps Lean short, with the arrows behind the pad and what was sent behind History", () => {

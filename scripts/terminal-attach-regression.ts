@@ -11,7 +11,7 @@ const unbracket = (text: string): string => text.replace(/^\x1b\[200~/, "").repl
 async function openPhone(browser: Browser, origin: string, pane: string, attach: boolean) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await context.addInitScript(([id, on]) => {
-    // a Custom bar: it keeps the Input line switch while typing goes straight to the terminal (All keys does not)
+    // a Custom bar: it keeps the Input line switch while typing goes straight to the terminal (Basic does not)
     localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", keyBarItems: [{ type: "key", key: "Escape" }] }));
     localStorage.setItem(`ovis:view:${id}`, "terminal");
     if (on) localStorage.setItem("ovis:terminal-attach-button", "true");

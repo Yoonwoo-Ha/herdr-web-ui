@@ -1,7 +1,9 @@
 /*
  * Picking a key up in the key bar editor. A mouse or pen lifts it once the pointer has moved a few
  * pixels with the button down; a finger lifts it by holding still (HOLD_MS), so a swipe still scrolls
- * the palette and the bar's row. A finger is followed through touch events, as lib/touchReorder.ts
+ * the palette and the bar's row. A key of a row that runs past its end (`swipes`) is a finger's key
+ * under a mouse too: a sideways drag scrolls the row, and a hold or a pull out of the row lifts the
+ * key. A finger is followed through touch events, as lib/touchReorder.ts
  * does: once a key is up its moves are cancelled so nothing scrolls under it, which a pointer event
  * cannot do after the touch began.
  *
@@ -13,6 +15,8 @@ import { HOLD_MS } from "./touchReorder.ts";
 export interface LiftableKey {
   id: string;
   element: HTMLElement;
+  /** the row the key sits in, which a sideways mouse drag over the key scrolls while it runs past its end */
+  swipes?: HTMLElement;
 }
 
 export interface KeyDragHandlers {
@@ -33,7 +37,8 @@ const LIFT_HAPTIC_MS = 8;
 type Contact = { pointer: number } | { touch: number };
 
 export function watchKeyDrag(root: HTMLElement, handlers: KeyDragHandlers): () => void {
-  let press: { key: LiftableKey; contact: Contact; x: number; y: number; timer: number } | null = null;
+  // `swipe`: the row a mouse pressed on, and where it was scrolled to then; `swiping` once the drag has gone sideways
+  let press: { key: LiftableKey; contact: Contact; x: number; y: number; timer: number; swipe?: { row: HTMLElement; left: number; swiping: boolean } } | null = null;
   let lift: { key: LiftableKey; contact: Contact; ghost: HTMLElement; x: number; y: number; grabX: number; grabY: number; frame: number } | null = null;
   // the pointer or finger whose lift was put back (Escape, a second finger) is still down: its release is no tap either
   let spent: Contact | null = null;
@@ -107,17 +112,47 @@ export function watchKeyDrag(root: HTMLElement, handlers: KeyDragHandlers): () =
     spent = null;
     const key = event.target instanceof Element ? handlers.keyAt(event.target) : null;
     clearPress();
-    if (key !== null) press = { key, contact: { pointer: event.pointerId }, x: event.clientX, y: event.clientY, timer: 0 };
+    if (key === null) return;
+    const row = key.swipes !== undefined && key.swipes.scrollWidth > key.swipes.clientWidth ? key.swipes : null;
+    press = { key, contact: { pointer: event.pointerId }, x: event.clientX, y: event.clientY, timer: row === null ? 0 : window.setTimeout(pickUp, HOLD_MS),
+      ...(row === null ? {} : { swipe: { row, left: row.scrollLeft, swiping: false } }) };
   };
   const onPointerMove = (event: PointerEvent): void => {
-    if (byPointer(press?.contact, event.pointerId) && Math.hypot(event.clientX - press!.x, event.clientY - press!.y) > MOUSE_SLOP_PX) pickUp();
+    // with another button still down, the primary button's release comes as a move without it: the press ends there,
+    // and a key that was up is dropped there, not where that other button is let go
+    if ((event.buttons & 1) === 0) {
+      if (byPointer(press?.contact, event.pointerId)) clearPress();
+      if (byPointer(lift?.contact, event.pointerId)) {
+        swallowNextClick();
+        drop(event.clientX, event.clientY);
+      }
+      return;
+    }
+    if (byPointer(press?.contact, event.pointerId)) {
+      const dx = event.clientX - press!.x;
+      const dy = event.clientY - press!.y;
+      const swipe = press!.swipe;
+      if (swipe?.swiping) swipe.row.scrollLeft = swipe.left - dx;
+      else if (Math.hypot(dx, dy) > MOUSE_SLOP_PX) {
+        if (swipe === undefined || Math.abs(dy) > Math.abs(dx)) pickUp();
+        else {
+          window.clearTimeout(press!.timer);
+          swipe.swiping = true;
+          swipe.row.scrollLeft = swipe.left - dx;
+        }
+      }
+    }
     if (lift === null || !byPointer(lift.contact, event.pointerId)) return;
     event.preventDefault();
     lift.x = event.clientX;
     lift.y = event.clientY;
   };
   const onPointerUp = (event: PointerEvent): void => {
-    if (byPointer(press?.contact, event.pointerId)) clearPress();
+    if (byPointer(press?.contact, event.pointerId)) {
+      // the release of a drag that scrolled the row picks no key
+      if (press!.swipe?.swiping) swallowNextClick();
+      clearPress();
+    }
     if (byPointer(spent, event.pointerId)) {
       spent = null;
       swallowNextClick();

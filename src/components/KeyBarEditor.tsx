@@ -4,12 +4,12 @@ import { ChevronLeft, ChevronRight, Mic, RotateCcw, Trash2, Undo2, type LucideIc
 import "./KeyBarEditor.css";
 import "./VoiceInput.css";
 
-import { KEY_BAR_ITEMS_MAX, keyBarItemId, keyBarItemLabel, keyBarLayoutOf, type KeyBarItem } from "../lib/keyBar.ts";
+import { KEY_BAR_CUSTOM_STYLES, KEY_BAR_ITEMS_MAX, keyBarFloats, keyBarItemId, keyBarItemLabel, keyBarLayoutOf, type KeyBarCustomStyle, type KeyBarItem } from "../lib/keyBar.ts";
 import { watchKeyDrag } from "../lib/keyBarDrag.ts";
 import { carryKey, putCarriedKeyDown, trackCarriedKey, type CarriedKey } from "../lib/keyBarDrop.ts";
-import { editKeyBar, KEY_BAR_OWN_MAX, KEY_PALETTE_BASIC, KEY_PALETTE_FUNCTION, ownKeys, pushUndo, sameKeyBarState, type KeyBarEdit, type KeyBarEditState, type KeyBarUndoStep } from "../lib/keyBarEdit.ts";
+import { editKeyBar, KEY_BAR_OWN_MAX, KEY_PALETTE_BASIC, KEY_PALETTE_FUNCTION, keyBarEditRefusal, ownKeys, pushUndo, sameKeyBarState, type KeyBarEdit, type KeyBarEditState, type KeyBarUndoStep } from "../lib/keyBarEdit.ts";
 import { NO_STICKY_MODIFIERS } from "../lib/keys.ts";
-import { loadSettings, useSettings, wantsVoiceInput } from "../lib/settings.ts";
+import { loadSettings, useSettings, wantsVoiceInput, type Settings } from "../lib/settings.ts";
 import { SETTINGS_STORAGE_KEY } from "../lib/themeBoot.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
@@ -27,6 +27,28 @@ function barDataKey(item: KeyBarItem): string {
   return keyBarItemId(item);
 }
 
+/** a mouse wheel's line, where the wheel counts lines and not pixels */
+const WHEEL_LINE_PX = 40;
+
+/** How a Custom bar is drawn, each choice with the bar in small: Lean's rounded row, or Basic's bar the screen's width. */
+function KeyBarStyleChoice({ value, onChange }: { value: KeyBarCustomStyle; onChange: (style: KeyBarCustomStyle) => void }) {
+  const t = useT();
+  const heading = t("Bar style");
+  return (
+    <section className="key-bar-editor-group">
+      <h3 className="key-bar-editor-heading">{heading}</h3>
+      <div className="key-bar-editor-chips" role="group" aria-label={heading}>
+        {KEY_BAR_CUSTOM_STYLES.map((style) => (
+          <button type="button" key={style} className="key key-bar-editor-style" data-style={style} aria-pressed={value === style} onClick={() => onChange(style)}>
+            <span className="key-bar-editor-style-art" aria-hidden="true"><span /><span /><span /></span>
+            {style === "lean" ? t("Lean|key bar layout") : t("Basic|key bar layout")}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 const nothing = (): void => {};
 const noAttach = (): null => null;
 const stateOf = ({ keyBarItems, keyBarCustomItems, keyBarOwnKeys }: KeyBarEditState): KeyBarEditState => ({ keyBarItems, keyBarCustomItems, keyBarOwnKeys });
@@ -35,13 +57,14 @@ const stateOf = ({ keyBarItems, keyBarCustomItems, keyBarOwnKeys }: KeyBarEditSt
  * so an edit is made on that bar and never over it. Where storage keeps nothing (private mode), the
  * bar this tab holds.
  */
-function storedState(held: KeyBarEditState): KeyBarEditState {
+function storedSettings(held: Settings): Settings {
   try {
-    return window.localStorage.getItem(SETTINGS_STORAGE_KEY) === null ? stateOf(held) : stateOf(loadSettings());
+    return window.localStorage.getItem(SETTINGS_STORAGE_KEY) === null ? held : loadSettings();
   } catch {
-    return stateOf(held);
+    return held;
   }
 }
+const storedState = (held: Settings): KeyBarEditState => stateOf(storedSettings(held));
 
 /**
  * The key bar editor: the palette of keys over a phone's lower end that draws the real bar, where
@@ -72,12 +95,42 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
 
   // the bar as this editor last knew it: what it opened on, then each change it made itself
   const known = useRef(stateOf(settings));
+  // The style of the Custom bar set aside, which an edit out of Lean or Basic took for the new Custom bar: put back
+  // once the bar is that layout again (Undo, the key taken off again), so the bar set aside returns looking as it did.
+  const asideStyle = useRef<{ aside: string; was: KeyBarCustomStyle } | null>(null);
+  const styleWith = (before: KeyBarEditState, after: KeyBarEditState): { keyBarCustomStyle?: KeyBarCustomStyle } => {
+    const from = keyBarLayoutOf(before.keyBarItems);
+    const to = keyBarLayoutOf(after.keyBarItems);
+    const style = storedSettings(own()).keyBarCustomStyle;
+    // a bar edited out of Lean or Basic starts as a Custom bar that looks as that layout did
+    if (from !== "custom" && to === "custom") {
+      asideStyle.current = before.keyBarCustomItems !== null && style !== from ? { aside: JSON.stringify(before.keyBarCustomItems), was: style } : null;
+      return { keyBarCustomStyle: from };
+    }
+    const taken = asideStyle.current;
+    if (from !== "custom" || to === "custom" || taken === null) return {};
+    asideStyle.current = null;
+    // Restore defaults sets the new Custom bar aside in that one's place, and the style stays the new one's
+    return JSON.stringify(after.keyBarCustomItems) === taken.aside ? { keyBarCustomStyle: taken.was } : {};
+  };
+  // Answered as a function, so what it sets is written over whatever storage holds: this tab may not have heard yet
+  // of another tab's save, and would otherwise leave a value it already holds unwritten.
+  const save = (before: KeyBarEditState, after: KeyBarEditState): void => {
+    const patch = { ...after, ...styleWith(before, after) };
+    update(() => patch);
+  };
+  // the edit the status line last said had no room, until a change from elsewhere makes room for it
+  const refused = useRef<{ edit: KeyBarEdit; note: string } | null>(null);
   const apply = (edit: KeyBarEdit): boolean => {
     const before = storedState(own());
     const after = editKeyBar(before, edit);
-    setNote(null);
+    // said of the very bar the edit was made on, which another tab may have changed since this one drew it
+    const refusal = keyBarEditRefusal(before, edit);
+    const said = refusal === "my-keys" ? t("My keys is full. Delete one first.") : refusal === "bar" ? t("The key bar is full.") : null;
+    refused.current = said === null ? null : { edit, note: said };
+    setNote(said);
     if (after === before) return false;
-    update(after);
+    save(before, after);
     // as it was saved, which is what a later Undo compares the bar with
     known.current = stateOf(own());
     const step = { before, after: known.current };
@@ -85,19 +138,23 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
     return true;
   };
   const place = (item: KeyBarItem, slot: number): boolean => {
-    const placed = apply({ type: "place", item, slot });
-    const bar = own().keyBarItems;
-    if (placed) showNext.current = keyBarItemId(item);
-    else if (bar.length >= KEY_BAR_ITEMS_MAX && !bar.some((held) => keyBarItemId(held) === keyBarItemId(item))) setNote(t("The key bar is full."));
-    return placed;
+    const changed = apply({ type: "place", item, slot });
+    // a key made while the bar is full is in My keys, and nowhere to scroll to
+    if (changed && own().keyBarItems.some((held) => keyBarItemId(held) === keyBarItemId(item))) showNext.current = keyBarItemId(item);
+    return changed;
   };
   // Undo takes back the editor's own changes only. A change of the bar from anywhere else (another
   // tab's edit, a layout chosen elsewhere) ends what can be undone, even when the bar later reads
-  // the same again: the steps kept were made on a bar that is no longer this one.
+  // the same again: the steps kept were made on a bar that is no longer this one. A word that the
+  // bar or My keys had no room goes once that change has made room.
   useEffect(() => {
     if (sameKeyBarState(stateOf(settings), known.current)) return;
     known.current = stateOf(settings);
     setUndo([]);
+    const asked = refused.current;
+    if (asked === null || keyBarEditRefusal(known.current, asked.edit) !== null) return;
+    refused.current = null;
+    setNote((current) => current === asked.note ? null : current);
   }, [settings.keyBarItems, settings.keyBarCustomItems, settings.keyBarOwnKeys]);
   const undoLast = (): void => {
     const last = undo.at(-1);
@@ -109,7 +166,7 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
       return;
     }
     setUndo(undo.slice(0, -1));
-    update(last.before);
+    save(last.after, last.before);
     known.current = stateOf(own());
   };
   const remove = (id: string): void => {
@@ -202,7 +259,8 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
         const chip = target.closest<HTMLElement>("[data-palette-key]");
         if (chip !== null) return chip.getAttribute("aria-disabled") === "true" ? null : { id: chip.dataset["paletteKey"]!, element: chip };
         const barItem = phone.contains(target) ? barItemAt(target) : null;
-        return barItem === null ? null : { id: keyBarItemId(barItem.item), element: barItem.key };
+        const row = barItem?.key.closest<HTMLElement>(".key-bar-row") ?? null;
+        return barItem === null ? null : { id: keyBarItemId(barItem.item), element: barItem.key, ...(row === null ? {} : { swipes: row }) };
       },
       onLift: ({ id, element }, x) => {
         const row = phone.querySelector<HTMLElement>(".key-bar-row");
@@ -234,11 +292,16 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
     const silence = (event: Event): void => event.stopPropagation();
     const silenced = ["pointerdown", "pointermove", "pointerup", "pointercancel", "lostpointercapture", "mousedown", "contextmenu"];
     for (const type of silenced) phone.addEventListener(type, silence, true);
+    // a mouse's press on a key takes no focus, which would pick the key a drag only scrolls past: its click does
+    const noFocus = (event: MouseEvent): void => {
+      if (barItemAt(event.target as Element) !== null) event.preventDefault();
+    };
     const onClick = (event: MouseEvent): void => {
       event.stopPropagation();
       const target = event.target as Element;
       const barItem = barItemAt(target);
       if (barItem !== null) {
+        barItem.key.focus();
         setPicked(keyBarItemId(barItem.item));
         setNote(null);
       } else if (target.closest(".key-bar-pinned") !== null) setNote(live.current.notes.pinned);
@@ -265,16 +328,29 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
       else return;
       event.preventDefault();
     };
+    // a mouse wheel turns the row sideways, as a trackpad's sideways swipe does by itself
+    const onWheel = (event: WheelEvent): void => {
+      const row = event.target instanceof Element ? event.target.closest(".key-bar")?.querySelector<HTMLElement>(".key-bar-row") ?? null : null;
+      if (row === null || event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      const from = row.scrollLeft;
+      row.scrollLeft += event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE_PX : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? row.clientWidth : 1);
+      // a turn the row cannot follow any further is the page's
+      if (row.scrollLeft !== from) event.preventDefault();
+    };
+    phone.addEventListener("mousedown", noFocus, true);
     phone.addEventListener("click", onClick, true);
     phone.addEventListener("focusin", onFocus);
     phone.addEventListener("keydown", onKeyDown);
+    phone.addEventListener("wheel", onWheel, { passive: false });
     return () => {
       stopDrag();
       settle();
       for (const type of silenced) phone.removeEventListener(type, silence, true);
+      phone.removeEventListener("mousedown", noFocus, true);
       phone.removeEventListener("click", onClick, true);
       phone.removeEventListener("focusin", onFocus);
       phone.removeEventListener("keydown", onKeyDown);
+      phone.removeEventListener("wheel", onWheel);
     };
   }, [own]);
 
@@ -292,6 +368,7 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
         canCreate={mine.length < KEY_BAR_OWN_MAX} onCreateRefused={() => setNote(t("My keys is full. Delete a key to make a new one."))}
         onToggle={(item) => { if (onBar.has(keyBarItemId(item))) apply({ type: "remove", id: keyBarItemId(item) }); else place(item, items.length); }}
         onForget={(id) => { apply({ type: "forget", id }); }} onCreate={(item) => place(item, items.length)}>
+        {touch && layout === "custom" && <KeyBarStyleChoice value={settings.keyBarCustomStyle} onChange={(keyBarCustomStyle) => update({ keyBarCustomStyle })} />}
         {children}
       </KeyBarPalette>
       <div className="key-bar-editor-dock">
@@ -314,7 +391,7 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
           <KeyBar items={items} modifiers={NO_STICKY_MODIFIERS} onKey={nothing} onToggleModifier={nothing} onText={nothing}
             {...(touch ? { directTyping: direct, onToggleDirect: nothing, onPaste: nothing, onToggleKeyboard: nothing } : {})}
             {...(touch && direct && settings.terminalAttachButton ? { onAttach: noAttach } : {})}
-            floating={touch && layout === "lean"} lineSwitch={layout === "custom"}
+            floating={touch && keyBarFloats(items, settings.keyBarCustomStyle)} lineSwitch={layout === "custom"}
             mic={touch && direct && wantsVoiceInput(settings.voiceInput, "terminal", false) ? <span className="key-bar-mic"><span className="voice-mic-wrap"><button type="button" className="voice-mic" aria-label={t("Microphone")}><Mic aria-hidden="true" /></button></span></span> : undefined} />
           <p id={hintId} hidden>{t("Arrow keys choose a key, Shift with an arrow moves it, and Delete takes it off the bar.")}</p>
         </div>

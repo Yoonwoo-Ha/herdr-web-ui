@@ -1,7 +1,7 @@
 ### Added
 - Settings → Terminal → Key bar layout picks the phone key bar: Lean, one rounded row over the
   keyboard (Ctrl, Esc, Tab, the arrow pad, quick replies, Paste, the mic when dictation is on and
-  the keyboard control), All keys (the row as before, still the default) or Custom, the bar Edit
+  the keyboard control), Basic (the row as before, still the default) or Custom, the bar Edit
   key bar builds, which is kept while another layout is chosen.
 - The key bar editor adds an Arrow pad key (arrows round Enter, with Backspace, Clear line and ^C)
   and a Quick replies key (Chat's saved replies, sent as a terminal line), and chains up to four

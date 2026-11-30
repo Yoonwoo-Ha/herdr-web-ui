@@ -138,7 +138,7 @@ async function openShell(browser: Browser, origin: string, variant: Variant) {
     : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(origin).origin });
   await context.addInitScript(([theme, language, paneId]) => {
-    // a Custom bar: it keeps the Input line switch, whose note a Paste in direct typing points to (Lean and All keys open the line instead)
+    // a Custom bar: it keeps the Input line switch, whose note a Paste in direct typing points to (Lean and Basic open the line instead)
     localStorage.setItem("ovis:settings", JSON.stringify({ language, theme, terminalInputMode: "line", alertsOn: false, shortcutOverrides: { "previous-pane": "1", "next-pane": "2" }, keyBarItems: [{ type: "key", key: "Escape" }, { type: "key", key: "Tab" }, { type: "key", key: "ctrl-c" }, { type: "modifier", modifier: "ctrl" }, { type: "key", key: "Enter" }] }));
     localStorage.setItem(`ovis:view:${paneId}`, "terminal");
   }, [variant.theme, variant.language, panes.shell] as const);

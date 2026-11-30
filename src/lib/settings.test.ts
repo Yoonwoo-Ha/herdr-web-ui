@@ -114,6 +114,14 @@ describe("saved theme migration", () => {
     expect(loadSettings().keyBarOwnKeys).toEqual(own);
   });
 
+  it("keeps the style chosen for a Custom key bar through an older tab's whole-record save", () => {
+    saveSettings(sanitizeSettings({ keyBarCustomStyle: "lean" }));
+    expect(readOld()).not.toHaveProperty("keyBarCustomStyle");
+    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
+    expect(loadSettings().keyBarCustomStyle).toBe("lean");
+    expect(loadSettings().terminalFontSize).toBe(18);
+  });
+
   it("lets an older tab's edit of the plain keys win over the stored key bar", () => {
     saveSettings(sanitizeSettings({ keyBarItems: [{ type: "key", key: "Escape" }, { type: "panel", panel: "arrows" }] }));
     oldSaveSettings({ ...readOld(), keyBarItems: [{ type: "key", key: "Escape" }, { type: "key", key: "F5" }] });
@@ -128,7 +136,7 @@ describe("saved theme migration", () => {
     saveSettings(sanitizeSettings({ ...loadSettings(), keyBarItems: leanBefore }));
     expect(loadSettings().keyBarItems).toEqual(leanBefore);
 
-    // a record from before the separate key bar record: All keys as it was then
+    // a record from before the separate key bar record: Basic as it was then
     records.clear();
     putOld({ keyBarItems: DEFAULT_KEY_BAR_ITEMS.filter((item) => item.type !== "panel") });
     expect(loadSettings().keyBarItems).toEqual(DEFAULT_KEY_BAR_ITEMS);
@@ -1009,6 +1017,13 @@ it("keeps a set-aside custom key bar on this device only, sanitized like the bar
   expect(sanitizeSettings({ keyBarCustomItems: "x" }).keyBarCustomItems).toBeNull();
   expect(sanitizeSettings({ keyBarCustomItems: [{ type: "key", key: "F5" }, { type: "key", key: "rm -rf /" }] }).keyBarCustomItems).toEqual([{ type: "key", key: "F5" }]);
   expect(SETTING_SCOPE.keyBarCustomItems).toBe("device");
+});
+
+it("draws a Custom key bar as Basic's bar until this device chooses Lean's rounded row for it", () => {
+  expect(sanitizeSettings({}).keyBarCustomStyle).toBe("full");
+  expect(sanitizeSettings({ keyBarCustomStyle: "lean" }).keyBarCustomStyle).toBe("lean");
+  expect(sanitizeSettings({ keyBarCustomStyle: "custom" }).keyBarCustomStyle).toBe("full");
+  expect(SETTING_SCOPE.keyBarCustomStyle).toBe("device");
 });
 
 it("keeps the person's own key bar keys on this device only, sanitized like the bar itself", () => {

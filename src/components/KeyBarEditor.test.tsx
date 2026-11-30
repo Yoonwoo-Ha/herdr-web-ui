@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act } from "react";
 
-import { DEFAULT_KEY_BAR_ITEMS, KEY_BAR_ITEMS_MAX, type KeyBarItem } from "../lib/keyBar.ts";
+import { DEFAULT_KEY_BAR_ITEMS, KEY_BAR_ITEMS_MAX, KEY_BAR_LEAN_ITEMS, type KeyBarItem } from "../lib/keyBar.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { KEY_BAR_OWN_STORAGE_KEY, KEY_BAR_STORAGE_KEY, loadSettings, sanitizeSettings, saveSettings, SettingsProvider } from "../lib/settings.ts";
+import { KEY_PALETTE_BASIC, KEY_PALETTE_FUNCTION } from "../lib/keyBarEdit.ts";
 import { KeyBarEditor } from "./KeyBarEditor.tsx";
 
 const ESC: KeyBarItem = { type: "key", key: "Escape" };
@@ -67,6 +68,77 @@ describe("the key bar editor", () => {
     await press(chip("Escape"));
     expect(saved()).toEqual(DEFAULT_KEY_BAR_ITEMS.slice(1));
     expect(chip("Escape").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  const floats = () => page.one(".key-bar-editor-phone .key-bar").classList.contains("is-floating");
+  const styleChip = (style: "lean" | "full") => page.one<HTMLButtonElement>(`.key-bar-editor-style[data-style="${style}"]`);
+
+  it("keeps Lean's floating row when a Lean bar is edited into a Custom one", async () => {
+    await open({ saved: { keyBarItems: KEY_BAR_LEAN_ITEMS } });
+    expect(floats()).toBe(true);
+    expect(page.container.querySelectorAll(".key-bar-editor-style")).toHaveLength(0);
+    await press(chip("F5"));
+    expect(saved()).toEqual([...KEY_BAR_LEAN_ITEMS, F5]);
+    expect(loadSettings().keyBarCustomStyle).toBe("lean");
+    expect(floats()).toBe(true);
+    expect(styleChip("lean").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps Basic's bar when a Basic bar is edited, whatever style an earlier Custom bar had", async () => {
+    await open({ saved: { keyBarCustomStyle: "lean" } });
+    await press(chip("F5"));
+    expect(loadSettings().keyBarCustomStyle).toBe("full");
+    expect(floats()).toBe(false);
+    expect(styleChip("full").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("gives the Custom bar set aside its style back when the edit that took it is undone, or its key taken off again", async () => {
+    await open({ saved: { keyBarCustomItems: [ESC], keyBarCustomStyle: "lean" } });
+    await press(chip("F5"));
+    expect(loadSettings().keyBarCustomStyle).toBe("full");
+    await press(tool("Undo"));
+    expect(saved()).toEqual(DEFAULT_KEY_BAR_ITEMS);
+    expect(loadSettings().keyBarCustomStyle).toBe("lean");
+    await press(chip("F5"));
+    expect(loadSettings().keyBarCustomStyle).toBe("full");
+    await press(chip("F5"));
+    expect(saved()).toEqual(DEFAULT_KEY_BAR_ITEMS);
+    expect(loadSettings().keyBarCustomStyle).toBe("lean");
+    expect(loadSettings().keyBarCustomItems).toEqual([ESC]);
+  });
+
+  it("keeps the new Custom bar's style when Restore defaults sets that bar aside in the older one's place", async () => {
+    await open({ saved: { keyBarCustomItems: [ESC], keyBarCustomStyle: "lean" } });
+    await press(chip("F5"));
+    await press(tool("Restore defaults"));
+    expect(loadSettings().keyBarCustomItems).toEqual([...DEFAULT_KEY_BAR_ITEMS, F5]);
+    expect(loadSettings().keyBarCustomStyle).toBe("full");
+  });
+
+  it("saves the style of the layout a bar was edited out of over a style another tab chose, before this tab has heard of it", async () => {
+    await open();
+    await otherTab({ keyBarCustomStyle: "lean" }, null);
+    await press(chip("F5"));
+    expect(loadSettings().keyBarCustomStyle).toBe("full");
+    expect(floats()).toBe(false);
+  });
+
+  it("draws a Custom bar in the style its two chips choose, and saves the choice", async () => {
+    await open({ saved: { keyBarItems: [ESC, F5] } });
+    expect(floats()).toBe(false);
+    await press(styleChip("lean"));
+    expect(loadSettings().keyBarCustomStyle).toBe("lean");
+    expect(floats()).toBe(true);
+    expect(saved()).toEqual([ESC, F5]);
+    await press(styleChip("full"));
+    expect(loadSettings().keyBarCustomStyle).toBe("full");
+    expect(floats()).toBe(false);
+  });
+
+  it("offers no style where no bar floats: on a screen without touch", async () => {
+    await open({ touch: false, saved: { keyBarItems: [ESC, F5], keyBarCustomStyle: "lean" } });
+    expect(page.container.querySelectorAll(".key-bar-editor-style")).toHaveLength(0);
+    expect(floats()).toBe(false);
   });
 
   it("says why the keyboard key and Paste stay where they are, and changes nothing", async () => {
@@ -212,6 +284,73 @@ describe("the key bar editor", () => {
     await press(page.one('.key-bar-new-key button[type="submit"]'));
     expect(status()).toBe("My keys is full. Delete a key to make a new one.");
     expect(saved()).toEqual(DEFAULT_KEY_BAR_ITEMS);
+  });
+
+  it("keeps a key made while the bar is full in My keys, and says the bar is full", async () => {
+    const lines: KeyBarItem[] = Array.from({ length: KEY_BAR_ITEMS_MAX }, (_, index) => ({ type: "text", text: `line ${index}`, enter: false }));
+    const fullBar = [...KEY_PALETTE_BASIC, ...KEY_PALETTE_FUNCTION, ...lines].slice(0, KEY_BAR_ITEMS_MAX);
+    await open({ saved: { keyBarItems: fullBar } });
+    expect(saved()).toHaveLength(KEY_BAR_ITEMS_MAX);
+    await press(page.one(".key-bar-editor-new"));
+    await page.type(page.container.querySelector<HTMLInputElement>(".key-bar-new-key input")!, "git status");
+    await press(page.one('.key-bar-new-key button[type="submit"]'));
+    expect(status()).toBe("The key bar is full.");
+    expect(saved()).toEqual(fullBar);
+    expect(loadSettings().keyBarOwnKeys).toContainEqual(STATUS);
+    expect(chip("git status").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("says My keys are full, not the bar, when another tab filled them before this one heard of it", async () => {
+    const lines = (name: string): KeyBarItem[] => Array.from({ length: KEY_BAR_ITEMS_MAX }, (_, index) => ({ type: "text", text: `${name} ${index}`, enter: false }));
+    const fullBar = [...KEY_PALETTE_BASIC, ...KEY_PALETTE_FUNCTION, ...lines("bar")].slice(0, KEY_BAR_ITEMS_MAX);
+    await open({ saved: { keyBarItems: fullBar } });
+    await press(page.one(".key-bar-editor-new"));
+    await page.type(page.container.querySelector<HTMLInputElement>(".key-bar-new-key input")!, "git status");
+    await otherTab({ keyBarOwnKeys: lines("kept") }, null);
+    await press(page.one('.key-bar-new-key button[type="submit"]'));
+    expect(status()).toBe("My keys is full. Delete one first.");
+    expect(loadSettings().keyBarOwnKeys).toEqual(lines("kept"));
+  });
+
+  it("keeps in My keys a key only the custom bar set aside held, when Restore defaults replaces that bar", async () => {
+    const editedLean = KEY_BAR_LEAN_ITEMS.slice(1);
+    await open({ saved: { keyBarItems: editedLean, keyBarCustomItems: [ESC, STATUS] } });
+    await press(tool("Restore defaults"));
+    expect(saved()).toEqual(DEFAULT_KEY_BAR_ITEMS);
+    expect(loadSettings().keyBarCustomItems).toEqual(editedLean);
+    expect(loadSettings().keyBarOwnKeys).toEqual([STATUS]);
+    expect(chip("git status").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("restores no defaults when My keys have no room for a key of the bar, says why, and saves nothing", async () => {
+    const full: KeyBarItem[] = Array.from({ length: KEY_BAR_ITEMS_MAX }, (_, index) => ({ type: "text", text: `line ${index}`, enter: false }));
+    await open({ saved: { keyBarItems: [ESC, STATUS], keyBarOwnKeys: full } });
+    await press(tool("Restore defaults"));
+    expect(status()).toBe("My keys is full. Delete one first.");
+    expect(saved()).toEqual([ESC, STATUS]);
+    expect(loadSettings().keyBarOwnKeys).toEqual(full);
+    expect(loadSettings().keyBarCustomItems).toBeNull();
+    expect(tool("Undo").getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("stops saying My keys are full once another tab has made room, and not before", async () => {
+    const full: KeyBarItem[] = Array.from({ length: KEY_BAR_ITEMS_MAX }, (_, index) => ({ type: "text", text: `line ${index}`, enter: false }));
+    await open({ saved: { keyBarItems: [ESC, STATUS], keyBarOwnKeys: full } });
+    await press(chip("git status"));
+    expect(status()).toBe("My keys is full. Delete one first.");
+    await otherTab({ keyBarItems: [ESC, STATUS, F5] }, KEY_BAR_STORAGE_KEY);
+    expect(status()).toBe("My keys is full. Delete one first.");
+    await otherTab({ keyBarOwnKeys: full.slice(1) }, KEY_BAR_OWN_STORAGE_KEY);
+    expect(status()).toBe("Drag a key onto the bar, or tap it.");
+  });
+
+  it("leaves a key of the person's own on the bar when My keys have no room for it, and says why", async () => {
+    const full: KeyBarItem[] = Array.from({ length: KEY_BAR_ITEMS_MAX }, (_, index) => ({ type: "text", text: `line ${index}`, enter: false }));
+    await open({ saved: { keyBarItems: [ESC, STATUS], keyBarOwnKeys: full } });
+    await press(chip("git status"));
+    expect(status()).toBe("My keys is full. Delete one first.");
+    expect(saved()).toEqual([ESC, STATUS]);
+    expect(loadSettings().keyBarOwnKeys).toEqual(full);
   });
 
   it("makes no new key once My keys is full, and says so", async () => {

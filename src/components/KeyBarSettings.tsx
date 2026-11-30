@@ -3,7 +3,7 @@ import { FoldVertical, Hand, History, Keyboard, MessageSquareText, Move, Papercl
 
 import "./KeyBarSettings.css";
 
-import { chooseKeyBarLayout, DEFAULT_KEY_BAR_ITEMS, KEY_BAR_LEAN_ITEMS, keyBarItemId, keyBarItemLabel, keyBarLayoutOf, type KeyBarItem, type KeyBarLayout } from "../lib/keyBar.ts";
+import { chooseKeyBarLayout, DEFAULT_KEY_BAR_ITEMS, KEY_BAR_LEAN_ITEMS, keyBarFloats, keyBarItemId, keyBarItemLabel, keyBarLayoutOf, type KeyBarItem, type KeyBarLayout } from "../lib/keyBar.ts";
 import { loadSettings, useSettings } from "../lib/settings.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
@@ -55,7 +55,7 @@ function LayoutPreview({ items, floating }: { items: readonly KeyBarItem[]; floa
   );
 }
 
-/** Settings → Terminal's key bar layouts: Lean, All keys, or the custom bar the editor holds */
+/** Settings → Terminal's key bar layouts: Lean, Basic, or the custom bar the editor holds */
 export function KeyBarLayouts({ onEdit }: { onEdit: () => void }) {
   const t = useT();
   const { settings, update } = useSettings();
@@ -72,7 +72,7 @@ export function KeyBarLayouts({ onEdit }: { onEdit: () => void }) {
   };
   return <Segmented<KeyBarLayout> label={t("Key bar layout")} value={current} onChange={choose} options={[
     { value: "lean", label: t("Lean|key bar layout") },
-    { value: "full", label: t("All keys|key bar layout") },
+    { value: "full", label: t("Basic|key bar layout") },
     { value: "custom", label: t("Custom|key bar layout") },
   ]} />;
 }
@@ -83,7 +83,7 @@ export function KeyBarLayoutPreview() {
   const current = keyBarLayoutOf(settings.keyBarItems);
   return (
     <div className="key-bar-preview">
-      <LayoutPreview items={current === "lean" ? KEY_BAR_LEAN_ITEMS : current === "full" ? DEFAULT_KEY_BAR_ITEMS : settings.keyBarItems} floating={current === "lean"} />
+      <LayoutPreview items={current === "lean" ? KEY_BAR_LEAN_ITEMS : current === "full" ? DEFAULT_KEY_BAR_ITEMS : settings.keyBarItems} floating={keyBarFloats(settings.keyBarItems, settings.keyBarCustomStyle)} />
     </div>
   );
 }

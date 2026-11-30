@@ -141,6 +141,16 @@ export function keyBarLayoutOf(items: readonly KeyBarItem[]): KeyBarLayout {
   return "custom";
 }
 
+/** how a Custom bar is drawn: as Basic is, a bar the screen's width, or as Lean is, one rounded row floating over the keyboard */
+export type KeyBarCustomStyle = Exclude<KeyBarLayout, "custom">;
+export const KEY_BAR_CUSTOM_STYLES: readonly KeyBarCustomStyle[] = ["lean", "full"];
+
+/** whether the bar floats over the keyboard as a rounded row: Lean's does, and a Custom bar drawn in Lean's style */
+export function keyBarFloats(items: readonly KeyBarItem[], customStyle: KeyBarCustomStyle): boolean {
+  const layout = keyBarLayoutOf(items);
+  return layout === "lean" || (layout === "custom" && customStyle === "lean");
+}
+
 /**
  * What choosing a layout writes. A custom bar is kept aside whenever a fixed layout replaces it, and
  * Custom brings it back, so trying Lean never loses a bar someone built.

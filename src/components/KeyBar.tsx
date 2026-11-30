@@ -49,14 +49,15 @@ export interface KeyBarProps {
   haptics?: boolean;
   /**
    * the Lean layout's bar: a rounded row floating over the keyboard, its keys first, then Paste, the
-   * mic and the keyboard control; the Input line switch shows only while the line is on, to put it away
+   * mic and the keyboard control; the Input line switch shows only while the line is on, to put it away.
+   * A Custom bar drawn so (`lineSwitch`) keeps Paste beside its Input line switch, where Paste's note shows
    */
   floating?: boolean;
   /** the mic, pinned beside the keyboard control at the right end; absent where dictation is off */
   mic?: ReactNode;
   /**
    * the Input line switch shows while typing goes straight to the terminal too: a Custom bar's. Lean
-   * and All keys show it only while the input line is on, to put it away
+   * and Basic show it only while the input line is on, to put it away
    */
   lineSwitch?: boolean;
   /** the pane is the one in front: a panel of a pane switched away from closes, so it cannot send there */
@@ -426,7 +427,8 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
     for (let node: HTMLElement | null = bar.parentElement; node; node = node.parentElement) observer.observe(node);
     window.addEventListener("resize", place);
     return () => { observer.disconnect(); window.removeEventListener("resize", place); };
-  }, []);
+    // again when the bar starts or stops floating: React writes the class list anew then, without the class set here
+  }, [floating]);
   // a bar a wide window hides (KeyBar.css) shows no panel either
   const barShown = useMediaQuery(KEY_BAR_SHOWN_QUERY);
   const panelShown = panel !== null && barShown && !disabled && active && items.some((item) => item.type === "panel" && item.panel === panel);
@@ -584,14 +586,14 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
       </KeyPanel>}
       <div className="key-bar-row" ref={rowRef}>
         {(lineSwitch || directTyping === false) && directToggle}
-        {!floating && commandKeys}
+        {(!floating || lineSwitch) && commandKeys}
         {note && <p id={noteId} className="key-bar-note" role="status">{note}</p>}
         {items.map((item) => item.type === "modifier" ? renderModifier(item.modifier)
           : item.type === "panel" ? renderPanelKey(item.panel)
           : item.type === "steps" ? renderSteps(item)
           : item.type === "text" ? renderText(item)
           : renderKey(item))}
-        {floating && commandKeys}
+        {floating && !lineSwitch && commandKeys}
       </div>
       {pinned}
       {onAttach && <input ref={picker} type="file" multiple hidden onChange={(event) => {

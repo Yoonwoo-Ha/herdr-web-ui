@@ -5354,7 +5354,10 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   that is on the bar is filled (`--accent-tint`, `aria-pressed`); a tap puts it at the bar's end
   or takes it off.
   A key is picked up by holding it (`HOLD_MS`, with a short buzz where the device has one) or,
-  with a mouse, by dragging; a swipe still scrolls the palette and the bar's row. The lifted key
+  with a mouse, by dragging; a swipe still scrolls the palette and the bar's row. The bar in the
+  phone is a phone's bar under a mouse too: while its row runs past its end, a sideways mouse drag
+  over its keys scrolls it as a swipe does (the release picks no key), a wheel turns it sideways,
+  and a key is lifted by holding still or by pulling it up out of the row. The lifted key
   follows the pointer as a raised copy, and the bar's keys step aside to show where it lands (a
   `--dur-base` transform, none under reduced motion); held at an end of the row, the row scrolls.
   A key passes a neighbour when the middle of its cap passes the middle of that neighbour's place,
@@ -5370,7 +5373,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   off. **Undo** steps back through the visit's own changes (20 at most). A tab still open draws
   the bar another tab arranged (the settings provider takes the key bar's storage changes up
   without saving them), an edit here is made on the bar storage holds, and a change of the bar
-  from anywhere else ends what Undo can take back. **Restore defaults** returns the All keys row,
+  from anywhere else ends what Undo can take back. **Restore defaults** returns the Basic row,
   keeping the bar that was there as the Custom one.
   None of the coding-agent apps this file compares against has a key bar to arrange, so the
   gesture is the phone's own: a home screen's hold, drag and drop into the dock, under a palette
@@ -6037,7 +6040,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   in New key's Custom combination chains up to four keys into one key that sends them in order
   (Ctrl+B, then T), for a multiplexer's prefix.
 - A third panel key, **History** (`History`), is in both fixed layouts (a bar stored before it
-  that is exactly Lean or All keys gets it once, `withHistoryKey`; one saved without it stays so).
+  that is exactly Lean or Basic gets it once, `withHistoryKey`; one saved without it stays so).
   It lists what was sent to this PC's terminals from this device, newest first (`sentHistory.ts`):
   input-line sends (a quick reply and a text key's line too) and lines typed straight into the
   terminal and ended with Enter, followed as they are typed and let go when an arrow, Tab, Escape
@@ -6058,11 +6061,23 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   sends. A key of the person's own stays in **My keys** when it leaves the bar (`keyBarOwnKeys`,
   this device only, under its own key `ovis:key-bar-own`, which a build from before it never
   writes) until its delete button removes it, from the bar and from a custom bar set aside too.
-  My keys hold 64; past that New key makes none and says so.
+  My keys hold 64; past that New key makes none and says so, and a key of the person's own that
+  they have no room to keep stays on the bar (Remove and Restore defaults say why) rather than
+  push an older one out. Restore defaults keeps the keys of the custom bar it replaces as well,
+  so none is left held nowhere. A key made while the bar is full is kept in My keys. The status
+  line speaks of the bar as storage holds it, and stops once a change from elsewhere made room.
+  On a touch screen a Custom bar adds **Bar style** under My keys: two keys, each with the bar in
+  small beside its name, **Lean** (the rounded row floating over the keyboard) and **Basic** (the
+  bar across the screen). The choice is `keyBarCustomStyle` (this device only, `ovis:key-bar-
+  custom-style`, Basic until chosen) and `keyBarFloats` reads it for the terminal, the editor and
+  the Terminal page's preview alike. A bar edited out of Lean or Basic starts in that layout's
+  style, so an edit never changes how the bar looks. A floating Custom bar keeps Paste beside its
+  Input line switch at the row's start (Lean, which has no switch there, keeps Paste at its end),
+  so Paste's note shows where the tap was.
 - Settings → Terminal → **Key bar layout** offers three cards, each with its keys drawn as tiny
-  caps: **Lean**, **All keys** (the default row
+  caps: **Lean**, **Basic** (the default row
   above, still the default) and **Custom** (whatever the editor holds; any edit there makes the bar
-  Custom). Choosing Lean or All keys keeps a custom bar aside (`keyBarCustomItems`) and Custom
+  Custom). Choosing Lean or Basic keeps a custom bar aside (`keyBarCustomItems`) and Custom
   brings it back; with none kept, Custom opens the editor.
 - **Lean** draws the bar as one rounded row floating over the keyboard (`.key-bar.is-floating`:
   `--radius-pill`, `--bg-elevated`, `--shadow-pop`, `--space-2` from the screen's sides), its
@@ -6090,7 +6105,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   recording pill above it is never clipped by the scroller.
 - On a touch screen the row starts with controls that are not keys: the **Input line** switch
   (`TextCursorInput`, the input line's own glyph, `aria-pressed` while the input line is on) and **Paste** (below). Lean and
-  All keys show the switch only while the input line is on, to put it away: typing straight into
+  Basic show the switch only while the input line is on, to put it away: typing straight into
   the terminal keeps Korean and Japanese composition, and Settings → Terminal input mode and Chat
   keep the line reachable. Their Paste, with typing going straight in, reads the clipboard in the
   tap and opens the input line with it (Lean's below). A Custom bar keeps the switch. Pinned at

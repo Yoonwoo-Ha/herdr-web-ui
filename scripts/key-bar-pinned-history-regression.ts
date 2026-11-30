@@ -163,15 +163,15 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-pinned-history-", afterTransp
     await shell.close();
   }
 
-  // All keys: no Input line switch while typing goes straight to the terminal, the keyboard control pinned
+  // Basic: no Input line switch while typing goes straight to the terminal, the keyboard control pinned
   const full = await newContext(phone);
   try {
     const page = await openPane(full, baseUrl, DEFAULT_KEY_BAR_ITEMS);
     const bar = page.locator(".key-bar:not(.is-floating)");
     await bar.locator('.key-bar-pinned .key[data-key="keyboard"]').waitFor();
-    assert.equal(await bar.locator('[data-key="direct"]').count(), 0, "All keys has no Input line switch while typing goes straight to the terminal");
-    assert.equal(await bar.locator('.key-bar-row [data-key="paste"]').count(), 1, "All keys keeps Paste");
-    console.log("PASS All keys drops the Input line switch, keeps Paste, and pins the keyboard control");
+    assert.equal(await bar.locator('[data-key="direct"]').count(), 0, "Basic has no Input line switch while typing goes straight to the terminal");
+    assert.equal(await bar.locator('.key-bar-row [data-key="paste"]').count(), 1, "Basic keeps Paste");
+    console.log("PASS Basic drops the Input line switch, keeps Paste, and pins the keyboard control");
     noPageErrors(page);
   } finally {
     await full.close();

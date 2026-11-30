@@ -12,7 +12,7 @@ export async function checkMobileViewport(browser: Browser, origin: string, pane
   const context = await appContext(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
     await context.addInitScript(() => {
-      // a Custom bar: it keeps the Input line switch both ways (Lean and All keys show it only while the line is on)
+      // a Custom bar: it keeps the Input line switch both ways (Lean and Basic show it only while the line is on)
       if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ terminalInputMode: "line", keyBarItems: [{ type: "key", key: "Escape" }] }));
       const viewport = window.visualViewport!;
       let height = 795; // a standalone app's idle visual viewport can exclude its status bar

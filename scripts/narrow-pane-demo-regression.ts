@@ -120,7 +120,7 @@ await withDemoBrowser({ tempPrefix: "herdr-narrow-pane-demo-", afterTransport: `
 
   const phone = await newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
-    // a Custom bar: it keeps the Input line switch while typing goes straight to the terminal (Lean and All keys do not)
+    // a Custom bar: it keeps the Input line switch while typing goes straight to the terminal (Lean and Basic do not)
     await phone.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", terminalInputMode: "direct", keyBarItems: [{ type: "key", key: "Escape" }] })));
     const phonePage = await phone.newPage();
     phonePage.on("pageerror", (error) => errors.push(error.message));

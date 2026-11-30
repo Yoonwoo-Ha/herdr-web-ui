@@ -86,7 +86,7 @@ const RECORDER = `<script>(() => {
 
 const settled = (page: Page): Promise<void> => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
-// a Custom bar (All keys plus F5): it keeps the Input line switch both ways, which switchMode taps
+// a Custom bar (Basic plus F5): it keeps the Input line switch both ways, which switchMode taps
 const CUSTOM_KEY_BAR: KeyBarItem[] = [...DEFAULT_KEY_BAR_ITEMS, { type: "key", key: "F5" }];
 
 async function phone(browser: Browser, settings: Settings, viewport = PHONE): Promise<BrowserContext> {

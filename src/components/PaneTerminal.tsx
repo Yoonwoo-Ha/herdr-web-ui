@@ -52,7 +52,7 @@ import type { PaneControls, PaneView } from "../lib/actions.ts";
 import { usePaneLane } from "../lib/chatLane.ts";
 import { quickReplyButtons, secretFieldOn, useSettings } from "../lib/settings.ts";
 import { createDoubleTap } from "../lib/doubleTap.ts";
-import { KEY_BAR_SHOWN_QUERY, keyBarLayoutOf, type KeyBarItem, type KeyBarTextItem } from "../lib/keyBar.ts";
+import { KEY_BAR_SHOWN_QUERY, keyBarFloats, keyBarLayoutOf, type KeyBarItem, type KeyBarTextItem } from "../lib/keyBar.ts";
 import { readTerminalDraft, TERMINAL_LINE_LIMIT, writeTerminalDraft } from "../lib/terminalDraft.ts";
 import { clearSentHistory, sentHistory, setSentHistoryRecording, subscribeSentHistory } from "../lib/sentHistory.ts";
 import { KeyBarMic } from "./KeyBarMic.tsx";
@@ -812,12 +812,12 @@ export function PaneTerminal({
     const sent = sendTerminalLine(reply);
     if (sent !== false) void sent.then((result) => { if (result !== true) setInputError(result); });
   }, [commitComposing, sendTerminalLine]);
-  // Lean and All keys have no Input line switch while typing goes straight to the terminal (a
+  // Lean and Basic have no Input line switch while typing goes straight to the terminal (a
   // Custom bar keeps it), so their Paste reads the clipboard in the tap and opens the input line
   // with the text in it: still never typed into the grid, and nothing sent
   // (a browser that cannot read the clipboard opens the line all the same, for the keyboard's own paste)
   const layout = keyBarLayoutOf(settings.keyBarItems);
-  const floatingBar = coarse && layout === "lean";
+  const floatingBar = coarse && keyBarFloats(settings.keyBarItems, settings.keyBarCustomStyle);
   const lineSwitch = layout === "custom";
   // a password prompt that shows while the clipboard answers gets nothing either: the draft is kept in the clear
   const secretActiveRef = useRef(secretActive);
