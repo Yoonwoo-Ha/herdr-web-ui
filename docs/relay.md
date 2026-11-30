@@ -328,7 +328,7 @@ ovis login --qr         # the same sign-in, then scan this PC's QR code with a d
 ovis login --approve    # the same sign-in, then approve here the device that adds this PC
 ovis login --google     # either, at Google's own device page (--github: GitHub's)
 ovis login --no-browser # show the address and code only (the default over SSH or without a desktop)
-ovis join --invite-file ./ovis-invite.txt # join the account of an invite a device of it made (your invite file), no sign-in here
+ovis join --invite-file ./ovis-invite.txt # with an invite line you already have (your invite file), no sign-in here
 ovis join -             # the same, with the invite on standard input
 ovis pair --relay       # a code to type and the relay QR code, renewed until Ctrl+C (was: ovis link --code)
 ```
@@ -352,8 +352,9 @@ does not take `--account` (before 0.5.10) is not started that way, since it woul
 account; the installer says to update first. Afterwards `ovis status --json` on the PC names the
 account it is in.
 
-With an invite instead (`ovis join`, below), nothing is signed in to on the PC, and the installer runs
-`ovis join` with the line in its environment (`OVIS_INVITE`), never on a command line:
+The Ovis apps no longer make invites, so that is the way to add a PC. With an invite line you already
+have (`ovis join`, below), nothing is signed in to on the PC, and the installer runs `ovis join` with the
+line in its environment (`OVIS_INVITE`), never on a command line:
 
 ```bash
 curl -fsSL https://ovis.sh/install.sh | sh -s -- --join-file ./ovis-invite.txt --account <id>
@@ -695,11 +696,12 @@ for it before they show or ask anything.
   machine profile makes no such code (409 `machine_profile`): it takes devices through its Ovis
   account, so `link --code` says so, points to `add`, and has nothing to take back.
 
-- **`join`** adds this PC to an account with an **invite**: a join line
-  (`ovis-join:1:`, [PC invites](account.md#pc-invites)) that a device signed in to the account made,
-  which works once, for 15 minutes. It names the account service, the account, and carries the
-  invite's private key. Nothing is signed in to on the PC. Give it the invite in a file
-  (`--invite-file <path>`: a regular file, read up to 4 KiB; a FIFO or a device is refused at once),
+- **`join`** adds this PC to an account with an **invite** you already have: a join line
+  (`ovis-join:1:`, [PC invites](account.md#pc-invites)), which works once, for 15 minutes. The Ovis
+  apps no longer make invites; without one, add the PC with `login` (`add`). It names the account
+  service, the account, and carries the invite's private key. Nothing is signed in to on the PC. Give
+  it the invite in a file (`--invite-file <path>`: a regular file, read up to 4 KiB; a FIFO or a device
+  is refused at once),
   on standard input (`ovis join -`) or in `OVIS_INVITE`; `ovis join <invite>` works too, but a line
   on the command line shows in the process list to every user of the PC and lands in the shell's
   history, so a script or an agent writes it to a file only it can read. The command trims the line

@@ -131,9 +131,11 @@ export function parseJoinArgs(args: readonly string[], command = "ovis join"): {
 
 const USAGE_HINT = (command: string): string => `Run ${command} --invite-file <path> (or ${command} - to read it from standard input). ${command} --help says more.`;
 
-const NOT_AN_INVITE = "That is not an Ovis invite: an invite is one line that starts with ovis-join:1:, made on a device signed in to your account. Nothing was sent.";
+const NOT_AN_INVITE = "That is not an Ovis invite: an invite is one line that starts with ovis-join:1:. Nothing was sent.";
 
-const INVITE_DEAD = "This invite does not work: it is mistyped, used or expired (an invite works once, for 15 minutes). Ask for a new one.";
+const INVITE_DEAD = "This invite does not work: it is mistyped, used or expired (an invite works once, for 15 minutes).";
+/** Where a person with no working invite goes: the Ovis apps no longer make one. */
+const withoutInvite = (options: LinkOptions): string => `Without an invite, add this PC with ${cli(options)} login (the Ovis apps no longer make invites).`;
 
 /** Seconds from a retry-after header, as a person reads them. */
 function inTime(seconds: number | null): string {
@@ -231,7 +233,7 @@ async function joinRun(args: readonly string[], parsed: ReturnType<typeof parseJ
   if ("error" in parsed) return failed("usage", `${parsed.error}\n${USAGE_HINT(command)}`);
   const json = parsed.json;
   const source = parsed.source ?? ((options.inviteEnv ?? "") === "" ? null : { kind: "env" } as const);
-  if (source === null) return failed("usage", `${command} needs the invite a device of your account made. ${USAGE_HINT(command)}`);
+  if (source === null) return failed("usage", `${command} needs an invite line you already have. ${USAGE_HINT(command)} ${withoutInvite(options)}`);
   let line: string;
   try {
     if (source.kind === "stdin") {
@@ -254,7 +256,7 @@ async function joinRun(args: readonly string[], parsed: ReturnType<typeof parseJ
     // a refusal names no part of the line; anything else is a fault of this runtime, not the line's
     if (!(error instanceof JoinLineError)) throw error;
     if (error.reason === "other_service") {
-      return failed("invite_invalid", `This invite is for another account service than the one this PC uses (${options.accountService}). Nothing was sent. Ask for an invite on a device signed in to that service, or check OVIS_ACCOUNT_SERVICE_URL here.`);
+      return failed("invite_invalid", `This invite is for another account service than the one this PC uses (${options.accountService}). Nothing was sent. Check OVIS_ACCOUNT_SERVICE_URL here. ${withoutInvite(options)}`);
     }
     // a line made for the account's signed member list, which this Ovis no longer follows: joining by it on the
     // service's word alone would go around that list
@@ -399,7 +401,7 @@ async function joining(options: LinkOptions, api: Api, undo: Undo,
   const named = () => api("POST", "/api/account/relay-account", { body: { account } }).then(() => undefined, () => undefined);
   await named();
   if (!redeemed.auto && redeemed.until !== null && redeemed.until <= now()) {
-    return await unbound(failed("no_add", "The card that offers Add for this PC ran out 10 minutes after the invite was first used. Ask for a new invite."));
+    return await unbound(failed("no_add", `The card that offers Add for this PC ran out 10 minutes after the invite was first used. ${withoutInvite(options)}`));
   }
   let ended: PressEnd | null = null;
   const code = await addByPress({ ...options, ...invite.json ? { terminal: false } : {} }, api, {
@@ -496,10 +498,10 @@ async function joining(options: LinkOptions, api: Api, undo: Undo,
       if (unclear === 0) undo.listed = null;
       const header = response.headers.get("retry-after")?.trim() ?? "";
       const retryAfter = /^[0-9]{1,9}$/.test(header) ? Number(header) : null;
-      if (response.status === 400 && code === "invite_invalid") return failed("invite_invalid", INVITE_DEAD);
+      if (response.status === 400 && code === "invite_invalid") return failed("invite_invalid", `${INVITE_DEAD} ${withoutInvite(options)}`);
       if (response.status === 429 && code === "pc_add_cap") return failed("pc_add_cap", `Your Ovis account has added as many PCs as it may for now: try again in ${inTime(retryAfter)}. The invite was not used.`, { retry_after: retryAfter });
       if (response.status === 429) return failed("rate_limited", `The account service asks this PC to wait: try again in ${inTime(retryAfter)}.`, { retry_after: retryAfter });
-      if (response.status === 409 && code === "directory_full") return failed("directory_full", `Your account holds as many PCs as it can. Remove one in the Ovis app, then run ${command} again (with a new invite once this one ran out).`);
+      if (response.status === 409 && code === "directory_full") return failed("directory_full", `Your account holds as many PCs as it can. Remove one in the Ovis app, then run ${command} again while the invite works (15 minutes), or add this PC with ${cli(options)} login.`);
       if (response.status === 404) return failed("not_available", `The account service takes no PC invites for this account. Add this PC with ${cli(options)} add instead.`);
       return failed("not_added", `The account service did not take this PC (${code ?? `HTTP ${response.status}`}). This PC was not added.`);
     }
@@ -510,11 +512,11 @@ async function joining(options: LinkOptions, api: Api, undo: Undo,
 function joinWords(options: LinkOptions, account: string, auto: boolean): PressWords {
   const command = `${cli(options)} join`;
   return {
-    command, anew: "Ask for a new invite to try again.", chosen: "the invite is for",
+    command, anew: `To try again, add this PC with ${cli(options)} login (the Ovis apps no longer make invites).`, chosen: "the invite is for",
     closing: `Check: ${cli(options)} status      Undo: ${cli(options)} logout\n`,
     waiting: (name, lasts) => auto
       ? `This PC is listed in Ovis account ${account} as ${name}, and the invite adds it with no Add to press.\n`
       : `This PC is listed in Ovis account ${account} as ${name}. Open Ovis on your phone or another device signed in to that account and press Add for ${name} (its card shows for 10 minutes).\nWaiting… (up to ${lasts}, Ctrl+C to stop)\n`,
-    noneWaiting: `The invite's add is no longer there to take: it lasts 10 minutes from the invite's first use. Ask for a new invite, then run ${command} again.\n`,
+    noneWaiting: `The invite's add is no longer there to take: it lasts 10 minutes from the invite's first use. ${withoutInvite(options)}\n`,
   };
 }

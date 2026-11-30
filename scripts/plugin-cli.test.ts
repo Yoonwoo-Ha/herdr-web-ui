@@ -55,7 +55,7 @@ describe("help and version", () => {
     const help = mainHelp(OFF);
     for (const hidden of ["  link ", "phone-setup", "--approve", "--code", "  tui ", "logout", "recover", "confirm"]) expect(help).not.toContain(hidden);
     expect(mainHelp(ON)).toContain("  tui ");
-    expect(mainHelp(ON)).toContain("  login      Add this PC to your Ovis account (also: add)\n  join       Add this PC to an Ovis account with an invite from a device of it\n");
+    expect(mainHelp(ON)).toContain("  login      Add this PC to your Ovis account (also: add)\n  join       Add this PC to an Ovis account with an invite line you already have\n");
     expect(mainHelp(OFF)).toContain("  join ");
   });
 });

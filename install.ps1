@@ -10,10 +10,11 @@
 # the install with `ovis add`, and -Account <id> names the account, so nothing is asked and a script or an agent can run
 # it: the installer then fails when the PC was not added. Each also has a variable, for `irm | iex`, which takes no
 # arguments: OVIS_ADD=1, OVIS_ADD_ACCOUNT=<id>, OVIS_NO_SERVICE=1, OVIS_HEADLESS=1 (-Headless: with nobody of this account
-# signed in at this PC, start herdr without a desktop). Or the PC joins the account with an invite a device signed in to it
-# made (one line, ovis-join:1:...), with no sign-in here: -JoinFile <path> (or the line in OVIS_JOIN; -Join <line> too, though
-# a command line that holds it shows in the process list) ends the install with `ovis join`, given the line in its
-# environment, never on a command line; -Account then names the account the invite must be for, and the installer fails
+# signed in at this PC, start herdr without a desktop). Or, with an invite line you already have (one line, ovis-join:1:...;
+# the Ovis apps no longer make invites), the PC joins the account with no sign-in here: -JoinFile <path> (or the line in
+# OVIS_JOIN; -Join <line> too, though a command line that holds it shows in the process list) ends the install with
+# `ovis join`, given the line in its environment, never on a command line; -Account then names the account the invite
+# must be for, and the installer fails
 # unless the PC joined. -Help lists them.
 param(
     [string]$Ref = $(if ($env:OVIS_REF) { $env:OVIS_REF } else { $env:HERDR_WEB_UI_REF }),
@@ -38,8 +39,8 @@ Installs Ovis for this Windows account (and herdr where it is missing), and leav
   -Add               end with `ovis add`: this PC signs in to your Ovis account, at a terminal you answer at
   -Account <id>      your Ovis account's id (ovis status on a PC already in it shows it): the add asks nothing
                      (alone, it means -Add), and a join checks the invite is for that account
-  -JoinFile <path>   join your Ovis account with an invite a device signed in to it made: a file holding its one
-                     line (ovis-join:1:...). Nothing is signed in to on this PC
+  -JoinFile <path>   join your Ovis account with an invite line you already have (the Ovis apps no longer make
+                     them): a file holding it (ovis-join:1:...). Nothing is signed in to on this PC
   -Join <line>       the same with the line itself: a command line that holds it shows in the process list to
                      every user of this PC, so use -JoinFile or OVIS_JOIN instead
   -NoService         where herdr is not running, start it once and set up no sign-in start
@@ -86,12 +87,12 @@ if ($joinGiven -eq 'file') {
 if ($joinGiven) {
     $joinLine = @("$joinLine" -split "`n" | ForEach-Object { $_.Trim([char[]]" `t`r") } | Where-Object { $_ }) -join "`n"
     if ($joinLine.Length -gt 1024 -or $joinLine -cnotmatch '^ovis-join:1:[A-Za-z0-9_-]+\z') {
-        throw "That is not an Ovis invite: an invite is one line that starts with ovis-join:1:, made on a device signed in to your account. Nothing was installed. $usage"
+        throw "That is not an Ovis invite: an invite is one line that starts with ovis-join:1:. Nothing was installed. $usage"
     }
     # with no account named, the person at this terminal confirms the invite's account: where nobody can answer, the join
     # is refused now, not after the install
     if (-not $Account -and (-not (Test-Terminal) -or $env:OVIS_NO_OPEN -or $env:HERDR_WEB_NO_OPEN)) {
-        throw "A join where nobody can answer needs the account the invite is for: add -Account <id> (the id shown with the invite, or ovis status --json on a PC already in it; OVIS_ADD_ACCOUNT=<id> for irm | iex). Nothing was installed. $usage"
+        throw "A join where nobody can answer needs the account the invite is for: add -Account <id> (Settings -> Manage account in Ovis shows it, or ovis status --json on a PC already in it; OVIS_ADD_ACCOUNT=<id> for irm | iex). Nothing was installed. $usage"
     }
 }
 Remove-Item Env:\OVIS_JOIN -ErrorAction SilentlyContinue
@@ -1980,17 +1981,17 @@ if ($joinGiven) {
         'old' { "this Ovis release has no ovis join (it came in 0.5.10), so this PC did not join your Ovis account. Update Ovis in Settings -> Updates, then run on this PC: $joinRetry" }
         'waits' { "the app is not running, so this PC did not join your Ovis account. Once it runs, run on this PC: $joinRetry" }
         '0' { "this PC is in the Ovis account the invite is for. Check: $ovisCommand status --json" }
-        '3' { 'the invite did not work: it is mistyped, used or expired (an invite works once, for 15 minutes), or for another account service. Ask for a new one on a device signed in to your account' }
+        '3' { 'the invite did not work: it is mistyped, used or expired (an invite works once, for 15 minutes), or for another account service. Add this PC with -Add -Account <id> instead (the Ovis apps no longer make invites)' }
         '4' { 'the account the invite is for was not confirmed, so this PC did not join it, and the invite was not used' }
         '5' { 'the invite is for another Ovis account than -Account names, so this PC did not join it, and the invite was not used' }
         '6' { "this PC is in another Ovis account, so it did not join the invite's, and the invite was not used. To move it: $ovisCommand logout, then run on this PC: $joinRetry" }
         '7' { 'the account service asks this PC to wait, so it did not join your Ovis account yet; what ovis join said is above' }
         '8' { 'your Ovis account has added as many PCs as it may for now, so this PC did not join it, and the invite was not used; what ovis join said is above' }
-        '9' { 'your Ovis account holds as many PCs as it can, so this PC did not join it: remove one in the Ovis app, then try again with a new invite' }
+        '9' { 'your Ovis account holds as many PCs as it can, so this PC did not join it: remove one in the Ovis app, then add this PC with -Add -Account <id>' }
         '10' { "the account service did not answer, so this PC did not join your Ovis account. Try again in a moment (the invite works for 15 minutes): $joinRetry" }
         '12' { 'the relay or the account service is off on this PC, so it did not join your Ovis account; what ovis join said is above' }
         '13' { "the app stopped running, so this PC did not join your Ovis account. Once it runs, run on this PC: $joinRetry" }
-        '14' { 'nobody pressed Add for this PC while its card showed, so it did not join your Ovis account. Ask for a new invite' }
+        '14' { 'nobody pressed Add for this PC while its card showed, so it did not join your Ovis account. Add this PC with -Add -Account <id> instead (the Ovis apps no longer make invites)' }
         default { 'this PC did not join your Ovis account; what ovis join said is above' }
     }
     Write-Host "Ovis: $joinSaid"

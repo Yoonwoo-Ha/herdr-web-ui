@@ -42,10 +42,11 @@
 #
 #   curl -fsSL https://ovis.sh/install.sh | sh -s -- --add --account <id>
 #
-# Or the PC joins the account with an invite a device signed in to it made (one line, ovis-join:1:…), with no sign-in
-# here: the installer ends with `ovis join`, which takes the line in its environment, never on a command line. The line
-# is a key, so give it in a file (--join-file <path>) or in OVIS_JOIN: `--join <line>` works too, but shows in the process
-# list to every user of this PC while the install runs. `ovis join` asks at a terminal whether the invite's account is
+# Or, with an invite line you already have (one line, ovis-join:1:…; the Ovis apps no longer make invites), the PC
+# joins the account with no sign-in here: the installer ends with `ovis join`, which takes the line in its environment,
+# never on a command line. The line is a key, so give it in a file (--join-file <path>) or in OVIS_JOIN: `--join <line>`
+# works too, but shows in the process list to every user of this PC while the install runs. `ovis join` asks at a
+# terminal whether the invite's account is
 # yours; --account <id> answers that where nobody can type (without it there, nothing is installed), and the installer
 # then exits non-zero unless the PC joined:
 #
@@ -764,19 +765,19 @@ join_lines() {
     none) ;;
     old) say "this Ovis release has no ovis join (it came in $JOIN_SINCE), so this PC did not join your Ovis account. Update Ovis in Settings → Updates, then run on this PC: $(join_command)" ;;
     waits) say "the app is not running, so this PC did not join your Ovis account. Once it runs, run on this PC: $(join_command)" ;;
-    unconfirmed) say "nobody here can confirm the account the invite is for, so this PC did not join it, and the invite was not used. Name that account: run this again with --account <id> (the id shown with the invite, or ovis status --json on a PC already in it), or run in a terminal on this PC: $(join_command)" ;;
+    unconfirmed) say "nobody here can confirm the account the invite is for, so this PC did not join it, and the invite was not used. Name that account: run this again with --account <id> (Settings → Manage account in Ovis shows it, or ovis status --json on a PC already in it), or run in a terminal on this PC: $(join_command)" ;;
     0) say "this PC is in the Ovis account the invite is for. Check: $(ovis_command) status --json" ;;
-    3) say "the invite did not work: it is mistyped, used or expired (an invite works once, for 15 minutes), or for another account service. Ask for a new one on a device signed in to your account" ;;
+    3) say "the invite did not work: it is mistyped, used or expired (an invite works once, for 15 minutes), or for another account service. Add this PC with --add --account <id> instead (the Ovis apps no longer make invites)" ;;
     4) say "the account the invite is for was not confirmed, so this PC did not join it, and the invite was not used" ;;
     5) say "the invite is for another Ovis account than --account names, so this PC did not join it, and the invite was not used" ;;
     6) say "this PC is in another Ovis account, so it did not join the invite's, and the invite was not used. To move it: $(ovis_command) logout, then run on this PC: $(join_command)" ;;
     7) say "the account service asks this PC to wait, so it did not join your Ovis account yet; what ovis join said is above" ;;
     8) say "your Ovis account has added as many PCs as it may for now, so this PC did not join it, and the invite was not used; what ovis join said is above" ;;
-    9) say "your Ovis account holds as many PCs as it can, so this PC did not join it: remove one in the Ovis app, then try again with a new invite" ;;
+    9) say "your Ovis account holds as many PCs as it can, so this PC did not join it: remove one in the Ovis app, then add this PC with --add --account <id>" ;;
     10) say "the account service did not answer, so this PC did not join your Ovis account. Try again in a moment (the invite works for 15 minutes): $(join_command)" ;;
     12) say "the relay or the account service is off on this PC, so it did not join your Ovis account; what ovis join said is above" ;;
     13) say "the app stopped running, so this PC did not join your Ovis account. Once it runs, run on this PC: $(join_command)" ;;
-    14) say "nobody pressed Add for this PC while its card showed, so it did not join your Ovis account. Ask for a new invite" ;;
+    14) say "nobody pressed Add for this PC while its card showed, so it did not join your Ovis account. Add this PC with --add --account <id> instead (the Ovis apps no longer make invites)" ;;
     *) say "this PC did not join your Ovis account; what ovis join said is above" ;;
   esac
 }
@@ -2082,8 +2083,8 @@ Installs Ovis for this user (and herdr where it is missing), and leaves it runni
   --add               end with \`ovis add\`: this PC signs in to your Ovis account, at a terminal you answer at
   --account <id>      your Ovis account's id (ovis status on a PC already in it shows it): the add asks nothing
                       (alone, it means --add), and a join checks the invite is for that account
-  --join-file <path>  join your Ovis account with an invite a device signed in to it made: a file holding its one
-                      line ($JOIN_PREFIX…). Nothing is signed in to on this PC
+  --join-file <path>  join your Ovis account with an invite line you already have (the Ovis apps no longer make
+                      them): a file holding it ($JOIN_PREFIX…). Nothing is signed in to on this PC
   --join <line>       the same with the line itself, which then shows in the process list to every user of this PC:
                       use --join-file or OVIS_JOIN instead
   --no-service        where herdr is not running, start it once and set up no service or lingering
@@ -2110,7 +2111,7 @@ read_join() {
   case "$join_line" in "$JOIN_PREFIX"?*) ;; *) join_shaped=0 ;; esac
   case "${join_line#"$JOIN_PREFIX"}" in *[!A-Za-z0-9_-]*) join_shaped=0 ;; esac
   [ "${#join_line}" -le "$JOIN_MAX" ] || join_shaped=0
-  [ "$join_shaped" = 1 ] || fail "that is not an Ovis invite: an invite is one line that starts with $JOIN_PREFIX, made on a device signed in to your account. Nothing was installed. $USAGE"
+  [ "$join_shaped" = 1 ] || fail "that is not an Ovis invite: an invite is one line that starts with $JOIN_PREFIX. Nothing was installed. $USAGE"
 }
 
 main() {
@@ -2182,7 +2183,7 @@ main() {
   # a join with no account named is confirmed by the person at this terminal: where nobody can answer, it is refused now,
   # not after the install
   if [ -n "$join_given" ] && [ -z "$account" ] && ! join_answerable; then
-    fail "a join where nobody can answer needs the account the invite is for: add --account <id> (the id shown with the invite, or ovis status --json on a PC already in it; OVIS_ADD_ACCOUNT=<id> where arguments cannot be given). Nothing was installed. $USAGE"
+    fail "a join where nobody can answer needs the account the invite is for: add --account <id> (Settings → Manage account in Ovis shows it, or ovis status --json on a PC already in it; OVIS_ADD_ACCOUNT=<id> where arguments cannot be given). Nothing was installed. $USAGE"
   fi
   if [ "$os" = linux ] && ldd --version 2>&1 | grep -qi musl; then
     fail "the terminal addon has no build for musl (Alpine); use a glibc distribution"

@@ -1043,7 +1043,7 @@ exit /b 1
     # names the flag to add
     $installs = $state.installs
     $givenCi = $env:CI; $env:CI = 'true'
-    $nobodyToAnswer = 'A join where nobody can answer needs the account the invite is for: add -Account <id> (the id shown with the invite, or ovis status --json on a PC already in it; OVIS_ADD_ACCOUNT=<id> for irm | iex). Nothing was installed.'
+    $nobodyToAnswer = 'A join where nobody can answer needs the account the invite is for: add -Account <id> (Settings -> Manage account in Ovis shows it, or ovis status --json on a PC already in it; OVIS_ADD_ACCOUNT=<id> for irm | iex). Nothing was installed.'
     try { foreach ($case in @(
         @{ options = @{ JoinFile = $inviteFile }; said = $nobodyToAnswer },
         @{ options = @{ Join = $joinLine; NoService = $true }; said = $nobodyToAnswer },

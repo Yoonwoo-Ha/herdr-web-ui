@@ -270,7 +270,7 @@ describe("ovis join: the invite", () => {
       [[line, "--invite-file", "/invite"], "give the invite one way only"],
       [[line, line], "give the invite one way only"],
       [["-", "--invite-file", "/invite"], "give the invite one way only"],
-      [[], "needs the invite a device of your account made"],
+      [[], "needs an invite line you already have"],
       [["--invite-file"], "--invite-file needs a value"],
       [["--force", line], "unknown flag --force"],
       [[`--account=${line}`, "--invite-file", "/invite"], "--account takes the id of the Ovis account the invite is for"],
@@ -289,7 +289,7 @@ describe("ovis join: the invite", () => {
   });
 
   it("refuses anything but a join line in its one form, before any request, naming no part of it", async () => {
-    const NOT_ONE = "That is not an Ovis invite: an invite is one line that starts with ovis-join:1:, made on a device signed in to your account. Nothing was sent.\n";
+    const NOT_ONE = "That is not an Ovis invite: an invite is one line that starts with ovis-join:1:. Nothing was sent.\n";
     for (const line of [
       (made: string) => `${made}x`, (made: string) => made.slice(0, -1), () => "hello", (made: string) => made.replace("ovis-join:1:", "ovis-join:2:"),
       (made: string) => made.replace("ovis-join:1:", "ovis-invite:1:"), () => `ovis-invite:1:acct_1:${"A".repeat(42)}w`, (made: string) => `${made}=`,
@@ -307,7 +307,7 @@ describe("ovis join: the invite", () => {
     for (const other of ["https://account.ovis.sh", "https://account.test:8443", "https://evil.example"]) {
       const run = await joining({ inviteService: other });
       expect([other, run.code]).toEqual([other, JOIN_EXIT.invite_invalid]);
-      expect(run.out).toBe("This invite is for another account service than the one this PC uses (https://account.test). Nothing was sent. Ask for an invite on a device signed in to that service, or check OVIS_ACCOUNT_SERVICE_URL here.\n");
+      expect(run.out).toBe("This invite is for another account service than the one this PC uses (https://account.test). Nothing was sent. Check OVIS_ACCOUNT_SERVICE_URL here. Without an invite, add this PC with ovis login (the Ovis apps no longer make invites).\n");
       expect([run.local, run.calls]).toEqual([[], []]);
     }
     const listed = await joining({ inviteList: "0f484e9226ad290aaac6dea9244aced4e2b7b97297ecd8d52d437a57c33e5383" });
@@ -453,7 +453,7 @@ describe("ovis join: adding this PC", () => {
     const run = await joining({ args: ["--invite-file", "/invite", "--json", "--account", "acct_1"] });
     expect(run.code).toBe(JOIN_EXIT.no_add);
     expect(run.code).not.toBe(JOIN_EXIT.invite_invalid);
-    expect(run.err).toContain("Nobody pressed Add for old-desktop within 10 minutes of its listing. This PC was taken off your account's list; it is in no account. Ask for a new invite to try again.\n");
+    expect(run.err).toContain("Nobody pressed Add for old-desktop within 10 minutes of its listing. This PC was taken off your account's list; it is in no account. To try again, add this PC with ovis login (the Ovis apps no longer make invites).\n");
     expect(JSON.parse(run.out)).toEqual({ ok: false, error: "no_add", message: "Not added while its card offered Add: nobody pressed it, or a device declined it.", listed: false });
     expect(run.calls).toContain(`POST /v1/pcs/${run.serverId}/leave`);
     expect(run.listed()).toEqual([]);
@@ -463,7 +463,7 @@ describe("ovis join: adding this PC", () => {
   it("Ctrl+C while it waits takes this PC off the account's list, so no half-listed PC stays", async () => {
     const run = await joining({ stopAt: 2 });
     expect(run.code).toBe(JOIN_EXIT.stopped);
-    expect(run.out.endsWith("Stopped. This PC was taken off your account's list; it is in no account. Ask for a new invite to try again.\n")).toBe(true);
+    expect(run.out.endsWith("Stopped. This PC was taken off your account's list; it is in no account. To try again, add this PC with ovis login (the Ovis apps no longer make invites).\n")).toBe(true);
     expect(run.listed()).toEqual([]);
     expectNoInvite(run);
   });
@@ -512,7 +512,7 @@ describe("ovis join: what the account service says", () => {
     expect(first.code).toBe(0);
     const second = await plainly({ service, time, line: () => line });
     expect(second.code).toBe(JOIN_EXIT.invite_invalid);
-    expect(JSON.parse(second.out)).toEqual({ ok: false, error: "invite_invalid", message: "This invite does not work: it is mistyped, used or expired (an invite works once, for 15 minutes). Ask for a new one." });
+    expect(JSON.parse(second.out)).toEqual({ ok: false, error: "invite_invalid", message: "This invite does not work: it is mistyped, used or expired (an invite works once, for 15 minutes). Without an invite, add this PC with ovis login (the Ovis apps no longer make invites)." });
     expect(second.listed()).toEqual([]);
     expectNoInvite(second);
   });
@@ -536,7 +536,7 @@ describe("ovis join: what the account service says", () => {
     for (const [setup, error, said] of [
       [{ serviceAnswer: answered("rate_limited", 429, { "retry-after": "60" }) }, "rate_limited", "The account service asks this PC to wait: try again in 60 seconds."],
       [{ serviceAnswer: answered("pc_add_cap", 429, { "retry-after": "18000" }) }, "pc_add_cap", "Your Ovis account has added as many PCs as it may for now: try again in 5 hours. The invite was not used."],
-      [{ serviceAnswer: answered("directory_full", 409) }, "directory_full", "Your account holds as many PCs as it can. Remove one in the Ovis app, then run ovis join again (with a new invite once this one ran out)."],
+      [{ serviceAnswer: answered("directory_full", 409) }, "directory_full", "Your account holds as many PCs as it can. Remove one in the Ovis app, then run ovis join again while the invite works (15 minutes), or add this PC with ovis login."],
       [{ serviceAnswer: answered("not_found", 404) }, "not_available", "The account service takes no PC invites for this account. Add this PC with ovis add instead."],
       [{ serviceAnswer: answered("internal", 500) }, "service_unreachable", UNCLEAR],
       [{ serviceAnswer: (path: string) => { if (path === "/v1/pc-invites/redeem") throw new TypeError("fetch failed"); return undefined; } }, "service_unreachable", UNCLEAR],
@@ -602,7 +602,7 @@ describe("ovis join: what the account service says", () => {
     // the service's card_until said so: no wait for an Add nobody can press
     expect(run.code).toBe(JOIN_EXIT.no_add);
     expect(JSON.parse(run.out)).toEqual({ ok: false, error: "no_add", listed: false,
-      message: "The card that offers Add for this PC ran out 10 minutes after the invite was first used. Ask for a new invite. This PC was taken off that account's list again; the invite may be spent." });
+      message: "The card that offers Add for this PC ran out 10 minutes after the invite was first used. Without an invite, add this PC with ovis login (the Ovis apps no longer make invites). This PC was taken off that account's list again; the invite may be spent." });
     expect(run.pressed).toEqual([]);
     expect(run.listed()).toEqual([]);
   });
