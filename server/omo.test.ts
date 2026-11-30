@@ -142,6 +142,7 @@ it("keeps a holder whose runtime came up seconds after the kernel started its pr
     hold("other-host", 55, 106_958, boot + 600_000);
     hold("no-boot", 56, 106_958);
     hold("no-boot-in-time", 57, 102_000);
+    hold("drifted-boot", 58, 109_300, boot - 3700); // personal build: a long-running Mac's boot estimate drifts
     expect(heldSessionIds(dir, 51, 100_000, undefined, boot)).toEqual(["late-3500"]);
     expect(heldSessionIds(dir, 52, 100_000, "/project", boot)).toEqual(["late-6958"]);
     expect(heldSessionIds(dir, 52, 100_000, "/elsewhere", boot)).toEqual([]);
@@ -150,6 +151,13 @@ it("keeps a holder whose runtime came up seconds after the kernel started its pr
     expect(heldSessionIds(dir, 55, 100_000, undefined, boot)).toEqual([]);
     expect(heldSessionIds(dir, 56, 100_000, undefined, boot)).toEqual([]);
     expect(heldSessionIds(dir, 57, 100_000, undefined, boot)).toEqual(["no-boot-in-time"]);
+    const days = (n: number) => 100_000 + n * 86_400_000;
+    expect(heldSessionIds(dir, 58, 100_000, undefined, boot, days(5))).toEqual(["drifted-boot"]);
+    // a process that started a minute ago: 3.7 s apart is a clock step or another host, not drift
+    expect(heldSessionIds(dir, 58, 100_000, undefined, boot, 160_000)).toEqual([]);
+    hold("boot-15s-off", 59, 109_300, boot + 15_000);
+    expect(heldSessionIds(dir, 59, 100_000, undefined, boot, days(5))).toEqual([]);
+    expect(heldSessionIds(dir, 59, 100_000, undefined, boot, days(60))).toEqual(["boot-15s-off"]);
     expect(heldSessionIds(dir, 52, 100_000, undefined, null)).toEqual([]);
     expect(heldSessionIds(dir, 57, 100_000, undefined, null)).toEqual(["no-boot-in-time"]);
   } finally { rmSync(dir, { recursive: true, force: true }); }

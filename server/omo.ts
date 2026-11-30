@@ -234,6 +234,12 @@ const sessionDir = (cwd: string, agentDir: string) => join(agentDir, "sessions",
 // both ways.
 const HOLDER_START_TOLERANCE_MS = 3000;
 const HOLDER_START_LATE_MS = 60_000;
+// "now minus uptime" drifts as the clock is corrected (3.7 s over five days on a Mac), so a record's
+// boot and ours may part by up to 2 s a day since its process started, at most half a minute. A
+// process that started just now gets the 3 s bound: a clock step or another host since then is not
+// taken for drift.
+const HOLDER_BOOT_DRIFT_PER_DAY_MS = 2000;
+const HOLDER_BOOT_DRIFT_MAX_MS = 30_000;
 
 /** This host's boot instant as omo records it: the wall clock minus uptime, in whole seconds. null if unreadable. */
 export function hostBootAt(now = Date.now()): number | null {
@@ -253,7 +259,7 @@ export function hostBootAt(now = Date.now()): number | null {
  * so a record from before this pid's start is refused, and one up to a minute after it
  * is this process's own, read late, when it was written on this host since its boot.
  */
-export function heldSessionIds(dir: string, pid: number, startedAt: number | null, cwd?: string, bootAt: number | null = hostBootAt()): string[] {
+export function heldSessionIds(dir: string, pid: number, startedAt: number | null, cwd?: string, bootAt: number | null = hostBootAt(), now = Date.now()): string[] {
   const holders = join(dir, "session-holders");
   let names: string[] = [];
   try { names = readdirSync(holders); } catch { return []; }
@@ -265,7 +271,8 @@ export function heldSessionIds(dir: string, pid: number, startedAt: number | nul
       if (cwd !== undefined && record.cwd !== cwd) continue;
       if (startedAt !== null) {
         if (typeof record.processStartedAtMs !== "number") continue;
-        const thisBoot = bootAt !== null && typeof record.bootAtMs === "number" && Math.abs(record.bootAtMs - bootAt) <= HOLDER_START_TOLERANCE_MS;
+        const drift = Math.min(HOLDER_BOOT_DRIFT_MAX_MS, HOLDER_START_TOLERANCE_MS + Math.max(0, now - startedAt) * HOLDER_BOOT_DRIFT_PER_DAY_MS / 86_400_000);
+        const thisBoot = bootAt !== null && typeof record.bootAtMs === "number" && Math.abs(record.bootAtMs - bootAt) <= drift;
         const lag = record.processStartedAtMs - startedAt;
         if (lag < -HOLDER_START_TOLERANCE_MS || lag > (thisBoot ? HOLDER_START_LATE_MS : HOLDER_START_TOLERANCE_MS)) continue;
       }
