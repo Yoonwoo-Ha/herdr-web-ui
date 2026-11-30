@@ -50,7 +50,7 @@ export interface PendingRecord<Owner, Lease> {
 }
 type Fault = { code: string; message: string };
 interface HeldCopyReply { ok: boolean; code?: string; message?: string }
-type Removed = { id: string; outcome: "sent" | "discarded" | "consumed" | "dismissed" };
+type Removed = { id: string; outcome: "sent" | "discarded" | "consumed" | "dismissed"; turn_id?: string; receipt?: Record<string, unknown> };
 /**
  * `joined`: until then a ready status may be the end of the turn a Send now's Enter joined, or of one that ended just
  * before that Enter landed and started a turn of its own. `lenient`: such a ready came, and the wait is for that own
@@ -197,10 +197,10 @@ export class PendingInputs<Owner, Lease> {
 
   private publish(owner: Owner, paneId: string, removed?: Removed[]): void { this.changed(owner, paneId, this.list(owner, paneId), removed); }
 
-  private finish(item: PendingRecord<Owner, Lease>, outcome: Removed["outcome"]): void {
+  private finish(item: PendingRecord<Owner, Lease>, outcome: Removed["outcome"], turn?: { turn_id: string; receipt: Record<string, unknown> }): void {
     this.records.delete(item.message.id);
     this.removed.set(item.message.id, { owner: item.owner, paneId: item.paneId, outcome, at: this.elapsed() });
-    this.publish(item.owner, item.paneId, [{ id: item.message.id, outcome }]);
+    this.publish(item.owner, item.paneId, [{ id: item.message.id, outcome, ...turn }]);
   }
 
   outcome(owner: Owner, paneId: string, id: string): Removed["outcome"] | undefined {
@@ -348,14 +348,15 @@ export class PendingInputs<Owner, Lease> {
     if (![...this.records.values()].some((item) => item.paneId === paneId && item.inFlight)) this.gates.delete(paneId);
   }
 
-  settle(item: PendingRecord<Owner, Lease>, fault?: Fault, uncertain: boolean | "preserve-turn" = false, retryWhenReady = false): void {
+  /** `turn`: the FAP turn a sent message became, told with its removal */
+  settle(item: PendingRecord<Owner, Lease>, fault?: Fault, uncertain: boolean | "preserve-turn" = false, retryWhenReady = false, turn?: { turn_id: string; receipt: Record<string, unknown> }): void {
     if (this.records.get(item.message.id) !== item || !item.inFlight) return;
     item.inFlight = false;
     // a send the pane's move overtook is never tried again by itself under the new ID: it waits for its Send
     const moved = this.movedInFlight.delete(item);
     if (moved) retryWhenReady = false;
     if (!fault) {
-      this.finish(item, "sent");
+      this.finish(item, "sent", turn);
       const gate = this.gates.get(item.paneId);
       if (gate?.completed || (gate?.by === item.message.id && !gate.committed)) this.gates.delete(item.paneId);
       return;

@@ -1,11 +1,11 @@
-95cde11904aa4509cf9e0b39a5c62040441a0946 server/core/pending.ts
-88791b7a4044810c9824417683b4f93d678a73a6 server/pending-input.ts
+5134b46dab25f099762cc05208fb1e544914c267 server/core/pending.ts
+e69c487df05ff58fb4f9e980330029ccffa8eebf server/pending-input.ts
 1edcf70294e64eaaebe7bacde4833aa937058302 server/input-guard.ts
 f63d541191ff8099a526def1a388bda49c33cae8 server/core/terminals.ts
 37b98ea94e7988deedae1ada7dfd7bd02022ada9 server/core/terminal-process.ts
 b4a2d887eaaedead887e6ffa72c82cc381182490 server/core/connections.ts
-498bb9cdc39fdd7cae7f5c290011dfc8120939ec server/core/socket.ts
-563f0b1e0cb092ac1b8ec3810c57609bf92d1f6e server/core/server-core.ts
+962caa62ee659f3fc04f17baf3570042c7841a57 server/core/socket.ts
+badaaaff55328a4501ffb99b4103343ca1859b63 server/core/server-core.ts
 1961ab8f0a9946ccdaf9092eaaba26bb40f808c7 server/core/input.ts
 04ff8fb2b926c9b9b88e682cf98251ebf308b990 server/core/composer.ts
 be2220ce2bd7b07d0e6da288a4a324656d50fdbd server/opencode-skill-attach.ts

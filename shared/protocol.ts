@@ -1291,7 +1291,11 @@ export type ClientRole = "interact" | "observe";
 
 /** A pending message's outcome. `resumed`: replayed after a reconnect, only to the device and browser
  * (`receipt_resume_id`) that sent it, for its exact id; it settles a saved copy and never sends input. */
-export interface PendingRemoval { id: string; outcome: "sent" | "discarded" | "consumed" | "dismissed"; resumed?: true }
+export interface PendingRemoval {
+  id: string; outcome: "sent" | "discarded" | "consumed" | "dismissed"; resumed?: true;
+  /** a message sent from the queue: the FAP turn it became and its receipt, as a message typed at once gets in `submit-result` */
+  turn_id?: string; receipt?: Record<string, unknown>;
+}
 
 /** A follow-up accepted by this bridge, scoped to the connection that submitted it. */
 export interface PendingMessage {

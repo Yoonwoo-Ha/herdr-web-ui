@@ -1118,7 +1118,14 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     // a paste left in the input line (#511) is uncertain like a delivery not confirmed: the pane's queue stops behind it, and
     // only the user copies or discards it
     const { keepTurnGate, ...result } = reply;
-    pending.settle(item, fault, keepTurnGate ? "preserve-turn" : reply.code === "submit_changed" || reply.code === "pasted_not_sent", retry && left === undefined);
+    // a message the queue typed once the agent was free is a turn the terminal driver keeps, as one typed at once is: its id
+    // and receipt go with its removal. A Send now may join the turn that runs (Codex's steer), so it starts none of its own
+    const sentAt = Date.parse(item.message.sending_at ?? "");
+    const sender = isClient(item.owner) ? item.owner : requester ?? null;
+    const fap = reply.ok && automatic && item.identity.agent ? chatSentThroughFap(item.paneId, item.identity.agent, item.message.text,
+      sender?.data.deviceId ?? "window", Number.isFinite(sentAt) ? sentAt : arrivedAt) : null;
+    pending.settle(item, fault, keepTurnGate ? "preserve-turn" : reply.code === "submit_changed" || reply.code === "pasted_not_sent", retry && left === undefined,
+      fap ? { turn_id: fap.turn_id, receipt: fap.receipt as Record<string, unknown> } : undefined);
     // The messages queued behind one held for a screen of Codex's own are held with it, in the same step: tried one
     // by one, a later one would be typed ahead of it if the screen closed between two tries.
     if (automatic && reply.unannounced === true && fault !== undefined) pending.holdPane(item.paneId, fault);
@@ -1706,6 +1713,8 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
                 const sendingAt = new Date().toISOString();
                 const typed = await dispatchPendingText(client, message.pane_id, text, lease!, context.identity, false, arrivedAt,
                   (working) => pending.typedAtOnce(message.pane_id, working), false, message.id, agentOnly, true, { uncertain: afterWriteFailure });
+                // typed at once, as a message sent at once is: its FAP turn goes with the answer (result)
+                if (typed.ok) typedAgent = context.identity.agent;
                 if (typed.ok || typed.code !== "pending_wait") return typed.ok ? { ...typed, sending_at: sendingAt } : typed;
                 waited = true;
               }
