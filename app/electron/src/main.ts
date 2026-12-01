@@ -1,5 +1,5 @@
 /** The core and its terminals keep running, as for every hc client. */
-import { app, autoUpdater as squirrel, BrowserWindow, ipcMain, Menu, nativeImage, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, type MenuItemConstructorOptions } from "electron";
+import { app, autoUpdater as squirrel, BrowserWindow, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, type MenuItemConstructorOptions } from "electron";
 import { accessSync, appendFileSync, constants, existsSync, mkdirSync, readFileSync, rmSync, watch, type FSWatcher, type WriteStream } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -12,6 +12,7 @@ import { awakeLabel, DESKTOP_ACTIVITY_FILE, holdAwake, readAwakeSettings, readWo
 import { appUpdateState, checkFeeds, checkForUpdates, debInstallCommand, downloadsUpdate, nextOffer, NO_OFFER, readUpdateNotices, stillHeld, UPDATE_CHECK_INTERVAL_MS, updateChannel, updateNotice, updatePlan, writeUpdateNotices, type AppCheck, type AppUpdateState, type CheckOutcome, type FeedSource, type HeldUpdate, type UpdateNotices, type UpdateOffer, type UpdaterEvent } from "./updates.ts";
 import { extractedAppDir, othersRunFrom } from "./appimage.ts";
 import { desktopLocale, desktopText } from "./text.ts";
+import { desktopIconPath, desktopIconTone, isTemplateTrayIcon, latestRefresh, parseWindowsSystemLightTheme, trayIconSize, type DesktopIconTone } from "./desktopIcon.ts";
 import { hideWindow } from "./windowClose.ts";
 import { argvLinkQuery, LINK_SCHEME, openLinkQuery, tellsLink } from "./openLink.ts";
 import { openOutside } from "./openOutside.ts";
@@ -61,7 +62,32 @@ const stateDir = process.env["OVIS_STATE_DIR"] || join(app.getPath("userData"), 
 const connectPage = join(app.getAppPath(), "renderer", "connect.html");
 const connectPageUrl = pathToFileURL(connectPage).href;
 const preload = join(app.getAppPath(), "out", "preload.js");
-const iconPath = app.isPackaged ? join(process.resourcesPath, "icon.png") : join(app.getAppPath(), "..", "assets", "icon-only.png");
+let iconTone: DesktopIconTone = process.platform === "darwin" ? "dark" : "light";
+
+function currentIconPath(tone: DesktopIconTone = iconTone): string {
+  return desktopIconPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath(), tone });
+}
+
+function trayIconImage(tone: DesktopIconTone = iconTone): Electron.NativeImage {
+  const size = trayIconSize(process.platform);
+  const image = nativeImage.createFromPath(currentIconPath(tone)).resize({ width: size, height: size });
+  if (isTemplateTrayIcon(process.platform)) image.setTemplateImage(true);
+  return image;
+}
+
+async function readWindowsSystemLightTheme(): Promise<boolean | null> {
+  if (process.platform !== "win32") return null;
+  const { code, out } = await programOutput("reg.exe", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "/v", "SystemUsesLightTheme"], 3_000);
+  return code === 0 ? parseWindowsSystemLightTheme(out) : null;
+}
+
+const refreshDesktopIcon = latestRefresh(readWindowsSystemLightTheme, (systemLightTheme) => {
+  const next = desktopIconTone({ platform: process.platform, systemLightTheme, shouldUseDarkColors: nativeTheme.shouldUseDarkColors });
+  if (next === iconTone) return;
+  iconTone = next;
+  tray?.setImage(trayIconImage(next));
+  if (process.platform !== "darwin") window?.setIcon(nativeImage.createFromPath(currentIconPath(next)));
+});
 
 let window: BrowserWindow | null = null;
 let cancelHide: (() => void) | null = null;
@@ -362,7 +388,7 @@ function createWindow(): void {
     backgroundColor: "#12100e",
     autoHideMenuBar: true,
     show: false,
-    ...(process.platform === "linux" ? { icon: iconPath } : {}),
+    ...(process.platform !== "darwin" ? { icon: currentIconPath() } : {}),
     webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   keepMenuBarHidden(window);
@@ -530,8 +556,7 @@ function rebuildTrayMenu(): void {
 }
 
 function createTray(): void {
-  const image = nativeImage.createFromPath(iconPath).resize({ width: process.platform === "darwin" ? 18 : 24 });
-  tray = new Tray(image);
+  tray = new Tray(trayIconImage());
   tray.setToolTip("Ovis");
   tray.on("click", showWindow);
   rebuildTrayMenu();
@@ -643,7 +668,7 @@ function announceUpdate(): void {
     body: text("Restart to update."),
     silent: true,
     // a Linux desktop draws the app's own icon only for an installed package
-    ...(process.platform === "linux" ? { icon: nativeImage.createFromPath(iconPath).resize({ width: 128 }) } : {}),
+    ...(process.platform === "linux" ? { icon: nativeImage.createFromPath(currentIconPath()).resize({ width: 128 }) } : {}),
   });
   updateNotification?.close();
   updateNotification = notification;
@@ -987,9 +1012,12 @@ if (!app.requestSingleInstanceLock()) {
     // found before the first link: on Windows that takes several registry reads
     if (savedLinkBrowser) void browsers();
     allowPermissions();
+    iconTone = desktopIconTone({ platform: process.platform, systemLightTheme: null, shouldUseDarkColors: nativeTheme.shouldUseDarkColors });
     createMenu();
     createWindow();
     createTray();
+    void refreshDesktopIcon();
+    nativeTheme.on("updated", () => void refreshDesktopIcon());
     setInterval(updateAwake, 5_000);
     powerMonitor.on("on-ac", updateAwake);
     powerMonitor.on("on-battery", updateAwake);

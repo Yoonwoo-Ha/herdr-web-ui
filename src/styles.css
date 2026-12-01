@@ -2101,6 +2101,14 @@ button {
   height: var(--mark-size);
 }
 
+/* Monochrome white mark inverts cleanly on light themes */
+[data-theme="light"] .brand-mark,
+[data-theme="light"] .ovis-mark,
+[data-theme="light"] .access-gate-mark,
+[data-theme="light"] .relay-shell-mark {
+  filter: brightness(0) opacity(0.86);
+}
+
 .context {
   --context-line: calc(var(--fs-lg) * var(--lh-base));
   display: flex;

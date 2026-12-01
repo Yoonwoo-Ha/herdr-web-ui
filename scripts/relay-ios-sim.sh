@@ -140,13 +140,13 @@ const { workspaceClose, workspaceCreate } = await import(`${repo}/server/herdr/c
 const event = (line: string): void => { console.log(line); appendFileSync(process.env["EVENTS"]!, `${line}\n`); };
 const relay = startBunRelay({ hostname: "127.0.0.1", port: Number(process.env["RELAY_LOCAL"]) });
 const pages = loadPagesSite(join(repo, "dist-shell"));
-// RelayShell draws its mark (/icons/icon-192.png?v=sheep1) in the same commit as its heading: the app's
+// RelayShell draws its mark (/icons/icon-192.png?v=mono1) in the same commit as its heading: the app's
 // web view, which has no service worker and reads no manifest icons, asks for it once the first screen is up
 let shellSeen = false;
 const site = Bun.serve({ hostname: "127.0.0.1", port: Number(process.env["SHELL_LOCAL"]), async fetch(request) {
   const url = new URL(request.url);
   const response = await pagesResponse(pages, request);
-  if (!shellSeen && url.pathname === "/icons/icon-192.png" && url.searchParams.get("v") === "sheep1" && response.ok) { shellSeen = true; event("SHELL"); }
+  if (!shellSeen && url.pathname === "/icons/icon-192.png" && url.searchParams.get("v") === "mono1" && response.ok) { shellSeen = true; event("SHELL"); }
   return response;
 } });
 const stateDir = mkdtempSync(join(tmpdir(), "ovis-relay-ios-sim-"));

@@ -11,9 +11,11 @@ extraResources:
   # herdr-core, Bun and the Ovis server, staged by scripts/build.ts; outside the asar so they run
   - from: stage
     to: ovis
-  - from: ../assets/icon-only.png
-    to: icon.png
-icon: ../assets/icon-only.png
+  - from: ../assets/icon-mono-light.png
+    to: icon-mono-light.png
+  - from: ../assets/icon-mono-dark.png
+    to: icon-mono-dark.png
+icon: ../assets/icon-mono-light.png
 # ovis://open?ws=…&pane=…&view=… shows that pane in the window (src/openLink.ts): the Mac's Info.plist
 # and the Linux .desktop file name the scheme; Windows registers it as the app starts (src/main.ts)
 protocols:
@@ -33,7 +35,7 @@ linux:
     - AppImage
     - deb
   category: Development
-  # 16 to 512 pixels, made by scripts/build.ts from ../assets/icon-only.png: hicolor lists no 1024 folder
+  # 16 to 512 pixels, made by scripts/build.ts from ../assets/icon-mono-light.png: hicolor lists no 1024 folder
   icon: .cache/linux-icons
   synopsis: Your coding agents in one app
   executableName: ovis
@@ -59,6 +61,7 @@ deb:
     - libasound2t64 | libasound2
     - libgbm1
 mac:
+  icon: ../mac/Resources/AppIcon-1024.png
   target:
     - dmg
     - zip

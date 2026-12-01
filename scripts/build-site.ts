@@ -11,6 +11,7 @@ const copies: Array<[from: string, to: string]> = [
   ["site/googlec8861932279eca6b.html", "googlec8861932279eca6b.html"],
   ["install.sh", "install.sh"],
   ["install.ps1", "install.ps1"],
+  ["public/favicon.svg", "favicon.svg"],
   ["public/favicon.ico", "favicon.ico"],
   ["public/favicon.png", "favicon.png"],
   ["public/apple-touch-icon.png", "apple-touch-icon.png"],

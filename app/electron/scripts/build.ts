@@ -128,7 +128,7 @@ async function bundle(): Promise<void> {
  */
 async function windowsIcon(): Promise<void> {
   const sizes = [16, 24, 32, 48, 64, 128, 256];
-  const source = join(here, "..", "assets", "icon-only.png");
+  const source = join(here, "..", "assets", "icon-mono-light.png");
   const images = await Promise.all(sizes.map(async (size) => new Uint8Array(await Bun.file(source).image().resize(size, size).png().bytes())));
   const header = Buffer.alloc(6 + 16 * sizes.length);
   header.writeUInt16LE(0, 0);
@@ -158,7 +158,7 @@ async function windowsIcon(): Promise<void> {
 const LINUX_ICON_SIZES = [16, 24, 32, 48, 64, 128, 256, 512];
 
 async function linuxIcons(): Promise<void> {
-  const source = join(here, "..", "assets", "icon-only.png");
+  const source = join(here, "..", "assets", "icon-mono-light.png");
   const dir = join(here, ".cache", "linux-icons");
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });

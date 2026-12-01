@@ -12,7 +12,7 @@
 // until this one holds a shell and the files it starts with: the page that brought this worker
 // was loaded through the old one, and its shell, bundles and font chunks are all there. Deleted
 // at activation, the first reload without a network would find no shell at all.
-const CACHE_NAME = "ovis-v4-sheep";
+const CACHE_NAME = "ovis-v5-mono";
 const BUILD = "";
 const BUILD_FILES = null;
 const CACHE = BUILD ? `${CACHE_NAME}-${BUILD}` : CACHE_NAME;
@@ -24,6 +24,7 @@ function ofThisBuild(pathname) {
 }
 
 const CACHE_FIRST_PATHS = new Set([
+  "/favicon.svg",
   "/favicon.png",
   "/favicon.ico",
   "/apple-touch-icon.png",
@@ -385,8 +386,8 @@ async function answerFromAlert(data, index) {
     body,
     tag: data.tag,
     data: { pane_id: data.pane_id, machine_id: data.machine_id, workspace_id: data.workspace_id, alert_id: crypto.randomUUID() },
-    icon: "/icons/icon-192.png?v=sheep1",
-    badge: "/icons/badge-96.png?v=sheep1",
+    icon: "/icons/icon-192.png?v=mono1",
+    badge: "/icons/badge-96.png?v=mono1",
   });
 }
 
@@ -419,9 +420,9 @@ self.addEventListener("push", (event) => {
           pane_id: payload.pane_id || null, machine_id: payload.machine_id || "local", workspace_id: payload.workspace_id || null, alert_id: alertId,
           ...(answers ? { prompt_id: payload.prompt_id, actions: answers, title: payload.title || "Ovis", tag } : {}),
         },
-        icon: "/icons/icon-192.png?v=sheep1",
+        icon: "/icons/icon-192.png?v=mono1",
         // Android's status bar and small icon: white on transparent, or Chrome's bell
-        badge: "/icons/badge-96.png?v=sheep1",
+        badge: "/icons/badge-96.png?v=mono1",
       });
       await closeEarlierAlerts(tag, earlier);
     })(),
