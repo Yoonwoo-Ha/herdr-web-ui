@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Mic, RotateCcw, Trash2, Undo2, type LucideIc
 import "./KeyBarEditor.css";
 import "./VoiceInput.css";
 
-import { KEY_BAR_CUSTOM_STYLES, KEY_BAR_ITEMS_MAX, keyBarFloats, keyBarItemId, keyBarItemLabel, keyBarLayoutOf, type KeyBarCustomStyle, type KeyBarItem } from "../lib/keyBar.ts";
+import { DEFAULT_KEY_BAR_LAYOUT, KEY_BAR_CUSTOM_STYLES, KEY_BAR_ITEMS_MAX, keyBarFloats, keyBarItemId, keyBarItemLabel, keyBarLayoutOf, type KeyBarCustomStyle, type KeyBarItem } from "../lib/keyBar.ts";
 import { watchKeyDrag } from "../lib/keyBarDrag.ts";
 import { carryKey, putCarriedKeyDown, trackCarriedKey, type CarriedKey } from "../lib/keyBarDrop.ts";
 import { editKeyBar, KEY_BAR_OWN_MAX, KEY_PALETTE_BASIC, KEY_PALETTE_FUNCTION, keyBarEditRefusal, ownKeys, pushUndo, sameKeyBarState, type KeyBarEdit, type KeyBarEditState, type KeyBarUndoStep } from "../lib/keyBarEdit.ts";
@@ -16,13 +16,11 @@ import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { KeyBar } from "./KeyBar.tsx";
 import { KeyBarPalette, keyBarKeyName } from "./KeyBarPalette.tsx";
 
-/** what the bar draws in its row beside the keys: the Input line switch, Paste and Attach */
-const FIXED_KEYS = new Set(["direct", "paste", "attach"]);
-
 const MODIFIER_KEY = { ctrl: "Control", alt: "Alt", shift: "Shift" } as const;
 /** the `data-key` KeyBar gives an item's button: a button of the bar the editor draws is told from the others by it, not by its place */
 function barDataKey(item: KeyBarItem): string {
   if (item.type === "modifier") return MODIFIER_KEY[item.modifier];
+  if (item.type === "control") return item.control;
   if (item.type === "key" && item.modifiers === undefined && item.label === undefined) return item.key;
   return keyBarItemId(item);
 }
@@ -79,7 +77,8 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
   const layout = keyBarLayoutOf(items);
   const direct = settings.terminalInputMode !== "line";
   const full = items.length >= KEY_BAR_ITEMS_MAX;
-  // the bar's Input line switch, Paste, mic and keyboard control are a touch screen's (PaneTerminal.tsx)
+  // the bar's mic and keyboard control are a touch screen's (PaneTerminal.tsx); the Input line switch, Paste and
+  // Attach files are keys of the bar, drawn everywhere here so each can be moved and taken off
   const touch = useMediaQuery("(pointer: coarse)");
 
   const [undo, setUndo] = useState<KeyBarUndoStep[]>([]);
@@ -181,13 +180,13 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
 
   const barKeys = (): HTMLElement[] => {
     const row = phoneRef.current?.querySelector(".key-bar-row");
-    return row ? Array.from(row.querySelectorAll<HTMLElement>(":scope > .key")).filter((key) => !FIXED_KEYS.has(key.dataset["key"] ?? "")) : [];
+    return row ? Array.from(row.querySelectorAll<HTMLElement>(":scope > .key")) : [];
   };
 
   const pickedIndex = picked === null ? -1 : items.findIndex((item) => keyBarItemId(item) === picked);
   const pickedItem = pickedIndex < 0 ? null : items[pickedIndex]!;
 
-  const notes = { pinned: t("The mic and the keyboard key stay at the right end."), fixed: t("This button keeps its own place on the bar.") };
+  const notes = { pinned: t("The mic and the keyboard key stay at the right end.") };
   // What the listeners below call, as of the last commit. None of it holds the bar: each reads the
   // bar as it is when called (`own`), since React gives a moved key its focus back before any effect
   // of the commit that moved it has run.
@@ -305,7 +304,6 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
         setPicked(keyBarItemId(barItem.item));
         setNote(null);
       } else if (target.closest(".key-bar-pinned") !== null) setNote(live.current.notes.pinned);
-      else if (target.closest(".key-bar-row > .key") !== null) setNote(live.current.notes.fixed);
     };
     const onFocus = (event: FocusEvent): void => {
       // a long press focuses the key it lifts: that key is being carried, not picked
@@ -355,7 +353,7 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
   }, [own]);
 
   const pickedName = pickedItem === null ? "" : keyBarKeyName(pickedItem, t);
-  const pickedCap = pickedItem === null ? "" : pickedItem.type === "panel" ? pickedName : keyBarItemLabel(pickedItem);
+  const pickedCap = pickedItem === null ? "" : pickedItem.type === "panel" || pickedItem.type === "control" ? pickedName : keyBarItemLabel(pickedItem);
   const status = note ?? (pickedItem === null ? t("Drag a key onto the bar, or tap it.") : `${pickedCap} · ${pickedIndex + 1}/${items.length}`);
   // an end's tool stays a live button that does nothing: a disabled one would drop the keyboard's focus to the page
   const tool = (label: string, Icon: LucideIcon, off: boolean, onPress: () => void, ref?: Ref<HTMLButtonElement>) => (
@@ -381,7 +379,7 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
           </>}
           <span className="key-bar-editor-tools-rule" aria-hidden="true" />
           {tool(t("Undo"), Undo2, undo.length === 0, undoLast, undoRef)}
-          {tool(t("Restore defaults"), RotateCcw, layout === "full", () => apply({ type: "reset" }))}
+          {tool(t("Restore defaults"), RotateCcw, layout === DEFAULT_KEY_BAR_LAYOUT, () => apply({ type: "reset" }))}
         </div>
         <div className="key-bar-editor-phone" ref={phoneRef} role="group" aria-label={t("Key bar preview")} aria-describedby={hintId}>
           <div className="key-bar-editor-screen" aria-hidden="true">
@@ -389,9 +387,8 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
             {drag?.onBar && <span className="key-bar-editor-drop" data-active={drag.off || undefined}><Trash2 aria-hidden="true" />{t("Drop here to take it off the bar")}</span>}
           </div>
           <KeyBar items={items} modifiers={NO_STICKY_MODIFIERS} onKey={nothing} onToggleModifier={nothing} onText={nothing}
-            {...(touch ? { directTyping: direct, onToggleDirect: nothing, onPaste: nothing, onToggleKeyboard: nothing } : {})}
-            {...(touch && direct && settings.terminalAttachButton ? { onAttach: noAttach } : {})}
-            floating={touch && keyBarFloats(items, settings.keyBarCustomStyle)} lineSwitch={layout === "custom"}
+            directTyping={direct} onToggleDirect={nothing} onPaste={nothing} onAttach={noAttach} {...(touch ? { onToggleKeyboard: nothing } : {})}
+            floating={touch && keyBarFloats(items, settings.keyBarCustomStyle)}
             mic={touch && direct && wantsVoiceInput(settings.voiceInput, "terminal", false) ? <span className="key-bar-mic"><span className="voice-mic-wrap"><button type="button" className="voice-mic" aria-label={t("Microphone")}><Mic aria-hidden="true" /></button></span></span> : undefined} />
           <p id={hintId} hidden>{t("Arrow keys choose a key, Shift with an arrow moves it, and Delete takes it off the bar.")}</p>
         </div>

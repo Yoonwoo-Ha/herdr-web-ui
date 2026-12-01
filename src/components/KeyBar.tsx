@@ -5,7 +5,7 @@ import { ClipboardPaste, CornerDownLeft, Delete, Ellipsis, Eraser, History, Keyb
 import "./KeyBar.css";
 
 import type { KeyBarKey, StickyModifiers } from "../lib/keys.ts";
-import { CLEAR_LINE_KEY, KEY_BAR_SHOWN_QUERY, keyBarItemId, keyBarItemLabel, keyBarStepItems, type KeyBarItem, type KeyBarKeyItem, type KeyBarPanel, type KeyBarTextItem } from "../lib/keyBar.ts";
+import { CLEAR_LINE_KEY, KEY_BAR_SHOWN_QUERY, keyBarItemId, keyBarItemLabel, keyBarStepItems, type KeyBarControl, type KeyBarItem, type KeyBarKeyItem, type KeyBarPanel, type KeyBarTextItem } from "../lib/keyBar.ts";
 import { createKeyRepeat, isRepeatableKeyBarItem, type KeyRepeat } from "../lib/keyRepeat.ts";
 import { keyboardUp } from "../lib/keyboard.ts";
 import { keyboardControl } from "../lib/keyboardControl.ts";
@@ -22,6 +22,7 @@ export interface KeyBarProps {
   modifiers: StickyModifiers;
   lockedModifiers?: StickyModifiers;
   onToggleModifier: (modifier: keyof StickyModifiers) => void;
+  /** the keys in their order; the Input line switch, Paste and Attach files among them show only where their handler is given */
   items: readonly KeyBarItem[];
   directTyping?: boolean;
   onToggleDirect?: () => void;
@@ -47,19 +48,10 @@ export interface KeyBarProps {
   onText?: (item: KeyBarTextItem) => void;
   /** a short vibration on each key's touch, where the device has one (Android) */
   haptics?: boolean;
-  /**
-   * the Lean layout's bar: a rounded row floating over the keyboard, its keys first, then Paste, the
-   * mic and the keyboard control; the Input line switch shows only while the line is on, to put it away.
-   * A Custom bar drawn so (`lineSwitch`) keeps Paste beside its Input line switch, where Paste's note shows
-   */
+  /** the Lean layout's bar, or a Custom bar drawn in its style: a rounded row floating over the keyboard */
   floating?: boolean;
   /** the mic, pinned beside the keyboard control at the right end; absent where dictation is off */
   mic?: ReactNode;
-  /**
-   * the Input line switch shows while typing goes straight to the terminal too: a Custom bar's. Lean
-   * and Basic show it only while the input line is on, to put it away
-   */
-  lineSwitch?: boolean;
   /** the pane is the one in front: a panel of a pane switched away from closes, so it cannot send there */
   active?: boolean;
   /** the top of the panel open over the bar (the arrow pad, Quick replies, History), null with none: the grid keeps its cursor's row above it */
@@ -405,7 +397,7 @@ function KeyPanel({ bar, anchorKey, label, className, dock, onTop, onClose, chil
  * them. Hence role="group", not toolbar: a toolbar promises arrow-key navigation between items,
  * which these skip.
  */
-export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onToggleModifier, items, directTyping, onToggleDirect, directDisabled, onPaste, pasteDisabled, note, onNoteDismiss, onToggleKeyboard, keyboardOwner = "", keyboardDisabled, keyboardRefused, onAttach, disabled, holdScope, replies = [], onReply, history = [], onRecall, onClearHistory, onText, haptics = false, floating = false, mic, lineSwitch = true, active = true, onPanelTop }: KeyBarProps) {
+export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onToggleModifier, items, directTyping, onToggleDirect, directDisabled, onPaste, pasteDisabled, note, onNoteDismiss, onToggleKeyboard, keyboardOwner = "", keyboardDisabled, keyboardRefused, onAttach, disabled, holdScope, replies = [], onReply, history = [], onRecall, onClearHistory, onText, haptics = false, floating = false, mic, active = true, onPanelTop }: KeyBarProps) {
   const t = useT();
   const [panel, setPanel] = useState<KeyBarPanel | null>(null);
   const closePanel = useCallback(() => setPanel(null), []);
@@ -520,29 +512,37 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
       onPress={(repeat) => onKey(item, repeat)} onHoldEnd={item.modifiers === undefined ? onKeyHoldEnd : undefined} repeatable={isRepeatableKeyBarItem(item)} holdScope={holdScope}>
       {face}
     </Key>;
-  const directToggle = <>
-    {onToggleDirect && (
-      <Key disabled={disabled || directDisabled} command describedBy={note ? noteId : undefined} dataKey="direct" label={t("Input line")} pressed={!directTyping} onPress={onToggleDirect}>
+  // a touch screen's own buttons, each where the bar puts it; Paste is a tap, never a hold (a repeat would read the clipboard again)
+  const renderControl = (control: KeyBarControl) => {
+    const id = keyBarItemId({ type: "control", control });
+    if (control === "direct") return onToggleDirect && (
+      <Key key={id} disabled={disabled || directDisabled} command describedBy={note ? noteId : undefined} dataKey="direct" label={t("Input line")} pressed={!directTyping} onPress={onToggleDirect}>
         <TextCursorInput aria-hidden="true" />
       </Key>
-    )}
-  </>;
-  const commandKeys = <>
-    {/* beside the mode toggle it belongs with: a tap, never a hold (a repeat would read the clipboard again) */}
-    {onPaste && (
-      <Key disabled={disabled || pasteDisabled} command describedBy={note ? noteId : undefined} dataKey="paste" label={t("Paste into the input line")} onPress={onPaste}>
+    );
+    if (control === "paste") return onPaste && (
+      <Key key={id} disabled={disabled || pasteDisabled} command describedBy={note ? noteId : undefined} dataKey="paste" label={t("Paste into the input line")} onPress={onPaste}>
         <ClipboardPaste aria-hidden="true" />
       </Key>
-    )}
-    {onAttach && (
-      <Key disabled={disabled} command dataKey="attach" label={t("Attach files")} onPress={() => {
+    );
+    return onAttach && (
+      <Key key={id} disabled={disabled} command dataKey="attach" label={t("Attach files")} onPress={() => {
         attachTo.current = onAttach();
         if (attachTo.current !== null) picker.current?.click();
       }}>
         <Paperclip aria-hidden="true" />
       </Key>
-    )}
-  </>;
+    );
+  };
+  const renderItem = (item: KeyBarItem) => item.type === "modifier" ? renderModifier(item.modifier)
+    : item.type === "panel" ? renderPanelKey(item.panel)
+    : item.type === "control" ? renderControl(item.control)
+    : item.type === "steps" ? renderSteps(item)
+    : item.type === "text" ? renderText(item)
+    : renderKey(item);
+  // the note Paste and the Input line switch speak through follows the buttons the row starts with, where they usually are
+  const leading = items.findIndex((item) => item.type !== "control");
+  const noteAt = leading < 0 ? items.length : leading;
   // pinned at the right end, outside the row that scrolls: always one thumb away, and the mic's
   // recording pill above it is never clipped by a scroller
   const pinned = (mic || onToggleKeyboard) && <div className="key-bar-pinned">
@@ -585,15 +585,9 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
           </>}
       </KeyPanel>}
       <div className="key-bar-row" ref={rowRef}>
-        {(lineSwitch || directTyping === false) && directToggle}
-        {(!floating || lineSwitch) && commandKeys}
+        {items.slice(0, noteAt).map(renderItem)}
         {note && <p id={noteId} className="key-bar-note" role="status">{note}</p>}
-        {items.map((item) => item.type === "modifier" ? renderModifier(item.modifier)
-          : item.type === "panel" ? renderPanelKey(item.panel)
-          : item.type === "steps" ? renderSteps(item)
-          : item.type === "text" ? renderText(item)
-          : renderKey(item))}
-        {floating && !lineSwitch && commandKeys}
+        {items.slice(noteAt).map(renderItem)}
       </div>
       {pinned}
       {onAttach && <input ref={picker} type="file" multiple hidden onChange={(event) => {

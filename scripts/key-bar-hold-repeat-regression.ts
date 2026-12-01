@@ -313,7 +313,7 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-hold-repeat-", afterTransport
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.api)}`);
     await page.locator(".conn-live").waitFor({ state: "attached" });
-    await page.waitForFunction(() => document.querySelector<HTMLButtonElement>('.key-bar .key[data-key="ArrowLeft"]')?.disabled === false, undefined, { timeout: 5_000 });
+    await page.waitForFunction(() => document.querySelector<HTMLButtonElement>('.key-bar .key[data-key="Escape"]')?.disabled === false, undefined, { timeout: 5_000 });
     const helper = page.locator(".pane-frame.is-current .xterm-helper-textarea");
     await helper.focus();
     const field = () => helper.evaluate((element: HTMLTextAreaElement) => ({ value: element.value, caret: element.selectionStart, wrap: getComputedStyle(element).whiteSpace }));

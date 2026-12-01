@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser } from "playwright-core";
 import { paneSendText, workspaceClose, workspaceCreate } from "../server/herdr/client.ts";
-import { DEFAULT_KEY_BAR_ITEMS } from "../src/lib/keyBar.ts";
+import { KEY_BAR_FULL_ITEMS } from "../src/lib/keyBar.ts";
 import { chromePath } from "./chrome-path.ts";
 import { shownRows } from "./shown-rows.ts";
 
@@ -22,11 +22,11 @@ export async function checkKeyBarKeepsKeyboardDown(browser: Browser, origin: str
       const tag = touch ? mode : `${mode}, fine pointer`;
       const context = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: touch, hasTouch: touch, deviceScaleFactor: 2.625 });
       try {
-        // the default row, plus the Arrow pad: a key that opens a panel and types nothing itself
+        // Basic's row, plus the Arrow pad: a key that opens a panel and types nothing itself
         await context.addInitScript(([m, items]) => {
           localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", terminalInputMode: m }));
           localStorage.setItem("ovis:key-bar", JSON.stringify({ items, custom: null }));
-        }, [mode, [...DEFAULT_KEY_BAR_ITEMS, { type: "panel", panel: "arrows" }]] as const);
+        }, [mode, [...KEY_BAR_FULL_ITEMS, { type: "panel", panel: "arrows" }]] as const);
         await context.addInitScript(() => {
           const typed: InputWindow["typed_"] = [];
           (window as unknown as InputWindow).typed_ = typed;

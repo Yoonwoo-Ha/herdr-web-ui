@@ -1323,9 +1323,14 @@ export async function checkFocusedWindowReclaimsTerminalSize(browser: Browser, o
     await desktop.keyboard.press("Shift");
     await took(desktopSize, "a key in the desktop terminal, before the key bar");
     mark = (await framesOf(phone)).length;
-    // Ctrl+C, not Esc: the shell would read Esc and the size command's first letter as one Meta key
-    await phone.locator(".key-bar").getByRole("button", { name: "Control C" }).tap();
+    // Ctrl+C, not Esc: the shell would read Esc and the size command's first letter as one Meta key. Lean, the
+    // default bar, keeps it on the Arrow pad, whose key only opens the pad
+    await phone.locator(".key-bar").getByRole("button", { name: "Arrow pad" }).tap();
+    await phone.locator(".key-panel-arrows").getByRole("button", { name: "Control C" }).tap();
     await resizedBefore("a key-bar tap on the phone", mark, ["input", "keys"]);
+    // the pad's key closes it again: it would cover the input line's Send
+    await phone.locator(".key-bar").getByRole("button", { name: "Arrow pad" }).tap();
+    await phone.locator(".key-panel-arrows").waitFor({ state: "detached" });
     await desktop.keyboard.press("Shift");
     await took(desktopSize, "a key in the desktop terminal, before the empty line's Enter");
     mark = (await framesOf(phone)).length;

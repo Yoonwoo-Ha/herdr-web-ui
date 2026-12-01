@@ -8,7 +8,7 @@ import baseline from "./themes.legacy-baseline.json";
 import { DEFAULT_THEME, ROLES, SHADOW_GEOMETRY, SUPPORTED_ENTRIES, THEME_IDS, themeColor as tableThemeColor } from "./themes.ts";
 import { DEFAULT_ID } from "../../scripts/generate-themes.ts";
 import { FONT_FAMILY_MAX_CHARS } from "./fontFamily.ts";
-import { DEFAULT_KEY_BAR_ITEMS, KEY_BAR_LEAN_ITEMS, migrateKeyBarItems , type KeyBarItem } from "./keyBar.ts";
+import { DEFAULT_KEY_BAR_ITEMS, KEY_BAR_FULL_ITEMS, KEY_BAR_LEAN_ITEMS, migrateKeyBarItems , type KeyBarItem } from "./keyBar.ts";
 import { SHARED_SETTING_KEYS } from "../../shared/preferences.ts";
 import { TELEMETRY_SETTINGS_KEYS, TELEMETRY_THEME_SIDE_KEYS, telemetrySettings } from "../../shared/telemetry.ts";
 import { NOTICE_VERSION } from "../../shared/telemetry-notice.ts";
@@ -122,10 +122,39 @@ describe("saved theme migration", () => {
     expect(loadSettings().terminalFontSize).toBe(18);
   });
 
-  it("lets an older tab's edit of the plain keys win over the stored key bar", () => {
+  it("lets an older tab's edit of the plain keys win over the stored key bar, with the buttons that tab drew at its start", () => {
     saveSettings(sanitizeSettings({ keyBarItems: [{ type: "key", key: "Escape" }, { type: "panel", panel: "arrows" }] }));
     oldSaveSettings({ ...readOld(), keyBarItems: [{ type: "key", key: "Escape" }, { type: "key", key: "F5" }] });
-    expect(loadSettings().keyBarItems).toEqual([{ type: "key", key: "Escape" }, { type: "key", key: "F5" }]);
+    expect(loadSettings().keyBarItems).toEqual([...CONTROLS, { type: "key", key: "Escape" }, { type: "key", key: "F5" }]);
+  });
+
+  const CONTROLS: KeyBarItem[] = [{ type: "control", control: "direct" }, { type: "control", control: "paste" }, { type: "control", control: "attach" }];
+  const withoutControls = (items: readonly KeyBarItem[]): KeyBarItem[] => items.filter((item) => item.type !== "control");
+
+  it("starts a device that saved nothing on Lean", () => {
+    expect(loadSettings().keyBarItems).toEqual(KEY_BAR_LEAN_ITEMS);
+    putOld({ terminalFontSize: 18 });
+    expect(loadSettings().keyBarItems).toEqual(KEY_BAR_LEAN_ITEMS);
+  });
+
+  it("keeps Basic, Lean and a custom bar stored before the Input line switch, Paste and Attach files were keys showing all three where they were", () => {
+    for (const layout of [KEY_BAR_FULL_ITEMS, KEY_BAR_LEAN_ITEMS]) {
+      records.set("ovis:key-bar", JSON.stringify({ items: withoutControls(layout), custom: null, history: true }));
+      expect(loadSettings().keyBarItems).toEqual(layout);
+    }
+    const custom: KeyBarItem[] = [{ type: "key", key: "F5" }, { type: "panel", panel: "replies" }];
+    records.set("ovis:key-bar", JSON.stringify({ items: custom, custom, history: true }));
+    expect(loadSettings().keyBarItems).toEqual([...CONTROLS, ...custom]);
+    expect(loadSettings().keyBarCustomItems).toEqual([...CONTROLS, ...custom]);
+  });
+
+  it("keeps a bar the Input line switch, Paste or Attach files was moved on or taken off, and gives them back after a tab of an older build saved it", () => {
+    const moved: KeyBarItem[] = [{ type: "key", key: "Escape" }, { type: "control", control: "paste" }];
+    saveSettings(sanitizeSettings({ keyBarItems: moved }));
+    expect(loadSettings().keyBarItems).toEqual(moved);
+    // that build draws the three itself, and writes the record without them or the mark this build adds
+    records.set("ovis:key-bar", JSON.stringify({ items: withoutControls(moved), custom: null, history: true }));
+    expect(loadSettings().keyBarItems).toEqual([...CONTROLS, ...withoutControls(moved)]);
   });
 
   it("gives a fixed layout stored before the History key that key once, and keeps a bar saved without it", () => {
@@ -138,12 +167,12 @@ describe("saved theme migration", () => {
 
     // a record from before the separate key bar record: Basic as it was then
     records.clear();
-    putOld({ keyBarItems: DEFAULT_KEY_BAR_ITEMS.filter((item) => item.type !== "panel") });
-    expect(loadSettings().keyBarItems).toEqual(DEFAULT_KEY_BAR_ITEMS);
+    putOld({ keyBarItems: KEY_BAR_FULL_ITEMS.filter((item) => item.type !== "panel" && item.type !== "control") });
+    expect(loadSettings().keyBarItems).toEqual(KEY_BAR_FULL_ITEMS);
   });
 
   it("keeps a stored bar whose main record holds no plain keys at all", () => {
-    const items: KeyBarItem[] = [...DEFAULT_KEY_BAR_ITEMS, { type: "panel", panel: "arrows" }];
+    const items: KeyBarItem[] = [...KEY_BAR_FULL_ITEMS, { type: "panel", panel: "arrows" }];
     putOld({ language: "en" });
     records.set("ovis:key-bar", JSON.stringify({ items, custom: null, history: true }));
     expect(loadSettings().keyBarItems).toEqual(items);

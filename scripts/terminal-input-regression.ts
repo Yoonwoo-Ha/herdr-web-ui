@@ -3,6 +3,7 @@ import type { Browser } from "playwright-core";
 import { openSettingsPage } from "./settings-page.ts";
 import { chromePath } from "./chrome-path.ts";
 import { shownRows } from "./shown-rows.ts";
+import { KEY_BAR_FULL_ITEMS } from "../src/lib/keyBar.ts";
 
 export async function checkTerminalInput(browser: Browser, origin: string, pane: string, otherPane: string): Promise<void> {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -853,10 +854,12 @@ async function checkKeyBarWhileLineComposes(browser: Browser, origin: string, pa
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.setDefaultTimeout(10_000);
-  await context.addInitScript((pane) => {
+  // Basic's row, which carries Esc, ^C and Ctrl, with the Input line switch the person added
+  await context.addInitScript(({ pane, items }) => {
     localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", terminalInputMode: "line" }));
+    localStorage.setItem("ovis:key-bar", JSON.stringify({ items, custom: null, history: true, controls: true }));
     localStorage.setItem(`ovis:view:${pane}`, "terminal");
-  }, pane);
+  }, { pane, items: [{ type: "control", control: "direct" }, ...KEY_BAR_FULL_ITEMS] });
   const frames: any[] = [];
   await page.routeWebSocket(/\/ws(?:\?|$)/, (socket) => {
     const server = socket.connectToServer();

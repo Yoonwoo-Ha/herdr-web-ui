@@ -1,4 +1,4 @@
-import { chooseKeyBarLayout, KEY_BAR_ITEMS_MAX, KEY_BAR_KEYS, KEY_BAR_PANELS, keyBarItemId, keyBarLayoutOf, type KeyBarItem } from "./keyBar.ts";
+import { chooseKeyBarLayout, DEFAULT_KEY_BAR_LAYOUT, KEY_BAR_CONTROLS, KEY_BAR_ITEMS_MAX, KEY_BAR_KEYS, KEY_BAR_PANELS, keyBarItemId, keyBarLayoutOf, type KeyBarItem } from "./keyBar.ts";
 
 export interface KeyBarEditState {
   keyBarItems: KeyBarItem[];
@@ -19,6 +19,7 @@ const BASIC_IDS = new Set(KEY_PALETTE_BASIC.map(keyBarItemId));
 
 export const KEY_PALETTE_FUNCTION: readonly KeyBarItem[] = [
   ...KEY_BAR_PANELS.map((panel): KeyBarItem => ({ type: "panel", panel })),
+  ...KEY_BAR_CONTROLS.map((control): KeyBarItem => ({ type: "control", control })),
   ...KEY_BAR_KEYS.map(key).filter((item) => !BASIC_IDS.has(keyBarItemId(item))),
 ];
 
@@ -128,7 +129,7 @@ export function editKeyBar(state: KeyBarEditState, edit: KeyBarEdit): KeyBarEdit
       return { keyBarItems: left, keyBarCustomItems: aside, keyBarOwnKeys: kept };
     }
     case "reset": {
-      const chosen = chooseKeyBarLayout("full", items, state.keyBarCustomItems);
+      const chosen = chooseKeyBarLayout(DEFAULT_KEY_BAR_LAYOUT, items, state.keyBarCustomItems);
       const own = withOwn(state.keyBarOwnKeys, keptBy(state, edit));
       if (own === null || sameOrder(chosen.keyBarItems, items)) return state;
       return { ...chosen, keyBarOwnKeys: own };

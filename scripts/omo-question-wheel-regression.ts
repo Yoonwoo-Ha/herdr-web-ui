@@ -9,6 +9,7 @@ import { createServer } from "../server/index.ts";
 import { UsageService } from "../server/usage.ts";
 import { herdrRpc, paneScrollInfo, workspaceClose, workspaceCreate } from "../server/herdr/client.ts";
 import { omoSessionFolder } from "../server/omo.ts";
+import { KEY_BAR_FULL_ITEMS } from "../src/lib/keyBar.ts";
 import { FLING_STOPPED_MS } from "../src/lib/touchFling.ts";
 import { chromePath } from "./chrome-path.ts";
 import { unlessGone } from "./response-gone.ts";
@@ -82,9 +83,14 @@ process.stdout.write(Array.from({ length: 400 }, (_, n) => "history " + n + "\\r
     tailscaleOwner: null, usage: new UsageService(undefined, []) });
   browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US", hasTouch: true });
-  await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({
-    language: "en", defaultView: "terminal", terminalInputMode: "direct", terminalWheelSpeed: 2, alertsOn: false,
-  })));
+  // Basic's bar across the screen's width: the phone size below then gives the grid another row count than the
+  // desktop's, which is how the resize is seen to reach herdr (the scroll metrics carry rows, not columns)
+  await context.addInitScript((items) => {
+    localStorage.setItem("ovis:settings", JSON.stringify({
+      language: "en", defaultView: "terminal", terminalInputMode: "direct", terminalWheelSpeed: 2, alertsOn: false,
+    }));
+    localStorage.setItem("ovis:key-bar", JSON.stringify({ items, custom: null, history: true, controls: true }));
+  }, KEY_BAR_FULL_ITEMS);
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const errors: string[] = [];

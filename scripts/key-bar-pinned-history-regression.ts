@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { BrowserContext, CDPSession, Locator, Page } from "playwright-core";
-import { DEFAULT_KEY_BAR_ITEMS, KEY_BAR_LEAN_ITEMS, type KeyBarItem } from "../src/lib/keyBar.ts";
+import { KEY_BAR_FULL_ITEMS, KEY_BAR_LEAN_ITEMS, type KeyBarItem } from "../src/lib/keyBar.ts";
 import panes from "../site/demo/fixtures/panes.json";
 import terminalFixture from "../site/demo/fixtures/terminal.json";
 import { withDemoBrowser } from "./demo-browser.ts";
@@ -151,6 +151,12 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-pinned-history-", afterTransp
     await settled(page);
     assert.deepEqual((await framesOf(page)).slice(beforeRecall), [], "a recalled line is put in the input line, never sent");
     console.log("PASS History lists a line typed and sent, and puts it back into the input line unsent");
+    // Lean holds no Input line switch: the line History opened is for that one use, and typing goes straight to the
+    // terminal again once it is sent
+    await page.getByRole("button", { name: "Send to the terminal", exact: true }).tap();
+    await field.waitFor({ state: "detached", timeout: 5_000 });
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("ovis:settings")!).terminalInputMode), "direct", "the line a bar without the switch opened goes once it is sent");
+    console.log("PASS a line Lean's History opened goes away once it is sent, back to Direct typing");
 
     await page.locator(".key-bar").getByRole("button", { name: "History", exact: true }).tap();
     await panel.getByRole("button", { name: "Clear history", exact: true }).tap();
@@ -166,7 +172,7 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-pinned-history-", afterTransp
   // Basic: no Input line switch while typing goes straight to the terminal, the keyboard control pinned
   const full = await newContext(phone);
   try {
-    const page = await openPane(full, baseUrl, DEFAULT_KEY_BAR_ITEMS);
+    const page = await openPane(full, baseUrl, KEY_BAR_FULL_ITEMS);
     const bar = page.locator(".key-bar:not(.is-floating)");
     await bar.locator('.key-bar-pinned .key[data-key="keyboard"]').waitFor();
     assert.equal(await bar.locator('[data-key="direct"]').count(), 0, "Basic has no Input line switch while typing goes straight to the terminal");
@@ -180,7 +186,7 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-pinned-history-", afterTransp
   // A wide desktop window draws no key bar, so no History either: a line typed and run there is not kept
   const desk = await newContext({ viewport: { width: 1280, height: 800 } });
   try {
-    const page = await openPane(desk, baseUrl, DEFAULT_KEY_BAR_ITEMS, panes.shell, false);
+    const page = await openPane(desk, baseUrl, KEY_BAR_FULL_ITEMS, panes.shell, false);
     await replayed(page);
     await page.locator(".xterm-helper-textarea").focus();
     await page.keyboard.type("echo desk_only");

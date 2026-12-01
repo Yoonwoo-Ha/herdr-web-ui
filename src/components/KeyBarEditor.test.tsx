@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act } from "react";
 
-import { DEFAULT_KEY_BAR_ITEMS, KEY_BAR_ITEMS_MAX, KEY_BAR_LEAN_ITEMS, type KeyBarItem } from "../lib/keyBar.ts";
+import { DEFAULT_KEY_BAR_ITEMS, KEY_BAR_FULL_ITEMS, KEY_BAR_ITEMS_MAX, KEY_BAR_LEAN_ITEMS, keyBarItemId, type KeyBarItem } from "../lib/keyBar.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { KEY_BAR_OWN_STORAGE_KEY, KEY_BAR_STORAGE_KEY, loadSettings, sanitizeSettings, saveSettings, SettingsProvider } from "../lib/settings.ts";
 import { KEY_PALETTE_BASIC, KEY_PALETTE_FUNCTION } from "../lib/keyBarEdit.ts";
@@ -10,6 +10,11 @@ import { KeyBarEditor } from "./KeyBarEditor.tsx";
 const ESC: KeyBarItem = { type: "key", key: "Escape" };
 const F5: KeyBarItem = { type: "key", key: "F5" };
 const STATUS: KeyBarItem = { type: "text", text: "git status", enter: true };
+const PASTE: KeyBarItem = { type: "control", control: "paste" };
+const DIRECT: KeyBarItem = { type: "control", control: "direct" };
+/** Basic's keys without its touch screen buttons: Esc, Tab, ^C, Ctrl, Alt, Shift, Enter, the arrows and History */
+const KEYS = KEY_BAR_FULL_ITEMS.filter((item) => item.type !== "control");
+const without = (items: readonly KeyBarItem[], item: KeyBarItem): KeyBarItem[] => items.filter((held) => keyBarItemId(held) !== keyBarItemId(item));
 
 describe("the key bar editor", () => {
   let page: Page;
@@ -66,7 +71,7 @@ describe("the key bar editor", () => {
   it("takes a key off the bar when its palette key is tapped again", async () => {
     await open();
     await press(chip("Escape"));
-    expect(saved()).toEqual(DEFAULT_KEY_BAR_ITEMS.slice(1));
+    expect(saved()).toEqual(without(DEFAULT_KEY_BAR_ITEMS, ESC));
     expect(chip("Escape").getAttribute("aria-pressed")).toBe("false");
   });
 
@@ -85,7 +90,7 @@ describe("the key bar editor", () => {
   });
 
   it("keeps Basic's bar when a Basic bar is edited, whatever style an earlier Custom bar had", async () => {
-    await open({ saved: { keyBarCustomStyle: "lean" } });
+    await open({ saved: { keyBarItems: KEY_BAR_FULL_ITEMS, keyBarCustomStyle: "lean" } });
     await press(chip("F5"));
     expect(loadSettings().keyBarCustomStyle).toBe("full");
     expect(floats()).toBe(false);
@@ -93,30 +98,31 @@ describe("the key bar editor", () => {
   });
 
   it("gives the Custom bar set aside its style back when the edit that took it is undone, or its key taken off again", async () => {
-    await open({ saved: { keyBarCustomItems: [ESC], keyBarCustomStyle: "lean" } });
+    await open({ saved: { keyBarItems: KEY_BAR_FULL_ITEMS, keyBarCustomItems: [ESC], keyBarCustomStyle: "lean" } });
     await press(chip("F5"));
     expect(loadSettings().keyBarCustomStyle).toBe("full");
     await press(tool("Undo"));
-    expect(saved()).toEqual(DEFAULT_KEY_BAR_ITEMS);
+    expect(saved()).toEqual(KEY_BAR_FULL_ITEMS);
     expect(loadSettings().keyBarCustomStyle).toBe("lean");
     await press(chip("F5"));
     expect(loadSettings().keyBarCustomStyle).toBe("full");
     await press(chip("F5"));
-    expect(saved()).toEqual(DEFAULT_KEY_BAR_ITEMS);
+    expect(saved()).toEqual(KEY_BAR_FULL_ITEMS);
     expect(loadSettings().keyBarCustomStyle).toBe("lean");
     expect(loadSettings().keyBarCustomItems).toEqual([ESC]);
   });
 
   it("keeps the new Custom bar's style when Restore defaults sets that bar aside in the older one's place", async () => {
-    await open({ saved: { keyBarCustomItems: [ESC], keyBarCustomStyle: "lean" } });
+    await open({ saved: { keyBarItems: KEY_BAR_FULL_ITEMS, keyBarCustomItems: [ESC], keyBarCustomStyle: "lean" } });
     await press(chip("F5"));
     await press(tool("Restore defaults"));
-    expect(loadSettings().keyBarCustomItems).toEqual([...DEFAULT_KEY_BAR_ITEMS, F5]);
+    expect(saved()).toEqual(DEFAULT_KEY_BAR_ITEMS);
+    expect(loadSettings().keyBarCustomItems).toEqual([...KEY_BAR_FULL_ITEMS, F5]);
     expect(loadSettings().keyBarCustomStyle).toBe("full");
   });
 
   it("saves the style of the layout a bar was edited out of over a style another tab chose, before this tab has heard of it", async () => {
-    await open();
+    await open({ saved: { keyBarItems: KEY_BAR_FULL_ITEMS } });
     await otherTab({ keyBarCustomStyle: "lean" }, null);
     await press(chip("F5"));
     expect(loadSettings().keyBarCustomStyle).toBe("full");
@@ -141,26 +147,64 @@ describe("the key bar editor", () => {
     expect(floats()).toBe(false);
   });
 
-  it("says why the keyboard key and Paste stay where they are, and changes nothing", async () => {
+  it("says why the keyboard key stays where it is, and changes nothing", async () => {
     await open();
     await press(barKey("keyboard"));
     expect(status()).toBe("The mic and the keyboard key stay at the right end.");
-    await press(barKey("paste"));
-    expect(status()).toBe("This button keeps its own place on the bar.");
     expect(saved()).toEqual(DEFAULT_KEY_BAR_ITEMS);
   });
 
-  it("draws a touch screen's own controls only on a touch screen, as the terminal does", async () => {
+  it("shows no Input line switch a bar does not hold, the input line on or not, until it is added from the palette", async () => {
+    await open({ saved: { terminalInputMode: "line" } });
+    const row = () => [...page.container.querySelectorAll<HTMLElement>(".key-bar-editor-phone .key-bar-row > .key")].map((key) => key.dataset["key"]);
+    expect(row()).not.toContain("direct");
+    expect(chip("Input line").getAttribute("aria-pressed")).toBe("false");
+    await press(barKey("Escape"));
+    expect(status()).toBe(`Esc · 2/${DEFAULT_KEY_BAR_ITEMS.length}`);
+    await press(chip("Input line"));
+    expect(row().filter((key) => key === "direct")).toHaveLength(1);
+    expect(row().at(-1)).toBe("direct");
+  });
+
+  it("moves the Input line switch, Paste and Attach files, takes them off and puts them back like any other key", async () => {
+    await open();
+    const at = DEFAULT_KEY_BAR_ITEMS.findIndex((item) => keyBarItemId(item) === keyBarItemId(PASTE));
+    await press(barKey("paste"));
+    expect(status()).toBe(`Paste · ${at + 1}/${DEFAULT_KEY_BAR_ITEMS.length}`);
+    await press(tool("Move Paste left"));
+    expect(saved()[at - 1]).toEqual(PASTE);
+    await press(tool("Remove Paste"));
+    expect(saved()).toEqual(without(DEFAULT_KEY_BAR_ITEMS, PASTE));
+    expect(page.container.querySelector(".key-bar-editor-phone [data-key='paste']")).toBeNull();
+    await press(chip("Input line"));
+    expect(saved()).toEqual([...without(DEFAULT_KEY_BAR_ITEMS, PASTE), DIRECT]);
+    await press(chip("Paste"));
+    expect(saved().at(-1)).toEqual(PASTE);
+    const ATTACH: KeyBarItem = { type: "control", control: "attach" };
+    await press(barKey("attach"));
+    await press(tool("Remove Attach files"));
+    expect(saved()).not.toContainEqual(ATTACH);
+    await press(chip("Attach files"));
+    expect(saved().at(-1)).toEqual(ATTACH);
+    await press(barKey("direct"));
+    await press(tool("Move Input line left"));
+    // the bar then ends History, Input line, Paste, Attach files: the switch steps before History
+    expect(saved().slice(-4)).toEqual([DIRECT, { type: "panel", panel: "history" }, PASTE, ATTACH]);
+    expect(barKey("paste").getAttribute("aria-label")).toBe("Paste into the input line");
+  });
+
+  it("draws Paste and Attach files on a desktop too, where they can be arranged, but no keyboard key", async () => {
     await open({ touch: false });
     expect([...page.container.querySelectorAll<HTMLElement>(".key-bar-editor-phone .key-bar button")].map((button) => button.dataset["key"]))
-      .toEqual(["Escape", "Tab", "ctrl-c", "Control", "Alt", "Shift", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "panel:history"]);
+      .toEqual(["Control", "Escape", "Tab", "panel:arrows", "panel:replies", "panel:history", "paste", "attach"]);
   });
 
   it("types nothing and opens no panel when a key of the bar is pressed: the press picks the key", async () => {
     await open();
+    const at = DEFAULT_KEY_BAR_ITEMS.findIndex((item) => item.type === "panel" && item.panel === "history");
     await press(barKey("panel:history"));
     expect(document.querySelector(".key-panel")).toBeNull();
-    expect(status()).toBe(`History · ${DEFAULT_KEY_BAR_ITEMS.length}/${DEFAULT_KEY_BAR_ITEMS.length}`);
+    expect(status()).toBe(`History · ${at + 1}/${DEFAULT_KEY_BAR_ITEMS.length}`);
     expect(barKey("panel:history").classList.contains("is-picked")).toBe(true);
   });
 
@@ -171,38 +215,38 @@ describe("the key bar editor", () => {
   });
 
   it("moves the picked key with the tool buttons, and stops at the bar's end", async () => {
-    await open();
+    await open({ saved: { keyBarItems: KEYS } });
     await press(barKey("Tab"));
     await press(tool("Move Tab left"));
-    expect(saved().slice(0, 2)).toEqual([DEFAULT_KEY_BAR_ITEMS[1]!, DEFAULT_KEY_BAR_ITEMS[0]!]);
+    expect(saved().slice(0, 2)).toEqual([KEYS[1]!, KEYS[0]!]);
     expect(tool("Move Tab left").getAttribute("aria-disabled")).toBe("true");
     await press(tool("Move Tab left"));
-    expect(saved().slice(0, 2)).toEqual([DEFAULT_KEY_BAR_ITEMS[1]!, DEFAULT_KEY_BAR_ITEMS[0]!]);
+    expect(saved().slice(0, 2)).toEqual([KEYS[1]!, KEYS[0]!]);
   });
 
   it("hands the focus to the key beside the one its Remove tool took off", async () => {
-    await open();
+    await open({ saved: { keyBarItems: KEYS } });
     await press(barKey("Tab"));
     await press(tool("Remove Tab"));
-    expect(saved()).toEqual(DEFAULT_KEY_BAR_ITEMS.filter((_, index) => index !== 1));
+    expect(saved()).toEqual(KEYS.filter((_, index) => index !== 1));
     expect(document.activeElement).toBe(barKey("ctrl-c"));
   });
 
   it("moves a bar key with Shift and an arrow, keeping the focus on it, and takes it off with Delete", async () => {
-    await open();
+    await open({ saved: { keyBarItems: KEYS } });
     await act(async () => barKey("Tab").focus());
     await type(barKey("Tab"), "ArrowRight", true);
-    expect(saved().slice(0, 3)).toEqual([DEFAULT_KEY_BAR_ITEMS[0]!, DEFAULT_KEY_BAR_ITEMS[2]!, DEFAULT_KEY_BAR_ITEMS[1]!]);
+    expect(saved().slice(0, 3)).toEqual([KEYS[0]!, KEYS[2]!, KEYS[1]!]);
     expect(document.activeElement).toBe(barKey("Tab"));
-    expect(status()).toBe(`Tab · 3/${DEFAULT_KEY_BAR_ITEMS.length}`);
+    expect(status()).toBe(`Tab · 3/${KEYS.length}`);
     await type(barKey("Tab"), "Delete");
-    expect(saved()).toEqual(DEFAULT_KEY_BAR_ITEMS.filter((_, index) => index !== 1));
+    expect(saved()).toEqual(KEYS.filter((_, index) => index !== 1));
     expect(document.activeElement).toBe(barKey("Control"));
-    expect(status()).toBe(`Ctrl · 3/${DEFAULT_KEY_BAR_ITEMS.length - 1}`);
+    expect(status()).toBe(`Ctrl · 3/${KEYS.length - 1}`);
   });
 
   it("leaves the focus where the next action puts it after a move that could not be made", async () => {
-    await open();
+    await open({ saved: { keyBarItems: KEYS } });
     await act(async () => barKey("Escape").focus());
     await type(barKey("Escape"), "ArrowLeft", true);
     await act(async () => chip("F5").focus());
@@ -226,7 +270,7 @@ describe("the key bar editor", () => {
     await open();
     await press(chip("F5"));
     await otherTab({ keyBarItems: [ESC] }, KEY_BAR_STORAGE_KEY);
-    expect([...page.container.querySelectorAll<HTMLElement>(".key-bar-editor-phone .key-bar-row > .key")].map((key) => key.dataset["key"])).toEqual(["direct", "paste", "Escape"]);
+    expect([...page.container.querySelectorAll<HTMLElement>(".key-bar-editor-phone .key-bar-row > .key")].map((key) => key.dataset["key"])).toEqual(["Escape"]);
     expect(tool("Undo").getAttribute("aria-disabled")).toBe("true");
     await press(tool("Undo"));
     expect(saved()).toEqual([ESC]);

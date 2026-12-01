@@ -241,7 +241,7 @@ describe("settings across tabs", () => {
     await open();
     const drawn = settings.keyBarItems;
 
-    writeRecord(KEY_BAR_STORAGE_KEY, JSON.stringify({ items: [{ type: "key", key: "Escape" }, { type: "key", key: "F5" }], custom: null, history: true }));
+    writeRecord(KEY_BAR_STORAGE_KEY, JSON.stringify({ items: [{ type: "key", key: "Escape" }, { type: "key", key: "F5" }], custom: null, history: true, controls: true }));
     writeRecord(SETTINGS_STORAGE_KEY, JSON.stringify({ keyBarItems: [{ type: "key", key: "Escape" }, { type: "key", key: "F5" }] }));
     await storage(KEY_BAR_STORAGE_KEY);
     expect(settings.keyBarItems).toEqual([{ type: "key", key: "Escape" }, { type: "key", key: "F5" }]);

@@ -52,7 +52,7 @@ import type { PaneControls, PaneView } from "../lib/actions.ts";
 import { usePaneLane } from "../lib/chatLane.ts";
 import { quickReplyButtons, secretFieldOn, useSettings } from "../lib/settings.ts";
 import { createDoubleTap } from "../lib/doubleTap.ts";
-import { KEY_BAR_SHOWN_QUERY, keyBarFloats, keyBarLayoutOf, type KeyBarItem, type KeyBarTextItem } from "../lib/keyBar.ts";
+import { KEY_BAR_SHOWN_QUERY, keyBarFloats, type KeyBarItem, type KeyBarTextItem } from "../lib/keyBar.ts";
 import { readTerminalDraft, TERMINAL_LINE_LIMIT, writeTerminalDraft } from "../lib/terminalDraft.ts";
 import { clearSentHistory, sentHistory, setSentHistoryRecording, subscribeSentHistory } from "../lib/sentHistory.ts";
 import { KeyBarMic } from "./KeyBarMic.tsx";
@@ -812,13 +812,32 @@ export function PaneTerminal({
     const sent = sendTerminalLine(reply);
     if (sent !== false) void sent.then((result) => { if (result !== true) setInputError(result); });
   }, [commitComposing, sendTerminalLine]);
-  // Lean and Basic have no Input line switch while typing goes straight to the terminal (a
-  // Custom bar keeps it), so their Paste reads the clipboard in the tap and opens the input line
-  // with the text in it: still never typed into the grid, and nothing sent
+  // With typing going straight to the terminal, the Paste of a bar that holds the Input line switch names
+  // it (pasteIntoLine). Lean's, Basic's and that of any bar without the switch read the clipboard in the
+  // tap and open the input line with the text in it: still never typed into the grid, and nothing sent
   // (a browser that cannot read the clipboard opens the line all the same, for the keyboard's own paste)
-  const layout = keyBarLayoutOf(settings.keyBarItems);
   const floatingBar = coarse && keyBarFloats(settings.keyBarItems, settings.keyBarCustomStyle);
-  const lineSwitch = layout === "custom";
+  const lineSwitch = settings.keyBarItems.some((item) => item.type === "control" && item.control === "direct");
+  // A bar without the Input line switch has no way to put the line away: a line its Paste, History or a text key
+  // opened is for that one use, and typing goes straight to the terminal again once the line is sent or put in
+  // (Settings → Terminal input mode chooses the input line for good)
+  const lineForOneUse = useRef(false);
+  // a line that did not open (a word still composing) or was put away otherwise leaves no use pending
+  useEffect(() => { if (directTyping) lineForOneUse.current = false; });
+  const openLineForOneUse = useCallback(() => {
+    lineForOneUse.current = !lineSwitch;
+    toggleDirect();
+  }, [lineSwitch, toggleDirect]);
+  const endLineUse = useCallback((sent: false | Promise<true | string>): false | Promise<true | string> => {
+    if (sent !== false && lineForOneUse.current) void sent.then((result) => {
+      if (result !== true || !lineForOneUse.current) return;
+      lineForOneUse.current = false;
+      updateSettings({ terminalInputMode: "direct" });
+    });
+    return sent;
+  }, [updateSettings]);
+  const sendLine = useCallback((text: string) => endLineUse(sendTerminalLine(text)), [endLineUse, sendTerminalLine]);
+  const insertLine = useCallback((text: string) => endLineUse(insertTerminalText(text)), [endLineUse, insertTerminalText]);
   // a password prompt that shows while the clipboard answers gets nothing either: the draft is kept in the clear
   const secretActiveRef = useRef(secretActive);
   secretActiveRef.current = secretActive;
@@ -831,19 +850,22 @@ export function PaneTerminal({
     }
     const read = navigator.clipboard?.readText;
     if (typeof read !== "function") {
-      toggleDirect();
+      openLineForOneUse();
       setInputError(t("Paste is not available here. Use the keyboard's own paste in the input line."));
       return;
     }
     const owner = paneStorageId(machineId, pane);
+    // the tap's target must still hold once the clipboard answers, the line then open or not, as for a paste in the line
+    const target = inputTarget(false);
     const reading = read.call(navigator.clipboard);
-    toggleDirect();
+    openLineForOneUse();
     void reading.then((text) => {
       const clean = text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
       if (paneRef.current !== pane || secretActiveRef.current || clean === "") return;
+      if (target === null || inputTarget(inputLineRef.current) !== target) return;
       writeTerminalDraft(owner, (readTerminalDraft(owner) + clean).slice(0, TERMINAL_LINE_LIMIT));
     }, () => setInputError(t("Paste is not available here. Use the keyboard's own paste in the input line.")));
-  }, [commitComposing, lineSwitch, machineId, pasteIntoLine, t, toggleDirect]);
+  }, [commitComposing, inputTarget, lineSwitch, machineId, openLineForOneUse, pasteIntoLine, t]);
   // the key bar's History and text keys: text put into the input line, opened for it when typing goes
   // straight to the terminal, after what the line already holds; nothing is sent
   const sentLines = useSyncExternalStore(subscribeSentHistory, () => sentHistory(machineId));
@@ -865,7 +887,7 @@ export function PaneTerminal({
     const next = (held === "" || /\s$/.test(held) ? held + text : `${held} ${text}`).slice(0, TERMINAL_LINE_LIMIT);
     writeTerminalDraft(owner, next);
     if (inputLineRef.current) lineRef.current?.focus();
-    else toggleDirect();
+    else openLineForOneUse();
     // the caret after what was put in, once the line shows it (opened just now, it renders first): typing
     // goes on from there, never before it. Nothing put in (the line full) moves nothing
     if (next === held) return;
@@ -873,7 +895,7 @@ export function PaneTerminal({
       const line = stackRef.current?.querySelector<HTMLTextAreaElement>(".terminal-input-text");
       if (line && document.activeElement === line && line.value === next) line.selectionStart = line.selectionEnd = next.length;
     });
-  }, [commitComposing, machineId, t, toggleDirect]);
+  }, [commitComposing, machineId, openLineForOneUse, t]);
   const typeText = useCallback((item: KeyBarTextItem) => {
     // a word still composed goes out first, as before any key-bar key
     commitComposing();
@@ -1547,7 +1569,7 @@ export function PaneTerminal({
           slot in the chat lens too (a box-less slot there, TerminalInput.css), so switching lenses
           keeps it mounted: a remount would drop what was typed and a send still on its way */}
       {((!chatView && lineSlot) || secretInput) && <div ref={setInputSlot} className={`terminal-input-slot${!chatView && lineSlot ? "" : " is-empty"}${lineLast && lineAtScreenBottom ? " is-at-screen-bottom" : ""}`}>
-        {secretInput ?? (!chatView && lineSlot && !secretActive && <TerminalInput key={paneId} ref={lineRef} active={active} owner={paneStorageId(machineId, paneId)} onComposing={setLineComposing} connected={connected && !held} onSend={sendTerminalLine} onEnter={pressEnter} onInsert={insertTerminalText} pasteTarget={pasteTarget} onPasting={setLinePasting} uploadFile={uploadImage} attach={settings.terminalAttachButton} onFocus={reassertGrid} keyboardHeld={keyboardHeld}
+        {secretInput ?? (!chatView && lineSlot && !secretActive && <TerminalInput key={paneId} ref={lineRef} active={active} owner={paneStorageId(machineId, paneId)} onComposing={setLineComposing} connected={connected && !held} onSend={sendLine} onEnter={pressEnter} onInsert={insertLine} pasteTarget={pasteTarget} onPasting={setLinePasting} uploadFile={uploadImage} attach={settings.terminalAttachButton} onFocus={reassertGrid} keyboardHeld={keyboardHeld}
           {...(foldKeys ? { keyControls: <LineKeysButton open={keysOpen} onToggle={() => setKeysOpen((open) => !open)} /> } : {})} />)}
       </div>}
       {presented && paneId !== null && !secretField && !observing && !chatView && (!foldKeys || keysOpen) && <KeyBar disabled={!connected || !inputReady || held || ended || viewOnly} onKey={pressKey}
@@ -1559,7 +1581,7 @@ export function PaneTerminal({
           onToggleKeyboard: toggleKeyboard, keyboardOwner, keyboardDisabled: !connected || !inputReady || held || ended || viewOnly, keyboardRefused: composing || lineComposing || linePasting } : {})}
         {...(coarse && directTyping && settings.terminalAttachButton ? { onAttach: attachTarget } : {})}
         replies={quickReplyButtons(settings)} onReply={sendReply} history={sentLines} onRecall={putInLine} onClearHistory={() => clearSentHistory(machineId)} onText={typeText}
-        haptics={coarse && settings.keyBarHaptics} floating={floatingBar} lineSwitch={lineSwitch} active={active} onPanelTop={setPanelTop}
+        haptics={coarse && settings.keyBarHaptics} floating={floatingBar} active={active} onPanelTop={setPanelTop}
         mic={coarse && directTyping && !viewOnly && !secretActive ? <KeyBarMic owner={paneStorageId(machineId, paneId)} active={active} connected={connected && !held && inputReady} onInsert={insertTerminalText} onHold={holdDictation} onNote={setInputError} /> : undefined} />}
       {presented && paneId !== null && !secretField && !observing && chatView && coarse && settings.chatKeyRow && keyboardShown && <KeyBar
         disabled={!connected || !inputReady || held || ended || viewOnly} onKey={pressKey} holdScope={`${paneStorageId(machineId, paneId)}:chat`}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { BrowserContext, CDPSession, Page } from "playwright-core";
-import { DEFAULT_KEY_BAR_ITEMS, KEY_BAR_LEAN_ITEMS, type KeyBarItem } from "../src/lib/keyBar.ts";
+import { KEY_BAR_FULL_ITEMS, KEY_BAR_LEAN_ITEMS, type KeyBarItem } from "../src/lib/keyBar.ts";
 import panes from "../site/demo/fixtures/panes.json";
 import { withDemoBrowser } from "./demo-browser.ts";
 
@@ -71,7 +71,7 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-input-paths-", afterTransport
   // 1. One key, one set of bytes, whichever layout shows it: Lean (arrows, Enter and ^C on its pad), Basic
   // (all in the row) and a Custom bar of the person's own
   const custom: KeyBarItem[] = [{ type: "key", key: "Tab" }, { type: "key", key: "Escape" }, { type: "modifier", modifier: "ctrl" }, { type: "panel", panel: "arrows" }, { type: "key", key: "ctrl-c" }];
-  const layouts: Record<string, readonly KeyBarItem[]> = { lean: KEY_BAR_LEAN_ITEMS, full: DEFAULT_KEY_BAR_ITEMS, custom };
+  const layouts: Record<string, readonly KeyBarItem[]> = { lean: KEY_BAR_LEAN_ITEMS, full: KEY_BAR_FULL_ITEMS, custom };
   const results: Record<string, string[]> = {};
   for (const [name, items] of Object.entries(layouts)) {
     const context = await newContext(phone);

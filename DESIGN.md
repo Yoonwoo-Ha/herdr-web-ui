@@ -5375,11 +5375,12 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   the next open. The detail (`KeyBarEditor`) is a palette over a phone. The palette scrolls; the
   phone's lower end stays at the bottom at a phone's own width (`390px`, the whole sheet on a
   phone): a strip of terminal, then the real `KeyBar` with this device's layout, so what is
-  arranged is what the terminal draws: on a touch screen with its Input line switch, Paste and
-  keyboard control (and the mic where dictation is on), on a desktop the keys alone. Its keys type
-  nothing there: a press picks a key.
-  The palette has three groups: **Basic keys**, **Function keys** (the three panel keys by name,
-  then the rest of the key catalog) and **My keys** (the person's own, each with a delete button,
+  arranged is what the terminal draws: on a touch screen with its keyboard control (and the mic
+  where dictation is on), on a desktop without them. The Input line switch, Paste and Attach files
+  the bar holds are drawn there on a desktop too, being keys of the bar to arrange. Its keys type nothing there:
+  a press picks a key.
+  The palette has three groups: **Basic keys**, **Function keys** (the three panel keys and the
+  Input line switch, Paste and Attach files by name, then the rest of the key catalog) and **My keys** (the person's own, each with a delete button,
   then **New key**, which opens the form for a text key or a combination in place). A palette key
   that is on the bar is filled (`--accent-tint`, `aria-pressed`); a tap puts it at the bar's end
   or takes it off.
@@ -5395,8 +5396,8 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   Dropped on the bar it is added or moved there. A bar key let go off the bar is taken off, and
   while one is up the terminal strip says so (**Drop here to take it off the bar**, in
   `--danger-tint` once the pointer has left the bar). Release saves once; Escape or a cancelled
-  touch leaves the bar as it was, and while a key is up the keyboard edits nothing. The mic, the keyboard control, the Input line switch, Paste and
-  Attach are not keys of the bar: they cannot be lifted, and a press says why in the status line.
+  touch leaves the bar as it was, and while a key is up the keyboard edits nothing. The mic and the
+  keyboard control are not keys of the bar: they cannot be lifted, and a press says why in the status line.
   No drag is required. The palette's taps add and remove; a picked key gets **Move left**, **Move
   right** and **Remove** beside its cap and place (`^C · 3/12`); with a keyboard the bar is one
   tab stop, where the arrow keys choose a key, Shift with an arrow moves it and Delete takes it
@@ -6060,8 +6061,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   floating **Arrow pad** (below), which any layout can carry.
 - That is the default row. Settings → Terminal → Key bar can add, remove and reorder every
   terminal key and register exact combinations. Removing a held modifier clears it immediately.
-  A deliberately empty row retains only the Input line switch, Paste and the keyboard control on a
-  touch screen.
+  A deliberately empty row retains only the keyboard control on a touch screen.
 - Three of the editor's **Function keys** open a panel over the bar, beside the key, instead
   of typing (`KeyPanel`, fixed in `document.body` so the scrolling row cannot clip it): **Arrow
   pad** (`Move`), thumb-sized arrows round Enter, with Backspace and Clear line (Ctrl+U) above
@@ -6071,6 +6071,11 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   (Ctrl+B, then T), for a multiplexer's prefix.
 - A third panel key, **History** (`History`), is in both fixed layouts (a bar stored before it
   that is exactly Lean or Basic gets it once, `withHistoryKey`; one saved without it stays so).
+  The Input line switch, Paste and Attach files are keys of the bar the same way (`type: "control"`):
+  a bar no tab of this build wrote (no `controls` mark in `ovis:key-bar`; an older tab's save drops
+  the mark with the three, which it draws itself) gets them once where that build drew them,
+  `withControls`: Lean's Paste and Attach files last and Basic's first (the switch they showed while
+  the input line was on is no key of theirs), any other bar's all three first.
   It lists what was sent to this PC's terminals from this device, newest first (`sentHistory.ts`):
   input-line sends (a quick reply and a text key's line too) and lines typed straight into the
   terminal and ended with Enter, followed as they are typed and let go when an arrow, Tab, Escape
@@ -6101,21 +6106,20 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   bar across the screen). The choice is `keyBarCustomStyle` (this device only, `ovis:key-bar-
   custom-style`, Basic until chosen) and `keyBarFloats` reads it for the terminal, the editor and
   the Terminal page's preview alike. A bar edited out of Lean or Basic starts in that layout's
-  style, so an edit never changes how the bar looks. A floating Custom bar keeps Paste beside its
-  Input line switch at the row's start (Lean, which has no switch there, keeps Paste at its end),
-  so Paste's note shows where the tap was.
+  style, so an edit never changes how the bar looks. The note Paste and the Input line switch speak
+  through (**Tap Input line to paste.**) follows the buttons the row starts with, where they usually
+  are, or starts the row.
 - Settings → Terminal → **Key bar layout** offers three cards, each with its keys drawn as tiny
-  caps: **Lean**, **Basic** (the default row
-  above, still the default) and **Custom** (whatever the editor holds; any edit there makes the bar
-  Custom). Choosing Lean or Basic keeps a custom bar aside (`keyBarCustomItems`) and Custom
+  caps: **Lean** (the default: a device with no bar saved starts on it, and Restore defaults brings
+  it back), **Basic** (the row above) and **Custom** (whatever the editor holds; any edit there
+  makes the bar Custom). A bar saved before Lean was the default keeps its layout. Choosing Lean or Basic keeps a custom bar aside (`keyBarCustomItems`) and Custom
   brings it back; with none kept, Custom opens the editor.
 - **Lean** draws the bar as one rounded row floating over the keyboard (`.key-bar.is-floating`:
   `--radius-pill`, `--bg-elevated`, `--shadow-pop`, `--space-2` from the screen's sides), its
   keys at least `--touch-target` wide and high, growing to fill the row: Ctrl (its latch drawn as
-  on every bar), Esc and Tab as text, then Arrow pad (`Move`), Quick replies (`TextQuote`),
-  History (`History`) and Paste; the mic and the keyboard control (`KeyboardOff` / `Keyboard`)
-  are pinned at its right end. It shows the Input line switch only while the input line is on
-  (Settings → Terminal input mode keeps it), so with typing going straight to
+  on every bar), Esc and Tab as text, then Arrow pad (`Move`), Quick
+  replies (`TextQuote`), History (`History`), Paste and Attach files; the mic and the keyboard
+  control (`KeyboardOff` / `Keyboard`) are pinned at its right end. With typing going straight to
   the terminal its Paste reads the clipboard in the tap and opens the input line with the text in
   it, never typing into the grid and sending nothing. Its mic (`KeyBarMic`) shows only where
   dictation is on; while typing goes straight to the terminal it holds what is said until the take
@@ -6133,12 +6137,19 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   dictation can record and typing goes straight to the terminal) and the keyboard control. A touch
   that turns into the row's scroll brings no click and cancels a held key's repeat; the mic's
   recording pill above it is never clipped by the scroller.
-- On a touch screen the row starts with controls that are not keys: the **Input line** switch
-  (`TextCursorInput`, the input line's own glyph, `aria-pressed` while the input line is on) and **Paste** (below). Lean and
-  Basic show the switch only while the input line is on, to put it away: typing straight into
-  the terminal keeps Korean and Japanese composition, and Settings → Terminal input mode and Chat
-  keep the line reachable. Their Paste, with typing going straight in, reads the clipboard in the
-  tap and opens the input line with it (Lean's below). A Custom bar keeps the switch. Pinned at
+- On a touch screen the bar carries three buttons that type nothing, keys of the bar like any
+  other (Termux's extra-keys row, where Paste and the keyboard are keys of the row, is the model):
+  the **Input line** switch (`TextCursorInput`, the input line's own glyph, `aria-pressed` while
+  the input line is on), **Paste** (below) and **Attach files** (`Paperclip`, while typing goes
+  straight in and its setting is on). Each shows wherever the bar holds it; the editor moves them,
+  takes them off and adds them. Lean and Basic hold Paste and Attach files but not the switch, in
+  either input mode: it is a key a person adds in Edit key bar, and without it Settings → Terminal
+  → Terminal input mode switches between Direct typing and Input line (typing straight into the
+  terminal keeps Korean and Japanese composition). A line that a bar without the switch opens (its
+  Paste, History or a text key) is for that one use: once it is sent or put in, typing goes straight
+  to the terminal again, so no tap leaves a bar with no way back. Paste, with typing going
+  straight in, reads the clipboard in the tap and opens the input line with it (Lean's below); a
+  bar that holds the switch says to tap it instead (**Tap Input line to paste.**). Pinned at
   the right end, **Show keyboard** / **Hide keyboard** (#1046), which moves the soft keyboard without changing the input mode. Its glyph
   is the same on every layout and says what the tap does next (`Keyboard` to show, `KeyboardOff`
   to hide; a keyboard glyph like the iPad's own keyboard-dismiss key), its name says the same, and its `aria-pressed` is its tap's word

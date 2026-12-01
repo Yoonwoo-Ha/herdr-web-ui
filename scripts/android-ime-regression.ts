@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { _android } from "playwright-core";
 import { createServer } from "../server/index.ts";
 import { workspaceCreate, workspaceClose, paneSendText } from "../server/herdr/client.ts";
+import { KEY_BAR_LEAN_ITEMS } from "../src/lib/keyBar.ts";
 
 const serial = process.env.ANDROID_IME_SERIAL;
 assert(serial && /^emulator-\d+$/.test(serial), "Set ANDROID_IME_SERIAL to an owned emulator (physical devices are deliberately refused)");
@@ -64,14 +65,16 @@ try {
   await adbRun("reverse", `tcp:${server.port}`, `tcp:${server.port}`);
   context = await device.launchBrowser({ hasTouch: true, viewport: null, args: ["--no-first-run", "--disable-fre"] });
   const page = await context.newPage();
-  await page.addInitScript((pane) => {
+  // Lean with the Input line switch the person added, which the run taps to leave the input line
+  await page.addInitScript(({ pane, items }) => {
     localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", terminalInputMode: "line" }));
+    localStorage.setItem("ovis:key-bar", JSON.stringify({ items, custom: null, history: true, controls: true }));
     localStorage.setItem(`ovis:view:${pane}`, "terminal");
     (window as any).nativeImeEvents = [];
     for (const type of ["compositionstart", "compositionupdate", "compositionend", "keydown", "input"]) document.addEventListener(type, (event: any) => {
       if (event.target?.tagName === "TEXTAREA") (window as any).nativeImeEvents.push({ type, data: event.data, key: event.key, composing: event.isComposing, value: event.target.value });
     }, true);
-  }, pane);
+  }, { pane, items: [{ type: "control", control: "direct" }, ...KEY_BAR_LEAN_ITEMS] });
   await page.goto(`http://localhost:${server.port}/?pane=${encodeURIComponent(pane)}`);
   const keyboardReady = async () => {
     let previous = 0, stable = 0;

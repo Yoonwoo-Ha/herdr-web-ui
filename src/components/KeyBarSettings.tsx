@@ -1,13 +1,14 @@
 import { useRef, type PointerEvent as ReactPointerEvent } from "react";
-import { FoldVertical, Hand, History, Keyboard, MessageSquareText, Move, Paperclip, TextQuote, Vibrate } from "lucide-react";
+import { FoldVertical, Hand, Keyboard, MessageSquareText, Paperclip, Vibrate } from "lucide-react";
 
 import "./KeyBarSettings.css";
 
-import { chooseKeyBarLayout, DEFAULT_KEY_BAR_ITEMS, KEY_BAR_LEAN_ITEMS, keyBarFloats, keyBarItemId, keyBarItemLabel, keyBarLayoutOf, type KeyBarItem, type KeyBarLayout } from "../lib/keyBar.ts";
+import { chooseKeyBarLayout, KEY_BAR_LAYOUT_ITEMS, keyBarFloats, keyBarItemId, keyBarItemLabel, keyBarLayoutOf, type KeyBarItem, type KeyBarLayout } from "../lib/keyBar.ts";
 import { loadSettings, useSettings } from "../lib/settings.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { KeyBarEditor } from "./KeyBarEditor.tsx";
+import { CONTROL_ICON, PANEL_ICON } from "./KeyBarPalette.tsx";
 import { Segmented, SettingsBare, SettingsGroup, SettingsRow, Toggle } from "./SettingsControls.tsx";
 
 function PhonePreview({ keyboard, bar }: { keyboard: boolean; bar: "keys" | "folded" }) {
@@ -42,11 +43,10 @@ function LayoutPreview({ items, floating }: { items: readonly KeyBarItem[]; floa
       </span>
       <span className="key-bar-mock-bar">
         <span className="key-bar-mock-row" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={stop} onPointerCancel={stop}>
-          {items.map((item) => (
-            <span className="key-bar-mock-cap" key={keyBarItemId(item)}>
-              {item.type === "panel" ? item.panel === "arrows" ? <Move /> : item.panel === "replies" ? <TextQuote /> : <History /> : keyBarItemLabel(item)}
-            </span>
-          ))}
+          {items.map((item) => {
+            const Icon = item.type === "panel" ? PANEL_ICON[item.panel] : item.type === "control" ? CONTROL_ICON[item.control] : null;
+            return <span className="key-bar-mock-cap" key={keyBarItemId(item)}>{Icon === null ? keyBarItemLabel(item) : <Icon />}</span>;
+          })}
         </span>
         <span className="key-bar-mock-cap"><Keyboard /></span>
       </span>
@@ -81,9 +81,12 @@ export function KeyBarLayouts({ onEdit }: { onEdit: () => void }) {
 export function KeyBarLayoutPreview() {
   const { settings } = useSettings();
   const current = keyBarLayoutOf(settings.keyBarItems);
+  const items = current === "custom" ? settings.keyBarItems : KEY_BAR_LAYOUT_ITEMS[current];
+  // Attach files shows on the bar only while its setting is on and typing goes straight in (PaneTerminal.tsx)
+  const shown = settings.terminalAttachButton && settings.terminalInputMode !== "line" ? items : items.filter((item) => !(item.type === "control" && item.control === "attach"));
   return (
     <div className="key-bar-preview">
-      <LayoutPreview items={current === "lean" ? KEY_BAR_LEAN_ITEMS : current === "full" ? DEFAULT_KEY_BAR_ITEMS : settings.keyBarItems} floating={keyBarFloats(settings.keyBarItems, settings.keyBarCustomStyle)} />
+      <LayoutPreview items={shown} floating={keyBarFloats(settings.keyBarItems, settings.keyBarCustomStyle)} />
     </div>
   );
 }

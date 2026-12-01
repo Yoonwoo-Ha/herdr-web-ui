@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
-import { DEFAULT_KEY_BAR_ITEMS, type KeyBarItem } from "../src/lib/keyBar.ts";
+import { KEY_BAR_FULL_ITEMS, type KeyBarItem } from "../src/lib/keyBar.ts";
 import panes from "../site/demo/fixtures/panes.json";
 import { appContext, installClock } from "./app-context.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
@@ -86,8 +86,8 @@ const RECORDER = `<script>(() => {
 
 const settled = (page: Page): Promise<void> => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
-// a Custom bar (Basic plus F5): it keeps the Input line switch both ways, which switchMode taps
-const CUSTOM_KEY_BAR: KeyBarItem[] = [...DEFAULT_KEY_BAR_ITEMS, { type: "key", key: "F5" }];
+// a Custom bar (Basic plus F5, and the Input line switch added first): it keeps the switch both ways, which switchMode taps
+const CUSTOM_KEY_BAR: KeyBarItem[] = [{ type: "control", control: "direct" }, ...KEY_BAR_FULL_ITEMS, { type: "key", key: "F5" }];
 
 async function phone(browser: Browser, settings: Settings, viewport = PHONE): Promise<BrowserContext> {
   const context = await appContext(browser, { viewport, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
