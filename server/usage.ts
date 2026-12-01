@@ -5,7 +5,7 @@
  * Read only, on purpose: an OAuth token is never refreshed here. Claude, Codex, Cursor and Grok
  * rotate refresh tokens, so a refresh the CLI did not make logs the CLI out. An expired token is
  * reported as `expired` instead; the CLI refreshes its own file the next time it runs.
- * Antigravity uses its official CLI only when HTTP omits Gemini quotas; the CLI owns its authentication.
+ * Antigravity's limits come from its own CLI's `/usage` alone: its sign-in is never read (its terms allow no other use).
  *
  * A sign-in another tool on this PC holds is never read at all. Where that tool keeps its own record of the limits
  * it read, the record is listed instead, named as that tool's (usage-recorded.ts).
@@ -32,7 +32,6 @@ import { opencodeDatabasePath } from "./opencode.ts";
 import { kimiUsage } from "./usage-kimi.ts";
 import { recordedUsages, type RecordedReading, type RecordedSource, type RecordedUsage } from "./usage-recorded.ts";
 import { gjcRecorded } from "./usage-recorded-gjc.ts";
-import { readWindowsCredential } from "./windows-credentials.ts";
 import { ompRecorded } from "./usage-recorded-omp.ts";
 
 export const FRESH_MS = 5 * 60_000;
@@ -108,7 +107,8 @@ export interface UsageProvider {
   /** A token-free reading matched to this sign-in; checked before endpoint expiry/backoff gates. */
   readLocal?(ctx: UsageContext, signIn: SignIn): Reading | null;
   read(ctx: UsageContext, signIn: SignIn): Promise<Reading | null>;
-  missingCommand?(ctx: UsageContext): string | null;
+  /** Drop what the provider kept of its reads, as its sign-ins are looked up anew (UsageService.invalidate). */
+  forget?(ctx: UsageContext): void;
   /**
    * The tools on this PC that keep a record of this provider's limits for a sign-in of their own (usage-recorded.ts):
    * read for what they recorded, never for that sign-in.
@@ -277,20 +277,6 @@ export async function requestJson(ctx: UsageContext, url: string, init: RequestI
   try { body = await readCapped(response.body); } catch (error) { throw unreachable(error); }
   if (body === null) throw new UsageFailed("bad_response", `${host} answered more than ${MAX_READ_BYTES} bytes`);
   try { return record(JSON.parse(body)); } catch { throw new UsageFailed("bad_response", `${host} answered something other than JSON`); }
-}
-
-/**
- * A Secret Service item read with secret-tool: "locked" when the item is listed but its secret is not
- * (the login keyring is still locked, e.g. after a reboot), so the meter stays with that reason instead
- * of vanishing as if there were no sign-in. Searched only when `probeLock`: a sign-in from a file wins
- * over a locked item, so the search could change nothing.
- */
-async function linuxKeyring(ctx: UsageContext, attributes: string[], parse: (value: string) => SignIn | null, probeLock: boolean): Promise<SignIn | "locked" | null> {
-  const value = await ctx.run(["secret-tool", "lookup", ...attributes]);
-  const signIn = value ? parse(value) : null;
-  if (signIn || value || !probeLock) return signIn;
-  const listed = await ctx.run(["secret-tool", "search", ...attributes]);
-  return listed !== null && /^\[\//m.test(listed) && !/^secret = /m.test(listed) ? "locked" : null;
 }
 
 async function fromKeychain(ctx: UsageContext, service: string, accounts: Array<string | undefined>, parse: (value: string) => SignIn | null): Promise<SignIn | "locked" | null> {
@@ -731,23 +717,9 @@ const grok: UsageProvider = {
   },
 };
 
-// ---- Antigravity (Google's Gemini and third-party model quota): keychain `gemini` / `antigravity`
-// (macOS keychain, Windows Credential Manager, Linux Secret Service), or the CLI's `antigravity-oauth-token` file ----
-
-function antigravitySignIn(value: string | null): SignIn | null {
-  if (value === null) return null;
-  const encoded = value.startsWith("go-keyring-base64:") ? Buffer.from(value.slice("go-keyring-base64:".length), "base64").toString("utf8") : value;
-  const root = record(parseJson(encoded));
-  const token = record(root["token"]);
-  const access = text(token["access_token"]);
-  if (!access) return null;
-  const idToken = text(root["id_token"]);
-  const claims = idToken ? jwtClaims(idToken) : {};
-  const email = text(claims["email"]);
-  const sub = text(claims["sub"]);
-  const account = sub || email ? { id: sub ?? email!, label: email } : null;
-  return { token: access, expiresAt: epochMs(token["expiry"]), account };
-}
+// ---- Antigravity (Google's Gemini and third-party model quota): its own CLI's `/usage` ----
+// Antigravity's terms let other software run its unmodified CLI, not use its sign-in outside it
+// (https://antigravity.google/docs/faq): its token file and keyring item are never read, nor its quota service asked.
 
 const ANTIGRAVITY_BUCKETS: Record<string, { kind: UsageWindow["kind"]; scope: string | null }> = {
   "gemini-5h": { kind: "session", scope: null },
@@ -771,94 +743,56 @@ function antigravityWindows(groups: unknown): UsageWindow[] {
   return windows;
 }
 
-async function antigravityCliWindows(ctx: UsageContext, limit = 35_000, signal?: AbortSignal): Promise<UsageWindow[]> {
-  if (limit < 1_000 || signal?.aborted) return [];
-  const argv = ["agy", "--print", "/usage", "--output-format", "json", "--print-timeout", signal ? "20s" : "30s"];
-  const cli = record(parseJson(await (signal ? ctx.run(argv, limit, signal) : ctx.run(argv, limit)).catch(() => null)));
-  return cli["status"] === "SUCCESS" ? antigravityWindows(record(record(cli["command"])["data"])["groups"]) : [];
-}
-
 async function antigravityUsesApiKey(ctx: UsageContext): Promise<boolean> {
   return await antigravityAuthMode(ctx.home, ctx.env["ANTIGRAVITY_APP_DATA_DIR"]) === "gemini-api-key";
 }
 
-async function antigravityCredentials(ctx: UsageContext, checkLocked: boolean) {
-  const dir = ctx.env["ANTIGRAVITY_APP_DATA_DIR"] || join(ctx.home, ".gemini", "antigravity-cli");
-  const file = antigravitySignIn(readText(join(dir, "antigravity-oauth-token")));
-  const keychain = ctx.platform === "linux"
-    ? ctx.has("secret-tool") ? await linuxKeyring(ctx, ["service", "gemini", "username", "antigravity"], antigravitySignIn, checkLocked || file === null) : null
-    : ctx.platform === "win32"
-      // only agy's: other CLIs keep files on Windows, and an item read there would change what they report
-      ? await ctx.keychain("gemini", "antigravity").then((found) => found.status === "found" ? antigravitySignIn(found.value) : null)
-      : await fromKeychain(ctx, "gemini", ["antigravity"], antigravitySignIn);
-  return { file, keychain };
-}
-
-async function antigravityRefusedWindows(ctx: UsageContext, { token }: SignIn): Promise<UsageWindow[] | "api-key"> {
-  // Two HTTP attempts can already have taken 30 s. Keep the remaining lookup and CLI work within the route's budget.
-  const budget = 22_000;
-  const start = performance.now();
-  const signal = AbortSignal.timeout(budget);
-  const check = async (): Promise<"api-key" | "same-token" | "unknown"> => {
-    if (await antigravityUsesApiKey(ctx)) return "api-key";
-    if (signal.aborted) return "unknown";
-    const { file, keychain } = await antigravityCredentials(ctx, true);
-    if (keychain === "locked" || (file && file.token !== token) || (keychain && keychain.token !== token)) return "unknown";
-    return file || keychain ? "same-token" : "unknown";
-  };
-  const read = async (): Promise<UsageWindow[] | "api-key"> => {
-    const before = await check();
-    if (before !== "same-token") return before === "api-key" ? before : [];
-    const windows = await antigravityCliWindows(ctx, Math.floor(budget - (performance.now() - start)), signal);
-    if (windows.length === 0 || signal.aborted) return [];
-    // /usage doesn't name the OAuth token. Don't hand its numbers to a from-disk account after a
-    // mode switch, a replacement token, or when two credential stores could give different answers.
-    const after = await check();
-    return after === "same-token" ? windows : after === "api-key" ? after : [];
-  };
-  const stop = Promise.withResolvers<UsageWindow[]>();
-  const onAbort = () => stop.resolve([]);
-  signal.addEventListener("abort", onAbort, { once: true });
-  try { return await Promise.race([read(), stop.promise]); }
-  finally { signal.removeEventListener("abort", onAbort); }
-}
+/** The `/usage` run in flight for a context: a report queued behind another waits on it instead of starting its own. */
+const antigravityRuns = new WeakMap<UsageContext, Promise<string | null>>();
+/**
+ * Per context, the `/usage` runs in a row that gave no answer since the last that gave numbers; absent until one does,
+ * and again after a signed-out answer, a lookup anew (UsageService.invalidate) or too many such runs. Only while it is
+ * present is a run with no answer a failure that keeps the last numbers, rather than nothing to show.
+ */
+const antigravityMisses = new WeakMap<UsageContext, number>();
+const ANTIGRAVITY_MISSES_KEPT = 3;
 
 const antigravity: UsageProvider = {
   id: "antigravity",
+  // the CLI holds its sign-in: one place stands for it where the CLI keeps its data (only that the folder exists is
+  // looked at), named by no account, its token a constant and never a credential. One set to a Gemini API key never
+  // asks (UsageService.collect)
   async signIns(ctx) {
-    if (await antigravityUsesApiKey(ctx)) return [];
-    const { file, keychain } = await antigravityCredentials(ctx, false);
-    return keychainOrFile(keychain, file, "keychain");
+    try { statSync(ctx.env["ANTIGRAVITY_APP_DATA_DIR"] || join(ctx.home, ".gemini", "antigravity-cli")); } catch { return []; }
+    return [{ source: "cli", token: "agy-cli", expiresAt: null }];
   },
-  // Linux: the CLI keeps its sign-in in the Secret Service keyring, read here only through secret-tool
-  missingCommand: (ctx) => ctx.platform === "linux" && !ctx.has("secret-tool") ? "secret-tool" : null,
-  async read(ctx, signIn) {
-    const init: RequestInit = {
-      method: "POST",
-      headers: { authorization: `Bearer ${signIn.token}`, accept: "application/json", "content-type": "application/json", "user-agent": "antigravity" },
-      body: "{}",
-    };
-    let body: Json;
-    try {
-      try {
-        body = await requestJson(ctx, "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", init);
-      } catch (error) {
-        if (error instanceof UsageHttpError && (error.status === 401 || error.status === 403 || error.status === 429)) throw error;
-        body = await requestJson(ctx, "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", init);
-      }
-    } catch (error) {
-      // Starter plans can have CLI quota even when the quota service refuses the account.
-      if (error instanceof UsageHttpError && error.status === 403) {
-        const windows = await antigravityRefusedWindows(ctx, signIn);
-        if (windows === "api-key") return null;
-        if (windows.length > 0) return { plan: null, windows };
-      }
-      throw error;
+  async read(ctx) {
+    let run = antigravityRuns.get(ctx);
+    if (!run) {
+      run = ctx.run(["agy", "--print", "/usage", "--output-format", "json", "--print-timeout", "20s"], 25_000);
+      antigravityRuns.set(ctx, run);
+      run.then(() => antigravityRuns.delete(ctx), () => antigravityRuns.delete(ctx));
     }
-    const windows = antigravityWindows(body["groups"] ?? record(body["response"])["groups"]);
-    if (windows.some((window) => window.scope === null)) return { plan: null, windows };
-    const cliWindows = await antigravityCliWindows(ctx);
-    return { plan: null, windows: cliWindows.length > 0 ? cliWindows : windows };
+    const parsed = parseJson(await run);
+    // a mode switched to a Gemini API key meanwhile: whatever the run gave is no longer its
+    if (await antigravityUsesApiKey(ctx)) return null;
+    // no JSON answer (a CLI that is gone, timed out, signed out with an error exit, or failed): where it gave numbers
+    // before, a failed read, which keeps them; elsewhere nothing to show
+    if (parsed === null || typeof parsed !== "object") {
+      const misses = antigravityMisses.get(ctx);
+      if (misses === undefined || misses >= ANTIGRAVITY_MISSES_KEPT) { antigravityMisses.delete(ctx); return null; }
+      antigravityMisses.set(ctx, misses + 1);
+      throw new UsageFailed("bad_response", "agy --print /usage gave no JSON answer");
+    }
+    const cli = record(parsed);
+    // signed out, or a CLI with no /usage: nothing to show
+    const windows = cli["status"] === "SUCCESS" ? antigravityWindows(record(record(cli["command"])["data"])["groups"]) : [];
+    if (windows.length === 0) { antigravityMisses.delete(ctx); return null; }
+    antigravityMisses.set(ctx, 0);
+    return { plan: null, windows };
+  },
+  forget(ctx) {
+    antigravityMisses.delete(ctx);
   },
 };
 
@@ -1120,15 +1054,8 @@ export const USAGE_PROVIDERS: readonly UsageProvider[] = [claude, codex, cursor,
 const promptedServices = new Set<string>();
 
 async function readKeychain(service: string, account?: string): Promise<KeychainRead> {
-  if (process.platform === "win32") {
-    // the generic credential go-keyring writes on Windows, named `<service>:<account>`
-    try {
-      const value = readWindowsCredential(`${service}:${account ?? ""}`, MAX_READ_BYTES);
-      return value === null ? { status: "missing" } : { status: "found", value: value.trim() };
-    } catch {
-      return { status: "missing" };
-    }
-  }
+  // the macOS keychain only: no provider reads a keychain anywhere else
+  if (process.platform !== "darwin") return { status: "missing" };
   if (promptedServices.has(service)) return { status: "locked" };
   const child = Bun.spawn(["security", "find-generic-password", "-s", service, ...(account ? ["-a", account] : []), "-w"], {
     stdin: "ignore", stdout: "pipe", stderr: "ignore",
@@ -1295,6 +1222,7 @@ export class UsageService {
    */
   invalidate(provider: UsageProviderId): void {
     this.searches.delete(provider);
+    this.providers.find((each) => each.id === provider)?.forget?.(this.ctx);
     // the hidden list as it is now: hiding an account starts no report, so the last report's may not name it yet
     const skipped = this.skipped();
     for (const [source, entry] of this.entries) {
@@ -1367,7 +1295,6 @@ export class UsageService {
     const apiKey = this.providers.some((provider) => provider.id === "antigravity") && await antigravityUsesApiKey(this.ctx);
     if (apiKey) this.invalidate("antigravity");
     const providers = apiKey ? this.providers.filter((provider) => provider.id !== "antigravity") : this.providers;
-    const missing = new Map(providers.flatMap((provider) => { const command = provider.missingCommand?.(this.ctx) ?? null; return command === null ? [] : [[provider.id, command] as const]; }));
     const skipped = this.skipped();
     // an account shown again is looked up and read anew now, its provider's last search no longer standing for it;
     // the provider's other accounts keep their readings, so one still hidden is not read for it
@@ -1384,7 +1311,7 @@ export class UsageService {
     this.lastSkipped = skipped;
     const usages = await Promise.all(providers.map((provider) => {
       const listed = (this.searches.get(provider.id)?.sources ?? []).flatMap((source) => this.entries.get(source)?.usage ?? []);
-      return listed.length > 0 && listed.every((usage) => skipped.has(usage.key)) ? listed : this.collectProvider(provider, now, refresh, missing.has(provider.id));
+      return listed.length > 0 && listed.every((usage) => skipped.has(usage.key)) ? listed : this.collectProvider(provider, now, refresh);
     }));
     const byKey = new Map<string, ProviderUsage>();
     for (const usage of usages.flat()) {
@@ -1403,9 +1330,8 @@ export class UsageService {
       if (group.length < 2) continue;
       group.sort((a, b) => a.key.localeCompare(b.key)).forEach((usage, i) => byKey.set(usage.key, { ...usage, account: `#${i + 1}` }));
     }
-    const missingCommands = [...missing].filter(([id]) => !usages.flat().some((usage) => usage.id === id)).map(([provider, command]) => ({ provider, command }));
     const additional = await this.additional(refresh, skipped);
-    return { server_time: new Date(this.ctx.now()).toISOString(), providers: [...byKey.values(), ...additional], ...(missingCommands.length > 0 ? { missing_commands: missingCommands } : {}) };
+    return { server_time: new Date(this.ctx.now()).toISOString(), providers: [...byKey.values(), ...additional] };
   }
 
   private recordOf(source: RecordedSource, now: number): RecordedReading[] {
@@ -1416,11 +1342,11 @@ export class UsageService {
     return readings;
   }
 
-  private async collectProvider(provider: UsageProvider, now: number, refresh: boolean, incomplete: boolean): Promise<ProviderUsage[]> {
+  private async collectProvider(provider: UsageProvider, now: number, refresh: boolean): Promise<ProviderUsage[]> {
     const search = this.searches.get(provider.id);
     const forced = refresh && search !== undefined && now - search.readAt >= MIN_REFRESH_MS;
     const usages = (sources: readonly string[]) => sources.map((source) => this.entries.get(source)?.usage ?? null).filter((usage): usage is ProviderUsage => usage !== null);
-    if (search && now < search.nextAt && !forced && !incomplete) return usages(search.sources);
+    if (search && now < search.nextAt && !forced) return usages(search.sources);
 
     let found: Found[];
     let searched = true;
@@ -1480,16 +1406,15 @@ export class UsageService {
     // only a search that completed drops the places it did not find, a hidden one kept past invalidate (no search) included;
     // a hidden account it did not name (gone, or a lookup that failed) keeps one reading for one such search, so it is not
     // read when found again soon after; one still not named by the search after that is dropped, so gone accounts do not
-    // pile up (#3391), and is read again only as a first sighting is. A search that could not look everywhere (a missing
-    // command: `incomplete`) ages none, so a hidden account it could not reach stays unread until one can
+    // pile up (#3391), and is read again only as a first sighting is
     if (searched) {
       const named = new Set(read.flatMap(([, entry]) => entry.usage ? [entry.usage.key] : []));
       for (const [source, entry] of this.entries) {
         if (!source.startsWith(`${provider.id}|`) || read.some(([found]) => found === source)) continue;
         const key = entry.usage?.key;
-        if (key !== undefined && this.lastSkipped.has(key) && !named.has(key) && (incomplete || entry.gone !== true)) {
+        if (key !== undefined && this.lastSkipped.has(key) && !named.has(key) && entry.gone !== true) {
           named.add(key);
-          if (!incomplete) entry.gone = true;
+          entry.gone = true;
           continue;
         }
         if (key !== undefined && this.lastSkipped.has(key) && !named.has(key)) this.dropped.set(key, { provider: provider.id, holder: entry.holder, account: entry.usage?.account ?? null });
@@ -1500,7 +1425,7 @@ export class UsageService {
     for (const [source, entry] of read) this.entries.set(source, entry);
     const sources = read.map(([source]) => source);
     const timed = read.filter(([, entry]) => !(entry.usage && this.lastSkipped.has(entry.usage.key)));
-    this.searches.set(provider.id, { readAt: now, nextAt: incomplete ? now : Math.min(now + FRESH_MS, ...timed.map(([, entry]) => entry.nextAt)), sources });
+    this.searches.set(provider.id, { readAt: now, nextAt: Math.min(now + FRESH_MS, ...timed.map(([, entry]) => entry.nextAt)), sources });
     return usages(sources);
   }
 
@@ -1719,14 +1644,12 @@ export async function homeSignIn(ctx: UsageContext, provider: "claude" | "codex"
 export async function handleUsageRequest(request: Request, url: URL, service: Pick<UsageService, "report">): Promise<Response> {
   if (request.method !== "GET") return jsonResponse({ error: { code: "method_not_allowed", message: "Use GET /api/usage" } }, 405, { allow: "GET" });
   const known = knownUsageProviders(url.searchParams);
-  const { providers, removed, missing_commands, ...report } = await service.report(url.searchParams.get("refresh") === "1");
+  const { providers, removed, ...report } = await service.report(url.searchParams.get("refresh") === "1");
   const visibleRemoved = removed?.filter(({ id }) => known.has(id));
-  const visibleMissing = missing_commands?.filter(({ provider }) => known.has(provider));
   return jsonResponse({
     ...report,
     providers: providers.filter(({ id }) => known.has(id)),
     ...(visibleRemoved?.length ? { removed: visibleRemoved } : {}),
-    ...(visibleMissing?.length ? { missing_commands: visibleMissing } : {}),
   } satisfies UsageReport, 200, { "cache-control": "no-store" });
 }
 

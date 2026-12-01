@@ -599,22 +599,23 @@ describe("GET /api/pane/conversation/search", () => {
 });
 
 describe("usage API", () => {
-  it.each([false, true])("serializes missing_commands when Linux secret-tool availability is %s", async (installed) => {
-    const usageState = mkdtempSync(join(tmpdir(), "herdr-usage-missing-command-"));
+  it("serves Antigravity's limits from its own CLI on Linux without secret-tool, and names no missing command", async () => {
+    const usageState = mkdtempSync(join(tmpdir(), "herdr-usage-antigravity-cli-"));
+    mkdirSync(join(usageState, ".gemini", "antigravity-cli"), { recursive: true });
     const usage = new UsageService({
       home: usageState, env: {}, platform: "linux", now: () => Date.parse("2026-10-06T00:00:00Z"),
-      keychain: async () => ({ status: "missing" }), run: async () => null,
-      has: (command) => command !== "secret-tool" || installed,
-      fetch: async () => { throw new Error("usage must not fetch without credentials"); },
+      keychain: async () => { throw new Error("usage must not read Antigravity's sign-in"); },
+      run: async (argv) => argv[0] === "agy" ? JSON.stringify({ status: "SUCCESS", command: { data: { groups: [{ buckets: [{ id: "gemini-weekly", remaining_fraction: 0.5 }] }] } } }) : null,
+      has: (command) => command !== "secret-tool",
+      fetch: async () => { throw new Error("usage must not ask Antigravity's quota service"); },
     }, USAGE_PROVIDERS.filter((provider) => provider.id === "antigravity"));
     const app = createServer({ port: 0, stateDir: usageState, usage });
     try {
       const response = await fetch(`http://localhost:${app.port}/api/usage`);
       expect(response.status).toBe(200);
       const report: UsageReport = await response.json();
-      expect(report.providers).toEqual([]);
-      if (installed) expect(report).not.toHaveProperty("missing_commands");
-      else expect(report.missing_commands).toEqual([{ provider: "antigravity", command: "secret-tool" }]);
+      expect(report.providers).toMatchObject([{ id: "antigravity", problem: null, windows: [{ kind: "week", used_percent: 50 }] }]);
+      expect(report).not.toHaveProperty("missing_commands");
     } finally { app.stop(); rmSync(usageState, { recursive: true, force: true }); }
   });
 

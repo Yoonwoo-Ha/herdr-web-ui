@@ -836,220 +836,167 @@ describe("providers", () => {
     expect(usage).toMatchObject({ problem: null, windows: [] });
   });
 
-  it("reads Antigravity's buckets from its go-keyring item, falling back to the second host", async () => {
-    const item = { token: { access_token: "ya29", expiry: new Date(NOW + HOUR).toISOString() } };
-    keychain.set("gemini|antigravity", { status: "found", value: `go-keyring-base64:${Buffer.from(JSON.stringify(item)).toString("base64")}` });
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { status: 503 });
-    replies.set("https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { body: { response: { groups: [{ buckets: [
-      { bucketId: "gemini-5h", remainingFraction: 0.75, resetTime: "2026-09-29T16:00:00Z" },
-      { bucketId: "3p-weekly", resetTime: "2026-10-04T00:00:00Z" },
-      { bucketId: "3p-5h", remainingFraction: 0, resetTime: "2026-09-29T15:00:00Z" },
-      { bucketId: "unknown", remainingFraction: 0.5 },
-    ] }] } } });
-    const [usage] = (await new UsageService(context("darwin"), only("antigravity")).report()).providers;
-    expect(usage!.windows).toEqual([
-      { kind: "session", scope: null, used_percent: 25, resets_at: "2026-09-29T16:00:00.000Z", starts_at: null },
-      { kind: "session", scope: "Other models", used_percent: 100, resets_at: "2026-09-29T15:00:00.000Z", starts_at: null },
-    ]);
-  });
+  const AGY_USAGE = ["agy", "--print", "/usage", "--output-format", "json", "--print-timeout", "20s"];
+  const agyData = () => mkdirSync(join(home, ".gemini", "antigravity-cli"), { recursive: true });
+  const agyUsage = (buckets: object[]) => JSON.stringify({ status: "SUCCESS", command: { data: { groups: [{ buckets }] } } });
 
-  it.each(["gemini-5h", "gemini-weekly"])("never starts the CLI when HTTP includes %s", async (bucketId) => {
-    write(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), {
-      token: { access_token: "ya29-file", expiry: new Date(NOW + HOUR).toISOString() },
-    });
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { body: { groups: [{ buckets: [
-      { bucketId, remainingFraction: 0.75 },
-    ] }] } });
-    let calls = 0;
-    const ctx: UsageContext = { ...context(), async run(argv) { if (argv[0] === "agy") calls++; return null; } };
-    const [usage] = (await new UsageService(ctx, only("antigravity")).report()).providers;
-    expect(usage).toMatchObject({ problem: null, windows: [{ scope: null, used_percent: 25 }] });
-    expect(calls).toBe(0);
-    expect(requests).toHaveLength(1);
-  });
-
-  it.each([401, 429])("preserves HTTP %s handling without starting the CLI", async (status) => {
-    write(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), {
-      token: { access_token: "ya29-file", expiry: new Date(NOW + HOUR).toISOString() },
-    });
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { status });
-    let calls = 0;
-    const ctx: UsageContext = { ...context(), async run(argv) { if (argv[0] === "agy") calls++; return null; } };
-    const [usage] = (await new UsageService(ctx, only("antigravity")).report()).providers;
-    expect(usage!.problem).toBe(status === 429 ? "rate_limited" : "expired");
-    expect(calls).toBe(0);
-    expect(requests).toHaveLength(1);
+  it.each(["linux", "darwin", "win32"] as const)("reads Antigravity's limits from its own CLI's /usage alone, never its sign-in (%s)", async (platform) => {
+    // a sign-in in every place the CLI keeps one: none of them is read, and its quota service is not asked
+    const credential = JSON.stringify({ token: { access_token: "ya29", expiry: new Date(NOW + HOUR).toISOString() }, id_token: jwt({ sub: "s", email: "a@example.com" }) });
+    write(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), credential);
+    keychain.set("gemini|antigravity", { status: "found", value: credential });
+    commands.set("secret-tool lookup service gemini username antigravity", credential);
+    commands.set(AGY_USAGE.join(" "), agyUsage([
+      { id: "gemini-weekly", remaining_fraction: 0.712, reset_time: "2026-10-04T00:00:00Z" },
+      { id: "gemini-5h", remaining_fraction: 1, reset_time: "2026-09-29T16:00:00Z" },
+      { bucketId: "3p-weekly", remainingFraction: 0.5 },
+      { id: "3p-5h", remaining_fraction: 0 },
+      { id: "gemini-5h" },
+      { id: "unknown", remaining_fraction: 0.5 },
+    ]));
+    const keychainReads: string[] = [];
+    const ctx: UsageContext = { ...context(platform), keychain: async (service) => { keychainReads.push(service); return { status: "missing" }; } };
+    const report = await new UsageService(ctx, only("antigravity")).report();
+    expect(report.providers).toMatchObject([{ id: "antigravity", account: null, problem: null, windows: [
+      { kind: "week", scope: null, used_percent: 28.8, resets_at: "2026-10-04T00:00:00.000Z", starts_at: null },
+      { kind: "session", scope: null, used_percent: 0, resets_at: "2026-09-29T16:00:00.000Z", starts_at: null },
+      { kind: "week", scope: "Other models", used_percent: 50, resets_at: null, starts_at: null },
+      { kind: "session", scope: "Other models", used_percent: 100, resets_at: null, starts_at: null },
+    ] }]);
+    expect(report.missing_commands).toBeUndefined();
+    expect(commandCalls).toEqual([AGY_USAGE]);
+    expect(keychainReads).toEqual([]);
+    expect(requests).toEqual([]);
   });
 
   it.each([
-    { daily: 403, standard: 200, hasQuota: true },
-    { daily: 503, standard: 403, hasQuota: true },
-    { daily: 403, standard: 200, hasQuota: false },
-  ])("checks Antigravity Starter quota on a 403 ($daily/$standard, quota: $hasQuota)", async ({ daily, standard, hasQuota }) => {
-    write(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), {
-      token: { access_token: "ya29-starter", expiry: new Date(NOW + HOUR).toISOString() },
-    });
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { status: daily });
-    replies.set("https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { status: standard });
-    const argv = ["agy", "--print", "/usage", "--output-format", "json", "--print-timeout", "20s"];
-    if (hasQuota) commands.set(argv.join(" "), JSON.stringify({ status: "SUCCESS", command: { data: {
-      groups: [{ buckets: [{ id: "gemini-weekly", remaining_fraction: 0.75 }] }],
-    } } }));
-
-    const [usage] = (await new UsageService(context("win32"), only("antigravity")).report()).providers;
-    expect(usage).toMatchObject(hasQuota
-      ? { id: "antigravity", problem: null, windows: [{ kind: "week", scope: null, used_percent: 25 }] }
-      : { id: "antigravity", problem: "expired", windows: [] });
-    expect(commandCalls).toEqual([argv]);
-    expect(requests).toHaveLength(daily === 403 ? 1 : 2);
+    JSON.stringify({ status: "ERROR" }),
+    JSON.stringify({ status: "SUCCESS", command: { data: { groups: [] } } }),
+    JSON.stringify({ status: "SUCCESS", command: { data: { groups: [{ buckets: [{ id: "gemini-5h" }] }] } } }),
+  ])("lists no Antigravity limits when its CLI is signed out or answers nothing usable: %s", async (output) => {
+    agyData();
+    commands.set(AGY_USAGE.join(" "), output);
+    expect((await new UsageService(context(), only("antigravity")).report()).providers).toEqual([]);
+    expect(requests).toEqual([]);
   });
 
-  it.each(["before CLI", "while CLI runs"])("drops Antigravity quota when auth changes %s", async (when) => {
-    const dir = join(home, ".gemini", "antigravity-cli");
-    write(join(dir, "antigravity-oauth-token"), {
-      token: { access_token: "ya29-old", expiry: new Date(NOW + HOUR).toISOString() },
-    });
-    const switchMode = () => write(join(dir, "settings.json"), { modelProvider: "gemini" });
-    const calls: string[][] = [];
-    const ctx: UsageContext = { ...context("win32"), async fetch() {
-      if (when === "before CLI") switchMode();
-      return new Response(null, { status: 403 });
-    }, async run(argv) {
-      calls.push(argv);
-      switchMode();
-      return JSON.stringify({ status: "SUCCESS", command: { data: { groups: [{ buckets: [{ id: "gemini-weekly", remaining_fraction: 0.5 }] }] } } });
-    } };
-    expect((await new UsageService(ctx, only("antigravity")).report()).providers).toEqual([]);
-    expect(calls).toHaveLength(when === "before CLI" ? 0 : 1);
-  });
-
-  it("does not ask Antigravity CLI for quota when its OAuth stores disagree", async () => {
-    const credential = (name: string) => ({
-      token: { access_token: `token-${name}`, expiry: new Date(NOW + HOUR).toISOString() },
-      id_token: jwt({ sub: name, email: `${name}@example.test` }),
-    });
-    write(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), credential("file"));
-    keychain.set("gemini|antigravity", { status: "found", value: JSON.stringify(credential("keyring")) });
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { status: 403 });
-
-    const report = await new UsageService(context("darwin"), only("antigravity")).report();
-    expect(report.providers).toMatchObject([{ account: "keyring@example.test", problem: "expired", windows: [] }]);
+  it("never runs Antigravity's CLI on a PC where it keeps no data", async () => {
+    commands.set(AGY_USAGE.join(" "), agyUsage([{ id: "gemini-weekly", remaining_fraction: 0.5 }]));
+    expect((await new UsageService(context(), only("antigravity")).report()).providers).toEqual([]);
     expect(commandCalls).toEqual([]);
   });
 
-  it.each([false, true])("does not reuse cached Antigravity quota after switching to API-key mode (hidden: %s)", async (hidden) => {
+  it.each([null, "not json"])("shows nothing for Antigravity when its CLI never answered here (gone with its folder left, or signed out with an error exit): %s", async (output) => {
+    agyData();
+    if (output !== null) commands.set(AGY_USAGE.join(" "), output);
+    expect((await new UsageService(context(), only("antigravity")).report()).providers).toEqual([]);
+    expect(commandCalls).toEqual([AGY_USAGE]);
+  });
+
+  it.each([null, "not json"])("keeps the last Antigravity numbers, marked failed, when its CLI gives no usable answer: %s", async (output) => {
+    agyData();
+    commands.set(AGY_USAGE.join(" "), agyUsage([{ id: "gemini-weekly", remaining_fraction: 0.75 }]));
+    const service = new UsageService(context(), only("antigravity"));
+    expect((await service.report()).providers).toMatchObject([{ problem: null, windows: [{ used_percent: 25 }] }]);
+    if (output === null) commands.delete(AGY_USAGE.join(" ")); else commands.set(AGY_USAGE.join(" "), output);
+    now += MIN_REFRESH_MS;
+    expect((await service.report(true)).providers).toMatchObject([{ problem: "failed", windows: [{ used_percent: 25 }] }]);
+  });
+
+  it("lets an Antigravity meter go once its CLI gave no answer three times in a row", async () => {
+    agyData();
+    commands.set(AGY_USAGE.join(" "), agyUsage([{ id: "gemini-weekly", remaining_fraction: 0.75 }]));
+    const service = new UsageService(context(), only("antigravity"));
+    expect((await service.report()).providers).toMatchObject([{ problem: null }]);
+    commands.delete(AGY_USAGE.join(" "));
+    for (let miss = 0; miss < 3; miss++) {
+      now += RETRY_MS;
+      expect((await service.report(true)).providers).toMatchObject([{ problem: "failed", windows: [{ used_percent: 25 }] }]);
+    }
+    now += RETRY_MS;
+    expect((await service.report(true)).providers).toEqual([]);
+  });
+
+  it.each(["signed out", "looked up anew"])("shows nothing for an Antigravity CLI with no answer once it was %s", async (how) => {
+    agyData();
+    commands.set(AGY_USAGE.join(" "), agyUsage([{ id: "gemini-weekly", remaining_fraction: 0.75 }]));
+    const service = new UsageService(context(), only("antigravity"));
+    expect((await service.report()).providers).toMatchObject([{ problem: null }]);
+    if (how === "signed out") {
+      commands.set(AGY_USAGE.join(" "), JSON.stringify({ status: "ERROR" }));
+      now += MIN_REFRESH_MS;
+      expect((await service.report(true)).providers).toEqual([]);
+    } else service.invalidate("antigravity");
+    commands.delete(AGY_USAGE.join(" "));
+    now += RETRY_MS;
+    expect((await service.report(true)).providers).toEqual([]);
+  });
+
+  it("starts one /usage at a time: a report asked while one runs waits on it", async () => {
+    agyData();
+    const { promise: answered, resolve: answer } = Promise.withResolvers<string>();
+    const ctx: UsageContext = { ...context(), run: async (argv) => { commandCalls.push(argv); return answered; } };
+    const service = new UsageService(ctx, only("antigravity"));
+    const first = service.report();
+    now += MIN_REFRESH_MS;
+    const second = service.report(true);
+    answer(agyUsage([{ id: "gemini-weekly", remaining_fraction: 0.5 }]));
+    for (const report of await Promise.all([first, second])) expect(report.providers).toMatchObject([{ windows: [{ used_percent: 50 }] }]);
+    expect(commandCalls).toEqual([AGY_USAGE]);
+  });
+
+  it("drops the last Antigravity numbers when a /usage run that gave no answer ran across a switch to a Gemini API key", async () => {
+    agyData();
+    commands.set(AGY_USAGE.join(" "), agyUsage([{ id: "gemini-weekly", remaining_fraction: 0.75 }]));
+    const ctx = context();
+    const service = new UsageService(ctx, only("antigravity"));
+    expect((await service.report()).providers).toMatchObject([{ windows: [{ used_percent: 25 }] }]);
+    ctx.run = async (argv) => {
+      commandCalls.push(argv);
+      write(join(home, ".gemini", "antigravity-cli", "settings.json"), { modelProvider: "gemini" });
+      return null;
+    };
+    now += MIN_REFRESH_MS;
+    expect((await service.report(true)).providers).toEqual([]);
+  });
+
+  it("drops the numbers of a /usage run when the CLI was switched to a Gemini API key while it ran", async () => {
+    agyData();
+    const ctx: UsageContext = { ...context(), run: async (argv) => {
+      commandCalls.push(argv);
+      write(join(home, ".gemini", "antigravity-cli", "settings.json"), { modelProvider: "gemini" });
+      return agyUsage([{ id: "gemini-weekly", remaining_fraction: 0.5 }]);
+    } };
+    expect((await new UsageService(ctx, only("antigravity")).report()).providers).toEqual([]);
+    expect(commandCalls).toEqual([AGY_USAGE]);
+  });
+
+  it("does not ask Antigravity's CLI when it uses a Gemini API key", async () => {
+    write(join(home, ".gemini", "antigravity-cli", "settings.json"), { modelProvider: "gemini" });
+    commands.set(AGY_USAGE.join(" "), agyUsage([{ id: "gemini-weekly", remaining_fraction: 0.5 }]));
+    expect((await new UsageService(context(), only("antigravity")).report()).providers).toEqual([]);
+    expect(commandCalls).toEqual([]);
+  });
+
+  it.each([false, true])("does not reuse cached Antigravity limits after switching to API-key mode (hidden: %s)", async (hidden) => {
     const dir = join(home, ".gemini", "antigravity-cli");
-    write(join(dir, "antigravity-oauth-token"), {
-      token: { access_token: "ya29-old", expiry: new Date(NOW + HOUR).toISOString() },
-    });
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", {
-      body: { groups: [{ buckets: [{ bucketId: "gemini-weekly", remainingFraction: 0.75 }] }] },
-    });
+    agyData();
+    commands.set(AGY_USAGE.join(" "), agyUsage([{ id: "gemini-weekly", remaining_fraction: 0.75 }]));
     const service = new UsageService(context("win32"), only("antigravity"));
     const initial = (await service.report()).providers;
     expect(initial).toMatchObject([{ windows: [{ used_percent: 25 }] }]);
     if (hidden) service.skipAccounts(() => new Set(initial.map(({ key }) => key)));
     write(join(dir, "settings.json"), { modelProvider: "gemini" });
-
     expect((await service.report(true)).providers).toEqual([]);
-    expect(requests).toHaveLength(1);
+    expect(commandCalls).toEqual([AGY_USAGE]);
   });
 
-  it("does not read Antigravity usage for an old OAuth sign-in in API-key mode", async () => {
-    const dir = join(home, ".gemini", "antigravity-cli");
+  it("reads the Antigravity mode from ANTIGRAVITY_APP_DATA_DIR", async () => {
+    const dir = join(home, "agy-data");
     write(join(dir, "settings.json"), { modelProvider: "gemini" });
-    write(join(dir, "antigravity-oauth-token"), {
-      token: { access_token: "ya29-old", expiry: new Date(NOW + HOUR).toISOString() },
-    });
-
-    const report = await new UsageService(context("linux"), only("antigravity")).report();
-    expect(report.providers).toEqual([]);
-    expect(report.missing_commands).toBeUndefined();
-    expect(requests).toEqual([]);
+    commands.set(AGY_USAGE.join(" "), agyUsage([{ id: "gemini-weekly", remaining_fraction: 0.5 }]));
+    expect((await new UsageService({ ...context("linux"), env: { USER: "me", ANTIGRAVITY_APP_DATA_DIR: dir } }, only("antigravity")).report()).providers).toEqual([]);
     expect(commandCalls).toEqual([]);
-  });
-
-  it("uses the official CLI only after HTTP omits Gemini quotas", async () => {
-    write(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), {
-      token: { access_token: "ya29-file", expiry: new Date(NOW + HOUR).toISOString() },
-    });
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { body: { groups: [{ buckets: [
-      { bucketId: "3p-weekly", remainingFraction: 1 },
-    ] }] } });
-    const argv = ["agy", "--print", "/usage", "--output-format", "json", "--print-timeout", "30s"];
-    const calls: Array<{ argv: string[]; timeoutMs?: number }> = [];
-    const ctx: UsageContext = { ...context("win32"), async run(argv, timeoutMs) {
-      expect(requests).toHaveLength(1);
-      calls.push({ argv, timeoutMs });
-      return JSON.stringify({ status: "SUCCESS", command: { data: { groups: [{ buckets: [
-        { id: "gemini-weekly", remaining_fraction: 0.712, reset_time: "2026-10-04T00:00:00Z" },
-        { id: "gemini-5h", remaining_fraction: 1, reset_time: "2026-09-29T16:00:00Z" },
-        { id: "3p-weekly", remaining_fraction: 0.5 },
-        { id: "3p-5h", remaining_fraction: 0 },
-        { id: "gemini-5h" },
-        { id: "unknown", remaining_fraction: 0.5 },
-      ] }] } } });
-    } };
-    const [usage] = (await new UsageService(ctx, only("antigravity")).report()).providers;
-    expect(usage).toMatchObject({ problem: null, windows: [
-      { kind: "week", scope: null, used_percent: 28.8, resets_at: "2026-10-04T00:00:00.000Z", starts_at: null },
-      { kind: "session", scope: null, used_percent: 0, resets_at: "2026-09-29T16:00:00.000Z", starts_at: null },
-      { kind: "week", scope: "Other models", used_percent: 50, resets_at: null, starts_at: null },
-      { kind: "session", scope: "Other models", used_percent: 100, resets_at: null, starts_at: null },
-    ] });
-    expect(calls).toEqual([{ argv, timeoutMs: 35_000 }]);
-    expect(requests).toHaveLength(1);
-  });
-
-  it.each([
-    null,
-    "not json",
-    JSON.stringify({ status: "ERROR" }),
-    JSON.stringify({ status: "SUCCESS", command: { data: { groups: [] } } }),
-    JSON.stringify({ status: "SUCCESS", command: { data: { groups: [{ buckets: [{ id: "gemini-5h" }] }] } } }),
-  ])("keeps the HTTP reading when Antigravity CLI output is unusable: %s", async (output) => {
-    write(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), {
-      token: { access_token: "ya29-file", expiry: new Date(NOW + HOUR).toISOString() },
-    });
-    if (output !== null) commands.set("agy --print /usage --output-format json --print-timeout 30s", output);
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { body: { groups: [{ buckets: [
-      { bucketId: "3p-weekly", remainingFraction: 1 },
-    ] }] } });
-    const [usage] = (await new UsageService(context(), only("antigravity")).report()).providers;
-    expect(usage).toMatchObject({ problem: null, windows: [{ kind: "week", scope: "Other models", used_percent: 0 }] });
-    expect(requests).toHaveLength(1);
-  });
-
-  it("reads Antigravity from its token file on Linux", async () => {
-    write(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), {
-      token: { access_token: "ya29-file", expiry: new Date(NOW + HOUR).toISOString() },
-      id_token: jwt({ email: "user@example.com", sub: "sub-123" }),
-    });
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { body: { response: { groups: [{ buckets: [
-      { bucketId: "gemini-5h", remainingFraction: 0.8, resetTime: "2026-09-29T16:00:00Z" },
-    ] }] } } });
-    const [usage] = (await new UsageService(context("linux"), only("antigravity")).report()).providers;
-    expect(usage).toMatchObject({
-      id: "antigravity",
-      key: "antigravity:sub-123",
-      account: "user@example.com",
-      windows: [
-        { kind: "session", scope: null, used_percent: 20, resets_at: "2026-09-29T16:00:00.000Z" },
-      ],
-    });
-  });
-
-  it("reads Antigravity from the Windows Credential Manager without a token file", async () => {
-    keychain.set("gemini|antigravity", { status: "found", value: JSON.stringify({
-      token: { access_token: "ya29-wincred", expiry: new Date(NOW + HOUR).toISOString() },
-      id_token: jwt({ email: "win@example.com", sub: "win-sub" }),
-    }) });
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { body: { groups: [{ buckets: [
-      { bucketId: "gemini-weekly", remainingFraction: 0.75 },
-    ] }] } });
-    const [usage] = (await new UsageService(context("win32"), only("antigravity")).report()).providers;
-    expect(usage).toMatchObject({ key: "antigravity:win-sub", account: "win@example.com", problem: null, windows: [{ kind: "week", used_percent: 25 }] });
-    expect(requests[0]!.init.headers).toMatchObject({ authorization: "Bearer ya29-wincred" });
   });
 
   it("reads no other CLI's Windows Credential Manager item", async () => {
@@ -1057,144 +1004,6 @@ describe("providers", () => {
     const report = await new UsageService(context("win32"), only("claude")).report();
     expect(report.providers).toEqual([]);
     expect(requests).toHaveLength(0);
-  });
-
-  it("reads Antigravity from the Linux desktop keyring without a token file", async () => {
-    commands.set("secret-tool lookup service gemini username antigravity", JSON.stringify({
-      token: { access_token: "ya29-keyring", expiry: new Date(NOW + HOUR).toISOString() },
-      id_token: jwt({ email: "keyring@example.com", sub: "keyring-sub" }),
-    }));
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { body: { response: { groups: [] } } });
-    const [usage] = (await new UsageService(context("linux"), only("antigravity")).report()).providers;
-    expect(usage).toMatchObject({ id: "antigravity", key: "antigravity:keyring-sub", account: "keyring@example.com" });
-    expect((requests[0]!.init.headers as Record<string, string>)["authorization"]).toBe("Bearer ya29-keyring");
-  });
-
-  it.each(["missing", "failing"] as const)("does not show Antigravity when Linux secret-tool is %s", async (result) => {
-    if (result === "failing") commands.set("secret-tool lookup service gemini username antigravity", "");
-    const report = await new UsageService(context("linux"), only("antigravity")).report();
-    expect(report).toEqual({ server_time: expect.any(String), providers: [] });
-    // An empty lookup is followed by `search`, which tells a locked keyring from no item.
-    expect(commandCalls).toEqual([
-      ["secret-tool", "lookup", "service", "gemini", "username", "antigravity"],
-      ["secret-tool", "search", "service", "gemini", "username", "antigravity"],
-    ]);
-  });
-
-  it("shows Antigravity as locked when the Linux keyring lists its item but keeps the secret locked", async () => {
-    commands.set("secret-tool search service gemini username antigravity", "[/9]\nlabel = \nschema = org.freedesktop.Secret.Generic\nattribute.service = gemini");
-    const report = await new UsageService(context("linux"), only("antigravity")).report();
-    expect(report.providers).toHaveLength(1);
-    expect(report.providers[0]).toMatchObject({ id: "antigravity", problem: "locked" });
-    expect(requests).toHaveLength(0);
-  });
-
-  it("reads Antigravity's token file over a locked Linux keyring, without searching the keyring", async () => {
-    write(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), { token: { access_token: "ya29-file", expiry: new Date(NOW + HOUR).toISOString() } });
-    commands.set("secret-tool search service gemini username antigravity", "[/9]\nlabel = \nschema = org.freedesktop.Secret.Generic");
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { body: { response: { groups: [] } } });
-    const report = await new UsageService(context("linux"), only("antigravity")).report();
-    expect(report.providers).toMatchObject([{ id: "antigravity", problem: null }]);
-    expect((requests[0]!.init.headers as Record<string, string>)["authorization"]).toBe("Bearer ya29-file");
-    expect(commandCalls.filter(([command]) => command === "secret-tool")).toEqual([["secret-tool", "lookup", "service", "gemini", "username", "antigravity"]]);
-  });
-
-  it("treats a listed item whose secret the search itself reads as no sign-in, not a locked keyring", async () => {
-    commands.set("secret-tool search service gemini username antigravity", "[/9]\nlabel = \nschema = org.freedesktop.Secret.Generic\nattribute.service = gemini\nsecret = not-empty");
-    const report = await new UsageService(context("linux"), only("antigravity")).report();
-    expect(report).toEqual({ server_time: expect.any(String), providers: [] });
-    expect(requests).toHaveLength(0);
-  });
-
-  it("names secret-tool when Linux lacks it and no Antigravity sign-in was found, and looks again on the next report", async () => {
-    absent.add("secret-tool");
-    const service = new UsageService(context("linux"), only("antigravity"));
-    expect(await service.report()).toEqual({ server_time: expect.any(String), providers: [], missing_commands: [{ provider: "antigravity", command: "secret-tool" }] });
-    absent.delete("secret-tool");
-    commands.set("secret-tool lookup service gemini username antigravity", JSON.stringify({
-      token: { access_token: "ya29-keyring", expiry: new Date(NOW + HOUR).toISOString() },
-      id_token: jwt({ email: "keyring@example.com", sub: "keyring-sub" }),
-    }));
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { body: { response: { groups: [] } } });
-    now += 1000;
-    const report = await service.report();
-    expect(report.missing_commands).toBeUndefined();
-    expect(report.providers).toMatchObject([{ id: "antigravity", key: "antigravity:keyring-sub" }]);
-  });
-
-  it("looks in the keyring again once secret-tool, removed after a search was kept, is back", async () => {
-    const service = new UsageService(context("linux"), only("antigravity"));
-    expect(await service.report()).toEqual({ server_time: expect.any(String), providers: [] });
-    absent.add("secret-tool");
-    now += 1000;
-    expect((await service.report()).missing_commands).toEqual([{ provider: "antigravity", command: "secret-tool" }]);
-    absent.delete("secret-tool");
-    commands.set("secret-tool lookup service gemini username antigravity", JSON.stringify({ token: { access_token: "ya29-keyring", expiry: new Date(NOW + HOUR).toISOString() } }));
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { body: { response: { groups: [] } } });
-    now += 1000;
-    expect((await service.report()).providers).toHaveLength(1);
-  });
-
-  it("names no missing secret-tool once Antigravity's token file gives its account", async () => {
-    absent.add("secret-tool");
-    write(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), { token: { access_token: "ya29-file", expiry: new Date(NOW + HOUR).toISOString() } });
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { body: { response: { groups: [] } } });
-    const report = await new UsageService(context("linux"), only("antigravity")).report();
-    expect(report.missing_commands).toBeUndefined();
-    expect(report.providers).toHaveLength(1);
-  });
-
-  it("reads Antigravity Starter usage from a Linux file-backed sign-in without secret-tool", async () => {
-    absent.add("secret-tool");
-    write(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), {
-      token: { access_token: "ya29-file", expiry: new Date(NOW + HOUR).toISOString() },
-    });
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { status: 403 });
-    commands.set("agy --print /usage --output-format json --print-timeout 20s", JSON.stringify({
-      status: "SUCCESS",
-      command: { data: { groups: [{ buckets: [{ bucketId: "gemini-weekly", remainingFraction: 0.75 }] }] } },
-    }));
-
-    const report = await new UsageService(context("linux"), only("antigravity")).report();
-    expect(report.missing_commands).toBeUndefined();
-    expect(report.providers).toMatchObject([{ id: "antigravity", problem: null, windows: [{ used_percent: 25 }] }]);
-  });
-
-  it("never names secret-tool off Linux", async () => {
-    absent.add("secret-tool");
-    expect(await new UsageService(context("darwin"), only("antigravity")).report()).toEqual({ server_time: expect.any(String), providers: [] });
-  });
-
-  it.each([
-    { name: "the token file when it expires after the keyring item", file: NOW + 8 * HOUR, item: NOW - HOUR, bearer: "file" },
-    { name: "the keyring item when the token file is older", file: NOW - HOUR, item: NOW + 8 * HOUR, bearer: "keyring" },
-  ])("keeps $name on Linux", async ({ file, item, bearer }) => {
-    const token = (access: string, expiry: number) => JSON.stringify({ token: { access_token: access, expiry: new Date(expiry).toISOString() } });
-    commands.set("secret-tool lookup service gemini username antigravity", token("keyring", item));
-    write(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), token("file", file));
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { body: { response: { groups: [] } } });
-    await new UsageService(context("linux"), only("antigravity")).report();
-    expect((requests[0]!.init.headers as Record<string, string>)["authorization"]).toBe(`Bearer ${bearer}`);
-  });
-
-  it.each([
-    { name: "the token file when it expires after the keychain item", file: NOW + 8 * HOUR, item: NOW - HOUR, bearer: "file" },
-    { name: "the keychain item when the token file is older", file: NOW - HOUR, item: NOW + 8 * HOUR, bearer: "item" },
-  ])("reads $name for Antigravity", async ({ file, item, bearer }) => {
-    const token = (access: string, expiry: number) => JSON.stringify({ token: { access_token: access, expiry: new Date(expiry).toISOString() } });
-    keychain.set("gemini|antigravity", { status: "found", value: token("item", item) });
-    write(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), token("file", file));
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { body: { response: { groups: [] } } });
-    await new UsageService(context("darwin"), only("antigravity")).report();
-    expect((requests[0]!.init.headers as Record<string, string>)["authorization"]).toBe(`Bearer ${bearer}`);
-  });
-
-  it("reads the Antigravity token file from ANTIGRAVITY_APP_DATA_DIR", async () => {
-    const dir = join(home, "agy-data");
-    write(join(dir, "antigravity-oauth-token"), { token: { access_token: "custom", expiry: new Date(NOW + HOUR).toISOString() } });
-    replies.set("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", { body: { response: { groups: [] } } });
-    await new UsageService({ ...context("linux"), env: { USER: "me", ANTIGRAVITY_APP_DATA_DIR: dir } }, only("antigravity")).report();
-    expect((requests[0]!.init.headers as Record<string, string>)["authorization"]).toBe("Bearer custom");
   });
 
   it("reads OpenCode Go usage windows from ~/.local/share/opencode/auth.json", async () => {
@@ -2129,37 +1938,6 @@ describe("the service", () => {
     now += MIN_REFRESH_MS;
     await service.report();
     expect(searches).toBe(1);
-  });
-
-  it("ages no hidden reading on a search a missing command left incomplete", async () => {
-    let present = true;
-    let missing: string | null = null;
-    const reads: string[] = [];
-    const copilot: UsageProvider = {
-      id: "copilot",
-      missingCommand: () => missing,
-      async signIns() {
-        const visible = { source: "b", token: "token-b", expiresAt: null, account: { id: "b", label: "b" } };
-        return present ? [{ source: "a", token: "token-a", expiresAt: null, account: { id: "a", label: "a" } }, visible] : [visible];
-      },
-      async read(_ctx, signIn) { reads.push(signIn.token); return { plan: "pro", windows: [] }; },
-    };
-    const service = new UsageService(context(), [copilot]);
-    await service.report();
-    service.skipAccounts(() => new Set(["copilot:a"]));
-    present = false;
-    missing = "secret-tool";
-    for (let round = 0; round < 3; round++) {
-      now += MIN_REFRESH_MS;
-      await service.report();
-    }
-    missing = null;
-    now += MIN_REFRESH_MS;
-    await service.report();
-    present = true;
-    service.invalidate("copilot");
-    await service.report();
-    expect(reads.filter((token) => token === "token-a")).toEqual(["token-a"]);
   });
 
   it("looks a provider up again and reads it anew as soon as one of its accounts is shown again", async () => {

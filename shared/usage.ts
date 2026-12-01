@@ -143,8 +143,8 @@ export interface UsageReport {
   readonly providers: readonly ProviderUsage[];
   /**
    * Providers with no account found on this PC (a hub's accounts may still be listed) whose sign-in may be kept where this PC cannot look: the
-   * command that reads it is not installed (Antigravity's Linux keyring item needs `secret-tool`).
-   * Absent when there are none.
+   * command that reads it is not installed (Antigravity's Linux keyring item needed `secret-tool`).
+   * Sent by older servers only: a server now reads no Antigravity sign-in. Absent when there are none.
    */
   readonly missing_commands?: readonly MissingCommand[];
   /** Accounts this PC still lists that were removed from Ovis (POST /api/usage/accounts restores one). Absent when there are none. */
