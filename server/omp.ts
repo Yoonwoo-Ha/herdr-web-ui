@@ -274,6 +274,7 @@ function routingEnviron(pid: number): readonly string[] | null {
 export interface OmpRoute {
   /** Windows candidate layout only: no transcript is authorized until RM names its exact file. */
   askedAt?: number;
+  paneId?: string;
   heldIdentityOf?: (path: string) => string | undefined;
   layout: OmpLayout;
   pids: number[];
@@ -506,7 +507,7 @@ export async function ompPaneRoute(paneId: string, known?: ProcessInfo | null): 
   if (layout === null) return null;
   const [launchDir] = launchDirs;
   return { layout, pids, environOf: (pid) => environs.get(pid), launchDir: launchDirs.size === 1 ? launchDir ?? null : null, startsOf: starts,
-    ...(windows ? { askedAt, openFilesOf: () => null } : {}) };
+    ...(windows ? { askedAt, paneId, openFilesOf: () => null } : {}) };
 }
 
 /**
