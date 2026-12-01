@@ -95,6 +95,47 @@ export interface PiBridgeCommands {
   commands: PiBridgeCommand[] | null;
 }
 
+/**
+ * The model routes (`GET` and `POST /v2/model`) answer with this version; the v1 routes above keep
+ * version 1, so an older server and an older extension still understand each other there.
+ */
+export const PI_BRIDGE_MODEL_VERSION = 2;
+
+/** One model pi offers: its scoped models (`--models`, /scoped-models) in pi's order, then the current one. */
+export interface PiBridgeModel {
+  /** `<provider>/<id>` */
+  id: string;
+  /** pi's display name */
+  label: string;
+  /** the thinking levels pi supports for this model (pi-ai's getSupportedThinkingLevels) */
+  levels: string[];
+}
+
+export interface PiBridgeModelState {
+  version: typeof PI_BRIDGE_MODEL_VERSION;
+  pid: number;
+  models: PiBridgeModel[];
+  /** `<provider>/<id>` of pi's current model, null before it has one */
+  current: string | null;
+  /** pi's effective thinking level (`pi.getThinkingLevel()`) */
+  thinkingLevel: string | null;
+}
+
+/** The pid is the process the caller resolved: another pi answering on the socket refuses. */
+export type PiBridgeModelChange = { pid: number; model: string } | { pid: number; effort: string };
+
+export type PiBridgeModelError =
+  | "invalid_request"
+  | "wrong_process"
+  | "not_offered"
+  | "unknown_model"
+  | "no_login"
+  | "unsupported_effort";
+
+export type PiBridgeModelReply =
+  | { version: typeof PI_BRIDGE_MODEL_VERSION; pid: number; ok: true; state: PiBridgeModelState }
+  | { version: typeof PI_BRIDGE_MODEL_VERSION; pid: number; ok: false; error: PiBridgeModelError; message: string };
+
 export interface PiAskRemoteAnswer {
   values?: string[];
   customText?: string;

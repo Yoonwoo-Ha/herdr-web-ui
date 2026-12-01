@@ -142,6 +142,47 @@ async function extensionSocket(pi: { pid: number; cwd?: string | null }, environ
   return await ownSocketAsync(socket) ? socket : null;
 }
 
+/** The pane's one foreground pi and the web UI extension's socket in that process's own agent directory. */
+export interface PiForegroundBridge {
+  pid: number;
+  socket: string;
+  /** Whether that pi is still the pane's one foreground pi: asked again, never cached. */
+  still(): Promise<boolean>;
+}
+
+/**
+ * The pane's one foreground pi process with its extension socket, or null: no pi, more than one, or
+ * no socket of the user's own. Whatever it answers speaks for the pane only while `still()` holds.
+ */
+export async function piForegroundBridge(
+  paneId: string,
+  signal?: AbortSignal,
+  options: Omit<PiTranscriptOptions, "agent"> = {},
+): Promise<PiForegroundBridge | null> {
+  const info = options.processes === undefined
+    ? await paneProcessInfo(paneId).catch(() => null)
+    : { foreground_processes: [...options.processes] };
+  const argvOf = options.argvOf ?? processArgv;
+  const pisOf = (processes: readonly PiProcess[]) => processes.filter((entry): entry is PiProcess & { pid: number } => {
+    if (typeof entry.pid !== "number") return false;
+    const argv = entry.argv?.length ? entry.argv : argvOf(entry.pid);
+    return !!argv?.length && isPiProcess(argv);
+  });
+  const pis = pisOf(info?.foreground_processes ?? []);
+  if (pis.length !== 1 || signal?.aborted) return null;
+  const pi = pis[0]!;
+  const socket = await extensionSocket(pi, (options.environOf ?? processEnviron)(pi.pid), options.home ?? userHome());
+  if (socket === null) return null;
+  const still = async (): Promise<boolean> => {
+    const after = options.processesAfter
+      ? await options.processesAfter()
+      : (await paneProcessInfo(paneId).catch(() => null))?.foreground_processes ?? null;
+    const now = after === null ? [] : pisOf(after);
+    return now.length === 1 && now[0]!.pid === pi.pid;
+  };
+  return { pid: pi.pid, socket, still };
+}
+
 const COMMANDS_MAX = 1_000;
 const PI_BUILTIN_NAMES: ReadonlySet<string> = new Set(piCatalog.builtins);
 
@@ -157,20 +198,9 @@ export async function piExtensionCommands(
   signal?: AbortSignal,
   options: Omit<PiTranscriptOptions, "agent"> = {},
 ): Promise<SlashCommand[] | null> {
-  const info = options.processes === undefined
-    ? await paneProcessInfo(paneId).catch(() => null)
-    : { foreground_processes: [...options.processes] };
-  const argvOf = options.argvOf ?? processArgv;
-  const pisOf = (processes: readonly PiProcess[]) => processes.filter((entry): entry is PiProcess & { pid: number } => {
-    if (typeof entry.pid !== "number") return false;
-    const argv = entry.argv?.length ? entry.argv : argvOf(entry.pid);
-    return !!argv?.length && isPiProcess(argv);
-  });
-  const pis = pisOf(info?.foreground_processes ?? []);
-  if (pis.length !== 1 || signal?.aborted) return null;
-  const pi = pis[0]!;
-  const socket = await extensionSocket(pi, (options.environOf ?? processEnviron)(pi.pid), options.home ?? userHome());
-  if (socket === null) return null;
+  const pi = await piForegroundBridge(paneId, signal, options);
+  if (pi === null) return null;
+  const { socket } = pi;
   let rows: SlashCommand[];
   try {
     const timeout = AbortSignal.timeout(STATE_READ_MS);
@@ -189,11 +219,7 @@ export async function piExtensionCommands(
   }
   // the answer is that pi's: one that left the front while it was asked, or now shares it with
   // another pi, no longer speaks for the pane
-  const after = options.processesAfter
-    ? await options.processesAfter()
-    : (await paneProcessInfo(paneId).catch(() => null))?.foreground_processes ?? null;
-  const still = after === null ? [] : pisOf(after);
-  return still.length === 1 && still[0]!.pid === pi.pid ? rows : null;
+  return await pi.still() ? rows : null;
 }
 
 // pi runs an extension command before it expands a prompt template of the same name

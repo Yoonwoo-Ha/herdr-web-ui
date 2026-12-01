@@ -3,9 +3,11 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PI_ASK_EVENTS, type PiAskBridgeState, type PiBridgeCommands } from "../shared/pi-ask-bridge.ts";
-import { createPiAskBridge, piAgentDir, type PiAskBridge, type PiEventBus } from "./pi-ask.ts";
+import { PI_ASK_EVENTS, type PiAskBridgeState, type PiBridgeCommands, type PiBridgeModelReply, type PiBridgeModelState } from "../shared/pi-ask-bridge.ts";
+import { createPiAskBridge, piAgentDir, type PiAskBridge, type PiEventBus, type PiModelHost } from "./pi-ask.ts";
 import fixture from "../server/fixtures/pi-ask-user-1.2.0-bridge.json";
+import { piModelControl } from "../server/agent-tools/drivers/pi-model.ts";
+import { handlePaneModelRequest } from "../server/pane-model.ts";
 
 const posix = process.platform !== "win32";
 const roots: string[] = [];
@@ -232,6 +234,186 @@ describe("pi-ask bridge extension", () => {
     bridges.push(bare);
     await bare.start(ui());
     expect((await listed(older)).commands).toBeNull();
+  });
+
+  describe("model routes", () => {
+    const sonnet = { provider: "anthropic", id: "claude-sonnet", name: "Claude Sonnet", reasoning: true };
+    const opus = { provider: "anthropic", id: "claude-opus", name: "Claude Opus", reasoning: true };
+    const mini = { provider: "openai", id: "gpt-mini", name: "GPT Mini", reasoning: false };
+    const local = { provider: "ollama", id: "org/qwen:7b", reasoning: false };
+
+    /** pi's session, with ExtensionAPI's model calls behaving as pi 1.7.0's do. */
+    function pi(scoped: unknown[], current: unknown, logins = new Set(["anthropic", "openai", "ollama"])) {
+      const all = [sonnet, opus, mini, local];
+      const session = { model: current, level: "medium" as string, calls: [] as string[], renders: 0 };
+      const levelsOf = (model: unknown): string[] => (model as { reasoning?: boolean }).reasoning ? ["off", "minimal", "low", "medium", "high"] : ["off"];
+      const host: PiModelHost = {
+        getThinkingLevel: () => session.level,
+        setModel: async (model) => {
+          session.calls.push(`model:${(model as { id: string }).id}`);
+          if (!logins.has((model as { provider: string }).provider)) return false;
+          session.model = model;
+          // pi clamps the level to what the new model supports
+          if (!levelsOf(model).includes(session.level)) session.level = "off";
+          return true;
+        },
+        setThinkingLevel: (level) => { session.calls.push(`effort:${level}`); session.level = level; },
+        levels: levelsOf,
+      };
+      // pi's interactive UI (ExtensionUIContext.setWidget): a factory widget is built with pi's TUI
+      const tui = { requestRender: () => { session.renders++; } };
+      const widgets = new Map<string, { lines: string[]; placement: unknown }>();
+      const context = {
+        ...ui(),
+        ui: {
+          setWidget: (key: string, content: ((ui: typeof tui, theme: unknown) => { render(width: number): string[] }) | undefined, options?: { placement?: string }) => {
+            if (content === undefined) widgets.delete(key);
+            else widgets.set(key, { lines: content(tui, {}).render(80), placement: options?.placement });
+          },
+        },
+        get model() { return session.model; },
+        scopedModels: scoped.map((model) => ({ model })),
+        modelRegistry: { find: (provider: string, id: string) => all.find((model) => model.provider === provider && model.id === id) },
+      };
+      return { host, context, session, widgets };
+    }
+
+    async function serve(scoped: unknown[], current: unknown, logins?: Set<string>) {
+      const path = socketPath();
+      const fake = pi(scoped, current, logins);
+      const bridge = createPiAskBridge({ events: bus(), socketPath: path, pid: 4242, models: fake.host });
+      bridges.push(bridge);
+      await bridge.start(fake.context);
+      return { path, ...fake };
+    }
+
+    const read = async (path: string) => await (await fetch("http://localhost/v2/model", { unix: path })).json() as PiBridgeModelState;
+    async function change(path: string, body: unknown): Promise<{ status: number; body: PiBridgeModelReply }> {
+      const response = await fetch("http://localhost/v2/model", { unix: path, method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
+      return { status: response.status, body: await response.json() as PiBridgeModelReply };
+    }
+
+    it("lists pi's scoped models in its order, each once, then its current one, with their levels", async () => {
+      if (!posix) return;
+      const { path } = await serve([opus, sonnet, opus, local], mini);
+
+      expect(await read(path)).toEqual({
+        version: 2,
+        pid: 4242,
+        models: [
+          { id: "anthropic/claude-opus", label: "Claude Opus", levels: ["off", "minimal", "low", "medium", "high"] },
+          { id: "anthropic/claude-sonnet", label: "Claude Sonnet", levels: ["off", "minimal", "low", "medium", "high"] },
+          { id: "ollama/org/qwen:7b", label: "org/qwen:7b", levels: ["off"] },
+          { id: "openai/gpt-mini", label: "GPT Mini", levels: ["off"] },
+        ],
+        current: "openai/gpt-mini",
+        thinkingLevel: "medium",
+      });
+    });
+
+    it("offers only the current model without a scope, and nothing before pi has one", async () => {
+      if (!posix) return;
+      expect((await read((await serve([], sonnet)).path)).models.map((model) => model.id)).toEqual(["anthropic/claude-sonnet"]);
+      expect(await read((await serve([], undefined)).path)).toMatchObject({ models: [], current: null });
+    });
+
+    it("switches to an offered model and answers with pi's state after it", async () => {
+      if (!posix) return;
+      const { path, session } = await serve([sonnet, local], sonnet);
+
+      const reply = await change(path, { pid: 4242, model: "ollama/org/qwen:7b" });
+
+      expect(reply.status).toBe(200);
+      expect(reply.body).toMatchObject({ version: 2, pid: 4242, ok: true, state: { current: "ollama/org/qwen:7b", thinkingLevel: "off" } });
+      expect(session.calls).toEqual(["model:org/qwen:7b"]);
+    });
+
+    it("sets a thinking level the current model supports", async () => {
+      if (!posix) return;
+      const { path, session } = await serve([sonnet, mini], sonnet);
+
+      const reply = await change(path, { pid: 4242, effort: "high" });
+
+      expect(reply.body).toMatchObject({ ok: true, state: { current: "anthropic/claude-sonnet", thinkingLevel: "high" } });
+      expect(session.calls).toEqual(["effort:high"]);
+    });
+
+    it("repaints pi's screen after each change it applied, as pi does not for an extension's, and not after a refusal", async () => {
+      if (!posix) return;
+      const { path, session, widgets } = await serve([sonnet, mini], sonnet, new Set(["anthropic"]));
+      // the widget that hands the bridge pi's TUI draws nothing, below the editor where no spacer is added for it
+      expect([...widgets.values()]).toEqual([{ lines: [], placement: "belowEditor" }]);
+
+      await change(path, { pid: 4242, effort: "high" });
+      expect(session.renders).toBe(1);
+      await change(path, { pid: 4242, model: "openai/gpt-mini" });
+      await change(path, { pid: 4242, effort: "max" });
+      await change(path, { pid: 99, effort: "low" });
+      expect(session.renders).toBe(1);
+      await change(path, { pid: 4242, model: "anthropic/claude-sonnet" });
+      expect(session.renders).toBe(2);
+    });
+
+    it("refuses what pi does not offer, know, log into or support, and changes nothing", async () => {
+      if (!posix) return;
+      const { path, session } = await serve([sonnet, mini, { provider: "gone", id: "old", name: "Old" }], mini, new Set(["openai"]));
+
+      expect((await change(path, { pid: 4242, model: "anthropic/claude-opus" })).body).toMatchObject({ ok: false, error: "not_offered" });
+      expect((await change(path, { pid: 4242, model: "gone/old" })).body).toMatchObject({ ok: false, error: "unknown_model" });
+      expect((await change(path, { pid: 4242, model: "anthropic/claude-sonnet" })).body).toMatchObject({ ok: false, error: "no_login", message: expect.any(String) });
+      expect((await change(path, { pid: 4242, effort: "high" })).body).toMatchObject({ ok: false, error: "unsupported_effort" });
+      expect(session.calls).toEqual(["model:claude-sonnet"]);
+      expect(await read(path)).toMatchObject({ current: "openai/gpt-mini", thinkingLevel: "medium" });
+    });
+
+    it("refuses a malformed request or one meant for another pi process", async () => {
+      if (!posix) return;
+      const { path, session } = await serve([sonnet], sonnet);
+
+      for (const body of ["{", null, {}, { model: "anthropic/claude-sonnet" }, { pid: 4242 }, { pid: 4242, model: "anthropic/claude-sonnet", effort: "high" }, { pid: 4242, effort: 3 }]) {
+        expect(await change(path, body)).toMatchObject({ status: 400, body: { ok: false, error: "invalid_request" } });
+      }
+      expect(await change(path, { pid: 99, effort: "high" })).toMatchObject({ status: 409, body: { ok: false, error: "wrong_process" } });
+      expect(session.calls).toEqual([]);
+    });
+
+    it("answers the composer's model API through Ovis's pi driver, from pi's state after each change", async () => {
+      if (!posix) return;
+      const { path, session } = await serve([sonnet, mini], sonnet, new Set(["anthropic"]));
+      const control = piModelControl("pane-4242", async () => ({ pid: 4242, socket: path, still: async () => true }));
+      const api = async (body?: unknown) => {
+        const url = new URL("http://localhost/api/pane/model?pane_id=w1:p1");
+        const request = new Request(url, body === undefined ? {} : { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+        const response = (await handlePaneModelRequest(request, url, url.pathname, { control: async () => control, readOnly: false }))!;
+        return [response.status, await response.json()] as const;
+      };
+
+      expect(await api()).toEqual([200, {
+        via: "pi",
+        models: [{ id: "anthropic/claude-sonnet", label: "Claude Sonnet" }, { id: "openai/gpt-mini", label: "GPT Mini" }],
+        efforts: ["off", "minimal", "low", "medium", "high"].map((id) => ({ id, label: id })),
+        current: { model: "anthropic/claude-sonnet", effort: "medium" },
+      }]);
+      expect(await api({ pane_id: "w1:p1", effort: "high" })).toMatchObject([200, { current: { model: "anthropic/claude-sonnet", effort: "high" }, applied: true }]);
+      expect(await api({ pane_id: "w1:p1", model: "openai/gpt-mini" }))
+        .toEqual([409, { error: { code: "model_change_failed", message: "pi has no login for this model's provider: sign in with /login in its terminal" } }]);
+      expect(await api({ pane_id: "w1:p1", model: "anthropic/claude-opus" }))
+        .toMatchObject([400, { error: { code: "invalid_model_choice" } }]);
+      expect(session.calls).toEqual(["effort:high", "model:gpt-mini"]);
+    });
+
+    it("serves no model route without pi's model calls, and keeps the v1 replies as they were", async () => {
+      if (!posix) return;
+      const path = socketPath();
+      const bridge = createPiAskBridge({ events: bus(), socketPath: path, pid: 4242 });
+      bridges.push(bridge);
+      await bridge.start(ui());
+      expect((await fetch("http://localhost/v2/model", { unix: path })).status).toBe(404);
+
+      const served = await serve([sonnet], sonnet);
+      expect(await state(served.path)).toEqual({ version: 1, pid: 4242, sessionFile: "/sessions/one.jsonl", flows: [], openCalls: [] });
+      expect(await listed(served.path)).toEqual({ version: 1, pid: 4242, commands: null });
+    });
   });
 
   it("finds the agent directory as pi does", () => {

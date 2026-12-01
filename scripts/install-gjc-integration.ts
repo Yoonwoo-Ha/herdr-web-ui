@@ -29,6 +29,8 @@ export async function buildIntegration(name: string, target: "bun" | "node"): Pr
       splitting: false,
       outdir: staging,
       naming: "herdr-web-ui.js",
+      // the agent host's own package: pi maps it when it loads the extension, nothing installs it
+      external: ["@earendil-works/pi-ai"],
     });
     if (!result.success) {
       const diagnostics = result.logs.map((entry) => entry.message).join("\n");

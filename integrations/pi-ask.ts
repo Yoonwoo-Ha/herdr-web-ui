@@ -10,12 +10,17 @@ import {
   PI_ASK_EVENTS,
   PI_ASK_SOCKET_PATH_MAX,
   PI_ASK_SUBMIT_TIMEOUT_MS,
+  PI_BRIDGE_MODEL_VERSION,
   piAskOpenCalls,
   type PiAskBridgeState,
   type PiAskFlow,
   type PiAskSubmitReply,
   type PiBridgeCommand,
   type PiBridgeCommands,
+  type PiBridgeModel,
+  type PiBridgeModelError,
+  type PiBridgeModelReply,
+  type PiBridgeModelState,
 } from "../shared/pi-ask-bridge.ts";
 
 export interface PiEventBus {
@@ -26,12 +31,24 @@ export interface PiEventBus {
 export interface PiSessionContext {
   hasUI?: boolean;
   sessionManager?: { getSessionFile(): unknown; getBranch?(): unknown };
+  /** pi's live session state (ExtensionContext): the current model, the scoped ones and the registry */
+  model?: unknown;
+  scopedModels?: readonly unknown[];
+  modelRegistry?: { find(provider: string, modelId: string): unknown };
+  /** pi's UI (ExtensionUIContext); interactive pi builds a factory widget with its TUI, RPC pi ignores one */
+  ui?: { setWidget?(key: string, content: PiWidgetFactory | undefined, options?: { placement?: "aboveEditor" | "belowEditor" }): void };
 }
+
+/** pi-tui's TUI and Component, as far as the bridge uses them */
+export type PiWidgetFactory = (tui: { requestRender(): void }, theme: unknown) => { render(width: number): string[]; invalidate(): void };
 
 export interface PiExtensionAPI {
   events: PiEventBus;
   /** pi 1.3.0+: the commands `prompt` can run in this session, extension ones first */
   getCommands?(): unknown;
+  getThinkingLevel?(): unknown;
+  setModel?(model: unknown): Promise<boolean>;
+  setThinkingLevel?(level: string): void;
   on(event: "session_start" | "session_shutdown", handler: (event: unknown, context: PiSessionContext) => unknown): void;
 }
 
@@ -43,6 +60,18 @@ export interface PiAskBridgeOptions {
   submitTimeoutMs?: number;
   /** pi's own command list (`pi.getCommands()`), read at each request: a /reload changes it */
   commands?: () => unknown;
+  /** pi's model calls; without them the model routes are not served */
+  models?: PiModelHost;
+}
+
+/** What the model routes ask of pi (ExtensionAPI and pi-ai), injected so the bridge loads outside pi. */
+export interface PiModelHost {
+  getThinkingLevel(): unknown;
+  /** false: no login for the model's provider */
+  setModel(model: unknown): Promise<boolean>;
+  setThinkingLevel(level: string): void;
+  /** pi-ai's getSupportedThinkingLevels */
+  levels(model: unknown): Promise<readonly unknown[]> | readonly unknown[];
 }
 
 export interface PiAskBridge {
@@ -51,6 +80,7 @@ export interface PiAskBridge {
 }
 
 const MAX_BODY_BYTES = 256 * 1024;
+const RENDER_WIDGET = "herdr-web-ui-render";
 
 /** pi's own rule (config.js getAgentDir, utils/paths.js normalizePath): PI_CODING_AGENT_DIR with `~` and file: URLs expanded, else ~/.pi/agent. */
 export function piAgentDir(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
@@ -64,6 +94,22 @@ export function piAgentDir(env: NodeJS.ProcessEnv = process.env, home = homedir(
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+
+/** `<provider>/<id>` of a pi model, or null when it is not one. */
+function qualifiedId(model: unknown): string | null {
+  return isRecord(model) && typeof model["provider"] === "string" && typeof model["id"] === "string" && model["provider"] && model["id"]
+    ? `${model["provider"]}/${model["id"]}`
+    : null;
+}
+
+const MODEL_REFUSALS: Record<PiBridgeModelError, string> = {
+  invalid_request: "A pid and one model or effort are required.",
+  wrong_process: "Another pi process answers on this socket.",
+  not_offered: "pi does not offer this model.",
+  unknown_model: "pi does not know this model.",
+  no_login: "pi has no login for this model's provider.",
+  unsupported_effort: "The current model does not support this thinking level.",
+};
 
 function isSocket(path: string): boolean {
   try { return lstatSync(path).isSocket(); } catch { return false; }
@@ -96,6 +142,7 @@ export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
   const submitTimeoutMs = options.submitTimeoutMs ?? PI_ASK_SUBMIT_TIMEOUT_MS;
   const flows = new Map<string, PiAskFlow>();
   let context: PiSessionContext | undefined;
+  let repaint: (() => void) | undefined;
   let server: Server | null = null;
 
   events.on(PI_ASK_EVENTS.started, (data) => {
@@ -138,6 +185,56 @@ export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
         }];
       });
     } catch { return null; }
+  };
+
+  /** pi's scoped models in its order, then its current one, each once, with the levels pi supports. */
+  const modelState = async (host: PiModelHost): Promise<{ state: PiBridgeModelState; offered: Map<string, unknown> }> => {
+    const offered = new Map<string, unknown>();
+    const offer = (model: unknown): void => {
+      const id = qualifiedId(model);
+      if (id !== null && !offered.has(id)) offered.set(id, model);
+    };
+    for (const scoped of context?.scopedModels ?? []) if (isRecord(scoped)) offer(scoped["model"]);
+    const current = context?.model;
+    offer(current);
+    const models: PiBridgeModel[] = [];
+    for (const [id, model] of offered) {
+      const name = isRecord(model) && typeof model["name"] === "string" && model["name"] ? model["name"] : id.slice(id.indexOf("/") + 1);
+      const levels = (await host.levels(model)).filter((level): level is string => typeof level === "string");
+      models.push({ id, label: name, levels });
+    }
+    const level = host.getThinkingLevel();
+    return {
+      offered,
+      state: { version: PI_BRIDGE_MODEL_VERSION, pid, models, current: qualifiedId(current), thinkingLevel: typeof level === "string" ? level : null },
+    };
+  };
+
+  /** Applies a change only to a model pi offers, or a level its current model supports, and answers from a reread. */
+  const changeModel = async (host: PiModelHost, body: unknown): Promise<{ status: number; reply: PiBridgeModelReply }> => {
+    const refuse = (status: number, error: PiBridgeModelError) =>
+      ({ status, reply: { version: PI_BRIDGE_MODEL_VERSION, pid, ok: false, error, message: MODEL_REFUSALS[error] } as const });
+    const model = isRecord(body) ? body["model"] : undefined;
+    const effort = isRecord(body) ? body["effort"] : undefined;
+    if (!isRecord(body) || typeof body["pid"] !== "number" || (typeof model === "string") === (typeof effort === "string")
+      || (model !== undefined && typeof model !== "string") || (effort !== undefined && typeof effort !== "string")) {
+      return refuse(400, "invalid_request");
+    }
+    if (body["pid"] !== pid) return refuse(409, "wrong_process");
+    const { state, offered } = await modelState(host);
+    if (typeof model === "string") {
+      if (!offered.has(model)) return refuse(200, "not_offered");
+      const slash = model.indexOf("/");
+      const resolved = context?.modelRegistry?.find(model.slice(0, slash), model.slice(slash + 1));
+      if (qualifiedId(resolved) !== model) return refuse(200, "unknown_model");
+      if (await host.setModel(resolved) !== true) return refuse(200, "no_login");
+    } else {
+      const levels = state.models.find((entry) => entry.id === state.current)?.levels ?? [];
+      if (!levels.includes(effort as string)) return refuse(200, "unsupported_effort");
+      host.setThinkingLevel(effort as string);
+    }
+    repaint?.();
+    return { status: 200, reply: { version: PI_BRIDGE_MODEL_VERSION, pid, ok: true, state: (await modelState(host)).state } };
   };
 
   const submit = async (body: unknown): Promise<{ status: number; reply: PiAskSubmitReply }> => {
@@ -194,10 +291,36 @@ export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
         send(response, status, reply);
         return;
       }
+      const host = options.models;
+      if (request.url === "/v2/model" && host !== undefined) {
+        if (request.method === "GET") {
+          send(response, 200, (await modelState(host)).state);
+          return;
+        }
+        if (request.method === "POST") {
+          const text = await readBody(request);
+          let body: unknown = null;
+          try { body = text === null ? null : JSON.parse(text); } catch {}
+          const { status, reply } = await changeModel(host, body);
+          send(response, status, reply);
+          return;
+        }
+      }
       send(response, 404, { ok: false, error: "not_found" });
     } catch {
       if (!response.headersSent) send(response, 500, { ok: false, error: "internal" });
     }
+  };
+
+  /** pi does not repaint after an extension sets its model or level (its footer shows the change on its next render),
+   * and only a widget factory is handed its TUI: an empty one, below the editor where it adds no spacer. */
+  const holdRenderer = (session: PiSessionContext): void => {
+    try {
+      session.ui?.setWidget?.(RENDER_WIDGET, (tui) => {
+        repaint = () => tui.requestRender();
+        return { render: () => [], invalidate: () => {} };
+      }, { placement: "belowEditor" });
+    } catch {}
   };
 
   const removeSocket = (): void => {
@@ -209,6 +332,8 @@ export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
   const start = async (next: PiSessionContext): Promise<void> => {
     if (next?.hasUI !== true) return;
     context = next;
+    repaint = undefined;
+    holdRenderer(next);
     if (server !== null || platform === "win32" || Buffer.byteLength(socketPath) > PI_ASK_SOCKET_PATH_MAX) return;
     const directory = dirname(socketPath);
     try {
@@ -235,6 +360,7 @@ export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
     const closing = server;
     server = null;
     context = undefined;
+    repaint = undefined;
     flows.clear();
     if (closing === null) return;
     await new Promise<void>((done) => closing.close(() => done()));
@@ -249,6 +375,18 @@ export default function piAskBridgeExtension(pi: PiExtensionAPI): void {
     events: pi.events,
     socketPath: join(piAgentDir(), PI_ASK_BRIDGE_DIRECTORY, `${process.pid}.sock`),
     commands: () => pi.getCommands?.(),
+    ...(pi.getThinkingLevel && pi.setModel && pi.setThinkingLevel
+      ? {
+        models: {
+          getThinkingLevel: () => pi.getThinkingLevel!(),
+          setModel: (model) => pi.setModel!(model),
+          setThinkingLevel: (level) => pi.setThinkingLevel!(level),
+          // pi's own package, mapped by its extension loader: imported only when asked, so the
+          // bridge still loads where pi-ai is not installed
+          levels: async (model) => (await import("@earendil-works/pi-ai")).getSupportedThinkingLevels(model as never),
+        },
+      }
+      : {}),
   });
   pi.on("session_start", (_event, context) => bridge.start(context));
   pi.on("session_shutdown", () => bridge.stop());

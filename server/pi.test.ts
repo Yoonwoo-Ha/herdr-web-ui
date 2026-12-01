@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { defaultPiSessionDir, piExtensionCommands, piPaneAgentDirs, piTranscriptInStore, piTranscriptPath, piUnwrittenHeaderId, unwrittenSession } from "./pi.ts";
+import { defaultPiSessionDir, piExtensionCommands, piForegroundBridge, piPaneAgentDirs, piTranscriptInStore, piTranscriptPath, piUnwrittenHeaderId, unwrittenSession } from "./pi.ts";
 import { piAgentDir } from "./pi-models.ts";
 import { transcriptPage, piTranscriptImage } from "./conversation.ts";
 import { turnStarts } from "./transcript-turns.ts";
@@ -724,6 +724,34 @@ it.skipIf(process.platform === "win32")("offers the commands pi's extensions reg
     // a process in front that is not pi, and a second pi beside it, are not asked
     expect(await piExtensionCommands("pane", undefined, { ...options, processes: [{ pid: 840, argv: ["bash"] }] })).toBeNull();
     expect(await piExtensionCommands("pane", undefined, { ...options, processes: [{ pid: 840, argv: ["/usr/bin/pi"] }, { pid: 842, argv: ["/usr/bin/pi"] }] })).toBeNull();
+  } finally {
+    await server.stop(true);
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
+
+it.skipIf(process.platform === "win32")("finds the pane's one foreground pi and its own extension socket, with no transcript, and asks again whether it is still there", async () => {
+  const profile = mkdtempSync(join(tmpdir(), "pif-"));
+  const sockets = join(profile, "herdr-web-ui-ask");
+  mkdirSync(sockets, { recursive: true, mode: 0o700 });
+  const socket = join(sockets, "850.sock");
+  const server = Bun.serve({ unix: socket, fetch: () => new Response(null, { status: 404 }) });
+  const pi = { pid: 850, argv: ["/usr/bin/pi"] };
+  let after: { pid: number; argv: string[] }[] = [pi];
+  const options = { processes: [pi], processesAfter: async () => after, environOf: () => [`PI_CODING_AGENT_DIR=${profile}`], home: root };
+  try {
+    const found = (await piForegroundBridge("pane", undefined, options))!;
+    expect({ pid: found.pid, socket: found.socket }).toEqual({ pid: 850, socket });
+    expect(await found.still()).toBe(true);
+    // replaced by another pi with the same agent directory, or joined by a second one
+    after = [{ pid: 851, argv: ["/usr/bin/pi"] }];
+    expect(await found.still()).toBe(false);
+    after = [pi, { pid: 851, argv: ["/usr/bin/pi"] }];
+    expect(await found.still()).toBe(false);
+    // two pis in front, none, or one whose agent directory has no socket of the user's own
+    expect(await piForegroundBridge("pane", undefined, { ...options, processes: [pi, { pid: 851, argv: ["/usr/bin/pi"] }] })).toBeNull();
+    expect(await piForegroundBridge("pane", undefined, { ...options, processes: [{ pid: 850, argv: ["bash"] }] })).toBeNull();
+    expect(await piForegroundBridge("pane", undefined, { ...options, environOf: () => [`PI_CODING_AGENT_DIR=${join(profile, "elsewhere")}`] })).toBeNull();
   } finally {
     await server.stop(true);
     rmSync(profile, { recursive: true, force: true });

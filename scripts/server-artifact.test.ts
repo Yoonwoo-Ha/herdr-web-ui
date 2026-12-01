@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { version } from "../package.json";
@@ -58,5 +58,19 @@ describe("the folder that runs the compiled server", () => {
     const installed = readFileSync(join(home, ".gjc", "agent", "extensions", "herdr-web-ui.js"), "utf8");
     expect(installed).toContain("built beside the binary");
     expect(existsSync(join(dir, "scripts", "install-pi-integration.js"))).toBe(true);
+  });
+
+  it("installs the pi extension it carries as one file that loads outside pi, leaving pi's own package to pi", async () => {
+    const agentDir = join(root, "pi-agent");
+    const home = join(root, "pi-home");
+    mkdirSync(home);
+    const run = Bun.spawnSync([process.execPath, join(dir, "scripts", "install-pi-integration.js")], {
+      cwd: dir, env: { ...process.env, HOME: home, USERPROFILE: home, PI_CODING_AGENT_DIR: agentDir }, stdout: "pipe", stderr: "pipe",
+    });
+    expect(run.exitCode).toBe(0);
+    expect(readdirSync(join(agentDir, "extensions"))).toEqual(["herdr-web-ui.js"]);
+    const installed = join(agentDir, "extensions", "herdr-web-ui.js");
+    expect(readFileSync(installed, "utf8")).toMatch(/import\(["']@earendil-works\/pi-ai["']\)/);
+    expect(typeof (await import(installed) as { default: unknown }).default).toBe("function");
   });
 });

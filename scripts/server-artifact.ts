@@ -35,7 +35,8 @@ async function integrations(dir: string): Promise<void> {
   writeFileSync(join(dir, "integrations", "gjc.js"), await buildIntegration("gjc", "bun"));
   writeFileSync(join(dir, "integrations", "pi-ask.js"), await buildIntegration("pi-ask", "node"));
   for (const name of ["install-gjc-integration", "install-pi-integration"]) {
-    const result = await Bun.build({ entrypoints: [join(root, "scripts", `${name}.ts`)], target: "bun", format: "esm", outdir: join(dir, "scripts"), naming: `${name}.js` });
+    // the pi installer takes the agent directory rule from the extension, whose pi-ai import pi alone resolves
+    const result = await Bun.build({ entrypoints: [join(root, "scripts", `${name}.ts`)], target: "bun", format: "esm", outdir: join(dir, "scripts"), naming: `${name}.js`, external: ["@earendil-works/pi-ai"] });
     if (!result.success) throw new Error(`Could not build ${name}: ${result.logs.map((entry) => entry.message).join("\n")}`);
   }
 }

@@ -348,6 +348,15 @@ pi's own menu does. An extension installed before this, pi without it, two pi pr
 and Windows suggest only the builtins, prompts and skills; typing such a command in full still sends
 it. Run the installer again and restart pi to update an installed extension.
 
+With the same extension, the composer's model pill drives a plain pi too (one with no OmO control
+socket, which comes first where there is one): it lists pi's scoped models (`--models` or
+`/scoped-models`) in pi's order, plus the current model when the scope leaves it out, or only the
+current model without a scope, with the thinking levels pi supports for the current model. A choice
+goes to pi's own `setModel` or `setThinkingLevel`, and the pill shows what pi answers after it: pi
+refuses a model whose provider you have not signed in to, and picks the thinking level a new model
+takes. An extension installed before this, two pi processes in one pane, and Windows keep the pill
+display-only: run the installer again and restart pi.
+
 [gentle-shell](https://github.com/Gentleman-Programming/gentle-shell) runs pi under a name of its
 own, with a pi home of its own: herdr lists its panes as `gentle-shell`, and Ovis reads them as pi.
 herdr keeps no session for that name, so their chat needs the same extension, installed in
