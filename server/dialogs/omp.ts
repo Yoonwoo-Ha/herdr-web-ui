@@ -256,7 +256,10 @@ export function ompCustomEditorMatches(screen: string, { prompt, text }: TypedEd
   const first = panel[field]?.slice(2) ?? "";
   const continuation = panel.slice(field + 1, hint);
   if (!continuation.every((line) => line === "" || line?.startsWith("  "))) return false;
-  const rows = [first, ...continuation.map((line) => line?.slice(2) ?? "")];
+  // HookEditor draws exactly one blank spacer row between the field and its footer (pi-tui hook-editor.ts); any other
+  // blank row is the answer's own, such as a trailing newline, and must match the text.
+  const content = continuation.at(-1) === "" ? continuation.slice(0, -1) : continuation;
+  const rows = [first, ...content.map((line) => line?.slice(2) ?? "")];
   // The default software caret adds a thin bar at the end of the last row.
   const last = rows.pop()?.replace(/▏$/u, "") ?? "";
   return editorRowsMatch([...rows, last], text) && !editorRowsMatch([...rows, last], "Type your answer");

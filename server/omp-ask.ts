@@ -2,7 +2,7 @@ import { askedQuestions, type AskedQuestion } from "../shared/askQuestions.ts";
 import type { InteractivePrompt } from "../shared/protocol.ts";
 import { parseInline, parseMarkdown, shownText, type InlineNode, type MarkdownBlock } from "../shared/markdown.ts";
 import { parsedByPublicPrompt, publicPrompt } from "./dialogs/shared.ts";
-import { bindFormChoiceGroup } from "./dialogs/omp-form.ts";
+import { bindFormChoiceGroup, bindLegacyFormChoiceGroup } from "./dialogs/omp-form.ts";
 import type { OmoAsks } from "./omo-ask.ts";
 
 export function ompOpenCall(open: OmoAsks, session: string): string | null {
@@ -39,21 +39,43 @@ export function ompCallPrompt(prompt: InteractivePrompt, open: OmoAsks, session:
 
 /**
  * omp 19's form (dialogs/omp-form.ts) is read off the screen alone; the pane's one open `ask` call that carries a form
- * (`{ html }`) is the call it answers, so a key goes out only while that call is still open. An unchanged option list
- * keeps the screen's id; a restored list gets its own id so old clicks cannot use the new option indexes.
- * A choice group the scrolled box cuts is made whole from that call's HTML. Without such a call (no session to look
- * in, none open, several, one asked another way), the card shows but the read authorizes no key.
+ * (`{ html }`) or legacy questions is the call it answers, so a key goes out only while that call is still open. An
+ * unchanged option list keeps the screen's id; a restored list gets its own id so old clicks cannot use the new option indexes.
+ * A choice group the scrolled box cuts is made whole from that call's HTML; a complete legacy group is bound to its original
+ * labels and descriptions. Without such a call (no session to look in, none open, several, one asked another way), the card
+ * shows but the read authorizes no key.
  */
 export function ompFormPrompt(prompt: InteractivePrompt, open: OmoAsks, session: string): { prompt: InteractivePrompt | null; unverified?: true } {
   const parsed = parsedByPublicPrompt.get(prompt);
   const call = ompOpenCall(open, session);
   const args = open[0]?.args;
   if (!parsed) return { prompt };
-  if (parsed.ompFormPositionUnverified || call === null || typeof args !== "object" || args === null || !("html" in args) || typeof args.html !== "string") {
+  if (parsed.ompFormPositionUnverified || call === null || typeof args !== "object" || args === null) {
     return { prompt, unverified: true };
   }
-  const bound = bindFormChoiceGroup(parsed, args.html);
-  return bound ? { prompt: publicPrompt({ ...bound, ompCall: call }) } : { prompt: null, unverified: true };
+  if ("html" in args && typeof args.html === "string") {
+    const bound = bindFormChoiceGroup(parsed, args.html);
+    return bound ? { prompt: publicPrompt({ ...bound, ompCall: call }) } : { prompt: null, unverified: true };
+  }
+  // omp rebuilds legacy questions as one fieldset per question, legend first (tools/ask.ts legacyQuestionsHtml): every
+  // other field the form lists carries its question's words, and Submit is verified only when all of them do.
+  const questions = askedQuestions("ask", args);
+  const steps = parsed.nativeSteps;
+  const compact = (text: string): string => text.replace(/\s+/gu, " ").trim();
+  if (!questions || steps?.count !== questions.length + 1 || !parsed.steps
+    || questions.some((each, index) => index !== steps.index && compact(parsed.steps![index]?.label ?? "") !== compact(each.question))) {
+    return { prompt, unverified: true };
+  }
+  if (steps.index === questions.length) return { prompt: publicPrompt({ ...parsed, ompCall: call }) };
+  const asked = questions[steps.index];
+  if (!asked) return { prompt, unverified: true };
+  if (parsed.ompFormChoices) {
+    const bound = bindLegacyFormChoiceGroup(parsed, asked, steps.index);
+    return bound && bound !== parsed ? { prompt: publicPrompt({ ...bound, ompCall: call }) } : { prompt, unverified: true };
+  }
+  // a question without options becomes a textarea, never a dropdown
+  if (asked.options.length > 0 || parsed.customSteps === undefined || compact(parsed.question) !== compact(asked.question)) return { prompt, unverified: true };
+  return { prompt: publicPrompt({ ...parsed, ompCall: call }) };
 }
 
 /**

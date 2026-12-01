@@ -1,0 +1,35 @@
+
+                                             ████████████
+                                                ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                                ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                                ▒▒  ██                  █
+                                                    ██       v19.4.0
+
+                         Tip: Type `#` anywhere in your prompt for quick actions — copy the line
+                                       or the whole prompt, undo, jump the cursor
+
+
+ Please run the synthetic native question compatibility scenario.
+
+╭─ Ask · 0 of 4 answered ───────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Which route should carry the fictional session?                                                                       │
+│ ❯ ○ Local socket — Keeps the session on this PC.                                                                      │
+│   ○ Remote relay — Uses the fictional remote endpoint.                                                                │
+│   ○ Other: type your own                                                                                              │
+│                                                                                                                       │
+│ ○ Which synthetic targets should be checked?                                                                          │
+│    Desktop — Wide term…   Phone — Narrow term…   Tablet — Medium ter…                                                 │
+│                                                                                                                       │
+│ ○ Add a fictional note for the report.                                                                                │
+│    Use the suggested n…   Use the fallback no…                                                                        │
+│                                                                                                                       │
+│ ○ Which fictional answer should remain readable when this question wraps across a narrow terminal?                    │
+│    A fictional answer…                                                                                                │
+│                                                                                                                       │
+│   Submit                                                                                                              │
+│                                                                                                                       │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Working…
+ ❓ 3s > ⬢ Native question fixture > 🗑️ ovisomp/omp-question-compat-Cf0sFy/cwd ▶───7%──────────────────────╎───┃────131K─
+╰─

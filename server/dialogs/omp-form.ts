@@ -1,3 +1,4 @@
+import type { AskedQuestion } from "../../shared/askQuestions.ts";
 import type { DialogReader } from "./registry.ts";
 import type { InteractivePrompt, InteractivePromptAnswer, InteractivePromptStep } from "../../shared/protocol.ts";
 import { ANSI_RE, KEY, type AnswerStep, type CardWords, type OmpFormChoices, type OmpFormChoiceWindow, type ParsedPrompt, type PromptDraft, finishPrompt, findLastIndex, keySteps, navigationKeys, own } from "./shared.ts";
@@ -232,6 +233,46 @@ function choiceCard(group: OmpFormChoices, body: string | null, cut: boolean): F
         return keySteps([...keys, ...untick, KEY.enter]);
       } } : {}),
     },
+  };
+}
+
+/**
+ * Match a complete displayed choice group to the legacy `questions` shape omp 19 converts to a form.
+ * The conversion draws `<label> — <description>` but submits the clean label as the input value, so the
+ * original question remains the semantic authority. Only exact, complete rows prove the binding; clipped
+ * or ambiguous rows stay unverified rather than gaining guessed descriptions.
+ */
+export function bindLegacyFormChoiceGroup(parsed: ParsedPrompt, asked: AskedQuestion, questionIndex: number): ParsedPrompt | null {
+  const window: OmpFormChoiceWindow | undefined = parsed.ompFormChoices;
+  if (!window || window.shown.labels.length === 0) return parsed;
+  const { shown } = window;
+  const compact = (text: string): string => text.replace(/\s+/gu, " ").trim();
+  const display = asked.options.map((option) => `${option.label}${option.description === null ? "" : ` — ${option.description}`}`);
+  const addsOther = asked.options.length > 1 && !asked.options.some((option) => /^\s*other\b/iu.test(option.label));
+  // two options drawn alike (a label holding " — " beside a label and description) cannot be told apart by row
+  if (new Set(display.map(compact)).size !== display.length
+    || asked.multi !== shown.multi || compact(parsed.question) !== compact(asked.question)
+    || shown.labels.length !== display.length || shown.labels.some((label, index) => compact(label) !== compact(display[index]!))
+    || (shown.other !== null) !== addsOther) return null;
+  const field = choiceCard({
+    labels: asked.options.map((option) => option.label), multi: asked.multi, caption: shown.caption,
+    checked: shown.checked, cursor: shown.cursor, other: shown.other,
+  }, null, false);
+  const whole = finishPrompt("omp", field.draft, { ...field.internal, responder: "omp-form" });
+  const restored = whole.options.map((option, index) => ({ ...option, description: asked.options[index]?.description ?? null }));
+  const kept = Object.entries(parsed.own_text ?? {}).filter(([key]) => key !== "question" && key !== "labels");
+  const ownText = { ...Object.fromEntries(kept), ...whole.own_text };
+  return {
+    ...parsed,
+    ...(asked.multi ? {} : { ompFormRadioGroup: questionIndex }),
+    // A click carries an index, so the raw rows and the restored option list must never share an id.
+    id: `${parsed.id}@${whole.id}`,
+    question: whole.question, options: restored, custom_option_index: whole.custom_option_index,
+    default_option_index: whole.default_option_index, default_option_indices: whole.default_option_indices,
+    default_custom_text: whole.default_custom_text, checks_with_text: whole.checks_with_text,
+    own_text: Object.keys(ownText).length > 0 ? ownText : undefined,
+    menuLabels: whole.menuLabels, selectedIndex: whole.selectedIndex, checkedOptionIndices: whole.checkedOptionIndices,
+    customMenuIndex: whole.customMenuIndex, customSteps: whole.customSteps, multiSteps: whole.multiSteps,
   };
 }
 

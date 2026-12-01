@@ -10,7 +10,8 @@ import { answerKeys, claudeBoxRows, hermesInputDraft, isHermesForeground, claude
 import { rememberPaneCommands } from "./commands.ts";
 import { agentPickerWaits, registry } from "./dialogs/registry.ts";
 import { gjcCustomEditorMatches } from "./dialogs/fallback.ts";
-import { ANSI_RE, parsedByPublicPrompt } from "./dialogs/shared.ts";
+import { ompCustomEditorMatches } from "./dialogs/omp.ts";
+import { ANSI_RE, parsedByPublicPrompt, type TypedEditorAnswer } from "./dialogs/shared.ts";
 import { hermesLauncherArgv } from "./fixtures/hermes-installed-launcher.ts";
 
 const EARLIER_BRIDGE_CARD_ID = "cb779b7d598a";
@@ -5940,7 +5941,9 @@ ${rows.map((row, index) => `│${index === at ? "❯" : " "} ○ ${row}`).join("
     // omp's Ask opens a HookEditor panel titled "Custom answer: <question>".
     const editor = (text: string) => [
       "╭─ Custom answer: Which target? ──────────────────────────────╮",
+      "│                                                             │",
       `│ > ${`${text}▏`.padEnd(57)} │`,
+      "│                                                             │",
       "│ ⏎ or Ctrl+Q submit  ⎋ cancel  Ctrl+G external editor         │",
       "│                                                             │",
       "╰─────────────────────────────────────────────────────────────╯",
@@ -5959,6 +5962,23 @@ ${rows.map((row, index) => `│${index === at ? "❯" : " "} ○ ${row}`).join("
         ? [{ status: 200, code: undefined }, [...sent, "enter"]]
         : [{ status: 409, code: "prompt_changed" }, sent]);
     });
+  });
+
+  test("omp custom editor verification accepts the real HookEditor padding and rejects lookalikes", () => {
+    const screen = readFileSync(new URL("./fixtures/omp-custom-editor-18.10.4.txt", import.meta.url), "utf8");
+    const prompt = { question: "Add a fictional note for the report." } as TypedEditorAnswer["prompt"];
+    const answer = (text: string, shown = screen, asked = prompt) => ompCustomEditorMatches(shown, { prompt: asked, text });
+    expect(answer("fictional compatibility note")).toBe(true);
+    expect(answer("different note")).toBe(false);
+    expect(answer("fictional compatibility note", screen, { question: "Which target?" } as TypedEditorAnswer["prompt"])).toBe(false);
+    expect(answer("fictional compatibility note", screen.replace("external editor", "external edi tor"))).toBe(false);
+    expect(answer("Type your answer", screen.replace("fictional compatibility note", "Type your answer"))).toBe(false);
+    // HookEditor draws one spacer row: a second blank row is the answer's trailing newline, which omp would submit
+    const lines = screen.split("\n");
+    const at = lines.findIndex((line) => line.includes("> fictional compatibility note"));
+    const newline = [...lines.slice(0, at + 1), lines[at + 1]!, ...lines.slice(at + 1)].join("\n");
+    expect(answer("fictional compatibility note", newline)).toBe(false);
+    expect(answer("fictional compatibility note\n", newline)).toBe(true);
   });
 
   test("advances only the active question in a current OMP multi-question dialog", async () => {

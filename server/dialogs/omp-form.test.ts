@@ -133,6 +133,131 @@ describe("omp 19 Ask form", () => {
     expect(ompFormPrompt(radio, formCall, "").unverified).toBe(true);
   });
 
+  it("binds omp 19.4 legacy questions to clean labels, descriptions, and the open call", () => {
+    const screen = readFileSync(new URL("../fixtures/omp-form-19.4.0-legacy-questions.txt", import.meta.url), "utf8");
+    const prompt = parseInteractivePrompt("omp", screen);
+    if (!prompt) throw new Error("Expected the OMP 19.4 legacy form to parse");
+    const questions = [
+      { id: "route", header: "Transport", question: "Which route should carry the fictional session?", options: [
+        { label: "Local socket", description: "Keeps the session on this PC." },
+        { label: "Remote relay", description: "Uses the fictional remote endpoint." },
+      ] },
+      { id: "targets", header: "Targets", question: "Which synthetic targets should be checked?", multi: true, options: [
+        { label: "Desktop", description: "Wide terminal layout." }, { label: "Phone", description: "Narrow terminal layout." }, { label: "Tablet", description: "Medium terminal layout." },
+      ] },
+      { id: "note", header: "Notes", question: "Add a fictional note for the report.", options: [
+        { label: "Use the suggested note", description: "Keeps the synthetic report brief." }, { label: "Use the fallback note", description: "Keeps a different synthetic report brief." },
+      ] },
+      { id: "wrap", header: "Narrow view", question: "Which fictional answer should remain readable when this question wraps across a narrow terminal?", options: [
+        { label: "A fictional answer that wraps across the narrow native terminal", description: "A synthetic description that also wraps at narrow terminal widths." },
+      ] },
+    ];
+    const open = [{ id: "call-1", wait: true, args: { questions } }];
+    const bound = ompFormPrompt(prompt, open, "/s.jsonl");
+    expect(bound.unverified).toBeUndefined();
+    expect(bound.prompt?.options).toEqual([
+      { label: "Local socket", description: "Keeps the session on this PC." },
+      { label: "Remote relay", description: "Uses the fictional remote endpoint." },
+    ]);
+    expect(bound.prompt?.id).not.toBe(prompt.id);
+    expect(parsedByPublicPrompt.get(bound.prompt!)?.ompCall).toBe(JSON.stringify(["/s.jsonl", "call-1"]));
+    expect(answerKeys(bound.prompt!, { option_index: 1 }).flatMap((step) => step.keys ?? [step.text])).toEqual([KEY.down, KEY.enter]);
+    // A sibling question the form does not show proves another call: no key, even for the matching active question.
+    const sibling = structuredClone(questions);
+    sibling[2]!.question = "Which database should the report use?";
+    expect(ompFormPrompt(prompt, [{ ...open[0]!, args: { questions: sibling } }], "/s.jsonl").unverified).toBe(true);
+    // Two options drawn alike cannot be told apart by row.
+    const alike = [{ ...questions[0]!, options: [{ label: "Local socket — Keeps the session on this PC." }, { label: "Local socket", description: "Keeps the session on this PC." }] }, ...questions.slice(1)];
+    expect(ompFormPrompt(prompt, [{ ...open[0]!, args: { questions: alike } }], "/s.jsonl").unverified).toBe(true);
+    // No open legacy call, or two competing open calls, authorizes no key.
+    expect(ompFormPrompt(prompt, [], "/s.jsonl").unverified).toBe(true);
+    expect(ompFormPrompt(prompt, [...open, { ...open[0]!, id: "call-2" }], "/s.jsonl").unverified).toBe(true);
+    // A mismatched question or a clipped row proves no binding, so no key goes out.
+    const mismatched = structuredClone(questions);
+    mismatched[0]!.question = "Which other route should carry the session?";
+    expect(ompFormPrompt(prompt, [{ ...open[0]!, args: { questions: mismatched } }], "/s.jsonl").unverified).toBe(true);
+    const clipped = parseInteractivePrompt("omp", screen.replace("Keeps the session on this PC.", "Keeps the session on this P…"));
+    expect(clipped && ompFormPrompt(clipped, open, "/s.jsonl").unverified).toBe(true);
+  });
+
+  it("authorizes a legacy optionless text field only when its question matches", () => {
+    const prompt = card("textarea-100");
+    const questions = [
+      { question: "Where should sessions persist?", options: [{ label: "SQLite" }, { label: "Redis" }] },
+      { question: "Q2 · Targets", multi: true, options: [{ label: "Desktop" }] },
+      { question: "Q3 · Region", options: [{ label: "United States" }] },
+      { question: "Session lifetime (days)", options: [{ label: "30" }] },
+      { question: "Notes", options: [] },
+      { question: "Ship it today", options: [{ label: "Ship it today" }] },
+    ];
+    const open = [{ id: "call-1", wait: true, args: { questions } }];
+    const bound = ompFormPrompt(prompt, open, "/s.jsonl");
+    expect(bound.unverified).toBeUndefined();
+    expect(parsedByPublicPrompt.get(bound.prompt!)?.ompCall).toBe(JSON.stringify(["/s.jsonl", "call-1"]));
+    const mismatched = structuredClone(questions);
+    mismatched[4]!.question = "Details";
+    expect(ompFormPrompt(prompt, [{ ...open[0]!, args: { questions: mismatched } }], "/s.jsonl").unverified).toBe(true);
+    // a question with options becomes a choice group, so a textarea under the same words belongs to another call
+    const withOptions = structuredClone(questions);
+    withOptions[4]!.options = [{ label: "Yes" }, { label: "No" }];
+    expect(ompFormPrompt(prompt, [{ ...open[0]!, args: { questions: withOptions } }], "/s.jsonl").unverified).toBe(true);
+    // and a question without options never becomes a dropdown
+    const dropdown = [...questions.slice(0, 2), { question: "Q3 · Region", options: [] }, ...questions.slice(3)];
+    expect(ompFormPrompt(card("dropdown-100"), [{ ...open[0]!, args: { questions: dropdown } }], "/s.jsonl").unverified).toBe(true);
+  });
+
+  it("submits a legacy form only when every field it lists carries the call's questions", () => {
+    const submit = card("submit-60");
+    const questions = [
+      { question: "Which route should carry the fictional session across a narrow terminal that wraps long lines?", options: [{ label: "Local" }, { label: "Remote" }] },
+      { question: "Targets", multi: true, options: [{ label: "Desktop" }, { label: "Phone" }] },
+      { question: "Region", options: [{ label: "Europe" }, { label: "United States" }] },
+      { question: "Project name", options: [] },
+    ];
+    const open = [{ id: "call-1", wait: true, args: { questions } }];
+    expect(ompFormPrompt(submit, open, "/s.jsonl").unverified).toBeUndefined();
+    const unrelated = questions.map((each, index) => ({ ...each, question: `Unrelated question ${index + 1}` }));
+    expect(ompFormPrompt(submit, [{ ...open[0]!, args: { questions: unrelated } }], "/s.jsonl").unverified).toBe(true);
+  });
+
+  it("restores legacy checkbox choices without treating em-dash display text as HTML semantics", () => {
+    const screen = form("checkbox-100")
+      .replace("Q2 · Targets", "Which synthetic targets should be checked?")
+      .replace("Desktop", "Desktop — Wide terminal layout.")
+      .replace("Phone", "Phone — Narrow terminal layout.")
+      .replace("Tablet", "Tablet — Medium terminal layout.");
+    const prompt = parseInteractivePrompt("omp", screen);
+    if (!prompt) throw new Error("Expected the legacy checkbox form to parse");
+    const questions = [
+      { question: "Where should sessions persist?", options: [{ label: "SQLite" }, { label: "Redis" }] },
+      { question: "Which synthetic targets should be checked?", multi: true, options: [
+        { label: "Desktop", description: "Wide terminal layout." }, { label: "Phone", description: "Narrow terminal layout." }, { label: "Tablet", description: "Medium terminal layout." },
+      ] },
+      { question: "Q3 · Region", options: [{ label: "Europe" }, { label: "United States" }] }, { question: "Session lifetime (days)", options: [] },
+      { question: "Notes", options: [] }, { question: "Ship it today", options: [{ label: "Ship it today" }] },
+    ];
+    const bound = ompFormPrompt(prompt, [{ id: "call-1", wait: true, args: { questions } }], "/s.jsonl");
+    expect(bound.prompt?.options).toEqual([
+      { label: "Desktop", description: "Wide terminal layout." }, { label: "Phone", description: "Narrow terminal layout." }, { label: "Tablet", description: "Medium terminal layout." },
+    ]);
+  });
+
+  it("does not invent descriptions for authored HTML labels containing an em dash", () => {
+    const screen = readFileSync(new URL("../fixtures/omp-form-19.4.0-legacy-questions.txt", import.meta.url), "utf8");
+    const prompt = parseInteractivePrompt("omp", screen);
+    if (!prompt) throw new Error("Expected the OMP 19.4 form to parse");
+    const html = `<form><fieldset><legend>Which route should carry the fictional session?</legend>`
+      + `<label><input type="radio" name="route" value="x"> Local socket — Keeps the session on this PC.</label>`
+      + `<label><input type="radio" name="route" value="y"> Remote relay — Uses the fictional remote endpoint.</label>`
+      + `</fieldset></form>`;
+    const bound = ompFormPrompt(prompt, [{ id: "call-1", wait: true, args: { html } }], "/s.jsonl");
+    expect(bound.unverified).toBeUndefined();
+    expect(bound.prompt?.options).toEqual([
+      { label: "Local socket — Keeps the session on this PC.", description: null },
+      { label: "Remote relay — Uses the fictional remote endpoint.", description: null },
+    ]);
+  });
+
   it("reads no card while the form does not hold the keys, or once it is answered", () => {
     // an option's note editor has the keys
     expect(parseInteractivePrompt("omp", form("note-open-100"))).toBeNull();
