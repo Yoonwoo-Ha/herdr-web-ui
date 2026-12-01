@@ -417,7 +417,8 @@ describe.skipIf(!bin)("another machine of a real hc's core", () => {
     // runs it keeps dialing `lab` through the --via command, and an `hc connect` there starts a core again
     // once `lab` is stopped (and, with `dir` deleted, from the hc on the PATH rather than this one)
     const { stopped, killed, unproven, socketsLeft } = await stopTestCores(bin!, envs.map((env, at) => ({ env, pids: pids[at] ?? [] })), WAIT_MS);
-    if (dir) rmSync(dir, { recursive: true, force: true });
+    // an unproven pid leaves `lab` unstopped: its folder (socket and hc) stays so it can still be reached and ended
+    if (dir && unproven.length === 0) rmSync(dir, { recursive: true, force: true });
     expect({ stopped, killed, unproven, socketsLeft }).toEqual({ stopped: envs.map(() => 0), killed: [], unproven: [], socketsLeft: [] });
   }, TEST_MS);
 

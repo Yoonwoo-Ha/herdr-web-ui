@@ -85,6 +85,22 @@ it("kills no pid that no status named, even one started in the core's own enviro
   }
 });
 
+it("stops no later core while an unproven pid of an earlier one runs, as that core could start it again", async () => {
+  const [first, next] = [withSocket("unproven-first"), withSocket("unproven-next")];
+  // no status of this helper named it, so it stays unproven; the recording stand-in's stop leaves it and both sockets
+  const stranger = Bun.spawn(["sleep", "30"], { env: first });
+  try {
+    const result = await stopTestCores(bin, [{ env: first, pids: [stranger.pid] }, { env: next, pids: [] }], 200);
+    expect({ result, nextStopped: ran().includes(`server stop|${next["HC_SOCKET"]}|`) }).toEqual({
+      result: { stopped: [0], killed: [], unproven: [stranger.pid], socketsLeft: [first["HC_SOCKET"], next["HC_SOCKET"]] },
+      nextStopped: false,
+    });
+  } finally {
+    stranger.kill();
+    await stranger.exited;
+  }
+});
+
 it.skipIf(!proc)("proves a core started without HC_SOCKET by the socket its session and runtime folder name", async () => {
   const { HC_SOCKET: _named, ...unnamed } = isolatedHcEnv(join(root, "unnamed"));
   // where hc puts the socket of a core started without HC_SOCKET, and that socket's file, as a running core's is there
