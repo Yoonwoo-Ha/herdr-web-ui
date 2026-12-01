@@ -40,3 +40,9 @@
 .relay-pairing-prompt .relay-error {
   color: var(--danger-text);
 }
+
+.relay-pairing-prompt[data-own-window="listed"] .relay-pairing-left {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -102,7 +102,8 @@ function shownOf(status: PcStatus | undefined): PcStatus | undefined {
 }
 
 /** The rows: each opens its PC; one the relay found with nobody there reads Off, with Check again, and one no check settled offers Check again alone. */
-export function ShellPcs({ pcs, status, recheck }: ReturnType<typeof useShellPcs>) {
+/** `tails`: the start of a PC's relay ID by `pc:<server_id>`, where another PC listed has its name (lib/pcNames.ts) */
+export function ShellPcs({ pcs, status, recheck, tails }: ReturnType<typeof useShellPcs> & { readonly tails?: ReadonlyMap<string, string> }) {
   const t = useT();
   if (pcs.length === 0) return null;
   return (
@@ -119,6 +120,7 @@ export function ShellPcs({ pcs, status, recheck }: ReturnType<typeof useShellPcs
             <a className="shell-pc-open" href={serverScopePath(pc.server_id)}>
               <Monitor aria-hidden="true" />
               <span className="shell-pc-name">{name}</span>
+              {tails?.get(`pc:${pc.server_id}`) !== undefined && <span className="machine-kind">· {tails.get(`pc:${pc.server_id}`)}</span>}
               {shown?.kind === "answered" && <StatusDot state="ready" size="inline" />}
               {shown?.kind === "checking" && <StatusDot state="checking" size="inline" />}
             </a>

@@ -13,6 +13,7 @@ import { serverIdOfPath, shellMode } from "../lib/shellMode.ts";
 import { useSettings } from "../lib/settings.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { OwnJoins } from "./OwnJoins.tsx";
+import { ApprovalSetting } from "./PcDeviceApproval.tsx";
 import { ListReason } from "./ListReason.tsx";
 import { SettingsFold, SettingsGroup, SettingsQuery, SettingsRow, Toggle } from "./SettingsControls.tsx";
 import { PcLoadSetting } from "./MachineStats.tsx";
@@ -203,6 +204,7 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
           </div>
         )}
         <DamagedPcFiles pcSettings={pcSettings} />
+        {auth?.own_window === true && <ApprovalSetting />}
       </SettingsGroup>
 
       <SettingsFold kind="more" keys={["pcLoad", "keepScreenOn"]}>

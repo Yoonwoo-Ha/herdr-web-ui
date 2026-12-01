@@ -7,6 +7,17 @@
  * Register and fixed terms follow ../i18n.zh.ts; a key another feature also uses goes there.
  */
 export const DEVICES_ZH: Record<string, string> = {
+  "Sign-in removed. Check this device's pairings on your PCs.": "已退出登录。请在各台 PC 上检查此设备的配对。",
+  "My devices": "我的设备",
+  "{pcs} did not take this block and may still let that device in. Block it there, or use Sign out every device.": "{pcs} 没有接受此阻止，该设备可能仍能连接。请在那台电脑上阻止，或使用“从所有设备退出登录”。",
+  "Device {number}": "设备 {number}",
+  "Last used {date}": "上次使用 {date}",
+  "Last use unknown": "无使用记录",
+  "No registered devices.": "没有已注册的设备。",
+  "This signs the device out. Pairings outside the account stay.": "此设备将退出登录。账号以外的配对不受影响。",
+  "To remove an older device, sign in again with two-step verification.": "要移除更早注册的设备，请使用两步验证重新登录。",
+  "Use a Google sign-in that confirms two-step verification to remove an older device.": "要移除更早注册的设备，需要通过可确认两步验证的 Google 登录。",
+  "Approve on {pc} or an older device already allowed on it.": "请在 {pc} 上批准，或使用已获准连接该电脑且较早注册的设备批准。",
   "Online": "在线",
   "Sign in to this PC's account.": "请登录这台 PC 所在的账号。",
   "This PC is in your account.": "这台 PC 已连接到你的账号。",
@@ -274,6 +285,8 @@ export const DEVICES_ZH: Record<string, string> = {
   "{pc}: not reached; it applies the block at its next check": "{pc}：未连接，下次检查时会阻止",
   "{pc}: needs an Ovis update to block": "{pc}：需要更新 Ovis 才能阻止",
   "It's me": "是我",
+  "That was me": "是我本人",
+  "A new device signed in": "新设备已登录",
   "{pc} did not accept It's me from this device.": "{pc} 没有接受这台设备的“是我”。",
   "{pc} opens in {seconds} s": "{seconds} 秒后打开 {pc}",
   "{pc} holds this device after a Not me from another device": "{pc}：另一台设备点了“不是我”，已暂停",

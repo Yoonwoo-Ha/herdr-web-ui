@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { ACCOUNT_SIGN_OUT_EVENT, type AccountIdentityList } from "./service.ts";
+import type { SignInPurpose } from "./signin.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type AccountProvider, type AccountSession } from "./store.ts";
 
 /**
@@ -10,7 +11,7 @@ import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type AccountProvider, type 
 export interface Shown { readonly account: string }
 
 /** A fresh own sign-in in `from`'s place, for the same account: the sign-in stored, or null when none was. */
-export type FreshSignIn = (from: AccountSession, blocked: (link: string) => void) => Promise<AccountSession | null>;
+export type FreshSignIn = (from: AccountSession, blocked: (link: string) => void, purpose?: SignInPurpose) => Promise<AccountSession | null>;
 
 /**
  * What this device leaving the account says: why it did not leave (`left` false), or the PCs that kept this device
@@ -35,7 +36,7 @@ export interface ShellAccount {
   /** `asked`: the account the question was drawn for. */
   readonly signOutEverywhere: (asked?: Shown) => Promise<string | null>;
   /** a fresh own sign-in with `provider`, whose return comes back to the PC page that asked for it */
-  readonly signInAgain?: (provider: AccountProvider) => void;
+  readonly signInAgain?: (provider: AccountProvider, purpose?: SignInPurpose) => void;
   /** a fresh own sign-in with the shown method, whose return may continue Add on that account */
   readonly signInAgainForMethod?: (shown: AccountSession, add: AccountProvider | undefined) => Promise<void>;
   /** the phone app's fresh own sign-in in place (accountController); a browser has none, it signs in by leaving the page */

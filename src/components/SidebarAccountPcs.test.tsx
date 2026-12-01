@@ -139,6 +139,15 @@ describe("the account's PCs in the sidebar", () => {
     expect(page.container.querySelectorAll("button")).toHaveLength(0);
   });
 
+  it("draws the tails the sidebar counted over all its rows, and tells it the rows it draws", async () => {
+    const told: string[][] = [];
+    await page.render(<SettingsProvider><SidebarAccountPcs machines={[local, lab]} onAdded={() => {}} source={source} tails={new Map([[`pc:${DESK.server_id}`, "d35k"]])} onRows={(rows) => told.push(rows.map((row) => row.name))} /></SettingsProvider>);
+    await settle();
+    expect(text(row("Desk"))).toContain("· d35k");
+    expect(text(row("Away"))).not.toContain("·");
+    expect(told.at(-1)).toEqual(["Desk", "Old box", "Away"]);
+  });
+
   it("leaves out, and never adds, a PC the desktop app's window opens with its own key", async () => {
     await page.render(<SettingsProvider><SidebarAccountPcs machines={[local, lab]} onAdded={() => {}} source={source} byKey={new Set([DESK.server_id])} /></SettingsProvider>);
     await settle();

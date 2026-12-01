@@ -3,20 +3,29 @@
  * directory of the account's PCs, and the tokens a sign-in gives. Answers are parsed here, at the
  * edge; a token is never logged or put in an error's text.
  */
-import { accountLabel, accountOsOf, type AccountAsker, type AccountOs } from "../../../shared/account-asker.ts";
+import { accountLabel, accountOsOf, deviceOs, type AccountAsker, type AccountOs } from "../../../shared/account-asker.ts";
+import { signAllow } from "../../../shared/account-allow.ts";
+import { isAccountKeyEncoding } from "../../../shared/account-records.ts";
 import type { AccountLimits } from "../../../shared/protocol.ts";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
-import { isIsoTime, newRecordId, pcAddSigningBytes, registerSigningBytes, type AccountRecord, type DeviceSafetyRecord, type PcAddPurpose } from "../../../shared/account-records.ts";
+import { isIsoTime, newRecordId, pcAddSigningBytes, registerSigningBytes, type AccountRecord, type BlockRecord, type RemoveRecord, type DeviceSafetyRecord, type PcAddPurpose } from "../../../shared/account-records.ts";
 import { isWssOrigin } from "../../../shared/relay-offer.ts";
 import { toBase64Url } from "../../../shared/relay-pair-sas.ts";
 import { GLOBAL_APP } from "../../../shared/relay-regions.ts";
 import { identityAnswer, type AccountIdentityList } from "./identityAnswers.ts";
+import { deviceSignins } from "./deviceSignins.ts";
+import { registeredDevices } from "./registeredDevices.ts";
 import type { PcProofFields } from "./pcProof.ts";
 import type { AccountKey, AccountLock, AccountProvider, AccountSession, AccountStore, Doorbell, LinkSignIn } from "./store.ts";
 import { ACCOUNT_PROVIDERS, accountLock, indexedAccountStore } from "./store.ts";
 
 export type { AccountIdentity, AccountIdentityChange, AccountIdentityList } from "./identityAnswers.ts";
+
+export interface PcApprovalRequest extends AccountAsker {
+  readonly request: string; readonly key: string; readonly server_id: string;
+  readonly label: string; readonly pc: string; readonly at: string;
+}
 
 /**
  * The account service this page signs in with, from `<meta name="ovis-account-service">`: an https
@@ -539,6 +548,7 @@ export class AccountService {
     const body = await this.call("GET", "/v1/pcs", undefined, signal, again);
     const pcs = isRecord(body) && Array.isArray(body.pcs) ? body.pcs : null;
     if (pcs === null) throw new AccountServiceError(502, "invalid_answer", "The account service sent no PC list");
+    if (isRecord(body) && body.approval_waiting === true && typeof window !== "undefined") window.dispatchEvent(new Event("ovis-account-approval-waiting"));
     // a row the service marks unconfirmed is never the account's here, whatever asked for it
     return pcs.map(parsePc).filter((pc): pc is DirectoryPc => pc !== null && pc.unconfirmed !== true);
   }
@@ -774,6 +784,49 @@ export class AccountService {
     });
   }
 
+  async deviceSignins(signal: AbortSignal) {
+    return deviceSignins(await this.call("GET", "/v1/admissions?include=device-signins", undefined, signal));
+  }
+
+  async askListedApproval(server_id: string, request: string, key: string, os: AccountOs | null): Promise<void> {
+    await this.call("POST", "/v1/approval-requests", { server_id, request, key, os });
+  }
+
+  async listedApprovals(): Promise<PcApprovalRequest[]> {
+    if (!await this.registeredKey(await this.bound())) return [];
+    const body = await this.call("GET", "/v1/approval-requests");
+    if (!isRecord(body) || !Array.isArray(body.requests)) return [];
+    return body.requests.slice(0, 100).flatMap(r => {
+      if (!isRecord(r) || typeof r.request !== "string" || !/^[a-f0-9]{32}$/.test(r.request) ||
+        typeof r.server_id !== "string" || !/^[a-f0-9]{32}$/.test(r.server_id) ||
+        !isAccountKeyEncoding(r.key) || !isIsoTime(r.at) || typeof r.pc !== "string") return [];
+      return [{ request: r.request, server_id: r.server_id, key: r.key, at: r.at,
+        pc: accountLabel(r.pc) || r.server_id.slice(0, 8), label: typeof r.label === "string" ? accountLabel(r.label) : "",
+        os: accountOsOf(r.os), city: typeof r.city === "string" ? accountLabel(r.city) : null,
+        country: typeof r.country === "string" && /^[A-Z]{2}$/.test(r.country) ? r.country : null }];
+    });
+  }
+
+  async allowRequest(shown: PcApprovalRequest): Promise<void> {
+    const session = await this.bound();
+    const key = await this.registeredKey(session);
+    if (!key) throw new SignedOutError();
+    const devices = await this.call("GET", "/v1/devices");
+    const rows: unknown[] = isRecord(devices) && Array.isArray(devices.devices) ? devices.devices : [];
+    const order = (spki: string) => {
+      const row = rows.find(r => isRecord(r) && r.key === spki && r.eligible === true && r.signed_in === true && r.removed === false);
+      return isRecord(row) && typeof row.no === "number" && Number.isSafeInteger(row.no) && row.no > 0 ? row.no : null;
+    };
+    const signer = order(key.public_spki), target = order(shown.key);
+    // The account can check eligibility and order, not this PC's live rows or local pairings.
+    if (signer === null || target === null || signer >= target) throw new AccountServiceError(403, "older_device", "Use an older device already allowed on this PC");
+    const current = (await this.listedApprovals()).find(r => r.request === shown.request && r.server_id === shown.server_id);
+    if (!current || JSON.stringify(current) !== JSON.stringify(shown)) throw new AccountServiceError(409, "request_changed", "The request has changed");
+    const record = await signAllow({ kind: "allow", account: session.account, server_id: shown.server_id, key: shown.key,
+      request: shown.request, signer: key.public_spki, issued_at: new Date(this.now()).toISOString() }, key.private_key);
+    await this.call("POST", "/v1/approval-requests/allow", record);
+  }
+
   /** The account service's VAPID key (GET /v1/push/key), which a phone registers at the push relay for: no sign-in is sent. */
   async pushKey(signal?: AbortSignal): Promise<string> {
     const { session } = await this.snapshot();
@@ -825,7 +878,8 @@ export class AccountService {
     const bytes = registerSigningBytes(started.session.account, key.public_spki, issued.challenge_id, issued.challenge);
     const signature = toBase64Url(new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key.private_key, bytes)));
     const name = accountLabel(label ?? "");
-    const body = await account.call("POST", "/v1/devices", { challenge_id: issued.challenge_id, key: key.public_spki, signature, ...(name === "" ? {} : { label: name }) });
+    const os = issued.accepts_os === true && typeof navigator !== "undefined" ? deviceOs(navigator.userAgent, navigator.maxTouchPoints) : null;
+    const body = await account.call("POST", "/v1/devices", { challenge_id: issued.challenge_id, key: key.public_spki, signature, ...(name === "" ? {} : { label: name }), ...(os ? { os } : {}) });
     if (!isRecord(body) || !Number.isSafeInteger(body.no) || body.key !== key.public_spki) throw new AccountServiceError(502, "invalid_answer", "The account service answered for another key");
     return { no: body.no as number, key: key.public_spki };
   }
@@ -947,25 +1001,43 @@ export class AccountService {
    */
   async signOutEverywhere(): Promise<void> {
     const started = await this.snapshot();
+    await this.removeDoorbell(started, false);
+    // only the documented 204 ended them: any other success leaves this sign-in as it was
+    await this.forSnapshot(started).call("POST", "/v1/signout/all", {}, undefined, undefined, 204);
+    await this.forgetEnded(started);
+  }
+
+  private async removeDoorbell(started: SignInSnapshot, required: boolean): Promise<void> {
     // this device's doorbell goes first, while its sign-in can still remove it: a refusal below leaves the sign-in, and
     // the next sync puts the doorbell again
-    let doorbell = false;
+    let doorbell: Doorbell | undefined;
     await this.options.store.update("doorbell", (current) => {
-      doorbell = holdsDoorbell(current, started.session);
-      return doorbell ? undefined : current;
+      if (!holdsDoorbell(current, started.session)) return current;
+      doorbell = current;
+      return undefined;
     });
     if (doorbell) {
       await doorbellPut;
-      await this.forSnapshot(started).call("DELETE", "/v1/push", undefined, undefined, undefined, 204).catch(() => undefined);
+      try { await this.forSnapshot(started).call("DELETE", "/v1/push", undefined, undefined, undefined, 204); }
+      catch (error) {
+        if (!required) return;
+        // Removal must be retryable without forgetting a subscription whose DELETE was not confirmed.
+        const retry = { ...doorbell, confirmed: false };
+        await this.options.store.updateMany(["session", "doorbell"], (current) =>
+          current.session && sameSignIn(current.session, started.session) && !current.doorbell ? { ...current, doorbell: retry } : current);
+        throw error;
+      }
     }
-    // only the documented 204 ended them: any other success leaves this sign-in as it was
-    await this.forSnapshot(started).call("POST", "/v1/signout/all", {}, undefined, undefined, 204);
+  }
+
+  private async forgetEnded(started: SignInSnapshot): Promise<boolean> {
     let cleared = false;
-    await this.options.store.updateMany(["session", "generation"], (current) => {
+    await this.options.store.updateMany(["session", "generation", "doorbell"], (current) => {
       cleared = current.generation === started.generation && current.session !== undefined && sameSignIn(current.session, started.session);
-      return cleared ? { generation: crypto.randomUUID() } : current;
+      return cleared ? { generation: crypto.randomUUID(), doorbell: undefined } : current;
     });
     if (cleared && this.options.store === indexedAccountStore) globalThis.window?.dispatchEvent(new Event(ACCOUNT_SIGN_OUT_EVENT));
+    return cleared;
   }
 
   async postRecord(serverIds: readonly string[], record: AccountRecord): Promise<number> {
@@ -993,6 +1065,23 @@ export class AccountService {
     if (!isRecord(body) || !Array.isArray(body.devices)) throw new AccountServiceError(502, "invalid_answer", "The account service sent no devices");
     const row = (body.devices as readonly unknown[]).find((device) => isRecord(device) && device.key === key);
     return isRecord(row) && typeof row.no === "number" && Number.isSafeInteger(row.no) && row.no > 0 ? row.no : null;
+  }
+
+  async registeredDevices(): Promise<ReturnType<typeof registeredDevices>> {
+    try { return registeredDevices(await this.call("GET", "/v1/devices", undefined, AbortSignal.timeout(8_000))); }
+    catch (error) {
+      if (error instanceof AccountServiceError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  /** A matching receipt confirms removal. True only when this operation also ended the stored sign-in. */
+  async removeRegisteredDevice(record: BlockRecord | RemoveRecord): Promise<boolean> {
+    const started = await this.snapshot();
+    if (record.kind === "remove") await this.removeDoorbell(started, true);
+    const receipt = await this.forSnapshot(started).call("POST", "/v1/devices/remove", { record }, AbortSignal.timeout(8_000), undefined, 200);
+    if (!isRecord(receipt) || receipt.id !== record.id) throw new AccountServiceError(502, "invalid_answer", "Device removal was not confirmed");
+    return record.kind === "remove" && await this.forgetEnded(started);
   }
 
   /**
@@ -1119,6 +1208,9 @@ export class AccountService {
       // Deletion and signed safety-record receipts belong to the old account's durable work
       // (S32-1), not the current view. Their callers apply them only to that account/record.
       if (method === "DELETE" && path === "/v1/account" && response.status === 204) return null;
+      // Like a safety receipt, a removal receipt belongs to the signed request, not the current
+      // view. removeRegisteredDevice checks its id and forgetEnded only clears that exact sign-in.
+      if (path === "/v1/devices/remove" && response.status === 200) return response.json();
       const safetyReceipt = path === "/v1/safety-records" && [200, 400, 403, 409].includes(response.status);
       if (!safetyReceipt) await this.current(started);
       if (response.status === 401 && !refreshed) {

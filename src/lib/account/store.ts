@@ -147,7 +147,7 @@ type Many<N extends Exclude<Name, "key">> = { [K in N]?: Records[K] };
 /** Each read and write is one transaction; `key` is made at most once, between tabs too. */
 export interface AccountStore {
   key(): Promise<AccountKey>;
-  get<N extends Exclude<Name, "key">>(name: N): Promise<Records[N] | undefined>;
+  get<N extends Name>(name: N): Promise<Records[N] | undefined>;
   set<N extends Exclude<Name, "key">>(name: N, value: Records[N] | undefined): Promise<void>;
   /** Reads and writes `name` in one transaction; `change` runs synchronously inside it. */
   update<N extends Exclude<Name, "key">>(name: N, change: (current: Records[N] | undefined) => Records[N] | undefined): Promise<void>;

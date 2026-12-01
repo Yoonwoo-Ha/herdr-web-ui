@@ -35,7 +35,8 @@ function random(bytes: number): string {
  * signed in to nothing, asks the service to link it by its verified email (`link=auto`); a sign-in again and one that
  * adds a way in ask nothing of the kind.
  */
-export async function beginSignIn(provider: AccountProvider, options: { store: AccountStore; service: string; redirectUri: string | (() => Promise<string>); now?: () => number; linkToken?: string; link?: LinkSignIn; pairing?: PendingPairing; pc?: string; signOutEverywhere?: string; generation?: string; resumeAdd?: ResumeAdd }): Promise<string> {
+export type SignInPurpose = "remove-older-device";
+export async function beginSignIn(provider: AccountProvider, options: { store: AccountStore; service: string; redirectUri: string | (() => Promise<string>); now?: () => number; linkToken?: string; link?: LinkSignIn; pairing?: PendingPairing; pc?: string; signOutEverywhere?: string; generation?: string; resumeAdd?: ResumeAdd; purpose?: SignInPurpose | undefined }): Promise<string> {
   const generation = options.generation ?? await AccountService.signInGeneration(options.store);
   const redirectUri = typeof options.redirectUri === "string" ? options.redirectUri : await options.redirectUri();
   const signedIn = await options.store.get("session") !== undefined;
@@ -58,6 +59,7 @@ export async function beginSignIn(provider: AccountProvider, options: { store: A
   url.searchParams.set("state", state);
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
+  if (provider === "google" && signedIn && options.purpose === "remove-older-device" && options.linkToken === undefined) url.searchParams.set("reauth", "1");
   if (options.linkToken !== undefined) url.searchParams.set("link_token", options.linkToken);
   if (linkByEmail) url.searchParams.set("link", "auto");
   return url.href;

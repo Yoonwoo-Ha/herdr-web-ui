@@ -4,15 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { act } from "react";
 import { openPage, type Page } from "./lib/page.fixture.ts";
-import { DeviceJournal, JOURNAL_MAX } from "../server/account/device-journal.ts";
+import { DeviceJournal, JOURNAL_MAX, OPEN_NOTICES_MAX } from "../server/account/device-journal.ts";
 import { parseNoticeAnswer, type DeviceNotice } from "../shared/account-devices-api.ts";
 import { parseSafetyRecord, verifySafetyRecord, type BlockRecord } from "../shared/account-records.ts";
 import { FakeAccountService } from "../shared/account-service-fake.ts";
 import type { OwnJoinRequest, PendingKey } from "../shared/machines.ts";
 import type { DeviceRole } from "../shared/access.ts";
 import { App } from "./App.tsx";
-import { indexedAccountService } from "./lib/account/service.ts";
-import { indexedAccountStore, memoryAccountStore, newKey } from "./lib/account/store.ts";
+import { ShellDeviceSigninNotice } from "./components/DeviceSigninNotice.tsx";
+import { AccountService, indexedAccountService } from "./lib/account/service.ts";
+import { signInKey } from "./lib/account/signInKey.ts";
+import { ACCOUNT_SESSION_EVENT, indexedAccountStore, memoryAccountStore, newKey } from "./lib/account/store.ts";
 import { DEVICE_NOTICE_FEATURE, DeviceNoticeWire, deviceNotice, NOTICE_SNAPSHOT } from "./lib/deviceNoticeWire.fixture.ts";
 import { GhosttyTerminal } from "./lib/ghostty/terminal.ts";
 import { translate } from "./lib/i18n.ts";
@@ -29,9 +31,9 @@ afterEach(async () => {
 });
 
 async function withDeviceNotices(
-  options: { readonly no?: number | null; readonly laptopId?: string; readonly remoteNotice?: boolean; readonly deskFeatures?: Parameters<DeviceNoticeWire["snapshot"]>[0]; readonly admission?: Partial<DeviceNotice>; readonly decline?: () => Promise<Response>; readonly role?: () => DeviceRole; readonly ownJoins?: () => Response | Promise<Response> },
+  options: { readonly signInFeed?: boolean | ((key: string) => Response | Promise<Response>); readonly blockOffline?: () => boolean; readonly no?: number | null; readonly laptopId?: string; readonly remoteNotice?: boolean; readonly deskFeatures?: Parameters<DeviceNoticeWire["snapshot"]>[0]; readonly admission?: Partial<DeviceNotice>; readonly decline?: () => Promise<Response>; readonly role?: () => DeviceRole; readonly ownJoins?: () => Response | Promise<Response> },
   check: (fixture: { readonly page: Page; readonly laptop: DeviceNoticeWire; readonly desk: DeviceNoticeWire;
-    readonly admission: DeviceNotice; readonly blockPosted: Promise<void>;
+    readonly admission: DeviceNotice; readonly registeredKey: string; readonly blockPosted: Promise<void>;
     readonly delivered: readonly BlockRecord[]; readonly servicePosts: readonly { readonly body: unknown; readonly status: number }[] }) => void | Promise<void>,
 ) {
   const keys = memoryAccountStore();
@@ -94,8 +96,13 @@ async function withDeviceNotices(
   install("fetch", async (input: string | URL, init?: RequestInit) => {
     const url = new URL(input, location);
     const { pathname } = url;
+    if (url.origin === "https://account.example" && pathname === "/v1/admissions") {
+      if (typeof options.signInFeed === "function") return options.signInFeed(target.public_spki);
+      if (!options.signInFeed) return Response.json({ admissions: [] });
+      return Response.json({ admissions: [], device_signins: [{ no: 4, key: target.public_spki, label: "New Mac", os: "macos", country: "KR", city: "Seoul", at: new Date().toISOString(), provider: "github" }] });
+    }
     if (url.origin === "https://account.example" && pathname === "/v1/safety-records" && typeof init?.body === "string") {
-      const response = await service.fetch(url, init);
+      const response = options.blockOffline?.() ? new Response(null, { status: 503 }) : await service.fetch(url, init);
       servicePosts.push({ body: JSON.parse(init.body), status: response.status });
       blockPosted.resolve();
       return response;
@@ -161,8 +168,155 @@ async function withDeviceNotices(
     laptop.read({ type: "device-notice", notice: admission });
     desk.read({ type: "device-notice", notice: deviceNotice({ label: "Desk phone", key: target.public_spki }) });
   });
-  await check({ page, get laptop() { return wires.get("local") ?? laptop; }, desk, admission, blockPosted: blockPosted.promise, delivered, servicePosts });
+  await check({ page, get laptop() { return wires.get("local") ?? laptop; }, desk, admission, registeredKey: target.public_spki, blockPosted: blockPosted.promise, delivered, servicePosts });
 }
+
+it("one registration replaces both PCs' prompts and its older device can block it across the account", async () => {
+  await withDeviceNotices({ no: 3, signInFeed: true }, async ({ page, delivered, blockPosted, servicePosts }) => {
+    const card = page.container.querySelector("[data-device-signin]");
+    expect(card?.textContent).toContain("New Mac");
+    expect(card?.textContent).toContain("Seoul");
+    expect(page.container.querySelector('[data-testid="device-notice"]')).toBeNull();
+    const press = [...card?.querySelectorAll("button") ?? []].find(node => node.textContent === "Not me");
+    if (!press) throw new Error("The older device cannot block");
+    await act(async () => { press.click(); await blockPosted; });
+    expect(servicePosts.map(({ status }) => status)).toEqual([200]);
+    expect(delivered).toHaveLength(2);
+    expect(delivered[0]).toEqual(delivered[1]);
+    expect(await verifySafetyRecord(delivered[0]!)).toBe(true);
+  });
+});
+
+it("updates a mounted notice when registration numbers this device, without a session change", async () => {
+  const own = await newKey();
+  const signInFeed = (key: string) => Response.json({ device_signins: [
+    { key: own.public_spki, no: 3, label: "This phone" },
+    { key, no: 4, label: "New Mac" },
+  ].map(row => ({ ...row, provider: "github", at: new Date().toISOString() })) });
+  await withDeviceNotices({ signInFeed }, async ({ page }) => {
+    const card = () => page.container.querySelector("[data-device-signin]");
+    expect(card()?.textContent).toContain("This phone");
+    expect(card()?.textContent).not.toContain("Not me");
+    let changes = 0;
+    page.window.addEventListener(ACCOUNT_SESSION_EVENT, () => { changes++; });
+    await indexedAccountStore.update("signin_key", () => ({ account: "acct", sign_in_id: "test", key: own, no: null }));
+    const register = spyOn(AccountService.prototype, "registerDeviceKey").mockResolvedValue({ key: own.public_spki, no: 3 });
+    try { await act(async () => { await signInKey(indexedAccountStore, indexedAccountService); }); }
+    finally { register.mockRestore(); }
+    expect(changes).toBe(0);
+    expect(card()?.textContent).toContain("New Mac");
+    expect(card()?.querySelectorAll("button")).toHaveLength(2);
+    expect(card()?.textContent).toContain("Not me");
+  });
+});
+
+it.each([5, null])("a device numbered %s can acknowledge but cannot block an earlier registration", async no => {
+  await withDeviceNotices({ no, signInFeed: true }, async ({ page, servicePosts }) => {
+    const card = page.container.querySelector("[data-device-signin]");
+    const buttons = [...card?.querySelectorAll("button") ?? []];
+    expect(buttons.map(node => node.textContent)).toEqual(["That was me"]);
+    await act(async () => { buttons[0]?.click(); page.window.dispatchEvent(new page.window.Event("focus")); });
+    expect(page.container.querySelector("[data-device-signin]")).toBeNull();
+    expect(servicePosts).toEqual([]);
+  });
+});
+
+it("acknowledges the visible out-of-feed admission and later pairing, not a hidden open admission by itself", async () => {
+  const older = await newKey();
+  await withDeviceNotices({ signInFeed: true, admission: { key: older.public_spki, seq: 14 } }, async ({ page, laptop, admission, registeredKey }) => {
+    await act(async () => laptop.read({ type: "device-notice", notice: { ...admission, id: "b".repeat(32), seq: 15, key: registeredKey, label: "Covered phone" } }));
+    const cards = [...page.container.querySelectorAll('[data-testid="device-notice"]')];
+    expect(cards.map(node => node.textContent)).toEqual([expect.stringContaining("Laptop phone")]);
+    expect(laptop.seen()).toEqual([{ type: "notice-seen", seq: 14 }]);
+    await act(async () => laptop.read({ type: "device-notice", notice: { ...admission, id: "c".repeat(32), seq: 20, how: "code" } }));
+    expect(laptop.seen()).toEqual([{ type: "notice-seen", seq: 14 }, { type: "notice-seen", seq: 20 }]);
+  });
+});
+
+it("That was me decides the matching open admissions on their own PCs and frees the last journal slot", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ovis-signin-confirm-"));
+  try {
+    const journal = DeviceJournal.open(dir);
+    const input = { kind: "admit", how: "list", account: "acct", key: null, by: null, row: "other", no: 1, label: "Other" } as const;
+    for (let n = 1; n < OPEN_NOTICES_MAX; n++) journal.append(input);
+    await withDeviceNotices({ no: 3, signInFeed: true, admission: { key: null } }, async ({ page, laptop, desk, registeredKey }) => {
+      const notice = journal.notice(journal.append({ ...input, key: registeredKey, row: "phone", no: 4 }));
+      await act(async () => laptop.read({ type: "device-notice", notice }));
+      expect(journal.admitsFromList()).toBe(false);
+      const yes = [...page.one("[data-device-signin]").querySelectorAll("button")].find(b => b.textContent === "That was me");
+      if (!yes) throw new Error("No account confirmation");
+      await act(async () => { yes.click(); });
+      const answers = (wire: DeviceNoticeWire) => wire.sent.filter(frame => frame.type === "notice-answer").map(parseNoticeAnswer);
+      expect(answers(desk)).toEqual([{ type: "notice-answer", id: deviceNotice().id, answer: "its_me" }]);
+      expect(answers(laptop)).toEqual([{ type: "notice-answer", id: notice.id, answer: "its_me" }]);
+      for (const answer of answers(laptop)) if (answer.answer === "its_me") journal.decide(answer.id);
+      expect(DeviceJournal.open(dir).admitsFromList()).toBe(true);
+    });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+it.each(["unreadable", "malformed"] as const)("keeps the same account's last feed and its hidden open notices after a %s refresh", async failure => {
+  let next: Promise<Response> | undefined;
+  const feed = (key: string) => next ?? Response.json({ admissions: [], device_signins: [{ no: 4, key, provider: "github", at: new Date().toISOString() }] });
+  await withDeviceNotices({ signInFeed: feed }, async ({ page, laptop, admission }) => {
+    const first = await indexedAccountStore.get("session");
+    if (!first) throw new Error("Missing fixture session");
+    const pending = Promise.withResolvers<Response>();
+    next = pending.promise;
+    await act(async () => {
+      await indexedAccountStore.update("session", () => ({ ...first, sign_in_id: "replaced", refresh_token: "other" }));
+      page.window.dispatchEvent(new page.window.Event(ACCOUNT_SESSION_EVENT));
+    });
+    expect(page.container.querySelector("[data-device-signin]")).not.toBeNull();
+    expect(page.container.querySelector('[data-testid="device-notice"]')).toBeNull();
+    await act(async () => pending.resolve(failure === "unreadable" ? new Response(null, { status: 503 }) : Response.json({ device_signins: [{}] })));
+    await act(async () => laptop.read({ type: "device-notice", notice: { ...admission, id: "b".repeat(32), seq: 2 } }));
+    expect(page.container.querySelector("[data-device-signin]")).not.toBeNull();
+    expect(page.container.querySelectorAll('[data-testid="device-notice"]')).toHaveLength(0);
+    expect(laptop.seen()).toEqual([]);
+  });
+});
+
+it("opening the account screen delivers the same saved block after a 503 even with an empty feed", async () => {
+  let offline = true;
+  await withDeviceNotices({ no: 3, blockOffline: () => offline,
+    signInFeed: key => Response.json({ device_signins: offline ? [{ no: 4, key, provider: "github", at: new Date().toISOString() }] : [] }) },
+  async ({ page, servicePosts, blockPosted }) => {
+    const button = [...page.one("[data-device-signin]").querySelectorAll("button")].find(node => node.textContent === "Not me");
+    if (!button) throw new Error("Missing Not me");
+    await act(async () => { button.click(); await blockPosted; });
+    expect(servicePosts.map(post => post.status)).toEqual([503]);
+    offline = false;
+    const confirmed = Promise.withResolvers<void>();
+    const post = AccountService.prototype.postSafetyRecord;
+    const sent = spyOn(AccountService.prototype, "postSafetyRecord").mockImplementation(async function(this: AccountService, ...args) {
+      await post.apply(this, args);
+      confirmed.resolve();
+    });
+    try {
+      await page.render(<SettingsProvider><ShellDeviceSigninNotice /></SettingsProvider>);
+      await confirmed.promise;
+      expect(page.container.querySelector("[data-device-signin]")).toBeNull();
+      expect(servicePosts.map(post => post.status)).toEqual([503, 200]);
+      expect(servicePosts[1]?.body).toEqual(servicePosts[0]?.body);
+    } finally { sent.mockRestore(); }
+  });
+});
+
+it("offers no sign-in card for a key another device already blocked", async () => {
+  await withDeviceNotices({ no: 1, signInFeed: key => Response.json({ device_signins: [{ no: 4, key, provider: "github", at: new Date().toISOString(), revoked: true }] }) }, ({ page, laptop }) => {
+    expect(page.container.querySelector("[data-device-signin]")).toBeNull();
+    expect(page.container.querySelector('[data-testid="device-notice"]')).toBeNull();
+    expect(laptop.seen()).toEqual([{ type: "notice-seen", seq: 1 }]);
+  });
+});
+
+it.each([{ how: "code" }, { kind: "method" }] as const)("keeps a matching key's distinct PC notice visible: %o", async admission => {
+  await withDeviceNotices({ signInFeed: true, admission }, ({ page }) => {
+    expect(page.container.querySelector("[data-device-signin]")).not.toBeNull();
+    expect(page.container.querySelector('[data-testid="device-notice"]')).not.toBeNull();
+  });
+});
 
 it("T57, P15: Laptop's pane never shows Desk's device notice", async () => {
   await withDeviceNotices({}, ({ page, laptop, desk }) => {

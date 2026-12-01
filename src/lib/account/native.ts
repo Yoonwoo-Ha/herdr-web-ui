@@ -9,7 +9,7 @@
 import { toBase64Url } from "../../../shared/relay-pair-sas.ts";
 import { callNative, hasNativePlugin, inAndroidApp } from "../nativeApp.ts";
 import { AccountService, AccountServiceError, requestToken } from "./service.ts";
-import { beginSignIn, finishIssuedSignIn, finishOwnSignIn, SignInError, takePendingSignIn, type FinishOptions } from "./signin.ts";
+import { beginSignIn, finishIssuedSignIn, finishOwnSignIn, SignInError, takePendingSignIn, type FinishOptions, type SignInPurpose } from "./signin.ts";
 import type { AccountProvider, AccountSession, AccountStore, LinkSignIn } from "./store.ts";
 
 export const AUTH_PLUGIN = "OvisAuth";
@@ -32,6 +32,7 @@ export class SignInNotWanted extends Error {
 /** `wanted`: asked once the pending record is written, right before the sheet opens; false opens nothing (SignInNotWanted) */
 export async function nativeSignIn(provider: AccountProvider, options: {
   readonly store: AccountStore;
+  readonly purpose?: SignInPurpose | undefined;
   readonly service: string;
   readonly wanted?: () => boolean | Promise<boolean>;
   readonly fetch?: FinishOptions["fetch"];
@@ -54,7 +55,7 @@ export async function nativeSignIn(provider: AccountProvider, options: {
     }
     return finishIssuedSignIn(session, generation, options);
   }
-  const url = await beginSignIn(provider, { store: options.store, service: options.service, redirectUri: NATIVE_REDIRECT,
+  const url = await beginSignIn(provider, { store: options.store, service: options.service, redirectUri: NATIVE_REDIRECT, purpose: options.purpose,
     ...(link === undefined ? {} : { linkToken: link.linkToken, generation: link.generation, link: link.link }) });
   let back: URL;
   try {

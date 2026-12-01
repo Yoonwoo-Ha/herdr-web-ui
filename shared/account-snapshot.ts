@@ -213,6 +213,7 @@ export interface AccountJoinedRow {
   readonly last_signin_day: string | null;
   readonly state: AccountRowState;
   readonly hold_until: string | null;
+  readonly approval?: string;
 }
 
 /**
@@ -250,7 +251,8 @@ export function parseAccountDevicesFile(value: unknown): AccountDevicesFile {
   check(cleared || (typeof file.account === "string" && ACCOUNT.test(file.account) && typeof file.snapshot === "string" && SNAPSHOT_ID.test(file.snapshot)), "Invalid account or snapshot");
   const ids = new Set<unknown>();
   list(file.devices, "devices", ACCOUNT_ROWS_MAX, (entry) => {
-    const row = object(entry, ROW_FIELDS, "A row");
+    const row = object(entry, typeof entry === "object" && entry !== null && "approval" in entry ? [...ROW_FIELDS, "approval"] : ROW_FIELDS, "A row");
+    check(!("approval" in row) || (row.state === "hold" && typeof row.approval === "string" && SNAPSHOT_ID.test(row.approval)), "Invalid approval request");
     check(isAccountKeyEncoding(row.key) && isOrder(row.no) && isLabel(row.label) && isIso(row.confirmed_at), "Invalid row");
     // S21: the id is the key's accountDeviceId on this PC, and the list admitted it
     check(row.id === accountDeviceId(file.server_id as string, row.key as string) && !ids.has(row.id), "Invalid row id");

@@ -547,6 +547,11 @@
   overflow-wrap: anywhere;
 }
 
+.relay-shell-pc-tail {
+  color: var(--text-dim);
+  font-weight: var(--fw-regular);
+}
+
 .relay-shell-pc-glyph {
   flex: none;
   width: var(--icon-size);

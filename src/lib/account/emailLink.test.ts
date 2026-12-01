@@ -44,6 +44,15 @@ function world({ emailLink = true as boolean | null } = {}) {
 }
 
 describe("a first sign-in is linked by its verified email", () => {
+  it("requests fresh Google authentication only for an older device removal, not an ordinary sign-in again or a method link", async () => {
+    const { redirect, signIn } = world();
+    const { store, service } = await signIn("github");
+    const { linkToken } = await service.startMethodLink("google");
+    expect((await redirect("google", store)).start.searchParams.has("reauth")).toBe(false);
+    expect((await redirect("google", store, { linkToken })).start.searchParams.has("reauth")).toBe(false);
+    expect((await redirect("google", store, { purpose: "remove-older-device" })).start.searchParams.get("reauth")).toBe("1");
+    expect((await redirect("github", store, { purpose: "remove-older-device" })).start.searchParams.has("reauth")).toBe(false);
+  });
   it.each(["github", "google", "apple"] as const)("asks for link=auto on a signed-out %s sign-in, which a service with linking on answers by the email", async (provider) => {
     const { redirect, signIn } = world();
     await signIn("github");

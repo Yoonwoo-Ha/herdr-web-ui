@@ -9,6 +9,7 @@ import {
   type AccountRecord, type BlockRecord, type DeviceLiftRecord, type PcAddPurpose, type SafetyRecord,
 } from "./account-records.ts";
 import { ACCOUNT_SNAPSHOT_V, SNAPSHOT_GONE, type AccountSnapshotPage, type SnapshotFreezeLine } from "./account-snapshot.ts";
+import { allowIsFresh, readAllow, type AccountAllow } from "./account-allow.ts";
 import { accountOsOf, type AccountOs, type AccountPlace } from "./account-asker.ts";
 import { isWssOrigin } from "./relay-offer.ts";
 import { fromBase64Url, toBase64Url } from "./relay-pair-sas.ts";
@@ -130,7 +131,11 @@ interface FakeInvite {
   used: { at: number; server_id: string; public_key: string; listing_id: string; label: string; os: AccountOs | null; country: string | null; city: string | null } | null;
 }
 
-interface Mail { seq: number; record: AccountRecord; at: number }
+interface Mail { seq: number; record: AccountRecord | AccountAllow; at: number }
+interface WaitingApproval extends AccountPlace {
+  account: string; server_id: string; listing: string; key: string; request: string;
+  os: AccountOs | null; at: number; answered: boolean;
+}
 
 /** Devices one snapshot page lists. */
 export const SNAPSHOT_PAGE = 100;
@@ -196,6 +201,7 @@ export class FakeAccountService {
   private readonly ringList: FakeRing[] = [];
   private readonly directories = new Map<string, Map<string, FakePc>>();
   private readonly mailboxes = new Map<string, Mail[]>();
+  private approvals: WaitingApproval[] = [];
   private readonly challenges = new Map<string, { server_id: string; expected: string; expires: number }>();
   /** box(server_id, account): when the PC left that account by its own proof */
   private readonly pcLeaves = new Map<string, number>();
@@ -694,12 +700,12 @@ export class FakeAccountService {
 
   quietAdmissions(): readonly FakeAdmission[] { return this.quietList; }
 
-  mailbox(serverId: string, account: string): AccountRecord[] {
+  mailbox(serverId: string, account: string): Mail["record"][] {
     this.expire();
     return (this.mailboxes.get(box(serverId, account)) ?? []).map(({ record }) => record);
   }
 
-  dropQueuedRecords(serverId: string, account: string, predicate: (record: AccountRecord) => boolean): void {
+  dropQueuedRecords(serverId: string, account: string, predicate: (record: Mail["record"]) => boolean): void {
     const key = box(serverId, account);
     this.mailboxes.set(key, (this.mailboxes.get(key) ?? []).filter(({ record }) => !predicate(record)));
   }
@@ -847,6 +853,9 @@ export class FakeAccountService {
     if (path === "/v1/pc-invites" || path.startsWith("/v1/pc-invites/")) return await this.inviteRoute(request, path, session, recent);
     const directory = this.directories.get(account) ?? new Map<string, FakePc>();
     this.directories.set(account, directory);
+    if (this.opensAll && (path === "/v1/approval-requests" || path === "/v1/approval-requests/allow")) {
+      return this.approvalRoute(request, path, session, directory);
+    }
     if (path === "/v1/session" && request.method === "GET") {
       const hint = this.emailHints[account];
       const settling = this.settling(session);
@@ -876,7 +885,7 @@ export class FakeAccountService {
       const unconfirmed = new URL(request.url).searchParams.get("include") === "unconfirmed";
       // null while step 2 is off for the account, and once passed
       const keyAt = this.keyRegisteredAt.get(session.family);
-      return json({ pcs: [...directory.values()].filter((entry) => unconfirmed || !this.opensAll || entry.listed_by_device !== true).map((row) => {
+      return json({ ...(this.opensAll && this.waitingApprovals(account, session.family).length ? { approval_waiting: true } : {}), pcs: [...directory.values()].filter((entry) => unconfirmed || !this.opensAll || entry.listed_by_device !== true).map((row) => {
         const { exempt, listed_by_device, pending_under_step2: _pending, listed_by_session: _lister, digit_admitted: _digits, pulled_since_listed: _pulled, asking_since: _since, asking: _asking, ...entry } = row;
         return {
           ...entry,
@@ -1098,6 +1107,58 @@ export class FakeAccountService {
       return json({ id: admission.id });
     }
     return problem(404, "not_found", "Unknown request");
+  }
+
+  /** The directory knows account order, not the PC's local approvals. Only the PC can authorize a signer. */
+  private waitingApprovals(account: string, family?: string) {
+    const rows = this.registry(account).devices;
+    const own = family && [...rows].find(([key, row]) => !row.removed && this.keyFamily.get(key) === family)?.[1];
+    return this.approvals.filter(r => {
+      const target = rows.get(r.key), owner = this.keyFamily.get(r.key);
+      return !r.answered && r.account === account && r.at > this.now() - ADMISSION_TTL_MS &&
+        this.directories.get(account)?.get(r.server_id)?.listing_id === r.listing && target && !target.removed &&
+        owner !== undefined && !this.revokedFamilies.has(owner) && (family === undefined || (own && own.no < target.no));
+    }).sort((a,b) => b.at-a.at);
+  }
+
+  private async approvalRoute(request: Request, path: string, session: Session, pcs: Map<string, FakePc>): Promise<Response> {
+    this.expire();
+    const { account, family } = session;
+    const devices = this.registry(account).devices;
+    if (path === "/v1/approval-requests" && request.method === "GET") {
+      return json({ requests: this.waitingApprovals(account, family).slice(0,100).map(r => ({
+        request: r.request, server_id: r.server_id, key: r.key, pc: pcs.get(r.server_id)?.label,
+        label: devices.get(r.key)?.label, os: r.os, city: r.city, country: r.country, at: new Date(r.at).toISOString(),
+      })) });
+    }
+    if (request.method !== "POST") return problem(404, "not_found", "Unknown request");
+    const body = await request.json();
+    if (path === "/v1/approval-requests/allow") {
+      const allow = await readAllow(body);
+      if (!allow) return problem(400, "signature_invalid", "The signature does not hold");
+      if (allow.account !== account || !allowIsFresh(allow, this.now())) return problem(403, "invalid_allow", "This approval is not current");
+      const row = this.waitingApprovals(account, family).find(r => r.request === allow.request && r.server_id === allow.server_id && r.key === allow.key);
+      const queueKey = box(allow.server_id, account), queue = this.mailboxes.get(queueKey) ?? [];
+      const signer = devices.get(allow.signer), target = devices.get(allow.key);
+      if (!row || !signer || !target || signer.removed || signer.no >= target.no ||
+        this.keyFamily.get(allow.signer) !== family || queue.length >= MAILBOX_MAX) return problem(409, "allow_unavailable", "This request cannot be approved now");
+      // Answered at the service, not admitted by the PC. A refusal is retried under a fresh PC-issued ID.
+      row.answered = true;
+      queue.push({ seq: ++this.seq, at: this.now(), record: allow });
+      this.mailboxes.set(queueKey, queue);
+      return json({ queued: 1 });
+    }
+    if (!body || !isAccountKeyEncoding(body.key) || typeof body.request !== "string" || !LISTING_ID.test(body.request) ||
+      typeof body.server_id !== "string" || !LISTING_ID.test(body.server_id)) return problem(400, "invalid_request", "Invalid approval request");
+    const pc = pcs.get(body.server_id);
+    if (pc?.listing_id && this.confirmed(pc) && devices.get(body.key)?.removed === false && this.keyFamily.get(body.key) === family &&
+      !this.approvals.some(r => r.account === account && r.server_id === body.server_id && r.request === body.request) &&
+      this.approvals.filter(r => r.account === account && r.key === body.key && !r.answered).length < 100) {
+      this.approvals.push({ account, key: body.key, server_id: body.server_id, listing: pc.listing_id, request: body.request,
+        os: accountOsOf(body.os), ...this.requestPlace, at: this.now(), answered: false });
+      if (this.withinRateLimit(`admissions:${account}`, ADMISSIONS_PER_WINDOW)) this.ring(account, family);
+    }
+    return json({ ok: true });
   }
 
   /** Spends the challenge `body` names and says whether `body.proof` answers it for `body.server_id`. */
@@ -1380,7 +1441,9 @@ export class FakeAccountService {
       const taken = this.pcAdmissions.get(key);
       const listing = this.completions && body.with_listing_id === true
         ? { listing_id: named, ...(this.saysListingAdmitted ? { listing_admitted: named !== null && entry?.admitted_at != null && taken?.taken === true && taken.listing === named } : {}) } : {};
-      return json({ ...listing, records: rest.slice(0, MAILBOX_PAGE).map(({ seq, record }) => ({ seq, record })), more: rest.length > MAILBOX_PAGE, admissions, quiet_admissions: quiet });
+      const context = body.with_approval_requests === true ? { approval_requests: this.waitingApprovals(body.account).filter(r => r.server_id === challenge.server_id).slice(0,100)
+        .map(({ request, os, country, city, at }) => ({ request, os, country, city, created_at: at })) } : {};
+      return json({ ...listing, ...context, records: rest.slice(0, MAILBOX_PAGE).map(({ seq, record }) => ({ seq, record })), more: rest.length > MAILBOX_PAGE, admissions, quiet_admissions: quiet });
     }
     return problem(404, "not_found", "Unknown request");
   }
@@ -1491,6 +1554,7 @@ export class FakeAccountService {
   }
 
   private expire(): void {
+    this.approvals = this.approvals.filter(r => r.at > this.now() - ADMISSION_TTL_MS);
     const cutoff = this.now() - MAILBOX_TTL_MS;
     for (const [id, box] of this.mailboxes) this.mailboxes.set(id, box.filter(({ at }) => at > cutoff));
   }

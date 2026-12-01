@@ -27,7 +27,7 @@ export interface PcNotices {
 /** A PC journals the confirmation under a new ID, after the open admission and before its replay-only close. */
 export function confirmsAdmission(decision: DeviceNotice, admission: DeviceNotice): boolean {
   return admission.kind === "admit" && admission.row !== null && admission.key !== null &&
-    admission.no !== null && admission.account !== null && decision.kind === "confirm" && decision.how === "its_me" &&
+    admission.no !== null && admission.account !== null && decision.kind === "confirm" && (decision.how === "its_me" || decision.how === "allow") &&
     !decision.open && (admission.open ? decision.seq > admission.seq : decision.seq < admission.seq) && decision.row === admission.row &&
     decision.key === admission.key && decision.no === admission.no && decision.account === admission.account;
 }
@@ -40,7 +40,7 @@ export function withNoticeReplay(current: PcNotices | undefined, replay: NoticeR
     if (!dismissed.has(item.id)) notices.set(item.id, item);
   }
   const rows = [...notices.values()];
-  const confirmations = rows.filter((item) => item.kind === "confirm" && item.how === "its_me");
+  const confirmations = rows.filter((item) => item.kind === "confirm");
   return {
     notices: rows.filter((item) => !confirmations.some((decision) => confirmsAdmission(decision, item))).sort((a, b) => a.seq - b.seq),
     dismissed,

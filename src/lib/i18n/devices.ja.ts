@@ -7,6 +7,17 @@
  * Register and fixed terms follow ../i18n.ja.ts; a key another feature also uses goes there.
  */
 export const DEVICES_JA: Record<string, string> = {
+  "Sign-in removed. Check this device's pairings on your PCs.": "サインアウトしました。各 PC でこのデバイスのペアリングを確認してください。",
+  "My devices": "自分のデバイス",
+  "{pcs} did not take this block and may still let that device in. Block it there, or use Sign out every device.": "{pcs} がこのブロックを受け付けなかったため、そのデバイスはまだ接続できる可能性があります。その PC でブロックするか、「すべてのデバイスからサインアウト」を使ってください。",
+  "Device {number}": "デバイス {number}",
+  "Last used {date}": "最終使用日 {date}",
+  "Last use unknown": "使用履歴なし",
+  "No registered devices.": "登録済みのデバイスはありません。",
+  "This signs the device out. Pairings outside the account stay.": "このデバイスからサインアウトします。アカウント外のペアリングは残ります。",
+  "To remove an older device, sign in again with two-step verification.": "先に登録したデバイスを削除するには、2 段階認証で再度サインインしてください。",
+  "Use a Google sign-in that confirms two-step verification to remove an older device.": "先に登録したデバイスを削除するには、2 段階認証を確認できる Google ログインが必要です。",
+  "Approve on {pc} or an older device already allowed on it.": "{pc}または、このPCへの接続が許可されている先に登録した端末で承認してください。",
   "Online": "オンライン",
   "Sign in to this PC's account.": "この PC のアカウントにサインインしてください。",
   "This PC is in your account.": "この PC はあなたのアカウントに接続されています。",
@@ -274,6 +285,8 @@ export const DEVICES_JA: Record<string, string> = {
   "{pc}: not reached; it applies the block at its next check": "{pc}: 未接続。次の確認時にブロックされます",
   "{pc}: needs an Ovis update to block": "{pc}: ブロックには Ovis の更新が必要です",
   "It's me": "自分です",
+  "That was me": "自分です",
+  "A new device signed in": "新しいデバイスがサインインしました",
   "{pc} did not accept It's me from this device.": "{pc} はこのデバイスからの「自分です」を受け付けませんでした。",
   "{pc} opens in {seconds} s": "{seconds} 秒後に {pc} が開きます",
   "{pc} holds this device after a Not me from another device": "{pc}: 別のデバイスで「自分ではない」が押されたため止まっています",

@@ -4,7 +4,7 @@
  * page finishes the sign-in itself with the PKCE verifier it kept, as a browser tab does.
  */
 import { AccountService } from "./service.ts";
-import { beginSignIn, finishOwnSignIn, takePendingSignIn } from "./signin.ts";
+import { beginSignIn, finishOwnSignIn, takePendingSignIn, type SignInPurpose } from "./signin.ts";
 import { ACCOUNT_PROVIDERS } from "./store.ts";
 import type { AccountProvider, AccountSession, AccountStore } from "./store.ts";
 
@@ -35,13 +35,15 @@ export class DesktopSignInNotWanted extends Error {
 }
 
 /**
- * `link`: adds the provider to the signed-in account (AccountService.addMethod), redeemed with its access token.
+ * `intent`: a link adds the provider to the signed-in account (AccountService.addMethod), redeemed with its access
+ * token; a purpose names why a sign-in again is asked for (signin.ts SignInPurpose).
  * `wanted`: asked once the pending record is written, right before the provider's page opens; no opens nothing.
  */
-export async function desktopSignIn(provider: AccountProvider, bridge: DesktopAccountBridge, store: AccountStore, link?: DesktopMethodLink, wanted?: () => boolean | Promise<boolean>): Promise<AccountSession> {
+export async function desktopSignIn(provider: AccountProvider, bridge: DesktopAccountBridge, store: AccountStore, intent?: DesktopMethodLink | SignInPurpose, wanted?: () => boolean | Promise<boolean>): Promise<AccountSession> {
+  const link = typeof intent === "object" ? intent : undefined;
   const generation = link?.generation ?? await AccountService.signInGeneration(store);
   const redirectUri = () => bridge.start();
-  const url = await beginSignIn(provider, { store, service: bridge.service, redirectUri, generation, ...(link ? { linkToken: link.linkToken } : {}) });
+  const url = await beginSignIn(provider, { store, service: bridge.service, redirectUri, generation, purpose: typeof intent === "string" ? intent : undefined, ...(link ? { linkToken: link.linkToken } : {}) });
   await AccountService.checkGeneration(store, generation);
   if (wanted !== undefined && !await wanted()) {
     await takePendingSignIn(store, new URL(url).searchParams.get("state") ?? "");

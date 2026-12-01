@@ -47,6 +47,18 @@ Messages say only what the person needs now, not everything the app knows:
   beside its existing name. For a lone PC, use the desktop status bar or the phone drawer's top
   bar, where that PC is already named. The tooltip gives the fix; no row or control is added.
 - One situation, one message, one place.
+- A registered device signing in is one account event, not one question per PC. Use the existing
+  device notice row: the sign-in first, its name, system, place, time and method below. **That was
+  me** closes it here and confirms matching open admissions on connected PCs; **Not me** is
+  available only to an older device. Keep both controls in place while sending. Each PC decides
+  whether to accept its admission answer; the card does not authorize commands.
+- A PC's optional new-device approval belongs in **PCs & devices** as one switch.
+  The approval card names the waiting device and the target PC; the older device shows
+  the system, location and time beside its single Allow action. The PC's own card
+  also offers Decline to revoke the key here. Turning the switch off does not decide
+  cards already waiting. Use the existing Ovis
+  pairing card rather than a terminal permission dialog: this decision is about a PC
+  connection, not an agent tool call.
 - The resting screen is calm: a destructive control looks neutral until it asks to confirm;
   danger color is for the moment of risk. PC removal is the exception: its red tint and border
   stay visible before and after the first click arms the second, so the destructive consequence is
@@ -5441,9 +5453,14 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   Device 3", the device left out where the service numbers none), drawn only when there are any, as
   Google Account's Security page keeps recent security activity beside how you sign in. Left out on
   purpose: a box or a rule around the entries, a full history, and a way to join two accounts. Then
-  the plan, when known; **Devices**, a status dot, the name and **Disconnect** on
-  each other device of the account (on the hosted app first **This device**, whose Disconnect leaves
-  the account); **PCs**, a dot and the name on each PC in the directory, with **Remove** only on one
+  the plan, when known; **My devices**, each registered sign-in's name, system when reported,
+  last use and one confirmed **Remove**. The current sign-in is marked inline; no live status is
+  inferred from a past use. An older service keeps its PC-based **Devices** and **Disconnect**.
+  In the hosted app, removing this device still disconnects its PC pairings and closes the sheet,
+  unless a PC kept a pairing and needs to be named. A plain browser on a PC's own address does
+  not offer Remove for other devices: it does not hold the hosted app's registered-key and
+  device-removal reauthentication flow.
+  **PCs**, a dot and the name on each PC in the directory, with **Remove** only on one
   not heard from for 15 minutes; **Delete account** last. Each action asks once in a
   `ConfirmDialog` ("Disconnect {name}?", "Remove {name} from your account?"); Delete account on the
   hosted app asks twice. Where Add a connection's relay tab signs in (a page

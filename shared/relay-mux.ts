@@ -7,6 +7,7 @@ export const RELAY_HINTS = "relay-hints";
 export const ACCOUNT_OPENS_ALL_FEATURE = "account-opens-all-1";
 /** A client that offers it reads `account_unreachable` and `account_readd_required`; one without it takes either as a protocol error. */
 export const ACCOUNT_LISTING_ERRORS = "account-listing-errors-1";
+export const ACCOUNT_APPROVAL = "account-approval-1";
 /** Eight numbered receipts fit the existing 1 KiB session error, even with safe-integer log numbers. */
 export const AUTH_RECEIPTS_MAX = 8;
 /** The address is a hint: Noise against the pinned PC key proves the PC. */

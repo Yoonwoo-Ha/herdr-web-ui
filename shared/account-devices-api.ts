@@ -48,6 +48,7 @@ export type NoticeTwoStep = "verified" | "set" | "unknown" | null;
  * `how` is the admission path; `method` and `two_step` are filled by the server from the account record.
  */
 export interface DeviceNotice {
+  readonly approval_required?: true;
   readonly seq: number;
   readonly id: string;
   readonly at: string;
@@ -117,6 +118,7 @@ export function blockOutcome(serverId: string, receipt: BlockReceipt): PcBlockOu
  * `catching_up` waits for a whole read (P7); `frozen` names the block whose freeze holds it (P16).
  */
 export type HoldState =
+  | { readonly reason: "approval"; readonly request: string }
   | { readonly reason: "join_hold"; readonly until: string | null }
   | { readonly reason: "catching_up" }
   | { readonly reason: "frozen"; readonly block: string };
@@ -125,6 +127,11 @@ const ISO_MS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 /** Device table S22, S25, T53, T56: a hold state as an app reads it from a `held` refusal; throws AccountDevicesApiError. */
 export function parseHoldState(value: unknown): HoldState {
+  if (typeof value === "object" && value !== null && "reason" in value && value.reason === "approval") {
+    const r = shape(value, ["reason", "request"]);
+    if (typeof r.request !== "string" || !/^[a-f0-9]{32}$/.test(r.request)) fail("Invalid approval request");
+    return { reason: "approval", request: r.request };
+  }
   const hold = shape(value, ["reason", "until", "block"]);
   if (hold.reason === "join_hold" && "until" in hold && !("block" in hold)
     && (hold.until === null || (typeof hold.until === "string" && ISO_MS.test(hold.until) && new Date(hold.until).toISOString() === hold.until))) return hold as unknown as HoldState;

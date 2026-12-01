@@ -36,6 +36,8 @@ export interface MachineHeaderProps {
   current?: boolean;
   /** drawn in place of the name (the sidebar's rename field): the title is then no button */
   name?: ReactNode;
+  /** the start of its relay ID, when another PC listed goes by the same name (lib/pcNames.ts) */
+  tail?: string | undefined;
   titleRef?: Ref<HTMLButtonElement>;
   /** a status the header shows as a button of its own (the hosted app's carrier lost, whose dot says why): no PC action */
   actions?: ReactNode;
@@ -46,7 +48,7 @@ export interface MachineHeaderProps {
   menu?: { handlers: HTMLAttributes<HTMLElement>; open: boolean; sheet: boolean; onOpen: (anchor: HTMLElement) => void };
 }
 
-export function MachineHeader({ machine, folded, onToggle, compact, agents, dot, current = false, name, titleRef, actions, menu }: MachineHeaderProps) {
+export function MachineHeader({ machine, folded, onToggle, compact, agents, dot, current = false, name, tail, titleRef, actions, menu }: MachineHeaderProps) {
   const t = useT();
   const wayWord = usePcWayWord();
   const way = pcWay(machine);
@@ -55,6 +57,7 @@ export function MachineHeader({ machine, folded, onToggle, compact, agents, dot,
   const body = <>
     <span className="sidebar-mark" aria-hidden="true"><Monitor /></span>
     {name ?? <span className="machine-name" title={machine.name}>{machine.name}</span>}
+    {name === undefined && tail !== undefined && <span className="machine-kind">· {tail}</span>}
     {name === undefined && <MachineLogoutMark text={warning} />}
     {machine.kind === "local" && <span className="machine-kind" title={t("The computer this app runs on")}>{t("Host")}</span>}
     {way !== null && <span className="machine-kind" data-way={way}>{wayWord(way)}</span>}

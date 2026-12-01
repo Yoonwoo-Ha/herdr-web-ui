@@ -18,7 +18,7 @@ import { AccountPcError, within } from "../lib/account/join.ts";
 import { myPcs, type MyPc } from "../lib/account/myPcs.ts";
 import { addOwnSignInMethod, ownSignIn, ownWindowSignIn, pcServiceHere, useOwnWindowRedirect } from "../lib/account/ownWindow.ts";
 import { AccountService, AccountServiceError, DEVICE_PROVIDERS, indexedAccountService, offeredProviders, sameSignIn, SignedOutError, type AccountIdentityList, type DeviceProvider, type OfferedProviders } from "../lib/account/service.ts";
-import { SignInError } from "../lib/account/signin.ts";
+import { SignInError, type SignInPurpose } from "../lib/account/signin.ts";
 import { trySignInKey } from "../lib/account/signInKey.ts";
 import { indexedAccountStore, type AccountProvider, type AccountSession, type AccountStore } from "../lib/account/store.ts";
 import { postKept, refusalShown, unsentBlocks, type UnsentBlocks } from "../lib/account/unsentBlocks.ts";
@@ -181,7 +181,7 @@ export interface SignedInHere { readonly account: string; readonly adds: boolean
  * account only: the sign-in it stored, or null. Another account's sign-in, or one that finished after `signal` ended it,
  * once `wanted` (asked inside that store's write) says no, or after a sign-out or another sign-in meanwhile, is never stored.
  */
-export type SignInAgain = (from: AccountSession, options: { readonly signal: AbortSignal; readonly wanted: () => boolean; readonly blocked: (link: string) => void }) => Promise<AccountSession | null>;
+export type SignInAgain = (from: AccountSession, options: { readonly signal: AbortSignal; readonly wanted: () => boolean; readonly blocked: (link: string) => void; readonly purpose?: SignInPurpose }) => Promise<AccountSession | null>;
 
 /**
  * This page's own sign-in again: the desktop app's, or the PC's own window's. Undefined where the page signs in with a
@@ -189,7 +189,7 @@ export type SignInAgain = (from: AccountSession, options: { readonly signal: Abo
  */
 function signInAgainWith(bridge: DesktopAccountBridge | null, service: string | null, redirect: string | null | undefined): SignInAgain | undefined {
   if (service === null || (bridge === null && !redirect)) return undefined;
-  return (from, { signal, wanted, blocked }) => ownSignIn(from.provider, { bridge, service, redirect: redirect ?? null, store: holdingSessionStore(indexedAccountStore), signal, blocked })
+  return (from, { signal, wanted, blocked, purpose }) => ownSignIn(from.provider, { bridge, service, redirect: redirect ?? null, store: holdingSessionStore(indexedAccountStore), signal, blocked, intent: purpose })
     .then(async (again) => again.account === from.account && await installSignInAgain(indexedAccountStore, from, again, () => !signal.aborted && wanted()) ? again : null);
 }
 
@@ -1685,7 +1685,7 @@ export function AccountSection({ onAccount, recheck = 0, opensAll, withdrawn, si
             <ManageAccountSheet account={view.account} onClose={() => { setManagedAccount(null); deleteAsks.current++; setDeleteAsked(null); }}>
               {methodsPart}
               {plan !== null && <div className="settings-row account-plan-row"><span className="settings-label">{t("Plan|account plan")}</span><span className="account-plan">{plan}</span></div>}
-              <AccountManageLists key={view.account} account={view.account} watching={watching} settling={settling !== null} />
+              <AccountManageLists key={view.account} account={view.account} watching={watching} settling={settling !== null} onSignedOut={() => void load()} />
               {deleteParts}
               {/* a change made in the sheet says why it failed in the sheet */}
               {view.error !== null && errorLine}

@@ -14,9 +14,12 @@ export function listNotices(journal: DeviceJournal, evidence: RemovalEvidence, s
     journal(entry) {
       // Enrollment already journalled the replacement as a promotion, not a second removal.
       if (entry.kind === "drop" && entry.reason === "promoted") return;
-      if (entry.kind === "its_me") {
+      if (entry.kind === "allow" || entry.kind === "its_me") {
+        // A crash after recording the answer can leave this exact admission held on disk.
+        if (entry.kind === "allow" && journal.entries().some(n => n.kind === "confirm" && n.how === "allow" &&
+          n.account === entry.account && n.row === entry.row && n.key === entry.key && n.no === entry.no)) return;
         const notice = current(entry);
-        send(journal.append({ ...notice, kind: "confirm", how: "its_me", by: entry.by ?? null }, notice.id));
+        send(journal.append({ ...notice, kind: "confirm", how: entry.kind, by: entry.by ?? null }, notice.id));
         return;
       }
       const notice = journal.recordAccountRow(entry, evidence);

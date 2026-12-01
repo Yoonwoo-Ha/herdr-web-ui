@@ -46,6 +46,12 @@ export async function handleAccountRequest(request: Request, pathname: string, c
   }
   const ownLink = waiting !== null && pathname === "/api/account/link" && request.method === "POST";
   if (!ownLink && (access.level !== "full" || access.role !== "drive")) return fail("read_only", "this device can only watch", 403);
+  if (pathname === "/api/account/approval") {
+    setRequestRoute(pathname);
+    if (peer.kind === "relay") return fail("owner_only", "Use this PC's own window.", 403);
+    if (!devices.accountPolicyActive() || devices.accountLocked()) return fail("not_found", "Unavailable on this PC", 404);
+    if (request.method === "GET") return reply({ required: devices.requiresListedApproval(), requests: context.services.accountMailbox.listedApprovals() });
+  }
   if (pathname === "/api/account/move" && request.method === "GET") {
     setRequestRoute(pathname);
     const move = context.services.accountMove;
@@ -79,6 +85,16 @@ export async function handleAccountRequest(request: Request, pathname: string, c
   if (body instanceof Response) return body;
   const serverId = peer.kind === "relay" ? peer.serverId : context.services.relay.currentIdentity()?.server_id ?? null;
   switch (pathname) {
+    case "/api/account/approval": {
+      if (peer.kind === "relay" || devices.accountLocked() || !devices.accountPolicyActive()) return fail("owner_only", "Use this PC's own window.", 403);
+      if (Object.keys(body).length === 1 && typeof body.required === "boolean") devices.setListedApproval(body.required);
+      else if (Object.keys(body).length === 2 && typeof body.decline === "string" && isAccountKeyEncoding(body.key)) {
+        if (!devices.declineListed(body.key, body.decline)) return fail("request_changed", "This request is no longer waiting.", 409);
+      } else if (Object.keys(body).length === 2 && typeof body.request === "string" && isAccountKeyEncoding(body.key)) {
+        if (!devices.allowListed(body.key, body.request, null)) return fail("request_changed", "This request is no longer waiting.", 409);
+      } else return fail("invalid_request", "Name the setting or waiting device.", 400);
+      return reply({ required: devices.requiresListedApproval(), requests: context.services.accountMailbox.listedApprovals() });
+    }
     case "/api/account/relay-account": {
       setRequestRoute(pathname);
       // the account this PC asks its relay pass under (docs/relay.md, "Relay pass"): named over a direct

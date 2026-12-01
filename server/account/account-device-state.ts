@@ -31,6 +31,8 @@ export interface AccountRowSource {
   removeRows(ids: readonly string[], reason: Exclude<DropReason, "list">, close?: (id: string) => void): void;
   /** An eligible "It's me" answers the notice, ending the hold if one remains. */
   itsMe(id: string, sayer: Sayer): boolean;
+  allowListed?(key: string, request: string, by: string | null): boolean;
+  renewListedApproval?(key: string, request: string): void;
   /** Authenticated use of the row on this PC (P9): a proved sign-in, or a request of its session. */
   seen(id: string): void;
   /** Called only after relay proof: scopes readmission to the refused sign-in's read. */
@@ -43,7 +45,7 @@ export type AccountRow = AccountJoinedRow;
 export type ListCommit = Pick<AccountSnapshot, "account" | "snapshot" | "version" | "devices" | "removed">;
 
 export interface JournalEntry extends Pick<SnapshotDevice, "provider" | "two_step"> {
-  readonly kind: "admit" | "drop" | "its_me";
+  readonly kind: "admit" | "drop" | "its_me" | "allow";
   readonly key: string;
   readonly row: string;
   readonly account: string | null;
@@ -54,9 +56,10 @@ export interface JournalEntry extends Pick<SnapshotDevice, "provider" | "two_ste
   readonly by?: string;
 }
 
-export type AccessAnswer = { readonly ok: true } | { readonly refused: "join_hold"; readonly seconds: number | null } | { readonly refused: "admission" | "not_listed" | "expired" | "catching_up" };
+export type AccessAnswer = { readonly ok: true } | { readonly refused: "approval"; readonly request: string } | { readonly refused: "join_hold"; readonly seconds: number | null } | { readonly refused: "admission" | "not_listed" | "expired" | "catching_up" };
 
 export interface AccountRowPorts {
+  requiresApproval?(): boolean;
   admitListedRows(write: () => readonly string[]): string[];
   checkFreshness?(): void;
   releaseOf?(id: string): string | null;

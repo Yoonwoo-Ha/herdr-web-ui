@@ -3,6 +3,7 @@
  * (docs/relay.md).
  */
 import { PENDING_MS, pairFingerprint, signPairProof } from "./pair-fingerprint.ts";
+import { ACCOUNT_APPROVAL } from "./relay-mux.ts";
 import { channelBinding, openClientSecureChannel } from "./relay-e2ee.ts";
 import { fromBase64Url, PAIR_APPROVAL_MS, pairCommitment, pairDigits, randomPairNonce, toBase64Url } from "./relay-pair-sas.ts";
 import type { SecureChannel, Transport } from "./relay-e2ee.ts";
@@ -240,7 +241,7 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
         // and reads why a PC refused it when the account service did not answer that PC (account_unreachable)
         ...(options.intent === "account" ? [ACCOUNT_LISTING_ERRORS] : [])]
       : [ACCOUNT_FEATURE,
-        ...options.accountOpensAll === true ? [ACCOUNT_OPENS_ALL_FEATURE] : [],
+        ...options.accountOpensAll === true ? [ACCOUNT_OPENS_ALL_FEATURE, ACCOUNT_APPROVAL] : [],
         ...options.keyProof !== undefined && offer.code !== undefined ? [KEY_PROOF_FEATURE] : [],
         ...options.pcCodeAdd && offer.code !== undefined ? [PC_CODE_ACCOUNT_ONLY] : [], ...offer.code === undefined ? [ACCOUNT_LISTING_ERRORS] : []];
     const hinted: readonly string[] = [RELAY_HINTS, ...options.offerDirect ? [DIRECT_CARRIER, ...options.offerTailnet ? [DIRECT_TAILNET] : []] : []];

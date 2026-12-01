@@ -11,6 +11,11 @@ export type AccountOs = (typeof ACCOUNT_OSES)[number];
 
 export const accountOsOf = (value: unknown): AccountOs | null => ACCOUNT_OSES.find((os) => os === value) ?? null;
 
+export function deviceOs(ua: string, maxTouchPoints = 0): AccountOs | null {
+  return /iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && maxTouchPoints > 1) ? "ios" : /Android/.test(ua) ? "android" : /Macintosh/.test(ua) ? "macos"
+    : /Windows/.test(ua) ? "windows" : /CrOS/.test(ua) ? "chromeos" : /Linux/.test(ua) ? "linux" : null;
+}
+
 export const ACCOUNT_OS_NAMES: Readonly<Record<AccountOs, string>> = { ios: "iOS", android: "Android", macos: "macOS", windows: "Windows", linux: "Linux", chromeos: "ChromeOS" };
 
 export function accountOsOfPlatform(platform: string): AccountOs | null {

@@ -8,6 +8,15 @@ const notice = (seq: number, kind: NoticeKind = "admit", open = kind === "admit"
 });
 
 describe("device notices from one PC", () => {
+  it("a scoped Allow closes its live admission and the same admission's replay-only close", () => {
+    const open = notice(1), other = notice(2);
+    const allow = { ...open, seq: 3, kind: "confirm" as const, how: "allow", open: false, id: "a".repeat(32) };
+    const current = withNoticeReplay(undefined, { notices: [open, other], cut: 0 });
+    const live = withNoticeReplay(current, { notices: [allow], cut: 0 });
+    expect(live.notices).toEqual([other, allow]);
+    const replay = withNoticeReplay(undefined, { notices: [allow, { ...open, seq: 4, open: false }, other], cut: 0 });
+    expect(replay.notices).toEqual(live.notices);
+  });
   it("T57: a reconnect that replays notices already shown adds each once, in journal order", () => {
     const first = withNoticeReplay(undefined, { notices: [notice(2), notice(1, "method")], cut: 0 });
     expect(first.notices.map((item) => item.seq)).toEqual([1, 2]);

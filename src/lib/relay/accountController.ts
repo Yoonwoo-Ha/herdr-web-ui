@@ -9,7 +9,7 @@ import { desktopAccount, desktopSignIn, DesktopSignInNotWanted } from "../accoun
 import { AccountService, AccountServiceError, AccountServiceUnreachableError, accountProvidersOf, indexedAccountService, offeredProviders, sameSignIn, shellAccountServiceOf, SignedOutError } from "../account/service.ts";
 import type { DirectoryPc } from "../account/service.ts";
 import { indexedAccountStore } from "../account/store.ts";
-import { beginSignIn, redeemSignIn, SignInError, takePendingSignIn } from "../account/signin.ts";
+import { beginSignIn, redeemSignIn, SignInError, takePendingSignIn, type SignInPurpose } from "../account/signin.ts";
 import type { SignInReturn } from "../account/signin.ts";
 import type { AccountKey, AccountProvider, AccountSession, PendingPairing, SignInKey } from "../account/store.ts";
 import { AccountPcError, enrollOnPc, keepRemovals, PEER_STATUS_MS, linkThisDevice, needsLink, pcAccountStatus, planEnroll, sendQueuedAdds, takeIntroduction } from "../account/join.ts";
@@ -344,14 +344,14 @@ export function createAccountController(mount: RelayShellMount, view: {
    * `from` used, and stored in its place only while `from` is still the stored sign-in and `current()` holds, and only
    * for the same account. `refused`: the refusal that asked for it, thrown again once the action was called off.
    */
-  const signInAgainInPlace = async (from: AccountSession, service: string, current: () => boolean, refused: unknown): Promise<AccountSession> => {
+  const signInAgainInPlace = async (from: AccountSession, service: string, current: () => boolean, refused: unknown, purpose?: SignInPurpose): Promise<AccountSession> => {
     // a sign-in another tab stored since is not signed over: the view reads it instead
     const stored = await account.session();
     if (stored === undefined || !sameSignIn(stored, from)) throw new SignedOutError();
     // the sheet's sign-in is not stored by the sheet: only below, once the action is still on and its sign-in still the
     // one stored, so a sign-out or another sign-in while the sheet was open is neither undone nor acted on
-    const again = nativeSignInAvailable() || bridge === null ? await nativeSignIn(from.provider, { store: holdingSessionStore(accountStore), service })
-      : await desktopSignIn(from.provider, bridge, holdingSessionStore(accountStore));
+    const again = nativeSignInAvailable() || bridge === null ? await nativeSignIn(from.provider, { store: holdingSessionStore(accountStore), service, purpose })
+      : await desktopSignIn(from.provider, bridge, holdingSessionStore(accountStore), purpose);
     if (!current()) throw refused;
     if (again.account !== from.account) throw new AnotherAccountError();
     if (!await installSignInAgain(accountStore, from, again, current)) throw new SignedOutError();
@@ -413,7 +413,7 @@ export function createAccountController(mount: RelayShellMount, view: {
   };
   /** PCR-1: a PC's removal wants the same fresh own sign-in: null when none was stored for `from`'s account. */
   const freshSignIn = accountService !== null && signsInInPlace()
-    ? (from: AccountSession): Promise<AccountSession | null> => signInAgainInPlace(from, accountService, () => true, new SignedOutError())
+    ? (from: AccountSession, _blocked: (link: string) => void, purpose?: SignInPurpose): Promise<AccountSession | null> => signInAgainInPlace(from, accountService, () => true, new SignedOutError(), purpose)
       .catch((error: unknown) => error instanceof SignedOutError || error instanceof AnotherAccountError ? null : Promise.reject(error))
     : undefined;
   /**
@@ -493,7 +493,7 @@ export function createAccountController(mount: RelayShellMount, view: {
   /** `wanted`: asked again right before the page leaves for the provider (after its pending record is written); false leaves the sign-in unstarted */
   /** `pc`: the PC whose own page this is: a web sign-in's return goes back to it (load's `toPc`) */
   /** `everywhere`: the account whose sign-out of every device waits on this web sign-in (signOutEverywhere) */
-  type SignInContext = { readonly pairing?: PendingPairing | undefined; readonly wanted?: (() => boolean | Promise<boolean>) | undefined; readonly pc?: string | undefined };
+  type SignInContext = { readonly pairing?: PendingPairing | undefined; readonly wanted?: (() => boolean | Promise<boolean>) | undefined; readonly pc?: string | undefined; readonly purpose?: SignInPurpose | undefined };
   const startSignIn = (provider: AccountProvider, context: SignInContext, everywhere?: string): void => {
     if (accountService === null) return;
     if (accountView?.kind === "signing-in") return;
@@ -504,14 +504,14 @@ export function createAccountController(mount: RelayShellMount, view: {
     void changed();
     // in the phone app the system's sign-in sheet brings the return back to the page; elsewhere the page goes to the provider
     const unwanted = async (): Promise<void> => { accountView = { kind: "signed-out", error: null }; await changed(); };
-    const native = (): Promise<void> => nativeSignIn(provider, { store: accountStore, service: accountService, ...(wanted ? { wanted } : {}),
+    const native = (): Promise<void> => nativeSignIn(provider, { store: accountStore, service: accountService, purpose: context.purpose, ...(wanted ? { wanted } : {}),
       ...(mount.accountFetch ? { fetch: mount.accountFetch } : {}) })
       .then(async (session) => {
         if (pairing === undefined) await registerSignIn(session);
         await refresh(true, false, pairing === undefined ? session : undefined);
       }, (error: unknown) => error instanceof SignInNotWanted ? unwanted() : Promise.reject(error));
     // the desktop app's window: the system browser, through the app, as its own page signs in
-    const desktop = (from: NonNullable<typeof bridge>): Promise<void> => desktopSignIn(provider, from, accountStore, undefined, wanted).then(async (session) => {
+    const desktop = (from: NonNullable<typeof bridge>): Promise<void> => desktopSignIn(provider, from, accountStore, context.purpose, wanted).then(async (session) => {
       if (pairing === undefined) await registerSignIn(session);
       await refresh(true, false, pairing === undefined ? session : undefined);
     }, (error: unknown) => error instanceof DesktopSignInNotWanted ? unwanted() : Promise.reject(error));
@@ -520,7 +520,7 @@ export function createAccountController(mount: RelayShellMount, view: {
     // the app's sheet) leaves for the provider (the link entry, shell.tsx)
     const start = (): Promise<void> => nativeSignInAvailable() ? inPlace(native)
       : bridge !== null ? inPlace(() => desktop(bridge))
-      : beginSignIn(provider, { store: accountStore, service: accountService, redirectUri: `${window.location.origin}/`,
+      : beginSignIn(provider, { store: accountStore, service: accountService, redirectUri: `${window.location.origin}/`, purpose: context.purpose,
         ...(pairing ? { pairing } : {}), ...(pc ? { pc } : {}), ...(everywhere ? { signOutEverywhere: everywhere } : {}) })
         .then(async (url) => wanted === undefined || await wanted() ? openSignIn(url) : unwanted());
     // The shell shows signed-out immediately.
@@ -536,7 +536,7 @@ export function createAccountController(mount: RelayShellMount, view: {
   const signIn = (provider: AccountProvider, pairing?: PendingPairing, wanted?: () => boolean | Promise<boolean>, pc?: string, everywhere?: string): void => {
     startSignIn(provider, { pairing, wanted, pc }, everywhere);
   };
-  const signInAgain = (provider: AccountProvider, pc?: string): void => startSignIn(provider, { pc });
+  const signInAgain = (provider: AccountProvider, pc?: string, purpose?: SignInPurpose): void => startSignIn(provider, { pc, purpose });
   /**
    * `carried`: told of the pairing the returned sign-in was started for, once it is taken, before the code is traded.
    * `ended`: told how that sign-in itself ended (`refused`: the reason shown; null once its code was traded), whatever
@@ -942,6 +942,11 @@ export function createAccountController(mount: RelayShellMount, view: {
   /** The providers the service named, an empty list included; the build's only when it gave no answer to read. */
   const listedNow = (): Promise<readonly AccountProvider[]> => answered().then((said) => said.listed);
   return { dispose, get state() { return accountView; }, get directory() { return directory; },
+    async askListedApproval(serverId: string, request: string, key: SignInKey) {
+      const session = shownFor;
+      if (!session || session.account !== key.account || session.sign_in_id !== key.sign_in_id) return;
+      await account.forSignIn(session).askListedApproval(serverId, request, key.key.public_spki, deviceOs(navigator.userAgent, navigator.maxTouchPoints ?? 0));
+    },
     get openKey() { return accountView?.kind === "signed-in" && listedFor?.epoch === generation ? listedFor.openKey : null; },
      get signedInAs() { return accountView?.kind === "signed-in" ? shownFor : undefined; }, /** a tapped ring of the account is answered on this page (account/doorbell.ts) */ get ringing() { return ringing; }, enabled: accountService !== null, providers, offered: offeredNow, listed: listedNow, load, refresh, refreshNow, reread, stored, storedAccount, signIn, signInAgain, signOut, leave, deleteAccount, signOutEverywhere, freshSignIn, prepare, enroll, cancelEnrollment, armRefresh,
     methods: methods.methods, addMethod: (provider: AccountProvider, shown: AccountSession, pc?: string) => methods.addMethod(provider, shown, pc === undefined ? undefined : { pc }), removeMethod: methods.removeMethod, notMe: methods.notMe, signInAgainForMethod: methods.signInAgain,

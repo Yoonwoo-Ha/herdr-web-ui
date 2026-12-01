@@ -4,8 +4,8 @@ import { accountLabel } from "../../shared/account-asker.ts";
 import type { PairedDevice } from "../../shared/protocol.ts";
 import { removeFromAccount } from "../lib/account/leave.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT, OFFLINE_AFTER_MS } from "../lib/account/myPcs.ts";
-import { AccountService, type DirectoryPc } from "../lib/account/service.ts";
-import { indexedAccountStore } from "../lib/account/store.ts";
+import { AccountService, sameSignIn, type DirectoryPc } from "../lib/account/service.ts";
+import { indexedAccountStore, type AccountSession } from "../lib/account/store.ts";
 import { fetchDevices } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
 import { loadRelayShell } from "../lib/relay.ts";
@@ -15,6 +15,7 @@ import { getTransport } from "../lib/transport.ts";
 import { DEVICES_CHANGED_EVENT, inRelayShell } from "../lib/useRelay.ts";
 import { signInOfAccount } from "./AccountPcs.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
+import { RegisteredDevices } from "./RegisteredDevices.tsx";
 import type { Shown } from "../lib/account/hostedSignIn.ts";
 import { StatusDot } from "./StatusDot.tsx";
 import { pcRemovalFailure, usePcRemoval } from "./usePcRemoval.tsx";
@@ -44,17 +45,18 @@ export function offlinePc(pc: { readonly last_seen_at: string | null; readonly a
  * so no other device is read or offered, only this one's own row.
  */
 /** `settling`: this sign-in's own way in was just added by its email, and the service removes none of the account's PCs for it yet. */
-export function AccountManageLists({ account, watching, pcHere = true, settling = false, onLeave }: { readonly account: string; readonly watching: boolean; readonly pcHere?: boolean; readonly settling?: boolean; readonly onLeave?: (shown: Shown) => Promise<void> }) {
+export function AccountManageLists({ account, watching, pcHere = true, settling = false, onLeave, onSignedOut }: { readonly account: string; readonly watching: boolean; readonly pcHere?: boolean; readonly settling?: boolean; readonly onLeave?: (shown: Shown) => Promise<void>; readonly onSignedOut?: () => void }) {
   return (
     <>
-      <AccountDevices account={account} pcHere={pcHere} {...(onLeave ? { onLeave } : {})} />
+      <AccountDevices account={account} pcHere={pcHere} settling={settling} onSignedOut={onSignedOut} onLeave={onLeave} />
       <AccountPcs account={account} watching={watching} settling={settling} />
     </>
   );
 }
 
 /** The account's devices, as the PC here pairs them. */
-function AccountDevices({ account, pcHere, onLeave }: { readonly account: string; readonly pcHere: boolean; readonly onLeave?: (shown: Shown) => Promise<void> }) {
+function AccountDevices({ account, pcHere, settling, onLeave, onSignedOut }: { readonly account: string; readonly pcHere: boolean; readonly settling: boolean;
+  readonly onLeave?: ((shown: Shown) => Promise<void>) | undefined; readonly onSignedOut?: (() => void) | undefined }) {
   const t = useT();
   // "failed": the PC did not answer, which says nothing of the account's devices
   const [devices, setDevices] = useState<PairedDevice[] | "failed" | null>(pcHere ? null : []);
@@ -66,20 +68,19 @@ function AccountDevices({ account, pcHere, onLeave }: { readonly account: string
     if (!pcHere) return;
     void read();
     let live = true;
-    indexedAccountStore.key().then((own) => { if (live) setKey(own.public_spki); }, () => undefined);
+    indexedAccountStore.get("key").then((own) => { if (live) setKey(own?.public_spki ?? null); }, () => undefined);
     return () => { live = false; };
   }, [read, pcHere]);
   const others = devices === null || devices === "failed" ? devices : devices.filter((device) => offersAccountRemove(devices, device, account, key));
 
   /** A device of the account, gone from every PC of it: at once on this PC, from the mailbox on the others. */
-  const disconnect = async (device: PairedDevice): Promise<void> => {
+  const disconnect = async (target: string, service: AccountService, here: boolean): Promise<void> => {
     const transport = getTransport();
-    const service = new AccountService({ store: indexedAccountStore });
     const hereId = serverIdOfPath(window.location.pathname);
-    const { unconfirmed, queued = [] } = await removeFromAccount({ service, accountStore: indexedAccountStore, relayStore: indexedDeviceStore, key: device.account_key!, account,
-      here: (path, init) => transport.fetch(path, init), ...(hereId !== null ? { hereId } : {}) });
+    const { unconfirmed, queued = [] } = await removeFromAccount({ service, accountStore: indexedAccountStore, relayStore: indexedDeviceStore, key: target, account,
+      ...(here ? { here: (path, init) => transport.fetch(path, init), ...(hereId !== null ? { hereId } : {}) } : {}) });
     window.dispatchEvent(new Event(DEVICES_CHANGED_EVENT));
-    await read();
+    if (pcHere) await read();
     if (unconfirmed.length === 0 && queued.length === 0) { setNote(null); return; }
     // only this PC answered: the others are named, rather than claimed (one may have revoked this device and refuse it)
     const names = new Map((await service.listPcs().catch(() => [])).map((pc) => [pc.server_id, pc.label]));
@@ -90,20 +91,43 @@ function AccountDevices({ account, pcHere, onLeave }: { readonly account: string
     ].filter(Boolean).join(" "));
   };
 
-  return (
+  const revokePairings = async (target: string, session: AccountSession): Promise<void> => {
+    const check = t("Sign-in removed. Check this device's pairings on your PCs.");
+    try {
+      const stored = await indexedAccountStore.get("session");
+      if (!stored || !sameSignIn(stored, session)) { setNote(check); return; }
+      const own = await indexedAccountStore.get("key");
+      if (!own || own.public_spki === target) { setNote(check); return; }
+      const devices = pcHere ? await fetchDevices().catch(() => null) : [];
+      const here = devices?.some(row => row.account_key === target && offersAccountRemove(devices, row, account, own.public_spki)) === true;
+      if (!here && !(await indexedDeviceStore.list()).some(row => row.account === account && row.public_spki === own.public_spki)) {
+        setNote(check);
+        return;
+      }
+      await disconnect(target, new AccountService({ store: indexedAccountStore }).forSignIn(session), here);
+      if (!here) setNote(delivery => delivery ? `${delivery} ${check}` : check);
+    } catch {
+      // The service already confirmed removal. A PC pairing can still be disconnected on its own row.
+      setNote(check);
+    }
+  };
+  const leaveButton = onLeave && <button type="button" className="btn account-head-btn" data-action="leave-account" onClick={() => setAsked("self")}>{t("Disconnect")}</button>;
+  const leaveRow = leaveButton && <li className="account-manage-row">
+    <StatusDot state="ready" />
+    <span className="account-manage-name">{t("This device")}</span>
+    {leaveButton}
+  </li>;
+  const pairings = (managed: readonly string[] | null) => {
+    const visible = Array.isArray(others) && managed ? others.filter(row => !managed.includes(row.account_key ?? "")) : others;
+    if (managed && Array.isArray(visible) && visible.length === 0) return null;
+    return (
     <section className="account-manage-part" aria-label={t("Devices")}>
       <h3 className="account-manage-h">{t("Devices")}</h3>
-      <ul className="account-manage-list" data-testid="account-devices">
-        {onLeave && (
-          <li className="account-manage-row">
-            <StatusDot state="ready" />
-            <span className="account-manage-name">{t("This device")}</span>
-            <button type="button" className="btn account-head-btn" data-action="leave-account" onClick={() => setAsked("self")}>{t("Disconnect")}</button>
-          </li>
-        )}
-        {others === null ? <li className="account-manage-row account-manage-dim" role="status">{t("Loading…")}</li>
-          : others === "failed" ? <li className="account-manage-row account-manage-dim" role="alert">{t("Devices could not be loaded.")}</li>
-          : others.map((device) => (
+      <ul className="account-manage-list" data-testid={managed ? "account-pairings" : "account-devices"}>
+        {!managed && leaveRow}
+        {visible === null ? <li className="account-manage-row account-manage-dim" role="status">{t("Loading…")}</li>
+          : visible === "failed" ? <li className="account-manage-row account-manage-dim" role="alert">{t("Devices could not be loaded.")} <button type="button" className="btn" onClick={() => { setDevices(null); void read(); }}>{t("Try again")}</button></li>
+          : visible.map((device) => (
             <li key={device.id} className="account-manage-row" data-device-id={device.id}>
               <StatusDot state={device.connection ? "ready" : "offline"} />
               <span className="visually-hidden">{device.connection ? t("Online") : t("Offline")}</span>
@@ -112,16 +136,11 @@ function AccountDevices({ account, pcHere, onLeave }: { readonly account: string
             </li>
           ))}
       </ul>
-      {note !== null && <p className="settings-condition" role="alert">{note}</p>}
-      {asked === "self" && onLeave && (
-        <ConfirmDialog title={t("Remove this device?")} body={t("Every PC of the account removes this device. QR pairings outside the account stay.")}
-          confirmLabel={t("Disconnect")} onClose={() => setAsked(null)} onConfirm={async () => { await onLeave({ account }); setAsked(null); }} />
-      )}
       {asked !== null && asked !== "self" && (
         <ConfirmDialog title={t("Disconnect {name}?", { name: asked.label })} body={t("{name} loses access to every PC of your account. Pairings it made outside the account stay.", { name: asked.label })}
           confirmLabel={t("Disconnect")} onClose={() => setAsked(null)}
           onConfirm={async () => {
-            try { await disconnect(asked); } catch (error) {
+            try { await disconnect(asked.account_key!, new AccountService({ store: indexedAccountStore }), true); } catch (error) {
               console.warn("Ovis: the device was not disconnected", error instanceof Error ? error.name : error);
               throw new Error(t("{name} could not be disconnected. Try again.", { name: asked.label }));
             }
@@ -129,7 +148,13 @@ function AccountDevices({ account, pcHere, onLeave }: { readonly account: string
           }} />
       )}
     </section>
-  );
+    );
+  };
+  return <><RegisteredDevices account={account} pcHere={pcHere} settling={settling} leaveButton={leaveButton} onSignedOut={onSignedOut}
+    legacy={pairings(null)} otherPairings={pairings} revokePairings={revokePairings} />
+    {asked === "self" && onLeave && <ConfirmDialog title={t("Remove this device?")} body={t("Every PC of the account removes this device. QR pairings outside the account stay.")}
+      confirmLabel={t("Disconnect")} onClose={() => setAsked(null)} onConfirm={async () => { await onLeave({ account }); setAsked(null); }} />}
+    {note !== null && <p className="settings-condition" role="alert">{note}</p>}</>;
 }
 
 function AccountPcs({ account, watching, settling }: { readonly account: string; readonly watching: boolean; readonly settling: boolean }) {

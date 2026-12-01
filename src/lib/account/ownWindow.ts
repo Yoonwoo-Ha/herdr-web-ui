@@ -17,6 +17,7 @@ import { reserveTab } from "../externalLink.ts";
 import { inMacApp, inNativeApp } from "../nativeApp.ts";
 import { desktopAccount, desktopSignIn, type DesktopAccountBridge, type DesktopMethodLink } from "./desktop.ts";
 import { indexedAccountService, pcAccountServiceOf } from "./service.ts";
+import type { SignInPurpose } from "./signin.ts";
 import type { AccountProvider, AccountSession, AccountStore } from "./store.ts";
 
 export const CALLBACK_PATH = "/callback";
@@ -102,7 +103,7 @@ type OwnWindowOptions = {
   readonly store: AccountStore;
   readonly signal: AbortSignal;
   readonly blocked: (url: string) => void;
-  readonly intent?: DesktopMethodLink | undefined;
+  readonly intent?: DesktopMethodLink | SignInPurpose | undefined;
 };
 
 export function ownWindowSignIn(provider: AccountProvider, options: OwnWindowOptions & { readonly redirect: string }): Promise<AccountSession> {

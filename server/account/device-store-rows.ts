@@ -14,6 +14,7 @@ export function deviceStoreRows(
   const { stateDir, serverId, pc, journal, removals } = stores;
   return accountRowsFor(stateDir, serverId, {
     evidence: removals,
+    requiresApproval: () => devices.requiresListedApproval(),
     ...listNotices(journal, removals, entry => devices.publish(entry)),
     settleNotices: rows => devices.settleListNotices(rows),
     closeSessions: id => devices.closeAccountSessions(id),

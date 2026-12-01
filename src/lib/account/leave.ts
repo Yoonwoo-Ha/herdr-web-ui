@@ -99,7 +99,8 @@ export async function removeFromAccount(options: {
   if (session === undefined) throw new Error("Sign in first, so every PC of the account hears of it");
   // the row shown belongs to the account signed in here, or nothing is signed for it
   if (session.account !== options.account) throw new Error("That device belongs to another account");
-  const own = await options.accountStore.key();
+  const own = await options.accountStore.get("key");
+  if (!own) throw new Error("No account pairing key on this device");
   if (options.key === own.public_spki) throw new TypeError("This device leaves the account with leaveAccount");
   const remove: RemoveRecord = await signAccountRecord({
     v: 1, kind: "remove", account: session.account, key: options.key,

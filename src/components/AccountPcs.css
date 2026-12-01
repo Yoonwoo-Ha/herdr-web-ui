@@ -226,6 +226,12 @@
   border-bottom: var(--hairline) solid var(--border);
 }
 
+.account-device-meta {
+  display: block;
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+}
+
 .account-manage-name {
   flex: 1 1 auto;
   min-width: 0;

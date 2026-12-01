@@ -7,7 +7,7 @@ import { MuxEngine, MuxStreamError } from "../../shared/relay-mux-engine.ts";
 import type { HttpStream, MuxClock, SessionFrame, WsStream } from "../../shared/relay-mux-engine.ts";
 import { ACCOUNT_FEATURE, ACCOUNT_LISTING_ERRORS, ACCOUNT_OPENS_ALL_FEATURE, AUTH_RECEIPTS_MAX, DIRECT_CARRIER, DIRECT_TAILNET, FrameType, KEY_PROOF_FEATURE, LARGE_WS_MESSAGES, LIMITS_V1, MuxProtocolError, PAIR_INTENT_ACCOUNT, PAIR_INTENT_PC, PAIR_INTENT_VOUCHED, PAIR_PC_PROOF, PAIR_SAS_FEATURE, RELAY_HINTS, RELAY_PROTOCOL, REQUEST_HEADERS, RESPONSE_HEADERS, SERVER_TIME_HEADER, WS_CONTINUATION_CAPACITY } from "../../shared/relay-mux.ts";
 import type { HeaderList, PairApprover, SessionError } from "../../shared/relay-mux.ts";
-import { PC_CODE_ACCOUNT_ONLY } from "../../shared/relay-mux.ts";
+import { ACCOUNT_APPROVAL, PC_CODE_ACCOUNT_ONLY } from "../../shared/relay-mux.ts";
 import type { BlockReceipt } from "../../shared/account-devices-api.ts";
 import { PairingRateLimitedError, type DeviceMatch, type KeptOut, type PairingPath } from "../devices.ts";
 import { joinVerdict } from "./join-verdict.ts";
@@ -170,6 +170,7 @@ export class RelaySession {
   private tailnet = false;
   /** the phone offered ACCOUNT_LISTING_ERRORS: one that did not gets the older code that forgets no key over an outage */
   private listingErrors = false;
+  private approvalHolds = false;
   /** this PC left its account and waits to be added again: a device that proves a key it knew is told so */
   /** the service binding whose listing answer let this session's device in: its AUTH_OK commits only while that answer stands */
   private listedFor: string | undefined;
@@ -404,6 +405,8 @@ export class RelaySession {
         // out of the account that stopped listing it: the account sign-in is taken, so the key it names can be proved and told why
         if (this.authReceipts || (this.listingErrors && frame.payload.features.includes(ACCOUNT_OPENS_ALL_FEATURE) && this.options.services.devices.readdRequired())) selected.push(ACCOUNT_OPENS_ALL_FEATURE);
         this.accountCodes = this.authReceipts;
+        this.approvalHolds = this.accountCodes && frame.payload.features.includes(ACCOUNT_APPROVAL);
+        if (this.approvalHolds) selected.push(ACCOUNT_APPROVAL);
         // an app from 0.5.10 to 0.5.13 offers the signed list's features (account-list-1, account-list-allow-1): they are
         // never selected, as by a PC that follows no list, and one that requires them is refused here
         if (frame.payload.required_features.some((feature) => !selected.includes(feature) && !(feature === RELAY_HINTS && this.hinting) && !(feature === DIRECT_CARRIER && this.directing) && !(feature === DIRECT_TAILNET && this.tailnet) && !(feature === LARGE_WS_MESSAGES && large))) { this.close("unsupported_extension"); return; }
@@ -442,7 +445,7 @@ export class RelaySession {
           if (joined !== null && "refused" in joined) {
             if (joined.refused.refused === "catching_up" && !await this.readComing(frame.payload.device_id)) return;
             if (!this.mux.active) return;
-            const refusal = accountSignInRefusal(joined.refused, joined.holdUntil, this.accountCodes);
+            const refusal = accountSignInRefusal(joined.refused, joined.holdUntil, this.accountCodes, this.approvalHolds);
             this.mux.fail(refusal.code, refusal.message, undefined, refusal.hold);
             return;
           }

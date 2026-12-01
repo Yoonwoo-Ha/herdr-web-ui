@@ -16,3 +16,8 @@ export function itsMeAnswer(notice: DeviceNotice): Extract<NoticeAnswer, { answe
   return { type: "notice-answer", id: notice.id, answer: "its_me" };
 }
 
+/** Reconnects repeat the hold; ring again only for a replacement ID or after a minute. */
+export function approvalAskDue(last: { request: string; asked: number } | undefined, request: string, now: number): boolean {
+  return last?.request !== request || now - last.asked >= 60_000;
+}
+

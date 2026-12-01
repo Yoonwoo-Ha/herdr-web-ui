@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { FakeAccountService } from "../../../shared/account-service-fake.ts";
+import { newRecordId, signAccountRecord } from "../../../shared/account-records.ts";
 import { PAIR_APPROVAL_MS } from "../../../shared/relay-pair-sas.ts";
 import { generateKeyPair } from "../../../shared/relay-e2ee.ts";
 import { deriveServerId } from "../../../shared/relay-server-proof.ts";
@@ -37,8 +38,8 @@ function phoneApp({ permission = "granted", methods = PUSH_METHODS }: { permissi
 
 afterEach(() => { Reflect.deleteProperty(globalThis, "Capacitor"); });
 
-async function until(holds: () => boolean, what: string): Promise<void> {
-  for (let turn = 0; turn < 10_000; turn++) { if (holds()) return; await Promise.resolve(); }
+async function until(holds: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  for (let turn = 0; turn < 10_000; turn++) { if (await holds()) return; }
   throw new Error(`gave up waiting for ${what}`);
 }
 
@@ -115,10 +116,69 @@ describe("the account's doorbell on a phone", () => {
   it("is removed before Sign out every device ends this sign-in, while its token still can", async () => {
     phoneApp();
     const fake = new FakeAccountService();
-    const phone = await signedIn(fake, "phone");
+    const store = await signedInStore(fake, "phone");
+    const phone = new AccountService({ store, fetch: fake.fetch, lock: memoryLock() });
     await syncAccountDoorbell(phone);
+    const generation = await store.get("generation");
     await phone.signOutEverywhere();
     expect(fake.requests.filter((request) => request.endsWith("/v1/push") || request.endsWith("/v1/signout/all"))).toEqual(["PUT /v1/push", "DELETE /v1/push", "POST /v1/signout/all"]);
+    expect(await store.get("session")).toBeUndefined();
+    expect(await store.get("doorbell")).toBeUndefined();
+    expect(await store.get("generation")).not.toBe(generation);
+  });
+
+  it("removing this device waits for its outstanding PUT and deletes the subscription before accepting a matching removal receipt", async () => {
+    phoneApp();
+    const fake = new FakeAccountService();
+    const store = await signedInStore(fake, "phone");
+    const putArrived = Promise.withResolvers<void>(), releasePut = Promise.withResolvers<void>();
+    const calls: string[] = [];
+    const key = await newKey();
+    const record = await signAccountRecord({ v: 1, kind: "remove", key: key.public_spki, signer: key.public_spki, account: ACCOUNT, issued_at: new Date().toISOString(), id: newRecordId() }, key.private_key);
+    const phone = new AccountService({ store, fetch: async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      if (path === "/v1/push" && init?.method === "PUT") { putArrived.resolve(); await releasePut.promise; }
+      calls.push(`${init?.method ?? "GET"} ${path}`);
+      if (path === "/v1/devices/remove") return Response.json({ id: record.id });
+      return fake.fetch(input, init);
+    } });
+    const syncing = syncAccountDoorbell(phone);
+    await putArrived.promise;
+    const removing = phone.removeRegisteredDevice(record);
+    // Once the marker has been taken, the service still has not seen DELETE or removal.
+    try {
+      await until(async () => await store.get("doorbell") === undefined, "the pending doorbell to be taken");
+      expect(calls).toEqual(["GET /v1/push/key"]);
+    } finally {
+      releasePut.resolve();
+      await Promise.all([syncing, removing]);
+    }
+    expect(calls.slice(1)).toEqual(["PUT /v1/push", "DELETE /v1/push", "POST /v1/devices/remove"]);
+    expect(await store.get("session")).toBeUndefined();
+    expect(await store.get("doorbell")).toBeUndefined();
+  });
+
+  it("a refused subscription deletion leaves this sign-in and retries DELETE before self-removal", async () => {
+    phoneApp();
+    const fake = new FakeAccountService();
+    const store = await signedInStore(fake, "phone");
+    const key = await newKey();
+    const record = await signAccountRecord({ v: 1, kind: "remove", key: key.public_spki, signer: key.public_spki, account: ACCOUNT, issued_at: new Date().toISOString(), id: newRecordId() }, key.private_key);
+    const writes: string[] = [];
+    const phone = new AccountService({ store, fetch: async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      if (init?.method === "DELETE" || path === "/v1/devices/remove") writes.push(path);
+      if (path === "/v1/push" && init?.method === "DELETE" && writes.length === 1) return Response.json({}, { status: 503 });
+      if (path === "/v1/devices/remove") return Response.json({ id: record.id });
+      return fake.fetch(input, init);
+    } });
+    await syncAccountDoorbell(phone);
+    await expect(phone.removeRegisteredDevice(record)).rejects.toMatchObject({ status: 503 });
+    expect(await phone.session()).toMatchObject({ account: ACCOUNT });
+    expect(await store.get("doorbell")).toMatchObject({ endpoint: ENDPOINT, confirmed: false });
+    await phone.removeRegisteredDevice(record);
+    expect(writes).toEqual(["/v1/push", "/v1/push", "/v1/devices/remove"]);
+    expect(await store.get("session")).toBeUndefined();
   });
 
   it("is removed by a sign-out that lands while it is being put", async () => {

@@ -10,6 +10,8 @@ import { writePrivateState } from "../private-state.ts";
 import { logAccess } from "../connection-diagnostics.ts";
 import { accountServiceOff, DEFAULT_ACCOUNT_SERVICE } from "../../shared/web-policy.ts";
 import { ACCOUNT_RECORDS_MAX, isAccountKeyEncoding, isIsoTime } from "../../shared/account-records.ts";
+import { readAllow, type AccountAllow } from "../../shared/account-allow.ts";
+import { accountLabel, accountOsOf, type AccountAsker } from "../../shared/account-asker.ts";
 import { importPublicKey, importSecretKey } from "../../shared/relay-e2ee.ts";
 import { parseRelayPass } from "../../shared/relay-pass.ts";
 import { answerServerChallenge } from "../../shared/relay-server-proof.ts";
@@ -153,6 +155,10 @@ function removedKey(record: unknown): string | null {
   if (typeof record !== "object" || record === null) return null;
   const { kind, key } = record as { kind?: unknown; key?: unknown };
   return kind === "remove" && typeof key === "string" ? key : null;
+}
+
+function isAllow(value: unknown): boolean {
+  return typeof value === "object" && value !== null && "kind" in value && value.kind === "allow";
 }
 
 const LISTING_ID = /^[0-9a-f]{32}$/;
@@ -344,6 +350,14 @@ export class AccountMailbox {
   private readBegan: number | null = null;
   /** The account the last snapshot read was told no longer exists (`account_gone`), until a read of it commits. */
   private goneAccount: string | null = null;
+  private approvalDetails = new Map<string, AccountAsker & { at: string }>();
+  private approvalDetailsUnsupported = false;
+
+  /** Display only: this map has no say in whether a request is waiting or can be answered. */
+  listedApprovals() {
+    const account = this.options.devices.account(), server = this.options.identity()?.server_id;
+    return this.options.devices.listedApprovals().map(row => ({ ...row, ...account && server ? this.approvalDetails.get(scope(account, server, row.request)) : {} }));
+  }
 
   /** Whether this PC's account no longer exists, as the service said on the last read of it: /api/account/status says so. */
   accountGone(): boolean { return this.goneAccount !== null && this.goneAccount === this.options.devices.account(); }
@@ -568,8 +582,13 @@ export class AccountMailbox {
     let step2Off = false;
     try {
       let staged: Awaited<ReturnType<typeof stageMailboxAdds>> = [];
+      const approvals = new Map<unknown, AccountAllow | null>();
       const outcome = await readSnapshot(async (cursor) => {
-        if (cursor.page === 0) staged = await stageMailboxAdds(this.pending);
+        if (cursor.page === 0) {
+          staged = await stageMailboxAdds(this.pending);
+          approvals.clear();
+          for (const value of this.pending.filter(isAllow)) approvals.set(value, await readAllow(value));
+        }
         const page = await this.snapshotPage(account, cursor, used).catch((error: unknown) => {
           if (error instanceof AccountServiceRefusal && error.path === "/v1/pc/snapshot") {
             // A hidden 404 is ambiguous. Only the named refusal can excuse legacy catch-up.
@@ -582,6 +601,16 @@ export class AccountMailbox {
         });
         return page;
       }, { ...ports, scope: () => this.stopped ? null : ports.scope(),
+        commitList: snapshot => {
+          ports.commitList?.(snapshot);
+          if (approvals.size === 0) return;
+          for (const [value, record] of approvals) {
+            if (record && this.pending.includes(value) && this.options.devices.applyListedAllow(record, snapshot) === "retry") approvals.delete(value);
+          }
+          const pending = this.pending.filter(value => !approvals.has(value));
+          if (this.options.pendingPath) writePrivateState(this.options.pendingPath, pending);
+          this.pending = pending;
+        },
         // the snapshot is whole and checked, so the service answered this PC: the listing's answer is the newest thing the commit rests on
         // one a link bound lets more in only under the listing its rows were let in under, named by this read's own mailbox
         widen: async () => binding !== null ? await this.checkListing(binding) === "confirmed" && this.listingFresh(binding) : pinned === undefined || named === pinned,
@@ -958,7 +987,8 @@ export class AccountMailbox {
     let applied = 0;
     for (let progress = true; progress && early.length;) {
       // A removal listener can shrink `early` during apply. Walk a snapshot and never put its dropped entries back.
-      const pass = [...early];
+      const pass = early.filter(value => !isAllow(value));
+      if (pass.length === 0) break;
       for (let start = 0; start < pass.length; start += ACCOUNT_RECORDS_MAX) {
         const batch = pass.slice(start, start + ACCOUNT_RECORDS_MAX).filter((record) => early.includes(record));
         const outcomes = await applyAccountRecords(this.options.devices, batch, serverId, Date.now(), { ...this.gates(), deferAdd: this.options.devices.opensAll() ? () => true : undefined });
@@ -968,7 +998,7 @@ export class AccountMailbox {
           if (done.has(early[index])) early.splice(index, 1);
         }
       }
-      progress = early.length !== pass.length;
+      progress = pass.some(value => !early.includes(value));
     }
     return applied;
   }
@@ -1052,6 +1082,12 @@ export class AccountMailbox {
         for (let start = 0; start < entries.length; start += batchSize) {
           const batch = entries.slice(start, start + batchSize).map(({ record }) => record);
           const record = batch[0];
+          if (opensAll && isAllow(record)) {
+            const allow = await readAllow(record);
+            if (allow && allow.account === account && allow.server_id === identity.server_id &&
+              early.length + this.pending.length < PENDING_MAX && !early.some(value => isAllow(value) && JSON.stringify(value) === JSON.stringify(allow))) early.push(allow);
+            continue;
+          }
           if (opensAll && typeof record === "object" && record !== null && "kind" in record && record.kind === "block") {
             // applyBlock owns parseSafetyRecord and signature verification. Never ack an unwritten deny.
             const receipt = await this.options.devices.applyBlock(record, "mailbox");
@@ -1172,7 +1208,24 @@ export class AccountMailbox {
   }
 
   private async page(identity: RelayIdentity, account: string, ack: number | null): Promise<{ entries: { seq: number; record: unknown }[]; waiting: { key: string; at: string }[]; listing: string | null | undefined; admitted: boolean | undefined }> {
-    const mailbox = (await this.proved(identity, "/v1/pc/mailbox", { account, ack, with_listing_id: true }))!;
+    const details = !this.approvalDetailsUnsupported && (this.options.devices.requiresListedApproval() || this.options.devices.listedApprovals().length > 0);
+    const path = "/v1/pc/mailbox", body = { account, ack, with_listing_id: true };
+    const mailbox = (await this.proved(identity, path, details ? { ...body, with_approval_requests: true } : body).catch(error => {
+      if (!details || !(error instanceof AccountServiceRefusal) || error.path !== path || error.status !== 400) throw error;
+      this.approvalDetailsUnsupported = true;
+      return this.proved(identity, path, body);
+    }))!;
+    if (details && Array.isArray(mailbox.approval_requests)) {
+      const next = new Map<string, AccountAsker & { at: string }>();
+      for (const row of mailbox.approval_requests.slice(0, 100)) {
+        if (!row || typeof row.request !== "string" || !LISTING_ID.test(row.request) ||
+          !Number.isSafeInteger(row.created_at) || Math.abs(row.created_at - Date.now()) > ADMISSION_TTL_MS) continue;
+        next.set(scope(account, identity.server_id, row.request), { os: accountOsOf(row.os),
+          country: typeof row.country === "string" && /^[A-Z]{2}$/.test(row.country) ? row.country : null,
+          city: typeof row.city === "string" ? accountLabel(row.city) : null, at: new Date(row.created_at).toISOString() });
+      }
+      this.approvalDetails = next;
+    }
     const records = mailbox.records;
     if (!Array.isArray(records) || !records.every((entry) => typeof entry === "object" && entry !== null && Number.isSafeInteger((entry as { seq?: unknown }).seq))) {
       throw new Error("The account service sent a malformed mailbox");

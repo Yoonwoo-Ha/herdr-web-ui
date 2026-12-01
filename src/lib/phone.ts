@@ -1,4 +1,4 @@
-import type { AccountOs } from "../../shared/account-asker.ts";
+export { deviceOs } from "../../shared/account-asker.ts";
 import type { RemoteAccess } from "../../shared/protocol.ts";
 import { isTailnetAddress } from "../../shared/relay-mux.ts";
 import { LOCALE_TAGS, t, translate, type Language } from "./i18n.ts";
@@ -46,12 +46,6 @@ export function tailscalePlan(access: RemoteAccess | null): Exclude<PhonePlan, {
   if (tailscale.serving_url !== null) return { kind: "served", url: tailscale.serving_url };
   if (tailscale.serve_command !== null) return { kind: "command", command: tailscale.serve_command, url: tailscale.serve_url };
   return { kind: "unknown" };
-}
-
-export function deviceOs(userAgent: string, maxTouchPoints = 0): AccountOs | null {
-  const ua = userAgent;
-  return /iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && maxTouchPoints > 1) ? "ios" : /Android/.test(ua) ? "android" : /Macintosh/.test(ua) ? "macos"
-    : /Windows/.test(ua) ? "windows" : /CrOS/.test(ua) ? "chromeos" : /Linux/.test(ua) ? "linux" : null;
 }
 
 /**

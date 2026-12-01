@@ -9,6 +9,7 @@ import { SignedOutError, type AccountService } from "../lib/account/service.ts";
 import type { AccountProvider, AccountSession } from "../lib/account/store.ts";
 import { useT } from "../lib/i18n.ts";
 import { lastSeen } from "../lib/lastSeen.ts";
+import { nameTails } from "../lib/pcNames.ts";
 import type { PcStatus } from "../lib/relay/pcStatus.ts";
 import { serverScopePath } from "../lib/shellMode.ts";
 import { ConnectionLine } from "./ConnectionLine.tsx";
@@ -231,13 +232,15 @@ export function CheckPcsButton({ status, onCheck }: { readonly status: ReadonlyM
 
 export function AccountPcList({ pcs, onJoin, status }: { readonly pcs: readonly MyPc[]; readonly onJoin?: (pc: MyPc) => void; readonly status?: ReadonlyMap<string, PcStatus> }) {
   const t = useT();
+  // two PCs of one name are told apart by the start of their relay IDs (lib/pcNames.ts)
+  const tails = nameTails(pcs.map((pc) => ({ key: pc.server_id, name: pc.name, serverId: pc.server_id })));
   return (
     <ul className="relay-shell-pcs">
       {pcs.map((pc) => {
         const pcStatus = status?.get(pc.server_id);
         const body = (
           <span className="account-pc-text">
-            <span className="relay-shell-pc-name">{pc.name}</span>
+            <span className="relay-shell-pc-name">{pc.name}{tails.has(pc.server_id) && <span className="relay-shell-pc-tail"> · {tails.get(pc.server_id)}</span>}</span>
             {pc.paired && pcStatus
               ? <PcStatusLine status={pcStatus} lastSeenAt={pc.last_seen_at} />
               : <span className="account-pc-state"><StatusDot state={statusDotOf(pc.state)} size="inline" />{accountPcStateText(pc, t)}</span>}

@@ -33,6 +33,7 @@ function HoldLine({ pc, hold, now }: { readonly pc: string; readonly hold: HoldS
   if (hidden) return null;
   const left = holdWaitMs(hold, now ?? clock);
   const line = left !== null ? t("{pc} opens in {seconds} s", { pc, seconds: Math.ceil(left / 1000) })
+    : hold.reason === "approval" ? t("Approve on {pc} or an older device already allowed on it.", { pc })
     : hold.reason === "join_hold" ? t("{pc} is telling your other devices first", { pc })
     : hold.reason === "frozen" ? t("{pc} holds this device after a Not me from another device", { pc })
     : t("{pc} is checking your account first", { pc });
