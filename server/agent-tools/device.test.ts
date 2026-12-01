@@ -78,21 +78,10 @@ it("a driving device sends to a person's pane as the person, with a turn id and 
   expect(await device(drive, "ls")).toMatchObject({ kind: "sessions" });
 });
 
-it("a person drives their own Antigravity pane as before, while agents see it as a person's only", async () => {
-  terminals.set("t8", { address: "t8", labels: { "ovis.owner": "user", "ovis.agent": "agy" }, reported: true, status: { state: "idle" }, turn: 0, finished_ms: null });
-  (snapshot as ReturnType<typeof spyOn>).mockResolvedValue({ protocol: 22, version: "fixture", agents: [], workspaces: [], tabs: [], layouts: [], panes: [pane("t8", "agy")] } as never);
-  const listed = await lineCall(hub.address, { id: 1, contract: FAP_FACE, token, verb: "thread_list", args: {} }, 2000) as Record<string, any>;
-  expect(listed.threads).toEqual([expect.objectContaining({ thread: "t8", harness: "agy",
-    ovis: expect.objectContaining({ person_only: { reason: expect.stringContaining("Gemini API key"), see: expect.stringContaining("discuss.ai.google.dev") } }) })]);
-  // an agent's send is refused as on any person's pane, and says why this one stays a person's
-  expect(await lineCall(hub.address, { id: 1, contract: FAP_CONTRACT, token, verb: "send", args: { session: "t8", task: "hi" } }, 2000))
-    .toMatchObject({ error: { code: "not_owner", message: expect.stringContaining("Gemini API key") } });
-  // another PC's agent calls as itself in fap/1 only: the face would act as the person
-  expect(await hub.device({ contract: FAP_FACE, caller: { run: "r1" }, verb: "thread_send", args: { thread: "t8", message: "hi" } }, drive, new AbortController().signal))
+it("another PC's agent calls as itself in fap/1 only: a face call that names a caller is refused, as the face would act as the person", async () => {
+  expect(await hub.device({ contract: FAP_FACE, caller: { run: "r1" }, verb: "thread_send", args: { thread: "t7", message: "hi" } }, drive, new AbortController().signal))
     .toMatchObject({ error: { code: "bad_request" } });
   expect(sent).toEqual([]);
-  expect(await device(drive, "send", { session: "t8", task: "hi" })).toMatchObject({ kind: "accepted", receipt: { verb: "send" } });
-  expect(sent).toEqual([{ terminal: "t8", text: "hi" }]);
 });
 
 it("types the model switch's line into a person's Claude only where its own box is drawn and empty and Claude still runs there", async () => {

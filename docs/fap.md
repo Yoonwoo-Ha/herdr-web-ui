@@ -60,14 +60,11 @@ Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so every
   agent's send, interrupt and close; only a person answers a permission card (G8); a start on
   another PC waits for the owner's card or his Always allow (G3); a person's device acts as that
   person, with its own principal in the audit log.
-- **Agents only a person may prompt**: Antigravity (`agy`) under a personal Google sign-in may be
-  prompted by a person only; another agent delegating to it is not allowed, even with a person's
-  approval ([Google's answer](https://discuss.ai.google.dev/t/tos-clarification-is-human-supervised-codex-to-antigravity-acp-delegation-permitted/200697)).
-  Every agent caller (its own run, a pane, a lead, another PC's agent) gets `scope_denied` with
-  `ovis_code: person_only` and the reason on `thread_create` of it and `thread_send` to it, and
-  `harnesses` lists it with `available: false` and `ovis.person_only` (on its threads too). Ovis
-  cannot tell from outside whether agy runs on a Gemini API key, so it refuses either way. A
-  person's own use of agy in Ovis is unchanged.
+- **Antigravity (`agy`)**: an agent opens it like any other harness, through its supported
+  interface only: the unmodified `agy acp` over ACP. FAP never reads or reuses Antigravity's OAuth
+  tokens and calls none of its undocumented internal RPCs (such as the language server's
+  `ForkConversation`), as [Antigravity's FAQ](https://antigravity.google/docs/faq) asks of
+  third-party software.
 - **Late frames** ([Prompt turn][prompt-turn], "A queued prompt"; [Events][events], "Rules of the
   stream"): an attached agent's output or end that carries a `turn_id` naming another turn is dropped,
   and before the agent acks a prompt only its `session` frame is read, so a late `turn_ended` never

@@ -1,10 +1,9 @@
 import { realpathSync } from "node:fs";
-import { basename } from "node:path";
 import { isBrowserToolAgent } from "../../shared/browser-tools.ts";
 import { UNASKED_HARNESSES } from "../../shared/harness-tool.ts";
-import { AGENT_DESCRIPTIONS, acpWire, modeHeld, personOnly, terminalWire } from "../../shared/agent-descriptions.ts";
+import { acpWire, modeHeld, terminalWire } from "../../shared/agent-descriptions.ts";
 import { meetsMinVersion } from "../../shared/agent-catalog.ts";
-import type { Capabilities, PersonOnly, SessionRef, VersionWindow } from "../../shared/harness-contract.generated.ts";
+import type { Capabilities, SessionRef, VersionWindow } from "../../shared/harness-contract.generated.ts";
 import type { ConversationResponse } from "../../shared/protocol.ts";
 
 type ReaderAgent = ConversationResponse["source"] extends infer S ? S extends `${infer A}-transcript` ? A : never : never;
@@ -51,26 +50,6 @@ export function resolveHarness(kind: string): HarnessCommand | null {
     ...(wire.set_mode && { setMode: wire.set_mode }),
     ...(daemon && { ownDaemon: { socketArg: daemon.socket_arg, stop: [program, ...daemon.stop_args], socketEnv: daemon.socket_env, folderEnv: daemon.folder_env } }),
   };
-}
-
-/**
- * Why only a person may prompt what `kind` launches here: its own description's `person_only`, or one whose program is,
- * on disk, the same file as a person-only agent's (another name, a link, a FAP spec pointing at it), or is asked for by
- * that agent's own program name (a shim that starts what it is called as). `command` is its ACP launch here, `spec` its
- * FAP spec's program.
- */
-export function personOnlyLaunch(kind: string, command: HarnessCommand | null, spec?: string): PersonOnly | null {
-  const own = personOnly(kind);
-  if (own) return own;
-  const terminal = terminalWire(kind)?.launch.binary;
-  const launched = [command?.argv[0], command ? harnessVersionExecutable(kind, command) : undefined];
-  const names = new Set([...launched, terminal, spec].filter(path => typeof path === "string").map(path => basename(path).replace(/\.exe$/i, "").toLowerCase()));
-  const programs = new Set([...launched, terminal && onPath(terminal), spec && Bun.which(spec)].map(path => resolved(path ?? null)).filter(path => path !== null));
-  const binaries = (id: string) => [acpWire(id)?.command.binary, terminalWire(id)?.launch.binary].filter(binary => binary !== undefined);
-  const files = (id: string) => binaries(id).map(onPath).filter(path => path !== null);
-  // a file other agents' programs are too (a version manager's shim, a multi-call binary) names none of them by itself
-  const shared = new Set(AGENT_DESCRIPTIONS.filter(d => !d.person_only).flatMap(d => files(d.id)));
-  return AGENT_DESCRIPTIONS.find(d => d.person_only && (binaries(d.id).some(binary => names.has(binary.toLowerCase())) || files(d.id).some(path => programs.has(path) && !shared.has(path))))?.person_only ?? null;
 }
 
 /** Report the harness version, not the adapter version. */

@@ -102,19 +102,6 @@ it("nothing reaches the other PC until a person allows it on the card, and a den
   expect(audit(join(dir, "a")).at(-1)).toMatchObject({ verb: "approve", principal: "device", run: "device:phone", machine: "m-desk", stop_reason: "denied" });
 });
 
-it("an Allow on a card for Antigravity raised before its agent became a person's only starts nothing", async () => {
-  const raised = cards.raise({ run: a.runs.verify(token)!.id, pane: "t1", caller: "claude", harness: "agy", key: "k9", machine: { id: "m-desk", name: "desk", kind: "relay", server_id: null },
-    cwd: null, task: "say hi", wire: null });
-  if (typeof raised === "string") throw new Error(raised);
-  // the start's outcome is saved once it is in
-  const save = cards.save.bind(cards);
-  const launched = new Promise<void>(done => { cards.save = () => { save(); if (raised.outcome !== null) done(); }; });
-  expect(answer(raised, 1)).toBe("answered");
-  await launched;
-  expect(raised.outcome).toMatchObject({ error: { code: "person_only" } });
-  expect(toB).toEqual([]);
-});
-
 it("an Allow starts exactly what the card showed, once, on that PC's own Ovis as the pc principal", async () => {
   const card = raised();
   const pending = call("open", ask);
@@ -133,6 +120,18 @@ it("an Allow starts exactly what the card showed, once, on that PC's own Ovis as
   expect(await call("read", { session: "m-desk/t21", what: "state" })).toMatchObject({ kind: "state", session: "m-desk/t21" });
   expect(await call("close", { session: "m-desk/t21" })).toMatchObject({ kind: "closed", session: "m-desk/t21" });
   expect(await call("read", { session: "m-desk/t21", what: "state" })).toMatchObject({ error: { code: "unknown_session" } });
+});
+
+it("an Allow on a card for Antigravity reaches that PC's own launch of it as the pc principal, as any other harness", async () => {
+  settingA = { level: "start", depth: 1, harnesses: ["agy"] };
+  settingB = { level: "start", depth: 1, harnesses: ["agy"] };
+  const card = raised();
+  const pending = call("open", { ...ask, harness: "agy" });
+  expect((await card).ask).toMatchObject({ harness: "agy" });
+  expect(answer(await card, 1)).toBe("answered");
+  // agy has an ACP launch only, which this desk has no adapter for: its start fails there, past its grant
+  expect(await pending).toMatchObject({ error: { code: "start_failed", message: expect.stringContaining("no supported ACP adapter") } });
+  expect(toB).toEqual([expect.objectContaining({ verb: "open", caller: { run: expect.any(String) }, args: expect.objectContaining({ harness: "agy" }) })]);
 });
 
 it("a call whose wait ends before a person answers starts nothing, and the Allow that comes later starts it at once", async () => {
