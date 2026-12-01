@@ -48,6 +48,7 @@ import { CommandPalette } from "./components/CommandPalette.tsx";
 import { AppLayoutContext, appLayoutOf, MachineContext, MachineRosterContext } from "./lib/machineContext.tsx";
 import { addPcExit, addPcMoreItem, MachineActionBanner, MachineSidebar } from "./components/MachineSidebar.tsx";
 import { HeaderPcSwitch } from "./components/HeaderPcSwitch.tsx";
+import { machineLogoutWarning } from "./components/MachineLogoutMark.tsx";
 import { SidebarResizer } from "./components/SidebarResizer.tsx";
 import { BackgroundAgentAnnouncer } from "./components/BackgroundAgentAnnouncer.tsx";
 import { type PanePresence, useSidebarActivityState } from "./lib/sidebarActivity.tsx";
@@ -791,7 +792,8 @@ export function App() {
 
   useMachineGone({ machines, pendingLink, pendingFile, pendingCreate, selectedMachineRef, linkSince, selectionSince, rosterSeq, setLinkLanded, setHeaderNote, selectTargetRef, rosterTick, linkTick });
   const sidebarMachines = useShownMachines({ machines, selectedMachineRef, selectTargetRef, picks, restored: !linkSelects(initialLink) });
-  const pcSwitch = (name: string, className: string): ReactNode => <HeaderPcSwitch name={name} className={className} machines={sidebarMachines} selectedMachineId={selectedMachineId} onPick={(machineId, paneId) => { if (paneId !== null) activateSlotOf({ machineId, paneId }); selectTarget(machineId, paneId); }} />;
+  const singlePcLogoutWarning = sidebarMachines.length === 1 ? machineLogoutWarning(selectedMachine) : undefined;
+  const pcSwitch = (name: string, className: string): ReactNode => <HeaderPcSwitch name={name} className={className} machines={sidebarMachines} selectedMachineId={selectedMachineId} logoutWarning={singlePcLogoutWarning} onPick={(machineId, paneId) => { if (paneId !== null) activateSlotOf({ machineId, paneId }); selectTarget(machineId, paneId); }} />;
   // a lost carrier is told beside the PC's own row; with no such row drawn (none read yet, hidden here, or the inbox
   // shown in the sidebar's place) the list says it
   const listError = error ?? (carrierLost !== null && (inMode || !sidebarMachines.some((machine) => machine.id === "local")) ? t("Can't reach the PC. Check your connection, then try again.") : null);
@@ -1398,7 +1400,7 @@ export function App() {
           <SplitDropPreview visible={!inMode && splitDragOn && (paneDragging || (tabDrag !== null && !tabDrag.workspaceTarget))} grid={gridPreview} />
         </div>}
         {statusBarShown && selectedPane && crumb && <StatusBar machineId={selectedMachineId} workspaceId={selectedPane.workspace_id}
-          machine={crumb.machine} place={crumb.folder === null ? crumb.workspace : `${crumb.workspace} › ${crumb.folder}`} path={crumb.path}
+           machine={crumb.machine} logoutWarning={singlePcLogoutWarning} place={crumb.folder === null ? crumb.workspace : `${crumb.workspace} › ${crumb.folder}`} path={crumb.path}
           session={sessionShort.length > 0 ? sessionShort.join(" · ") : null}
           pcLoad={pcLoadOn(settings, machines) ? <PcLoadStatus key={selectedMachine?.id ?? ""} machine={selectedMachine ?? null} /> : null}
           watching={viewOnly(selectedMachineId)}

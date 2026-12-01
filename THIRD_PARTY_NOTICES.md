@@ -97,7 +97,7 @@ The desktop app (`app/electron`) ships these programs unmodified, downloaded at 
 their official releases and checked against the SHA-256 pinned in `app/electron/scripts/runtimes.ts`.
 None of them is in this repository.
 
-- [herdr-core](https://github.com/herdrdev/herdr-core) 0.1.17 (`hc`), under Apache-2.0, from
+- [herdr-core](https://github.com/herdrdev/herdr-core) 0.1.23 (`hc`), under Apache-2.0, from
   `releases.herdr.dev`. Its `LICENSE` and `THIRD-PARTY-NOTICES` ship beside it, in the app's
   `resources/ovis/licenses/herdr-core/`.
 - [Bun](https://github.com/oven-sh/bun) 1.4.4, under MIT. Its `LICENSE.md` ships beside it, in

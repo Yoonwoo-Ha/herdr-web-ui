@@ -5,6 +5,7 @@ import type { Machine } from "../../shared/machines.ts";
 import { useT } from "../lib/i18n.ts";
 import { pcWay, usePcWayWord } from "../lib/pcWay.ts";
 import { serverIdOfPath, shellMode } from "../lib/shellMode.ts";
+import { logoutWarningText, MachineLogoutMark, machineLogoutWarning } from "./MachineLogoutMark.tsx";
 
 /**
  * Where a PC's folded header is kept: by its id, and in the hosted app also by the PC whose page this is, as every PC
@@ -50,19 +51,22 @@ export function MachineHeader({ machine, folded, onToggle, compact, agents, dot,
   const wayWord = usePcWayWord();
   const way = pcWay(machine);
   const foldLabel = folded ? t("Expand {name}", { name: machine.name }) : t("Collapse {name}", { name: machine.name });
+  const warning = logoutWarningText(machineLogoutWarning(machine), t);
   const body = <>
     <span className="sidebar-mark" aria-hidden="true"><Monitor /></span>
     {name ?? <span className="machine-name" title={machine.name}>{machine.name}</span>}
+    {name === undefined && <MachineLogoutMark text={warning} />}
     {machine.kind === "local" && <span className="machine-kind" title={t("The computer this app runs on")}>{t("Host")}</span>}
     {way !== null && <span className="machine-kind" data-way={way}>{wayWord(way)}</span>}
     {machine.view_only === true && <span className="machine-kind">{t("View only")}</span>}
     {dot !== null && <span className={`machine-dot is-${dot.state}`} title={dot.title} aria-hidden="true" />}
   </>;
   const menuWords = menu ? t("Right-click or press and hold for its menu") : null;
+  const description = [warning, menuWords].filter(Boolean).join(" · ");
   return <header className={`machine-header${compact ? " is-compact" : ""}${menu?.open ? " is-menu-open" : ""}`} {...menu?.handlers}>
     {name !== undefined
       ? <div className="machine-title">{body}</div>
-      : <button ref={titleRef} type="button" className={`machine-title${current ? " is-current" : ""}`} aria-expanded={!folded} aria-label={foldLabel} aria-description={menuWords ?? undefined}
+      : <button ref={titleRef} type="button" className={`machine-title${current ? " is-current" : ""}`} aria-expanded={!folded} aria-label={foldLabel} aria-description={description || undefined}
         aria-keyshortcuts={menu ? "Shift+F10" : undefined}
         title={menuWords === null ? machine.name : `${machine.name} \u2014 ${menuWords}`} aria-current={current ? "true" : undefined} onClick={onToggle}>{body}</button>}
     {menu && <button type="button" className="visually-hidden machine-menu-reader" tabIndex={-1} aria-haspopup={menu.sheet ? "dialog" : "menu"} aria-expanded={menu.open}

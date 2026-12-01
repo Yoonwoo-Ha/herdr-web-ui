@@ -31,6 +31,22 @@ async function fixture(drain: Promise<void> = Promise.resolve()) {
 const lab: HcMachine = { id: "a32c7763ba582b75", name: "lab", connected: true, why: null };
 
 describe("herdr-core's machines as PCs (#2497)", () => {
+  it("publishes and clears a core PC's logout warning in the roster", async () => {
+    const { manager } = await fixture();
+    const warnings: unknown[] = [];
+    const unsubscribe = manager.subscribe((event) => {
+      if (event.type === "machines") warnings.push(event.machines.find((pc) => pc.kind === "hc")?.logout_warning);
+    });
+    try {
+      const away = { ...lab, connected: false };
+      manager.syncHcMachines([away]);
+      manager.syncHcMachines([{ ...away, logoutWarning: { linger_user: "remote-user" } }]);
+      manager.syncHcMachines([away]);
+      expect(warnings).toEqual([undefined, undefined, { linger_user: "remote-user" }, undefined]);
+    } finally {
+      unsubscribe();
+    }
+  });
   it("waits for a connected machine bridge to drain on shutdown", async () => {
     const drain = Promise.withResolvers<void>();
     const { manager, events } = await fixture(drain.promise);

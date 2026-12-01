@@ -11,6 +11,7 @@ import { encodeFrame, FRAME_CLOSE, FRAME_DATA, HcConnection, HcError, type HcTra
 import { MachineScopedConnection } from "./machine-scope.ts";
 import { adapterAddress } from "./pipe.ts";
 import { parseCheckouts } from "./worktrees.ts";
+import { readCore } from "./layout-ops.ts";
 import type { HerdrPane } from "../../shared/protocol.ts";
 import type { ProcessRow } from "../windows-processes.ts";
 import type { HcTerminal } from "./snapshot.ts";
@@ -43,7 +44,7 @@ class FakeCore implements HcTransport {
     if (this.plain) {
       this.plain = false;
       if (!this.answerHello) return;
-      this.controller.enqueue(new TextEncoder().encode(`${JSON.stringify({ id: 0, jsonrpc: "2.0", result: { generation: 1, framed: true, version: "0.1.14", core: { id: "c1", name: "lab" }, methods: Object.keys(this.handlers), features: [] } })}\n`));
+      this.controller.enqueue(new TextEncoder().encode(`${JSON.stringify({ id: 0, jsonrpc: "2.0", result: { generation: 1, framed: true, version: "0.1.14", core: { id: "c1", name: "lab" }, methods: Object.keys(this.handlers), features: [], ...this.handlers["hello"]?.({}) as object | undefined } })}\n`));
       return;
     }
     this.frames(bytes);
@@ -168,6 +169,55 @@ async function setup(terminals: HcTerminal[], extra: Record<string, Handler> = {
 }
 
 describe("herdr-core adapter", () => {
+  it("refreshes the host logout warning from server.status instead of keeping the hello result", async () => {
+    let safe: boolean | null = false;
+    let failed = false;
+    const { socket } = await setup([terminal("t1")], {
+      hello: () => ({ version: "0.1.23", keeps_running_after_logout: false, logout_linger_user: "old-user" }),
+      "server.status": () => {
+        if (failed) throw Object.assign(new Error("status timed out"), { kind: "timeout" });
+        return { keeps_running_after_logout: safe, logout_linger_user: "current-user" };
+      },
+    });
+    expect(await sessionSnapshot(socket)).toMatchObject({ logout_warning: { linger_user: "current-user" } });
+    failed = true;
+    expect(await sessionSnapshot(socket)).toMatchObject({ logout_warning: { linger_user: "current-user" } });
+    failed = false;
+    safe = true;
+    expect(await sessionSnapshot(socket)).not.toHaveProperty("logout_warning");
+    safe = null;
+    expect(await sessionSnapshot(socket)).not.toHaveProperty("logout_warning");
+    failed = true;
+    expect(await sessionSnapshot(socket)).not.toHaveProperty("logout_warning");
+  });
+  it("keeps the line when the core says nothing for a while during a read with the logout probe", async () => {
+    const held = Promise.withResolvers<void>();
+    const later = <T>(value: T) => held.promise.then(() => value);
+    const core = new FakeCore({
+      hello: () => ({ version: "0.1.23" }),
+      "terminal.list": () => later({ terminals: [], hidden_finished: 0 }),
+      "doc.get": () => later({ value: null, version: 0 }),
+      "server.status": () => later({ keeps_running_after_logout: false, logout_linger_user: "u" }),
+    });
+    const hc = new HcConnection(() => core);
+    await hc.hello();
+    jest.useFakeTimers();
+    try {
+      const read = readCore(hc, { host: null });
+      // every call goes out synchronously once hello's answer is taken, a few microtasks on
+      for (let turn = 0; turn < 20 && !core.calls.some((call) => call.method === "server.status"); turn++) await Promise.resolve();
+      expect(core.calls.map((call) => call.method)).toContain("server.status");
+      // a core busy for a second and a half answers every call late, as a stalled transport does
+      jest.advanceTimersByTime(1500);
+      held.resolve();
+      expect((await read).shown.logout_warning).toEqual({ linger_user: "u" });
+      expect(core.killed).toBe(false);
+    } finally {
+      jest.useRealTimers();
+      hc.close();
+    }
+  });
+
   it("refuses a second adapter on a live socket and leaves the first serving", async () => {
     const { socket, hc } = await setup([terminal("t1")]);
     await sessionSnapshot(socket);
@@ -201,12 +251,12 @@ describe("herdr-core adapter", () => {
   it("shows agy's plan review at rest, whose input box takes the reply, and its question and approvals blocked", async () => {
     const agy = (msg: string, kind: string) => ({ app: "antigravity", state: "blocked", kind, msg });
     const { socket } = await setup([
-      terminal("t1", { status: agy("Approve plan", "permission") }),
-      terminal("t2", { status: agy("Which name would you like?", "question") }),
-      terminal("t3", { status: agy("Run: rm -rf build", "permission") }),
+      terminal("t1", { status: agy("Approve plan", "permission"), status_ms: 1000 }),
+      terminal("t2", { status: agy("Which name would you like?", "question"), status_ms: 1000 }),
+      terminal("t3", { status: agy("Run: rm -rf build", "permission"), status_ms: 1000 }),
       // a question asked in those very words is still a question
-      terminal("t4", { status: agy("Approve plan", "question") }),
-    ]);
+      terminal("t4", { status: agy("Approve plan", "question"), status_ms: 1000 }),
+    ], { hello: () => ({ version: "0.1.23" }) });
     const snapshot = await sessionSnapshot(socket);
     expect(snapshot.panes.map((p) => [p.pane_id, p.agent_status, p.agent_kind ?? null, p.agent_message ?? null])).toEqual([
       ["t1", "done", null, null],
@@ -214,6 +264,7 @@ describe("herdr-core adapter", () => {
       ["t3", "blocked", "permission", "Run: rm -rf build"],
       ["t4", "blocked", "question", "Approve plan"],
     ]);
+    expect(snapshot.panes.map((pane) => pane.core_status_time)).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it("sends a prompt into agy's plan review with force, and into any other blocked program without", async () => {
@@ -272,6 +323,7 @@ describe("herdr-core adapter", () => {
     let channel = 0;
     const working = { app: "antigravity", state: "working" };
     const { socket, cores } = await setup([terminal("t1"), terminal("t2")], {
+      hello: () => ({ version: "0.1.23" }),
       "events.subscribe": () => {
         channel = cores.at(-1)!.channel();
         return { channel, seq: 1, terminals: [terminal("t1", { status: working, turn: 1, labels: { "herdr.seen": "1" } }), terminal("t2", { status: working, turn: 1, labels: { "herdr.seen": "1" } })] };
@@ -288,7 +340,7 @@ describe("herdr-core adapter", () => {
     cleanups.push(() => subscription.close());
     await started.promise;
     const core = cores[0]!;
-    const blocked = (kind: string, msg: string) => ({ status: { app: "antigravity", state: "blocked", kind, msg } });
+    const blocked = (kind: string, msg: string) => ({ status: { app: "antigravity", state: "blocked", kind, msg }, status_ms: 1000 });
     core.notify(channel, "event", { seq: 2, type: "status", terminal: "t1", data: blocked("permission", "Approve plan") });
     core.notify(channel, "event", { seq: 3, type: "turn", terminal: "t1", data: { turn: 2, state: "blocked" } });
     core.notify(channel, "event", { seq: 4, type: "labels", terminal: "t1", data: { labels: { "herdr.seen": "2" } } });
@@ -2613,6 +2665,45 @@ describe("herdr-core adapter, Ovis's layout document", () => {
 describe("another machine of the core, as its own PC (#2497)", () => {
   const listed = () => [terminal("t5", { cwd: "/here" }), terminal("lab/t1", { cwd: "/there", pid: 41, foreground: { name: "bash", pid: 41 } }), terminal("lab/t2", { parent: "lab/t1" }), terminal("vps/t1")];
   const LAB_LAYOUT = { spaces: [{ id: "lab-s1", name: "lab work", tabs: [{ id: "lab-s1t1", name: "", root: { type: "row", id: "r", children: [{ type: "block", id: "b1", content: { terminal: "t1" } }] } }] }] };
+
+  for (const [local, remote, trusted] of [
+    ["0.1.22", "0.1.23", false],
+    ["0.1.23", "0.1.18", false],
+    ["0.1.23", "0.1.23", true],
+    ["0.1.22", undefined, false],
+    ["0.1.23", undefined, true],
+  ] as const) it(`trusts status time: local ${local}, remote ${remote ?? "none"} → ${trusted}`, async () => {
+    const status = { app: "codex", state: "working" };
+    const address = remote === undefined ? "t1" : "lab/t1";
+    // A 0.1.22 hub can update the remote record's status to working without updating this timestamp.
+    const terminals = [terminal(address, { status, status_ms: 1000 })];
+    let channel = 0;
+    const { socket, cores } = await setup(terminals, {
+      hello: () => ({ version: local }),
+      "machine.list": () => ({ machines: remote === undefined ? [] : [{ name: "lab", id: "lab-id", state: "connected", version: remote }] }),
+      "events.subscribe": () => ({ channel: channel = cores.at(-1)!.channel(), seq: 1, terminals }),
+    }, undefined, remote === undefined ? undefined : "lab");
+    const pane = (await sessionSnapshot(socket)).panes[0];
+    expect(pane).toMatchObject({ pane_id: "t1", agent_status: "working" });
+    const started = Promise.withResolvers<void>();
+    const received = Promise.withResolvers<EventFrame>();
+    const sub = subscribeEvents([{ type: "pane.agent_status_changed", pane_id: "t1" }], {
+      onStarted: () => started.resolve(),
+      onEvent: (frame) => received.resolve(frame),
+    }, socket);
+    cleanups.push(() => sub.close());
+    await started.promise;
+    cores.at(-1)!.notify(channel, "event", { seq: 2, type: "status", terminal: address, data: { status: { ...status, state: "blocked" }, status_ms: 2000 } });
+    const frame = await received.promise;
+    expect(frame).toMatchObject({ data: { pane_id: "t1", agent_status: "blocked" } });
+    if (trusted) {
+      expect(pane).toMatchObject({ core_status_time: { state: "working", status_ms: 1000 } });
+      expect(frame.data).toMatchObject({ core_status_time: { state: "blocked", status_ms: 2000 } });
+    } else {
+      expect(pane).not.toHaveProperty("core_status_time");
+      expect(frame.data).not.toHaveProperty("core_status_time");
+    }
+  });
 
   it("shows only that machine's terminals, by its own addresses, laid out by its own document", async () => {
     const { socket, cores } = await setup(listed(), { "doc.get": (params) => ({ value: params["on"] === "lab-id" ? LAB_LAYOUT : LAYOUT, version: 1 }) }, undefined, "lab");

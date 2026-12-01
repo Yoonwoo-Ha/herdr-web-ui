@@ -143,7 +143,11 @@ exec "${process.execPath}" "${REPLAY}" "${FIXTURE}" "${join(dir, "replay.jsonl")
       });
     } else expect(replayed()[0]?.sessionNew).not.toHaveProperty("configOptions");
     // Kimi Code reports `default` whatever mode the person saved: the child sets it before its first task
-    if (harness === "kimi") expect(replayed().slice(1, 3)).toEqual([{ setMode: "default" }, { prompt: expect.stringContaining("do the actions") }]);
+    if (harness === "kimi") {
+      // `start` answers once the task is sent: the agent writes its prompt line when it takes it, then asks its first card
+      await until(acp.forPane(session)!.client, "the task in the replay", () => replayed().some(row => "prompt" in row));
+      expect(replayed().slice(1, 3)).toEqual([{ setMode: "default" }, { prompt: expect.stringContaining("do the actions") }]);
+    }
     else expect(replayed().some(row => "setMode" in row)).toBe(false);
     expect(started.session.version).toBe(version.match(/\d+\.\d+\.\d+/)?.[0]);
     expect(acp.forPane(session)?.client.sessionMode).toBe(mode);

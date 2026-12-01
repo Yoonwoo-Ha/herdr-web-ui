@@ -21,7 +21,7 @@
   min-width: 0;
 }
 
-.status-bar-item svg {
+.status-bar-item > svg {
   flex: 0 0 auto;
   width: var(--icon-size-sm);
   height: var(--icon-size-sm);

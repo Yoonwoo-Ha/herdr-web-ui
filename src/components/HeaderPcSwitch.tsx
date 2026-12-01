@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { ArrowLeftRight, ChevronDown, Monitor } from "lucide-react";
 import type { Machine } from "../../shared/machines.ts";
+import type { LogoutWarning } from "../../shared/protocol.ts";
 import { useT } from "../lib/i18n.ts";
 import { lastViewedPane } from "../lib/lastViewedPane.ts";
 import { inNativeApp } from "../lib/nativeApp.ts";
@@ -8,6 +9,7 @@ import { shellMode } from "../lib/shellMode.ts";
 import { SHEET_QUERY } from "../lib/sheets.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { addPcExit, openAddPc, STATE_WORD } from "./MachineSidebar.tsx";
+import { logoutWarningText, MachineLogoutMark } from "./MachineLogoutMark.tsx";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
 
 import "./HeaderPcSwitch.css";
@@ -17,6 +19,7 @@ interface Props {
   className: string;
   machines: readonly Pick<Machine, "id" | "name" | "state">[];
   selectedMachineId: string;
+  logoutWarning?: LogoutWarning;
   onPick(machineId: string, paneId: string | null): void;
 }
 
@@ -25,13 +28,14 @@ interface Props {
  * and Other PCs leads where a phone's Connect a PC does (the phone app's PC list, the hosted app's My PCs). With
  * nothing else to pick it stays the plain name.
  */
-export function HeaderPcSwitch({ name, className, machines, selectedMachineId, onPick }: Props) {
+export function HeaderPcSwitch({ name, className, machines, selectedMachineId, logoutWarning, onPick }: Props) {
   const t = useT();
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const sheet = useMediaQuery(SHEET_QUERY);
   const [exit] = useState(() => addPcExit({ nativeApp: inNativeApp(), relayShell: shellMode() === "relay", pathname: window.location.pathname }));
-  if (machines.length < 2 && exit === null) return <span className={className}>{name}</span>;
+  const warning = logoutWarningText(logoutWarning, t);
+  if (machines.length < 2 && exit === null) return <span className={className}>{name}<MachineLogoutMark text={warning} /></span>;
   const items: RowMenuItem[] = machines.map((machine) => ({
     id: `pc:${machine.id}`,
     label: machine.name,
@@ -45,6 +49,7 @@ export function HeaderPcSwitch({ name, className, machines, selectedMachineId, o
     <>
       <button ref={button} type="button" className={`${className} pc-switch`} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={open} onClick={() => setOpen((was) => !was)}>
         <span className="pc-switch-name">{name}</span>
+        <MachineLogoutMark text={warning} />
         <ChevronDown className="pc-switch-caret" aria-hidden="true" />
       </button>
       {open && button.current !== null && (

@@ -6,8 +6,9 @@ installed (the app arranges a core in a document Ovis never writes). It moves al
 or nothing.
 
 On such a PC without herdr-core (Linux and macOS, x64 and arm64), the row reads "Install herdr-core
-and move everything" instead. Its button installs herdr-core 0.1.17 the way herdr-core's own installer
-does, into `~/.local/bin/herdr-core` (with `hc` linked beside it when no `hc` exists), without
+and move everything" instead. Its button installs herdr-core 0.1.23 much as herdr-core's own installer
+does, into `~/.local/bin/herdr-core` (on macOS the archive's standalone `herdr-core`, not its Herdr
+Core.app, which hc's installer would put in `~/.local/share/herdr-core`) (with `hc` linked beside it when no `hc` exists), without
 sudo: the version and the SHA-256 of each archive are pinned in `server/herdr-core/install.ts`
 (the same hc the desktop app carries), the download must match it and the program must answer
 `--version` as that hc before anything is written there. A `herdr-core` already in `~/.local/bin` is

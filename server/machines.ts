@@ -668,6 +668,11 @@ export class MachineManager {
         runtime.machine.name = hc.name;
         changed = true;
       }
+      if (runtime.machine.logout_warning?.linger_user !== hc.logoutWarning?.linger_user) {
+        if (hc.logoutWarning) runtime.machine.logout_warning = hc.logoutWarning;
+        else delete runtime.machine.logout_warning;
+        changed = true;
+      }
       if (!hc.connected) {
         const error = `herdr-core cannot reach this machine (${hc.why ?? "not connected"})`;
         if (runtime.machine.state !== "disconnected" || runtime.machine.error !== error) { this.disconnect(runtime); runtime.machine.error = error; changed = true; }
@@ -2864,13 +2869,14 @@ export class MachineManager {
 }
 
 export function paneAfterStatus(p: HerdrPane, message: Extract<ServerMessage, { type: "pane-status" }>): HerdrPane {
-  const { background_tasks: before, background_wait: _waited, plan: planBefore, context: contextBefore, finish_id: _finish, copilot_processing: processing, fap_working: _hint, ...pane } = p;
+  const { background_tasks: before, background_wait: _waited, plan: planBefore, context: contextBefore, finish_id: _finish, copilot_processing: processing, fap_working: _hint, core_status_time: oldTime, ...pane } = p;
   const tasks = message.background_tasks === undefined ? before : message.background_tasks > 0 ? message.background_tasks : undefined;
   const plan = message.plan === undefined ? planBefore : message.plan ?? undefined;
   const context = message.context === undefined ? contextBefore : message.context ?? undefined;
   const started = message.agent_status === "working" && p.agent_status !== "working";
   const sample = started && processing === false ? undefined : processing;
-  return { ...pane, agent_status: message.agent_status, ...(message.fap_working && { fap_working: true }), ...(sample === undefined ? {} : { copilot_processing: sample }), ...(message.finish_id === undefined ? {} : { finish_id: message.finish_id }), ...(tasks === undefined ? {} : { background_tasks: tasks }), ...(message.background_wait ? { background_wait: true } : {}), ...(plan === undefined ? {} : { plan }), ...(context === undefined ? {} : { context }) };
+  const time = message.core_status_time ?? (message.agent_status === p.agent_status ? oldTime : undefined);
+  return { ...pane, agent_status: message.agent_status, ...(time ? { core_status_time: time } : {}), ...(message.fap_working && { fap_working: true }), ...(sample === undefined ? {} : { copilot_processing: sample }), ...(message.finish_id === undefined ? {} : { finish_id: message.finish_id }), ...(tasks === undefined ? {} : { background_tasks: tasks }), ...(message.background_wait ? { background_wait: true } : {}), ...(plan === undefined ? {} : { plan }), ...(context === undefined ? {} : { context }) };
 }
 
 function snapshotAfterStatus(snapshot: SessionSnapshot, message: Extract<ServerMessage, { type: "pane-status" }>): SessionSnapshot {

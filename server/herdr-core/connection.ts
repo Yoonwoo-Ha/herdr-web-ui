@@ -12,6 +12,7 @@
  */
 
 import type { HcMethod, HcMethods } from "./hc-api.generated.ts";
+import { logoutWarning } from "../../shared/logout-warning.ts";
 
 export type HcStreamMethod = "terminal.attach" | "events.subscribe";
 
@@ -165,7 +166,7 @@ interface Line {
 }
 
 /** What the core answered hello with: what it can do is read from `methods` and `features`, never from `version`. */
-export interface HelloInfo { version: string; core: { id: string; name: string }; methods: string[]; features: string[] }
+export interface HelloInfo { version: string; core: { id: string; name: string }; methods: string[]; features: string[]; logoutWarning?: import("../../shared/protocol.ts").LogoutWarning }
 
 /** What an HcConnection may be told beyond its transport; without them it keeps its defaults. */
 export interface HcConnectionOptions {
@@ -470,7 +471,7 @@ function parseReason(payload: Uint8Array): Record<string, unknown> | null {
 }
 
 export function parseHello(text: string): HelloInfo | string {
-  let message: { result?: { generation?: unknown; framed?: unknown; version?: unknown; core?: { id?: unknown; name?: unknown }; methods?: unknown; features?: unknown }; error?: { message?: unknown } };
+  let message: { result?: { generation?: unknown; framed?: unknown; version?: unknown; core?: { id?: unknown; name?: unknown }; methods?: unknown; features?: unknown; keeps_running_after_logout?: unknown; logout_linger_user?: unknown }; error?: { message?: unknown } };
   try {
     message = JSON.parse(text);
   } catch {
@@ -482,5 +483,6 @@ export function parseHello(text: string): HelloInfo | string {
   if (result.framed !== true) return "hc did not switch the connection to framed mode";
   if (typeof result.version !== "string" || typeof result.core?.id !== "string" || typeof result.core.name !== "string") return "hc's hello is missing its version or core";
   const strings = (list: unknown): string[] => (Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : []);
-  return { version: result.version, core: { id: result.core.id, name: result.core.name }, methods: strings(result.methods), features: strings(result.features) };
+  const warning = logoutWarning(result);
+  return { version: result.version, core: { id: result.core.id, name: result.core.name }, methods: strings(result.methods), features: strings(result.features), ...(warning ? { logoutWarning: warning } : {}) };
 }

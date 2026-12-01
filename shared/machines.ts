@@ -1,6 +1,6 @@
 import type { AgentRowTokens } from "./pane-tokens.ts";
 import type { SharedPreferences } from "./preferences.ts";
-import type { HealthAuth, SecuritySummary, ServerMessage, SessionSnapshot } from "./protocol.ts";
+import type { HealthAuth, LogoutWarning, SecuritySummary, ServerMessage, SessionSnapshot } from "./protocol.ts";
 import type { MoveStatus, MoveUnavailable } from "./runtime-move.ts";
 import type { SeenFinish } from "./seen.ts";
 
@@ -35,6 +35,8 @@ export interface Machine {
   /** hc: another machine of this PC's herdr-core (`hc machine add`), reached through that core */
   /** address: another PC's own Ovis added by its https address, paired as a device that drives it */
   kind: "local" | "ssh" | "relay" | "hc" | "address";
+  /** Last observation from the core's machine list, for PCs reached through hc. */
+  logout_warning?: LogoutWarning;
   target?: SshTarget;
   /** a PC added through the Ovis relay (no SSH): its relay ID and the relay it is reached through */
   relay?: { server_id: string; relay: string };

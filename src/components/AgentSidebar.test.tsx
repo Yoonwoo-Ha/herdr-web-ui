@@ -608,6 +608,33 @@ describe("AgentSidebar fold memory", () => {
     }
   });
 
+  it("shows a core-reported age on first load, but not for a different displayed state", async () => {
+    const now = 1_800_000_000_000;
+    const machines = roster();
+    const pane = machines[0]?.snapshot?.panes.find((candidate) => candidate.pane_id === paneId);
+    if (!pane) throw new Error("Missing demo agent");
+    pane.agent_status = "working";
+    const withTime = (state: AgentStatus): Machine[] => machines.map((machine) => ({ ...machine, snapshot: machine.snapshot && {
+      ...machine.snapshot,
+      panes: machine.snapshot.panes.map((row) => row.pane_id === paneId ? { ...row, core_status_time: { state, status_ms: now - 2 * 3_600_000 } } : row),
+    } }));
+    const since = () => [...rowOf(paneId).querySelectorAll(".agent-since")].map(label);
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(now));
+    try {
+      await page.render(groupedList(inactive, withTime("working")));
+      expect(since()).toEqual(["2h"]);
+      await act(async () => { jest.advanceTimersByTime(3_600_000); });
+      expect(since()).toEqual(["3h"]);
+      await page.render(groupedList(inactive, withTime("blocked")));
+      expect(since()).toEqual([]);
+    } finally {
+      await page.render(null);
+      jest.useRealTimers();
+      setSystemTime();
+    }
+  });
+
   it("looks at a roster in the commit that draws it, so no frame is painted with a time the look takes back (#3505)", async () => {
     const start = 1_800_000_000_000;
     const loaded = roster().map((machine) => ({ ...machine, snapshot: machine.snapshot && {

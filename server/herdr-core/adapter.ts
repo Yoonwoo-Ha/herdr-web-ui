@@ -15,7 +15,7 @@ import { foreignLayout, OVIS_LAYOUT_DOC, type PaneDirection } from "./layout-doc
 import { isCmdProcess, isHermesInstalledLauncher, paneSession } from "../agent-identity.ts";
 import { AGENT_CATALOG } from "../../shared/agent-catalog.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE } from "../../shared/submit-outcome.ts";
-import { agentInfoOf, agentOfStatus, agyPlanReview, type CoreHost, coreHost, type FirstTurn, opencodeRecords, type SessionOf, type HcStatus, type HcTerminal, hcKeyName, HERDR_PROTOCOL, isRecord, keyBytes, LAYOUT_DOC, onOtherMachine, OTHER_WORKSPACE_ID, processInfoOf, runsCommandString, SPACE_LABEL, TAB_LABEL, WORKSPACE_NAME_LABEL } from "./snapshot.ts";
+import { agentInfoOf, agentOfStatus, agyPlanReview, type CoreHost, coreHost, type FirstTurn, opencodeRecords, type SessionOf, type HcStatus, type HcTerminal, hcKeyName, HERDR_PROTOCOL, isRecord, keyBytes, LAYOUT_DOC, onOtherMachine, OTHER_WORKSPACE_ID, processInfoOf, runsCommandString, SPACE_LABEL, statusTimeSupported, TAB_LABEL, WORKSPACE_NAME_LABEL } from "./snapshot.ts";
 import { type CoreChange, coreModel, type SessionNote } from "./core-model.ts";
 import { EVENT_LINE_BYTES, openEventStream } from "./event-stream.ts";
 import { AdapterError } from "./errors.ts";
@@ -1353,8 +1353,9 @@ async function subscribe(hc: HcConnection, socket: Socket<ConnectionState>, requ
     const [event, type] = LIFECYCLE[change.type];
     if (structure) emit(event, { type, ...("terminal" in change && change.terminal ? { pane_id: change.terminal } : {}) });
   };
+  let timed = false;
   const tell = (change: Extract<CoreChange, { type: "status" }>) => {
-    if (!acp?.forPane(change.terminal) && statusPanes.has(change.terminal)) emit(STATUS_EVENT, { pane_id: change.terminal, agent_status: change.shown, agent: change.agent });
+    if (!acp?.forPane(change.terminal) && statusPanes.has(change.terminal)) emit(STATUS_EVENT, { pane_id: change.terminal, agent_status: change.shown, agent: change.agent, core_status_time: timed ? change.core_status_time : undefined });
   };
   const deliver = (changes: readonly CoreChange[]) => {
     for (const change of changes) {
@@ -1364,6 +1365,7 @@ async function subscribe(hc: HcConnection, socket: Socket<ConnectionState>, requ
   };
   const model = coreModel({ firstTurn, host, observeSeen, noteSession });
   try {
+    timed = statusTimeSupported((await hc.hello()).version);
     const { result, channel } = await openEventStream(hc, {
       event: (event) => { if (!ended) deliver(model.event(event)); },
       resync: end,

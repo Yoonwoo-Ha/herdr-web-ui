@@ -315,8 +315,8 @@ jobs:
   herdr-core-live:
     # hc is pinned by version and sha256 from herdr-core's
     # release server, and only this step sees it: a failed download or checksum fails the job.
-    # Every supported hc runs in this one job: the oldest (0.1.17, what the installer and the desktop
-    # app ship) and the newest (0.1.18, what the generated types come from). It is not a matrix:
+    # Every supported hc runs in this one job: the oldest (0.1.17), 0.1.18, and the newest (0.1.23, what
+    # the installer and the desktop app ship and the generated types come from). It is not a matrix:
     # a matrix would rename the job's check run, which scripts/release-ci-reuse.ts looks up by name.
     name: herdr-core live contract
     needs: changes
@@ -332,6 +332,7 @@ jobs:
       HC_RELEASES: |-
         0.1.17 82ec44043f6894bfdb716b979b87cda43fd7fa46b0104e7b7bd93e64d1a9b877
         0.1.18 5b2f97cb4b2a9d7a6b2cc5942628203ed9fbb7cc0c2b4b09ad8a6f5648e246b7
+        0.1.23 c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

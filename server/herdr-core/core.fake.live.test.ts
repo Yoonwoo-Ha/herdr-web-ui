@@ -760,7 +760,11 @@ describe.skipIf(!bin)("the fake herdr-core against a real hc", () => {
       // the core's own CLOSE reaches the attach while the line is still there: the line's end comes after it
       expect(onReal.findIndex((entry) => entry.startsWith("attach CLOSE"))).toBeLessThan(onReal.findIndex((entry) => entry.startsWith("events CLOSE")));
       expect(onReal.find((entry) => entry.startsWith("attach CLOSE"))).toContain("server_stop");
-      expect(onFake).toEqual(onReal);
+      expect(onReal.at(-1)).toStartWith("events CLOSE");
+      // from 0.1.23 on the core queues the `finished` event and the attach's CLOSE apart, and either may go out
+      // first: what comes before the line's end is compared without its order
+      const unordered = (heard: string[]) => [...heard.slice(0, -1).sort(), ...heard.slice(-1)];
+      expect(unordered(onFake)).toEqual(unordered(onReal));
     } finally {
       await server.close();
     }

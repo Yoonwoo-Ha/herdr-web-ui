@@ -330,6 +330,7 @@ const BASE: Record<string, string> = {
   "Direct connection": "직접 연결",
   "Same Wi-Fi": "같은 Wi-Fi",
   "Right-click or press and hold for its menu": "오른쪽 클릭하거나 길게 누르면 메뉴가 열립니다",
+  "Programs stop when the last login for this account ends. On this PC, run {command}": "이 계정의 마지막 로그인이 끝나면 프로그램이 종료됩니다. 이 PC에서 실행: {command}",
   "Off|pc state": "꺼짐",
   "Checking…": "확인 중…",
   "{count} waiting for you": "응답 필요 {count}개",

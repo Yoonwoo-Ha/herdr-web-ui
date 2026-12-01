@@ -1,10 +1,11 @@
-import type { PaneInfo, SessionSnapshot } from "../../shared/herdr-api.generated.ts";
-import { type HcConnection, HcError } from "./connection.ts";
+import type { LogoutWarning, PaneInfo, SessionSnapshot } from "../../shared/protocol.ts";
+import { type HcConnection, HcError, type HelloInfo } from "./connection.ts";
 import type { Terminal } from "./hc-api.generated.ts";
 import { AdapterError } from "./errors.ts";
 import { foreignLayout, leaves, neighbour, OVIS_LAYOUT_DOC, type OvisLayout, type PaneDirection, resizeLeaf, setRatio, type SplitDirection, splitLeaf, swapLeaves, type TabLayout } from "./layout-doc.ts";
-import { buildSnapshot, type CoreHost, type FirstTurn, type HcTerminal, keptLayout, LAYOUT_DOC, OTHER_WORKSPACE_ID, PANE_NAME_LABEL, SEEN_LABEL, type SessionOf, SPACE_LABEL, TAB_LABEL, TAB_NAME_LABEL, WORKSPACE_NAME_LABEL } from "./snapshot.ts";
+import { buildSnapshot, type CoreHost, type FirstTurn, type HcTerminal, keptLayout, LAYOUT_DOC, OTHER_WORKSPACE_ID, PANE_NAME_LABEL, SEEN_LABEL, type SessionOf, SPACE_LABEL, statusTimeSupported, TAB_LABEL, TAB_NAME_LABEL, WORKSPACE_NAME_LABEL } from "./snapshot.ts";
 import { labeledWorktree, WORKTREE_LABEL } from "./worktrees.ts";
+import { logoutWarning } from "../../shared/logout-warning.ts";
 
 /**
  * Whether Ovis keeps this core's workspace and tab names and places in labels: only where no Herdr app
@@ -280,19 +281,44 @@ export interface ReadOptions {
   shown?: (terminals: Terminal[]) => HcTerminal[];
 }
 
+// Hello is shared by reads on one connection; null remembers a successful read with no warning.
+const lastLogoutWarning = new WeakMap<HelloInfo, LogoutWarning | null>();
+
 /**
  * The core read once into the snapshot a caller shows, with whether Ovis keeps its layout (ownsLayout) from the
  * same read of the app's document, and the terminals as hc listed them.
  */
 export async function readCore(hc: Pick<HcConnection, "call" | "hello">, read: ReadOptions): Promise<LayoutView & { terminals: Terminal[] }> {
-  const [list, app, ovis, hello] = await Promise.all([
+  const helloAnswer = hc.hello();
+  const protection = async () => {
+    // A scoped connection's hello/status is still from the hub. Its warning comes from machine.list.
+    if (read.host === "elsewhere") return undefined;
+    const hello = await helloAnswer;
+    if (!Bun.semver.satisfies(hello.version, ">=0.1.21")) return undefined;
+    if (!hello.methods.includes("server.status")) return hello.logoutWarning;
+    // the line's own wait, as the other calls of this read: a shorter one that runs out while hc is silent ends the
+    // whole line, every attach on it too
+    return hc.call("server.status", {}).then((status) => {
+      const warning = logoutWarning(status);
+      lastLogoutWarning.set(hello, warning ?? null);
+      return warning;
+    }, () => {
+      const last = lastLogoutWarning.get(hello);
+      return last === undefined ? hello.logoutWarning : last ?? undefined;
+    });
+  };
+  const [list, app, ovis, hello, warning] = await Promise.all([
     hc.call("terminal.list", read.all ? { all: true } : {}),
     hc.call("doc.get", { name: LAYOUT_DOC }),
     hc.call("doc.get", { name: OVIS_LAYOUT_DOC }),
-    hc.hello(),
+    helloAnswer,
+    protection(),
   ]);
-  const shown = buildSnapshot(read.shown ? read.shown(list.terminals) : list.terminals, app.value, hello.version, read.firstTurn, ovis.value, read.sessionOf, read.host);
-  return { shown, own: ownsLayout(app.value), terminals: list.terminals };
+  const terminals = read.shown ? read.shown(list.terminals) : list.terminals;
+  // MachineScopedConnection also removes times when the remote core is too old.
+  const timed = statusTimeSupported(hello.version);
+  const shown = buildSnapshot(timed ? terminals : terminals.map(({ status_ms: _time, ...terminal }) => terminal), app.value, hello.version, read.firstTurn, ovis.value, read.sessionOf, read.host);
+  return { shown: warning ? { ...shown, logout_warning: warning } : shown, own: ownsLayout(app.value), terminals: list.terminals };
 }
 
 /** What differs between the callers of a layout store. */

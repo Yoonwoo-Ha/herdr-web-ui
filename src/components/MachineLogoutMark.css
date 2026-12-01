@@ -1,0 +1,12 @@
+.machine-logout-warning {
+  display: inline-flex;
+  flex: none;
+  margin-inline-start: var(--space-1);
+  vertical-align: middle;
+  color: var(--status-blocked);
+}
+
+.machine-logout-warning > svg {
+  width: var(--icon-size-xs);
+  height: var(--icon-size-xs);
+}

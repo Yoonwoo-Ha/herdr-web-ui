@@ -5,9 +5,10 @@
  */
 
 import type { AgentStatus } from "../../shared/herdr-api.generated.ts";
+import type { CoreStatusTime } from "../../shared/protocol.ts";
 import { titleStatus } from "../agent-identity.ts";
 import { OVIS_LAYOUT_DOC } from "./layout-doc.ts";
-import { agentOf, agentStatusOf, type CoreHost, type FirstTurn, foregroundOf, type HcForeground, type HcStatus, isRecord, LAYOUT_DOC, onOtherMachine, reportedFacts, shownStatusOf } from "./snapshot.ts";
+import { agentOf, agentStatusOf, type CoreHost, coreStatusTime, type FirstTurn, foregroundOf, type HcForeground, type HcStatus, isRecord, LAYOUT_DOC, onOtherMachine, reportedFacts, shownStatusOf } from "./snapshot.ts";
 
 /**
  * What of a status the rows draw beyond its state, as `coreModel` compares reports: the kind and
@@ -62,7 +63,7 @@ export type SessionNote = (address: string, status: HcStatus | null | undefined,
  * - `layout`: the arrangement or the labels of terminals changed.
  */
 export type CoreChange =
-  | { type: "status"; terminal: string; status: HcStatus | null; shown: AgentStatus; agent: string | null }
+  | { type: "status"; terminal: string; status: HcStatus | null; shown: AgentStatus; agent: string | null; core_status_time?: CoreStatusTime }
   | { type: "created" | "exited" | "closed" | "updated"; terminal?: string }
   | { type: "layout" };
 
@@ -90,7 +91,7 @@ export function coreModel({ firstTurn, host, observeSeen, noteSession }: CoreMod
    * `shownStatusOf`): its program's word, its turn and its labels, from hc's snapshot and then its
    * events, with the status last told. Until hc's snapshot is in, events wait in `early`.
    */
-  type Known = { status: HcStatus | null; front: HcForeground | null; cwd: string | undefined; argv: string[] | undefined; pid: number | null; title: string | null; turn: number; first: number; labels: Record<string, string>; shown: AgentStatus };
+  type Known = { status: HcStatus | null; time?: CoreStatusTime; front: HcForeground | null; cwd: string | undefined; argv: string[] | undefined; pid: number | null; title: string | null; turn: number; first: number; labels: Record<string, string>; shown: AgentStatus };
   const known = new Map<string, Known>();
   /** the agent a terminal runs, read as the snapshot reads it (snapshot.ts `agentOf`) */
   const agentNow = (status: HcStatus | null, entry: Known | undefined) => agentOf({ status, foreground: entry?.front ?? null, cwd: entry?.cwd, argv: entry?.argv, pid: entry?.pid }, host);
@@ -102,10 +103,10 @@ export function coreModel({ firstTurn, host, observeSeen, noteSession }: CoreMod
     const labels = labelsOf(record["labels"]);
     const first = firstTurn({ address: record["address"], turn });
     noteSession?.(record["address"], status, record["records"], labels);
-    known.set(record["address"], { status, front: foregroundOf(record["foreground"]), cwd: typeof record["cwd"] === "string" ? record["cwd"] : undefined, argv: Array.isArray(record["argv"]) && record["argv"].every((word) => typeof word === "string") ? record["argv"] : undefined, pid: typeof record["pid"] === "number" ? record["pid"] : null, title: typeof record["title"] === "string" ? record["title"] : null, turn, first, labels, shown: shownStatusOf(status, turn, labels, first) });
+    known.set(record["address"], { status, time: coreStatusTime(status, record["status_ms"]), front: foregroundOf(record["foreground"]), cwd: typeof record["cwd"] === "string" ? record["cwd"] : undefined, argv: Array.isArray(record["argv"]) && record["argv"].every((word) => typeof word === "string") ? record["argv"] : undefined, pid: typeof record["pid"] === "number" ? record["pid"] : null, title: typeof record["title"] === "string" ? record["title"] : null, turn, first, labels, shown: shownStatusOf(status, turn, labels, first) });
     observeSeen?.(record["address"], turn, labels);
   };
-  const told = (paneId: string, status: HcStatus | null, shown: AgentStatus): CoreChange => ({ type: "status", terminal: paneId, status, shown, agent: agentNow(status, known.get(paneId)) });
+  const told = (paneId: string, status: HcStatus | null, shown: AgentStatus, time = known.get(paneId)?.time): CoreChange => ({ type: "status", terminal: paneId, status, shown, agent: agentNow(status, known.get(paneId)), ...(time ? { core_status_time: time } : {}) });
   const changed = (type: "created" | "exited" | "closed" | "updated", paneId: string | undefined): CoreChange => (paneId ? { type, terminal: paneId } : { type });
   /** A turn or a look (the `herdr.seen` label) that changes what a terminal shows is told as its status. */
   const retell = (paneId: string): CoreChange[] => {
@@ -135,9 +136,11 @@ export function coreModel({ firstTurn, host, observeSeen, noteSession }: CoreMod
         const status = statusOf(report);
         noteSession?.(paneId, status, event.data?.["records"], known.get(paneId)?.labels);
         const entry = known.get(paneId);
-        if (!entry) return [...changes, told(paneId, status, agentStatusOf(status))];
+        const time = coreStatusTime(status, event.data?.["status_ms"]);
+        if (!entry) return [...changes, told(paneId, status, agentStatusOf(status), time)];
         const was = entry.status?.state;
         entry.status = status;
+        entry.time = time;
         const shown = shownStatusOf(status, entry.turn, entry.labels, entry.first);
         // a turn ends with this status, then the `turn` event that counts it: whether it is done
         // is decided there (herdr-app docs/labels.md)

@@ -35,6 +35,13 @@ it("names the PC, the place, the branch the roster published, and the connection
   expect(page.container.querySelectorAll("button")).toHaveLength(0);
 });
 
+it("marks the PC beside its name in the desktop status bar without adding a control", async () => {
+  await draw({ logoutWarning: { linger_user: "me" } });
+  const place = page.one(".status-bar-place");
+  expect(place.querySelector(".machine-context-name + .machine-logout-warning")?.getAttribute("title")).toMatch(/last login.*sudo loginctl enable-linger -- me/);
+  expect(place.querySelector("button")).toBeNull();
+});
+
 it("offers the next waiting session as a button, inert when there is none to open", async () => {
   let opened = 0;
   await draw({ waiting: 2, onNextWaiting: () => { opened += 1; } });

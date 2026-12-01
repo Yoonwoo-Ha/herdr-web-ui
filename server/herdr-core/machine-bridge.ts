@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { entryCommand, ROOT } from "../entries.ts";
 import type { HcConnection } from "./connection.ts";
 import { hcBin } from "./runtime.ts";
+import { logoutWarning } from "../../shared/logout-warning.ts";
+import type { LogoutWarning } from "../../shared/protocol.ts";
 
 /**
  * Another machine this PC's core reaches (`hc machine add`), as machine.list tells it. A temporary
@@ -15,12 +17,16 @@ export interface HcMachine {
   name: string;
   connected: boolean;
   why: string | null;
+  logoutWarning?: LogoutWarning;
 }
 
 export async function listHcMachines(hc: Pick<HcConnection, "call">): Promise<HcMachine[]> {
   const { machines } = await hc.call("machine.list", {});
   return machines.filter((machine) => machine.temporary !== true)
-    .map((machine) => ({ id: machine.id, name: machine.name, connected: machine.state === "connected", why: machine.why ?? (machine.state === "connected" ? null : machine.state) }));
+    .map((machine) => {
+      const warning = Bun.semver.satisfies(machine.version, ">=0.1.21") ? logoutWarning(machine) : undefined;
+      return { id: machine.id, name: machine.name, connected: machine.state === "connected", why: machine.why ?? (machine.state === "connected" ? null : machine.state), ...(warning ? { logoutWarning: warning } : {}) };
+    });
 }
 
 /** A machine's own server (machine-entry.ts), on loopback for this one, and how to end it. */

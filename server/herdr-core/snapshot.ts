@@ -1,7 +1,7 @@
 import type { AgentInfo, AgentSessionInfo, AgentStatus, PaneInfo, PaneLayoutSnapshot, PaneProcessInfo, SessionSnapshot, TabInfo, WorkspaceInfo } from "../../shared/herdr-api.generated.ts";
 import { HC_OTHER_WORKSPACE_ID } from "../../shared/machines.ts";
 import { planSummary } from "../../shared/plans.ts";
-import type { AcpHold, HerdrPane } from "../../shared/protocol.ts";
+import type { AcpHold, CoreStatusTime, HerdrPane } from "../../shared/protocol.ts";
 import type { Foreground, Status, Terminal } from "./hc-api.generated.ts";
 import { clampRatio, type Grouping, type LayoutNode, LAYOUT_AREA, parseOvisLayout, place, reconcile, sideBySide } from "./layout-doc.ts";
 import { worktreeOfLabels } from "./worktrees.ts";
@@ -42,7 +42,7 @@ export type HcForeground = Pick<Foreground, "pid" | "name"> & Partial<Pick<Foreg
 /** hc's `parent` is the terminal that started it (`t3`), set once at its start. */
 export type HcTerminal = Pick<Terminal, "address" | "cols" | "rows" | "cwd" | "state"> &
   Partial<Pick<Terminal, "argv" | "pid" | "name" | "title" | "labels" | "turn" | "parent" | "records">> &
-  { acp?: { agent: string | null; status: AgentStatus; plan: import("../../shared/plans.ts").PlanStep[] | null; hold?: AcpHold }; status?: HcStatus | null; foreground?: HcForeground | null };
+  { acp?: { agent: string | null; status: AgentStatus; plan: import("../../shared/plans.ts").PlanStep[] | null; hold?: AcpHold }; status?: HcStatus | null; status_ms?: unknown; foreground?: HcForeground | null };
 
 /**
  * A terminal on another machine the core reaches (`hc machine add vps`): hc lists and reports it
@@ -69,6 +69,18 @@ export function agyPlanReview(status: HcStatus | null | undefined): boolean {
 
 export function agentStatusOf(status: HcStatus | null | undefined): AgentStatus {
   return agyPlanReview(status) ? "done" : reportedStatus(status?.state);
+}
+
+/** The first core that sends times in status events and applies them to cached remote records. */
+export function statusTimeSupported(version: string): boolean {
+  return Bun.semver.satisfies(version, ">=0.1.23");
+}
+
+export function coreStatusTime(status: HcStatus | null | undefined, ms: unknown): CoreStatusTime | undefined {
+  // Agy can move between a prompt and plan review without changing hc's raw state or its timestamp.
+  if (status?.app === "antigravity" && status.state === "blocked") return undefined;
+  const state = agentStatusOf(status);
+  return state !== "unknown" && typeof ms === "number" && Number.isSafeInteger(ms) && ms >= 0 ? { state, status_ms: ms } : undefined;
 }
 
 /** The status a terminal shows (shared/attention.ts `shownStatusOfWord`), from its program's report. */
@@ -387,7 +399,9 @@ function paneOf(terminal: HcTerminal, workspaceId: string, tabId: string, shown:
   const cwd = terminal.foreground?.cwd ?? terminal.cwd;
   const session = terminal.acp ? null : sessionOf?.(terminal) ?? null;
   const plan = planSummary(terminal.acp?.plan ?? null);
+  const time = terminal.acp ? undefined : coreStatusTime(terminal.status, terminal.status_ms);
   return {
+    ...(time ? { core_status_time: time } : {}),
     ...(session ? { agent_session: session } : {}),
     ...(terminal.acp ? { acp_child: true as const } : {}),
     ...(terminal.acp?.hold ? { acp_hold: terminal.acp.hold } : {}),

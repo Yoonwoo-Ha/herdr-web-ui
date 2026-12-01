@@ -11,7 +11,7 @@ import { useT } from "../lib/i18n.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { useEdgeFades } from "../lib/useEdgeFades.ts";
 import { AGENT_GROUPS, agentFamilies, agentGroup, agentRoster, groupAgentRows, splitBackgroundRows, type AgentGroup, type AgentRow } from "../lib/agentRoster.ts";
-import { stampState, stateSince } from "../lib/agentStateSince.ts";
+import { reportedSince, stampState, stateSince } from "../lib/agentStateSince.ts";
 import { useAgentStateStamps } from "../lib/useAgentStateSince.ts";
 import { knownStatus } from "../lib/status.ts";
 import { assignAgentGroup, liveGroupKeys, loadFoldedAgentGroups, rowAgentGroup, saveFoldedAgentGroups, splitNamedGroups } from "../lib/namedAgentGroups.ts";
@@ -256,12 +256,6 @@ interface PinMenu { key: string; anchor: HTMLElement; point?: { x: number; y: nu
 export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stateWord, watching = false, foldRequest = null, listId: givenListId, onSelect }: AgentSidebarProps) {
   const t = useT();
   const [now, setNow] = useState(() => Date.now());
-  const [ticking, setTicking] = useState(false);
-  useEffect(() => {
-    if (!ticking) return;
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, [ticking]);
   const ownListId = useId();
   const listId = givenListId ?? ownListId;
   const [collapsed, setCollapsed] = useState(initialFold);
@@ -346,16 +340,6 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
   const folded = filter.active ? filterFold ?? (collapsed && rows.length === 0) : collapsed;
   const backgroundFolded = filter.active ? backgroundFilterFold ?? false : backgroundCollapsed;
   const restingShown = filter.active ? restingFilterOpen ?? true : restingOpen;
-  // the times tick only while the list is open and a row has one to draw. The clock stands still meanwhile, so it is
-  // set as its updates start again, before the list is painted: an opened list says its times as of now, where the
-  // first tick would come half a minute later
-  const shouldTick = !folded && Object.values(stamps).some((pc) => Object.keys(pc.rows).length > 0);
-  const ticked = useRef(shouldTick);
-  useLayoutEffect(() => {
-    if (shouldTick && !ticked.current) setNow(Date.now());
-    ticked.current = shouldTick;
-  }, [shouldTick]);
-  useEffect(() => { setTicking(shouldTick); }, [shouldTick]);
   const readerKey = [filter.query, restingShown, selectedMachineId, selectedPaneId, ...pinned].join("\n");
   const held = useRef<{ readerKey: string; order: readonly string[]; active: ReadonlySet<string> } | null>(null);
   const holding = (pointerIn || focusIn || touchHeld) && held.current?.readerKey === readerKey;
@@ -573,6 +557,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     return helpers === undefined ? [item] : [item, helpersLine(row, helpers, hidden)];
   });
 
+  let hasVisibleAge = false;
   const agentItem = (row: AgentRow, hidden = false, group?: AgentGroup) => {
     const { machine, entry } = row;
     const { pane, agent } = entry;
@@ -589,7 +574,9 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     const startedBy = parentRow ? t("Started by {name}", { name: describe(parentRow).title }) : null;
     const status = online ? activity.status(machine.id, pane) : undefined;
     const progress = online && pane.agent_progress !== undefined && (status === "working" || status === "blocked") ? t("Progress {percent}%", { percent: pane.agent_progress }) : null;
-    const stateBegan = online ? stateSince(stamps, machine.id, pane.pane_id, pane.terminal_id, stampState(agentGroup(status))) : null;
+    const stateGroup = agentGroup(status);
+    const stateBegan = online ? reportedSince(pane, stateGroup) ?? stateSince(stamps, machine.id, pane.pane_id, pane.terminal_id, stampState(stateGroup)) : null;
+    if (!hidden && stateBegan !== null) hasVisibleAge = true;
     const since = stateBegan === null ? null : stateAge(Math.max(0, now - stateBegan));
     const tooltip = [...new Set([pane.pane_id, title, ownTitle, agent?.title?.trim(), place, machines.length === 1 ? machine.name : null, startedBy, blocked, progress, ...tokens, markKind, name, agent?.display_agent, pane.cwd, online ? null : stateWord(machine)].filter(Boolean))].join("\n");
     const pinKey = sidebarPinKey(machine.id, pane.pane_id);
@@ -704,6 +691,16 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
         </li>],
         ...underLine.resting.flatMap((row) => listItems([row], !restingShown && !isSelected(row) && !waits(row)))]
       : listItems(shownPeople);
+  const pinnedItems = split.pinned.map((row) => agentItem(row));
+  const backgroundItems = listItems(parts.background, backgroundFolded);
+  const shouldTick = !folded && (hasVisibleAge || Object.values(stamps).some((pc) => Object.keys(pc.rows).length > 0));
+  // An opened list shows the current age before paint, not at the next half-minute tick.
+  useLayoutEffect(() => { if (shouldTick) setNow(Date.now()); }, [shouldTick]);
+  useEffect(() => {
+    if (!shouldTick) return;
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [shouldTick]);
   const runPin = (state: PinMenu): void => {
     const back = state.previousFocus === undefined ? state.anchor : state.previousFocus;
     const control = back?.closest(`.agent-item[data-pin-key="${CSS.escape(state.key)}"]`) ? back.classList.contains("row-menu-toggle") ? "row-menu-toggle" : "agent-select" : null;
@@ -726,7 +723,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
       {rows.length > 0 && <>
         {split.pinned.length > 0 && <>
           <p className="sidebar-pinned-label" aria-hidden="true"><span><Pin />{t("Pinned")}</span></p>
-          <ul className="agent-list agent-list-pinned sidebar-pinned" aria-label={t("Pinned")}>{split.pinned.map((row) => agentItem(row))}</ul>
+          <ul className="agent-list agent-list-pinned sidebar-pinned" aria-label={t("Pinned")}>{pinnedItems}</ul>
         </>}
         {(parts.people.length > 0 || parts.background.length > 0) && <ul className={`agent-list${groups || named ? " agent-list-grouped" : ""}`}>
           {/* one array of children: React moves a keyed row only among the siblings of its own array */}
@@ -743,7 +740,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
                   : <><span>{t("Background agents")}</span><span className="agent-section-count">{parts.background.length}</span></>}
               </button>
             </li>,
-            ...listItems(parts.background, backgroundFolded),
+            ...backgroundItems,
           ]]}
         </ul>}
       </>}

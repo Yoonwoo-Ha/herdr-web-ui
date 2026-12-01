@@ -23,7 +23,7 @@
  * that began and ended wholly out of sight leaves a kept stamp of that rest standing.
  */
 import type { Machine } from "../../shared/machines.ts";
-import type { AgentStatus } from "../../shared/protocol.ts";
+import type { AgentStatus, HerdrPane } from "../../shared/protocol.ts";
 import { agentGroup, type AgentGroup } from "./agentRoster.ts";
 import { BLIND_MS } from "./agentStateWatch.ts";
 import { sidebarAgents, type SidebarAgent } from "./sidebarAgents.ts";
@@ -34,6 +34,14 @@ export type StampState = Exclude<AgentGroup, "done">;
 
 export function stampState(group: AgentGroup): StampState {
   return group === "done" ? "idle" : group;
+}
+
+/** A core report dates only the state it describes, not a wait or another status inferred by Ovis. */
+export function reportedSince(pane: HerdrPane, group: AgentGroup): number | null {
+  const time = pane.core_status_time;
+  if (!time || pane.background_wait || (pane.agent && OWN_STATE_AGENTS.has(pane.agent))) return null;
+  const state = stampState(group);
+  return stampState(agentGroup(time.state)) === state && stampState(agentGroup(pane.agent_status)) === state ? time.status_ms : null;
 }
 
 export interface StateStamp {

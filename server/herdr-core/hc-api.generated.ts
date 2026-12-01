@@ -1,7 +1,7 @@
 /**
  * GENERATED FILE - DO NOT EDIT.
  *
- * Source: herdr-core (hc) OpenRPC schema, hc 0.1.18, Apache-2.0.
+ * Source: herdr-core (hc) OpenRPC schema, hc 0.1.23, Apache-2.0.
  * Regenerate with: bun run generate:types
  * Verify freshness with: bun run generate:types --check
  */
@@ -48,6 +48,7 @@ export interface DocSetResult {
 
 export interface EventsSubscribeParams {
   children_of?: string | null;
+  docs?: string[];
   labels?: Record<string, string>;
   terminal?: string | null;
 }
@@ -89,6 +90,9 @@ export interface HelloResult {
   features: string[];
   framed: boolean;
   generation: number;
+  keeps_running_after_logout?: boolean | null;
+  login_session?: LoginSession | null;
+  logout_linger_user?: string | null;
   methods: string[];
   version: string;
 }
@@ -123,6 +127,12 @@ export interface ListResult {
   terminals: Terminal[];
 }
 
+export interface LoginSession {
+  gui?: boolean | null;
+  id: number;
+  user: number;
+}
+
 export interface MachineExecParams {
   argv?: string[];
   cwd?: string | null;
@@ -142,6 +152,8 @@ export interface MachineListResult {
 export interface MachineView {
   host: string;
   id: string;
+  keeps_running_after_logout?: boolean | null;
+  logout_linger_user?: string | null;
   name: string;
   session?: string | null;
   since_ms?: number | null;
@@ -231,7 +243,9 @@ export interface StatusResult {
   holder?: HolderInfo | null;
   holders: HolderInfo[];
   installed_by?: string | null;
+  keeps_running_after_logout?: boolean | null;
   live: number;
+  logout_linger_user?: string | null;
   pid: number;
   uptime_ms: number;
   version: string;

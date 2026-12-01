@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement } from "react";
 
 import type { Machine } from "../../shared/machines.ts";
+import type { LogoutWarning } from "../../shared/protocol.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { rememberViewedPane } from "../lib/lastViewedPane.ts";
 import { SettingsProvider } from "../lib/settings.ts";
@@ -42,8 +43,8 @@ describe("the header's PC name", () => {
       nativePromise: async (plugin: string, method: string) => { nativeCalls.push(`${plugin}.${method}`); return {}; },
     };
   };
-  const draw = (machines: readonly Pc[]) => page.render(createElement(SettingsProvider, null, createElement(HeaderPcSwitch, {
-    name: "workstation", className: "context-title-text", machines, selectedMachineId: "local",
+  const draw = (machines: readonly Pc[], logoutWarning?: LogoutWarning) => page.render(createElement(SettingsProvider, null, createElement(HeaderPcSwitch, {
+    name: "workstation", className: "context-title-text", machines, selectedMachineId: "local", logoutWarning,
     onPick: (machineId: string, paneId: string | null) => { picks.push([machineId, paneId]); },
   })));
   const nameButton = () => document.querySelector<HTMLButtonElement>("button.pc-switch");
@@ -72,6 +73,16 @@ describe("the header's PC name", () => {
     await draw([WORKSTATION]);
     expect(nameButton()).toBeNull();
     expect(document.querySelector(".context-title-text")!.textContent).toBe("workstation");
+  });
+
+  it("marks the lone PC beside its existing phone header name without adding a button", async () => {
+    await draw([WORKSTATION], { linger_user: "me" });
+    const name = page.one(".context-title-text");
+    expect(name.textContent).toContain("workstation");
+    expect(name.querySelector(".machine-logout-warning")?.getAttribute("title")).toMatch(/last login.*sudo loginctl enable-linger -- me/);
+    expect(nameButton()).toBeNull();
+    await draw([WORKSTATION]);
+    expect(name.querySelector(".machine-logout-warning")).toBeNull();
   });
 
   it("offers the phone app's own PC list under Other PCs, even with one PC in the sidebar", async () => {

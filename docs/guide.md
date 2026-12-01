@@ -1091,7 +1091,7 @@ command: the move waits for them and goes by itself once they are done. Scrollba
 running in a shell do not move. If a step fails before the switch, Ovis ends what it built on
 herdr-core, restarts in herdr the agents it ended, and lists any it could not; herdr itself is
 never closed. On such a PC without herdr-core, the row
-reads **Install herdr-core and move everything**: it installs herdr-core 0.1.17 into
+reads **Install herdr-core and move everything**: it installs herdr-core 0.1.23 into
 `~/.local/bin` (checked against a pinned checksum, no sudo, herdr untouched), then shows the same
 plan. [Moving herdr's session to herdr-core](runtime-move.md) has the details.
 

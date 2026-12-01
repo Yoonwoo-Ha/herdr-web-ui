@@ -512,8 +512,13 @@ describe("fake herdr-core: the attach stream", () => {
     expect(order.map((entry) => entry.what)).toEqual(["event", "frame"]);
   });
 
-  it("a stopped core closes each attach with server_stop, then says finished, then ends its lines", async () => {
-    const s = scene();
+  it.each<[string, ("frame" | "event")[]]>([
+    // hc 0.1.18: the reverse of a program's own end, the stream's CLOSE goes out before the finished event
+    ["0.1.18", ["frame", "event"]],
+    // hc 0.1.23: the finished event first, as when a program ends
+    ["0.1.23", ["event", "frame"]],
+  ])("a stopped core %s closes each attach with server_stop and says finished in its order, then ends its lines", async (version, expected) => {
+    const s = scene({ version });
     const t = await s.run();
     const idle = await s.run();
     await s.attach("A", t, 80, 24, { resumed: true });
@@ -523,9 +528,8 @@ describe("fake herdr-core: the attach stream", () => {
     await s.until("the CLOSE of the attach", () => s.closed("A") !== undefined);
     await s.until("the end of the control line", () => ended);
     expect(s.closed("A")).toEqual({ exit_code: null, finished_ms: expect.any(Number), reason: "server_stop", signal: 1 });
-    // the reverse of a program's own end: the stream's CLOSE goes out before the finished event
     const order = s.core.log.filter((entry) => (entry.what === "event" && entry.type === "finished" && entry.terminal === t) || (entry.what === "frame" && entry.from === "core" && entry.kind === FRAME_CLOSE && entry.terminal === t));
-    expect(order.map((entry) => entry.what)).toEqual(["frame", "event"]);
+    expect(order.map((entry) => entry.what)).toEqual(expected);
     expect(s.core.events(idle, "finished")).toEqual(["finished"]);
     expect([s.core.terminal(t), s.core.terminal(idle)].map((record) => [record.state, record.reason, record.signal])).toEqual([["finished", "server_stop", 1], ["finished", "server_stop", 1]]);
     // the event stream got no CLOSE frame of its own: it ended with its line

@@ -334,6 +334,7 @@ const BASE: Record<string, string> = {
   "Direct connection": "直接连接",
   "Same Wi-Fi": "同一 Wi-Fi",
   "Right-click or press and hold for its menu": "右键单击或长按打开菜单",
+  "Programs stop when the last login for this account ends. On this PC, run {command}": "此账户最后一个登录会话结束时，程序会停止。在此 PC 上运行：{command}",
   "Off|pc state": "已关闭",
   "Checking…": "正在检查…",
   "{count} waiting for you": "{count} 个需回应",
