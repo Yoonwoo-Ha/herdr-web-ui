@@ -761,6 +761,7 @@ const BASE: Record<string, string> = {
   "The message box is full.": "メッセージ入力欄がいっぱいです。",
   "Type an address to open it in a tab of your own. Its cookies stay apart from the agents' tabs.": "アドレスを入力すると自分のタブで開きます。Cookie はエージェントのタブとは別に保存されます。",
   "Browser": "ブラウザー",
+  "Ovis built-in browser": "Ovis 内蔵ブラウザー",
   "Reload page": "ページを再読み込み",
   "Stop": "停止",
   "Disconnect": "切断",

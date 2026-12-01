@@ -46,6 +46,16 @@
   background: var(--surface-canvas);
 }
 
+.browser-panel-still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  pointer-events: none;
+}
+
 .browser-panel-hint {
   margin: var(--space-6) var(--space-4);
   color: var(--text-dim);

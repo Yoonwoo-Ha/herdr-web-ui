@@ -326,6 +326,7 @@ export const SETTINGS_ZH: Record<string, string> = {
   "Built-in browser": "内置浏览器",
   "Blocked sites": "屏蔽的网站",
   "Opens web pages in tabs inside this app: they are listed under Browser in the sidebar and open beside the pane. Its tabs are signed in to nothing you use elsewhere, and an agent's tabs keep cookies of their own.": "在此应用内的标签页中打开网页：标签页列在侧边栏的“浏览器”下，并在窗格旁打开。这些标签页不使用你在别处的登录，Agent 的标签页使用各自的 Cookie。",
+  "Opens web pages in tabs inside this app: they are listed under Browser in the sidebar and open beside the pane. Agents you start from Ovis afterwards browse here too (Settings → Browser → Browser tool). Its tabs are signed in to nothing you use elsewhere, and an agent's tabs keep cookies of their own.": "在本应用内的标签页中打开网页：它们列在侧边栏的浏览器下，并在窗格旁打开。此后从 Ovis 启动的 Agent 也在这里浏览（设置 → 浏览器 → 浏览器工具）。这些标签页不使用你在别处的登录，Agent 的标签页单独保存 Cookie。",
   "The built-in browser never loads these sites or their subdomains, in your tabs or an agent's. One site per line.": "内置浏览器不会在你的标签页或 Agent 的标签页中加载这些网站及其子域名。每行一个网站。",
   "Density": "密度",
   "Comfortable": "宽松",

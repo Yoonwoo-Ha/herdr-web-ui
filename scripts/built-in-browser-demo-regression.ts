@@ -53,6 +53,7 @@ function standInBridge(): void {
     show: (id: number, bounds: { x: number; y: number; width: number; height: number }) => {
       state.calls.push(["show", id, bounds]);
       const view = drawn();
+      view.dataset["tabId"] = String(id);
       Object.assign(view.style, { display: "block", left: `${bounds.x}px`, top: `${bounds.y}px`, width: `${bounds.width}px`, height: `${bounds.height}px` });
       view.textContent = state.tabs.find((entry) => entry.id === id)?.title ?? "";
     },
@@ -60,6 +61,16 @@ function standInBridge(): void {
       state.calls.push(["hide"]);
       const view = document.getElementById("stand-in-view");
       if (view) view.style.display = "none";
+    },
+    // steps the tab aside with its picture as it was (a 1 px PNG stands in)
+    freeze: async (id: number) => {
+      state.calls.push(["hide"]);
+      const view = document.getElementById("stand-in-view");
+      if (!view) return null;
+      const matches = view.style.display !== "none" && view.dataset["tabId"] === String(id);
+      view.style.display = "none";
+      if (!matches) return null;
+      return "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
     },
     close: (id: number) => { state.calls.push(["close", id]); state.tabs = state.tabs.filter((entry) => entry.id !== id); emit(); },
     navigate: async (id: number, url: string) => { state.calls.push(["navigate", id, url]); return true; },
@@ -111,7 +122,7 @@ async function wide(browser: Browser, origin: string, theme: "light" | "dark"): 
   assert.equal(await address.getAttribute("readonly"), "", `${tag}: an agent's tab is only watched until taken`);
   const body = await page.locator(".browser-panel-body").boundingBox();
   const shown = (await calls(page)).filter(([name]) => name === "show").at(-1);
-  assert.ok(body && shown, `${tag}: the panel asks the app to draw the tab`);
+  if (!body || !shown) throw new Error(`${tag}: the panel did not ask the app to draw the tab`);
   const bounds = shown[2] as { x: number; y: number; width: number; height: number };
   assert.equal(shown[1], 1);
   for (const key of ["x", "y", "width", "height"] as const) assert.ok(Math.abs(bounds[key] - body[key]) < 1, `${tag}: the tab is drawn over the panel's body (${key})`);
@@ -119,6 +130,50 @@ async function wide(browser: Browser, origin: string, theme: "light" | "dark"): 
   await address.press("Enter");
   assert.deepEqual((await calls(page)).filter(([name]) => name === "navigate" || name === "open"), [], `${tag}: Enter in a watched tab's address asks nothing`);
   assert.equal(await page.locator(".browser-panel [aria-invalid=true]").count(), 0, `${tag}: and says nothing is refused`);
+
+  // a menu or the toast over the tab's place: the tab steps aside while it is there, and comes back after; one elsewhere leaves it
+  const float = (left: number) => page.evaluate((x) => {
+    const node = document.createElement("div");
+    node.className = "menu";
+    node.id = "floating-probe";
+    Object.assign(node.style, { position: "fixed", left: `${x}px`, top: "300px", width: "160px", height: "120px", background: "white" });
+    document.body.append(node);
+  }, left);
+  const unfloat = () => page.evaluate(() => document.getElementById("floating-probe")?.remove());
+  await calls(page);
+  await float(80);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.deepEqual((await calls(page)).filter(([name]) => name === "hide"), [], `${tag}: a menu beside the tab leaves it drawn`);
+  await unfloat();
+  await float(body.x + 40);
+  await page.waitForFunction(() => (window as unknown as { __browser: { calls: Call[] } }).__browser.calls.some(([name]) => name === "hide"));
+  await page.locator(".browser-panel-still").waitFor();
+  assert.ok(await page.locator(".browser-panel-still").isVisible(), `${tag}: the tab's place shows it as it was, not a blank`);
+  await calls(page);
+  await unfloat();
+  await page.waitForFunction(() => (window as unknown as { __browser: { calls: Call[] } }).__browser.calls.some(([name]) => name === "show"));
+  assert.equal((await calls(page)).filter(([name]) => name === "show").at(-1)?.[1], 1, `${tag}: the tab comes back once the menu is gone`);
+  assert.equal(await page.locator(".browser-panel-still").count(), 0, `${tag}: and its picture goes with the menu`);
+
+  // Use the shipped toast geometry: a zero-height wrapper, with a card positioned out of its flow.
+  await page.evaluate(({ x, y }) => {
+    const toast = document.createElement("div");
+    toast.className = "droplet";
+    toast.id = "floating-probe";
+    toast.style.setProperty("--droplet-top", `${y + 20}px`);
+    const card = document.createElement("button");
+    card.className = "droplet-card";
+    card.textContent = "Completed";
+    card.style.left = `${x + 20}px`;
+    card.style.marginInline = "0";
+    toast.append(card);
+    document.body.append(toast);
+  }, body);
+  assert.equal((await page.locator("#floating-probe").boundingBox())?.height, 0);
+  await page.locator(".browser-panel-still").waitFor({ timeout: 5000 });
+  assert.equal((await calls(page)).some(([name]) => name === "hide"), true, `${tag}: the native view steps aside for the toast card`);
+  await unfloat();
+  await page.locator(".browser-panel-still").waitFor({ state: "detached" });
 
   await holder.getByRole("button", { name: "제어 가져오기", exact: true }).click();
   await holder.getByText("내가 제어 중 · 에이전트는 멈춤", { exact: true }).waitFor();
@@ -137,6 +192,16 @@ async function wide(browser: Browser, origin: string, theme: "light" | "dark"): 
   await side.getByRole("button", { name: "Notion 로그인 열기", exact: true }).click();
   await holder.getByText("에이전트가 쓰는 중", { exact: true }).waitFor();
   assert.equal(await side.count(), 0, `${tag}: the open tab takes the panel's place`);
+
+  // control taken, then the view left: the agent gets its tab back, not left waiting on a tab nobody looks at
+  await holder.getByRole("button", { name: "제어 가져오기", exact: true }).click();
+  await holder.getByText("내가 제어 중 · 에이전트는 멈춤", { exact: true }).waitFor();
+  await calls(page);
+  await page.locator(".browser-panel").getByRole("button", { name: "닫기", exact: true }).click();
+  await side.waitFor();
+  assert.deepEqual((await calls(page)).filter(([name]) => name === "hold"), [["hold", 1, false]], `${tag}: leaving a held tab gives it back`);
+  await side.getByRole("button", { name: "Notion 로그인 열기", exact: true }).click();
+  await holder.getByText("에이전트가 쓰는 중", { exact: true }).waitFor();
 
   await group.getByRole("button", { name: "새 탭", exact: true }).click();
   const typed = page.getByRole("textbox", { name: "주소", exact: true });

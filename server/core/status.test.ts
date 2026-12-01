@@ -1,8 +1,9 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, it, jest, setSystemTime, spyOn } from "bun:test";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HerdrPane } from "../../shared/protocol.ts";
+import { readBrowserToolSetting, builtInBrowserFor, withBrowserTool } from "../agent-launch.ts";
 import * as claudeStore from "../claude-store.ts";
 import * as conversation from "../conversation.ts";
 import { CopilotActivity } from "../copilot-activity.ts";
@@ -23,6 +24,27 @@ import { connectionData, type Client } from "./connections.ts";
 import { createPendingDelivery } from "./pending.ts";
 import { at, claude, collectorSnapshot, handlers, hub, line, opencode, originalCollector, root, workingClaude } from "./status.fake.ts";
 import { notePaneFolders, otherHostsShare } from "../windows-share.ts";
+
+it.each(["event", "snapshot"] as const)("revokes a pane's browser grant when its agent leaves (%s)", (via) => {
+  hub();
+  const dir = mkdtempSync(join(root, "browser-grant-"));
+  const door = join(dir, "cdp.json");
+  writeFileSync(door, JSON.stringify({ port: 4321 }));
+  readBrowserToolSetting(() => ({ claude: "ovis" }), dir, { enabled: () => true, door, tokensDir: dir, command: ["ovis", "browser-cdp"] });
+  const pane = { ...claude, pane_id: "browser-owner", agent_status: "idle" };
+  try {
+    const config = withBrowserTool("claude", [], "linux", builtInBrowserFor("claude", pane.pane_id))?.[1];
+    if (!config) throw new Error("The launch did not get a browser config");
+    handlers.onStatus(pane.pane_id, "idle", "claude");
+    handlers.onBaseline([pane]);
+    expect(existsSync(config)).toBe(true);
+    if (via === "event") handlers.onStatus(pane.pane_id, "unknown", null);
+    else handlers.onBaseline([{ ...pane, agent: null }], new Set(), Date.now() + 1);
+    expect(existsSync(config)).toBe(false);
+  } finally {
+    readBrowserToolSetting(() => undefined, dir);
+  }
+});
 
 it.skipIf(process.platform !== "linux")("exposes a Copilot badge change without announcing a Chat session change", async () => {
   jest.useFakeTimers();

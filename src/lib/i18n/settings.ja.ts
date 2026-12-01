@@ -326,6 +326,7 @@ export const SETTINGS_JA: Record<string, string> = {
   "Built-in browser": "内蔵ブラウザー",
   "Blocked sites": "ブロックするサイト",
   "Opens web pages in tabs inside this app: they are listed under Browser in the sidebar and open beside the pane. Its tabs are signed in to nothing you use elsewhere, and an agent's tabs keep cookies of their own.": "ウェブページをこのアプリ内のタブで開きます。タブはサイドバーの「ブラウザー」に並び、ペインの横に開きます。これらのタブは他でのログインを使わず、エージェントのタブは別の Cookie を使います。",
+  "Opens web pages in tabs inside this app: they are listed under Browser in the sidebar and open beside the pane. Agents you start from Ovis afterwards browse here too (Settings → Browser → Browser tool). Its tabs are signed in to nothing you use elsewhere, and an agent's tabs keep cookies of their own.": "Web ページをこのアプリ内のタブで開きます。タブはサイドバーのブラウザの下に並び、ペインの横に開きます。この後 Ovis から起動するエージェントもここでブラウズします（設定 → ブラウザー → ブラウザツール）。このタブは他で使うログインを使わず、エージェントのタブの Cookie は別に保たれます。",
   "The built-in browser never loads these sites or their subdomains, in your tabs or an agent's. One site per line.": "内蔵ブラウザーは、自分のタブでもエージェントのタブでも、これらのサイトとそのサブドメインを読み込みません。1 行に 1 サイトずつ入力します。",
   "Density": "表示密度",
   "Comfortable": "ゆったり",

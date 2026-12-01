@@ -1,6 +1,7 @@
 import type { TailnetPcsOptions } from "../tailnet-pcs.ts";
 import type { SshCandidatesOptions } from "../ssh-candidates.ts";
 import { createAlertWebhook } from "../alert-webhook.ts";
+import { forgetBuiltInBrowserToken, keepBuiltInBrowserTokens, moveBuiltInBrowserToken } from "../agent-launch.ts";
 import { closeSync, openSync, readSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -858,7 +859,10 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       const waited = cards.waiting(paneId);
       cards.forget(paneId);
       const last = lastPanes?.get(paneId);
-      if (ran || last?.agent) agentExited.set(paneId, opencodeAgents.beginRead());
+      if (ran || last?.agent) {
+        if (!replay) forgetBuiltInBrowserToken(paneId);
+        agentExited.set(paneId, opencodeAgents.beginRead());
+      }
       if (last?.agent) lastPanes!.set(paneId, { ...last, agent: null });
       if (waited) broadcastAll({ type: "session-changed" });
     }
@@ -1295,6 +1299,9 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       alert(paneId, alertStatus("idle", waitingOn(paneId)));
     },
     onBaseline: (panes, newer = new Set(), askedAt = Date.now(), created = new Map()) => {
+      // A pane can still be there after its agent has exited. Newer events and launches in flight
+      // win over a snapshot that only saw the shell.
+      keepBuiltInBrowserTokens(new Set(panes.filter((pane) => pane.agent != null || newer.has(pane.pane_id)).map((pane) => pane.pane_id)), askedAt);
       const projected = panes.map((pane) => ({ ...pane, agent_status: resting(pane.pane_id, pane.agent, pane.agent_status) }));
       for (const pane of projected) if (pane.agent === "claude" || pane.agent === "opencode" || holdsTaskTurn(pane.agent)) waits.seed(pane.pane_id, pane.agent_status);
       const alerted = projected.map((pane) => ({ ...pane, agent_status: cards.status(pane.pane_id, alertStatus(pane.agent_status, waitingOn(pane.pane_id))) }));
@@ -1363,16 +1370,19 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     },
     onPaneEnded: (paneId) => {
       paneGone(paneId);
+      forgetBuiltInBrowserToken(paneId);
       options.paneVacated?.(paneId);
       broadcastAll({ type: "pane-exited", pane_id: paneId });
       push.onEnded(paneId).catch(logPushError);
     },
     onPaneClosed: (paneId) => {
       paneGone(paneId);
+      forgetBuiltInBrowserToken(paneId);
       options.paneVacated?.(paneId);
       push.closed(paneId);
     },
     onPaneMoved: (from, to, status) => {
+      moveBuiltInBrowserToken(from, to);
       sidebarTurns.vacated(from);
       options.paneVacated?.(from);
       const renumber = finishes.moved(from, to);

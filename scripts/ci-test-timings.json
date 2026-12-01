@@ -522,7 +522,7 @@
   "server/attach-output.test.ts": 0,
   "server/background-agent.test.ts": 0,
   "server/background-wait.test.ts": 0,
-  "server/browser-mcp.test.ts": 0,
+  "server/browser-cdp.test.ts": 0,
   "server/card-waits.test.ts": 0,
   "server/catalog-sources.test.ts": 0,
   "server/claude-api-error.test.ts": 0,

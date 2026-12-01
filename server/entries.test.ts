@@ -129,7 +129,7 @@ describe("server entries", () => {
   });
 
   it("serves every entry the installers, bundles and Windows task name", () => {
-    expect(Object.keys(ENTRIES).sort()).toEqual(["agent-mcp", "approval-hook", "askpass", "browser-mcp", "launch-plan", "machine", "managed", "plugin", "remote", "serve", "supervisor", "tui", "windows-launch"]);
+    expect(Object.keys(ENTRIES).sort()).toEqual(["agent-mcp", "approval-hook", "askpass", "browser-cdp", "launch-plan", "machine", "managed", "plugin", "remote", "serve", "supervisor", "tui", "windows-launch"]);
   });
 
   it("roots the server in its checkout from source and in the binary's folder when compiled", () => {

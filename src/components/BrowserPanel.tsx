@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Bot, Globe, MousePointerClick, RotateCw, X } from "lucide-react";
 import { useT } from "../lib/i18n.ts";
-import { cancelBrowserPick, canPickBrowserElement, goBrowserTab, hideBrowserTab, holdBrowserTab, navigateBrowserTab, openBrowserTab, pickBrowserElement, showBrowserTab, typedAddress, type DesktopBrowserTab, type PickedBrowserElement } from "../lib/desktopBrowser.ts";
+import { cancelBrowserPick, canPickBrowserElement, freezeBrowserTab, goBrowserTab, hideBrowserTab, holdBrowserTab, navigateBrowserTab, openBrowserTab, pickBrowserElement, showBrowserTab, typedAddress, type DesktopBrowserTab, type PickedBrowserElement } from "../lib/desktopBrowser.ts";
+import { useFloatingOver } from "../lib/floatingOver.ts";
 import "./FileViewer.css";
 import "./BrowserPanel.css";
 
@@ -32,14 +33,29 @@ export function BrowserPanel({ tab, onOpened, onClose, canPick = false, onPicked
   const [pickFull, setPickFull] = useState(false);
   const id = tab?.id ?? null;
   const steered = tab !== null && (tab.profile === "mine" || tab.held);
+  // a menu, the toast or a notice over the tab's place: it steps aside too, or they would fall under it
+  const floated = useFloatingOver(body, id !== null && !covered);
+  const aside = covered || floated;
   const pickSupported = canPick && onPicked !== undefined && canPickBrowserElement();
 
+  // while the tab steps aside, the page shows it as it was, not a blank
+  const [still, setStill] = useState<{ id: number; picture: string } | null>(null);
+  // what the panel goes to next, read by the cleanup below: a tab stepping aside stays where it is until its picture is
+  // taken (freeze() pictures the shown tab, then hides it), so its cleanup must not hide it first
+  const next = useRef({ id, aside });
+  next.current = { id, aside };
   useLayoutEffect(() => {
     const place = body.current;
-    if (id === null || covered || place === null) {
+    if (id !== null && aside && place !== null) {
+      let current = true;
+      void freezeBrowserTab(id).then((picture) => { if (current && picture !== null) setStill({ id, picture }); });
+      return () => { current = false; };
+    }
+    if (id === null || place === null) {
       hideBrowserTab();
       return;
     }
+    setStill(null);
     const show = () => {
       const { x, y, width, height } = place.getBoundingClientRect();
       showBrowserTab(id, { x, y, width, height });
@@ -51,9 +67,25 @@ export function BrowserPanel({ tab, onOpened, onClose, canPick = false, onPicked
     return () => {
       resized.disconnect();
       window.removeEventListener("resize", show);
-      hideBrowserTab();
+      if (!(next.current.aside && next.current.id === id)) hideBrowserTab();
     };
-  }, [id, covered]);
+  }, [id, aside]);
+
+  // an agent's tab the person holds goes back to the agent when they leave it (the view closed, another tab shown, the
+  // panel gone): an agent never waits on a tab nobody is looking at
+  // kept per tab: when another tab is shown, this render already has the new tab, and the left one's cleanup reads its own
+  const holding = useRef(new Map<number, boolean>());
+  const held = tab?.profile === "agent" && tab.held;
+  useLayoutEffect(() => {
+    if (id !== null) holding.current.set(id, held);
+  }, [id, held]);
+  useEffect(() => {
+    if (id === null) return;
+    return () => {
+      if (holding.current.get(id)) holdBrowserTab(id, false);
+      holding.current.delete(id);
+    };
+  }, [id]);
 
   // which address form an answer from main belongs to: a new tab's form left (closed, or another tab shown) drops its answer
   const form = useRef(0);
@@ -81,8 +113,8 @@ export function BrowserPanel({ tab, onOpened, onClose, canPick = false, onPicked
   }, [id]);
 
   useEffect(() => {
-    if (picking && (!steered || covered || !pickSupported)) stopPick(id);
-  }, [picking, steered, covered, pickSupported, id]);
+    if (picking && (!steered || aside || !pickSupported)) stopPick(id);
+  }, [picking, steered, aside, pickSupported, id]);
 
   useEffect(() => {
     if (!picking || id === null) return;
@@ -96,7 +128,7 @@ export function BrowserPanel({ tab, onOpened, onClose, canPick = false, onPicked
   }, [picking, id]);
 
   const togglePick = () => {
-    if (id === null || !steered || covered || !pickSupported) return;
+    if (id === null || !steered || aside || !pickSupported) return;
     if (picking) {
       stopPick(id);
       return;
@@ -150,7 +182,7 @@ export function BrowserPanel({ tab, onOpened, onClose, canPick = false, onPicked
               aria-label={t("Pick element")}
               title={t("Pick an element to attach to the chat")}
               aria-pressed={picking}
-              disabled={!steered || covered}
+              disabled={!steered || aside}
               onClick={togglePick}
             >
               <MousePointerClick aria-hidden="true" />
@@ -161,7 +193,10 @@ export function BrowserPanel({ tab, onOpened, onClose, canPick = false, onPicked
         </header>
         {tab?.profile === "agent" && <div className={`browser-panel-holder${tab.held ? " is-held" : ""}`}>
           <span>{tab.held ? t("You have control · the agent waits") : t("An agent is using this tab")}</span>
-          <button type="button" className={`btn btn-sm${tab.held ? " btn-primary" : ""}`} onClick={() => holdBrowserTab(tab.id, !tab.held)}>{tab.held ? t("Stop") : t("Take control")}</button>
+          <button type="button" className={`btn btn-sm${tab.held ? " btn-primary" : ""}`} onClick={() => {
+            holding.current.set(tab.id, !tab.held);
+            holdBrowserTab(tab.id, !tab.held);
+          }}>{tab.held ? t("Stop") : t("Take control")}</button>
         </div>}
         {picking && <div className="browser-panel-holder is-held" role="status">
           <span>{t("Click an element on the page to attach it to the chat.")}</span>
@@ -170,6 +205,7 @@ export function BrowserPanel({ tab, onOpened, onClose, canPick = false, onPicked
         {refused && <p className="browser-panel-refused" role="alert">{t("This address can't be opened in the built-in browser.")}</p>}
         {pickFull && <p className="browser-panel-refused" role="alert">{t("The message box is full.")}</p>}
         <div ref={body} className="file-viewer-body browser-panel-body">
+          {aside && still !== null && still.id === id && <img className="browser-panel-still" src={still.picture} alt="" draggable={false} />}
           {tab === null && <p className="browser-panel-hint">{t("Type an address to open it in a tab of your own. Its cookies stay apart from the agents' tabs.")}</p>}
         </div>
       </section>

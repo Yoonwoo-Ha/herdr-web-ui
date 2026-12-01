@@ -10,7 +10,7 @@ const RUN: Record<EntryName, () => Promise<unknown>> = {
   plugin: () => import("../scripts/plugin.ts").then((entry) => entry.runPlugin()),
   askpass: () => import("./ssh-askpass.ts"),
   "windows-launch": () => import("./windows-launch.ts"),
-  "browser-mcp": () => import("./browser-mcp.ts").then((entry) => entry.runBrowserMcp()),
+  "browser-cdp": () => import("./browser-cdp.ts").then((entry) => entry.runBrowserCdp()),
   "agent-mcp": () => import("./agent-tools/mcp.ts").then((entry) => entry.runAgentMcp()),
   "approval-hook": () => import("./approvals/relay.ts").then((entry) => entry.runApprovalRelay()),
   tui: () => import("../scripts/tui-entry.ts"),

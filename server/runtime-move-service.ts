@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { HerdrRuntimeFacts, RuntimeName } from "../shared/machines.ts";
 import type { PaneInfo, PaneProcessInfo, SessionSnapshot } from "../shared/herdr-api.generated.ts";
 import type { MovePlan, MovePlanResponse, MoveStatus, MoveStopAllOffer } from "../shared/runtime-move.ts";
-import { agentLaunch, withBrowserTool } from "./agent-launch.ts";
+import { agentLaunch, builtInBrowserFor, dropBuiltInBrowserLaunch, withBrowserTool } from "./agent-launch.ts";
 import { OVIS_AGENT_LAUNCH_LABEL } from "./agent-tools/launch.ts";
 import { freeAgentName } from "./agent-name.ts";
 import { agentPrompt, agentStart, HerdrError, layoutSetSplitRatio, paneGet, paneProcessInfo, paneRename, paneSendKeys, paneSplitForMove, sessionSnapshot, tabCreate, tabRename, workspaceCreate } from "./herdr/client.ts";
@@ -162,14 +162,20 @@ export async function coreDestination(stateDir: string, id: string): Promise<Mov
     start: async (paneId, argv) => {
       // a shell started a moment ago may not be up yet (`agent_pane_busy`), as agent-launch.ts waits for it
       if (process.platform === "linux") await hc.call("terminal.label", { terminal: paneId, labels: { [OVIS_AGENT_LAUNCH_LABEL]: "1" } });
+      const builtIn = builtInBrowserFor(argv[0]!, paneId);
+      const args = withBrowserTool(argv[0]!, argv.slice(1), process.platform, builtIn);
       for (const deadline = Date.now() + 10_000; ;) {
         const names = (await sessionSnapshot(socket)).agents.map((agent) => agent.name);
         try {
-          const args = withBrowserTool(argv[0]!, argv.slice(1), process.platform);
-          await agentStart({ name: freeAgentName(argv[0]!, names), kind: argv[0]!, paneId, args: args ?? [], timeoutMs: 60_000 }, socket);
+          await agentStart({ name: freeAgentName(argv[0]!, names), kind: argv[0]!, paneId, args: args ?? [], timeoutMs: 60_000,
+            ...(builtIn ? { browserDoor: { url: builtIn.url, tokenFile: builtIn.tokenFile } } : {}) }, socket);
           return;
         } catch (error) {
-          if (!(error instanceof HerdrError && error.code === "agent_pane_busy" && Date.now() < deadline)) throw error;
+          if (!(error instanceof HerdrError && error.code === "agent_pane_busy" && Date.now() < deadline)) {
+            // an agent that did not start takes no token with it
+            if (builtIn) dropBuiltInBrowserLaunch(builtIn.key);
+            throw error;
+          }
           await Bun.sleep(250);
         }
       }

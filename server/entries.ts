@@ -16,7 +16,7 @@ export const ENTRIES = {
   plugin: "scripts/plugin.ts",
   askpass: "server/ssh-askpass.ts",
   "windows-launch": "server/windows-launch.ts",
-  "browser-mcp": "server/browser-mcp.ts",
+  "browser-cdp": "server/browser-cdp.ts",
   "agent-mcp": "server/agent-tools/mcp.ts",
   "approval-hook": "server/approvals/relay.ts",
   tui: "tui/main.ts",

@@ -128,7 +128,6 @@ export function ChatPage() {
   );
 }
 
-/** The desktop app's built-in browser (app/electron/src/browserTabs.ts): only the desktop app offers it. */
 function languageName(names: Intl.DisplayNames | null, tag: string): string {
   try { return names?.of(tag) ?? tag; } catch { return tag; }
 }

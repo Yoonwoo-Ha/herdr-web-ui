@@ -63,6 +63,21 @@ it.skipIf(process.platform === "win32")("one launch config holds both relays; no
   } finally { useAgentToolHub(null); serveRuntime(null); hub.close(); rmSync(dir,{recursive:true,force:true}); }
 });
 
+it.skipIf(process.platform === "win32")("the built-in browser goes in the launch config with its endpoint and token file, and is left out without them", () => {
+  const dir = mkdtempSync(join(tmpdir(), "at-launch-"));
+  const hub = new AgentToolHub({ dir, acp: new AcpChildren(join(dir, "acp")), setting: () => ({ level: "view", depth: 1, harnesses: [] }) });
+  serveRuntime(HERDR_CORE); useAgentToolHub(hub);
+  const config = (launch: ReturnType<typeof launchHarnessTool>) => JSON.parse(readFileSync(String(launch!.args[1]), "utf8")).mcpServers;
+  try {
+    hub.listen();
+    const builtIn = { command: ["/opt/ovis/ovis-server", "browser-cdp"] as [string, string], url: "http://127.0.0.1:4321", tokenFile: "/state/browser-tokens/claude-k.token" };
+    const given = config(launchHarnessTool("t1", "claude", { platform: "linux", browsers: { claude: "ovis" }, builtIn: () => builtIn }));
+    expect(given["ovis-browser"]).toEqual({ type: "stdio", command: "/opt/ovis/ovis-server", args: ["browser-cdp", "--endpoint", builtIn.url, "--token-file", builtIn.tokenFile, "--", "npx", "-y", "@playwright/mcp@0.0.86"] });
+    expect(Object.keys(config(launchHarnessTool("t2", "claude", { platform: "linux", browsers: { claude: "ovis" }, builtIn: () => null })))).toEqual(["ovis-agent"]);
+    expect(Object.keys(config(launchHarnessTool("t3", "claude", { platform: "linux", browsers: { claude: "ovis" } })))).toEqual(["ovis-agent"]);
+  } finally { useAgentToolHub(null); serveRuntime(null); hub.close(); rmSync(dir,{recursive:true,force:true}); }
+});
+
 it.skipIf(process.platform === "win32")("an OmO started from the pane's shell gets the extension and its run's token in its environment", async () => {
   const dir = mkdtempSync(join(tmpdir(), "at-launch-"));
   const hub = new AgentToolHub({ dir, acp: new AcpChildren(join(dir, "acp")), setting: () => ({ level: "view", depth: 1, harnesses: [] }) });
@@ -111,5 +126,26 @@ it.skipIf(process.platform === "win32")("OmO and pi get the relay from a launch 
     forgetLocalRun("t1");
     expect(existsSync(file)).toBe(false);
     }
+  } finally { useAgentToolHub(null); serveRuntime(null); hub.close(); rmSync(dir,{recursive:true,force:true}); }
+});
+
+it.skipIf(process.platform === "win32")("an OmO given the built-in browser gets its Playwright MCP from the same extension, beside the relay", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "at-launch-"));
+  const hub = new AgentToolHub({ dir, acp: new AcpChildren(join(dir, "acp")), setting: () => ({ level: "view", depth: 1, harnesses: [] }) });
+  serveRuntime(HERDR_CORE); useAgentToolHub(hub);
+  try {
+    hub.listen();
+    const builtIn = { command: ["/opt/ovis/ovis-server", "browser-cdp"] as [string, string], url: "http://127.0.0.1:4321", tokenFile: "/state/browser-tokens/omo-k.token" };
+    const registered = async (launch: ReturnType<typeof launchHarnessTool>) => {
+      const names: [string, { args: string[]; exposure: string }][] = [];
+      const { default: extension } = await import(launch!.args[1]!) as { default: (pi: unknown) => void };
+      extension({ registerMcpServer: (name: string, config: { args: string[]; exposure: string }) => names.push([name, config]) });
+      return names;
+    };
+    const given = await registered(launchHarnessTool("t1", "omo", { platform: "linux", browsers: { omo: "ovis" }, builtIn: () => builtIn }));
+    expect(given.map(([name]) => name)).toEqual(["ovis-agent", "ovis-browser"]);
+    expect(given[1]![1]).toMatchObject({ exposure: "direct", requestTimeoutMs: 100_000, args: ["browser-cdp", "--endpoint", builtIn.url, "--token-file", builtIn.tokenFile, "--", "npx", "-y", "@playwright/mcp@0.0.86"] });
+    // a tool OmO is not offered (an npx one) is not added from a stored choice
+    expect((await registered(launchHarnessTool("t2", "omo", { platform: "linux", browsers: { omo: "playwright" }, builtIn: () => null }))).map(([name]) => name)).toEqual(["ovis-agent"]);
   } finally { useAgentToolHub(null); serveRuntime(null); hub.close(); rmSync(dir,{recursive:true,force:true}); }
 });

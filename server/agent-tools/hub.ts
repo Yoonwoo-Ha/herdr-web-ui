@@ -42,6 +42,7 @@ import { hasNoControlCharacters } from "../../shared/launch-rules.ts";
 import { untrusted } from "./turns.ts";
 import { enqueue, keySent, markRefused, markSent, pending, queueAhead, queuedAs, queuedEntry, sentAs, type QueuedSend } from "./send-queue.ts";
 import { OWNER_LABEL } from "../herdr-core/layout-ops.ts";
+import { BROWSER_CDP_ENV, BROWSER_TOOL_SERVER, BUILT_IN_BROWSER_TOOL, browserToolCommand, type BuiltInBrowserLaunch } from "../../shared/browser-tools.ts";
 
 /** event streams one run may hold open at once */
 const STREAMS_PER_RUN = 4;
@@ -110,6 +111,11 @@ interface Options extends ViewOptions {
   readonly fetch?: typeof fetch;
   /** a pane's model and reasoning controls, as the composer's switch reaches them; tests give their own */
   readonly modelControl?: (pane: string) => Promise<ModelControl | null>;
+  /**
+   * the desktop app's built-in browser for a child on this PC whose harness has it as its browser (server/agent-launch.ts
+   * builtInBrowserFor), its token bound to the child's pane once that is made, and taken back when the start fails
+   */
+  readonly browser?: { issue: (kind: string) => (BuiltInBrowserLaunch & { key: string; bind: (pane: string) => void }) | null; drop: (key: string) => void };
 }
 const PANE_CALL_FIELDS = new Set(["contract", "id", "principal", "pane_hint", "verb", "args"]);
 const hcPanes: PaneReader = {
@@ -1337,14 +1343,22 @@ export class AgentToolHub {
     // what another PC's agent opens here is a leaf: at the depth limit, it opens nothing more without a card of its own
     const depth = run.harness === PEER_RUN ? Math.max(run.depth + 1, this.setting.depth) : run.depth + 1;
     let key = this.runs.reserve(depth);
-    let opened = await driver.open({ run, kind, cwd, key, args, regranted, lead });
-    // a failed ACP start falls to the terminal wire when the caller named no wire (FAP design 9.1); /0 stays on ACP
-    if (isRefusal(opened) && opened.error.code === "start_failed" && driver.wire === "acp" && args.wire === undefined && !legacy && this.terminal.opens(kind)) {
-      driver = this.terminal;
-      key = this.runs.reserve(depth);
-      opened = await driver.open({ run, kind, cwd, key, args, regranted, lead });
-    }
-    if (isRefusal(opened)) return opened;
+    // a child this PC starts itself (on the ACP or terminal wire) gets the built-in browser where its harness has it
+    const granted = driver === this.acp || driver === this.terminal ? this.options.browser?.issue(kind) ?? null : null;
+    const browser = granted ? { env: { [BROWSER_CDP_ENV.url]: granted.url, [BROWSER_CDP_ENV.tokenFile]: granted.tokenFile },
+      server: (([command, ...rest]) => ({ name: BROWSER_TOOL_SERVER, command, args: rest, env: [] as never[] }))(browserToolCommand(BUILT_IN_BROWSER_TOOL, process.platform, granted)) } : undefined;
+    const dropBrowser = () => { if (granted) this.options.browser!.drop(granted.key); };
+    let opened: ToolChild | Refusal;
+    try {
+      opened = await driver.open({ run, kind, cwd, key, args, regranted, lead, ...(browser && { browser }) });
+      // a failed ACP start falls to the terminal wire when the caller named no wire (FAP design 9.1); /0 stays on ACP
+      if (isRefusal(opened) && opened.error.code === "start_failed" && driver.wire === "acp" && args.wire === undefined && !legacy && this.terminal.opens(kind)) {
+        driver = this.terminal;
+        key = this.runs.reserve(depth);
+        opened = await driver.open({ run, kind, cwd, key, args, regranted, lead, ...(browser && { browser }) });
+      }
+    } catch (error) { dropBrowser(); throw error; }
+    if (isRefusal(opened)) { dropBrowser(); return opened; }
     const row = opened;
     // the thread's schema, kept with it: every send to it carries it
     if (isRecord(args.json_schema)) { row.schema = args.json_schema; this.ledger.save(); }
@@ -1353,9 +1367,11 @@ export class AgentToolHub {
       key.cancel();
       // nothing may outlive a grant that changed while it started
       if (!(await driver.close(row, signal).catch(() => refuse("unavailable", "")))) { this.ledger.audit(row, legacy ? "stop" : "close", null); this.ledger.children.delete(row.terminal); this.ledger.save(); }
+      dropBrowser();
       return refuse("not_granted", "The grant changed while starting.");
     }
     key.bind({ self: row.terminal, depth, root: run.root, harness: kind, started_by: run.id });
+    granted?.bind(row.terminal);
     // the secret that lets a new run of this lead claim the child (FAP design 11.5): shown once, kept as its hash
     const claim = row.lead ? newClaim() : null;
     if (claim) { row.claim = claimHash(claim); if (typeof args.key === "string") row.open_key = args.key; this.ledger.save(); }

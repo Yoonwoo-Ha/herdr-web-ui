@@ -1,5 +1,5 @@
 /**
- * The browser tool an agent Ovis starts may be given (Settings → Agents → Browser tool): an MCP server the agent
+ * An external browser tool an agent Ovis starts may be given (Settings → Browser → Browser tool): an MCP server the agent
  * runs itself, pinned to one version, whose browser keeps its profile only for the session (`--isolated`), so
  * none of the user's sign-ins goes with it. Ovis neither sees nor limits that browser.
  *
@@ -14,53 +14,108 @@ export const BROWSER_TOOLS = {
   "chrome-devtools": { name: "Chrome DevTools MCP", package: "chrome-devtools-mcp", version: "1.13.0" },
   playwright: { name: "Playwright MCP", package: "@playwright/mcp", version: "0.0.86" },
 } as const;
-export type BrowserToolId = keyof typeof BROWSER_TOOLS;
-export const BROWSER_TOOL_IDS = Object.keys(BROWSER_TOOLS) as BrowserToolId[];
+/**
+ * The desktop app's own built-in browser: the agent's browser tool drives tabs of its own there, through a Chrome
+ * DevTools Protocol endpoint of this PC (127.0.0.1) the app answers with that launch's tabs only, by the launch's token
+ * (app/electron/src/browserCdp.ts). The agent gets Playwright MCP pointed at it, started through the server's
+ * `browser-cdp` entry (server/browser-cdp.ts), which reads the token from its file so it is never on a command line
+ * or typed into the pane; and, where Ovis types its start, BROWSER_CDP_ENV for a browser tool of its own. Offered
+ * only where the desktop app runs the server and its Built-in browser setting is on; Ovis's block list applies.
+ */
+export const BUILT_IN_BROWSER_TOOL = "ovis";
+/** what the launch of an agent given the built-in browser needs from this PC's server */
+export interface BuiltInBrowserLaunch {
+  /** the server's own program and the arguments that run its `browser-cdp` entry */
+  command: [string, ...string[]];
+  /** the app's endpoint without the token: `http://127.0.0.1:<port>` */
+  url: string;
+  tokenFile: string;
+}
+/** what an agent given the built-in browser finds in its environment: the endpoint, and the file its token (a Bearer token) is in */
+export const BROWSER_CDP_ENV = { url: "OVIS_BROWSER_CDP_URL", tokenFile: "OVIS_BROWSER_TOKEN_FILE" } as const;
+/** where the server keeps each launch's token, in its state folder: `<key>.token`, and beside it `<key>.pane`, the pane that owns it now */
+export const BROWSER_TOKENS_DIR = "browser-tokens";
+export const BROWSER_TOKEN_FILE = /^([A-Za-z0-9_-]{1,120})\.token$/;
+export const BROWSER_OWNER_FILE = /^([A-Za-z0-9_-]{1,120})\.pane$/;
 
-export const BROWSER_TOOL_AGENTS = ["claude", "codex", "copilot"] as const;
+export type BrowserToolId = keyof typeof BROWSER_TOOLS | typeof BUILT_IN_BROWSER_TOOL;
+export const BROWSER_TOOL_IDS = [...Object.keys(BROWSER_TOOLS), BUILT_IN_BROWSER_TOOL] as BrowserToolId[];
+
+/**
+ * The agents offered a browser tool. OmO takes no MCP server on its command line: it is offered the built-in browser
+ * alone, which reaches it through its launch's extension (server/agent-tools/launch.ts) and its environment.
+ */
+export const BROWSER_TOOL_AGENTS = ["claude", "codex", "copilot", "omo"] as const;
 export type BrowserToolAgent = (typeof BROWSER_TOOL_AGENTS)[number];
-/** the shared setting `agentBrowserTools`: an agent that is absent gets none */
-export type BrowserToolChoices = Partial<Record<BrowserToolAgent, BrowserToolId>>;
+export type McpArgsAgent = Exclude<BrowserToolAgent, "omo">;
+export type BrowserToolChoice = BrowserToolId | "none";
+/** An absent agent can receive a default; an explicit "none" cannot. */
+export type BrowserToolChoices = Partial<Record<BrowserToolAgent, BrowserToolChoice>>;
 
 /** the name the tool's MCP server has in the agent, so the user's own servers of the same tool keep theirs */
 export const BROWSER_TOOL_SERVER = "ovis-browser";
 
 export const isBrowserToolAgent = (kind: string): kind is BrowserToolAgent => (BROWSER_TOOL_AGENTS as readonly string[]).includes(kind);
-const isBrowserTool = (value: unknown): value is BrowserToolId => typeof value === "string" && Object.hasOwn(BROWSER_TOOLS, value);
+export const takesMcpArgs = (kind: string): kind is McpArgsAgent => isBrowserToolAgent(kind) && kind !== "omo";
+export const browserToolsFor = (agent: BrowserToolAgent): BrowserToolId[] => takesMcpArgs(agent) ? BROWSER_TOOL_IDS : [BUILT_IN_BROWSER_TOOL];
 
-/** the choices kept from a stored value: only a known tool for an agent that takes one */
+/** the choices kept from a stored value: None or a tool offered to an agent that takes one */
 export function browserToolChoices(value: unknown): BrowserToolChoices {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
   const choices: BrowserToolChoices = {};
   for (const agent of BROWSER_TOOL_AGENTS) {
     const tool = (value as Record<string, unknown>)[agent];
-    if (isBrowserTool(tool)) choices[agent] = tool;
+    if (tool === "none" || (browserToolsFor(agent) as unknown[]).includes(tool)) choices[agent] = tool as BrowserToolChoice;
   }
   return choices;
 }
 
-/** The command the agent runs for the tool. On Windows `npx` is a batch file, which an agent starts only through cmd. */
-export function browserToolCommand(tool: BrowserToolId, platform: string): [string, ...string[]] {
+/** an npx package's start; on Windows `npx` is a batch file, which an agent starts only through cmd */
+function npx(name: string, version: string, platform: string, ...args: string[]): [string, ...string[]] {
+  const run: [string, ...string[]] = ["npx", "-y", `${name}@${version}`, ...args];
+  return platform === "win32" ? ["cmd", "/c", ...run] : run;
+}
+
+/**
+ * The choices once the built-in browser is turned on: an agent with no browser tool yet gets the built-in browser, so a new
+ * one started from Ovis browses where the person watches; a tool chosen before is kept. Unchanged where agents have no way
+ * into the built-in browser (`offered` false: Windows, or not the desktop app).
+ */
+export function withBuiltInBrowserTool(choices: BrowserToolChoices, offered: boolean): BrowserToolChoices {
+  if (!offered) return choices;
+  const chosen: BrowserToolChoices = { ...choices };
+  for (const agent of BROWSER_TOOL_AGENTS) chosen[agent] ??= BUILT_IN_BROWSER_TOOL;
+  return chosen;
+}
+
+/**
+ * The command the agent runs for the tool. The built-in browser's is Playwright MCP without a profile of its own (it
+ * drives the app's agent tabs), started by the server's `browser-cdp` entry, shown as `ovis-server browser-cdp` without `builtIn`.
+ */
+export function browserToolCommand(tool: BrowserToolId, platform: string, builtIn?: BuiltInBrowserLaunch): [string, ...string[]] {
+  if (tool === BUILT_IN_BROWSER_TOOL) {
+    const playwright = npx(BROWSER_TOOLS.playwright.package, BROWSER_TOOLS.playwright.version, platform);
+    return builtIn === undefined ? ["ovis-server", "browser-cdp", "--", ...playwright] : [...builtIn.command, "--endpoint", builtIn.url, "--token-file", builtIn.tokenFile, "--", ...playwright];
+  }
   const { package: name, version } = BROWSER_TOOLS[tool];
-  const npx: [string, ...string[]] = ["npx", "-y", `${name}@${version}`, "--isolated"];
-  return platform === "win32" ? ["cmd", "/c", ...npx] : npx;
+  return npx(name, version, platform, "--isolated");
 }
 
 /** The MCP config file Claude Code or Copilot reads the tool from; Codex takes it as `-c` settings instead. */
-export function browserToolConfig(agent: Exclude<BrowserToolAgent, "codex">, tool: BrowserToolId, platform: string): string {
-  const [command, ...args] = browserToolCommand(tool, platform);
+export function browserToolConfig(agent: Exclude<McpArgsAgent, "codex">, tool: BrowserToolId, platform: string, builtIn?: BuiltInBrowserLaunch): string {
+  const [command, ...args] = browserToolCommand(tool, platform, builtIn);
   return mcpLaunchConfig(agent, [{ name: BROWSER_TOOL_SERVER, command, args }]);
 }
 
 interface LaunchServer { readonly name: string; readonly command: string; readonly args: readonly string[] }
-export function mcpLaunchConfig(agent: Exclude<BrowserToolAgent, "codex">, servers: readonly LaunchServer[]): string {
+export function mcpLaunchConfig(agent: Exclude<McpArgsAgent, "codex">, servers: readonly LaunchServer[]): string {
   return `${JSON.stringify({ mcpServers: Object.fromEntries(servers.map(({ name, command, args }) => [name,
     agent === "claude" ? { type: "stdio", command, args } : { type: "local", command, args, tools: ["*"] }])) }, null, 2)}\n`;
 }
 /** Preserve the literal form for PowerShell; a path containing a quote needs TOML's escaped form. */
 const literal = (text: string): string => /['\u0000-\u001f\u007f]/.test(text) ? JSON.stringify(text) : `'${text}'`;
 
-export function mcpLaunchArgs(agent: BrowserToolAgent, servers: readonly LaunchServer[], file: string): string[] {
+export function mcpLaunchArgs(agent: McpArgsAgent, servers: readonly LaunchServer[], file: string): string[] {
   if (agent === "claude") return ["--mcp-config", file];
   if (agent === "copilot") return ["--additional-mcp-config", `@${file}`];
   return servers.flatMap(({name, command, args}) => [
@@ -69,8 +124,8 @@ export function mcpLaunchArgs(agent: BrowserToolAgent, servers: readonly LaunchS
 }
 
 /** The arguments that give the agent the tool, `file` being where its browserToolConfig was written (unused for Codex). */
-export function browserToolArgs(agent: BrowserToolAgent, tool: BrowserToolId, platform: string, file: string): string[] {
-  const [command, ...args] = browserToolCommand(tool, platform);
+export function browserToolArgs(agent: McpArgsAgent, tool: BrowserToolId, platform: string, file: string, builtIn?: BuiltInBrowserLaunch): string[] {
+  const [command, ...args] = browserToolCommand(tool, platform, builtIn);
   return mcpLaunchArgs(agent, [{ name: BROWSER_TOOL_SERVER, command, args }], file);
 }
 

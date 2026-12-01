@@ -1795,6 +1795,19 @@ describe("herdr-core adapter, agents", () => {
     await expect(agentStart({ name: "claude-1", kind: "claude", paneId: "t1", agentProgram: "claude" }, socket)).rejects.toMatchObject({ code: "invalid_params" });
   });
 
+  it("starts an agent given the built-in browser with its endpoint and token file in its environment, and refuses another address", async () => {
+    const shell = { pid: 10, name: "zsh" };
+    const record = terminal("t1", { cols: 90, rows: 20, pid: 10, argv: ["-zsh"], foreground: shell });
+    const { socket, cores } = await posix([record], {
+      "terminal.get": () => ({ ...record, foreground: cores[0]!.typed.length > 0 ? { pid: 12, name: "claude", argv: ["claude"] } : shell }),
+    });
+    await agentStart({ name: "claude-1", kind: "claude", paneId: "t1", browserDoor: { url: "http://127.0.0.1:4321", tokenFile: "/state/browser-tokens/claude-k.token" } }, socket);
+    expect(cores[0]!.typed.map((write) => write.text).join("")).toBe("\u0015'/usr/bin/env' 'OVIS_BROWSER_CDP_URL=http://127.0.0.1:4321' 'OVIS_BROWSER_TOKEN_FILE=/state/browser-tokens/claude-k.token' 'claude'\r");
+    for (const url of ["http://192.168.1.4:4321", "http://127.0.0.1:4321/token"]) {
+      await expect(agentStart({ name: "claude-1", kind: "claude", paneId: "t1", browserDoor: { url, tokenFile: "/state/t.token" } }, socket)).rejects.toMatchObject({ code: "invalid_params" });
+    }
+  });
+
   it("counts an agent run through its interpreter as started, and a shell's command-not-found handler as a failed start", async () => {
     const shell = { pid: 10, name: "bash" };
     const sequence = (after: { pid: number; name: string; argv?: string[] }[]) => {

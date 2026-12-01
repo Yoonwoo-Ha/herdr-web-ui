@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppWindow, Ban, ExternalLink as ExternalLinkIcon, Globe, Wrench } from "lucide-react";
 
 import { WEB_LINK_TARGETS } from "../lib/webPanel.ts";
@@ -7,16 +7,16 @@ import { useT } from "../lib/i18n.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { FILE_PANEL_DOCK_QUERY } from "../lib/filePanelWidth.ts";
 import { canReuseExternalLinkTab } from "../lib/externalLink.ts";
-import { hasDesktopBrowser } from "../lib/desktopBrowser.ts";
+import { builtInBrowserForAgents, hasDesktopBrowser } from "../lib/desktopBrowser.ts";
 import { browserBlockedSites } from "../../shared/browser-policy.ts";
-import { BROWSER_TOOL_AGENTS, BROWSER_TOOL_IDS, BROWSER_TOOLS, type BrowserToolId } from "../../shared/browser-tools.ts";
+import { BROWSER_TOOL_AGENTS, BROWSER_TOOL_IDS, BROWSER_TOOLS, BUILT_IN_BROWSER_TOOL, withBuiltInBrowserTool, type BrowserToolChoice } from "../../shared/browser-tools.ts";
 import { LinkBrowserRow } from "./LinkBrowserRow.tsx";
 import { BrowserToolRow } from "./AgentsSettings.tsx";
 import { AgentMark } from "./AgentMark.tsx";
 import { Segmented, SettingsBare, SettingsGroup, SettingsRow, SettingsSelect, Toggle } from "./SettingsControls.tsx";
 import { useMachineId } from "../lib/machineContext.tsx";
 
-const AGENT_NAMES: Readonly<Record<(typeof BROWSER_TOOL_AGENTS)[number], string>> = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot" };
+const AGENT_NAMES: Readonly<Record<(typeof BROWSER_TOOL_AGENTS)[number], string>> = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot", omo: "OmO" };
 
 /** Settings → Browser: where web addresses open, the app's own browser, and the browser each agent can drive (T3 Code's Browser page) */
 export function BrowserPage() {
@@ -25,7 +25,21 @@ export function BrowserPage() {
   const filePanelAvailable = useMediaQuery(FILE_PANEL_DOCK_QUERY);
   const local = useMachineId() === "local";
   // the tool Apply gives every agent at once (each row still changes and resets alone)
-  const [every, setEvery] = useState<BrowserToolId | "none" | "">("");
+  const [every, setEvery] = useState<BrowserToolChoice | "">("");
+  const offersBuiltIn = settings.builtInBrowser && builtInBrowserForAgents();
+  const offered = BROWSER_TOOL_IDS.filter((tool) => tool !== BUILT_IN_BROWSER_TOOL || offersBuiltIn);
+  const filledOnOpen = useRef(false);
+  useEffect(() => {
+    if (filledOnOpen.current || !local || !offersBuiltIn) return;
+    filledOnOpen.current = true;
+    // Installations that already had the browser on never passed through the toggle.
+    if (BROWSER_TOOL_AGENTS.some((agent) => settings.agentBrowserTools[agent] === undefined)) {
+      update((current) => ({
+        agentBrowserTools: withBuiltInBrowserTool(current.agentBrowserTools, current.builtInBrowser),
+      }));
+    }
+  }, [local, offersBuiltIn, settings.agentBrowserTools, update]);
+  const bulkChoice = every === "none" || (every !== "" && offered.includes(every)) ? every : "";
   return <SettingsBare.Provider value="rows">
     <SettingsGroup section="links">
       <SettingsRow icon={Globe} label={t("Web links")} description={t(filePanelAvailable ? "Where a web address opens when you click it; Shift-click opens it the other way. Only a page this PC serves, such as a dev server on localhost, can open beside the pane: any other site opens in a new tab." : "Where a web address opens when you press it; Shift-click opens it the other way. Only a page this PC serves, such as a dev server on localhost, can open in the app: any other site opens in a new tab.")} wide reset={["webLinks"]}>
@@ -41,12 +55,14 @@ export function BrowserPage() {
     {local && <SettingsGroup section="browser-tool-all">
       <SettingsRow icon={Wrench} label={t("Browser tool for every agent")} wide>
         <span className="models-controls">
-          <SettingsSelect aria-label={t("Browser tool for every agent")} value={every} onChange={(event) => setEvery(event.target.value === "none" ? "none" : BROWSER_TOOL_IDS.find((known) => known === event.target.value) ?? "")}>
+          <SettingsSelect aria-label={t("Browser tool for every agent")} value={bulkChoice} onChange={(event) => setEvery(event.target.value === "none" ? "none" : offered.find((known) => known === event.target.value) ?? "")}>
             <option value="" disabled>{t("Choose…")}</option>
             <option value="none">{t("None")}</option>
-            {BROWSER_TOOL_IDS.map((known) => <option key={known} value={known}>{BROWSER_TOOLS[known].name}</option>)}
+            {offered.map((known) => <option key={known} value={known}>{known === BUILT_IN_BROWSER_TOOL ? t("Ovis built-in browser") : BROWSER_TOOLS[known].name}</option>)}
           </SettingsSelect>
-          <button type="button" className="btn" disabled={every === ""} onClick={() => update({ agentBrowserTools: every === "none" || every === "" ? {} : Object.fromEntries(BROWSER_TOOL_AGENTS.map((agent) => [agent, every])) })}>{t("Apply")}</button>
+          <button type="button" className="btn" disabled={bulkChoice === ""} onClick={() => {
+            if (bulkChoice !== "") update({ agentBrowserTools: Object.fromEntries(BROWSER_TOOL_AGENTS.map((agent) => [agent, bulkChoice])) });
+          }}>{t("Apply")}</button>
         </span>
       </SettingsRow>
     </SettingsGroup>}
@@ -56,6 +72,7 @@ export function BrowserPage() {
   </SettingsBare.Provider>;
 }
 
+/** The desktop app's built-in browser (app/electron/src/browserTabs.ts): only the desktop app offers it. */
 function BuiltInBrowserRows() {
   const t = useT();
   const { settings, update } = useSettings();
@@ -70,8 +87,10 @@ function BuiltInBrowserRows() {
     };
   }, []);
   return <>
-    <SettingsRow icon={AppWindow} label={t("Built-in browser")} description={t("Opens web pages in tabs inside this app: they are listed under Browser in the sidebar and open beside the pane. Its tabs are signed in to nothing you use elsewhere, and an agent's tabs keep cookies of their own.")} reset={["builtInBrowser"]}>
-      <Toggle label={t("Built-in browser")} checked={settings.builtInBrowser} onChange={(builtInBrowser) => update({ builtInBrowser })} />
+    <SettingsRow icon={AppWindow} label={t("Built-in browser")} description={t(builtInBrowserForAgents()
+      ? "Opens web pages in tabs inside this app: they are listed under Browser in the sidebar and open beside the pane. Agents you start from Ovis afterwards browse here too (Settings → Browser → Browser tool). Its tabs are signed in to nothing you use elsewhere, and an agent's tabs keep cookies of their own."
+      : "Opens web pages in tabs inside this app: they are listed under Browser in the sidebar and open beside the pane. Its tabs are signed in to nothing you use elsewhere, and an agent's tabs keep cookies of their own.")} reset={["builtInBrowser"]}>
+      <Toggle label={t("Built-in browser")} checked={settings.builtInBrowser} onChange={(builtInBrowser) => update((current) => ({ builtInBrowser, ...(builtInBrowser ? { agentBrowserTools: withBuiltInBrowserTool(current.agentBrowserTools, builtInBrowserForAgents()) } : {}) }))} />
     </SettingsRow>
     {settings.builtInBrowser && <SettingsRow icon={Ban} label={t("Blocked sites")} description={t("The built-in browser never loads these sites or their subdomains, in your tabs or an agent's. One site per line.")} wide reset={["browserBlockedSites"]}>
       <textarea ref={holdBlockedBox} key={settings.browserBlockedSites.join("\n")} className="input settings-blocked-sites" rows={4} aria-label={t("Blocked sites")} placeholder="bank.example" defaultValue={settings.browserBlockedSites.join("\n")}

@@ -5,6 +5,7 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import { BrowserSidePanel, type BrowserSidePanelPane } from "./BrowserSidePanel.tsx";
 import { useDesktopBrowser } from "../lib/desktopBrowser.ts";
 import { SettingsProvider } from "../lib/settings.ts";
+import { SETTINGS_STORAGE_KEY } from "../lib/themeBoot.ts";
 
 let page: Page;
 
@@ -14,6 +15,7 @@ interface Stub {
   close: ReturnType<typeof jest.fn>;
   reveal: ReturnType<typeof jest.fn>;
   thumbnail: () => Promise<unknown>;
+  agentPanes?: () => Promise<unknown>;
   tell: (view: unknown) => void;
 }
 
@@ -164,4 +166,59 @@ test("asks no pages for a pane that does not run Claude Code", async () => {
   install(stub(async () => view));
   await render({ id: "w1:p2", agent: "codex", status: "working" });
   expect(fetch).not.toHaveBeenCalled();
+});
+
+const emptyTabsLine = () => page.one(".browser-side-section:last-of-type .browser-side-empty").textContent;
+
+test("says where to choose this browser for an agent while no agent is told to use it", async () => {
+  install(stub(async () => ({ tabs: [], results: [] })));
+  await render();
+  expect(emptyTabsLine()).toContain("Settings → Browser");
+});
+
+test("names the agents told to browse here while none has a tab", async () => {
+  page.window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ agentBrowserTools: { claude: "ovis", codex: "playwright" } }));
+  install(stub(async () => ({ tabs: [], results: [] })));
+  await render();
+  expect(emptyTabsLine()).toBe("Claude Code browses here from its next start. Ask it to open a page.");
+});
+
+const started = "This Claude Code was started without the Ovis browser, so it uses its own browser tools. Start a new Claude Code from Ovis to give it this one.";
+const claudePane: BrowserSidePanelPane = { id: "w1:p1", agent: "claude", status: "idle" };
+
+test("tells that the selected agent told to browse here was started without the Ovis browser", async () => {
+  page.window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ agentBrowserTools: { claude: "ovis" } }));
+  install({ ...stub(async () => ({ tabs: [], results: [] })), agentPanes: async () => [{ pane: "w2-p1", kind: "claude" }] });
+  await render(claudePane);
+  await act(async () => {});
+  expect(page.one('[role="status"]').textContent).toBe(started);
+});
+
+test("says nothing of it for an agent started with the Ovis browser, or one not told to use it", async () => {
+  page.window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ agentBrowserTools: { claude: "ovis" } }));
+  install({ ...stub(async () => ({ tabs: [], results: [] })), agentPanes: async () => [{ pane: "w1:p1", kind: "claude" }] });
+  await render(claudePane);
+  await act(async () => {});
+  expect(page.container.querySelector('[role="status"]')).toBeNull();
+  await page.render(null);
+  page.window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ agentBrowserTools: { claude: "playwright" } }));
+  await render(claudePane);
+  await act(async () => {});
+  expect(page.container.querySelector('[role="status"]')).toBeNull();
+});
+
+test("does not use the previous pane's browser lookup while the selected pane's lookup is pending", async () => {
+  page.window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ agentBrowserTools: { codex: "ovis" } }));
+  const next = Promise.withResolvers<{ pane: string; kind: string }[]>();
+  let reply = Promise.resolve<{ pane: string; kind: string }[]>([]);
+  install({ ...stub(async () => ({ tabs: [], results: [] })), agentPanes: () => reply });
+  const status = () => page.container.querySelector('[role="status"]')?.textContent ?? null;
+  await render({ id: "p1", agent: "codex", status: "idle" });
+  expect(status()).not.toBeNull();
+
+  reply = next.promise;
+  await render({ id: "p2", agent: "codex", status: "idle" });
+  expect(status()).toBeNull();
+  await act(async () => { next.resolve([{ pane: "p2", kind: "codex" }]); });
+  expect(status()).toBeNull();
 });

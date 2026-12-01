@@ -31,7 +31,8 @@ const PICKED: PickedBrowserElement = {
 };
 
 let page: Page;
-const savedResizeObserver = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+const observedGlobals = ["MutationObserver", "ResizeObserver", "requestAnimationFrame", "cancelAnimationFrame"] as const;
+const savedGlobals = new Map(observedGlobals.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
 
 function installBridge(bridge: Record<string, unknown> | undefined): void {
   Object.defineProperty(page.window, "ovisBrowser", { configurable: true, value: bridge });
@@ -43,6 +44,9 @@ function renderPanel(props: BrowserPanelProps): Promise<void> {
 
 beforeEach(() => {
   page = openPage();
+  for (const name of ["MutationObserver", "requestAnimationFrame", "cancelAnimationFrame"] as const) {
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: page.window[name] });
+  }
   Object.defineProperty(globalThis, "ResizeObserver", {
     configurable: true,
     writable: true,
@@ -56,8 +60,10 @@ beforeEach(() => {
 afterEach(async () => {
   installBridge(undefined);
   await page.close();
-  if (savedResizeObserver) Object.defineProperty(globalThis, "ResizeObserver", savedResizeObserver);
-  else Reflect.deleteProperty(globalThis, "ResizeObserver");
+  for (const [name, descriptor] of savedGlobals) {
+    if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+    else Reflect.deleteProperty(globalThis, name);
+  }
 });
 
 describe("BrowserPanel element picker", () => {
@@ -142,5 +148,61 @@ describe("BrowserPanel element picker", () => {
     });
 
     expect(page.one('[role="alert"]').textContent).toBe("The message box is full.");
+  });
+});
+
+const baseProps = { tab: TAB, onOpened: () => undefined, onClose: () => undefined };
+const heldTab: DesktopBrowserTab = { ...TAB, id: 1, profile: "agent", held: true, owner: "p1" };
+
+describe("BrowserPanel tab placement", () => {
+  let asked: unknown[][];
+  beforeEach(() => {
+    asked = [];
+    installBridge({
+      current: () => Promise.resolve(null),
+      onChange: () => () => undefined,
+      close: () => undefined,
+      show: (id: number) => asked.push(["show", id]),
+      hide: () => asked.push(["hide"]),
+      hold: (id: number, held: boolean) => asked.push(["hold", id, held]),
+      freeze: async (id: number) => { asked.push(["freeze", id]); return "data:image/png;base64,AAAA"; },
+    });
+  });
+
+  it("gives an agent's tab the person held back to the agent when another tab is shown", async () => {
+    await renderPanel({ ...baseProps, tab: heldTab });
+    asked = [];
+    await renderPanel(baseProps);
+    expect(asked.filter(([what]) => what === "hold")).toEqual([["hold", 1, false]]);
+  });
+
+  it("gives control back on close even if the desktop has not acknowledged the take-over", async () => {
+    const tab = { ...heldTab, held: false };
+    await renderPanel({
+      ...baseProps, tab,
+      onClose: () => { void page.render(null); },
+    });
+    const take = [...page.container.querySelectorAll("button")].find((button) => button.textContent === "Take control");
+    if (!take) throw new Error("No Take control button");
+    await act(async () => { take.click(); });
+    await renderPanel({ ...baseProps, tab: { ...tab }, onClose: () => { void page.render(null); } });
+    await act(async () => { page.one<HTMLButtonElement>('button[aria-label="Close"]').click(); });
+    expect(asked.filter(([what]) => what === "hold")).toEqual([["hold", 1, true], ["hold", 1, false]]);
+  });
+
+  it("pictures a covered tab before it is hidden, so its place shows it as it was", async () => {
+    await renderPanel(baseProps);
+    asked = [];
+    await renderPanel({ ...baseProps, covered: true });
+    // freeze() pictures the shown tab and hides it itself: a hide first would leave it nothing to picture
+    expect(asked).toEqual([["freeze", TAB.id]]);
+    expect(page.one(".browser-panel-still").getAttribute("src")).toBe("data:image/png;base64,AAAA");
+  });
+
+  it("asks for the newly selected tab when switching under a cover", async () => {
+    await renderPanel({ ...baseProps, covered: true });
+    asked = [];
+    await renderPanel({ ...baseProps, tab: heldTab, covered: true });
+    expect(asked).toContainEqual(["freeze", heldTab.id]);
   });
 });

@@ -104,11 +104,11 @@ export class AcpDriver implements SessionDriver {
     this.turns.forget(child);
     return null;
   }
-  async open({ run, kind, cwd, key, args, regranted }: Launch): Promise<ToolChild | Refusal> {
+  async open({ run, kind, cwd, key, args, regranted, browser }: Launch): Promise<ToolChild | Refusal> {
     const { acp, ledger, runs } = this.options;
     const command = (this.options.resolve ?? resolveHarness)(kind);
     if (!command) return refuse("start_failed", "This harness has no supported ACP adapter.");
-    const launch = { ...command, cwd, env: { ...command.env, OVIS_AGENT_SOCKET: this.options.address, OVIS_AGENT_TOKEN_FILE: key.tokenFile } };
+    const launch = { ...command, cwd, env: { ...command.env, ...browser?.env, OVIS_AGENT_SOCKET: this.options.address, OVIS_AGENT_TOKEN_FILE: key.tokenFile } };
     let started: { id: string } | null = null;
     try {
       const executable = harnessVersionExecutable(kind, command);
@@ -120,7 +120,7 @@ export class AcpDriver implements SessionDriver {
         principal: run.harness === PANE_RUN ? "pane" as const : run.harness === PEER_RUN ? "pc" as const : "agent" as const };
       if (typeof args.key === "string") runs.rememberStart(run.id, args.key, key.id);
       ledger.begin(intent);
-      const child = await acp.start({ ...launch, harness: kind, ...(run.self && { parentPane: run.self }), runId: key.id, mcpServers: [this.options.tools(key.tokenFile)], askEveryTime: true });
+      const child = await acp.start({ ...launch, harness: kind, ...(run.self && { parentPane: run.self }), runId: key.id, mcpServers: [this.options.tools(key.tokenFile), ...browser ? [browser.server] : []], askEveryTime: true });
       started = child;
       this.options.signInNeeded.delete(kind);
       const modeSet = command.setMode === undefined || await child.client.request("session/set_mode", { sessionId: child.client.session, modeId: command.setMode }, AbortSignal.timeout(5000))

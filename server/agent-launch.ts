@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
 import { join, resolve } from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { freeAgentName } from "./agent-name.ts";
 import { launchedAgents } from "./launched-agents.ts";
 import { isShellAgentKind, shellAgentExecutable, startShellAgent, type ShellAgentLocator } from "./shell-agent.ts";
@@ -11,11 +11,11 @@ import { agentStartArgs } from "./claude-settings-file.ts";
 import type { ApprovalHub } from "./approvals/hub.ts";
 import type { CodexServers } from "./approvals/codex.ts";
 import { DSH_EFFORTS, launchArgsFault } from "../shared/launch-rules.ts";
-import { browserToolArgs, browserToolChoices, browserToolConfig, isBrowserToolAgent, withBrowserToolArgs } from "../shared/browser-tools.ts";
+import { BROWSER_CDP_ENV, BUILT_IN_BROWSER_TOOL, browserToolArgs, browserToolChoices, browserToolConfig, isBrowserToolAgent, takesMcpArgs, withBrowserToolArgs, type BuiltInBrowserLaunch } from "../shared/browser-tools.ts";
 import { hcMachine } from "./herdr-core/runtime.ts";
 import { capabilities } from "./runtime/capabilities.ts";
 import { userHome } from "./user-home.ts";
-import { forgetLocalRun, launchHarnessTool, markLocalAgentLaunch } from "./agent-tools/launch.ts";
+import { browserExtension, forgetLocalRun, launchHarnessTool, markLocalAgentLaunch } from "./agent-tools/launch.ts";
 
 export type AgentPayload = { kind?: unknown; name?: unknown; args?: unknown };
 
@@ -112,30 +112,227 @@ export function readAgentAliases(read: (kind: string) => Promise<string | null>)
   aliasOf = read;
 }
 
-let browserTools: { read: () => unknown; dir: string } | null = null;
 
-/** Where the launch reads the shared `agentBrowserTools` setting from, and the folder its MCP config files go in. */
-export function readBrowserToolSetting(read: () => unknown, dir: string): void {
-  browserTools = { read, dir: resolve(dir) };
+interface BuiltInBrowserHost {
+  /**
+   * the file the desktop app writes its built-in browser's endpoint port in while that endpoint is open (OVIS_BROWSER_CDP,
+   * app/electron/src/browserCdp.ts), null outside the desktop app
+   */
+  door: string | null;
+  /** whether the shared Built-in browser setting is on */
+  enabled: () => boolean;
+  /** where each launch's token goes (shared/browser-tools.ts BROWSER_TOKENS_DIR) */
+  tokensDir: string;
+  /** the server's own program and the arguments that run its `browser-cdp` entry */
+  command: [string, ...string[]];
+}
+
+let browserTools: { read: () => unknown; dir: string; builtIn: BuiltInBrowserHost | null } | null = null;
+
+/**
+ * Where the launch reads the shared `agentBrowserTools` setting from, the folder its MCP config files go in, and what
+ * the desktop app's built-in browser needs (null: never offered).
+ */
+export function readBrowserToolSetting(read: () => unknown, dir: string, builtIn: BuiltInBrowserHost | null = null): void {
+  browserTools = { read, dir: resolve(dir), builtIn };
+}
+
+/** writes `text` at `file` through a new file renamed over it (only the user can read it): a link there is replaced, never written through */
+function writeAnew(file: string, text: string): void {
+  const staged = `${file}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(staged, text, { flag: "wx", mode: 0o600 });
+    renameSync(staged, file);
+  } catch (error) {
+    rmSync(staged, { force: true });
+    throw error;
+  }
+}
+
+/** the built-in browser's endpoint while the app has it open, read from the file the app keeps it in */
+function doorUrl(host: BuiltInBrowserHost): string | null {
+  if (host.door === null) return null;
+  try {
+    const port = (JSON.parse(readFileSync(host.door, "utf8")) as { port?: unknown }).port;
+    return typeof port === "number" && Number.isInteger(port) && port > 0 && port < 65_536 ? `http://127.0.0.1:${port}` : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
- * `args` with the browser tool chosen for this agent, if any (shared/browser-tools.ts). Claude Code and Copilot read
- * it from a file in this PC's state folder, so an agent another machine of the core starts gets none: it would look
- * for the file there.
+ * A launch's token for the built-in browser, under a key made for it and named for its agent (`<kind>-<random>`,
+ * shared/browser-tools.ts BROWSER_TOKENS_DIR): the token file and, beside it, the pane that owns it, written now or, for a
+ * pane the start makes itself (an agent's child), by `bind`. A pane moved keeps its key and only that owner changes, so a
+ * later pane given the old id never meets this agent's token. The app answers a token only while its file and its pane
+ * are there.
  */
-export function withBrowserTool(kind: string, args: string[] | undefined, platform: string): string[] | undefined {
-  if (browserTools === null || !isBrowserToolAgent(kind)) return args;
+type BrowserGrant = BuiltInBrowserLaunch & { key: string; revoke: () => void; bind: (pane: string) => void };
+
+const BROWSER_PANE_ID = /^[A-Za-z0-9_-]{1,120}$/;
+
+function builtInLaunch(host: BuiltInBrowserHost, kind: string, paneId: string | null): BrowserGrant | null {
+  // no endpoint where the app said it would be (the app not up): the agent starts without the tool, and no token is written
+  const url = host.enabled() ? doorUrl(host) : null;
+  if (url === null || (paneId !== null && !BROWSER_PANE_ID.test(paneId))) return null;
+  const key = `${kind}-${randomBytes(16).toString("hex")}`;
+  const tokenFile = join(host.tokensDir, `${key}.token`);
+  if ([tokenFile, ...host.command].some((part) => part.includes("'"))) return null;
+  mkdirSync(host.tokensDir, { recursive: true, mode: 0o700 });
+  const revoke = () => dropBuiltInKey(host, key);
+  const bind = (pane: string) => {
+    if (!BROWSER_PANE_ID.test(pane)) return;
+    // the pane's agent started anew: its earlier tokens go
+    for (const { key: earlier, pane: owner } of builtInOwners(host.tokensDir)) if (owner === pane && earlier !== key) dropBuiltInKey(host, earlier);
+    builtInGrantedAt.set(key, Date.now());
+    writeAnew(join(host.tokensDir, `${key}.pane`), pane);
+  };
+  try {
+    builtInGrantedAt.set(key, Date.now());
+    writeAnew(tokenFile, randomBytes(32).toString("base64url"));
+    if (paneId !== null) bind(paneId);
+    return { command: host.command, url, tokenFile, key, revoke, bind };
+  } catch (error) {
+    revoke();
+    throw error;
+  }
+}
+
+/**
+ * When this server issued or moved each key's token, by the clock a snapshot's asking time is read from (Date.now()):
+ * a key not here is older than every snapshot this server asked for.
+ */
+const builtInGrantedAt = new Map<string, number>();
+const builtInPending = new Set<string>();
+
+/** each token key with the pane that owns it now */
+function builtInOwners(tokensDir: string): { key: string; pane: string }[] {
+  let names: string[];
+  try {
+    names = readdirSync(tokensDir);
+  } catch {
+    return [];
+  }
+  return names.flatMap((name) => {
+    const key = /^([A-Za-z0-9_-]{1,120})\.pane$/.exec(name)?.[1];
+    if (key === undefined) return [];
+    try {
+      return [{ key, pane: readFileSync(join(tokensDir, name), "utf8").trim() }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** removes a launch's token, its owner and the agent config made for it */
+function dropBuiltInKey(host: BuiltInBrowserHost, key: string): void {
+  builtInPending.delete(key);
+  builtInGrantedAt.delete(key);
+  for (const name of [`${key}.token`, `${key}.pane`]) rmSync(join(host.tokensDir, name), { force: true });
+  if (!browserTools) return;
+  let configs: string[];
+  try {
+    configs = readdirSync(browserTools.dir);
+  } catch {
+    return;
+  }
+  for (const name of configs) if (name.endsWith(`-${key}.json`) || name.endsWith(`-${key}.js`)) rmSync(join(browserTools.dir, name), { force: true });
+}
+
+/** Takes back a pane's token for the built-in browser: its agent's calls stop being answered at once. */
+export function forgetBuiltInBrowserToken(paneId: string): void {
+  const host = browserTools?.builtIn;
+  if (!host) return;
+  for (const { key, pane } of builtInOwners(host.tokensDir)) if (pane === paneId) dropBuiltInKey(host, key);
+}
+
+/**
+ * Takes back the tokens of panes not in a snapshot asked for at `askedAt` (one that ended while the server was not running
+ * heard no end). A token issued or moved since the snapshot was asked for is newer than it, and kept.
+ */
+export function keepBuiltInBrowserTokens(paneIds: ReadonlySet<string>, askedAt: number): void {
+  const host = browserTools?.builtIn;
+  if (!host) return;
+  const owners = builtInOwners(host.tokensDir);
+  for (const { key, pane } of owners) {
+    const at = builtInGrantedAt.get(key);
+    if (!paneIds.has(pane) && !builtInPending.has(key) && (at === undefined || at < askedAt)) dropBuiltInKey(host, key);
+  }
+  // a token with no pane beside it is no launch's (the app answers none): it goes too
+  const keys = new Set(owners.map(({ key }) => key));
+  try {
+    for (const name of readdirSync(host.tokensDir)) {
+      const key = /^([A-Za-z0-9_-]{1,120})\.token$/.exec(name)?.[1];
+      if (key !== undefined && !keys.has(key) && !builtInGrantedAt.has(key)) rmSync(join(host.tokensDir, name), { force: true });
+    }
+  } catch {}
+}
+
+/** A pane moved (herdr gave it another id): its agent keeps its token, now owned by the new id. */
+export function moveBuiltInBrowserToken(from: string, to: string): void {
+  const host = browserTools?.builtIn;
+  if (!host || !/^[A-Za-z0-9_-]{1,120}$/.test(to)) return;
+  for (const { key, pane } of builtInOwners(host.tokensDir)) {
+    if (pane !== from) continue;
+    builtInGrantedAt.set(key, Date.now());
+    writeAnew(join(host.tokensDir, `${key}.pane`), to);
+  }
+}
+
+/**
+ * The built-in browser's launch for an agent this PC starts in `paneId` (null: a pane the start makes itself, bound
+ * later), with its token issued, when it is that agent's choice; null when it is not, or off or out of reach.
+ */
+export function builtInBrowserFor(kind: string, paneId: string | null): BrowserGrant | null {
+  if (browserTools === null || !isBrowserToolAgent(kind) || browserToolChoices(browserTools.read())[kind] !== BUILT_IN_BROWSER_TOOL) return null;
+  const host = browserTools.builtIn;
+  // the app's endpoint and the token are this PC's: an agent another machine of the core starts cannot reach them
+  const launch = host !== null && hcMachine() === null ? builtInLaunch(host, kind, paneId) : null;
+  if (launch === null) console.warn(`browser tool: the built-in browser is not added to ${kind}: it is off, or this server does not run in the desktop app`);
+  return launch;
+}
+
+/** a launch's token taken back, with what was made for it */
+export function dropBuiltInBrowserLaunch(key: string): void {
+  const host = browserTools?.builtIn;
+  if (host) dropBuiltInKey(host, key);
+}
+
+async function waitForBrowserDoor(kind: string, paneId: string): Promise<void> {
+  const tools = browserTools;
+  if (tools === null) return;
+  const host = tools.builtIn;
+  if (!host?.door || !isBrowserToolAgent(kind) || !BROWSER_PANE_ID.test(paneId) || hcMachine() !== null
+    || browserToolChoices(tools.read())[kind] !== BUILT_IN_BROWSER_TOOL) return;
+  // Electron watches the preferences once a second. Let it catch up to a just-saved enable,
+  // without holding the launch indefinitely when the desktop isn't running.
+  const until = performance.now() + 3000;
+  while (doorUrl(host) === null && host.enabled() && performance.now() < until) await Bun.sleep(50);
+}
+
+/** `args` with the agent's browser tool added, `builtIn` being the built-in browser's launch issued for it when that is its choice */
+export function withBrowserTool(kind: string, args: string[] | undefined, platform: string, builtIn?: BrowserGrant | null): string[] | undefined {
+  return configureBrowserTool(kind, args, { platform, issue: () => builtIn ?? null });
+}
+
+function configureBrowserTool(kind: string, args: string[] | undefined, { platform, issue }: { platform: string; issue: () => BrowserGrant | null }): string[] | undefined {
+  if (browserTools === null || !takesMcpArgs(kind)) return args;
   const tool = browserToolChoices(browserTools.read())[kind];
-  if (tool === undefined) return args;
+  if (tool === undefined || tool === "none") return args;
+  let builtIn: BrowserGrant | undefined;
+  if (tool === BUILT_IN_BROWSER_TOOL) {
+    const launch = issue();
+    if (launch === null) return args;
+    builtIn = launch;
+  }
   let file = "";
   if (kind !== "codex") {
     if (hcMachine() !== null) {
       console.warn(`browser tool: not added to ${kind}, which starts on another machine than this PC's config file`);
       return args;
     }
-    file = join(browserTools.dir, `${kind}-${tool}.json`);
-    const config = browserToolConfig(kind, tool, platform);
+    file = join(browserTools.dir, builtIn === undefined ? `${kind}-${tool}.json` : `${kind}-${tool}-${builtIn.key}.json`);
+    const config = browserToolConfig(kind, tool, platform, builtIn);
     if (!existsSync(file) || readFileSync(file, "utf8") !== config) {
       mkdirSync(browserTools.dir, { recursive: true, mode: 0o700 });
       // a new file renamed over the old one: a link left at that name is replaced, never written through
@@ -149,12 +346,13 @@ export function withBrowserTool(kind: string, args: string[] | undefined, platfo
       }
     }
   }
-  return withBrowserToolArgs(args ?? [], browserToolArgs(kind, tool, platform, file));
+  return withBrowserToolArgs(args ?? [], browserToolArgs(kind, tool, platform, file, builtIn));
 }
 
 export async function agentLaunch(paneId: string, agent: AgentPayload, launched?: (pid: number) => void, locator?: ShellAgentLocator, options: { platform?: string; settingsDir?: string; home?: string } = {}): Promise<{ agent_started: true } | { agent_started: false; error: { code: string; message: string } }> {
   let program: string | undefined;
   let tool: ReturnType<typeof launchHarnessTool> = null;
+  const browserLaunch: { grant?: BrowserGrant } = {};
   try {
     const kind = agent.kind as string;
     const shell = isShellAgentKind(kind);
@@ -180,18 +378,43 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
     await markLocalAgentLaunch(paneId, options.platform ?? process.platform);
     if (shell && !coreCmd) {
       const shellOptions = locator ? { locator } : {};
-      tool = kind === "dsh-tui" ? null : launchHarnessTool(paneId, kind, { args, platform: options.platform ?? process.platform, browsers: null });
+      const platform = options.platform ?? process.platform;
+      // OmO is given the built-in browser this way, by its launch extension and its environment
+      await waitForBrowserDoor(kind, paneId);
+      const builtIn = builtInBrowserFor(kind, paneId);
+      if (builtIn !== null) {
+        browserLaunch.grant = builtIn;
+        builtInPending.add(builtIn.key);
+      }
+      tool = kind === "dsh-tui" ? null : launchHarnessTool(paneId, kind, { args, platform, browsers: browserTools?.read(), builtIn: () => builtIn });
+      // with the agent tools off there is no launch extension to carry it: one of its own does
+      const browserArgs = tool === null && builtIn && browserTools ? browserExtension(kind, join(browserTools.dir, `${kind}-${BUILT_IN_BROWSER_TOOL}-${builtIn.key}.js`), builtIn, platform) : null;
+      if (browserArgs !== null) args = [...browserArgs, ...args ?? []];
+      const env = {
+        ...(tool ? { OVIS_AGENT_SOCKET: tool.socket, OVIS_AGENT_TOKEN_FILE: tool.tokenFile } : {}),
+        ...(builtIn ? { [BROWSER_CDP_ENV.url]: builtIn.url, [BROWSER_CDP_ENV.tokenFile]: builtIn.tokenFile } : {}),
+      };
       const pid = kind === "dsh-tui" && args !== undefined
         ? await startDshTui(paneId, args, shellOptions, options.home ?? userHome())
-        : await startShellAgent(kind, paneId, tool?.args ?? args, tool ? { ...shellOptions, env: { OVIS_AGENT_SOCKET: tool.socket, OVIS_AGENT_TOKEN_FILE: tool.tokenFile } } : shellOptions);
+        : await startShellAgent(kind, paneId, tool?.args ?? args, Object.keys(env).length > 0 ? { ...shellOptions, env } : shellOptions);
       if (pid !== null) launched?.(pid);
       await tool?.confirmed();
     }
     else {
       const given = typeof agent.name === "string" && agent.name.length > 0 ? agent.name : null;
       // on Windows a Claude Code's inline JSON --settings goes as a file's path (server/claude-settings-file.ts)
-      tool = launchHarnessTool(paneId, kind, { args, platform: options.platform ?? process.platform, browsers: browserTools?.read() });
-      const launchArgs = tool?.args ?? withBrowserTool(kind, args, options.platform ?? process.platform);
+      const platform = options.platform ?? process.platform;
+      await waitForBrowserDoor(kind, paneId);
+      const issue = () => {
+        const grant = builtInBrowserFor(kind, paneId);
+        if (grant !== null) {
+          browserLaunch.grant = grant;
+          builtInPending.add(grant.key);
+        }
+        return grant;
+      };
+      tool = launchHarnessTool(paneId, kind, { args, platform, browsers: browserTools?.read(), builtIn: issue });
+      const launchArgs = tool?.args ?? configureBrowserTool(kind, args, { platform, issue });
       const startArgs = launchArgs === undefined ? undefined : agentStartArgs(kind, launchArgs, { platform: options.platform, dir: options.settingsDir });
       // an agent only an alias names (#3727) starts by that file where the start line quotes the name, which no shell
       // expands as an alias; herdr types the name as it is. Without the Codex launcher, which starts `codex` by name.
@@ -213,6 +436,7 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
             ...(executable === undefined ? {} : { program: executable }),
             ...(aliased === null ? {} : { agentProgram: aliased }),
             ...(tool ? { toolDoor: { socket: tool.socket, tokenFile: tool.tokenFile } } : {}),
+            ...(browserLaunch.grant ? { browserDoor: { url: browserLaunch.grant.url, tokenFile: browserLaunch.grant.tokenFile } } : {}),
             timeoutMs: 60_000,
           });
           await tool?.confirmed();
@@ -230,8 +454,13 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
     }
     forgetLocalRun(paneId, tool?.id);
     launchedAgents.launched(paneId, kind);
+    if (browserLaunch.grant && builtInPending.delete(browserLaunch.grant.key)) {
+      // A snapshot asked while the shell was still starting the agent cannot revoke its grant.
+      builtInGrantedAt.set(browserLaunch.grant.key, Date.now());
+    }
     return { agent_started: true };
   } catch (error) {
+    browserLaunch.grant?.revoke();
     // a launcher that never ran: its folder goes, and Ovis stops waiting for its server
     tool?.cancel();
     if (program !== undefined && agent.kind === "codex") approvals?.codex?.abandon(paneId, program);
