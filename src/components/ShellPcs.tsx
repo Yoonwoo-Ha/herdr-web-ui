@@ -45,6 +45,17 @@ export function unlistedShellPcs<T extends { readonly server_id: string }>(pcs: 
 }
 
 /**
+ * The sidebar's other PCs: this device's own pairings (`saved`), then the PCs the desktop app's window opens with its
+ * own key (`keyed`, account/desktopPcs.ts), leaving out the page's own PC (`here`), a PC shown twice, and what
+ * unlistedShellPcs leaves out (a PC the page's PC drives, one being added).
+ */
+export function otherPcRows<T extends { readonly server_id: string }>(saved: readonly T[], keyed: readonly T[], listed: readonly Pick<Machine, "server_id" | "relay" | "view_only">[], accountRows: readonly string[], here: string | null): T[] {
+  const own = unlistedShellPcs(saved, listed, accountRows);
+  const byKey = unlistedShellPcs(keyed, listed).filter((pc) => pc.server_id !== here && !own.some((row) => row.server_id === pc.server_id));
+  return [...own, ...byKey];
+}
+
+/**
  * The other PCs this device is paired with, for the hosted app's sidebar: each opens on its own page, which connects
  * with the key this device holds for it, as a tap on it in the front page's list did. They are checked by the front
  * page's own sweep (pcSweep.ts: a minute apart across every tab of the app, a few at a time, so the relay never turns a

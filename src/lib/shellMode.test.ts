@@ -1,6 +1,16 @@
 import { describe, expect, it } from "bun:test";
 
-import { retireServiceWorkers } from "./shellMode.ts";
+import { desktopShellPage, retireServiceWorkers } from "./shellMode.ts";
+
+describe("the desktop app's window on a PC's page", () => {
+  const page = `/s/${"a".repeat(32)}/`;
+  it("is the hosted shell's page only with the app's account bridge, and only on a PC's page", () => {
+    expect(desktopShellPage({ pathname: page, ovisAccount: {} })).toBe(true);
+    expect(desktopShellPage({ pathname: page })).toBe(false);
+    expect(desktopShellPage({ pathname: "/", ovisAccount: {} })).toBe(false);
+    expect(desktopShellPage({ pathname: "/s/not-a-pc/", ovisAccount: {} })).toBe(false);
+  });
+});
 
 function fakeWorkers(scopes: readonly string[], options: { controlled?: boolean; refuses?: string } = {}) {
   const unregistered: string[] = [];

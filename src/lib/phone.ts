@@ -57,12 +57,14 @@ export function deviceOs(userAgent: string, maxTouchPoints = 0): AccountOs | nul
 /**
  * The name a device pairs under: the Ovis app as the app (`inApp`: the phone app's Capacitor bridge;
  * the Mac app says so in its user agent), since its WebView's user agent reads as Chrome on Android,
- * else the browser, then the device.
+ * and the desktop app as itself (Electron's user agent), so the account's device list tells its key from
+ * a browser's; else the browser, then the device.
  */
 export function deviceLabel(userAgent: string, maxTouchPoints = 0, inApp = false): string {
   const ua = userAgent;
   const device = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) || (/Macintosh/.test(ua) && maxTouchPoints > 1) ? "iPad" : /Android/.test(ua) ? "Android" : /Macintosh/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /CrOS/.test(ua) ? "Chromebook" : /Linux/.test(ua) ? "Linux" : "Device";
   if (inApp || /\bOvisMac\//.test(ua)) return t("Ovis app ({device})", { device });
+  if (/\bElectron\//.test(ua)) return t("Ovis Desktop ({device})", { device });
   const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\/|Chromium\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : null;
   return browser ? `${browser} (${device})` : device;
 }
@@ -70,8 +72,9 @@ export function deviceLabel(userAgent: string, maxTouchPoints = 0, inApp = false
 const DEVICES = ["iPhone", "iPad", "Android", "Mac", "Windows", "Chromebook", "Linux", "Device"] as const;
 type NamedDevice = (typeof DEVICES)[number];
 const BROWSERS = ["Edge", "Firefox", "Chrome", "Safari"];
-/** "Ovis app" in each language a device may have paired in */
-const APP_NAMES = (Object.keys(LOCALE_TAGS) as Language[]).map((language) => translate(language, "Ovis app ({device})", { device: "" }).replace(/ \(\)$/, ""));
+/** "Ovis app" and "Ovis Desktop" in each language a device may have paired in */
+const APP_NAMES = (Object.keys(LOCALE_TAGS) as Language[]).flatMap((language) => ["Ovis app ({device})", "Ovis Desktop ({device})"]
+  .map((name) => translate(language, name, { device: "" }).replace(/ \(\)$/, "")));
 
 /**
  * The device in a name {@link deviceLabel} made, whatever language it was made in, the older "Android · Chrome" form

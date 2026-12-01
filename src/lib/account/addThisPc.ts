@@ -15,7 +15,7 @@ import { pcAccountStatus, within } from "./join.ts";
 import { NEW_PC_MS } from "./myPcs.ts";
 import { noteAct } from "./seenPcs.ts";
 import { ownPcProof } from "./pcProof.ts";
-import { AccountServiceError, sameSignIn, type AccountService } from "./service.ts";
+import { AccountServiceError, sameSignIn, SIGN_IN_AGAIN_CODES, type AccountService } from "./service.ts";
 import type { AccountSession } from "./store.ts";
 
 /**
@@ -301,7 +301,7 @@ export async function addInOnePress(service: AccountService, serverId: string, a
   try { await service.forSignIn(session).admitPc(serverId); } catch (error) {
     console.warn("Ovis: the account service did not add this PC in one press", error instanceof Error ? error.name : error);
     if (!(error instanceof AccountServiceError)) return "refused";
-    return error.code === "two_step_required" ? "no-two-step" : SIGN_IN_REFUSALS.includes(error.code) ? "sign-in-again" : "refused";
+    return error.code === "two_step_required" ? "no-two-step" : SIGN_IN_AGAIN_CODES.includes(error.code) ? "sign-in-again" : "refused";
   }
   // another tab signed in to another account while the service answered: this PC is named for nobody
   const still = await service.session();
@@ -342,8 +342,6 @@ export async function listedInAccount(service: AccountService, serverId: string,
  * the admit refusals a fresh own sign-in may pass (docs/account.md, "One press"). A sign-in without two-step is not
  * one: the same sign-in again is refused again, so it is told what works instead (`no-two-step`)
  */
-const SIGN_IN_REFUSALS: readonly string[] = ["session_not_fresh", "own_sign_in_required"];
-
 /**
  * Lists the PC a QR code's offer names in `account`, beside the code: the code is drawn first and the listing never
  * holds it up. The offer gives the PC's relay key, so no

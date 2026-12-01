@@ -87,6 +87,13 @@ describe("deviceLabel", () => {
     expect(deviceLabel(ANDROID_WEBVIEW)).toBe("Chrome (Android)");
   });
 
+  it("names the desktop app as itself, not its Chrome", () => {
+    expect(deviceLabel("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Ovis/0.5.14 Chrome/142.0.0.0 Electron/39.2.0 Safari/537.36")).toBe("Ovis Desktop (Mac)");
+    expect(deviceLabel("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Ovis/0.5.14 Chrome/142.0.0.0 Electron/39.2.0 Safari/537.36")).toBe("Ovis Desktop (Windows)");
+    expect(labelDevice("Ovis Desktop (Linux)")).toBe("Linux");
+    expect(labelDevice("Ovis 데스크톱 (Mac)")).toBe("Mac");
+  });
+
   it("reads the device back out of a name it made, in any language and the older form, and none out of a name typed", () => {
     expect(labelDevice("Chrome (Android)")).toBe("Android");
     expect(labelDevice("Safari (iPad)")).toBe("iPad");

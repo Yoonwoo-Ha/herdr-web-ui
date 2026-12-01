@@ -18,7 +18,10 @@ import { filterSuggestions, machineFilter, sidebarFilter, type SidebarBranchLabe
 import { SidebarFilterProvider, useSidebarFilter } from "../lib/sidebarFilterContext.ts";
 import { UsageMeters } from "./UsageMeters.tsx";
 import { SidebarAccountPcs } from "./SidebarAccountPcs.tsx";
-import { ShellPcs, unlistedShellPcs, useShellPcs } from "./ShellPcs.tsx";
+import { otherPcRows, ShellPcs, useShellPcs } from "./ShellPcs.tsx";
+import { DesktopSignInAgain } from "./DesktopSignInAgain.tsx";
+import { desktopAccount } from "../lib/account/desktop.ts";
+import { useDesktopKeyPcs } from "../lib/account/desktopPcs.ts";
 import { RowMenu, rowMenuAnchor, type RowMenuItem } from "./RowMenu.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { sidebarAgents } from "../lib/sidebarAgents.ts";
@@ -121,10 +124,19 @@ export function MachineSidebar(props: Props) {
 
   const exitToPcs = useMemo(() => pcListExit({ nativeApp: inNativeApp(), relayShell: shellMode() === "relay", pathname: window.location.pathname }), []);
   const drawerWidth = useMediaQuery(DRAWER_QUERY);
-  const pagePcs = useShellPcs(exitToPcs === "shell", drawerWidth ? props.drawerOpen === true : true);
+  const listShown = drawerWidth ? props.drawerOpen === true : true;
+  const pagePcs = useShellPcs(exitToPcs === "shell", listShown);
+  // the desktop app's window: the account's PCs it opens with its own key, each on its page of the app's server
+  const [desktop] = useState(() => desktopAccount() !== null);
+  const keyPcs = useDesktopKeyPcs(desktop && !props.watching, listShown);
   const listedPcs = props.allMachines ?? props.machines;
   const [accountRows, setAccountRows] = useState<readonly string[]>([]);
-  const shellPcs = useMemo(() => ({ ...pagePcs, pcs: unlistedShellPcs(pagePcs.pcs, listedPcs, accountRows) }), [pagePcs, listedPcs, accountRows]);
+  const byKey = useMemo(() => new Set(keyPcs.pcs.map((pc) => pc.server_id)), [keyPcs.pcs]);
+  const shellPcs = useMemo(() => ({
+    pcs: otherPcRows(pagePcs.pcs, keyPcs.pcs, listedPcs, accountRows, serverIdOfPath(window.location.pathname)),
+    status: new Map([...keyPcs.status, ...pagePcs.status]),
+    recheck: (serverId: string) => { if (byKey.has(serverId)) keyPcs.recheck(serverId); else pagePcs.recheck(serverId); },
+  }), [pagePcs, keyPcs, listedPcs, accountRows, byKey]);
   // the account's rows stand in for this device's own links while those PCs are added: they open them as the links do
   const ownLinks = useMemo(() => new Set(pagePcs.pcs.map((pc) => pc.server_id)), [pagePcs.pcs]);
   // the lone host goes unnamed only while it is drawn without its header: beside other PCs its name is shown, and found
@@ -276,10 +288,11 @@ export function MachineSidebar(props: Props) {
         <p className={noMatchWords === null ? "visually-hidden" : "tree-state sidebar-filter-empty"} role="status">{noMatchWords}</p>
         {props.machines.map((machine) => <MachineGroup key={machine.id} {...props} watching={props.watching || machine.view_only === true} machine={machine} headerless={headerless && machine.id === loneHost} canHide={canHideMachine(roster, hiddenIds, machine.id)} onHide={() => hideMachine(machine.id)} />)}
         {/* a driving window on any PC, the phone app and the hosted shell too: the account's PCs this PC does not list yet, added to it one by one */}
-        {!props.watching && <SidebarAccountPcs machines={roster} hidden={filter.active} onAdded={props.actions.connectPc} onListed={setAccountRows} openable={ownLinks} />}
+        {!props.watching && <SidebarAccountPcs machines={roster} hidden={filter.active} onAdded={props.actions.connectPc} onListed={setAccountRows} openable={ownLinks} byKey={byKey} />}
         <p className={loadingWords === null ? "visually-hidden" : "tree-state"} role="status">{loadingWords}</p>
-        {/* the hosted app on a PC's page: the other PCs this device opens, a tap away (ShellPcs.tsx) */}
-        {exitToPcs === "shell" && <ShellPcs {...shellPcs} />}
+        {/* the hosted app on a PC's page, and the desktop app: the other PCs this device opens, a tap away (ShellPcs.tsx) */}
+        {(exitToPcs === "shell" || desktop) && <ShellPcs {...shellPcs} />}
+        {keyPcs.signInAgain !== null && <DesktopSignInAgain key={keyPcs.signInAgain.sign_in_id} session={keyPcs.signInAgain} />}
       </div>
       {/* part of the PC section, so the split below measures it with the PCs (SidebarSplit.tsx) */}
       {props.afterPcs}

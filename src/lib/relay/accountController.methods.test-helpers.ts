@@ -34,10 +34,10 @@ export async function setup(now: () => number = Date.now, accessTokenTtlS?: numb
     return finishOwnSignIn(url, await callback(url), { store, fetch: fake.fetch });
   };
   const before = await signIn("github");
-  const controller = (openSignIn?: (url: string) => void) => createAccountController({
+  const controller = (openSignIn?: (url: string) => void, changed: () => Promise<void> = async () => {}) => createAccountController({
     container: Object.create(null), entryUrl: WEB_REDIRECT, label: "Test phone", store: noDevices, accountStore: store,
     accountService: SERVICE, accountFetch, renderApp: () => ({ render() {}, unmount() {} }),
     ...(openSignIn ? { openSignIn } : {}),
-  }, { active: () => false, changed: async () => {}, outdated: () => new Set() });
+  }, { active: () => false, changed, outdated: () => new Set() });
   return { fake, store, service, before, controller, signIn, callback };
 }

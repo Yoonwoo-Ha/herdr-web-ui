@@ -139,6 +139,13 @@ describe("the account's PCs in the sidebar", () => {
     expect(page.container.querySelectorAll("button")).toHaveLength(0);
   });
 
+  it("leaves out, and never adds, a PC the desktop app's window opens with its own key", async () => {
+    await page.render(<SettingsProvider><SidebarAccountPcs machines={[local, lab]} onAdded={() => {}} source={source} byKey={new Set([DESK.server_id])} /></SettingsProvider>);
+    await settle();
+    expect(groups().map(([name]) => name)).toEqual(["PC Old box", "PC Away"]);
+    expect(admitted).toEqual([]);
+  });
+
   it("says the PC may be off only where nothing answered in time, and only that it cannot reach a PC whose answer was kept away otherwise", async () => {
     awayAnswers = ["unreachable"];
     await mount();

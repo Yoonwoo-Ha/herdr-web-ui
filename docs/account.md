@@ -970,12 +970,12 @@ account does not list yet (it holds a listing to that only once it turns that ru
 judges a proof only when one is sent, and an old sign-in's listing without one goes through as
 before); upkeep of a listed PC and a device code's listing ask nothing.
 
-Only the phone app and app.ovis.sh register such a key, for a sign-in made there outside a pairing;
+Only the phone app, app.ovis.sh and the desktop app register such a key, for a sign-in made there outside a pairing;
 there a sign-in this device made more than nine minutes ago by its own clock, or one saved before that
 time was kept, proves its key by itself on an add a person presses: the card's **Add** (the admit) and
 **Add and pair** (the listing, and the enrollment of the pairing it just made; opening a saved pairing
-signs nothing). On a PC's own window, in the desktop app, and for a sign-in made from a pairing screen
-there is no such key, and an old sign-in is asked to **Sign in again**, as before. The proof: the app
+signs nothing). On a PC's own window, for a sign-in the desktop app made before it registered keys, and
+for a sign-in made from a pairing screen there is no such key, and an old sign-in is asked to **Sign in again**, as before. The proof: the app
 asks `POST /v1/pcs/challenge` (`{}`) for `{ challenge_id, challenge, expires_in: 120 }`, a challenge
 for this sign-in alone that any use spends, and sends `key_proof: { challenge_id, signature }`, the
 key's ECDSA P-256 / SHA-256 signature (raw r then s, base64url) over `ovis-pc-add/1` and six fields,
@@ -1249,6 +1249,28 @@ applies only to that pending request and identity. No account add is signed. B j
 row before publishing its usual paired-device notification; **Revoke** removes it. An older A,
 B without proof support or the journal, or a digit answer from an older approver cannot admit a PC
 this way. All other comparison paths still require their original digits.
+
+### The desktop app
+
+The desktop app's sign-in registers a key of its own, as the phone app's and app.ovis.sh's do
+(`signin_key`, named "Ovis Desktop (Mac)", "(Windows)" or "(Linux)"), and its window opens the
+account's other PCs with it, on each PC's page of the app's own server (`/s/<server_id>/`): the same
+page code as app.ovis.sh, which reaches that PC through the relay, end to end encrypted, and signs in
+as a device the PC's account list names. No PC has to add the window, and a PC it opens this way is
+not added to the app's own PC either (that would list it again, to watch only). The sidebar lists
+the PCs the key may open by itself (the same ones app.ovis.sh opens without a tap), each checked
+through the relay when the list is read.
+
+Only the app's window reaches a relay: its own session adds Ovis's relays (and a staging app's
+`OVIS_RELAY_URL`) to `connect-src` of its server's pages, and `blob:` to `media-src` and
+`frame-src`, while the server's header, which a browser, a LAN device or Portal gets, stays as
+it is (`app/electron/src/relayPages.ts`). The app's server also answers each PC page's `~render`
+with the render host app.ovis.sh serves there (`shared/render-host.ts`), under the agent page's own
+sandboxed policy, so a page an agent wrote on that PC draws in the window. A PC on a self-hosted relay
+does not open there. The window
+holds a PC's relay session only while it is open: closing it leaves that PC's page. The service takes
+a key only within ten minutes of a sign-in, so an app signed in before this asks once, in the
+sidebar, to sign in again.
 
 ### Adding a PC over SSH
 
@@ -1946,7 +1968,10 @@ Seoul, South Korea", leaving out what is unknown ([Adding a PC](#adding-a-pc), "
   only when it brings a PC into the account, not ones it learns later.
 - **A client from before enrollments** links a new PC and never enrolls it: that PC's barrier stays,
   and the account's devices join it by comparing digits.
-- **A coding agent on the desktop app's machine** can drive the app's account key (rule 3). The same
+- **A coding agent on the desktop app's machine** can drive the app's account key (rule 3), and the
+  window's sign-in key, which opens the account's other PCs ([The desktop app](#the-desktop-app)), as a
+  browser on that machine signed in to app.ovis.sh already could. The key is named after the app in the
+  account's device list, and removing it there shuts it out. The same
   holds for a sign-in made in a browser on a PC's own address: that page's script is the PC's, so a
   compromised PC can use the sign-in kept there. Its account key is linked to no PC (a browser
   paired with a code holds a cookie), so its signatures admit nobody.

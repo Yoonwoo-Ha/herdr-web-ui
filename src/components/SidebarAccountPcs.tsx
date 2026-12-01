@@ -24,7 +24,7 @@ import { signedInAccount, useAccountPcs, type AccountPcRow as ListedAccountPc, t
  * its Ovis needs an update. The approval itself is asked on the account's devices, never here. A PC once
  * added is the sidebar's own group above. A page that is not signed in asks this PC nothing for it.
  */
-export function SidebarAccountPcs({ machines, onAdded, onListed, openable, source, hidden = false }: { machines: readonly Machine[]; onAdded: (machine: Machine) => void; /** the relay IDs of the PCs being added, empty when none are (the hosted app's own list leaves those out) */ onListed?: (serverIds: readonly string[]) => void; /** the PCs this device keeps its own link to (the hosted app's list): a row of one opens it as that link would */ openable?: ReadonlySet<string>; source?: AccountPcsSource; /** the sidebar filter is on: the rows step aside, a pairing under way stays */ hidden?: boolean }) {
+export function SidebarAccountPcs({ machines, onAdded, onListed, openable, byKey, source, hidden = false }: { machines: readonly Machine[]; onAdded: (machine: Machine) => void; /** the relay IDs of the PCs being added, empty when none are (the hosted app's own list leaves those out) */ onListed?: (serverIds: readonly string[]) => void; /** the PCs this device keeps its own link to (the hosted app's list): a row of one opens it as that link would */ openable?: ReadonlySet<string>; /** the PCs the desktop app's window opens with its own key (desktopPcs.ts): never added to this PC, which would list them a second time, to watch only */ byKey?: ReadonlySet<string>; source?: AccountPcsSource; /** the sidebar filter is on: the rows step aside, a pairing under way stays */ hidden?: boolean }) {
   const account = useRef<AccountPcsSource | null>(null);
   account.current ??= source ?? signedInAccount();
   const [mine, setMine] = useState<string | null>(null);
@@ -57,14 +57,14 @@ export function SidebarAccountPcs({ machines, onAdded, onListed, openable, sourc
   }, [reads]);
   if (mine === null) return null;
   // another account is another list from scratch: nothing read for the one before carries over
-  return <JoinedAccountPcs key={mine} account={mine} reads={reads} machines={machines} onAdded={onAdded} onListed={onListed} openable={openable} source={account.current} hidden={hidden} />;
+  return <JoinedAccountPcs key={mine} account={mine} reads={reads} machines={machines} onAdded={onAdded} onListed={onListed} openable={openable} byKey={byKey} source={account.current} hidden={hidden} />;
 }
 
 /**
  * Signed in to `account`: its PCs once this PC is in that same account with its relay online. Both are read once, and
  * again when the window comes back, never polled: a sidebar adds no request of its own while the window just sits there.
  */
-function JoinedAccountPcs({ account, reads, machines, onAdded, onListed, openable, source, hidden }: { account: string; reads: number; machines: readonly Machine[]; onAdded: (machine: Machine) => void; onListed?: (serverIds: readonly string[]) => void; openable: ReadonlySet<string> | undefined; source: AccountPcsSource; hidden: boolean }) {
+function JoinedAccountPcs({ account, reads, machines, onAdded, onListed, openable, byKey, source, hidden }: { account: string; reads: number; machines: readonly Machine[]; onAdded: (machine: Machine) => void; onListed?: (serverIds: readonly string[]) => void; openable: ReadonlySet<string> | undefined; byKey: ReadonlySet<string> | undefined; source: AccountPcsSource; hidden: boolean }) {
   const [joined, setJoined] = useState(false);
   useEffect(() => {
     let live = true;
@@ -79,7 +79,7 @@ function JoinedAccountPcs({ account, reads, machines, onAdded, onListed, openabl
     return () => { live = false; };
   }, [account, reads]);
   const accountPcs = useAccountPcs({ machines, source, enabled: joined, expect: account, refresh: reads, onAdded });
-  const waiting = accountPcs.pcs?.filter((pc) => accountPcs.added(pc.server_id) === undefined) ?? [];
+  const waiting = accountPcs.pcs?.filter((pc) => accountPcs.added(pc.server_id) === undefined && byKey?.has(pc.server_id) !== true) ?? [];
   // each PC is added on its own once. A member's Deny is kept in this browser per account, asking PC and PC, across page loads, until
   // the account lists that PC anew; one that failed for a passing reason gets one more try when the window comes back;
   // any other is asked again once the account lists something new. A read of the list that failed changes nothing.

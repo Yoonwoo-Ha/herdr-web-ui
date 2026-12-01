@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PairingCode, RelayStatus } from "../../shared/protocol.ts";
 import { ApiError, fetchRelay, requestRelay, requestRelayDirect } from "./api.ts";
+import { shellMode } from "./shellMode.ts";
 import { usePageVisible } from "./visibility.ts";
 
 /**
- * The hosted shell names itself in its `index.html`: a phone that reached this PC through the
- * relay cannot control that relay (the server refuses every mutation over a relayed session),
- * so the relay panel stays off it.
+ * The hosted shell names itself in its `index.html` (and the desktop app's window on a PC's page, shellMode.ts): a
+ * device that reached this PC through the relay cannot control that relay (the server refuses every mutation over a
+ * relayed session), so the relay panel stays off it.
  */
 export function inRelayShell(): boolean {
-  return typeof document !== "undefined" && document.querySelector('meta[name="ovis-shell"]')?.getAttribute("content") === "relay";
+  return shellMode() === "relay";
 }
 
 /**

@@ -70,6 +70,9 @@ export function accountProvidersOf(document: { querySelector(selector: string): 
   return offered.length > 0 ? offered : ["github"];
 }
 
+/** The refusals a sign-in again on this device answers: too old (more than ten minutes), or not this app's own. */
+export const SIGN_IN_AGAIN_CODES: readonly string[] = ["session_not_fresh", "own_sign_in_required"];
+
 export const DEVICE_PROVIDERS = ["github", "google"] as const;
 export type DeviceProvider = (typeof DEVICE_PROVIDERS)[number];
 

@@ -6,8 +6,19 @@ export function shellModeOf(document: { querySelector(selector: string): { getAt
   return document.querySelector('meta[name="ovis-shell"]')?.getAttribute("content") === "relay" ? "relay" : null;
 }
 
+/**
+ * The desktop app's own window on a PC's page of its server (`/s/<id>/`): the hosted shell's page for that PC, which the
+ * window reaches through the relay with the key its sign-in registered (account/desktopPcs.ts), as app.ovis.sh does.
+ * The preload's account bridge (`ovisAccount`) is what says the page is in that window: no browser tab has it.
+ */
+export function desktopShellPage(page: { readonly pathname: string; readonly ovisAccount?: unknown }): boolean {
+  return page.ovisAccount !== undefined && serverIdOfPath(page.pathname) !== null;
+}
+
 export function shellMode(): ShellMode {
-  return typeof document === "undefined" ? null : shellModeOf(document);
+  if (typeof document === "undefined") return null;
+  const page = globalThis as { readonly location?: { readonly pathname: string }; readonly ovisAccount?: unknown };
+  return shellModeOf(document) ?? (page.location !== undefined && desktopShellPage({ pathname: page.location.pathname, ovisAccount: page.ovisAccount }) ? "relay" : null);
 }
 
 export function serverScopePath(serverId: string): string {

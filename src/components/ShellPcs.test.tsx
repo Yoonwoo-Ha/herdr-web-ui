@@ -5,7 +5,7 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import type { PcStatus } from "../lib/relay/pcStatus.ts";
 import type { Machine } from "../../shared/machines.ts";
-import { shellPcRows, ShellPcs, unlistedShellPcs, useShellPcs, type ShellPcsDeps } from "./ShellPcs.tsx";
+import { otherPcRows, shellPcRows, ShellPcs, unlistedShellPcs, useShellPcs, type ShellPcsDeps } from "./ShellPcs.tsx";
 
 describe("the hosted app's other PCs in the sidebar", () => {
   let page: Page;
@@ -58,6 +58,15 @@ describe("which PCs the hosted app's sidebar lists", () => {
   it("lists this device's finished, keyed pairings, never this page's PC, an unfinished pairing or a key that is not its id", () => {
     const devices = [row("here"), row("work"), row("half", { device_id: null }), row("forged", { server_public_key: "key-other" }), row("laptop")];
     expect(shellPcRows(devices, "here", keyIdOf).map((device) => device.server_id)).toEqual(["work", "laptop"]);
+  });
+});
+
+describe("the desktop app's other PCs beside this device's own", () => {
+  const pc = (server_id: string) => ({ server_id, name: server_id });
+  it("lists the saved ones first, then those the key opens, never this page's PC, one shown twice or one the page's PC drives", () => {
+    const listed = [{ server_id: "driven" }, { server_id: "watched", view_only: true }] as Pick<Machine, "server_id" | "relay" | "view_only">[];
+    const rows = otherPcRows([pc("saved")], [pc("saved"), pc("here"), pc("driven"), pc("watched"), pc("desk")], listed, [], "here");
+    expect(rows.map((row) => row.server_id)).toEqual(["saved", "watched", "desk"]);
   });
 });
 

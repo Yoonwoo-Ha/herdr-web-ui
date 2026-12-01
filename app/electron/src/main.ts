@@ -14,6 +14,7 @@ import { extractedAppDir, othersRunFrom } from "./appimage.ts";
 import { desktopLocale, desktopText } from "./text.ts";
 import { desktopIconPath, desktopIconTone, isTemplateTrayIcon, latestRefresh, parseWindowsSystemLightTheme, trayIconSize, type DesktopIconTone } from "./desktopIcon.ts";
 import { hideWindow } from "./windowClose.ts";
+import { desktopRelays, onPcPage, widenedHeaders } from "./relayPages.ts";
 import { argvLinkQuery, LINK_SCHEME, openLinkQuery, tellsLink } from "./openLink.ts";
 import { openOutside } from "./openOutside.ts";
 import { choosableLinkBrowser, findBrowsers, linkBrowserChoices, linkBrowserFor, readLinkBrowser, webAddress, writeLinkBrowser, type FoundBrowsers, type LinkBrowser } from "./browsers.ts";
@@ -378,6 +379,9 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** the address the window's page is on its way to, until it commits or fails: a close meanwhile leaves a PC's page too */
+let loadingTo: string | null = null;
+
 function createWindow(): void {
   window = new BrowserWindow({
     width: 1280,
@@ -398,11 +402,17 @@ function createWindow(): void {
     event.preventDefault();
     cancelHide?.();
     cancelHide = window ? hideWindow(window, process.platform) : null;
+    // another PC of the account is reached only while the window is open: its page goes, and its relay session with it,
+    // also one still loading (a PC chosen just before the close), whose load the app's own page replaces
+    const pcPage = (url: string | null): boolean => url !== null && onPcPage(url, serverOrigin());
+    if (server && window && (pcPage(window.webContents.getURL()) || pcPage(loadingTo))) void window.loadURL(server.url).catch((error: unknown) => console.error(`Opening ${server?.url} failed: ${message(error)}`));
   });
   window.on("closed", () => { window = null; cancelHide = null; });
   guard(window.webContents);
   window.webContents.on("did-finish-load", () => tellLink(true));
-  window.webContents.on("did-start-navigation", (details) => { if (details.isMainFrame && !details.isSameDocument) { browser?.hide(); tabsShowable = false; } });
+  window.webContents.on("did-start-navigation", (details) => { if (details.isMainFrame && !details.isSameDocument) { loadingTo = details.url; browser?.hide(); tabsShowable = false; } });
+  window.webContents.on("did-navigate", () => { loadingTo = null; });
+  window.webContents.on("did-fail-load", (_event, _code, _description, _url, isMainFrame) => { if (isMainFrame) loadingTo = null; });
   void window.loadFile(connectPage);
 }
 
@@ -581,6 +591,15 @@ function createMenu(): void {
     ? [{ role: "appMenu" }, { label: text("File"), submenu: [openInBrowser, { type: "separator" }, { role: "close" }] }, { role: "editMenu" }, view, { role: "windowMenu" }]
     : [{ label: text("File"), submenu: [openInBrowser, { type: "separator" }, { label: text("Quit"), accelerator: "CmdOrCtrl+Q", click: () => app.quit() }] }, { role: "editMenu" }, view];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+/** The server's pages in this window may reach Ovis's relays, for the account's other PCs (relayPages.ts). */
+function admitRelays(): void {
+  const relays = desktopRelays(process.env);
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    if (!ours(details.url) || details.responseHeaders === undefined) { callback({}); return; }
+    callback({ responseHeaders: widenedHeaders(details.responseHeaders, relays) });
+  });
 }
 
 function allowPermissions(): void {
@@ -1012,6 +1031,7 @@ if (!app.requestSingleInstanceLock()) {
     // found before the first link: on Windows that takes several registry reads
     if (savedLinkBrowser) void browsers();
     allowPermissions();
+    admitRelays();
     iconTone = desktopIconTone({ platform: process.platform, systemLightTheme: null, shouldUseDarkColors: nativeTheme.shouldUseDarkColors });
     createMenu();
     createWindow();

@@ -8,7 +8,8 @@
 import type { BunFile } from "bun";
 import { existsSync } from "node:fs";
 import { join, normalize } from "node:path";
-import { accountServiceOrigin, CSP_DIRECTIVES, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, REVALIDATE, shellContentSecurityPolicy } from "../shared/web-policy.ts";
+import { accountServiceOrigin, CSP_DIRECTIVES, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, pagePolicy, REVALIDATE, shellContentSecurityPolicy } from "../shared/web-policy.ts";
+import { RENDER_HOST_HTML, RENDER_HOST_PATH } from "../shared/render-host.ts";
 import { ASSETS } from "./entries.ts";
 
 export { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, REVALIDATE, shellContentSecurityPolicy };
@@ -168,6 +169,11 @@ function encodings(header: string | null | undefined): Array<"br" | "gzip" | "id
 }
 
 export async function serveStatic(pathname: string, acceptEncoding?: string | null, origin?: string): Promise<Response> {
+  // the desktop app's window draws an agent's page from another PC of the account in this render host, under the page's
+  // own sandboxed policy (always enforced: it is what keeps the page's scripts away from the app), as app.ovis.sh does
+  if (RENDER_HOST_PATH.test(pathname)) {
+    return new Response(RENDER_HOST_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": REVALIDATE, "content-security-policy": pagePolicy(null) } });
+  }
   const indexPath = join(DIST_DIR, "index.html");
   if (!existsSync(indexPath)) {
     return new Response(

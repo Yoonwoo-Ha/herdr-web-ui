@@ -19,6 +19,7 @@ import { myPcs, type MyPc } from "../lib/account/myPcs.ts";
 import { addOwnSignInMethod, ownSignIn, ownWindowSignIn, pcServiceHere, useOwnWindowRedirect } from "../lib/account/ownWindow.ts";
 import { AccountService, AccountServiceError, DEVICE_PROVIDERS, indexedAccountService, offeredProviders, sameSignIn, SignedOutError, type AccountIdentityList, type DeviceProvider, type OfferedProviders } from "../lib/account/service.ts";
 import { SignInError } from "../lib/account/signin.ts";
+import { trySignInKey } from "../lib/account/signInKey.ts";
 import { indexedAccountStore, type AccountProvider, type AccountSession, type AccountStore } from "../lib/account/store.ts";
 import { postKept, refusalShown, unsentBlocks, type UnsentBlocks } from "../lib/account/unsentBlocks.ts";
 import { currentLocale, useT, type Translate } from "../lib/i18n.ts";
@@ -1263,10 +1264,15 @@ export function AccountSection({ onAccount, recheck = 0, opensAll, withdrawn, si
     setDeleteAsked(null);
     setReauth(null);
     if (bridge !== null) setView({ kind: "signing-in" });
-    runSignIn(provider)?.then((session) => {
+    runSignIn(provider)?.then(async (session) => {
       // this sign-in, and no other, is the one that just finished here (AddThisPc): it adds the PC without a
       // second press only when its button said it would
       signedInHere.current = { account: session.account, adds: addsPc, at: Date.now() };
+      // the desktop app's sign-in registers a key of its own, as the phone app's and a browser's do: its window opens
+      // the account's PCs with it (desktopPcs.ts). The service takes it only within ten minutes of the sign-in; a key
+      // that could not be kept (storage full) leaves the sign-in as it is, and the sidebar's next read asks again
+      if (bridge !== null) await trySignInKey(indexedAccountStore, indexedAccountService, session, thisDeviceLabel())
+        .catch((error: unknown) => { console.warn("Ovis: this sign-in's key was not registered", error instanceof Error ? error.name : error); });
       return load();
     }, (error: unknown) => {
       if (error instanceof DOMException && error.name === "AbortError") return;

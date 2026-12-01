@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { FakeAccountService, WEB_REDIRECT } from "../../../shared/account-service-fake.ts";
-import { desktopSignIn } from "./desktop.ts";
+import { desktopSignIn, DesktopSignInNotWanted } from "./desktop.ts";
 import { startDeviceSignIn } from "./deviceSignIn.ts";
 import { AccountService, offeredProviders, parseAccountLimits, SignedOutError } from "./service.ts";
 import { beginSignIn, finishSignIn, signInReturn } from "./signin.ts";
@@ -183,6 +183,15 @@ describe("sign-in methods", () => {
     }
   });
 
+
+  it("opens no provider page for a desktop sign-in no longer wanted, and keeps no pending record of it", async () => {
+    const store = memoryAccountStore();
+    const opened: string[] = [];
+    const bridge = { service: SERVICE, start: async () => "http://127.0.0.1:4567/callback", open: async (url: string) => { opened.push(url); return ""; } };
+    await expect(desktopSignIn("github", bridge, store, undefined, async () => false)).rejects.toBeInstanceOf(DesktopSignInNotWanted);
+    expect(opened).toEqual([]);
+    expect(Object.keys(await store.get("pending") ?? {})).toEqual([]);
+  });
 
   it("redeems a link only with the very sign-in that asked for it, not another sign-in of the same account", async () => {
     const fake = new FakeAccountService();
