@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { SessionHistoryAgent, SessionSnapshot } from "../shared/protocol.ts";
-import { HEAD_BYTES, HERMES_CANDIDATES, listSessions, MAX_ENTRIES, MAX_ROWS, MAX_STATS, MAX_WALK, SESSION_HISTORY_AGENTS } from "./session-history.ts";
+import { HEAD_BYTES, HERMES_CANDIDATES, listSessions, MAX_ENTRIES, MAX_ROWS, MAX_STATS, MAX_WALK, SESSION_HISTORY_AGENTS, TAIL_BYTES } from "./session-history.ts";
 import { handleSessionHistoryRequest, handleSessionResumeRequest, type PaneProcesses, RESUME_BUDGET_S, workspaceFolder } from "./session-history-routes.ts";
 import { claudeProjectDir, claudeStoreOf, darwinProcess, forgetClaudeSessions } from "./claude-store.ts";
 import { slowMachinePath } from "./machine-api.ts";
@@ -1177,6 +1177,114 @@ describe("listSessions", () => {
     mkdirSync(piStore(home), { recursive: true });
     writeFileSync(join(piStore(home), "flag.jsonl"), piHeader("--yolo") + piPrompt("flag"));
     expect((await listSessions("pi", CWD, { home, env: {} })).map((row) => [row.id, row.resume])).toEqual([["--yolo", null]]);
+  });
+
+  it("reads Claude tail titles past HEAD_BYTES with bounded reads and customTitle precedence", () => {
+    const home = newHome();
+    const project = join(home, ".claude", "projects", claudeProjectDir(CWD));
+    mkdirSync(project, { recursive: true });
+    const big = JSON.stringify({ type: "assistant", message: { role: "assistant", content: "x".repeat(2 * 1024 * 1024) } });
+
+    const s1 = join(project, `${ID(1)}.jsonl`);
+    writeFileSync(s1, [
+      JSON.stringify({ type: "user", cwd: CWD, timestamp: "2026-10-01T09:00:00.000Z", message: { role: "user", content: "prompt 1" } }),
+      JSON.stringify({ type: "custom-title", customTitle: "Early Rename", sessionId: ID(1) }),
+      big,
+      JSON.stringify({ type: "custom-title", customTitle: "Final Rename", sessionId: ID(1) }),
+      JSON.stringify({ type: "ai-title", aiTitle: "Later AI Title", sessionId: ID(1) }),
+      JSON.stringify({ type: "summary", summary: "Later Compaction Summary" }),
+    ].join("\n") + "\n");
+    utimesSync(s1, 1_790_000_300, 1_790_000_300);
+
+    const s2 = join(project, `${ID(2)}.jsonl`);
+    writeFileSync(s2, [
+      JSON.stringify({ type: "user", cwd: CWD, timestamp: "2026-10-02T09:00:00.000Z", message: { role: "user", content: "prompt 2" } }),
+      big,
+      JSON.stringify({ type: "ai-title", aiTitle: "Tail AI Title", sessionId: ID(2) }),
+      JSON.stringify({ type: "summary", summary: "Compaction Summary" }),
+    ].join("\n") + "\n");
+    utimesSync(s2, 1_790_000_200, 1_790_000_200);
+
+    const s3 = join(project, `${ID(3)}.jsonl`);
+    writeFileSync(s3, [
+      JSON.stringify({ type: "user", cwd: CWD, timestamp: "2026-10-03T09:00:00.000Z", message: { role: "user", content: "prompt 3" } }),
+      big,
+      JSON.stringify({ type: "summary", summary: "Tail Summary Only" }),
+      // another session's title, as lines a forked session copied: it names that session, not this one
+      JSON.stringify({ type: "custom-title", customTitle: "Forked Session Title", sessionId: ID(9) }),
+    ].join("\n") + "\n");
+    utimesSync(s3, 1_790_000_100, 1_790_000_100);
+
+    // A lossy-folder collision whose recorded cwd differs must not spend a tail read.
+    const other = join(project, `${ID(4)}.jsonl`);
+    writeFileSync(other, [
+      JSON.stringify({ type: "user", cwd: "/other/project", timestamp: "2026-10-04T09:00:00.000Z", message: { role: "user", content: "other" } }),
+      big,
+      JSON.stringify({ type: "custom-title", customTitle: "Other Cwd Title", sessionId: ID(4) }),
+    ].join("\n") + "\n");
+    utimesSync(other, 1_790_000_400, 1_790_000_400);
+    // one whose head is cut inside its first record holds no cwd there: the tail's cwd decides
+    const cut = join(project, `${ID(5)}.jsonl`);
+    writeFileSync(cut, [
+      JSON.stringify({ type: "user", cwd: "/other/project", timestamp: "2026-10-05T09:00:00.000Z", message: { role: "user", content: "y".repeat(HEAD_BYTES) } }),
+      JSON.stringify({ type: "user", cwd: "/other/project", message: { role: "user", content: "other" } }),
+      JSON.stringify({ type: "custom-title", customTitle: "Other Cwd Cut Title", sessionId: ID(5) }),
+    ].join("\n") + "\n");
+    utimesSync(cut, 1_790_000_500, 1_790_000_500);
+
+    let headBytes = 0;
+    let tailBytes = 0;
+    let tailCalls = 0;
+    const rows = listSessions("claude", CWD, {
+      home,
+      env: {},
+      readHead: (fd, max) => {
+        const buffer = Buffer.alloc(max);
+        const got = readSync(fd, buffer, 0, max, 0);
+        headBytes += got;
+        return buffer.subarray(0, got);
+      },
+      readTail: (fd, offset, max) => {
+        const buffer = Buffer.alloc(max);
+        const got = readSync(fd, buffer, 0, max, offset);
+        tailCalls++;
+        tailBytes += got;
+        return buffer.subarray(0, got);
+      },
+    });
+    expect(rows.map((row) => [row.id, row.title, row.firstMessage])).toEqual([
+      [ID(1), "Final Rename", "prompt 1"],
+      [ID(2), "Tail AI Title", "prompt 2"],
+      [ID(3), "Tail Summary Only", "prompt 3"],
+    ]);
+    expect(headBytes).toBe(5 * HEAD_BYTES);
+    expect(tailCalls).toBe(4);
+    // each tail read takes the byte before its window, which tells a whole first line from a cut one
+    expect(tailBytes).toBe(4 * (TAIL_BYTES + 1));
+  });
+
+  it.skipIf(!SYMLINKS)("refuses a Claude transcript swapped for an outside link before its tail read", () => {
+    const home = newHome();
+    const project = join(home, ".claude", "projects", claudeProjectDir(CWD));
+    const outside = join(root, `claude-tail-outside-${homes}`);
+    mkdirSync(project, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    const secret = join(outside, "secret.jsonl");
+    writeFileSync(secret, `${" ".repeat(HEAD_BYTES + 4096)}\n${JSON.stringify({ type: "custom-title", customTitle: "outside secret title", sessionId: ID(1) })}\n`);
+    const transcript = join(project, `${ID(1)}.jsonl`);
+    writeFileSync(transcript, `${JSON.stringify({ type: "user", cwd: CWD, timestamp: "2026-10-01T09:00:00.000Z", message: { role: "user", content: "inside prompt" } })}\n${JSON.stringify({ type: "assistant", message: { role: "assistant", content: "x".repeat(HEAD_BYTES + 4096) } })}\n`);
+    const rows = listSessions("claude", CWD, {
+      home,
+      env: {},
+      readHead: (fd, max) => {
+        const buffer = Buffer.alloc(max);
+        const got = readSync(fd, buffer, 0, max, 0);
+        rmSync(transcript);
+        symlinkSync(secret, transcript);
+        return buffer.subarray(0, got);
+      },
+    });
+    expect(rows.map((row) => [row.id, row.title, row.firstMessage])).toEqual([[ID(1), null, "inside prompt"]]);
   });
 });
 

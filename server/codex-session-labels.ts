@@ -1,16 +1,9 @@
 import type { Database } from "bun:sqlite";
-import { readSync } from "node:fs";
 
-/** Codex appends name changes; the last entry, including a cleared name, wins. */
-export function codexIndexedNames(fd: number, size: number, maxBytes: number): ReadonlyMap<string, string> {
-  const offset = Math.max(0, size - maxBytes);
-  const boundary = offset > 0 ? 1 : 0;
-  const buffer = Buffer.alloc(size - offset + boundary);
-  const length = readSync(fd, buffer, 0, buffer.length, offset - boundary);
+/** Codex appends name changes to its index, whose whole last lines are given; the last entry, including a cleared name, wins. */
+export function codexIndexedNames(lines: readonly string[]): ReadonlyMap<string, string> {
   const names = new Map<string, string>();
-  const lines = buffer.toString("utf8", boundary, length).split("\n");
-  // The preceding byte distinguishes a partial record from a line that starts at the boundary.
-  for (const line of boundary === 0 || buffer[0] === 0x0a ? lines : lines.slice(1)) {
+  for (const line of lines) {
     let entry: unknown;
     try { entry = JSON.parse(line); }
     catch (error) { if (error instanceof SyntaxError) continue; throw error; }

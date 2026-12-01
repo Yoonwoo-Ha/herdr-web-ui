@@ -336,7 +336,9 @@ records it; Claude Code records that branch on the next prompt or command.
 first 64 KiB of a file, looks at most at 400 files and returns at most 50 rows, and refuses any
 path that resolves outside the store. Codex checks its two optional metadata stores separately
 from the rollout scan. For the append-only name index it reads the last 64 KiB instead, plus
-one preceding byte to distinguish a complete first record from a cut line.
+one preceding byte to distinguish a complete first record from a cut line. A Claude Code
+transcript longer than 64 KiB has its last 64 KiB read the same way for the titles Claude Code
+appends (`customTitle`, then `aiTitle`, then `summary`), once a recorded cwd matched the folder.
 Resume opens a new tab with the agent's own resume flag,
 only where that flag is cited in the code; a row without one has no Resume button.
 
