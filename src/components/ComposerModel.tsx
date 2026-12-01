@@ -227,7 +227,8 @@ function ModelButton({ control, children }: ModelSwitchProps) {
     <>
       <button ref={anchor} type="button" className={`composer-model-info composer-model-switch${alert ? " is-failed" : ""}`}
         aria-haspopup="dialog" aria-expanded={open} aria-busy={changing || undefined} aria-disabled={changing || undefined} title={says ?? trouble?.reason ?? t("Change the model")}
-        onClick={() => { if (changing) setSlow(true); else if (open) close(); else setOpen(true); }}>
+        // a pick left to the agent's terminal is read again as its panel opens: the agent may list its models by now
+        onClick={() => { if (changing) setSlow(true); else if (open) close(); else { setOpen(true); if (trouble?.kind === "terminal") control.readAgain(); } }}>
         {children}
         <span className="composer-model-switch-glyph" aria-hidden="true">
           {changing && slow ? <LoaderCircle className="composer-model-switch-spinner" /> : alert ? <TriangleAlert /> : <ChevronDown />}

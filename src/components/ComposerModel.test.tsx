@@ -409,6 +409,22 @@ describe("the composer's model switch", () => {
       .toEqual(["omp lists its models only by refreshing its sign-in: pick one in its terminal with /model", 0, false]);
   });
 
+  it("reads again as a panel that sent the pick to the agent's terminal opens, and lists what the agent lists by then", async () => {
+    takesChange = false;
+    noControl = { code: "model_in_terminal", message: "pick one in its terminal" };
+    await page.render(<SettingsProvider><Pill kind="claude" status="idle" /></SettingsProvider>);
+    await until(() => switches() === 1);
+    await press(pill());
+    await until(() => menu() !== null);
+    await press(pill());
+    await until(() => menu() === null);
+    takesChange = true;
+    const before = reads;
+    await press(pill());
+    await until(() => models().length === 2);
+    expect(reads).toBe(before + 1);
+  });
+
   it("stops waiting for a change the agent has not answered in time, says so, and reads again", async () => {
     holds = new Promise<void>(() => {});
     await open();

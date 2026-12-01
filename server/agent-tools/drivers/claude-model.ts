@@ -69,9 +69,22 @@ export function initializeModels(stdout: string): ClaudeModelInfo[] | null {
     const answer = message as { type?: unknown; response?: { response?: { models?: unknown } } } | null;
     if (answer?.type !== "control_response") continue;
     const models = answer.response?.response?.models;
-    return Array.isArray(models) ? models.filter((model): model is ClaudeModelInfo => typeof model?.value === "string") : null;
+    return Array.isArray(models) ? models.flatMap(modelInfo) : null;
   }
   return null;
+}
+
+/** One model of Claude's answer with only the fields of the shape read here: a field of another shape is left out, a model without a `value` too. */
+function modelInfo(model: unknown): ClaudeModelInfo[] {
+  const { value, resolvedModel, displayName, description, supportedEffortLevels } = (model ?? {}) as Record<string, unknown>;
+  if (typeof value !== "string") return [];
+  return [{
+    value,
+    ...typeof resolvedModel === "string" && { resolvedModel },
+    ...typeof displayName === "string" && { displayName },
+    ...typeof description === "string" && { description },
+    ...Array.isArray(supportedEffortLevels) && { supportedEffortLevels: supportedEffortLevels.filter((level): level is string => typeof level === "string") },
+  }];
 }
 
 async function askClaude(): Promise<ClaudeModelInfo[] | null> {
@@ -109,15 +122,19 @@ export interface ClaudeModelSources {
 
 /** The model controls of the Claude Code in a terminal pane, from its sources. */
 export function claudeModelControl(sources: ClaudeModelSources): ModelControl {
-  // a transcript read that is not ready yet (ConversationReadPending) says nothing of the change
-  const reported = () => sources.reported().catch(() => null);
+  // a transcript read that is not ready yet (ConversationReadPending) says nothing of the change, nor takes back what
+  // the last read that answered gave (a change it confirmed, read again right after)
+  let last: { model: string | null; effort: string | null } | null = null;
+  const reported = () => sources.reported().then((now) => (last = now), () => null);
   return {
     read: async (): Promise<PaneModelState | null> => {
       const listed = await sources.offered();
-      // a list Claude did not give is a failed read, to be tried again, not a pane with nothing to pick
-      if (listed === null) throw new Error("Claude Code did not list its models");
+      // a list Claude did not give (it did not start, or did not answer in time) leaves its terminal the place to pick:
+      // Claude is asked again once MISSED_MS passed, and the pill reads again as the pane moves
+      if (listed === null) return null;
       const offered = claudeChoices(listed);
-      const now = await sources.reported();
+      // a transcript not read yet names no model in force: the list stands without one
+      const now = await reported() ?? last ?? { model: null, effort: null };
       const levels = now.model === null ? [] : offered.get(now.model)?.levels ?? [];
       if (offered.size < 2 && levels.length === 0) return null;
       return { via: "claude", models: [...offered.values()].map(({ choice }) => choice), efforts: levels.map((level) => ({ id: level, label: level })), current: now };

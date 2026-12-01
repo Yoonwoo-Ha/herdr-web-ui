@@ -1377,8 +1377,9 @@ export function Composer({
   const { model: shownModel, effort: shownEffort } = paneModel.shown;
   const listedModel = paneModel.state?.models.find((choice) => choice.id === shownModel);
   const model = !shownModel ? null : listedModel ? { text: listedModel.label, named: listedModel.label !== shownModel } : reportedModelName(shownModel, paneModel.state?.models ?? []);
-  // a pane whose agent names nothing yet still shows the pill where there is something to say of its model (a read that failed, or why it is picked in its terminal)
-  const modelShown = Boolean(shownModel || shownEffort || paneModel.trouble);
+  // a pane whose agent names nothing yet still shows the pill where there is something to say of its model (a read that
+  // failed, or why it is picked in its terminal) or something to pick (its agent listed choices)
+  const modelShown = Boolean(shownModel || shownEffort || paneModel.trouble || paneModel.state);
   const usageDetail = usageWindows.map((window) => {
     const reset = formatResetIn(window.resets_at, Date.now());
     return `${windowLabel(window)} ${meterText(window, settings.usageCount)}${reset ? ` · ${t("Resets in {time}", { time: reset })}` : ""}`;
