@@ -9,7 +9,9 @@ const row: DeviceSignin = { no: 2, key: target.public_spki, provider: "github", 
 test("reads optional registration metadata; a bad row invalidates the entire feed, not only that row", () => {
   const { revoked, ...olderRow } = row;
   expect(deviceSignins({ device_signins: [olderRow, { ...row, revoked: true }] })).toEqual([row, { ...row, revoked: true }]);
-  for (const bad of [{ key: "wrong" }, { no: 0 }, { provider: "unknown" }, { at: "yesterday" }, { revoked: "no" }]) {
+  // a way in this app does not know (a newer service's, a staging test sign-in) is still that row, shown without its method
+  expect(deviceSignins({ device_signins: [row, { ...row, provider: "test" }] })).toEqual([row, { ...row, provider: null }]);
+  for (const bad of [{ key: "wrong" }, { no: 0 }, { provider: 7 }, { at: "yesterday" }, { revoked: "no" }]) {
     expect(deviceSignins({ device_signins: [row, { ...row, ...bad }] })).toBeNull();
   }
   expect(deviceSignins({ admissions: [] })).toBeUndefined();

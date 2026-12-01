@@ -86,7 +86,7 @@ function SigninCard({ row, feed, close, fleet, onConfirm }: { row: DeviceSignin;
   };
   const details = [row.label ?? t("Device {n}", { n: row.no }), row.os && ACCOUNT_OS_NAMES[row.os], placeName(locale, row),
     new Date(row.at).toLocaleString(locale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }),
-    t("{method} sign-in", { method: PROVIDER_NAMES[row.provider] })];
+    row.provider && t("{method} sign-in", { method: PROVIDER_NAMES[row.provider] })];
   return <div className="update-notice is-paired device-notice" data-device-signin={row.no} role="status">
     <Smartphone aria-hidden="true" />
     <span className="device-notice-text"><strong>{t("A new device signed in")}</strong>
