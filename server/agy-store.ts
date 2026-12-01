@@ -2,9 +2,11 @@
 import { readdirSync, readFileSync, opendirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { dlopen, FFIType, ptr } from "bun:ffi";
+import { dlopen, FFIType } from "bun:ffi";
 import type { HerdrPane } from "../shared/protocol.ts";
 import { paneProcessInfo } from "./herdr/client.ts";
+import { windowsHolders } from "./windows-restart-manager.ts";
+export { windowsHolders, type RestartManagerApi } from "./windows-restart-manager.ts";
 import { agyStartScreenUnused } from "./start-screen.ts";
 
 export interface AgyStore { root: string; session: string; path: string; pid: number; started: string }
@@ -36,17 +38,8 @@ export function agyStoreFromLocks(paths: readonly string[]): Pick<AgyStore, "roo
  * Manager instead: `RmGetList` names the processes using a file. Agy's presence locks are the only
  * files asked about, and a caller that cannot get an answer fails closed to the terminal.
  */
-const RM_PROCESS_INFO_SIZE = 668; // RM_UNIQUE_PROCESS(12) + 256 WCHAR + 64 WCHAR + 4 x 4-byte fields
 const MAX_WINDOWS_CANDIDATES = 4096;
-const MAX_WINDOWS_HOLDERS = 4096;
 const WINDOWS_SCAN_TTL_MS = 5_000;
-
-const openRestartManager = () => dlopen(join(process.env["SystemRoot"] || process.env["windir"] || "C:\\Windows", "System32", "rstrtmgr.dll"), {
-  RmStartSession: { args: [FFIType.ptr, FFIType.u32, FFIType.ptr], returns: FFIType.u32 },
-  RmRegisterResources: { args: [FFIType.u32, FFIType.u32, FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.u32, FFIType.ptr], returns: FFIType.u32 },
-  RmGetList: { args: [FFIType.u32, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.u32 },
-  RmEndSession: { args: [FFIType.u32], returns: FFIType.u32 },
-});
 
 const openKernel = () => dlopen(join(process.env["SystemRoot"] || process.env["windir"] || "C:\\Windows", "System32", "kernel32.dll"), {
   OpenProcess: { args: [FFIType.u32, FFIType.i32, FFIType.u32], returns: FFIType.ptr },
@@ -54,58 +47,7 @@ const openKernel = () => dlopen(join(process.env["SystemRoot"] || process.env["w
   CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
 });
 
-let windowsApis: { restartManager: ReturnType<typeof openRestartManager>; kernel: ReturnType<typeof openKernel> } | null = null;
-function windowsApi(): NonNullable<typeof windowsApis> {
-  windowsApis ??= { restartManager: openRestartManager(), kernel: openKernel() };
-  return windowsApis;
-}
-
-export type RestartManagerApi = {
-  symbols: {
-    RmStartSession: (pSessionHandle: Buffer, dwSessionFlags: number, strSessionKey: Buffer) => number;
-    RmRegisterResources: (dwSessionHandle: number, nFiles: number, rgsFilenames: Buffer, nApplications: number, rgApplications: unknown, nServices: number, rgsServiceNames: unknown) => number;
-    RmGetList: (dwSessionHandle: number, pnProcInfoNeeded: Buffer, pnProcInfo: Buffer, rgAffectedApps: Buffer | null, lpdwRebootReasons: Buffer) => number;
-    RmEndSession: (dwSessionHandle: number) => number;
-  };
-};
-
-/**
- * Every process the Restart Manager names for this file; empty when the file is not held, null when
- * the query failed (a failed query proves nothing about who holds the file).
- */
-export function windowsHolders(path: string, api?: RestartManagerApi): number[] | null {
-  const restartManager = api ?? windowsApi().restartManager;
-  const session = Buffer.alloc(4);
-  // CCH_RM_SESSION_KEY (32) + NUL, in WCHARs = 66 bytes.
-  if (restartManager.symbols.RmStartSession(session, 0, Buffer.alloc(68)) !== 0) return null;
-  const handle = session.readUInt32LE(0);
-  try {
-    // Keep the UTF-16 path in the same allocation as the pointer array passed to the native call.
-    const files = Buffer.alloc(8 + Buffer.byteLength(`${path}\0`, "utf16le"));
-    files.write(`${path}\0`, 8, "utf16le");
-    files.writeBigUInt64LE(BigInt(ptr(files.subarray(8))), 0);
-    if (restartManager.symbols.RmRegisterResources(handle, 1, files, 0, null, 0, null) !== 0) return null;
-    const needed = Buffer.alloc(4), count = Buffer.alloc(4), reasons = Buffer.alloc(4);
-    let status = restartManager.symbols.RmGetList(handle, needed, count, null, reasons);
-    let list: Buffer | null = null;
-    let allocatedSlots = 0;
-    for (let retry = 0; retry < 4 && status === 234; retry += 1) {
-      const total = needed.readUInt32LE(0);
-      if (total === 0 || total > MAX_WINDOWS_HOLDERS) return null;
-      list = Buffer.alloc(RM_PROCESS_INFO_SIZE * total);
-      allocatedSlots = total;
-      count.writeUInt32LE(total, 0);
-      status = restartManager.symbols.RmGetList(handle, needed, count, list, reasons);
-    }
-    if (status !== 0) return null;
-    // a complete answer to the first call: nothing holds the file
-    if (!list) return [];
-    const returnedCount = Math.min(count.readUInt32LE(0), allocatedSlots);
-    const owners: number[] = [];
-    for (let index = 0; index < returnedCount; index += 1) owners.push(list.readUInt32LE(RM_PROCESS_INFO_SIZE * index));
-    return owners;
-  } finally { restartManager.symbols.RmEndSession(handle); }
-}
+let kernelApi: ReturnType<typeof openKernel> | undefined;
 
 /** Agy keeps one lock per conversation under its data dir; presence mirrors the agent's own store. */
 export function windowsLockCandidates(env: Record<string, string | undefined> = process.env, home = homedir()): string[] {
@@ -247,7 +189,7 @@ async function processIdentity(pid: number): Promise<{ started: string } | null>
     }
     if (process.platform === "win32") {
       // Creation time in 100 ns ticks: a reused pid starts later, so it cannot pass for the owner.
-      const { kernel } = windowsApi();
+      const kernel = kernelApi ??= openKernel();
       const handle = kernel.symbols.OpenProcess(0x1000, 0, pid);
       if (handle === null || handle === undefined) return null;
       try {

@@ -8,6 +8,8 @@ import { paneProcessInfo, processInfoAskedAt, type ProcessInfo } from "./herdr/c
 import { heldTranscript, runsAgent, storeRelative, type StoreRoots, transcriptHeader } from "./gjc-runtime.ts";
 import { ompProcessMemory, ompRoutingEnviron, processStartTicks } from "./omp-process.ts";
 import { processStartIdentity } from "./process-start.ts";
+import { windowsOmpHeld } from "./omp-windows.ts";
+import { userHome } from "./user-home.ts";
 
 const OMP_EXECUTABLE = /(^|[\\/])omp(?:\.exe|\.[cm]?js)?$/i;
 
@@ -197,7 +199,7 @@ export type OmpLayout = StoreRoots;
  * Only the environment omp was started with counts: values omp loads later from its `.env` files
  * are not seen, so such a store is not found (the transcripts lie outside the store this names).
  * null when nothing proves the store: argv omp would refuse, an environment that could not be read
- * (Linux and macOS show a same-user process's own; Windows none), a variable given twice, a
+ * (on Windows the caller supplies only a candidate home and separately proves the held file), a variable given twice, a
  * profile name omp refuses, a relative directory (omp resolved it against a directory nothing
  * records), an empty or missing `--session-dir` value, or on Windows an XDG omp root (omp reads
  * none there).
@@ -262,7 +264,7 @@ function ompAgentDirectory(launch: OmpLaunch, variable: (key: string) => string 
 
 /**
  * The routing words of a process's environment on macOS, from the kernel's argument area, or null
- * (Linux reads through the bounded helper in ompPaneRoute; Windows shows none).
+ * (Linux reads through the bounded helper in ompPaneRoute; Windows does not inspect the environment).
  */
 function routingEnviron(pid: number): readonly string[] | null {
   if (process.platform === "darwin") return ompRoutingEnviron(darwinProcess.environment(pid)?.split("\0") ?? null);
@@ -270,12 +272,15 @@ function routingEnviron(pid: number): readonly string[] | null {
 }
 
 export interface OmpRoute {
+  /** Windows candidate layout only: no transcript is authorized until RM names its exact file. */
+  askedAt?: number;
+  heldIdentityOf?: (path: string) => string | undefined;
   layout: OmpLayout;
   pids: number[];
   environOf: (pid: number) => readonly string[] | undefined;
   launchDir: string | null;
   /**
-   * On macOS herdr-core, the files each process holds open (ompHeldOpen), the only proof there; null for a
+   * On Windows and macOS herdr-core, the files each process holds open (ompHeldOpen), the only proof there; null for a
    * process whose listing held a name that could not be read, so nothing is proved for it. Elsewhere /proc is read.
    */
   openFilesOf?: (pid: number) => readonly string[] | null;
@@ -437,7 +442,8 @@ export function readOmpHeldFilesSetting(read: () => boolean): void {
  * binds nothing. A process with no listing that proves anything (its start unread or changed, left out by lsof,
  * lsof failed) may hold another session than the others: it is unreadable, so nothing is bound then.
  */
-export async function ompHeldOpen(route: OmpRoute, core: boolean): Promise<OmpRoute> {
+export async function ompHeldOpen(route: OmpRoute, core: boolean, holders?: Parameters<typeof windowsOmpHeld>[1]): Promise<OmpRoute> {
+  if (process.platform === "win32") return windowsOmpHeld(route, holders);
   if (process.platform !== "darwin" || !core || !heldFilesOn()) return route;
   const open = await darwinOpenFiles(route.pids, route.startsOf ?? new Map());
   return { ...route, openFilesOf: (pid) => open.get(pid) ?? null };
@@ -459,7 +465,8 @@ export async function ompPaneRoute(paneId: string, known?: ProcessInfo | null): 
   // so any start in the ask's millisecond is refused too. herdr's sample carries no start, so a pid reused
   // by a process started before the ask cannot be told, nor a start under a wall clock stepped back since.
   const askedTime = known ? processInfoAskedAt(known) : undefined;
-  const reuse = known != null && (!sampleStarts || askedTime !== undefined);
+  const windows = process.platform === "win32";
+  const reuse = known != null && ((!sampleStarts && !windows) || askedTime !== undefined);
   const askedAt = reuse ? askedTime ?? Date.now() : Date.now();
   const info = reuse ? known : await paneProcessInfo(paneId).catch(() => null);
   let layout: OmpLayout | null = null;
@@ -471,6 +478,7 @@ export async function ompPaneRoute(paneId: string, known?: ProcessInfo | null): 
   for (const foreground of info?.foreground_processes ?? []) {
     if (typeof foreground.pid !== "number") continue;
     let argv = Array.isArray(foreground.argv) ? foreground.argv.map(String) : [];
+    if (windows && !argv.length) return "unproved";
     if (argv.length > 0 && (!isOmpProcess(argv) || isOmpHelper(argv))) continue;
     const start = sampleStarts ? sampledStart(foreground.pid) : null;
     if (start !== null && start < BigInt(askedAt) * 1000n) starts.set(foreground.pid, Number(start / 1000n));
@@ -487,7 +495,7 @@ export async function ompPaneRoute(paneId: string, known?: ProcessInfo | null): 
       environ = memory.environ;
     } else environ = routingEnviron(foreground.pid);
     if (!isOmpProcess(argv) || isOmpHelper(argv)) continue;
-    const next = ompStoreLayout(argv, environ);
+    const next = ompStoreLayout(argv, windows ? [`HOME=${userHome()}`] : environ);
     if (next === null || layout !== null && (next.sessions !== layout.sessions || next.terminalSessions !== layout.terminalSessions || next.depth !== layout.depth)) return "unproved";
     layout = next;
     pids.push(foreground.pid);
@@ -497,7 +505,8 @@ export async function ompPaneRoute(paneId: string, known?: ProcessInfo | null): 
   if (unread) return "unproved";
   if (layout === null) return null;
   const [launchDir] = launchDirs;
-  return { layout, pids, environOf: (pid) => environs.get(pid), launchDir: launchDirs.size === 1 ? launchDir ?? null : null, startsOf: starts };
+  return { layout, pids, environOf: (pid) => environs.get(pid), launchDir: launchDirs.size === 1 ? launchDir ?? null : null, startsOf: starts,
+    ...(windows ? { askedAt, openFilesOf: () => null } : {}) };
 }
 
 /**
