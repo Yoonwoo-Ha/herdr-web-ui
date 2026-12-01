@@ -102,6 +102,19 @@ it("nothing reaches the other PC until a person allows it on the card, and a den
   expect(audit(join(dir, "a")).at(-1)).toMatchObject({ verb: "approve", principal: "device", run: "device:phone", machine: "m-desk", stop_reason: "denied" });
 });
 
+it("an Allow on a card for Antigravity raised before its agent became a person's only starts nothing", async () => {
+  const raised = cards.raise({ run: a.runs.verify(token)!.id, pane: "t1", caller: "claude", harness: "agy", key: "k9", machine: { id: "m-desk", name: "desk", kind: "relay", server_id: null },
+    cwd: null, task: "say hi", wire: null });
+  if (typeof raised === "string") throw new Error(raised);
+  // the start's outcome is saved once it is in
+  const save = cards.save.bind(cards);
+  const launched = new Promise<void>(done => { cards.save = () => { save(); if (raised.outcome !== null) done(); }; });
+  expect(answer(raised, 1)).toBe("answered");
+  await launched;
+  expect(raised.outcome).toMatchObject({ error: { code: "person_only" } });
+  expect(toB).toEqual([]);
+});
+
 it("an Allow starts exactly what the card showed, once, on that PC's own Ovis as the pc principal", async () => {
   const card = raised();
   const pending = call("open", ask);

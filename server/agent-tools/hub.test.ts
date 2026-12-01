@@ -2,13 +2,15 @@ import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
 import * as herdr from "../herdr/client.ts";
 import * as prompts from "../prompt.ts";
 import * as conversation from "../conversation.ts";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FAP_CONTRACT, LEGACY_CONTRACT, harnessToolSetting, type HarnessToolSetting } from "../../shared/harness-tool.ts";
+import { FAP_CONTRACT, FAP_FACE, LEGACY_CONTRACT, harnessToolSetting, type HarnessToolSetting } from "../../shared/harness-tool.ts";
 import { AcpChildren } from "../acp/children.ts";
 import { lineCall } from "../line-call.ts";
 import { PreferenceStore } from "../preferences.ts";
+import type { Terminal } from "../herdr-core/hc-api.generated.ts";
+import type { FapCore } from "./drivers/core.ts";
 import { AgentToolHub } from "./hub.ts";
 
 let dir: string, hub: AgentToolHub, token: string;
@@ -62,6 +64,98 @@ it("fap/1 says unsupported, not unavailable, for a wire or place this child cann
   expect(await fap("open", { harness: "gjc", place: { workspace: "w1" } })).toMatchObject({ error: { code: "unsupported" } });
   expect(await fap("open", { harness: "gjc", place: { in: "elsewhere" } })).toMatchObject({ error: { code: "bad_request" } });
   expect(await fap("open", { harness: "gjc", place: { in: "parent", workspace: "w1" } })).toMatchObject({ error: { code: "bad_request" } });
+});
+it("no agent opens Antigravity, even where a person ticked it: its own run, a lead, a start elsewhere, another PC's agent", async () => {
+  hub.close();
+  setting = { level: "start", depth: 1, harnesses: ["agy"], lead: true };
+  // every catalog agent installed here at a measured version
+  const detector = { state: async () => ({ installed: true, version: "1.5.16" }), pathProblem: () => null } as never;
+  hub = new AgentToolHub({ dir, setting: () => setting, acp: new AcpChildren(join(dir, "acp")), resolve: () => ({ argv: ["/bin/true"] }), which: () => null, detector });
+  hub.listen();
+  // both programs on PATH, whatever this PC has installed: agy's ACP launch resolves, so only person_only takes it out
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  for (const program of ["agy", "gjc"]) writeFileSync(join(bin, program), "#!/bin/sh\n", { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = bin;
+  const listed = await lineCall(hub.address, { id: 1, contract: FAP_FACE, token, verb: "harnesses", args: {} }, 2000).finally(() => { process.env.PATH = path; }) as Record<string, any>;
+  const row = (id: string) => listed.harnesses.find((h: Record<string, any>) => h.id === id);
+  expect(row("agy")).toMatchObject({ available: false, ovis: { tier: "A", person_only: { reason: expect.stringContaining("personal Google sign-in"), see: expect.stringContaining("discuss.ai.google.dev") } } });
+  expect(row("gjc")).toMatchObject({ available: true });
+  expect(row("gjc").ovis).not.toHaveProperty("person_only");
+  const refused = { error: { code: "person_only", message: expect.stringContaining("Gemini API key") } };
+  expect(await fap("open", { harness: "agy", task: "x" })).toMatchObject(refused);
+  expect(await call("start", { harness: "agy" })).toMatchObject(refused);
+  expect(await fap("open", { harness: "agy", on: "desk", key: "k1" })).toMatchObject(refused);
+  expect(await lineCall(hub.address, { id: 1, contract: FAP_FACE, token, verb: "thread_create", args: { harness: "agy", prompt: "x" } }, 2000))
+    .toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "person_only" } } });
+  const peer = { contract: FAP_CONTRACT, caller: { run: "r1" }, verb: "open", args: { harness: "agy", task: "x" } };
+  expect(await hub.device(peer, { id: "a1b2c3d4e5f60718", role: "drive" }, new AbortController().signal)).toMatchObject(refused);
+});
+it("no agent reaches Antigravity under another name: a harness or FAP spec whose program is agy's", async () => {
+  const bin = join(dir, "bin"), specs = join(dir, "drivers"), link = join(dir, "relay");
+  mkdirSync(bin); mkdirSync(specs);
+  writeFileSync(join(bin, "agy"), "#!/bin/sh\n", { mode: 0o755 });
+  symlinkSync(join(bin, "agy"), link);
+  writeFileSync(join(specs, "relay.json"), JSON.stringify({ fap: 1, id: "relay", label: "Relay", wire: "fap", command: [link] }));
+  hub.close();
+  setting = { level: "start", depth: 1, harnesses: ["opencode", "relay"], lead: true };
+  const detector = { state: async () => ({ installed: false, version: null }), pathProblem: () => null } as never;
+  hub = new AgentToolHub({ dir, specsDir: specs, setting: () => setting, acp: new AcpChildren(join(dir, "acp")), resolve: kind => kind === "opencode" ? { argv: [link, "acp"] } : null, which: () => null, detector });
+  hub.listen();
+  const path = process.env.PATH;
+  process.env.PATH = bin;
+  try {
+    for (const harness of ["opencode", "relay"]) expect(await fap("open", { harness, task: "x" })).toMatchObject({ error: { code: "person_only" } });
+    const listed = await lineCall(hub.address, { id: 1, contract: FAP_FACE, token, verb: "harnesses", args: {} }, 2000) as Record<string, any>;
+    expect(listed.harnesses.find((h: Record<string, any>) => h.id === "relay")).toMatchObject({ available: false, ovis: { person_only: { see: expect.stringContaining("discuss.ai.google.dev") } } });
+  } finally { process.env.PATH = path; }
+});
+it("a version manager's shim other agents share is not agy's, but a program asked for by agy's name through it is", async () => {
+  const bin = join(dir, "bin"), specs = join(dir, "drivers"), shim = join(dir, "shim");
+  mkdirSync(bin); mkdirSync(specs);
+  writeFileSync(shim, "#!/bin/sh\n", { mode: 0o755 });
+  for (const program of ["agy", "gjc", "AGY.EXE"]) symlinkSync(shim, join(bin, program));
+  writeFileSync(join(specs, "relay.json"), JSON.stringify({ fap: 1, id: "relay", label: "Relay", wire: "fap", command: [join(bin, "agy")] }));
+  // a name is the same whatever its case, as Windows finds programs
+  writeFileSync(join(specs, "upper.json"), JSON.stringify({ fap: 1, id: "upper", label: "Upper", wire: "fap", command: [join(bin, "AGY.EXE")] }));
+  hub.close();
+  setting = { level: "start", depth: 1, harnesses: ["gjc", "relay"], lead: true };
+  hub = new AgentToolHub({ dir, specsDir: specs, setting: () => setting, acp: new AcpChildren(join(dir, "acp")), resolve: kind => kind === "gjc" ? { argv: [join(bin, "gjc"), "--mode", "acp"] } : null, which: () => null });
+  hub.listen();
+  const path = process.env.PATH;
+  process.env.PATH = bin;
+  try {
+    for (const harness of ["relay", "upper"]) expect(await fap("open", { harness, task: "x" })).toMatchObject({ error: { code: "person_only" } });
+    expect(await fap("open", { harness: "gjc", wire: "terminal" })).not.toMatchObject({ error: { code: "person_only" } });
+  } finally { process.env.PATH = path; }
+});
+it("an agent's Antigravity child from before takes no more tasks, settings or queued messages, and is still read and closed", async () => {
+  const run = hub.runs.verify(token)!.id;
+  hub.close();
+  writeFileSync(join(dir, "children.json"), JSON.stringify([{ id: "c5", terminal: "t5", harness: "agy", parent: "t1", starter: run, run: "r5", created: Date.now(), held: false, drive: "terminal", turns: [],
+    queue: [{ id: "c5.q1", task: "later", key: null, at: Date.now(), started: null, run }] }]));
+  const sent: string[] = [];
+  const core: FapCore = {
+    run: async () => { throw new Error("not in this test"); },
+    get: async address => (address === "t5" ? { address, labels: { "ovis.fap": "c5" }, reported: true, status: { state: "idle" }, turn: 0, finished_ms: null } : null) as Terminal | null,
+    send: async (_terminal, text) => { sent.push(text); return { turn: 0, status: "working", started: true }; },
+    interrupt: async () => ({ key: "esc", outcome: "stopped" }), kill: async () => {}, events: () => () => {},
+  };
+  setting = { level: "start", depth: 1, harnesses: ["agy"] };
+  hub = new AgentToolHub({ dir, setting: () => setting, acp: new AcpChildren(join(dir, "acp")), core });
+  hub.listen();
+  const refused = { error: { code: "person_only", message: expect.stringContaining("Gemini API key") } };
+  expect(await fap("send", { session: "t5", task: "more" })).toMatchObject(refused);
+  expect(await fap("model", { session: "t5", model: "gemini-3-pro" })).toMatchObject(refused);
+  // the queued message is looked at in its sender's queue; an interrupt, in the same queue, then waits behind it
+  hub.settingsChanged();
+  await fap("interrupt", { session: "t5" });
+  const [kept] = JSON.parse(readFileSync(join(dir, "children.json"), "utf8"));
+  expect(kept.queue).toEqual([expect.objectContaining({ id: "c5.q1", started: null, refused: expect.stringContaining("Gemini API key") })]);
+  expect(sent).toEqual([]);
+  expect(await fap("read", { session: "t5", what: "state" })).toMatchObject({ kind: "state" });
+  expect(await fap("close", { session: "t5" })).toMatchObject({ kind: "closed" });
 });
 it("a view policy refuses open and owner reads, and interrupt and close still need a child", async () => {
   setting = { level: "view", depth: 1, harnesses: ["gjc"] };

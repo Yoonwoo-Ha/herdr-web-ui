@@ -19,6 +19,7 @@ const CODES: Readonly<Record<string, readonly [string, string?]>> = {
   self_target: ["scope_denied", "Address a thread you created."],
   not_owner: ["scope_denied", "Address a thread you created (thread_list)."],
   taken_over: ["scope_denied", "A person holds this thread: leave it to them."],
+  person_only: ["scope_denied", "Do not retry: pick another harness from harnesses(); only a person may prompt this one."],
   time_limit: ["scope_denied", "Create a new thread for new work."],
   rate_limited: ["scope_denied", "Wait a minute, then call again."],
   waiting_human: ["scope_denied", "A person answers the child's card in Ovis: read the thread later (thread_read with wait_ms)."],

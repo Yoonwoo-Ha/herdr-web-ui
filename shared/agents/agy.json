@@ -1,5 +1,9 @@
 {
   "id": "agy",
+  "person_only": {
+    "reason": "Antigravity under a personal Google sign-in may be prompted by a person only: its terms do not let another agent delegate to it, even with a person's approval, and doing so can get the account suspended. Ovis cannot tell from here whether it runs on a Gemini API key, so it refuses every agent. A Gemini API key is the supported way for an agent to use Gemini.",
+    "see": "https://discuss.ai.google.dev/t/tos-clarification-is-human-supervised-codex-to-antigravity-acp-delegation-permitted/200697"
+  },
   "wires": [
     {
       "wire": "acp",

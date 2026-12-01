@@ -18,11 +18,11 @@ import { coreConnection } from "../herdr-core/runtime.ts";
 import type { AcpChildren } from "../acp/children.ts";
 import type { TurnEvent } from "../approvals/hub.ts";
 import { paneConversation } from "../conversation.ts";
-import { harnessPresets, type HarnessCommand } from "./harnesses.ts";
+import { harnessPresets, personOnlyLaunch, resolveHarness, type HarnessCommand } from "./harnesses.ts";
 import { PANE_RUN, PEER_RUN, RunStore, type Run } from "./runs.ts";
 import { cardShows, crossPcCards, type Card, type CardAsk, type CrossPcCards } from "./cards.ts";
 import { RemoteDriver } from "./drivers/remote.ts";
-import { terminalWire } from "../../shared/agent-descriptions.ts";
+import { personOnly, terminalWire } from "../../shared/agent-descriptions.ts";
 import { schemaPrompt, schemaProblem, strictProblem, structuredOutcome } from "./json-schema.ts";
 import { pcServerId } from "../../shared/machines.ts";
 import { Ledger, receiptOf, type ToolChild } from "./ledger.ts";
@@ -33,7 +33,7 @@ import { provePane, socketPeer, stillIn, type PaneReader } from "./pane-proof.ts
 import { OVIS_AGENT_LAUNCH_LABEL } from "./launch.ts";
 import { AcpDriver } from "./drivers/acp.ts";
 import { NativeFapDriver } from "./drivers/fap.ts";
-import { loadFapSpecs } from "./fap-specs.ts";
+import { loadFapSpecs, nativeSpec } from "./fap-specs.ts";
 import { hcFapCore, type FapCore } from "./drivers/core.ts";
 import { ModelChangeFailed, type ModelControl, type Refusal, type SessionDriver } from "./drivers/driver.ts";
 import { paneModelControl } from "../pane-model.ts";
@@ -262,6 +262,14 @@ export class AgentToolHub {
     }
     return drivers.find(driver => driver.opens(kind)) ?? refuse("start_failed", "This harness has no supported ACP adapter.");
   }
+  /**
+   * An agent's call to drive what only a person may prompt, refused with the reason: an agent whose description says so,
+   * or a launch here whose program is that agent's under another name (personOnlyLaunch).
+   */
+  private personOnlyRefusal(kind: string): Refusal | null {
+    const why = personOnlyLaunch(kind, (this.options.resolve ?? resolveHarness)(kind), nativeSpec(kind, this.options.specsDir)?.command[0]);
+    return why && refuse("person_only", `${why.reason} See ${why.see}`);
+  }
   /** A lead agent now (FAP design 11.0): a depth-0 run of this PC while the person has Lead agents on. */
   private isLead(run: { depth: number; started_by?: string | null; harness?: string }): boolean {
     const setting = this.setting;
@@ -446,6 +454,9 @@ export class AgentToolHub {
     const session = String(args.session ?? "");
     if (verb === "open") {
       const localSpec = !call.legacy && (args.on === undefined || args.on === "local") && (args.wire === undefined || args.wire === "fap");
+      // whatever the grant says, on this PC or another: an agent only a person may prompt is never an agent's child
+      const barred = this.personOnlyRefusal(String(args.harness));
+      if (barred) return barred;
       if (run.depth < this.setting.depth && !this.granted(String(args.harness), localSpec && this.isLead(run))) return refuse("not_granted", "This harness was not enabled.");
       if (!allowed()) return refuse("depth_exceeded", "This run is at its depth limit.");
       if (!call.legacy && args.on !== undefined && args.on !== "local") return this.openOn(run, args, allowed, deny, signal, began);
@@ -496,6 +507,9 @@ export class AgentToolHub {
     // a claim waits in the current owner's queue: what that owner already asked runs first, and nothing it asks after
     if (verb === "claim") return this.serial(row.starter, async () => allowed() ? this.claim(run, row, String(args.secret)) : deny());
     if (row.starter !== run.id) return refuse("not_owner", "Not your child.");
+    // a child opened before its agent became a person's only takes no more tasks or settings; it can still be read and closed
+    const barred = verb === "send" || verb === "model" && (args.model !== undefined || args.effort !== undefined) ? this.personOnlyRefusal(row.harness) : null;
+    if (barred) return barred;
     // still this run's own child: checked again after every wait, since a restarted lead may claim it meanwhile
     const mine = () => !!allowed() && this.ledger.children.get(session) === row && row.starter === run.id;
     // a lane's reports stay readable after it ended, until its lead closes it (FAP design 11.9)
@@ -754,8 +768,8 @@ export class AgentToolHub {
     const driver = this.driverOf(row), granted = () => this.ledger.children.get(row.terminal) === row && this.granted(row.harness, row.lead === true) && (!row.lead || this.setting.lead === true) && senderMay();
     if (!senderMay()) return this.refuseQueued(row, head, "The run that sent this message may no longer send to this thread.");
     const args = { task: head.task, ...(head.key !== null && { key: head.key }) };
-    const blocked = row.held ? refuse("taken_over", "A person took this session over before the queued message was sent.")
-      : this.revokedGrant(row) ?? (granted() ? null : refuse("not_granted", "The grant ended before the queued message was sent."));
+    const blocked = this.personOnlyRefusal(row.harness) ?? (row.held ? refuse("taken_over", "A person took this session over before the queued message was sent.")
+      : this.revokedGrant(row) ?? (granted() ? null : refuse("not_granted", "The grant ended before the queued message was sent.")));
     if (blocked) return this.refuseQueued(row, head, blocked.error.message);
     // marked before it goes: a restart that finds the mark cannot tell whether it reached the agent, and never sends it again
     head.sending = true; this.ledger.save();
@@ -873,7 +887,9 @@ export class AgentToolHub {
     const t = verb === "read" || session.includes("/") ? null : await (this.options.core ?? hcFapCore).get(session).catch(() => null);
     if (t?.labels[OWNER_LABEL] !== "user") return refuse("unknown_session", "Unknown session.");
     this.ledger.auditRefusal({ run: run.id, self: run.self, principal: run.harness === PANE_RUN ? "pane" : "agent" }, session, t.labels["ovis.agent"] ?? "terminal", verb === "close" ? "close" : verb === "interrupt" ? "interrupt" : "send");
-    return refuse("not_owner", "This terminal belongs to a person: an agent cannot type into it, stop its turn or close it.");
+    // on a person's own Antigravity, say why an agent may not reach it even through its own child
+    const why = personOnly(t.labels["ovis.agent"] ?? "");
+    return refuse("not_owner", `This terminal belongs to a person: an agent cannot type into it, stop its turn or close it.${why ? ` ${why.reason} See ${why.see}` : ""}`);
   }
   /**
    * The events stream (FAP design 1.9): this run's own children only, rechecked before every line, as facts with no text.
@@ -985,7 +1001,9 @@ export class AgentToolHub {
    * child it touches becomes the person's (G9). It opens nothing through FAP: Ovis's own New session does that.
    */
   async device(input: unknown, who: { id: string; role: "drive" | "watch" }, signal: AbortSignal): Promise<object> {
-    if (isRecord(input) && input.contract === FAP_FACE) return this.deviceFace(input, who, signal);
+    // another PC's agent calls as itself (`caller`) in fap/1 only (drivers/remote.ts): the face has no caller, so one sent
+    // with it would act as the person
+    if (isRecord(input) && input.contract === FAP_FACE) return input.caller === undefined ? this.deviceFace(input, who, signal) : refuse("bad_request", "Another PC's agent calls in fap/1.");
     if (!isRecord(input) || input.contract !== FAP_CONTRACT || typeof input.verb !== "string" || (input.args !== undefined && !isRecord(input.args))) return refuse("bad_request", "Send {contract: \"fap/1\", verb, args}.");
     const verb = input.verb, args = (input.args ?? {}) as Record<string, unknown>;
     if (this.closed) return refuse("unavailable", "The Ovis server did not answer.");
@@ -1171,7 +1189,7 @@ export class AgentToolHub {
     const regranted = () => this.closed || this.setting.level !== "start" || !this.setting.harnesses.includes(ask.harness) || !run || run.depth >= this.setting.depth || !this.runs.run(ask.run)
       || (card.grant !== undefined && card.state.state === "approved" && card.state.by.startsWith("always:") && !this.cards.granted(card.grant))
       ? refuse("not_granted", "The grant changed after the card was answered.") : null;
-    const changed = regranted();
+    const changed = this.personOnlyRefusal(ask.harness) ?? regranted();
     if (changed || !run) return changed ?? refuse("not_granted", "The run that asked has ended.");
     if (!pc || pc.state !== "connected") return refuse("unavailable", "That PC is not connected now.");
     if (ask.machine.server_id !== null && pcServerId(pc) !== ask.machine.server_id) return refuse("not_granted", "That PC is no longer the one the card named.");

@@ -16,6 +16,7 @@ export interface Harness {
   capabilities: Capabilities;
   installed: boolean | null;
   kind: string;
+  person_only?: PersonOnly;
   presets?: ("accept-edits" | "auto" | "full-access" | "read-only" | (string & {}))[];
   signed_in: boolean | null;
   tier?: "A" | "B" | "C" | null | (string & {});
@@ -103,7 +104,7 @@ export interface Refusal {
 
 export type Scope = "send" | "start" | "start_elsewhere" | "view" | (string & {});
 
-export type RefusalCode = "ancestor_target" | "approval_required" | "bad_request" | "busy" | "depth_exceeded" | "not_granted" | "not_owner" | "queue_full" | "rate_limited" | "self_target" | "start_failed" | "taken_over" | "time_limit" | "tools_off" | "unavailable" | "unknown_contract" | "unknown_session" | "unsupported" | "waiting_human" | (string & {});
+export type RefusalCode = "ancestor_target" | "approval_required" | "bad_request" | "busy" | "depth_exceeded" | "not_granted" | "not_owner" | "person_only" | "queue_full" | "rate_limited" | "self_target" | "start_failed" | "taken_over" | "time_limit" | "tools_off" | "unavailable" | "unknown_contract" | "unknown_session" | "unsupported" | "waiting_human" | (string & {});
 
 export interface Untrusted {
   from: string;
@@ -190,7 +191,13 @@ export interface AgentDescription {
   fap?: 1;
   id: string;
   label?: string;
+  person_only?: PersonOnly;
   wires: AgentWire[];
+}
+
+export interface PersonOnly {
+  reason: string;
+  see: string;
 }
 
 export type AgentWire = AcpWire | TerminalWire | FapWire;

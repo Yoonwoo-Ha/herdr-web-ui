@@ -1,5 +1,6 @@
 import { isRecord, type FapCallName } from "../../shared/harness-tool.ts";
 import type { SessionRef, SessionState } from "../../shared/harness-contract.generated.ts";
+import { personOnly } from "../../shared/agent-descriptions.ts";
 import { LineStream } from "./connections.ts";
 import { fail, fromRefusal, type Failure } from "./fap-errors.ts";
 import { schemaProblem, strictProblem } from "./json-schema.ts";
@@ -63,6 +64,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 function threadView(session: string, ref: Partial<SessionRef> | null, state: SessionState | null, child: FaceChild | null, last?: Json): Json {
   const harness = child?.harness ?? ref?.harness ?? "";
+  const barred = personOnly(harness);
   return {
     thread: session, name: child?.name ?? session, harness,
     status: !state ? "idle" : state.state === "gone" ? "archived" : WORKING.has(state.state) ? "running" : "idle",
@@ -71,7 +73,7 @@ function threadView(session: string, ref: Partial<SessionRef> | null, state: Ses
     ...(child && { created_at: iso(child.created) }),
     ...(last && { last_turn: last }),
     // the spec's read-only declines every ask; Ovis's ordinary mode asks a person, so the mode itself is told here
-    ovis: { session: child?.ref ?? ref, state, mode: child?.preset ?? ref?.mode ?? child?.ref.mode ?? "ordinary" },
+    ovis: { session: child?.ref ?? ref, state, mode: child?.preset ?? ref?.mode ?? child?.ref.mode ?? "ordinary", ...(barred && { person_only: barred }) },
   };
 }
 
@@ -150,11 +152,11 @@ export async function faceCall(name: FapCallName, params: Json, port: FacePort):
         const fap = isRecord(h.fap) ? h.fap : null;
         // what a json_schema meets on the wire a create with no wire opens on
         const structured = port.structured?.(String(h.kind), undefined) ?? { mode: "prompted", strict: false };
-        return { id: h.kind, label: fap?.label ?? h.kind, origin: fap ? "external" : "builtin", ...(typeof fap?.default_model === "string" && { default_model: fap.default_model }), available: h.installed === true && h.tier !== null && h.tier !== undefined, binary: null, version: h.version ?? null, route: "local",
+        return { id: h.kind, label: fap?.label ?? h.kind, origin: fap ? "external" : "builtin", ...(typeof fap?.default_model === "string" && { default_model: fap.default_model }), available: h.installed === true && h.tier !== null && h.tier !== undefined && !isRecord(h.person_only), binary: null, version: h.version ?? null, route: "local",
           capabilities: { steer: fap?.steer === true, resume: caps.resume === true, fork: h.fork === true, usage: fap?.usage ?? "none", presets: fap ? PRESETS : Array.isArray(h.presets) ? h.presets : ["read-only"], reasoning: fap ? LEVELS : [],
             models: fap ? "free" : "listed", placement: "local", structured_output: structured.mode, ...(structured.strict && { strict_schema: true }),
             live_reconfigure: caps.model_switch === "session" },
-          ovis: { tier: h.tier ?? null, signed_in: h.signed_in ?? null, capabilities: caps } };
+          ovis: { tier: h.tier ?? null, signed_in: h.signed_in ?? null, capabilities: caps, ...(isRecord(h.person_only) && { person_only: h.person_only }) } };
       });
       return ok({ device: "local", harnesses: rows, rejected: Array.isArray(r.rejected) ? r.rejected : [] });
     }

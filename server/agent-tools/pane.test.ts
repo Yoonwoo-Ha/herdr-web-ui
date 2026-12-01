@@ -55,23 +55,23 @@ describe.skipIf(process.platform !== "linux")("ovis agent from a pane hc started
   it.skipIf(!keeperBuilt)("starts work on the first call from a proven pane and only asks a person for the child's own approval", async () => {
     hub.close();
     serveRuntime(HERDR_CORE);
-    const program = join(state, "agy");
+    const program = join(state, "qwen");
     const replay = join(import.meta.dir, "replay-agent.fake.ts");
-    const recording = join(import.meta.dir, "fixtures/agy-1.5.16-ask-write.jsonl");
-    writeFileSync(program, `#!/bin/sh\n[ "$1" = --version ] && { echo 1.5.16; exit; }\nexec ${quote(process.execPath)} ${quote(replay)} ${quote(recording)} ${quote(join(state, "replay.jsonl"))}\n`);
+    const recording = join(import.meta.dir, "fixtures/qwen-0.28.7-ask-write.jsonl");
+    writeFileSync(program, `#!/bin/sh\n[ "$1" = --version ] && { echo 0.28.7; exit; }\nexec ${quote(process.execPath)} ${quote(replay)} ${quote(recording)} ${quote(join(state, "replay.jsonl"))}\n`);
     chmodSync(program, 0o755);
     const programs: ReturnType<typeof Bun.spawn>[] = [];
     const fake = new FakeHcCore();
     fake.onStart = started => { programs.push(Bun.spawn([...started.argv], { stdin: "ignore", stdout: "ignore", stderr: "ignore", env: callerEnv() })); };
     const hc = new HcConnection(() => fake.transport());
     const acp = new AcpChildren(join(state, "acp"), { hc, keeperBin: () => KEEPER_BUILD });
-    setting = { ...START, harnesses: ["agy"] };
+    setting = { ...START, harnesses: ["qwen"] };
     hub = new AgentToolHub({ dir: join(state, "agent-tools"), acp, setting: () => setting, resolve: () => ({ argv: [program] }),
       panes: { list: async () => terminals, get: async address => terminals.find(t => t.address === address) ?? null } });
     hub.listen();
     const shell = await holdPane("t7");
     try {
-      const started = await shell.call(["start", "--harness", "agy", "--cwd", state, "--task", "write a file", "--json"]);
+      const started = await shell.call(["start", "--harness", "qwen", "--cwd", state, "--task", "write a file", "--json"]);
       expect(started).toMatchObject({ kind: "session", sent: { accepted: true } });
       const session = started.session;
       if (!session || typeof session !== "object" || !("address" in session) || typeof session.address !== "string") throw new Error("missing child address");
@@ -258,6 +258,15 @@ describe.skipIf(process.platform !== "linux")("ovis agent from a pane hc started
       expect(code(await shell.call(request))).toBe("not_granted");
       setting = START;
       expect(code(await shell.call(request))).toBe("start_failed"); // only the missing fixture adapter stops it
+    } finally { await shell.close(); }
+  });
+
+  it("refuses Antigravity for a pane even where a person ticked it: only a person may prompt it", async () => {
+    const shell = await holdPane("t7");
+    try {
+      setting = { ...START, harnesses: ["agy"] };
+      expect(await shell.call(["start", "--harness", "agy", "--cwd", state, "--task", "hi", "--json"]))
+        .toMatchObject({ error: { code: "person_only", message: expect.stringContaining("Gemini API key") } });
     } finally { await shell.close(); }
   });
 
