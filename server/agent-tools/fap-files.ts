@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { privateDir, writePrivate } from "./runs.ts";
 
 /**
- * A child's FAP files (spec section 3): `events.ndjson`, one line per event as the face tells it, and each turn's
+ * A child's FAP files (spec: Receipts and watching): `events.ndjson`, one line per event as the face tells it, and each turn's
  * `result.json`, written once when the turn ends. Kept in the agent tools' private folder until the child is closed.
  */
 /** the most one child's events file holds: past it, its lines are no longer kept (the stream still tells them) */

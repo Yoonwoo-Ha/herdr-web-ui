@@ -89,7 +89,7 @@ from an extension Ovis adds to that launch with `-e`; an older version without
 | `thread_send` | Send the next message (supply an `idempotency_key` when retrying), or answer your child's clarification with `answer: {question_id, choice \| choices \| text}`. With only `question_id` the question passes to the person. Never answers a permission request. |
 | `thread_read` | Read a thread and its last turn. For your own child, `wait_ms` waits for a question, a human card or the end. Check `turn.status`, `turn.error` and `turn.ovis.turn_end`, not just the thread's `status`. `what` (`state`, `transcript`, `result`, `screen`, `reports`) reads one of Ovis's views. |
 | `thread_interrupt` | Stop your child's running turn and keep the thread. `ovis.outcome` says what happened: `stopped`, `already_ended` (no turn ran, so nothing was sent or pressed), `still_working`, `exited` or `unknown`. Refused while a person's card or dialog is open (`waiting_human`), and on a terminal child that reports no status (`unsupported`). |
-| `thread_close` | Close a child this run opened. |
+| `thread_close` | Close a child this run opened. While its turn runs it answers `closed: false` (`turn_running`): pass `force: true` to end the turn and drop queued messages, or `graceful: true` to wait for it first. |
 | `thread_rename`, `thread_set_model`, `thread_set_reasoning` | Name your child; switch its model or reasoning level to one its agent offers. |
 
 These are the FAP calls as Sisyphus Labs' spec names them; [FAP in Ovis](fap.md) lists what Ovis

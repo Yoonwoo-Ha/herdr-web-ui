@@ -171,7 +171,7 @@ it("the MCP relay lists the FAP calls and still answers Ovis's fap/1 and ovis-ha
   const key = hub.runs.verify(token);
   if (!key) throw new Error("missing run");
   await Bun.write(join(dir, "agent-tools-token"), token);
-  const calls = [["agent_stop", { session: "t9" }], ["agent_close", { session: "t9" }], ["thread_close", { thread: "t9" }]] as const;
+  const calls = [["agent_stop", { session: "t9" }], ["agent_close", { session: "t9" }], ["thread_close", { thread: "t9" }], ["thread_retract", { thread: "t9", turn_id: "c9.q1" }]] as const;
   relay.stdin.write([{ jsonrpc: "2.0", id: 1, method: "tools/list" }, ...calls.map(([name, args], at) => ({ jsonrpc: "2.0", id: at + 2, method: "tools/call", params: { name, arguments: args } }))].map(m => `${JSON.stringify(m)}\n`).join(""));
   relay.stdin.end();
   const replies = (await new Response(relay.stdout).text()).trim().split("\n").map(line => JSON.parse(line)).sort((a, b) => a.id - b.id);
@@ -181,6 +181,7 @@ it("the MCP relay lists the FAP calls and still answers Ovis's fap/1 and ovis-ha
   expect(replies[1].result.structuredContent).toMatchObject({ contract: "ovis-harness/0", error: { code: "unknown_session" } });
   expect(replies[2].result.structuredContent).toMatchObject({ contract: "fap/1", error: { code: "unknown_session" } });
   expect(replies[3].result).toMatchObject({ isError: true, structuredContent: { kind: "error", error: { code: "not_found", details: { ovis_code: "unknown_session" } } } });
+  expect(replies[4].result).toMatchObject({ isError: true, structuredContent: { kind: "error", error: { code: "unsupported", details: { op: "thread_retract" } } } });
 });
 
 it("a pane registry that cannot be written does not stop a token run", async () => {

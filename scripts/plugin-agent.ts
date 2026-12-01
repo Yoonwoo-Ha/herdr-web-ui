@@ -80,7 +80,10 @@ async function call(words: readonly string[]): Promise<number> {
   const [name, flag, text, ...extra] = words;
   const error = (message: string) => { console.log(JSON.stringify({ kind: "error", error: { code: "invalid_arguments", message } })); return 2; };
   if (!name || extra.length > 0 || flag !== undefined && (flag !== "--params" || text === undefined)) return error("Usage: ovis agent call <name> [--params '<json>'] (or the JSON on stdin).");
-  if (name !== "events" && name !== "scope" && !fapCallName(name)) return error(`Unknown call ${name}.`);
+  if (name !== "events" && name !== "scope" && !fapCallName(name)) {
+    console.log(JSON.stringify({ kind: "error", error: { code: "unsupported", message: `Ovis does not offer ${name}.`, next_action: "Call one of the calls scope lists.", details: { op: name } } }));
+    return 1;
+  }
   let params: unknown;
   try { params = JSON.parse(text ?? (process.stdin.isTTY ? "{}" : (await Bun.stdin.text()).trim() || "{}")); } catch { return error("The parameters are not JSON."); }
   if (!isRecord(params)) return error("The parameters are not a JSON object.");

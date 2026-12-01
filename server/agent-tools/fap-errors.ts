@@ -33,7 +33,9 @@ const CODES: Readonly<Record<string, readonly [string, string?]>> = {
 export function fromRefusal(reply: Json, code?: string, next_action?: string): Failure {
   const error = isRecord(reply.error) ? reply.error : {};
   const ovis = typeof error.code === "string" ? error.code : "unavailable";
-  const [mapped, advice] = CODES[ovis] ?? ["unsupported"];
+  const reason = typeof error.reason === "string" ? error.reason : ovis === "unavailable" ? "delivery_unknown" : undefined;
+  // a pinned spec that changed is its own spec code; any other reason refines Ovis's mapped one
+  const [mapped, advice] = reason === "driver_changed" ? ["driver_changed", "Restore the spec file, or create a new thread."] : CODES[ovis] ?? ["unsupported"];
   return fail(code ?? mapped, typeof error.message === "string" ? error.message : "Refused.", next_action ?? advice,
-    { ovis_code: ovis, ...(ovis === "unavailable" && { reason: "delivery_unknown" }) });
+    { ovis_code: ovis, ...(reason && { reason }) });
 }

@@ -18,17 +18,21 @@ type Ack = { status: "active" | "queued" } | { status: "rejected" | "unknown"; r
 type Steering = "applied" | "not_applied" | "unknown";
 export interface FapContext { thread: string; model: string; preset: string; reasoning: string; session?: FapSession }
 export function fapEnvironment(ctx: FapContext): Record<string, string> {
-  return { FAP_VERSION: "1", FAP_THREAD: ctx.thread, FAP_MODEL: ctx.model, FAP_PRESET: ctx.preset, FAP_REASONING: ctx.reasoning,
+  // FAP_REASONING is set only when a level was asked for (spec: Launch environment)
+  return { FAP_VERSION: "1", FAP_THREAD: ctx.thread, FAP_MODEL: ctx.model, FAP_PRESET: ctx.preset, ...(ctx.reasoning !== "" && { FAP_REASONING: ctx.reasoning }),
     ...(ctx.session && { FAP_SESSION: ctx.session.id, ...(ctx.session.file !== undefined && { FAP_SESSION_FILE: ctx.session.file }) }) };
 }
+/** a value an agent sent, as words: JSON of its own shape, never a conversion an object of the agent's could break */
+const shown = (value: unknown): string => typeof value === "string" ? value : JSON.stringify(value) ?? "none";
 function agentFrame(raw: Record<string, unknown>): AgentFrame | null {
   switch (raw.type) {
     case "assistant": case "thinking": case "notice":
       return typeof raw.text === "string" ? { type: raw.type, text: raw.text } : null;
+    // a tool frame without an id or name still counts (spec: Events, tool_start and tool_end)
     case "tool_start":
-      return typeof raw.id === "string" && typeof raw.name === "string" ? { type: raw.type, id: raw.id, name: raw.name, input: raw.input } : null;
+      return { type: raw.type, id: typeof raw.id === "string" ? raw.id : "", name: typeof raw.name === "string" ? raw.name : "tool", input: raw.input };
     case "tool_end":
-      return typeof raw.id === "string" ? { type: raw.type, id: raw.id, ...(typeof raw.output === "string" && { output: raw.output }), failed: raw.failed === true } : null;
+      return { type: raw.type, id: typeof raw.id === "string" ? raw.id : "", ...(typeof raw.output === "string" && { output: raw.output }), failed: raw.failed === true };
     case "session":
       return typeof raw.id === "string" && raw.id && !raw.id.includes("\0") && (raw.file === undefined || typeof raw.file === "string" && !raw.file.includes("\0"))
         ? { type: raw.type, session: { id: raw.id, ...(raw.file !== undefined && { file: raw.file }) } } : null;
@@ -38,7 +42,8 @@ function agentFrame(raw: Record<string, unknown>): AgentFrame | null {
         const n = raw[key];
         if (typeof n === "number" && Number.isFinite(n) && n >= 0 && (key === "cost_usd" || Number.isSafeInteger(n))) usage[key] = n;
       }
-      return Object.keys(usage).length ? { type: "usage", usage } : null;
+      // a frame with no counts still replaces the last one: each missing count reads as 0
+      return { type: "usage", usage };
     }
     default: return null;
   }
@@ -89,20 +94,16 @@ export class FapConversation {
     }
     if (raw.type === "ack") {
       if (typeof raw.id !== "string") return;
+      // a steer's ack other than applied declines it, and a prompt's other than active or queued rejects it (spec: Overview, agent answers)
       const steer = this.steers.get(raw.id);
-      if (steer && (raw.status === "applied" || raw.status === "not_applied")) {
-        this.steers.delete(raw.id); steer.resolve(raw.status); return;
-      }
+      if (steer) { this.steers.delete(raw.id); steer.resolve(raw.status === "applied" ? "applied" : "not_applied"); return; }
       const turn = this.turns.find(t => t.id === raw.id && !t.accepted);
       if (!turn) return;
-      if (raw.status === "rejected") {
-        const reason = typeof raw.reason === "string" ? raw.reason : "Agent rejected the prompt.";
-        this.turns.splice(this.turns.indexOf(turn), 1);
-        turn.ack.resolve({ status: "rejected", reason });
-        turn.done.resolve({ status: "error", error: reason, from: "fap", response: "", failures: 0 });
-      } else if (raw.status === "active" || raw.status === "queued") {
-        turn.accepted = true; turn.ack.resolve({ status: raw.status });
-      }
+      if (raw.status === "active" || raw.status === "queued") { turn.accepted = true; turn.ack.resolve({ status: raw.status }); return; }
+      const reason = typeof raw.reason === "string" ? raw.reason : raw.status === "rejected" ? "Agent rejected the prompt." : `the agent answered the prompt with status ${shown(raw.status)}`;
+      this.turns.splice(this.turns.indexOf(turn), 1);
+      turn.ack.resolve({ status: "rejected", reason });
+      turn.done.resolve({ status: "error", error: reason, from: "fap", response: "", failures: 0 });
       return;
     }
     const turn = this.turns[0];
@@ -112,11 +113,13 @@ export class FapConversation {
     // before the ack only the session may come: it names the conversation, not a turn
     if (!turn.accepted && raw.type !== "session") return;
     if (raw.type === "turn_ended") {
-      if (raw.status !== "success" && raw.status !== "error" && raw.status !== "interrupted") return;
+      // `canceled` ends the turn as Ovis's interrupted; any other status, or none, ends it as an error (spec: Events, turn_ended)
+      const status = raw.status === "success" || raw.status === "error" || raw.status === "interrupted" ? raw.status : raw.status === "canceled" ? "interrupted" : "error";
+      const error = typeof raw.error === "string" ? raw.error : status === "error" && raw.status !== "error" ? `the agent ended the turn with status ${shown(raw.status)}` : undefined;
       this.turns.shift();
       this.endSteers();
-      turn.done.resolve({ status: raw.status, from: "fap", response: typeof raw.response === "string" ? raw.response : turn.response,
-        ...(typeof raw.error === "string" && { error: raw.error }), failures: turn.failures, ...(turn.usage && { usage: turn.usage }) });
+      turn.done.resolve({ status, from: "fap", response: typeof raw.response === "string" ? raw.response : turn.response,
+        ...(error !== undefined && { error }), failures: turn.failures, ...(turn.usage && { usage: turn.usage }) });
       return;
     }
     const frame = agentFrame(raw);
@@ -126,7 +129,8 @@ export class FapConversation {
       turn.response += frame.text;
     }
     if (frame.type === "tool_end" && frame.failed) turn.failures++;
-    if (frame.type === "usage") turn.usage = { ...turn.usage, ...frame.usage };
+    // a later usage frame replaces the earlier one: agents send running totals (spec: Events, usage)
+    if (frame.type === "usage") turn.usage = frame.usage;
     turn.emit(frame);
   }
   private endSteers(): void {

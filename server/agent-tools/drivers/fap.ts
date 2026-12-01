@@ -14,6 +14,7 @@ import { childLimitMs } from "./terminal.ts";
 
 export interface NativeThread extends FapContext { cwd: string; specHash: string }
 const signature = (spec: NativeSpec) => createHash("sha256").update(JSON.stringify(spec)).digest("hex");
+const specGone = () => refuse("not_granted", "The FAP spec changed or was removed. Open a new thread.", "driver_changed");
 type Runner = ReturnType<typeof spawnFap>;
 interface Active { runner: Runner; ended: Promise<void> }
 interface Options {
@@ -83,11 +84,16 @@ export class NativeFapDriver implements SessionDriver {
     this.options.ledger.audit(row, "turn", turn.n, stop);
     this.options.events.emit({ session: row.terminal, type: "turn_ended", turn_id: `${row.id}.${turn.n}`, stop_reason: stop, end_from: out.from, turn_end: result.turn_end });
   }
+  /** The refusal for a thread whose spec file changed or went since it started (spec: driver_changed), or null. */
+  specChanged(row: ToolChild): Refusal | null {
+    const spec = nativeSpec(row.harness, this.options.specsDir);
+    return !row.native || !spec || signature(spec) !== row.native.specHash ? specGone() : null;
+  }
   async send(row: ToolChild, args: Record<string, unknown>, maySend = () => true): Promise<object> {
     const stopping = this.stopping.get(row.id);
     if (stopping) await stopping;
     const ctx = row.native, spec = nativeSpec(row.harness, this.options.specsDir);
-    if (!ctx || !spec || signature(spec) !== ctx.specHash) return refuse("not_granted", "The FAP spec changed or was removed. Open a new thread.");
+    if (!ctx || !spec || signature(spec) !== ctx.specHash) return specGone();
     if (this.disposed || !maySend()) return refuse("not_granted", "The request or grant ended.");
     if (row.held) return refuse("taken_over", "A person holds this session.");
     const key = typeof args.key === "string" ? args.key : null, task = String(args.task);
@@ -122,7 +128,16 @@ export class NativeFapDriver implements SessionDriver {
       const problem = await until(runner.core.ready, REPLY_MS);
       if (problem !== null) throw new Error(problem ?? "Agent did not answer hello.");
       const current = nativeSpec(row.harness, this.options.specsDir);
-      if (this.disposed || !maySend() || !current || signature(current) !== ctx.specHash) throw new Error("The request or grant ended before delivery.");
+      if (!current || signature(current) !== ctx.specHash) {
+        // no prompt was sent: a definite refusal, not an unknown delivery
+        const changed = "The FAP spec changed or was removed before delivery. Open a new thread.";
+        // nothing reached the agent: a retry under the key is a new send, refused the same way while the spec stays changed
+        turn.key = null;
+        finish({ from: "process", status: "error", response: "", failures: 0, error: changed });
+        // Ovis's earlier callers keep the code they had here; the reason tells the face
+        return refuse("unavailable", changed, "driver_changed");
+      }
+      if (this.disposed || !maySend()) throw new Error("The request or grant ended before delivery.");
       const message = ctx.session ? task : `Your parent thread is ${row.parent || row.starter}. Use the project instructions in ${ctx.cwd} for missing context.\n\n${task}`;
       const pending = runner.core.prompt(turn_id, message, frame => {
         if (frame.type === "session") { ctx.session = frame.session; this.options.ledger.save(); }
@@ -156,7 +171,7 @@ export class NativeFapDriver implements SessionDriver {
   }
   async interrupt(row: ToolChild, id: unknown): Promise<Interrupted | Refusal> {
     const turn = id === undefined ? row.turns.at(-1) : row.turns.find(t => `${row.id}.${t.n}` === id);
-    if (id !== undefined && !turn) return refuse("unknown_session", "Unknown turn.");
+    if (id !== undefined && !turn) return refuse("unknown_session", "Unknown turn.", "no_turn");
     const turn_id = turn ? `${row.id}.${turn.n}` : null, active = this.active.get(row.id);
     if (!active || !turn || turn.end !== null) return { outcome: "already_ended", turn_id };
     active.runner.core.abort(); await until(active.ended, REPLY_MS);

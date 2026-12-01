@@ -673,7 +673,7 @@ export class TerminalDriver implements SessionDriver {
   async interrupt(row: ToolChild, turn: unknown): Promise<Interrupted | Refusal> {
     const last = row.turns.at(-1);
     const turn_id = last ? `${row.id}.${last.n}` : null;
-    if (turn !== undefined && turn !== turn_id) return row.turns.some(x => `${row.id}.${x.n}` === turn) ? { outcome: "already_ended", turn_id: String(turn) } : refuse("unknown_session", "Unknown turn.");
+    if (turn !== undefined && turn !== turn_id) return row.turns.some(x => `${row.id}.${x.n}` === turn) ? { outcome: "already_ended", turn_id: String(turn) } : refuse("unknown_session", "Unknown turn.", "no_turn");
     // a turn named that is over is over, though a newer one typed in the terminal itself runs now: that one is not its to stop
     if (turn !== undefined && last && last.end !== null) return { outcome: "already_ended", turn_id };
     // the checks run on what hc says, and once more on a fresh read right before the key: the turn may have ended, or a

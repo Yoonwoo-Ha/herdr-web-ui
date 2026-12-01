@@ -77,7 +77,7 @@ export class AcpDriver implements SessionDriver {
     const { client } = child;
     const last = row.turns.at(-1);
     const turn_id = last ? `${row.id}.${last.n}` : null;
-    if (turn !== undefined && turn !== turn_id) return row.turns.some(t => `${row.id}.${t.n}` === turn) ? { outcome: "already_ended", turn_id: String(turn) } : refuse("unknown_session", "Unknown turn.");
+    if (turn !== undefined && turn !== turn_id) return row.turns.some(t => `${row.id}.${t.n}` === turn) ? { outcome: "already_ended", turn_id: String(turn) } : refuse("unknown_session", "Unknown turn.", "no_turn");
     if (row.held || client.terminalReady || client.holdGeneration !== null) return refuse("taken_over", "A person holds this child.");
     if (client.pending().length || client.questions.current) return refuse("waiting_human", "Stopping the turn now would cancel a request a person must answer.");
     if (!client.turn?.running) return { outcome: "already_ended", turn_id };

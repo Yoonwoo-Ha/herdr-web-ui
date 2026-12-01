@@ -75,7 +75,15 @@ describe("the calls", () => {
       next_action: "Address a thread you created (thread_list).", details: { ovis_code: "not_owner" } } });
     expect(await face("thread_close", { thread: "t9" })).toMatchObject({ kind: "error", error: { code: "not_found", details: { ovis_code: "unknown_session" } } });
     expect(await face("thread_send", { thread: "t5" })).toMatchObject({ kind: "error", error: { code: "invalid_arguments" } });
-    expect(await face("thread_send", { thread: "t5", message: "x", nope: 1 })).toMatchObject({ kind: "error", error: { code: "invalid_arguments" } });
+    expect(await face("thread_send", { thread: "t5", message: "x", nope: 1 })).toMatchObject({ kind: "error", error: { code: "invalid_arguments",
+      details: { unknown: ["nope"], accepted: expect.arrayContaining(["thread", "message", "delivery", "idempotency_key"]) } } });
+    // a call Ovis does not offer is unsupported and named, and a parameter given as null counts as left out (spec: Schema)
+    expect(await face("thread_retract", { thread: "t5", turn_id: "c5.q1" })).toMatchObject({ kind: "error", error: { code: "unsupported", details: { op: "thread_retract" } } });
+    expect(await face("thread_send", { thread: "t6", message: "x", delivery: null })).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "not_owner" } } });
+    // a person's device (POST /api/fap) is told the same
+    const device = (verb: string, args: object) => hub.device({ contract: FAP_FACE, verb, args }, { id: "phone", role: "drive" }, new AbortController().signal);
+    expect(await device("fleet", {})).toMatchObject({ kind: "error", error: { code: "unsupported", details: { op: "fleet" } } });
+    expect(await device("devices", { wrong: 1 })).toMatchObject({ kind: "error", error: { code: "invalid_arguments", details: { unknown: ["wrong"], accepted: [] } } });
     expect(await face("thread_send", { thread: "t5", message: "x".repeat(32_769) })).toMatchObject({ kind: "error", error: { code: "message_too_large" } });
     expect(await face("thread_send", { thread: "t5", message: "x", expected_turn_id: "c5.1" })).toMatchObject({ kind: "error", error: { code: "unsupported" } });
     expect(await face("thread_send", { thread: "t5", message: "x", delivery: "steer" })).toMatchObject({ kind: "error", error: { code: "unsupported", details: { ovis_code: "unsupported" } } });
@@ -96,7 +104,9 @@ describe("the calls", () => {
     expect(await face("thread_rename", { thread: "pinger", name: "ponger" })).toEqual({ kind: "ok", thread, name: "ponger" });
     expect(await face("thread_rename", { thread: "t5", name: "ponger" })).toMatchObject({ kind: "error", error: { code: "name_conflict" } });
     expect(await face("thread_rename", { thread: "t6", name: "mine" })).toMatchObject({ kind: "error", error: { code: "scope_denied" } });
-    expect(await face("thread_close", { thread: "ponger" })).toMatchObject({ kind: "ok", thread, closed: true, reason: "closed" });
+    // a running turn ends only with force (spec: Thread setup, Closing)
+    expect(await face("thread_close", { thread: "ponger" })).toMatchObject({ kind: "ok", thread, closed: false, reason: "turn_running" });
+    expect(await face("thread_close", { thread: "ponger", force: true })).toMatchObject({ kind: "ok", thread, closed: true, reason: "closed" });
     expect(existsSync(join(dir, "fap", thread))).toBe(false);
   });
   it("names only a thread the run may still drive, never with a session's address, and finds it again under the same key", async () => {
@@ -107,6 +117,8 @@ describe("the calls", () => {
     setting = { ...setting, level: "view" };
     hub.settingsChanged();
     expect(await face("thread_rename", { thread: "t5", name: "quiet" })).toMatchObject({ kind: "error", error: { code: "scope_denied" } });
+    // a parent may still close what it started after its grant shrinks, and an idle child closes without force
+    expect(await face("thread_close", { thread: "pinger" })).toMatchObject({ kind: "ok", thread: made.thread.thread, closed: true });
   });
   it("sets an asked model before the first prompt goes, and says when the agent offered none", async () => {
     const made = await face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, prompt: "after the model", model: "made-up" });
@@ -159,6 +171,9 @@ describe("the calls", () => {
     // a thread a person took over is theirs: its session is not the caller's to copy
     hub.personTyped("t5");
     expect(await face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, fork_from: "t5" })).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "taken_over" } } });
+    // a close of it, plain or forced, says it is a person's now, never that its turn runs
+    terminals.set("t5", { ...terminals.get("t5")!, status: { state: "working" } });
+    expect(await face("thread_close", { thread: "t5" })).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "taken_over" } } });
     expect(sent).toEqual([]);
   });
   it("keeps a child's events in its events file, and drops the file with the child", async () => {
@@ -218,12 +233,13 @@ describe("events until idle", () => {
     expect(lines.map(line => line.kind)).toEqual(["turn_ended", "idle"]);
     expect(lines.at(-1)).toMatchObject({ ovis: { state: { state: "idle" } } });
   });
-  it("needs a thread to end at its idle, and counts from_seq in the hub's epoch", async () => {
+  it("needs a thread to end at its idle, and starts at from_seq itself, in the hub's epoch", async () => {
     expect(await faceEvents({ until_idle: true }, port([], false))).toMatchObject({ kind: "error", error: { code: "invalid_arguments" } });
     let asked: unknown;
     const p = { ...port([], false), stream: (args: Record<string, unknown>) => { asked = args; return { contract: "fap/1", kind: "refusal", error: { code: "rate_limited", message: "Too many open event streams." } }; } };
     expect(await faceEvents({ thread: "t5", from_seq: 7 }, p)).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "rate_limited" } } });
-    expect(asked).toEqual({ session: "t5", after: { epoch: "e1", seq: 7 } });
+    // the event numbered from_seq is told too (spec: Receipts and watching, the cursor): Ovis's after is the one before it
+    expect(asked).toEqual({ session: "t5", after: { epoch: "e1", seq: 6 } });
   });
 });
 
@@ -267,6 +283,25 @@ describe("an agent that speaks FAP itself", () => {
     expect(JSON.parse(readFileSync(made.prompt.result_path, "utf8"))).toMatchObject({ turn_id: turn, status: "success" });
     expect(await call("thread_close", { thread })).toMatchObject({ kind: "ok", closed: true });
   });
+  it("refuses as the spec names it: a long prompt, an unknown turn, a changed spec file, a turn-scoped level", async () => {
+    expect(await call("thread_create", { harness: "wire-test", cwd: home, prompt: "\u00e9".repeat(16_385) })).toMatchObject({ kind: "error", error: { code: "message_too_large" } });
+    const made = await call("thread_create", { harness: "wire-test", cwd: home, prompt: "first" });
+    const thread = made.thread.thread as string;
+    expect(await call("thread_read", { thread, wait_ms: 3000 })).toMatchObject({ turn: { status: "success" } });
+    expect(await call("thread_interrupt", { thread, turn_id: `${made.prompt.turn_id}9` })).toMatchObject({ kind: "error", error: { code: "not_found", details: { reason: "no_turn" } } });
+    expect(await call("thread_set_reasoning", { thread, level: "low", scope: "turn" })).toMatchObject({ kind: "error", error: { code: "unsupported", details: { reason: "turn_scope_unsupported" } } });
+    writeFileSync(join(home, "drivers", "wire-test.json"), JSON.stringify({ fap: 1, id: "wire-test", label: "Changed", wire: "fap", command: [process.execPath, join(import.meta.dir, "fap-agent.fake.ts")] }));
+    expect(await call("thread_send", { thread, message: "again" })).toMatchObject({ kind: "error", error: { code: "driver_changed", details: { reason: "driver_changed" } } });
+    expect(await call("thread_close", { thread })).toMatchObject({ kind: "ok", closed: true });
+  });
+  it("queues nothing more once the spec file changed, also behind a running turn", async () => {
+    const made = await call("thread_create", { harness: "wire-test", cwd: home, prompt: "hold" });
+    const thread = made.thread.thread as string;
+    expect(await call("thread_send", { thread, message: "next", delivery: "follow_up" })).toMatchObject({ kind: "ok", delivery: "follow_up" });
+    writeFileSync(join(home, "drivers", "wire-test.json"), JSON.stringify({ fap: 1, id: "wire-test", label: "Changed", wire: "fap", command: [process.execPath, join(import.meta.dir, "fap-agent.fake.ts")] }));
+    expect(await call("thread_send", { thread, message: "one more", delivery: "follow_up" })).toMatchObject({ kind: "error", error: { code: "driver_changed" } });
+    expect(await call("thread_close", { thread, force: true })).toMatchObject({ kind: "ok", closed: true });
+  });
   it("queues sends behind a running turn, steers it meanwhile, and runs the queued ones in order once it ends", async () => {
     const made = await call("thread_create", { harness: "wire-test", cwd: home, prompt: "hold" });
     const thread = made.thread.thread as string, turn = made.prompt.turn_id as string;
@@ -278,6 +313,8 @@ describe("an agent that speaks FAP itself", () => {
     expect(secondId).toMatch(/\.q2$/);
     expect(await call("thread_send", { thread, message: "second queued", delivery: "follow_up", idempotency_key: "k2" })).toMatchObject({ kind: "ok", turn_id: secondId, ovis: { duplicate: true } });
     expect(await call("thread_read", { thread, turn: secondId })).toMatchObject({ kind: "ok", thread: { queued: 2 }, turn: { turn_id: secondId, status: "queued" } });
+    // a queued turn has nothing running to stop yet
+    expect(await call("thread_interrupt", { thread, turn_id: secondId })).toMatchObject({ kind: "ok", interrupted: false, turn_id: secondId, ovis: { outcome: "already_ended" } });
     // auto steers an agent that said steer: true; a keyed auto send still queues with its turn id
     expect(await call("thread_send", { thread, message: "adjust" })).toMatchObject({ kind: "ok", turn_id: turn, delivery: "steer" });
     expect(await call("thread_send", { thread, message: "adjust", delivery: "steer" })).toMatchObject({ kind: "ok", turn_id: turn, delivery: "steer" });
@@ -337,7 +374,8 @@ describe("an agent that speaks FAP itself", () => {
     for (let n = 1; n <= 8; n++) expect(await call("thread_send", { thread, message: `queued ${n}`, delivery: "follow_up" })).toMatchObject({ kind: "ok", delivery: "follow_up" });
     expect(await call("thread_send", { thread, message: "one too many", delivery: "follow_up" })).toMatchObject({ kind: "error", error: { code: "unsupported", details: { ovis_code: "queue_full" } } });
     const watched = stream({ thread, until_idle: true });
-    expect(await call("thread_close", { thread })).toMatchObject({ kind: "ok", closed: true });
+    expect(await call("thread_close", { thread })).toMatchObject({ kind: "ok", closed: false, reason: "turn_running" });
+    expect(await call("thread_close", { thread, force: true })).toMatchObject({ kind: "ok", closed: true });
     expect((await watched).at(-1)).toEqual({ kind: "idle", thread });
     expect(await call("thread_send", { thread, message: "after close" })).toMatchObject({ kind: "error", error: { code: "not_found" } });
   });
@@ -355,11 +393,22 @@ it("lists an attached agent with what its spec says, and the spec files that fai
     structured: harness => harness === "codex" ? { mode: "native", strict: true } : { mode: "prompted", strict: false },
   };
   const listed = await faceCall("harnesses", {}, port);
-  expect(listed).toMatchObject({ kind: "ok", device: "local", rejected: [{ file: "/d/bad.json" }], harnesses: [
+  expect(listed).toMatchObject({ kind: "ok", device: "local", rejected: [{ path: "/d/bad.json", file: "/d/bad.json" }], harnesses: [
     { id: "claude", origin: "builtin", available: true, capabilities: { steer: false, presets: ["read-only"] } },
     { id: "wire-test", label: "Wire fixture", origin: "external", available: true, capabilities: { steer: true, resume: true, usage: "tokens", presets: ["full-access", "auto", "accept-edits", "read-only"] } },
     { id: "codex", capabilities: { structured_output: "native", strict_schema: true } },
   ] });
   // strict_schema is said only where it is enforced
   expect((listed as Record<string, any>).harnesses.map((h: Record<string, any>) => [h.capabilities.structured_output, h.capabilities.strict_schema])).toEqual([["prompted", undefined], ["prompted", undefined], ["native", true]]);
+});
+
+it("closes at once for a device, as a person does, and refuses a device's graceful close as before", async () => {
+  const calls: unknown[] = [];
+  const port: FacePort = {
+    exec: async (verb, args) => { calls.push([verb, args]); return { contract: "fap/1", kind: "closed", session: "t7", closed: true }; },
+    resolve: thread => thread, child: () => null, named: () => null, rename: () => null, files: () => null, epoch: () => "e1",
+  };
+  expect(await faceCall("thread_close", { thread: "t7", graceful: true }, port)).toMatchObject({ kind: "error", error: { code: "unsupported" } });
+  expect(await faceCall("thread_close", { thread: "t7" }, port)).toMatchObject({ kind: "ok", thread: "t7", closed: true, reason: "closed" });
+  expect(calls).toEqual([["close", { session: "t7" }]]);
 });

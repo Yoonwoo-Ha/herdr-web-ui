@@ -74,4 +74,5 @@ export const harnessVerb = (value: unknown): value is HarnessVerb => typeof valu
 export const legacyVerb = (value: unknown): value is LegacyVerb => typeof value === "string" && Object.hasOwn(LEGACY_TOOL_SCHEMAS, value);
 export const isView = (verb: string) => VIEW_VERBS.some(v => v === verb);
 export const answer = <K extends string, B extends object>(kind: K, body: B) => ({ contract: FAP_CONTRACT, kind, ...body });
-export const refuse = (code: string, message: string) => answer("refusal", { error: { code, message } });
+/** `reason` is the FAP spec's `details.reason` for a refusal the face tells apart (`no_turn`, `driver_changed`). */
+export const refuse = (code: string, message: string, reason?: string) => answer("refusal", { error: { code, message, ...(reason && { reason }) } });

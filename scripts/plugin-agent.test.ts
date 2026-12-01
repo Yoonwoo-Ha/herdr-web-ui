@@ -52,3 +52,12 @@ it.each([
     expect(requests).toEqual([{ contract: "fap", id: 1, token: "test-only-token", verb: "thread_send", args: { thread: "t42", message: "one task", idempotency_key: "k" } }]);
   } finally { server.close(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+it("ovis agent call answers a call Ovis does not offer as unsupported, naming it (FAP spec: Schema)", async () => {
+  const child = Bun.spawn([process.execPath, join(import.meta.dir, "plugin.ts"), "agent", "call", "thread_retract", "--params", '{"thread":"t42","turn_id":"c1.q1"}'], {
+    env: { HOME: tmpdir(), PATH: process.env.PATH }, stdout: "pipe", stderr: "pipe",
+  });
+  const output = await new Response(child.stdout).text();
+  expect(await child.exited).toBe(1);
+  expect(JSON.parse(output)).toMatchObject({ kind: "error", error: { code: "unsupported", details: { op: "thread_retract" } } });
+});
