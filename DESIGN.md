@@ -4351,6 +4351,15 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   `--card-glass` and `--glass-blur`.
   The input box is a card: `--bg-elevated`, hairline border, `--radius-2xl`, `--shadow-card`
   (the only other card on this surface is the prompt card docked over it, while an agent asks);
+  on a rounded-screen iPhone in portrait with a bottom safe-area inset (`lib/deviceCorner.ts`,
+  `lib/viewport.ts`) the card keeps one even gap from the screen's side, corner and bottom edge,
+  following Apple's concentric corners (the gap a bottom bar keeps from the display's rounded corner):
+  the composer's side gap is its bottom one (`--composer-edge-gap`, 18px over a 34px home
+  indicator; the held list and the prompt card keep that column) and, without a soft keyboard, the
+  card's corner is `--device-corner-radius` less that gap (44px on an iPhone 16 Pro, 37px on an
+  iPhone 15, floored at `--radius-2xl`). Its insides stay as they are (the text clears the larger
+  corner), so it is as tall for the same number of lines; being 12px narrower, a long line wraps a
+  little sooner. Above a soft keyboard the corner returns to `--radius-2xl`;
   focus turns its border `--accent` (no inner outline). Above it the notices (below), the
   completion popover and the background-task list; inside, the image strip is its own row at the top, then the auto-growing
   message box as a row of its own at the card's full width (each tile's X is a `--chip-h` circle
