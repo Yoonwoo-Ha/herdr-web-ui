@@ -3097,6 +3097,43 @@ describe("WebSocket /ws", () => {
     ws.close();
   }, 30000);
 
+  it("streams a reverse-video cell on the default colours as reverse video, drawn in the viewer's theme (#5136)", async () => {
+    const created = await workspaceCreate({ cwd: tmpdir(), label: "ovis-test-reverse-video" });
+    const paneId = created.root_pane.pane_id;
+    const ws = new WebSocket(`ws://localhost:${server.port}/ws`);
+    try {
+      let stream = "";
+      let attached: () => void = () => {};
+      const streaming = new Promise<void>((resolve) => { attached = resolve; });
+      const cell = new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`no reverse-video cell within 15s: ${JSON.stringify(stream.slice(-400))}`)), 15_000);
+        ws.addEventListener("message", (event) => {
+          const msg = JSON.parse(String((event as MessageEvent).data));
+          if (msg.type !== "pty-data" || msg.pane_id !== paneId) return;
+          stream += msg.data;
+          attached();
+          const style = /A\x1b\[([\d;]*)m \x1b/.exec(stream)?.[1];
+          if (style !== undefined) {
+            clearTimeout(timer);
+            resolve(style);
+          }
+        });
+      });
+      await new Promise<void>((resolve) => ws.addEventListener("open", () => resolve()));
+      ws.send(JSON.stringify({ type: "attach", pane_id: paneId, cols: 80, rows: 24 }));
+      // an attach that never streams fails by the cell's deadline instead of waiting here
+      await Promise.race([streaming, cell]);
+      // the cursor Claude Code draws itself: a reverse-video space
+      await herdrRpc("pane.send_text", { pane_id: paneId, text: "clear; printf 'A\\033[7m \\033[0mB\\n'\n" });
+      const style = await cell;
+      expect(style.split(";")).toContain("7");
+      expect(style).not.toContain("48;2;255;255;255");
+    } finally {
+      ws.close();
+      await workspaceClose(created.workspace.workspace_id);
+    }
+  }, 30000);
+
   it("rejects a malformed websocket frame without dropping the connection", async () => {
     const ws = new WebSocket(`ws://localhost:${server.port}/ws`);
     await new Promise<void>((resolve) => ws.addEventListener("open", () => resolve()));

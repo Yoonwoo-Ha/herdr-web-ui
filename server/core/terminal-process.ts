@@ -1,5 +1,5 @@
 import type { HerdrPane, ServerMessage, SessionSnapshot } from "../../shared/protocol.ts";
-import { AttachOutputTail, AttachStartupProbes, isTakeoverExit } from "../attach-output.ts";
+import { AttachOutputTail, AttachReverseVideo, AttachStartupProbes, isTakeoverExit } from "../attach-output.ts";
 import { AttachBatch } from "./attach-batch.ts";
 import { checkedHerdrSocket, faultOf, HerdrError, type HerdrFailureView, herdrSocketPath, paneRead, paneSendText, sessionSnapshot } from "../herdr/client.ts";
 import type { WindowsControl } from "../windows-control.ts";
@@ -355,21 +355,29 @@ export function createSpawnAttachment({ attachments, retiringAttachments, termin
       let holding = false;
       let holdTimer: ReturnType<typeof setTimeout> | undefined;
       const probes = onCore ? null : new AttachStartupProbes();
+      const reverseVideo = onCore ? null : new AttachReverseVideo();
       const history = onCore ? new AttachBatch(forward) : null;
       if (history) attachment.history = history;
       const outputTail = new AttachOutputTail();
       let tailTimer: ReturnType<typeof setTimeout> | undefined;
       let tailDeadline: number | null = null;
+      // drawn bytes only: readiness, refusals and takeovers are read from the attach's own
+      const show = (data: string): void => {
+        const drawn = reverseVideo ? reverseVideo.push(data) : data;
+        if (drawn) forward(drawn);
+      };
       const flushTail = (taken = false): void => {
         clearTimeout(tailTimer);
         tailDeadline = null;
         const data = outputTail.flush(taken);
-        if (data) forward(data);
+        if (data) show(data);
+        const cut = reverseVideo?.flush();
+        if (cut) forward(cut);
       };
       const publish = (data: string): void => {
         clearTimeout(tailTimer);
         const visible = outputTail.push(data);
-        if (visible) forward(visible);
+        if (visible) show(visible);
         if (!outputTail.pending) tailDeadline = null;
         else {
           tailDeadline ??= Date.now() + ATTACH_TAKEOVER_EXIT_MS;

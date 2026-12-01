@@ -17,6 +17,46 @@ export const STARTUP_PROBES: ReadonlyArray<readonly [query: string, reply: strin
   ["\x1b[c", "\x1b[?1;2c"], // device attributes (DA1): xterm.js's own answer
 ];
 
+/**
+ * herdr 0.9's `terminal attach` writes reverse video (SGR 7) with the colours resolved, the default ones as the
+ * colours a herdr TUI last read from its own terminal, or white on black when none has: `38;2;0;0;0;48;2;255;255;255`,
+ * whatever the viewer's theme. The cursor Claude Code draws itself is such a cell, and on a light theme it is white on
+ * near white (#5136). That pair goes back to reverse video, which the browser draws in its theme's colours; a program
+ * that asked for exactly that truecolor pair is drawn the same way, the stream holding nothing that tells the two
+ * apart. The attach neither asks the bridge for its colours nor takes them: what it is sent goes to the pane as input.
+ * Only what is drawn passes here, after every check that reads the attach's own bytes.
+ */
+export class AttachReverseVideo {
+  private partial = "";
+
+  push(data: string): string {
+    const text = this.partial + data;
+    // a style a read cut short waits for the rest of it, as the terminal it goes to would; herdr's longest is far shorter
+    const cut = /\x1b(?:\[[\d;:]{0,63})?$/.exec(text);
+    this.partial = cut ? cut[0] : "";
+    return (cut ? text.slice(0, cut.index) : text).replace(/\x1b\[([\d;:]*)m/g, (sgr, params: string) => {
+      const codes = params.split(";");
+      const groups: string[] = [];
+      for (let at = 0; at < codes.length;) {
+        const colour = /^[345]8$/.test(codes[at]!) ? (codes[at + 1] === "2" ? 5 : codes[at + 1] === "5" ? 3 : 1) : 1;
+        groups.push(codes.slice(at, at + colour).join(";"));
+        at += colour;
+      }
+      const fg = groups.indexOf("38;2;0;0;0");
+      if (fg === -1 || groups[fg + 1] !== "48;2;255;255;255") return sgr;
+      groups.splice(fg, 2, "7");
+      return `\x1b[${groups.join(";")}m`;
+    });
+  }
+
+  /** what a read left cut short, when no more will come */
+  flush(): string {
+    const data = this.partial;
+    this.partial = "";
+    return data;
+  }
+}
+
 export class AttachStartupProbes {
   private partial = "";
 
