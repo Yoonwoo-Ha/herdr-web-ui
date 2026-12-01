@@ -352,6 +352,11 @@
   min-width: 0;
 }
 
+/* why an agent lists no models (not installed, signed out): a quiet note, not an error */
+.settings-row-text > .models-missing {
+  color: var(--text-dim);
+}
+
 @media (max-width: 640px) {
   .models-controls {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

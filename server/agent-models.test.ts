@@ -10,7 +10,8 @@ function ask(handler: ReturnType<typeof createAgentModelsHandler>, query: string
   return handler(new Request(url, { method }), url);
 }
 
-const NO_LIST = { error: { code: "no_model_list", message: expect.any(String) } };
+const refusal = (code: string) => ({ error: { code, message: expect.any(String) } });
+const recorded = (name: string): string => readFileSync(join(import.meta.dir, "fixtures", "model-lists", name), "utf8");
 const listOf = (id: string): AgentModels => ({ models: [{ id, label: id }], efforts: [] });
 const nowhere = async () => null;
 
@@ -145,17 +146,18 @@ describe.skipIf(process.platform === "win32")("asking an installed agent", () =>
   });
 
   it.each([
-    { reason: "a failing exit status", output: "Available models:\n  * grok-4.6\n", status: 1 },
-    { reason: "an empty list", output: "You are not authenticated.\n", status: 0 },
-    { reason: "over-limit stdout", output: `Available models:\n  * grok-4.6\n${" ".repeat(4 * 1024 * 1024)}`, status: 0 },
-  ])("answers 404 when the CLI gives $reason", async ({ output, status }) => {
+    { reason: "a failing exit status", output: "Available models:\n  * grok-4.6\n", status: 1, code: "no_model_list" },
+    { reason: "an empty list", output: "Default model: grok-4.6\n", status: 0, code: "no_model_list" },
+    { reason: "an empty list for want of a sign-in", output: "You are not authenticated.\n", status: 0, code: "agent_signed_out" },
+    { reason: "over-limit stdout", output: `Available models:\n  * grok-4.6\n${" ".repeat(4 * 1024 * 1024)}`, status: 0, code: "no_model_list" },
+  ])("answers 404 ($code) when the CLI gives $reason", async ({ output, status, code }) => {
     install("grok");
     setResult({ cli: { output, status } });
 
     const response = await ask(handler, "?agent=grok");
 
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual(NO_LIST);
+    expect(await response.json()).toEqual(refusal(code));
   });
 
   it("answers 404 after the deadline and reaps an app server that ignores SIGTERM", async () => {
@@ -169,10 +171,46 @@ describe.skipIf(process.platform === "win32")("asking an installed agent", () =>
     reaped(runs()[0]);
   }, 22_000);
 
-  it.each(["unknown-agent", "grok", "claude"])("answers 404 and starts nothing when %s has no list to ask for", async (agent) => {
+  it.each([
+    { agent: "unknown-agent", code: "no_model_list" },
+    { agent: "grok", code: "agent_not_installed" },
+    { agent: "claude", code: "agent_not_installed" },
+    { agent: "codex", code: "agent_not_installed" },
+  ])("answers 404 ($code) and starts nothing when $agent has no list to ask for here", async ({ agent, code }) => {
     const response = await ask(handler, `?agent=${agent}`);
 
     expect(response.status).toBe(404);
+    expect(await response.json()).toEqual(refusal(code));
     expect(runs()).toHaveLength(0);
   });
+
+  it.each([
+    { agent: "agy", binary: "agy", cli: { args: "models", output: "", stderr: recorded("agy-1.5.21-models-signed-out.stderr.txt"), status: 1 } },
+    { agent: "pi", binary: "pi", cli: { args: "--list-models", output: recorded("pi-1.4.0-list-models-signed-out.txt") } },
+  ])("says $agent asks for a sign-in when its CLI lists nothing for want of one", async ({ agent, binary, cli }) => {
+    install(binary);
+    setResult({ cli });
+
+    const response = await ask(handler, `?agent=${agent}`);
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual(refusal("agent_signed_out"));
+    reaped(runs()[0]);
+  });
+
+  it("asks Claude Code with one initialize request on its input and no prompt", async () => {
+    install("claude");
+    setResult({ cli: {
+      args: "-p --input-format stream-json --output-format stream-json --verbose --strict-mcp-config --settings {\"disableAllHooks\":true}",
+      input: '{"type":"control_request","request_id":"ovis-models","request":{"subtype":"initialize"}}\n',
+      output: recorded("claude-2.1.330-initialize-signed-out.jsonl"),
+    } });
+
+    const response = await ask(handler, "?agent=claude");
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).models.map(({ id }: { id: string }) => id)).toEqual(["opus", "fable", "sonnet", "haiku"]);
+    reaped(runs()[0]);
+  });
+
 });

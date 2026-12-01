@@ -49,9 +49,46 @@ function devinModels(output: string): AgentModelChoice[] {
     : [];
 }
 
-interface CliModelList {
+/**
+ * pi's `--list-models` table, which OmO and prime-agent print too: a model is `<provider>/<model>`, the form their
+ * `--model` takes exactly (a bare name is matched fuzzily).
+ */
+function providerTableModels(output: string): AgentModelChoice[] {
+  const rows = modelRows(output, /^provider[ \t]+model[ \t]+context\b/);
+  const end = rows.findIndex((line) => line.trim() === "");
+  return (end === -1 ? rows : rows.slice(0, end)).flatMap((line) => {
+    const [provider, model] = line.trim().split(/[ \t]+/);
+    if (provider === undefined || model === undefined) return [];
+    const id = `${provider}/${model}`;
+    return [{ id, label: id }];
+  });
+}
+
+/** `agy models`: one model a line, its id and its name apart by a tab */
+function agyModels(output: string): AgentModelChoice[] {
+  return Bun.stripANSI(output).split(/\r?\n/).flatMap((line) => {
+    const [, id, label] = line.match(/^([a-z0-9][\w./:+-]*)\t(.+)$/i) ?? [];
+    return id === undefined || label === undefined ? [] : [{ id, label: label.trim() || id }];
+  });
+}
+
+/**
+ * Claude Code's answer to the `initialize` control request (the Agent SDK's `supportedModels()`): `models` with each
+ * one's `value`, as `--model` takes it. `default` is left out: the picker's own "Default" is no flag at all.
+ */
+function claudeModels(output: string): AgentModelChoice[] {
+  for (const line of output.split("\n")) {
+    const models = record(record(record(json(line))?.["response"])?.["response"])?.["models"];
+    if (Array.isArray(models)) return jsonChoices(models, "value", "displayName").filter(({ id }) => id !== "default");
+  }
+  return [];
+}
+
+export interface CliModelList {
   readonly args: readonly [binary: string, ...flags: string[]];
   readonly parse: (output: string) => AgentModelChoice[];
+  /** written to the CLI's input, which is then closed; none leaves it closed */
+  readonly input?: string;
 }
 
 const cliModelLists = new Map<string, CliModelList>([
@@ -60,6 +97,16 @@ const cliModelLists = new Map<string, CliModelList>([
   ["devin", { args: ["devin", "models", "list", "--format", "json"], parse: devinModels }],
   ["omp", { args: ["omp", "models", "--json", "--no-extensions"], parse: (output) => jsonChoices(record(json(output))?.["models"], "selector", "name") }],
   ["letta", { args: ["letta", "model", "list"], parse: (output) => jsonChoices(json(output), "handle", "label") }],
+  // one control request and no prompt: no turn, so no tokens and no transcript; the user's hooks and MCP servers stay off
+  ["claude", {
+    args: ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", '{"disableAllHooks":true}'],
+    input: `${JSON.stringify({ type: "control_request", request_id: "ovis-models", request: { subtype: "initialize" } })}\n`,
+    parse: claudeModels,
+  }],
+  ["agy", { args: ["agy", "models"], parse: agyModels }],
+  ["pi", { args: ["pi", "--list-models"], parse: providerTableModels }],
+  ["omo", { args: ["omo", "--list-models"], parse: providerTableModels }],
+  ["prime-agent", { args: ["prime-agent", "model", "list"], parse: providerTableModels }],
 ]);
 
 export const cliModelList = (agent: string): CliModelList | undefined => cliModelLists.get(agent);

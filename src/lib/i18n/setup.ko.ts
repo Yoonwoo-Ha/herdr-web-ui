@@ -85,4 +85,5 @@ export const SETUP_KO: Record<string, string> = {
   "On: pi runs each shell command without asking, here and in its terminal. Applies from the next start.": "켜면 pi가 셸 명령을 묻지 않고 실행합니다(여기와 터미널 모두). 다음 시작부터 적용됩니다.",
   "Move {name} up": "{name} 위로 이동",
   "Move {name} down": "{name} 아래로 이동",
+  "Sign in to {agent} to see its models": "{agent}에 로그인하면 모델 목록이 보여요",
 };

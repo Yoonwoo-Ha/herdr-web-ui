@@ -1,8 +1,8 @@
 import { homedir } from "node:os";
-import type { AgentModelChoice, AgentModels } from "../shared/agent-models.ts";
+import type { AgentModelChoice, AgentModels, AgentModelsMissing } from "../shared/agent-models.ts";
 import { record } from "./acp/messages.ts";
 import { modelPage } from "./approvals/codex-models.ts";
-import { cliModelList } from "./agent-model-cli.ts";
+import { cliModelList, type CliModelList } from "./agent-model-cli.ts";
 import { hcMachine } from "./herdr-core/runtime.ts";
 
 /**
@@ -10,10 +10,14 @@ import { hcMachine } from "./herdr-core/runtime.ts";
  * Codex through its app server's `model/list`, others through their CLI's own model list (agent-model-cli.ts). Each runs
  * from the user's home folder (a folder of its own would be recorded by a CLI that remembers where it ran), within
  * AGENT_MODEL_PROBE_MS, its process group killed after. Not on Windows, where an npm shim and its children cannot be run
- * and stopped this way. `locate` finds a binary as the agent catalog does (login shell PATH, install folders).
+ * and stopped this way. `locate` finds a binary as the agent catalog does (login shell PATH, install folders). An agent
+ * that is not found, or whose CLI fails or lists nothing while asking for a sign-in, answers why (AgentModelsMissing).
  */
 export const AGENT_MODEL_PROBE_MS = 15_000;
 const MAX_STDOUT_BYTES = 4 * 1024 * 1024;
+const MAX_STDERR_BYTES = 64 * 1024;
+/** what the CLIs say when they list nothing for want of an account: "Use /login" (pi), "Please sign in" (agy), "You are not authenticated" (Grok) */
+const SIGNED_OUT = /log ?in\b|sign ?in\b|authenticat/i;
 const ownGroup = process.platform !== "win32";
 
 export type LocateAgentBinary = (agent: string, binary: string) => Promise<string | null>;
@@ -48,7 +52,7 @@ function parseMessage(line: string): Json | null {
   }
 }
 
-async function withinDeadline(signal: AbortSignal, run: () => Promise<AgentModels | null>): Promise<AgentModels | null> {
+async function withinDeadline<T>(signal: AbortSignal, run: () => Promise<T | null>): Promise<T | null> {
   if (signal.aborted) return null;
   const timeout = Promise.withResolvers<null>();
   const expire = () => timeout.resolve(null);
@@ -60,7 +64,7 @@ async function withinDeadline(signal: AbortSignal, run: () => Promise<AgentModel
   }
 }
 
-async function stopProbe(child: Pick<Bun.Subprocess, "pid" | "kill" | "exited">, reader: ReadableStreamDefaultReader<Uint8Array>) {
+async function stopProbe(child: Pick<Bun.Subprocess, "pid" | "kill" | "exited">, ...readers: ReadableStreamDefaultReader<Uint8Array>[]) {
   try {
     // Direct argv still allows an npm launcher to start a native child in its process group.
     if (ownGroup) process.kill(-child.pid, "SIGKILL");
@@ -68,7 +72,7 @@ async function stopProbe(child: Pick<Bun.Subprocess, "pid" | "kill" | "exited">,
     if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
   } finally {
     child.kill("SIGKILL");
-    await Promise.all([reader.cancel(), child.exited]);
+    await Promise.all([...readers.map((reader) => reader.cancel()), child.exited]);
   }
 }
 
@@ -116,40 +120,52 @@ async function probeCodex(executable: string, signal: AbortSignal): Promise<Agen
   }
 }
 
-async function probeCli(executable: string, args: readonly string[], parse: (output: string) => AgentModelChoice[], signal: AbortSignal): Promise<AgentModels | null> {
-  const child = Bun.spawn([executable, ...args], { ...probeOptions(signal), stdin: "ignore" });
-  const reader = child.stdout.getReader();
-  try {
-    return await withinDeadline(signal, async () => {
-      const decoder = new TextDecoder();
-      let output = "", bytes = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        bytes += value.byteLength;
-        if (bytes > MAX_STDOUT_BYTES) return null;
-        output += decoder.decode(value, { stream: true });
-      }
-      if (await child.exited !== 0 || signal.aborted) return null;
-      const models = parse(output + decoder.decode());
-      return models.length === 0 ? null : { models, efforts: [] };
-    });
-  } finally {
-    await stopProbe(child, reader);
+/** a stream's text, null past `limit` bytes */
+async function collect(reader: ReadableStreamDefaultReader<Uint8Array>, limit: number): Promise<string | null> {
+  const decoder = new TextDecoder();
+  let text = "", bytes = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    bytes += value.byteLength;
+    if (bytes > limit) return null;
+    text += decoder.decode(value, { stream: true });
   }
 }
 
-export async function probeAgentModels(agent: string, locate: LocateAgentBinary): Promise<AgentModels | null> {
+async function probeCli(executable: string, list: CliModelList, signal: AbortSignal): Promise<AgentModels | AgentModelsMissing | null> {
+  const [, ...args] = list.args;
+  const child = Bun.spawn([executable, ...args], { ...probeOptions(signal), stdin: list.input === undefined ? "ignore" : new Blob([list.input]), stderr: "pipe" });
+  const reader = child.stdout.getReader();
+  const errorReader = child.stderr.getReader();
+  // read from the start, so a CLI that writes much there is not held before it closes its output
+  const errors = collect(errorReader, MAX_STDERR_BYTES);
+  try {
+    return await withinDeadline(signal, async () => {
+      const output = await collect(reader, MAX_STDOUT_BYTES);
+      if (output === null) return null;
+      const models = list.parse(output);
+      const status = await child.exited;
+      if (signal.aborted) return null;
+      if (status === 0 && models.length > 0) return { models, efforts: [] };
+      return SIGNED_OUT.test(`${output}\n${await errors ?? ""}`) ? "signed_out" : null;
+    });
+  } finally {
+    await stopProbe(child, reader, errorReader);
+    await errors;
+  }
+}
+
+export async function probeAgentModels(agent: string, locate: LocateAgentBinary): Promise<AgentModels | AgentModelsMissing | null> {
   // a core that serves another machine runs its agents there: this PC's binaries would answer for the wrong one
   if (!ownGroup || hcMachine() !== null) return null;
   const signal = AbortSignal.timeout(AGENT_MODEL_PROBE_MS);
   if (agent === "codex") {
     const codex = await locate(agent, "codex");
-    return codex === null ? null : probeCodex(codex, signal);
+    return codex === null ? "not_installed" : probeCodex(codex, signal);
   }
   const list = cliModelList(agent);
   if (list === undefined) return null;
-  const [binary, ...args] = list.args;
-  const executable = await locate(agent, binary);
-  return executable === null ? null : probeCli(executable, args, list.parse, signal);
+  const executable = await locate(agent, list.args[0]);
+  return executable === null ? "not_installed" : probeCli(executable, list, signal);
 }

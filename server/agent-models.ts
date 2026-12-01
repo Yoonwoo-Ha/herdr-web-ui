@@ -1,4 +1,4 @@
-import { AGENT_MODELS_PATH, type AgentModels } from "../shared/agent-models.ts";
+import { AGENT_MODELS_MISSING_CODES, AGENT_MODELS_PATH, type AgentModels, type AgentModelsMissing } from "../shared/agent-models.ts";
 import { probeAgentModels, type LocateAgentBinary } from "./agent-model-probe.ts";
 import { badRequest, jsonResponse, setRequestRoute } from "./http.ts";
 
@@ -6,18 +6,24 @@ import { badRequest, jsonResponse, setRequestRoute } from "./http.ts";
 export const LISTED_KEPT_MS = 10 * 60_000;
 export const UNLISTED_KEPT_MS = 60_000;
 
-type Probe = (agent: string, locate: LocateAgentBinary) => Promise<AgentModels | null>;
+type Listed = AgentModels | AgentModelsMissing | null;
+type Probe = (agent: string, locate: LocateAgentBinary) => Promise<Listed>;
+
+const MISSING_MESSAGES: Readonly<Record<AgentModelsMissing, string>> = {
+  not_installed: "This agent is not installed on this PC.",
+  signed_out: "This agent asks for a sign-in before it lists its models.",
+};
 
 /**
  * GET /api/agents/models?agent=<id>: the models the agent lists (agent-model-probe.ts), kept a while per agent, one ask
  * at a time per agent; `again=1` asks again. A watching device is refused before this (dispatch.ts): asking starts a
- * program on the PC.
+ * program on the PC. Without a list it answers 404, saying why where the user can change it.
  */
 export function createAgentModelsHandler(locate: LocateAgentBinary, probe: Probe = probeAgentModels, now: () => number = Date.now) {
-  const kept = new Map<string, { models: AgentModels | null; until: number }>();
-  const probing = new Map<string, Promise<AgentModels | null>>();
+  const kept = new Map<string, { models: Listed; until: number }>();
+  const probing = new Map<string, Promise<Listed>>();
 
-  function modelsFor(agent: string, again: boolean): Promise<AgentModels | null> {
+  function modelsFor(agent: string, again: boolean): Promise<Listed> {
     const pending = probing.get(agent);
     if (pending) return pending;
     const previous = kept.get(agent);
@@ -27,7 +33,7 @@ export function createAgentModelsHandler(locate: LocateAgentBinary, probe: Probe
       console.warn(`agent model probe for ${agent} failed: ${error.message}`);
       return null;
     }).then((models) => {
-      kept.set(agent, { models, until: now() + (models === null ? UNLISTED_KEPT_MS : LISTED_KEPT_MS) });
+      kept.set(agent, { models, until: now() + (models === null || typeof models === "string" ? UNLISTED_KEPT_MS : LISTED_KEPT_MS) });
       return models;
     }).finally(() => { probing.delete(agent); });
     probing.set(agent, asked);
@@ -43,8 +49,8 @@ export function createAgentModelsHandler(locate: LocateAgentBinary, probe: Probe
     if (!agent) return badRequest("missing_agent", "agent query parameter is required");
     const models = await modelsFor(agent, url.searchParams.get("again") === "1");
     const headers = { "cache-control": "no-store" };
-    return models === null
-      ? jsonResponse({ error: { code: "no_model_list", message: "This agent has no model list available." } }, 404, headers)
-      : jsonResponse(models, 200, headers);
+    if (models === null) return jsonResponse({ error: { code: "no_model_list", message: "This agent has no model list available." } }, 404, headers);
+    if (typeof models === "string") return jsonResponse({ error: { code: AGENT_MODELS_MISSING_CODES[models], message: MISSING_MESSAGES[models] } }, 404, headers);
+    return jsonResponse(models, 200, headers);
   };
 }

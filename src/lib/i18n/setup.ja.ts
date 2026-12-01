@@ -85,4 +85,5 @@ export const SETUP_JA: Record<string, string> = {
   "On: pi runs each shell command without asking, here and in its terminal. Applies from the next start.": "オン: pi はシェルコマンドを確認せずに実行します(ここでも端末でも)。次の起動から適用されます。",
   "Move {name} up": "{name} を上へ移動",
   "Move {name} down": "{name} を下へ移動",
+  "Sign in to {agent} to see its models": "{agent} にサインインするとモデル一覧が表示されます",
 };

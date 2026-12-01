@@ -1,0 +1,4 @@
+provider                    model                                                          context  max-out  thinking  images
+alibaba-token-plan          deepseek-v4-flash-0731                                         1M       384K     yes       no    
+alibaba-token-plan          deepseek-v4-pro                                                1M       384K     yes       no    
+alibaba-token-plan          deepseek-v4-pro-0813                                           1M       384K     yes       no    

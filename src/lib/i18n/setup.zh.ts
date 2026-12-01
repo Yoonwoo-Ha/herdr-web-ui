@@ -85,4 +85,5 @@ export const SETUP_ZH: Record<string, string> = {
   "On: pi runs each shell command without asking, here and in its terminal. Applies from the next start.": "开启后,pi 会不经询问直接运行每条 shell 命令(此处和终端中均如此)。下次启动时生效。",
   "Move {name} up": "将 {name} 上移",
   "Move {name} down": "将 {name} 下移",
+  "Sign in to {agent} to see its models": "登录 {agent} 后即可看到模型列表",
 };

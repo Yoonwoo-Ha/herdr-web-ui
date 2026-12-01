@@ -6,7 +6,7 @@ import type { AlertWebhookSave, AlertWebhookView } from "../../shared/alert-webh
 import type { SeenFinish, SeenPresentation } from "../../shared/seen.ts";
 import type { MemoryView } from "../../shared/memory.ts";
 import type { AgentCatalogResponse, AgentTabStarted } from "../../shared/agent-catalog.ts";
-import { AGENT_MODELS_PATH, type AgentModels } from "../../shared/agent-models.ts";
+import { AGENT_MODELS_MISSING_CODES, AGENT_MODELS_PATH, type AgentModels, type AgentModelsMissing } from "../../shared/agent-models.ts";
 import type { ConversationSearchResponse } from "../../shared/conversation-search.ts";
 import { resumeConnectionTraces } from "./connectionTrace.ts";
 import type { PullRequestCheckLog, PullRequestMergeRequest, PullRequestView } from "../../shared/pull-request.ts";
@@ -1144,15 +1144,15 @@ export async function fetchPaneModel(paneId: string, machineId = "local", signal
   return getJson<PaneModelState>(machinePath(machineId, `pane/model?${new URLSearchParams({ pane_id: paneId }).toString()}`), { cache: "no-store", ...(signal ? { signal } : {}) });
 }
 
-/** The installed agent's model list on this PC, or null if that PC has no list for it. */
-export async function fetchAgentModels(agent: string, machineId = "local", signal?: AbortSignal, again = false): Promise<AgentModels | null> {
+/** The installed agent's model list on this PC; else why not, where the user can change it, or null if that PC has no list for it. */
+export async function fetchAgentModels(agent: string, machineId = "local", signal?: AbortSignal, again = false): Promise<AgentModels | AgentModelsMissing | null> {
   const query = new URLSearchParams({ agent, ...(again && { again: "1" }) });
   const path = machinePath(machineId, `${AGENT_MODELS_PATH.slice("/api/".length)}?${query}`);
   try {
     return await getJson<AgentModels>(path, { cache: "no-store", ...(signal ? { signal } : {}) });
   } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return null;
-    throw error;
+    if (!(error instanceof ApiError) || error.status !== 404) throw error;
+    return (Object.keys(AGENT_MODELS_MISSING_CODES) as AgentModelsMissing[]).find((why) => AGENT_MODELS_MISSING_CODES[why] === error.code) ?? null;
   }
 }
 

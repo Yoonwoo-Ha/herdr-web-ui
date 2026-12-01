@@ -9,12 +9,14 @@ import { SETTINGS_STORAGE_KEY } from "../lib/themeBoot.ts";
 import { AgentsSettings } from "./AgentsSettings.tsx";
 import { ModelsPage } from "./SettingsAgentTopics.tsx";
 
-async function withAgentsPage({ installed, pathProblem, recheck, antigravity, models = false, codexModels }: {
+async function withAgentsPage({ installed, pathProblem, recheck, antigravity, models = false, codexModels, refusals = {} }: {
   installed: boolean | null;
   /** Settings → Models instead of Agents */
   models?: boolean;
   /** what GET /api/agents/models answers for Codex; every agent answers 404 without it */
   codexModels?: AgentModels;
+  /** the 404 code GET /api/agents/models answers for an agent, `no_model_list` where none is given */
+  refusals?: Record<string, string>;
   pathProblem?: string;
   recheck?: () => Promise<Response>;
   antigravity?: "missing-keyring-tool" | "no-account";
@@ -37,7 +39,7 @@ async function withAgentsPage({ installed, pathProblem, recheck, antigravity, mo
         : Response.json({ platform: "linux", agents, path_problem: pathProblem });
       case "/api/agents/models": return codexModels && url.searchParams.get("agent") === "codex"
         ? Response.json(codexModels)
-        : Response.json({ error: { code: "no_model_list", message: "none" } }, { status: 404 });
+        : Response.json({ error: { code: refusals[url.searchParams.get("agent") ?? ""] ?? "no_model_list", message: "none" } }, { status: 404 });
       case "/api/integrations": return Response.json({ integrations: [] });
       case "/api/cliproxy": return Response.json({ configured: false });
       case "/api/usage": return Response.json({
@@ -113,6 +115,22 @@ test("picks Codex's launch model from the list Codex gives, and takes a typed on
   expect(page.window.document.activeElement?.id).toBe("settings-codex-launch-model");
   // Claude lists none here: its row offers the aliases its launch is known to take
   expect([...page.one<HTMLSelectElement>("select#settings-claude-launch-model").options].map((option) => option.value)).toEqual(["", "sonnet", "opus", "haiku", " other"]);
+}));
+
+test("says under a model box when the agent is not installed or asks for a sign-in before it lists its models", () => withAgentsPage({
+  installed: true, models: true, refusals: { claude: "agent_signed_out", codex: "agent_not_installed" },
+}, async (page) => {
+  await act(async () => {});
+  const row = (id: string) => page.one(`#settings-${id}-launch-model`).closest(".settings-row");
+  expect(row("claude")?.querySelector(".models-missing")?.textContent).toBe("Sign in to Claude Code to see its models");
+  expect(row("codex")?.querySelector(".models-missing")?.textContent).toBe("Not installed");
+  // the box stays: a name can still be typed
+  expect(page.one("#settings-codex-launch-model")).toBeInstanceOf(page.window.HTMLInputElement);
+}));
+
+test("adds no line when the agent only has no list to give", () => withAgentsPage({ installed: true, models: true }, async (page) => {
+  await act(async () => {});
+  expect(page.one('[data-section="agent-models"]').querySelector(".models-missing")).toBeNull();
 }));
 
 test("says so when Check again fails", () => withAgentsPage({ installed: false }, async (page) => {

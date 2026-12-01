@@ -5,21 +5,23 @@ const log = process.env["OVIS_MODEL_PROBE_FAKE_LOG"];
 const fixture = process.env["OVIS_MODEL_PROBE_FAKE_RESULT"];
 if (log === undefined || fixture === undefined) process.exit(1);
 
-const args = process.argv.slice(2);
-const codex = args.join(" ") === "app-server";
-const cli = args.join(" ") === "models";
-if (!codex && !cli) process.exit(1);
+const args = process.argv.slice(2).join(" ");
+const codex = args === "app-server";
 appendFileSync(log, `${JSON.stringify({ pid: process.pid, cwd: process.cwd() })}\n`);
 
 const configured: {
   readonly pages?: readonly object[];
   readonly stall?: boolean;
-  readonly cli?: { readonly output: string; readonly status?: number };
+  /** a CLI's own list: `args` (default `models`) and `input` are what it must be given */
+  readonly cli?: { readonly output: string; readonly status?: number; readonly stderr?: string; readonly args?: string; readonly input?: string };
 } = JSON.parse(readFileSync(fixture, "utf8"));
-if (cli) {
-  if (configured.cli === undefined) process.exit(1);
-  await Bun.write(Bun.stdout, configured.cli.output);
-  process.exit(configured.cli.status ?? 0);
+if (!codex) {
+  const cli = configured.cli;
+  if (cli === undefined || args !== (cli.args ?? "models")) process.exit(1);
+  if (cli.input !== undefined && await Bun.stdin.text() !== cli.input) process.exit(1);
+  if (cli.stderr !== undefined) await Bun.write(Bun.stderr, cli.stderr);
+  await Bun.write(Bun.stdout, cli.output);
+  process.exit(cli.status ?? 0);
 }
 if (configured.stall) process.on("SIGTERM", () => { /* an agent that does not stop while waiting on its provider */ });
 

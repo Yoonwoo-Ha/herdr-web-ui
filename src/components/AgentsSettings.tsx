@@ -2,7 +2,7 @@ import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } fro
 import { CalendarClock, Check, ChevronDown, ChevronRight, ChevronUp, Compass, Eye, EyeOff, Gauge, Globe, History, KeyRound, Network, Plus, RotateCw, Shield, ShieldCheck, SquareTerminal, Users } from "lucide-react";
 
 import type { AgentCatalogRow } from "../../shared/agent-catalog.ts";
-import type { AgentModelChoice } from "../../shared/agent-models.ts";
+import type { AgentModelChoice, AgentModelsMissing } from "../../shared/agent-models.ts";
 import { BROWSER_TOOL_IDS, BROWSER_TOOLS, browserToolCommand, type BrowserToolAgent, type BrowserToolId } from "../../shared/browser-tools.ts";
 import type { AgentIntegration, CLIProxyStatus, ProviderUsage, UsageProviderId } from "../../shared/protocol.ts";
 import type { UsageLoginRequest } from "../../shared/usage-login.ts";
@@ -79,6 +79,8 @@ export function LaunchDefaultRow({ agent, name, mark, model, effort, efforts, on
   // the models the agent itself lists (GET /api/agents/models), those a launch takes; else the names it is known to
   // take (Claude's aliases); null while unread or where there are none, and the box stays
   const [listed, setListed] = useState<readonly AgentModelChoice[] | null>(null);
+  // why the agent lists none, where the user can change it: said in one line under the row's name
+  const [missing, setMissing] = useState<AgentModelsMissing | null>(null);
   // a search draws every page at once: asking starts the agent on the PC, so a row asks only when its page is open
   const searching = useContext(SettingsQuery).length > 0;
   useEffect(() => {
@@ -86,11 +88,14 @@ export function LaunchDefaultRow({ agent, name, mark, model, effort, efforts, on
     const abort = new AbortController();
     const known = modelSuggestions(agent).map((id) => ({ id, label: id }));
     setListed(null);
-    const take = (models: readonly AgentModelChoice[]): void => {
+    setMissing(null);
+    const take = (models: readonly AgentModelChoice[], why: AgentModelsMissing | null = null): void => {
       const usable = models.filter((choice) => launchChoiceFault(agent, { model: choice.id }) === null);
-      if (!abort.signal.aborted) setListed(usable.length > 0 ? usable : known.length > 0 ? known : null);
+      if (abort.signal.aborted) return;
+      setListed(usable.length > 0 ? usable : known.length > 0 ? known : null);
+      setMissing(why);
     };
-    fetchAgentModels(agent, abort.signal).then((answer) => take(answer?.models ?? []), () => take([]));
+    fetchAgentModels(agent, abort.signal).then((answer) => typeof answer === "string" ? take([], answer) : take(answer?.models ?? []), () => take([]));
     return () => abort.abort();
   }, [agent, fetchAgentModels, searching]);
   // once the box is typed in, it stays a box: a list that arrives late does not take the field from under the typing
@@ -105,7 +110,8 @@ export function LaunchDefaultRow({ agent, name, mark, model, effort, efforts, on
   const modelId = `settings-${agent}-launch-model`;
   return (
     <SettingsRow mark={mark} label={name} htmlFor={modelId} wide resetAlso={{ changed: model !== "" || effort !== "" || draft !== "", restore: () => { setDraft(""); onReset(); } }}
-      condition={invalid ? <span id={`${modelId}-error`} className="settings-condition" role="alert">{t("One model name, without spaces.")}</span> : undefined}>
+      condition={invalid ? <span id={`${modelId}-error`} className="settings-condition" role="alert">{t("One model name, without spaces.")}</span>
+        : missing !== null ? <span className="settings-condition models-missing">{missing === "not_installed" ? t("Not installed") : t("Sign in to {agent} to see its models", { agent: name })}</span> : undefined}>
       <span className="models-controls">
         {picking ? <SettingsSelect id={modelId} aria-label={`${name} · ${t("Model")}`} value={model} onChange={(event) => {
           if (event.target.value === OTHER_MODEL) { setTyping(true); setToBox(true); return; }
