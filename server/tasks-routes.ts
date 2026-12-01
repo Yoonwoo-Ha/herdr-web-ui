@@ -17,15 +17,19 @@ export type TaskTrackers = {
   claudeAgents: Pick<ClaudeSubagentStatus, "sessionOf" | "ensure">;
   opencodeAgents: Pick<OpencodeSubagentStatus, "sessionOf" | "ensure" | "tasksOf" | "beginRead">;
   taskAgents?: Pick<AgentTaskStatus, "track"> & Partial<Pick<AgentTaskStatus, "tasksOf" | "piTasksOf">>;
+  gjc?: Pick<OmoStatus, "runs" | "detachedOf">;
 };
 
-export async function handleTasksRequest(request: Request, url: URL, pathname: string, { omo, claudeAgents, opencodeAgents, taskAgents }: TaskTrackers): Promise<Response | null> {
+export async function handleTasksRequest(request: Request, url: URL, pathname: string, { omo, claudeAgents, opencodeAgents, taskAgents, gjc }: TaskTrackers): Promise<Response | null> {
   if (pathname === "/api/pane/omo-tasks") {
     setRequestRoute(pathname);
     if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
     const paneId = url.searchParams.get("pane_id");
     if (!paneId) return badRequest("missing_pane_id", "pane_id query parameter is required");
     const server_time = new Date().toISOString();
+    // a GJC pane's background jobs and detached subagents, the ones its background count is read from, unless the pane
+    // runs OmO, Claude Code or OpenCode now and GJC has yet to let it go
+    if (gjc?.runs(paneId) && omo.sessionOf(paneId) === null && claudeAgents.sessionOf(paneId)?.live !== true && opencodeAgents.sessionOf(paneId)?.live !== true) return jsonResponse({ tasks: gjc.detachedOf(paneId), runs: [], server_time });
     // Its transcript is found here if the background lookup has not got to it yet
     // (for a second at most: a slow herdr answers with what is known, and the next ask has the rest)
     const readTasks = () => taskAgents?.tasksOf?.(paneId) ?? taskAgents?.piTasksOf?.(paneId) ?? null;

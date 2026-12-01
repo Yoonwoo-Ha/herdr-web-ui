@@ -106,3 +106,30 @@ describe("handleTasksRequest with an agy session", () => {
     expect(body.runs).toEqual([]);
   });
 });
+
+describe("handleTasksRequest with a GJC session", () => {
+  const task = (id: string, category: string) => ({ id, title: id, category, model: null, status: "running" as const, started_at: "2026-12-01T00:00:00.000Z", ended_at: null, turns: null, tool_calls: null, tokens: null, detail_kind: null });
+  const gjc = { runs: (paneId: string) => paneId === "w1:p3", detachedOf: () => [task("bg_3", "bash")] };
+  const ask = (trackers: Omit<Parameters<typeof handleTasksRequest>[3], "gjc">) => handleTasksRequest(
+    new Request("http://localhost/api/pane/omo-tasks?pane_id=w1:p3"),
+    new URL("http://localhost/api/pane/omo-tasks?pane_id=w1:p3"),
+    "/api/pane/omo-tasks",
+    { ...trackers, gjc },
+  );
+  const claudeAgents = { sessionOf: () => null, ensure: async () => undefined };
+  const opencodeAgents = { sessionOf: () => null, ensure: () => false, tasksOf: async () => null, beginRead: () => 0 };
+
+  it("lists the pane's open background jobs and subagents", async () => {
+    const response = await ask({ omo: { sessionOf: () => null }, claudeAgents, opencodeAgents });
+    expect(response?.status).toBe(200);
+    expect(await response!.json()).toMatchObject({ tasks: [{ id: "bg_3", category: "bash", status: "running" }], runs: [] });
+  });
+
+  it("answers for the OmO or OpenCode the pane runs now, not the GJC session GJC has yet to let go", async () => {
+    const omo = { sessionOf: () => ({ cwd: "/nonexistent-ovis-omo", sessionId: "session-1" }), jobsOf: () => [task("bash_42", "bash")] };
+    expect(await (await ask({ omo, claudeAgents, opencodeAgents }))!.json()).toMatchObject({ tasks: [{ id: "bash_42" }] });
+    const live = { path: "/s/opencode.db", session: "ses_1", live: true };
+    const opencode = { ...opencodeAgents, sessionOf: () => live, tasksOf: async () => ({ tasks: [task("ses_2", "explore")], read: live, unlisted: 0 }) } as unknown as typeof opencodeAgents;
+    expect(await (await ask({ omo: { sessionOf: () => null }, claudeAgents, opencodeAgents: opencode }))!.json()).toMatchObject({ tasks: [{ id: "ses_2" }] });
+  });
+});
