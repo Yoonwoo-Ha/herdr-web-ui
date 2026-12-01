@@ -8,6 +8,10 @@ import { HerdrError } from "./herdr/client.ts";
 import { createServer } from "./index.ts";
 import { handleTasksRequest } from "./tasks-routes.ts";
 
+function paneNow(pane_id: string, agent: string) {
+  return spyOn(herdr, "paneGet").mockResolvedValue({ pane_id, agent, agent_status: "idle", focused: false, revision: 1, terminal_id: "term", tab_id: "t", workspace_id: "w" });
+}
+
 describe("GET /api/pane/omo-tasks", () => {
   let server: ReturnType<typeof createServer>;
   let stateDir: string;
@@ -85,6 +89,7 @@ describe("handleTasksRequest with an OmO session", () => {
 
 describe("handleTasksRequest with an agy session", () => {
   it("lists agy background tasks and subagents from taskAgents", async () => {
+    using _pane = paneNow("w1:p2", "agy");
     const claudeAgents = { sessionOf: () => null, ensure: async () => undefined };
     const opencodeAgents = { sessionOf: () => null, ensure: () => false, tasksOf: async () => null, beginRead: () => 0 };
     const taskAgents = {
@@ -120,9 +125,46 @@ describe("handleTasksRequest with a GJC session", () => {
   const opencodeAgents = { sessionOf: () => null, ensure: () => false, tasksOf: async () => null, beginRead: () => 0 };
 
   it("lists the pane's open background jobs and subagents", async () => {
+    using _pane = paneNow("w1:p3", "gjc");
     const response = await ask({ omo: { sessionOf: () => null }, claudeAgents, opencodeAgents });
     expect(response?.status).toBe(200);
     expect(await response!.json()).toMatchObject({ tasks: [{ id: "bg_3", category: "bash", status: "running" }], runs: [] });
+  });
+
+  it("answers from the trackers when herdr fails or does not answer the pane lookup", async () => {
+    {
+      using _pane = spyOn(herdr, "paneGet").mockRejectedValue(new HerdrError("timeout", "herdr did not answer"));
+      expect(await (await ask({ omo: { sessionOf: () => null }, claudeAgents, opencodeAgents }))!.json()).toMatchObject({ tasks: [{ id: "bg_3" }] });
+      const url = new URL("http://localhost/api/pane/omo-tasks?pane_id=w1:p2");
+      const agy = await handleTasksRequest(new Request(url), url, url.pathname, {
+        omo: { sessionOf: () => null }, claudeAgents, opencodeAgents,
+        taskAgents: { track: async () => {}, tasksOf: (paneId: string) => paneId === "w1:p2" ? [task("agy-job", "bash")] : null },
+      });
+      expect(await agy!.json()).toMatchObject({ tasks: [{ id: "agy-job" }] });
+    }
+    using _silent = spyOn(herdr, "paneGet").mockImplementation(() => new Promise(() => {}));
+    expect(await (await ask({ omo: { sessionOf: () => null }, claudeAgents, opencodeAgents }))!.json()).toMatchObject({ tasks: [{ id: "bg_3" }] });
+  });
+
+  it("serves Kimi, not a stale GJC binding, after a pane changes hands", async () => {
+    using _pane = paneNow("w1:p3", "kimi");
+    const taskAgents = { track: async () => {}, tasksOf: () => [task("kimi-process", "bash")] };
+    const response = await ask({ omo: { sessionOf: () => null }, claudeAgents, opencodeAgents, taskAgents });
+    expect(await response?.json()).toMatchObject({ tasks: [{ id: "kimi-process" }] });
+  });
+
+  it("discovers the new OpenCode session before serving a cached Grok list", async () => {
+    using _pane = paneNow("w1:p3", "opencode");
+    const session = { path: "/s/opencode.db", session: "ses_new", live: true };
+    let bound = false;
+    const url = new URL("http://localhost/api/pane/omo-tasks?pane_id=w1:p3");
+    const response = await handleTasksRequest(new Request(url), url, url.pathname, {
+      omo: { sessionOf: () => null }, claudeAgents,
+      opencodeAgents: { ...opencodeAgents, ensure: (pane) => bound = pane.agent === "opencode", sessionOf: () => bound ? session : null,
+        tasksOf: async () => ({ tasks: [task("ses_child", "explore")], read: session, unlisted: 0 }) },
+      taskAgents: { track: async () => {}, tasksOf: () => [task("old-grok-job", "bash")] },
+    });
+    expect(await response?.json()).toMatchObject({ tasks: [{ id: "ses_child" }] });
   });
 
   it("answers for the OmO or OpenCode the pane runs now, not the GJC session GJC has yet to let go", async () => {

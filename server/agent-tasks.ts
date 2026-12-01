@@ -1,12 +1,15 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import type { HerdrPane, OmoTask } from "../shared/protocol.ts";
-import { readAgyTask, type AgyTaskState } from "./agy-task-ledger.ts";
+import { agyTasks, readTaskLine, START_SLACK_MS, taskCount, type SessionTasks, type TaskCount } from "./agent-task-lines.ts";
+export { agyTasks, readTaskLine, taskCount, type SessionTasks, type TaskCount } from "./agent-task-lines.ts";
 import { piRunLive, piSubagentTasks, readPiRuns, sessionRuns, type PiRun } from "./pi-subagents.ts";
+import { recordedRows } from "./recorded-task-ledger.ts";
+import { isTaskAgent, listOnlyAgent, type TaskAgent } from "../shared/task-agents.ts";
 
 /**
- * The background tasks an agy, grok or pi session runs, for the pane's count, its turn's hold
- * (server/background-wait.ts), and (for agy and pi) its task list (GET /api/pane/omo-tasks), as
+ * The pane's background count and task list (GET /api/pane/omo-tasks). Only agy, grok
+ * and pi also hold a turn (server/background-wait.ts), as
  * Claude Code's are read from its transcript (server/claude-subagents.ts). Each starts a turn by
  * itself when a task ends, with no prompt, and herdr reads the pane at rest meanwhile: it read
  * DONE and alerted while a deploy, a CI watch, a subagent or a timer the turn started still ran.
@@ -42,148 +45,15 @@ const POLL_MS = 2000;
 const RESOLVE_MS = 30_000;
 /** how long after a lookup that failed the pane is asked again: every snapshot would ask, and two failures in one moment say no more than one */
 const RETRY_MS = 10_000;
-const START_SLACK_MS = 60_000;
-const DUE_GRACE_MS = 120_000;
-const RECENT_MS = 24 * 3_600_000;
-const RECENT_LIMIT = 10;
 const READ_CHUNK = 1024 * 1024;
 /** O_NONBLOCK: a FIFO put there is opened without waiting for a writer, and refused as no plain file */
 const READ_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0);
 
-export type TaskAgent = "agy" | "grok" | "pi";
-export const isTaskAgent = (agent: string | null | undefined): agent is TaskAgent => agent === "agy" || agent === "grok" || agent === "pi";
-
-type GrokReminder =
-  | { kind: "prefix"; index: number | null; prefix: string; at: number }
-  | { kind: "notice"; index: number | null; tail: string };
-export interface SessionTasks extends AgyTaskState {
-  promptAt: number | null;
-  grokReminder?: GrokReminder;
-}
-export interface TaskCount { running: number; turnRunning: number; promptAt: number | null; capped: boolean }
-
-type Row = Record<string, unknown>;
-const row = (value: unknown): Row | null => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Row : null;
-const GROK_REMINDER = "<system-reminder>";
-const GROK_REMINDER_END = "</system-reminder>";
-const GROK_ANSWER = new Set<unknown>(["agent_message_chunk", "agent_thought_chunk", "tool_call", "turn_completed"]);
-
-function grokNoticeChunk(state: SessionTasks, index: number | null, text: string, tail = ""): void {
-  // Indexed chunks stay in the same prompt; older logs need the closing tag as their boundary.
-  if (index !== null) {
-    state.grokReminder = { kind: "notice", index, tail: "" };
-    return;
-  }
-  const keep = GROK_REMINDER_END.length - 1;
-  if (text.includes(GROK_REMINDER_END) || (tail + text.slice(0, keep)).includes(GROK_REMINDER_END)) delete state.grokReminder;
-  else state.grokReminder = { kind: "notice", index, tail: (tail + text.slice(-keep)).slice(-keep) };
-}
-
-export function readTaskLine(agent: Exclude<TaskAgent, "pi">, state: SessionTasks, line: string): void {
-  if (agent === "agy" ? !state.agyDispatch?.size && !/USER_INPUT|SYSTEM_MESSAGE|\/task-\d|"invoke_subagent"|"send_message"/.test(line)
-    : !/"(?:background_tasks|user_message_chunk|rewind_marker)"/.test(line)
-      && (!state.grokReminder || !/"(?:agent_message_chunk|agent_thought_chunk|tool_call|turn_completed)"/.test(line))) return;
-  let entry: Row | null;
-  try { entry = row(JSON.parse(line)); } catch { return; }
-  if (entry === null) return;
-  if (agent === "agy") {
-    const at = Date.parse(String(entry["created_at"]));
-    if (!Number.isFinite(at)) return;
-    if (entry["type"] === "USER_INPUT") state.promptAt = at;
-    readAgyTask(state, entry);
-    return;
-  }
-  const update = row(row(entry["params"])?.["update"]);
-  if (update?.["sessionUpdate"] === "background_tasks" && Array.isArray(update["tasks"])) {
-    state.tasks.clear();
-    for (const value of update["tasks"]) {
-      const task = row(value);
-      const at = Date.parse(String(task?.["started_at"]));
-      if (task?.["status"] === "running" && typeof task["task_id"] === "string" && Number.isFinite(at)) state.tasks.set(task["task_id"], { at, due: null });
-    }
-  } else if (update?.["sessionUpdate"] === "rewind_marker") {
-    delete state.grokReminder; // The next prompt can reuse the old index.
-  } else if (GROK_ANSWER.has(update?.["sessionUpdate"])) {
-    if (state.grokReminder?.kind === "prefix") state.promptAt = state.grokReminder.at;
-    delete state.grokReminder;
-  } else if (update?.["sessionUpdate"] === "user_message_chunk") {
-    const text = row(update["content"])?.["text"];
-    if (typeof text !== "string" || typeof entry["timestamp"] !== "number") return;
-    const rawIndex = row(update["_meta"])?.["promptIndex"];
-    const index = typeof rawIndex === "number" && Number.isSafeInteger(rawIndex) && rawIndex >= 0 ? rawIndex : null;
-    const at = entry["timestamp"] * 1000;
-    const previous = state.grokReminder;
-    if (previous?.kind === "notice" && previous.index === index) {
-      if (index === null) grokNoticeChunk(state, index, text, previous.tail);
-      return;
-    }
-    if (previous?.kind === "prefix" && previous.index !== index) state.promptAt = previous.at;
-    const prefix = previous?.kind === "prefix" && previous.index === index ? previous.prefix : "";
-    const part = prefix === "" ? text.trimStart() : text;
-    const remaining = GROK_REMINDER.length - prefix.length;
-    const head = prefix + part.slice(0, remaining);
-    if (head === GROK_REMINDER) {
-      const body = part.slice(remaining);
-      // A legacy one-record notice can have no closing tag. Only keep following unindexed
-      // records as body when the split opener or the opener on its own shows more is coming.
-      if (index === null && prefix === "" && body !== "") delete state.grokReminder;
-      else grokNoticeChunk(state, index, body);
-      return;
-    }
-    if (GROK_REMINDER.startsWith(head)) {
-      // Keep at most the undecided opening tag, never the notice body.
-      state.grokReminder = { kind: "prefix", index, prefix: head, at };
-      return;
-    }
-    delete state.grokReminder;
-    state.promptAt = at;
-  }
-}
-
-export function agyTasks(state: SessionTasks, started: number | null, now: number, slack = START_SLACK_MS): OmoTask[] {
-  const running: OmoTask[] = [];
-  const ended: Array<{ at: number; task: OmoTask }> = [];
-  for (const rec of state.agyHistory?.values() ?? []) {
-    let status = rec.status;
-    let endedAt = rec.endedAt;
-    if (status === "running") {
-      if (started !== null && rec.startedAt < started - slack) status = "lost";
-      else if (rec.due !== null && now >= rec.due + DUE_GRACE_MS) { status = "completed"; endedAt = rec.due; }
-    }
-    const task: OmoTask = {
-      id: rec.id,
-      title: rec.title,
-      category: rec.category,
-      model: rec.model,
-      status,
-      started_at: new Date(rec.startedAt).toISOString(),
-      ended_at: endedAt === null ? null : new Date(endedAt).toISOString(),
-      turns: null,
-      tool_calls: null,
-      tokens: null,
-      detail_kind: null,
-    };
-    if (status === "running") running.push(task);
-    else {
-      const at = endedAt ?? rec.startedAt;
-      if (now - at <= RECENT_MS) ended.push({ at, task });
-    }
-  }
-  running.sort((a, b) => Date.parse(b.started_at ?? "") - Date.parse(a.started_at ?? ""));
-  ended.sort((a, b) => b.at - a.at);
-  return [...running, ...ended.slice(0, RECENT_LIMIT).map((entry) => entry.task)];
-}
-
-export function taskCount(state: SessionTasks, started: number | null, now: number, slack = START_SLACK_MS): TaskCount {
-  const live = [...state.tasks.values()].filter((task) => (started === null || task.at >= started - slack) && (task.due === null || now < task.due + DUE_GRACE_MS));
-  const turn = live.filter((task) => state.promptAt === null || task.at >= state.promptAt);
-  // a timer surely resumes the turn when it is due, whatever runs beside it; commands alone are held to the limit
-  return { running: live.length, turnRunning: turn.length, promptAt: state.promptAt, capped: !turn.some((task) => task.due !== null) };
-}
-
 interface Tracked extends SessionTasks {
   pane: HerdrPane & { agent: TaskAgent }; agent: TaskAgent; path: string; started: number | null; owner: string | null; resolvedAt: number;
   ino: number; offset: number; decoder: StringDecoder; partial: string; told: string | null; running: number;
+  /** Keep the last published rows and count until the replay reaches the end of the file. */
+  beforeReplay?: OmoTask[];
   /** pi: the folder its runs are kept in, and what was read of it */
   runs?: string; runCache?: Map<string, { stamp: string; run: PiRun | null }>; listCache?: Map<string, { stamp: string; run: PiRun | null }>;
 }
@@ -197,6 +67,10 @@ function readPi(tracked: Tracked, now: number, all = false): PiRun[] {
   return runs;
 }
 
+function transcriptRows(tracked: Tracked, now: number): OmoTask[] {
+  return tracked.agent === "agy" ? agyTasks(tracked, tracked.started, now) : recordedRows(tracked, tracked.started ?? -Infinity, now);
+}
+
 function readOn(tracked: Tracked, now: number): void {
   if (tracked.agent === "pi") { readPi(tracked, now); return; }
   const agent = tracked.agent;
@@ -207,27 +81,34 @@ function readOn(tracked: Tracked, now: number): void {
     if (!stat.isFile()) return;
     const { ino, size } = stat;
     if (ino !== tracked.ino || size < tracked.offset) {
+      delete tracked.beforeReplay;
       delete tracked.grokReminder;
       delete tracked.agyHistory;
       delete tracked.agyDispatch;
-      Object.assign(tracked, { ino, offset: 0, told: null, decoder: new StringDecoder("utf8"), partial: "", promptAt: null, tasks: new Map() });
+      delete tracked.ended;
+      delete tracked.museLinks;
+      Object.assign(tracked, { ino, offset: 0, told: null, running: 0, decoder: new StringDecoder("utf8"), partial: "", promptAt: null, tasks: new Map() });
     }
-    const buffer = Buffer.alloc(Math.min(READ_CHUNK, Math.max(0, size - tracked.offset)));
-    while (tracked.offset < size) {
-      const read = readSync(fd, buffer, 0, Math.min(buffer.length, size - tracked.offset), tracked.offset);
+    // a list-only agent's large log is read a chunk per poll; a turn-holding agent's at once, as its hold depends on the whole read
+    const end = listOnlyAgent(agent) ? Math.min(size, tracked.offset + READ_CHUNK) : size;
+    if (end < size) tracked.beforeReplay ??= transcriptRows(tracked, now);
+    const buffer = Buffer.alloc(Math.min(READ_CHUNK, Math.max(0, end - tracked.offset)));
+    while (tracked.offset < end) {
+      const read = readSync(fd, buffer, 0, Math.min(buffer.length, end - tracked.offset), tracked.offset);
       if (read <= 0) break;
       tracked.offset += read;
       const lines = (tracked.partial + tracked.decoder.write(buffer.subarray(0, read))).split("\n");
       tracked.partial = lines.pop()!;
       for (const line of lines) readTaskLine(agent, tracked, line);
     }
+    if (tracked.offset === size) delete tracked.beforeReplay;
   } catch {} finally { closeSync(fd); }
 }
 
 export interface AgentTaskDeps {
   resolve: (pane: HerdrPane & { agent: TaskAgent }) => Promise<{ path: string; started: number | null; owner: string | null; runs?: string } | null>;
-  onChange: (paneId: string, count: TaskCount, baseline: boolean) => void;
-  onReset: (paneId: string) => void;
+  onChange: (paneId: string, count: TaskCount, baseline: boolean, agent: TaskAgent) => void;
+  onReset: (paneId: string, agent: TaskAgent) => void;
   now?: () => number;
 }
 
@@ -235,7 +116,7 @@ export interface AgentTaskDeps {
  * A grok session is found by the id herdr reports, so another id is another session's file; an agy
  * one is found by the pane's process, whatever the pane says of a session.
  */
-const sessionOf = (pane: HerdrPane): string | null => pane.agent === "grok" || pane.agent === "pi" ? pane.agent_session?.value ?? null : null;
+const sessionOf = (pane: HerdrPane): string | null => pane.agent === "agy" ? null : pane.agent_session?.value ?? null;
 /** `reported` runs another agent or session than the one looked up; a grok pane herdr names no session for names no other one */
 const outran = (reported: HerdrPane, agent: TaskAgent, session: string | null): boolean =>
   reported.agent !== agent || (sessionOf(reported) !== session && !(agent === "grok" && reported.agent_session == null));
@@ -262,19 +143,18 @@ export class AgentTaskStatus {
     this.timer = null;
   }
 
-  countOf(paneId: string): number {
-    return this.panes.get(paneId)?.running ?? 0;
+  countOf(paneId: string, agent?: TaskAgent): number {
+    const pane = this.panes.get(paneId);
+    return pane && (agent === undefined || pane.agent === agent) ? pane.running : 0;
   }
 
-  /** A pi or agy pane's background tasks for its task list, read now; null when the pane runs neither. */
-  tasksOf(paneId: string): OmoTask[] | null {
+  /** Null means this tracker does not own the pane; an empty list means it owns an idle pane. */
+  tasksOf(paneId: string, expected?: TaskAgent): OmoTask[] | null {
     const tracked = this.panes.get(paneId);
-    if (tracked?.agent === "pi") return piSubagentTasks(readPi(tracked, this.now(), true), this.now());
-    if (tracked?.agent === "agy") {
-      readOn(tracked, this.now());
-      return agyTasks(tracked, tracked.started, this.now(), START_SLACK_MS);
-    }
-    return null;
+    if (!tracked || (expected !== undefined && tracked.agent !== expected)) return null;
+    if (tracked.agent === "pi") return piSubagentTasks(readPi(tracked, this.now(), true), this.now());
+    this.poll(paneId);
+    return tracked.beforeReplay ?? transcriptRows(tracked, this.now());
   }
 
   /** A pi pane's subagent runs for its task list, read now; null for a pane not known to run pi. */
@@ -346,13 +226,21 @@ export class AgentTaskStatus {
       return;
     }
     this.failed.delete(pane.pane_id);
-    if (current !== undefined && current.agent === agent && current.path === found.path && current.owner === found.owner && current.runs === found.runs) {
+    if (current !== undefined && current.agent === agent && current.path === found.path && current.runs === found.runs
+      && (current.owner === found.owner || listOnlyAgent(agent))) {
+      const rebound = current.owner !== found.owner || current.started !== found.started;
       current.resolvedAt = this.now();
       current.pane = { ...pane, agent };
       current.started = found.started ?? current.started;
+      current.owner = found.owner;
+      if (rebound && listOnlyAgent(agent)) {
+        // The log cursor belongs to the file. The visible jobs belong to the new birth.
+        if (current.beforeReplay) { current.beforeReplay = []; current.running = 0; current.told = null; }
+        this.poll(pane.pane_id);
+      }
       return;
     }
-    if (current !== undefined) this.deps.onReset(pane.pane_id);
+    if (current !== undefined) this.deps.onReset(pane.pane_id, agent);
     this.panes.set(pane.pane_id, { pane: { ...pane, agent }, agent, ...found, resolvedAt: this.now(), ino: -1, offset: 0, decoder: new StringDecoder("utf8"), partial: "", tasks: new Map(), promptAt: null, told: null, running: 0 });
     this.poll(pane.pane_id);
   }
@@ -361,7 +249,8 @@ export class AgentTaskStatus {
     for (const [paneId, tracked] of this.panes) {
       if (only !== undefined && paneId !== only) continue;
       readOn(tracked, this.now());
-      const count = taskCount(tracked, tracked.started, this.now(), tracked.agent === "grok" ? 0 : START_SLACK_MS);
+      if (tracked.beforeReplay) continue;
+      const count = taskCount(tracked, tracked.started, this.now(), tracked.agent === "agy" || tracked.agent === "pi" ? START_SLACK_MS : 0);
       // a timer is held past the hold's limit only while its process lasts: no event tells that of a pane at rest.
       // Nor does any bring the lookup after one that failed, which keeps what the pane holds or lets it go
       // a lookup in flight answers for the pane already, and may be for the agent a newer snapshot names
@@ -371,7 +260,7 @@ export class AgentTaskStatus {
       const baseline = tracked.told === null;
       tracked.told = told;
       tracked.running = count.running;
-      this.deps.onChange(paneId, count, baseline);
+      this.deps.onChange(paneId, count, baseline, tracked.agent);
     }
   }
 
@@ -400,6 +289,6 @@ export class AgentTaskStatus {
     this.endLifetime(paneId);
     const tracked = this.panes.get(paneId);
     this.panes.delete(paneId);
-    if (tracked !== undefined && tracked.told !== null) this.deps.onChange(paneId, { running: 0, turnRunning: 0, promptAt: null, capped: true }, true);
+    if (tracked !== undefined && tracked.told !== null) this.deps.onChange(paneId, { running: 0, turnRunning: 0, promptAt: null, capped: true }, true, tracked.agent);
   }
 }

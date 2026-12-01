@@ -4,7 +4,7 @@ import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, openSync, closeSync,
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { forgetTranscriptState, MAX_PAGE_PROMPTS, TRANSCRIPT_WINDOW_BYTES, transcriptPage, transcriptToolOutput } from "./conversation.ts";
+import { forgetPaneTranscriptState, forgetTranscriptState, MAX_PAGE_PROMPTS, TRANSCRIPT_WINDOW_BYTES, transcriptPage, transcriptToolOutput } from "./conversation.ts";
 import { recentProcessTable } from "./gjc-runtime.ts";
 import * as herdr from "./herdr/client.ts";
 import { kimiTranscriptForPane, kimiTranscriptPathForPane, kimiWireForPane, kimiWireForWindowsProcesses, parseKimiTranscript } from "./kimi.ts";
@@ -163,6 +163,17 @@ it("finds a locked session in a managed workspace's store too", () => {
   mkdirSync(join(path, ".."), { recursive: true }); writeFileSync(path, "");
   lock("session_w", liveLock());
   expect(kimiWireForProcesses([process.pid], home)).toBe(path);
+});
+
+it("does not reuse a closed pane's Kimi proof when it never opened chat", () => {
+  const { home, wire, lock } = kimiHome("session_a");
+  lock("session_a", liveLock());
+  const lookup = () => kimiWireForTestPane("closed-pane", [process.pid], home);
+  expect(lookup()).toBe(wire("session_a"));
+  rmSync(join(home, ".kimi-code", "locks", "sessions", "session_a.lock"));
+  expect(lookup()).toBe(wire("session_a"));
+  forgetPaneTranscriptState("closed-pane");
+  expect(lookup()).toBeNull();
 });
 
 const SHELL_PID = process.pid === 10_000 ? 10_001 : 10_000;

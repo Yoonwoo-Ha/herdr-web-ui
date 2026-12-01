@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { forgetTranscriptState, paneTranscript, transcriptPage, transcriptToolOutput } from "./conversation.ts";
 import { ConversationUnavailable } from "./conversation-shared.ts";
 import * as herdr from "./herdr/client.ts";
+import * as processStart from "./process-start.ts";
 import { museModel, musePrompt, museResult, museToolOutput, MuseUnavailable, parseMuseTranscript } from "./muse.ts";
-import { isMuseExecutable, museSessionFor, museSessionLive, parseMuseLock } from "./muse-store.ts";
+import { isMuseExecutable, museSessionFor, museSessionLive, parseMuseLock, resolveMuseBinding, resolveMuseSession } from "./muse-store.ts";
 import type { ConversationPart, HerdrPane, SessionSnapshot } from "../shared/protocol.ts";
 
 type Tool = Extract<ConversationPart, { kind: "tool" }>;
@@ -374,6 +375,15 @@ describe("Muse session binding", () => {
   const ended = `${fixture}${END}`;
   const owner = [{ pid: 4242, startedAt: start }];
   const later = () => Date.now() + 2000;
+
+  test("a task lookup before the Muse lock appears does not hide it from chat", async () => {
+    const pane: HerdrPane = { pane_id: "p", agent: "muse", agent_status: "idle", focused: false, revision: 0, tab_id: "t", workspace_id: "w", terminal_id: "term" };
+    const info = { pane_id: pane.pane_id, foreground_processes: [{ pid: process.pid, name: "muse", argv: ["muse"] }] };
+    using _birth = spyOn(processStart, "processStartUpperBoundAsync").mockResolvedValue(start);
+    expect(await resolveMuseBinding(pane, root, info)).toBeNull();
+    const live = session("22", id(1), `pid=${process.pid}\n`, fixture, Date.now());
+    expect(await resolveMuseSession(pane, root, info)).toBe(live);
+  });
 
   test("binds the one live session whose lock names the process", () => {
     const live = session("22", id(1), "pid=4242\nhost=fiction\n");

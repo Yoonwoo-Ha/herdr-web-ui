@@ -162,6 +162,19 @@ describe("AgentTaskStatus", () => {
     expect(told.at(-1)).toEqual(count(1, 0, T0 + 6 * 60_000));
   });
 
+  it("counts a Grok job past the first megabyte on the first read, so its turn hold starts at once", async () => {
+    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
+    roots.push(root);
+    const path = join(root, "grok.jsonl");
+    const lines = (...entries: unknown[]) => entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
+    const padding = Array.from({ length: 1200 }, () => ({ pad: "x".repeat(1000) }));
+    writeFileSync(path, lines(grok.prompt(0, "watch CI", 0), ...padding, grok.tasks(1, [["watch", "running", 1]])));
+    const told: TaskCount[] = [];
+    const status = new AgentTaskStatus({ resolve: async () => ({ path, started: null, owner: null }), onChange: (_, c) => told.push(c), onReset: () => undefined, now: () => T0 + 8 * 60_000 });
+    await status.track(pane("grok"));
+    expect(told).toEqual([count(1, 1, T0)]);
+  });
+
   it("reads a session's file on from where it stopped, starts again on another session, and lets a pane go", async () => {
     const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
     roots.push(root);

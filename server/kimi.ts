@@ -208,7 +208,7 @@ function historyAfterProof(path: string | undefined, previous: { path: string; s
  * nobody has typed /sessions or /resume there (which switch to an existing session without a write
  * or a lock until its next prompt), its last session is still the one it shows.
  */
-const proven = new Map<string, { path: string; pid: number; since?: number; program: string; store: number; history?: { path: string; size: number }; probeSeq?: number }>();
+const proven = new Map<string, { path: string; pid: number; since?: number; started: number | null; program: string; store: number; history?: { path: string; size: number }; probeSeq?: number }>();
 
 export function kimiWireForPane(paneId: string, pids: number[], home = homedir(), identity: ProcessIdentity = nativeProcessIdentity, preserveOnMiss = false, probeSeq?: number): string | null {
   const existing = proven.get(paneId);
@@ -224,7 +224,7 @@ export function kimiWireForPane(paneId: string, pids: number[], home = homedir()
     else {
       const previous = proven.get(paneId);
       const { history, stale } = historyAfterProof(historyPath(dirname(dirname(dirname(proof.path))), home), previous?.path === proof.path ? previous.history : undefined, proof.since, previous?.since, proof.path);
-      proven.set(paneId, { path: proof.path, pid: proof.pid, since: proof.since, program, store, history, ...(probeSeq === undefined ? {} : { probeSeq }) });
+      proven.set(paneId, { path: proof.path, pid: proof.pid, since: proof.since, started: identity.startUpperBound(proof.pid), program, store, history, ...(probeSeq === undefined ? {} : { probeSeq }) });
       if (stale) return null;
     }
     return proof.path;
@@ -285,6 +285,8 @@ export function kimiWireOwner(paneId: string): string | null {
   const entry = proven.get(paneId);
   return entry === undefined ? null : `${entry.pid}:${entry.program}`;
 }
+
+export const forgetKimiPane = (paneId: string): boolean => proven.delete(paneId);
 
 export function kimiWireForWindowsProcesses(paneId: string, shellPid: number, rows: ProcessRow[] | null, home = homedir(), preserveOnMiss = false, probeSeq?: number): string | null {
   if (rows === null) return null;
@@ -363,6 +365,13 @@ export async function kimiTranscriptForPane(
 
 export async function kimiTranscriptPathForPane(pane: HerdrPane, home = homedir(), options: { fresh?: boolean; freshAfter?: number } = {}): Promise<string | null> {
   return (await kimiTranscriptForPane(pane, home, options))?.path ?? null;
+}
+
+export async function resolveKimiTasks(pane: HerdrPane) {
+  const found = await kimiTranscriptForPane(pane, undefined, { fresh: false });
+  const proof = proven.get(pane.pane_id);
+  return found && proof?.started != null && proof.path === found.path && kimiWireOwner(pane.pane_id) === found.owner
+    ? { ...found, started: proof.started } : null;
 }
 
 /** The text of a user message: Kimi stores content as parts, older ones as a plain string. */

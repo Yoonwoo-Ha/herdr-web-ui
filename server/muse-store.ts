@@ -82,6 +82,7 @@ function names(dir: string, pattern: RegExp): string[] | null {
 }
 
 export interface MuseOwner { pid: number; startedAt: number }
+type MuseBinding = { path: string; owner: MuseOwner };
 
 /** Until when a scan that bound nothing stands, by store and pids: the monitor resolves such a pane every 2 s. */
 const missed = new Map<string, number>();
@@ -99,20 +100,20 @@ function remember<T>(map: Map<string, T>, key: string, value: T): void {
  * lock left by an earlier process that had the same pid is older than this one; a session the
  * process switched away from has ended.
  */
-function heldLog(dir: string, owners: readonly MuseOwner[], host: string): string | null {
+function heldLog(dir: string, owners: readonly MuseOwner[], host: string): MuseBinding | null {
   const lock = join(dir, ".session.lock");
-  let held = false;
+  let held: MuseOwner | undefined;
   try {
     const written = statSync(lock).mtimeMs;
     const fresh = owners.filter((owner) => written >= owner.startedAt - START_SLACK_MS);
     if (fresh.length === 0) return null;
     const named = parseMuseLock(readPart(lock, LOCK_BYTES) ?? "");
     if (named === null || (named.host !== null && !sameHost(named.host, host))) return null;
-    held = fresh.some((owner) => owner.pid === named.pid);
+    held = fresh.find((owner) => owner.pid === named.pid);
   } catch { return null; }
   const log = join(dir, "session.jsonl");
   if (!held) return null;
-  if (museSessionLive(log)) return log;
+  if (museSessionLive(log)) return { path: log, owner: held };
   try { accessSync(log, constants.R_OK); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new MuseLogUnreadable(); }
   return null;
 }
@@ -123,6 +124,10 @@ export class MuseLogUnreadable extends Error {
 }
 
 export function museSessionFor(data: string, owners: MuseOwner[], host = hostname(), now = Date.now()): string | null {
+  return sessionBinding(data, owners, host, now)?.path ?? null;
+}
+
+function sessionBinding(data: string, owners: readonly MuseOwner[], host = hostname(), now = Date.now()): MuseBinding | null {
   const scan = `${owners.map((owner) => owner.pid).sort((a, b) => a - b).join(",")}\0${data}`;
   if ((missed.get(scan) ?? 0) > now) return null;
   const found = scanStore(data, owners, host);
@@ -134,7 +139,7 @@ export function museSessionFor(data: string, owners: MuseOwner[], host = hostnam
   return found;
 }
 
-function scanStore(data: string, owners: readonly MuseOwner[], host: string): string | null {
+function scanStore(data: string, owners: readonly MuseOwner[], host: string): MuseBinding | null {
   // sessions/YYYY/MM/DD/<id>
   let dirs = [join(data, "sessions")];
   for (const pattern of [/^\d{4}$/, /^\d{2}$/, /^\d{2}$/, SESSION]) {
@@ -146,7 +151,7 @@ function scanStore(data: string, owners: readonly MuseOwner[], host: string): st
     }
     dirs = next;
   }
-  let found: string | null = null;
+  let found: MuseBinding | null = null;
   for (const dir of dirs) {
     const held = heldLog(dir, owners, host);
     if (held === null) continue;
@@ -159,15 +164,19 @@ function scanStore(data: string, owners: readonly MuseOwner[], host: string): st
 /**
  * A `muse` launcher that stays alive beside its `muse-bin-…` child holds no lock of its own.
  */
-export async function resolveMuseSession(pane: HerdrPane, data = defaultMuseData(), known?: ProcessInfo | null): Promise<string | null> {
+export async function resolveMuseBinding(pane: HerdrPane, data = defaultMuseData(), known?: ProcessInfo | null, lookup = scanStore): Promise<MuseBinding | null> {
   try {
     const info = known === undefined ? await paneProcessInfo(pane.pane_id) : known;
     const pids = (info?.foreground_processes ?? []).filter((p) => Number.isSafeInteger(p.pid) && p.pid > 1 && isMuseExecutable(p.argv?.[0] ?? p.argv0 ?? "")).map((p) => p.pid);
     const owners = (await Promise.all(pids.map(async (pid) => ({ pid, startedAt: await processStartUpperBoundAsync(pid) }))))
       .filter((owner): owner is MuseOwner => owner.startedAt !== null);
-    return owners.length === 0 ? null : museSessionFor(data, owners);
+    return owners.length === 0 ? null : lookup(data, owners, hostname());
   } catch (error) {
     if (error instanceof MuseLogUnreadable) throw error;
     return null;
   }
+}
+
+export async function resolveMuseSession(pane: HerdrPane, data = defaultMuseData(), known?: ProcessInfo | null): Promise<string | null> {
+  return (await resolveMuseBinding(pane, data, known, sessionBinding))?.path ?? null;
 }
