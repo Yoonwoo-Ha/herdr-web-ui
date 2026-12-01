@@ -144,6 +144,12 @@ describe("ovis.sh beta page", () => {
     fail(BETA_PAGES.flatMap((file) => ids.filter((id) => !html(file).includes(` id="${id}"`)).map((id) => `${file}: no id="${id}"`)),
       `${HOME} and ovis-site/assets/platform.js link to these sections of the beta page: give each beta page an element with that id, or change the links:`);
   });
+
+  it("downloads the desktop app's beta on a Mac, not the older Mac app", () => {
+    const beta = "https://github.com/devswha/ovis/releases/download/desktop-beta/Ovis-mac-arm64.dmg";
+    fail(BETA_PAGES.filter((file) => !html(file).includes(`<a href="${beta}">`) || html(file).includes("https://ovis.sh/Ovis.dmg")),
+      `The beta pages' Mac tile downloads the desktop app's beta (${beta}, the Mac build .github/workflows/beta.yml publishes), not the older Ovis.dmg:`);
+  });
 });
 
 describe("ovis-site/sitemap.xml", () => {

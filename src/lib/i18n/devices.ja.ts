@@ -3,7 +3,7 @@
  * components/DevicesPanel.tsx, components/ConnectPhoneDialog.tsx, components/RelaySignIn.tsx, components/PhonePanel.tsx, components/PortalPanel.tsx,
  * components/PortalAuth.tsx, components/PortalInvite.tsx, components/RelayPanel.tsx,
  * components/PushTestControls.tsx, components/AccessGate.tsx, components/LanExposureNotice.tsx,
- * components/InstallHint.tsx, lib/install.ts, lib/installHint.ts, lib/portalAuth.ts, and shared/portal.ts (PORTAL_AUTH_PROBLEMS).
+ * components/InstallHint.tsx, components/DesktopAppHint.tsx, lib/install.ts, lib/installHint.ts, lib/portalAuth.ts, and shared/portal.ts (PORTAL_AUTH_PROBLEMS).
  * Register and fixed terms follow ../i18n.ja.ts; a key another feature also uses goes there.
  */
 export const DEVICES_JA: Record<string, string> = {
@@ -172,6 +172,8 @@ export const DEVICES_JA: Record<string, string> = {
   "Add to Home Screen for alerts: {glyph} Share → Add to Home Screen": "通知を受け取るには {glyph} 共有 → ホーム画面に追加",
   "Install the app for alerts.": "通知を受け取るにはアプリをインストールしてください。",
   "Install the app for alerts: Menu → Install app": "通知を受け取るにはメニュー → アプリをインストール",
+  "A new desktop app is out. Sign in and it connects to your other PCs right away.": "新しいデスクトップアプリが出ました。サインインすると、ほかの PC にすぐつながります。",
+  "It runs its own herdr-core, so this Mac's herdr terminals do not show in it. To keep this app too, choose Keep Both when Finder asks.": "デスクトップアプリは独自の herdr-core を使うため、この Mac の herdr ターミナルは表示されません。このアプリも残すには、Finder に聞かれたら「両方とも残す」を選んでください。",
   "Blocked: this PC's relay identity cannot be read. Reset it under More settings in PCs & devices to use the relay again.": "ブロック中: この PC のリレー ID を読み取れません。PCとデバイスの「その他の設定」でリセットすると再び使えます。",
   "Relay connections stay on the relay.": "リレー接続はリレーのままです。",
   "The Ovis app on a phone that reaches this PC on the same Wi-Fi or over Tailscale moves to a direct connection: faster, and this PC listens for it on those addresses.": "同じWi-FiかTailscaleでこのPCに届くスマホのOvisアプリは直接接続に切り替わります。速くなり、このPCはそのアドレスで接続を待ち受けます。",
