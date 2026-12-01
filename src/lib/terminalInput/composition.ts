@@ -76,6 +76,19 @@ export class CompositionHelper {
   private _placed = true;
   /** What the composition in progress holds, as its last update named it. */
   private _preedit = '';
+  /**
+   * The text after the caret when the composition in progress began: the pty holds it after its cursor (an input method
+   * put the caret between a pair it inserted, #5122), so the composition goes in before it and sends none of it.
+   */
+  private _tail = '';
+  /** Where the edit under way puts its text (the selection at beforeinput). */
+  private _editFrom: number | undefined;
+  /**
+   * The textarea's text as its last insertion left it, the range that insertion holds, and where the pty's cursor
+   * is in it: after the inserted text, whatever caret the input method set. Only a caret moved inside that range, with no
+   * edit of its own, is a move to send (see selectionchange).
+   */
+  private _edited: { value: string; from: number; to: number; caret: number } | undefined;
 
   /** The 229 fallback's deferred textarea diff, until it runs or a following key flushes it. */
   private _pendingTextareaChange: ((keepIfUnchanged?: boolean, lineBreak?: boolean) => boolean) | undefined;
@@ -117,6 +130,9 @@ export class CompositionHelper {
     this._staged = undefined;
     this._placed = true;
     this._preedit = '';
+    this._tail = '';
+    this._editFrom = undefined;
+    this._edited = undefined;
     this._compositionPosition = { start: 0, end: 0 };
     this._textarea.value = '';
     this._compositionView.textContent = '';
@@ -165,6 +181,7 @@ export class CompositionHelper {
   /** Safari #432: beforeinput supplies the pre-edit range; keydown 229 arrives AFTER input. */
   public beforeinput(ev: InputEvent, keyDownSeen = false): void {
     if (ev.inputType === 'insertCompositionText' && this._isComposing && !this._placed) this._placeComposition();
+    this._editFrom = this._textarea.selectionStart ?? undefined;
     this._expireOpen229Keys();
     if (!this._replacementComposition) this._editAwaitingKey = false;
     if (!this.platform.isAppleWebKit || ev.isComposing || this.host.screenReaderMode?.()
@@ -223,11 +240,18 @@ export class CompositionHelper {
   /** The textarea now holds the terminal's selection for a native copy, which the pty never got. */
   public stageSelection(): void {
     this._staged = this._textarea.value;
+    this._edited = undefined;
   }
 
   /** Keep Safari's provisional DOM edits out of Terminal._inputEvent and its 229 fallback. */
   public input(ev: InputEvent, keyDownSeen = false): boolean {
     this._staged = undefined;
+    const value = this._textarea.value;
+    const data = ev.inputType.startsWith('insert') ? ev.data : null;
+    const from = this._editFrom ?? (this._textarea.selectionEnd ?? value.length) - (data?.length ?? 0);
+    this._editFrom = undefined;
+    const to = from + (data?.length ?? 0);
+    this._edited = data && value.substring(from, to) === data ? { value, from, to, caret: to } : undefined;
     if (!this._replacementComposition) {
       if (this.platform.isAppleWebKit && this._pendingTextareaChange && !ev.isComposing) {
         const lineBreak = ev.inputType === 'insertLineBreak';
@@ -258,6 +282,39 @@ export class CompositionHelper {
       this._compositionView.style.display = 'none';
     }
     return true;
+  }
+
+  /**
+   * An input method can move the caret with no key of its own: one that pairs symbols inserts （） and puts the caret
+   * between them (WeType, Sogou; #5122). The pty's cursor stayed after the pair, so what followed went in after it.
+   * Send the move as arrow keys, one per character the caret crossed. A move with no edit before it, over text
+   * the pty never got (a copy's selection, iOS's held-Backspace space), or of a screen reader sends nothing.
+   */
+  public selectionchange(): void {
+    const edited = this._edited;
+    const value = this._textarea.value;
+    const caret = this._textarea.selectionEnd ?? value.length;
+    // a move past what the last edit put in crosses text the pty may not hold (iOS's held-Backspace space)
+    if (!edited || value !== edited.value || caret < edited.from || caret > edited.to) {
+      this._edited = undefined;
+      return;
+    }
+    // a range selected for a while (Chrome's composition range) moves nothing until it collapses
+    if (this._textarea.selectionStart !== caret || caret === edited.caret || this._isComposing || this._replacementComposition
+      || this.host.screenReaderMode?.()) return;
+    // what the edits before the move hold goes out first, at the cursor they were made at
+    this._pendingTextareaChange?.(this._open229Keys > 0);
+    this.flushCommits();
+    const crossed = Array.from(value.substring(Math.min(caret, edited.caret), Math.max(caret, edited.caret))).length;
+    const arrow = C0.ESC + (this.host.modes().applicationCursorKeys ? 'O' : '[') + (caret < edited.caret ? 'D' : 'C');
+    edited.caret = caret;
+    // one key each: the embedder routes a lone arrow as a key in the program's cursor mode
+    for (let i = 0; i < crossed; i++) this.send(arrow);
+    // a 229 diff still armed for this key (Apple WebKit) measures from the caret the move left
+    if (this._pendingTextareaChange) {
+      this._pendingTextareaChange = undefined;
+      this._handleAnyTextareaChanges();
+    }
   }
 
   /**
@@ -318,7 +375,13 @@ export class CompositionHelper {
   /** What the composition in progress holds that has not been sent, '' with none in progress. */
   public unsentComposition(): string {
     if (!this._isComposing) return '';
-    return this._textarea.value.substring(Math.max(this._compositionPosition.start, this._sentUpTo));
+    return this._textarea.value.substring(Math.max(this._compositionPosition.start, this._sentUpTo), this._compositionEnd());
+  }
+
+  /** Where the composition in progress ends in the textarea: before the text that followed the caret it began at. */
+  private _compositionEnd(tail = this._tail): number {
+    const value = this._textarea.value;
+    return tail && value.endsWith(tail) ? value.length - tail.length : value.length;
   }
 
   /**
@@ -326,7 +389,7 @@ export class CompositionHelper {
    * whenever the input method lets it out, and only text composed after it goes as typed.
    */
   public markCompositionSent(): void {
-    this._sentUpTo = Math.max(this._sentUpTo, this._textarea.value.length);
+    this._sentUpTo = Math.max(this._sentUpTo, this._compositionEnd());
   }
 
   /**
@@ -334,6 +397,8 @@ export class CompositionHelper {
    * text already in the textarea, which its first edit shows (_placeComposition).
    */
   public compositionstart(native = false): void {
+    // a caret moved since the last edit, its selectionchange still queued, goes out before the composition begins there
+    if (native) this.selectionchange();
     this.finishReplacement();
     this._isComposing = true;
     this._compositions++;
@@ -341,7 +406,10 @@ export class CompositionHelper {
     this._placed = !native;
     this._recomposed = '';
     this._preedit = '';
-    this._compositionPosition = { start: this._textarea.value.length, end: this._textarea.value.length };
+    const value = this._textarea.value;
+    const caret = this._textarea.selectionEnd ?? value.length;
+    this._tail = this._textarea.selectionStart === caret && value !== this._staged ? value.substring(caret) : '';
+    this._compositionPosition = { start: value.length - this._tail.length, end: value.length - this._tail.length };
     this._sentUpTo = Math.min(this._sentUpTo, this._compositionPosition.start);
     this._compositionView.textContent = '';
     this._dataAlreadySent = '';
@@ -361,7 +429,7 @@ export class CompositionHelper {
     const generation = this._generation;
     setTimeout(() => {
       if (generation !== this._generation) return;
-      this._compositionPosition.end = this._textarea.value.length;
+      this._compositionPosition.end = this._compositionEnd();
     }, 0);
   }
 
@@ -417,6 +485,9 @@ export class CompositionHelper {
    * @returns Whether the Terminal should continue processing the keydown event.
    */
   public keydown(ev: KeyboardEvent): boolean {
+    // a caret moved since the last edit goes out before this key; a shortcut's own move (Cmd+Left) is the browser's
+    this.selectionchange();
+    if (ev.metaKey || ev.ctrlKey) this._edited = undefined;
     // Enter, Ctrl+C and Backspace clear the textarea: send the earlier 229 edit before that.
     this._pendingTextareaChange?.(false);
     if (ev.keyCode !== 229) this._open229Keys = 0;
@@ -501,6 +572,8 @@ export class CompositionHelper {
     this._isComposing = false;
     const recomposed = this._recomposed;
     this._recomposed = '';
+    const tail = this._tail;
+    this._tail = '';
     this._placed = true;
     const composition = this._compositions;
 
@@ -514,14 +587,14 @@ export class CompositionHelper {
     } else {
       const start = this._compositionPosition.start;
       // what the composition ended with, before a key after it (a space) adds to the textarea
-      const composed = this._textarea.value.substring(start);
+      const composed = this._textarea.value.substring(start, this._compositionEnd(tail));
       // Read the textarea after DOM edits propagate. compositionend.data can still contain
       // the previous final consonant when Korean moves it to the following syllable.
       const send = (): void => {
         const from = start + this._dataAlreadySent.length;
         // a composition begun since owns the text from its start, even one begun where this one did
         const end = this._compositions !== composition
-          ? this._compositionPosition.start : this._textarea.value.length;
+          ? this._compositionPosition.start : this._compositionEnd(tail);
         const input = this._sliceComposed(from, end, from === start ? recomposed : '', composed);
         if (input) this.send(input);
       };
@@ -580,8 +653,8 @@ export class CompositionHelper {
       this._pendingTextareaChange = undefined;
       let input: string;
       if (caret < oldValue.length) {
-        // An edit before the end of what was sent: the PTY cursor is not at the caret, so DEL
-        // would erase other text. Forward only a plain insertion at the caret.
+        // An edit before the end of what was sent: the PTY cursor is at the caret only when an input method moved
+        // it there (selectionchange), so DEL could erase other text. Forward only a plain insertion at the caret.
         const head = oldValue.substring(0, caret);
         const tail = oldValue.substring(caret);
         let inserted = newValue.length > oldValue.length && newValue.startsWith(head) && newValue.endsWith(tail)

@@ -268,6 +268,7 @@ export class TerminalInput {
       this._composition.beforeinput(ev, this._keyDownSeen);
     }, capture);
     textarea.addEventListener("input", (ev: InputEvent) => this._inputEvent(ev), capture);
+    textarea.addEventListener("selectionchange", () => this._composition.selectionchange(), { signal });
 
     element.addEventListener("copy", (ev) => {
       if (!this.host.hasSelection?.() || !this.host.selectionText) return;

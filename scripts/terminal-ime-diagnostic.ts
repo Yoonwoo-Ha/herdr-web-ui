@@ -66,6 +66,12 @@ function installTrace(pane: string): void {
       });
     }, true);
   }
+  // an input method can move the caret with no key event of its own (a paired （） with the caret put between)
+  document.addEventListener("selectionchange", () => {
+    const box = document.activeElement;
+    if (!(box instanceof HTMLTextAreaElement) || (box.id !== "ime-control" && !box.classList.contains("xterm-helper-textarea"))) return;
+    trace({ kind: "dom", type: "selectionchange", target: box.id || box.className, value: box.value, start: box.selectionStart, end: box.selectionEnd });
+  }, true);
   const send = WebSocket.prototype.send;
   WebSocket.prototype.send = function (data) {
     if (typeof data === "string") {
