@@ -17,6 +17,8 @@ import { type MarkdownImagePreview } from "../lib/markdownImages.ts";
 import { imageSlotStyle, standaloneImage } from "../lib/imageBox.ts";
 import { formatBytes } from "../lib/bridgeProgress.ts";
 import { MermaidLightbox } from "./MermaidLightbox.tsx";
+import { drawnMermaid } from "../lib/mermaidCache.ts";
+import { useDarkTheme, useThemeKey } from "../lib/documentTheme.ts";
 import { svgFigurePalette, svgFigureUrl } from "../lib/svgFigure.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { lazyChunk } from "../lib/lazyChunk.ts";
@@ -68,32 +70,30 @@ type MermaidRender = typeof import("../lib/mermaid.ts").renderMermaid;
 
 const loadMermaid: () => Promise<MermaidRender> = lazyChunk(() => import("../lib/mermaid.ts").then((module) => module.renderMermaid));
 
-function useDarkTheme(): boolean {
-  const [dark, setDark] = useState(() => document.documentElement.dataset.theme !== "light");
-  useEffect(() => {
-    const root = document.documentElement;
-    const observer = new MutationObserver(() => setDark(root.dataset.theme !== "light"));
-    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
-    return () => observer.disconnect();
-  }, []);
-  return dark;
-}
-
 function MermaidDiagram({ value }: { value: string }) {
   const t = useT();
-  const [svg, setSvg] = useState<string | null>(null);
-  const [zoomed, setZoomed] = useState(false);
   const dark = useDarkTheme();
+  // a diagram drawn before is drawn at once, so the chat list mounting it again keeps its height
+  const [shown, setShown] = useState<{ value: string; dark: boolean; svg: string | null; failed?: true }>(() => ({ value, dark, svg: drawnMermaid(value, dark) }));
+  const [zoomed, setZoomed] = useState(false);
   useEffect(() => {
+    // runs again when what is shown changes too: a render for another source that lands late is replaced
+    if (shown.value === value && shown.dark === dark && (shown.svg !== null || shown.failed)) return;
+    const drawn = drawnMermaid(value, dark);
+    if (drawn !== null) {
+      setShown({ value, dark, svg: drawn });
+      return;
+    }
     let live = true;
     const timer = window.setTimeout(() => {
       loadMermaid().then((render) => render(value, dark)).then(
-        (markup) => { if (live) setSvg(markup); },
-        () => { if (live) setSvg(null); },
+        (markup) => { if (live) setShown({ value, dark, svg: markup }); },
+        () => { if (live) setShown({ value, dark, svg: null, failed: true }); },
       );
     }, 300);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [value, dark]);
+  }, [value, dark, shown]);
+  const { svg } = shown;
   if (svg === null) return <CodeBlock language="mermaid" value={value} />;
   return (
     <div className="markdown-mermaid-frame">
@@ -106,16 +106,6 @@ function MermaidDiagram({ value }: { value: string }) {
   );
 }
 
-function useThemeRevision(): number {
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    const observer = new MutationObserver(() => setRevision((value) => value + 1));
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-palette", "style", "class"] });
-    return () => observer.disconnect();
-  }, []);
-  return revision;
-}
-
 /**
  * A ```svg fence drawn as the figure it is (lib/svgFigure.ts), as an image so its markup never
  * joins the page. Until it is a whole figure (a reply still streaming) or when it does not draw,
@@ -123,10 +113,10 @@ function useThemeRevision(): number {
  */
 function SvgFigure({ value }: { value: string }) {
   const t = useT();
-  const revision = useThemeRevision();
+  const theme = useThemeKey();
   const [zoomed, setZoomed] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const paletteKey = useMemo(() => JSON.stringify(svgFigurePalette((property) => getComputedStyle(document.documentElement).getPropertyValue(property))), [revision]);
+  const paletteKey = useMemo(() => JSON.stringify(svgFigurePalette((property) => getComputedStyle(document.documentElement).getPropertyValue(property))), [theme]);
   const palette = useMemo(() => JSON.parse(paletteKey) as ReturnType<typeof svgFigurePalette>, [paletteKey]);
   const src = useMemo(() => svgFigureUrl(value, palette), [value, palette]);
   if (src === null || failed === src) return <CodeBlock language="svg" value={value} />;
