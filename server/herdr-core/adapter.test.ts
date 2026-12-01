@@ -3,8 +3,9 @@ import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, rea
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { HerdrError, herdrRpc, paneGet, paneProcessInfo, paneRead, paneSendKeys, paneSendText, sessionSnapshot, subscribeEvents, type EventFrame, paneClose, paneMoveBeside, paneMoveToNewTab, tabClose, tabCreate, tabMove, tabRename, workspaceClose, workspaceCreate, workspaceRename, agentManifests, agentPrompt, agentStart, ping, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
+import { AGENT_INPUT_DRAFT_MESSAGE } from "../../shared/submit-outcome.ts";
 import { claudeInputDraft, viewportShowsLive } from "../claude-input.ts";
-import { type AdapterOptions, paintedScreen, type SeenObserver, sessionLabeler, startHerdrCoreAdapter } from "./adapter.ts";
+import { type AdapterOptions, DRAFT_HOLD_MS, paintedScreen, type SeenObserver, sessionLabeler, startHerdrCoreAdapter } from "./adapter.ts";
 import { SeenMarker } from "./seen-label.ts";
 import { encodeFrame, FRAME_CLOSE, FRAME_DATA, HcConnection, HcError, type HcTransport, makeFrameReader } from "./connection.ts";
 import { MachineScopedConnection } from "./machine-scope.ts";
@@ -22,7 +23,7 @@ class FakeCore implements HcTransport {
   readonly exited: Promise<unknown>;
   readonly typed: { channel: number; text: string }[] = [];
   readonly closed: number[] = [];
-  readonly calls: { method: string; params: Record<string, unknown> }[] = [];
+  readonly calls: { id?: number; method: string; params: Record<string, unknown> }[] = [];
   replyTail: Uint8Array = new Uint8Array(0);
   killed = false;
   private controller!: ReadableStreamDefaultController<Uint8Array>;
@@ -77,14 +78,22 @@ class FakeCore implements HcTransport {
       }
       return;
     }
-    const message = JSON.parse(new TextDecoder().decode(payload)) as { id: number; method: string; params: Record<string, unknown> };
-    this.calls.push({ method: message.method, params: message.params });
+    const message = JSON.parse(new TextDecoder().decode(payload)) as { id?: number; method: string; params: Record<string, unknown> };
+    this.calls.push({ id: message.id, method: message.method, params: message.params });
+    // a notification ($/cancelRequest) is never answered
+    if (message.id === undefined) return;
     const handler = this.handlers[message.method];
-    const reply = handler
-      ? (() => { try { return { result: handler(message.params) }; } catch (error) { return { error: { code: -32000, message: String(error), data: { kind: (error as { kind?: string }).kind ?? "not_found" } } }; } })()
-      : { error: { code: -32601, message: `no ${message.method}`, data: { kind: "unknown_method" } } };
-    this.controller.enqueue(Buffer.concat([encodeFrame(0, FRAME_DATA, JSON.stringify({ jsonrpc: "2.0", id: message.id, ...reply })), this.replyTail]));
-    this.replyTail = new Uint8Array(0);
+    const failed = (error: unknown) => ({ error: { code: -32000, message: String(error), data: { kind: (error as { kind?: string }).kind ?? "not_found" } } });
+    const answer = (reply: object) => {
+      this.controller.enqueue(Buffer.concat([encodeFrame(0, FRAME_DATA, JSON.stringify({ jsonrpc: "2.0", id: message.id, ...reply })), this.replyTail]));
+      this.replyTail = new Uint8Array(0);
+    };
+    if (!handler) { answer({ error: { code: -32601, message: `no ${message.method}`, data: { kind: "unknown_method" } } }); return; }
+    let result: unknown;
+    try { result = handler(message.params); } catch (error) { answer(failed(error)); return; }
+    // a handler's promise is answered when it settles, as hc answers a send it held
+    if (result instanceof Promise) void result.then((value: unknown) => answer({ result: value }), (error: unknown) => answer(failed(error)));
+    else answer({ result });
   }
 }
 
@@ -219,6 +228,37 @@ describe("herdr-core adapter", () => {
       { terminal: "t4", text: "use option 2" },
     ]);
   });
+
+  // hc 0.1.20+ holds a send while the terminal has a draft typed there, up to a minute; the person cannot send or
+  // clear it from Ovis while the message holds the pane, so hc is asked to drop it, and its own answer decides
+  for (const [held, outcome] of [["dropped", "input_draft"], ["begun typing", "sent"]] as const) {
+    it(`asks hc to drop a prompt it still holds after DRAFT_HOLD_MS, and answers as hc does: ${held}, ${outcome}`, async () => {
+      const arrived = Promise.withResolvers<void>();
+      const answer = Promise.withResolvers<{ turn: number }>();
+      const { socket, cores } = await setup([terminal("t1", { status: { app: "claude", state: "idle" } })], {
+        "terminal.send": () => { arrived.resolve(); return answer.promise; },
+      });
+      jest.useFakeTimers();
+      try {
+        const prompt = agentPrompt("t1", "hello from chat", socket).then(() => "sent", (error: unknown) => error);
+        await arrived.promise;
+        const core = cores.find((candidate) => candidate.calls.some((call) => call.method === "terminal.send"))!;
+        const send = core.calls.find((call) => call.method === "terminal.send")!;
+        const cancels = () => core.calls.filter((call) => call.method === "$/cancelRequest").map((call) => call.params);
+        jest.advanceTimersByTime(DRAFT_HOLD_MS - 1);
+        expect(cancels()).toEqual([]);
+        jest.advanceTimersByTime(1);
+        expect(cancels()).toEqual([{ id: send.id }]);
+        if (outcome === "sent") answer.resolve({ turn: 1 });
+        else answer.reject(Object.assign(new Error("send cancelled before typing"), { kind: "cancelled" }));
+        const result = await prompt;
+        if (outcome === "sent") expect(result).toBe("sent");
+        else expect(result).toMatchObject({ code: "input_draft", message: AGENT_INPUT_DRAFT_MESSAGE, fromReply: true });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  }
 
   it("refuses legacy prompts before writing to a terminal owned by an ACP keeper", async () => {
     const { socket, cores } = await setup([terminal("t1", {

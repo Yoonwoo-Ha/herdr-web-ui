@@ -23,9 +23,9 @@ export class MachineScopedConnection extends HcConnection {
     this.prefix = `${machine}/`;
   }
 
-  override async call<M extends HcMethod>(method: M, params: HcMethods[M]["params"], timeoutMs?: number): Promise<HcMethods[M]["result"]> {
+  override async call<M extends HcMethod>(method: M, params: HcMethods[M]["params"], timeoutMs?: number, cancel?: AbortSignal): Promise<HcMethods[M]["result"]> {
     if (method !== "machine.list") await this.stillThis(timeoutMs);
-    const result = await super.call(method, this.scoped(method, params), timeoutMs);
+    const result = await super.call(method, this.scoped(method, params), timeoutMs, cancel);
     return this.mine(method, result);
   }
 

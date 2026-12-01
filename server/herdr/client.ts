@@ -23,6 +23,11 @@ import type { WorktreeInfo } from "./worktree-info.ts";
 import { liveSessionsRefused, sameSocket } from "./test-session.ts";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+/**
+ * agent.prompt's answer: past the herdr-core adapter's own 30 s for hc's send (which waits for a person's
+ * typing and for the turn it starts), so that the adapter's answer, not a timeout here, is what the caller hears.
+ */
+const PROMPT_TIMEOUT_MS = 35_000;
 const diagnostics = new ConnectionDiagnostics("herdr.rpc");
 let pendingRpcs = 0;
 
@@ -821,7 +826,7 @@ export async function paneSendText(paneId: string, text: string, socketPath?: st
  * `guard`, when given, is asked once connected, right before the prompt is written (herdrRpc).
  */
 export async function agentPrompt(target: string, text: string, socketPath?: string, guard?: () => boolean): Promise<void> {
-  await herdrRpc("agent.prompt", { target, text }, socketPath, undefined, guard);
+  await herdrRpc("agent.prompt", { target, text }, socketPath, PROMPT_TIMEOUT_MS, guard);
 }
 
 export async function paneSendKeys(paneId: string, keys: string[], socketPath?: string, guard?: () => boolean): Promise<void> {

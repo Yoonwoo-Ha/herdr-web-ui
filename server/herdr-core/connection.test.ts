@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { legacyName } from "../legacy-env.ts";
 import { spawnHcConnect } from "./hc-connect.ts";
-import { HcConnection, HcError } from "./connection.ts";
+import { HcConnection, HcError, HcReplyError } from "./connection.ts";
 import { FakeHcCore } from "./core.fake.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "ovis-hc-connect-env-"));
@@ -53,4 +53,25 @@ it("ends a line whole though its onEnd throws: the call waiting on it is refused
   const waiting = hc.call("machine.list", {}).then(() => "answered", (error: unknown) => (error instanceof HcError ? error.kind : "other"));
   expect(() => hc.close()).toThrow("the owner broke");
   expect({ call: await waiting, kills }).toEqual({ call: "closed", kills: 1 });
+});
+
+it("never sends a call cancelled before hc answered hello, and refuses it as its own cancel, not hc's", async () => {
+  const written: string[] = [];
+  let answer!: ReadableStreamDefaultController<Uint8Array>;
+  const hc = new HcConnection(() => ({
+    readable: new ReadableStream<Uint8Array>({ start: (controller) => { answer = controller; } }),
+    write: (bytes: Uint8Array) => { written.push(new TextDecoder().decode(bytes)); },
+    exited: new Promise(() => {}),
+    kill: () => {},
+  }));
+  const cancel = new AbortController();
+  const sending = hc.call("terminal.send", { terminal: "t1", text: "hello" }, 1_000, cancel.signal).then(() => null, (error: unknown) => error);
+  cancel.abort();
+  answer.enqueue(new TextEncoder().encode(`${JSON.stringify({ id: 0, jsonrpc: "2.0", result: { generation: 1, framed: true, version: "0.1.23", core: { id: "c1", name: "lab" }, methods: [], features: [] } })}\n`));
+  const refusal = await sending;
+  hc.close();
+  expect(refusal).toBeInstanceOf(HcError);
+  expect(refusal).not.toBeInstanceOf(HcReplyError);
+  expect((refusal as HcError).kind).toBe("cancelled");
+  expect(written.filter((frame) => frame.includes("terminal.send") || frame.includes("$/cancelRequest"))).toEqual([]);
 });
