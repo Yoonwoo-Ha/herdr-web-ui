@@ -289,6 +289,44 @@ it("Linux defers a candidate digit and sends input once, with or without keypres
   expect(e.sent).toEqual(["你", "好"]);
 });
 
+// Recorded on macOS 27, Chrome 158, Pinyin - Simplified (#5122): the second " of “” keeps the key's own
+// character in keydown, and only its keypress and insertion carry the input method's. A plain layout's comma
+// has the same shape with its own character throughout.
+for (const [key, keyCode, text] of [['"', 222, "”"], [",", 188, ","]] as const) {
+  it(`sends the character a macOS input method put in for a key once: ${key} as ${text}`, () => {
+    const e = fixture({ platform: { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36" } });
+    editors.push(e);
+    const { textarea } = e.term;
+    const shiftKey = key === '"';
+    // a browser gives a canceled keydown no keypress, and a canceled keypress no insertion
+    if (!dispatch(textarea, "keydown", { key, keyCode, shiftKey }).defaultPrevented
+      && !dispatch(textarea, "keypress", { key, charCode: text.charCodeAt(0), shiftKey }).defaultPrevented) {
+      dispatch(textarea, "beforeinput", { inputType: "insertText", data: text });
+      textarea.value = text;
+      textarea.selectionStart = textarea.selectionEnd = text.length;
+      dispatch(textarea, "input", { inputType: "insertText", data: text });
+    }
+    dispatch(textarea, "keyup", { key, keyCode, shiftKey });
+    jest.runAllTimers();
+    expect(e.sent).toEqual([text]);
+    // as when keydown sent the key: the textarea holds none of what the pty already has
+    expect(textarea.value).toBe("");
+  });
+}
+
+it("Linux sends a multi-character candidate picked before the keyup of a punctuation key", () => {
+  const e = fixture({ platform: { platform: "Linux x86_64", userAgent: "Chrome/130.0" } });
+  editors.push(e);
+  const { textarea } = e.term;
+  dispatch(textarea, "keydown", { key: ".", keyCode: 190 });
+  dispatch(textarea, "keypress", { key: ".", charCode: 46 });
+  dispatch(textarea, "keydown", { key: "3", keyCode: 51 });
+  dispatch(textarea, "input", { inputType: "insertText", data: "的地" });
+  dispatch(textarea, "keyup", { key: ".", keyCode: 190 });
+  dispatch(textarea, "keyup", { key: "3", keyCode: 51 });
+  expect(e.sent).toEqual([".", "的地"]);
+});
+
 it("clamps the textarea to the visible screen and aligns the clipped preedit to its end", () => {
   const e = fixture({ cursor: { x: 12, y: 4 } });
   editors.push(e);

@@ -54,9 +54,15 @@ test("application keypad mode still sends the patched xterm printable keypad byt
   const { term, modes, sent } = fixture();
   try {
     modes.applicationKeypad = true;
-    dispatch(term.textarea, "keydown", { keyCode: 97, key: "1", code: "Numpad1" });
-    dispatch(term.textarea, "keydown", { keyCode: 107, key: "+", code: "NumpadAdd" });
-    dispatch(term.textarea, "keydown", { keyCode: 13, key: "Enter", code: "NumpadEnter" });
+    // a browser follows a keydown it was not told to cancel with the key's keypress
+    const press = (keyCode: number, key: string, code: string) => {
+      if (!dispatch(term.textarea, "keydown", { keyCode, key, code }).defaultPrevented) {
+        dispatch(term.textarea, "keypress", { charCode: key.charCodeAt(0), key, code });
+      }
+    };
+    press(97, "1", "Numpad1");
+    press(107, "+", "NumpadAdd");
+    press(13, "Enter", "NumpadEnter");
     expect(sent).toEqual(["1", "+", "\r"]);
   } finally { term.dispose(); }
 });
