@@ -13,7 +13,7 @@ import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readd
 import { dirname, join } from "node:path";
 
 /** Raise when the entry layout or what the key covers changes: older entries then simply miss. */
-const FORMAT = "2";
+const FORMAT = "3";
 const MANIFEST = ".manifest";
 
 export type Key = { key: string } | { bypass: string };
@@ -45,10 +45,14 @@ export function cacheKey(root: string, env: Record<string, string | undefined>, 
   if (ignored === null) return { bypass: "git ls-files failed" };
   // the type declarations typecheck emits (shared/vendor/paseo-e2ee/dist) are never bundled
   if (ignored.split("\n").some((path) => path !== "" && !/^shared\/vendor\/[^/]+\/dist\/.+(?:\.d\.ts(?:\.map)?|\.tsbuildinfo)$/.test(path))) return { bypass: "ignored files where the build reads" };
+  // vite.config.ts stamps the version of a release tag at HEAD, which a commit may get after it was built
+  const tags = git(root, ["tag", "--points-at", "HEAD"]);
+  if (tags === null) return { bypass: "git tag failed" };
   const hash = createHash("sha256");
   const part = (label: string, value: string | Buffer): void => { hash.update(`${label}\0${value.length}\0`).update(value); };
   part("format", FORMAT);
   part("commit", head);
+  part("tags", tags);
   part("bun", `${Bun.version} ${Bun.revision}`);
   part("platform", `${process.platform} ${process.arch}`);
   part("args", JSON.stringify(args));

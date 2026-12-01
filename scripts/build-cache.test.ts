@@ -61,6 +61,9 @@ describe("cacheKey", () => {
     changed(keyOf(root));
     git(root, "commit", "-q", "--allow-empty", "-m", "empty");
     changed(keyOf(root));
+    // a release tag put on the commit after a build changes the version vite.config.ts stamps
+    git(root, "tag", "beta/v0.1.0-beta.1");
+    changed(keyOf(root));
   });
 
   it("never uses the cache for a checkout git has uncommitted changes in", () => {

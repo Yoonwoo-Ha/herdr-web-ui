@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { activePluginScript } from "./plugin-runtime.ts";
+import { activePluginScript, releaseCheckout } from "./plugin-runtime.ts";
 import { updateStateDir } from "../server/update-state.ts";
 
 let root: string, state: string, updates: string, revision: string, release: string;
@@ -29,6 +29,24 @@ it("follows only this checkout and port's active release", () => {
   expect(activePluginScript(root, 7318, state)).toBe(join(root, "scripts", "plugin.ts"));
   save("old-revision");
   expect(activePluginScript(root, 7317, state)).toBe(join(root, "scripts", "plugin.ts"));
+});
+
+it("finds the checkout a release was cloned from only while that checkout runs it", () => {
+  // as server/updater.ts installs one: a clone of the checkout in the checkout's state dir
+  const clone = join(updates, "release-clone");
+  Bun.spawnSync(["git", "clone", "--quiet", "--no-checkout", "--no-hardlinks", root, clone], { windowsHide: true });
+  mkdirSync(join(clone, "scripts"));
+  writeFileSync(join(clone, "scripts", "plugin.ts"), "");
+  save(revision, clone);
+  expect(releaseCheckout(clone, 7317, state)).toBe(root);
+  expect(releaseCheckout(clone, 7318, state)).toBeNull();
+  expect(releaseCheckout(root, 7317, state)).toBeNull();
+  // the checkout moved on, or runs another release: the release runs as it is
+  save("old-revision", clone);
+  expect(releaseCheckout(clone, 7317, state)).toBeNull();
+  save();
+  expect(releaseCheckout(clone, 7317, state)).toBeNull();
+  expect(releaseCheckout(release, 7317, state)).toBeNull();
 });
 
 it("falls back for a missing, malformed or escaped release", () => {

@@ -69,6 +69,33 @@ export function readUpdateChannel(value: string | null | undefined): UpdateChann
   return name === "beta" || name === "stable" ? name : null;
 }
 
+const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
+/** Outside `v*`, which the installers, the app setups and the release jobs read as releases. */
+const BETA_TAG = /^beta\/v(\d+)\.(\d+)\.(\d+)-beta\.(\d+)$/;
+export const tagVersion = (tag: string) => tag.replace(/^(beta\/)?v/, "");
+
+export function latestTag(tags: readonly string[], channel: UpdateChannel): string | undefined {
+  let best: { tag: string; key: number[] } | undefined;
+  for (const tag of tags) {
+    const release = RELEASE_TAG.exec(tag);
+    const match = release ?? (channel === "beta" ? BETA_TAG.exec(tag) : null);
+    if (!match) continue;
+    const key = [Number(match[1]), Number(match[2]), Number(match[3]), release ? Infinity : Number(match[4])];
+    const i = best ? key.findIndex((part, j) => part !== best!.key[j]) : 0;
+    if (!best || (i !== -1 && key[i]! > best.key[i]!)) best = { tag, key };
+  }
+  return best?.tag;
+}
+
+/**
+ * The version a commit's own release tags give it (`git tag --points-at HEAD`), the newest of them: a beta tag is
+ * main's commit as it is, whose package.json still names the release before it (.github/workflows/beta.yml).
+ */
+export function taggedVersion(tags: readonly string[]): string | null {
+  const tag = latestTag(tags, "beta");
+  return tag === undefined ? null : tagVersion(tag);
+}
+
 export type UpdateErrorCode = "update_offer_changed" | "update_cancelled";
 export const REVISION = /^[0-9a-f]{40,64}$/;
 

@@ -42,7 +42,7 @@ import { DEFAULT_PORT } from "../shared/protocol.ts";
 import type { RemoteAccess } from "../shared/protocol.ts";
 import { canServe, FALLBACK_PORTS, freePort, originOf, savedPort, settledPort } from "./plugin-port.ts";
 import type { OwnJoin, WaitingDevice } from "./plugin-link.ts";
-import { activePluginScript } from "./plugin-runtime.ts";
+import { activePluginScript, releaseCheckout } from "./plugin-runtime.ts";
 import { isBareTui, runBareTui, runTui } from "./plugin-tui.ts";
 import { parseCommand, shortAccount, unknownCommand, type CliContext } from "./plugin-cli.ts";
 import { discardTyped } from "./libc.ts";
@@ -1254,7 +1254,7 @@ async function approvePairings(): Promise<number> {
 /**
  * Runs the release Settings → Updates installed (its scripts/plugin.ts, `active`) with `args` in this terminal, and gives
  * back its exit code: the checkout survives in-app updates, and the release that runs has the command that fits its
- * server. A SIGINT, SIGTERM or SIGHUP sent to this process is passed on, and this process waits for the release, which
+ * server. A start or stop run from that release goes the other way, to its checkout's (releaseCheckout). A SIGINT, SIGTERM or SIGHUP sent to this process is passed on, and this process waits for the release, which
  * ends with it and takes back what it handed out (link's code). A Ctrl+C on the terminal they share reaches the release
  * itself too, so it gets that SIGINT twice: every release ends at the first or catches each (link). On Windows a SIGINT
  * is not passed on: there Bun ends a child outright for any signal it is sent, without the clean-up the release's own
@@ -1263,7 +1263,7 @@ async function approvePairings(): Promise<number> {
  * release left running: Bun runs the listener from the event loop, after `child` is set. A release that could not be
  * started has nothing to pass one on to, and the listeners go on every way out.
  */
-async function handOn(active: string, args: readonly string[]): Promise<number> {
+async function handOn(active: string, args: readonly string[], rebind: Record<string, string> = {}): Promise<number> {
   let child: Bun.Subprocess | undefined;
   const pass = (signal: NodeJS.Signals) => () => { child?.kill(signal); };
   const handlers = { SIGINT: process.platform === "win32" ? () => undefined : pass("SIGINT"), SIGTERM: pass("SIGTERM"), SIGHUP: pass("SIGHUP") } as const;
@@ -1271,7 +1271,7 @@ async function handOn(active: string, args: readonly string[]): Promise<number> 
   try {
     // the merged environment as it is (the release may not find a settings file named by a relative path), and the folder
     // this command was run with apart, to name both where it finds no machine profile (stateDirWayOut)
-    child = Bun.spawn([process.execPath, active, ...args], { cwd: ROOT, windowsHide: true, env: { ...env, [GIVEN_STATE_DIR_VARIABLE]: GIVEN_STATE_DIR }, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+    child = Bun.spawn([process.execPath, active, ...args], { cwd: ROOT, windowsHide: true, env: { ...env, [GIVEN_STATE_DIR_VARIABLE]: GIVEN_STATE_DIR, ...rebind }, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
     return await child.exited;
   } finally {
     for (const [signal, handler] of Object.entries(handlers)) process.off(signal, handler);
@@ -1728,6 +1728,11 @@ export async function runPlugin(): Promise<void> {
     process.exit(2);
   }
   const { command, args } = parsed;
+  // run from the release Settings → Updates installed: its checkout starts and stops it, as herdr's Start does, so the
+  // server runs and updates that checkout rather than taking the release's folder for it
+  const checkout = command === "start" || command === "stop" ? releaseCheckout(ROOT, port, APP_STATE_DIR) : null;
+  // a HERDR_PLUGIN_ROOT naming the release would make the checkout's run take the release for its root again
+  if (checkout !== null) process.exit(await handOn(join(checkout, "scripts", "plugin.ts"), words, process.env["HERDR_PLUGIN_ROOT"] === undefined ? {} : { HERDR_PLUGIN_ROOT: checkout }));
   switch (command) {
     case "agent": process.exit(await (await import("./plugin-agent.ts")).runAgent(args));
     case "start": process.exit(await start());
