@@ -205,16 +205,20 @@ export function versionSpawn(executable: string, args: readonly string[], platfo
 export const runVersion: RunVersion = (executable, args, timeoutMs, path, signal) =>
   captureAgentCommand(executable, args, { timeoutMs, path: process.platform === "win32" ? undefined : path, signal, stdoutBytes: VERSION_OUTPUT_BYTES });
 
-export async function captureAgentCommand(executable: string, args: readonly string[], { timeoutMs, path, signal, stdoutBytes }: {
+/** `env`: variables set over this server's own; `cwd`: where it runs, else this server's folder; `stdin`: its whole input, else none. */
+export async function captureAgentCommand(executable: string, args: readonly string[], { timeoutMs, path, signal, stdoutBytes, env: extra, cwd, stdin }: {
   timeoutMs: number;
   path?: string | undefined;
   signal?: AbortSignal | undefined;
   stdoutBytes: number;
+  env?: Record<string, string> | undefined;
+  cwd?: string | undefined;
+  stdin?: string | undefined;
 }): Promise<VersionRun> {
   if (signal?.aborted) return { stdout: "", stderr: "", exitCode: null, timedOut: false };
   const { cmd, windowsVerbatimArguments } = versionSpawn(executable, args);
-  const env = path === undefined ? undefined : { ...process.env, PATH: path };
-  const child = Bun.spawn(cmd, { stdin: "ignore", stdout: "pipe", stderr: "pipe", detached: process.platform !== "win32", windowsVerbatimArguments, windowsHide: true, env });
+  const env = path === undefined && extra === undefined ? undefined : { ...process.env, ...(path === undefined ? {} : { PATH: path }), ...extra };
+  const child = Bun.spawn(cmd, { stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin), stdout: "pipe", stderr: "pipe", detached: process.platform !== "win32", windowsVerbatimArguments, windowsHide: true, env, ...(cwd === undefined ? {} : { cwd }) });
   let timedOut = false;
   let stopReading!: () => void;
   const stop = new Promise<void>((resolve) => { stopReading = resolve; });

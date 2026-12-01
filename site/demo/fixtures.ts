@@ -229,3 +229,6 @@ export const PROMPT: InteractivePrompt = {
   multi_select: false,
   custom_option_index: null,
 };
+
+/** What the demo answers every side question (/btw) with: it has no agent to ask a copy of. */
+export const SIDE_QUESTION_ANSWER = "This demo answers every side question the same way. On your PC, Claude Code, Codex and OmO answer in a copy of the conversation that is thrown away when the card closes, and agy answers through its own /btw or from a summary of the conversation; the conversation itself never changes and the agent keeps working.";

@@ -176,6 +176,17 @@ describe("the calls", () => {
     expect(await face("thread_close", { thread: "t5" })).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "taken_over" } } });
     expect(sent).toEqual([]);
   });
+  it("hands a child back as it was when what a person sent never reached it, and never one a person held before", async () => {
+    const fork = () => face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, fork_from: "t5" });
+    const handBack = hub.personTyped("t5");
+    expect(await fork()).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "taken_over" } } });
+    handBack();
+    expect(await fork()).toMatchObject({ kind: "error", error: { code: "unsupported" } });
+
+    hub.personTyped("t5");
+    hub.personTyped("t5")();
+    expect(await fork()).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "taken_over" } } });
+  });
   it("keeps a child's events in its events file, and drops the file with the child", async () => {
     hub.events.emit({ session: "t5", type: "turn_started", turn_id: "c5.1" });
     const events = join(dir, "fap", "t5", "events.ndjson");

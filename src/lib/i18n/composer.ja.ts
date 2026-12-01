@@ -1,6 +1,6 @@
 /**
  * Japanese for the keys only the composer files use:
- * components/Composer.tsx (with SOURCE_LABEL), components/ComposerModel.tsx, components/ComposerNotices.tsx,
+ * components/Composer.tsx (with SOURCE_LABEL), components/SideQuestions.tsx, components/ComposerModel.tsx, components/ComposerNotices.tsx,
  * components/VoiceInput.tsx, components/SecretInput.tsx, components/TerminalInput.tsx,
  * components/PendingMessages.tsx, lib/compose.ts, components/PromptCard.tsx, lib/promptAnswer.ts,
  * and ../../../shared/card-text.ts (CARD_TEXT, the card text the bridge writes itself).
@@ -296,4 +296,24 @@ export const COMPOSER_JA: Record<string, string> = {
   "Could not read the agent's models: {reason}": "エージェントのモデル一覧を読み取れませんでした: {reason}",
   "Claude Code may also keep what you pick as its default for new sessions.": "Claude Code は選んだ値を新しいセッションの既定にも保存することがあります。",
   "Changing the reasoning level…": "推論レベルを変更中…",
+  "A side question can't carry files or comments.": "サイド質問にはファイルやコメントを付けられません。",
+  "Write your question after /btw.": "/btw の後に質問を書いてください。",
+  "The side conversation does not fit in the box": "サイド会話が入力欄の上限を超えるため挿入しませんでした",
+  "This agent can't take side questions.": "このエージェントはサイド質問に対応していません。",
+  "There's no saved conversation to ask about yet.": "質問できる保存済みの会話がまだありません。",
+  "Too many side questions at once. Try again in a moment.": "サイド質問が多すぎます。少し待ってからもう一度お試しください。",
+  "No answer came in time.": "時間内に回答がありませんでした。",
+  "Couldn't reach this PC.": "このPCに接続できませんでした。",
+  "The agent couldn't answer.": "エージェントが回答できませんでした。",
+  "Open side question: {question}": "サイド質問を開く: {question}",
+  "Side question": "サイド質問",
+  "This agent's terminal could not take /btw now, so a new conversation was asked with a summary of this one.": "このエージェントのターミナルは今 /btw を受け付けられないため、この会話の要約を付けた新しい会話に質問しました。",
+  "Asked with a summary": "要約で質問",
+  "Add to message": "メッセージに追加",
+  "Fold": "折りたたむ",
+  "More actions": "その他の操作",
+  "Asking the agent…": "エージェントに質問中…",
+  "Ask a follow-up…": "続けて質問…",
+  "Send follow-up": "続けて質問を送信",
+  "This side conversation was closed. Ask again with /btw.": "このサイド会話は閉じられました。/btw でもう一度質問してください。",
 };

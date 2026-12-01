@@ -1,6 +1,6 @@
 /**
  * Korean for the keys only the composer files use:
- * components/Composer.tsx (with SOURCE_LABEL), components/ComposerModel.tsx, components/ComposerNotices.tsx,
+ * components/Composer.tsx (with SOURCE_LABEL), components/SideQuestions.tsx, components/ComposerModel.tsx, components/ComposerNotices.tsx,
  * components/VoiceInput.tsx, components/SecretInput.tsx, components/TerminalInput.tsx,
  * components/PendingMessages.tsx, lib/compose.ts, components/PromptCard.tsx, lib/promptAnswer.ts,
  * and ../../../shared/card-text.ts (CARD_TEXT, the card text the bridge writes itself).
@@ -296,4 +296,24 @@ export const COMPOSER_KO: Record<string, string> = {
   "Could not read the agent's models: {reason}": "에이전트의 모델 목록을 읽지 못했습니다: {reason}",
   "Claude Code may also keep what you pick as its default for new sessions.": "Claude Code는 고른 값을 새 세션의 기본값으로도 저장할 수 있습니다.",
   "Changing the reasoning level…": "추론 수준 바꾸는 중…",
+  "A side question can't carry files or comments.": "곁가지 질문에는 파일이나 코멘트를 붙일 수 없습니다.",
+  "Write your question after /btw.": "/btw 뒤에 질문을 쓰세요.",
+  "The side conversation does not fit in the box": "곁가지 대화가 입력창 한도를 넘어 넣지 않았습니다",
+  "This agent can't take side questions.": "이 에이전트는 곁가지 질문을 지원하지 않습니다.",
+  "There's no saved conversation to ask about yet.": "아직 물어볼 저장된 대화가 없습니다.",
+  "Too many side questions at once. Try again in a moment.": "곁가지 질문이 한꺼번에 너무 많습니다. 잠시 뒤 다시 하세요.",
+  "No answer came in time.": "제시간에 답이 오지 않았습니다.",
+  "Couldn't reach this PC.": "이 PC에 연결하지 못했습니다.",
+  "The agent couldn't answer.": "에이전트가 답하지 못했습니다.",
+  "Open side question: {question}": "곁가지 질문 열기: {question}",
+  "Side question": "곁가지 질문",
+  "This agent's terminal could not take /btw now, so a new conversation was asked with a summary of this one.": "이 에이전트의 터미널이 지금 /btw를 받을 수 없어서, 이 대화의 요약을 담은 새 대화에 물었습니다.",
+  "Asked with a summary": "요약으로 물음",
+  "Add to message": "본 대화에 붙이기",
+  "Fold": "접기",
+  "More actions": "다른 동작",
+  "Asking the agent…": "에이전트에게 묻는 중…",
+  "Ask a follow-up…": "이어서 묻기…",
+  "Send follow-up": "이어서 묻기 보내기",
+  "This side conversation was closed. Ask again with /btw.": "이 곁가지 대화는 닫혔습니다. /btw로 다시 물으세요.",
 };

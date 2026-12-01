@@ -1,6 +1,6 @@
 /**
  * Simplified Chinese for the keys only the composer files use:
- * components/Composer.tsx (with SOURCE_LABEL), components/ComposerModel.tsx, components/ComposerNotices.tsx,
+ * components/Composer.tsx (with SOURCE_LABEL), components/SideQuestions.tsx, components/ComposerModel.tsx, components/ComposerNotices.tsx,
  * components/VoiceInput.tsx, components/SecretInput.tsx, components/TerminalInput.tsx,
  * components/PendingMessages.tsx, lib/compose.ts, components/PromptCard.tsx, lib/promptAnswer.ts,
  * and ../../../shared/card-text.ts (CARD_TEXT, the card text the bridge writes itself).
@@ -296,4 +296,24 @@ export const COMPOSER_ZH: Record<string, string> = {
   "Could not read the agent's models: {reason}": "无法读取代理的模型列表：{reason}",
   "Claude Code may also keep what you pick as its default for new sessions.": "Claude Code 可能也会把所选内容保存为新会话的默认值。",
   "Changing the reasoning level…": "正在更改推理级别…",
+  "A side question can't carry files or comments.": "旁支问题不能附带文件或评论。",
+  "Write your question after /btw.": "请在 /btw 后写下问题。",
+  "The side conversation does not fit in the box": "旁支对话超出输入框上限，未插入",
+  "This agent can't take side questions.": "此代理不支持旁支问题。",
+  "There's no saved conversation to ask about yet.": "还没有可询问的已保存对话。",
+  "Too many side questions at once. Try again in a moment.": "同时提出的旁支问题太多。请稍后再试。",
+  "No answer came in time.": "未能及时得到回答。",
+  "Couldn't reach this PC.": "无法连接到这台电脑。",
+  "The agent couldn't answer.": "代理未能回答。",
+  "Open side question: {question}": "打开旁支问题：{question}",
+  "Side question": "旁支问题",
+  "This agent's terminal could not take /btw now, so a new conversation was asked with a summary of this one.": "此代理的终端现在无法接受 /btw，因此已向附有本对话摘要的新对话提问。",
+  "Asked with a summary": "通过摘要提问",
+  "Add to message": "添加到消息",
+  "Fold": "折叠",
+  "More actions": "更多操作",
+  "Asking the agent…": "正在询问代理…",
+  "Ask a follow-up…": "继续追问…",
+  "Send follow-up": "发送追问",
+  "This side conversation was closed. Ask again with /btw.": "这个旁支对话已关闭。请用 /btw 重新提问。",
 };

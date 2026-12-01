@@ -2187,7 +2187,7 @@ try {
               await page.locator('.view-switch .lens-option.is-terminal[aria-pressed="true"]').waitFor();
               await page.locator('.pane-slot[data-slot="a"] .chat-view').click({ position: { x: 20, y: 20 } });
             } else {
-              await page.getByRole("textbox", { name: "Message", exact: true }).fill("/btw is the retry test flaky on CI too?");
+              await page.getByRole("textbox", { name: "Message", exact: true }).fill("/advisor");
               await page.getByRole("button", { name: "Send message", exact: true }).click();
               await page.locator(`.terminal-stack.is-chat.is-peek[data-pane-owner="${FLAKY}"]`).waitFor({ timeout: 15_000 });
             }

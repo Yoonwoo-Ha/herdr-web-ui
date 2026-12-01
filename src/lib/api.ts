@@ -46,6 +46,7 @@ import type {
   PaneSummaries,
   ClaudeArtifact,
   OmpBtwHistory,
+  SideQuestionAnswer,
   PaneBackgroundAgentDetail,
   OpenWorktreeRequest,
   PairedDevice,
@@ -1486,6 +1487,27 @@ export async function fetchPaneArtifacts(paneId: string, machineId = "local"): P
 export async function fetchPaneBtw(paneId: string, machineId = "local", signal?: AbortSignal): Promise<OmpBtwHistory> {
   const answer = await getJson<Partial<OmpBtwHistory>>(machinePath(machineId, `pane/btw?pane_id=${encodeURIComponent(paneId)}`), { signal });
   return { topics: answer.topics ?? [], more: answer.more === true };
+}
+
+/**
+ * A side question (the chat's `/btw`) about the pane's conversation, or a follow-up in the side conversation `thread`
+ * an answer named: the server holds it until the agent answers, for minutes at most.
+ */
+export async function askSideQuestion(paneId: string, question: string, machineId = "local", signal?: AbortSignal, thread?: string): Promise<SideQuestionAnswer> {
+  const url = machinePath(machineId, "pane/side-question");
+  const response = await apiFetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-herdr-machine": "1" },
+    body: JSON.stringify({ pane_id: paneId, question, ...(thread ? { thread } : {}) }),
+    ...(signal ? { signal } : {}),
+  });
+  if (!response.ok) throw await errorFrom(url, response);
+  return await response.json() as SideQuestionAnswer;
+}
+
+/** The side question's card closed: the server throws its copy of the conversation away. */
+export async function closeSideQuestion(thread: string, machineId = "local"): Promise<void> {
+  await sendJson(machinePath(machineId, "pane/side-question/close"), "POST", { thread }, true);
 }
 
 export async function fetchPanePlan(paneId: string, machineId = "local"): Promise<{ steps: PlanStep[] | null; serverTime: string | null }> {

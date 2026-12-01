@@ -452,6 +452,12 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Pair
  *  GET    /api/pane/btw?pane_id=        -> OmpBtwHistory (the side conversations an OMP pane's session
  *         saved with /btw, newest first, under hard caps; `more` when a cap left some out; empty for any
  *         other pane or one without any)
+ *  POST   /api/pane/side-question { pane_id, question, thread? } -> SideQuestionAnswer (a side question, the chat's
+ *         `/btw`: asked of a copy of the pane's conversation (Claude Code, Codex, OmO), or through agy's own /btw; the
+ *         conversation itself is not changed. `thread`: a follow-up in the side conversation an answer named.
+ *         422 side_question_unsupported for an agent with no such way, 409 side_question_busy while too many are
+ *         asked at once, 410 side_question_gone for a thread thrown away)
+ *  POST   /api/pane/side-question/close { thread } -> { ok: true } (the card closed: its copy is thrown away)
  *  GET    /api/pane/model?pane_id=      -> PaneModelState (shared/pane-model.ts: the models and reasoning efforts
  *         the pane's agent offers and runs, read from it as data: an ACP child, a Codex on Ovis's own server, an
  *         OmO terminal; 404 no_model_control for any other pane)
@@ -918,6 +924,31 @@ export interface OmpBtwTopic extends OmpBtwExchange {
 export interface OmpBtwHistory {
   topics: OmpBtwTopic[];
   more: boolean;
+}
+
+/** POST /api/pane/side-question */
+export interface SideQuestionRequest {
+  pane_id: string;
+  question: string;
+  /** a follow-up in the side conversation an earlier answer named */
+  thread?: string;
+}
+
+/**
+ * The answer to a side question. `via`: `fork`, a copy of the conversation asked and thrown away; `agent`, the agent's
+ * own side question (agy's /btw); `summary`, a new conversation given a short summary of this one (agy when its
+ * terminal cannot take /btw now).
+ */
+export interface SideQuestionAnswer {
+  answer: string;
+  via: "fork" | "agent" | "summary";
+  /**
+   * the side conversation kept for follow-ups until the card closes, 30 minutes pass without a question, the server
+   * keeps more than eight (the one asked longest ago goes, its card open or not: its next follow-up is answered 410), or
+   * the server starts again; null where none is kept, the copy thrown away as soon as it answered. A client from before
+   * this field reads none.
+   */
+  thread?: string | null;
 }
 
 /** How far a pane's plan has got, for the sidebar: `current` names the step in progress. */

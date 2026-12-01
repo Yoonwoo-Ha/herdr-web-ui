@@ -86,24 +86,36 @@ await withDemoBrowser({ tempPrefix: "herdr-command-outcome-demo-" }, async ({ br
         await page.screenshot({ path: shot("context-done"), animations: "disabled" });
         console.log(`PASS ${label}: /context shows accepted, then done on the transcript, on one bubble`);
 
-        // /btw is answered on the screen alone: one send opens a peek of the terminal over the
+        // /btw is a side question: Chat asks it beside the conversation (the card above the message box), opens no
+        // terminal and adds no row to the conversation
+        await send(page, "/btw is the retry test flaky on CI too?");
+        const side = chatStack(page, panes.flaky).locator(".side-question");
+        await side.locator(".side-question-answer", { hasText: "This demo answers every side question the same way." }).waitFor();
+        assert.equal(await peekStack(page, panes.flaky).count(), 0, "a side question opens no terminal");
+        assert.equal(await claude.locator(".chat-turn-user").count(), turnsBefore + 1, "a side question adds no row to the conversation");
+        await page.screenshot({ path: shot("btw-side-question"), animations: "disabled" });
+        await side.getByRole("button", { name: "Close", exact: true }).click();
+        await side.waitFor({ state: "detached" });
+        console.log(`PASS ${label}: /btw asks beside the conversation, with no terminal and no row`);
+
+        // /advisor is answered on the screen alone: one send opens a peek of the terminal over the
         // chat, and returning leaves one quiet command row, without an outcome chip or an
         // unconfirmed screen preview.
-        await send(page, "/btw is the retry test flaky on CI too?");
+        await send(page, "/advisor");
         await peekStack(page, panes.flaky).waitFor();
         await page.locator(".terminal-banner-command").waitFor();
-        await page.screenshot({ path: shot("btw-terminal"), animations: "disabled" });
+        await page.screenshot({ path: shot("advisor-terminal"), animations: "disabled" });
         await page.getByRole("button", { name: "Back to Chat", exact: true }).click();
         const back = await chatOf(page, panes.flaky);
-        const btw = back.locator(".chat-terminal-command", { hasText: "/btw" });
-        await btw.waitFor();
-        assert.equal(await btw.count(), 1);
-        assert.equal(await btw.locator(".chat-outcome, .chat-bubble, details").count(), 0);
+        const row = back.locator(".chat-terminal-command", { hasText: "/advisor" });
+        await row.waitFor();
+        assert.equal(await row.count(), 1);
+        assert.equal(await row.locator(".chat-outcome, .chat-bubble, details").count(), 0);
         assert.equal(await back.locator(".chat-turn-user:not(.chat-terminal-command)").count(), turnsBefore + 1);
-        await page.screenshot({ path: shot("btw-returned"), animations: "disabled" });
-        // the answer is still open in the terminal, where the next message would be typed and do
+        await page.screenshot({ path: shot("advisor-returned"), animations: "disabled" });
+        // the picker is still open in the terminal, where the next message would be typed and do
         // nothing: the composer says so (src/lib/inputRow.ts), and dismissing it there clears that
-        const stillOpen = chatStack(page, panes.flaky).locator(".composer-notice", { hasText: "/btw is still open in the terminal" });
+        const stillOpen = chatStack(page, panes.flaky).locator(".composer-notice", { hasText: "/advisor is still open in the terminal" });
         await stillOpen.waitFor();
         await stillOpen.getByRole("button", { name: "Show terminal", exact: true }).click();
         await peekStack(page, panes.flaky).waitFor();
@@ -121,14 +133,14 @@ await withDemoBrowser({ tempPrefix: "herdr-command-outcome-demo-" }, async ({ br
         await send(page, "and one more question for the transcript");
         await back.locator(".chat-bubble-body", { hasText: "and one more question for the transcript" }).waitFor();
         await back.locator(".chat-turn-agent").last().getByText("This is the demo, so nothing ran", { exact: false }).waitFor();
-        assert.equal(await btw.locator(".chat-outcome, details").count(), 0, "later preview updates cannot restore outcome UI");
-        console.log(`PASS ${label}: /btw opens a peek and keeps one quiet row without outcome UI`);
+        assert.equal(await row.locator(".chat-outcome, details").count(), 0, "later preview updates cannot restore outcome UI");
+        console.log(`PASS ${label}: /advisor opens a peek and keeps one quiet row without outcome UI`);
 
         if (!(width <= 480)) {
-          await btw.getByRole("button", { name: "Open Terminal", exact: true }).focus();
+          await row.getByRole("button", { name: "Open Terminal", exact: true }).focus();
           await page.keyboard.press("Enter");
           await peekStack(page, panes.flaky).waitFor();
-          await page.locator(".terminal-banner-command").getByText("/btw ran", { exact: true }).waitFor();
+          await page.locator(".terminal-banner-command").getByText("/advisor ran", { exact: true }).waitFor();
           assert.equal(await page.locator(".terminal-banner-command").getByText("Chat may come back when you close it", { exact: true }).count(), 0, "a row's peek is ended by hand");
           await page.getByRole("button", { name: "Back to Chat", exact: true }).click();
           const again = await chatOf(page, panes.flaky);

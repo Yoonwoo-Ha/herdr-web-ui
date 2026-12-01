@@ -221,12 +221,16 @@ export class AgentToolHub {
       for (const row of rows) void this.terminalOf(row).observe(row).catch(() => undefined);
     });
   }
-  /** A person typed into a pane through Ovis: a terminal child there is theirs from now on (G9). */
-  personTyped(paneId: string): void {
-    this.terminal.personTyped(paneId);
+  /**
+   * A person typed into a pane through Ovis: a terminal child there is theirs from now on (G9). Returns what hands it
+   * back, as it was, when nothing they sent reached it.
+   */
+  personTyped(paneId: string): () => void {
+    const took = this.terminal.personTyped(paneId);
     // what its agent parent queued there will never go: it ends now
     const row = this.ledger.children.get(paneId);
     if (row) this.pump(row);
+    return () => { if (took && row?.held) { row.held = false; this.ledger.save(); } };
   }
   get setting() { return this.options.setting(); }
   /** A turn a hook told of, for the terminal child it ran in (the approval hub's onTurn). */

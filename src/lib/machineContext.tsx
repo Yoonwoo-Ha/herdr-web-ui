@@ -55,6 +55,8 @@ export function useMachineApi() {
     fetchPanePlan: (pane: string) => api.fetchPanePlan(pane, id),
     fetchPaneArtifacts: (pane: string) => api.fetchPaneArtifacts(pane, id),
     fetchPaneBtw: (pane: string, signal?: AbortSignal) => api.fetchPaneBtw(pane, id, signal),
+    askSideQuestion: (pane: string, question: string, signal?: AbortSignal, thread?: string) => api.askSideQuestion(pane, question, id, signal, thread),
+    closeSideQuestion: (thread: string) => api.closeSideQuestion(thread, id),
     fetchPaneModel: (pane: string, signal?: AbortSignal) => api.fetchPaneModel(pane, id, signal),
     fetchAgentModels: (agent: string, signal?: AbortSignal, again?: boolean) => api.fetchAgentModels(agent, id, signal, again),
     changePaneModel: (change: Parameters<typeof api.changePaneModel>[0]) => api.changePaneModel(change, id),

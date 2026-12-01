@@ -547,13 +547,14 @@ function shippedRoutes(): string[] {
   }
   return [...paths].sort();
 }
-const NO_HERDR = /^\/api\/(?:account|relay|devices|push|alerts|auth|telemetry|preferences|seen|system|fonts|updates|voice|memory|agent-tools|cliproxy|access|health|connection-diagnostics|info|event|herdr-ui|usage(?!\/login))(?:\/|$)/;
+// a side question's close throws away a copy this server keeps (server/side-question.ts): it asks herdr nothing
+const NO_HERDR = /^\/api\/(?:account|relay|devices|push|alerts|auth|telemetry|preferences|seen|system|fonts|updates|voice|memory|agent-tools|cliproxy|access|health|connection-diagnostics|info|event|herdr-ui|usage(?!\/login)|pane\/side-question\/close$)(?:\/|$)/;
 const ids = { pane_id: "w1:p1", workspace_id: "w1", tab_id: "w1:t1", target: "w1:p1", target_pane_id: "w1:p2", source: "recent", text: "x", keys: "Enter",
   name: "x", label: "x", agent_id: "x", plugin_id: "x", action_id: "x", branch: "x", query: "x", q: "x", ref: "x", id: "x", provider: "claude" };
 const walkQuery = `?${new URLSearchParams({ ...ids, offset: "1", index: "0", start: "0", end: "1" }).toString()}`;
 const walkBody = { ...ids, keys: ["Enter"], direction: "right", cols: 80, rows: 24, lines: 10, offset: 1, index: 0 };
 const OWN: Record<string, Record<string, string>> = {
-  "/api/sessions/history": { agent: "claude" }, "/api/pane/find": { direction: "forward" },
+  "/api/sessions/history": { agent: "claude" }, "/api/pane/find": { direction: "forward" }, "/api/pane/side-question": { question: "x" },
   "/api/pane/move": { side: "right" }, "/api/pane/model": { model: "opus" },
   "/api/worktree/create-checked": { expected_core: "c1", expected_repo: "/repo/.git" },
   "/api/worktree/remove-checked": { expected_core: "c1", expected_repo: "/repo/.git", expected_checkout: "/checkout", expected_git_id: "1:2:3" },

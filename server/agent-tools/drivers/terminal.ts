@@ -317,12 +317,13 @@ export class TerminalDriver implements SessionDriver {
 
   /**
    * A person typed into a child's terminal through Ovis (G9): from then on the parent's sends and interrupts are
-   * refused (`taken_over`) and the child is the person's, until it is closed.
+   * refused (`taken_over`) and the child is the person's, until it is closed. True: this call took it.
    */
-  personTyped(paneId: string): void {
+  personTyped(paneId: string): boolean {
     const row = this.options.ledger.children.get(paneId);
-    if (row?.drive !== "terminal" || row.held) return;
+    if (row?.drive !== "terminal" || row.held) return false;
     row.held = true; this.options.ledger.save();
+    return true;
   }
 
   /** Something hc reported about a child's terminal: tells a changed state and ends a turn the facts now end. */

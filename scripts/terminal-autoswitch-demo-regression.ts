@@ -558,7 +558,7 @@ try {
       page.on("pageerror", (error) => { errors.push(error.message); console.error(error.message); });
       page.setDefaultTimeout(10_000);
       const tag = `screens-${width}`;
-      const STILL_OPEN = "/btw is still open in the terminal";
+      const STILL_OPEN = "/advisor is still open in the terminal";
       const of = (pane: string) => ({
         stack: page.locator(`.terminal-stack[data-pane-owner="${pane}"]`),
         chat: page.locator(`.terminal-stack.is-chat:not(.is-peek)[data-pane-owner="${pane}"]`),
@@ -622,11 +622,11 @@ try {
       assert.equal(await page.locator(".composer-notice", { hasText: "is still open in the terminal" }).count(), 0, "the row is back: no still-open notice");
       console.log(`PASS ${tag}: omp's /copy, off the list, stays until the reader leaves it`);
 
-      // Claude's /btw answer left open: the peek ended by hand, the next message would be typed into it
+      // Claude's /advisor picker left open: the peek ended by hand, the next message would be typed into it
       await open(owner, "/conf");
-      await sendIn(owner, "/btw what changed?");
+      await sendIn(owner, "/advisor");
       await of(owner).peek.waitFor();
-      await hint(page).getByText("/btw ran", { exact: true }).waitFor();
+      await hint(page).getByText("/advisor ran", { exact: true }).waitFor();
       assert.equal(await hint(page).getByText(AUTO_NOTE, { exact: true }).count(), 0);
       await screen(owner, "Escape to dismiss").waitFor();
       await backToChat(owner);
@@ -636,7 +636,7 @@ try {
       await capture(page, `${tag}-still-open`);
       const held = "Did the retry test pass?";
       await sendIn(owner, held);
-      await of(owner).chat.locator(".composer-note", { hasText: "Not sent: /btw is still open in the terminal." }).waitFor();
+      await of(owner).chat.locator(".composer-note", { hasText: "Not sent: /advisor is still open in the terminal." }).waitFor();
       assert.equal(await of(owner).box.inputValue(), held, "the message stays in the box");
       assert.equal(await submits(owner, held), 0, "nothing is sent while the screen is open");
       await capture(page, `${tag}-still-open-held`);
@@ -651,7 +651,7 @@ try {
       await notice.waitFor();
       await notice.getByRole("button", { name: "Show terminal", exact: true }).click();
       await of(owner).peek.waitFor();
-      await hint(page).getByText("/btw ran", { exact: true }).waitFor();
+      await hint(page).getByText("/advisor ran", { exact: true }).waitFor();
       assert.equal(await hint(page).getByText(AUTO_NOTE, { exact: true }).count(), 0, "Show terminal opens a peek that only ends by hand");
       await backToChat(owner);
       await notice.waitFor();
@@ -661,13 +661,13 @@ try {
       await sendIn(owner, after);
       await page.waitForFunction(([pane, text]) => (window as unknown as PeekWindow).sentFrames.some((frame) => frame.type === "submit" && frame.pane_id === pane && frame.text === text), [owner, after] as const);
       await finish(page);
-      console.log(`PASS ${tag}: Claude's /btw left open holds Send behind the notice; Send anyway sends once; its close clears the notice`);
+      console.log(`PASS ${tag}: Claude's /advisor left open holds Send behind the notice; Send anyway sends once; its close clears the notice`);
 
       // #1552: a screen left open by any other way back to Chat (Keep Terminal, then the header's Chat)
       // would take the next message just the same: Send holds it behind the same notice
       const ANY_OPEN = "A screen is still open in the terminal";
       await of(owner).chat.locator(".composer-status[data-status='done'], .composer-status[data-status='idle']").waitFor();
-      await sendIn(owner, "/btw and the retry?");
+      await sendIn(owner, "/advisor");
       await of(owner).peek.waitFor();
       await screen(owner, "Escape to dismiss").waitFor();
       await hint(page).getByRole("button", { name: "Keep Terminal", exact: true }).click();

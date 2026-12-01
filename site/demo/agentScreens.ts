@@ -9,7 +9,7 @@
 export type ScreenAgent = "claude" | "omp";
 
 const COMMANDS: Record<ScreenAgent, Record<string, "open" | "print">> = {
-  claude: { btw: "open" },
+  claude: { btw: "open", advisor: "open" },
   omp: { settings: "open", copy: "print" },
 };
 
@@ -28,7 +28,7 @@ const amber = (line: string): string => line.replace(/[┌┐└┘│─]+/g, (
 function bottom(agent: ScreenAgent, open: { name: string; text: string } | null, cols: number): string[] {
   if (agent === "claude") {
     if (open !== null) {
-      return [` ${cut(open.text, cols - 2)}`, `  ⎿  ${cut("The demo has no model to ask: in the real app Claude answers here.", cols - 6)}`, "",
+      return [` ${cut(open.text, cols - 2)}`, `  ⎿  ${cut("The demo draws this screen: in the real app it is Claude's own.", cols - 6)}`, "",
         dim(cut("  Press Space, Enter or Escape to dismiss", cols))];
     }
     const rule = "─".repeat(cols);
