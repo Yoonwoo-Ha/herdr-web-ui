@@ -4228,7 +4228,7 @@ describe("Agy native ledger through shared paging", () => {
     add(3, "USER_INPUT", "two"); add(4, "PLANNER_RESPONSE", "discard");
     const before = (await page());
     add(3, "USER_INPUT", "replacement");
-    expect((await page()).turns.map((t) => t.parts[0])).toEqual([{ kind: "text", text: "one" }, { kind: "text", text: "old" }, { kind: "text", text: "replacement" }]);
+    expect((await page()).turns.map((t) => t.parts[0])).toEqual([{ kind: "text", text: "one" }, { kind: "text", text: "old", phase: "final_answer" }, { kind: "text", text: "replacement" }]);
     const revision = (await page()).history_id;
     expect(revision).not.toBe(before.history_id);
     add(4, "PLANNER_RESPONSE", "new");
@@ -4288,7 +4288,7 @@ describe("Agy native ledger through shared paging", () => {
     expect((await page()).turns).toHaveLength(1);
     add(2, "USER_INPUT", "later"); add(3, "PLANNER_RESPONSE", "answer");
     expect((await page()).turns.map(t => t.parts[0])).toEqual([
-      { kind: "text", text: "first" }, { kind: "text", text: "later" }, { kind: "text", text: "answer" },
+      { kind: "text", text: "first" }, { kind: "text", text: "later" }, { kind: "text", text: "answer", phase: "final_answer" },
     ]);
   });
   it("uses the same assistant boundaries in full and paged replay around a skipped user row", async () => {
@@ -4401,7 +4401,7 @@ describe("Agy native ledger through shared paging", () => {
       const rewritten = await page();
       expect(rewritten.history_id).not.toBe(initial.history_id);
       expect(rewritten.turns.map((turn) => turn.parts[0])).toEqual(
-        ["new longer", "tail", "next"].map((text) => ({ kind: "text", text })),
+        [{ kind: "text", text: "new longer" }, { kind: "text", text: "tail", phase: "final_answer" }, { kind: "text", text: "next" }],
       );
     }
   });

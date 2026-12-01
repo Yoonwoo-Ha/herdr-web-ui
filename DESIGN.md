@@ -2116,9 +2116,10 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   needs a successful fresh read for the displayed finish and a loaded timeline, not just cached
   turns or a loading/error placeholder. Any agent's DONE can precede its transcript flush.
   The newest real assistant turn must end in native `final_answer` evidence: Claude `end_turn`,
-  Codex `final_answer`, Pi/OMP/OmO/GJC `stopReason: stop`, OpenCode `finish: stop`, or Grok
-  `turn_completed`. Devin, Hermes and Agy adapters do not currently supply that proof, so their
-  chats keep the dot; Terminal can acknowledge actual output. Only informational/local-command
+  Codex `final_answer`, Pi/OMP/OmO/GJC `stopReason: stop`, OpenCode `finish: stop`, Grok
+  `turn_completed`, or Agy's dated tool-free planner reply with no step, empty step or unanswered
+  wake after it (the step its status ends the turn on). Devin and Hermes adapters do not currently
+  supply that proof, so their chats keep the dot; Terminal can acknowledge actual output. Only informational/local-command
   notices are skipped after an answer, not real user messages or runtime wakes.
   A completed answer is bound to a finish within its PC/pane/epoch. A later finish must have
   a different completed-answer identity with a later native completion timestamp, not just
