@@ -49,7 +49,8 @@ export interface WebhookAlert {
   title: string;
   body: string;
   pc?: string;
-  pane_id: string;
+  /** absent: an alert about the whole PC (every terminal lost its program at once), which names no pane */
+  pane_id?: string;
   machine_id?: string;
   workspace_id?: string;
   current?: () => boolean;
@@ -131,6 +132,7 @@ export function paneLink(base: string | undefined, alert: Pick<WebhookAlert, "pa
   if (!base) return null;
   const url = new URL("/", base);
   if (alert.machine_id) url.searchParams.set("machine", alert.machine_id);
+  if (alert.pane_id === undefined) return url.href;
   url.searchParams.set("pane", alert.pane_id);
   url.searchParams.set("view", "chat");
   return url.href;
@@ -161,7 +163,7 @@ export function buildPost(stored: StoredWebhook, alert: WebhookAlert | null, tel
       return { url: `${telegramApi}/bot${stored.secret}/sendMessage`, init: json({ chat_id: stored.chat_id, text: link ? `${text}\n${link}` : text, disable_web_page_preview: true }) };
     case "json":
       return { url: stored.secret, init: json(alert
-        ? { type: "alert", kind: alert.kind, text, title: alert.title, body: alert.body, ...(alert.pc ? { pc: alert.pc } : {}), pane_id: alert.pane_id,
+        ? { type: "alert", kind: alert.kind, text, title: alert.title, body: alert.body, ...(alert.pc ? { pc: alert.pc } : {}), ...(alert.pane_id === undefined ? {} : { pane_id: alert.pane_id }),
           ...(alert.machine_id ? { machine_id: alert.machine_id } : {}), ...(alert.workspace_id ? { workspace_id: alert.workspace_id } : {}), ...(link ? { url: link } : {}) }
         : { type: "test", text }) };
   }

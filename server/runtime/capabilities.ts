@@ -69,9 +69,9 @@ export function serveRuntime(runtime: RuntimeCapabilities | null): void {
  * did not say yes to off. Nothing for herdr's TUI server, which names no runtime and whose
  * workspaces, tabs and splits are its own.
  */
-export function runtimeIdentity(said: Record<string, unknown> | undefined): Pick<HerdrIdentity, "runtime" | "layout"> {
+export function runtimeIdentity(said: Record<string, unknown> | undefined): Pick<HerdrIdentity, "runtime" | "layout" | "restore_screen"> {
   if (said?.["runtime"] !== "herdr-core") return {};
   const offered = said["layout"];
   const yes = (call: keyof HerdrCoreLayout): boolean => typeof offered === "object" && offered !== null && (offered as Record<string, unknown>)[call] === true;
-  return { runtime: "herdr-core", layout: { rename: yes("rename"), split: yes("split"), move: yes("move"), arrange: yes("arrange"), worktrees: yes("worktrees") } };
+  return { runtime: "herdr-core", layout: { rename: yes("rename"), split: yes("split"), move: yes("move"), arrange: yes("arrange"), worktrees: yes("worktrees") }, ...(said["restore_screen"] === true ? { restore_screen: true } : {}) };
 }

@@ -1296,7 +1296,7 @@ export interface PromptAnswer {
  *    | watch {pane_id, cols, rows} | unwatch {pane_id} | conversation-watch {pane_id, enabled, detached?}
  *    | prompt-watch {pane_id, enabled} | insert {id, pane_id, text}
  *  Server -> client frames: snapshot | pty-data | pty-exit | pane-geometry | role-ack
- *    | pane-status | pane-exited | session-changed | conversation-changed | prompt-changed | secret-result
+ *    | pane-status | pane-exited | terminals-lost | session-changed | conversation-changed | prompt-changed | secret-result
  *    | insert-result | input-result | watch-data | watch-end | error
  *
  *  attach {flow_control:"ack"} opts into per-subscription output credit.
@@ -1641,6 +1641,12 @@ export type ServerMessage =
   | { type: "fap"; line: Record<string, unknown> }
   /** a pane's process exited (pushed even when nobody is attached to it) */
   | { type: "pane-exited"; pane_id: string }
+  /**
+   * herdr-core's holder died and took every terminal's program with it (most often the OS ran out of memory and
+   * killed it): one notice for the PC instead of a `pane-exited` per pane. Kept terminals come back as shells in
+   * place. Older bridges never send it; older clients ignore it.
+   */
+  | { type: "terminals-lost" }
   /** session structure changed (pane created/closed): refetch /api/session */
   | { type: "session-changed" }
   /**

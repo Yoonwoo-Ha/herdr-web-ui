@@ -78,6 +78,12 @@ export interface StatusCollectorHandlers {
    */
   onPaneClosed?: (paneId: string) => void;
   onPaneMoved?: (previousPaneId: string, paneId: string, status: AgentStatus) => void;
+  /**
+   * herdr-core's holder died and took every terminal's program with it (an OOM killer, hc 0.1.23): each
+   * terminal also closes or comes back as a shell, without a "terminal ended" alert of its own. Told once
+   * per terminal it ended, in one burst.
+   */
+  onHolderLost?: () => void;
   onStructureChange: () => void;
   /**
    * A herdr that died closes it, while its socket file can stay behind; a file replaced meanwhile names none.
@@ -132,6 +138,7 @@ export function parseStatusFrame(frame: EventFrame): { paneId: string; status: A
 
 export type StructureEvent =
   | { kind: "pane-ended"; paneId: string }
+  | { kind: "holder-lost" }
   | { kind: "structure-changed"; closed?: string; moved?: { previousPaneId: string; paneId: string; status: AgentStatus; agent: string | null }; created?: { paneId: string; status: AgentStatus }; scopedClose?: true };
 
 export function parseFocusFrame(frame: EventFrame): string | null {
@@ -144,6 +151,8 @@ export function parseStructureFrame(frame: EventFrame): StructureEvent | null {
   switch (data?.type) {
     case "pane_exited":
       return typeof data.pane_id === "string" ? { kind: "pane-ended", paneId: data.pane_id } : null;
+    case "holder_lost":
+      return { kind: "holder-lost" };
     case "pane_closed":
       return typeof data.pane_id === "string" ? { kind: "structure-changed", closed: data.pane_id } : { kind: "structure-changed" };
     case "pane_moved":
@@ -505,6 +514,7 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
         born.delete(parsed.paneId);
         handlers.onPaneEnded(parsed.paneId);
       }
+      else if (parsed.kind === "holder-lost") handlers.onHolderLost?.();
       else {
         // a move inside one workspace keeps the pane ID: its subscription and status history stay as they are
         if (parsed.moved !== undefined && parsed.moved.previousPaneId !== parsed.moved.paneId) {

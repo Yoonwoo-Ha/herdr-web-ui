@@ -18,6 +18,7 @@ import { AGENT_INPUT_DRAFT_MESSAGE } from "../../shared/submit-outcome.ts";
 import { BROWSER_CDP_ENV } from "../../shared/browser-tools.ts";
 import { agentInfoOf, agentOfStatus, agyPlanReview, type CoreHost, coreHost, type FirstTurn, opencodeRecords, type SessionOf, type HcStatus, type HcTerminal, hcKeyName, HERDR_PROTOCOL, isRecord, keyBytes, LAYOUT_DOC, onOtherMachine, OTHER_WORKSPACE_ID, processInfoOf, runsCommandString, SPACE_LABEL, statusTimeSupported, TAB_LABEL, WORKSPACE_NAME_LABEL } from "./snapshot.ts";
 import { type CoreChange, coreModel, type SessionNote } from "./core-model.ts";
+import { restoreScreenSupported } from "./restore-screen.ts";
 import { EVENT_LINE_BYTES, openEventStream } from "./event-stream.ts";
 import { AdapterError } from "./errors.ts";
 import { layoutCalls, LayoutStore, moveBesideEdit, newLayoutId, ownsLayout, ratioEdit, readCore, RESIZE_STEP, resizeEdit, swapEdit, zoomEdit } from "./layout-ops.ts";
@@ -852,7 +853,9 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
       // splits, their ratios, zoom, swap and order live in Ovis's document: only where hc writes one this Ovis may write
       const arrange = own && layoutCalls(hello) && !foreignLayout(ovis.value);
       // a checkout opens as a workspace Ovis places: only where Ovis keeps the layout
-      return { version: hello.version, protocol: HERDR_PROTOCOL, capabilities: { direct_terminal_attach: true, runtime: "herdr-core", layout: { rename: own, split: arrange, move: own, arrange, worktrees: own && !options.otherMachine } } };
+      // hc's `restore_screen` is set in this PC's own settings file (runtime.ts coreRestoreScreen)
+      const restoreScreen = !options.otherMachine && (platform === "linux" || platform === "darwin") && restoreScreenSupported(hello.version);
+      return { version: hello.version, protocol: HERDR_PROTOCOL, capabilities: { direct_terminal_attach: true, runtime: "herdr-core", layout: { rename: own, split: arrange, move: own, arrange, worktrees: own && !options.otherMachine }, ...(restoreScreen ? { restore_screen: true } : {}) } };
     },
     async "session.snapshot"() {
       return { snapshot: await snapshot() };
@@ -1322,6 +1325,8 @@ const LIFECYCLE = {
   closed: ["pane.closed", "pane_closed"],
   updated: ["pane.updated", "pane_updated"],
   layout: ["layout.updated", "layout_updated"],
+  // herdr has none: herdr-core alone has a holder whose loss ends every terminal at once
+  holder_lost: ["server.holder_lost", "holder_lost"],
 } as const;
 
 /**

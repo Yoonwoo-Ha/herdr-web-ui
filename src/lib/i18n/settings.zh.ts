@@ -358,4 +358,6 @@ export const SETTINGS_ZH: Record<string, string> = {
   "Press Enter after it": "输入后按 Enter",
   "Text key": "文本键",
   "Text to type": "要输入的文本",
+  "Keep the last screen": "保留最后的画面",
+  "When a crash stops the terminals, each comes back as a shell under what it showed. The Herdr app's setting too.": "终端意外停止时,在新的 shell 上方保留之前的画面。也会应用到 Herdr 应用。",
 };

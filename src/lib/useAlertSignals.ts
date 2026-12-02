@@ -6,7 +6,7 @@ import { keyedAlertPcs, readAlertFilters, updateAlertFilters } from "./alertFilt
 import { alertPaneTitle } from "../components/Sidebar.tsx";
 import type { Settings } from "./settings.ts";
 import type { SelectionMark } from "./selectionMark.ts";
-import { alertPcAllowed, shouldNotifyStatus, alertStatus, alertsAllow, paneAlertsMuted, showPaneEndedNotification, showPaneStatusNotification } from "./notifications.ts";
+import { alertPcAllowed, shouldNotifyStatus, alertStatus, alertsAllow, paneAlertsMuted, showPaneEndedNotification, showPaneStatusNotification, showTerminalsLostNotification } from "./notifications.ts";
 import { currentPaneMutes, subscribePaneMutes } from "./paneMutes.ts";
 import type { NotificationTarget } from "./notificationTarget.ts";
 import { dropletAllows, endedTurn, seedStatuses, showDroplet, trackTurn, type DropletKind } from "./droplet.ts";
@@ -122,5 +122,11 @@ export function useAlertSignals({ settings, selectionRef, drawerOpenRef, splitRe
       if (pane) showPaneEndedNotification(message.pane_id, `${machine.name} · ${alertPaneTitle(pane)}`, () => takeNotificationTargetRef.current({ machine_id: machine.id, pane_id: message.pane_id, view: "chat", workspace_id: pane.workspace_id }), machine.id, pane.workspace_id);
     }
   }, []);
-  return { dropIn, chime, onRoster, onPaneStatus, onPaneExited };
+  // one notice for the PC, which the ended alerts' choice governs: none of its panes tells its own end
+  const onTerminalsLost = useCallback((machine: Machine) => {
+    if (alertsRef.current.done === "off" || !alertPcAllowed(alertsRef.current, pcAlertKey(machine), machine.name)) return;
+    if (alertsOnRef.current && document.visibilityState === "visible") showDroplet({ machineId: machine.id, paneId: "", agent: null, title: machine.name, machine: null, kind: "lost" });
+    if (alertsOnRef.current && !pushOnRef.current) void showTerminalsLostNotification(machine.name, machine.id);
+  }, []);
+  return { dropIn, chime, onRoster, onPaneStatus, onPaneExited, onTerminalsLost };
 }

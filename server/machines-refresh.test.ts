@@ -97,7 +97,8 @@ async function fixture(options: { bootId?: string; now?: () => number; serverId?
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(path, resolve); });
   const previousSocket = process.env["HERDR_SOCKET"];
   process.env["HERDR_SOCKET"] = path;
-  const push = { seed() {}, async onStatus() {}, async onEnded() {} } as unknown as PushService;
+  const terminalsLost: string[] = [];
+  const push = { seed() {}, async onStatus() {}, async onEnded() {}, async onTerminalsLost(machineId: string) { terminalsLost.push(machineId); } } as unknown as PushService;
   const manager = new MachineManager(join(root, "state"), push, new CompletionTracker(null), undefined, options);
   cleanups.push(() => {
     manager.stop(); local.finish();
@@ -123,7 +124,7 @@ async function fixture(options: { bootId?: string; now?: () => number; serverId?
       if (status) rosters.push(`${machine.id}:${status}`);
     }
   });
-  return { manager, drive, local, rosters, stopRecording };
+  return { manager, drive, local, rosters, stopRecording, terminalsLost };
 }
 
 it("dates accepted status changes before anyone asks for the roster", async () => {
@@ -798,6 +799,16 @@ function heard(manager: MachineManager, send: (message: ServerMessage) => void):
   return done;
 }
 const remoteOf = (manager: MachineManager) => manager.list().find((machine) => machine.id === "remote");
+
+it("alerts once for another PC whose terminals all stopped, and passes the notice on", async () => {
+  const { manager, send, terminalsLost } = await remoteFixture();
+  const passed = new Promise<void>((resolve) => {
+    const stop = manager.subscribe((event) => { if (event.type === "machine-message" && event.machine_id === "remote" && event.message.type === "terminals-lost") { stop(); resolve(); } });
+  });
+  send({ type: "terminals-lost" });
+  await passed;
+  expect(terminalsLost).toEqual(["remote"]);
+});
 
 describe("workspace order evidence through the manager", () => {
   it("a remote opening snapshot cannot acquire freshness on arrival", async () => {

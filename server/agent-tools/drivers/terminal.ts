@@ -8,6 +8,7 @@ import { childTier } from "../harnesses.ts";
 import { HOOK_GRACE_MS, sendingToSidebar, type SidebarObserver } from "../sidebar-turn.ts";
 import type { ConversationTurn } from "../../../shared/protocol.ts";
 import type { Terminal } from "../../herdr-core/hc-api.generated.ts";
+import { HcError } from "../../herdr-core/connection.ts";
 import { SPACE_LABEL, TAB_LABEL, WORKSPACE_NAME_LABEL } from "../../herdr-core/snapshot.ts";
 import { OWNER_LABEL, newLayoutId, newShellLabels } from "../../herdr-core/layout-ops.ts";
 import { WORKTREE_LABEL, factsOf, realPath, repositoryOf, worktreeLabel, type Repository } from "../../herdr-core/worktrees.ts";
@@ -183,6 +184,11 @@ interface InterruptCheck {
   readonly approvals: TerminalApprovals | null; readonly settled: () => boolean | Promise<boolean>;
 }
 export interface Guard<C> { readonly id: string; readonly stage?: "before" | "after"; check(c: C): Refusal | Interrupted | null | Promise<Refusal | Interrupted | null> }
+/**
+ * The child's program is gone from its terminal: it finished, or hc kept the terminal, lost the program (`pid: null` until
+ * it starts another) and started a shell there under another pid (a lost holder or a death by signal, `keep`).
+ */
+const programGone = (t: Terminal, row: Pick<ToolChild, "pid">): boolean => t.finished_ms != null || (row.pid !== undefined && t.pid !== undefined && t.pid !== row.pid);
 const waitsOnPerson = (t: Terminal | null, approvals: TerminalApprovals | null, row: ToolChild) => t?.status?.state === "blocked" || (approvals?.held(row.terminal).length ?? 0) > 0;
 /**
  * Every check a send passes before anything is typed (FAP design 3.4), in order; `before` the idempotency key is looked
@@ -190,7 +196,7 @@ const waitsOnPerson = (t: Terminal | null, approvals: TerminalApprovals | null, 
  */
 export const SEND_GUARDS: readonly Guard<SendCheck>[] = [
   { id: "taken_over", stage: "before", check: c => c.row.held ? refuse("taken_over", "A person holds this session.") : null },
-  { id: "ended", stage: "before", check: c => !c.t || c.t.finished_ms != null ? refuse("unknown_session", "The child has ended.") : null },
+  { id: "ended", stage: "before", check: c => !c.t || programGone(c.t, c.row) ? refuse("unknown_session", "The child has ended.") : null },
   { id: "waiting_human", stage: "before", check: c => waitsOnPerson(c.t, c.approvals, c.row) ? refuse("waiting_human", "A person must answer the child first.") : null },
   // what the TUI would read as its own command, or as more than one message, is never typed
   { id: "command_prefix", stage: "before", check: c => c.task.split("\n").some(line => c.agent.input.refuse_prefixes.some(p => line.trimStart().startsWith(p)))
@@ -425,7 +431,8 @@ export class TerminalDriver implements SessionDriver {
     try {
       // no_notify: hc would otherwise type a note into the parent agent when this child ends
       // a lead's child outlives its lead's program: hc ends a child with its parent by default (FAP design 11.5)
-      terminal = await this.options.core.run({ argv, cwd: cwd || null, env, ...(parent ? { parent: run.self } : { no_parent: true }), ...(lead && parent && { outlive_parent: true }), ...(machine && { on: machine.hc }), no_notify: true,
+      // keep: a lost holder (an OOM killer) or a death by signal brings the pane back as a shell in place instead of closing it
+      terminal = await this.options.core.run({ argv, cwd: cwd || null, env, ...(parent ? { parent: run.self } : { no_parent: true }), ...(lead && parent && { outlive_parent: true }), ...(machine && { on: machine.hc }), no_notify: true, keep: true,
         labels: { ...placed.labels, [FAP_LABEL]: uid, [FAP_RUN_LABEL]: key.id, [OWNER_LABEL]: "agent" } });
     } catch {
       if (program) this.options.servers?.codex?.forget(pending);
@@ -434,7 +441,7 @@ export class TerminalDriver implements SessionDriver {
     this.options.approvals?.rebind(pending, terminal.address);
     if (program) this.options.servers?.codex?.rebind(pending, terminal.address);
     const row: ToolChild = { run: key.id, parent: run.self, starter: run.id, harness: kind, ...(version && { version }), created: this.options.now(), drive: "terminal",
-      principal: run.harness === PANE_RUN ? "pane" : run.harness === PEER_RUN ? "pc" : "agent", id: uid, terminal: terminal.address, held: false, turns: [], place: placed.ref, hooked, ...(program && { sdk: true }),
+      principal: run.harness === PANE_RUN ? "pane" : run.harness === PEER_RUN ? "pc" : "agent", id: uid, terminal: terminal.address, held: false, turns: [], place: placed.ref, hooked, ...(program && { sdk: true }), ...(typeof terminal.pid === "number" && { pid: terminal.pid }),
       ...(machine && { machine: machine.id }), ...(lead && { lead: true }), ...(write ? { mode: "write" as const } : presetName && { preset: presetName }), ...(isRecord(args.json_schema) && { schema: args.json_schema }) };
     if (typeof args.key === "string") {
       // a run that ended while hc started its child (agent tools turned off) keeps nothing running for it
@@ -449,7 +456,7 @@ export class TerminalDriver implements SessionDriver {
     try {
       for (;;) {
         const now = await this.options.core.get(terminal.address);
-        if (!now || now.finished_ms != null) break;
+        if (!now || programGone(now, row)) break;
         if (now.reported && now.status && now.status.state !== "working") return row;
         if (row.sdk && this.server(row)?.serving(terminal.address)) return row;
         if (this.options.now() > deadline) break;
@@ -508,7 +515,7 @@ export class TerminalDriver implements SessionDriver {
 
   async ready(row: ToolChild): Promise<boolean> {
     const t = await this.options.core.get(row.terminal);
-    return !!t && t.finished_ms == null && (row.principal === "device" || t.labels[FAP_LABEL] === row.id);
+    return !!t && !programGone(t, row) && (row.principal === "device" || t.labels[FAP_LABEL] === row.id);
   }
   ref(row: ToolChild): SessionRef {
     return { address: row.terminal, uid: row.id, drive: "terminal", tier: row.machine ? "C" : childTier(row.harness, "terminal", row.version ?? null, row.sdk === true), real_tui: "attached", owner: row.principal === "device" ? "user" : "agent", place: row.place ?? null, machine: row.machine ?? "local", harness: row.harness,
@@ -519,7 +526,9 @@ export class TerminalDriver implements SessionDriver {
   async state(row: ToolChild): Promise<SessionState> {
     const turn = row.turns.at(-1)?.n ?? null;
     const t = await this.options.core.get(row.terminal);
-    if (!t || t.finished_ms != null) {
+    if (!t || programGone(t, row)) {
+      // a kept terminal's new shell has the child's environment, its token file too: the child's run ends with its program
+      if (t && t.finished_ms == null) this.options.runs.revoke(row.run);
       const open = row.turns.at(-1);
       // the agent's program is gone: an open turn ends with it, which is a fact, not a reading
       if (open?.term && open.end === null && open.seq !== null) this.ended(row, open, "gone", "terminal", true);
@@ -589,11 +598,18 @@ export class TerminalDriver implements SessionDriver {
         : refuse("busy", "The child's own server did not take the task: its thread is not at rest or not the one Ovis knows.");
     }
     let sent;
-    try { sent = await this.options.core.send(row.terminal, task); }
+    // hc may hold the send for a person's draft: typed only if the program still says the word the checks read, which a
+    // shell hc started in its place (keep, after a lost holder) never does
+    const word = t?.status?.state;
+    try { sent = await this.options.core.send(row.terminal, task, word === "idle" || word === "done" ? word : undefined); }
     catch (error) {
       if (error instanceof Error && /is blocked/.test(error.message)) {
         row.turns = row.turns.filter(x => x !== turn); this.options.ledger.save();
         return refuse("waiting_human", "A person must answer the child first.");
+      }
+      if (error instanceof HcError && error.kind === "status_mismatch") {
+        row.turns = row.turns.filter(x => x !== turn); this.options.ledger.save();
+        return refuse("busy", "The child is not at its prompt.");
       }
       return refuse("unavailable", "Delivery could not be confirmed. Read before sending again.");
     }
@@ -681,7 +697,7 @@ export class TerminalDriver implements SessionDriver {
     // dialog opened, while the first ran (hc has no compare-and-press of its own, so this narrows the window; it cannot close it)
     for (let pass = 0; pass < 2; pass++) {
       const t = await this.options.core.get(row.terminal);
-      if (!t || t.finished_ms != null) { await this.state(row); return { outcome: "exited", turn_id }; }
+      if (!t || programGone(t, row)) { await this.state(row); return { outcome: "exited", turn_id }; }
       const c: InterruptCheck = { row, t, last, turn_id, approvals: this.options.approvals, settled: () => last !== undefined && this.settle(row, last, t) };
       for (const guard of this.options.guards?.interrupt ?? INTERRUPT_GUARDS) {
         if (row.principal === "device" && PERSON_SKIPS.has(guard.id)) continue;

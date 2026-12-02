@@ -1,11 +1,12 @@
 import { useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { Box, Globe, MessagesSquare, Puzzle, SquareTerminal, Star } from "lucide-react";
+import { Box, Globe, History, MessagesSquare, Puzzle, SquareTerminal, Star } from "lucide-react";
 
 import { useT } from "../lib/i18n.ts";
 import { awaitRestart, restartState, subscribeRestart } from "../lib/runtimeSwitch.ts";
 import { paneLifetimes } from "../lib/paneLifetime.ts";
 import { TerminalCommandRow } from "./TerminalCommandRow.tsx";
-import { SettingsBare, SettingsGroup, SettingsRow } from "./SettingsControls.tsx";
+import { SettingsBare, SettingsGroup, SettingsRow, Toggle } from "./SettingsControls.tsx";
+import { useSettings } from "../lib/settings.ts";
 import type { UpdatesModel } from "../lib/updates.ts";
 import { LOCAL_MACHINE, type HerdrCoreFacts, type HerdrRuntimeFacts, type RuntimeName } from "../../shared/machines.ts";
 import { switchRuntime, fetchBridgeHealth } from "../lib/api.ts";
@@ -48,9 +49,13 @@ function PluginsGroup() {
   );
 }
 
-/** the PC's terminal runtime (herdr TUI or the Herdr app's core) and its move: Settings → PCs */
-export function RuntimeFacts({ title, version, runtime, core, facts: healthFacts, bootId, onServerRestarted, onOpenPane }: { title?: string; version: string | null; runtime: "herdr" | "herdr-core" | null; core: HerdrCoreFacts | null; facts: HerdrRuntimeFacts | null; bootId: string | null; onServerRestarted?: () => void; onOpenPane: (machineId: string, paneId: string) => void }) {
+/**
+ * the PC's terminal runtime (herdr TUI or the Herdr app's core) and its move: Settings → PCs. `restoreScreen`: this PC's
+ * own core takes hc's restore_screen (shared/machines.ts HerdrIdentity), offered as a switch under it
+ */
+export function RuntimeFacts({ title, version, runtime, core, facts: healthFacts, bootId, onServerRestarted, onOpenPane, restoreScreen = false }: { title?: string; version: string | null; runtime: "herdr" | "herdr-core" | null; core: HerdrCoreFacts | null; facts: HerdrRuntimeFacts | null; bootId: string | null; onServerRestarted?: () => void; onOpenPane: (machineId: string, paneId: string) => void; restoreScreen?: boolean }) {
   const t = useT();
+  const { settings, update } = useSettings();
   const [confirming, setConfirming] = useState(false);
   const restarting = useSyncExternalStore(subscribeRestart, restartState);
   const [bridgeFacts, setBridgeFacts] = useState<HerdrRuntimeFacts | null>(null);
@@ -108,6 +113,9 @@ export function RuntimeFacts({ title, version, runtime, core, facts: healthFacts
           </SettingsRow>
         );
       })}
+      {onCore && restoreScreen && <SettingsRow label={t("Keep the last screen")} icon={History} description={t("When a crash stops the terminals, each comes back as a shell under what it showed. The Herdr app's setting too.")} reset={["restoreLostScreen"]}>
+        <Toggle label={t("Keep the last screen")} checked={settings.restoreLostScreen} onChange={(restoreLostScreen) => update({ restoreLostScreen })} />
+      </SettingsRow>}
       {hint && <p className="settings-item settings-hint">{hint}</p>}
       {move}
       {confirming && target !== null && (

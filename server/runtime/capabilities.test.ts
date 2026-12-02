@@ -43,4 +43,9 @@ describe("the runtime a ping names", () => {
     expect(runtimeIdentity({ runtime: "herdr-core", layout: "all" }).layout)
       .toEqual({ rename: false, split: false, move: false, arrange: false, worktrees: false });
   });
+
+  it("offers hc's restore_screen only where herdr-core says a plain yes", () => {
+    expect([true, "true", undefined].map((said) => runtimeIdentity({ runtime: "herdr-core", restore_screen: said }).restore_screen)).toEqual([true, undefined, undefined]);
+    expect(runtimeIdentity({ restore_screen: true })).toEqual({});
+  });
 });

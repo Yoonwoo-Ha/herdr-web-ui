@@ -358,4 +358,6 @@ export const SETTINGS_JA: Record<string, string> = {
   "Press Enter after it": "入力後に Enter を押す",
   "Text key": "テキストキー",
   "Text to type": "入力するテキスト",
+  "Keep the last screen": "最後の画面を残す",
+  "When a crash stops the terminals, each comes back as a shell under what it showed. The Herdr app's setting too.": "ターミナルが突然止まったとき、新しいシェルの上に直前の画面を残します。Herdr アプリにも適用されます。",
 };

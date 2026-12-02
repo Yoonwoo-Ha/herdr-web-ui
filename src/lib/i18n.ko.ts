@@ -397,6 +397,7 @@ const BASE: Record<string, string> = {
   "Worked for {duration}": "{duration} 작업",
   "Copy message": "메시지 복사",
   "terminal ended": "터미널 종료됨",
+  "all terminals stopped, likely out of memory": "모든 터미널이 멈춤 (메모리 부족 추정)",
   "{m}m": "{m}분",
   "{h}h {m}m": "{h}시간 {m}분",
 

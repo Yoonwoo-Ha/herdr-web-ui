@@ -285,6 +285,11 @@ export interface HerdrIdentity {
   runtime?: "herdr-core";
   /** herdr-core only: which layout calls it answers (HerdrCoreLayout); absent, none */
   layout?: HerdrCoreLayout;
+  /**
+   * herdr-core only: this PC's own core (hc 0.1.23 or later, Linux or macOS) takes the shared `restoreLostScreen`
+   * setting, which the server writes into hc's settings file. Absent: the setting does nothing here.
+   */
+  restore_screen?: true;
 }
 
 /**

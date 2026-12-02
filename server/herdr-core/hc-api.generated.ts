@@ -226,6 +226,10 @@ export interface SendResult {
   wait?: WaitResult | null;
 }
 
+export interface ServerRestartParams {
+  environment?: Record<string, string> | null;
+}
+
 export type ServerStatusParams = Record<string, never>;
 
 export interface Status {
@@ -249,6 +253,10 @@ export interface StatusResult {
   pid: number;
   uptime_ms: number;
   version: string;
+}
+
+export interface StopResult {
+  stopped: boolean;
 }
 
 export interface SubscribeResult {
@@ -405,6 +413,7 @@ export interface HcMethods {
   "hello": { params: HelloParams; result: HelloResult };
   "machine.exec": { params: MachineExecParams; result: ExecResult };
   "machine.list": { params: MachineListParams; result: MachineListResult };
+  "server.restart": { params: ServerRestartParams; result: StopResult };
   "server.status": { params: ServerStatusParams; result: StatusResult };
   "terminal.attach": { params: TerminalAttachParams; result: AttachResult };
   "terminal.get": { params: TerminalGetParams; result: Terminal };

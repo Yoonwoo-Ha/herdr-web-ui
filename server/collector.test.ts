@@ -44,6 +44,10 @@ describe("parseStructureFrame", () => {
     expect(parseStructureFrame(frame)).toEqual({ kind: "pane-ended", paneId: "w3M:p1" });
   });
 
+  it("parses herdr-core's holder_lost frame into one event for the PC", () => {
+    expect(parseStructureFrame({ event: "server.holder_lost", data: { type: "holder_lost" } })).toEqual({ kind: "holder-lost" });
+  });
+
   it("parses pane_created and pane_closed into a structure-changed event", () => {
     // herdr 0.9.5's frame (isolated test session); herdr-core's names only the pane ID
     expect(parseStructureFrame(createdFrame("w2:p1", "unknown"))).toEqual({ kind: "structure-changed", created: { paneId: "w2:p1", status: "unknown" } });

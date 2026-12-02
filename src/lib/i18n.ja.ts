@@ -399,6 +399,7 @@ const BASE: Record<string, string> = {
   "Worked for {duration}": "{duration} 作業しました",
   "Copy message": "メッセージをコピー",
   "terminal ended": "ターミナルが終了しました",
+  "all terminals stopped, likely out of memory": "すべてのターミナルが停止しました(メモリ不足の可能性)",
   "{m}m": "{m}分",
   "{h}h {m}m": "{h}時間 {m}分",
 

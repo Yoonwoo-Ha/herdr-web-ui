@@ -60,12 +60,18 @@ export type SessionNote = (address: string, status: HcStatus | null | undefined,
  * - `created`, `exited` (a program that ended by itself, always followed by `closed`), `closed`
  *   (also a terminal killed or removed), `updated` (what a fresh snapshot shows of it changed),
  *   each naming the terminal when hc named one;
- * - `layout`: the arrangement or the labels of terminals changed.
+ * - `layout`: the arrangement or the labels of terminals changed;
+ * - `holder_lost`: the process that holds the terminals' programs died (an OOM killer took it, hc 0.1.23
+ *   `reason: "holder_lost"`), so every terminal of this core lost its program at once.
  */
 export type CoreChange =
   | { type: "status"; terminal: string; status: HcStatus | null; shown: AgentStatus; agent: string | null; core_status_time?: CoreStatusTime }
   | { type: "created" | "exited" | "closed" | "updated"; terminal?: string }
-  | { type: "layout" };
+  | { type: "layout" }
+  | { type: "holder_lost" };
+
+/** hc's reason for a terminal that ended or was lost because its holder died with every program in it */
+const HOLDER_LOST = "holder_lost";
 
 /**
  * What the core model is told from outside: `firstTurn`, the turn each terminal had when this
@@ -162,13 +168,17 @@ export function coreModel({ firstTurn, host, observeSeen, noteSession }: CoreMod
         // herdr says pane_exited only for a program that ended by itself; a pane someone closed is
         // pane_closed alone, so it raises no "terminal ended" alert. hc's `killed` is a
         // terminal.kill (the Herdr app closing a tab, Ovis's pane.close, `hc kill`); a signal sent
-        // from anywhere else finishes as `exited`
+        // from anywhere else finishes as `exited`. A lost holder ends every terminal at once: that is one
+        // notice for the PC (`holder_lost`), not a "terminal ended" alert per pane
+        if (event.data?.["reason"] === HOLDER_LOST) return [changed("closed", paneId), { type: "holder_lost" }];
         if (event.data?.["reason"] !== "killed") return [changed("exited", paneId), changed("closed", paneId)];
         return [changed("closed", paneId)];
       case "removed":
         if (paneId) { known.delete(paneId); reported.delete(paneId); }
         return [changed("closed", paneId)];
       case "lost":
+        // a kept terminal comes back in place (`restarted`); a lost holder is still told once for the PC
+        return event.data?.["reason"] === HOLDER_LOST ? [changed("updated", paneId), { type: "holder_lost" }] : [changed("updated", paneId)];
       case "restarted":
         return [changed("updated", paneId)];
       case "labels": {

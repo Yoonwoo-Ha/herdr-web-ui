@@ -9,7 +9,7 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { HcMethods } from "../herdr-core/hc-api.generated.ts";
+import type { HcMethods, Terminal } from "../herdr-core/hc-api.generated.ts";
 import { PANE_NAME_LABEL, TAB_NAME_LABEL } from "../herdr-core/snapshot.ts";
 import { coreConnection, hcMachine } from "../herdr-core/runtime.ts";
 import { capabilities } from "../runtime/capabilities.ts";
@@ -223,8 +223,10 @@ export class AcpChildren {
     const displayName = start.name?.trim();
     let terminal: string;
     try {
+      // keep: a lost holder (an OOM killer) or a death by signal brings the pane back as a shell in place instead of
+      // closing it; the keeper is gone with its agent either way, and its child with it (`add`)
       ({ address: terminal } = await this.hc().call("terminal.run", {
-        argv, cwd: start.cwd,
+        argv, cwd: start.cwd, keep: true,
         ...(start.parentPane === undefined ? { no_parent: true } : { parent: start.parentPane }),
         labels: { [LABEL]: id, ...(start.runId ? { "ovis.run": start.runId } : {}), ...(displayName ? { [PANE_NAME_LABEL]: displayName, [TAB_NAME_LABEL]: displayName } : {}) },
         ...(start.env === undefined ? {} : { env: start.env }),
@@ -255,12 +257,22 @@ export class AcpChildren {
     return this.add({ id, harness: start.harness, root, terminal, client });
   }
 
+  /**
+   * Whether a live terminal runs the keeper of the ROOT its label names. A kept terminal a lost holder brought back as a
+   * shell keeps its labels but runs no keeper any more (its argv is the shell's).
+   */
+  runsKeeper(terminal: Pick<Terminal, "argv" | "labels" | "state">): boolean {
+    const id = terminal.labels[LABEL];
+    return id !== undefined && terminal.state === "live" && terminal.argv[1] === join(this.dir, id);
+  }
+
+  /** Each ROOT's live terminal that runs its keeper, null where several claim it. */
   private async liveTerminals(): Promise<Map<string, string | null>> {
     const terminals = await this.terminals();
     const live = new Map<string, string | null>();
     for (const terminal of terminals) {
       const id = terminal.labels[LABEL];
-      if (id === undefined || terminal.state !== "live") continue;
+      if (id === undefined || !this.runsKeeper(terminal)) continue;
       if (!live.has(id)) live.set(id, terminal.address);
       else if (live.get(id) !== null && live.get(id) !== terminal.address) {
         console.warn(`acp: multiple live terminals for ${id}; leaving it unbound`);

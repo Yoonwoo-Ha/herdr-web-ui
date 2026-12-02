@@ -14,6 +14,7 @@ export const HC_METHODS = [
   "hello",
   "machine.exec",
   "machine.list",
+  "server.restart",
   "server.status",
   "terminal.attach",
   "terminal.get",

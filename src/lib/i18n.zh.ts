@@ -402,6 +402,7 @@ const BASE: Record<string, string> = {
   "Worked for {duration}": "工作了 {duration}",
   "Copy message": "复制消息",
   "terminal ended": "终端已结束",
+  "all terminals stopped, likely out of memory": "所有终端已停止(可能是内存不足)",
   "{m}m": "{m} 分钟",
   "{h}h {m}m": "{h} 小时 {m} 分",
 

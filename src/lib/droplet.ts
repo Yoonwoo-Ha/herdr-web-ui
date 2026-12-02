@@ -6,7 +6,8 @@ function machineOfKey(key: string): string {
   return key.startsWith("remote:") ? decodeURIComponent(key.slice(7, key.indexOf(":", 7))) : LOCAL_MACHINE;
 }
 
-export type DropletKind = "blocked" | "done" | "ended";
+/** `lost`: every terminal of a PC lost its program at once (herdr-core's holder died); its `paneId` is empty */
+export type DropletKind = "blocked" | "done" | "ended" | "lost";
 
 export interface DropletNotice {
   machineId: string;

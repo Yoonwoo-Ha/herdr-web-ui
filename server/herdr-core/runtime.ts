@@ -6,7 +6,8 @@ import { HcConnection, HcReplyError } from "./connection.ts";
 import { spawnHcConnect } from "./hc-connect.ts";
 import { MachineScopedConnection } from "./machine-scope.ts";
 import { SeenMarker } from "./seen-label.ts";
-import { coreStartEnv, terminalEnvFor, userTerminalEnv } from "./terminal-env.ts";
+import { hcConfigPath, restoreScreenSupported, writeRestoreScreen } from "./restore-screen.ts";
+import { answeredTerminalEnv, coreStartEnv, fixCoreEnvironment, terminalEnvFor, userTerminalEnv } from "./terminal-env.ts";
 import { existsSync } from "node:fs";
 import { createConnection } from "node:net";
 import { coreSocket } from "./core-socket.ts";
@@ -148,6 +149,16 @@ export function coreAcp(): AcpChildren | null {
 }
 
 let terminalEnvironment: Record<string, string> = {};
+/** a running core's environment is fixed once per server (fixCoreEnvironment), never again after its restart */
+let coreEnvironmentFixed = false;
+let coreFix: Promise<void> = Promise.resolve();
+/**
+ * Settles once a running core's environment was fixed or found right: what reads the core's terminals at the start (ACP
+ * restore) waits for it, as the restart ends every connection to the core meanwhile.
+ */
+export function coreEnvironmentSettled(): Promise<void> {
+  return coreFix;
+}
 /** the PATH the login shell gives this PC's terminals, where it differs from this server's: what an agent started in one finds */
 export function terminalPath(): string | undefined { return terminalEnvironment["PATH"]; }
 
@@ -165,6 +176,16 @@ export function coreConnection(): HcConnection {
   const machine = hcMachine();
   connection ??= machine === null ? new HcConnection(spawn) : new MachineScopedConnection(spawn, machine.name, machine.id);
   return connection;
+}
+
+/**
+ * Sets hc's `restore_screen` (restore-screen.ts) to the person's choice, on this PC's own core only, where it has the
+ * key (hc 0.1.23) and its settings file is the one `hc help` names (Linux, macOS). Nothing else is written.
+ */
+export async function coreRestoreScreen(on: boolean): Promise<void> {
+  if (runtime() !== "herdr-core" || connection === null || hcMachine() !== null || (process.platform !== "linux" && process.platform !== "darwin")) return;
+  if (!restoreScreenSupported((await connection.hello()).version)) return;
+  writeRestoreScreen(hcConfigPath(hcEnv() ?? process.env), on);
 }
 
 export async function startRuntime(stateDir: string, find: (onRefused?: (bin: string, reason: string) => void) => Promise<FoundHc | null> = (onRefused) => findHc(onRefused ? { onRefused } : {}),
@@ -213,6 +234,19 @@ export async function startRuntime(stateDir: string, find: (onRefused?: (bin: st
   if (!coreRuns) terminalEnvironment = await reading;
   const hc = coreConnection();
   if (coreRuns) void reading.then((env) => { if (connection === hc) terminalEnvironment = env; });
+  // a core someone else started (an agent's `hc server start`) hands its own NO_COLOR or short PATH to the terminals hc
+  // starts by itself: restarted once with the login's, its programs running on, where the login shell was read
+  if (coreRuns && unix && hcMachine() === null && !coreEnvironmentFixed) {
+    coreEnvironmentFixed = true;
+    coreFix = reading.then(async () => {
+      const source = hcEnv() ?? process.env;
+      const read = answeredTerminalEnv(source);
+      if (read === null || connection !== hc) return;
+      // the read keeps only what differs from this server's own: a PATH it left out is this server's
+      const login = { ...(source["PATH"] ? { PATH: source["PATH"] } : {}), ...read };
+      if (await fixCoreEnvironment(hc, login)) console.log("[herdr-core] restarted the running core with the login shell's PATH and colour; its programs kept running");
+    }).catch((error: unknown) => console.warn(`[herdr-core] the running core's environment could not be fixed: ${error instanceof Error ? error.message : String(error)}`));
+  }
   // on Windows the pipe is named after the folder itself: a junction or a short (8.3) spelling of it names the same pipe
   const acp = hcMachine() === null ? new AcpChildren(join(stateDir, "acp"), { hc }) : null;
   const adapter = await startHerdrCoreAdapter(hc, adapterAddress(unix ? stateDir : realpathSync.native(stateDir), platform), (address, turn, labels) => coreSeenMarker().observe(address, turn, labels),

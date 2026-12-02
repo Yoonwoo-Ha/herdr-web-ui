@@ -358,6 +358,16 @@ describe("web push alerts reach the webhook", () => {
     expect(destination.received.map((post) => JSON.parse(post.body).kind)).toEqual(["input", "done", "ended", "input"]);
   });
 
+  it("tells the destination once when every terminal of the PC stopped, naming no pane", async () => {
+    const hook = webhook();
+    hook.save({ preset: "json", url: destination.url() }, "https://pc.example");
+    const push = createPushService({ stateDir, localName: "Work PC", timing: { short: 0, long: 0, longTurn: 0 }, webhook: hook });
+    await push.onTerminalsLost();
+    await hook.settled();
+    const [post] = destination.received.map((sent) => JSON.parse(sent.body));
+    expect(post).toEqual({ type: "alert", kind: "ended", text: "Work PC: all terminals stopped, likely out of memory", title: "Work PC", body: "all terminals stopped, likely out of memory", url: "https://pc.example/" });
+  });
+
   it("still posts an exit waiting behind another post once a snapshot no longer lists its pane", async () => {
     const hook = webhook();
     hook.save({ preset: "json", url: destination.url() }, undefined);

@@ -55,4 +55,15 @@ describe("coreModel", () => {
     expect(core.event({ type: "finished", terminal: "t1", data: { reason: "killed", signal: 1 } })).toEqual([{ type: "closed", terminal: "t1" }]);
     expect(core.event({ type: "finished", terminal: "t2", data: { reason: "exited", exit_code: 3 } })).toEqual([{ type: "exited", terminal: "t2" }, { type: "closed", terminal: "t2" }]);
   });
+
+  it("a lost holder is told for the PC, never as each terminal's exit", () => {
+    const core = model();
+    expect(core.seed([{ address: "t1", turn: 0 }, { address: "t2", turn: 0 }])).toEqual([]);
+    // the events of hc 0.1.23 when its holder is killed: a kept terminal is lost then restarted, a plain one finishes
+    expect(core.event({ type: "lost", terminal: "t1", data: { reason: "holder_lost", exit_code: null, signal: null } })).toEqual([{ type: "updated", terminal: "t1" }, { type: "holder_lost" }]);
+    expect(core.event({ type: "finished", terminal: "t2", data: { reason: "holder_lost", exit_code: null, signal: null } })).toEqual([{ type: "closed", terminal: "t2" }, { type: "holder_lost" }]);
+    expect(core.event({ type: "restarted", terminal: "t1", data: { address: "t1", argv: ["/bin/bash"] } })).toEqual([{ type: "updated", terminal: "t1" }]);
+    // a kept terminal's own death by signal is no lost holder
+    expect(core.event({ type: "lost", terminal: "t1", data: { reason: "signaled", signal: 11 } })).toEqual([{ type: "updated", terminal: "t1" }]);
+  });
 });

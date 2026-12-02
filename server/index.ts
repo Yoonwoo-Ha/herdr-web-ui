@@ -53,7 +53,7 @@ import { AGENT_CATALOG, catalogPlatform } from "../shared/agent-catalog.ts";
 import { AgentInstaller } from "./agent-catalog-install.ts";
 import { type BackgroundAgentDeps } from "./background-agent.ts";
 import { herdrSocketPath, ping, sessionSnapshot } from "./herdr/client.ts";
-import { coreAcp, coreConnection, coreSeenMarker, hcBin, hcMachine, NoAltRuntimeError, NoHerdrCoreError, runtime, setRuntime, startRuntime } from "./herdr-core/runtime.ts";
+import { coreAcp, coreConnection, coreEnvironmentSettled, coreRestoreScreen, coreSeenMarker, hcBin, hcMachine, NoAltRuntimeError, NoHerdrCoreError, runtime, setRuntime, startRuntime } from "./herdr-core/runtime.ts";
 import { capabilities } from "./runtime/capabilities.ts";
 import { chooseRuntime, runtimeService, type RuntimeChoice, type RuntimeService } from "./herdr-core/runtime-choice.ts";
 import { moveService, type HcInstaller } from "./runtime-move-service.ts";
@@ -508,6 +508,20 @@ export function createServer(
   };
   followBrowserSetting();
   const stopFollowingBrowserSetting = preferences.subscribe(followBrowserSetting);
+  // hc's settings file is the person's own too: it takes only the choice they made here, never a default
+  let restoreLostScreen = preferences.get().settings.restoreLostScreen;
+  const writeRestoreScreen = (on: unknown): void => {
+    if (typeof on === "boolean") coreRestoreScreen(on).catch((error: unknown) => console.warn(`herdr-core: restore_screen could not be written: ${error instanceof Error ? error.message : String(error)}`));
+  };
+  // a choice made once is kept in hc's file: written again at each start (nothing when it says so already), so a write
+  // that failed, or an hc updated to take the key since, ends up as the switch shows
+  writeRestoreScreen(restoreLostScreen);
+  preferences.subscribe((next) => {
+    const on = next.settings.restoreLostScreen;
+    if (on === restoreLostScreen) return;
+    restoreLostScreen = on;
+    writeRestoreScreen(on);
+  });
   const browserDoor = desktopApp ? process.env["OVIS_BROWSER_CDP"] || null : serverBrowser?.portFile ?? null;
   readBrowserToolSetting(() => preferences.get().settings.agentBrowserTools, join(stateDir, "browser tools"), {
     door: browserDoor,
@@ -529,10 +543,10 @@ export function createServer(
   // the agents this server drives over ACP run under keepers in this PC's own herdr-core; the ones an earlier run
   // started are taken up again, as their keepers outlive the server
   const acp = coreAcp();
-  const acpReady = acp?.restore().then(() => true, (error: unknown) => {
+  const acpReady = acp ? coreEnvironmentSettled().then(() => acp.restore()).then(() => true, (error: unknown) => {
     console.warn(`acp: could not take up the earlier run's children: ${error instanceof Error ? error.message : String(error)}`);
     return false;
-  });
+  }) : undefined;
   // on herdr-core an agent pinned here is pinned in the Herdr app and its other clients too
   const stopPinBridge = capabilities().pins ? bridgePins(coreConnection(), preferences, LOCAL_MACHINE, stateDir) : null;
   try {

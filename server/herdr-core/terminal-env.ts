@@ -102,8 +102,11 @@ export function forCore(terminal: Env, core: SourceEnv): Env {
  * the starter's too. A macOS core with no terminal yet has no holder, and its own process has
  * launchd's: there the core is asked to run `env` (coreExecEnv).
  */
-export async function coreEnvironment(hc: Pick<HcConnection, "call">, read: (pid: number) => Promise<Env | null> = processEnv, platform: NodeJS.Platform = process.platform): Promise<Env | null> {
+export async function coreEnvironment(hc: Pick<HcConnection, "call" | "hello">, read: (pid: number) => Promise<Env | null> = processEnv, platform: NodeJS.Platform = process.platform): Promise<Env | null> {
   try {
+    // a core that takes an environment on a restart keeps its holder, whose own environment is then not the one its
+    // terminals get (live-verified, hc 0.1.23): the core is asked
+    if (platform !== "win32" && (await hc.hello()).features.includes(RESTART_ENVIRONMENT)) return await coreExecEnv(hc);
     const status = await hc.call("server.status", {});
     // only the current holder: one an update left draining has the old core's starter's environment
     const pid = status.holder?.pid ?? status.holders.find((holder) => holder.current)?.pid ?? (platform === "darwin" ? null : status.pid);
@@ -164,7 +167,41 @@ export function envAfterCommand(command: string, withEnv: string): Env | null {
   return Object.keys(env).length === entries.length ? env : null;
 }
 
-export function terminalEnvFor(hc: Pick<HcConnection, "call">, terminal: Env | Promise<Env>, starter: SourceEnv, core: (hc: Pick<HcConnection, "call">) => Promise<Env | null> = coreEnvironment): () => Promise<Env> {
+/**
+ * What a running core should be restarted with (`server.restart`'s `environment`), where it hands every terminal a
+ * NO_COLOR the login does not set; its PATH then gets the login's folders first, as forCore gives Ovis's panes. A PATH
+ * alone restarts nothing: the login's can differ at every read (fnm's per-shell folders), and forCore covers Ovis's own
+ * panes. The rest of the core's environment stays. null: nothing to fix.
+ */
+export function coreEnvFix(core: Env, login: Env): Env | null {
+  if (!("NO_COLOR" in core) || "NO_COLOR" in login) return null;
+  const fixed = { ...core };
+  delete fixed["NO_COLOR"];
+  const path = forCore(login, core)["PATH"];
+  if (path !== undefined) fixed["PATH"] = path;
+  // hc takes no environment without PATH; what names a place or a session (HC_*, PWD) is the next launcher's
+  for (const name of Object.keys(fixed)) if (NOT_SETTINGS.test(name)) delete fixed[name];
+  return fixed["PATH"] ? fixed : null;
+}
+
+/**
+ * Restarts a core that runs with an environment coreEnvFix finds wrong, where hc takes one on a restart (hc 0.1.20
+ * `restart_environment`): its programs keep running, and terminals it starts itself (one `keep` brings back, one the
+ * Herdr app opens) get the login's PATH and colour too. True when it was restarted.
+ */
+export async function fixCoreEnvironment(hc: Pick<HcConnection, "call" | "hello">, login: Env, read: (hc: Pick<HcConnection, "call" | "hello">) => Promise<Env | null> = coreEnvironment): Promise<boolean> {
+  if (!(await hc.hello()).features.includes(RESTART_ENVIRONMENT)) return false;
+  const core = await read(hc);
+  const environment = core === null ? null : coreEnvFix(core, login);
+  if (environment === null) return false;
+  await hc.call("server.restart", { environment });
+  return true;
+}
+
+/** hello's feature for `server.restart` taking an `environment` (hc 0.1.20) */
+const RESTART_ENVIRONMENT = "restart_environment";
+
+export function terminalEnvFor(hc: Pick<HcConnection, "call" | "hello">, terminal: Env | Promise<Env>, starter: SourceEnv, core: (hc: Pick<HcConnection, "call" | "hello">) => Promise<Env | null> = coreEnvironment): () => Promise<Env> {
   return async () => withTerminalCommand(forCore(await terminal, await core(hc) ?? starter), starter);
 }
 
@@ -176,12 +213,19 @@ const read = new Map<string, Env>();
  * restart.
  */
 export async function userTerminalEnv(env: SourceEnv = process.env): Promise<Env> {
-  const key = `${env["HOME"] ?? ""}\0${env["SHELL"] ?? ""}`;
+  const key = loginKey(env);
   const kept = read.get(key);
   if (kept) return kept;
   const found = await readTerminalEnv({ env });
   if (found.answered) read.set(key, found.env);
   return found.env;
+}
+
+const loginKey = (env: SourceEnv): string => `${env["HOME"] ?? ""}\0${env["SHELL"] ?? ""}`;
+
+/** What userTerminalEnv read for `env` where the login shell answered; null where it did not, or was not run. */
+export function answeredTerminalEnv(env: SourceEnv = process.env): Env | null {
+  return read.get(loginKey(env)) ?? null;
 }
 
 /**

@@ -67,7 +67,7 @@ describe.skipIf(!keeperBuilt)("AcpChildren with a fake core running the real kee
     const child = await children.start({ harness: "fake", argv, cwd: dir, parentPane: "t42", sessionMeta: { model: "m2" }, env: { OVIS_X: "1" } });
     expect(runs()).toEqual([{
       argv: [KEEPER_BUILD, child.root, "--cwd", dir, "--name", "fake", "--session-meta", "{\"model\":\"m2\"}", "--", ...argv],
-      cwd: dir, parent: "t42", labels: { "ovis.acp": child.id }, env: { OVIS_X: "1" },
+      cwd: dir, keep: true, parent: "t42", labels: { "ovis.acp": child.id }, env: { OVIS_X: "1" },
     }]);
     expect(child.root).toBe(join(dir, child.id));
     expect(statSync(child.root).mode & 0o777).toBe(0o700);
@@ -347,14 +347,20 @@ describe.skipIf(!keeperBuilt)("AcpChildren with a fake core running the real kee
     const unmarked = made("eeeeeeeeeeee");
     const ambiguous = made("111111111111");
     writeFileSync(join(ambiguous, "child.json"), JSON.stringify({ harness: "fake" }));
-    const duplicates = [1, 2].map(() => fake.spawn({ argv: ["example"], labels: { "ovis.acp": "111111111111" } }).address);
+    const duplicates = [1, 2].map(() => fake.spawn({ argv: [KEEPER_BUILD, ambiguous], labels: { "ovis.acp": "111111111111" } }).address);
     // a ROOT with no terminal whose keeper still runs: not touched
     writeFileSync(join(made("cccccccccccc"), "process.json"), JSON.stringify({ keeper: process.pid }));
     writeFileSync(join(dir, "cccccccccccc", "child.json"), JSON.stringify({ harness: "fake" }));
     // another server's child on the same core: not this server's ROOT, never touched
     const foreign = fake.spawn({ argv: ["sh"], labels: { "ovis.acp": "dddddddddddd" } }).address;
+    // a kept terminal a lost holder brought back as a shell: its keeper died with it, so the child is gone
+    writeFileSync(join(made("ffffffffffff"), "process.json"), JSON.stringify({ keeper: dead.pid }));
+    writeFileSync(join(dir, "ffffffffffff", "child.json"), JSON.stringify({ harness: "fake" }));
+    const shell = fake.spawn({ argv: ["/bin/bash"], labels: { "ovis.acp": "ffffffffffff" } }).address;
 
     await children.restore();
+    expect(children.forPane(shell)).toBeUndefined();
+    expect(existsSync(join(dir, "ffffffffffff"))).toBe(false);
     expect(duplicates.map(address => children.forPane(address)?.terminal)).toEqual([undefined, undefined]);
     expect(existsSync(ambiguous)).toBe(true);
     const restored = children.forPane(terminal);
@@ -395,7 +401,7 @@ describe("AcpChildren without a keeper", () => {
     const own = (id: string, parent: string) => {
       mkdirSync(join(dir, "acp", id), { recursive: true, mode: 0o700 });
       writeFileSync(join(dir, "acp", id, "child.json"), JSON.stringify({ harness: "opencode" }));
-      return fake.spawn({ argv: ["keeper"], labels: { "ovis.acp": id }, parent }).address;
+      return fake.spawn({ argv: ["keeper", join(dir, "acp", id)], labels: { "ovis.acp": id }, parent }).address;
     };
     try {
       const first = own("aaaaaaaaaaaa", "t1");

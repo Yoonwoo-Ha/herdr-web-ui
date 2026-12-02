@@ -75,6 +75,8 @@ const VERSION_RETRY_MS = 60 * 60_000;
  * 3 s, and its alert waits for push's short wait (10 s) after that anyway, so a faster read would only cost requests.
  */
 const CARD_READ_MS = 1000;
+/** one lost holder reports every terminal it held in one burst: reports this soon after are the same loss, later ones another */
+const HOLDER_LOST_QUIET_MS = 5_000;
 const CARD_UNWATCHED_EVERY = 3;
 
 export function createStatusHub<Owner, Lease>({ options, devices, preferences, clients, present, pending, drainPending, holdPendingPane, paneMoved, usage, usageLogin }: {
@@ -1286,6 +1288,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     bridgeAgents?.ended(paneId);
   }
   let alertRoster = new Map<string, string | null>();
+  let holderLostAt = -Infinity;
   const collector = startStatusCollector({
     onStatus,
     herdrLive: { identity: () => finishes.herdrIdentity(), onChange: (identity) => { liveHerdr = identity; } },
@@ -1381,6 +1384,14 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       forgetBuiltInBrowserToken(paneId);
       options.paneVacated?.(paneId);
       push.closed(paneId);
+    },
+    onHolderLost: () => {
+      // one lost holder is told once per terminal it held, in one burst: the PC hears of it once
+      const at = Date.now();
+      if (at - holderLostAt < HOLDER_LOST_QUIET_MS) return;
+      holderLostAt = at;
+      broadcastAll({ type: "terminals-lost" });
+      push.onTerminalsLost().catch(logPushError);
     },
     onPaneMoved: (from, to, status) => {
       moveBuiltInBrowserToken(from, to);

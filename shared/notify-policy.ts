@@ -35,6 +35,14 @@ export const ENDED_NOTIFICATION_BODY = "terminal ended";
 export const PERMISSION_NOTIFICATION_BODY = "waiting for your permission";
 export const ERROR_NOTIFICATION_BODY = "stopped on an error";
 
+/** herdr-core's holder died and took every terminal's program with it (server/collector.ts onHolderLost): one alert for the PC */
+export const TERMINALS_LOST_NOTIFICATION_BODY = "all terminals stopped, likely out of memory";
+
+/** The tag of a PC's own alert (no pane): a later one of the same PC replaces it. */
+export function pcNotificationTag(machineId = "local"): string {
+  return machineId === "local" ? "herdr-pc-terminals-lost" : `herdr-remote-${encodeURIComponent(machineId)}-terminals-lost`;
+}
+
 export function paneNotificationTag(paneId: string, machineId = "local"): string {
   return machineId === "local" ? `herdr-pane-${paneId}` : `herdr-remote-${encodeURIComponent(machineId)}-${encodeURIComponent(paneId)}`;
 }
