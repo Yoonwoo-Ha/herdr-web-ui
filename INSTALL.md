@@ -162,7 +162,9 @@ Settings, or `OVIS_RUNTIME=herdr-core` in its settings) is moved by the next run
 its `env`/`.env` copied to `~\.config\ovis` (refused, changing nothing, where different settings are
 there already), the plugin uninstalled and herdr's sign-in start for it removed. Updates work as for
 the plugin's release: run the installer again.
-`OVIS_REF` selects a branch or tag for testing; otherwise it installs the latest release.
+`OVIS_REF` selects a branch or tag for testing; otherwise it installs the latest stable release.
+A plain rerun leaves a beta install or a newer installed release in place rather than replacing it
+with stable. Use Settings → Updates on a source plugin to keep it current.
 
 Where herdr is not running, the Windows installer starts herdr's server with no window, and the app
 with it, in the user's signed-in desktop: through a one-shot task of the user's own, with ordinary

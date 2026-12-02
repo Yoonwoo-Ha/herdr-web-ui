@@ -187,6 +187,17 @@ describe.skipIf(LAUNCHER === null)("ovis-launcher", () => {
     expect(third.cwd).toBe(run.source);
   }, LIMIT_MS * 2);
 
+  it("still hears its server after a quiet spell longer than the hello's read timeout", async () => {
+    const run = await launch();
+    const first = await accepted(run);
+    // the launcher gives a server 5 s to say hello on its channel (crates/ovis-launcher HELLO_WITHIN): quiet past that,
+    // the launcher must neither stop nor drop the channel, as it did on Windows before a runtime switch got lost
+    expect(await Promise.race([run.launcher.exited.then(() => "exited"), Bun.sleep(6_500).then(() => "quiet")])).toBe("quiet");
+    await send(run, { type: "runtime-restart", id: "known" });
+    const second = await acceptedAfter(run, first.boot!);
+    expect(second.pid).not.toBe(first.pid);
+  }, LIMIT_MS * 2);
+
   it("runs an update the server built once it answers, and records it", async () => {
     const run = await launch();
     const first = await accepted(run);

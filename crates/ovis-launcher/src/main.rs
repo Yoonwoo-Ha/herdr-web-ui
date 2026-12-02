@@ -160,8 +160,10 @@ fn accept_channel(generation: u64, listener: TcpListener, token: String, closed:
             }
         };
         let _ = stream.set_nonblocking(false);
-        let _ = stream.set_read_timeout(Some(HELLO_WITHIN));
         let Ok(reading) = stream.try_clone() else { continue };
+        // on the handle that reads: on Windows a cloned socket keeps a timeout of its own, and one left there ends this
+        // channel after any quiet spell longer than the hello's, every message after it (a runtime switch, an update) lost
+        let _ = reading.set_read_timeout(Some(HELLO_WITHIN));
         let mut reader = BufReader::new(reading);
         let mut hello = String::new();
         if (&mut reader).take(LINE_LIMIT).read_line(&mut hello).is_err() {
@@ -174,7 +176,7 @@ fn accept_channel(generation: u64, listener: TcpListener, token: String, closed:
         if !token_ok {
             continue;
         }
-        let _ = stream.set_read_timeout(None);
+        let _ = reader.get_ref().set_read_timeout(None);
         let Ok(writing) = stream.try_clone() else { continue };
         if events.send(Event::Connected(generation, writing)).is_err() {
             return;

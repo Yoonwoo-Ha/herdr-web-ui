@@ -8,7 +8,7 @@ import { paneProcessInfo, processInfoAskedAt, type ProcessInfo } from "./herdr/c
 import { heldTranscript, runsAgent, storeRelative, type StoreRoots, transcriptHeader } from "./gjc-runtime.ts";
 import { ompProcessMemory, ompRoutingEnviron, processStartTicks } from "./omp-process.ts";
 import { processStartIdentity } from "./process-start.ts";
-import { windowsOmpHeld } from "./omp-windows.ts";
+import { windowsHeldFile } from "./windows-held-file.ts";
 import { userHome } from "./user-home.ts";
 
 const OMP_EXECUTABLE = /(^|[\\/])omp(?:\.exe|\.[cm]?js)?$/i;
@@ -443,6 +443,13 @@ export function readOmpHeldFilesSetting(read: () => boolean): void {
  * binds nothing. A process with no listing that proves anything (its start unread or changed, left out by lsof,
  * lsof failed) may hold another session than the others: it is unreadable, so nothing is bound then.
  */
+/** On Windows, the one session file the Restart Manager proves the pane's omp holds (windows-held-file.ts), or none. */
+export async function windowsOmpHeld(route: OmpRoute, holders?: Parameters<typeof windowsHeldFile>[4]): Promise<OmpRoute> {
+  const held = await windowsHeldFile(route.layout, route.pids, route.askedAt, route.paneId, holders);
+  if (held === null) return { ...route, openFilesOf: () => null };
+  return { ...route, openFilesOf: (pid) => held.pids.includes(pid) ? [held.name] : [], heldIdentityOf: (path) => path === held.name ? held.id : undefined };
+}
+
 export async function ompHeldOpen(route: OmpRoute, core: boolean, holders?: Parameters<typeof windowsOmpHeld>[1]): Promise<OmpRoute> {
   if (process.platform === "win32") return windowsOmpHeld(route, holders);
   if (process.platform !== "darwin" || !core || !heldFilesOn()) return route;

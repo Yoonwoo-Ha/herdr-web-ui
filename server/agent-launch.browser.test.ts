@@ -11,6 +11,7 @@ import * as terminalEnv from "./herdr-core/terminal-env.ts";
 import { HcConnection } from "./herdr-core/connection.ts";
 import * as adapter from "./herdr-core/adapter.ts";
 import { coreDestination } from "./runtime-move-service.ts";
+import { STARTUP_MS } from "./launched-agents.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -144,6 +145,28 @@ describe("the built-in browser as an agent's browser tool", () => {
     expect([existsSync(kept), existsSync(gone), existsSync(late), existsSync(moving), existsSync(join(tokensDir, "nobody.token"))]).toEqual([true, false, true, true, false]);
   });
 
+  it("keeps a just-started agent's token through a snapshot that lists its pane before herdr sees the agent, until its startup is over", () => {
+    host(true);
+    setSystemTime(new Date(1_000));
+    const starting = tokenOf(give("claude", [], "w7:p1")!);
+    const closed = tokenOf(give("claude", [], "w8:p1")!);
+    // herdr on Windows: agent.start answered, the pane listed with no agent yet, and w8:p1 gone
+    keepBuiltInBrowserTokens(new Set(), 3_000, new Set(["w7:p1"]));
+    expect([existsSync(starting), existsSync(closed)]).toEqual([true, false]);
+    keepBuiltInBrowserTokens(new Set(), 1_000 + STARTUP_MS, new Set(["w7:p1"]));
+    expect(existsSync(starting)).toBe(false);
+    // one whose agent a snapshot has shown, and the next no longer: it left, startup or not
+    const left = tokenOf(give("claude", [], "w9:p1")!);
+    keepBuiltInBrowserTokens(new Set(["w9:p1"]), 2_000, new Set(["w9:p1"]), new Set(["w9:p1"]));
+    keepBuiltInBrowserTokens(new Set(), 3_000, new Set(["w9:p1"]));
+    expect(existsSync(left)).toBe(false);
+    // a snapshot asked before the grant showed an earlier agent there, which proves nothing of this one
+    const fresh = tokenOf(give("claude", [], "w10:p1")!);
+    keepBuiltInBrowserTokens(new Set(["w10:p1"]), 500, new Set(["w10:p1"]), new Set(["w10:p1"]));
+    keepBuiltInBrowserTokens(new Set(), 3_000, new Set(["w10:p1"]));
+    expect(existsSync(fresh)).toBe(true);
+  });
+
   it("takes back, after a restart, the tokens of panes that ended meanwhile", () => {
     const { tokensDir } = host(true);
     // left by the server before this one, which this one never issued: older than its first snapshot
@@ -190,6 +213,38 @@ describe("the built-in browser as an agent's browser tool", () => {
     }
     expect(readdirSync(tokensDir).filter((name) => name.endsWith(".pane")).map((name) => readFileSync(join(tokensDir, name), "utf8"))).toEqual(["other"]);
     expect(existsSync(other)).toBe(true);
+  });
+
+  it("keeps a moved agent's browser grant through the source runtime's snapshots, which never list its pane", async () => {
+    const { dir, tokensDir } = host(true);
+    const destinationToken = () => readdirSync(tokensDir).filter((name) => name.endsWith(".pane")).map((name) => readFileSync(join(tokensDir, name), "utf8"));
+    // a snapshot of the source runtime, asked after the grant: the destination pane is in none of them
+    const sourceSnapshot = () => keepBuiltInBrowserTokens(new Set(["source"]), Date.now() + 1, new Set(["source"]), new Set(["source"]));
+    const spies = [
+      spyOn(discovery, "findHc").mockResolvedValue({ bin: "unused", version: "test" }),
+      spyOn(terminalEnv, "userTerminalEnv").mockResolvedValue({}),
+      spyOn(HcConnection.prototype, "call").mockResolvedValue({
+        address: "destination", argv: [], cols: 80, created_ms: 0, cwd: dir, labels: {}, rows: 24, screen: "", state: "live",
+      }),
+      spyOn(adapter, "startHerdrCoreAdapter").mockImplementation(async (_hc, socketPath) => {
+        writeFileSync(socketPath, "");
+        return { socketPath, stop: () => {} };
+      }),
+      spyOn(herdr, "sessionSnapshot").mockResolvedValue({ agents: [], layouts: [], panes: [], protocol: 1, tabs: [], version: "test", workspaces: [] }),
+      spyOn(herdr, "agentStart").mockImplementation(async () => { sourceSnapshot(); return {}; }),
+    ];
+    try {
+      const destination = await coreDestination(dir, "move-test");
+      try {
+        await destination.start("destination", ["claude", "--resume", "session"]);
+        sourceSnapshot();
+        expect(destinationToken()).toEqual(["destination"]);
+      } finally {
+        destination.close();
+      }
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 
   it("takes back only the destination's browser grant when a move cannot start its agent", async () => {
@@ -262,17 +317,20 @@ describe("the built-in browser as an agent's browser tool", () => {
     expect(existsSync(meanwhile)).toBe(true);
   });
 
-  it("starts an agent on Windows without the built-in browser, which its start cannot carry there, instead of not at all", async () => {
+  it("gives an agent started on Windows in a herdr pane the built-in browser by its MCP config alone, its start carrying no environment there", async () => {
     const { tokensDir } = host(true);
     let given: Parameters<typeof herdr.agentStart>[0] | undefined;
     const start = spyOn(herdr, "agentStart").mockImplementation(async (options) => { given = options; return {}; });
     try {
-      expect((await agentLaunch("p7", { kind: "claude", name: "claude-p7", args: [] }, undefined, undefined, { platform: "win32" })).agent_started).toBe(true);
+      expect((await agentLaunch("w7:p1", { kind: "claude", name: "claude-1", args: [] }, undefined, undefined, { platform: "win32" })).agent_started).toBe(true);
     } finally {
       start.mockRestore();
     }
     expect(given?.browserDoor).toBeUndefined();
-    expect(existsSync(tokensDir) ? readdirSync(tokensDir) : []).toEqual([]);
+    const tokenFile = tokenOf(given!.args!);
+    expect(ownerOf(tokenFile)).toBe("w7:p1");
+    // the browser answers that token for the herdr pane that owns it
+    expect(tokenOwner(tokensDir, readFileSync(tokenFile, "utf8"))?.pane).toBe("w7:p1");
   });
 
   it("hands an agent Ovis types the start of the endpoint and its token file, never the token", async () => {

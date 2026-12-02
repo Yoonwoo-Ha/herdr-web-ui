@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { realpathSync } from "node:fs";
+import { dlopen } from "bun:ffi";
 import { COMPILED, entryCommand, ROOT } from "./entries.ts";
 
 export const WAITING_FOR_WINDOWS_LOGIN = "Waiting for Windows sign-in on this PC.";
@@ -17,7 +18,7 @@ const path = fileURLToPath(new URL("./launch.json", import.meta.url));
 const launch = JSON.parse(readFileSync(path, "utf8"));
 rmSync(dirname(path), { recursive: true, force: true });
 const log = openSync(launch.log, "a");
-const child = Bun.spawn([launch.exe, ...launch.args], { cwd: launch.cwd, env: launch.env, stdin: "ignore", stdout: log, stderr: log, windowsHide: true });
+const child = Bun.spawn([launch.exe, ...launch.args], { cwd: launch.cwd, env: launch.env ?? { ...process.env, ...launch.overlay }, stdin: "ignore", stdout: log, stderr: log, windowsHide: true });
 closeSync(log);
 process.exit(await child.exited);
 `;
@@ -125,17 +126,32 @@ export function launcherAction(compiled = COMPILED): { bun: string; prefix?: str
 }
 
 /** A launch-only task escapes the bridge job without taking herdr into Session 0. */
-export async function startInteractiveWindowsHerdr(exe: string, args: string[], log: string): Promise<"started" | "waiting_login"> {
+/**
+ * `environment`: the one the program starts with (this process's by default), or `{ overlay }`, the signed-in user's
+ * own environment as the task gets it from Windows with only these variables set over it.
+ */
+export async function startInteractiveWindowsHerdr(exe: string, args: string[], log: string,
+  environment: { env: NodeJS.ProcessEnv } | { overlay: Record<string, string> } = { env: process.env }): Promise<"started" | "waiting_login"> {
   // PowerShell's .NET writes can reject the legacy registry junction as an untrusted mount point.
   const directory = realpathSync(dirname(log));
   const child = Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(interactiveScript, "utf16le").toString("base64")], { stdin: "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true });
-  child.stdin.write(JSON.stringify({ exe, args, log, directory, cwd: homedir(), env: process.env, ...launcherAction(), launcher: desktopLauncher, hiddenLauncher }));
+  child.stdin.write(JSON.stringify({ exe, args, log, directory, cwd: homedir(), env: null, overlay: {}, ...environment, ...launcherAction(), launcher: desktopLauncher, hiddenLauncher }));
   child.stdin.end();
   const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
   if (code !== 0) throw new Error(`herdr could not be started in the Windows desktop session: ${stderr.trim()}`);
   if (stdout.trim() === "waiting_login") return "waiting_login";
   if (stdout.trim() !== "started") throw new Error("The interactive herdr launcher returned no startup result");
   return "started";
+}
+
+/** This process's Windows session: 0 is the services' own, with no desktop to start a program in. */
+export function windowsSessionId(): number {
+  const kernel = dlopen("kernel32.dll", { ProcessIdToSessionId: { args: ["u32", "ptr"], returns: "i32" } });
+  const session = new Uint32Array(1);
+  try {
+    if (!kernel.symbols.ProcessIdToSessionId(process.pid, session)) throw new Error("Windows could not tell this process's session");
+  } finally { kernel.close(); }
+  return session[0]!;
 }
 
 /** WMI keeps existing headless hosts independent of the bridge's kill-on-close job. */

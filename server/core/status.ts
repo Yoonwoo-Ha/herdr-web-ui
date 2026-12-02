@@ -1301,7 +1301,8 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     onBaseline: (panes, newer = new Set(), askedAt = Date.now(), created = new Map()) => {
       // A pane can still be there after its agent has exited. Newer events and launches in flight
       // win over a snapshot that only saw the shell.
-      keepBuiltInBrowserTokens(new Set(panes.filter((pane) => pane.agent != null || newer.has(pane.pane_id)).map((pane) => pane.pane_id)), askedAt);
+      const withAgent = new Set(panes.filter((pane) => pane.agent != null).map((pane) => pane.pane_id));
+      keepBuiltInBrowserTokens(new Set([...withAgent, ...panes.filter((pane) => newer.has(pane.pane_id)).map((pane) => pane.pane_id)]), askedAt, new Set(panes.map((pane) => pane.pane_id)), withAgent);
       const projected = panes.map((pane) => ({ ...pane, agent_status: resting(pane.pane_id, pane.agent, pane.agent_status) }));
       for (const pane of projected) if (pane.agent === "claude" || pane.agent === "opencode" || holdsTaskTurn(pane.agent)) waits.seed(pane.pane_id, pane.agent_status);
       const alerted = projected.map((pane) => ({ ...pane, agent_status: cards.status(pane.pane_id, alertStatus(pane.agent_status, waitingOn(pane.pane_id))) }));

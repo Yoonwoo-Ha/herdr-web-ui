@@ -70,7 +70,8 @@ export function RuntimeFacts({ title, version, runtime, core, facts: healthFacts
   if (restarting !== null) {
     return (
       <SettingsGroup title={title ?? t("Terminal runtime")} section="runtime">
-        <p className="settings-item settings-hint" role="status">{restarting.lost ? t("Ovis has not answered since the restart. Reload this page in a moment; if it stays away, start Ovis again on this PC.")
+        <p className="settings-item settings-hint" role="status">{restarting.phase === "not-confirmed" ? t("Ovis is responding, but the restart could not be confirmed. Reload this page to check which runtime is in use.")
+          : restarting.phase === "unreachable" ? t("Ovis is not responding. Reload this page in a moment; if it stays away, start Ovis again on this PC.")
           : restarting.to === "herdr-core" ? t("Restarting Ovis on the Herdr app…") : t("Restarting Ovis on herdr TUI…")}</p>
         {move}
       </SettingsGroup>
@@ -123,7 +124,7 @@ export function RuntimeFacts({ title, version, runtime, core, facts: healthFacts
             setConfirming(false);
             awaitRestart(target, {
               from,
-              boot: () => fetchBridgeHealth().then((health) => health.web_ui ? { id: health.web_ui.boot_id, accepted: health.accepted === true } : null),
+              boot: () => fetchBridgeHealth().then((health) => ({ id: health.web_ui?.boot_id ?? null, accepted: health.accepted === true })),
               onBack: () => { paneLifetimes.runtimeSwitched(LOCAL_MACHINE); onServerRestarted?.(); },
             });
           }}

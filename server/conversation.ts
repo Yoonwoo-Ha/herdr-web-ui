@@ -53,7 +53,7 @@ import { forgetGjcPane, forgetGjcState, gjcPidUnderShell, gjcTranscriptFileForPa
 import { isOmoProcess, omoProcessIdentity, omoSessionForPane, processEnviron, processInfo as omoPaneProcessInfo, withOmoDescendants, type ProcessInfo as OmoProcessInfo } from "./omo.ts";
 import { processAlive, processStartedAtAsync } from "./process-start.ts";
 import { ompBlobStore, ompHeldOpen, ompPaneRoute, ompRouteOwns, ompRouteStore, ompRouteTranscript } from "./omp.ts";
-import { forgetWindowsOmpProof } from "./omp-windows.ts";
+import { forgetWindowsHeldFile } from "./windows-held-file.ts";
 import { forgetOpencodeRead, forgetOpencodeState, OPENCODE_IMAGE_REF, opencodeConversation, opencodeDatabasePath, opencodeFreshSession, opencodeImage, opencodeReadKey, opencodeSessionId, opencodeToolOutput } from "./opencode.ts";
 import { PI_NPM_ENTRY, piTranscriptPath, unwrittenSession } from "./pi.ts";
 import { cmdModelCatalogPath, cmdTranscriptPath } from "./cmd.ts";
@@ -1370,7 +1370,7 @@ export function forgetTranscriptState(): void {
   forgetSubagents();
   forgetOpencodeState();
   forgetOmpBlobTypes();
-  forgetWindowsOmpProof();
+  forgetWindowsHeldFile();
   liveScans.clear();
   copilotTurnScans.clear();
   settledTurns.clear();
@@ -1405,7 +1405,7 @@ export function forgetPaneTranscriptState(paneId: string): void {
   copilotBindings.delete(paneId);
   launchedAgents.forget(paneId);
   forgetGjcPane(paneId);
-  forgetWindowsOmpProof(paneId);
+  forgetWindowsHeldFile(paneId);
   forgetKimiPane(paneId);
   if (reads === undefined) return;
   const shared = (pick: (other: PaneReads) => Set<string>, value: string): boolean => [...paneReads.values()].some((other) => pick(other).has(value));
@@ -1848,7 +1848,7 @@ export async function ompTranscriptPath(paneId: string, cwd: string, known?: Kno
   if (route === null && known != null && reportedStore === null) route = await ompPaneRoute(paneId);
   if (windows) {
     if (forgottenSince(paneId, began)) throw new ConversationUnavailable("no_session_path");
-    if (route === null || route === "unproved") forgetWindowsOmpProof(paneId);
+    if (route === null || route === "unproved") forgetWindowsHeldFile(paneId);
   }
   if (route === "unproved") throw new ConversationUnavailable("no_session_path");
   const store = windows ? reportedStore : route === null ? ompSessionStore(path, home) : path === null ? null : ompRouteStore(route, path);

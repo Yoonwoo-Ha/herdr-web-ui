@@ -17,7 +17,7 @@ function manual(answers: Answer[]) {
       return answer;
     },
     onBack: () => { outcome.back += 1; },
-    onLost: () => { outcome.lost += 1; },
+    onTimeout: () => { outcome.lost += 1; },
     now: () => time,
     schedule: (run: () => void, ms: number) => { queued.push({ run, ms }); },
     limit: (ms: number) => new Promise<null>((resolve) => { bounds.push({ run: () => resolve(null), ms }); }),
@@ -49,7 +49,15 @@ it("gives up once the deadline passes with no other server, and asks no more", a
   while (await tick());
   expect(outcome.back).toBe(0);
   expect(outcome.lost).toBe(1);
-  expect(outcome.asked).toBe(7);
+  expect(outcome.asked).toBe(5);
+});
+
+it("keeps what the last whole ask saw when the deadline cuts the final one short", async () => {
+  // the old server answers every ask; the last starts 1 s before the deadline and has not answered when it comes
+  const { options, tick } = manual([up("old"), up("old"), up("old"), up("old"), "never"]);
+  awaitRestart("herdr-core", { ...options, from: "old", askMs: 2000, onBack: () => {} });
+  while (await tick());
+  expect(restartState()).toEqual({ to: "herdr-core", phase: "not-confirmed" });
 });
 
 it("bounds an ask that never settles, so the deadline still comes", async () => {
@@ -60,18 +68,22 @@ it("bounds an ask that never settles, so the deadline still comes", async () => 
   expect(outcome.lost).toBe(1);
 });
 
-it("keeps the switch's state for the page, past whatever shows it, until the server is back or lost", async () => {
+it("keeps the switch's state and distinguishes the old server answering from an outage", async () => {
   const back = manual([null, up("new")]);
   let told = 0;
   awaitRestart("herdr-core", { ...back.options, from: "old", onBack: () => { told += 1; } });
-  expect(restartState()).toEqual({ to: "herdr-core", lost: false });
+  expect(restartState()).toEqual({ to: "herdr-core", phase: "waiting" });
   while (await back.tick());
   expect(restartState()).toBeNull();
   expect(told).toBe(1);
-  const away = manual([up("old")]);
-  awaitRestart("herdr", { ...away.options, from: "old", onBack: () => {} });
-  while (await away.tick());
-  expect(restartState()).toEqual({ to: "herdr", lost: true });
+  const unchanged = manual([up("old")]);
+  awaitRestart("herdr", { ...unchanged.options, from: "old", onBack: () => {} });
+  while (await unchanged.tick());
+  expect(restartState()).toEqual({ to: "herdr", phase: "not-confirmed" });
+  const down = manual([up("old"), new Error("down")]);
+  awaitRestart("herdr", { ...down.options, from: "old", onBack: () => {} });
+  while (await down.tick());
+  expect(restartState()).toEqual({ to: "herdr", phase: "unreachable" });
 });
 
 it("waits out a new bridge its launcher has not taken yet: a start still being checked may be rolled back", async () => {

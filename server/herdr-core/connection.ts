@@ -136,7 +136,8 @@ export interface Channel {
 interface PendingCall {
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
+  /** armed once the transport is ready (HcTransport.ready) */
+  timer: ReturnType<typeof setTimeout> | undefined;
   channel?: ChannelHandlers;
 }
 
@@ -151,6 +152,11 @@ export interface HcTransport {
   write: (bytes: Uint8Array) => void;
   exited: Promise<unknown>;
   kill: () => void;
+  /**
+   * Settles once the line can take its hello: one that first starts its core (hc-connect.ts on Windows) bounds that
+   * start itself, and the hello's and each call's time run from then. None: at once.
+   */
+  ready?: Promise<unknown>;
 }
 
 interface Line {
@@ -273,7 +279,8 @@ export class HcConnection {
     let sentAt = Number.POSITIVE_INFINITY;
     const { promise, resolve, reject } = Promise.withResolvers<T>();
     let waitingHello = true;
-    const timer = setTimeout(() => {
+    const pending: PendingCall = { resolve: resolve as (result: unknown) => void, reject, timer: undefined, ...(channel ? { channel } : {}) };
+    const expire = () => {
       if (waitingHello) {
         this.end(line, "timeout", `hc hello timed out after ${timeoutMs}ms`);
         return;
@@ -282,8 +289,11 @@ export class HcConnection {
       reject(new HcError("timeout", `hc ${method} timed out after ${timeoutMs}ms`));
       // a slow answer (a send waiting for quiet) is no fault of the line; a line that said nothing since is wedged
       if (line.heardAt < sentAt) this.end(line, "timeout", "hc stopped answering");
-    }, timeoutMs);
-    line.pending.set(id, { resolve: resolve as (result: unknown) => void, reject, timer, ...(channel ? { channel } : {}) });
+    };
+    line.pending.set(id, pending);
+    const arm = () => { if (line.pending.get(id) === pending) pending.timer = setTimeout(expire, timeoutMs); };
+    if (line.transport.ready) void line.transport.ready.then(arm, () => {});
+    else arm();
     const cancelAtHc = () => {
       if (!line.dead && line.pending.has(id) && sentAt !== Number.POSITIVE_INFINITY) {
         line.transport.write(encodeFrame(0, FRAME_DATA, JSON.stringify({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id } })));
@@ -299,7 +309,7 @@ export class HcConnection {
       if (line.dead || !line.pending.has(id)) return;
       if (cancel?.aborted) {
         line.pending.delete(id);
-        clearTimeout(timer);
+        clearTimeout(pending.timer);
         reject(new HcError("cancelled", `hc ${method} was cancelled before it was sent`));
         return;
       }
@@ -307,7 +317,7 @@ export class HcConnection {
       line.transport.write(encodeFrame(0, FRAME_DATA, JSON.stringify({ jsonrpc: "2.0", id, method, params })));
     }).catch((error: unknown) => {
       line.pending.delete(id);
-      clearTimeout(timer);
+      clearTimeout(pending.timer);
       reject(error);
     });
     return promise;
@@ -325,8 +335,15 @@ export class HcConnection {
       helloFailed(new HcError(kind, message));
       this.end(line, kind, message);
     };
-    const helloTimer = setTimeout(() => fail("timeout", `hc connect did not answer hello within ${this.helloTimeoutMs}ms`), this.helloTimeoutMs);
-    void hello.then(() => clearTimeout(helloTimer), () => clearTimeout(helloTimer));
+    let helloTimer: ReturnType<typeof setTimeout> | undefined;
+    let helloSettled = false;
+    const armHello = () => {
+      if (!line.dead && !helloSettled) helloTimer = setTimeout(() => fail("timeout", `hc connect did not answer hello within ${this.helloTimeoutMs}ms`), this.helloTimeoutMs);
+    };
+    if (transport.ready) void transport.ready.then(armHello, () => {});
+    else armHello();
+    const settled = () => { helloSettled = true; clearTimeout(helloTimer); };
+    void hello.then(settled, settled);
     const readFrame = makeFrameReader((frame) => this.onFrame(line, frame), (reason) => this.end(line, "bad_frame", `hc sent an invalid frame (${reason})`));
     void (async () => {
       const reader = transport.readable.getReader();
@@ -350,7 +367,9 @@ export class HcConnection {
           helloDone(info);
           if (end + 1 < value.length) readFrame(value.subarray(end + 1));
         }
-      } catch {
+      } catch (error) {
+        // a transport that could not start says why (hc-connect.ts on Windows starts the core first)
+        if (error instanceof HcError) { fail(error.kind, error.message); return; }
       }
       fail("closed", "hc connect ended");
     })();

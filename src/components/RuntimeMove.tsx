@@ -99,7 +99,7 @@ export function RuntimeMove({ bootId, hidden, onOffered, onServerRestarted, onOp
           paneLifetimes.runtimeSwitched(LOCAL_MACHINE);
           awaitRestart("herdr-core", {
             from: from.current,
-            boot: () => fetchBridgeHealth().then((health) => health.web_ui ? { id: health.web_ui.boot_id, accepted: health.accepted === true } : null),
+            boot: () => fetchBridgeHealth().then((health) => ({ id: health.web_ui?.boot_id ?? null, accepted: health.accepted === true })),
             onBack: () => { paneLifetimes.runtimeSwitched(LOCAL_MACHINE); onServerRestarted?.(); },
           });
         }} onStarted={() => { followed.current = false; }} />

@@ -11,6 +11,8 @@ import * as processStart from "./process-start.ts";
 import { processStartedAt } from "./process-start.ts";
 import * as kiro from "./kiro-terminal.ts";
 import * as tmux from "./tmux-terminal.ts";
+import * as restartManager from "./windows-restart-manager.ts";
+import * as herdr from "./herdr/client.ts";
 import { paneTranscript } from "./conversation.ts";
 import type { SessionSnapshot } from "../shared/protocol.ts";
 
@@ -724,6 +726,33 @@ it.skipIf(process.platform === "win32").each([
   finally {
     Object.defineProperty(process, "platform", { value: platform });
     spawned.mockRestore(); attachment.mockRestore();
+  }
+});
+
+it.each([
+  ["binds a Windows pane to the one rollout the Restart Manager proves its Codex holds, a short answer on screen or none", false],
+  ["does not bind a Windows pane whose Codex changed while the rollout was proved", true],
+] as const)("%s", async (_name, replaced) => {
+  const dated = join(home, "sessions", "2026", "12", "02");
+  mkdirSync(dated, { recursive: true });
+  const held = join(dated, `rollout-2026-12-02T22-32-49-${thread}.jsonl`);
+  writeFileSync(held, `${JSON.stringify({ type: "session_meta", payload: { id: thread, cwd: root, source: "cli" } })}\n`);
+  const codex = { pid: 2147483646, argv: ["C:\\Codex\\bin\\codex.exe"] };
+  const next = { pid: 2147483645, argv: ["C:\\Codex\\bin\\codex.exe"] };
+  let reads = 0;
+  // herdr's own answers, which its client reads through a named pipe on Windows
+  const spies = [
+    spyOn(herdr, "agentGet").mockResolvedValue({ pane_id: root, agent: "codex", cwd: root } as Awaited<ReturnType<typeof herdr.agentGet>>),
+    spyOn(herdr, "paneProcessInfo").mockImplementation(async () => ({ pane_id: root, foreground_processes: [replaced && reads++ > 0 ? next : codex] }) as Awaited<ReturnType<typeof herdr.paneProcessInfo>>),
+    spyOn(herdr, "paneRead").mockResolvedValue({ text: "" } as Awaited<ReturnType<typeof herdr.paneRead>>),
+    spyOn(restartManager, "windowsFileUsers").mockImplementation((paths) => paths.some((file) => file.endsWith(held.slice(home.length))) ? [{ pid: codex.pid, started: 1n }] : []),
+  ];
+  const platform = process.platform;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try { expect((await resolveHow())?.how === "held").toBe(!replaced); }
+  finally {
+    Object.defineProperty(process, "platform", { value: platform });
+    for (const spy of spies) spy.mockRestore();
   }
 });
 

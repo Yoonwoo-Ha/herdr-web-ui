@@ -81,7 +81,7 @@ function npx(name: string, version: string, platform: string, ...args: string[])
 /**
  * The choices once the built-in browser is turned on: an agent with no browser tool yet gets the built-in browser, so a new
  * one started from Ovis browses where the person watches; a tool chosen before is kept. Unchanged where agents have no way
- * into the built-in browser (`offered` false: Windows, or not the desktop app).
+ * into the built-in browser (`offered` false: the desktop app on Windows, or neither the app nor a browser of the server's own).
  */
 export function withBuiltInBrowserTool(choices: BrowserToolChoices, offered: boolean): BrowserToolChoices {
   if (!offered) return choices;
