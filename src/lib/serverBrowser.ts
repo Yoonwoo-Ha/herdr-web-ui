@@ -118,17 +118,30 @@ export async function downloadServerBrowserResult(machineId: string, result: Ser
 }
 
 /**
- * The right panel's view of the selected PC's own browser: its tabs (`useServerBrowserTabs`, while `machineId` is
- * given), and the one of them shown large, while that PC still lists it.
+ * The selected PC's own browser as this page shows it (`machineId`, null in the inbox): beside the pane on a `wide`
+ * window, else from More (`offered`) as a sheet of its tabs and the one opened from it over the whole screen (`sheet`).
+ * Its tabs are read (`useServerBrowserTabs`) only while one of those can show; `live` is the tab shown large, while that
+ * PC still lists it.
  */
-export function useServerBrowserPanel(machineId: string | null, sessions?: MachineSessionRegistry) {
-  const state = useServerBrowserTabs(machineId, sessions);
+export function useServerBrowserPanel(machineId: string | null, wide: boolean, sessions?: MachineSessionRegistry) {
+  const hosts = useHostsBrowser(machineId, sessions);
+  const [opened, setOpened] = useState<"cards" | "live" | null>(null);
+  // a sheet is one PC's on a narrow window: another PC, a wide window or the inbox puts it away
+  useEffect(() => { setOpened(null); }, [machineId, wide]);
+  const state = useServerBrowserTabs(machineId !== null && (wide || opened !== null) ? machineId : null, sessions);
   const tabs = state?.tabs ?? null;
   const [shown, setShown] = useState<{ machineId: string; id: string } | null>(null);
   const live = machineId !== null && shown?.machineId === machineId ? tabs?.find((tab) => tab.id === shown.id) ?? null : null;
-  const open = useCallback((id: string) => { if (machineId !== null) setShown({ machineId, id }); }, [machineId]);
-  const close = useCallback(() => setShown(null), []);
-  return { tabs, results: state?.results ?? [], live, open, close };
+  const open = useCallback((id: string) => {
+    if (machineId === null) return;
+    setShown({ machineId, id });
+    if (!wide) setOpened("live");
+  }, [machineId, wide]);
+  const close = useCallback(() => { setShown(null); setOpened(null); }, []);
+  const openSheet = useCallback(() => setOpened("cards"), []);
+  // the tab opened from the sheet, or the sheet itself, also while its list is on its way or once that tab is gone
+  const sheet = wide || machineId === null || opened === null ? null : opened === "live" && live !== null ? "live" : "cards";
+  return { tabs, results: state?.results ?? [], live, open, close, offered: hosts && !wide && machineId !== null, sheet, openSheet };
 }
 
 /** a still picture of one of those tabs as a data URL, kept nowhere; null when the server has none */

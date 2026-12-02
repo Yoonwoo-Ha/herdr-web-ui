@@ -276,6 +276,39 @@ test("moves the mouse over the page with no button down, a while apart, so a hov
   expect(pc.sent.slice(left).map((input) => (input as { type: string }).type)).toEqual(["pressed"]);
 });
 
+test("gives the tab back when its view closes while Take control is still unanswered, so the agent does not wait for nobody", async () => {
+  const pc = pcSocket();
+  await renderControlled(pc);
+  await act(async () => { holderButton().click(); });
+  expect(pc.sent).toEqual([{ take: "T1" }]);
+  await page.render(createElement("div"));
+  expect(pc.sent).toEqual([{ take: "T1" }, { give: "T1" }]);
+});
+
+test("opens this device's picker once for a page's chooser: drawing the tab again or hiding the page for the picker opens no second one", async () => {
+  const pc = pcSocket();
+  const opened = spyOn(page.window.HTMLInputElement.prototype, "click");
+  const visibility = Object.getOwnPropertyDescriptor(page.window.document, "visibilityState");
+  try {
+    await renderControlled(pc);
+    await pc.tell({ type: "browser-control", tab: "T1", holder: "you" });
+    await pc.tell({ type: "browser-file-chooser", tab: "T1", ticket: "K", multiple: false });
+    expect(opened).toHaveBeenCalledTimes(1);
+    // a second open of the same input cuts off the picker on screen, whose files then reach nothing (Chrome on Android)
+    await sockets[0]!.tell(jpeg());
+    await sockets[0]!.tell(jpeg());
+    Object.defineProperty(page.window.document, "visibilityState", { configurable: true, get: () => "hidden" });
+    await act(async () => { page.window.document.dispatchEvent(new page.window.Event("visibilitychange")); });
+    expect(opened).toHaveBeenCalledTimes(1);
+    // a new chooser of the page opens the picker again
+    await pc.tell({ type: "browser-file-chooser", tab: "T1", ticket: "L", multiple: false });
+    expect(opened).toHaveBeenCalledTimes(2);
+  } finally {
+    opened.mockRestore();
+    if (visibility) Object.defineProperty(page.window.document, "visibilityState", visibility);
+  }
+});
+
 test("sends the files a page's chooser asks for in chunks under its ticket, and refuses more than 200 MB before sending any", async () => {
   const pc = pcSocket();
   const asked: string[] = [];

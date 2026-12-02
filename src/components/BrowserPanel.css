@@ -55,6 +55,11 @@
   object-position: top center;
 }
 
+/* a narrow window's tab of it (BrowserPopup.tsx): as tall as the popup may be, the picture taking what the bars leave */
+.browser-panel-popup {
+  height: 100%;
+}
+
 /* a person holding a tab of a PC's own browser (ServerBrowserInput.tsx): input over the whole picture, keys to a hidden field */
 .browser-panel-input {
   position: absolute;

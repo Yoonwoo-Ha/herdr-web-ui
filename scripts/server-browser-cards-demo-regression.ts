@@ -1,8 +1,9 @@
 /**
  * The right panel's cards of the browser a PC's server runs for its agents (server/browser-host/host.ts), in the demo:
  * shown only where the PC's server says it runs one (`server-browser`) and answers with its tabs, each card with a still
- * picture of the tab from that PC and no control, without the desktop app. The server's answers are stood in by the
- * page, the picture a real JPEG of a page. UI_EVIDENCE_DIR keeps captures.
+ * picture of the tab from that PC and no control, without the desktop app. A phone, which has no right panel, reaches
+ * them from More: a sheet of the cards, and a card's tab over the whole screen with Take control. The server's answers
+ * are stood in by the page, the picture a real JPEG of a page. UI_EVIDENCE_DIR keeps captures.
  */
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -80,6 +81,79 @@ async function panel({ newContext, baseUrl, evidence }: DemoBrowserSession, serv
   return { shown, cards, pictures, live, results };
 }
 
+/** a phone's way to the same cards: More → Browser, a card, and back to the pane */
+async function phone({ newContext, baseUrl, evidence }: DemoBrowserSession, picture: string): Promise<{ row: boolean; cards: string[]; live: boolean; take: boolean; closed: boolean }> {
+  const context = await newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: "ko-KR", colorScheme: "light" });
+  await context.addInitScript((jpeg) => {
+    localStorage.setItem("ovis:settings", JSON.stringify({ language: "ko", theme: "light" }));
+    localStorage.setItem("ovis:test-server-browser", "control");
+    localStorage.setItem("ovis:test-server-browser-picture", jpeg);
+  }, picture);
+  const page = await context.newPage();
+  // a sheet still sliding in (or one sliding out) is drawn where it ends up; a spinner never ends, a cancelled slide is done
+  const settled = () => page.evaluate(() => Promise.all(document.getAnimations()
+    .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
+    .map((animation) => animation.finished.catch(() => {}))));
+  const shot = async (name: string) => {
+    if (evidence === null) return;
+    await settled();
+    await page.screenshot({ path: join(evidence, name) });
+  };
+  try {
+    await page.goto(baseUrl);
+    await page.locator(".conn-live").waitFor();
+    await page.getByRole("button", { name: /^더 보기/ }).first().tap();
+    const more = page.getByRole("dialog", { name: "더 보기", exact: true });
+    await more.waitFor();
+    const row = more.getByRole("button", { name: "브라우저", exact: true });
+    if (await row.count() === 0) {
+      await shot("server-browser-phone-more-390-light.png");
+      return { row: false, cards: [], live: false, take: false, closed: false };
+    }
+    await row.scrollIntoViewIfNeeded();
+    await shot("server-browser-phone-more-390-light.png");
+    await row.tap();
+    const sheet = page.getByRole("dialog", { name: "브라우저", exact: true });
+    await sheet.locator(".browser-side-card img").first().waitFor({ state: "attached" });
+    await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>(".browser-side-card img")].every((img) => img.complete && img.naturalWidth > 0));
+    const cards = await sheet.locator(".browser-side-card").evaluateAll((all) => all.map((card) => card.getAttribute("aria-label") ?? ""));
+    await shot("server-browser-phone-cards-390-light.png");
+    await sheet.locator(".browser-side-card-open").first().tap();
+    const tab = page.getByRole("dialog", { name: "Ovis test shop", exact: true });
+    await tab.locator(".browser-panel-live").waitFor();
+    const take = await tab.getByRole("button", { name: "제어 가져오기", exact: true }).isVisible();
+    await shot("server-browser-phone-live-390-light.png");
+    await tab.getByRole("button", { name: "닫기", exact: true }).tap();
+    await page.locator(".browser-panel-live").waitFor({ state: "detached" });
+    return { row: true, cards, live: true, take, closed: await page.getByRole("dialog").count() === 0 };
+  } finally {
+    await context.close();
+  }
+}
+
+/** a PC that has a browser for its agents but lists no tabs (its setting off): the sheet still opens, says what to do, and closes */
+async function phoneUnlisted({ newContext, baseUrl }: DemoBrowserSession): Promise<{ said: string; closed: boolean }> {
+  const context = await newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: "ko-KR", colorScheme: "light" });
+  await context.addInitScript(() => {
+    localStorage.setItem("ovis:settings", JSON.stringify({ language: "ko", theme: "light" }));
+    localStorage.setItem("ovis:test-server-browser", "1");
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto(baseUrl);
+    await page.locator(".conn-live").waitFor();
+    await page.getByRole("button", { name: /^더 보기/ }).first().tap();
+    await page.getByRole("dialog", { name: "더 보기", exact: true }).getByRole("button", { name: "브라우저", exact: true }).tap();
+    const sheet = page.getByRole("dialog", { name: "브라우저", exact: true });
+    const said = await sheet.locator("#browser-side-tabs ~ .browser-side-empty").textContent() ?? "";
+    await sheet.getByRole("button", { name: "닫기", exact: true }).tap();
+    await sheet.waitFor({ state: "detached" });
+    return { said, closed: await page.getByRole("dialog").count() === 0 };
+  } finally {
+    await context.close();
+  }
+}
+
 await withDemoBrowser({ tempPrefix: "ovis-server-browser-cards-demo-", prefix: "/", afterTransport: `\n<script>(${serverBrowserFeature.toString()})();(${serverBrowserTabs.toString()})()</script>` }, async (session) => {
   // a real JPEG of a page, as the server's browser takes them (server/browser-host/host.ts picture)
   const { newContext } = session;
@@ -97,5 +171,14 @@ await withDemoBrowser({ tempPrefix: "ovis-server-browser-cards-demo-", prefix: "
   assert.equal(withCards.pictures, 2, "each card has the picture the PC took of it");
   assert.deepEqual(withCards.results, ["pricing-2026.csv"], "what the agents' tabs downloaded is listed under Results");
   assert.ok(withCards.live, "a card opens its tab large, drawn from the PC's live pictures");
+  const onPhone = await phone(session, picture);
+  assert.ok(onPhone.row, "a phone, which has no right panel, offers the PC's browser in More");
+  assert.deepEqual(onPhone.cards, ["Ovis test shop", "https://github.com/devswha/ovis/pulls"], "More → Browser shows each agent tab as a card");
+  assert.ok(onPhone.live, "a card opens its tab over the whole screen, drawn from the PC's live pictures");
+  assert.ok(onPhone.take, "a phone can take control of the tab");
+  assert.ok(onPhone.closed, "closing the tab goes back to the pane, no sheet left over");
+  const unlisted = await phoneUnlisted(session);
+  assert.match(unlisted.said, /설정/, "a PC that lists no tabs still opens the sheet, which says where to turn its browser on");
+  assert.ok(unlisted.closed, "that sheet closes like any other");
 });
 console.log("server browser cards demo regression passed");

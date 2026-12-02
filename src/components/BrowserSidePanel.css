@@ -11,6 +11,15 @@
   border-left: var(--hairline) solid var(--divider);
 }
 
+/* a narrow window's sheet of it (BrowserPopup.tsx): the whole sheet wide, its own scroll */
+.browser-side-popup .browser-side-panel {
+  width: auto;
+  flex: 1 1 auto;
+  padding-inline: var(--space-3);
+  background: none;
+  border-left: 0;
+}
+
 .browser-side-section {
   display: flex;
   flex-direction: column;

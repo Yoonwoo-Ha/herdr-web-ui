@@ -4,6 +4,7 @@ import { AppWindow, Download, Globe, Image as ImageIcon, X } from "lucide-react"
 import "./BrowserSidePanel.css";
 
 import { usePaneArtifacts } from "./Artifacts.tsx";
+import { BrowserPopup } from "./BrowserPopup.tsx";
 import { formatBytes } from "../lib/bridgeProgress.ts";
 import { formatChatTimestamp } from "../lib/chatTimestamp.ts";
 import { browserAgentPanes, browserTabThumbnail, closeBrowserTab, revealBrowserResult, type DesktopBrowser, type DesktopBrowserResult } from "../lib/desktopBrowser.ts";
@@ -53,9 +54,10 @@ interface CardTab {
  * The right panel of the built-in browser (shown only while it is on): what came out of the work (the files the
  * browser kept, an agent's screenshots, the pages the selected Claude Code pane published) and the tabs the agents
  * drive, as small cards: the desktop app's own, or those of the browser the selected PC's server runs. Like the Claude
- * and Codex apps' artifact rail, it lists outputs beside the conversation rather than inside it.
+ * and Codex apps' artifact rail, it lists outputs beside the conversation rather than inside it. A narrow window shows
+ * it as a sheet that `onClose` puts away.
  */
-export function BrowserSidePanel({ browser, server = null, pane, agentOf, onOpen, onOpenServer }: { browser: DesktopBrowser | null; server?: ServerBrowserTabs | null; pane: BrowserSidePanelPane | null; agentOf: (paneId: string) => string | null; onOpen: (tab: number) => void; onOpenServer?: (tab: string) => void }) {
+export function BrowserSidePanel({ browser, server = null, pane, agentOf, onOpen, onOpenServer, onClose }: { browser: DesktopBrowser | null; server?: ServerBrowserTabs | null; pane: BrowserSidePanelPane | null; agentOf: (paneId: string) => string | null; onOpen: (tab: number) => void; onOpenServer?: (tab: string) => void; onClose?: () => void }) {
   const t = useT();
   const locale = useLocale();
   const artifacts = usePaneArtifacts(pane?.agent === "claude" ? pane.id : null, pane?.status, false);
@@ -87,7 +89,7 @@ export function BrowserSidePanel({ browser, server = null, pane, agentOf, onOpen
   const results = artifacts.length + kept.length + fromServer.length;
   const now = Date.now();
   const when = (at: string | null) => formatChatTimestamp(at, now, locale, t);
-  return (
+  const panel = (
     <aside className="browser-side-panel" aria-label={t("Browser panel")}>
       <section className="browser-side-section" aria-labelledby="browser-side-results">
         <h2 className="browser-side-heading" id="browser-side-results"><span>{t("Results")}</span><span className="browser-side-count">{results}</span></h2>
@@ -121,6 +123,16 @@ export function BrowserSidePanel({ browser, server = null, pane, agentOf, onOpen
           : cards.map((tab) => <TabCard key={tab.key} tab={tab} />)}
       </section>
     </aside>
+  );
+  if (onClose === undefined) return panel;
+  return (
+    <BrowserPopup label={t("Browser")} className="browser-side-popup" onClose={onClose}>
+      <header className="modal-header">
+        <h2 className="modal-title">{t("Browser")}</h2>
+        <button type="button" className="icon-button" aria-label={t("Close")} title={t("Close")} onClick={onClose}><X aria-hidden="true" /></button>
+      </header>
+      {panel}
+    </BrowserPopup>
   );
 }
 
