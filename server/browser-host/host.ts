@@ -48,6 +48,8 @@ interface TargetInfo {
 export const PICTURE_WIDTH = 480;
 /** the narrowest a live picture gets to fit the relay's size */
 const SMALLEST_WIDTH = 480;
+/** the lowest quality a live picture gets to fit the relay's size, once it is at its narrowest */
+const SMALLEST_QUALITY = 10;
 const PICTURE_WAIT_MS = 3000;
 
 /** an agent's tab as the right panel lists it: no query or fragment of its address, which may carry a token */
@@ -183,6 +185,8 @@ class Running {
   private readonly begun = new Map<string, string>();
   /** downloads of a launch's tab refused as they began: its agent hears how they end */
   private readonly refused = new Map<string, string>();
+  /** downloads told cancelled in place of their completion (`overrules`), so a page's own word of it is told the same */
+  private readonly overruled = new Set<string>();
   idleSince: number;
 
   constructor(readonly pipe: ChromePipe, readonly proxy: PolicyProxy, readonly policy: () => BrowserPolicy, readonly holds: TabHolds, readonly dir: string, private clock: () => number, readonly downloadDir: string, private owner: (grant: string) => string | null, private maxDownloadBytes: number, private maxDownloads: number) {
@@ -207,11 +211,15 @@ class Running {
     const guid = params["guid"] as string;
     const tell = (grant: string | undefined) => { for (const client of this.clients) if (client.grant.grant === grant) client.tell({ method, params }); };
     const cancel = () => { void this.pipe.send("Browser.cancelDownload", { guid }).catch(() => {}); };
+    if (this.overrules(guid, params)) params = this.overrule(guid, params);
     // one refused as it began is still its agent's to hear: began, then cancelled
     const refused = this.refused.get(guid);
     if (refused !== undefined) {
       tell(refused);
-      if (params["state"] === "canceled" || params["state"] === "completed") this.refused.delete(guid);
+      if (params["state"] === "canceled") {
+        this.refused.delete(guid);
+        this.removeFile(guid);
+      }
       return;
     }
     if (method === "Browser.downloadWillBegin") {
@@ -251,9 +259,37 @@ class Running {
     if (params["state"] === "canceled") this.forget(guid);
   }
 
+  /**
+   * Whether a download's completion must not stand: it was refused as it began or is past MAX_DOWNLOAD_BYTES, and,
+   * arriving fast, finished before the browser heard the cancel. Asked of the browser's word and a page's own alike.
+   */
+  private overrules(guid: string, params: Record<string, unknown>): boolean {
+    if (params["state"] !== "completed") return false;
+    if (this.overruled.has(guid) || this.refused.has(guid)) return true;
+    return this.downloads.has(guid) && Math.max(Number(params["totalBytes"]) || 0, Number(params["receivedBytes"]) || 0) > this.maxDownloadBytes;
+  }
+
+  /** a completion that must not stand, told as cancelled (with no file), and remembered for the other word of it */
+  private overrule(guid: string, params: Record<string, unknown>): Record<string, unknown> {
+    this.overruled.add(guid);
+    if (this.overruled.size > this.maxDownloads * 2) this.overruled.delete(this.overruled.values().next().value!);
+    const told: Record<string, unknown> = { ...params, state: "canceled" };
+    delete told["filePath"];
+    return told;
+  }
+
   private forget(guid: string): void {
     this.downloads.delete(guid);
-    rmSync(join(this.downloadDir, guid), { force: true });
+    this.removeFile(guid);
+  }
+
+  /** a download's file goes; one the system still holds open (Windows) stays and is said in the log, never ending the server */
+  private removeFile(guid: string): void {
+    try {
+      rmSync(join(this.downloadDir, guid), { force: true });
+    } catch (error) {
+      console.warn(`The server's browser could not remove a download's file: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   pagesOf(grant: string): TargetInfo[] {
@@ -313,12 +349,16 @@ class Running {
         const tab = client.tabOf(message.sessionId);
         if (tab !== null && typeof params["guid"] === "string") this.begun.set(params["guid"], tab);
       }
+      // a page's own word of a completion told cancelled by the browser's (`overrules`), before or after it, is the same
+      const told = message.method === "Page.downloadProgress" && typeof params["guid"] === "string" && this.overrules(params["guid"], params)
+        ? { ...message, params: this.overrule(params["guid"], params) }
+        : message;
       if (message.method === "Target.detachedFromTarget" && typeof params["sessionId"] === "string") {
         this.sessions.delete(params["sessionId"]);
         this.tabOf.delete(params["sessionId"]);
       }
-      if (client) client.tell(message);
-      else this.own.get(message.sessionId)?.(message);
+      if (client) client.tell(told);
+      else this.own.get(message.sessionId)?.(told);
       return;
     }
     switch (message.method) {
@@ -423,9 +463,11 @@ class TabCast implements LiveSource {
   }
 
   smaller(): boolean {
-    // the quality first, then the width: a page full of text is over the relay's size at 960 px even at the lowest quality
+    // the quality first, then the width: a page full of text is over the relay's size at 960 px even at quality 20; at
+    // 480 px and quality 20 such a page drawn in a wide face (DejaVu Sans) is still just over it, so the quality goes once more
     if (this.quality > 20) this.restart(this.quality - 10, this.width);
     else if (this.width > SMALLEST_WIDTH) this.restart(this.quality, Math.max(SMALLEST_WIDTH, this.width - 160));
+    else if (this.quality > SMALLEST_QUALITY) this.restart(SMALLEST_QUALITY, this.width);
     else return false;
     return true;
   }
@@ -478,7 +520,7 @@ class TabCast implements LiveSource {
     // a viewer that can take the next one: the browser draws it now; else once one has taken this. One no viewer took
     // (too large) is not acked while the browser starts anew at a smaller size; at the smallest it is, so the viewers
     // see the pictures that are still too large and end the watch
-    const smallest = this.quality <= 20 && this.width <= SMALLEST_WIDTH;
+    const smallest = this.quality <= SMALLEST_QUALITY && this.width <= SMALLEST_WIDTH;
     if (taken ? [...this.viewers].some((viewer) => viewer.waiting) : smallest) this.ready();
   }
 
