@@ -2,12 +2,13 @@
  * The one door every request of a server's own browser leaves the PC by (server/browser-host/chrome.ts starts it with
  * this as its proxy, loopback included): each page, frame, worker and socket of every tab, whoever opened it, is decided
  * here by shared/browser-policy.ts, as the desktop app's built-in browser decides its own. A name is resolved here, its
- * addresses checked, and the connection made to the address that was checked, so a name that resolves anew in between
- * (DNS rebinding) never reaches an address that was not.
+ * addresses checked, and the connection made to the addresses that were checked, so a name that resolves anew in between
+ * (DNS rebinding) never reaches an address that was not. Each is tried in turn as the system's own connections do (happy
+ * eyeballs): a PC with no IPv6 route still reaches a site whose IPv6 address its resolver gives first.
  */
 import { lookup } from "node:dns/promises";
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { connect, isIP, type Socket } from "node:net";
+import { connect, isIP, type LookupFunction, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { NamedOvis } from "../../shared/browser-named-ovis.ts";
 import { canonicalHost, decide, hostForm, machineHost, ovisAt, urlPort, type BrowserPolicy, type BrowserRefusal } from "../../shared/browser-policy.ts";
@@ -24,8 +25,11 @@ export interface ProxyRules {
 
 const resolveAll = async (host: string): Promise<string[]> => (await lookup(host, { all: true, verbatim: true })).map(({ address }) => address);
 
-/** where a request for `address` may connect: the address checked and its port, or why it may not */
-export async function reach(address: string, rules: ProxyRules): Promise<{ host: string; port: number } | BrowserRefusal> {
+/** where a request may connect: its host, the addresses checked for it (one, for an address), and its port */
+export interface Reached { host: string; addresses: string[]; port: number }
+
+/** where a request for `address` may connect, or why it may not */
+export async function reach(address: string, rules: ProxyRules): Promise<Reached | BrowserRefusal> {
   const decision = decide(address, rules.policy());
   if (!decision.allowed) return decision.reason;
   const url = new URL(address);
@@ -34,9 +38,9 @@ export async function reach(address: string, rules: ProxyRules): Promise<{ host:
   const bare = host.replace(/^\[|\]$/g, "");
   const resolve = rules.resolve ?? resolveAll;
   const named = (addresses: string[]) => (rules.named ??= new NamedOvis(() => rules.policy(), true)).at(addresses.map(hostForm), port, async (name) => (await resolve(name)).map(hostForm));
-  if (isIP(bare) !== 0) return await named([bare]) ? "ovis" : { host: bare, port };
+  if (isIP(bare) !== 0) return await named([bare]) ? "ovis" : { host: bare, addresses: [bare], port };
   // a loopback name is decided by the policy (a dev server is reached under it), and is this PC's alone
-  if (machineHost(host) === "localhost") return { host: "127.0.0.1", port };
+  if (machineHost(host) === "localhost") return { host: "127.0.0.1", addresses: ["127.0.0.1"], port };
   let resolved: string[];
   try {
     resolved = await resolve(bare);
@@ -49,7 +53,16 @@ export async function reach(address: string, rules: ProxyRules): Promise<{ host:
   if (resolved.length === 0) return "invalid";
   if (resolved.some((each) => own.has(hostForm(each)) || ovisAt(hostForm(each), port, policy)) || await named(resolved)) return "ovis";
   if (!decide(address, policy).allowed) return "blocked";
-  return { host: resolved[0]!, port };
+  return { host: bare, addresses: resolved, port };
+}
+
+/** a connection's lookup of its host that answers only the addresses checked, which it tries in turn (an http request's agent does by itself) */
+function pinned(checked: readonly string[]): LookupFunction {
+  const addresses = checked.map((address) => ({ address, family: isIP(address) }));
+  return (_host, options, done) => {
+    if (options.all) done(null, addresses);
+    else done(null, addresses[0]!.address, addresses[0]!.family);
+  };
 }
 
 /** request headers that are the proxy's own, not the site's */
@@ -99,7 +112,7 @@ export class PolicyProxy {
       socket.end("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n");
       return;
     }
-    const upstream = connect(reached.port, reached.host, () => {
+    const upstream = connect({ host: reached.host, port: reached.port, lookup: pinned(reached.addresses), autoSelectFamily: true }, () => {
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (head.length > 0) upstream.write(head);
       upstream.pipe(socket);
@@ -124,7 +137,7 @@ export class PolicyProxy {
     const url = new URL(address);
     const headers: Record<string, string | string[]> = {};
     for (const [name, value] of Object.entries(request.headers)) if (value !== undefined && !HOP.has(name)) headers[name] = value;
-    const upstream = httpRequest({ host: reached.host, port: reached.port, method: request.method, path: `${url.pathname}${url.search}`, headers, agent: false }, (answer) => {
+    const upstream = httpRequest({ host: reached.host, port: reached.port, lookup: pinned(reached.addresses), method: request.method, path: `${url.pathname}${url.search}`, headers, agent: false }, (answer) => {
       const kept: Record<string, string | string[]> = {};
       for (const [name, value] of Object.entries(answer.headers)) if (value !== undefined && !HOP.has(name)) kept[name] = value;
       response.writeHead(answer.statusCode ?? 502, kept);

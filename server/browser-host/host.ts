@@ -127,15 +127,20 @@ export function processRows(table: string, unit: number): ProcessRow[] {
   });
 }
 
-/** each process's parent and resident memory from its `status`, which counts it in kB whatever the kernel's page size */
+/**
+ * Each process's parent and the memory it holds of its own from its `status` (in kB whatever the kernel's page size): its
+ * anonymous and shared-memory pages, without the program's file pages every browser process maps, which its resident
+ * memory counts once in each (a page of many sites, a process each, seemed to use several times what it does). Read
+ * from `status`, which a sandboxed renderer that cannot be inspected still shows.
+ */
 function linuxRows(proc: string): ProcessRow[] {
   return readdirSync(proc).flatMap((name): ProcessRow[] => {
     if (!/^\d+$/.test(name)) return [];
     try {
       const status = readFileSync(join(proc, name, "status"), "utf8");
       const parent = Number(/^PPid:\s+(\d+)/m.exec(status)?.[1]);
-      // a kernel thread has no resident memory of its own
-      const kib = Number(/^VmRSS:\s+(\d+) kB/m.exec(status)?.[1] ?? 0);
+      // a kernel thread has none of its own
+      const kib = Number(/^RssAnon:\s+(\d+) kB/m.exec(status)?.[1] ?? 0) + Number(/^RssShmem:\s+(\d+) kB/m.exec(status)?.[1] ?? 0);
       return Number.isSafeInteger(parent) ? [[Number(name), parent, kib * 1024]] : [];
     } catch {
       return [];
@@ -146,7 +151,7 @@ function linuxRows(proc: string): ProcessRow[] {
 const run = promisify(execFile);
 const WINDOWS_PROCESSES = "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.WorkingSetSize)\" }";
 
-/** the resident memory of `root` and every process below it: from /proc on Linux, ps on a Mac, the process list on Windows; null where it cannot be read */
+/** the memory of `root` and every process below it: its own on Linux (/proc), resident on a Mac (ps) and Windows (the process list); null where it cannot be read */
 export async function processTreeMemory(root: number, platform: string = process.platform, proc = "/proc"): Promise<number | null> {
   try {
     if (platform === "linux") return existsSync(join(proc, String(root))) ? treeMemory(root, linuxRows(proc)) : null;
@@ -1086,10 +1091,10 @@ export class ServerBrowser {
     else if (now - running.idleSince >= IDLE_MS) return this.close();
     const pid = running.pipe.pid;
     const used = pid === undefined ? null : await (this.options.memory ?? processTreeMemory)(pid);
-    if (used !== null && used > MEMORY_CAP) await this.closeHeaviest(running);
+    if (used !== null && used > MEMORY_CAP) await this.closeHeaviest(running, used);
   }
 
-  private async closeHeaviest(running: Running): Promise<void> {
+  private async closeHeaviest(running: Running, used: number): Promise<void> {
     let heaviest: { targetId: string; used: number } | null = null;
     for (const targetId of running.owners.keys()) {
       try {
@@ -1099,6 +1104,9 @@ export class ServerBrowser {
         if (heaviest === null || usedSize > heaviest.used) heaviest = { targetId, used: usedSize };
       } catch {}
     }
-    if (heaviest) await running.pipe.send("Target.closeTarget", { targetId: heaviest.targetId }).catch(() => {});
+    if (heaviest === null) return;
+    // its agent finds the tab gone: what closed it is said here
+    console.warn(`The server's browser uses ${(used / 1024 ** 3).toFixed(1)} GiB, over its ${MEMORY_CAP / 1024 ** 3} GiB cap: it closes its heaviest tab`);
+    await running.pipe.send("Target.closeTarget", { targetId: heaviest.targetId }).catch(() => {});
   }
 }

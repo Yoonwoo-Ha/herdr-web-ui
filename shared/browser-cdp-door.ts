@@ -14,7 +14,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, wa
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
-import { BROWSER_OWNER_FILE, BROWSER_TOKEN_FILE } from "./browser-tools.ts";
+import { BROWSER_OWNER_FILE, BROWSER_PANE_ID, BROWSER_TOKEN_FILE } from "./browser-tools.ts";
 
 /** browser-level methods answered as done without doing anything: they only tune a browser Ovis keeps to its own rules */
 export const CDP_NOOP = new Set(["Browser.setDownloadBehavior", "Browser.grantPermissions", "Browser.resetPermissions", "Target.activateTarget", "Target.setRemoteLocations", "Browser.setWindowBounds", "Target.exposeDevToolsProtocol", "Storage.getCookies"]);
@@ -90,7 +90,7 @@ export function tokenOwner(tokensDir: string, token: string): AgentGrant | null 
     // its pane is beside it; a token without one is no launch's
     try {
       const pane = readFileSync(join(tokensDir, `${key}.pane`), "utf8").trim();
-      return /^[A-Za-z0-9_-]{1,120}$/.test(pane) ? { grant: key, pane } : null;
+      return BROWSER_PANE_ID.test(pane) ? { grant: key, pane } : null;
     } catch {
       return null;
     }
@@ -117,7 +117,7 @@ export function grantedPanes(tokensDir: string): { pane: string; kind: string }[
     const kind = /^([a-z0-9-]+)-[0-9a-f]{32}$/.exec(key)?.[1] ?? "";
     try {
       const pane = readFileSync(join(tokensDir, name), "utf8").trim();
-      if (/^[A-Za-z0-9_-]{1,120}$/.test(pane)) granted.set(pane, { pane, kind });
+      if (BROWSER_PANE_ID.test(pane)) granted.set(pane, { pane, kind });
     } catch {}
   }
   return [...granted.values()];

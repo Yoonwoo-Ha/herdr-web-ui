@@ -11,7 +11,7 @@ import { agentStartArgs } from "./claude-settings-file.ts";
 import type { ApprovalHub } from "./approvals/hub.ts";
 import type { CodexServers } from "./approvals/codex.ts";
 import { DSH_EFFORTS, launchArgsFault } from "../shared/launch-rules.ts";
-import { BROWSER_CDP_ENV, BUILT_IN_BROWSER_TOOL, browserToolArgs, browserToolChoices, browserToolConfig, isBrowserToolAgent, takesMcpArgs, withBrowserToolArgs, type BuiltInBrowserLaunch } from "../shared/browser-tools.ts";
+import { BROWSER_CDP_ENV, BROWSER_PANE_ID, BUILT_IN_BROWSER_TOOL, browserToolArgs, browserToolChoices, browserToolConfig, isBrowserToolAgent, takesMcpArgs, withBrowserToolArgs, type BuiltInBrowserLaunch } from "../shared/browser-tools.ts";
 import { hcMachine } from "./herdr-core/runtime.ts";
 import { capabilities } from "./runtime/capabilities.ts";
 import { userHome } from "./user-home.ts";
@@ -169,8 +169,6 @@ function doorUrl(host: BuiltInBrowserHost): string | null {
  */
 type BrowserGrant = BuiltInBrowserLaunch & { key: string; revoke: () => void; bind: (pane: string) => void };
 
-const BROWSER_PANE_ID = /^[A-Za-z0-9_-]{1,120}$/;
-
 function builtInLaunch(host: BuiltInBrowserHost, kind: string, paneId: string | null): BrowserGrant | null {
   // no endpoint where the app said it would be (the app not up): the agent starts without the tool, and no token is written
   const url = host.enabled() ? doorUrl(host) : null;
@@ -271,7 +269,7 @@ export function keepBuiltInBrowserTokens(paneIds: ReadonlySet<string>, askedAt: 
 /** A pane moved (herdr gave it another id): its agent keeps its token, now owned by the new id. */
 export function moveBuiltInBrowserToken(from: string, to: string): void {
   const host = browserTools?.builtIn;
-  if (!host || !/^[A-Za-z0-9_-]{1,120}$/.test(to)) return;
+  if (!host || !BROWSER_PANE_ID.test(to)) return;
   for (const { key, pane } of builtInOwners(host.tokensDir)) {
     if (pane !== from) continue;
     builtInGrantedAt.set(key, Date.now());
@@ -288,7 +286,7 @@ export function builtInBrowserFor(kind: string, paneId: string | null): BrowserG
   const host = browserTools.builtIn;
   // the app's endpoint and the token are this PC's: an agent another machine of the core starts cannot reach them
   const launch = host !== null && hcMachine() === null ? builtInLaunch(host, kind, paneId) : null;
-  if (launch === null) console.warn(`browser tool: the built-in browser is not added to ${kind}: it is off, or this server does not run in the desktop app`);
+  if (launch === null) console.warn(`browser tool: the built-in browser is not added to ${kind}: it is off, its endpoint is not open, or the agent runs on another machine of the core`);
   return launch;
 }
 

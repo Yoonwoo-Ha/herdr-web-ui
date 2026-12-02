@@ -245,6 +245,7 @@ export const FILES_KO: Record<string, string> = {
   "Someone else has control of this tab.": "다른 사람이 이 탭을 제어하고 있습니다.",
   "The selection could not be copied to this device.": "선택한 내용을 이 기기로 복사하지 못했습니다.",
   "At most 200 MB of files can be sent.": "파일은 모두 합쳐 200MB까지 보낼 수 있습니다.",
+  "At most 1 MB of text can be pasted.": "글은 1MB까지 붙여넣을 수 있습니다.",
   "The files were not sent. Try again.": "파일을 보내지 못했습니다. 다시 시도하세요.",
   "The page asks for files.": "페이지가 파일을 요청합니다.",
   "Sending files… {percent}%": "파일 보내는 중… {percent}%",

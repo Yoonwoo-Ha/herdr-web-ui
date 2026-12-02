@@ -6,10 +6,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MAX_UPLOAD_BYTES, UPLOAD_CHUNK_BYTES, type BrowserInput } from "../../shared/browser-input.ts";
 import { machinePath } from "../../shared/machines.ts";
+import { LIMITS_V1 } from "../../shared/relay-mux.ts";
 import { apiFetch } from "./api-request-id.ts";
 import { useMachineSessions } from "./machineSessionContext.tsx";
 
-export type BrowserControlProblem = "busy" | "gone" | "refused" | "copy" | "too_large" | "not_sent";
+export type BrowserControlProblem = "busy" | "gone" | "refused" | "copy" | "too_large" | "paste_too_large" | "not_sent";
 
 export interface ServerBrowserControl {
   /** the PC lets this connection take its browser's tabs */
@@ -77,7 +78,16 @@ export function useServerBrowserControl(machineId: string, tab: string): ServerB
     socket?.browserControl(tab, "take");
   }, [socket, tab]);
   const give = useCallback(() => socket?.browserControl(tab, "give"), [socket, tab]);
-  const input = useCallback((each: BrowserInput) => socket?.browserInput(tab, each), [socket, tab]);
+  const input = useCallback((each: BrowserInput) => {
+    if (each.kind === "insert") {
+      // text whose message, its JSON escapes included, is past what the relay carries in one (a paste) is said here: sent,
+      // it would close the connection there, and the PC takes no more at once anyway
+      const message = JSON.stringify({ type: "browser-input", tab, input: each });
+      if (new TextEncoder().encode(message).length > LIMITS_V1.max_ws_message_bytes) return setProblem("paste_too_large");
+      setProblem((was) => was === "paste_too_large" ? null : was);
+    }
+    socket?.browserInput(tab, each);
+  }, [socket, tab]);
   const dismiss = useCallback(() => setChooser(null), []);
 
   const send = useCallback(async (files: readonly File[]) => {

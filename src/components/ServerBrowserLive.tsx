@@ -36,6 +36,7 @@ export function ServerBrowserLive({ machineId, pcName, tab, onClose, panelStart 
     refused: t("This device can only watch."),
     copy: t("The selection could not be copied to this device."),
     too_large: t("At most 200 MB of files can be sent."),
+    paste_too_large: t("At most 1 MB of text can be pasted."),
     not_sent: t("The files were not sent. Try again."),
   };
   const holding = control.holder === "you";

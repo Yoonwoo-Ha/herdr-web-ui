@@ -51,18 +51,19 @@ await ChromePipe.start({ program: "/bin/false", profile: "/no/such/profile", pro
 });
 
 describe("the memory of a browser's processes", () => {
-  it("sums a Linux tree in kB as /proc tells it, whatever the kernel's page size", async () => {
+  it("sums a Linux tree's own memory in kB as /proc tells it, not the program's pages each process maps", async () => {
     const proc = mkdtempSync(join(tmpdir(), "ovis-proc-"));
     try {
-      const status = (pid: number, parent: number, rss: string | null) => {
+      // each process's resident memory counts the program's file pages they all map (80 MB here) in each
+      const status = (pid: number, parent: number, own: [anon: number, shmem: number] | null) => {
         mkdirSync(join(proc, String(pid)));
-        writeFileSync(join(proc, String(pid), "status"), `Name:\tchrome\nPid:\t${pid}\nPPid:\t${parent}\n${rss === null ? "" : `VmRSS:\t${rss} kB\n`}`);
+        writeFileSync(join(proc, String(pid), "status"), `Name:\tchrome\nPid:\t${pid}\nPPid:\t${parent}\n${own === null ? "" : `VmRSS:\t${81920 + own[0] + own[1]} kB\nRssAnon:\t${own[0]} kB\nRssFile:\t81920 kB\nRssShmem:\t${own[1]} kB\n`}`);
       };
-      status(100, 1, "4096");
-      status(101, 100, "1024");
+      status(100, 1, [4000, 96]);
+      status(101, 100, [1024, 0]);
       // a kernel thread under it has none
       status(102, 101, null);
-      status(200, 1, "999");
+      status(200, 1, [999, 0]);
       expect(await processTreeMemory(100, "linux", proc)).toBe(5120 * 1024);
     } finally {
       rmSync(proc, { recursive: true, force: true });

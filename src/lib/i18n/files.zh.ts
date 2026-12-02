@@ -245,6 +245,7 @@ export const FILES_ZH: Record<string, string> = {
   "Someone else has control of this tab.": "其他人正在控制此标签页。",
   "The selection could not be copied to this device.": "无法将所选内容复制到此设备。",
   "At most 200 MB of files can be sent.": "文件总共最多可发送 200 MB。",
+  "At most 1 MB of text can be pasted.": "最多可粘贴 1 MB 文本。",
   "The files were not sent. Try again.": "文件未发送。请重试。",
   "The page asks for files.": "页面请求文件。",
   "Sending files… {percent}%": "正在发送文件… {percent}%",

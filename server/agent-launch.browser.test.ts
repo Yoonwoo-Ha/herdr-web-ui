@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, setSystemTime, spyOn } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { grantedPanes, tokenOwner } from "../shared/browser-cdp-door.ts";
 import * as herdr from "./herdr/client.ts";
 import * as shellAgent from "./shell-agent.ts";
 import { agentLaunch, builtInBrowserFor, dropBuiltInBrowserLaunch, forgetBuiltInBrowserToken, keepBuiltInBrowserTokens, moveBuiltInBrowserToken, readBrowserToolSetting, withBrowserTool } from "./agent-launch.ts";
@@ -153,6 +154,16 @@ describe("the built-in browser as an agent's browser tool", () => {
     }
     keepBuiltInBrowserTokens(new Set(["live"]), Date.now());
     expect([existsSync(join(tokensDir, "k-ended.token")), existsSync(join(tokensDir, "k-ended.pane")), existsSync(join(tokensDir, "k-live.token"))]).toEqual([false, false, true]);
+  });
+
+  it("gives an agent in a herdr pane (`w2:p1`) the tool, answered by the app for that pane, and keeps it when the pane moves", () => {
+    const { tokensDir } = host(true);
+    const token = tokenOf(give("claude", [], "w2:p1")!);
+    expect(ownerOf(token)).toBe("w2:p1");
+    expect(tokenOwner(tokensDir, readFileSync(token, "utf8"))).toEqual({ grant: basename(token, ".token"), pane: "w2:p1" });
+    expect(grantedPanes(tokensDir)).toEqual([{ pane: "w2:p1", kind: "claude" }]);
+    moveBuiltInBrowserToken("w2:p1", "w3:p1");
+    expect(ownerOf(token)).toBe("w3:p1");
   });
 
   it("keeps a moved pane's agent on its token, so a later pane given the old id never meets it", () => {

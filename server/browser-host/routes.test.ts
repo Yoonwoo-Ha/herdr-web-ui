@@ -31,6 +31,8 @@ describe("the server browser's cards over HTTP", () => {
     expect(await (await get("/api/browser/results", browser(true))).json()).toEqual({ results: [{ id: "G1", name: "report 1.txt", at: 1, bytes: 19, done: true, owner: "p1", agent: "claude" }] });
     const file = await get("/api/browser/results/G1", browser(true));
     expect([file.headers.get("content-type"), file.headers.get("content-disposition"), file.headers.get("x-content-type-options")]).toEqual(["application/octet-stream", "attachment; filename*=UTF-8''report%201.txt", "nosniff"]);
+    // its length is in the headers the relay carries, so a device refuses one too large to take through it before its bytes
+    expect(file.headers.get("content-length")).toBe("19");
     expect(await file.text()).toBe("the agent's report\n");
     expect((await get("/api/browser/results/G2", browser(true))).status).toBe(404);
   });

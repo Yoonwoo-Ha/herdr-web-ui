@@ -72,14 +72,17 @@ export function canonicalHost(hostname: string): string {
   return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
 }
 
-/** an address as a URL's hostname holds it: an IPv6 one in brackets, canonical */
+/**
+ * an address as a URL's hostname holds it: an IPv6 one in brackets, canonical (`::ffff:192.0.2.1` is the IPv4 it maps),
+ * without the zone of a link-local one (`fe80::1%en0`), which no URL holds
+ */
 export function hostForm(address: string): string {
-  return canonicalHost(address.includes(":") ? `[${address}]` : address);
+  return canonicalHost(address.includes(":") ? new URL(`http://[${address.replace(/%.*$/, "")}]/`).hostname : address);
 }
 
 /** this PC's own addresses outside loopback, as `os.networkInterfaces()` lists them, in the host form the policy compares */
 export function ownAddresses(interfaces: Record<string, { address: string; internal: boolean }[] | undefined>): string[] {
-  return Object.values(interfaces).flatMap((entries) => (entries ?? []).filter((entry) => !entry.internal).map((entry) => hostForm(entry.address.replace(/%.*$/, ""))));
+  return Object.values(interfaces).flatMap((entries) => (entries ?? []).filter((entry) => !entry.internal).map((entry) => hostForm(entry.address)));
 }
 
 /** The machine a canonical host names, every loopback name being this one. */

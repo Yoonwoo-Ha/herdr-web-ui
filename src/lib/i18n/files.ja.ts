@@ -245,6 +245,7 @@ export const FILES_JA: Record<string, string> = {
   "Someone else has control of this tab.": "別の人がこのタブを操作しています。",
   "The selection could not be copied to this device.": "選択した内容をこのデバイスにコピーできませんでした。",
   "At most 200 MB of files can be sent.": "送れるファイルは合計 200 MB までです。",
+  "At most 1 MB of text can be pasted.": "貼り付けられるテキストは 1 MB までです。",
   "The files were not sent. Try again.": "ファイルを送れませんでした。もう一度お試しください。",
   "The page asks for files.": "ページがファイルを求めています。",
   "Sending files… {percent}%": "ファイルを送信中… {percent}%",

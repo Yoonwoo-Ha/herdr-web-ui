@@ -37,6 +37,8 @@ export const BROWSER_CDP_ENV = { url: "OVIS_BROWSER_CDP_URL", tokenFile: "OVIS_B
 export const BROWSER_TOKENS_DIR = "browser-tokens";
 export const BROWSER_TOKEN_FILE = /^([A-Za-z0-9_-]{1,120})\.token$/;
 export const BROWSER_OWNER_FILE = /^([A-Za-z0-9_-]{1,120})\.pane$/;
+/** what a `<key>.pane` holds: a pane id, as herdr (`w2:p1`) and herdr-core (`t1`) name them */
+export const BROWSER_PANE_ID = /^[A-Za-z0-9_:-]{1,120}$/;
 
 export type BrowserToolId = keyof typeof BROWSER_TOOLS | typeof BUILT_IN_BROWSER_TOOL;
 export const BROWSER_TOOL_IDS = [...Object.keys(BROWSER_TOOLS), BUILT_IN_BROWSER_TOOL] as BrowserToolId[];

@@ -49,9 +49,12 @@ export async function handleServerBrowserRequest(request: Request, pathname: str
   if (result !== undefined) {
     const file = await browser.resultFile(result);
     if (file === null) return json({ error: { code: "not_found", message: "No such download" } }, 404);
-    // a download, never shown in the page: an agent's file is not this app's page
-    return new Response(Bun.file(file.path), { headers: {
+    // a download, never shown in the page: an agent's file is not this app's page. Its length is said here, as Bun says
+    // it only on its own socket: the relay carries these headers, and a device refuses one too large for it at once
+    const body = Bun.file(file.path);
+    return new Response(body, { headers: {
       "content-type": "application/octet-stream", "cache-control": "no-store", "x-content-type-options": "nosniff",
+      "content-length": String(body.size),
       "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
     } });
   }

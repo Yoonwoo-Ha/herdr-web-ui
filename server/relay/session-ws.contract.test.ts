@@ -313,6 +313,27 @@ it("routes machine_id through MachineRelay and resets upstream loss", async () =
   } finally { endpoint.mockRestore(); tracked.mockRestore(); remote.stop(true); }
 });
 
+it("keeps a socket open past the deadline its /api/ route set before the upgrade, as Bun keeps a native one", async () => {
+  const f = fixture();
+  const clock = new TestClock();
+  const { link } = await connection(f, "drive", {
+    clock,
+    // as dispatch.ts gives every /api/ request a deadline before a route of it upgrades (a live watch of a browser tab)
+    dispatch: (request, context) => {
+      context.timeout(request, 60);
+      return handleRequest(new Request(new URL("/ws", request.url), { headers: request.headers }), context);
+    },
+  });
+  const resets: string[] = [];
+  link.onFrame = (frame) => { if (frame.type === FrameType.RESET) resets.push(frame.payload.code); };
+  const socket = link.openSocket("/api/browser/live?tab=T1");
+  await socket.opened;
+  clock.advance(61_000);
+  socket.send({ type: "ping", id: 7 });
+  expect(await socket.until((message) => message.type === "pong")).toMatchObject({ id: 7 });
+  expect(resets).toEqual([]);
+});
+
 it("drops queued frames on repeated carrier loss without resending them", async () => {
   const f = fixture();
   const device = await relayDevice(f);

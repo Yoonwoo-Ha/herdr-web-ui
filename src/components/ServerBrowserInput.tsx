@@ -1,6 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 
-import { MAX_INSERT_BYTES, type BrowserInput } from "../../shared/browser-input.ts";
+import type { BrowserInput } from "../../shared/browser-input.ts";
 import { useT } from "../lib/i18n.ts";
 
 const BUTTONS = ["left", "middle", "right"] as const;
@@ -194,7 +194,7 @@ export function ServerBrowserInput({ picture, onInput }: { picture: RefObject<HT
         onPaste={(event) => {
           event.preventDefault();
           const text = event.clipboardData.getData("text/plain");
-          if (text !== "" && new TextEncoder().encode(text).length <= MAX_INSERT_BYTES) onInput({ kind: "insert", text });
+          if (text !== "") onInput({ kind: "insert", text });
         }} />
     </div>
   );
