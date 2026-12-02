@@ -61,9 +61,10 @@ export function createSelection(host: SelectionHost): Selection {
   };
   const wideBoundary = ([x, y]: Point): Point =>
     x < host.cols() && host.screenRows().getLine(y)?.getCell(x)?.getWidth() === 0 ? [x + 1, y] : [x, y];
-  const word = (point: Point): { start: Point; length: number } | undefined => {
+  /** the word at a press: `point` is the nearest cell edge, `cell` the 1-based cell pressed, when it is on the grid */
+  const word = (point: Point, cell?: Point): { start: Point; length: number } | undefined => {
     const cols = host.cols();
-    const found = wordAt(host.screenRows(), cols, host.wordSeparator(), point, true);
+    const found = wordAt(host.screenRows(), cols, host.wordSeparator(), point, true, cell && [cell[0] - 1, cell[1] - 1]);
     if (!found) return undefined;
     const rowsUp = Math.min(0, Math.floor(found.start / cols));
     return { start: [found.start - rowsUp * cols, point[1] + rowsUp], length: found.length };
@@ -90,7 +91,7 @@ export function createSelection(host: SelectionHost): Selection {
         const { start, end } = link.range;
         model.start([start.x - 1, start.y - 1], "word", (end.y - start.y) * hit.cols + end.x - start.x + 1);
       } else {
-        const found = word(hit.boundary);
+        const found = word(hit.boundary, hit.cell);
         if (found) model.start(found.start, "word", found.length);
       }
     } else if (event.detail === 3) {
@@ -115,7 +116,7 @@ export function createSelection(host: SelectionHost): Selection {
     if (model.mode === "line") {
       end = [point[1] < anchor[1] ? 0 : cols, point[1]];
     } else if (model.mode === "word") {
-      const found = word(point);
+      const found = word(point, hit.cell);
       if (found) end = before(point, anchor) ? found.start : advance(found.start, found.length, cols);
     }
     edge = hit.edge;
