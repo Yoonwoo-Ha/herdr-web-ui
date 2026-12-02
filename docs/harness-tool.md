@@ -214,11 +214,14 @@ setting off stops every new task for those children at once; running turns are n
 A pane opened outside Ovis (`hc run omo`, a lane another tool started) has no token. With neither
 variable set, `ovis agent` calls `<state folder>/agent-tools/hub.sock` (`OVIS_STATE_DIR` from the
 environment or Ovis's settings file, else the default one) with no token, only while **Let agents call
-other agents** is on (Linux 6.5 or later for now, which has `SO_PEERPIDFD`; an older kernel without it
-proves no pane, so every call answers `not_granted`):
+other agents** is on (Linux 6.5 or later, which has `SO_PEERPIDFD`, and macOS; an older Linux kernel
+proves no pane, so every call answers `not_granted`; Windows has no socket for it). The browser calls
+(`ovis browser`, [FAP in Ovis](fap.md)) prove the pane the same way, whatever this switch says:
 
-1. The server asks the kernel which process connected (`SO_PEERCRED`) and pins it (`SO_PEERPIDFD`,
-   so a pid reused after it exits is not that process), walks its parents through `/proc`, and asks
+1. The server asks the kernel which process connected and pins it, so a pid reused after it exits is
+   not that process (Linux: `SO_PEERCRED` and `SO_PEERPIDFD`; macOS: the peer's audit token,
+   `LOCAL_PEERTOKEN`, and its pid version), walks its parents (`/proc` on Linux, `proc_pidinfo` on
+   macOS, where another user's process such as `launchd` ends the walk), and asks
    this PC's herdr-core for its live panes. The caller's pane is the one pane whose root process is
    among those parents, checked again with `terminal.get` and the same parents and births. The
    `HC_TERMINAL_ID` the command sends can only fail this, never choose the pane. A process outside

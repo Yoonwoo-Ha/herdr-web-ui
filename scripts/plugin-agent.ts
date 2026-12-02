@@ -96,9 +96,16 @@ async function call(words: readonly string[]): Promise<number> {
     else await streamEvents(to, params, print, FAP_FACE);
     return failed ? 1 : 0;
   }
-  const value = !to ? refused : "door" in to ? await callHarness(to.door, name, params, FAP_FACE) : await callAsPane(to.pane, name, params, to.hint, FAP_FACE);
+  const value = await callFace(name, params);
   console.log(JSON.stringify(value));
   return value.kind === "error" ? 1 : 0;
+}
+
+/** One FAP call (`ovis agent call`, `ovis browser`) with this shell's authority: its launch's token, or the hc pane it runs in. */
+export async function callFace(name: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const to = door();
+  if (!to) return { kind: "error", error: { code: "scope_denied", message: "This shell has no Ovis agent run.", details: { ovis_code: "not_granted" } } };
+  return "door" in to ? await callHarness(to.door, name, params, FAP_FACE) : await callAsPane(to.pane, name, params, to.hint, FAP_FACE);
 }
 
 /** `ovis agent events [--session s] [--after-epoch e --after-seq n] --json`: one JSON line per event until the stream ends. */

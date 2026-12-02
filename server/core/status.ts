@@ -860,7 +860,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       cards.forget(paneId);
       const last = lastPanes?.get(paneId);
       if (ran || last?.agent) {
-        if (!replay) forgetBuiltInBrowserToken(paneId);
+        if (!replay) forgetBuiltInBrowserToken(paneId, true);
         agentExited.set(paneId, opencodeAgents.beginRead());
       }
       if (last?.agent) lastPanes!.set(paneId, { ...last, agent: null });

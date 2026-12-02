@@ -61,7 +61,7 @@ export function coreEnv(base: Env, execPath: string = process.execPath): Env {
  * with its state in the app's own folder. A herdr plugin's or supervisor's settings the app was
  * started under are dropped: this server is neither.
  */
-export function serverEnv(base: Env, options: { hc: string; stateDir: string; port: number; browserDoor?: string }): Env {
+export function serverEnv(base: Env, options: { hc: string; stateDir: string; port: number; browserDoor?: string; commandDir?: string }): Env {
   const env: Env = {
     ...coreEnv(base),
     OVIS_RUNTIME: "herdr-core",
@@ -74,6 +74,8 @@ export function serverEnv(base: Env, options: { hc: string; stateDir: string; po
     OVIS_DESKTOP_APP: "1",
     // where the built-in browser's endpoint for agents is written (browserCdp.ts); the server offers it only with this
     ...(options.browserDoor ? { OVIS_BROWSER_CDP: options.browserDoor } : {}),
+    // the folder of the app's `ovis` command (terminalCommand.ts), put last on its terminals' PATH (server/herdr-core/terminal-env.ts)
+    ...(options.commandDir ? { OVIS_TERMINAL_COMMAND_DIR: options.commandDir } : {}),
   };
   // an endpoint the app did not name (none on Windows) is not taken from the environment it was started in
   const dropped = new Set(["HERDR_PLUGIN_ROOT", "HERDR_SOCKET", "OVIS_MANAGED", "OVIS_BOOT_ID", "OVIS_TOKEN", ...(options.browserDoor ? [] : ["OVIS_BROWSER_CDP"])]);

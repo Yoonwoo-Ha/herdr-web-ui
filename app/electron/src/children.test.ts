@@ -74,6 +74,7 @@ describe("environments", () => {
     const inherited = { OVIS_BROWSER_CDP: "/elsewhere/cdp.json" };
     expect(serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1 })).not.toHaveProperty("OVIS_BROWSER_CDP");
     expect(serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1, browserDoor: "/app/cdp.json" })).toHaveProperty("OVIS_BROWSER_CDP", "/app/cdp.json");
+    expect(serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1, commandDir: "/app/cli" })).toHaveProperty("OVIS_TERMINAL_COMMAND_DIR", "/app/cli");
   });
 
   it("drops a token set under its name from before the rename, which the server would take back", () => {

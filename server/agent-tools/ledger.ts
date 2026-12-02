@@ -34,6 +34,11 @@ export interface ToolChild {
   readonly remote?: SessionRef;
   /** the "Always allow" it was opened under (cards.ts): once the owner takes that back, it takes no more tasks */
   grant?: string;
+  /**
+   * opened for another PC's agent, or for a child of one: it reaches no browser of this PC. Kept with the row, so it
+   * holds after agent tools are turned off and their runs, which tell the same by their lineage, are gone.
+   */
+  fromPeer?: boolean;
   /** opened by a lead agent (FAP design 11): its long limit, its reports and its claim are while Lead agents is on */
   readonly lead?: boolean;
   /** a lead's child pinned to the mode that edits and runs commands (design 11.1); absent: the ordinary mode */

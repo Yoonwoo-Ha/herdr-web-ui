@@ -132,7 +132,9 @@ export class RunStore {
     this.save("panes");
   }
   /** Whether Ovis launched this pane's program with a token of its own: such a pane is never also a tokenless one. */
-  tokenManaged(self: string): boolean { return [...this.entries.values()].some(({ run }) => run.self === self); }
+  tokenManaged(self: string): boolean { return this.tokenRuns(self).length > 0; }
+  /** the token runs in a pane: the agents Ovis launched there and the children it started there */
+  tokenRuns(self: string): Run[] { return [...this.entries.values()].filter(({ run }) => run.self === self).map(({ run }) => run); }
   reserve(depth = 0) {
     const id = randomBytes(8).toString("hex");
     const dir = join(this.dir, "tokens");

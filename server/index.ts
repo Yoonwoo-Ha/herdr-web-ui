@@ -26,7 +26,7 @@ import { DeviceStore, folderTombstones, markBeforeMove, mergeAccountTombstones, 
 import { syncDirectory } from "./private-state.ts";
 import { PreferenceStore } from "./preferences.ts";
 import { readOmpHeldFilesSetting } from "./omp.ts";
-import { builtInBrowserFor, dropBuiltInBrowserLaunch, readAgentAliases, readBrowserToolSetting, useApprovalHub } from "./agent-launch.ts";
+import { browserCallsRefusal, browserGrantForPane, builtInBrowserFor, dropBuiltInBrowserLaunch, readAgentAliases, readBrowserToolSetting, useApprovalHub } from "./agent-launch.ts";
 import { BROWSER_TOKENS_DIR } from "../shared/browser-tools.ts";
 import { addressPcEndpoints, browserBlockedSites, ownAddresses } from "../shared/browser-policy.ts";
 import { chromeProgram } from "./browser-host/chrome.ts";
@@ -35,6 +35,7 @@ import { ServerBrowser } from "./browser-host/host.ts";
 import { entryCommand } from "./entries.ts";
 import { ApprovalHub } from "./approvals/hub.ts";
 import { AgentToolHub } from "./agent-tools/hub.ts";
+import { BrowserCalls } from "./agent-tools/browser-calls.ts";
 import { useAgentToolHub } from "./agent-tools/launch.ts";
 import { harnessToolSetting } from "../shared/harness-tool.ts";
 
@@ -51,7 +52,7 @@ import { agentCatalogFor } from "./agent-catalog-routes.ts";
 import { AGENT_CATALOG, catalogPlatform } from "../shared/agent-catalog.ts";
 import { AgentInstaller } from "./agent-catalog-install.ts";
 import { type BackgroundAgentDeps } from "./background-agent.ts";
-import { herdrSocketPath, ping } from "./herdr/client.ts";
+import { herdrSocketPath, ping, sessionSnapshot } from "./herdr/client.ts";
 import { coreAcp, coreConnection, coreSeenMarker, hcBin, hcMachine, NoAltRuntimeError, NoHerdrCoreError, runtime, setRuntime, startRuntime } from "./herdr-core/runtime.ts";
 import { capabilities } from "./runtime/capabilities.ts";
 import { chooseRuntime, runtimeService, type RuntimeChoice, type RuntimeService } from "./herdr-core/runtime-choice.ts";
@@ -944,7 +945,9 @@ export function createServer(
           lastEnd: pane => { const end = servedTurnEnd(pane); return end === "answered" || end === "failed" ? end : null; },
           startTurn: async (pane, input, clientId, mayWrite, outputSchema) => { const thread = servedStatus(pane)?.threadId; return thread ? servedTurn(pane, thread, input, clientId, mayWrite, outputSchema) : "unsent"; },
         } }, setting: () => harnessToolSetting(preferences.get().settings.agentHarnessTool), paneRunEpoch: () => preferences.paneRunEpoch,
-        browser: { issue: kind => builtInBrowserFor(kind, null), drop: dropBuiltInBrowserLaunch } });
+        browser: { issue: kind => builtInBrowserFor(kind, null), drop: dropBuiltInBrowserLaunch },
+        browserCalls: new BrowserCalls({ grant: caller => browserGrantForPane(caller.kind, caller.pane, { ...(caller.born !== undefined && { born: caller.born }), ...(caller.agent && { agent: caller.agent }) }), refusal: browserCallsRefusal, shots: join(stateDir, "agent-tools", "browser-shots") }),
+        paneAgent: async pane => (await sessionSnapshot()).panes.find(each => each.pane_id === pane)?.agent ?? null });
       const hub = agentTools;
       void acpReady?.then(async restored => {
         if (!restored) throw new Error("ACP restore incomplete.");

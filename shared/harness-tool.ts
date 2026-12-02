@@ -21,6 +21,9 @@ export const LEGACY_CONTRACT = "ovis-harness/0";
 export type Contract = typeof FAP_FACE | typeof FAP_CONTRACT | typeof LEGACY_CONTRACT;
 export type FapCallName = keyof typeof FAP_CALL_SCHEMAS;
 export const fapCallName = (value: unknown): value is FapCallName => typeof value === "string" && Object.hasOwn(FAP_CALL_SCHEMAS, value);
+/** The browser calls (`ovis_browser_*`, server/agent-tools/browser-calls.ts): Ovis's extensions that drive the Ovis browser. */
+export const BROWSER_CALLS = (Object.keys(FAP_CALL_SCHEMAS) as FapCallName[]).filter(name => name.startsWith("ovis_browser_"));
+export const browserCall = (value: unknown): value is FapCallName => fapCallName(value) && value.startsWith("ovis_browser_");
 export const harnessStopReason = (value: string): string => schema.$defs.TurnResult.properties.stop_reason.enum.includes(value) ? value : "unknown";
 export type HarnessVerb = keyof typeof TOOL_SCHEMAS;
 export type LegacyVerb = keyof typeof LEGACY_TOOL_SCHEMAS;

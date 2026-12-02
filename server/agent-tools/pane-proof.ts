@@ -1,9 +1,10 @@
 /**
  * Which hc pane a process that called the agent tool socket runs in, from what the kernel and hc know, never from
- * what the caller says (docs/harness-tool.md, "From a pane hc started"). The kernel names the connected process
- * (SO_PEERCRED) and pins it (SO_PEERPIDFD: a pid reused after it exits is not that process); /proc gives its chain of
- * parents and their births; hc gives each live pane's root process. A pane whose root is in the chain is the caller's
- * pane. Linux only: elsewhere no pane is proved.
+ * what the caller says (docs/harness-tool.md, "From a pane hc started"). The kernel names the connected process and
+ * pins it, so a pid reused after it exits is not that process: on Linux SO_PEERCRED and SO_PEERPIDFD, on macOS the
+ * peer's audit token (LOCAL_PEERTOKEN: its pid, user and pid version). /proc on Linux, proc_pidinfo on macOS, gives
+ * its chain of parents and their births; hc gives each live pane's root process. A pane whose root is in the chain is
+ * the caller's pane. Elsewhere (Windows) no pane is proved.
  */
 import { readFileSync } from "node:fs";
 import type { Socket } from "node:net";
@@ -33,11 +34,53 @@ function symbols() {
   return libc;
 }
 
+const SOL_LOCAL = 0, LOCAL_PEERTOKEN = 6;
+const PROC_PIDTBSDINFO = 3, BSDINFO_SIZE = 136, PROC_PIDUNIQIDENTIFIERINFO = 17, UNIQINFO_SIZE = 56, SZOMB = 5;
+let system: ReturnType<typeof openSystem> | null | undefined;
+function openSystem() {
+  return dlopen("/usr/lib/libSystem.B.dylib", {
+    getsockopt: { args: [FFIType.i32, FFIType.i32, FFIType.i32, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+    proc_pidinfo: { args: [FFIType.i32, FFIType.i32, FFIType.u64, FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
+  }).symbols;
+}
+function darwin() {
+  if (system === undefined) { try { system = process.platform === "darwin" ? openSystem() : null; } catch { system = null; } }
+  return system;
+}
+/** a macOS process's pid version (proc_uniqidentifierinfo.p_idversion), which its audit token names too; null once it is gone */
+function pidVersion(pid: number): number | null {
+  const s = darwin(), info = new Uint8Array(UNIQINFO_SIZE);
+  if (!s || s.proc_pidinfo(pid, PROC_PIDUNIQIDENTIFIERINFO, 0, ptr(info), UNIQINFO_SIZE) !== UNIQINFO_SIZE) return null;
+  return new DataView(info.buffer).getInt32(32, true);
+}
+
+const socketFd = (socket: Socket): number | null => {
+  const fd = (socket as unknown as { _handle?: { fd?: unknown } })._handle?.fd;
+  return typeof fd === "number" && fd >= 0 ? fd : null;
+};
+
 /** The process at the other end of an accepted Unix socket, while its descriptor is open. Null when it cannot be told. */
 export function socketPeer(socket: Socket): Peer | null {
+  return process.platform === "darwin" ? darwinPeer(socket) : linuxPeer(socket);
+}
+
+/** macOS: the peer's audit token, taken as it connected; it is still that process while its pid has the token's pid version */
+function darwinPeer(socket: Socket): Peer | null {
+  const s = darwin(), fd = socketFd(socket);
+  if (!s || fd === null) return null;
+  // audit_token_t: auid, euid, egid, ruid, rgid, pid, asid, pidversion
+  const token = new Uint32Array(8), size = new Uint32Array([32]);
+  if (s.getsockopt(fd, SOL_LOCAL, LOCAL_PEERTOKEN, ptr(token), ptr(size)) !== 0 || size[0] !== 32) return null;
+  const pid = token[5]!, version = new Int32Array(token.buffer)[7]!;
+  if (pid <= 0 || token[1] !== process.getuid?.()) return null;
+  const peer: Peer = { pid, alive: () => pidVersion(pid) === version, close: () => {} };
+  return peer.alive() ? peer : null;
+}
+
+function linuxPeer(socket: Socket): Peer | null {
   const c = symbols();
-  const fd = (socket as unknown as { _handle?: { fd?: unknown } })._handle?.fd;
-  if (!c || typeof fd !== "number" || fd < 0) return null;
+  const fd = socketFd(socket);
+  if (!c || fd === null) return null;
   const cred = new Int32Array(3), credSize = new Uint32Array([12]);
   if (c.getsockopt(fd, SOL_SOCKET, SO_PEERCRED, ptr(cred), ptr(credSize)) !== 0 || credSize[0] !== 12) return null;
   const [pid = 0, uid = -1] = cred;
@@ -63,8 +106,9 @@ function pidfdPid(pidfd: number): number | null {
 export interface ProcLink { readonly pid: number; readonly parent: number; readonly birth: string }
 
 let bootId: string | undefined;
-/** One process's parent and birth, read together from one /proc/<pid>/stat. Null once it is gone or a zombie. */
+/** One process's parent and birth, read together (one /proc/<pid>/stat on Linux, one proc_pidinfo on macOS). Null once it is gone or a zombie. */
 export function procLink(pid: number): ProcLink | null {
+  if (process.platform === "darwin") return darwinLink(pid);
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
     const fields = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
@@ -73,6 +117,22 @@ export function procLink(pid: number): ProcLink | null {
     bootId ??= readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
     return { pid, parent, birth: `${bootId}:${ticks}` };
   } catch { return null; }
+}
+
+/**
+ * macOS: proc_bsdinfo's parent, state and start time (seconds and microseconds since the epoch). Another user's process
+ * (launchd, a root sshd) cannot be read: it ends the chain, as a pane's own processes are all the user's and below it.
+ */
+function darwinLink(pid: number): ProcLink | null {
+  const s = darwin(), info = new Uint8Array(BSDINFO_SIZE);
+  if (!s) return null;
+  if (s.proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, ptr(info), BSDINFO_SIZE) !== BSDINFO_SIZE) {
+    try { process.kill(pid, 0); } catch (error) { if ((error as { code?: string }).code === "EPERM") return { pid, parent: 0, birth: "another user's" }; }
+    return null;
+  }
+  const view = new DataView(info.buffer);
+  if (view.getUint32(4, true) === SZOMB || view.getUint32(12, true) !== pid) return null;
+  return { pid, parent: view.getUint32(16, true), birth: `${view.getBigUint64(120, true)}.${view.getBigUint64(128, true)}` };
 }
 
 /** The process and its parents up to the first (pid 1 or a parentless one). Null when a hop cannot be read. */

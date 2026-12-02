@@ -11,7 +11,7 @@ import { agentStartArgs } from "./claude-settings-file.ts";
 import type { ApprovalHub } from "./approvals/hub.ts";
 import type { CodexServers } from "./approvals/codex.ts";
 import { DSH_EFFORTS, launchArgsFault } from "../shared/launch-rules.ts";
-import { BROWSER_CDP_ENV, BROWSER_PANE_ID, BUILT_IN_BROWSER_TOOL, browserToolArgs, browserToolChoices, browserToolConfig, isBrowserToolAgent, takesMcpArgs, withBrowserToolArgs, type BuiltInBrowserLaunch } from "../shared/browser-tools.ts";
+import { BROWSER_CDP_ENV, BROWSER_PANE_ID, BUILT_IN_BROWSER_TOOL, TERMINAL_GRANT, browserToolArgs, browserToolChoices, browserToolConfig, isBrowserToolAgent, takesMcpArgs, withBrowserToolArgs, type BuiltInBrowserLaunch } from "../shared/browser-tools.ts";
 import { hcMachine } from "./herdr-core/runtime.ts";
 import { capabilities } from "./runtime/capabilities.ts";
 import { userHome } from "./user-home.ts";
@@ -239,7 +239,7 @@ function dropBuiltInKey(host: BuiltInBrowserHost, key: string): void {
   builtInPending.delete(key);
   builtInSeen.delete(key);
   builtInGrantedAt.delete(key);
-  for (const name of [`${key}.token`, `${key}.pane`]) rmSync(join(host.tokensDir, name), { force: true });
+  for (const name of [`${key}.token`, `${key}.pane`, `${key}.born`]) rmSync(join(host.tokensDir, name), { force: true });
   if (!browserTools) return;
   let configs: string[];
   try {
@@ -250,11 +250,14 @@ function dropBuiltInKey(host: BuiltInBrowserHost, key: string): void {
   for (const name of configs) if (name.endsWith(`-${key}.json`) || name.endsWith(`-${key}.js`)) rmSync(join(browserTools.dir, name), { force: true });
 }
 
-/** Takes back a pane's token for the built-in browser: its agent's calls stop being answered at once. */
-export function forgetBuiltInBrowserToken(paneId: string): void {
+/**
+ * Takes back a pane's token for the built-in browser: its agent's calls stop being answered at once. `agentOnly` (its agent
+ * ended, the pane stays) keeps the grant the pane's own processes hold (TERMINAL_GRANT), which goes with the pane.
+ */
+export function forgetBuiltInBrowserToken(paneId: string, agentOnly = false): void {
   const host = browserTools?.builtIn;
   if (!host) return;
-  for (const { key, pane } of builtInOwners(host.tokensDir)) if (pane === paneId) dropBuiltInKey(host, key);
+  for (const { key, pane } of builtInOwners(host.tokensDir)) if (pane === paneId && !(agentOnly && key.startsWith(`${TERMINAL_GRANT}-`))) dropBuiltInKey(host, key);
 }
 
 /**
@@ -262,7 +265,8 @@ export function forgetBuiltInBrowserToken(paneId: string): void {
  * server was not running heard no end). A token issued or moved since the snapshot was asked for is newer than it, and
  * kept; so is one issued within an agent's startup (STARTUP_MS) for a pane the snapshot still lists (`listed`) and no
  * snapshot asked after the grant has shown with an agent (`withAgent`): herdr on Windows answers agent.start before it
- * sees the agent, and lists its pane without one for a moment.
+ * sees the agent, and lists its pane without one for a moment. A grant made for a pane's own processes (TERMINAL_GRANT)
+ * is kept while the snapshot lists its pane, agent or none.
  */
 export function keepBuiltInBrowserTokens(paneIds: ReadonlySet<string>, askedAt: number, listed: ReadonlySet<string> = new Set(), withAgent: ReadonlySet<string> = new Set()): void {
   const host = browserTools?.builtIn;
@@ -272,7 +276,8 @@ export function keepBuiltInBrowserTokens(paneIds: ReadonlySet<string>, askedAt: 
     const at = builtInGrantedAt.get(key);
     if (withAgent.has(pane) && at !== undefined && askedAt > at) builtInSeen.add(key);
     const starting = at !== undefined && !builtInSeen.has(key) && listed.has(pane) && askedAt - at < STARTUP_MS;
-    if (!paneIds.has(pane) && !builtInPending.has(key) && !starting && (at === undefined || at < askedAt)) dropBuiltInKey(host, key);
+    const kept = paneIds.has(pane) || (key.startsWith(`${TERMINAL_GRANT}-`) && listed.has(pane));
+    if (!kept && !builtInPending.has(key) && !starting && (at === undefined || at < askedAt)) dropBuiltInKey(host, key);
   }
   // a token with no pane beside it is no launch's (the app answers none): it goes too
   const keys = new Set(owners.map(({ key }) => key));
@@ -316,6 +321,74 @@ export function builtInBrowserFor(kind: string, paneId: string | null): BrowserG
  */
 export function browserDoorFor(grant: BrowserGrant | null | undefined, platform: string): { browserDoor?: { url: string; tokenFile: string } } {
   return grant && platform !== "win32" ? { browserDoor: { url: grant.url, tokenFile: grant.tokenFile } } : {};
+}
+
+/**
+ * Why the browser calls (agent-tools/browser-calls.ts) are not offered to an agent of `kind`: the Built-in browser is off,
+ * the person chose None as that agent's browser tool, or the browser's endpoint is not open on this PC (no desktop app
+ * and no browser of the server's own, a server on another machine of the core); null when they are.
+ */
+export function browserCallsRefusal(kind: string): "off" | "not_chosen" | "unreachable" | null {
+  const host = browserTools?.builtIn;
+  if (!browserTools || !host || hcMachine() !== null) return "unreachable";
+  if (!host.enabled()) return "off";
+  if (isBrowserToolAgent(kind) && browserToolChoices(browserTools.read())[kind] === "none") return "not_chosen";
+  return doorUrl(host) === null ? "unreachable" : null;
+}
+
+/**
+ * The grant the browser calls drive `paneId`'s tabs with: the one its agent already holds (so the calls and a browser
+ * tool of its own drive the same tabs), else one issued now, named for `kind`, which follows the pane as a launch's does.
+ * `born`, when hc made the pane: a pane's own grant (TERMINAL_GRANT) made for an earlier pane at that address (hc gave
+ * it again after a restart) is taken back, never handed on. `agent`, the agent detected in the pane: its choice applies.
+ */
+export function browserGrantForPane(kind: string, paneId: string, { born, agent }: { born?: number; agent?: string } = {}): { key: string; url: string; token: string } | "off" | "not_chosen" | "unreachable" {
+  const refusal = browserCallsRefusal(agent ?? kind);
+  if (refusal !== null) return refusal;
+  const host = browserTools!.builtIn!, url = doorUrl(host);
+  if (url === null || !BROWSER_PANE_ID.test(paneId)) return "unreachable";
+  const tokenOf = (key: string): string | null => {
+    try {
+      const token = readFileSync(join(host.tokensDir, `${key}.token`), "utf8").trim();
+      return /^[A-Za-z0-9_-]{32,256}$/.test(token) ? token : null;
+    } catch {
+      return null;
+    }
+  };
+  const bornOf = (key: string): string | null => {
+    try {
+      return readFileSync(join(host.tokensDir, `${key}.born`), "utf8").trim();
+    } catch {
+      return null;
+    }
+  };
+  const own = (key: string) => key.startsWith(`${TERMINAL_GRANT}-`);
+  for (const { key, pane } of builtInOwners(host.tokensDir)) {
+    if (pane !== paneId) continue;
+    // a pane's own process (`born` named) takes only its pane's own grant, made for this pane: a launch's grant at this
+    // address may be an earlier pane's, whose close this server did not hear
+    if (born !== undefined && (!own(key) || bornOf(key) !== String(born))) {
+      if (own(key)) dropBuiltInKey(host, key);
+      continue;
+    }
+    const token = tokenOf(key);
+    if (token !== null) return { key, url, token };
+  }
+  // issued beside the pane's other grants (a launch's keeps its tabs), not in their place as a new launch's is
+  const issued = builtInLaunch(host, kind, born === undefined ? paneId : null);
+  if (issued === null) return "unreachable";
+  try {
+    if (born !== undefined) {
+      writeAnew(join(host.tokensDir, `${issued.key}.born`), String(born));
+      builtInGrantedAt.set(issued.key, Date.now());
+      writeAnew(join(host.tokensDir, `${issued.key}.pane`), paneId);
+    }
+  } catch (error) {
+    issued.revoke();
+    throw error;
+  }
+  const token = tokenOf(issued.key);
+  return token === null ? "unreachable" : { key: issued.key, url, token };
 }
 
 /** a launch's token taken back, with what was made for it */

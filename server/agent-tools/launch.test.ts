@@ -9,7 +9,7 @@ import { HcConnection } from "../herdr-core/connection.ts";
 import { FakeHcCore } from "../herdr-core/core.fake.ts";
 import * as runtime from "../herdr-core/runtime.ts";
 import { HERDR_CORE, serveRuntime } from "../runtime/capabilities.ts";
-import { HARNESS_SKILL } from "../../shared/harness-skill.ts";
+import { BROWSER_SKILL, HARNESS_SKILL } from "../../shared/harness-skill.ts";
 import { FAP_CALL_SCHEMAS, TOOL_SCHEMAS, type HarnessToolSetting } from "../../shared/harness-tool.ts";
 import { faceCalls } from "./fap-face.ts";
 import { AgentToolHub } from "./hub.ts";
@@ -44,7 +44,7 @@ it.skipIf(process.platform === "win32")("one launch config holds both relays; no
       expect(JSON.stringify(launch.args)).not.toContain(token);
       expect(statSync(launch.socket).mode & 0o777).toBe(0o600);
       const door = { socket: launch.socket, tokenFile: launch.tokenFile };
-      expect(await mcpMessage(door, { method: "initialize", id: 1 })).toMatchObject({result:{ instructions: HARNESS_SKILL }});
+      expect(await mcpMessage(door, { method: "initialize", id: 1 })).toMatchObject({result:{ instructions: `${HARNESS_SKILL}\n${BROWSER_SKILL}` }});
       const tools = await mcpMessage(door, { method: "tools/list", id: 2 });
       expect(tools).toMatchObject({ result: { tools: faceCalls(Object.keys(TOOL_SCHEMAS).filter(v => v !== "report" && v !== "claim")).map(name => ({ name, inputSchema: FAP_CALL_SCHEMAS[name] })) } });
       expect(JSON.stringify(tools)).not.toContain(token);

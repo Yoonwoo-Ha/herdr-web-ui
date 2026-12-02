@@ -3,7 +3,7 @@ import { isRecord } from "../../shared/harness-tool.ts";
 /** The subset of JSON Schema the tool schemas use (shared/harness-contract.schema.json, `tools` and `legacy_tools`). */
 interface Field {
   readonly type?: string; readonly enum?: readonly unknown[]; readonly pattern?: string; readonly minimum?: number; readonly maximum?: number;
-  readonly maxLength?: number; readonly maxItems?: number; readonly items?: Field;
+  readonly minLength?: number; readonly maxLength?: number; readonly maxItems?: number; readonly items?: Field;
   readonly required?: readonly string[]; readonly properties?: Readonly<Record<string, Field>>; readonly oneOf?: readonly Field[];
   /** a map of free names (`env`): each name matches `propertyNames`, each value `additionalProperties`, at most `maxProperties` */
   readonly additionalProperties?: Field | boolean; readonly propertyNames?: Field; readonly maxProperties?: number;
@@ -24,7 +24,8 @@ function valid(field: Field, val: unknown): boolean {
   if (field.type === "array") return Array.isArray(val) && val.length > 0 && val.length <= (field.maxItems ?? 0) && val.every(i => field.items !== undefined && valid(field.items, i));
   if (field.type === "boolean") return typeof val === "boolean";
   if (field.type === "integer") return typeof val === "number" && Number.isSafeInteger(val) && val >= (field.minimum ?? 1) && val <= (field.maximum ?? 45);
-  return typeof val === "string" && val.trim() !== "" && (!field.maxLength || val.length <= field.maxLength) && (!field.enum || field.enum.includes(val)) && (!field.pattern || new RegExp(field.pattern).test(val));
+  // a string field is something more than blanks, but where its schema says `minLength: 0` (text typed as it is)
+  return typeof val === "string" && (field.minLength === 0 || val.trim() !== "") && (!field.maxLength || val.length <= field.maxLength) && (!field.enum || field.enum.includes(val)) && (!field.pattern || new RegExp(field.pattern).test(val));
 }
 export function validArgs(schema: object, args: unknown): args is Record<string, unknown> {
   return valid({ ...schema as Field, type: "object" }, args);

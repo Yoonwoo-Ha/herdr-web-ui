@@ -336,6 +336,9 @@ it("what the other PC opened for a pc run stays a leaf when its depth limit is r
   const opened = await b.device({ contract: FAP_CONTRACT, verb: "open", args: { harness: "claude", cwd: tmpdir(), key: "fap-on.y" }, caller: { run: "r1" } }, { id: A_AT_B, role: "drive" }, new AbortController().signal) as Record<string, any>;
   expect(opened).toMatchObject({ kind: "session" });
   settingB = { ...settingB, depth: 3 };
+  // its row says where it came from, which outlives its run when agent tools are turned off (no browser of this PC)
+  const rows = [...readFileSync(join(dir, "b", "children.json"), "utf8").matchAll(/"fromPeer":true/g)];
+  expect(rows).toHaveLength(1);
   const child = JSON.parse(readFileSync(join(dir, "b", "runs.json"), "utf8")).find((row: { run: { self: string } }) => row.run.self === "t21");
   b.listen();
   const scope = await lineCall(b.address, { id: 1, contract: FAP_CONTRACT, token: readFileSync(join(dir, "b", "tokens", `${child.run.id}.token`), "utf8"), verb: "scope", args: {} }, 5_000) as { verbs: string[] };

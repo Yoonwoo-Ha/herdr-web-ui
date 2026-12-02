@@ -54,6 +54,12 @@ export type BrowserToolChoice = BrowserToolId | "none";
 /** An absent agent can receive a default; an explicit "none" cannot. */
 export type BrowserToolChoices = Partial<Record<BrowserToolAgent, BrowserToolChoice>>;
 
+/**
+ * the agent a grant is named for when a process in a pane hc started calls the browser itself (server/agent-tools/hub.ts
+ * paneBrowse): its grant lasts as long as its pane, as no agent may be running there to end it
+ */
+export const TERMINAL_GRANT = "terminal";
+
 /** the name the tool's MCP server has in the agent, so the user's own servers of the same tool keep theirs */
 export const BROWSER_TOOL_SERVER = "ovis-browser";
 

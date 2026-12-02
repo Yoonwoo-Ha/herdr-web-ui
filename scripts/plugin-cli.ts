@@ -6,9 +6,9 @@
  * internal names. Nothing here reads a file or the network.
  */
 
-import { HARNESS_SKILL } from "../shared/harness-skill.ts";
+import { BROWSER_SKILL, HARNESS_SKILL } from "../shared/harness-skill.ts";
 
-export type Command = "start" | "stop" | "status" | "pair" | "link" | "join" | "logout" | "recover" | "confirm" | "phone" | "phone-setup" | "tui" | "agent";
+export type Command = "start" | "stop" | "status" | "pair" | "link" | "join" | "logout" | "recover" | "confirm" | "phone" | "phone-setup" | "tui" | "agent" | "browser";
 
 export type Parsed =
   | { readonly kind: "help"; readonly text: string }
@@ -38,6 +38,22 @@ interface Spec {
   readonly more?: string;
 }
 
+/** `ovis browser`'s verbs (scripts/plugin-browser.ts) */
+export const BROWSER_USAGE = [
+  "ovis browser open <url> [--new-tab]",
+  "ovis browser snapshot",
+  "ovis browser click <ref> [--double] [--button left|right|middle]",
+  "ovis browser hover <ref>",
+  "ovis browser type <ref> [<text>] [--submit]",
+  "ovis browser press <key>          (Enter, Tab, Escape, ArrowDown, a character, Control+a)",
+  "ovis browser select <ref> <value>...",
+  "ovis browser wait --text <text> | --gone <text> [--seconds <most>]",
+  "ovis browser screenshot [--full-page]",
+  "ovis browser tabs [list | new [<url>] | select <tab> | close [<tab>]]",
+  "ovis browser back",
+  "ovis browser evaluate <expression>",
+].join("\n  ");
+
 const LOGIN: Spec = {
   command: "link",
   summary: "Add this PC to your Ovis account (also: add)",
@@ -57,6 +73,7 @@ const LOGIN: Spec = {
 
 const SPECS: Readonly<Record<string, Spec>> = {
   agent: { command: "agent", passThrough: true, summary: "Use this coding agent's local harness tools", usage: "ovis agent call <harnesses|devices|thread_create|thread_send|thread_read|thread_interrupt|thread_close|thread_rename|models|thread_set_model|thread_set_reasoning|thread_list|events> [--params '<json>']  (FAP; the JSON may come on stdin)\n  ovis agent <scope|machines|harnesses|ls|open|send|read|interrupt|close|events> [arguments] --json  (Ovis's earlier fap/1 names, for one release)\n  ovis agent events [--session <session>] [--after-epoch <epoch> --after-seq <seq>] --json  (one line per event until stopped)\n  ovis agent send <session> --question-id <id> [--choice <index>] --json  (when waiting_parent)\n  start, wait, result, ask, answer and stop still work for one release (ovis-harness/0)", more: HARNESS_SKILL },
+  browser: { command: "browser", passThrough: true, summary: "Drive the Ovis browser from this coding agent's shell", usage: BROWSER_USAGE, more: BROWSER_SKILL },
   login: LOGIN,
   add: LOGIN,
   link: LOGIN,
@@ -127,7 +144,7 @@ const SPECS: Readonly<Record<string, Spec>> = {
 
 const GROUPS: readonly (readonly [string, readonly string[]])[] = [
   ["Connect", ["login", "join", "logout", "pair", "approve", "phone"]],
-  ["Run", ["status", "start", "stop", "tui", "agent"]],
+  ["Run", ["status", "start", "stop", "tui", "agent", "browser"]],
   ["Recovery (at this PC only)", ["recover", "confirm"]],
 ];
 

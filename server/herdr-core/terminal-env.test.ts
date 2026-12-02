@@ -1,8 +1,20 @@
 import { afterAll, expect, it } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { coreEnvironment, coreStartEnv, envAfterCommand, forCore, loginTerminalEnv, terminalEnvFor, userTerminalEnv } from "./terminal-env.ts";
+import { delimiter, join } from "node:path";
+import { coreEnvironment, coreStartEnv, envAfterCommand, forCore, loginTerminalEnv, terminalEnvFor, userTerminalEnv, withTerminalCommand } from "./terminal-env.ts";
+
+it("puts the desktop app's ovis command last on its terminals' PATH, once, after the user's and the core's own folders", () => {
+  const list = (...folders: string[]) => folders.join(delimiter);
+  const base = { PATH: list("/usr/bin", "/bin"), OVIS_TERMINAL_COMMAND_DIR: "/app/cli" };
+  expect(withTerminalCommand({ PATH: list("/home/me/bin", "/usr/bin") }, base)).toEqual({ PATH: list("/home/me/bin", "/usr/bin", "/app/cli") });
+  expect(withTerminalCommand({}, base)).toEqual({ PATH: list("/usr/bin", "/bin", "/app/cli") });
+  expect(withTerminalCommand({ PATH: list("/app/cli", "/usr/bin") }, base)).toEqual({ PATH: list("/app/cli", "/usr/bin") });
+  // a folder only the core's PATH names comes before the app's command
+  if (delimiter === ":") expect(coreStartEnv({ PATH: "/home/me/bin:/usr/bin", OVIS_TERMINAL_COMMAND_DIR: "/app/cli" }, { PATH: "/usr/bin" })["PATH"]).toBe("/usr/bin:/home/me/bin:/app/cli");
+  expect(withTerminalCommand({ TERM: "x" }, { PATH: "/bin" })).toEqual({ TERM: "x" });
+  expect(withTerminalCommand({ TERM: "x" }, { PATH: "/bin", OVIS_TERMINAL_COMMAND_DIR: "relative/cli" })).toEqual({ TERM: "x" });
+});
 
 const dir = mkdtempSync(join(tmpdir(), "ovis-terminal-env-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));

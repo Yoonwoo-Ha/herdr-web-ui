@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
+import { delimiter, isAbsolute } from "node:path";
 import { loginEnvProbe, loginShell } from "../shell-agent.ts";
 import type { HcConnection } from "./connection.ts";
 import { SERVER_ENV } from "./hc-connect.ts";
@@ -70,6 +71,19 @@ function homeFolder(home: string | undefined): string {
  * does not set (hc cannot drop one). An empty one where there is none would turn colour off in
  * libraries that only ask whether the name is there (consola, colorette, kleur).
  */
+/**
+ * The desktop app's own `ovis` command (OVIS_TERMINAL_COMMAND_DIR, app/electron/src/terminalCommand.ts) for its terminals,
+ * so an agent typed in one reaches Ovis (`ovis browser`, `ovis agent call`) without the command being added to the
+ * user's own PATH: its folder last, after every folder the login shell and the core named (applied to forCore's merge),
+ * so an `ovis` of the user's still comes first.
+ */
+export function withTerminalCommand(terminal: Env, base: SourceEnv): Env {
+  const folder = base["OVIS_TERMINAL_COMMAND_DIR"];
+  if (!folder || !isAbsolute(folder)) return terminal;
+  const path = terminal["PATH"] ?? base["PATH"] ?? "";
+  return path.split(delimiter).includes(folder) ? terminal : { ...terminal, PATH: path === "" ? folder : `${path}${delimiter}${folder}` };
+}
+
 export function forCore(terminal: Env, core: SourceEnv): Env {
   const env = { ...terminal };
   if (!("NO_COLOR" in terminal) && core["NO_COLOR"] !== undefined) env["NO_COLOR"] = "";
@@ -151,7 +165,7 @@ export function envAfterCommand(command: string, withEnv: string): Env | null {
 }
 
 export function terminalEnvFor(hc: Pick<HcConnection, "call">, terminal: Env | Promise<Env>, starter: SourceEnv, core: (hc: Pick<HcConnection, "call">) => Promise<Env | null> = coreEnvironment): () => Promise<Env> {
-  return async () => forCore(await terminal, await core(hc) ?? starter);
+  return async () => withTerminalCommand(forCore(await terminal, await core(hc) ?? starter), starter);
 }
 
 const read = new Map<string, Env>();
@@ -176,5 +190,5 @@ export async function userTerminalEnv(env: SourceEnv = process.env): Promise<Env
  * and XDG_* are base's alone, also where base has none.
  */
 export function coreStartEnv(base: SourceEnv, terminal: Env): SourceEnv {
-  return { ...base, ...Object.fromEntries(Object.entries(forCore(terminal, base)).filter(([name]) => !CORE_PLACE.test(name))) };
+  return { ...base, ...Object.fromEntries(Object.entries(withTerminalCommand(forCore(terminal, base), base)).filter(([name]) => !CORE_PLACE.test(name))) };
 }
