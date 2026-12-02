@@ -74,6 +74,8 @@ export const SETUP_JA: Record<string, string> = {
   "The agent drives tabs of its own in the browser this PC runs for it: Ovis adds Playwright MCP pointed at them, and gives the agent their address for a browser tool of its own. Your blocked sites apply. Applies from the next start; an agent started from a terminal is not changed.": "エージェントは、この PC が動かすブラウザで自分のタブを操作します。Ovis はそのタブを指す Playwright MCP を追加し、エージェント自身のブラウザツール用にアドレスも渡します。ブロックしたサイトは開きません。次回の起動から適用され、ターミナルから起動したエージェントは変わりません。",
   "Running now with this browser: {count}": "このブラウザーを受け取って実行中: {count}",
   "None running has it yet: start a new one from Ovis.": "まだ受け取ったエージェントはありません: Ovis から新しく起動してください。",
+  "Agents Ovis starts get it as tools; one typed in a terminal uses ovis browser.": "Ovis から起動したエージェントはツールとして使い、ターミナルで直接起動したエージェントは ovis browser を使います。",
+  "Only agents Ovis starts (+, New worktree) get it: {command} typed in a terminal does not.": "Ovis から起動したエージェント（+、新しいワークツリー）だけが使えます。ターミナルで直接入力した {command} には付きません。",
   "Other model…": "ほかのモデル…",
   "Let agents call other agents": "ほかのエージェントを呼び出す",
   "On this PC only. Only you can approve requests.": "この PC でのみ。承認はご自身で行います。",

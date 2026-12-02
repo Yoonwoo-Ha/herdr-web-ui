@@ -6,6 +6,7 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { MachineSessionsProvider } from "../lib/machineSessionContext.tsx";
 import type { MachineSessionRegistry } from "../lib/machineSession.ts";
+import { SETTINGS_STORAGE_KEY } from "../lib/themeBoot.ts";
 import { BrowserPage } from "./SettingsBrowserPage.tsx";
 
 /**
@@ -13,9 +14,11 @@ import { BrowserPage } from "./SettingsBrowserPage.tsx";
  * (server/browser-host/download.ts): its owner downloads Chrome for Testing there, and once the PC lists its browser,
  * the built-in browser's own rows take that row's place.
  */
-async function withBrowserPage(chrome: (method: string) => Response, check: (page: Page, list: (features: string[]) => void) => Promise<void>) {
+async function withBrowserPage(chrome: (method: string) => Response, check: (page: Page, list: (features: string[]) => void) => Promise<void>,
+  start: { features: string[]; settings?: Record<string, unknown> } = { features: ["server-browser-download"] }) {
   const page = openPage();
-  let features = new Set(["server-browser-download"]);
+  if (start.settings) page.window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(start.settings));
+  let features = new Set(start.features);
   const heard = new Set<(message: ServerMessage) => void>();
   const socket = {
     hostsBrowser: () => features.has("server-browser"),
@@ -61,6 +64,19 @@ test("offers Chrome for Testing to download where the PC has no browser, and the
     expect(button(page, "Download Chrome")).toBeNull();
     expect(page.window.document.body.textContent).toContain("This PC runs a browser without a window for the agents Ovis starts here");
   }));
+
+test("shows no start command an agent typed in a terminal could copy: Ovis fills the endpoint and token in at launch", () =>
+  withBrowserPage(() => Response.json({ state: "idle" }), async (page) => {
+    const document = page.window.document;
+    expect(document.querySelectorAll("select").length).toBeGreaterThan(0);
+    expect(document.querySelector("code")).toBeNull();
+    // the line in its place says who gets the tool: the built-in browser points a terminal's agent to `ovis browser`,
+    // an MCP tool names the agent's own command, which gets nothing typed in a terminal
+    const rows = [...document.querySelectorAll(".settings-row")] as unknown as HTMLElement[];
+    const line = (agent: string) => rows.find((each) => each.querySelector(`#settings-${agent}-browser-tool`) !== null)?.querySelector(".settings-condition")?.textContent;
+    expect(line("claude")).toContain("ovis browser");
+    expect(line("codex")).toContain("codex");
+  }, { features: ["server-browser"], settings: { builtInBrowser: true, agentBrowserTools: { claude: "ovis", codex: "playwright" } } }));
 
 test("says why a download did not start, and offers it again", () =>
   withBrowserPage((method) => method === "POST" ? Response.json({ error: { code: "forbidden", message: "Only this PC's owner can download its browser" } }, { status: 403 }) : Response.json({ state: "idle" }), async (page) => {

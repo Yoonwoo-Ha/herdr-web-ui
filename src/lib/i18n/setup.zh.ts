@@ -74,6 +74,8 @@ export const SETUP_ZH: Record<string, string> = {
   "The agent drives tabs of its own in the browser this PC runs for it: Ovis adds Playwright MCP pointed at them, and gives the agent their address for a browser tool of its own. Your blocked sites apply. Applies from the next start; an agent started from a terminal is not changed.": "智能体在这台 PC 为其运行的浏览器中操作自己的标签页：Ovis 添加指向这些标签页的 Playwright MCP，并把地址提供给智能体自己的浏览器工具。你屏蔽的网站不会加载。从下次启动起生效；从终端启动的智能体不受影响。",
   "Running now with this browser: {count}": "正在运行并已获得此浏览器：{count}",
   "None running has it yet: start a new one from Ovis.": "还没有正在运行的获得它：请从 Ovis 重新启动一个。",
+  "Agents Ovis starts get it as tools; one typed in a terminal uses ovis browser.": "从 Ovis 启动的代理以工具形式获得它；在终端里直接启动的代理使用 ovis browser。",
+  "Only agents Ovis starts (+, New worktree) get it: {command} typed in a terminal does not.": "只有从 Ovis 启动的代理（+、新建工作树）才会获得它；在终端里直接输入的 {command} 不会获得。",
   "Other model…": "其他模型…",
   "Let agents call other agents": "允许 Agent 调用其他 Agent",
   "On this PC only. Only you can approve requests.": "仅限此电脑。只有你能批准权限请求。",

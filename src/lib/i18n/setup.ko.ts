@@ -74,6 +74,8 @@ export const SETUP_KO: Record<string, string> = {
   "The agent drives tabs of its own in the browser this PC runs for it: Ovis adds Playwright MCP pointed at them, and gives the agent their address for a browser tool of its own. Your blocked sites apply. Applies from the next start; an agent started from a terminal is not changed.": "에이전트가 이 PC가 돌리는 브라우저에서 자기 탭을 다룹니다. Ovis가 그 탭을 가리키는 Playwright MCP를 더하고, 에이전트 자신의 브라우저 도구용으로 주소도 알려 줍니다. 차단한 사이트는 열리지 않습니다. 다음 시작부터 적용되며, 터미널에서 시작한 에이전트는 바뀌지 않습니다.",
   "Running now with this browser: {count}": "지금 이 브라우저를 받아 실행 중: {count}",
   "None running has it yet: start a new one from Ovis.": "아직 받은 에이전트 없음: Ovis에서 새로 띄우세요.",
+  "Agents Ovis starts get it as tools; one typed in a terminal uses ovis browser.": "Ovis에서 띄운 에이전트는 도구로 받고, 터미널에 직접 친 에이전트는 ovis browser 명령을 씁니다.",
+  "Only agents Ovis starts (+, New worktree) get it: {command} typed in a terminal does not.": "Ovis에서 띄운 에이전트(+, 새 워크트리)만 받습니다. 터미널에 직접 친 {command}에는 붙지 않습니다.",
   "Other model…": "다른 모델…",
   "Let agents call other agents": "다른 에이전트 부르기",
   "On this PC only. Only you can approve requests.": "이 PC에서만. 승인은 직접 해요.",
