@@ -957,7 +957,10 @@ export function createServer(
         useAgentToolHub(hub);
         // a message a person sends from the chat is their input too: a FAP terminal child there becomes theirs (G9)
         onChatSubmitted(pane => agentTools?.personTyped(pane));
-      }).catch(() => { hub.close(); if (agentTools === hub) agentTools = null; });
+      }).catch((error: unknown) => {
+        console.warn(`Agent tools are off: ${error instanceof Error ? error.message : String(error)}`);
+        hub.close(); if (agentTools === hub) agentTools = null;
+      });
       preferences.subscribe(() => agentTools?.settingsChanged());
     } catch { console.warn("Agent tools unavailable for this state directory."); }
   }
