@@ -10,6 +10,7 @@ import { CoreAttachSession, PAINT_END } from "./attach-session.ts";
 import { HcConnection } from "./connection.ts";
 import { listHcMachines } from "./machine-bridge.ts";
 import { MachineScopedConnection } from "./machine-scope.ts";
+import { shellCommandLine, startShellAgent } from "../shell-agent.ts";
 import { buildSnapshot } from "./snapshot.ts";
 import type { HerdrPane } from "../../shared/protocol.ts";
 
@@ -302,6 +303,29 @@ describe.skipIf(!bin)("hc client against a real hc", () => {
       expect(snapshot.workspaces.find((workspace) => workspace.workspace_id === api.workspace.workspace_id)?.label).toBe("backend");
       await workspaceClose(api.workspace.workspace_id, socket);
     } finally {
+      adapter.stop();
+    }
+  }, TEST_MS);
+
+  it("starts a shell-started agent with a line hc does not hold as a person's draft: a send goes in at once", async () => {
+    const socket = join(dir, "herdr-start.sock");
+    const adapter = await startHerdrCoreAdapter(hc, socket);
+    // startShellAgent speaks to herdr's socket, which is this adapter's for the test
+    const herdrSocket = process.env["HERDR_SOCKET"];
+    process.env["HERDR_SOCKET"] = socket;
+    try {
+      // a program named as gjc's script is, which reads what it is sent
+      const agent = join(dir, "gjc.js");
+      writeFileSync(agent, "for await (const line of console) {}\n");
+      const made = await workspaceCreate({ cwd: dir, label: "start" }, socket);
+      const paneId = made.root_pane.pane_id;
+      expect(await startShellAgent("gjc", paneId, [], { command: shellCommandLine("posix", process.execPath, [agent]), timeoutMs: WAIT_MS })).toBeNumber();
+      // a draft holds a send for up to a minute (hc's draft_wait); without one it waits only for the quiet pause
+      await hc.call("terminal.send", { terminal: paneId, text: "after-start" }, WAIT_MS, AbortSignal.timeout(WAIT_MS));
+      await workspaceClose(made.workspace.workspace_id, socket);
+    } finally {
+      if (herdrSocket === undefined) delete process.env["HERDR_SOCKET"];
+      else process.env["HERDR_SOCKET"] = herdrSocket;
       adapter.stop();
     }
   }, TEST_MS);

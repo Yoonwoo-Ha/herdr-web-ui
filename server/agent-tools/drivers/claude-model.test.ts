@@ -86,6 +86,67 @@ it("types nothing for what Claude reports already: a value that stood before the
   expect(typed).toEqual(["/model claude-sonnet-5-5"]);
 });
 
+it("answers the confirmation for the picked model and waits for Claude to report the change", async () => {
+  const before = { model: "claude-haiku-5-5", effort: null };
+  let reported = before;
+  const { control } = recordedClaude({
+    reported: async () => reported,
+    confirm: async (label) => {
+      if (label !== "Sonnet 5.5") return null;
+      reported = { ...before, model: "claude-sonnet-5-5" };
+      return { card: "switch-1", answered: true };
+    },
+  });
+  await control.change({ model: "claude-sonnet-5-5" });
+  expect((await control.read())?.current.model).toBe("claude-sonnet-5-5");
+});
+
+it("answers its confirmation again where the card changed under the first answer, and only that card", async () => {
+  const before = { model: "claude-haiku-5-5", effort: null };
+  let reported = before;
+  const asked: (string | null)[] = [];
+  const { control } = recordedClaude({
+    confirmMs: 2_000,
+    reported: async () => reported,
+    confirm: async (_label, card) => {
+      asked.push(card);
+      // a redraw under the queued reread refuses the first answer before any key
+      if (asked.length === 1) return { card: "switch-1", answered: false };
+      reported = { ...before, model: "claude-sonnet-5-5" };
+      return { card: "switch-1", answered: true };
+    },
+  });
+  await control.change({ model: "claude-sonnet-5-5" });
+  expect(asked).toEqual([null, "switch-1"]);
+});
+
+it("leaves a confirmation that shows after the one it saw went unanswered to the person", async () => {
+  const asked: (string | null)[] = [];
+  const { control } = recordedClaude({
+    confirmMs: 1_000,
+    reported: async () => ({ model: "claude-haiku-5-5", effort: null }),
+    confirm: async (_label, card) => {
+      asked.push(card);
+      // seen, then gone without this pick's answer (the person pressed No): a later dialog is their own /model
+      return asked.length === 1 ? { card: "switch-1", answered: false } : null;
+    },
+  });
+  expect(await control.change({ model: "claude-sonnet-5-5" }).catch((error: unknown) => error))
+    .toEqual(new ModelChangeFailed("Claude Code did not confirm the change; check its terminal"));
+  expect(asked).toEqual([null, "switch-1"]);
+});
+
+it("says Claude still asks only while the dialog it last saw stays open, unanswered", async () => {
+  const { control } = recordedClaude({
+    confirmMs: 600,
+    reported: async () => ({ model: "claude-haiku-5-5", effort: null }),
+    // every answer refused as the card redrew: the dialog is still up
+    confirm: async () => ({ card: "switch-1", answered: false }),
+  });
+  expect(await control.change({ model: "claude-sonnet-5-5" }).catch((error: unknown) => error))
+    .toEqual(new ModelChangeFailed("Claude Code asks you to confirm the model switch in its terminal"));
+});
+
 it("types nothing without a read of what Claude runs before it, and waits out a later read that is not ready", async () => {
   const unread = recordedClaude({ reported: async () => { throw new Error("not ready"); } });
   expect(await unread.control.change({ model: "claude-sonnet-5-5" }).catch((error: unknown) => error))

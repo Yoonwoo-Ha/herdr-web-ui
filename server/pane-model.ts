@@ -16,9 +16,9 @@ import { badRequest, conflictResponse, errorResponse, jsonResponse, readJsonObje
 export { ModelChangeFailed, type ModelControl };
 
 /** The pane's model controls, or null where its agent cannot be asked as data. */
-export async function paneModelControl(paneId: string, acp: Pick<AcpChildren, "forPane"> | null): Promise<ModelControl | null> {
+export async function paneModelControl(paneId: string, acp: Pick<AcpChildren, "forPane"> | null, confirm?: Parameters<typeof terminalModelControl>[1]): Promise<ModelControl | null> {
   const child = acp?.forPane(paneId);
-  return child ? acpModelControl(child.client) : terminalModelControl(paneId);
+  return child ? acpModelControl(child.client) : terminalModelControl(paneId, confirm);
 }
 
 /** 404: `model_in_terminal` with the reason where the agent's own terminal is the place to pick (an older client shows the words alone either way) */

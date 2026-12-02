@@ -67,7 +67,7 @@ describe("POST /api/agent-catalog/install and /sign-in", () => {
     expect(response!.status).toBe(200);
     expect(await response!.json()).toEqual({ pane_id: "w1:p9", workspace_id: "w1", command: claude.install.linux!.primary.command, shell: "posix" });
     expect(tab.mock.calls[0]![0]).toMatchObject({ workspaceId: "w1", cwd: "/home/user", label: "Install Claude Code" });
-    expect(typed.mock.calls).toEqual([["w1:p9", `${claude.install.linux!.primary.command}\n`]]);
+    expect(typed.mock.calls).toEqual([["w1:p9", `${claude.install.linux!.primary.command}\r`]]);
     const brew = await installer.handle(post("/api/agent-catalog/install", { agent: "claude", alternative: 0 }), "/api/agent-catalog/install");
     expect(((await brew!.json()) as { command: string }).command).toBe(claude.install.linux!.alternatives[0]!.command);
   });

@@ -1,5 +1,6 @@
 import type { DialogReader } from "./registry.ts";
 import { pickerPlan } from "./interaction-plan.ts";
+import { parseClaudeModelSwitch } from "./claude-model-switch.ts";
 import { type InteractivePromptAnswer, type InteractivePromptStep } from "../../shared/protocol.ts";
 import { piActiveTab } from "./pi-ask-tabs.ts";
 import { ANSI_RE, onePerPass, type CardWords, KEY, NUMBERED_OPTION_RE, type NumberedRow, type ParsedPrompt, SELECTED_RE, SOLID_RULE_RE, cleanLine, editorRowsMatch, englishOf, findLastIndex, finishPrompt, own, isDivider, joinWrapped, keySteps, listNames, listRows, menuRows, navigationKeys, nearestQuestion, normalizeText, parseNumberedRows, screenWidth, sequentialRows, sliderKeys, wrapped } from "./shared.ts";
@@ -1256,7 +1257,7 @@ export const readers: readonly DialogReader[] = [
     id: "claude-confirm", agents: ["claude"], priority: 40,
     reread: "before-commit", list: "none",
     parse: (screen) => {
-      const parsed = parseClaudeConfirm(screen);
+      const parsed = parseClaudeModelSwitch(screen, (lines) => withoutClaudeTasks(lines)) ?? parseClaudeConfirm(screen);
       return parsed?.responder === "claude-confirm" ? parsed : null;
     },
   },

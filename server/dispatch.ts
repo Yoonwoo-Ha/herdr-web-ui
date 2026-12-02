@@ -53,7 +53,7 @@ import { RUNTIME_MOVE_PATH, RUNTIME_MOVE_ROUTE } from "./runtime-move.ts";
 import type { StopRefusal } from "./runtime-move-service.ts";
 import type { MoveService } from "./runtime-move-service.ts";
 import { handlePushRequest } from "./push.ts";
-import { handlePromptRequest, type OpenCodePromptState } from "./prompt.ts";
+import { confirmClaudeModelSwitch, handlePromptRequest, type OpenCodePromptState, type PromptRequestOptions } from "./prompt.ts";
 import type { ApprovalHub } from "./approvals/hub.ts";
 import type { AcpChildren } from "./acp/children.ts";
 import { attachableIdentity } from "./pty/sidecar.ts";
@@ -1270,7 +1270,9 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
       return jsonResponse({ ok: true, child_id: child.id, ...receipt });
     } catch { return badRequest("hold_changed", "The keeper could not confirm that operation."); }
   }
-  const modelResponse = await handlePaneModelRequest(request, url, pathname, { control: (paneId) => paneModelControl(paneId, acp), readOnly,
+  const promptOptions = (): PromptRequestOptions => ({ serialize, codexHome: options.codexHome, claudeTranscript: (paneId) => claudeAgents.sessionOf(paneId)?.path ?? null, readOnly, openCodeStateDir: options.openCodeStateDir, openCodeState, approvals, ...(acp ? { acp } : {}), ...(ownerAccess(access) && access.level === "full" ? { answeredBy: access.device?.id ?? access.via } : {}), ...(options.telemetry ? { onAnswering: (paneId: string) => options.telemetry!.answering(paneId) } : {}) });
+  const modelResponse = await handlePaneModelRequest(request, url, pathname, { control: (paneId) => paneModelControl(paneId, acp,
+    (id, label, card) => confirmClaudeModelSwitch({ paneId: id, label, card, signal: request.signal }, promptOptions())), readOnly,
     inTerminal: (paneId) => acp?.forPane(paneId) ? Promise.resolve(null) : terminalModelReason(paneId) });
   if (modelResponse) return modelResponse;
 
@@ -1281,7 +1283,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
 
   if (pathname.startsWith("/api/pane/prompt")) {
     try {
-      const response = await handlePromptRequest(request, url, { serialize, codexHome: options.codexHome, claudeTranscript: (paneId) => claudeAgents.sessionOf(paneId)?.path ?? null, readOnly, openCodeStateDir: options.openCodeStateDir, openCodeState, approvals, ...(acp ? { acp } : {}), ...(ownerAccess(access) && access.level === "full" ? { answeredBy: access.device?.id ?? access.via } : {}), ...(options.telemetry ? { onAnswering: (paneId: string) => options.telemetry!.answering(paneId) } : {}) });
+      const response = await handlePromptRequest(request, url, promptOptions());
       if (response) return response;
     } catch (error) {
       return errorResponse(error);

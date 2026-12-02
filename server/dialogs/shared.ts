@@ -149,6 +149,8 @@ export type ParsedPrompt = InteractivePrompt & {
   openCodePermission?: { requestID: string; sessionID: string; decisions: OpenCodePermissionDecision[] };
   piAskForm?: { identity: string; index: number };
   claudeTabs?: { identity: string; index: number };
+  /** Model named in Claude's cached-conversation switch confirmation, not in its other confirm menus. */
+  claudeModelSwitch?: string;
   piAskUser?: PiAskUserForm;
   piAskTyping?: true;
   /** what pi-ask's open Other editor holds, as its row shows it */

@@ -232,11 +232,30 @@ function parseCodexApproval(screen: string): ParsedPrompt | null {
   const between = lines.slice(headerIndex + 1, rows[0]!.lineIndex).map(cleanLine);
   const body = [split?.[2] ?? "", ...between].filter(Boolean).join("\n");
   const approval = codexApproval(header, between);
+  const command = approval.approvalCommand?.replaceAll("\n", "") ?? "";
+  const labels = rows.map((row, index) => {
+    const numbered = NUMBERED_OPTION_RE.exec(lines[row.lineIndex] ?? "");
+    if (!numbered?.[3]) return row.label;
+    const column = numbered[0].length - numbered[3].length;
+    let label = row.label;
+    for (const line of lines.slice(row.lineIndex + 1, rows[index + 1]?.lineIndex ?? lines.length)) {
+      if (line.search(/\S/) !== column || isDivider(line)) break;
+      const continuation = line.trimEnd().slice(column);
+      // Codex also wraps inside a word (a path, a file name). Use the shown command to tell a split word from two arguments.
+      const quoted = label.split("`");
+      const before = quoted.at(-1)?.match(/\S+$/)?.[0] ?? "";
+      const after = continuation.split(/[\s`]/, 1)[0] ?? "";
+      const joinsWord = quoted.length % 2 === 0 && (continuation.startsWith("`")
+        || (before !== "" && after !== "" && command.includes(before + after) && !command.includes(`${before} ${after}`)));
+      label += (joinsWord ? "" : " ") + continuation;
+    }
+    return label;
+  });
   return finishPrompt("codex", {
     kind: "approval", title: heading, question: heading, body: body || null,
-    options: rows.map((row) => ({ label: row.label, description: null })), multi_select: false, custom_option_index: null,
+    options: labels.map((label) => ({ label, description: null })), multi_select: false, custom_option_index: null,
   }, {
-    responder: "codex-approval", menuLabels: rows.map((row) => row.label),
+    responder: "codex-approval", menuLabels: labels,
     selectedIndex: rows.findIndex((row) => row.selected), checkedOptionIndices: [], customMenuIndex: null,
     rejectWithEscapeIndex: rows.findIndex((row) => /^(?:No|Reject|Cancel|Deny)\b/i.test(row.label)),
     ...approval,

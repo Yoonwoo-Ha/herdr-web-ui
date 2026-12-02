@@ -264,13 +264,20 @@ export function createCodexTranscriptParser(state: CodexParseState = { turns: []
         }
         // a turn that failed (a usage limit, a refused request) records why on its end, and nothing else: no answer
         // of the turn read as running only, as its items are (a sub-agent's turn ends in its own record)
-        const failure = payload.type === "task_complete" && (!payload.turn_id || (state.activeTurnId ? payload.turn_id === state.activeTurnId : !payload.root_turn_id || payload.turn_id === payload.root_turn_id))
+        const ownTurn = !payload.turn_id || (state.activeTurnId ? payload.turn_id === state.activeTurnId : !payload.root_turn_id || payload.turn_id === payload.root_turn_id);
+        const failure = payload.type === "task_complete" && ownTurn
           ? string(record(payload.error).message) : "";
         if (failure) assistant(ts).parts.push({ kind: "text", text: `Error: ${failure}`, failed: true });
         if (payload.type === "task_complete" || payload.type === "turn_aborted") {
           const turn = turns.at(-1);
           if (turn?.role === "assistant" && ts) turn.end_ts = ts;
           state.startedAt = undefined;
+          // the person's own turn is the root one, whichever turn a sub-agent's task_started made active (a sub-agent's
+          // root_turn_id names the parent's); a record without both ids falls back to the active turn
+          const personTurn = payload.turn_id && payload.root_turn_id ? payload.turn_id === payload.root_turn_id : ownTurn;
+          if (payload.type === "turn_aborted" && payload.reason === "interrupted" && personTurn) {
+            turns.push({ role: "user", ts: ts || null, parts: [{ kind: "notice", text: "Stopped", source: "stopped" }] });
+          }
         }
         if (payload.type === "user_message" && (!payload.kind || payload.kind === "plain")) {
           message("user", contentText(payload.message, true), "event", ts, undefined, codexImageParts(entry));

@@ -1700,10 +1700,46 @@ describe("a Codex turn that ended in an error", () => {
     expect(JSON.stringify(parseCodexTranscript(jsonl(started, message("user", "Hi"), other)))).not.toContain("Sub-agent failed");
   });
 
-  it("adds nothing for a turn that ended well or was interrupted", () => {
+  it("adds nothing for a turn that ended well", () => {
     const done = event({ type: "task_complete", last_agent_message: "Done", error: null });
     expect(parseCodexTranscript(jsonl(message("user", "Hi"), message("assistant", "Done"), done)).at(-1)!.parts).toEqual([{ kind: "text", text: "Done" }]);
-    expect(parseCodexTranscript(jsonl(message("user", "Hi"), event({ type: "turn_aborted", reason: "interrupted" })))).toHaveLength(1);
+  });
+
+  it("shows a stopped divider after an interrupted Codex prompt with no answer", () => {
+    // Codex 0.171.0: Esc before the model produced any text, retaining only the relevant rollout entries.
+    const rollout = readFileSync(new URL("./fixtures/codex-interrupted-0.171.0-rollout.jsonl", import.meta.url), "utf8");
+    const turns = parseCodexTranscript(rollout);
+    expect(turns.map(({ parts }) => parts)).toEqual([
+      [{ kind: "text", text: "Write the numbers from 1 to 400, one per line, as plain text. Do not run any commands." }],
+      [{ kind: "notice", text: "Stopped", source: "stopped" }],
+    ]);
+    expect(turns[1]).toMatchObject({ role: "user", ts: "2026-12-02T13:15:41.894Z" });
+  });
+
+  it.each([
+    { turn_id: "main", reason: "replaced" },
+    { turn_id: "child", reason: "interrupted" },
+    // a sub-agent whose own start the rollout records, interrupted under the parent's turn
+    { turn_id: "child", root_turn_id: "main", reason: "interrupted", childStarted: true },
+  ])("shows no stopped divider for an abort marked $reason on turn $turn_id", ({ childStarted, ...abort }) => {
+    const started = [event({ type: "task_started", turn_id: "main" }), ...childStarted ? [event({ type: "task_started", turn_id: "child", root_turn_id: "main" })] : []];
+    const ended = event({ type: "turn_aborted", ...abort });
+    expect(parseCodexTranscript(jsonl(...started, message("user", "Hi"), ended)).map(({ parts }) => parts)).toEqual([
+      [{ kind: "text", text: "Hi" }],
+    ]);
+  });
+
+  it("shows the stopped divider for the person's turn interrupted after a sub-agent's turn started in it", () => {
+    const records = [
+      event({ type: "task_started", turn_id: "main", root_turn_id: "main" }),
+      message("user", "Hi"),
+      event({ type: "task_started", turn_id: "child", root_turn_id: "main" }),
+      event({ type: "turn_aborted", turn_id: "main", root_turn_id: "main", reason: "interrupted" }),
+    ];
+    expect(parseCodexTranscript(jsonl(...records)).map(({ parts }) => parts)).toEqual([
+      [{ kind: "text", text: "Hi" }],
+      [{ kind: "notice", text: "Stopped", source: "stopped" }],
+    ]);
   });
 
   it("tells whether the rollout's last ended turn failed, from the file's end", async () => {

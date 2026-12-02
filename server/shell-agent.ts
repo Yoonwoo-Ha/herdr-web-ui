@@ -612,7 +612,9 @@ export async function startShellAgent(kind: string, paneId: string, args: string
         throw new HerdrError("agent_pane_busy", `pane ${paneId} has no idle shell in front`);
       }
     }
-    await paneSendText(paneId, `${[...env, command, ...args.map(quote)].join(" ")}\n`);
+    // ended by the Enter a person presses (CR), as the herdr-core adapter's own start line is: herdr-core reads a line
+    // typed without it as a person's unsent draft, and holds every send behind it for up to a minute (`draft_wait`)
+    await paneSendText(paneId, `${[...env, command, ...args.map(quote)].join(" ")}\r`);
   } else {
     const executable = await (options.locator ?? servicePathOnly).executable(kind);
     if (!executable) throw new Error(`${kind} is not on this server's PATH`);

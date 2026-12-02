@@ -41,9 +41,12 @@ function codexModelControl(paneId: string): ModelControl {
   };
 }
 
-function claudeTerminalControl(paneId: string): ModelControl {
+type ConfirmModelSwitch = (paneId: string, label: string, card: string | null) => Promise<{ card: string; answered: boolean } | null>;
+
+function claudeTerminalControl(paneId: string, confirm: ConfirmModelSwitch | undefined): ModelControl {
   return claudeModelControl({
     offered: () => claudeModelList(),
+    ...(confirm && { confirm: (label, card) => confirm(paneId, label, card) }),
     reported: async () => {
       const { metadata } = await paneConversation(paneId, undefined, { prompts: 1 });
       return { model: metadata.model, effort: metadata.reasoning_effort };
@@ -75,10 +78,10 @@ export async function terminalModelReason(paneId: string): Promise<string | null
 }
 
 /** The model controls of the TUI in terminal pane `paneId`, or null where its agent cannot be asked as data. */
-export async function terminalModelControl(paneId: string): Promise<ModelControl | null> {
+export async function terminalModelControl(paneId: string, confirm?: ConfirmModelSwitch): Promise<ModelControl | null> {
   const pane = await paneGet(paneId);
   if (pane.agent === "codex") return codexModelControl(paneId);
-  if (pane.agent === "claude") return fapRunning() ? claudeTerminalControl(paneId) : null;
+  if (pane.agent === "claude") return fapRunning() ? claudeTerminalControl(paneId, confirm) : null;
   if (pane.agent !== "omo" && pane.agent !== "pi") return null;
   const socket = await omoPaneSocket(pane);
   if (socket !== null) return omoModelControl(socket);
