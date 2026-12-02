@@ -9,6 +9,7 @@ import { lookup } from "node:dns/promises";
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { connect, isIP, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
+import { NamedOvis } from "../../shared/browser-named-ovis.ts";
 import { canonicalHost, decide, hostForm, machineHost, ovisAt, urlPort, type BrowserPolicy, type BrowserRefusal } from "../../shared/browser-policy.ts";
 
 export interface ProxyRules {
@@ -17,22 +18,11 @@ export interface ProxyRules {
   ownAddresses(): readonly string[];
   /** every address a name resolves to */
   resolve?(host: string): Promise<string[]>;
+  /** the Ovis servers saved by their name, where they last resolved: kept here across requests */
+  named?: NamedOvis;
 }
 
 const resolveAll = async (host: string): Promise<string[]> => (await lookup(host, { all: true, verbatim: true })).map(({ address }) => address);
-
-/** whether one of `addresses` at `port` is an Ovis server saved by its name (a PC added by its tailnet name), as that name resolves now */
-async function namedOvis(addresses: readonly string[], port: number, policy: BrowserPolicy, resolve: (host: string) => Promise<string[]>): Promise<boolean> {
-  const wanted = new Set(addresses.map(hostForm));
-  for (const server of policy.ovis) {
-    const name = canonicalHost(server.host);
-    if (server.port !== port || machineHost(name) === "localhost" || isIP(name.replace(/^\[|\]$/g, "")) !== 0) continue;
-    // a name that does not resolve now is reached by no address
-    const at = await resolve(name).catch(() => []);
-    if (at.some((each) => wanted.has(hostForm(each)))) return true;
-  }
-  return false;
-}
 
 /** where a request for `address` may connect: the address checked and its port, or why it may not */
 export async function reach(address: string, rules: ProxyRules): Promise<{ host: string; port: number } | BrowserRefusal> {
@@ -43,7 +33,8 @@ export async function reach(address: string, rules: ProxyRules): Promise<{ host:
   if (rules.ownAddresses().includes(host)) return "ovis";
   const bare = host.replace(/^\[|\]$/g, "");
   const resolve = rules.resolve ?? resolveAll;
-  if (isIP(bare) !== 0) return await namedOvis([bare], port, rules.policy(), resolve) ? "ovis" : { host: bare, port };
+  const named = (addresses: string[]) => (rules.named ??= new NamedOvis(() => rules.policy(), true)).at(addresses.map(hostForm), port, async (name) => (await resolve(name)).map(hostForm));
+  if (isIP(bare) !== 0) return await named([bare]) ? "ovis" : { host: bare, port };
   // a loopback name is decided by the policy (a dev server is reached under it), and is this PC's alone
   if (machineHost(host) === "localhost") return { host: "127.0.0.1", port };
   let resolved: string[];
@@ -56,7 +47,7 @@ export async function reach(address: string, rules: ProxyRules): Promise<{ host:
   const own = new Set(rules.ownAddresses());
   const policy = rules.policy();
   if (resolved.length === 0) return "invalid";
-  if (resolved.some((each) => own.has(hostForm(each)) || ovisAt(hostForm(each), port, policy)) || await namedOvis(resolved, port, policy, resolve)) return "ovis";
+  if (resolved.some((each) => own.has(hostForm(each)) || ovisAt(hostForm(each), port, policy)) || await named(resolved)) return "ovis";
   if (!decide(address, policy).allowed) return "blocked";
   return { host: resolved[0]!, port };
 }

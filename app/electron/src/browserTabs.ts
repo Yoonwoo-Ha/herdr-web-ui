@@ -13,9 +13,10 @@ import { basename, join } from "node:path";
 import { BrowserResults, type BrowserResult } from "./browserResults.ts";
 import { startElementPick, type ActivePick, type PickedBrowserElement } from "./browserPicker.ts";
 import { stageSupported } from "./browserState.ts";
-import { BlockList, isIP } from "node:net";
+import { isIP } from "node:net";
 import { canonicalHost, decide, hostForm, machineHost, ovisAt, shownAddress, urlPort, type Allowed, type BrowserPolicy } from "../../../shared/browser-policy.ts";
 import type { AgentGrant } from "../../../shared/browser-cdp-door.ts";
+import { NamedOvis } from "../../../shared/browser-named-ovis.ts";
 
 export const BROWSER_PROFILES = ["mine", "agent"] as const;
 export type BrowserProfile = (typeof BROWSER_PROFILES)[number];
@@ -115,19 +116,6 @@ const agentPartition = (grant: string | null): string => `ovis-agent-${grant ?? 
 const TAB_HELD = "The user has taken control of this tab: wait until they hand it back.";
 /** what a page of the person's own tabs may use; an agent tab gets nothing it would have to ask for */
 const MINE_PERMISSIONS = new Set(["clipboard-sanitized-write", "fullscreen"]);
-/**
- * Where a PC saved by its name is refused at an address: tailnet, private, link-local and loopback addresses, a PC's
- * own. Never a public one, which a CDN or a shared proxy in front of a PC also serves every other site from.
- */
-const UNSHARED = new BlockList();
-for (const [net, bits] of [["10.0.0.0", 8], ["172.16.0.0", 12], ["192.168.0.0", 16], ["100.64.0.0", 10], ["169.254.0.0", 16], ["127.0.0.0", 8]] as const) UNSHARED.addSubnet(net, bits, "ipv4");
-for (const [net, bits] of [["fc00::", 7], ["fe80::", 10], ["::1", 128]] as const) UNSHARED.addSubnet(net, bits, "ipv6");
-const unshared = (form: string): boolean => {
-  const bare = form.replace(/^\[|\]$/g, "");
-  const family = isIP(bare);
-  return family !== 0 && UNSHARED.check(bare, family === 6 ? "ipv6" : "ipv4");
-};
-
 export class BrowserTabs {
   private tabs = new Map<number, Tab>();
   private nextId = 1;
@@ -155,8 +143,8 @@ export class BrowserTabs {
   private agentInput = new Map<number, number>();
   /** agent tabs CDP clients work on (browserCdp.ts), with how many: kept painting out of sight (drive) */
   private driven = new Map<number, number>();
-  /** where each Ovis server saved by its name last resolved: kept while a lookup of it fails for a moment (MagicDNS) */
-  private namedAt = new Map<string, string[]>();
+  /** the Ovis servers of the policy saved by their name, at the addresses those resolve to (shared/browser-named-ovis.ts) */
+  private named = new NamedOvis(() => this.policy);
 
   constructor(
     private window: () => BrowserWindow | null,
@@ -623,32 +611,9 @@ export class BrowserTabs {
     return resolved.some((form) => own.has(form) || ovisAt(form, port, this.policy));
   }
 
-  /**
-   * Whether one of `addresses` (in the host form the policy compares) at `port` is where an Ovis server of the policy
-   * saved by its name (a PC added by its tailnet name) resolves, in the profile's own resolver: only an address of a PC's
-   * own (`unshared`), and where the name last resolved while a lookup of it fails. The server's own browser decides the
-   * same in its proxy.
-   */
-  private async namedOvis(partition: Session, addresses: readonly string[], port: number): Promise<boolean> {
-    const wanted = new Set(addresses.filter(unshared));
-    if (wanted.size === 0) return false;
-    const policy = this.policy;
-    const names = new Set(policy.ovis.flatMap((server) => {
-      const name = canonicalHost(server.host);
-      return server.port !== port || machineHost(name) === "localhost" || isIP(name.replace(/^\[|\]$/g, "")) !== 0 ? [] : [name];
-    }));
-    const found = await Promise.all([...names].map(async (name) => {
-      try {
-        const at = (await partition.resolveHost(name)).endpoints.map(({ address }) => hostForm(address));
-        this.namedAt.set(name, at);
-        return at;
-      } catch {
-        return this.namedAt.get(name) ?? [];
-      }
-    }));
-    if (found.some((at) => at.some((each) => wanted.has(each)))) return true;
-    // a PC saved while the names resolved is checked too
-    return this.policy !== policy && await this.namedOvis(partition, addresses, port);
+  /** whether one of `addresses` at `port` is where an Ovis server saved by its name resolves, in the profile's own resolver */
+  private namedOvis(partition: Session, addresses: readonly string[], port: number): Promise<boolean> {
+    return this.named.at(addresses, port, async (name) => (await partition.resolveHost(name)).endpoints.map(({ address }) => hostForm(address)));
   }
 
   tell(): void {

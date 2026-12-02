@@ -234,6 +234,7 @@ export const FILES_KO: Record<string, string> = {
   "Tabs the agents use": "에이전트가 쓰는 탭",
   "Save to this device": "이 기기에 저장",
   "Could not save it": "저장하지 못함",
+  "Too large to save through the relay: save it on that PC": "릴레이로 저장하기엔 너무 큽니다. 그 PC에서 저장하세요",
   "This tab was closed.": "이 탭은 닫혔습니다.",
   "This tab is gone.": "이 탭이 없습니다.",
   "Too many devices are watching this tab.": "이 탭을 보는 기기가 너무 많습니다.",

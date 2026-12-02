@@ -71,10 +71,12 @@ export class MachineRelay {
 
   /**
    * `browserSnapshot`: the PC's snapshot frame as the browser is told it, without the token values this
-   * server's sidebar rows hide (#2160). Other frames pass as they came.
+   * server's sidebar rows hide (#2160). Other frames pass as they came. `takesTabs` false (whoever the open LAN or
+   * Portal let in) keeps the connection from the agents' browser tabs of that PC, as server/core/browser-control.ts
+   * keeps it from this one's: it is neither told of them nor let take one.
    */
   constructor(manager: MachineManager, id: string, private readonly readOnly: boolean, private readonly browserSnapshot: (snapshot: SessionSnapshot) => SessionSnapshot,
-    private readonly receiptId?: (browser: string) => string | undefined, browser?: string) {
+    private readonly receiptId?: (browser: string) => string | undefined, browser?: string, private readonly takesTabs = true) {
     const endpoint = manager.endpoint(id);
     if (!endpoint) throw new Error("This PC is disconnected");
     const target = new URL(endpoint.url.replace("http:", "ws:") + "/ws");
@@ -93,7 +95,7 @@ export class MachineRelay {
     });
     this.upstream.onmessage = (event) => {
       const raw = this.told(String(event.data));
-      if (this.closed) return;
+      if (this.closed || raw === null) return;
       if (!this.client) {
         const bytes = Buffer.byteLength(raw);
         if (bytes > OUTPUT_HARD_BYTES) this.large += bytes; else this.bytes += bytes;
@@ -108,18 +110,25 @@ export class MachineRelay {
   /**
    * A frame as the browser is told it: a frame that names `tokens` anywhere is read, whatever its key
    * order, and a snapshot among them re-written where a value leaves; a watch-only browser's features frame
-   * leaves its `paste_dir`; the rest pass unread.
+   * leaves its `paste_dir`; one that takes no tabs hears nothing of them; the rest pass unread. null: not told.
    */
-  private told(raw: string): string {
+  private told(raw: string): string | null {
     const pasteDir = this.readOnly && raw.includes('"paste_dir"');
-    if (!raw.includes('"tokens"') && !pasteDir) return raw;
+    const tabs = !this.takesTabs && raw.includes('"browser-');
+    if (!raw.includes('"tokens"') && !pasteDir && !tabs) return raw;
     let message: ServerMessage;
     try { message = JSON.parse(raw) as ServerMessage; } catch { return raw; }
+    if (tabs) {
+      if (message.type === "browser-control" || message.type === "browser-file-chooser" || message.type === "browser-copied") return null;
+      // the features frame and a snapshot both list what the PC offers
+      if ((message.type === "features" || message.type === "snapshot") && message.features?.includes("browser-control")) message = { ...message, features: message.features.filter((feature) => feature !== "browser-control") };
+      if (!pasteDir && message.type === "features") return JSON.stringify(message);
+    }
     // a watch-only browser is not told the PC's upload folder (server/core/socket.ts), whatever its bridge says
     if (message.type === "features" && pasteDir) { const { paste_dir: _folder, ...features } = message; return JSON.stringify(features); }
     if (message.type !== "snapshot") return raw;
     const snapshot = this.browserSnapshot(message.snapshot);
-    return snapshot === message.snapshot ? raw : JSON.stringify({ ...message, snapshot });
+    return snapshot === message.snapshot && !tabs ? raw : JSON.stringify({ ...message, snapshot });
   }
   tick(now = Date.now()): void {
     if (this.closed) return;
@@ -157,6 +166,9 @@ export class MachineRelay {
         text = JSON.stringify(message);
       } else if (this.readOnly && message?.type === "role") {
         text = JSON.stringify({ type: "role", mode: "observe" });
+      } else if (!this.takesTabs && (message?.type === "browser-control" || message?.type === "browser-input")) {
+        this.send(JSON.stringify({ type: "error", code: "browser_refused", message: "This connection cannot take the agents' browser tabs" }));
+        return;
       }
     } catch {}
     if (this.upstream.bufferedAmount + Buffer.byteLength(text) > OUTPUT_HARD_BYTES) { this.close(OUTPUT_STALLED_CLOSE_CODE, "input overflow"); return; }

@@ -684,8 +684,10 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
         : access.login !== undefined ? JSON.stringify(["tailscale", access.login.toLowerCase()]) : undefined;
       let relay: MachineRelay | undefined;
       try {
+        // whoever the open LAN or Portal let in takes no agent's browser tab there, as here (server/core/browser-control.ts)
+        const takesTabs = !(access.level === "full" && access.via === "open") && portalRecheckMs === undefined;
         relay = new MachineRelay(machines, machineId, readOnly, browserSnapshot,
-          (browser) => ctx.services.relayReceiptIds.scope(machineId, principal, browser), commandBrowser);
+          (browser) => ctx.services.relayReceiptIds.scope(machineId, principal, browser), commandBrowser, takesTabs);
         await relay.ready;
         const upgraded = ctx.upgrade(request, { headers, data: connectionData({ relay, deviceId, readOnly, ...(access.level === "full" && access.via === "open" ? { open: true } : {}), ...recheck, ...(untilRefused ? { untilLock: untilRefused } : {}) }) });
         if (upgraded) return undefined;

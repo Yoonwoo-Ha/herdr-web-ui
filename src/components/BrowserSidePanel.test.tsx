@@ -6,6 +6,7 @@ import { BrowserSidePanel, type BrowserSidePanelPane } from "./BrowserSidePanel.
 import { useDesktopBrowser } from "../lib/desktopBrowser.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { getTransport, setTransport } from "../lib/transport.ts";
+import { RelayResourceTooLargeError } from "../lib/relay/resources.ts";
 import { SETTINGS_STORAGE_KEY } from "../lib/themeBoot.ts";
 
 let page: Page;
@@ -241,6 +242,10 @@ test("lists another PC's downloads under Results, a finished one saved to this d
   try {
     await act(async () => { rows[0]!.click(); await Promise.resolve(); });
     expect(page.one('[role="alert"]').textContent).toBe("Could not save it");
+    // one the relay can hand this page only whole, past what it holds: the row says so, and where it can be saved
+    setTransport({ ...before, kind: "relay", resourceUrl: async () => { throw new RelayResourceTooLargeError(); } });
+    await act(async () => { rows[0]!.click(); await Promise.resolve(); });
+    expect(page.one('[role="alert"]').textContent).toBe("Too large to save through the relay: save it on that PC");
   } finally {
     setTransport(before);
   }

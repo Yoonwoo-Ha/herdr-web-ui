@@ -143,15 +143,16 @@ function ResultRow({ result, time }: { result: DesktopBrowserResult; time: Retur
 /** a file an agent's tab of a PC's own browser downloaded: kept on that PC, fetched to this device when pressed */
 function ServerResultRow({ machineId, result, time }: { machineId: string; result: ServerBrowserResult; time: ReturnType<typeof formatChatTimestamp> }) {
   const t = useT();
-  const [failed, setFailed] = useState(false);
-  const meta = [failed ? t("Could not save it") : result.done ? t("Download") : t("Downloading…"), result.bytes === null ? null : formatBytes(result.bytes), time?.label].filter(Boolean).join(" · ");
+  const [failed, setFailed] = useState<"too-large" | "failed" | null>(null);
+  const why = failed === "too-large" ? t("Too large to save through the relay: save it on that PC") : failed === "failed" ? t("Could not save it") : null;
+  const meta = [why ?? (result.done ? t("Download") : t("Downloading…")), result.bytes === null ? null : formatBytes(result.bytes), time?.label].filter(Boolean).join(" · ");
   return <li>
     <button type="button" className="browser-side-result" disabled={!result.done} aria-label={`${result.name}, ${meta}`} title={`${t("Save to this device")}: ${result.name} · ${meta}`}
-      onClick={() => void downloadServerBrowserResult(machineId, result).then((saved) => setFailed(!saved))}>
+      onClick={() => void downloadServerBrowserResult(machineId, result).then((saved) => setFailed(saved === "saved" ? null : saved))}>
       <span className="browser-side-result-tile"><Download aria-hidden="true" /></span>
       <span className="browser-side-result-name">{result.name}</span>
     </button>
-    {failed && <span className="visually-hidden" role="alert">{t("Could not save it")}</span>}
+    {why !== null && <span className="visually-hidden" role="alert">{why}</span>}
   </li>;
 }
 

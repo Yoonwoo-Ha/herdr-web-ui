@@ -90,7 +90,7 @@ export function ServerBrowserInput({ picture, onInput }: { picture: RefObject<HT
   const flush = () => {
     const point = move.current, wheel = turn.current;
     move.current = turn.current = null;
-    if (point) send.current({ kind: "mouse", type: "moved", x: point.x, y: point.y, button: press.current?.button ?? "left", clicks: 0, modifiers: point.modifiers });
+    if (point) send.current({ kind: "mouse", type: "moved", x: point.x, y: point.y, button: down.current ? press.current?.button ?? "left" : "none", clicks: 0, modifiers: point.modifiers });
     if (wheel) send.current({ kind: "wheel", x: wheel.x, y: wheel.y, dx: Math.max(-10_000, Math.min(10_000, wheel.dx)), dy: Math.max(-10_000, Math.min(10_000, wheel.dy)), modifiers: wheel.modifiers });
   };
   function soon(): void {
@@ -118,6 +118,8 @@ export function ServerBrowserInput({ picture, onInput }: { picture: RefObject<HT
     const before = press.current;
     const again = before !== null && before.button === button && event.timeStamp - before.at < CLICK_MS && Math.hypot(event.clientX - before.x, event.clientY - before.y) < CLICK_PX;
     const next = { at: event.timeStamp, x: event.clientX, y: event.clientY, clicks: again ? Math.min(3, before.clicks + 1) : 1, button };
+    // a move over the page still waiting goes first, as the move it was, never after the press as a drag
+    flush();
     down.current = true;
     onInput({ kind: "mouse", type: "pressed", ...point, button, clicks: next.clicks, modifiers: modifiers(event) });
     return next;
@@ -147,8 +149,13 @@ export function ServerBrowserInput({ picture, onInput }: { picture: RefObject<HT
       touch.y = event.clientY;
       return;
     }
-    const point = !down.current ? null : at(event.clientX, event.clientY, true);
-    if (!point) return;
+    // a mouse over the page with no button down moves there too (a hover menu opens), only while over the picture
+    const point = at(event.clientX, event.clientY, down.current);
+    if (!point) {
+      // off the picture: a hover move still waiting there is not sent after the mouse left
+      move.current = null;
+      return;
+    }
     move.current = { ...point, modifiers: modifiers(event) };
     soon();
   };

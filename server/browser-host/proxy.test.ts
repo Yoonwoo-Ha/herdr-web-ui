@@ -32,6 +32,10 @@ describe("where the server browser's proxy connects", () => {
     // its other ports, and other addresses at that port, are sites
     expect(await reach("http://100.64.0.5:3000/", rules(named))).toEqual({ host: "100.64.0.5", port: 3000 });
     expect(await reach("http://100.64.0.6:7777/", rules(named))).toEqual({ host: "100.64.0.6", port: 7777 });
+    // a PC saved by name at a public address is refused there too, as an address or under another name
+    const open = { "mypc.tailnet.ts.net": ["203.0.113.5"], "alias.example": ["203.0.113.5"] };
+    expect(await reach("http://203.0.113.5:7777/", rules(open))).toBe("ovis");
+    expect(await reach("http://alias.example:7777/", rules(open))).toBe("ovis");
   });
 
   it("refuses blocked sites and what is no web address", async () => {

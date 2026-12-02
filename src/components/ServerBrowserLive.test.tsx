@@ -116,14 +116,17 @@ test("hears nothing more from a watch it left: a late word of the closed one cha
 function pcSocket() {
   const handlers = new Set<(message: ServerMessage) => void>();
   const sent: unknown[] = [];
+  let heard: ((input: unknown) => void) | null = null;
+  /** the next input sent, once it is */
+  const next = () => new Promise<unknown>((told) => { heard = told; });
   const socket = {
     controlsBrowser: () => true,
     on: (handler: (message: ServerMessage) => void) => { handlers.add(handler); return () => handlers.delete(handler); },
     browserControl: (tab: string, action: string) => sent.push({ [action]: tab }),
-    browserInput: (_tab: string, input: unknown) => sent.push(input),
+    browserInput: (_tab: string, input: unknown) => { sent.push(input); heard?.(input); heard = null; },
   };
   const tell = (message: ServerMessage) => act(async () => { for (const handler of handlers) handler(message); });
-  return { socket, sent, tell };
+  return { socket, sent, tell, next };
 }
 
 async function renderControlled(pc: ReturnType<typeof pcSocket>) {
@@ -151,8 +154,6 @@ test("takes the tab with Take control, sends a press at its place on the picture
   layer.setPointerCapture = () => {};
   const keys = page.one<HTMLTextAreaElement>(".browser-panel-keys");
   await act(async () => {
-    // a pointer passing over the picture with no button down sends nothing
-    layer.dispatchEvent(new page.window.PointerEvent("pointermove", { bubbles: true, clientX: 10, clientY: 10, buttons: 0, pointerId: 1 }) as unknown as Event);
     for (const type of ["pointerdown", "pointerup"]) layer.dispatchEvent(new page.window.PointerEvent(type, { bubbles: true, clientX: 320, clientY: 100, button: 0, pointerId: 1 }) as unknown as Event);
     // happy-dom's composition events keep no `data` of their own, which a browser's input method always gives
     const composed = (type: string, data: string) => Object.defineProperty(new page.window.CompositionEvent(type, { bubbles: true }), "data", { value: data }) as unknown as Event;
@@ -205,6 +206,50 @@ test("lets go where the pointer left the picture, and scrolls the page for a fin
     pointer("pointerup", 160, 100, "touch");
   });
   expect(pc.sent.slice(tapped).map((input) => (input as { type: string }).type)).toEqual(["pressed", "released"]);
+});
+
+test("moves the mouse over the page with no button down, a while apart, so a hover menu opens; off the picture it sends nothing", async () => {
+  const pc = pcSocket();
+  await renderControlled(pc);
+  await sockets[0]!.tell(jpeg());
+  const picture = page.one<HTMLImageElement>(".browser-panel-live");
+  Object.defineProperties(picture, { naturalWidth: { value: 1280 }, naturalHeight: { value: 800 } });
+  picture.getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 600, right: 640, bottom: 600, x: 0, y: 0, toJSON: () => ({}) });
+  await pc.tell({ type: "browser-control", tab: "T1", holder: "you" });
+  const layer = page.one(".browser-panel-input");
+  const hover = (clientX: number, clientY: number) => layer.dispatchEvent(new page.window.PointerEvent("pointermove", { bubbles: true, clientX, clientY, button: -1, buttons: 0, pointerId: 1, pointerType: "mouse" }) as unknown as Event);
+  const before = pc.sent.length;
+  const moved = pc.next();
+  await act(async () => {
+    // below the drawn page (400 tall): nothing
+    hover(320, 500);
+    hover(160, 100);
+    hover(320, 200);
+  });
+  // the last place of the moves made within one wait goes, once
+  expect(await moved).toEqual({ kind: "mouse", type: "moved", x: 0.5, y: 0.5, button: "none", clicks: 0, modifiers: 0 });
+  expect(pc.sent.length).toBe(before + 1);
+  layer.setPointerCapture = () => {};
+  // a move still waiting when a button goes down is sent before the press, as a move with no button
+  const pressed = pc.sent.length;
+  await act(async () => {
+    hover(160, 100);
+    layer.dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true, clientX: 320, clientY: 100, button: 0, buttons: 1, pointerId: 1, pointerType: "mouse" }) as unknown as Event);
+  });
+  expect(pc.sent.slice(pressed)).toEqual([
+    { kind: "mouse", type: "moved", x: 0.25, y: 0.25, button: "none", clicks: 0, modifiers: 0 },
+    { kind: "mouse", type: "pressed", x: 0.5, y: 0.25, button: "left", clicks: 1, modifiers: 0 },
+  ]);
+  // a move left behind when the mouse goes off the picture is never sent
+  const up = (type: string) => layer.dispatchEvent(new page.window.PointerEvent(type, { bubbles: true, clientX: 320, clientY: 100, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse" }) as unknown as Event);
+  await act(async () => { up("pointerup"); });
+  const left = pc.sent.length;
+  await act(async () => {
+    hover(160, 100);
+    hover(320, 500);
+    up("pointerdown");
+  });
+  expect(pc.sent.slice(left).map((input) => (input as { type: string }).type)).toEqual(["pressed"]);
 });
 
 test("sends the files a page's chooser asks for in chunks under its ticket, and refuses more than 200 MB before sending any", async () => {

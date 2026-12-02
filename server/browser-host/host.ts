@@ -966,6 +966,12 @@ export class ServerBrowser {
     if (program === null) throw refused("This PC has no Chrome or Edge for the Ovis browser: download Chrome for Testing in Ovis's Settings, under Browser.");
     const profile = join(this.options.dir, "profile");
     mkdirSync(profile, { recursive: true, mode: 0o700 });
+    // before anything starts: a folder that cannot be cleared fails the launch with nothing left running
+    const downloads = join(this.options.dir, "downloads");
+    // what a run before kept is no one's now: its list went with it
+    rmSync(downloads, { recursive: true, force: true });
+    mkdirSync(downloads, { recursive: true, mode: 0o700 });
+    rmSync(join(this.options.dir, "uploads"), { recursive: true, force: true });
     let ports: number[] = [];
     const policy = (): BrowserPolicy => {
       const base = this.options.rules.policy();
@@ -981,11 +987,6 @@ export class ServerBrowser {
       proxy.stop();
       throw refused(error instanceof Error ? error.message : String(error));
     }
-    const downloads = join(this.options.dir, "downloads");
-    // what a run before kept is no one's now: its list went with it
-    rmSync(downloads, { recursive: true, force: true });
-    mkdirSync(downloads, { recursive: true, mode: 0o700 });
-    rmSync(join(this.options.dir, "uploads"), { recursive: true, force: true });
     const holds = new TabHolds((tab, holder) => {
       for (const listener of this.heldListeners) listener(tab, holder);
       running.casts.get(tab)?.controlled(holder !== null);

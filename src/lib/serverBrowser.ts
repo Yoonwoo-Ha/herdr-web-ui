@@ -13,6 +13,7 @@ const SERVER_BROWSER_CHROME = "/api/browser/chrome";
 /** how often a download of Chrome for Testing in progress is read again */
 export const CHROME_DOWNLOAD_POLL_MS = 1000;
 import { getTransport, serverResourceUrl } from "./transport.ts";
+import { RelayResourceTooLargeError } from "./relay/resources.ts";
 import type { WebSocketLike } from "./transport.ts";
 
 /** how often the tabs and each card's picture are read again while they show */
@@ -95,8 +96,12 @@ export function useServerBrowserTabs(candidate: string | null, sessions?: Machin
   return state;
 }
 
-/** fetches a download from the PC to this device as a file, only when asked (through the relay that means its bytes) */
-export async function downloadServerBrowserResult(machineId: string, result: ServerBrowserResult): Promise<boolean> {
+/**
+ * Fetches a download from the PC to this device as a file, only when asked (through the relay that means its bytes):
+ * "saved", "too-large" where the relay can hand this page a file only whole and this one is past what it holds
+ * (src/lib/relay/resources.ts), or "failed".
+ */
+export async function downloadServerBrowserResult(machineId: string, result: ServerBrowserResult): Promise<"saved" | "too-large" | "failed"> {
   try {
     const url = await serverResourceUrl(machinePath(machineId, `browser/results/${result.id}`));
     const link = document.createElement("a");
@@ -106,9 +111,9 @@ export async function downloadServerBrowserResult(machineId: string, result: Ser
     link.click();
     link.remove();
     if (url.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    return true;
-  } catch {
-    return false;
+    return "saved";
+  } catch (error) {
+    return error instanceof RelayResourceTooLargeError ? "too-large" : "failed";
   }
 }
 

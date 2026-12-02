@@ -234,6 +234,7 @@ export const FILES_ZH: Record<string, string> = {
   "Tabs the agents use": "Agent 使用的标签页",
   "Save to this device": "保存到此设备",
   "Could not save it": "无法保存",
+  "Too large to save through the relay: save it on that PC": "太大，无法通过中继保存：请在那台 PC 上保存",
   "This tab was closed.": "此标签页已关闭。",
   "This tab is gone.": "此标签页已不存在。",
   "Too many devices are watching this tab.": "观看此标签页的设备太多。",
