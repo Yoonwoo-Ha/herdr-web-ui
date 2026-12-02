@@ -16,24 +16,29 @@ export function isCodexInterpreter(executable: string): boolean {
 const CODEX_EXECUTABLE = /(?:^|[\\/])codex(?:-(?:x86_64|aarch64)-[a-z0-9_-]+)?(?:\.js|\.exe|\.opencodex-real)?$/i;
 
 export function isCodexExecutable(argv: readonly string[]): boolean {
+  return codexArgsAt(argv) !== null;
+}
+
+/** Where Codex's own arguments start in `argv` (after the executable, or the interpreter and its script), null when it runs no Codex. */
+export function codexArgsAt(argv: readonly string[]): number | null {
   const executable = argv[0] ?? "";
   // also a release binary named for its target, and any letter case of Windows' file names
-  if (CODEX_EXECUTABLE.test(executable)) return true;
+  if (CODEX_EXECUTABLE.test(executable)) return 1;
   // `node codex.js` and shell shebangs name the script after the interpreter and its
   // `--flag` options (`node --no-warnings codex.js`). Only options known to take no
   // value may precede the script, plus `--name=value` forms that do not run code: an
   // option that takes the next argument (`--title x`, `-e`, `-c`) or one that evaluates
   // code or loads a module ends the search, since what follows it is not the script.
   // Later arguments (echo, etc.) are not executables.
-  if (!isCodexInterpreter(executable)) return false;
+  if (!isCodexInterpreter(executable)) return null;
   let script = 1;
   for (; argv[script]?.startsWith("--"); script++) {
     const option = argv[script] ?? "";
     const name = option.slice(2, option.includes("=") ? option.indexOf("=") : undefined);
-    if (CODE_OPTIONS.has(name)) return false;
-    if (!option.includes("=") && !VALUELESS_OPTIONS.has(name)) return false;
+    if (CODE_OPTIONS.has(name)) return null;
+    if (!option.includes("=") && !VALUELESS_OPTIONS.has(name)) return null;
   }
-  return CODEX_EXECUTABLE.test(argv[script] ?? "");
+  return CODEX_EXECUTABLE.test(argv[script] ?? "") ? script + 1 : null;
 }
 
 /** The value of a long option, before the end-of-options marker. */

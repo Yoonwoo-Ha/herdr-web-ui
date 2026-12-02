@@ -28,6 +28,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { meetsMinVersion } from "../../shared/agent-catalog.ts";
 import type { PaneContext } from "../../shared/protocol.ts";
+import { codexArgsAt } from "../codex-executable.ts";
 import { shellCommandLine } from "../shell-agent.ts";
 import { askOf, tokenContext, type CodexAsk, type ServedStatus, type ServedThreadSettings } from "./codex-status.ts";
 import { modelPage, type CodexModel } from "./codex-models.ts";
@@ -226,6 +227,38 @@ export function serverArgs(args: readonly string[]): { server: string[]; tui: st
     if (SHARED_FLAGS.has(flag)) server.push(flag, value);
   }
   return { server, tui: [...args] };
+}
+
+/** What `codex resume` picks a session by, besides its id. */
+const RESUME_PICKS = new Set(["--last", "--all", "--include-non-interactive"]);
+const THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The command that brings a running Codex TUI back on `thread`: `codex resume [flags] <thread>`, its flags the ones
+ * `codex resume` takes as the launch gave them (0.171.0's `codex resume --help`). Its server address goes: that server
+ * ends with the terminal, and the plain TUI is what the launcher falls back to too. A prompt after `--` was the first
+ * message, sent once. Null for arguments read any other way (a subcommand, a flag not known here), which then resume
+ * as before: not at all.
+ */
+export function codexResumeArgv(argv: readonly string[], thread: string): string[] | null {
+  const at = codexArgsAt(argv);
+  if (at === null || !THREAD_ID.test(thread)) return null;
+  // a Codex resumed before: what it picked (an id, `--last`) and a prompt with it go, `thread` is what it shows now
+  const resumed = argv[at] === "resume";
+  const args = argv.slice(resumed ? at + 1 : at);
+  const kept: string[] = [];
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]!;
+    if (arg === "--") break;
+    if (resumed && (!arg.startsWith("-") || RESUME_PICKS.has(arg))) continue;
+    const [flag, inline] = arg.startsWith("--") && arg.includes("=") ? [arg.slice(0, arg.indexOf("=")), arg.slice(arg.indexOf("=") + 1)] : [arg, undefined];
+    if (flag === "--remote") { if (inline === undefined) index++; continue; }
+    if (!SHARED_FLAGS.has(flag) && !TUI_FLAGS.has(flag)) return null;
+    const value = inline ?? args[++index];
+    if (value === undefined) return null;
+    kept.push(flag, value);
+  }
+  return ["codex", "resume", ...kept, thread.toLowerCase()];
 }
 
 /** The launcher the pane runs: the server, then the real TUI on it, or plain `codex` when the server does not come up. */

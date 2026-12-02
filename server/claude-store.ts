@@ -14,7 +14,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { constants, type Dirent } from "node:fs";
+import { constants, existsSync, type Dirent } from "node:fs";
 import { lstat, open, readFile, readdir, readlink, realpath, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath, { basename, dirname, isAbsolute, join, normalize, type PlatformPath } from "node:path";
@@ -1006,6 +1006,55 @@ function firstOperand(args: readonly string[]): number {
     at = optionEnd(args, at);
   }
   return -1;
+}
+
+/** Options that pick the session, or what its first turn starts with: the resume names the session instead. */
+const CLAUDE_SESSION_OPTIONS = new Set([
+  "-c", "--continue", "-r", "--resume", "--session-id", "--fork-session", "--resume-session-at", "--resume-drops-turn",
+  "--from-pr", "--prefill", "--prefill-b64", "--reply-on-resume",
+]);
+/** Options under which Claude runs no conversation of the terminal's own that `--resume` could open again as it was. */
+const CLAUDE_NOT_RESUMED = new Set([
+  ...CLAUDE_NOT_WITH_VERB, "--no-session-persistence", "-w", "--worktree", "--teleport", "--cloud", "--remote",
+  "--init-only", "--maintenance", "--attach-serve", "--exec", "--sdk-url", "--handle-uri",
+]);
+const CLAUDE_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The command that brings a running interactive Claude back on `session`: its program and options as it runs (its model,
+ * permission mode, the `--settings` its launch gave it), without the ones that picked its session, then `--resume
+ * <session>` (https://code.claude.com/docs/en/cli-reference). A prompt after `--` was its first message, sent once. Its
+ * program by name where it runs as a file whose path could change (a versioned native build, its "Claude" title), as
+ * Ovis starts it. A `--settings` or `--mcp-config` file gone since (one an earlier run of Ovis wrote) goes too: Claude
+ * would not start without it. Null for a Claude that runs a subcommand, prints, works in the background or keeps no
+ * session, and for arguments read any other way.
+ */
+export function claudeResumeArgv(argv: readonly string[], session: string, exists: (path: string) => boolean = existsSync): string[] | null {
+  const program = argv[0];
+  if (program === undefined || !CLAUDE_SESSION_ID.test(session)) return null;
+  const script = isNodeExecutable(program) && isClaudeCliScript(argv[1]);
+  const named = script ? argv.slice(0, 2) : [program === "claude" || (isAbsolute(program) && basename(program) === "claude") ? program : "claude"];
+  const args = argv.slice(script ? 2 : 1);
+  const kept: string[] = [];
+  for (let at = 0; at < args.length; at++) {
+    const arg = args[at]!;
+    if (arg === "--") break;
+    if (!optionLike(arg) || /^-[A-Za-z]{2,}$/.test(arg)) return null;
+    const name = arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
+    if (CLAUDE_NOT_RESUMED.has(name) || name === "--routine") return null;
+    // a value read as another option: an empty one the process table dropped (hc's argv keeps no empty word)
+    if (CLAUDE_VALUE_OPTIONS.has(name) && !arg.includes("=") && optionLike(args[at + 1] ?? "")) return null;
+    const end = arg.includes("=") ? at : optionEnd(args, at);
+    if (CLAUDE_SESSION_OPTIONS.has(name)) { at = end; continue; }
+    let option = args.slice(at, end + 1);
+    if (name === "--settings" || name === "--mcp-config") {
+      const values = (arg.includes("=") ? [arg.slice(name.length + 1)] : option.slice(1)).filter((value) => !isAbsolute(value) || exists(value));
+      option = values.length === 0 ? [] : arg.includes("=") ? option : [name, ...values];
+    }
+    kept.push(...option);
+    at = end;
+  }
+  return [...named, ...kept, "--resume", session.toLowerCase()];
 }
 
 function optionBeforeVerb(option: string): boolean {

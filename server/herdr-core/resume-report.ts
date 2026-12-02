@@ -1,0 +1,308 @@
+/**
+ * OSC 7577, the Program Resume Protocol (https://www.superlogical.com/rex/docs/build/program-resume): from 0.1.23 hc
+ * brings a kept terminal it lost (its holder killed by the OOM killer, a reboot, `hc server stop`) back in place running
+ * the command a program there reported, or a shell when none did. OmO and pi report their own; Claude Code and Codex
+ * report none (no OSC7577_TOKEN in claude 2.1.330 or codex 0.171.0), so their pane came back as a bare shell and the
+ * conversation was gone.
+ *
+ * Ovis reports for them, on their behalf as the protocol allows a helper to: for a Claude or Codex in front of a kept
+ * terminal, the command that opens the conversation it shows now (claudeResumeArgv, codexResumeArgv), written into that
+ * terminal's own pty with the token hc gave it (Linux and macOS; Windows resumes through PowerShell, and keeps the shell
+ * it brings back). Nothing of the agent's own settings or hooks is touched. hc keeps a
+ * report while its process runs, drops it when it ends, and uses it once: the agent it brought back is reported again
+ * like any other. A conversation two terminals show is reported for neither, so it never comes back twice.
+ */
+import { createHash } from "node:crypto";
+import { closeSync, constants, openSync, writeSync } from "node:fs";
+import { readlink } from "node:fs/promises";
+import { meetsMinVersion } from "../../shared/agent-catalog.ts";
+import { claudeForegroundSession, claudeResumeArgv, darwinProcess, isClaudeProcess } from "../claude-store.ts";
+import { codexShownRollout, rolloutThread } from "../codex.ts";
+import { codexResumeArgv } from "../approvals/codex.ts";
+import { isCodexExecutable } from "../codex-executable.ts";
+import { darwinTerminal } from "../darwin-process.ts";
+import { envEntry, readLinuxEnviron } from "../process-env.ts";
+import type { HcConnection } from "./connection.ts";
+import type { Foreground, Terminal } from "./hc-api.generated.ts";
+import { onOtherMachine } from "./snapshot.ts";
+
+/** The first hc that resumes a lost terminal from a report (its CHANGELOG, 0.1.23); an older one only reads the token. */
+export const RESUME_REPORT_MIN_VERSION = "0.1.23";
+/** How often the terminals are looked at again: an agent's conversation changes with its /clear or /resume. */
+export const RESUME_SWEEP_MS = 10_000;
+
+/** The protocol's own token shape; hc's is 32 hex digits. */
+const TOKEN = /^[A-Za-z0-9_-]{22,64}$/;
+/** C0, DEL and C1 controls make the terminal reject the whole report. */
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+/** The longest report every terminal must take, the whole sequence counted. */
+const MAX_REPORT_BYTES = 2048;
+const MAX_ARGV = 64;
+
+export type ResumeReport = { pid: number; time: number } & ({ argv: readonly string[]; cwd: string } | { clear: true });
+
+/**
+ * The OSC 7577 sequence of `report`, signed with `token` (SHA-256 of the body, `:`, the token; the token itself is
+ * never sent), or null when the token or the command cannot be reported as the protocol says.
+ */
+export function resumeReport(report: ResumeReport, token: string): string | null {
+  if (!TOKEN.test(token) || !Number.isSafeInteger(report.pid) || report.pid <= 0) return null;
+  const pairs = [`pid=${report.pid}`, `time=${report.time}`];
+  if ("clear" in report) pairs.push("clear=1");
+  else {
+    const [program] = report.argv;
+    if (program === undefined || program === "" || program.startsWith("-") || (program.includes("/") && !program.startsWith("/"))) return null;
+    if (report.argv.length > MAX_ARGV || report.argv.some((arg) => CONTROL.test(arg))) return null;
+    if (!report.cwd.startsWith("/") || CONTROL.test(report.cwd)) return null;
+    const base64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
+    pairs.push(`argv=${report.argv.map(base64).join(",")}`, `cwd=${base64(report.cwd)}`);
+  }
+  const body = pairs.join(":");
+  const mac = createHash("sha256").update(`${body}:${token}`, "utf8").digest("hex");
+  const sequence = `\x1b]7577;${body}:mac=${mac}\x1b\\`;
+  return Buffer.byteLength(sequence, "utf8") > MAX_REPORT_BYTES ? null : sequence;
+}
+
+/** A terminal with a program in front of it. */
+export type FrontedTerminal = Terminal & { foreground: Foreground };
+
+/**
+ * The conversation an agent in front of a terminal shows (`key`, one per conversation) and the command that opens it again;
+ * "unknown" for a Claude or Codex whose conversation cannot be told now (or that keeps none to open), whose earlier report
+ * is taken back rather than left to open what it showed before.
+ */
+export type AgentResume = { key: string; argv: string[] } | "unknown";
+
+export interface ConversationReaders {
+  /** the session a Claude process shows now, from its own PID record (claudeForegroundSession) */
+  claude: (front: Foreground) => Promise<string | null>;
+  /** the thread the Codex in front of a terminal shows now, in the store `home`, where that is a fact (codexShownRollout) */
+  codex: (terminal: FrontedTerminal, home: string | undefined) => Promise<string | null>;
+}
+
+const readers: ConversationReaders = {
+  claude: (front) => claudeForegroundSession([{ pid: front.pid, name: front.name, argv0: front.argv[0] ?? null, argv: front.argv }]),
+  codex: async (terminal, home) => {
+    const rollout = await codexShownRollout(terminal.address, home);
+    return rollout === null ? null : rolloutThread(rollout);
+  },
+};
+
+/**
+ * The store a process names in its own environment, which the terminal hc brings back may not have (a `CLAUDE_CONFIG_DIR=…
+ * claude` typed there): carried in front of the command as `/usr/bin/env NAME=value`. Undefined: none of its own; null:
+ * one that cannot be carried (relative, or holding a control character).
+ */
+function ownStore(environ: readonly string[] | null, name: string): string | null | undefined {
+  const value = environ === null ? null : envEntry(environ, name);
+  if (value === null) return undefined;
+  return value.startsWith("/") && !CONTROL.test(value) ? value : null;
+}
+
+/**
+ * How the Claude or Codex in front of `terminal` comes back on the conversation it shows, its environment `environ` read
+ * for the store it uses; null for any other program (OmO and pi report their own).
+ */
+export async function agentResume(terminal: FrontedTerminal, environ: readonly string[] | null, read: ConversationReaders = readers): Promise<AgentResume | null> {
+  const front = terminal.foreground;
+  const store = (name: string, argv: string[] | null) => {
+    const dir = ownStore(environ, name);
+    return argv === null || dir === null ? null : dir === undefined ? argv : ["/usr/bin/env", `${name}=${dir}`, ...argv];
+  };
+  if (isClaudeProcess({ name: front.name, argv0: front.argv[0], argv: front.argv })) {
+    const session = await read.claude(front);
+    const argv = store("CLAUDE_CONFIG_DIR", session === null ? null : claudeResumeArgv(front.argv, session));
+    return argv === null ? "unknown" : { key: `claude:${session}`, argv };
+  }
+  if (isCodexExecutable(front.argv)) {
+    const home = ownStore(environ, "CODEX_HOME");
+    const thread = home === null ? null : await read.codex(terminal, home);
+    const argv = store("CODEX_HOME", thread === null ? null : codexResumeArgv(front.argv, thread));
+    return argv === null ? "unknown" : { key: `codex:${thread}`, argv };
+  }
+  return null;
+}
+
+/** What a report needs of the PC: a process's environment (its token among it) and terminal, and a write to that terminal. */
+export interface ResumeProcesses {
+  environ: (pid: number) => Promise<string[] | null>;
+  /** the terminal device the process reads, null for none */
+  tty: (pid: number) => Promise<string | null>;
+  write: (tty: string, text: string) => boolean;
+}
+
+/** A write to a pty's terminal end: hc reads it as its program's own output. */
+function writeTty(tty: string, text: string): boolean {
+  try {
+    // never this server's controlling terminal, and never waiting on a pty nobody reads
+    const fd = openSync(tty, constants.O_WRONLY | constants.O_NOCTTY | constants.O_NONBLOCK);
+    try {
+      if (writeSync(fd, text) === Buffer.byteLength(text)) return true;
+      // a pty that took only part of it: the sequence is ended, so the agent's next output is not read as part of it
+      // (the cut report fails its check and is ignored)
+      try { writeSync(fd, "\x1b\\"); } catch {}
+      return false;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
+}
+
+/** Linux: /proc says both. */
+export const linuxProcesses: ResumeProcesses = {
+  environ: readLinuxEnviron,
+  tty: async (pid) => {
+    for (const fd of [0, 1, 2]) {
+      const target = await readlink(`/proc/${pid}/fd/${fd}`).catch(() => null);
+      if (target !== null && /^\/dev\/pts\/\d+$/.test(target)) return target;
+    }
+    return null;
+  },
+  write: writeTty,
+};
+
+/** macOS: both from the kernel's process records (`ps -E` shows no environment on macOS 27), this user's processes only. */
+export const darwinProcesses: ResumeProcesses = {
+  environ: async (pid) => darwinProcess.environment(pid)?.split("\0") ?? null,
+  tty: async (pid) => {
+    const tty = darwinTerminal(pid)?.tty;
+    return tty !== undefined && /^ttys\d+$/.test(tty) ? `/dev/${tty}` : null;
+  },
+  write: writeTty,
+};
+
+/** How this PC's processes are read for a report, null where they cannot be (Windows: resume runs through PowerShell there). */
+export function platformProcesses(platform: NodeJS.Platform = process.platform): ResumeProcesses | null {
+  return platform === "linux" ? linuxProcesses : platform === "darwin" ? darwinProcesses : null;
+}
+
+/** How long one terminal's conversation is looked up: one that takes longer is told as unknown, never holding up the rest. */
+const LOOKUP_MS = 5_000;
+
+export interface ResumeReportsOptions {
+  hc: Pick<HcConnection, "call" | "hello">;
+  resumeOf?: (terminal: FrontedTerminal, environ: readonly string[] | null) => Promise<AgentResume | null>;
+  processes: ResumeProcesses;
+  now?: () => number;
+}
+
+/** What was last reported into a terminal: for which process, and the conversation (null: taken back). */
+type Reported = { pid: number; key: string | null; sent: string };
+
+/**
+ * Reports, for each kept terminal of a local core at 0.1.23 or later, how the agent in front of it comes back
+ * (agentResume), whenever that command, its process or its folder changes. One sweep at a time.
+ */
+export class ResumeReports {
+  private readonly reported = new Map<string, Reported>();
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private sweeping: Promise<void> | null = null;
+  private failed: string | null = null;
+  private stopped = false;
+  private readonly resumeOf: (terminal: FrontedTerminal, environ: readonly string[] | null) => Promise<AgentResume | null>;
+  private readonly processes: ResumeProcesses;
+  private readonly now: () => number;
+
+  constructor(private readonly options: ResumeReportsOptions) {
+    this.resumeOf = options.resumeOf ?? ((terminal, environ) => agentResume(terminal, environ));
+    this.processes = options.processes;
+    this.now = options.now ?? Date.now;
+  }
+
+  start(everyMs = RESUME_SWEEP_MS): void {
+    if (this.timer !== null) return;
+    void this.sweep();
+    this.timer = setInterval(() => void this.sweep(), everyMs);
+    this.timer.unref?.();
+  }
+
+  /** No report is written after this, a sweep still running included. */
+  stop(): void {
+    this.stopped = true;
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  /** One look at the terminals; a sweep asked for while one runs is that one. A failure is told once until a sweep succeeds. */
+  sweep(): Promise<void> {
+    this.sweeping ??= this.look().then(() => { this.failed = null; }, (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message !== this.failed) console.warn(`[herdr-core] resume reports: ${message}`);
+      this.failed = message;
+    }).finally(() => { this.sweeping = null; });
+    return this.sweeping;
+  }
+
+  private async lookUp(terminal: FrontedTerminal): Promise<{ environ: string[] | null; resume: AgentResume | null }> {
+    const environ = await this.processes.environ(terminal.foreground.pid);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"unknown">((resolve) => { timer = setTimeout(() => resolve("unknown"), LOOKUP_MS); });
+    try {
+      // a lookup that fails or runs late is a conversation not told: never one left as it was
+      const resume = await Promise.race([this.resumeOf(terminal, environ).catch((): "unknown" => "unknown"), late]);
+      return { environ, resume };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async look(): Promise<void> {
+    const hello = await this.options.hc.hello();
+    if (!meetsMinVersion(hello.version, RESUME_REPORT_MIN_VERSION)) return;
+    const { terminals } = await this.options.hc.call("terminal.list", {});
+    // another machine's terminals are listed by this core too: their pids are not this PC's
+    const fronted = terminals.filter((terminal): terminal is FrontedTerminal => !onOtherMachine(terminal.address) && terminal.keep === true
+      && terminal.state === "live" && typeof terminal.pid === "number" && terminal.foreground != null && terminal.foreground.pid > 0);
+    const found = await Promise.all(fronted.map(async (terminal) => ({ terminal, ...await this.lookUp(terminal) })));
+    const shown = new Map<string, number>();
+    for (const { resume } of found) if (resume !== null && resume !== "unknown") shown.set(resume.key, (shown.get(resume.key) ?? 0) + 1);
+    // a report's process that ended took its report with it (hc drops it): only the one in front now holds one
+    for (const [address, last] of this.reported) if (!fronted.some((terminal) => terminal.address === address && terminal.foreground.pid === last.pid)) this.reported.delete(address);
+    // what is taken back goes first, so a conversation that moved to another terminal is never armed in both
+    const order = (resume: AgentResume | null) => resume === "unknown" || (resume !== null && shown.get(resume.key)! > 1) ? 0 : 1;
+    const waiting: typeof found = [];
+    for (const entry of found.sort((left, right) => order(left.resume) - order(right.resume))) if (await this.report(entry, shown) === "held") waiting.push(entry);
+    // a conversation another terminal let go of later in the same sweep
+    for (const entry of waiting) await this.report(entry, shown);
+  }
+
+  /** One terminal's report, or "held" while another terminal still holds the report of its conversation. */
+  private async report({ terminal, environ, resume }: { terminal: FrontedTerminal; environ: string[] | null; resume: AgentResume | null }, shown: ReadonlyMap<string, number>): Promise<"held" | void> {
+    if (resume === null) return;
+    const pid = terminal.foreground.pid;
+    const last = this.reported.get(terminal.address);
+    // a conversation that cannot be told now, or one two terminals show: whatever was reported for this process, by
+    // this run or an earlier one of this server, is taken back, once
+    if (resume === "unknown" || shown.get(resume.key)! > 1) {
+      if (!(last?.pid === pid && last.key === null) && await this.send(terminal, environ, { pid, time: this.seconds(), clear: true })) this.reported.set(terminal.address, { pid, key: null, sent: "clear" });
+      return;
+    }
+    const sent = JSON.stringify([resume.argv, terminal.foreground.cwd]);
+    if (last?.pid === pid && last.sent === sent) return;
+    // another terminal still holds this conversation's report (its change did not get through): not a second one
+    if ([...this.reported].some(([address, other]) => address !== terminal.address && other.key === resume.key)) return "held";
+    if (await this.send(terminal, environ, { pid, time: this.seconds(), argv: resume.argv, cwd: terminal.foreground.cwd })) this.reported.set(terminal.address, { pid, key: resume.key, sent });
+  }
+
+  private seconds(): number {
+    return Math.floor(this.now() / 1000);
+  }
+
+  /**
+   * Written only into the terminal's own pty, the one its first process and the agent both read, and a command only
+   * while the process it was read from is still the one in front.
+   */
+  private async send(terminal: FrontedTerminal, environ: string[] | null, report: ResumeReport): Promise<boolean> {
+    const token = environ === null ? null : envEntry(environ, "OSC7577_TOKEN");
+    const [tty, own] = await Promise.all([this.processes.tty(report.pid), this.processes.tty(terminal.pid!)]);
+    if (this.stopped || token === null || tty === null || tty !== own) return false;
+    if (!("clear" in report)) {
+      const now = await this.options.hc.call("terminal.get", { terminal: terminal.address }).catch(() => null);
+      if (now?.foreground?.pid !== report.pid || this.stopped) return false;
+    }
+    const text = resumeReport(report, token);
+    return text !== null && this.processes.write(tty, text);
+  }
+}

@@ -12,6 +12,7 @@ import { createConnection } from "node:net";
 import { coreSocket } from "./core-socket.ts";
 import { BUNDLED_PROBE_TIMEOUT_MS, findHc, type FoundHc } from "./discovery.ts";
 import { adapterAddress } from "./pipe.ts";
+import { platformProcesses, ResumeReports } from "./resume-report.ts";
 import { opencodeDatabasePath, opencodeSessionsTitled } from "../opencode.ts";
 import { HERDR_CORE, serveRuntime } from "../runtime/capabilities.ts";
 import type { RuntimeName } from "../../shared/machines.ts";
@@ -189,14 +190,20 @@ export async function startRuntime(stateDir: string, find: (onRefused?: (bin: st
     // another machine's OpenCode keeps its sessions there: none of its panes is bound to one here
     hcMachine() !== null ? { otherMachine: true } : { acp, opencodeTitled: (title) => opencodeSessionsTitled(opencodeDatabasePath(), title), terminalEnv: terminalEnvFor(hc, reading, hcEnv() ?? process.env) });
   if (unix) chmodSync(adapter.socketPath, 0o600);
+  // how its Claude or Codex comes back after hc lost a kept terminal, read off this PC's processes: another machine's are not here
+  const processes = hcMachine() === null ? platformProcesses(platform) : null;
+  const resumes = processes === null ? null : new ResumeReports({ hc, processes });
   if (herdrSocketBefore === null || process.env["HERDR_SOCKET"] !== adapterSocket) herdrSocketBefore = { HERDR_SOCKET: process.env["HERDR_SOCKET"] };
   adapterSocket = adapter.socketPath;
   children = acp;
   process.env["HERDR_SOCKET"] = adapter.socketPath;
   serveRuntime(HERDR_CORE);
+  // its first call starts `hc connect`, which takes HERDR_SOCKET as it was before the adapter's (herdrSocketBefore)
+  resumes?.start();
   return {
     socketPath: adapter.socketPath,
     stop: (options) => {
+      resumes?.stop();
       children?.close();
       children = null;
       const drained = adapter.stop(options);

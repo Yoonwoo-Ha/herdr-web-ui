@@ -29,7 +29,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
-import { join } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { PaneContext } from "../../shared/protocol.ts";
 import { settingsFile } from "../claude-settings-file.ts";
 import { readStateDocument, writeStateDocument } from "../state-document.ts";
@@ -173,6 +173,11 @@ interface Launch {
   adapter: ApprovalAdapter;
   /** the mode its launch pinned (a FAP preset's): a prompt told in another is refused there (pinMode) */
   pinned?: string;
+  /**
+   * the files of this folder its arguments name (a Claude's `--settings`): kept through a restart while the launch is taken
+   * up, as the agent hc brings back after it lost the terminal starts with those arguments again (herdr-core/resume-report.ts)
+   */
+  files?: string[];
   owner?: { pid: number; start: number | null; watch: ReturnType<typeof setInterval> };
 }
 
@@ -396,7 +401,7 @@ export class ApprovalHub {
     // a settings file, extension or key file is of an earlier run of this server, which nothing here answers any more,
     // and the socket of that run is in the way of this one's; the key of a launch taken up again (resume) and the list
     // of launches stay, since the agents they name still run and their hooks read that key at every request
-    const kept = new Set([LAUNCH_LIST, ...[...this.launches.keys()].map((digest) => `${digest}${KEY_SUFFIX}`)]);
+    const kept = new Set([LAUNCH_LIST, ...[...this.launches].flatMap(([digest, launch]) => [`${digest}${KEY_SUFFIX}`, ...launch.files ?? []])]);
     for (const name of readdirSync(this.dir)) if (!kept.has(name) && (/\.(?:js|json|key|plugin)$/.test(name) || name === SOCKET_NAME)) rmSync(join(this.dir, name), { recursive: true, force: true });
     const listener = createServer((socket) => this.receive(socket));
     // a bind that fails comes as an event on the next tick (a pipe's name taken, a folder it may not bind in): no
@@ -450,7 +455,9 @@ export class ApprovalHub {
       this.dropKey(keyDigest(key));
       return unchanged;
     }
-    const launch = { key, paneId, adapter };
+    // settingsFile names them by the folder resolved (a state folder may be given relative)
+    const files = hooked.flatMap((arg) => isAbsolute(arg) && dirname(arg) === resolve(this.dir) ? [basename(arg)] : []);
+    const launch = { key, paneId, adapter, ...(files.length > 0 && { files }) };
     this.launches.set(keyDigest(key), launch);
     if (adapter.context !== undefined) this.contexts.set(paneId, { launch, seen: false });
     if (this.launches.size > LAUNCHES_MAX) this.dropLaunch(this.launches.keys().next().value!, false);
@@ -479,13 +486,14 @@ export class ApprovalHub {
     if (!Array.isArray(saved)) return;
     for (const entry of saved.slice(-LAUNCHES_MAX)) {
       if (typeof entry !== "object" || entry === null) continue;
-      const { digest, pane, kind, pinned } = entry as Record<string, unknown>;
+      const { digest, pane, kind, pinned, files } = entry as Record<string, unknown>;
       const adapter = typeof kind === "string" ? this.adapters.get(kind) : undefined;
       if (typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest) || typeof pane !== "string" || pane === "" || adapter === undefined) continue;
       let key: string;
       try { key = readFileSync(join(this.dir, `${digest}${KEY_SUFFIX}`), "utf8"); } catch { continue; }
       if (keyDigest(key) !== digest) continue;
-      const launch: Launch = { key, paneId: pane, adapter, ...(typeof pinned === "string" && { pinned }) };
+      const named = Array.isArray(files) ? files.filter((file): file is string => typeof file === "string" && file === basename(file) && file !== "" && file !== LAUNCH_LIST && !file.endsWith(KEY_SUFFIX)) : [];
+      const launch: Launch = { key, paneId: pane, adapter, ...(typeof pinned === "string" && { pinned }), ...(named.length > 0 && { files: named }) };
       this.launches.set(digest, launch);
       if (adapter.context !== undefined) this.contexts.set(pane, { launch, seen: false });
     }
@@ -503,7 +511,7 @@ export class ApprovalHub {
   private saveLaunches(): void {
     // a hub that never listened has no launch, and no folder of its own to write into
     if (this.listener === null) return;
-    const list = [...this.launches].map(([digest, launch]) => ({ digest, pane: launch.paneId, kind: launch.adapter.kind, ...(launch.pinned !== undefined && { pinned: launch.pinned }) }));
+    const list = [...this.launches].map(([digest, launch]) => ({ digest, pane: launch.paneId, kind: launch.adapter.kind, ...(launch.pinned !== undefined && { pinned: launch.pinned }), ...(launch.files !== undefined && { files: launch.files }) }));
     try {
       writeStateDocument(join(this.dir, LAUNCH_LIST), JSON.stringify(list), false);
     } catch (error) {

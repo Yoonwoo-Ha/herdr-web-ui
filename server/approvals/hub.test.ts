@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, connect, type Server } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import { meetsMinVersion } from "../../shared/agent-catalog.ts";
 import { CLAUDE_HOOK_MIN_VERSION, claudeApprovals } from "./claude.ts";
@@ -121,6 +121,36 @@ describe("an agent an earlier run of the server started", () => {
     expect(await Promise.race([holding.then(() => "held"), answer.then(() => "unheard")])).toBe("held");
     expect(again.hub.settle("p4", again.hub.held("p4")[0]!.id, "deny")).toBe(true);
     expect(await answer).toEqual({ decision: "deny" });
+  });
+});
+
+describe("a launch's own files through a restart", () => {
+  it("keeps the settings file of a launch taken up again, which a Claude hc brings back starts with, and drops the others'", () => {
+    const { hub, root } = hubIn();
+    const settingsOf = (args: string[]) => args[args.indexOf("--settings") + 1]!;
+    const kept = settingsOf(hub.launchArgs("claude", "p1", ["--model", "opus"], CLAUDE_HOOK_MIN_VERSION)!);
+    const forgotten = settingsOf(hub.launchArgs("claude", "p2", ["--model", "haiku"], CLAUDE_HOOK_MIN_VERSION)!);
+    hub.forget("p2");
+    hub.stop();
+    const again = new ApprovalHub(join(root, "h"), [fake, claudeApprovals]);
+    started.push(again);
+    again.resume();
+    // regression: the restart's listen removed every settings file, so `claude --settings <it> --resume` exited at once
+    expect({ kept: existsSync(kept), forgotten: existsSync(forgotten) }).toEqual({ kept: true, forgotten: false });
+  });
+
+  it("keeps it for a state folder given relative too", () => {
+    // CodeRabbit on #5192: the settings file's path is resolved, the hub's folder was not
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "ah-")));
+    roots.push(root);
+    const folder = relative(process.cwd(), join(root, "h"));
+    const hub = new ApprovalHub(folder, [claudeApprovals]);
+    const args = hub.launchArgs("claude", "p1", [], CLAUDE_HOOK_MIN_VERSION)!;
+    hub.stop();
+    const again = new ApprovalHub(folder, [claudeApprovals]);
+    started.push(again);
+    again.resume();
+    expect(existsSync(args[args.indexOf("--settings") + 1]!)).toBe(true);
   });
 });
 
