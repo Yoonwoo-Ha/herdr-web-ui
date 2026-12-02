@@ -230,6 +230,15 @@ it("opens a PC's menu from the button a screen reader reads, and leaves a Tailsc
   expect(header.querySelector(".machine-title")!.getAttribute("aria-haspopup")).toBeNull();
 });
 
+it("names the PC Remove PC asks about with the tail that tells it from another PC of its name", async () => {
+  await mount([local, sshPc({ id: "d", name: "Box", state: "connected", error: null, server_id: `0105${"a".repeat(28)}` }), sshPc({ id: "e", name: "Box", state: "connected", error: null, server_id: `29c6${"b".repeat(28)}` })]);
+  const title = page.container.querySelectorAll('section[aria-label="PC Box"]')[1]!.querySelector<HTMLButtonElement>("button.machine-title")!;
+  laidOut();
+  await act(async () => { title.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }) as unknown as Event); });
+  await act(async () => { document.querySelector<HTMLElement>('[data-item="remove"]')!.click(); });
+  expect(document.querySelector('[role="alertdialog"]')!.textContent).toStartWith("Remove PC Box · 29c6?");
+});
+
 it("opens a PC's menu on Ctrl+click, where no contextmenu comes, without folding the PC", async () => {
   await mount([local, sshPc({ id: "d", name: "Box", state: "connected", error: null })]);
   const title = page.one('section[aria-label="PC Box"]').querySelector<HTMLButtonElement>("button.machine-title")!;

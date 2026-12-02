@@ -5,6 +5,7 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import type { PairedDevice } from "../../shared/protocol.ts";
 import * as Api from "../lib/api.ts";
 import * as Leave from "../lib/account/leave.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT } from "../lib/account/myPcs.ts";
 import * as Service from "../lib/account/service.ts";
 import * as Store from "../lib/account/store.ts";
 import { SettingsProvider } from "../lib/settings.ts";
@@ -213,6 +214,23 @@ describe("Manage account's devices and PCs", () => {
     expect(textOf(dialog(root))).toContain("Remove Dead box from your account?");
     await act(async () => { press(root, "Remove"); });
     expect(calls).toEqual([`remove ${"b".repeat(32)}`]);
+  });
+
+  it("tells two PCs of one name apart by the start of their relay IDs, in their rows and in Remove's confirm", async () => {
+    pcs = [
+      { server_id: `0105${"a".repeat(28)}`, label: "Desk", public_key: null, relay: null, added_at: ago(60), last_seen_at: ago(2) },
+      { server_id: `29c6${"b".repeat(28)}`, label: "Desk", public_key: null, relay: null, added_at: ago(60), last_seen_at: ago(30) },
+      { server_id: "c".repeat(32), label: "Laptop", public_key: null, relay: null, added_at: ago(60), last_seen_at: ago(2) },
+    ] as Service.DirectoryPc[];
+    const root = await mount();
+    expect(rows(root, "account-pcs")).toEqual(["OnlineDesk · 0105", "OfflineDesk · 29c6Remove", "OnlineLaptop"]);
+    await act(async () => { action(root, "remove-pc").click(); });
+    expect(textOf(dialog(root))).toContain("Remove Desk · 29c6 from your account?");
+    // a list read while the confirm is up, with that PC renamed, does not change the PC the confirm names
+    pcs = [pcs[0]!, { ...pcs[1]!, label: "Lab" }, pcs[2]!];
+    await act(async () => { window.dispatchEvent(new Event(ACCOUNT_PCS_CHANGED_EVENT)); });
+    expect(rows(root, "account-pcs")).toEqual(["OnlineDesk", "OfflineLabRemove", "OnlineLaptop"]);
+    expect(textOf(dialog(root))).toContain("Remove Desk · 29c6 from your account?");
   });
 
   it("keeps the confirm up with a retry line when the removal fails", async () => {

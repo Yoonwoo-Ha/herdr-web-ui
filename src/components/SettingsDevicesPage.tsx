@@ -32,7 +32,8 @@ import { failureText, openOwnOffer, RelayDirectRow, statusText } from "./RelayPa
 import { AccountSection, type AccountState } from "./AccountSection.tsx";
 import { HostedAccountGroup } from "./AccountHead.tsx";
 import { useHostedSignIn } from "../lib/account/hostedSignIn.ts";
-import { AccountPcRows, NoAccountPcHint } from "./AccountPcs.tsx";
+import { AccountPcRows, NameTail, NoAccountPcHint } from "./AccountPcs.tsx";
+import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { machineDotState, manageActions, STATE_WORD } from "./MachineSidebar.tsx";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
 import { StatusDot, type StatusDotState } from "./StatusDot.tsx";
@@ -314,7 +315,7 @@ function RelayControls({ relay, closesGate, onReset }: { relay: RelayState; clos
   );
 }
 
-function MyPcRows({ machines, account, accountPcs, accountReachable, onAccountChanged, relayKey, watching, onSetup, children }: { machines: readonly Machine[]; accountPcs: readonly MyPc[] | null; relayKey: string;
+export function MyPcRows({ machines, account, accountPcs, accountReachable, onAccountChanged, relayKey, watching, onSetup, children }: { machines: readonly Machine[]; accountPcs: readonly MyPc[] | null; relayKey: string;
   /** the account service answered: a list it could not give is no list to find a PC missing from */
   accountReachable: boolean;
   account: string | null;
@@ -324,7 +325,7 @@ function MyPcRows({ machines, account, accountPcs, accountReachable, onAccountCh
   onSetup: (machine: Machine, update: boolean) => void;
   children?: ReactNode }) {
   const t = useT();
-  const [removing, setRemoving] = useState<Machine | null>(null);
+  const [removing, setRemoving] = useState<{ readonly machine: Machine; readonly name: string } | null>(null);
   const local = machines.find((machine) => machine.kind === "local");
   const [ownId, setOwnId] = useState<string | null>(null);
   useEffect(() => {
@@ -336,6 +337,12 @@ function MyPcRows({ machines, account, accountPcs, accountReachable, onAccountCh
   const others = machines.filter((machine) => machine.kind !== "local");
   const shown = new Set<string>([id, local?.server_id, ...others.map((machine) => machine.server_id ?? machine.relay?.server_id)].filter((id): id is string => id !== undefined));
   const fromAccount = (accountPcs ?? []).filter((pc) => !shown.has(pc.server_id));
+  // two PCs of one name, among the rows this list draws, are told apart by the start of their relay IDs, as in the sidebar
+  const tails = nameTails([
+    ...(local === undefined ? [] : [{ key: `machine:${local.id}`, name: local.name, serverId: id }]),
+    ...others.map((machine) => ({ key: `machine:${machine.id}`, name: machine.name, serverId: machine.relay?.server_id ?? machine.server_id })),
+    ...(account === null ? [] : fromAccount.map((pc) => ({ key: pc.server_id, name: pc.name, serverId: pc.server_id }))),
+  ]);
   const outside = (machine: Machine): boolean => machine.kind === "ssh" && accountReachable && accountPcs !== null && machine.server_id !== undefined && !accountPcs.some((pc) => pc.listed && pc.server_id === machine.server_id);
   // this PC's name atop one list: the devices on it (children), then the PCs it reaches and the account's not here yet
   return (
@@ -344,18 +351,18 @@ function MyPcRows({ machines, account, accountPcs, accountReachable, onAccountCh
         <ul className="devices-list my-pc-self">
           <li className="devices-row my-device-self" data-testid="this-pc">
             <div className="devices-name">
-              <span className="settings-label">{local.name}<span className="devices-kind is-self">{t("This PC")}</span></span>
+              <span className="settings-label">{local.name}<NameTail tail={tails.get(`machine:${local.id}`)} /><span className="devices-kind is-self">{t("This PC")}</span></span>
             </div>
           </li>
         </ul>
       )}
       {children}
       {(others.length > 0 || (account !== null && fromAccount.length > 0)) && <ul className="devices-list my-pcs">
-        {others.map((machine) => <ManagedPcRow key={machine.id} machine={machine} machines={machines} outside={outside(machine)} watching={watching} onSetup={onSetup} onRemove={() => setRemoving(machine)} />)}
-        {account !== null && <AccountPcRows pcs={fromAccount} onChanged={onAccountChanged} />}
+        {others.map((machine) => <ManagedPcRow key={machine.id} machine={machine} machines={machines} tail={tails.get(`machine:${machine.id}`)} outside={outside(machine)} watching={watching} onSetup={onSetup} onRemove={() => setRemoving({ machine, name: tailedName(machine.name, tails.get(`machine:${machine.id}`)) })} />)}
+        {account !== null && <AccountPcRows pcs={fromAccount} onChanged={onAccountChanged} tails={tails} />}
       </ul>}
-      {removing !== null && <ConfirmDialog title={t("Remove PC {name}?", { name: removing.name })} body={t(pairedPc(removing) ? "Removes this PC here. To end its access too, revoke it under Settings → PCs & devices on that PC." : "Removes this registration. Remote sessions keep running.")} confirmLabel={t("Remove PC")}
-        onConfirm={async () => { await machineRequest(`/${encodeURIComponent(removing.id)}`, "DELETE"); setRemoving(null); }} onClose={() => setRemoving(null)} />}
+      {removing !== null && <ConfirmDialog title={t("Remove PC {name}?", { name: removing.name })} body={t(pairedPc(removing.machine) ? "Removes this PC here. To end its access too, revoke it under Settings → PCs & devices on that PC." : "Removes this registration. Remote sessions keep running.")} confirmLabel={t("Remove PC")}
+        onConfirm={async () => { await machineRequest(`/${encodeURIComponent(removing.machine.id)}`, "DELETE"); setRemoving(null); }} onClose={() => setRemoving(null)} />}
     </>
   );
 }
@@ -366,7 +373,7 @@ function MyPcRows({ machines, account, accountPcs, accountReachable, onAccountCh
  * says how to bring in. Its `items` are in its menu: a right click or a held press on the row, or its menu button,
  * drawn only while the keyboard is on it (a screen reader reads it as any button). `rename`: its name is being edited.
  */
-export function MyPcRow({ machine, outside, items, rename = null }: { machine: Machine; outside: boolean; items: readonly RowMenuItem[]; rename?: ((name: string | null) => void) | null }) {
+export function MyPcRow({ machine, outside, items, rename = null, tail }: { machine: Machine; outside: boolean; items: readonly RowMenuItem[]; rename?: ((name: string | null) => void) | null; tail?: string | undefined }) {
   const t = useT();
   const wayWord = usePcWayWord();
   const way = pcWay(machine);
@@ -391,7 +398,7 @@ export function MyPcRow({ machine, outside, items, rename = null }: { machine: M
               if (event.key === "Escape") { event.stopPropagation(); rename(null); }
             }}
             onBlur={() => rename(null)} />
-          : <span className="settings-label">{machine.name}<span className="devices-kind">{way === null ? "PC" : wayWord(way)}</span>
+          : <span className="settings-label">{machine.name}<NameTail tail={tail} /><span className="devices-kind">{way === null ? "PC" : wayWord(way)}</span>
             {outside && <button type="button" className="devices-kind is-outside" aria-expanded={why} onClick={() => setWhy(!why)}>{t("Outside the account")}</button>}</span>}
         <span className="settings-description">{runtime ?? t(STATE_WORD[machine.state])}</span>
         {why && <span className="settings-description devices-outside-why">{t("Sign in to this account in that PC's own Ovis, and it is reached through the relay instead.")}</span>}
@@ -417,7 +424,7 @@ function pcDot(machine: Machine): StatusDotState {
  * One PC of Settings → PCs & devices with the actions the sidebar's Manage PC offers (manageActions): rename, connect
  * or disconnect, set up or update its bridge, hide it on this device, remove it. A watching device only hides.
  */
-function ManagedPcRow({ machine, machines, outside, watching, onSetup, onRemove }: { machine: Machine; machines: readonly Machine[]; outside: boolean; watching: boolean; onSetup: (machine: Machine, update: boolean) => void; onRemove: () => void }) {
+function ManagedPcRow({ machine, machines, tail, outside, watching, onSetup, onRemove }: { machine: Machine; machines: readonly Machine[]; tail: string | undefined; outside: boolean; watching: boolean; onSetup: (machine: Machine, update: boolean) => void; onRemove: () => void }) {
   const t = useT();
   const hidden = useHiddenMachines();
   const [busy, setBusy] = useState(false);
@@ -448,7 +455,7 @@ function ManagedPcRow({ machine, machines, outside, watching, onSetup, onRemove 
     if (typed !== "" && typed !== machine.name) void change({ name: typed });
   };
   return <>
-    <MyPcRow machine={machine} outside={outside} items={items} rename={renaming ? done : null} />
+    <MyPcRow machine={machine} outside={outside} items={items} rename={renaming ? done : null} tail={tail} />
     {error !== null && <li className="settings-hint devices-row-error" role="alert">{error}</li>}
   </>;
 }

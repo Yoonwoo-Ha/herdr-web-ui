@@ -4,8 +4,10 @@ import { Trash2 } from "lucide-react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 
 import type { Machine } from "../../shared/machines.ts";
+import type { MyPc } from "../lib/account/myPcs.ts";
+import * as Api from "../lib/api.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { MyPcRow } from "./SettingsDevicesPage.tsx";
+import { MyPcRow, MyPcRows } from "./SettingsDevicesPage.tsx";
 
 const ssh = { id: "box", kind: "ssh", name: "Box", enabled: true, state: "connected", snapshot: null, error: null, action_required: null, server_id: "c".repeat(32) } as unknown as Machine;
 
@@ -83,6 +85,21 @@ it("opens the menu on a held touch, keeps the lift's click, and runs an item tha
   await pointer("pointerup", remove);
   await act(async () => { remove.click(); });
   expect(removed).toHaveBeenCalledTimes(1);
+});
+
+it("tells this PC, a PC it reaches and the account's PCs of one name apart by the start of their relay IDs", async () => {
+  const machines = spyOn(Api, "fetchMachines").mockResolvedValue([]);
+  const here = { ...ssh, id: "local", kind: "local", name: "Desk", server_id: `0105${"a".repeat(28)}` } as Machine;
+  const reached = { ...ssh, name: "Desk", server_id: `29c6${"b".repeat(28)}` } as Machine;
+  const listed = (server_id: string, name: string): MyPc => ({ server_id, name, state: "needs-approval", last_seen_at: null, added_at: null, listed: true, joined: true, paired: false, linked: false });
+  await page.render(createElement(SettingsProvider, null, createElement(MyPcRows, { machines: [here, reached], account: "acct", accountPcs: [listed(`77ab${"c".repeat(28)}`, "desk"), listed("d".repeat(32), "Laptop")],
+    accountReachable: false, onAccountChanged: () => {}, relayKey: "", watching: false, onSetup: () => {} })));
+  expect([...document.querySelectorAll(".settings-label")].map((label) => label.textContent)).toEqual(["Desk · 0105This PC", "Desk · 29c6SSH", "desk · 77abPC", "LaptopPC"]);
+  // Remove PC's confirm names the row's PC with its tail too
+  await act(async () => { document.querySelector<HTMLButtonElement>(".devices-row-menu")!.click(); });
+  await act(async () => { items().find((item) => item.dataset["item"] === "remove")!.click(); });
+  expect(document.querySelector('[role="alertdialog"]')!.textContent).toStartWith("Remove PC Desk · 29c6?");
+  machines.mockRestore();
 });
 
 it("draws no menu for a PC this device may not remove", async () => {

@@ -240,6 +240,31 @@
   white-space: nowrap;
 }
 
+/* a PC's name gives way first: the relay-ID tail that tells two PCs of one name apart stays in view */
+.account-manage-pc {
+  display: flex;
+}
+
+.account-manage-pc > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* the tail and the note start with " · ", whose space a flex item would drop */
+.account-manage-pc > .relay-shell-pc-tail,
+.account-manage-pc > [data-pc-note] {
+  white-space: pre;
+}
+
+.account-manage-pc > .relay-shell-pc-tail {
+  flex: none;
+}
+
+.account-manage-pc > [data-pc-note] {
+  flex-shrink: 100;
+}
+
 .account-manage-dim {
   color: var(--text-dim);
 }

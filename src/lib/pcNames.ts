@@ -13,6 +13,11 @@ export interface NamedPc {
   readonly serverId: string | null | undefined;
 }
 
+/** A PC's name with its tail as one line of text, for a confirm that names it: "cursor · 0105", or the name alone. */
+export function tailedName(name: string, tail: string | undefined): string {
+  return tail === undefined ? name : `${name} · ${tail}`;
+}
+
 /** Each row's tail by its key, for the rows whose name another row also has; none for the rest. */
 export function nameTails(pcs: readonly NamedPc[]): ReadonlyMap<string, string> {
   const byName = new Map<string, NamedPc[]>();

@@ -23,7 +23,7 @@ import { otherPcRows, ShellPcs, useShellPcs } from "./ShellPcs.tsx";
 import { DesktopSignInAgain } from "./DesktopSignInAgain.tsx";
 import { desktopAccount } from "../lib/account/desktop.ts";
 import { useDesktopKeyPcs } from "../lib/account/desktopPcs.ts";
-import { nameTails } from "../lib/pcNames.ts";
+import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { RowMenu, rowMenuAnchor, type RowMenuItem } from "./RowMenu.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { sidebarAgents } from "../lib/sidebarAgents.ts";
@@ -541,7 +541,7 @@ function MachineGroup({ machine, headerless = false, canHide, onHide, tail, ...p
       <span className="machine-menu-state">{lostWords.word}</span>
       {lostWords.reason !== null && <span className="machine-menu-note">{lostWords.reason}</span>}
     </span>} />}
-    {confirmRemove && <ConfirmDialog title={t("Remove PC {name}?", { name: machine.name })} body={t(pairedPc(machine) ? "Removes this PC here. To end its access too, revoke it under Settings → PCs & devices on that PC." : "Removes this registration. Remote sessions keep running.")} confirmLabel={t("Remove PC")}
+    {confirmRemove && <ConfirmDialog title={t("Remove PC {name}?", { name: tailedName(machine.name, tail) })} body={t(pairedPc(machine) ? "Removes this PC here. To end its access too, revoke it under Settings → PCs & devices on that PC." : "Removes this registration. Remote sessions keep running.")} confirmLabel={t("Remove PC")}
       onConfirm={async () => { await mutate("DELETE", undefined, true); setConfirmRemove(false); }} onClose={() => setConfirmRemove(false)} />}
     {error && <p className="machine-error" role="alert">{error}</p>}
     {!quiet && !folded && !online && !machine.snapshot && (machine.state === "disconnected" || machine.state === "error") && <p className="tree-state machine-empty" role="status">{t("No saved sessions")}</p>}
