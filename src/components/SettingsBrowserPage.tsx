@@ -7,7 +7,9 @@ import { useT } from "../lib/i18n.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { FILE_PANEL_DOCK_QUERY } from "../lib/filePanelWidth.ts";
 import { canReuseExternalLinkTab } from "../lib/externalLink.ts";
-import { builtInBrowserForAgents, hasDesktopBrowser } from "../lib/desktopBrowser.ts";
+import { builtInBrowserForAgents, hasDesktopBrowser, inDesktopApp, useServerBrowserOffer } from "../lib/desktopBrowser.ts";
+import { CHROME_DOWNLOAD_POLL_MS, chromeDownload } from "../lib/serverBrowser.ts";
+import type { ChromeDownloadState } from "../../shared/protocol.ts";
 import { browserBlockedSites } from "../../shared/browser-policy.ts";
 import { BROWSER_TOOL_AGENTS, BROWSER_TOOL_IDS, BROWSER_TOOLS, BUILT_IN_BROWSER_TOOL, withBuiltInBrowserTool, type BrowserToolChoice } from "../../shared/browser-tools.ts";
 import { LinkBrowserRow } from "./LinkBrowserRow.tsx";
@@ -26,7 +28,10 @@ export function BrowserPage() {
   const local = useMachineId() === "local";
   // the tool Apply gives every agent at once (each row still changes and resets alone)
   const [every, setEvery] = useState<BrowserToolChoice | "">("");
-  const offersBuiltIn = settings.builtInBrowser && builtInBrowserForAgents();
+  // the browser this PC's server runs for its agents, where no desktop app lends its built-in one
+  const browserOffer = useServerBrowserOffer(inDesktopApp() ? null : "local");
+  const serverBrowser = browserOffer === "server-browser";
+  const offersBuiltIn = settings.builtInBrowser && (builtInBrowserForAgents() || serverBrowser);
   const offered = BROWSER_TOOL_IDS.filter((tool) => tool !== BUILT_IN_BROWSER_TOOL || offersBuiltIn);
   const filledOnOpen = useRef(false);
   useEffect(() => {
@@ -46,7 +51,8 @@ export function BrowserPage() {
         <Segmented label={t("Web links")} value={settings.webLinks} onChange={(webLinks) => update({ webLinks })} options={WEB_LINK_TARGETS.map((webLinks) => ({ value: webLinks, label: webLinks === "panel" ? t(filePanelAvailable ? "Beside the pane" : "In the app") : t("In a new tab") }))} />
       </SettingsRow>
       <LinkBrowserRow />
-      {hasDesktopBrowser() && <BuiltInBrowserRows />}
+      {(hasDesktopBrowser() || serverBrowser) && <BuiltInBrowserRows server={serverBrowser} />}
+      {!hasDesktopBrowser() && browserOffer === "server-browser-download" && <ChromeDownloadRow />}
       {canReuseExternalLinkTab() && <SettingsRow icon={ExternalLinkIcon} label={t("Reuse tab for external links")} description={t("Links that open outside Ovis reuse one browser tab and do not open a new one each time.")} reset={["reuseExternalLinkTab"]}
         condition={<span className="settings-condition">{t("The site in that tab can see and navigate this Ovis tab.")}</span>}>
         <Toggle label={t("Reuse tab for external links")} checked={settings.reuseExternalLinkTab} onChange={(reuseExternalLinkTab) => update({ reuseExternalLinkTab })} />
@@ -72,8 +78,11 @@ export function BrowserPage() {
   </SettingsBare.Provider>;
 }
 
-/** The desktop app's built-in browser (app/electron/src/browserTabs.ts): only the desktop app offers it. */
-function BuiltInBrowserRows() {
+/**
+ * The desktop app's built-in browser (app/electron/src/browserTabs.ts), or, on a PC without the app, the browser its
+ * server runs for its agents (`server`, server/browser-host/host.ts).
+ */
+function BuiltInBrowserRows({ server }: { server: boolean }) {
   const t = useT();
   const { settings, update } = useSettings();
   // what is typed in the blocked-sites box is kept when it goes away too (Settings closed with Escape before a blur);
@@ -87,10 +96,12 @@ function BuiltInBrowserRows() {
     };
   }, []);
   return <>
-    <SettingsRow icon={AppWindow} label={t("Built-in browser")} description={t(builtInBrowserForAgents()
+    <SettingsRow icon={AppWindow} label={t("Built-in browser")} description={server
+      ? t("This PC runs a browser without a window for the agents Ovis starts here, one you choose as an agent's browser tool: it signs in to nothing you use elsewhere, and keeps what you sign in to for the next agent.")
+      : t(builtInBrowserForAgents()
       ? "Opens web pages in tabs inside this app: they are listed under Browser in the sidebar and open beside the pane. Agents you start from Ovis afterwards browse here too (Settings → Browser → Browser tool). Its tabs are signed in to nothing you use elsewhere, and an agent's tabs keep cookies of their own."
       : "Opens web pages in tabs inside this app: they are listed under Browser in the sidebar and open beside the pane. Its tabs are signed in to nothing you use elsewhere, and an agent's tabs keep cookies of their own.")} reset={["builtInBrowser"]}>
-      <Toggle label={t("Built-in browser")} checked={settings.builtInBrowser} onChange={(builtInBrowser) => update((current) => ({ builtInBrowser, ...(builtInBrowser ? { agentBrowserTools: withBuiltInBrowserTool(current.agentBrowserTools, builtInBrowserForAgents()) } : {}) }))} />
+      <Toggle label={t("Built-in browser")} checked={settings.builtInBrowser} onChange={(builtInBrowser) => update((current) => ({ builtInBrowser, ...(builtInBrowser ? { agentBrowserTools: withBuiltInBrowserTool(current.agentBrowserTools, builtInBrowserForAgents() || server) } : {}) }))} />
     </SettingsRow>
     {settings.builtInBrowser && <SettingsRow icon={Ban} label={t("Blocked sites")} description={t("The built-in browser never loads these sites or their subdomains, in your tabs or an agent's. One site per line.")} wide reset={["browserBlockedSites"]}>
       <textarea ref={holdBlockedBox} key={settings.browserBlockedSites.join("\n")} className="input settings-blocked-sites" rows={4} aria-label={t("Blocked sites")} placeholder="bank.example" defaultValue={settings.browserBlockedSites.join("\n")}
@@ -102,5 +113,39 @@ function BuiltInBrowserRows() {
           update({ browserBlockedSites: kept });
         }} />
     </SettingsRow>}
+  </>;
+}
+
+/**
+ * A PC without Chrome or Edge, whose server would run its agents' browser (server/browser-host/download.ts): its owner
+ * downloads Chrome for Testing for it here, once. When that is in, the PC lists its browser and the rows above take this
+ * one's place.
+ */
+function ChromeDownloadRow() {
+  const t = useT();
+  const [status, setStatus] = useState<ChromeDownloadState>({ state: "idle" });
+  const busy = status.state === "downloading" || status.state === "installing";
+  useEffect(() => {
+    let alive = true;
+    // a press made meanwhile has the newer word
+    void chromeDownload().then((next) => { if (alive) setStatus((current) => current.state === "idle" ? next : current); });
+    return () => { alive = false; };
+  }, []);
+  useEffect(() => {
+    if (!busy) return;
+    let alive = true;
+    const timer = setInterval(() => void chromeDownload().then((next) => { if (alive) setStatus(next); }), CHROME_DOWNLOAD_POLL_MS);
+    return () => { alive = false; clearInterval(timer); };
+  }, [busy]);
+  const percent = status.state === "downloading" && status.total > 0 ? Math.floor(status.received / status.total * 100) : 0;
+  return <>
+    <SettingsRow icon={AppWindow} label={t("Built-in browser")} description={t("This PC has no Chrome or Edge for the browser Ovis runs for its agents. Ovis can download Chrome for Testing from Google for it, once (about 200 MB), apart from every browser you use.")}>
+      <button type="button" className="btn" disabled={busy} onClick={() => { setStatus({ state: "downloading", received: 0, total: 0 }); void chromeDownload(true).then(setStatus); }}>
+        {status.state === "downloading" ? t("Downloading {percent}%", { percent: String(percent) })
+          : status.state === "installing" ? t("Installing…")
+          : status.state === "failed" ? t("Try again") : t("Download Chrome")}
+      </button>
+    </SettingsRow>
+    {status.state === "failed" && status.error !== "" && <p className="settings-item settings-hint" role="alert">{status.error}</p>}
   </>;
 }

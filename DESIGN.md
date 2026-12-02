@@ -3610,6 +3610,22 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   **You have control** in `--accent` while a person holds the tab.
 - Empty sections say what will show there in one dim line. The panel never polls the browser:
   it follows main's change events.
+- A PC that runs a browser of its own for its agents (no desktop app there; it lists the
+  `server-browser` feature) fills the same panel on every device that opens it, a phone or the desktop
+  app looking at that PC included: its agents' tabs, read every 4 s while the panel can show
+  (`GET /api/browser/tabs`), each card with the 96px picture that PC takes on request, and the PC's
+  name beside the heading when it is another PC. These cards have no **x**: closing an agent's tab is
+  the agent's.
+- Results lists what those tabs downloaded, kept on that PC (at most 50, 200 MB each, from this run of
+  its browser), as the desktop app's own rows: pressing a finished one saves it to this device (a device
+  that only watches sees the row, not the file).
+- Pressing such a card opens the tab large in the file panel's place, as the desktop app's own agent
+  tab opens: read-only address, `<agent> is using it · <PC>`, and the page drawn from the pictures that
+  PC sends while the view shows (`/api/browser/live`, up to 15 a second direct, 2 through the relay).
+  It closes its socket while the window is hidden. Through the relay it pauses after 5 minutes with
+  **Keep watching** (`계속 보기`) in the holder line, and ends after 30; why a watch ended is one line
+  under the header. Same idea as the Claude app's computer-use view: the agent's screen beside the
+  conversation, watched, not driven.
 - Settings → Browser, an agent's browser tool with **Ovis built-in browser** chosen says under its command,
   in one `.settings-condition` line, how many of that agent's running launches hold the browser now
   (read from main when the row opens and when the window comes back to the front, never polled), or

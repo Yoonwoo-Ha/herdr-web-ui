@@ -19,13 +19,14 @@ import { argvLinkQuery, LINK_SCHEME, openLinkQuery, tellsLink } from "./openLink
 import { openOutside } from "./openOutside.ts";
 import { choosableLinkBrowser, findBrowsers, linkBrowserChoices, linkBrowserFor, readLinkBrowser, webAddress, writeLinkBrowser, type FoundBrowsers, type LinkBrowser } from "./browsers.ts";
 import { BrowserTabs, type BrowserBounds } from "./browserTabs.ts";
-import { debuggingSwitch, ownAddresses, readBrowserState, serverFrame } from "./browserState.ts";
+import { debuggingSwitch, readBrowserState, serverFrame } from "./browserState.ts";
 import { homedir, networkInterfaces } from "node:os";
 import { commandState, installCommand, READ_TERMINAL_PATH, SHELL_PATH_SCRIPT, shellPath, writeLauncher, type CommandHost } from "./terminalCommand.ts";
-import { BrowserCdpDoor, doorPath, grantedPanes } from "./browserCdp.ts";
+import { BrowserCdpDoor, doorPath } from "./browserCdp.ts";
+import { grantedPanes } from "../../../shared/browser-cdp-door.ts";
 import { readStagingProfile } from "./stagingProfile.ts";
 import { BROWSER_TOKENS_DIR } from "../../../shared/browser-tools.ts";
-import { BUILT_IN_LINK_BROWSER } from "../../../shared/browser-policy.ts";
+import { BUILT_IN_LINK_BROWSER, ownAddresses } from "../../../shared/browser-policy.ts";
 import { isForwardLoopbackHost } from "../../../shared/machines.ts";
 
 type StepState = "pending" | "ok" | "failed";

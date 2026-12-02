@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium, type Browser } from "playwright-core";
-import { BrowserCdpDoor, grantedPanes, tokenOwner } from "./browserCdp.ts";
+import { BrowserCdpDoor } from "./browserCdp.ts";
+import { grantedPanes, tokenOwner } from "../../../shared/browser-cdp-door.ts";
 
 /**
  * The built-in browser's agent endpoint in a real Electron (Linux, without a display), driven by Playwright as an

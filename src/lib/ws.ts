@@ -3,6 +3,7 @@ import { receiptResumeId } from "./receiptResume.ts";
 import { ACCOUNT_OPENS_ALL_CAPABILITY, type NoticeAnswer, type NoticeSeen } from "../../shared/account-devices-api.ts";
 import { OUTPUT_STALLED_CLOSE_CODE } from "../../shared/terminal-flow.ts";
 import { promptSet } from "../../shared/secret-prompt.ts";
+import type { BrowserInput } from "../../shared/browser-input.ts";
 import { ConnectionTrace } from "./connectionTrace.ts";
 import { abandonNativeReads, getTransport, type Transport, type WebSocketLike } from "./transport.ts";
 
@@ -1085,6 +1086,31 @@ export class HerdrSocket {
 
   canSearchConversation(): boolean {
     return this.features.has("conversation-search");
+  }
+
+  /** whether the PC runs a browser of its own for its agents (server/browser-host/host.ts) */
+  hostsBrowser(): boolean {
+    return this.features.has("server-browser");
+  }
+
+  /** whether the PC would, but has no Chrome or Edge, so its owner may download Chrome for Testing for it (server/browser-host/download.ts) */
+  offersBrowserDownload(): boolean {
+    return this.features.has("server-browser-download");
+  }
+
+  /** whether this connection may take an agent's tab of that browser from its agent (server/browser-host/control.ts) */
+  controlsBrowser(): boolean {
+    return this.connected && this.mode === "interact" && this.features.has("browser-control");
+  }
+
+  /** takes an agent's tab of the PC's own browser, or gives it back; never queued or replayed: a hold ends with its connection */
+  browserControl(tab: string, action: "take" | "give"): void {
+    this.send({ type: "browser-control", tab, action });
+  }
+
+  /** the holder's input in that tab */
+  browserInput(tab: string, input: BrowserInput): void {
+    this.send({ type: "browser-input", tab, input });
   }
 
   /** Whether this connection may take a held pane from another web bridge: a server that knows how, and not observing. */

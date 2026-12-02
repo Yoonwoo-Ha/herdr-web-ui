@@ -72,6 +72,16 @@ export function canonicalHost(hostname: string): string {
   return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
 }
 
+/** an address as a URL's hostname holds it: an IPv6 one in brackets, canonical */
+export function hostForm(address: string): string {
+  return canonicalHost(address.includes(":") ? `[${address}]` : address);
+}
+
+/** this PC's own addresses outside loopback, as `os.networkInterfaces()` lists them, in the host form the policy compares */
+export function ownAddresses(interfaces: Record<string, { address: string; internal: boolean }[] | undefined>): string[] {
+  return Object.values(interfaces).flatMap((entries) => (entries ?? []).filter((entry) => !entry.internal).map((entry) => hostForm(entry.address.replace(/%.*$/, ""))));
+}
+
 /** The machine a canonical host names, every loopback name being this one. */
 export function machineHost(host: string): string {
   return LOOPBACK.test(host) ? "localhost" : host;
@@ -95,6 +105,20 @@ export function blockedSite(entry: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** the PCs added by their address, as address-pcs.json lists them (server/machines.ts): each one's host and port */
+export function addressPcEndpoints(pcs: unknown): OvisEndpoint[] {
+  return (Array.isArray(pcs) ? pcs : []).flatMap((pc) => {
+    const address = typeof pc === "object" && pc !== null ? (pc as { address?: unknown }).address : null;
+    if (typeof address !== "string") return [];
+    try {
+      const url = new URL(address);
+      return [{ host: url.hostname, port: url.port === "" ? (url.protocol === "http:" ? 80 : 443) : Number(url.port) }];
+    } catch {
+      return [];
+    }
+  });
 }
 
 export const BLOCKED_SITES_MAX = 200;

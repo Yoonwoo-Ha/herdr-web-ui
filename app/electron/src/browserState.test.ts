@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decide } from "../../../shared/browser-policy.ts";
-import { debuggingSwitch, ownAddresses, readBrowserState, stageSupported, serverFrame } from "./browserState.ts";
+import { debuggingSwitch, readBrowserState, stageSupported, serverFrame } from "./browserState.ts";
+import { ownAddresses } from "../../../shared/browser-policy.ts";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });

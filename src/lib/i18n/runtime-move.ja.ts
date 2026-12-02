@@ -8,7 +8,6 @@ export const RUNTIME_MOVE_JA: Record<string, string> = {
   "Install herdr-core and move everything": "herdr-core をインストールしてすべて移す",
   "Installs herdr-core {version} into ~/.local/bin, then shows what moves before anything does.": "herdr-core {version} を ~/.local/bin にインストールし、何が移るかを先に表示します。",
   "Install and move…": "インストールして移す…",
-  "Installing…": "インストール中…",
   "Could not install: {detail}": "インストールできませんでした: {detail}",
   "Move…": "移す…",
   "Waiting…": "待機中…",

@@ -53,17 +53,17 @@ export class VirtualSocket implements SocketLike {
     void Promise.resolve(this.handlers.open(this)).catch(() => this.stream.reset("internal_error"));
   }
 
-  send(text: string): number {
+  send(message: string | Uint8Array): number {
+    const bytes = typeof message === "string" ? Buffer.byteLength(message) : message.byteLength;
     // A reply to such a message: the peer, which closed, would read it before the close, and
     // our close went out already. Never 0, which the core takes for a stalled socket and closes.
-    if (this.peerDraining) return Buffer.byteLength(text);
+    if (this.peerDraining) return bytes;
     if (this.readyState !== WebSocket.OPEN) return 0;
-    const bytes = Buffer.byteLength(text);
     if (bytes > this.stream.engine.sendMessageBytes || this.getBufferedAmount() + bytes > OUTPUT_HARD_BYTES + LARGE_REPLY_BYTES) {
       this.close(OUTPUT_STALLED_CLOSE_CODE, "terminal output transport stalled");
       return 0;
     }
-    this.stream.send(text);
+    this.stream.send(message);
     if (!this.stream.live) return 0;
     this.aboveLow ||= this.getBufferedAmount() >= OUTPUT_LOW_BYTES;
     // WsStream accepted the entire message. -1 is already queued, never a retry request.

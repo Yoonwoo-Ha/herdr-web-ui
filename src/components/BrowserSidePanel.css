@@ -31,6 +31,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* the PC whose browser the cards are, when it is not this one */
+.browser-side-pc {
+  margin-inline: auto var(--space-1);
+  font-weight: 500;
+}
+
 .browser-side-empty {
   margin: 0 var(--space-1);
   color: var(--text-dim);

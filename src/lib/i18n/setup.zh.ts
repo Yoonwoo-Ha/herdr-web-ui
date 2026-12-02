@@ -71,6 +71,7 @@ export const SETUP_ZH: Record<string, string> = {
   "Install another agent ({count})": "安装其他代理（{count}）",
   "A browser the agent can drive: Ovis adds an MCP server at a fixed version when it starts this agent. That browser uses a profile of its own, without your sign-ins, and Ovis does not watch or limit it. Applies from the next start; an agent started from a terminal is not changed.": "代理可以操作的浏览器：Ovis 启动该代理时会加上固定版本的 MCP 服务器。该浏览器使用单独的配置文件，不会用到你的登录信息，Ovis 也不会查看或限制它。从下次启动起生效；从终端直接启动的代理不受影响。",
   "The agent drives tabs of its own in this app's built-in browser: Ovis adds Playwright MCP pointed at them, and gives the agent their address for a browser tool of its own. Your blocked sites apply, and its tabs keep cookies apart from yours. Applies from the next start; an agent started from a terminal is not changed.": "Agent 在此应用的内置浏览器中操作自己的标签页：Ovis 会加上连接到这些标签页的 Playwright MCP，并把地址交给 Agent，让它自己的浏览器工具也能连接。你屏蔽的网站同样适用，Agent 标签页的 Cookie 与你的分开保存。从下次启动起生效；从终端直接启动的 Agent 不受影响。",
+  "The agent drives tabs of its own in the browser this PC runs for it: Ovis adds Playwright MCP pointed at them, and gives the agent their address for a browser tool of its own. Your blocked sites apply. Applies from the next start; an agent started from a terminal is not changed.": "智能体在这台 PC 为其运行的浏览器中操作自己的标签页：Ovis 添加指向这些标签页的 Playwright MCP，并把地址提供给智能体自己的浏览器工具。你屏蔽的网站不会加载。从下次启动起生效；从终端启动的智能体不受影响。",
   "Running now with this browser: {count}": "正在运行并已获得此浏览器：{count}",
   "None running has it yet: start a new one from Ovis.": "还没有正在运行的获得它：请从 Ovis 重新启动一个。",
   "Other model…": "其他模型…",

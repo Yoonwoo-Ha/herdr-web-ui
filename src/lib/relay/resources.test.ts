@@ -31,6 +31,11 @@ describe("resource builders round trip through the per-PC scope", () => {
     expect(relayResourceTarget(scope, relayResourcePath(id, query))).toBe(query);
   });
 
+  it("carries a download a PC's own browser kept, here or another PC's, and nothing else of that browser", () => {
+    for (const path of ["/api/browser/results/G1-a_b", "/api/machines/p620/browser/results/G1"]) expect(relayResourcePath(id, path)).toBe(`${scope}~${path}`);
+    for (const path of ["/api/browser/results", "/api/browser/results/../tabs", "/api/browser/tabs", "/api/browser/results/a%2Fb"]) expect(isRelayResourceTarget(path)).toBe(false);
+  });
+
   it("refuses mutations and encoded route or scope tricks without normalizing them", () => {
     for (const target of ["/api/devices", "/api/fs/stat", "/api/fs/file/../file", "/api/fs/%66ile",
       "/api//fs/file", "/api/fs/file#x", "/api/machines/../fs/file", "/api/machines/%2e%2E/fs/file", "//api/fs/file", "/api/fs/file\n"]) {

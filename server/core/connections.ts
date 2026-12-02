@@ -10,6 +10,7 @@ import type { PendingInputs } from "../pending-input.ts";
 import { PaneWatch, type PaneWatchOptions } from "../watch.ts";
 import type { TelemetryIngress, TelemetrySurface } from "../../shared/telemetry.ts";
 import type { Machine, MachineEvent } from "../../shared/machines.ts";
+import type { LiveEnd } from "../browser-host/live.ts";
 
 export interface SocketData {
   /** Only the connection server grants this document; remote terminal relays do not. */
@@ -25,6 +26,8 @@ export interface SocketData {
    * bridge token stands behind it, so it ends when the pairing gate closes (admit) */
   open?: boolean;
   relay?: MachineRelay;
+  /** a socket that only watches a tab of a PC's own browser (server/browser-host/live.ts), no terminal */
+  browserLive?: LiveEnd;
   bridge?: boolean;
   /** A managed machine's own bearer can correlate submissions; it grants no bridge-only API access. */
   managedReceipts?: boolean;

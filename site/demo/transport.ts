@@ -1406,6 +1406,8 @@ async function route(url: URL, method: string, init: RequestInit | undefined, in
   if (path === "/api/push" || path.startsWith("/api/push/")) return pushRoute(path, method, init);
   if (path === "/api/alerts/webhook" || path === "/api/alerts/webhook/test") return alertWebhookRoute(path, method, init);
   if (path === "/api/memory" || path.startsWith("/api/memory/")) return memoryRoute(path, method, init);
+  // the demo's PC runs no browser of its own for its agents (server/browser-host/routes.ts)
+  if (path === "/api/browser" || path.startsWith("/api/browser/")) return error("no_server_browser", "This PC runs no browser of its own", 404);
   if (path === "/api/machines/settings") return json({ auto_update_bridges: true });
   if (path.startsWith("/api/machines/")) return error("demo", "remote PCs need a real machine", 404);
 

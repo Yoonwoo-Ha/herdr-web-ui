@@ -46,6 +46,39 @@
   background: var(--surface-canvas);
 }
 
+/* a tab of a PC's own browser as it changes (ServerBrowserLive.tsx): the whole page, scaled to the panel */
+.browser-panel-live {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: top center;
+}
+
+/* a person holding a tab of a PC's own browser (ServerBrowserInput.tsx): input over the whole picture, keys to a hidden field */
+.browser-panel-input {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+.browser-panel-keys {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+}
+
+.browser-panel-actions {
+  display: flex;
+  gap: var(--space-1);
+}
+
 .browser-panel-still {
   position: absolute;
   inset: 0;

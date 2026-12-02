@@ -646,6 +646,8 @@ describe("demo transport", () => {
   const DEMO_IGNORES: Record<string, string> = {
     "pty-ack": "the demo has no output flow control to release; its switch's default branch drops it",
     "prompt-watch": "the demo does not advertise the prompt-watch feature, and the browser never sends it; its switch's default branch drops it",
+    "browser-control": "the demo does not advertise the browser-control feature (it runs no browser of its own), so the browser never sends it; its switch's default branch drops it",
+    "browser-input": "sent only while holding a tab, which takes browser-control, which the demo never advertises; its switch's default branch drops it",
     "fap-events": "the demo does not advertise the fap-events feature, and the browser never sends it; its switch's default branch drops it",
   };
 

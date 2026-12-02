@@ -292,6 +292,17 @@ export function builtInBrowserFor(kind: string, paneId: string | null): BrowserG
   return launch;
 }
 
+/**
+ * The built-in browser for an agent started through `agentStart`: none on Windows, where that start cannot carry the
+ * endpoint (herdr-core's adapter gives it through `/usr/bin/env`, and refuses it there), so the agent starts without it
+ * rather than not at all, as it does without the agent tools (agent-tools/launch.ts).
+ */
+export function builtInBrowserForStart(kind: string, paneId: string | null, platform: string): BrowserGrant | null {
+  if (platform !== "win32") return builtInBrowserFor(kind, paneId);
+  if (browserTools !== null && isBrowserToolAgent(kind) && browserToolChoices(browserTools.read())[kind] === BUILT_IN_BROWSER_TOOL) console.warn(`browser tool: the built-in browser is not added to ${kind}: an agent Ovis starts on Windows cannot be given it yet`);
+  return null;
+}
+
 /** a launch's token taken back, with what was made for it */
 export function dropBuiltInBrowserLaunch(key: string): void {
   const host = browserTools?.builtIn;
@@ -406,7 +417,7 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
       const platform = options.platform ?? process.platform;
       await waitForBrowserDoor(kind, paneId);
       const issue = () => {
-        const grant = builtInBrowserFor(kind, paneId);
+        const grant = builtInBrowserForStart(kind, paneId, platform);
         if (grant !== null) {
           browserLaunch.grant = grant;
           builtInPending.add(grant.key);

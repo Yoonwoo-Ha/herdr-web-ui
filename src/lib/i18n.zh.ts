@@ -480,6 +480,7 @@ const BASE: Record<string, string> = {
   "{n} background task": "{n} 个后台任务",
   "{n} background tasks": "{n} 个后台任务",
   "Try again": "重试",
+  "Installing…": "正在安装…",
   "Turning on the relay closes the device gate: a new browser then needs a pairing code or the access token.": "开启中继后将关闭设备门槛：此后新的浏览器需要配对码或访问令牌。",
   "New tab": "新建标签页",
   "New tab with agent…": "用 Agent 新建标签页…",

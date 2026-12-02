@@ -251,6 +251,19 @@ describe("the built-in browser as an agent's browser tool", () => {
     expect(existsSync(meanwhile)).toBe(true);
   });
 
+  it("starts an agent on Windows without the built-in browser, which its start cannot carry there, instead of not at all", async () => {
+    const { tokensDir } = host(true);
+    let given: Parameters<typeof herdr.agentStart>[0] | undefined;
+    const start = spyOn(herdr, "agentStart").mockImplementation(async (options) => { given = options; return {}; });
+    try {
+      expect((await agentLaunch("p7", { kind: "claude", name: "claude-p7", args: [] }, undefined, undefined, { platform: "win32" })).agent_started).toBe(true);
+    } finally {
+      start.mockRestore();
+    }
+    expect(given?.browserDoor).toBeUndefined();
+    expect(existsSync(tokensDir) ? readdirSync(tokensDir) : []).toEqual([]);
+  });
+
   it("hands an agent Ovis types the start of the endpoint and its token file, never the token", async () => {
     host(true);
     let given: Parameters<typeof herdr.agentStart>[0] | undefined;

@@ -8,7 +8,6 @@ export const RUNTIME_MOVE_ZH: Record<string, string> = {
   "Install herdr-core and move everything": "安装 herdr-core 并全部迁移",
   "Installs herdr-core {version} into ~/.local/bin, then shows what moves before anything does.": "将 herdr-core {version} 安装到 ~/.local/bin,然后先显示将迁移的内容。",
   "Install and move…": "安装并迁移…",
-  "Installing…": "正在安装…",
   "Could not install: {detail}": "无法安装:{detail}",
   "Move…": "迁移…",
   "Waiting…": "等待中…",
