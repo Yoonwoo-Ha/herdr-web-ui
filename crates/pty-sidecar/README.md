@@ -1,9 +1,9 @@
 # ovis-pty-sidecar
 
-A PTY host written in Rust that speaks the protocol of `server/pty/pty-host.mjs`: the same argv
-(`<cols> <rows> <command> [args...]`), the same newline-delimited JSON control frames on stdin
-(`i` input, `r` resize, `p` pause/resume output reads, `w` SIGWINCH at the current size), the pty's
-bytes on stdout, and the child's exit code. Linux and macOS only.
+The PTY host of every terminal the server runs itself (`server/pty/session.ts`), written in Rust. It
+takes `<cols> <rows> <command> [args...]` as argv and newline-delimited JSON control frames on stdin
+(`i` input, `r` resize, `p` pause/resume output reads, `w` SIGWINCH at the current size), and gives
+the pty's bytes on stdout and the child's exit code. Linux and macOS only.
 
 Its stdin is bounded: a control frame longer than 17 MiB is discarded up to its newline, and once
 16 MiB of input wait for a command that is not reading (each frame counted with 80 bytes on top of its
@@ -18,7 +18,7 @@ up to 15 s.
 
 ## Where it comes from
 
-On Linux and macOS this host is the default. Each release ships it (`.github/workflows/pty-sidecar.yml`),
+On Linux and macOS this is the only PTY host. Each release ships it (`.github/workflows/pty-sidecar.yml`),
 and the plugin's build, each update installed from the app and `install.sh` put the binary for the
 PC in `bin/ovis-pty-sidecar` beside the server, checked against the release's SHA-256
 (`scripts/pty-sidecar.ts`). Without that binary, the server takes a local build:
@@ -30,36 +30,32 @@ bun run server
 
 `OVIS_PTY_SIDECAR_BIN` points at a binary elsewhere (a leading `~/` is expanded, as the plugin's
 `env` file is not a shell). Name the binary itself, or a wrapper that `exec`s it, so that the
-server sees how the host ended. `OVIS_PTY_SIDECAR=node` asks for the Node sidecar instead, and
-`OVIS_PTY_SIDECAR=rust` makes a host that cannot run a warning on stderr rather than a log line.
+server sees how the host ended. The Node sidecar was removed: an `OVIS_PTY_SIDECAR=node` left from
+an older setup is reported once and changes nothing.
 
 ## When it cannot run
 
-The server falls back to the Node sidecar, where the PC has a Node 18 or newer, says why once, and keeps attaching:
+There is no other host, so the server says why once and herdr's terminals are mirrored:
 
 - **Before the first use** (at startup), it runs the binary twice: with no
   arguments it must print its usage line and exit 2, and `1 1 true` must exit 0. A missing file,
   one that is not executable or not for this CPU, another program, a host that crashes or hangs
-  (3 s), or a PC where it cannot open a pty fails the check, and every attach uses Node.
+  (3 s), or a PC where it cannot open a pty fails the check: no attach starts on it, and herdr's
+  panes are mirrored (herdr-core's panes attach through its own stream and need no host).
 - **When it cannot be started** after passing (the file was removed or replaced), that attach
-  starts on Node.
+  fails and says why.
 - **When it ends by a signal the server did not send** (a crash, the out-of-memory killer), that
-  attach ends as an attach does when its host stops, and every later one uses Node until the
-  server restarts.
+  attach ends as an attach does when its host stops, the server logs the signal, and later
+  attaches still use this host.
 
-Other values of `OVIS_PTY_SIDECAR` than `rust` and `node` are reported once and mean Node.
-
-A PC without Node attaches its panes on this host alone. Only with neither (a host that fails its
-check and no Node) are panes mirrored. Remote PC bundles carry this host beside their own Node.
-Windows has no Rust host and mirrors.
+Remote PC bundles carry this host too. Windows has no Rust host, so herdr's panes are mirrored there.
 
 ## Checks
 
 ```bash
 cargo test --manifest-path crates/pty-sidecar/Cargo.toml   # frame parsing
-bun test server/pty/host.test.ts                           # the same PtySession checks on both hosts
-OVIS_PTY_SIDECAR=rust bun test server/pty/session.test.ts  # the session's own tests, on this host
-bun scripts/pty-sidecar-bench.ts                           # startup, teardown, echo, throughput, memory, a real attach
+bun test server/pty/host.test.ts                           # PtySession on this host
+bun test server/pty/session.test.ts                        # the session's own tests, on this host
 ```
 
 The Rust checks in `server/pty/host.test.ts` are skipped when the binary has not been built. CI's
