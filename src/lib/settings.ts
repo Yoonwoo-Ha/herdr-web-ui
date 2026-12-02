@@ -272,12 +272,13 @@ export function telemetrySettingsSnapshot(settings: Settings): TelemetrySettings
     palette: settings.palette,
     paletteLight: settings.paletteLight,
     paletteDark: settings.paletteDark,
-    terminalFontSize: settings.terminalFontSize,
+    terminalFontSize: Math.max(10, settings.terminalFontSize),
     terminalWheelSpeed: settings.terminalWheelSpeed,
     paneClipboard: settings.paneClipboard,
     releasePaneAway: settings.releasePaneAway,
-    chatFontSize: settings.chatFontSize,
-    uiFontSize: settings.uiFontSize,
+    // 9 and 10px are reported as 11, the receiver's floor, for the same reason
+    chatFontSize: settings.chatFontSize === null ? null : Math.max(11, settings.chatFontSize),
+    uiFontSize: settings.uiFontSize === null ? null : Math.max(11, settings.uiFontSize),
     chatWidth: settings.chatWidth,
     enterSends: enterSendsOn(settings, coarsePointer()),
     autoSendQueued: settings.autoSendQueued,
@@ -519,12 +520,12 @@ export function alertPrefs(settings: Settings): AlertPrefs {
   return { input: settings.alertInput, done: settings.alertDone };
 }
 
-export const TERMINAL_FONT_MIN = 10;
+export const TERMINAL_FONT_MIN = 9;
 export const TERMINAL_FONT_MAX = 22;
 export const TERMINAL_WHEEL_SPEED_MIN = 1;
 export const TERMINAL_WHEEL_SPEED_MAX = 10;
 
-export const CHAT_FONT_MIN = 11;
+export const CHAT_FONT_MIN = 9;
 export const HISTORY_PROMPTS = 10;
 
 export const CHAT_FONT_MAX = 24;

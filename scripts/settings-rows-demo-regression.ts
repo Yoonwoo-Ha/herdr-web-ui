@@ -202,7 +202,7 @@ async function dialogSearch(browser: import("playwright-core").Browser, url: str
       await typedSize.press("Enter");
       assert.equal(await typedSize.inputValue(), "14", `${width}px: a size out of range is refused`);
       const rangeLine = results.locator(`[id="${await typedSize.getAttribute("aria-describedby")}"]`);
-      assert.equal(await rangeLine.textContent(), "Enter 10–22px", `${width}px: the field is described by its range`);
+      assert.equal(await rangeLine.textContent(), "Enter 9–22px", `${width}px: the field is described by its range`);
       assert.equal(await rangeLine.isVisible(), true, `${width}px: a refused size shows the range`);
       await typedSize.focus();
       await typedSize.selectText();

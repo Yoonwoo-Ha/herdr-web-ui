@@ -50,7 +50,7 @@ export function uiFontStack(family: string, language: Language = "en"): string |
 }
 
 /** The interface's body size (`--fs-md`) in px: the chat's range, less the sizes a 32px control cannot hold. */
-export const UI_FONT_MIN = 11;
+export const UI_FONT_MIN = 9;
 export const UI_FONT_MAX = 20;
 
 export function sanitizeUiFontSize(value: unknown): number | null {

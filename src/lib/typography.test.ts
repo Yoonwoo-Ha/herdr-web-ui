@@ -61,6 +61,7 @@ describe("interface font size", () => {
     expect(sanitizeUiFontSize(15.6)).toBe(16);
     expect(sanitizeUiFontSize(99)).toBe(UI_FONT_MAX);
     expect(sanitizeUiFontSize(2)).toBe(UI_FONT_MIN);
+    for (const size of [9, 10, 11, 20]) expect(sanitizeUiFontSize(size)).toBe(size);
     expect(sanitizeUiFontSize("18")).toBeNull();
     expect(sanitizeUiFontSize(Number.NaN)).toBeNull();
     expect(sanitizeUiFontSize(undefined)).toBeNull();

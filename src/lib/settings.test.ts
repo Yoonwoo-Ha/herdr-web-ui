@@ -985,8 +985,16 @@ describe("telemetry settings snapshot", () => {
     expect(telemetrySettings({ ...snapshot, theme: "neon" })).toBeNull();
     expect(telemetrySettings({ ...snapshot, theme: null })).toBeNull();
     expect(telemetrySettings({ ...snapshot, terminalFontSize: 9 })).toBeNull();
+    for (const size of [9, 10]) {
+      const reported = telemetrySettingsSnapshot(sanitizeSettings({ terminalFontSize: size, uiFontSize: size }));
+      expect(reported.terminalFontSize).toBe(10);
+      expect(reported.uiFontSize).toBe(11);
+    }
     expect(telemetrySettings({ ...snapshot, terminalWheelSpeed: 2.5 })).toBeNull();
     expect(telemetrySettings({ ...snapshot, chatFontSize: 10 })).toBeNull();
+    for (const size of [9, 10]) expect(telemetrySettingsSnapshot(sanitizeSettings({ chatFontSize: size })).chatFontSize).toBe(11);
+    expect(telemetrySettingsSnapshot(sanitizeSettings({ chatFontSize: 12 })).chatFontSize).toBe(12);
+    expect(telemetrySettingsSnapshot(sanitizeSettings({})).chatFontSize).toBeNull();
     expect(telemetrySettings({ ...snapshot, quickReplyCount: 13 })).toBeNull();
     expect(telemetrySettings({ ...snapshot, usageHiddenCount: 65 })).toBeNull();
     expect(telemetrySettings(Object.assign(Object.create({ inherited: true }), snapshot))).toBeNull();
@@ -1083,6 +1091,19 @@ it("drops the folder grouping an older version stored", () => {
   expect(sanitizeSettings({ sidebarGrouping: "directory" })).not.toHaveProperty("sidebarGrouping");
 });
 
+describe("interface and terminal font minimums", () => {
+  it("accepts 9 and 10 without changing defaults or ceilings", () => {
+    expect(DEFAULT_SETTINGS.uiFontSize).toBeNull();
+    expect(DEFAULT_SETTINGS.terminalFontSize).toBe(13);
+    for (const size of [9, 10, 13, 22]) expect(sanitizeSettings({ terminalFontSize: size }).terminalFontSize).toBe(size);
+    expect(sanitizeSettings({ terminalFontSize: 1 }).terminalFontSize).toBe(9);
+    expect(sanitizeSettings({ terminalFontSize: 99 }).terminalFontSize).toBe(22);
+    for (const size of [9, 10, 14, 20]) expect(sanitizeSettings({ uiFontSize: size }).uiFontSize).toBe(size);
+    expect(sanitizeSettings({ uiFontSize: 1 }).uiFontSize).toBe(9);
+    expect(sanitizeSettings({ uiFontSize: 99 }).uiFontSize).toBe(20);
+  });
+});
+
 describe("chat font size", () => {
   it("follows the density until one is chosen, and keeps a chosen one within bounds", () => {
     expect(chatFontSize(DEFAULT_SETTINGS)).toBe(14);
@@ -1090,6 +1111,7 @@ describe("chat font size", () => {
     expect(chatFontSize(sanitizeSettings({ density: "compact", chatFontSize: 17 }))).toBe(17);
     expect(sanitizeSettings({ chatFontSize: 99 }).chatFontSize).toBe(CHAT_FONT_MAX);
     expect(sanitizeSettings({ chatFontSize: 2 }).chatFontSize).toBe(CHAT_FONT_MIN);
+    for (const size of [9, 10, 11, 24]) expect(sanitizeSettings({ chatFontSize: size }).chatFontSize).toBe(size);
     expect(sanitizeSettings({ chatFontSize: 15.6 }).chatFontSize).toBe(16);
     expect(sanitizeSettings({ chatFontSize: "18" }).chatFontSize).toBeNull();
     expect(sanitizeSettings({ terminalFontSize: 15 }).chatFontSize).toBeNull();

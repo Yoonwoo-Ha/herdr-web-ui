@@ -550,7 +550,8 @@ button.composer-context:not(.is-low):is(:active, [aria-expanded="true"]) {
 @media (hover: hover) and (pointer: fine) {
   .composer-text,
   .composer-measure {
-    font-size: calc(var(--fs-chat) * var(--chat-scale, 1));
+    /* At least 11px with a mouse, even when the transcript is smaller. */
+    font-size: max(11px, calc(var(--fs-chat) * var(--chat-scale, 1)));
     line-height: var(--lh-code);
   }
 }
