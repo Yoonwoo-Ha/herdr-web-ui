@@ -11,11 +11,11 @@ import { agentStartArgs } from "./claude-settings-file.ts";
 import type { ApprovalHub } from "./approvals/hub.ts";
 import type { CodexServers } from "./approvals/codex.ts";
 import { DSH_EFFORTS, launchArgsFault } from "../shared/launch-rules.ts";
-import { BROWSER_CDP_ENV, BROWSER_PANE_ID, BUILT_IN_BROWSER_TOOL, TERMINAL_GRANT, browserToolArgs, browserToolChoices, browserToolConfig, isBrowserToolAgent, takesMcpArgs, withBrowserToolArgs, type BuiltInBrowserLaunch } from "../shared/browser-tools.ts";
+import { BROWSER_CDP_ENV, BROWSER_PANE_ID, BUILT_IN_BROWSER_TOOL, TERMINAL_GRANT, browserToolArgs, browserToolChoices, browserToolConfig, isBrowserToolAgent, mcpLaunchArgs, mcpLaunchConfig, takesMcpArgs, withBrowserToolArgs, type BuiltInBrowserLaunch } from "../shared/browser-tools.ts";
 import { hcMachine } from "./herdr-core/runtime.ts";
 import { capabilities } from "./runtime/capabilities.ts";
 import { userHome } from "./user-home.ts";
-import { browserExtension, forgetLocalRun, launchHarnessTool, markLocalAgentLaunch } from "./agent-tools/launch.ts";
+import { browserExtension, browserPaneDoor, forgetLocalRun, launchHarnessTool, markLocalAgentLaunch, npxFound } from "./agent-tools/launch.ts";
 
 export type AgentPayload = { kind?: unknown; name?: unknown; args?: unknown };
 
@@ -365,9 +365,10 @@ export function browserGrantForPane(kind: string, paneId: string, { born, agent 
   const own = (key: string) => key.startsWith(`${TERMINAL_GRANT}-`);
   for (const { key, pane } of builtInOwners(host.tokensDir)) {
     if (pane !== paneId) continue;
-    // a pane's own process (`born` named) takes only its pane's own grant, made for this pane: a launch's grant at this
-    // address may be an earlier pane's, whose close this server did not hear
-    if (born !== undefined && (!own(key) || bornOf(key) !== String(born))) {
+    // a pane's own process (`born` named) takes its pane's own grant made for this pane, or the grant this server gave
+    // the agent it started there (so the two drive the same tabs); a launch's grant from before this server ran may be
+    // an earlier pane's at this address, whose close it did not hear
+    if (born !== undefined && (own(key) ? bornOf(key) !== String(born) : !builtInGrantedAt.has(key))) {
       if (own(key)) dropBuiltInKey(host, key);
       continue;
     }
@@ -419,6 +420,13 @@ function configureBrowserTool(kind: string, args: string[] | undefined, { platfo
   const tool = browserToolChoices(browserTools.read())[kind];
   if (tool === undefined || tool === "none") return args;
   let builtIn: BrowserGrant | undefined;
+  // the built-in browser comes as the browser calls of an `ovis-agent` door of its pane (agent-tools/launch.ts); where
+  // this PC has no agent tool socket (Windows, the herdr runtime) Playwright MCP stays its way in, which needs npx
+  const door = tool === BUILT_IN_BROWSER_TOOL ? browserPaneDoor(platform) : null;
+  if (door === null && !npxFound()) {
+    console.warn(`browser tool: not added to ${kind}: it is started with npx, which this PC does not have (install Node.js)`);
+    return args;
+  }
   if (tool === BUILT_IN_BROWSER_TOOL) {
     const launch = issue();
     if (launch === null) return args;
@@ -431,7 +439,7 @@ function configureBrowserTool(kind: string, args: string[] | undefined, { platfo
       return args;
     }
     file = join(browserTools.dir, builtIn === undefined ? `${kind}-${tool}.json` : `${kind}-${tool}-${builtIn.key}.json`);
-    const config = browserToolConfig(kind, tool, platform, builtIn);
+    const config = door !== null ? mcpLaunchConfig(kind, [door]) : browserToolConfig(kind, tool, platform, builtIn);
     if (!existsSync(file) || readFileSync(file, "utf8") !== config) {
       mkdirSync(browserTools.dir, { recursive: true, mode: 0o700 });
       // a new file renamed over the old one: a link left at that name is replaced, never written through
@@ -445,7 +453,7 @@ function configureBrowserTool(kind: string, args: string[] | undefined, { platfo
       }
     }
   }
-  return withBrowserToolArgs(args ?? [], browserToolArgs(kind, tool, platform, file, builtIn));
+  return withBrowserToolArgs(args ?? [], door !== null ? mcpLaunchArgs(kind, [door], file) : browserToolArgs(kind, tool, platform, file, builtIn));
 }
 
 export async function agentLaunch(paneId: string, agent: AgentPayload, launched?: (pid: number) => void, locator?: ShellAgentLocator, options: { platform?: string; settingsDir?: string; home?: string } = {}): Promise<{ agent_started: true } | { agent_started: false; error: { code: string; message: string } }> {

@@ -2,7 +2,7 @@
 
 FAP (for agent protocol) is the specification by [Sisyphus Labs](https://github.com/sisyphuslabs) for
 running agents in the background: [sisyphuslabs/fap](https://github.com/sisyphuslabs/fap) (FAP v1,
-checked against its `main` at `dda0204`, 2026-12-01).
+checked against its `main` at `bbd0d3b`, 2026-12-01).
 Ovis follows that spec for what a caller sees and keeps its own implementation and safety layer.
 This page lists only what Ovis adds and where it differs; for the calls themselves, read the spec.
 A second host is held to [Schema][schema], "What a host must offer": Ovis offers every core call
@@ -62,7 +62,10 @@ Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so every
   does nothing (`given_up`). Page text, titles and evaluate results and errors are the page's
   untrusted text. A screenshot is written to a file only the user reads (its `path`; the MCP door
   also sends the picture). A pane makes at most 120 browser calls a minute, counted apart from the
-  agent calls. Not offered: another PC's agent's runs, a server on another machine of herdr-core,
+  agent calls. An agent Ovis starts with the built-in browser as its Browser tool gets the calls on
+  its `ovis-agent` door, and with agent tools off on a door of its pane with the browser calls
+  alone (`agent-mcp --pane`); no Playwright MCP is added for it, but on Windows and the herdr
+  runtime, which have no agent tool socket. Not offered: another PC's agent's runs, a server on another machine of herdr-core,
   and Windows (`ovis browser` says so). Neither file uploads, dialogs, frames inside the page nor
   the console are offered yet.
 - **Extra event lines** ([Events][events]): Ovis's facts keep their own kinds (`session_opened`, `state`,
@@ -75,7 +78,9 @@ Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so every
   spec's details. Ovis's refusals map onto the spec's codes: refusals of
   a person's rule (owner protection, take-over, the policy, depth, time and rate limits, a waiting
   card) are `scope_denied`, an unknown session `not_found`, a call that may have reached the agent
-  `device_unavailable` with `reason: delivery_unknown`.
+  `device_unavailable` with `reason: delivery_unknown`. Content blocks ([Content][content]) are not
+  taken yet: `content` on `thread_create` or `thread_send` answers `unsupported` with
+  `details.param: "content"`.
 - **Safety**: a person's terminal (`ovis.owner=user`) and a child a person took over refuse an
   agent's send, interrupt and close; only a person answers a permission card (G8); a start on
   another PC waits for the owner's card or his Always allow (G3); a person's device acts as that
@@ -187,6 +192,7 @@ Ovis's earlier calls answer as before for one release: `fap/1` (`open`, `send`, 
 `ovis-harness/0` (`start`, `wait`, `result`, `ask`, `answer`, `stop`).
 
 [schema]: https://github.com/sisyphuslabs/fap/blob/main/docs/protocol/schema.mdx
+[content]: https://github.com/sisyphuslabs/fap/blob/main/docs/protocol/content.mdx
 [errors]: https://github.com/sisyphuslabs/fap/blob/main/docs/protocol/errors.mdx
 [events]: https://github.com/sisyphuslabs/fap/blob/main/docs/protocol/events.mdx
 [prompt-turn]: https://github.com/sisyphuslabs/fap/blob/main/docs/protocol/prompt-turn.mdx

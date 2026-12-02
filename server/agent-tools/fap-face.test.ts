@@ -11,7 +11,13 @@ import { lineCall } from "../line-call.ts";
 import { LineStream } from "./connections.ts";
 import type { FapCore } from "./drivers/core.ts";
 import type { ModelControl } from "./drivers/driver.ts";
-import { faceCall, faceEvents, type FacePort } from "./fap-face.ts";
+import { callProblem, faceCall, faceEvents, type FacePort } from "./fap-face.ts";
+
+it("answers the spec's content blocks unsupported, naming the parameter, and any other unknown parameter invalid", () => {
+  expect(callProblem("thread_send", { thread: "t1", content: [{ type: "text", text: "hi" }] })).toMatchObject({ error: { code: "unsupported", details: { op: "thread_send", param: "content" } } });
+  expect(callProblem("thread_create", { harness: "claude", content: [] })).toMatchObject({ error: { code: "unsupported", details: { param: "content" } } });
+  expect(callProblem("thread_send", { thread: "t1", colour: "red" })).toMatchObject({ error: { code: "invalid_arguments", details: { unknown: ["colour"] } } });
+});
 import { AgentToolHub } from "./hub.ts";
 
 /** The FAP calls as the Sisyphus Labs spec names them, answered by Ovis's own (docs/fap.md). */

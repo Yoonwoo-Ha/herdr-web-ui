@@ -18,10 +18,10 @@ export interface Launch {
   /** a lead agent opens it (FAP design 11): `args` may then ask the write mode, variables and a new workspace */
   readonly lead?: boolean;
   /**
-   * the desktop app's built-in browser, when the child's harness has it as its browser (shared/browser-tools.ts): the
-   * variables that name its endpoint and token file, and the MCP server that drives it, for a wire that takes one
+   * the built-in browser, when the child's harness has it as its browser (shared/browser-tools.ts): the variables that
+   * name its endpoint and token file, for a browser tool of the child's own (its door's browser calls need none)
    */
-  readonly browser?: { readonly env: Readonly<Record<string, string>>; readonly server: { name: string; command: string; args: string[]; env: never[] } };
+  readonly browser?: { readonly env: Readonly<Record<string, string>> };
 }
 /**
  * One wire's way to drive a child (FAP design 2.2): the hub keeps every rule (tokens, depth, ownership, limits, audit)

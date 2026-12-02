@@ -43,7 +43,7 @@ import { untrusted } from "./turns.ts";
 import { enqueue, keySent, markRefused, markSent, pending, queueAhead, queuedAs, queuedEntry, sentAs, type QueuedSend } from "./send-queue.ts";
 import { OWNER_LABEL } from "../herdr-core/layout-ops.ts";
 import type { BrowserCaller, BrowserCalls } from "./browser-calls.ts";
-import { BROWSER_CDP_ENV, BROWSER_TOOL_SERVER, TERMINAL_GRANT, BUILT_IN_BROWSER_TOOL, browserToolCommand, type BuiltInBrowserLaunch } from "../../shared/browser-tools.ts";
+import { BROWSER_CDP_ENV, TERMINAL_GRANT, type BuiltInBrowserLaunch } from "../../shared/browser-tools.ts";
 
 /** event streams one run may hold open at once */
 const STREAMS_PER_RUN = 4;
@@ -374,7 +374,9 @@ export class AgentToolHub {
     const run = auth();
     if (!run && verb === "scope" && !this.closed && this.setting.level !== "off" && typeof token === "string") {
       const reservation = this.runs.discovery(token);
-      if (reservation) return answer("scope", { verbs: this.verbs(reservation, contract) });
+      // a child asks before its run is bound (an ACP agent at session/new): the browser calls are listed for its harness then too
+      const browser = contract !== LEGACY_CONTRACT && reservation?.harness && this.options.browserCalls?.offered(reservation.harness) ? BROWSER_CALLS : [];
+      if (reservation) return answer("scope", { verbs: [...this.verbs(reservation, contract), ...browser] });
     }
     if (!run) return deny();
     return this.act(run, auth, deny, contract, verb, args, signal, began);
@@ -1385,11 +1387,11 @@ export class AgentToolHub {
       : expired() ? refuse("time_limit", "This child no longer starts new work.") : null;
     // what another PC's agent opens here is a leaf: at the depth limit, it opens nothing more without a card of its own
     const depth = run.harness === PEER_RUN ? Math.max(run.depth + 1, this.setting.depth) : run.depth + 1;
-    let key = this.runs.reserve(depth);
-    // a child this PC starts itself (on the ACP or terminal wire) gets the built-in browser where its harness has it
+    let key = this.runs.reserve(depth, this.browserCaller(run) === null ? undefined : kind);
+    // a child this PC starts itself (on the ACP or terminal wire) gets the built-in browser where its harness has it: as
+    // the browser calls of its own `ovis-agent` door, and the endpoint in its environment for a browser tool of its own
     const granted = driver === this.acp || driver === this.terminal ? this.options.browser?.issue(kind) ?? null : null;
-    const browser = granted ? { env: { [BROWSER_CDP_ENV.url]: granted.url, [BROWSER_CDP_ENV.tokenFile]: granted.tokenFile },
-      server: (([command, ...rest]) => ({ name: BROWSER_TOOL_SERVER, command, args: rest, env: [] as never[] }))(browserToolCommand(BUILT_IN_BROWSER_TOOL, process.platform, granted)) } : undefined;
+    const browser = granted ? { env: { [BROWSER_CDP_ENV.url]: granted.url, [BROWSER_CDP_ENV.tokenFile]: granted.tokenFile } } : undefined;
     const dropBrowser = () => { if (granted) this.options.browser!.drop(granted.key); };
     let opened: ToolChild | Refusal;
     try {
@@ -1397,7 +1399,7 @@ export class AgentToolHub {
       // a failed ACP start falls to the terminal wire when the caller named no wire (FAP design 9.1); /0 stays on ACP
       if (isRefusal(opened) && opened.error.code === "start_failed" && driver.wire === "acp" && args.wire === undefined && !legacy && this.terminal.opens(kind)) {
         driver = this.terminal;
-        key = this.runs.reserve(depth);
+        key = this.runs.reserve(depth, this.browserCaller(run) === null ? undefined : kind);
         opened = await driver.open({ run, kind, cwd, key, args, regranted, lead, ...(browser && { browser }) });
       }
     } catch (error) { dropBrowser(); throw error; }

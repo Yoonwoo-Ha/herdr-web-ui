@@ -7,6 +7,7 @@
  * the caller's pane. Elsewhere (Windows) no pane is proved.
  */
 import { readFileSync } from "node:fs";
+import { release as osRelease } from "node:os";
 import type { Socket } from "node:net";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { linuxStartTicks } from "../process-owner.ts";
@@ -58,6 +59,13 @@ const socketFd = (socket: Socket): number | null => {
   const fd = (socket as unknown as { _handle?: { fd?: unknown } })._handle?.fd;
   return typeof fd === "number" && fd >= 0 ? fd : null;
 };
+
+/** Whether a pane can be proved here at all: macOS, or Linux 6.5 and later (SO_PEERPIDFD). */
+export function paneProofOffered(platform: string = process.platform, release: string = osRelease()): boolean {
+  if (platform === "darwin") return true;
+  const [major = 0, minor = 0] = release.split(".").map(Number);
+  return platform === "linux" && (major > 6 || (major === 6 && minor >= 5));
+}
 
 /** The process at the other end of an accepted Unix socket, while its descriptor is open. Null when it cannot be told. */
 export function socketPeer(socket: Socket): Peer | null {

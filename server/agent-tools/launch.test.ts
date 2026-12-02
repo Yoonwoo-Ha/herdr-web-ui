@@ -10,10 +10,11 @@ import { FakeHcCore } from "../herdr-core/core.fake.ts";
 import * as runtime from "../herdr-core/runtime.ts";
 import { HERDR_CORE, serveRuntime } from "../runtime/capabilities.ts";
 import { BROWSER_SKILL, HARNESS_SKILL } from "../../shared/harness-skill.ts";
-import { FAP_CALL_SCHEMAS, TOOL_SCHEMAS, type HarnessToolSetting } from "../../shared/harness-tool.ts";
+import { BROWSER_CALLS, FAP_CALL_SCHEMAS, TOOL_SCHEMAS, type HarnessToolSetting } from "../../shared/harness-tool.ts";
 import { faceCalls } from "./fap-face.ts";
 import { AgentToolHub } from "./hub.ts";
-import { forgetLocalRun, launchHarnessTool, useAgentToolHub } from "./launch.ts";
+import { browserPaneDoor, forgetLocalRun, launchHarnessTool, useAgentToolHub } from "./launch.ts";
+import { paneProofOffered } from "./pane-proof.ts";
 import { mcpMessage } from "./mcp.ts";
 
 let hc: HcConnection;
@@ -63,7 +64,7 @@ it.skipIf(process.platform === "win32")("one launch config holds both relays; no
   } finally { useAgentToolHub(null); serveRuntime(null); hub.close(); rmSync(dir,{recursive:true,force:true}); }
 });
 
-it.skipIf(process.platform === "win32")("the built-in browser goes in the launch config with its endpoint and token file, and is left out without them", () => {
+it.skipIf(process.platform === "win32")("the built-in browser comes through the agent's own door: no Playwright MCP is added, and its grant is issued for the agent's environment", () => {
   const dir = mkdtempSync(join(tmpdir(), "at-launch-"));
   const hub = new AgentToolHub({ dir, acp: new AcpChildren(join(dir, "acp")), setting: () => ({ level: "view", depth: 1, harnesses: [] }) });
   serveRuntime(HERDR_CORE); useAgentToolHub(hub);
@@ -71,10 +72,30 @@ it.skipIf(process.platform === "win32")("the built-in browser goes in the launch
   try {
     hub.listen();
     const builtIn = { command: ["/opt/ovis/ovis-server", "browser-cdp"] as [string, string], url: "http://127.0.0.1:4321", tokenFile: "/state/browser-tokens/claude-k.token" };
-    const given = config(launchHarnessTool("t1", "claude", { platform: "linux", browsers: { claude: "ovis" }, builtIn: () => builtIn }));
-    expect(given["ovis-browser"]).toEqual({ type: "stdio", command: "/opt/ovis/ovis-server", args: ["browser-cdp", "--endpoint", builtIn.url, "--token-file", builtIn.tokenFile, "--", "npx", "-y", "@playwright/mcp@0.0.86"] });
+    let issued = 0;
+    expect(Object.keys(config(launchHarnessTool("t1", "claude", { platform: "linux", browsers: { claude: "ovis" }, builtIn: () => { issued++; return builtIn; } })))).toEqual(["ovis-agent"]);
+    expect(issued).toBe(1);
+    expect(Object.keys(config(launchHarnessTool("t4", "claude", { platform: "linux", browsers: { claude: "playwright" } })))).toEqual(["ovis-agent", "ovis-browser"]);
     expect(Object.keys(config(launchHarnessTool("t2", "claude", { platform: "linux", browsers: { claude: "ovis" }, builtIn: () => null })))).toEqual(["ovis-agent"]);
     expect(Object.keys(config(launchHarnessTool("t3", "claude", { platform: "linux", browsers: { claude: "ovis" } })))).toEqual(["ovis-agent"]);
+  } finally { useAgentToolHub(null); serveRuntime(null); hub.close(); rmSync(dir,{recursive:true,force:true}); }
+});
+
+it.skipIf(!paneProofOffered())("with the agent tools off, an agent given the built-in browser gets a door of its pane with the browser calls alone, and no run token", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "at-launch-"));
+  const hub = new AgentToolHub({ dir, acp: new AcpChildren(join(dir, "acp")), setting: () => ({ level: "off", depth: 1, harnesses: [] }) });
+  serveRuntime(HERDR_CORE); useAgentToolHub(hub);
+  try {
+    hub.listen();
+    const door = browserPaneDoor("linux");
+    expect(door?.name).toBe("ovis-agent");
+    expect(door?.args.slice(-3)).toEqual(["--socket", hub.address, "--pane"]);
+    expect(browserPaneDoor("win32")).toBeNull();
+    expect([paneProofOffered("linux", "6.1.0-37-amd64"), paneProofOffered("linux", "6.5.0"), paneProofOffered("linux", "7.0.0-43-generic"), paneProofOffered("darwin", "25.0.0"), paneProofOffered("win32", "10.0")]).toEqual([false, true, true, true, false]);
+    const relay = Bun.spawn([door!.command, ...door!.args], { stdin: "pipe", stdout: "pipe" });
+    relay.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n`); relay.stdin.end();
+    const reply = JSON.parse((await new Response(relay.stdout).text()).trim());
+    expect(reply.result.tools.map((t: { name: string }) => t.name)).toEqual(BROWSER_CALLS);
   } finally { useAgentToolHub(null); serveRuntime(null); hub.close(); rmSync(dir,{recursive:true,force:true}); }
 });
 
@@ -129,7 +150,7 @@ it.skipIf(process.platform === "win32")("OmO and pi get the relay from a launch 
   } finally { useAgentToolHub(null); serveRuntime(null); hub.close(); rmSync(dir,{recursive:true,force:true}); }
 });
 
-it.skipIf(process.platform === "win32")("an OmO given the built-in browser gets its Playwright MCP from the same extension, beside the relay", async () => {
+it.skipIf(process.platform === "win32")("an OmO given the built-in browser gets it through the relay its extension registers, with no Playwright MCP beside it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "at-launch-"));
   const hub = new AgentToolHub({ dir, acp: new AcpChildren(join(dir, "acp")), setting: () => ({ level: "view", depth: 1, harnesses: [] }) });
   serveRuntime(HERDR_CORE); useAgentToolHub(hub);
@@ -143,8 +164,7 @@ it.skipIf(process.platform === "win32")("an OmO given the built-in browser gets 
       return names;
     };
     const given = await registered(launchHarnessTool("t1", "omo", { platform: "linux", browsers: { omo: "ovis" }, builtIn: () => builtIn }));
-    expect(given.map(([name]) => name)).toEqual(["ovis-agent", "ovis-browser"]);
-    expect(given[1]![1]).toMatchObject({ exposure: "direct", requestTimeoutMs: 100_000, args: ["browser-cdp", "--endpoint", builtIn.url, "--token-file", builtIn.tokenFile, "--", "npx", "-y", "@playwright/mcp@0.0.86"] });
+    expect(given.map(([name]) => name)).toEqual(["ovis-agent"]);
     // a tool OmO is not offered (an npx one) is not added from a stored choice
     expect((await registered(launchHarnessTool("t2", "omo", { platform: "linux", browsers: { omo: "playwright" }, builtIn: () => null }))).map(([name]) => name)).toEqual(["ovis-agent"]);
   } finally { useAgentToolHub(null); serveRuntime(null); hub.close(); rmSync(dir,{recursive:true,force:true}); }

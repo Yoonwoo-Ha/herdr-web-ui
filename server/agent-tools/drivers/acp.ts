@@ -120,7 +120,7 @@ export class AcpDriver implements SessionDriver {
         principal: run.harness === PANE_RUN ? "pane" as const : run.harness === PEER_RUN ? "pc" as const : "agent" as const };
       if (typeof args.key === "string") runs.rememberStart(run.id, args.key, key.id);
       ledger.begin(intent);
-      const child = await acp.start({ ...launch, harness: kind, ...(run.self && { parentPane: run.self }), runId: key.id, mcpServers: [this.options.tools(key.tokenFile), ...browser ? [browser.server] : []], askEveryTime: true });
+      const child = await acp.start({ ...launch, harness: kind, ...(run.self && { parentPane: run.self }), runId: key.id, mcpServers: [this.options.tools(key.tokenFile)], askEveryTime: true });
       started = child;
       this.options.signInNeeded.delete(kind);
       const modeSet = command.setMode === undefined || await child.client.request("session/set_mode", { sessionId: child.client.session, modeId: command.setMode }, AbortSignal.timeout(5000))

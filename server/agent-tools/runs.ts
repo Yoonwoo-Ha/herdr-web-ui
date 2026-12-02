@@ -54,7 +54,8 @@ function ended(foreground: { pid: number; birth: string }): boolean {
 
 export class RunStore {
   private readonly entries = new Map<string, Saved>();
-  private readonly pending = new Map<string, { depth: number; hash: string }>();
+  /** tokens issued for a launch not bound yet: its depth, and its harness where the browser calls may be listed for it */
+  private readonly pending = new Map<string, { depth: number; hash: string; harness?: string }>();
   private readonly panes = new Map<string, PaneSaved>();
   /** the runs of other PCs' agents (`bindPeer`): their calls carry who they are each time; their starts are kept on disk */
   private readonly peers = new Map<string, RunState>();
@@ -135,7 +136,7 @@ export class RunStore {
   tokenManaged(self: string): boolean { return this.tokenRuns(self).length > 0; }
   /** the token runs in a pane: the agents Ovis launched there and the children it started there */
   tokenRuns(self: string): Run[] { return [...this.entries.values()].filter(({ run }) => run.self === self).map(({ run }) => run); }
-  reserve(depth = 0) {
+  reserve(depth = 0, harness?: string) {
     const id = randomBytes(8).toString("hex");
     const dir = join(this.dir, "tokens");
     privateDir(dir);
@@ -143,7 +144,7 @@ export class RunStore {
     const token = `ovr1.${id}.${randomBytes(32).toString("base64url")}`;
     const hash = digest(token).toString("hex");
     writePrivate(tokenFile, token);
-    this.pending.set(id, { depth, hash });
+    this.pending.set(id, { depth, hash, ...(harness && { harness }) });
     return { id, tokenFile, cancel: () => this.revoke(id),
       bind: (claims: Omit<Run, "id" | "created_ms">): Run => {
         if (!this.pending.delete(id)) throw new Error("Agent tool reservation has been revoked.");

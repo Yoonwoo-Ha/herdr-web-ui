@@ -238,7 +238,7 @@ it("depth holds from another process that uses the child's token", async () => {
   expect(response.result.structuredContent).toMatchObject({ error: { code: "depth_exceeded" } });
   expect(await call("send", { session: "t1", task: "x" }, readFileSync(child.tokenFile, "utf8"))).toMatchObject({ error: { code: "ancestor_target" } });
 });
-it("a child of a harness given the built-in browser starts with its endpoint and Playwright MCP, and its token goes when the start fails", async () => {
+it("a child of a harness given the built-in browser starts with its endpoint and only its own door, which carries the browser calls, and its token goes when the start fails", async () => {
   hub.close();
   const issued: string[] = [], dropped: string[] = [], bound: string[] = [];
   const acp = new AcpChildren(join(dir, "acp"));
@@ -258,7 +258,6 @@ it("a child of a harness given the built-in browser starts with its endpoint and
   } finally { started.mockRestore(); }
   expect(issued).toEqual(["codex"]);
   expect(given?.env).toMatchObject({ OVIS_BROWSER_CDP_URL: "http://127.0.0.1:4321", OVIS_BROWSER_TOKEN_FILE: "/state/browser-tokens/codex-k.token" });
-  expect(given?.mcpServers?.map((server) => server.name)).toEqual(["ovis-agent", "ovis-browser"]);
-  expect(given?.mcpServers?.[1]?.args).toEqual(["browser-cdp", "--endpoint", "http://127.0.0.1:4321", "--token-file", "/state/browser-tokens/codex-k.token", "--", "npx", "-y", "@playwright/mcp@0.0.86"]);
+  expect(given?.mcpServers?.map((server) => server.name)).toEqual(["ovis-agent"]);
   expect([dropped, bound]).toEqual([["codex-k"], []]);
 });

@@ -36,10 +36,13 @@ it.each(["event", "snapshot"] as const)("revokes a pane's browser grant when its
     const config = withBrowserTool("claude", [], "linux", builtInBrowserFor("claude", pane.pane_id))?.[1];
     if (!config) throw new Error("The launch did not get a browser config");
     handlers.onStatus(pane.pane_id, "idle", "claude");
-    handlers.onBaseline([pane]);
+    // each snapshot asked after the one before, never in the grant's own millisecond: one asked then has not seen the
+    // agent, and its pane would stay in its startup (agent-launch.ts keepBuiltInBrowserTokens)
+    const issued = Date.now();
+    handlers.onBaseline([pane], new Set(), issued + 1);
     expect(existsSync(config)).toBe(true);
     if (via === "event") handlers.onStatus(pane.pane_id, "unknown", null);
-    else handlers.onBaseline([{ ...pane, agent: null }], new Set(), Date.now() + 1);
+    else handlers.onBaseline([{ ...pane, agent: null }], new Set(), issued + 2);
     expect(existsSync(config)).toBe(false);
   } finally {
     readBrowserToolSetting(() => undefined, dir);

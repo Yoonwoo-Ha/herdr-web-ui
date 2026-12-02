@@ -17,10 +17,12 @@ export const BROWSER_TOOLS = {
 /**
  * The desktop app's own built-in browser: the agent's browser tool drives tabs of its own there, through a Chrome
  * DevTools Protocol endpoint of this PC (127.0.0.1) the app answers with that launch's tabs only, by the launch's token
- * (app/electron/src/browserCdp.ts). The agent gets Playwright MCP pointed at it, started through the server's
- * `browser-cdp` entry (server/browser-cdp.ts), which reads the token from its file so it is never on a command line
- * or typed into the pane; and, where Ovis types its start, BROWSER_CDP_ENV for a browser tool of its own. Offered
- * only where the desktop app runs the server and its Built-in browser setting is on; Ovis's block list applies.
+ * (app/electron/src/browserCdp.ts). The agent drives it with the browser calls of its `ovis-agent` door
+ * (server/agent-tools/browser-calls.ts), which Ovis serves over that endpoint itself; only where this PC has no agent
+ * tool socket (Windows, the herdr runtime) does it get Playwright MCP pointed at it instead, through npx and the
+ * server's `browser-cdp` entry (server/browser-cdp.ts), which reads the token from its file so it is never on a command
+ * line or typed into the pane. Where Ovis types its start, BROWSER_CDP_ENV for a browser tool of its own. Offered only
+ * where the app or the server runs the browser and its Built-in browser setting is on; Ovis's block list applies.
  */
 export const BUILT_IN_BROWSER_TOOL = "ovis";
 /** what the launch of an agent given the built-in browser needs from this PC's server */
@@ -97,7 +99,7 @@ export function withBuiltInBrowserTool(choices: BrowserToolChoices, offered: boo
 }
 
 /**
- * The command the agent runs for the tool. The built-in browser's is Playwright MCP without a profile of its own (it
+ * The command the agent runs for the tool. The built-in browser's, where this PC has no agent tool socket, is Playwright MCP without a profile of its own (it
  * drives the app's agent tabs), started by the server's `browser-cdp` entry, shown as `ovis-server browser-cdp` without `builtIn`.
  */
 export function browserToolCommand(tool: BrowserToolId, platform: string, builtIn?: BuiltInBrowserLaunch): [string, ...string[]] {

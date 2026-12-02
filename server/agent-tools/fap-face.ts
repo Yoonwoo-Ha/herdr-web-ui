@@ -144,10 +144,15 @@ export const givenArgs = (args: unknown): unknown => isRecord(args) ? Object.fro
 /**
  * Why a face call cannot run as asked, or null (spec: Schema): a call Ovis does not offer is `unsupported` with
  * `details.op`, a parameter the call does not take is `invalid_arguments` with `details.unknown` and `details.accepted`.
+ * Content blocks (spec: Content) are the spec's own parameter Ovis does not take yet: `unsupported`, as the spec's host
+ * table asks of a host that leaves them out, with `details.param`.
  */
 export function callProblem(verb: unknown, args: unknown): Failure | null {
   const schema = verb === "events" ? FAP_STREAM_SCHEMAS.events : fapCallName(verb) ? FAP_CALL_SCHEMAS[verb] : null;
   if (!schema) return typeof verb === "string" && verb !== "" ? fail("unsupported", `Ovis does not offer ${verb}.`, "Call one of the calls scope lists.", { op: verb }) : fail("invalid_arguments", "Name a call.");
+  if ((verb === "thread_create" || verb === "thread_send") && isRecord(args) && Object.hasOwn(args, "content")) {
+    return fail("unsupported", "Ovis does not take content blocks yet.", "Send the text as message (thread_create: prompt), and name a file in it for anything else.", { op: verb, param: "content" });
+  }
   if (validArgs(schema, args)) return null;
   const accepted = Object.keys(schema.properties);
   const unknown = isRecord(args) ? Object.keys(args).filter(name => !accepted.includes(name)) : [];

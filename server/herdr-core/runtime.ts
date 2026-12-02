@@ -121,6 +121,8 @@ export function coreAcp(): AcpChildren | null {
 }
 
 let terminalEnvironment: Record<string, string> = {};
+/** the PATH the login shell gives this PC's terminals, where it differs from this server's: what an agent started in one finds */
+export function terminalPath(): string | undefined { return terminalEnvironment["PATH"]; }
 
 let connection: HcConnection | null = null;
 
