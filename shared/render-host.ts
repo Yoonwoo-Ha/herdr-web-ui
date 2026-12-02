@@ -6,6 +6,9 @@
  */
 export const RENDER_HOST_PATH = /^\/s\/[0-9a-f]{32}\/~render$/;
 
+/** The same address as a Pages path (`_redirects`, `_headers`). */
+export const RENDER_PATH = "/s/:id/~render";
+
 export const RENDER_HOST_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Ovis</title></head><body><script>
 function render(event) {
   if (event.source !== parent || event.data?.type !== "ovis-render" || typeof event.data.html !== "string") return;

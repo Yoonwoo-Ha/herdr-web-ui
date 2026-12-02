@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { pagePolicy } from "../server/file-view.ts";
 import { CONTENT_SECURITY_POLICY, IMMUTABLE_CACHE, REVALIDATE, shellContentSecurityPolicy } from "../server/static.ts";
 import { REGIONAL_APPS } from "../shared/relay-regions.ts";
+import { RENDER_PATH } from "../shared/render-host.ts";
+import { SHELL_POLICY_FILES } from "../shared/web-policy.ts";
 import { injectBootstrap } from "./theme-bootstrap-build.ts";
-import { ANDROID_APP_FINGERPRINTS, APP_ID, IOS_APP_ID, MISSING_ASSET_PAGE, RENDER_DOCUMENT, RENDER_PATH, SHELL_FILE_NAMES, SHELL_META, shellBuild, shellCaddyfile, shellFiles, shellHeaders, shellIndexHtml, shellManifest, shellRedirects } from "./shell-build.ts";
+import { ANDROID_APP_FINGERPRINTS, APP_ID, IOS_APP_ID, MISSING_ASSET_PAGE, RENDER_DOCUMENT, SHELL_FILE_NAMES, SHELL_META, shellBuild, shellCaddyfile, shellFiles, shellHeaders, shellIndexHtml, shellManifest, shellRedirects } from "./shell-build.ts";
 
 const root = join(import.meta.dir, "..");
 const indexHtml = readFileSync(join(root, "index.html"), "utf8");
@@ -208,17 +210,23 @@ describe("the shell's hashed files", () => {
 });
 
 describe("the shell's Caddy site", () => {
-  it("sends the policies and caching the Pages headers send", () => {
+  it("sends the policies of the copy it serves, which change with it, and the caching the Pages headers send", () => {
     const site = shellCaddyfile("app-ap.ovis.sh");
-    expect(site).toContain(`header @notrender Content-Security-Policy "${shellContentSecurityPolicy(Object.values(REGIONAL_APPS))}"`);
-    expect(site).toContain(`header @render Content-Security-Policy "${pagePolicy(null)}"`);
+    expect(site).toContain(`header @notrender Content-Security-Policy "{file./opt/ovis-shell/current/${SHELL_POLICY_FILES.page}}"`);
+    expect(site).toContain(`header @render Content-Security-Policy "{file./opt/ovis-shell/current/${SHELL_POLICY_FILES.render}}"`);
+    // a policy written into the site stays when a release changes it: #5174 lost WebAssembly, so every terminal
+    for (const value of [shellContentSecurityPolicy(Object.values(REGIONAL_APPS)), pagePolicy(null)]) expect(site).not.toContain(value);
+    expect(site).toContain(`@hidden path /_headers /_redirects /${SHELL_POLICY_FILES.page} /${SHELL_POLICY_FILES.render}`);
+    // a file missing, unreadable or empty would be an empty policy: such a copy is not served
+    const files = `"file./opt/ovis-shell/current/${SHELL_POLICY_FILES.page}", "file./opt/ovis-shell/current/${SHELL_POLICY_FILES.render}"`;
+    expect(site).toContain(`@nopolicy expression \`[${files}].exists(p, ph(req, p) in [null, ""])\``);
+    expect(site).toContain("respond @nopolicy 503");
     expect(site).toContain(`@asset {\n\t\tpath /assets/*\n\t\tfile\n\t}`);
     expect(site).toContain(`header @asset Cache-Control "${IMMUTABLE_CACHE}"`);
     expect(site).toContain(`@missingasset {\n\t\tpath /assets/*\n\t\tnot file\n\t}`);
     expect(site).toContain(`header @missingasset Cache-Control "no-store"`);
     expect(site).not.toContain("header /assets/*");
     expect(site).toContain(`Cache-Control "${REVALIDATE}"`);
-    for (const value of [shellContentSecurityPolicy(Object.values(REGIONAL_APPS)), pagePolicy(null)]) expect(value).not.toContain('"');
   });
 
   it("refuses a site or folder that would break out of the file", () => {

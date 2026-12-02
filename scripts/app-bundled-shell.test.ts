@@ -3,10 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { createHash } from "node:crypto";
-import { appShell, carried, indexAssets, packShell, provenanceOf, releaseTag, SHELL_ASSETS, shellPoliciesOf, shellSource, unpackRelease } from "../app/scripts/bundled-shell.ts";
+import { appShell, carried, indexAssets, packShell, provenanceOf, releaseTag, SHELL_ASSETS, shellSource, unpackRelease } from "../app/scripts/bundled-shell.ts";
 import { writeNativeOrigin } from "../app/scripts/hosted-origin.ts";
 import { FILES_CACHE as CLIENT_FILES_CACHE } from "../src/lib/shellMode.ts";
-import { RENDER_PATH, SHELL_META, shellHeaders, shellPolicies } from "./shell-build.ts";
+import { RENDER_PATH } from "../shared/render-host.ts";
+import { shellPoliciesOf } from "../shared/web-policy.ts";
+import { SHELL_META, shellHeaders, shellPolicies } from "./shell-build.ts";
 
 describe("where a build takes the shell from", () => {
   it("carries it for the production origin and loads it from the network for a preview's, unless told", () => {

@@ -5,12 +5,15 @@
  * dist-shell.tar.gz against the SHA-256 published with it and against that commit, then checks
  * every file it would serve, byte for byte, against the same file fetched from `app.ovis.sh`, and
  * makes it current only if `app.ovis.sh` still serves that commit. A release asset replaced after
- * the deploy is refused, so what this copy serves is what `app.ovis.sh` served. The box itself
- * still delivers the code, so whoever controls it is a trust root too (docs/relay.md).
+ * the deploy is refused, so what this copy serves is what `app.ovis.sh` served. The policies the
+ * copy's `_headers` gives Pages are written beside it (SHELL_POLICY_FILES), and the Caddy site sends
+ * them (scripts/shell-build.ts shellCaddyfile). The box itself still delivers the code, so whoever
+ * controls it is a trust root too (docs/relay.md).
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { SHELL_POLICY_FILES, shellPoliciesOf } from "../shared/web-policy.ts";
 
 export const APP = "https://app.ovis.sh";
 export const REPOSITORY = "devswha/ovis";
@@ -53,7 +56,9 @@ function revisionOf(buildJson: unknown): string {
   return revision;
 }
 
+/** The commit the copy serves, none when it lacks its policies (a copy installed before they were written). */
 function servedRevision(dir: string): string | null {
+  if (Object.values(SHELL_POLICY_FILES).some((name) => !existsSync(join(dir, "current", name)))) return null;
   try { return revisionOf(JSON.parse(readFileSync(join(dir, "current", "build.json"), "utf8"))); } catch { return null; }
 }
 
@@ -152,6 +157,9 @@ async function install(dir: string, tag: string, revision: string, archive: Uint
     if (unpacked !== revision) throw new Error(`${tag}: its build.json names ${unpacked}, not ${revision}`);
     for (const path of files(staging)) if (/\.(br|gz)$/.test(path)) rmSync(join(staging, path));
     await compareWithApp(staging, fetcher);
+    const policies = shellPoliciesOf(readFileSync(join(staging, "_headers"), "utf8"));
+    writeFileSync(join(staging, SHELL_POLICY_FILES.page), `${policies.page}\n`);
+    writeFileSync(join(staging, SHELL_POLICY_FILES.render), `${policies.render}\n`);
     // app.ovis.sh may have moved on while this run fetched: a copy is made current only while it serves the same
     if (revisionOf(await json(fetcher, `${APP}/build.json`)) !== revision) throw new Error(`${APP} changed while ${tag} was being checked`);
     const name = `${tag}+${Date.now().toString(36)}`;

@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { pagePolicy } from "../server/file-view.ts";
 import { shellContentSecurityPolicy } from "../server/static.ts";
 import { REGIONAL_APPS } from "../shared/relay-regions.ts";
+import { RENDER_PATH } from "../shared/render-host.ts";
 import { applyHeaders, loadPagesSite, pagesResponse, parseHeaders, parseRedirects, pathPattern, redirectFor } from "./pages-static.ts";
-import { RENDER_DOCUMENT, RENDER_PATH, shellFiles, shellHeaders, shellRedirects } from "./shell-build.ts";
+import { RENDER_DOCUMENT, shellFiles, shellHeaders, shellRedirects } from "./shell-build.ts";
 
 const ID = "ab".repeat(16);
 

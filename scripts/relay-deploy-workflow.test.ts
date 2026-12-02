@@ -19,10 +19,14 @@ test("relay deploy runs on a push to main touching relay/ and by hand", () => {
 
 test("relay deploy runs for every file outside relay/ the Worker imports", () => {
   const { paths } = loadWorkflow().on.push;
-  const sources = [...new Bun.Glob("relay/*.ts").scanSync()].filter((path) => !path.endsWith(".test.ts"));
+  // what wrangler bundles: relay/worker.ts and everything it imports (relay/shell-mirror.ts runs on a relay box instead)
+  const bundled = new Set(["relay/worker.ts"]);
   const outside = new Set<string>();
-  for (const source of sources) {
-    for (const [, target] of readFileSync(source, "utf8").matchAll(/from "(\.\.\/[^"]+)"/g)) outside.add(new URL(target!, `file:///${source}`).pathname.slice(1));
+  for (const source of bundled) {
+    for (const [, target] of readFileSync(source, "utf8").matchAll(/from "(\.\.?\/[^"]+)"/g)) {
+      const path = new URL(target!, `file:///${source}`).pathname.slice(1);
+      if (path.startsWith("relay/")) bundled.add(path); else outside.add(path);
+    }
   }
   expect(outside.size).toBeGreaterThan(0);
   for (const path of outside) expect(paths).toContain(path);

@@ -404,8 +404,16 @@ beside `relay-ap.ovis.sh` (`REGIONAL_APPS` in `shared/relay-regions.ts`):
 1. A DNS record for the copy's address that points at the box directly (not through a CDN that
    routes the region elsewhere).
 2. The Caddy site, printed from the same rules the Pages build writes (`_redirects`, `_headers`):
-   `bun scripts/shell-caddy.ts app-ap.ovis.sh >> /etc/caddy/Caddyfile`.
-3. `bun relay/shell-mirror.ts --dir /opt/ovis-shell`, run every few minutes (a systemd timer) as a user
+   `bun scripts/shell-caddy.ts app-ap.ovis.sh >> /etc/caddy/Caddyfile`. It holds no policy of its
+   own: it sends the ones the copy's `_headers` gives Pages, which the mirror writes beside the copy
+   (`.policy-page`, `.policy-render`), read on every answer, so a release that changes them changes
+   them here too. A copy without them (or with one unreadable or empty) is answered 503, never served
+   without a policy: on a box whose site predates them, first put the current `relay/shell-mirror.ts`,
+   `shared/web-policy.ts` and `shared/render-host.ts` in the mirror's folder (step 3) and run it once
+   (it installs the copy it serves again, with them), then put the new site in place of the old one
+   (replace its block: Caddy refuses the same address twice) and reload Caddy.
+3. `bun relay/shell-mirror.ts --dir /opt/ovis-shell`, from a folder that holds `relay/shell-mirror.ts`,
+   `shared/web-policy.ts` and `shared/render-host.ts`, run every few minutes (a systemd timer) as a user
    that owns only that folder. Each run reads the commit `app.ovis.sh` serves from its
    `build.json`, finds the GitHub release built from it, checks its `dist-shell.tar.gz` against the
    SHA-256 published with it and its `build.json` against the commit, compares every file with

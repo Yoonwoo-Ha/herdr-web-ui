@@ -14,7 +14,8 @@
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
-import { RENDER_PATH, SHELL_META } from "../../scripts/shell-build.ts";
+import { SHELL_META } from "../../scripts/shell-build.ts";
+import { shellPoliciesOf } from "../../shared/web-policy.ts";
 
 export type AppShell = "bundled" | "hosted";
 
@@ -64,29 +65,6 @@ export function carried(path: string): boolean {
   if (/\.(gz|br)$/.test(path)) return false;
   if (path === "_headers" || path === "_redirects") return false;
   return !(path === ".well-known" || path.startsWith(".well-known/"));
-}
-
-/**
- * The two policies a dist-shell's `_headers` gives (scripts/shell-build.ts shellHeaders): `page` on every path,
- * `render` alone on a PC's render host, the first detached there. Read from the copy carried, so the app sends what
- * Pages sends for that very copy; anything else in that place throws.
- */
-export function shellPoliciesOf(headers: string): { page: string; render: string } {
-  const blocks = new Map<string, string[]>();
-  let path: string | null = null;
-  for (const line of headers.split("\n")) {
-    if (line.trim() === "" || line.startsWith("#")) { path = null; continue; }
-    if (!/^\s/.test(line)) { path = line.trim(); blocks.set(path, []); continue; }
-    if (path !== null) blocks.get(path)!.push(line.trim());
-  }
-  const policy = (lines: string[] | undefined) => lines?.filter((line) => line.startsWith("Content-Security-Policy:")).map((line) => line.slice("Content-Security-Policy:".length).trim()) ?? [];
-  const page = policy(blocks.get("/*"));
-  const render = policy(blocks.get(RENDER_PATH));
-  if (page.length !== 1 || !page[0]) throw new Error("the dist-shell's _headers gives no one Content-Security-Policy for /*");
-  if (render.length !== 1 || !render[0] || !blocks.get(RENDER_PATH)?.includes("! Content-Security-Policy")) {
-    throw new Error(`the dist-shell's _headers gives ${RENDER_PATH} no policy of its own`);
-  }
-  return { page: page[0], render: render[0] };
 }
 
 /** The files index.html starts with (`/assets/…` in a `src` or `href`), which must all be there. */

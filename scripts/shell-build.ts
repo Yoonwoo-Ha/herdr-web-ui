@@ -14,9 +14,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Plugin } from "vite";
 import { relayEndpoint } from "../shared/relay-offer.ts";
-import { RENDER_HOST_HTML } from "../shared/render-host.ts";
+import { RENDER_HOST_HTML, RENDER_PATH } from "../shared/render-host.ts";
 import { GLOBAL_RELAY, REGIONAL_APPS, REGIONAL_RELAYS } from "../shared/relay-regions.ts";
-import { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, pagePolicy, REVALIDATE, shellContentSecurityPolicy } from "../shared/web-policy.ts";
+import { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, pagePolicy, REVALIDATE, SHELL_POLICY_FILES, shellContentSecurityPolicy } from "../shared/web-policy.ts";
 
 export const SHELL_MODE = "shell";
 export const SHELL_OUT_DIR = "dist-shell";
@@ -112,8 +112,6 @@ export function appLinkFiles(): Record<string, string> {
   };
 }
 
-export const RENDER_PATH = "/s/:id/~render";
-
 /**
  * Where Pages serves render.html from: its extensionless address. A rewrite to `/render.html` is
  * answered with Pages' own 308 to `/render`, which leaves the render host's path and so its policy:
@@ -141,8 +139,8 @@ export function shellRedirects(): string {
 }
 
 /**
- * The shell's two policies, as every host of it sends them (Pages `_headers`, the Caddyfile, and the Android app that
- * carries the shell, which reads them back from the `_headers` of the copy it carries: app/scripts/bundled-shell.ts):
+ * The shell's two policies, as every host of it sends them (Pages `_headers`, and the regional copy's Caddy site and the
+ * Android app that carries the shell, which both read them back from the `_headers` of the copy they serve):
  * `page` on every path, `render` alone on a PC's render host.
  */
 export function shellPolicies(): { page: string; render: string } {
@@ -210,11 +208,15 @@ export function shellCaddyfile(site: string, root = "/opt/ovis-shell/current"): 
     `\t@manifest path_regexp manifest ${scope}/manifest\\.webmanifest$`,
     `\t@worker path_regexp worker ${scope}/sw\\.js$`,
     `\t@revalidate path / /index.html /sw.js /manifest.webmanifest /s/*`,
-    `\t@hidden path /_headers /_redirects`,
+    `\t@hidden path /_headers /_redirects /${SHELL_POLICY_FILES.page} /${SHELL_POLICY_FILES.render}`,
     `\t@asset {\n\t\tpath /assets/*\n\t\tfile\n\t}`,
     `\t@missingasset {\n\t\tpath /assets/*\n\t\tnot file\n\t}`,
-    `\theader @notrender Content-Security-Policy "${shellPolicies().page}"`,
-    `\theader @render Content-Security-Policy "${shellPolicies().render}"`,
+    // what the headers below read: a file missing, unreadable or empty is no value (null) or an empty one
+    `\t@nopolicy expression \`[${Object.values(SHELL_POLICY_FILES).map((name) => `"file.${root}/${name}"`).join(", ")}].exists(p, ph(req, p) in [null, ""])\``,
+    // read on every answer from the copy served (relay/shell-mirror.ts writes them), never written in here: the site is
+    // written once, and a policy it held stayed when a later release changed it (no WebAssembly, so no terminal, #5174)
+    `\theader @notrender Content-Security-Policy "{file.${root}/${SHELL_POLICY_FILES.page}}"`,
+    `\theader @render Content-Security-Policy "{file.${root}/${SHELL_POLICY_FILES.render}}"`,
     // only a file there is pinned for a year: a missing one is file_server's 404, asked for again (MISSING_ASSET_PAGE)
     `\theader @asset Cache-Control "${IMMUTABLE_CACHE}"`,
     `\theader @missingasset Cache-Control "no-store"`,
@@ -222,6 +224,8 @@ export function shellCaddyfile(site: string, root = "/opt/ovis-shell/current"): 
     // as Pages answers it: the first script on app.ovis.sh compares this copy's build with its own
     `\theader /build.json Access-Control-Allow-Origin "*"`,
     `\trespond @hidden 404`,
+    // a policy that cannot be read is an empty header, so a copy without them is not served at all
+    `\trespond @nopolicy 503`,
     `\thandle @render {\n\t\trewrite * /render.html\n\t}`,
     `\thandle @manifest {\n\t\trewrite * /manifest.webmanifest\n\t}`,
     `\thandle @worker {\n\t\trewrite * /sw.js\n\t}`,
