@@ -11,7 +11,7 @@
  * Ovis connects to the same server (CodexServers) and subscribes to each thread once it runs (`thread/resume`, which
  * also brings back any request already waiting). Codex sends an approval to every subscribed client, the TUI draws its
  * own dialog for it, and whichever answers first wins: the server tells both with `serverRequest/resolved`, which
- * releases the card's held request, and a later answer is ignored (measured on 0.169.0 and 0.171.0). The held request
+ * releases the card's held request, and a later answer is ignored (measured on 0.169.0, 0.171.0, 0.172.0 and 0.173.0). The held request
  * goes through the approval hub (hub.ts `hold`): its card is the dialog the screen reader finds (dialogs/codex.ts),
  * with the command as Codex runs it, its `/bin/bash -lc` taken off, where the screen may have cut or wrapped it.
  * A turn's end comes from `turn/completed` (servedTurnEnd; ServedTurn for the chat queue), a subagent's aside. What the
@@ -26,7 +26,8 @@ import { createHash } from "node:crypto";
 import { lstatSync, mkdtempSync, readlinkSync, realpathSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { meetsMinVersion } from "../../shared/agent-catalog.ts";
+import { meetsMinVersion, parseVersion } from "../../shared/agent-catalog.ts";
+import { terminalWire } from "../../shared/agent-descriptions.ts";
 import type { PaneContext } from "../../shared/protocol.ts";
 import { codexArgsAt } from "../codex-executable.ts";
 import { shellCommandLine } from "../shell-agent.ts";
@@ -35,12 +36,26 @@ import { modelPage, type CodexModel } from "./codex-models.ts";
 import type { PaneModelState } from "../../shared/pane-model.ts";
 import type { ApprovalDecision, ApprovalHub, ApprovalRequest, ApprovalSource } from "./hub.ts";
 
-/** The Codex versions measured with a TUI on its own server; any other runs as before. */
-export const CODEX_SERVER_MIN_VERSION = "0.169.0";
-export const CODEX_SERVER_BELOW_VERSION = "0.172.0";
+/** The Codex versions measured with a TUI on its own server: its description's `tested.sdk` (shared/agents/codex.json). */
+const MEASURED = terminalWire("codex")!.tested.sdk!;
 
+/**
+ * Whether `version` is one measured, read as the server's `initialize` names it (its first dotted number): a suffix such
+ * as `-alpha.1` or `+vendor` neither lets a version through at launch that the server's own answer then refuses, nor
+ * keeps one out.
+ */
 export function supportsCodexServer(version: string): boolean {
-  return meetsMinVersion(version, CODEX_SERVER_MIN_VERSION) && !meetsMinVersion(version, CODEX_SERVER_BELOW_VERSION);
+  const numeric = parseVersion(version);
+  return numeric !== null && meetsMinVersion(numeric, MEASURED.from) && !meetsMinVersion(numeric, MEASURED.below);
+}
+
+const toldOutside = new Set<string>();
+
+/** Says once per version, in the server's log, that a Codex not measured runs as before, on the screen reader. */
+function tellOutside(version: string): void {
+  if (toldOutside.has(version)) return;
+  toldOutside.add(version);
+  console.warn(`codex server: Codex ${version} is outside the versions measured (${MEASURED.from} up to ${MEASURED.below}); its approvals and turn ends are read from the screen`);
 }
 
 /** How long the server may take to come up before Ovis stops waiting for it (the launcher waits 8 s). */
@@ -698,7 +713,10 @@ class Connection {
     const agent = isObject(answer["result"]) ? answer["result"]["userAgent"] : undefined;
     const version = typeof agent === "string" ? /\/(\d+\.\d+\.\d+)/.exec(agent)?.[1] : undefined;
     // a server of a version not measured is left to the TUI and the screen reader
-    if (version === undefined || !supportsCodexServer(version)) return this.close();
+    if (version === undefined || !supportsCodexServer(version)) {
+      if (version !== undefined) tellOutside(version);
+      return this.close();
+    }
     this.send({ method: "initialized" });
     const loaded = await this.call("thread/loaded/list", {});
     const ids = isObject(loaded["result"]) && Array.isArray(loaded["result"]["data"]) ? loaded["result"]["data"] : [];
@@ -1234,7 +1252,11 @@ export class CodexServers {
    */
   launch(paneId: string, args: readonly string[] | undefined, version: string | null): string | null {
     this.forget(paneId);
-    if (this.stopped || version === null || !supportsCodexServer(version)) return null;
+    if (this.stopped || version === null) return null;
+    if (!supportsCodexServer(version)) {
+      tellOutside(parseVersion(version) ?? version);
+      return null;
+    }
     const split = serverArgs(args ?? []);
     if (split === null) return null;
     // the pane runs the launcher by its path: a folder another account may rename entries in is no place for it. The

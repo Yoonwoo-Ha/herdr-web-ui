@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Server, ServerWebSocket } from "bun";
 
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { chmodSync, symlinkSync } from "node:fs";
 import { codexAnswer, codexCard, codexDecision, CodexServers, launcherScript, onServedStatus, privateChain, privateFolder, serverArgs, servedQuestions, servedStatus, servedTurnEnd, servedPlan, servedTurn, servedWaitsOnNone, servesCommands, serverSocket, shellScript, supportsCodexServer, servedModels, servedModelChange } from "./codex.ts";
 import * as rollout from "../codex.ts";
@@ -135,6 +135,14 @@ describe("the command a card shows", () => {
       .toEqual({ command: "ls -la", description: "Do you approve running ls -la in the workspace with escalated permissions?\nin /home/user/work", dialog: "command" });
   });
 
+  // the same approval recorded from each later Codex measured, its TUI on its own server (read-only sandbox, on-request)
+  it.each(["0.172.0", "0.173.0"])("comes the same way from Codex %s's request, and answers it the same way", (version) => {
+    const recorded = JSON.parse(readFileSync(join(import.meta.dir, "..", "fixtures", `codex-app-server-approval-${version}.json`), "utf8")) as typeof RECORDED;
+    expect(codexCard(recorded.method, recorded.params)).toEqual({ command: "touch ovis-probe.txt", description: `${String(recorded.params["reason"])}\nin /home/user/work`, dialog: "command" });
+    expect(codexAnswer(recorded.method, recorded.params, "allow")).toEqual({ decision: "accept" });
+    expect(codexAnswer(recorded.method, recorded.params, "deny")).toEqual({ decision: "cancel" });
+  });
+
   it("tells two runs of one command apart by where they run and what more they may do", () => {
     const elsewhere = codexCard(RECORDED.method, { ...RECORDED.params, cwd: "/srv/other", environmentId: "remote-1", additionalPermissions: { network: { enabled: true }, fileSystem: { read: null, write: ["/srv"] } } });
     expect(elsewhere?.description).toBe("Do you approve running ls -la in the workspace with escalated permissions?\nin /srv/other\nenvironment: remote-1\nwith network: on\nwith write: /srv");
@@ -182,8 +190,14 @@ describe("which launches run on their own server", () => {
   it("takes only the Codex versions measured, and the arguments Ovis launches with", () => {
     expect(supportsCodexServer("0.169.0")).toBe(true);
     expect(supportsCodexServer("0.171.0")).toBe(true);
+    expect(supportsCodexServer("0.172.0")).toBe(true);
+    expect(supportsCodexServer("0.173.0")).toBe(true);
     expect(supportsCodexServer("0.168.9")).toBe(false);
-    expect(supportsCodexServer("0.172.0")).toBe(false);
+    expect(supportsCodexServer("0.174.0")).toBe(false);
+    // read as the server's initialize names it: a suffix neither lets a version through nor keeps one out
+    expect(supportsCodexServer("0.174.0+vendor")).toBe(false);
+    expect(supportsCodexServer("0.175.0-alpha.6")).toBe(false);
+    expect(supportsCodexServer("0.173.0-alpha.5")).toBe(true);
     expect(serverArgs(["--sandbox", "read-only", "--ask-for-approval", "on-request", "--model", "gpt-6", "-c", "model_reasoning_effort=high", "--", "hi -c x"]))
       .toEqual({ server: ["-c", "model_reasoning_effort=high"], tui: ["--sandbox", "read-only", "--ask-for-approval", "on-request", "--model", "gpt-6", "-c", "model_reasoning_effort=high", "--", "hi -c x"] });
     expect(serverArgs(["--config=a=1", "--enable", "x"])?.server).toEqual(["--config", "a=1", "--enable", "x"]);
@@ -196,7 +210,15 @@ describe("which launches run on their own server", () => {
     const hub = new ApprovalHub(join(root(), "h"), []);
     const servers = new CodexServers(hub, { tmp: root() });
     cleanups.push(() => servers.stop());
-    expect(servers.launch("w1:p1", ["--model", "m"], "0.168.0")).toBeNull();
+    const warned = spyOn(console, "warn").mockImplementation(() => {});
+    cleanups.push(() => warned.mockRestore());
+    // versions no other run of this process has launched: the log names each once per process
+    const older = `0.168.${randomInt(1_000, 1_000_000)}`, newer = `0.174.${randomInt(1_000, 1_000_000)}`;
+    expect(servers.launch("w1:p1", ["--model", "m"], older)).toBeNull();
+    expect(servers.launch("w1:p1", ["--model", "m"], newer)).toBeNull();
+    expect(servers.launch("w1:p1", ["--model", "m"], `${newer}-alpha.1`)).toBeNull();
+    expect(warned.mock.calls.map(([line]) => String(line).match(/Codex (\S+) is outside/)?.[1])).toEqual([older, newer]);
+    expect(servers.launch("w1:p1", ["--model", "m"], "0.173.0")).not.toBeNull();
     expect(servers.launch("w1:p1", ["resume", "x"], "0.171.0")).toBeNull();
     expect(servers.launch("w1:p1", ["--model", "m"], null)).toBeNull();
     const program = servers.launch("w1:p1", ["--model", "m"], "0.171.0")!;
@@ -1418,10 +1440,14 @@ describe("Ovis on the pane's Codex server", () => {
   });
 
   it("leaves a server of a version not measured to the TUI and the screen", async () => {
-    const { hub, codex } = launched("0.172.0");
+    const warned = spyOn(console, "warn").mockImplementation(() => {});
+    cleanups.push(() => warned.mockRestore());
+    const version = `0.174.${randomInt(1_000, 1_000_000)}`;
+    const { hub, codex } = launched(version);
     await codex.connected;
     await codex.closed;
     expect(codex.received.map((message) => message["method"])).toEqual(["initialize"]);
+    expect(warned.mock.calls.some(([line]) => String(line).includes(`Codex ${version} is outside`))).toBeTrue();
     expect(hub.held("w1:p1")).toEqual([]);
     expect(servedTurnEnd("w1:p1")).toBeNull();
   });

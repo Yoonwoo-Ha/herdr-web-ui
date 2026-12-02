@@ -1,0 +1,37 @@
+{
+  "id": 0,
+  "method": "item/commandExecution/requestApproval",
+  "params": {
+    "kind": "command",
+    "threadId": "01a2371f-08a7-73c3-be3c-0fb4b47b5b50",
+    "turnId": "01a2371f-1681-76e3-940c-1917a9c56f7c",
+    "itemId": "exec-21861082-31fe-4783-af4c-76ffcde9b04a",
+    "startedAtMs": 1796221117662,
+    "environmentId": "local",
+    "reason": "Allow running touch ovis-probe.txt in the read-only workspace?",
+    "command": "/bin/bash -lc 'touch ovis-probe.txt'",
+    "cwd": "/home/user/work",
+    "commandActions": [
+      {
+        "type": "unknown",
+        "command": "touch ovis-probe.txt"
+      }
+    ],
+    "proposedExecpolicyAmendment": [
+      "touch",
+      "ovis-probe.txt"
+    ],
+    "availableDecisions": [
+      "accept",
+      {
+        "acceptWithExecpolicyAmendment": {
+          "execpolicy_amendment": [
+            "touch",
+            "ovis-probe.txt"
+          ]
+        }
+      },
+      "cancel"
+    ]
+  }
+}

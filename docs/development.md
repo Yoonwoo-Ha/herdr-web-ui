@@ -385,14 +385,15 @@ run `bunx wrangler login` from `telemetry/` once, then
 
 Ovis reads an agent as data only on the versions it was measured on: its approval hook's
 (`supports` of each adapter in [`server/approvals/adapters.ts`](../server/approvals/adapters.ts)),
-Codex's own server's (`supportsCodexServer` in
-[`server/approvals/codex.ts`](../server/approvals/codex.ts)), and Prime Agent's daemon protocol, which its ACP child
+Codex's own server's (`tested.sdk` in [`shared/agents/codex.json`](../shared/agents/codex.json), which
+`supportsCodexServer` in [`server/approvals/codex.ts`](../server/approvals/codex.ts) reads; the server's log names a
+version outside it once), and Prime Agent's daemon protocol, which its ACP child
 and its pane's chat use (0.10). A release outside them runs without
 that link: Ovis reads the agent's terminal without a word, and pi, which asks nothing itself, runs
 commands without the approval dialog the hook adds. `bun scripts/harness-drift.ts` reads each
 agent's latest version from the npm registry (Prime Agent's from its GitHub releases) and prints a table of the agents whose latest release
 is outside its window, or could not be read, and exits 1 when there is one. For a release outside,
-measure it, then widen the window in its adapter, in `supportsCodexServer`, or for Prime Agent in the script's
+measure it, then widen the window in its adapter, in Codex's `tested.sdk`, or for Prime Agent in the script's
 `HARNESSES`; an unread one is run again later (GitHub answers 403 once its hourly limit for an unsigned caller is used). A new hooked agent needs its npm package in the script's `RELEASES`.
 
 ## Stored-format changes

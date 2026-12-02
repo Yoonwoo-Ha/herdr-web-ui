@@ -1,0 +1,37 @@
+{
+  "id": 0,
+  "method": "item/commandExecution/requestApproval",
+  "params": {
+    "kind": "command",
+    "threadId": "01a2371f-5094-7053-b88b-16f99ab1d755",
+    "turnId": "01a2371f-5e7e-76a1-b9d1-6d8518f2262c",
+    "itemId": "exec-3d999076-ed03-46ac-8315-4f614b9503bc",
+    "startedAtMs": 1796221134911,
+    "environmentId": "local",
+    "reason": "Do you want to allow touch ovis-probe.txt to run outside the read-only sandbox?",
+    "command": "/bin/bash -lc 'touch ovis-probe.txt'",
+    "cwd": "/home/user/work",
+    "commandActions": [
+      {
+        "type": "unknown",
+        "command": "touch ovis-probe.txt"
+      }
+    ],
+    "proposedExecpolicyAmendment": [
+      "touch",
+      "ovis-probe.txt"
+    ],
+    "availableDecisions": [
+      "accept",
+      {
+        "acceptWithExecpolicyAmendment": {
+          "execpolicy_amendment": [
+            "touch",
+            "ovis-probe.txt"
+          ]
+        }
+      },
+      "cancel"
+    ]
+  }
+}
