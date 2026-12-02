@@ -6,6 +6,8 @@
  */
 export const MACHINES_ZH: Record<string, string> = {
   "Inbox": "收件箱",
+  "1 PC off": "1 台电脑已关闭",
+  "{count} PCs off": "{count} 台电脑已关闭",
   "{where} refused the SSH connection: the PC may be off, or nothing answers on that port.": "{where} 拒绝了 SSH 连接：PC 可能已关机，或该端口上没有服务响应。",
   "{where} is not a name this web server can look up: check the address.": "{where} 不是此 Web 服务器能解析的名称：请检查地址。",
   "{where} did not answer in time: check that the PC is on and reachable.": "{where} 未及时响应：请确认 PC 已开机且可以访问。",

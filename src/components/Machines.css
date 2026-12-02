@@ -47,6 +47,8 @@
 button.machine-title { cursor: pointer; }
 button.machine-title:focus-visible { outline-offset: calc(var(--ring-offset) * -1); }
 
+.machine-offline-toggle:hover { background: var(--side-hover); }
+
 .machine-name {
   min-width: 0;
   overflow: hidden;
@@ -128,6 +130,18 @@ button.machine-title:focus-visible { outline-offset: calc(var(--ring-offset) * -
 
 /* the PC this device reaches through the relay, its carrier lost: the dot is the button that says why */
 .machine-lost { width: var(--side-action); }
+
+/*
+ * A pointer shows a PC's + at the row's end only while the row is hovered or focused (Tab still reaches it): at rest it
+ * takes no room, so the agent count ends the row as before, and the row makes room for it when it shows. A touch
+ * screen always shows it, on the same line.
+ */
+@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+  .machine-header:has(> .machine-new) { position: relative; }
+  .machine-header > .machine-new { position: absolute; inset-block: 0; right: var(--side-gutter); opacity: 0; }
+  .machine-header:has(> .machine-new):is(:hover, :focus-within) { padding-right: calc(var(--side-gutter) + var(--side-action)); }
+  .machine-header:is(:hover, :focus-within) > .machine-new { opacity: 1; }
+}
 .machine-lost > .machine-dot { margin-left: 0; }
 
 .machine-new-row {

@@ -4,6 +4,7 @@ import { accessSync, appendFileSync, constants, existsSync, mkdirSync, readFileS
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { readSaved } from "../../../shared/desktop-command-listener.ts";
 import { isFile, processStartSync } from "../../../shared/desktop-process.ts";
 import { choosePort, coreEnv, coreSession, endLeftover, installCore, layout, openLog, processCommand, serverEnv, startCore, startServer, stopServer, writeSaved, type RunningServer } from "./children.ts";
@@ -19,7 +20,7 @@ import { argvLinkQuery, LINK_SCHEME, openLinkQuery, tellsLink } from "./openLink
 import { openOutside } from "./openOutside.ts";
 import { choosableLinkBrowser, findBrowsers, linkBrowserChoices, linkBrowserFor, readLinkBrowser, webAddress, writeLinkBrowser, type FoundBrowsers, type LinkBrowser } from "./browsers.ts";
 import { BrowserTabs, type BrowserBounds } from "./browserTabs.ts";
-import { debuggingSwitch, readBrowserState, serverFrame } from "./browserState.ts";
+import { debuggingSwitch, readBrowserState, serverFrame, serverRequest } from "./browserState.ts";
 import { homedir, networkInterfaces } from "node:os";
 import { commandState, installCommand, READ_TERMINAL_PATH, SHELL_PATH_SCRIPT, shellPath, writeLauncher, type CommandHost } from "./terminalCommand.ts";
 import { BrowserCdpDoor, doorPath } from "./browserCdp.ts";
@@ -27,7 +28,7 @@ import { grantedPanes } from "../../../shared/browser-cdp-door.ts";
 import { readStagingProfile } from "./stagingProfile.ts";
 import { BROWSER_TOKENS_DIR } from "../../../shared/browser-tools.ts";
 import { BUILT_IN_LINK_BROWSER, ownAddresses } from "../../../shared/browser-policy.ts";
-import { isForwardLoopbackHost } from "../../../shared/machines.ts";
+import { isForwardLoopbackHost, WINDOW_SECRET_HEADER } from "../../../shared/machines.ts";
 
 type StepState = "pending" | "ok" | "failed";
 export interface Status {
@@ -137,6 +138,8 @@ const openDoor = (): void => {
 };
 
 const accountService = accountServiceOf(process.env);
+/** made for this launch: the server is told it (serverEnv) and this app's own windows send it (markOwnWindow) */
+const windowSecret = randomBytes(32).toString("base64url");
 /** the `ovis` command (terminalCommand.ts): written on each start, linked onto the PATH from Settings → About */
 const commandDir = join(app.getPath("userData"), "cli");
 let commandLauncher: string | null = null;
@@ -326,7 +329,7 @@ async function launch(): Promise<void> {
     if (quitting) return;
     try {
       // recorded as soon as it runs, so a crash of the app before it listens still leaves its pid behind
-      const running = await startServer(programs, { ...serverEnv(process.env, { hc, stateDir, port, ...(cdpFile === null ? {} : { browserDoor: cdpFile }), ...(commandLauncher === null ? {} : { commandDir }) }), OVIS_DESKTOP_COMMAND_RECORD: savedPath }, log, 60_000, (child) => {
+      const running = await startServer(programs, { ...serverEnv(process.env, { hc, stateDir, port, windowSecret, ...(cdpFile === null ? {} : { browserDoor: cdpFile }), ...(commandLauncher === null ? {} : { commandDir }) }), OVIS_DESKTOP_COMMAND_RECORD: savedPath }, log, 60_000, (child) => {
         spawning = child;
         if (child.pid === undefined) return;
         writeSaved(savedPath, { port, server: { pid: child.pid, bun: programs.serverBinary, started: processStartSync(child.pid), ready: false } });
@@ -616,6 +619,20 @@ function admitRelays(): void {
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     if (!ours(details.url) || details.responseHeaders === undefined) { callback({}); return; }
     callback({ responseHeaders: widenedHeaders(details.responseHeaders, relays) });
+  });
+}
+
+/**
+ * The server's own pages in this app's windows send the launch's secret with each request and socket to that server, so
+ * it can tell them from any other program on this PC that reaches its loopback address: only they may open, sign for
+ * and drive the account PCs the window opened (docs/account.md "The desktop app"). Never to another address, and never
+ * from a file the server shows at its address (an opaque origin).
+ */
+function markOwnWindow(): void {
+  session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    // the page's /ws too: without the header its live roster would leave the PCs the window opened out
+    if (!serverRequest(details.url, serverOrigin()) || !serverPage(details.frame)) { callback({}); return; }
+    callback({ requestHeaders: { ...details.requestHeaders, [WINDOW_SECRET_HEADER]: windowSecret } });
   });
 }
 
@@ -1053,6 +1070,7 @@ if (!app.requestSingleInstanceLock()) {
     if (savedLinkBrowser) void browsers();
     allowPermissions();
     admitRelays();
+    markOwnWindow();
     iconTone = desktopIconTone({ platform: process.platform, systemLightTheme: null, shouldUseDarkColors: nativeTheme.shouldUseDarkColors });
     createMenu();
     createWindow();

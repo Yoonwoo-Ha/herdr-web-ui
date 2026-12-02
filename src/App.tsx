@@ -99,6 +99,8 @@ import { AccountJoinRequests } from "./components/AccountJoinRequests.tsx";
 import { hostedAccountItems } from "./components/AccountHead.tsx";
 import { useHostedSignIn } from "./lib/account/hostedSignIn.ts";
 import { ownWindowHere } from "./lib/account/addThisPc.ts";
+import { desktopAccount } from "./lib/account/desktop.ts";
+import { useDesktopKeyPcs } from "./lib/account/desktopPcs.ts";
 import { useAccountDeviceNotices } from "./components/AccountDeviceNotices.tsx";
 import { DeviceSigninNotice, useDeviceSignins } from "./components/DeviceSigninNotice.tsx";
 import { PendingKeys } from "./components/PendingKeys.tsx";
@@ -257,7 +259,10 @@ export function App() {
   const { settings, resolvedTheme, resolvedEntry, update: updateSettings } = useSettings();
   const hiddenMachines = useHiddenMachines();
   const { alerts, alertsRef, alertsOn, alertsOnRef } = useAlertPrefs({ settings });
-  const { machineSessions, machines, setMachines, machineRosterLoaded, setMachineRosterLoaded } = useRosterState();
+  const { locked, setLocked, lockReason, pairCode, consumePairCode, pairingUnconfirmed, onPaired, auth, canSignOut, security, readBridgeHealth } = useAccessState({ ui: settings.uiFontFamily, chat: settings.chatFontFamily });
+  const desktop = desktopAccount() !== null;
+  const desktopDrive = desktop && locked === false && auth?.role === "drive" && ownWindowHere(auth) && shellMode() !== "relay";
+  const { machineSessions, machines, setMachines, machineRosterLoaded, setMachineRosterLoaded } = useRosterState(desktopDrive);
   const [initialLink] = useState(() => {
     if (!linksSomewhere(pageSearch())) return null;
     const link = readLink(pageSearch());
@@ -282,7 +287,6 @@ export function App() {
   const relayNotice = useRelayNotice(noticeScope, relayNoticeInfo);
   const { error, setError, carrierLost, setCarrierLost } = useRosterError();
   const { layoutNotice, setLayoutNotice } = useLayoutNotice();
-  const { locked, setLocked, lockReason, pairCode, consumePairCode, pairingUnconfirmed, onPaired, auth, canSignOut, security, readBridgeHealth } = useAccessState({ ui: settings.uiFontFamily, chat: settings.chatFontFamily });
   const pendingAccess = locked === true ? false : auth === null ? undefined : auth.authenticated && auth.role === "drive" && auth.via !== "open";
   const { pairedNotices, setPairedNotices, dismissPairedNotice, relayPairings, setRelayPairings, remotePairings, setRemotePairings, removedNotices, setRemovedNotices, dismissRemovedNotice, pendingKeys, setPendingKeys, clearPendingKeys } = usePairedNotices(pendingAccess, auth?.role === "watch");
   const ownWindow = ownWindowHere(health?.auth);
@@ -389,6 +393,9 @@ export function App() {
     }} />
     : null;
   const inMode = inboxMode.on && !guideShown;
+  // The sign stream belongs to the window, not the sidebar that Inbox can unmount.
+  const desktopPcMode = desktopDrive || (desktop && locked === false && auth?.role !== "watch" ? "links" : false);
+  const desktopKeyPcs = useDesktopKeyPcs(desktopPcMode, !inMode && (wideScreen ? !sidebarCollapsed : drawerOpen), undefined, machines);
   inboxMode.drawerBlocked.current = inMode;
   const { leave: leaveModeShell } = inboxMode;
   const { enterInbox: enterInboxShell, returnTo } = useInboxShell({ inMode, shown: inbox.shown, show: inbox.show,
@@ -1216,7 +1223,7 @@ export function App() {
           <RenderBoundary resetKey={null} fallback={(retry) => <RegionCrash message={t("The sidebar can't be shown.")} retry={retry} />}>
             <CrashProbe region="sidebar" />
             <ReorderContext.Provider value={reorderCoordinator}><MachineSidebar machines={sidebarMachines} allMachines={machines} watching={auth?.role === "watch"} appLayout={appLayoutOn} drawerOpen={drawerOpen} filterRequest={sidebarFilterRequest} selectedMachineId={selectedMachineId} selectedPaneId={selectedPaneId} activity={activity} actions={actions} onSelect={selectTarget} onUsageLogin={(paneId) => { selectTarget("local", paneId, "terminal"); void load(); }} onSetup={(machine, update = false) => { setUpdateRemote(update); setMachineDialog(machine); }} onNew={openNewOn}
-              carrierLost={carrierLost === null ? null : { at: carrierLost, retry: () => void load() }}
+              desktopKeyPcs={desktop ? desktopKeyPcs : undefined} carrierLost={carrierLost === null ? null : { at: carrierLost, retry: () => void load() }}
               afterPcs={browserTabs !== null && filePanelAvailable ? <BrowserTabsGroup tabs={browserTabs} selected={browserTab} onSelect={openBrowserTab} /> : undefined}
               footerStart={setupRow} inbox={modeOffered && !inMode ? { waiting: sessionTally.waiting, open: () => { actions.counted?.("inbox", "button"); enterInbox(); } } : null} /></ReorderContext.Provider>
           </RenderBoundary>

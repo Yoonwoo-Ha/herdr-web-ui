@@ -45,6 +45,7 @@ const manager = {
   pairAccountPc: async () => { reached.push("pair"); throw new Error("not under test"); },
   endpoint: (id: string) => id === "desk" ? { url: `http://127.0.0.1:${upstream.port}`, token: "desk-token" } : undefined,
   retryNow: () => {},
+  ownWindowDrives: () => false,
 } as unknown as MachineManager;
 const vouches = spyOn(portal, "vouches").mockImplementation((proof) => proof === "valid-proof");
 const roleFor = spyOn(portal, "roleFor").mockReturnValue("drive");

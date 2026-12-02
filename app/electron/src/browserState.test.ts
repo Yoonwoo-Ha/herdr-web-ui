@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decide } from "../../../shared/browser-policy.ts";
-import { debuggingSwitch, readBrowserState, stageSupported, serverFrame } from "./browserState.ts";
+import { debuggingSwitch, readBrowserState, stageSupported, serverFrame, serverRequest } from "./browserState.ts";
 import { ownAddresses } from "../../../shared/browser-policy.ts";
 
 const dirs: string[] = [];
@@ -77,5 +77,16 @@ describe("the frame the built-in browser answers", () => {
     expect(serverFrame({ parent: null, origin: server, url: "https://evil.example/" }, server)).toBe(false);
     expect(serverFrame({ parent: null, origin: server, url: `${server}/` }, null)).toBe(false);
     expect(serverFrame(null, server)).toBe(false);
+  });
+
+  it("marks the window's requests to its own server, its WebSocket included, and nothing else", () => {
+    expect(serverRequest(`${server}/api/machines`, server)).toBe(true);
+    expect(serverRequest("ws://127.0.0.1:4321/ws", server)).toBe(true);
+    expect(serverRequest("wss://127.0.0.1:4321/ws", "https://127.0.0.1:4321")).toBe(true);
+    expect(serverRequest("ws://127.0.0.1:4322/ws", server)).toBe(false);
+    expect(serverRequest("wss://127.0.0.1:4321/ws", server)).toBe(false);
+    expect(serverRequest("https://evil.example/", server)).toBe(false);
+    expect(serverRequest(`${server}/`, null)).toBe(false);
+    expect(serverRequest("not a url", server)).toBe(false);
   });
 });

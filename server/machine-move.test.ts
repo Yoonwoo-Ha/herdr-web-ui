@@ -50,6 +50,7 @@ const manager = {
   retryNow: () => {},
   trackTerminal: () => () => undefined,
   moveOfferSoon: (id: string) => { soon.push(id); },
+  ownWindowDrives: () => false,
 } as unknown as MachineManager;
 beforeEach(() => { asked.length = 0; soon.length = 0; });
 

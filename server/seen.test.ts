@@ -171,7 +171,7 @@ describe("read finishes shared by the browsers of a server", () => {
   it("sends every record when a browser connects to the machine events, then each change", async () => {
     const store = new SeenStore(root());
     await store.record(finish("a", 1));
-    const manager = { subscribe: () => () => undefined } as unknown as MachineManager;
+    const manager = { subscribe: () => () => undefined, ownWindowDrives: () => false } as unknown as MachineManager;
     const abort = new AbortController();
     const response = await handleMachineRequest(new Request("http://127.0.0.1:7317/api/machines/events", { signal: abort.signal }), manager,
       undefined, undefined, false, undefined, store);

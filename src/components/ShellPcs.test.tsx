@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { act, createElement } from "react";
+import { act, createElement, useEffect } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 
 import { SettingsProvider } from "../lib/settings.ts";
 import type { PcStatus } from "../lib/relay/pcStatus.ts";
 import type { Machine } from "../../shared/machines.ts";
+import { useRosterState } from "../lib/useMachineRoster.ts";
 import { otherPcRows, shellPcRows, ShellPcs, unlistedShellPcs, useShellPcs, type ShellPcsDeps } from "./ShellPcs.tsx";
 
 describe("the hosted app's other PCs in the sidebar", () => {
@@ -48,6 +49,22 @@ describe("the hosted app's other PCs in the sidebar", () => {
   it("draws nothing without another PC", async () => {
     await page.render(createElement(SettingsProvider, { children: createElement(ShellPcs, { pcs: [], status: new Map(), recheck: () => {} }) }));
     expect(page.container.childNodes).toHaveLength(0);
+  });
+
+  it("keeps a watched PC's link outside the own window, but not beside its desktop driving group", async () => {
+    const serverId = "b".repeat(32);
+    const pcs = [{ server_id: serverId, name: "Work PC" }];
+    const machine = { id: "work", kind: "relay", server_id: serverId, view_only: true, own_window_drives: true } as Machine;
+    function Links({ drive }: { readonly drive: boolean }) {
+      const { machines, setMachines } = useRosterState(drive);
+      useEffect(() => { setMachines([machine]); }, [setMachines]);
+      return createElement(ShellPcs, { pcs: unlistedShellPcs(pcs, machines), status: new Map(), recheck: () => {} });
+    }
+    const render = (drive: boolean) => page.render(createElement(SettingsProvider, null, createElement(Links, { drive })));
+    await render(false);
+    expect(page.one("a").getAttribute("href")).toBe(`/s/${serverId}/`);
+    await render(true);
+    expect(page.container.querySelectorAll("a")).toHaveLength(0);
   });
 });
 

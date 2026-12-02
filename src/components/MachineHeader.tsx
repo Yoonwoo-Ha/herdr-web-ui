@@ -1,5 +1,5 @@
 import { useState, type HTMLAttributes, type ReactNode, type Ref } from "react";
-import { Monitor } from "lucide-react";
+import { Monitor, Plus } from "lucide-react";
 
 import type { Machine } from "../../shared/machines.ts";
 import { useT } from "../lib/i18n.ts";
@@ -46,9 +46,11 @@ export interface MachineHeaderProps {
    * press (`onOpen`, at the header), which the Tab key skips: the keyboard has Shift+F10 on the title.
    */
   menu?: { handlers: HTMLAttributes<HTMLElement>; open: boolean; sheet: boolean; onOpen: (anchor: HTMLElement) => void };
+  /** a new workspace on this PC, the PC menu's own New workspace a press away */
+  onNew?: () => void;
 }
 
-export function MachineHeader({ machine, folded, onToggle, compact, agents, dot, current = false, name, tail, titleRef, actions, menu }: MachineHeaderProps) {
+export function MachineHeader({ machine, folded, onToggle, compact, agents, dot, current = false, name, tail, titleRef, actions, menu, onNew }: MachineHeaderProps) {
   const t = useT();
   const wayWord = usePcWayWord();
   const way = pcWay(machine);
@@ -76,5 +78,6 @@ export function MachineHeader({ machine, folded, onToggle, compact, agents, dot,
       onClick={(event) => menu.onOpen(event.currentTarget.closest<HTMLElement>(".machine-header")!)}>{t("Manage {name}", { name: machine.name })}</button>}
     {actions}
     {agents !== null && <span className="machine-agent-count"><span aria-hidden="true">{agents.count}</span><span className="visually-hidden">{agents.words}</span></span>}
+    {onNew && <button type="button" className="machine-new sidebar-row-action" aria-label={`${t("New workspace")} · ${machine.name}`} title={t("New workspace")} onClick={onNew}><Plus aria-hidden="true" /></button>}
   </header>;
 }

@@ -22,7 +22,7 @@ const portal = new PortalService({ stateDir: join(root, "secured") });
 const secured = createServer({ port: 0, hostname: "0.0.0.0", stateDir: join(root, "secured"), portal, token: TOKEN, tailscaleOwner: null, machines: false, sidecar: false });
 afterAll(() => { open.stop(); secured.stop(); rmSync(root, { recursive: true, force: true }); });
 const pcs: Pick<Machine, "id" | "kind">[] = [{ id: "pc", kind: "ssh" }];
-const manager = { list: () => pcs, endpoint: () => undefined, retryNow: () => {}, moveOfferSoon: () => {} } as unknown as MachineManager;
+const manager = { list: () => pcs, endpoint: () => undefined, retryNow: () => {}, moveOfferSoon: () => {}, ownWindowDrives: () => false } as unknown as MachineManager;
 const vouches = spyOn(portal, "vouches").mockImplementation((proof) => proof === "valid-proof");
 const roleFor = spyOn(portal, "roleFor").mockReturnValue("drive");
 afterAll(() => { vouches.mockRestore(); roleFor.mockRestore(); });

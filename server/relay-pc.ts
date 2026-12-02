@@ -16,6 +16,7 @@ import type { RelayChannelOptions } from "../shared/relay-channel.ts";
 import type { RelayChannel, RelaySocket } from "../shared/relay-channel.ts";
 import { base64url, ServerIdentityChangedError } from "../shared/relay-device.ts";
 import type { RelayDevice, RelayDeviceStore } from "../shared/relay-device.ts";
+import { accountDeviceId } from "../shared/account-records.ts";
 import { MuxStreamError } from "../shared/relay-mux-engine.ts";
 import type { HttpRequest, WsStream } from "../shared/relay-mux-engine.ts";
 import { isDirectCarrier, isTailnetCarrier, MAX_DIRECT_CARRIERS, MAX_LARGE_WS_MESSAGE_BYTES, MuxProtocolError, PAIR_INTENT_VOUCHED, PAIR_PC_PROOF, REQUEST_HEADERS } from "../shared/relay-mux.ts";
@@ -152,6 +153,40 @@ export class RelayPcKey implements RelayDeviceStore {
   async remove(): Promise<void> { removeRelayPcKey(this.path); }
 }
 
+/** The window signs AUTH. Only the public half of its key and the PC's route hints live in this server. */
+export class WindowRelayPcKey implements RelayDeviceStore {
+  private constructor(private device: RelayDevice) {}
+
+  static async open(offer: RelayOffer, publicSpki: string, direct: readonly string[]): Promise<WindowRelayPcKey> {
+    const publicKey = await crypto.subtle.importKey("spki", Buffer.from(publicSpki, "base64url"), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    return new WindowRelayPcKey({
+      ...offer, public_spki: publicSpki, label: relayPcLabel(), direct,
+      device_id: accountDeviceId(offer.server_id, publicSpki),
+      // RelayDevice's existing shape requires a CryptoKey. A verify-only public key cannot sign even by mistake.
+      private_key: publicKey,
+    });
+  }
+
+  get offer(): RelayOffer {
+    const { server_id, server_public_key, relay, name } = this.device;
+    return { v: 1, server_id, server_public_key, relay, name };
+  }
+
+  get direct(): readonly string[] { return this.device.direct ?? []; }
+  /** the window's sign-in key this PC is opened with */
+  get publicSpki(): string { return this.device.public_spki; }
+  async get(serverId: string): Promise<RelayDevice | undefined> {
+    return serverId === this.device.server_id ? this.device : undefined;
+  }
+  async update(serverId: string, change: (current: RelayDevice | undefined) => RelayDevice): Promise<RelayDevice> {
+    if (serverId !== this.device.server_id) throw new Error("Relay PC key names another PC");
+    const next = change(this.device);
+    return this.device = { ...next, direct: next.direct?.filter(serverDialable) };
+  }
+  async list(): Promise<RelayDevice[]> { return [this.device]; }
+  async remove(): Promise<void> {}
+}
+
 async function signingKey(pkcs8: string): Promise<CryptoKey> {
   const bytes = Uint8Array.from(atob(pkcs8.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   return crypto.subtle.importKey("pkcs8", bytes, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
@@ -207,7 +242,7 @@ function sendableClose(code: number): number {
  * Connects to the PC (pairing with the offer's code the first time, signing in with the saved key after), then
  * serves it on 127.0.0.1 behind a random token: each request and WebSocket becomes a stream of the one mux session.
  */
-export async function openRelayPcTunnel(offer: RelayOffer, key: RelayPcKey, options: {
+export async function openRelayPcTunnel(offer: RelayOffer, key: RelayPcKey | WindowRelayPcKey, options: {
   socket?: (url: string) => RelaySocket;
   /** how this PC dials the PC's direct carriers; plain WebSockets (which send no Origin) by default */
   directSocket?: (url: string) => RelaySocket;
@@ -216,6 +251,10 @@ export async function openRelayPcTunnel(offer: RelayOffer, key: RelayPcKey, opti
   network?: () => string;
   networkCheckMs?: number;
   probes?: RouteProbes;
+  windowAuth?: {
+    readonly signal: AbortSignal;
+    sign(nonce: Uint8Array, serverId: string, signal: AbortSignal): Promise<string>;
+  };
   /**
    * A first pairing with another account PC proves this server’s identity instead of comparing digits.
    * A target without proof support is RelayPcOutdated before anything is sent to pair, and `signal`
@@ -259,18 +298,33 @@ export async function openRelayPcTunnel(offer: RelayOffer, key: RelayPcKey, opti
       if (moving) { replaced = error; return; }
       lost(error);
     } };
+    const windowAuth = options.windowAuth;
     if (direct === undefined) {
       // only the first channel pairs: every one after it signs in with the key that pairing admitted
       const pairing = options.pairing !== undefined && !paired ? vouchedPairing(options.pairing) : {};
       paired = true;
-      return channel = (await openRelayChannelWithFallback(offer, { ...settings, ...pairing, ...(options.socket ? { socket: options.socket } : {}) }, openRelayChannel)).channel;
+      let signing: Promise<string> | undefined;
+      try {
+        return channel = (await openRelayChannelWithFallback<RelayChannelOptions>(offer, { ...settings, ...pairing, ...(options.socket ? { socket: options.socket } : {}),
+          ...(windowAuth ? { accountOpensAll: true, signal: windowAuth.signal,
+            signAuth: (nonce, serverId) => signing = windowAuth.sign(nonce, serverId, windowAuth.signal) } : {}),
+        }, openRelayChannel)).channel;
+      } catch (error) {
+        // An older PC can close setup before the window's deadline. Still settle the outstanding challenge
+        // before classifying the failure, so an unanswered challenge follows the normal retry path.
+        if (signing !== undefined) await signing;
+        throw error;
+      }
     }
     const attempt = new AbortController();
     const stop = (): void => attempt.abort();
     const timer = setTimeout(stop, ms);
     ending.signal.addEventListener("abort", stop, { once: true });
     try {
-      channel = await openRelayChannel(signIn, { ...settings, direct, socket: directSocket, signal: attempt.signal });
+      const signal = windowAuth ? AbortSignal.any([attempt.signal, windowAuth.signal]) : attempt.signal;
+      channel = await openRelayChannel(signIn, { ...settings, direct, socket: directSocket, signal,
+        ...(windowAuth ? { accountOpensAll: true, signAuth: (nonce, serverId) => windowAuth.sign(nonce, serverId, signal) } : {}),
+      });
     } finally {
       clearTimeout(timer);
       ending.signal.removeEventListener("abort", stop);

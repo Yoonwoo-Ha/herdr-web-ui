@@ -52,6 +52,19 @@ export function stageSupported(platform: string, env: Record<string, string | un
  * real origin is the server's and whose address is on it. A subframe, a file's HTML the server shows in an opaque origin,
  * or another site's page is not.
  */
+/** A request to the server at `server` (its http origin), its WebSocket (`ws:`/`wss:`, as webRequest names it) included. */
+export function serverRequest(url: string, server: string | null): boolean {
+  if (server === null) return false;
+  try {
+    const target = new URL(url);
+    if (target.protocol === "ws:") target.protocol = "http:";
+    else if (target.protocol === "wss:") target.protocol = "https:";
+    return target.origin === server;
+  } catch {
+    return false;
+  }
+}
+
 export function serverFrame(frame: { parent: unknown; origin: string; url: string } | null | undefined, server: string | null): boolean {
   if (frame == null || frame.parent !== null || server === null || frame.origin !== server) return false;
   try {

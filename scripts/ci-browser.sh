@@ -230,6 +230,7 @@ run_script scripts/sidebar-split-access-demo-regression.ts
 run_script scripts/sidebar-peek-demo-regression.ts
 run_script scripts/sidebar-heads-demo-regression.ts
 run_script scripts/sidebar-machine-layout-demo-regression.ts
+run_script scripts/sidebar-multi-pc-demo-regression.ts
 run_script scripts/sidebar-machine-removal-demo-regression.ts
 run_script scripts/sidebar-selection-contrast-demo-regression.ts
 run_script scripts/hide-pc-demo-regression.ts

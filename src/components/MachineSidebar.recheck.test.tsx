@@ -57,6 +57,8 @@ const mount = async (machines: Machine[], watching = false) => {
       machines, selectedMachineId: "local", selectedPaneId: null, activity, actions, watching,
       onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
     })));
+  const offline = page.container.querySelector<HTMLButtonElement>('.machine-offline-toggle[aria-expanded="false"]');
+  if (offline) await act(async () => { offline.click(); });
 };
 const recheckButtons = () => [...page.container.querySelectorAll<HTMLButtonElement>("button.machine-recheck")];
 // a PC's menu follows its row and closes once the row has no room in view: happy-dom lays nothing out, so every box gets one
@@ -106,13 +108,18 @@ it("tells a failed ask on the off row, and drops it for good when the PC answers
   const failures = () => [...page.container.querySelectorAll('p[role="alert"]')].map((node) => node.textContent);
   try {
     await mount([local, sshPc({ id: "gw" })]);
-    await act(async () => { recheckButtons()[0]!.click(); });
+    await act(async () => {
+      const [check] = recheckButtons();
+      check?.focus();
+      check?.click();
+    });
     expect(failures()).toEqual([expect.stringContaining("Temporary gateway error")]);
     await page.render(createElement(SettingsProvider, null, createElement(MachineSidebar, {
       machines: [local, sshPc({ id: "gw", state: "connected", error: null })], selectedMachineId: "local", selectedPaneId: null, activity, actions,
       onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
     })));
     expect(failures()).toEqual([]);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Collapse HostHatch");
     await page.render(createElement(SettingsProvider, null, createElement(MachineSidebar, {
       machines: [local, sshPc({ id: "gw" })], selectedMachineId: "local", selectedPaneId: null, activity, actions,
       onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { pcHeld } from "./relay/newPcHere.ts";
 import type { DevicePairedEvent, DeviceRemovedEvent, Machine, MachineEvent, PendingKey, RelayPairingRequest, RemotePairingRequest } from "../../shared/machines.ts";
 import type { ServerMessage } from "../../shared/protocol.ts";
@@ -69,10 +69,17 @@ interface Recovering { entered: number; dropped: number; held: { told: number; m
 
 const REFETCH_DEBOUNCE_MS = 500;
 
-export function useRosterState() {
+export function useRosterState(desktopDrive = false) {
   const [machineSessions] = useState(() => new MachineSessionRegistry());
   useEffect(() => () => machineSessions.closeAll(), [machineSessions]);
-  const [machines, setMachines] = useState<Machine[]>([]);
+  const [roster, setMachines] = useState<Machine[]>([]);
+  // Keep the wire roster intact. Every view in the own desktop window sees these PCs as driving.
+  const machines = useMemo<Machine[]>(() => desktopDrive && roster.some((pc) => pc.own_window_drives === true && pc.view_only === true)
+    ? roster.map((pc) => {
+      if (pc.own_window_drives !== true || pc.view_only !== true) return pc;
+      const { view_only, ...driving } = pc;
+      return driving;
+    }) : roster, [desktopDrive, roster]);
   const [machineRosterLoaded, setMachineRosterLoaded] = useState(false);
   return { machineSessions, machines, setMachines, machineRosterLoaded, setMachineRosterLoaded };
 }

@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
-import { act, createElement } from "react";
+import { act, createElement, useEffect } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 
 import type { Machine } from "../../shared/machines.ts";
 import type { PaneInfo, SessionSnapshot, WorkspaceInfo } from "../../shared/protocol.ts";
 import type { AppActions } from "../lib/actions.ts";
-import { SettingsProvider } from "../lib/settings.ts";
+import { SettingsProvider, SIDEBAR_FILTER_STORAGE_KEY } from "../lib/settings.ts";
+import { useRosterState } from "../lib/useMachineRoster.ts";
 import { MachineSidebar } from "./MachineSidebar.tsx";
 
 const actions = new Proxy({}, { get: () => () => {} }) as AppActions;
@@ -64,6 +65,95 @@ const mount = async (machines: Machine[]) => {
     onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
   })));
 };
+
+const desktopPcId = "a".repeat(32);
+const holdDesktopLinks = (value: Partial<NonNullable<Parameters<typeof MachineSidebar>[0]["desktopKeyPcs"]>> = {}) => ({
+  pcs: [{ server_id: desktopPcId, name: "Studio" }],
+  status: new Map(),
+  recheck: () => {},
+  signInAgain: null,
+  ...value,
+});
+
+it("uses a foldable driving group rather than a link for an own-window PC", async () => {
+  const studio: Machine = { ...pc("studio", "relay", "Studio", snapshotOf(["studio-ws"], [pane("studio:term", "studio-ws")])), view_only: true, own_window_drives: true, server_id: desktopPcId };
+  function Desktop() {
+    const { machines, setMachines } = useRosterState(true);
+    useEffect(() => { setMachines([desk, studio]); }, [setMachines]);
+    return createElement(MachineSidebar, {
+      machines, desktopKeyPcs: holdDesktopLinks(), selectedMachineId: "local", selectedPaneId: null, activity, actions,
+      onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
+    });
+  }
+  await page.render(createElement(SettingsProvider, null, createElement(Desktop)));
+  const group = page.one('section[aria-label="PC Studio"]');
+  const title = page.one<HTMLButtonElement>('button[aria-label="Collapse Studio"]');
+  expect(group.textContent).not.toContain("View only");
+  expect(page.container.querySelector(`a[href="/s/${desktopPcId}/"]`)).toBeNull();
+  expect(title.getAttribute("aria-expanded")).toBe("true");
+  expect(group.querySelector('li[data-workspace="studio-ws"]')).not.toBeNull();
+  await act(async () => { title.click(); });
+  expect(title.getAttribute("aria-expanded")).toBe("false");
+  expect(group.querySelector('li[data-workspace="studio-ws"]')).toBeNull();
+});
+
+it("opens a new workspace on the PC whose + was pressed, from every PC row a driving device sees", async () => {
+  const asked: string[] = [];
+  const sidebar = (watching: boolean) => createElement(SettingsProvider, null, createElement(MachineSidebar, {
+    machines: [desk, lab], selectedMachineId: "local", selectedPaneId: null, activity, actions, watching,
+    onSelect: () => {}, onNew: (machineId: string) => { asked.push(machineId); }, onSetup: () => {}, onUsageLogin: () => {},
+  }));
+  await page.render(sidebar(false));
+  const plus = page.one<HTMLButtonElement>('section[aria-label="PC Lab"] button[aria-label="New workspace · Lab"]');
+  expect(page.container.querySelectorAll("button.machine-new").length).toBe(2);
+  await act(async () => { plus.click(); });
+  expect(asked).toEqual(["lab"]);
+  await page.render(sidebar(true));
+  expect(page.container.querySelector("button.machine-new")).toBeNull();
+});
+
+it("folds an unreachable group and an off link together at the end of the PC list", async () => {
+  const checked: string[] = [];
+  const unreachable: Machine = { ...lab, state: "reconnecting", error: "ssh: connect to host lab port 22: No route to host" };
+  const desktopKeyPcs = holdDesktopLinks({
+    status: new Map([[desktopPcId, { kind: "offline", reason: "pc" }]]),
+    recheck: (id: string) => { checked.push(id); },
+  });
+  await page.render(createElement(SettingsProvider, null, createElement(MachineSidebar, {
+    machines: [desk, unreachable], desktopKeyPcs, selectedMachineId: "local", selectedPaneId: null, activity, actions,
+    onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
+  })));
+  const summary = page.one<HTMLButtonElement>('.machine-list .machine-offline-toggle[aria-expanded="false"]');
+  const group = page.one('section[aria-label="PC Lab"]');
+  const link = page.one(`a[href="/s/${desktopPcId}/"]`);
+  expect(summary.textContent).toBe("2 PCs off");
+  expect(group.hidden).toBe(true);
+  expect(link.closest("[hidden]")).not.toBeNull();
+  expect(summary.parentElement?.nextElementSibling).toBe(group);
+  await act(async () => { summary.click(); });
+  expect(summary.getAttribute("aria-expanded")).toBe("true");
+  expect(group.hidden).toBe(false);
+  expect(link.closest("[hidden]")).toBeNull();
+  const check = page.one<HTMLButtonElement>(".shell-pc-check");
+  expect(check.textContent).toBe("Check again");
+  await act(async () => { check.click(); });
+  expect(checked).toEqual([desktopPcId]);
+});
+
+it("shows a matching PC from the folded off group while the filter is on, and folds it again when cleared", async () => {
+  const nas: Machine = { ...pc("nas", "relay", "NAS", snapshotOf(["media"], [])), state: "reconnecting", error: "The PC did not answer through the relay" };
+  page.window.localStorage.setItem(SIDEBAR_FILTER_STORAGE_KEY, "true");
+  await mount([desk, nas]);
+  const group = page.one('section[aria-label="PC NAS"]');
+  expect(group.hidden).toBe(true);
+  const field = page.one<HTMLInputElement>(".sidebar-filter-input");
+  await page.type(field, "NAS");
+  expect(group.hidden).toBe(false);
+  expect(page.one(".machine-offline-toggle").getAttribute("aria-expanded")).toBe("true");
+  await page.type(field, "");
+  expect(group.hidden).toBe(true);
+});
+
 // happy-dom lays nothing out: a row under a [hidden] fold (the Agents list's resting idle agents) has no box, as in a browser
 const laidOut = () => Object.defineProperty(page.window.Element.prototype, "getClientRects", { configurable: true, value(this: Element) {
   return this.closest("[hidden]") === null ? [new page.window.DOMRect(0, 0, 200, 24)] : [];

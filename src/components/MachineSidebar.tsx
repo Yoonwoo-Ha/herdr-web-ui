@@ -1,6 +1,6 @@
 import { tally } from "../lib/usageCounters.ts";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
-import { Download, EyeOff, Inbox, Pencil, Plug, Plus, RefreshCw, Search, Settings, Trash2, Unplug, X } from "lucide-react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { ChevronDown, ChevronRight, Download, EyeOff, Inbox, Pencil, Plug, Plus, RefreshCw, Search, Settings, Trash2, Unplug, X } from "lucide-react";
 import { OWN_UPDATE_OFFER, pairedPc, type Machine, type MachineState, type MachineUpdate, type RemoteOvis } from "../../shared/machines.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { AppLayoutContext, FULL_LAYOUT, MachineContext, type LayoutOffer } from "../lib/machineContext.tsx";
@@ -19,10 +19,9 @@ import { filterSuggestions, machineFilter, sidebarFilter, type SidebarBranchLabe
 import { SidebarFilterProvider, useSidebarFilter } from "../lib/sidebarFilterContext.ts";
 import { UsageMeters } from "./UsageMeters.tsx";
 import { SidebarAccountPcs } from "./SidebarAccountPcs.tsx";
-import { otherPcRows, ShellPcs, useShellPcs } from "./ShellPcs.tsx";
+import { otherPcRows, ShellPcs, shellPcOff, useShellPcs } from "./ShellPcs.tsx";
 import { DesktopSignInAgain } from "./DesktopSignInAgain.tsx";
-import { desktopAccount } from "../lib/account/desktop.ts";
-import { useDesktopKeyPcs } from "../lib/account/desktopPcs.ts";
+import type { DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { RowMenu, rowMenuAnchor, type RowMenuItem } from "./RowMenu.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
@@ -103,7 +102,8 @@ export const STATE_WORD: Readonly<Record<MachineState, string>> = {
 
 interface Props { machines: Machine[]; footerStart?: ReactNode; inbox?: { waiting: number; open(): void } | null; afterPcs?: ReactNode; allMachines?: Machine[]; selectedMachineId: string; selectedPaneId: string | null; activity: SidebarActivity; actions: AppActions; watching?: boolean; appLayout?: (machineId: string) => LayoutOffer; drawerOpen?: boolean; filterRequest?: number; onSelect(machineId: string, paneId: string | null): void; onNew(machineId: string): void; onSetup(machine: Machine, update?: boolean): void; onUsageLogin(paneId: string): void;
   /** the roster's reads failed on a relay carrier that stayed down (useRosterError): told beside this PC's own row */
-  carrierLost?: { at: number; retry(): void } | null }
+  carrierLost?: { at: number; retry(): void } | null;
+  desktopKeyPcs?: DesktopKeyPcs | undefined }
 export function MachineSidebar(props: Props) {
   const t = useT();
   const activity = props.activity;
@@ -128,18 +128,20 @@ export function MachineSidebar(props: Props) {
   const drawerWidth = useMediaQuery(DRAWER_QUERY);
   const listShown = drawerWidth ? props.drawerOpen === true : true;
   const pagePcs = useShellPcs(exitToPcs === "shell", listShown);
-  // the desktop app's window: the account's PCs it opens with its own key, each on its page of the app's server
-  const [desktop] = useState(() => desktopAccount() !== null);
-  const keyPcs = useDesktopKeyPcs(desktop && !props.watching, listShown);
+  const keyPcs = props.desktopKeyPcs;
   const listedPcs = props.allMachines ?? props.machines;
   const [accountRows, setAccountRows] = useState<readonly string[]>([]);
   const [accountShown, setAccountShown] = useState<readonly { readonly server_id: string; readonly name: string }[]>([]);
-  const byKey = useMemo(() => new Set(keyPcs.pcs.map((pc) => pc.server_id)), [keyPcs.pcs]);
+  const byKey = useMemo(() => new Set(keyPcs?.pcs.map((pc) => pc.server_id)), [keyPcs?.pcs]);
   const shellPcs = useMemo(() => ({
-    pcs: otherPcRows(pagePcs.pcs, keyPcs.pcs, listedPcs, accountRows, serverIdOfPath(window.location.pathname)),
-    status: new Map([...keyPcs.status, ...pagePcs.status]),
-    recheck: (serverId: string) => { if (byKey.has(serverId)) keyPcs.recheck(serverId); else pagePcs.recheck(serverId); },
+    pcs: otherPcRows(pagePcs.pcs, keyPcs?.pcs ?? [], listedPcs, accountRows, serverIdOfPath(window.location.pathname)),
+    status: new Map([...(keyPcs?.status ?? []), ...pagePcs.status]),
+    recheck: (serverId: string) => { if (keyPcs && byKey.has(serverId)) keyPcs.recheck(serverId); else pagePcs.recheck(serverId); },
   }), [pagePcs, keyPcs, listedPcs, accountRows, byKey]);
+  const [offMachines, otherMachines] = splitPcRows(props.machines, (machine) => machineAway(machine) !== null);
+  const [offLinks, otherLinks] = splitPcRows(shellPcs.pcs, (pc) => shellPcOff(shellPcs.status.get(pc.server_id)));
+  const offCount = offMachines.length + offLinks.length;
+  const [offOpen, setOffOpen] = useState(false);
   // the account's rows stand in for this device's own links while those PCs are added: they open them as the links do
   const ownLinks = useMemo(() => new Set(pagePcs.pcs.map((pc) => pc.server_id)), [pagePcs.pcs]);
   // two PCs of one name, among the PCs this list draws, are told apart by the start of their relay IDs
@@ -281,6 +283,27 @@ export function MachineSidebar(props: Props) {
   const loadingWords = useAnnouncedText(props.machines.length === 0 ? t("Loading PCs…") : null);
   const unanswered = props.machines.some((machine) => machine.snapshot === null);
   const noMatchWords = useAnnouncedText(filter.active && filter.matches === 0 && props.machines.length > 0 ? `${t(unanswered ? "No workspaces or agents match on the PCs that answered" : "No workspaces or agents match")}\n${t("Try other words, or clear the filter.")}` : null);
+  // a filter reaches into the fold: a PC that is off and matches shows, and the filter hides the rest as anywhere else
+  const offShown = offOpen || filter.active;
+  const group = (machine: Machine, offlineFolded = false) => <MachineGroup key={machine.id} {...props} watching={props.watching || machine.view_only === true} machine={machine} headerless={headerless && machine.id === loneHost} offlineFolded={offlineFolded} canHide={canHideMachine(roster, hiddenIds, machine.id)} onHide={() => hideMachine(machine.id)} tail={tails.get(machine.id)} />;
+  // One keyed row list: a recovering PC moves up without remounting, so Check again can return focus to its header.
+  const pcRows = [
+    ...otherMachines.map((machine) => group(machine)),
+    <Fragment key="other-pcs">
+      {!props.watching && <SidebarAccountPcs machines={roster} hidden={filter.active} onAdded={props.actions.connectPc} onListed={setAccountRows} onRows={setAccountShown} tails={tails} openable={ownLinks} byKey={byKey} />}
+      <p className={loadingWords === null ? "visually-hidden" : "tree-state"} role="status">{loadingWords}</p>
+      <ShellPcs {...shellPcs} pcs={otherLinks} tails={tails} />
+      {keyPcs?.signInAgain && <DesktopSignInAgain key={keyPcs.signInAgain.sign_in_id} session={keyPcs.signInAgain} />}
+    </Fragment>,
+    offCount > 0 && <div key="offline-pcs" className="machine-header is-compact">
+      <button type="button" className="machine-title machine-offline-toggle" aria-expanded={offShown} onClick={() => setOffOpen(!offShown)}>
+        <span className="sidebar-mark" aria-hidden="true">{offShown ? <ChevronDown /> : <ChevronRight />}</span>
+        {offCount === 1 ? t("1 PC off") : t("{count} PCs off", { count: offCount })}
+      </button>
+    </div>,
+    ...offMachines.map((machine) => group(machine, !offShown)),
+    <div key="offline-links" hidden={!offShown}>{offLinks.length > 0 && <ShellPcs {...shellPcs} pcs={offLinks} tails={tails} />}</div>,
+  ];
   const agentList = <AgentSidebar key="agents" foldRequest={agentsFold} listId={agentsListId} machines={props.machines} selectedMachineId={props.selectedMachineId} selectedPaneId={props.selectedPaneId} stateWord={(machine) => t(STATE_WORD[machine.state])} watching={props.watching} onSelect={props.onSelect} />;
   return <SidebarActivityProvider value={activity}><SidebarFilterProvider value={filterView}><div ref={shell} className={`sidebar-shell${order === "agents" ? " is-agents-first" : ""}`} onBlur={onSidebarBlur} onKeyDown={stepRows}>
     {filterShown && <div className="sidebar-filter" role="search" aria-label={t("Filter workspaces and agents")}>
@@ -295,13 +318,7 @@ export function MachineSidebar(props: Props) {
     <section className="pcs-sidebar" aria-label={t("PCs")}>
       <div ref={machineList} className="machine-list" id={listId} aria-label={t("PCs and workspaces")}>
         <p className={noMatchWords === null ? "visually-hidden" : "tree-state sidebar-filter-empty"} role="status">{noMatchWords}</p>
-        {props.machines.map((machine) => <MachineGroup key={machine.id} {...props} watching={props.watching || machine.view_only === true} machine={machine} headerless={headerless && machine.id === loneHost} canHide={canHideMachine(roster, hiddenIds, machine.id)} onHide={() => hideMachine(machine.id)} tail={tails.get(machine.id)} />)}
-        {/* a driving window on any PC, the phone app and the hosted shell too: the account's PCs this PC does not list yet, added to it one by one */}
-        {!props.watching && <SidebarAccountPcs machines={roster} hidden={filter.active} onAdded={props.actions.connectPc} onListed={setAccountRows} onRows={setAccountShown} tails={tails} openable={ownLinks} byKey={byKey} />}
-        <p className={loadingWords === null ? "visually-hidden" : "tree-state"} role="status">{loadingWords}</p>
-        {/* the hosted app on a PC's page, and the desktop app: the other PCs this device opens, a tap away (ShellPcs.tsx) */}
-        {(exitToPcs === "shell" || desktop) && <ShellPcs {...shellPcs} tails={tails} />}
-        {keyPcs.signInAgain !== null && <DesktopSignInAgain key={keyPcs.signInAgain.sign_in_id} session={keyPcs.signInAgain} />}
+        {pcRows}
       </div>
       {/* part of the PC section, so the split below measures it with the PCs (SidebarSplit.tsx) */}
       {props.afterPcs}
@@ -319,6 +336,12 @@ export function MachineSidebar(props: Props) {
       </div>
     </footer>
   </div></SidebarFilterProvider></SidebarActivityProvider>;
+}
+
+function splitPcRows<T>(rows: readonly T[], off: (row: T) => boolean): [off: T[], other: T[]] {
+  const away: T[] = [], other: T[] = [];
+  for (const row of rows) (off(row) ? away : other).push(row);
+  return [away, other];
 }
 
 /** the way into the agent inbox, beside the gear; its badge counts the sessions waiting for you, as More's dot does */
@@ -381,7 +404,7 @@ export function manageActions(machine: Pick<Machine, "kind" | "herdr_profile_id"
   return actions;
 }
 
-function MachineGroup({ machine, headerless = false, canHide, onHide, tail, ...props }: Props & { machine: Machine; headerless?: boolean; canHide: boolean; onHide(): void; tail?: string | undefined }) {
+function MachineGroup({ machine, headerless = false, offlineFolded = false, canHide, onHide, tail, ...props }: Props & { machine: Machine; headerless?: boolean; offlineFolded?: boolean; canHide: boolean; onHide(): void; tail?: string | undefined }) {
   const t = useT();
   const compact = useSettings().settings.sidebarRows === "one";
   const drawer = useMediaQuery(DRAWER_QUERY);
@@ -514,12 +537,13 @@ function MachineGroup({ machine, headerless = false, canHide, onHide, tail, ...p
             window.requestAnimationFrame(() => titleButton.current?.focus({ preventScroll: true }));
           }}
     /> : undefined;
-  return <section className={`machine-group${current ? " is-current" : ""}${online ? "" : " is-offline"}${context ? " is-filter-context" : ""}${headerless ? " is-headerless" : ""}${folded ? " is-folded" : ""}${compact ? "" : " is-two-line"}`} hidden={hidden && lostWords === null} aria-label={t("PC {name}", { name: machine.name })}>
-    {!headerless && <MachineHeader machine={machine} folded={folded} onToggle={toggle} compact={compact} current={current} name={renameField} tail={tail} titleRef={titleButton}
+  return <section className={`machine-group${current ? " is-current" : ""}${online ? "" : " is-offline"}${context ? " is-filter-context" : ""}${headerless ? " is-headerless" : ""}${folded ? " is-folded" : ""}${compact ? "" : " is-two-line"}`} hidden={offlineFolded || (hidden && lostWords === null)} aria-label={t("PC {name}", { name: machine.name })}>
+    {!headerless && <MachineHeader machine={machine} folded={folded} onToggle={toggle} compact={compact || machine.own_window_drives === true} current={current} name={renameField} tail={tail} titleRef={titleButton}
       agents={online && agentCount > 0 ? { count: agentCount, words: agentCount === 1 ? t("1 agent") : t("{n} agents", { n: agentCount }) } : null}
       dot={online || lostWords !== null ? null : { state: machineDotState(machine), title: quiet ? dotWords : stateWords }}
       actions={lostWords !== null ? <button type="button" className="sidebar-row-action machine-lost" aria-label={lostWords.word} title={lostWords.word} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={lostMenu !== null} onClick={(event) => setLostMenu(lostMenu === null ? event.currentTarget : null)}><span className="machine-dot is-error" aria-hidden="true" /></button> : null}
-      menu={{ handlers: pressMenu, open: menu !== null, sheet, onOpen: (anchor) => setMenu({ anchor, point: undefined }) }} />}
+      menu={{ handlers: pressMenu, open: menu !== null, sheet, onOpen: (anchor) => setMenu({ anchor, point: undefined }) }}
+      onNew={canCreate && renameField === undefined ? () => props.onNew(machine.id) : undefined} />}
     {noticed && <MachineActionNotice machine={machine} onSetup={props.onSetup} />}
     {lostWords !== null ? <p className="machine-state visually-hidden" role="status">{lostWords.word}</p>
     : away !== null && !quiet ? <MachineOffLine state={away === "off" ? "off" : "unreachable"} reason={awayReason} title={awayReason ?? machineErrorText(machine.error!, t)} checking={recheck.checking} failure={recheck.failure} onCheck={props.watching || machine.kind === "relay" ? undefined : recheck.check} returnFocus={() => titleButton.current} />

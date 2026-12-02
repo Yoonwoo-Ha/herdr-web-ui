@@ -347,7 +347,7 @@ describe("the machine events", () => {
     const config = new HerdrSidebarConfig(path, 10);
     const snapshot = machineWith([{ pane_id: "w1:p1", agent: "claude", tokens: { quota: "off · private", eta: "soon" } }]).snapshot!;
     const relayed: MachineEvent = { type: "machine-message", machine_id: "pc1", message: { type: "snapshot", snapshot } };
-    const manager = { subscribe: (listener: (event: MachineEvent) => void) => { listener({ type: "machines", machines: [] }); listener(relayed); return () => undefined; } } as unknown as MachineManager;
+    const manager = { subscribe: (listener: (event: MachineEvent) => void) => { listener({ type: "machines", machines: [] }); listener(relayed); return () => undefined; }, ownWindowDrives: () => false } as unknown as MachineManager;
     const abort = new AbortController();
     const response = await handleMachineRequest(new Request("http://127.0.0.1:7317/api/machines/events", { signal: abort.signal }), manager, undefined, undefined, true, config);
     const reader = response.body!.getReader();
@@ -374,6 +374,7 @@ describe("the machine events", () => {
     const manager = {
       list: () => [machine],
       subscribe: (listener: (event: MachineEvent) => void) => { emit = listener; listener({ type: "machines", machines: [machine] }); return () => undefined; },
+      ownWindowDrives: () => false,
     } as unknown as MachineManager;
     let rows: AgentRowTokens | null = null;
     let held: Machine[] = [];

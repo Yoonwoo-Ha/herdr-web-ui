@@ -16,6 +16,7 @@ import { isWssOrigin, SERVER_ID_PATTERN } from "./relay-offer.ts";
 import type { RelayOffer } from "./relay-offer.ts";
 import { relayFallback } from "./relay-regions.ts";
 import { getDevice, sign } from "./relay-device.ts";
+import { accountDeviceId } from "./account-records.ts";
 import { RELAY_NEW_SESSIONS_CLOSE } from "./relay-pass.ts";
 import type { RelayDevice, RelayDeviceStore } from "./relay-device.ts";
 
@@ -97,6 +98,11 @@ const OPEN = 1;
 export const ASSIGNMENT_MS = 10_000;
 export const PC_ANSWER_MS = 15_000;
 export const ADMISSION_MS = MUX_SETUP_MS;
+/**
+ * How long a window that signs AUTH for this side (`signAuth`) has to answer. The PC ends its setup MUX_SETUP_MS after it
+ * accepted the connection and does not wait longer for a signature, so the signature must come well inside that.
+ */
+export const WINDOW_SIGN_MS = 7_000;
 const PAIR_APPROVAL_GRACE_MS = 5_000;
 
 export interface RelaySocket {
@@ -154,6 +160,8 @@ export interface RelayChannelOptions {
    * key, so a PC with the release on may answer held, not_listed or admission instead of a bare auth failure.
    */
   readonly accountOpensAll?: boolean;
+  /** Sign account AUTH outside this client, without giving it the sign-in key. */
+  readonly signAuth?: (nonce: Uint8Array, serverId: string) => Promise<string>;
   /**
    * Offer KEY_PROOF_FEATURE (device table T71, T72): a pairing by code proves its key over the PC's KEY_CHALLENGE and
    * on KEY_PENDING reports the fingerprint it computed from this offer's server_id, that challenge and its own key.
@@ -227,7 +235,9 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
   url.searchParams.set("v", "1");
   options.signal?.throwIfAborted();
   const store = options.store;
-  const device = await beforeSocket(getDevice(offer, store, options.label, options.accountKey), options.signal);
+  const stored = await beforeSocket(getDevice(offer, store, options.label, options.accountKey), options.signal);
+  const signAuth = offer.code === undefined ? options.signAuth : undefined;
+  const device = signAuth ? { ...stored, device_id: accountDeviceId(offer.server_id, stored.public_spki) } : stored;
   if (direct !== undefined && device.device_id === null) throw new DirectCarrierUnusableError();
   options.signal?.throwIfAborted();
   const socket = (options.socket ?? ((address) => new WebSocket(address)))(url.href);
@@ -345,7 +355,8 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
         } else {
           if (device.device_id === null) throw new MuxProtocolError("auth_failed", "Pair this device first");
           const nonce = Uint8Array.from(atob(frame.payload.nonce.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-          const signature = await sign(device, nonce, offer.server_id);
+          const signature = await (signAuth ? signAuth(nonce, offer.server_id) : sign(device, nonce, offer.server_id));
+          options.signal?.throwIfAborted();
           await send({ type: FrameType.AUTH, flags: 0, stream_id: 0,
             payload: { scheme: "device-key", device_id: device.device_id, signature } });
         }

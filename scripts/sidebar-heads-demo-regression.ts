@@ -96,6 +96,7 @@ const pcHeader = (page: Page, pc: string) => page.evaluate((pc) => {
     countWords: count?.querySelector(".visually-hidden")?.textContent ?? null,
     countTitle: count?.getAttribute("title") ?? null,
     countBox: box(count),
+    plusBox: box(header.querySelector(".machine-new")),
     // every control in the header: only the title is one now, its menu opens on the header itself
     controls: [...header.querySelectorAll(":is(button, a[href], input, select, [role='button'], [tabindex]):not(.visually-hidden)")].map((element) => element.classList[0] ?? element.tagName),
     contentRight: header.getBoundingClientRect().right - (parseFloat(getComputedStyle(header).paddingRight) || 0),
@@ -217,11 +218,14 @@ await withDemoBrowser({ tempPrefix: "ovis-sidebar-heads-", prefix: "/", afterTra
         await page.locator('section.machine-group[aria-label="PC Work PC"] .machine-header').scrollIntoViewIfNeeded();
         if (!phone) await page.mouse.move(width - 8, 600);
         const rest = await pcHeader(page, "Work PC");
-        assert.deepEqual(rest.controls, ["machine-title"], `${label}: the header's one control is its title (${rest.controls.join(", ")})`);
+        assert.deepEqual(rest.controls, ["machine-title", "machine-new"], `${label}: the header's controls are its title and its New workspace + (${rest.controls.join(", ")})`);
         assert.equal(rest.countWords, `${agentsOnWork} agents`, `${label}: the count's words say what it counts`);
         assert.equal(rest.countTitle, null, `${label}: the count claims no tooltip a pointer cannot reach`);
         assert.equal(rest.count, String(agentsOnWork), `${label}: at rest the header counts its PC's agents`);
-        assert.ok(Math.abs(rest.countBox!.left + rest.countBox!.width - rest.contentRight) <= 1, `${label}: the count ends the row (${rest.countBox!.left + rest.countBox!.width} vs ${rest.contentRight})`);
+        // a phone always shows the PC's +, which then ends the row with the count just before it
+        const rowEnd = phone ? rest.plusBox! : rest.countBox!;
+        assert.ok(Math.abs(rowEnd.left + rowEnd.width - rest.contentRight) <= 1, `${label}: ${phone ? "the +" : "the count"} ends the row (${rowEnd.left + rowEnd.width} vs ${rest.contentRight})`);
+        if (phone) assert.ok(rest.countBox!.left + rest.countBox!.width <= rest.plusBox!.left + 0.5, `${label}: the count stands just before the +`);
         assert.ok(rest.title.right <= rest.countBox!.left + 0.5, `${label}: the title stops where the count starts (${rest.title.right} vs ${rest.countBox!.left})`);
         assert.deepEqual([rest.way, rest.wayWord], ["ssh", "SSH"], `${label}: the SSH PC says beside its name how it is reached`);
         assert.equal((await pcHeader(page, "Laptop")).way, null, `${label}: this PC names no way`);
@@ -231,7 +235,7 @@ await withDemoBrowser({ tempPrefix: "ovis-sidebar-heads-", prefix: "/", afterTra
           await page.locator('section.machine-group[aria-label="PC Work PC"] .machine-name').hover();
           const hovered = await pcHeader(page, "Work PC");
           assert.equal(hovered.count, String(agentsOnWork), `${label}: a hover keeps the count`);
-          assert.deepEqual(hovered.controls, ["machine-title"], `${label}: a hover shows no other control`);
+          assert.deepEqual(hovered.controls, ["machine-title", "machine-new"], `${label}: a hover shows no other control than the +`);
           assert.deepEqual(hovered.name, rest.name, `${label}: the name never moves`);
           await page.mouse.move(width - 8, 600);
           await page.locator('section.machine-group[aria-label="PC Laptop"] .machine-title').focus();
@@ -339,7 +343,7 @@ await withDemoBrowser({ tempPrefix: "ovis-sidebar-heads-", prefix: "/", afterTra
       for (const pc of ["Laptop", "Work PC"]) {
         await header(pc).scrollIntoViewIfNeeded();
         const at = open[pc] = await pcHeader(page, pc);
-        assert.deepEqual(at.controls, ["machine-title"], `${label}: ${pc}'s header has no control but its title (${at.controls.join(", ")})`);
+        assert.deepEqual(at.controls, ["machine-title", "machine-new"], `${label}: ${pc}'s header has no control but its title and its + (${at.controls.join(", ")})`);
         assert.equal(at.count, String(await agentRowsOn(page, pc === "Laptop" ? "local" : "work")), `${label}: ${pc}'s agent count is in view under a finger`);
         assert.ok(at.title.height >= 44, `${label}: ${pc}'s title, which folds it, is a finger's 44 px tall (${at.title.height})`);
         assert.ok(at.titleTakesTap, `${label}: a tap on the middle of ${pc}'s title lands on it`);
@@ -376,7 +380,7 @@ await withDemoBrowser({ tempPrefix: "ovis-sidebar-heads-", prefix: "/", afterTra
       await page.mouse.move(1272, 600);
       const rest = await pcHeader(page, "Work PC");
       const agents = await agentRowsOn(page, "work");
-      assert.deepEqual(rest.controls, ["machine-title"], `${label}: the header has no control but its title`);
+      assert.deepEqual(rest.controls, ["machine-title", "machine-new"], `${label}: the header has no control but its title and its +`);
       assert.equal(rest.count, String(agents), `${label}: at rest the count is in view`);
       assert.equal(rest.countWords, `${agents} agents`, `${label}: a screen reader hears the count`);
       await openPcMenu(page, "Work PC", false);

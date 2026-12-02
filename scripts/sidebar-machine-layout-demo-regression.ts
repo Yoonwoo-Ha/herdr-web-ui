@@ -156,6 +156,10 @@ const OFF_ERROR = "ssh: connect to host a-long-fixture-hostname.tail1234.ts.net 
 async function offRow(page: Page, group: Locator, scenario: Scenario): Promise<void> {
   const setRemote = (patch: Record<string, unknown>) => page.evaluate((fields) => (window as unknown as { machineControlsFixture: { setRemote(patch: unknown): void } }).machineControlsFixture.setRemote(fields), patch);
   await setRemote({ state: "reconnecting", error: OFF_ERROR });
+  // an unreachable PC waits under the folded "1 PC off" row at the end of the list: open it first
+  const offFold = page.locator(".machine-offline-toggle");
+  await offFold.waitFor({ state: "visible" });
+  if (await offFold.getAttribute("aria-expanded") === "false") await offFold.click();
   const row = group.locator(".machine-off");
   await row.waitFor({ state: "visible" });
   const button = row.locator(".machine-recheck");
@@ -258,7 +262,7 @@ async function withScenario(browser: Awaited<ReturnType<typeof chromium.launch>>
 
     const host = machineGroup(page, "workstation");
     await host.waitFor({ state: "attached" });
-    assert.deepEqual(await host.locator(".machine-header").locator(":is(button, [role='button'], [tabindex]):not(.visually-hidden)").evaluateAll((controls) => controls.map((control) => control.classList[0])), ["machine-title"], `${scenario.name} local host's header has no control but its title`);
+    assert.deepEqual(await host.locator(".machine-header").locator(":is(button, [role='button'], [tabindex]):not(.visually-hidden)").evaluateAll((controls) => controls.map((control) => control.classList[0])), ["machine-title", "machine-new"], `${scenario.name} local host's header has no control but its title and its New workspace +`);
     assert.ok((await host.locator(".machine-kind").textContent() ?? "").trim().length > 0, `${scenario.name} local host has a localized kind label`);
     const hostTitle = await openMenu(page, host, scenario);
     assert.deepEqual(await pcMenuItems(surface(page)), ["new"], `${scenario.name} local host's menu holds New workspace alone`);

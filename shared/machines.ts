@@ -5,6 +5,13 @@ import type { MoveStatus, MoveUnavailable } from "./runtime-move.ts";
 import type { SeenFinish } from "./seen.ts";
 
 export const LOCAL_MACHINE = "local";
+/**
+ * The desktop app's own window proves itself to the server it started with a secret made for each launch: the app hands
+ * it to the server in this environment variable and adds it to every request its own window sends there, in this header
+ * (app/electron/src/main.ts). Only such a request may sign for, open and drive the account PCs that window opened.
+ */
+export const WINDOW_SECRET_ENV = "OVIS_WINDOW_SECRET";
+export const WINDOW_SECRET_HEADER = "x-ovis-window";
 export const BRIDGE_PROTOCOL = 1;
 export const REMOTE_BUNDLE_VERSION = "57";
 export interface PaneTarget { machine_id: string; pane_id: string }
@@ -49,8 +56,13 @@ export interface Machine {
   route?: "relay" | "direct";
   /** on a direct `route`, which network carries it: Tailscale's, or the PC's own (`lan`). Absent otherwise, and from an older server. */
   direct_via?: "lan" | "tailscale";
-  /** a relay PC that admitted this server only to watch (another PC of the account joined through it): reads pass, writes are refused there */
+  /** A relay PC that devices of this server may only watch. */
   view_only?: true;
+  /**
+   * The own desktop window drives this relay PC with its sign-in key. Absent when that PC admitted the key only to watch.
+   * Such a PC is listed to the own window alone (server/machine-events.ts).
+   */
+  own_window_drives?: true;
   /**
    * The PC's relay ID (server/relay/identity.ts) as its own server has it: the local PC's own, an SSH PC's
    * from its /api/health. Absent where that server has none, or is older. What a device turns its alerts off by.

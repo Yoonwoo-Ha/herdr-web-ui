@@ -111,7 +111,7 @@ afterEach(() => { machineEventsClock.now = realNow; });
 
 function managerStandIn() {
   const listeners = new Set<(event: MachineEvent) => void>();
-  const manager = { subscribe: (listener: (event: MachineEvent) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } } as unknown as MachineManager;
+  const manager = { subscribe: (listener: (event: MachineEvent) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, ownWindowDrives: () => false } as unknown as MachineManager;
   return {
     manager, emit: (event: MachineEvent) => { for (const listener of [...listeners]) listener(event); }, listening: () => listeners.size,
     newest: () => { const listener = [...listeners].at(-1); return () => listener !== undefined && listeners.has(listener); },
@@ -422,7 +422,7 @@ it("answers every roster read, the verified one too, without a PC's own agent_re
     agents: [{ pane_id: "pA", agent: "codex", agent_status: "working", tokens: { quota: "SECRET" } }],
     agent_refs: [{ pane_id: "pA", agent: "codex", agent_status: "done", tokens: { quota: "SECRET" } }] };
   const remote = { id: "remote", name: "Away", kind: "ssh", enabled: true, state: "connected", error: null, snapshot } as unknown as Machine;
-  const manager = { list: () => [remote], verifySourceBoot: async () => ({ boot_id: "R" }) } as unknown as MachineManager;
+  const manager = { list: () => [remote], verifySourceBoot: async () => ({ boot_id: "R" }), ownWindowDrives: () => false } as unknown as MachineManager;
   const rows = { rows: [{ name: "quota", rules: [{ equals: "SECRET", hide: true }] }], by_agent: {} };
   const herdrSidebar = { get: () => rows, subscribe: () => () => {} };
   for (const query of ["", "?compact_agents=1", "?verify_source_boot=remote"]) {
@@ -439,7 +439,7 @@ it("tells an account-joined device this PC's own row alone, without a hidden val
     agents: [{ pane_id: "pA", agent: "codex", agent_status: "working", tokens: { quota: "SECRET" } }] };
   const row = (id: string) => ({ id, name: id, kind: id === "local" ? "local" : "ssh", enabled: true, state: "connected", error: null, snapshot }) as unknown as Machine;
   let proved = 0;
-  const manager = { list: () => [row("local"), row("other-pc")], verifySourceBoot: async () => { proved++; return { boot_id: "R" }; } } as unknown as MachineManager;
+  const manager = { list: () => [row("local"), row("other-pc")], verifySourceBoot: async () => { proved++; return { boot_id: "R" }; }, ownWindowDrives: () => false } as unknown as MachineManager;
   const herdrSidebar = { get: () => ({ rows: [{ name: "quota", rules: [{ equals: "SECRET", hide: true }] }], by_agent: {} }), subscribe: () => () => {} };
   const ask = (query: string) => handleMachineRequest(new Request(`http://127.0.0.1/api/machines${query}`), manager,
     undefined, undefined, false, herdrSidebar, undefined, undefined, undefined, false, false, undefined, true);
