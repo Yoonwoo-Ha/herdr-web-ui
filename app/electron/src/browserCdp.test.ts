@@ -73,6 +73,8 @@ beforeAll(async () => {
       const signedIn = request.headers.get("cookie")?.includes("fixture=1");
       return new Response(signedIn ? "<title>Signed in</title>" : "<title>Signed out</title>", { headers: { "content-type": "text/html", ...(url.searchParams.has("signIn") ? { "set-cookie": "fixture=1; Path=/" } : {}) } });
     }
+    if (url.pathname === "/alert") return new Response("<!doctype html><title>Alert</title><script>alert('Saved!')</script><p>after the alert</p>", { headers: { "content-type": "text/html" } });
+    if (url.pathname === "/confirm") return new Response(`<!doctype html><title>Delete</title><button onclick="document.title = confirm('Delete everything?') ? 'deleted' : 'kept'">Delete</button>`, { headers: { "content-type": "text/html" } });
     return new Response(PAGE, { headers: { "content-type": "text/html" } });
   } });
   const built = await Bun.build({ entrypoints: [join(import.meta.dir, "browserCdp.harness.ts")], outdir: join(root, "build"), target: "node", format: "cjs", external: ["electron"] });
@@ -138,6 +140,54 @@ describe.skipIf(!linux)("the built-in browser's agent endpoint in Electron", () 
         await b.close();
       }
       expect(grantedPanes(join(root, "tokens")).sort((x, y) => x.pane.localeCompare(y.pane))).toEqual([{ pane: "pa", kind: "claude" }, { pane: "pb", kind: "codex" }]);
+    } finally {
+      await a.close();
+    }
+  }, 60_000);
+
+  it("answers a page's dialogs at once, never OK to a confirm, so the agent does not wait on one nobody sees", async () => {
+    const a = await connect(tokens.a);
+    try {
+      const page = await a.contexts()[0]!.newPage();
+      // as Playwright MCP does: it hears each dialog and leaves it up until the agent answers
+      const met: string[] = [];
+      page.on("dialog", (dialog) => { met.push(`${dialog.type()}: ${dialog.message()}`); });
+      /** `done`, or why not: a page under a dialog nobody answers runs no script */
+      const within = <T>(done: Promise<T>) => Promise.race([done, new Promise<never>((_, failed) => setTimeout(() => failed(new Error("the page waited on its dialog")), 10_000))]);
+      await page.goto(`http://a.localhost:${site.port}/alert`);
+      expect(await within(page.evaluate(() => document.body.textContent))).toBe("after the alert");
+      await page.goto(`http://a.localhost:${site.port}/confirm`);
+      await page.getByRole("button", { name: "Delete" }).click();
+      expect(await within(page.evaluate(() => document.title))).toBe("kept");
+      expect(met).toEqual(["alert: Saved!", "confirm: Delete everything?"]);
+      // a tool that answers it itself, after Ovis did (Playwright with no listener of its own): told it did, never an error
+      const raw = new WebSocket(`ws://127.0.0.1:${port}/devtools/browser/${tokens.a}`);
+      await new Promise((open, failed) => { raw.onopen = open; raw.onerror = failed; });
+      let next = 0;
+      const answers = new Map<number, (message: { result?: unknown; error?: { message: string } }) => void>();
+      const events: { method: string; sessionId?: string }[] = [];
+      let heard: (() => void) | null = null;
+      raw.onmessage = (event) => {
+        const message = JSON.parse(String(event.data)) as { id?: number; method?: string; sessionId?: string; result?: unknown; error?: { message: string } };
+        if (message.id !== undefined) answers.get(message.id)?.(message);
+        else if (message.method) { events.push({ method: message.method, sessionId: message.sessionId }); heard?.(); }
+      };
+      const call = (method: string, params: object = {}, sessionId?: string) => new Promise<{ result?: unknown; error?: { message: string } }>((done) => {
+        const id = ++next;
+        answers.set(id, done);
+        raw.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+      });
+      try {
+        const { targetInfos } = (await call("Target.getTargets")).result as { targetInfos: { targetId: string; url: string }[] };
+        const { sessionId } = (await call("Target.attachToTarget", { targetId: targetInfos.find((info) => info.url === `http://a.localhost:${site.port}/confirm`)!.targetId, flatten: true })).result as { sessionId: string };
+        await call("Page.enable", {}, sessionId);
+        const closed = new Promise<void>((done) => { heard = () => { if (events.some((each) => each.method === "Page.javascriptDialogClosed" && each.sessionId === sessionId)) done(); }; });
+        await page.evaluate(() => { setTimeout(() => alert("Again"), 0); });
+        await within(closed);
+        expect(await call("Page.handleJavaScriptDialog", { accept: true }, sessionId)).toMatchObject({ result: {} });
+      } finally {
+        raw.close();
+      }
     } finally {
       await a.close();
     }

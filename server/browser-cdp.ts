@@ -14,7 +14,7 @@ import { BROWSER_CDP_ENV } from "../shared/browser-tools.ts";
  * user chose this browser for it in Ovis and watches its tabs there, so a request to browse goes here rather than to
  * another browser tool the agent also has (its own Playwright or Chrome DevTools server, a browser skill).
  */
-export const BROWSER_INSTRUCTIONS = "These tools drive the Ovis built-in browser: the browser the user chose for you in Ovis, whose tabs they watch beside this conversation and can take over. When the user asks you to open, browse, read, click through or test a web page, use these tools instead of any other browser tool you have, such as another Playwright or Chrome DevTools server or a browser skill, unless the user names that other tool. Sites the user blocked do not load.";
+export const BROWSER_INSTRUCTIONS = "These tools drive the Ovis built-in browser: the browser the user chose for you in Ovis, whose tabs they watch beside this conversation and can take over. When the user asks you to open, browse, read, click through or test a web page, use these tools instead of any other browser tool you have, such as another Playwright or Chrome DevTools server or a browser skill, unless the user names that other tool. Sites the user blocked do not load. A dialog a page opens is answered by Ovis at once, before you see it: an alert or a leave-page question is accepted, a confirm or a prompt is cancelled. A result that shows one as a modal state needs no browser_handle_dialog; when a step needs a confirm or prompt accepted, tell the user.";
 
 /** a line the server wrote, with BROWSER_INSTRUCTIONS put before its own when it is its answer to `initialize` */
 export function withInstructions(line: string): string {

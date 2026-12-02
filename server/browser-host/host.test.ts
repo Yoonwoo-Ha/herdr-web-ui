@@ -72,6 +72,8 @@ beforeAll(async () => {
     if (path === "/report.txt") return new Response("the agent's report\n", { headers: { "content-type": "text/plain", "content-disposition": "attachment; filename=report.txt" } });
     // a download whose bytes stop after the first: it stays downloading
     if (path === "/slow.bin") return new Response(new ReadableStream({ start: (controller) => controller.enqueue(new Uint8Array(1024)), pull: () => new Promise(() => {}) }), { headers: { "content-type": "application/octet-stream", "content-disposition": "attachment; filename=slow.bin" } });
+    if (path === "/alert") return new Response("<!doctype html><title>Alert</title><script>alert('Saved!')</script><p>after the alert</p>", { headers: { "content-type": "text/html" } });
+    if (path === "/confirm") return new Response(`<!doctype html><title>Delete</title><button onclick="document.title = confirm('Delete everything?') ? 'deleted' : 'kept'">Delete</button>`, { headers: { "content-type": "text/html" } });
     if (path === "/framed") return new Response(`<!doctype html><title>Framed</title><iframe src="/inner"></iframe>`, { headers: { "content-type": "text/html" } });
     if (path === "/inner") return new Response(`<!doctype html><a id="get" href="/report.txt">report</a>`, { headers: { "content-type": "text/html" } });
     // a file past the largest download the test's browser keeps
@@ -167,15 +169,14 @@ describe.skipIf(program === null)("a server's own browser behind the agents' end
       const picture = await host.picture(listed!.id);
       expect(picture?.type).toBe("image/jpeg");
       expect(jpegWidth(new Uint8Array(await picture!.arrayBuffer()))).toBeLessThanOrEqual(PICTURE_WIDTH);
-      // a dialog holds the tab: the picture is given up rather than waited for as long as the request
-      const opened = new Promise<{ dismiss(): Promise<void> }>((shown) => page.once("dialog", shown));
-      const alerted = page.evaluate(() => alert("held"));
-      const dialog = await opened;
+      // a page busy in a long script holds the tab: the picture is given up rather than waited for as long as the request
+      const started = page.waitForEvent("console", (said) => said.text() === "busy");
+      const busy = page.evaluate(() => { console.log("busy"); const until = Date.now() + 4500; while (Date.now() < until); });
+      await started;
       const asked = performance.now();
       expect(await host.picture(listed!.id)).toBeNull();
       expect(performance.now() - asked).toBeLessThan(5000);
-      await dialog.dismiss();
-      await alerted;
+      await busy;
     } finally {
       await a.close();
     }
@@ -307,6 +308,56 @@ describe.skipIf(program === null)("a server's own browser behind the agents' end
       const fourth = await begin(`http://a.localhost:${site.port}/slow.bin?4`);
       expect(await fourth.failure()).toBeString();
       expect((await host.results()).map((each) => each.name)).toEqual(["slow.bin", "slow.bin", "slow.bin"]);
+    } finally {
+      await a.close();
+    }
+  }, 60_000);
+
+  it("answers a page's dialogs at once, never OK to a confirm, so neither the agent nor the tab's picture waits on one", async () => {
+    const a = await connect(tokens.a);
+    try {
+      const page = await a.contexts()[0]!.newPage();
+      // as Playwright MCP does: it hears each dialog and leaves it up until the agent answers
+      const met: string[] = [];
+      page.on("dialog", (dialog) => { met.push(`${dialog.type()}: ${dialog.message()}`); });
+      /** `done`, or why not: a page under a dialog nobody answers runs no script */
+      const within = <T>(done: Promise<T>) => Promise.race([done, new Promise<never>((_, failed) => setTimeout(() => failed(new Error("the page waited on its dialog")), 10_000))]);
+      await page.goto(`http://a.localhost:${site.port}/alert`);
+      expect(await within(page.evaluate(() => document.body.textContent))).toBe("after the alert");
+      const id = (await host.tabs()).find((tab) => tab.address === `http://a.localhost:${site.port}/alert`)!.id;
+      expect(await within(host.picture(id))).not.toBeNull();
+      await page.goto(`http://a.localhost:${site.port}/confirm`);
+      await page.getByRole("button", { name: "Delete" }).click();
+      expect(await within(page.evaluate(() => document.title))).toBe("kept");
+      expect(met).toEqual(["alert: Saved!", "confirm: Delete everything?"]);
+      // a tool that answers it itself, after Ovis did (Playwright with no listener of its own): told it did, never an error
+      const raw = new WebSocket(`ws://127.0.0.1:${port}/devtools/browser/${tokens.a}`);
+      await new Promise((open, failed) => { raw.onopen = open; raw.onerror = failed; });
+      let next = 0;
+      const answers = new Map<number, (message: { result?: unknown; error?: { message: string } }) => void>();
+      const events: { method: string; sessionId?: string }[] = [];
+      let heard: (() => void) | null = null;
+      raw.onmessage = (event) => {
+        const message = JSON.parse(String(event.data)) as { id?: number; method?: string; sessionId?: string; result?: unknown; error?: { message: string } };
+        if (message.id !== undefined) answers.get(message.id)?.(message);
+        else if (message.method) { events.push({ method: message.method, sessionId: message.sessionId }); heard?.(); }
+      };
+      const call = (method: string, params: object = {}, sessionId?: string) => new Promise<{ result?: unknown; error?: { message: string } }>((done) => {
+        const id = ++next;
+        answers.set(id, done);
+        raw.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+      });
+      try {
+        const { targetInfos } = (await call("Target.getTargets")).result as { targetInfos: { targetId: string; url: string }[] };
+        const { sessionId } = (await call("Target.attachToTarget", { targetId: targetInfos.find((info) => info.url === `http://a.localhost:${site.port}/confirm`)!.targetId, flatten: true })).result as { sessionId: string };
+        await call("Page.enable", {}, sessionId);
+        const closed = new Promise<void>((done) => { heard = () => { if (events.some((each) => each.method === "Page.javascriptDialogClosed" && each.sessionId === sessionId)) done(); }; });
+        await page.evaluate(() => { setTimeout(() => alert("Again"), 0); });
+        await within(closed);
+        expect(await call("Page.handleJavaScriptDialog", { accept: true }, sessionId)).toMatchObject({ result: {} });
+      } finally {
+        raw.close();
+      }
     } finally {
       await a.close();
     }

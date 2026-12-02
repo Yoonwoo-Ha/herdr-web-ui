@@ -330,8 +330,12 @@ class Running {
     return next;
   }
 
+  /** told of each tab that becomes a launch's */
+  onAdopt: (targetId: string) => void = () => {};
+
   async adopt(targetId: string, grant: string): Promise<void> {
     this.owners.set(targetId, grant);
+    this.onAdopt(targetId);
     if (!this.targets.has(targetId)) {
       const { targetInfo } = await this.pipe.send("Target.getTargetInfo", { targetId }) as { targetInfo: TargetInfo };
       this.targets.set(targetId, targetInfo);
@@ -822,7 +826,7 @@ export class ServerBrowser {
     if (!running || !running.owners.has(targetId) || info === undefined || running.picturing.has(targetId)) return null;
     if (info.url !== "about:blank" && !decide(info.url, running.policy()).allowed) return null;
     const session = this.ownSession(running, targetId);
-    // a tab held by a dialog answers no picture: it is given up after PICTURE_WAIT_MS, never held as long as the request
+    // a tab that does not answer (its page busy in a long script) gives no picture: it is given up after PICTURE_WAIT_MS, never held as long as the request
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<null>((done) => { timer = setTimeout(() => done(null), PICTURE_WAIT_MS); });
     running.picturing.add(targetId);
@@ -831,7 +835,7 @@ export class ServerBrowser {
     void taking.then((picture) => {
       running.picturing.delete(targetId);
       // a session the browser ended (its renderer gone) is made anew for the next picture
-      if (picture === null && running.pictures.get(targetId) === session) running.pictures.delete(targetId);
+      if (picture === null) this.dropOwnSession(running, targetId, session);
     });
     try {
       return await Promise.race([taking, late]);
@@ -902,7 +906,7 @@ export class ServerBrowser {
     };
     const run = () => send().catch((error: unknown) => {
       // a session the browser ended (its renderer gone) is made anew for the next input
-      if (running.pictures.get(targetId) === session) running.pictures.delete(targetId);
+      this.dropOwnSession(running, targetId, session);
       throw error;
     });
     const done = (running.inputs.get(targetId) ?? Promise.resolve()).then(run);
@@ -943,14 +947,33 @@ export class ServerBrowser {
   private ownSession(running: Running, targetId: string): Promise<string> {
     let session = running.pictures.get(targetId);
     if (session === undefined) {
-      session = running.pipe.send("Target.attachToTarget", { targetId, flatten: true }).then((answer) => answer["sessionId"] as string);
+      session = running.pipe.send("Target.attachToTarget", { targetId, flatten: true }).then(async (answer) => {
+        const sessionId = answer["sessionId"] as string;
+        running.own.set(sessionId, (message) => this.ownEvent(running, targetId, message));
+        // its page's dialogs and file choosers come to this session (ownEvent)
+        await running.pipe.send("Page.enable", {}, sessionId);
+        // one the page opened before (a popup's, at its first script) is told to no one: it is cancelled now
+        void running.pipe.send("Page.handleJavaScriptDialog", { accept: false }, sessionId).catch(() => {});
+        return sessionId;
+      });
       running.pictures.set(targetId, session);
-      session.then((sessionId) => running.own.set(sessionId, (message) => this.ownEvent(running, targetId, message)), () => running.pictures.delete(targetId));
+      session.catch(() => running.pictures.delete(targetId));
     }
     return session;
   }
 
+  /** a session of the server's own the browser ended: forgotten and let go of, so only the one made anew answers the tab's dialogs */
+  private dropOwnSession(running: Running, targetId: string, session: Promise<string>): void {
+    if (running.pictures.get(targetId) !== session) return;
+    running.pictures.delete(targetId);
+    void session.then((sessionId) => {
+      running.own.delete(sessionId);
+      return running.pipe.send("Target.detachFromTarget", { sessionId });
+    }).catch(() => {});
+  }
+
   private ownEvent(running: Running, targetId: string, message: CdpMessage): void {
+    if (message.method === "Page.javascriptDialogOpening") return this.answerDialog(running, message);
     const holder = running.holds.holder(targetId);
     if (message.method !== "Page.fileChooserOpened" || holder === null) return;
     const params = message.params as { backendNodeId: number; mode: string };
@@ -961,6 +984,18 @@ export class ServerBrowser {
     for (const listener of this.chooserListeners) listener(targetId, holder, chooser);
   }
 
+  /**
+   * A page's dialog (an alert, a confirm, a prompt, a question before leaving it) is answered at once: nobody sees it on
+   * the PC, and while it is up its agent's commands and the tab's pictures wait. An alert and a leave question are
+   * accepted, a confirm and a prompt cancelled: never "OK" to a question like "Delete everything?". The agent's tool shows
+   * it the dialog it met; the tool's instructions say it was answered (server/browser-cdp.ts BROWSER_INSTRUCTIONS).
+   */
+  private answerDialog(running: Running, message: CdpMessage): void {
+    const { type } = message.params as { type: string };
+    // the agent's own tool may have answered it first: then there is none to answer
+    void running.pipe.send("Page.handleJavaScriptDialog", { accept: type === "alert" || type === "beforeunload" }, message.sessionId).catch(() => {});
+  }
+
   /** while a person holds a tab its page's file choosers come to them, not to a dialog nobody sees on the PC */
   private async intercept(running: Running, targetId: string, held: boolean): Promise<void> {
     if (!held) {
@@ -969,7 +1004,6 @@ export class ServerBrowser {
       running.choosers.delete(targetId);
     }
     const sessionId = await this.ownSession(running, targetId);
-    if (held) await running.pipe.send("Page.enable", {}, sessionId);
     await running.pipe.send("Page.setInterceptFileChooserDialog", { enabled: held }, sessionId);
   }
 
@@ -1040,6 +1074,8 @@ export class ServerBrowser {
       if (running.targets.has(tab)) void this.intercept(running, tab, holder !== null).catch((error: unknown) => console.warn(`The server's browser could not ${holder === null ? "stop taking" : "take"} a tab's file choosers: ${error instanceof Error ? error.message : String(error)}`));
     });
     const running: Running = new Running(pipe, proxy, policy, holds, this.options.dir, this.now, downloads, (grant) => this.paneOf(grant), this.options.maxDownloadBytes ?? MAX_DOWNLOAD_BYTES, this.options.maxDownloads ?? MAX_DOWNLOADS);
+    // the server's own session on each agent's tab from the start: it answers the page's dialogs (answerDialog)
+    running.onAdopt = (targetId) => void this.ownSession(running, targetId).catch(() => {});
     void pipe.exited.then(() => {
       proxy.stop();
       this.ended(running);

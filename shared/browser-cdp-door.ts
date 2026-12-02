@@ -362,7 +362,11 @@ export class CdpDoor {
     try {
       reply({ result: await entry.session.handle(command) });
     } catch (error) {
-      reply({ error: { code: (error as { code?: number }).code ?? -32000, message: error instanceof Error ? error.message : String(error) } });
+      const message = error instanceof Error ? error.message : String(error);
+      // every dialog of an agent's tab is answered as it opens (server/browser-host/host.ts answerDialog, the desktop
+      // app's disableDialogs): a client answering it after is told it did, never an error its tool may not catch
+      if (command.method === "Page.handleJavaScriptDialog" && /no dialog is showing/i.test(message)) reply({ result: {} });
+      else reply({ error: { code: (error as { code?: number }).code ?? -32000, message } });
     }
   }
 }
