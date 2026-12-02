@@ -6,6 +6,8 @@ import { findHc } from "./discovery.ts";
 import { coreConnection, HC_MOVED, hcBin, hcRecovery, NoAltRuntimeError, startRuntime } from "./runtime.ts";
 import { capabilities, HERDR, HERDR_CORE } from "../runtime/capabilities.ts";
 import { socketAddress } from "../herdr/client.ts";
+import { finishHerdrIdentity } from "../finishes.ts";
+import { FakeHcCore } from "./core.fake.ts";
 
 /** an hc stand-in found, so no test looks at the developer's own PATH, shell or hc */
 const standIn = async () => ({ bin: "/nonexistent/hc", version: "0.1.17" });
@@ -261,6 +263,52 @@ it.skipIf(platform === "win32")("waits for the login shell when the core's socke
   } finally {
     adapter.stop();
   }
+});
+
+it.skipIf(platform === "win32")("names the herdr by the core hc reached: the same after a server restart, another for a new core", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ovis-hc-identity-"));
+  const previousHcSocket = process.env["HC_SOCKET"];
+  let core: { close: () => Promise<void> } | null = null;
+  cleanup = () => {
+    if (previousHcSocket === undefined) delete process.env["HC_SOCKET"]; else process.env["HC_SOCKET"] = previousHcSocket;
+    void core?.close();
+    rmSync(dir, { recursive: true, force: true });
+  };
+  // an hc whose `connect` is a line to the fake core's socket
+  const bridge = join(dir, "bridge.ts");
+  writeFileSync(bridge, "const socket = await Bun.connect({ unix: process.env.HC_SOCKET!, socket: { data(_, bytes) { process.stdout.write(bytes); }, close() { process.exit(0); } } });\nfor await (const chunk of Bun.stdin.stream()) socket.write(chunk);\nsocket.end();\n");
+  const bin = join(dir, "hc");
+  writeFileSync(bin, `#!/bin/sh\nif [ "$1" = --version ]; then echo 'hc 0.1.23'; exit 0; fi\nexec '${process.execPath}' '${bridge}'\n`, { mode: 0o755 });
+  const found = async () => ({ bin, version: "0.1.23" });
+  const socket = join(dir, "hc.sock");
+  process.env["OVIS_RUNTIME"] = "herdr-core";
+  process.env["HC_SOCKET"] = socket;
+  const serve = async (pid: number) => {
+    await core?.close();
+    rmSync(socket, { force: true });
+    core = await new FakeHcCore({ pid }).listen(socket);
+  };
+  const run = async (): Promise<string | null> => {
+    const adapter = await startRuntime(join(dir, "state"), found, noLogin);
+    if (!adapter) throw new Error("runtime did not start");
+    try {
+      const named = finishHerdrIdentity();
+      // where hc's config or environment points later is not the core this run reached
+      process.env["HC_SOCKET"] = join(dir, "elsewhere.sock");
+      writeFileSync(join(dir, "elsewhere.sock"), "");
+      expect(finishHerdrIdentity()).toBe(named);
+      return named;
+    } finally {
+      process.env["HC_SOCKET"] = socket;
+      await adapter.stop();
+    }
+  };
+  await serve(101);
+  const before = await run();
+  expect(before).not.toBeNull();
+  expect(await run()).toBe(before);
+  await serve(102);
+  expect(await run()).not.toBe(before);
 });
 
 it.skipIf(platform === "win32")("refuses another user's state directory before changing its mode", async () => {

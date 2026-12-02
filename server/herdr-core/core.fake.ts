@@ -56,7 +56,7 @@ export const FEATURES_0_1_18: readonly string[] = [...FEATURES_0_1_17, AUTOMATIC
 /** the frames a viewer sends as its user's (or its terminal's) input: what "nothing was sent" counts */
 export const INPUT_KINDS: readonly number[] = [FRAME_DATA, FRAME_RESIZE, FRAME_FOCUS, FRAME_FACTS, FRAME_AUTOMATIC_INPUT];
 
-const ANSWERED = ["hello", "terminal.list", "terminal.get", "terminal.run", "terminal.kill", "terminal.rm", "terminal.label", "terminal.attach", "doc.get", "doc.set", "events.subscribe", "machine.list", "machine.exec"] as const satisfies readonly HcMethod[];
+const ANSWERED = ["hello", "terminal.list", "terminal.get", "terminal.run", "terminal.kill", "terminal.rm", "terminal.label", "terminal.attach", "doc.get", "doc.set", "events.subscribe", "machine.list", "machine.exec", "server.status"] as const satisfies readonly HcMethod[];
 type Answered = Exclude<(typeof ANSWERED)[number], "hello">;
 /** what the fake answers a method with: hc's result type, except that a 0.1.17-like core leaves `automatic_input` out of the attach reply, as 0.1.17 does */
 type Reply<M extends HcMethod> = M extends "terminal.attach" ? Omit<AttachResult, "automatic_input"> & { automatic_input?: boolean } : HcMethods[M]["result"];
@@ -74,6 +74,8 @@ export interface FakeCoreOptions {
   machines?: MachineView[];
   /** Opt-in process execution, owned by the test. */
   readonly exec?: (params: MachineExecParams) => ExecResult;
+  /** the core's pid in `server.status`, which only a fake given one answers */
+  pid?: number;
   /**
    * Asked once for each `size` event and line that hears it (default: never): true holds the event back on that line until the
    * event loop turns or the line sends a frame. An attach the line asks meanwhile gets its reply and first bytes ahead of the held
@@ -282,6 +284,7 @@ export class FakeHcCore {
   /** called for every program the fake starts (`terminal.run`, a restart): the test scripts it here */
   onStart: ((program: FakeProgram) => void) | null = null;
   private readonly exec?: (params: MachineExecParams) => ExecResult;
+  private readonly corePid: number | undefined;
   private readonly version: string;
   private readonly features: readonly string[];
   private readonly methods: readonly string[];
@@ -302,7 +305,8 @@ export class FakeHcCore {
     this.version = options.version ?? "0.1.18";
     this.features = options.features ?? FEATURES_0_1_18;
     this.exec = options.exec;
-    this.methods = options.methods ?? ANSWERED.filter(method => method !== "machine.exec" || this.exec !== undefined);
+    this.corePid = options.pid;
+    this.methods = options.methods ?? ANSWERED.filter(method => (method !== "machine.exec" || this.exec !== undefined) && (method !== "server.status" || this.corePid !== undefined));
     this.info = options.core ?? { id: "fake0000", name: "fake" };
     this.machines = options.machines ?? [];
     this.late = options.late ?? null;
@@ -667,6 +671,11 @@ export class FakeHcCore {
       "machine.exec": () => {
         if (this.exec === undefined) throw new CallError(-32601, "unknown_method", 'unknown method "machine.exec"', "see `hc schema`");
         return { result: this.exec(params) };
+      },
+      "server.status": () => {
+        if (this.corePid === undefined) throw new CallError(-32601, "unknown_method", 'unknown method "server.status"', "see `hc schema`");
+        const live = [...this.terminals.values()].filter((held) => held.terminal.state === "live").length;
+        return { result: { core: this.info, finished: this.terminals.size - live, holders: [], live, pid: this.corePid, uptime_ms: 0, version: this.version } };
       },
       "terminal.list": () => {
         const { all, labels } = params as TerminalListParams;

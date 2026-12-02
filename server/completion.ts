@@ -1,8 +1,7 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
 import type { AgentStatus, SessionSnapshot } from "../shared/protocol.ts";
-import { herdrSocketPath } from "./herdr/client.ts";
-import { isNamedPipe, pipeIdentity } from "./herdr-core/pipe.ts";
+import { finishHerdrIdentity } from "./finishes.ts";
 import { writeStateDocument } from "./state-document.ts";
 
 /**
@@ -49,7 +48,7 @@ export class CompletionTracker {
    * `reportedOnly` (herdr-core): a status is the program's own report (OSC 7501) or one its own session files give (OmO, GJC,
    * a resting Claude), never a guess from the screen.
    */
-  constructor(private readonly file: string | null = null, private readonly herdr: () => string | null = herdrSocketId, private readonly reportedOnly: () => boolean = () => false) {
+  constructor(private readonly file: string | null = null, private readonly herdr: () => string | null = () => finishHerdrIdentity(), private readonly reportedOnly: () => boolean = () => false) {
     if (file === null) return;
     try {
       const state = JSON.parse(readFileSync(file, "utf8")) as { herdr?: unknown; finished?: unknown; finishedAgents?: unknown };
@@ -261,21 +260,5 @@ export class CompletionTracker {
         }
         return this.finished.has(paneId) && agent !== null ? "done" : status;
     }
-  }
-}
-
-/**
- * The herdr server this one talks to, as its socket file: a herdr started anew has another.
- * herdr-core's adapter on Windows is a named pipe with no file to stat (a stat opens a connection
- * to it): pipeIdentity stands, as in finishes.ts.
- */
-function herdrSocketId(): string | null {
-  const path = herdrSocketPath();
-  if (isNamedPipe(path)) return pipeIdentity(path);
-  try {
-    const stat = statSync(path);
-    return `${stat.dev}:${stat.ino}`;
-  } catch {
-    return null;
   }
 }
