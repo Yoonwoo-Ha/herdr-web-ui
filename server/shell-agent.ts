@@ -192,14 +192,23 @@ function shellProfiles(shell: string, env: Record<string, string | undefined>): 
 }
 
 /**
+ * How long the interactive shell may take: a .zshrc that loads nvm, Oh My Zsh or conda often takes
+ * over the plain login shell's 2 s, the more so while a Mac is still starting its apps.
+ */
+export const INTERACTIVE_TIMEOUT_MS = 10_000;
+
+/**
  * The PATH a pane's shell starts an agent from: that of an interactive login shell (`-l -i -c`), which
  * also reads what only an interactive shell reads (zsh's .zshrc, where installers and nvm add their
- * folders), then the plain login shell's folders it does not name.
+ * folders), then the plain login shell's folders it does not name. A run that read no PATH is run
+ * again behind a lookup that comes `rereadGapMs` or more after it ended, which gets the miss at once:
+ * a slow first start must not hide the agents only .zshrc names until the server restarts, and a
+ * .zshrc that is always slow must not hold every lookup up.
  */
 export function agentPathProbe(options: LoginShellOptions & { rereadGapMs?: number; aliases?: readonly string[] }): LoginPathProbe & { reread: () => void; problem: () => string | null } {
   const env: Record<string, string | undefined> = { ...(options.env ?? process.env), [PATH_PROBE_MARKER]: "1" };
   // an alias is set where a pane's shell reads it, the interactive shell's profile (.zshrc, .bashrc)
-  const interactive = loginPathProbe({ ...options, env, interactive: true, aliases: options.aliases ?? CATALOG_NAMES });
+  const interactive = loginPathProbe({ ...options, env, interactive: true, timeoutMs: options.timeoutMs ?? INTERACTIVE_TIMEOUT_MS, aliases: options.aliases ?? CATALOG_NAMES });
   const login = loginPathProbe({ ...options, env, aliases: [] });
   const gapMs = options.rereadGapMs ?? REREAD_GAP_MS;
   const profiles = shellProfiles(options.shell, env);
@@ -234,6 +243,7 @@ export function agentPathProbe(options: LoginShellOptions & { rereadGapMs?: numb
   let queued: Promise<LoginPathResult> | null = null;
   let stale = false;
   let startedAt = -Infinity;
+  let endedAt = -Infinity;
   let readRevision = -1;
   let logged: string | null = null;
   const rc = (signal: AbortSignal, wanted: number | null, reread: boolean): Promise<LoginPathResult> => {
@@ -250,6 +260,10 @@ export function agentPathProbe(options: LoginShellOptions & { rereadGapMs?: numb
       return run;
     }
     if (queued !== null) return queued;
+    if (kept !== null && kept.path === null) {
+      if (reading === null && Date.now() >= endedAt + gapMs) void start(signal);
+      return Promise.resolve(kept);
+    }
     if (reading !== null) return reading;
     if (kept !== null) return Promise.resolve(kept);
     if (wanted === null) {
@@ -264,10 +278,12 @@ export function agentPathProbe(options: LoginShellOptions & { rereadGapMs?: numb
     readRevision = revision;
     startedAt = Date.now();
     const run = interactive(signal).then((result) => {
+      endedAt = Date.now();
       if (signal.aborted) { stale = true; return result; }
       kept = result;
       const reason = result.path === null ? result.reason : null;
       if (reason !== null && reason !== logged) console.warn(`agents: interactive shell PATH not read (${reason}); agents only it puts on PATH are not offered`);
+      if (reason === null && logged !== null) console.log("agents: interactive shell PATH read after an earlier miss");
       logged = reason;
       return result;
     }).finally(() => { if (reading === run) reading = null; });

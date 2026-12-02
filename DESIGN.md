@@ -2952,9 +2952,10 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   ShellAgentLocator), and the start types the same absolute path the offer found. The login shell
   runs only on demand: when `/api/agents` or a shell-agent start asks for an agent its own PATH
   misses and the last answer is more than a minute old, never from a timer, and concurrent askers
-  share one run. Each run is bounded (2 s, 64 KiB of output, a short wait after a kill or the
-  shell's exit); a run that finds no PATH is a miss, and the server logs why once each time the
-  reason changes. A server run as a service with a bare PATH therefore still offers an agent
+  share one run. Each run is bounded (2 s for the plain login shell, 10 s for the interactive one,
+  whose .zshrc may load nvm or Oh My Zsh; 64 KiB of output, a short wait after a kill or the
+  shell's exit); a run that finds no PATH is a miss, which a lookup a minute on gets at once while
+  it runs the shell again behind it, and the server logs why once each time the reason changes. A server run as a service with a bare PATH therefore still offers an agent
   installed under `~/.local/bin` or a version manager. The agents herdr starts keep their own
   environment's answer. The picker itself is unchanged. Directory defaults to
   the selected pane cwd and name is an optional workspace label. **Browse** updates Directory as
