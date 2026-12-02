@@ -88,6 +88,11 @@ const relayErrors = {
     `That is a page of the Ovis app (${appHost}), not a PC. Scan the QR code your PC shows.`,
     `Ovis 앱(${appHost})의 페이지이지 PC가 아니에요. PC에 표시된 QR 코드를 스캔하세요.`,
   ),
+  // the hosted page's own words (RelayAddPc.tsx useAddressOpen)
+  "sign-in-code": () => t(
+    "That QR code signs a PC in to an Ovis account, and adds no PC here. To finish that sign-in, scan it with the phone's camera app.",
+    "이 QR 코드는 PC를 Ovis 계정에 로그인시키는 코드라서 여기서 PC를 추가하지 않아요. 그 로그인을 마치려면 휴대폰 카메라 앱으로 스캔하세요.",
+  ),
 };
 
 async function open(text) {

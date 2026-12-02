@@ -131,6 +131,18 @@ function pcPage(url: URL): string | null {
   return url.origin + serverScopePath(serverId) + url.hash;
 }
 
+/** the user code of an account service's link page, as a PC's sign-in checks it (lib/account/deviceSignIn.ts) */
+const USER_CODE = /^[A-Z0-9-]{4,16}$/;
+
+/**
+ * Whether `url` is an account service's link page with a sign-in's code, `/link?code=<code>` on any origin (the
+ * service this build names, staging, or one it has none of): the QR code a PC shows while it signs in, which a
+ * phone's camera opens, never a PC. The app's own page reads it the same way (app/web/shell.js `signInCode`).
+ */
+export function signInCode(url: URL): boolean {
+  return url.pathname === "/link" && [...url.searchParams.keys()].join() === "code" && USER_CODE.test(url.searchParams.get("code") ?? "");
+}
+
 /** One way to add a PC, as a card: its icon, what it is and where it takes the person. */
 export function Way({ icon: Icon, title, sub, onClick, action, disabled = false }: { readonly icon: LucideIcon; readonly title: string; readonly sub: string; readonly onClick: () => void; readonly action: string; readonly disabled?: boolean }) {
   return (
@@ -310,6 +322,8 @@ export function useAddressOpen(view = "page") {
    */
   const take = (url: URL | null, options: { readonly askTailscale?: boolean; readonly other?: OtherWay } = {}): void => {
     if (url === null) { setError(t("That is not an http or https address.")); return; }
+    // known without the network: said before an offline device is told to connect
+    if (signInCode(url)) { clearOutcome(); setError(t("That QR code signs a PC in to an Ovis account, and adds no PC here. To finish that sign-in, scan it with the phone's camera app.")); return; }
     if (navigatorOffline()) {
       void confirmOffline().then((offline) => {
         if (!live.current) return;

@@ -137,6 +137,7 @@ export const RELAY_ZH: Record<string, string> = {
   "Point at the QR code on the PC's screen": "对准 PC 屏幕上的二维码",
   "That is not an http or https address.": "这不是 http 或 https 地址。",
   "This pairing link is not this app's. Scan the QR code your PC shows.": "此配对链接不属于此应用。请扫描电脑上显示的二维码。",
+  "That QR code signs a PC in to an Ovis account, and adds no PC here. To finish that sign-in, scan it with the phone's camera app.": "此二维码用于将电脑登录到 Ovis 账户，不会在这里添加电脑。要完成该登录，请用手机的相机应用扫描。",
   "{host} is not on a tailnet or a home network, so plain http would send everything you type across the internet unencrypted. Use its https address, or open it again to go ahead.": "{host} 不在 tailnet 或家庭网络中，使用普通 http 会让你输入的所有内容未经加密地经过互联网。请使用它的 https 地址，或再次打开以继续。",
   "No PC is online": "没有在线的电脑",
   "Turn on a PC that runs Ovis, then check again.": "请打开运行 Ovis 的电脑，然后重新检查。",

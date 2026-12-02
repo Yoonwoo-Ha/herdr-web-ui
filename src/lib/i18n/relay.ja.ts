@@ -137,6 +137,7 @@ export const RELAY_JA: Record<string, string> = {
   "Point at the QR code on the PC's screen": "PC の画面の QR コードに向けてください",
   "That is not an http or https address.": "http または https のアドレスではありません。",
   "This pairing link is not this app's. Scan the QR code your PC shows.": "このペアリングリンクはこのアプリのものではありません。PC に表示された QR コードを読み取ってください。",
+  "That QR code signs a PC in to an Ovis account, and adds no PC here. To finish that sign-in, scan it with the phone's camera app.": "この QR コードは PC を Ovis アカウントにサインインさせるためのもので、ここでは PC を追加しません。そのサインインを終えるには、スマートフォンのカメラアプリで読み取ってください。",
   "{host} is not on a tailnet or a home network, so plain http would send everything you type across the internet unencrypted. Use its https address, or open it again to go ahead.": "{host} は tailnet やホームネットワークのアドレスではないため、通常の http では入力内容がすべて暗号化されずにインターネットを通ります。https のアドレスを使うか、続けるにはもう一度開いてください。",
   "No PC is online": "オンラインの PC がありません",
   "Turn on a PC that runs Ovis, then check again.": "Ovis が動いている PC の電源を入れてから、もう一度確認してください。",

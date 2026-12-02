@@ -289,6 +289,17 @@ const OFFER = "#offer=";
 const SCOPE = /^\/s\/([0-9a-f]{32})\/?$/;
 /** a PC's page that asks for that provider's sign-in first (the QR code a PC in an account shows): no key, code or token */
 const SIGN_IN = /^#sign-in=[a-z]{1,32}$/;
+/** the user code of an account service's link page, as a PC's sign-in checks it (src/lib/account/deviceSignIn.ts) */
+const USER_CODE = /^[A-Z0-9-]{4,16}$/;
+
+/**
+ * Whether `url` is an account service's link page with a sign-in's code, `/link?code=<code>` on any origin (the
+ * service a build names, staging, or one this build has none of): the QR code a PC shows while it signs in, which a
+ * phone's camera opens. The hosted page reads it the same way (src/components/RelayAddPc.tsx `signInCode`).
+ */
+export function signInCode(url) {
+  return url.pathname === "/link" && [...url.searchParams.keys()].join() === "code" && USER_CODE.test(url.searchParams.get("code"));
+}
 
 /**
  * What `url` (from parseAddress) opens through the Ovis relay, or null for a PC's own address.
@@ -297,10 +308,12 @@ const SIGN_IN = /^#sign-in=[a-z]{1,32}$/;
  * shows) or with neither (a PC saved before), is `{ url, scope, name }`: the address to open, the
  * fragment kept, the scope the app saves the PC under, and its label from the offer.
  * Anything else is `{ error }`: "foreign-offer" for an offer on another origin, which only the app's
- * origin may take, "bad-offer" for an offer that does not name this scope's PC, and "not-a-pc" for
- * another page of the app's origin. The hosted shell checks the offer in full before it pairs.
+ * origin may take, "bad-offer" for an offer that does not name this scope's PC, "not-a-pc" for
+ * another page of the app's origin, and "sign-in-code" for an account service's sign-in link
+ * (signInCode). The hosted shell checks the offer in full before it pairs.
  */
 export function relayLink(url, appOrigin = APP_ORIGIN) {
+  if (signInCode(url)) return { error: "sign-in-code" };
   if (url.origin !== new URL(appOrigin).origin) return url.hash.startsWith(OFFER) ? { error: "foreign-offer" } : null;
   const serverId = SCOPE.exec(url.pathname)?.[1];
   if (serverId === undefined) return { error: "not-a-pc" };

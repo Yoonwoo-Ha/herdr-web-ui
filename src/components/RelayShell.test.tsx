@@ -1689,6 +1689,35 @@ describe("the hosted front page", () => {
       }
     });
 
+    it("says a scanned sign-in QR code signs a PC in, and opens nothing, on any account service and offline too", async () => {
+      let scanned = "";
+      const assigned: string[] = [];
+      (window.location as unknown as { assign: (href: string) => void }).assign = (href) => { assigned.push(href); };
+      const called: string[] = [];
+      const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
+      Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
+        isNativePlatform: () => true, getPlatform: () => "ios",
+        PluginHeaders: [{ name: "HerdrShell", methods: [{ name: "open" }] }, { name: "CapacitorBarcodeScanner", methods: [{ name: "scanBarcode" }] }],
+        nativePromise: async (plugin: string, method: string) => { called.push(`${plugin}.${method}`); return method === "scanBarcode" ? { ScanResult: scanned } : {}; },
+      } });
+      try {
+        // a page with no account service named (a build with accounts off): the link is known by its shape alone
+        await mount({ ...props({ kind: "empty", account: { kind: "signed-in", provider: "google", error: null, pcs: [] } }), scoped: false, onSignIn: none });
+        await openAdd();
+        for (const [qr, offline] of [["https://account.ovis.sh/link?code=ABCD-EFGH", false], ["https://account-staging.example.workers.dev/link?code=WXYZ-2345", true]] as const) {
+          scanned = qr;
+          Object.defineProperty(window.navigator, "onLine", { configurable: true, writable: true, value: !offline });
+          await act(async () => { element<HTMLButtonElement>('button[data-action="scan-qr"]').click(); });
+          expect([qr, all('[role="alert"]').map(textOf)]).toEqual([qr, ["That QR code signs a PC in to an Ovis account, and adds no PC here. To finish that sign-in, scan it with the phone's camera app."]]);
+        }
+        expect(called).toEqual(["CapacitorBarcodeScanner.scanBarcode", "CapacitorBarcodeScanner.scanBarcode"]);
+        expect(assigned).toEqual([]);
+      } finally {
+        if (capacitor) Object.defineProperty(globalThis, "Capacitor", capacitor);
+        else Reflect.deleteProperty(globalThis, "Capacitor");
+      }
+    });
+
     it("hands SSH from the SSH tab's first field to the phone app's own SSH screen, with Add by address under it, and offers no SSH in a browser", async () => {
       const called: string[] = [];
       const shown = { ...props({ kind: "empty", account: { kind: "signed-in", provider: "google", error: null, pcs: [] } }), scoped: false, onSignIn: none } satisfies RelayShellProps;

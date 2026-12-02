@@ -137,6 +137,7 @@ export const RELAY_KO: Record<string, string> = {
   "Point at the QR code on the PC's screen": "PC 화면의 QR 코드를 비추세요",
   "That is not an http or https address.": "http 또는 https 주소가 아닙니다.",
   "This pairing link is not this app's. Scan the QR code your PC shows.": "이 페어링 링크는 이 앱의 링크가 아닙니다. PC에 표시된 QR 코드를 스캔하세요.",
+  "That QR code signs a PC in to an Ovis account, and adds no PC here. To finish that sign-in, scan it with the phone's camera app.": "이 QR 코드는 PC를 Ovis 계정에 로그인시키는 코드라서 여기서 PC를 추가하지 않아요. 그 로그인을 마치려면 휴대폰 카메라 앱으로 스캔하세요.",
   "{host} is not on a tailnet or a home network, so plain http would send everything you type across the internet unencrypted. Use its https address, or open it again to go ahead.": "{host} 주소는 tailnet이나 집 네트워크의 주소가 아니어서, 일반 http로는 입력하는 모든 내용이 암호화되지 않은 채 인터넷으로 오갑니다. https 주소를 쓰거나, 그래도 열려면 한 번 더 여세요.",
   "No PC is online": "켜져 있는 PC가 없어요",
   "Turn on a PC that runs Ovis, then check again.": "Ovis가 있는 PC를 켠 다음 다시 확인하세요.",
