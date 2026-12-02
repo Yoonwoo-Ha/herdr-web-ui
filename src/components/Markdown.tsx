@@ -316,10 +316,12 @@ function List({ block }: { block: ListBlock }) {
   let widest = first + block.items.length - 1;
   if (block.ordered) for (const item of block.items) if (item.number !== undefined && item.number > widest) widest = item.number;
   const digits = block.ordered ? String(widest).length : 1;
+  // a task's box hangs in the indent too, so a list holding one is indented for it (ChatView.css)
+  const tasks = block.items.some((item) => item.checked !== undefined);
   const t = useT();
   const id = useId();
   return (
-    <Tag className="markdown-list" start={block.ordered ? block.start : undefined} style={digits > 1 ? { "--markdown-list-digits": digits } as CSSProperties : undefined}>
+    <Tag className={tasks ? "markdown-list markdown-task-list" : "markdown-list"} start={block.ordered ? block.start : undefined} style={digits > 1 ? { "--markdown-list-digits": digits } as CSSProperties : undefined}>
       {block.items.map((item, index) => (
         <li key={index} value={block.ordered ? item.number : undefined} className={item.checked === undefined ? undefined : "markdown-task"}>
           {/* a task's box shows its state; the agent's text owns it, so it cannot be ticked here. Drawn,

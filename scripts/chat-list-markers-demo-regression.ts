@@ -9,6 +9,7 @@ import { withDemoBrowser } from "./demo-browser.ts";
 // A list's markers sit outside its items, in the list's indent, and are drawn in the Chat font: in
 // a monospace face each digit and the ". " after it take a whole cell, so "1. " outgrew the old
 // fixed 20px and was cut off at the transcript's left edge (#1993), and "10." or "100." need more.
+// A task's box hangs in the same indent, 1em and the gap after it, wider than a bullet's 20px (#5181).
 // All files and HTTP traffic stay in this disposable, loopback-only app and no herdr session is opened.
 const evidence = process.env["UI_EVIDENCE_DIR"] || null;
 
@@ -17,7 +18,9 @@ const REPLY = [
   "Short:", "", "1. one", "2. two", "3. three", "",
   "Past ten:", "", "8. eight", "9. nine", "10. ten", "11. eleven", "12. twelve", "",
   "Past a hundred:", "", "99. ninety-nine", "100. a hundred", "",
-  "Bullets:", "", "- a bullet", "- another", "  - nested under it",
+  "Bullets:", "", "- a bullet", "- another", "  - nested under it", "",
+  "Tasks:", "", "- [x] a done task", "- [ ] an open task", "",
+  "Numbered tasks:", "", "99. [ ] a numbered task", "100. a number after it",
 ].join("\n");
 const TURNS = [
   { role: "user", ts: "2026-10-28T10:00:00.000Z", parts: [{ kind: "text", text: "Number them\n\n1. Let's try the first\n4. The fourth would be nice too" }] },
@@ -32,14 +35,14 @@ const CASES = [
 
 interface Marker { list: number; text: string; width: number; indent: number; font: string }
 /**
- * Every marker of the transcript's lists: the text the browser draws for it, as its accessibility
- * tree names the marker (so an item's own `value`, or the count from the list's `start`, is read as
+ * Every marker of the transcript's lists (a task draws its box instead): the text the browser draws
+ * for it, as its accessibility tree names the marker (so an item's own `value`, or the count from the list's `start`, is read as
  * drawn, not worked out here), its width in its own font, and its list's indent.
  */
 async function markers(page: Page, scope: Locator): Promise<Marker[]> {
   const count = await scope.locator(".markdown-list").evaluateAll((lists) => {
     let at = 0;
-    for (const list of lists) for (const item of list.children) item.setAttribute("data-marker-at", String(at++));
+    for (const list of lists) for (const item of list.children) if (!item.classList.contains("markdown-task")) item.setAttribute("data-marker-at", String(at++));
     return at;
   });
   const cdp = await page.context().newCDPSession(page);
@@ -66,7 +69,7 @@ async function markers(page: Page, scope: Locator): Promise<Marker[]> {
       const found: Marker[] = [];
       lists.forEach((list, index) => {
         const indent = parseFloat(getComputedStyle(list).paddingLeft);
-        for (const item of list.children) {
+        for (const item of list.querySelectorAll(":scope > [data-marker-at]")) {
           const marker = getComputedStyle(item, "::marker");
           const text = drawn[Number(item.getAttribute("data-marker-at"))]!;
           const probe = document.createElement("span");
@@ -120,12 +123,18 @@ async function check(browser: Browser, origin: string, width: number, testCase: 
     await appFaces(page);
 
     const found = await markers(page, scope);
-    assert.equal(found.length, 2 + 3 + 5 + 2 + 3, `${testCase.name} ${width}px: every item of the message's and the reply's lists is drawn`);
+    assert.equal(found.length, 2 + 3 + 5 + 2 + 3 + 1, `${testCase.name} ${width}px: every item of the message's and the reply's lists is drawn`);
     assert.deepEqual(found.filter((marker) => marker.list === 0).map((marker) => marker.text.trim()), ["1.", "4."],
       `${testCase.name} ${width}px: the user's skipping list keeps the numbers typed`);
     if (testCase.name !== "default") assert.match(found[0]!.font, /monospace/, `${testCase.name} ${width}px: the markers are drawn in the Chat font`);
     const clipped = found.filter((marker) => marker.width > marker.indent + 0.5);
     assert.deepEqual(clipped, [], `${testCase.name} ${width}px: every marker fits inside its list's indent`);
+    const boxes = await scope.locator(".markdown-task-box").evaluateAll((all) => all.map((box) => ({
+      text: box.parentElement!.textContent ?? "",
+      overhang: box.closest(".markdown-list")!.getBoundingClientRect().left - box.getBoundingClientRect().left,
+    })));
+    assert.equal(boxes.length, 3, `${testCase.name} ${width}px: every task draws its box`);
+    assert.deepEqual(boxes.filter((box) => box.overhang > 0.5), [], `${testCase.name} ${width}px: every task's box fits inside its list's indent`);
     if (testCase.defaultFace) {
       const bulletIndents = [...new Set(found.filter((marker) => !/\d/.test(marker.text)).map((marker) => marker.indent))];
       assert.deepEqual(bulletIndents, [20], `${width}px: in the default face a bullet list keeps its 20px indent`);
