@@ -502,6 +502,145 @@ export function foldToolOutput(output: string): { head: string; lines: number | 
 
 const MAX_QUOTE_DEPTH = 32;
 
+/** A line's quote marks, read as parseMarkdown reads them (`^\s*>\s?`, a no-break space too). */
+const QUOTE_PREFIX = /^(?:\s*>\s?)*/;
+const quoteDepth = (prefix: string): number => prefix.split(">").length - 1;
+
+/**
+ * Whether `last`, the line after `head`, is inside a code fence or display formula still open:
+ * what streams there is code or TeX, not marks to close. Fences are read as parseMarkdown reads
+ * them, inside quotes too; a formula runs from its opener to its own closer or a blank line, which
+ * may count one open where parseMarkdown has ended it, never the other way.
+ */
+function tailInBlock(head: string, last: string): boolean {
+  let fence: number | null = null;
+  let math: string | null = null;
+  for (const raw of head === "" ? [] : head.slice(0, -1).split("\n")) {
+    const prefix = QUOTE_PREFIX.exec(raw)![0];
+    const depth = quoteDepth(prefix);
+    const line = raw.slice(prefix.length);
+    if (fence !== null) {
+      // a fence in a quote ends where the quote does
+      if (depth >= fence) {
+        if (depth === fence && /^\s{0,3}```\s*$/.test(line)) fence = null;
+        continue;
+      }
+      fence = null;
+    }
+    if (math !== null) {
+      if (line.trim() === "" || line.includes(math)) { math = null; continue; }
+      if (!/^\s{0,3}```/.test(line)) continue;
+      math = null;
+    }
+    if (/^ {0,3}```/.test(line)) { fence = depth; continue; }
+    const open = /^\s*(\\\[|\$\$)/.exec(line);
+    const close = open?.[1] === "$$" ? "$$" : "\\]";
+    if (open !== null && !line.slice(open[0].length).includes(close)) math = close;
+  }
+  return (fence !== null && quoteDepth(QUOTE_PREFIX.exec(last)![0]) >= fence) || math !== null;
+}
+
+type StreamMark = "`" | "**" | "__" | "~~" | "~" | "*" | "_";
+
+/**
+ * A reply still streaming, as it will read once its last line is whole: on that line a `**`, `__`,
+ * `~~`, `*`, `_` or backtick still waiting for its closer is closed, one with nothing after it yet
+ * is held back, and a link whose address is still arriving shows its words, so the marks never
+ * flash as raw symbols. Only for drawing: the text kept and copied is the agent's own, and a reply
+ * that has ended is drawn from it. Inside an unclosed code fence or formula nothing changes.
+ */
+export function healStreamingMarkdown(source: string): string {
+  const text = source.replace(/\r\n?/g, "\n");
+  const start = text.lastIndexOf("\n") + 1;
+  const head = text.slice(0, start);
+  const line = text.slice(start);
+  if (line.trim() === "" || tailInBlock(head, line)) return text;
+  const prefix = QUOTE_PREFIX.exec(line)![0];
+  const body = line.slice(prefix.length);
+  if (/^ {0,3}```|^\s*(?:\\\[|\$\$)/.test(body)) return text;
+  // the first backticks of a fence
+  if (/^ {0,3}`{1,2}$/.test(body)) return head + prefix;
+  // what is open, innermost last: each mark at most once (its next copy closes it), links any number of times
+  const stack: ({ mark: StreamMark | "["; at: number; image: boolean; target?: number })[] = [];
+  // where each mark and each link's `[` stands in the stack: a line of thousands of `[` is read once, not once per `]`
+  const marks = new Map<StreamMark, number>();
+  const labels: number[] = [];
+  const truncate = (length: number): void => {
+    stack.length = length;
+    for (const [mark, at] of marks) if (at >= length) marks.delete(mark);
+    while ((labels.at(-1) ?? -1) >= length) labels.pop();
+  };
+  const word = /[\p{L}\p{N}\p{M}_]/u;
+  // a formula or an `<address>` still arriving: what follows is TeX or address, every `*` in it kept
+  const unhealed = /\\\(|<https?:\/\//y;
+  // what the parser already reads whole (code, a formula, a link, an address, closed emphasis): its marks are spent
+  const whole = inlineMarks(line);
+  let next = whole.next();
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index]!;
+    const top = stack.at(-1);
+    if (top?.mark === "`") { if (char === "`") stack.pop(); continue; }
+    if (top?.target !== undefined) { if (char === ")") truncate(stack.length - 1); continue; }
+    while (!next.done && next.value.index < index) next = whole.next();
+    if (!next.done && next.value.index === index) { index += next.value[0].length - 1; next = whole.next(); continue; }
+    unhealed.lastIndex = index;
+    if ((char === "\\" || char === "<") && unhealed.test(line)) break;
+    if (char === "\\") { index += 1; continue; }
+    if (char === "`") { stack.push({ mark: "`", at: index, image: false }); continue; }
+    // `arr[0](x` is an index and a call, not a link's words: a link's `[` follows no word
+    if (char === "[") { if (line[index - 1] === "!" || !word.test(charBefore(line, index))) { labels.push(stack.length); stack.push({ mark: "[", at: index, image: line[index - 1] === "!" }); } continue; }
+    if (char === "]") {
+      const label = labels.at(-1);
+      if (label === undefined) continue;
+      // what opened inside the words closed with them
+      if (line[index + 1] === "(") { truncate(label + 1); stack[label]!.target = index + 1; index += 1; }
+      else truncate(label);
+      continue;
+    }
+    if (char !== "*" && char !== "_" && char !== "~") continue;
+    let run = 1;
+    while (line[index + run] === char) run += 1;
+    const after = line[index + run];
+    // a lone `~` is a mark only as the line's last character: the first half of a `~~`
+    const mark = (run === 1 && (char !== "~" || after === undefined) ? char : run === 2 ? char + char : null) as StreamMark | null;
+    if (mark !== null) {
+      const open = marks.get(mark);
+      if (open !== undefined) {
+        if (char !== "_" || (/\S/.test(line[index - 1] ?? "") && !word.test(after ?? ""))) truncate(open);
+      // one at the line's end is held back whatever it follows: it may be half of a closer (`~~old~`).
+      // Others open onto a word, not a glob's `*.ts`; `*` and `_` after no word (`a*b`), `**` and `~~`
+      // after a letter too (`이것은**중요**`), not a digit (`2**10`)
+      } else if (after === undefined || (/\S/.test(after) && !/[./]/.test(after)
+        && (!word.test(charBefore(line, index)) || (run === 2 && char !== "_" && /\p{L}/u.test(charBefore(line, index)))))) {
+        marks.set(mark, stack.length);
+        stack.push({ mark, at: index, image: false });
+      }
+    }
+    index += run - 1;
+  }
+  let healed = line;
+  for (const open of stack.reverse()) {
+    if (open.mark === "[") {
+      // an image still arriving would be fetched from half its address: it waits whole
+      if (open.image) healed = healed.slice(0, open.at - 1);
+      if (open.image || open.target === undefined) continue;
+      const label = healed.slice(open.at + 1, open.target - 1);
+      // its words, read as text, unless they would read as more than the link's words do: an address
+      // of their own, or a heading or list at a paragraph's start. Those wait as a link to nowhere,
+      // which parseInline draws as its words, unread
+      const plain = /<|:\/\/|www\./i.test(label) || (healed.slice(prefix.length, open.at).trim() === "" && /^\s*(?:#|>|[-*+]\s|\d+\.\s|```)/.test(label));
+      healed = plain ? `${healed.slice(0, open.target + 1)}#)` : healed.slice(0, open.at) + label;
+    } else if (healed.slice(open.at + open.mark.length).trim() === "") {
+      healed = healed.slice(0, open.at);
+    } else {
+      // a closer goes after the words, not the spaces after them, or `_` would not close
+      const words = open.mark === "`" ? healed : healed.trimEnd();
+      healed = words + open.mark + healed.slice(words.length);
+    }
+  }
+  return head + healed;
+}
+
 export function parseMarkdown(source: string, depth = 0, html = false, visualizations = false): MarkdownBlock[] {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const blocks: MarkdownBlock[] = [];

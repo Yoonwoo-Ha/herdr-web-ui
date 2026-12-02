@@ -452,6 +452,9 @@ export const Turn = memo(function Turn({ paneId, turn, rowKey, live, waiting, sh
   const names = runNames(runs, work.at, memory?.runs ?? new Map(), drawn, memory?.dormant ?? new Map());
   const partNames = (shown: boolean) => new Map(runs.flatMap((run, index) => drawn(run) === shown ? run.parts.map((part) => [work.at.get(part)!, names[index]!] as const) : []));
   named.current = { runs: partNames(true), dormant: partNames(false) };
+  // the words still arriving: a running turn's last part, not one waiting on the user (its words have stopped).
+  // Narration is left alone: Codex commentary, the only kind, is recorded whole
+  const streaming = live && !waiting ? turn.parts.at(-1) : undefined;
   const block = (run: WorkSegment | null) => {
     const isHead = run === null || run === head;
     const key = run === null ? `work:${turn.parts.length}` : names[runs.indexOf(run)]!;
@@ -467,7 +470,7 @@ export const Turn = memo(function Turn({ paneId, turn, rowKey, live, waiting, sh
     {head === undefined && live && answer.length === 0 && block(null)}
     {segments.map((segment) => segment.kind === "work" ? block(segment)
       : answerItems(segment.parts, requestDetails).map((item) => item.kind === "text"
-        ? <Markdown key={`answer:${work.at.get(item.part)}`} skills={skills} visualizations>{item.part.text}</Markdown>
+        ? <Markdown key={`answer:${work.at.get(item.part)}`} skills={skills} visualizations streaming={item.part === streaming}>{item.part.text}</Markdown>
         : <FailedRequests key={`failed:${work.at.get(item.parts[0]!)}`} at={work.at.get(item.parts[0]!)!} parts={item.parts} followed={work.at.get(item.parts.at(-1)!)! < turn.parts.length - 1} live={live} />))}
     {answerText.length > 0 && <div className="chat-turn-meta chat-agent-meta">
       {/* a mouse reads one copy glyph and the words "Plain text"; touch reads the two formats */}

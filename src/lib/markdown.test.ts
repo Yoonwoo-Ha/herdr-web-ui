@@ -7,7 +7,7 @@ import { FILE_LINK_COUNT, FILE_LINK_LIMIT, linkFilePaths } from "../components/F
 import { HighlightedCode } from "../components/HighlightedCode.tsx";
 import { OpenFileContext } from "./filePaths.ts";
 import { SettingsProvider } from "./settings.ts";
-import { FOLD_CODE_AFTER_LINES, FOLD_OUTPUT_CHARS, FOLDED_CODE_LINES, foldCode, foldToolOutput, inlineMarks, isTableSeparator, mathNestsTooDeep, parseInline, parseMarkdown, safeMarkdownHref, shownText, trimUrl, type InlineNode, type ListBlock, markdownFileTarget } from "../../shared/markdown.ts";
+import { FOLD_CODE_AFTER_LINES, FOLD_OUTPUT_CHARS, FOLDED_CODE_LINES, foldCode, foldToolOutput, healStreamingMarkdown, inlineMarks, isTableSeparator, mathNestsTooDeep, parseInline, parseMarkdown, safeMarkdownHref, shownText, trimUrl, type InlineNode, type ListBlock, type MarkdownBlock, markdownFileTarget } from "../../shared/markdown.ts";
 
 describe("parseMarkdown", () => {
   it("renders inline and display math while leaving fenced code untouched", async () => {
@@ -760,6 +760,11 @@ describe("text no one wrote by hand", () => {
       else Reflect.deleteProperty(navigator, "languages");
     }
   });
+  it("heals a streaming line of thousands of brackets or marks in linear time", () => {
+    linear((size) => "[".repeat(size) + "]".repeat(size), 100_000, healStreamingMarkdown);
+    linear((size) => "[a](".repeat(size), 100_000, healStreamingMarkdown);
+    linear((size) => "**a ~~b `c ".repeat(size), 20_000, healStreamingMarkdown);
+  });
 });
 
 describe("numbered lists as agents write them", () => {
@@ -992,4 +997,75 @@ describe("file paths in output", () => {
     const few = render(createElement(HighlightedCode, { code: "/tmp/a.png\n/tmp/b.png", language: null, open: opener }), opener);
     expect(few.match(/markdown-file/g)).toHaveLength(2);
   });
+});
+
+describe("a reply still streaming", () => {
+  const heal = (source: string): MarkdownBlock[] => parseMarkdown(healStreamingMarkdown(source));
+  /** Every word drawn as text, never as code: what a reader would see as raw marks. */
+  const plainWords = (blocks: MarkdownBlock[]): string[] => {
+    const words: string[] = [];
+    const inline = (nodes: InlineNode[]): void => {
+      for (const node of nodes) {
+        if (node.type === "text") words.push(node.value);
+        else if (node.type === "strong" || node.type === "em" || node.type === "del" || node.type === "link" || node.type === "file") inline(node.children);
+      }
+    };
+    for (const block of blocks) {
+      if (block.type === "paragraph") block.lines.forEach(inline);
+      else if (block.type === "heading") inline(block.content);
+      else if (block.type === "list") for (const item of block.items) inline(item.content);
+      else if (block.type === "blockquote") words.push(...plainWords(block.blocks));
+    }
+    return words;
+  };
+
+  it("closes a mark still waiting for its closer on the last line", () => {
+    expect(heal("hello **bold text still coming")).toEqual([{ type: "paragraph", lines: [[{ type: "text", value: "hello " }, { type: "strong", children: [{ type: "text", value: "bold text still coming" }] }]] }]);
+    expect(heal("use `run tes")).toEqual([{ type: "paragraph", lines: [[{ type: "text", value: "use " }, { type: "code", value: "run tes" }]] }]);
+    expect(heal("- ~~old")).toMatchObject([{ type: "list", items: [{ content: [{ type: "del", children: [{ type: "text", value: "old" }] }] }] }]);
+    expect(heal("**bold `code")).toEqual([{ type: "paragraph", lines: [[{ type: "strong", children: [{ type: "text", value: "bold " }, { type: "code", value: "code" }] }]] }]);
+  });
+
+  it("shows a link's words while its address arrives, and holds back an image until it is whole", () => {
+    expect(heal("see [the docs](https://example.com/pa")).toEqual([{ type: "paragraph", lines: [[{ type: "text", value: "see the docs" }]] }]);
+    expect(heal("see ![a chart](charts/a.pn")).toEqual([{ type: "paragraph", lines: [[{ type: "text", value: "see " }]] }]);
+  });
+
+  it("holds back a mark nothing follows yet", () => {
+    for (const tail of ["**", "*", "_", "~", "`"]) expect(healStreamingMarkdown(`hello ${tail}`)).toBe("hello ");
+    expect(healStreamingMarkdown("para\n``")).toBe("para\n");
+  });
+
+  it("leaves code, formulas and marks that open nothing as written", () => {
+    for (const source of ["```py\nx = **a", "> ```\n> x = **a", "$$\nx **y", "2 * 3", "snake_case_na", "array[i", "x [a] y", "\\*not", "see https://example.com/_drafts/*",
+      "the price is $a*b$ and then", "\\(a*b\\) and then", "**https://example.com** and more", "src/*.ts and more", "*.test.ts files", "a*b and c", "call arr[0](args with more", "done **bold** and `c` and [l](https://a.b)."]) {
+      expect(healStreamingMarkdown(source)).toBe(source);
+    }
+    expect(healStreamingMarkdown("```\ncode\n```\n**after")).toBe("```\ncode\n```\n**after**");
+    // a fence or formula as parseMarkdown reads it: a no-break space after `>`, `\r` line ends, a quote that ended, a formula's own closer
+    for (const source of [">\u00a0```js\n> // **bold", "Intro\r```js\rconst x = `1", "$$\na \\]\ny = **z", "Product: \\(a *", "See <https://example.com/a*"]) {
+      expect(healStreamingMarkdown(source)).toBe(source.replace(/\r/g, "\n"));
+    }
+    expect(healStreamingMarkdown("> ```js\n> a\n**result")).toBe("> ```js\n> a\n**result**");
+    expect(healStreamingMarkdown("$$\nx^2\n$$\n**result")).toBe("$$\nx^2\n$$\n**result**");
+  });
+
+  it("heals bold after a letter or onto a quote, and a link whose words would read as more than words as a link to nowhere", () => {
+    expect(healStreamingMarkdown("이것은**중요")).toBe("이것은**중요**");
+    expect(healStreamingMarkdown('**"quoted')).toBe('**"quoted**');
+    expect(healStreamingMarkdown("2**10 and")).toBe("2**10 and");
+    expect(heal("[# Heading](https://exa")).toEqual([{ type: "paragraph", lines: [[{ type: "text", value: "# Heading" }]] }]);
+    expect(heal("[Site: <https://a.example>](https://b.example/")).toEqual([{ type: "paragraph", lines: [[{ type: "text", value: "Site: <https://a.example>" }]] }]);
+    expect(heal("See ![diagram")).toEqual([{ type: "paragraph", lines: [[{ type: "text", value: "See " }]] }]);
+  });
+
+  it("never shows a mark as text at any point of a reply, and draws the whole reply as it is", () => {
+    const reply = "Run **bun test** first, then read [the guide](https://example.com/guide) and `src/app.ts`.\n\n- **Fast** path uses ~~old~~ new code\n- see _notes_ here";
+    for (let end = 1; end <= reply.length; end += 1) {
+      const shown = plainWords(heal(reply.slice(0, end))).join("");
+      for (const mark of ["**", "~", "`", "](", "_"]) expect({ end, shown, has: shown.includes(mark) }).toEqual({ end, shown, has: false });
+    }
+    expect(healStreamingMarkdown(reply)).toBe(reply);
+  });
+
 });
