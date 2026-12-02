@@ -1,5 +1,5 @@
 /**
- * xterm reads no CSS, so `terminalTheme()` mirrors the
+ * The terminal (src/lib/ghostty/) reads no CSS, so `terminalTheme()` mirrors the
  * `--term-*` tokens of each theme for PaneTerminal's theme object.
  */
 

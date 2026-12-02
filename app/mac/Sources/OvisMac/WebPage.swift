@@ -242,8 +242,8 @@ final class WebPageController: NSObject, ObservableObject {
     }
 
     /// Safari's own end of the user agent, then this app's name. A web view sends neither by itself, and
-    /// the terminal's Korean input goes by "Safari" (xterm.js's Hangul handling, patches/), as do the
-    /// client's device names; "OvisMac" tells the client it runs in this app (src/lib/nativeApp.ts).
+    /// the terminal's Korean input goes by "Safari" (the Hangul handling in src/lib/terminalInput/);
+    /// "OvisMac" tells the client it runs in this app (src/lib/nativeApp.ts) and names the device "Ovis app".
     /// The web view is the system's WebKit, the one the installed Safari uses, so it reports that version.
     static let userAgentSuffix: String = {
         let safari = Bundle(path: "/Applications/Safari.app")?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String

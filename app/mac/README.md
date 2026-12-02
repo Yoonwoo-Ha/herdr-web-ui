@@ -57,7 +57,7 @@ cookies and drafts stay in the app's own WebKit store, apart from any browser's.
   (`LinkBrowsers.swift`), from the Ovis page's own main frame only, and names an app by its id. When
   the chosen app is gone or cannot open the link, the default browser opens it.
 - The user agent ends like Safari's, then `OvisMac/<version>`: the terminal's Korean input
-  (xterm.js's Hangul handling in `patches/`) goes by "Safari", and the page treats the app as
+  (the Hangul handling in `src/lib/terminalInput/`) goes by "Safari", and the page treats the app as
   installed (`src/lib/nativeApp.ts`).
 - A WKWebView has no web notifications or Web Push: the page's alerts setting reports them as
   unsupported here. macOS notifications from the app itself are a later step.
