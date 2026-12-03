@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
-import { paneStorageId, type Machine } from "../../shared/machines.ts";
+import { isWindowPc, paneStorageId, type Machine } from "../../shared/machines.ts";
 import { fetchSession } from "./api.ts";
 import { fileFromLink, noteAfterSelection, resolveLink, type AppLink, type LinkNote } from "./deepLink.ts";
 import { linkLanding, machineGone, notificationLanding, notificationTargetFromSearch, sameLink, onNotificationTarget, type NotificationTarget } from "./notificationTarget.ts";
@@ -12,6 +12,13 @@ import type { PaneView } from "./actions.ts";
 import type { Translate } from "./i18n.ts";
 import { storedSelection, storeSelection } from "./useSplitView.ts";
 import { pcHeld, usePcNewness } from "./relay/newPcHere.ts";
+import { usePageVisible } from "./visibility.ts";
+
+/**
+ * How long, once the page shows, a PC the desktop window opened may stay out of the roster before its place is given
+ * up: the window opens it again by itself (lib/account/desktopPcs.ts: its check, then the open, each well within this).
+ */
+export const WINDOW_PC_BACK_MS = 20_000;
 
 type SelectionHint = { machine: string; pane: string; workspace: string } | null;
 /** `keepNote`: a selection the user did not make (a link, a tapped notification, a pane moved, the selection restored on load) leaves the header's note to the landings (the service worker names a tapped pane twice, before and after focus, and the second must not take the first's note away) */
@@ -378,14 +385,32 @@ export function useMachineGone({ machines, pendingLink, pendingFile, pendingCrea
   rosterTick: number;
   linkTick: number;
 }) {
+  const shown = usePageVisible();
+  // when the window's PC shown here, out of the roster, must be back by: counted from the first time the page shows,
+  // and not given again by hiding and showing it
+  const backBy = useRef<{ machine: string; at: number | null } | null>(null);
+  const [giveUp, setGiveUp] = useState(0);
   useEffect(() => {
     const linked = pendingLink.current;
     const machineId = linked ? linked.machine : selectedMachineRef.current;
     const since = linked ? linkSince.current : selectionSince.current;
-    if (!machineGone(machines, rosterSeq.current, since, machineId)) return;
+    if (!machineGone(machines, rosterSeq.current, since, machineId)) { backBy.current = null; return; }
+    // The window's PCs leave after it has been away a while (desktopPcs.ts AWAY_KEEP_MS) and come back under the same
+    // id once it shows again: the place shown there (or a link's) waits for that, rather than moving to this PC.
+    if (isWindowPc(machineId)) {
+      if (backBy.current?.machine !== machineId) backBy.current = { machine: machineId, at: null };
+      if (!shown) return;
+      backBy.current.at ??= Date.now() + WINDOW_PC_BACK_MS;
+      const left = backBy.current.at - Date.now();
+      if (left > 0) {
+        const timer = setTimeout(() => setGiveUp((count) => count + 1), left);
+        return () => clearTimeout(timer);
+      }
+    }
+    backBy.current = null;
     pendingLink.current = null; pendingFile.current = null; pendingCreate.current = null;
     setLinkLanded(true);
     selectTargetRef.current("local", null, undefined, true);
     setHeaderNote("machine-missing");
-  }, [machines, rosterTick, linkTick]);
+  }, [machines, rosterTick, linkTick, shown, giveUp]);
 }

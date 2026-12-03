@@ -1292,6 +1292,11 @@ the key only to watch, the window watches too.
 
 When the window stops listening for challenges, the server closes and removes those connections
 after 15 seconds without a listener. Revoking the device on the other PC still closes its session.
+A hidden window (closed to the tray, minimized, or on a Mac covered by another app) keeps listening
+for 10 minutes, so a short trip to another app comes back to the same live PCs; after that it stops
+and the PCs go. A pane shown on one of those PCs stays selected while the PC is gone: when the
+window shows again it opens the PC once more and the pane comes back, marked as reconnecting
+meanwhile, and only a PC not back within 20 seconds of that moves the window to this PC.
 
 The service takes a key only within ten minutes of a sign-in, so an app signed in before it
 registered a key asks once, in the sidebar, to sign in again.

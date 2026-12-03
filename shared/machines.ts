@@ -12,6 +12,9 @@ export const LOCAL_MACHINE = "local";
  */
 export const WINDOW_SECRET_ENV = "OVIS_WINDOW_SECRET";
 export const WINDOW_SECRET_HEADER = "x-ovis-window";
+/** The roster ID of an account PC the own window opened: the same each time it opens it again (no other PC's starts so). */
+export const windowPcId = (serverId: string): string => `account-${serverId}`;
+export const isWindowPc = (machineId: string): boolean => machineId.startsWith("account-");
 export const BRIDGE_PROTOCOL = 1;
 export const REMOTE_BUNDLE_VERSION = "57";
 export interface PaneTarget { machine_id: string; pane_id: string }

@@ -23,6 +23,12 @@ import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type AccountSession, type A
 /** A PC is checked again at most this often by a read; Check again asks at once. */
 const RECHECK_MS = 60_000;
 const REQUEST_MS = 10_000;
+/**
+ * How long a hidden window keeps its PCs open: a Mac window under another app reads hidden, and the server drops the
+ * PCs 15 s after their signs stream ends, so a quick trip to another app would come back to PCs that were dropped and
+ * reopened. Past this the PCs go, as when the window is closed to the tray, and the data they use stops.
+ */
+export const AWAY_KEEP_MS = 10 * 60_000;
 
 export interface KeyPcsDeps {
   readonly service: AccountService;
@@ -106,8 +112,9 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
   const answeredChecks = useRef(new Map<string, number>());
   const visible = useRef(shown);
   visible.current = shown;
-  // Electron hides the window on Close (to the tray): the page reads hidden then, and the server drops its PCs
-  const pageShown = usePageVisible();
+  // Electron hides the window on Close (to the tray), and another app over it reads hidden too: the server drops its
+  // PCs once the page has been hidden for AWAY_KEEP_MS
+  const pageShown = usePageVisible(AWAY_KEEP_MS);
   const roster = listed.map((machine) => `${machine.id}:${machine.relay?.server_id ?? machine.server_id ?? ""}`).sort().join(" ");
 
   const check = (pc: ProbeTarget, force: boolean): void => {
