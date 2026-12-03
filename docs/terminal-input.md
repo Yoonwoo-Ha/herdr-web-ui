@@ -314,8 +314,7 @@ In these examples, `\x20` denotes one trailing space byte.
 
 ![After: five correct PTY results](screenshots/safari-ime/safari-ime-after.png)
 
-The [comparison data](screenshots/safari-ime/comparison.json) retains the expected and actual
-strings with their build revisions. To regenerate after building each checkout:
+To regenerate comparison artifacts after building each checkout:
 
 ```sh
 UI_EVIDENCE_DIR=evidence/safari-ime \
