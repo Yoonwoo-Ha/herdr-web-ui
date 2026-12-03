@@ -9,6 +9,7 @@
       },
       "launch": {
         "binary": "omp",
+        "resume_args": ["--resume", "{session}"],
         "mode_args": [
           "--approval-mode",
           "always-ask"

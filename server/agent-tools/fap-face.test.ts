@@ -1,14 +1,20 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAP_CONTRACT, FAP_FACE, type HarnessToolSetting } from "../../shared/harness-tool.ts";
+import type { PaneInfo } from "../../shared/herdr-api.generated.ts";
 import type { PaneModelState } from "../../shared/pane-model.ts";
 import type { Terminal } from "../herdr-core/hc-api.generated.ts";
 import { AcpChildren } from "../acp/children.ts";
+import { AgentDetector } from "../agent-catalog-detect.ts";
 import { lineCall } from "../line-call.ts";
 import { LineStream } from "./connections.ts";
+import { handleSessionResumeRequest } from "../session-history-routes.ts";
+import { handleWorkspaceRequest } from "../workspace-routes.ts";
+import * as herdr from "../herdr/client.ts";
+import { useAgentToolHub } from "./launch.ts";
 import type { FapCore } from "./drivers/core.ts";
 import type { ModelControl } from "./drivers/driver.ts";
 import { callProblem, faceCall, faceEvents, type FacePort, watchCommand } from "./fap-face.ts";
@@ -22,17 +28,47 @@ it.skipIf(process.platform === "win32")("names a watch command that runs the ovi
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });
 
-it("answers the spec's content blocks unsupported, naming the parameter, and any other unknown parameter invalid", () => {
-  expect(callProblem("thread_send", { thread: "t1", content: [{ type: "text", text: "hi" }] })).toMatchObject({ error: { code: "unsupported", details: { op: "thread_send", param: "content" } } });
-  expect(callProblem("thread_create", { harness: "claude", content: [] })).toMatchObject({ error: { code: "unsupported", details: { param: "content" } } });
+it("accepts one message body and reports malformed content separately from unknown arguments", () => {
+  const content = [{ type: "text", text: "hi" }];
+  expect(callProblem("thread_send", { thread: "t1", content })).toBeNull();
+  expect(callProblem("thread_create", { harness: "claude", content })).toBeNull();
+  expect(callProblem("thread_create", { harness: "claude", requests: "wait" })).toBeNull();
+  for (const args of [{ prompt: "hi", content }, { content: [] }]) {
+    expect(callProblem("thread_create", { harness: "claude", ...args })).toMatchObject({ error: { code: "invalid_arguments" } });
+  }
+  for (const block of [{ type: "text" }, { type: "image", mime_type: "image/png", data: "not base64" },
+    { type: "resource", resource: { uri: "file:///a", text: "t", blob: "eA==" } }, { type: "text", text: "t", annotations: { priority: 2 } }]) {
+    expect(callProblem("thread_send", { thread: "t1", content: [block] })).toMatchObject({ error: { code: "invalid_arguments", details: { index: 0 } } });
+  }
+  expect(callProblem("thread_send", { thread: "t1", content, message: "hi" })).toMatchObject({ error: { code: "invalid_arguments" } });
   expect(callProblem("thread_send", { thread: "t1", colour: "red" })).toMatchObject({ error: { code: "invalid_arguments", details: { unknown: ["colour"] } } });
+});
+
+it("bounds decoded blocks, total content and the joined UTF-8 text independently", () => {
+  const limit = 5 * 1024 * 1024;
+  const image = (n: number) => ({ type: "image", mime_type: "image/png", data: Buffer.alloc(n).toString("base64") });
+  const check = (content: object[]) => callProblem("thread_send", { thread: "t1", content });
+  const mediaLimit = limit - Buffer.byteLength("image/png");
+  expect(check([image(mediaLimit + 1)])).toMatchObject({ error: { code: "message_too_large", details: { index: 0, type: "image", bytes: limit + 1, limit } } });
+  const blocks = Array.from({ length: 4 }, () => image(mediaLimit));
+  expect(check(blocks)).toBeNull();
+  expect(check([...blocks, { type: "text", text: "a" }])).toMatchObject({ error: { code: "message_too_large", details: { bytes: limit * 4 + 1, limit: limit * 4 } } });
+  const uri = { type: "resource_link", uri: "file:///a", name: "a" };
+  expect(check([{ type: "text", text: "é".repeat(16_378) }, uri])).toBeNull();
+  expect(check([{ type: "text", text: "é".repeat(16_379) }, uri])).toMatchObject({ error: { code: "message_too_large", details: { bytes: 32_769, limit: 32_768 } } });
 });
 import { AgentToolHub } from "./hub.ts";
 
 /** The FAP calls as the Sisyphus Labs spec names them, answered by Ovis's own (docs/fap.md). */
 let dir: string, hub: AgentToolHub, token: string, runId: string, setting: HarnessToolSetting;
 let offered: PaneModelState;
+let now: number;
 const terminals = new Map<string, Partial<Terminal>>();
+let resumePanes: PaneInfo[];
+const reported = (pane_id: string, agent: string, value: string): PaneInfo => ({
+  pane_id, terminal_id: pane_id, revision: 1, tab_id: "tab1", workspace_id: "w1", focused: false, agent, agent_status: "idle",
+  agent_session: { agent, kind: "id", source: "herdr", value },
+});
 const sent: string[] = [];
 /** settles the next send the fake core takes, so a test awaits the queue's send instead of a time */
 let onSend: (() => void) | null = null;
@@ -55,15 +91,21 @@ const control: ModelControl = {
 };
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "fap-face-"));
+  now = Date.now();
   setting = { level: "start", depth: 1, harnesses: ["omo"] };
   offered = { via: "omo", models: [{ id: "anthropic/claude-haiku-4-5", label: "Haiku" }], efforts: [{ id: "low", label: "low" }, { id: "high", label: "high" }],
     current: { model: "anthropic/claude-haiku-4-5", effort: "low" } };
-  sent.length = 0; terminals.clear();
+  sent.length = 0; terminals.clear(); resumePanes = [];
   terminals.set("t1", { address: "t1", labels: { "herdr.space": "w1", "herdr.tab": "tab1" }, reported: true, status: { state: "idle" }, turn: 0, finished_ms: null });
   terminals.set("t5", { address: "t5", labels: { "ovis.fap": "c5" }, reported: true, status: { state: "idle" }, turn: 0, finished_ms: null });
   const acp = new AcpChildren(join(dir, "acp"));
-  acp.versionOutput = async () => "omo 5.1.86 (engine: senpi 2026.11.23)";
-  const make = makeHub = () => new AgentToolHub({ dir, setting: () => setting, acp, core, which: binary => binary === "omo" ? "/bin/omo" : null, modelControl: async pane => pane === "t5" ? control : null });
+  acp.versionOutput = async executable => executable === "/bin/claude" ? "2.1.330 (Claude Code)" : "omo 5.1.86 (engine: senpi 2026.11.23)";
+  const which = (binary: string) => ["omo", "claude", "codex"].includes(binary) ? `/bin/${binary}` : null;
+  const detector = new AgentDetector({ locate: async binary => which(binary), home: dir,
+    run: async () => ({ stdout: "5.1.86", stderr: "", exitCode: 0, timedOut: false }) });
+  const make = makeHub = () => new AgentToolHub({ dir, setting: () => setting, acp, core, which, detector, resolve: () => null, now: () => now,
+    servers: { codex: { launch: () => null, rebind: () => {}, forget: () => {}, serving: () => false, lastEnd: () => null, startTurn: async () => "unsent" } },
+    conversation: async () => [], modelControl: async pane => pane === "t5" ? control : null, resumePanes: async () => resumePanes });
   const seed = make();
   const key = seed.runs.reserve();
   key.bind({ self: "t1", root: key.id, started_by: null, depth: 0, harness: "fixture" });
@@ -77,11 +119,51 @@ beforeEach(() => {
   hub.listen();
 });
 afterEach(() => { hub.close(); rmSync(dir, { recursive: true, force: true }); });
-const face = (verb: string, args: object = {}) => lineCall(hub.address, { contract: FAP_FACE, id: 1, token, verb, args }, 5000) as Promise<Record<string, any>>;
+const face = (verb: string, args: object = {}, caller = token) => lineCall(hub.address, { contract: FAP_FACE, id: 1, token: caller, verb, args }, 5000) as Promise<Record<string, any>>;
 
 describe("the calls", () => {
+  it("lists content support, refuses unsupported blocks before launch or typing, and preserves joined text", async () => {
+    const listed = await face("harnesses");
+    expect(listed.harnesses).toContainEqual(expect.objectContaining({ id: "omo", capabilities: expect.objectContaining({ content: [], ovis_requests: { policy: "wait", parent_questions: false } }) }));
+    expect(listed.harnesses).toContainEqual(expect.objectContaining({ id: "claude", capabilities: expect.objectContaining({ content: ["image"] }) }));
+    const content = [{ type: "text", text: "look" }, { type: "image", mime_type: "image/png", data: Buffer.alloc(100_000).toString("base64") }];
+    const error = { kind: "error", error: { code: "unsupported", details: { harness: "omo", kind: "content", wanted: "image", supported: ["text", "resource_link"], reason: "content_unsupported" } } };
+    const before = terminals.size;
+    expect(await face("thread_create", { harness: "omo", cwd: dir, wire: "terminal", content })).toMatchObject(error);
+    expect(await face("thread_send", { thread: "t5", content })).toMatchObject(error);
+    expect(terminals.size).toBe(before);
+    expect(sent).toEqual([]);
+    const joined = [{ type: "text", text: "look" }, { type: "resource_link", name: "a", uri: "file:///a" }];
+    expect(await face("thread_send", { thread: "t5", content: joined })).toMatchObject({ kind: "error", error: { details: { reason: "multiline_unsupported" } } });
+    expect(sent).toEqual([]);
+    const made = await face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, content: joined, idempotency_key: "blocks" });
+    expect(made).toMatchObject({ kind: "ok", prompt: { ovis: { duplicate: false } } });
+    expect(await face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, content: joined, idempotency_key: "blocks" }))
+      .toMatchObject({ kind: "ok", prompt: { turn_id: made.prompt.turn_id, ovis: { duplicate: true } } });
+    expect(sent).toEqual(["look\n\nfile:///a"]);
+  });
+  it("uses wait as its request policy and never starts a thread with a fallback", async () => {
+    const args = { harness: "omo", wire: "terminal", cwd: dir };
+    for (const requests of ["preset", { answer_ms: 1000 }]) {
+      expect(await face("thread_create", { ...args, requests })).toMatchObject({ kind: "error", error: { code: "unsupported", details: { param: "requests" } } });
+    }
+    expect(terminals.size).toBe(2);
+    expect(await face("thread_create", { ...args, requests: "wait" })).toMatchObject({ kind: "ok", thread: { requests: "wait" } });
+  });
+  it("does not answer terminal permission cards or give devices a new way to answer", async () => {
+    terminals.set("t5", { ...terminals.get("t5")!, status: { state: "blocked", kind: "permission" } });
+    const args = { thread: "t5", request_id: "card-id", option_id: "0", all_scope: true };
+    expect(await face("request_answer", args)).toMatchObject({ error: { code: "scope_denied", details: { reason: "preset_ceiling", ovis_code: "waiting_human" } } });
+    expect(await face("request_answer", { ...args, thread: "t6" })).toMatchObject({ error: { code: "scope_denied", details: { ovis_code: "not_owner" } } });
+    for (const role of ["watch", "drive"] as const) {
+      const device = (verb: string, params: object) => hub.device({ contract: FAP_FACE, verb, args: params }, { id: "phone", role }, new AbortController().signal);
+      expect(await device("scope", {})).not.toMatchObject({ calls: expect.arrayContaining(["request_answer"]) });
+      expect(await device("request_answer", args)).toMatchObject({ error: { code: role === "watch" ? "scope_denied" : "approval_unavailable" } });
+    }
+    expect(sent).toEqual([]);
+  });
   it("lists the spec's calls for what the run may do, and still answers fap/1 in its own envelope", async () => {
-    expect(await face("scope")).toEqual({ kind: "ok", calls: ["harnesses", "devices", "thread_list", "thread_read", "thread_create", "thread_send", "thread_rename",
+    expect(await face("scope")).toEqual({ kind: "ok", calls: ["harnesses", "devices", "thread_list", "thread_read", "sessions", "thread_create", "thread_send", "thread_rename", "request_answer",
       "thread_interrupt", "thread_close", "models", "thread_set_model", "thread_set_reasoning"], stream: ["events"] });
     expect(await lineCall(hub.address, { contract: FAP_CONTRACT, id: 1, token, verb: "scope", args: {} }, 5000)).toMatchObject({ contract: "fap/1", kind: "scope" });
   });
@@ -102,7 +184,7 @@ describe("the calls", () => {
     expect(await face("thread_send", { thread: "t5", message: "x".repeat(32_769) })).toMatchObject({ kind: "error", error: { code: "message_too_large" } });
     expect(await face("thread_send", { thread: "t5", message: "x", expected_turn_id: "c5.1" })).toMatchObject({ kind: "error", error: { code: "unsupported" } });
     expect(await face("thread_send", { thread: "t5", message: "x", delivery: "steer" })).toMatchObject({ kind: "error", error: { code: "unsupported", details: { ovis_code: "unsupported" } } });
-    expect(await face("thread_create", { harness: "omo", permission_preset: "auto" })).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "not_granted" } } });
+    expect(await face("thread_create", { harness: "omo", prompt: "start", permission_preset: "auto" })).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "not_granted" } } });
     setting = { ...setting, level: "off" };
     hub.settingsChanged();
     expect(await face("thread_list")).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "tools_off" } } });
@@ -115,7 +197,7 @@ describe("the calls", () => {
     expect(made.prompt.watch_command).toBe(watchCommand(thread, made.prompt.turn_id));
     expect(made.prompt.result_path).toStartWith(join(dir, "fap", thread));
     expect(sent).toEqual(["Reply with exactly: pong"]);
-    expect(await face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, name: "pinger" })).toMatchObject({ kind: "error", error: { code: "name_conflict" } });
+    expect(await face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, prompt: "start", name: "pinger" })).toMatchObject({ kind: "error", error: { code: "name_conflict" } });
     expect(await face("thread_rename", { thread: "pinger", name: "ponger" })).toEqual({ kind: "ok", thread, name: "ponger" });
     expect(await face("thread_rename", { thread: "t5", name: "ponger" })).toMatchObject({ kind: "error", error: { code: "name_conflict" } });
     expect(await face("thread_rename", { thread: "t6", name: "mine" })).toMatchObject({ kind: "error", error: { code: "scope_denied" } });
@@ -125,9 +207,15 @@ describe("the calls", () => {
     expect(existsSync(join(dir, "fap", thread))).toBe(false);
   });
   it("names only a thread the run may still drive, never with a session's address, and finds it again under the same key", async () => {
-    const made = await face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, name: "pinger", idempotency_key: "k2" });
+    const args = { harness: "omo", wire: "terminal", cwd: dir, prompt: "start", name: "pinger", idempotency_key: "k2" };
+    const made = await face("thread_create", args);
     expect(made).toMatchObject({ kind: "ok", thread: { name: "pinger" } });
-    expect(await face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, name: "pinger", idempotency_key: "k2" })).toMatchObject({ kind: "ok", thread: { thread: made.thread.thread, name: "pinger" } });
+    expect(await face("thread_create", args)).toMatchObject({ kind: "ok", thread: { thread: made.thread.thread, name: "pinger" }, prompt: { ovis: { duplicate: true } } });
+    const child: string = made.thread.thread;
+    terminals.set(child, { ...terminals.get(child), turn: 1, status: { state: "done" } });
+    await face("thread_read", { thread: child, what: "state" });
+    now += 15_001;
+    expect(await face("thread_read", { thread: child, what: "state" })).toMatchObject({ kind: "ok", ovis: { state: { state: "done" } } });
     expect(await face("thread_rename", { thread: "t5", name: "t6" })).toMatchObject({ kind: "error", error: { code: "name_conflict" } });
     setting = { ...setting, level: "view" };
     hub.settingsChanged();
@@ -136,15 +224,19 @@ describe("the calls", () => {
     expect(await face("thread_close", { thread: "pinger" })).toMatchObject({ kind: "ok", thread: made.thread.thread, closed: true });
   });
   it("sets an asked model before the first prompt goes, and says when the agent offered none", async () => {
-    const made = await face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, prompt: "after the model", model: "made-up" });
+    const made = await face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, content: [{ type: "text", text: "after the model" }], model: "made-up" });
     expect(made).toMatchObject({ kind: "ok", prompt: { delivery: "new_turn" } });
     expect(made.warning).toContain("its model was not set");
     expect(sent).toEqual(["after the model"]);
   });
   it("queues a send to a terminal child that is working, and sends it once the child comes to rest", async () => {
     terminals.set("t5", { ...terminals.get("t5")!, status: { state: "working" } });
-    const queued = await face("thread_send", { thread: "t5", message: "when you are done" });
+    const blocks = { thread: "t5", content: [{ type: "text", text: "no partial send" }], delivery: "follow_up", idempotency_key: "blocks" };
+    expect(await face("thread_send", blocks)).toMatchObject({ kind: "error", error: { code: "unsupported", details: { reason: "content_queue_unsupported" } } });
+    const args = { thread: "t5", message: "when you are done", delivery: "follow_up", idempotency_key: "queued" };
+    const queued = await face("thread_send", args);
     expect(queued).toMatchObject({ kind: "ok", delivery: "follow_up", turn_id: "c5.q1" });
+    expect(await face("thread_send", args)).toMatchObject({ kind: "ok", turn_id: "c5.q1", ovis: { duplicate: true } });
     expect(sent).toEqual([]);
     // a caller of Ovis's earlier calls, which names no delivery, hears busy while a message waits
     expect(await lineCall(hub.address, { contract: FAP_CONTRACT, id: 1, token, verb: "send", args: { session: "t5", task: "legacy" } }, 5000)).toMatchObject({ error: { code: "busy" } });
@@ -152,6 +244,9 @@ describe("the calls", () => {
     terminals.set("t5", { ...terminals.get("t5")!, status: { state: "idle" } });
     hub.events.emit({ session: "t5", type: "state", state: { state: "idle", turn: 0 } });
     await went;
+    expect(sent).toEqual(["when you are done"]);
+    expect(await face("thread_send", { ...blocks, idempotency_key: "queued", content: [{ type: "text", text: args.message }] }))
+      .toMatchObject({ kind: "error", error: { code: "invalid_arguments", details: { ovis_code: "bad_request" } } });
     expect(sent).toEqual(["when you are done"]);
   });
   it("keeps queued messages over a restart: one whose send was under way is refused, never sent again, and the rest go", async () => {
@@ -181,18 +276,133 @@ describe("the calls", () => {
     expect(await face("models", { harness: "omo" })).toMatchObject({ kind: "ok", models: [] });
   });
   it("forks only the caller's own thread of the same harness, once its agent told a session", async () => {
-    expect(await face("thread_create", { harness: "omo", cwd: dir, fork_from: "t6" })).toMatchObject({ kind: "error", error: { code: "not_found", details: { ovis_code: "unknown_session" } } });
-    expect(await face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, fork_from: "t5" })).toMatchObject({ kind: "error", error: { code: "unsupported" } });
+    expect(await face("thread_create", { harness: "omo", cwd: dir, prompt: "start", fork_from: "t6" })).toMatchObject({ kind: "error", error: { code: "not_found", details: { ovis_code: "unknown_session" } } });
+    expect(await face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, prompt: "start", fork_from: "t5" })).toMatchObject({ kind: "error", error: { code: "unsupported" } });
     // a thread a person took over is theirs: its session is not the caller's to copy
     hub.personTyped("t5");
-    expect(await face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, fork_from: "t5" })).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "taken_over" } } });
+    expect(await face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, prompt: "start", fork_from: "t5" })).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "taken_over" } } });
     // a close of it, plain or forced, says it is a person's now, never that its turn runs
     terminals.set("t5", { ...terminals.get("t5")!, status: { state: "working" } });
     expect(await face("thread_close", { thread: "t5" })).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "taken_over" } } });
     expect(sent).toEqual([]);
   });
+  it("refuses session adoption with a fork, another device or a nonterminal wire", async () => {
+    const resume = { harness: "omo", session: "session-12345678" };
+    expect(await face("thread_create", { ...resume, fork_from: "t5" })).toMatchObject({ error: { code: "invalid_arguments" } });
+    expect(await face("thread_create", { ...resume, device: "lab" })).toMatchObject({ error: { code: "unsupported" } });
+    expect(await face("thread_create", { ...resume, wire: "acp" })).toMatchObject({ error: { code: "unsupported" } });
+    expect(await face("thread_create", { ...resume, session: "--latest" })).toMatchObject({ error: { code: "invalid_arguments" } });
+    expect(await face("thread_create", resume)).toMatchObject({ error: { code: "scope_denied", details: { ovis_code: "not_owner" } } });
+    expect(await face("sessions", { harness: "pi" })).toMatchObject({ error: { code: "unsupported", details: { op: "sessions" } } });
+    expect(await hub.device({ contract: FAP_FACE, verb: "thread_create", args: resume }, { id: "phone", role: "drive" }, new AbortController().signal))
+      .toMatchObject({ kind: "error", error: { code: "unsupported" } });
+    expect(terminals.size).toBe(2);
+  });
+  it("lists closed children after a hub restart, only for the exact run that closed them", async () => {
+    const sessions = ["session-12345678", "session-87654321"];
+    for (const session of sessions) {
+      const made = await face("thread_create", { harness: "omo", cwd: dir });
+      expect(made).toMatchObject({ kind: "ok" });
+      resumePanes = [reported(made.thread.thread, "omo", session)];
+      expect(await face("thread_close", { thread: made.thread.thread })).toMatchObject({ kind: "ok", closed: true });
+    }
+    resumePanes = [];
+    hub.close(); hub = makeHub(); hub.listen();
+    expect(await face("sessions", { harness: "omo", cwd: dir })).toMatchObject({ kind: "ok", sessions: [...sessions].reverse().map(session => ({ session, cwd: dir, updated_at: expect.any(String) })) });
+    expect(await face("sessions", { harness: "omo", limit: 1 })).toMatchObject({ sessions: [{ session: sessions[1] }] });
+    expect(await face("sessions", { harness: "omo", cwd: join(dir, "other") })).toMatchObject({ sessions: [] });
+
+    const restarted = hub.runs.reserve();
+    restarted.bind({ self: "t1", root: restarted.id, started_by: null, depth: 0, harness: "fixture" });
+    const other = readFileSync(restarted.tokenFile, "utf8");
+    expect(await face("sessions", { harness: "omo" }, other)).toMatchObject({ kind: "ok", sessions: [] });
+    expect(await face("thread_create", { harness: "omo", session: sessions[0] }, other)).toMatchObject({ error: { code: "scope_denied", details: { ovis_code: "not_owner" } } });
+  });
+  it("shares the Claude resume lock with the HTTP route and refuses a live pane before starting a writer", async () => {
+    setting = { ...setting, harnesses: ["omo", "claude"] };
+    const session = "5f3c1a2e-8b44-4d0e-9a51-2c8e6f0b1d77";
+    const initial = await face("thread_create", { harness: "claude", cwd: dir, wire: "terminal" });
+    expect(initial).toMatchObject({ kind: "ok" });
+    resumePanes = [reported(initial.thread.thread, "claude", session)];
+    expect(await face("thread_close", { thread: initial.thread.thread })).toMatchObject({ kind: "ok", closed: true });
+    const resume = { harness: "claude", session };
+    resumePanes = [reported("human-pane", "claude", session)];
+    const busy = { kind: "error", error: { code: "busy", details: { ovis_code: "busy" } } };
+    expect(await face("thread_create", resume)).toMatchObject(busy);
+
+    resumePanes = [];
+    const reading = Promise.withResolvers<void>();
+    const snapshot = Promise.withResolvers<{ workspaces: []; tabs: []; panes: [] }>();
+    const request = new Request("http://localhost/api/sessions/resume", { method: "POST", body: JSON.stringify({
+      workspace_id: "w1", pane_id: "p1", agent: "claude", session_id: session, store_key: "0".repeat(24),
+    }) });
+    const human = handleSessionResumeRequest(request, { readOnly: false, snapshot: () => { reading.resolve(); return snapshot.promise; } });
+    try {
+      await reading.promise;
+      expect(await face("thread_create", resume)).toMatchObject(busy);
+    } finally {
+      snapshot.resolve({ workspaces: [], tabs: [], panes: [] });
+      await human;
+    }
+
+    const withContent = { ...resume, idempotency_key: "resume-once", content: [{ type: "text", text: "Continue this session" }] };
+    const made = await face("thread_create", withContent);
+    expect(made).toMatchObject({ kind: "ok", thread: { permission_preset: "read-only", ovis: { session: { owner: "agent", drive: "terminal", agent_session_id: session } } }, prompt: { ovis: { duplicate: false } } });
+    expect(await face("thread_create", withContent)).toMatchObject({ kind: "ok", thread: { thread: made.thread.thread }, prompt: { turn_id: made.prompt.turn_id, ovis: { duplicate: true } } });
+    expect(sent).toEqual(["Continue this session"]);
+    expect(await face("thread_create", resume)).toMatchObject(busy);
+    expect(await face("sessions", { harness: "claude" })).toMatchObject({ kind: "ok", sessions: [] });
+  });
+  it("serializes a person's Earlier sessions launch against another tab and removes the caller's resume grant", async () => {
+    setting = { ...setting, harnesses: ["codex"] };
+    const session = "5f3c1a2e-8b44-4d0e-9a51-2c8e6f0b1d78";
+    const child = await face("thread_create", { harness: "codex", wire: "terminal", cwd: dir });
+    expect(child).toMatchObject({ kind: "ok" });
+    resumePanes = [reported(child.thread.thread, "codex", session)];
+    expect(await face("thread_close", { thread: child.thread.thread })).toMatchObject({ kind: "ok", closed: true });
+    resumePanes = [];
+    expect(await face("sessions", { harness: "codex" })).toMatchObject({ sessions: [{ session }] });
+
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const tab = spyOn(herdr, "tabCreate").mockResolvedValue({ tab: { workspace_id: "w1" }, root_pane: { pane_id: "person" } } as never);
+    const snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({ agents: [], panes: [] } as never);
+    let launched = 0;
+    const start = spyOn(herdr, "agentStart").mockImplementation(async () => {
+      if (++launched === 1) { started.resolve(); await release.promise; }
+      return {};
+    });
+    useAgentToolHub(hub);
+    const create = () => {
+      const request = new Request("http://localhost/api/tab/create", { method: "POST", body: JSON.stringify({ workspace_id: "w1", agent: { kind: "codex", args: ["resume", session] } }) });
+      return handleWorkspaceRequest(request, new URL(request.url), "/api/tab/create", { timeout: () => {} }, () => {},
+        { ask: () => { throw new Error("No first message"); }, queue: async () => { throw new Error("No first message"); } }, () => ({ order_epoch: "e", moved_seq: 1 }));
+    };
+    const human = create();
+    try {
+      await started.promise;
+      const duplicate = await create();
+      release.resolve();
+      expect(await (await human)?.json()).toMatchObject({ agent_started: true });
+      const adopted = await face("thread_create", { harness: "codex", session });
+      expect({ launched, duplicate: await duplicate?.json(), adopted }).toMatchObject({
+        launched: 1, duplicate: { error: { code: "resume_in_progress" } }, adopted: { error: { code: "scope_denied", details: { ovis_code: "not_owner" } } },
+      });
+    } finally { release.resolve(); await human; useAgentToolHub(null); start.mockRestore(); snapshot.mockRestore(); tab.mockRestore(); }
+  });
+  it("uses a prompted scalar schema when resuming Codex even with an app server configured", async () => {
+    setting = { ...setting, harnesses: ["codex"] };
+    const session = "5f3c1a2e-8b44-4d0e-9a51-2c8e6f0b1d79";
+    const child = await face("thread_create", { harness: "codex", wire: "terminal", cwd: dir });
+    expect(child).toMatchObject({ kind: "ok" });
+    resumePanes = [reported(child.thread.thread, "codex", session)];
+    expect(await face("thread_close", { thread: child.thread.thread })).toMatchObject({ kind: "ok", closed: true });
+    resumePanes = [];
+    expect(await face("thread_create", { harness: "codex", session, json_schema: { type: "string" }, prompt: "Say hello" })).toMatchObject({ kind: "ok", prompt: { delivery: "new_turn" } });
+    expect(sent.at(-1)).toContain('{"type":"string"}');
+  });
   it("hands a child back as it was when what a person sent never reached it, and never one a person held before", async () => {
-    const fork = () => face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, fork_from: "t5" });
+    const fork = () => face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, prompt: "start", fork_from: "t5" });
     const handBack = hub.personTyped("t5");
     expect(await fork()).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "taken_over" } } });
     handBack();
@@ -390,7 +600,7 @@ describe("an agent that speaks FAP itself", () => {
     const second = await call("thread_read", { thread: strict.thread.thread, wait_ms: 3000 });
     expect(second.turn).toMatchObject({ status: "success", structured_error: "The answer's last JSON block does not match the schema: $.missing is missing." });
     expect(second.turn.structured_output).toBeUndefined();
-    expect(await call("thread_create", { harness: "wire-test", cwd: home, json_schema: { type: "object", properties: { a: { $ref: "#/a" } } } }))
+    expect(await call("thread_create", { harness: "wire-test", cwd: home, prompt: "start", json_schema: { type: "object", properties: { a: { $ref: "#/a" } } } }))
       .toMatchObject({ kind: "error", error: { code: "invalid_arguments", details: { path: "$.properties.a.$ref" } } });
     await call("thread_close", { thread: made.thread.thread }); await call("thread_close", { thread: strict.thread.thread });
   });

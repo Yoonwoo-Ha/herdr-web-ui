@@ -19,37 +19,48 @@ export class LineStream {
 
 /** what a stream may have waiting for a slow reader before the connection is ended */
 const STREAM_BUFFER_BYTES = 1024 * 1024;
+/** Includes base64 and the JSON envelope; shared by incomplete and active requests. */
+const REQUEST_BYTES = 64 * 1024 * 1024;
 
 /** A connection and an operation have separate lifetimes: an accepted launch may finish
  * after disconnect. It retains its work slot until it actually settles. */
 export class HubConnections {
   private readonly sockets = new Set<Socket>();
   private active = 0;
+  private requestBytes = 0;
   close(): void { for (const s of this.sockets) s.destroy(); }
   receive(s: Socket, call: (body: unknown, signal: AbortSignal, socket: Socket) => Promise<object>): void {
     if (this.sockets.size >= 64) { s.destroy(); return; }
     this.sockets.add(s);
-    let buffer = "", bytes = 0;
+    const chunks: string[] = [];
+    let bytes = 0, running = false;
+    const releaseBytes = () => { this.requestBytes -= bytes; bytes = 0; chunks.length = 0; };
     const controller = new AbortController();
     const end = () => { controller.abort(); s.destroy(); };
     const deadline = setTimeout(end, HARNESS_LIMITS.wait_seconds * 1000 + 50);
     const header = setTimeout(end, 2000);
     s.on("error", end);
-    s.once("close", () => { controller.abort(); clearTimeout(deadline); clearTimeout(header); this.sockets.delete(s); });
+    s.once("close", () => { controller.abort(); clearTimeout(deadline); clearTimeout(header); this.sockets.delete(s); if (!running) releaseBytes(); });
     s.setEncoding("utf8");
     const data = (chunk: string) => {
-      bytes += Buffer.byteLength(chunk);
-      if (bytes > 65536) { end(); return; }
-      buffer += chunk;
-      const at = buffer.indexOf("\n");
+      const at = chunk.indexOf("\n");
+      const piece = at < 0 ? chunk : chunk.slice(0, at);
+      const size = Buffer.byteLength(piece);
+      if (this.requestBytes + size > REQUEST_BYTES) { end(); return; }
+      bytes += size;
+      this.requestBytes += size;
+      chunks.push(piece);
       if (at < 0) return;
       clearTimeout(header); s.off("data", data);
       let request: unknown;
-      try { request = JSON.parse(buffer.slice(0, at)); } catch { s.end(`${JSON.stringify(refuse("bad_request", "Invalid JSON."))}\n`); return; }
+      try { request = JSON.parse(chunks.join("")); } catch { s.end(`${JSON.stringify(refuse("bad_request", "Invalid JSON."))}\n`); return; }
+      chunks.length = 0;
+      if (bytes > 65536 && !(isRecord(request) && request.contract === FAP_FACE
+        && (request.verb === "thread_create" || request.verb === "thread_send") && isRecord(request.args) && Array.isArray(request.args.content))) { end(); return; }
       if (this.active >= 32) { s.end(`${JSON.stringify(refuseIn(request, "rate_limited", "Too many active calls."))}\n`); return; }
-      buffer = ""; this.active++;
+      running = true; this.active++;
       let counted = true;
-      const release = () => { if (counted) { counted = false; this.active--; } };
+      const release = () => { if (counted) { counted = false; this.active--; running = false; releaseBytes(); } };
       void call(request, controller.signal, s).catch(() => refuseIn(request, "unavailable", "The requested session is unavailable.")).then(async reply => {
         if (controller.signal.aborted) return;
         if (reply instanceof LineStream) {

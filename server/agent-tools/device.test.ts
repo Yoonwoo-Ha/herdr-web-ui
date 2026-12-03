@@ -217,6 +217,15 @@ it("a device's send that types nothing leaves an agent's child the agent's", asy
   expect(await lineCall(hub.address, { id: 1, contract: FAP_CONTRACT, token, verb: "send", args: { session: "t5", task: "x" } }, 2000)).not.toMatchObject({ error: { code: "taken_over" } });
 });
 
+it("a device's send that fails before typing (a picture it could not save) leaves an agent's child the agent's", async () => {
+  const terminal = (hub as unknown as { terminal: { send: (...args: unknown[]) => Promise<unknown> } }).terminal;
+  const send = spyOn(terminal, "send").mockRejectedValueOnce(new Error("EACCES: the picture was not saved"));
+  await device(drive, "send", { session: "t5", task: "see this" }).catch(() => undefined);
+  send.mockRestore();
+  expect(sent).toEqual([]);
+  expect(await lineCall(hub.address, { id: 1, contract: FAP_CONTRACT, token, verb: "send", args: { session: "t5", task: "x" } }, 2000)).not.toMatchObject({ error: { code: "taken_over" } });
+});
+
 it("a device's send whose request already ended types nothing", async () => {
   const ended = new AbortController();
   ended.abort();

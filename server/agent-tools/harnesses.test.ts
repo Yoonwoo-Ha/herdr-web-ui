@@ -66,6 +66,9 @@ it("keeps native ACP launch hygiene and selects ordinary startup permissions", (
 it("lets a Prime Agent child start only while it reports no mode, and no other harness without one", () => {
   expect([NO_MODES, "default", "yolo"].filter(mode => allowsDelegatedMode("prime-agent", mode))).toEqual([NO_MODES]);
   expect(["claude", "codex", "opencode", "qwen"].filter(kind => allowsDelegatedMode(kind, NO_MODES))).toEqual([]);
+  // an attached ACP agent is held to the same rule, whether or not its spec maps wider presets
+  expect([[], ["bypass"]].filter(wider => allowsDelegatedMode("my-agent", NO_MODES, wider))).toEqual([]);
+  expect(allowsDelegatedMode("my-agent", "plan", ["bypass"])).toBeTrue();
 });
 
 it("lets a child start only in Gemini CLI's, Kiro's, Kimi Code's and Qwen Code's ordinary modes", () => {

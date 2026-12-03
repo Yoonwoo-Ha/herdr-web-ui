@@ -21,6 +21,7 @@ const WINDOW_MS = 30_000;
  * person immediately: restarting Ovis never gives a passed question back to an agent. */
 export class KeeperQuestions {
   private readonly pending = new Map<string, Pending>();
+  private readonly settled = new Map<string, "answered" | "cancelled">();
   constructor(private readonly changed: () => void, private readonly send: (id: string, result: Reply, expectedMode?: string) => Promise<AnswerOutcome>) {}
 
   add(harness: string, row: Row, id: string, params: Record<string, unknown>, live: boolean): void {
@@ -34,11 +35,21 @@ export class KeeperQuestions {
     this.pending.set(id, { id, fields, message, content: new Map(), step: 0, timer, deadline: timer ? deadline : 0,
       receipt: `question.${row.seq}.${createHash("sha256").update(row.raw).digest("hex").slice(0, 16)}` });
   }
-  remove(id: string): void {
-    clearTimeout(this.pending.get(id)?.timer);
+  remove(id: string, outcome?: "answered" | "cancelled"): void {
+    const item = this.pending.get(id);
+    if (item && outcome) this.remember(`${item.receipt}.${item.step}`, outcome);
+    clearTimeout(item?.timer);
     this.pending.delete(id);
   }
   clear(): void { for (const id of this.pending.keys()) this.remove(id); }
+  outcome(receipt: string) { return this.settled.get(receipt); }
+  private remember(receipt: string, outcome: "answered" | "cancelled"): void {
+    this.settled.set(receipt, outcome);
+    if (this.settled.size > 256) {
+      const oldest = this.settled.keys().next().value;
+      if (oldest !== undefined) this.settled.delete(oldest);
+    }
+  }
   get current() {
     const item = this.pending.values().next().value;
     if (!item) return null;
@@ -78,6 +89,7 @@ export class KeeperQuestions {
       return await this.send(item.id, { action: "accept", content: Object.fromEntries(content) }, parentMode ?? undefined) === "won" ? "answered" : "changed";
     }
     for (const [key, value] of content) item.content.set(key, value);
+    this.remember(receipt, "answered");
     item.step++;
     this.changed();
     return "answered";

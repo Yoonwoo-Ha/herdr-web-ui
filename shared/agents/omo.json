@@ -9,6 +9,7 @@
       },
       "launch": {
         "binary": "omo",
+        "resume_args": ["--session-id", "{session}"],
         "mode_args": [
           "--permission-preset",
           "read-only"

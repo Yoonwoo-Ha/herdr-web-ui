@@ -15,7 +15,8 @@ import { BROWSER_CDP_ENV, BROWSER_PANE_ID, BUILT_IN_BROWSER_TOOL, TERMINAL_GRANT
 import { hcMachine } from "./herdr-core/runtime.ts";
 import { capabilities } from "./runtime/capabilities.ts";
 import { userHome } from "./user-home.ts";
-import { browserExtension, browserPaneDoor, forgetLocalRun, launchHarnessTool, markLocalAgentLaunch, npxFound } from "./agent-tools/launch.ts";
+import { beginPersonResume, browserExtension, browserPaneDoor, forgetLocalRun, launchHarnessTool, markLocalAgentLaunch, npxFound } from "./agent-tools/launch.ts";
+import { storedSessionOfLaunch, type ResumeLock } from "./session-resume.ts";
 
 export type AgentPayload = { kind?: unknown; name?: unknown; args?: unknown };
 
@@ -456,23 +457,28 @@ function configureBrowserTool(kind: string, args: string[] | undefined, { platfo
   return withBrowserToolArgs(args ?? [], door !== null ? mcpLaunchArgs(kind, [door], file) : browserToolArgs(kind, tool, platform, file, builtIn));
 }
 
-export async function agentLaunch(paneId: string, agent: AgentPayload, launched?: (pid: number) => void, locator?: ShellAgentLocator, options: { platform?: string; settingsDir?: string; home?: string } = {}): Promise<{ agent_started: true } | { agent_started: false; error: { code: string; message: string } }> {
+export async function agentLaunch(paneId: string, agent: AgentPayload, launched?: (pid: number) => void, locator?: ShellAgentLocator, options: { platform?: string; settingsDir?: string; home?: string; resumeLock?: ResumeLock } = {}): Promise<{ agent_started: true } | { agent_started: false; error: { code: string; message: string } }> {
   let program: string | undefined;
   let tool: ReturnType<typeof launchHarnessTool> = null;
+  let resumeLock: ResumeLock | undefined;
   const browserLaunch: { grant?: BrowserGrant } = {};
   try {
     const kind = agent.kind as string;
+    const plain = agent.args as string[] | undefined;
     const shell = isShellAgentKind(kind);
     const coreCmd = kind === "cmd" && capabilities().launcher;
     // another machine of the core: its path would be this PC's, and its start is never seen there (no pids)
     if (shell && hcMachine() !== null) return { agent_started: false, error: { code: "other_machine", message: `${kind} starts only on the PC that runs Ovis` } };
+    const session = storedSessionOfLaunch(kind, plain ?? []);
+    const resume = session && !options.resumeLock?.matches(kind, session) ? await beginPersonResume(kind, session, sessionSnapshot) : null;
+    if (resume && "error" in resume) return resume;
+    resumeLock = resume?.lock;
     const coreCmdProgram = !coreCmd ? null
       : locator === undefined ? shellAgentExecutable(kind, options.platform) : await locator.executable(kind);
     if (coreCmd && coreCmdProgram === null) return { agent_started: false, error: { code: "agent_start_failed", message: `${kind} is not on this server's PATH or its login shell's` } };
     // an agent another machine of the core starts could not reach this PC's hub
     // a Claude's status line is the one its project's settings set, above the user's (server/approvals/claude.ts)
     const paneCwd = (): Promise<string | null> => kind === "claude" ? paneGet(paneId).then((pane) => pane.cwd ?? null, () => null) : Promise.resolve(null);
-    const plain = agent.args as string[] | undefined;
     let args = plain;
     if (approvals !== null && approvals.hub.handles(kind) && hcMachine() === null) {
       const probe = await approvals.probe(kind);
@@ -573,5 +579,7 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
       agent_started: false,
       error: requestFault(error, "agent_start_failed"),
     };
+  } finally {
+    resumeLock?.[Symbol.dispose]();
   }
 }

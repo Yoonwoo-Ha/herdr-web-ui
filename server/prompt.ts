@@ -1635,6 +1635,15 @@ function heldRequestOf(prompt: InteractivePrompt, promptId: string, approvals: A
     ? promptId.slice(prompt.id.length + 1) : null;
 }
 
+/** The terminal card a device can see through FAP, without its answer controls. */
+export async function readRequestCard(paneId: string, signal: AbortSignal): Promise<InteractivePrompt | null> {
+  const cmd = cmdPending(approvalHub, paneId);
+  if (cmd) return cmdCard(cmd);
+  const read = await readPrompt(paneId, undefined, undefined, defaultOpenCodeState, signal);
+  if (read.stale || read.inputUnverified || !read.pane.agent || !read.prompt || read.prompt.fallback) return null;
+  return withHeldPermission(paneId, read.prompt, approvalHub ?? undefined);
+}
+
 /**
  * A Claude plan card with the whole plan from Claude's plan file, as the screen shows only what fits
  * the pane. The plan's revision is part of the id, so an answer to a card read before the file

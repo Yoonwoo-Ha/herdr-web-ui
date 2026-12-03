@@ -531,7 +531,7 @@ const inCwdGroup = (resolved: PaneResolution, cwd: string): boolean =>
  * canonical stores that pane's own processes resolved; another store's file of the same
  * id is a different session, and a pending holder never borrows it.
  */
-function omoTranscriptsResolved(cwd: string, panes: readonly PaneResolution[], home: string, startOf: (pid: number) => number | null = processStartedAt): Map<string, { path: string | null; pending: string | null; startedAt: number | null; identity?: string }> {
+function omoTranscriptsResolved(cwd: string, panes: readonly PaneResolution[], home: string, startOf: (pid: number) => number | null = processStartedAt, heldOnly = false): Map<string, { path: string | null; pending: string | null; startedAt: number | null; identity?: string }> {
   const runtimes: OmoRuntime[] = [];
   const agentDirs = new Set([defaultOmoAgentDir(home)]);
   const held = new Map<string, { id: string; dir: string; store: string | null }[]>();
@@ -606,7 +606,9 @@ function omoTranscriptsResolved(cwd: string, panes: readonly PaneResolution[], h
   };
   return new Map(current.map((runtime) => {
     const pending = runtime.ambiguous ? null : unwritten(runtime.paneId);
-    const path = pending === null ? selectOmoTranscript(runtime.paneId, files, current) : null;
+    const selected = pending === null ? selectOmoTranscript(runtime.paneId, files, current) : null;
+    // A guessed transcript may be useful for chat but never grants ownership of a stored session.
+    const path = selected !== null && (!heldOnly || runtime.paths.includes(selected)) ? selected : null;
     const identity = path === null ? undefined : files.find((file) => file.path === path)?.identity;
     return [runtime.paneId, { path, pending, startedAt: runtime.startedAt ?? since.get(runtime.paneId) ?? null, ...(identity === undefined ? {} : { identity }) }];
   }));
@@ -616,7 +618,7 @@ export function omoTranscriptsOfCwd(cwd: string, panes: HerdrPane[], infos: Read
   return omoTranscriptsResolved(cwd, panes.map((pane) => resolvePaneRuntime(pane, infos.get(pane.pane_id) ?? null, home, environOf)), home);
 }
 
-export async function omoSessionForPane(paneId: string, cwd: string, panes: HerdrPane[], home = userHome()): Promise<{ path: string | null; pending: string | null; identity?: string }> {
+export async function omoSessionForPane(paneId: string, cwd: string, panes: HerdrPane[], home = userHome(), heldOnly = false): Promise<{ path: string | null; pending: string | null; identity?: string }> {
   // A child model can change herdr's agent label: inspect each pane's processes once.
   const candidates = panes;
   const infos = new Map(await Promise.all(candidates.map(async (pane) => [pane.pane_id, await processInfo(pane.pane_id)] as const)));
@@ -625,7 +627,7 @@ export async function omoSessionForPane(paneId: string, cwd: string, panes: Herd
   const target = resolved.find((entry) => entry.pane.pane_id === paneId);
   // two holder-owning cwds fail closed: the pane cannot be bound to either
   if (target?.ambiguous) return { path: null, pending: null };
-  const session = omoTranscriptsResolved(target?.cwd ?? cwd, resolved, home, startOf).get(paneId);
+  const session = omoTranscriptsResolved(target?.cwd ?? cwd, resolved, home, startOf, heldOnly).get(paneId);
   return { path: session?.path ?? null, pending: session?.pending ?? null, ...(session?.identity === undefined ? {} : { identity: session.identity }) };
 }
 

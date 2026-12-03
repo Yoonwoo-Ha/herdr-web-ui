@@ -40,6 +40,10 @@ and before every delegated prompt or parent answer. A widened start stops with `
 refused rather than resetting the mode behind the person's back. A child can call another
 permitted harness under the same rules if depth allows.
 
+You can also [attach an ACP v1 agent by spec file](fap.md#attached-agents). It uses the same keeper
+and human approval cards. Only `read-only` is offered: Ovis does not grant a wider mode on the
+agent's behalf, and it cannot force an ACP agent to ask before acting.
+
 Claude's adapter still uses `--hide-claude-auth`, which requires a supported provider such as an
 API key or Console sign-in rather than Claude Free, Pro, Max or Team. Copilot did not start the
 stdio MCP server in the recorded run; the `ovis agent` shell command remains available there.

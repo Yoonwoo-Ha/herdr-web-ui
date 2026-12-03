@@ -79,6 +79,10 @@ export function acpCard(harness: string, approval: AcpApproval): InteractiveProm
   };
 }
 
+/** ACP's option kinds in the same order as the card's visible choices. */
+export const acpCardKinds = (approval: AcpApproval) => choices(approval).options.map(({ kind }) =>
+  kind === "allow_once" || kind === "allow_always" || kind === "reject_once" || kind === "reject_always" ? kind : undefined);
+
 /** The card a pane's ACP child shows now: its oldest open request, or none. */
 export function acpPrompt(child: { harness: string; client: KeeperClient }): InteractivePrompt | null {
   const oldest = child.client.pending()[0];

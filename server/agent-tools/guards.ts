@@ -24,6 +24,7 @@ function valid(field: Field, val: unknown): boolean {
   if (field.type === "array") return Array.isArray(val) && val.length > 0 && val.length <= (field.maxItems ?? 0) && val.every(i => field.items !== undefined && valid(field.items, i));
   if (field.type === "boolean") return typeof val === "boolean";
   if (field.type === "integer") return typeof val === "number" && Number.isSafeInteger(val) && val >= (field.minimum ?? 1) && val <= (field.maximum ?? 45);
+  if (field.type === undefined && field.enum === undefined && field.pattern === undefined) return true;
   // a string field is something more than blanks, but where its schema says `minLength: 0` (text typed as it is)
   return typeof val === "string" && (field.minLength === 0 || val.trim() !== "") && (!field.maxLength || val.length <= field.maxLength) && (!field.enum || field.enum.includes(val)) && (!field.pattern || new RegExp(field.pattern).test(val));
 }

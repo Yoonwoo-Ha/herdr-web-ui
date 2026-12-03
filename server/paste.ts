@@ -143,8 +143,15 @@ export async function savePaneImage(options: {
 }): Promise<string> {
   const image = pastedImage(options);
   const pane = await paneGet(options.paneId);
-  const path = join(preparePasteDirectory(pane.cwd), image.name);
-  writeFileSync(path, image.data, { mode: 0o600 });
+  return storePastedImage(pane.cwd, image);
+}
+
+export const pastedImagePath = (cwd: string | null | undefined, image: { name: string }) => join(pasteDirectory(cwd), image.name);
+
+export function storePastedImage(cwd: string | null | undefined, image: { data: Buffer; name: string }): string {
+  preparePasteDirectory(cwd);
+  const path = pastedImagePath(cwd, image);
+  writeFileSync(path, image.data, { mode: 0o600, flag: "wx" });
   return path;
 }
 

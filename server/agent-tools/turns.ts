@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AcpChild, AcpChildren } from "../acp/children.ts";
 import { KeeperRequestError, type KeeperClient } from "../acp/client.ts";
 import { NO_MODES, allowsDelegatedMode, childTier } from "./harnesses.ts";
@@ -5,6 +6,9 @@ import { receiptOf, type Ledger, type ToolChild } from "./ledger.ts";
 import type { FapEvents } from "./events.ts";
 import { HARNESS_LIMITS, UNASKED_HARNESSES, answer, harnessStopReason, refuse } from "../../shared/harness-tool.ts";
 import type { SessionRef, SessionState, Untrusted } from "../../shared/harness-contract.generated.ts";
+import { contentOf, contentRefusal } from "./fap-content.ts";
+import { schemaPrompt } from "./json-schema.ts";
+import { requestAnswer } from "./fap-requests.ts";
 
 export function untrusted(from: string, text: string): Untrusted {
   const bytes = Buffer.from(text);
@@ -27,15 +31,14 @@ export function childState(child: AcpChild, row?: ToolChild, parent = false): Se
   }
   return { state: !client.connected || client.turn?.running ? "working" : client.turn ? "done" : "idle", turn };
 }
-export function delegatedMode(harness: string, client: KeeperClient): string | null {
+export function delegatedMode(harness: string, client: KeeperClient, pinned?: string | null): string | null {
   const opened = client.initialPermissions;
+  if (pinned === null || !opened || opened.allowAll === true || client.allowAll === true || (harness === "copilot" && client.allowAll !== false)) return null;
+  if (pinned !== undefined) return client.sessionMode === (pinned === NO_MODES ? null : pinned) ? pinned : null;
   // a harness without modes reports none, at the start and since; the keeper checks the same at every prompt
-  const unmoded = UNASKED_HARNESSES.includes(harness) && opened?.mode === null && client.sessionMode === null;
-  const initial = unmoded ? { ...opened, mode: NO_MODES } : opened;
-  if (!initial?.mode || !allowsDelegatedMode(harness, initial.mode) || (!unmoded && client.sessionMode !== initial.mode)
-    || initial.allowAll === true || client.allowAll === true
-    || (harness === "copilot" && client.allowAll !== false)) return null;
-  return initial.mode;
+  const unmoded = UNASKED_HARNESSES.includes(harness) && opened.mode === null && client.sessionMode === null;
+  const initial = unmoded ? NO_MODES : opened.mode;
+  return initial && allowsDelegatedMode(harness, initial) && (unmoded || client.sessionMode === initial) ? initial : null;
 }
 
 export class ChildTurns {
@@ -83,24 +86,34 @@ export class ChildTurns {
     this.events?.emit({ session: row.terminal, type: "state", state: { state: state.state, turn: state.turn, ...(state.on && { on: state.on }) } });
   }
   async send(child: AcpChild, row: ToolChild, args: Record<string, unknown>) {
-    const expectedMode = delegatedMode(row.harness, child.client);
+    const expectedMode = delegatedMode(row.harness, child.client, row.acpMode);
     if (expectedMode === null) return refuse("not_granted", "Child permission mode is not allowed.");
     const key = typeof args.key === "string" ? args.key : null;
     const accepted = (n: number, duplicate: boolean, receipt?: object) => answer("accepted", { session: row.terminal, accepted: true, turn_id: `${row.id}.${n}`, key, duplicate, ...(receipt && { receipt }) });
     if (row.held || child.client.terminalReady) return refuse("taken_over", "A person holds this child.");
     if (child.client.pending().length) return refuse("waiting_human", "A person must answer the child's card.");
+    const content = contentOf(args);
+    const task = String(args.task);
+    const hash = key === null ? undefined : createHash("sha256").update(JSON.stringify(content?.blocks ?? task)).digest("hex");
     const duplicate = key && row.turns.find(t => t.key === key);
-    if (duplicate) return duplicate.seq === null ? refuse("unavailable", "Delivery of the original prompt is unconfirmed.") : accepted(duplicate.n, true);
+    if (duplicate) {
+      if (duplicate.prompt_hash === undefined) return refuse("unavailable", "The original prompt was not recorded for comparison. Check the thread before sending again.");
+      if (duplicate.prompt_hash !== hash) return refuse("bad_request", "This key was used for another task.");
+      return duplicate.seq === null ? refuse("unavailable", "Delivery of the original prompt is unconfirmed.") : accepted(duplicate.n, true);
+    }
+    const unsupported = content?.unsupported(row.harness, child.client.promptContent);
+    if (unsupported) return contentRefusal(unsupported);
     if (this.now() - row.created >= HARNESS_LIMITS.child_minutes * 60_000) {
       await this.acp.markTimeLimit(child.id);
       return refuse("time_limit", "This child no longer takes new work.");
     }
     if (child.client.status !== "idle" && child.client.status !== "done") return refuse("busy", "This child is not ready for a new prompt.");
     const n = (row.turns.at(-1)?.n ?? 0) + 1;
-    const turn: ToolChild["turns"][number] = { key, n, seq: null, end: null };
+    const turn: ToolChild["turns"][number] = { key, n, seq: null, end: null, ...(hash && { prompt_hash: hash }) };
     row.turns.push(turn);
     this.ledger.save();
-    try { await child.client.submit(String(args.task), expectedMode); }
+    const prompt = content ? [...content.acp(), ...(row.schema ? [{ type: "text", text: schemaPrompt("", row.schema).trimStart() }] : [])] : task;
+    try { await child.client.submit(prompt, expectedMode); }
     catch (error) {
       if (error instanceof KeeperRequestError && [-32004,-32002,-32005].includes(error.code)) {
         row.turns = row.turns.filter(t => t !== turn);
@@ -129,14 +142,29 @@ export class ChildTurns {
     finally { off(); clearTimeout(timer); end.removeEventListener("abort", close); }
     return row.held || child.client.terminalReady ? refuse("taken_over", "A person holds this child.") : answer("state", { session: row.terminal, state: childState(child, row, true) });
   }
-  async answerQuestion(child: AcpChild, row: ToolChild, args: Record<string, unknown>) {
-    const client = child.client, session = row.terminal;
-    const expectedMode = delegatedMode(row.harness, client);
+  async answerQuestion(child: AcpChild, row: ToolChild, args: Record<string, unknown>, request?: Record<string, unknown>) {
+    const client = child.client, session = row.terminal, id = String(args.question_id);
+    const answered = () => {
+      const outcome = client.questions.outcome(id);
+      return outcome ? refuse("request_answered", "The request has already been resolved.", outcome) : null;
+    };
+    if (request && (!client.connected || client.agentGone || client.keeperGone)) return answered() ?? refuse("request_unavailable", "The request's runner is not available.");
+    const expectedMode = delegatedMode(row.harness, client, row.acpMode);
     if (expectedMode === null) return refuse("not_granted", "Child permission mode is not allowed.");
-    if (client.pending().length) return refuse("waiting_human", "Only a person can answer a permission request.");
+    if (client.pending().length) return refuse("waiting_human", "Only a person can answer a permission request.", request ? "preset_ceiling" : undefined);
     if (row.held || client.holdGeneration !== null || client.status === "unknown") return refuse("taken_over", "ACP does not own this conversation.");
     const q = client.questions.current;
-    if (!q?.parent || q.id !== args.question_id) return refuse("waiting_human", "This question is not waiting for you.");
+    if (request) {
+      const settled = answered();
+      if (settled) return settled;
+      if (q?.id !== id) return refuse("request_not_found", "No request with that id is known in this thread.");
+    }
+    if (!q?.parent || q.id !== id) return refuse("waiting_human", "This question is not waiting for you.");
+    if (request) {
+      const translated = requestAnswer(request);
+      if ("error" in translated) return translated;
+      args = translated;
+    }
     if (args.choice === undefined && args.choices === undefined && args.text === undefined) {
       const record = client.questions.handoff(q.id) ? this.ledger.audit(row, "answer", row.turns.at(-1)?.n ?? null) : null;
       return answer("state", { session, state: childState(child, row), ...(record && { receipt: receiptOf(record, "answer", null, false, "confirmed") }) });
@@ -144,7 +172,7 @@ export class ChildTurns {
     if (args.choices !== undefined && args.choice !== undefined) return refuse("bad_request", "Supply choice or choices, not both.");
     const indices = Array.isArray(args.choices) ? args.choices : typeof args.choice === "number" ? [args.choice] : [];
     const result = await client.questions.respond(q.id, expectedMode, { indices, ...(typeof args.text === "string" ? { text: args.text } : {}) });
-    if (result !== "answered") return refuse(result === "invalid" ? "bad_request" : "unavailable", "The answer was not accepted.");
+    if (result !== "answered") return (request && answered()) || refuse(result === "invalid" ? "bad_request" : "unavailable", "The answer was not accepted.");
     const record = this.ledger.audit(row, "answer", row.turns.at(-1)?.n ?? null);
     return answer("answered", { session, question_id: q.id, receipt: receiptOf(record, "answer", null, false, "confirmed") });
   }

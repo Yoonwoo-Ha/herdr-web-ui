@@ -1,10 +1,12 @@
 import { realpathSync } from "node:fs";
+import { delimiter, isAbsolute } from "node:path";
 import { isBrowserToolAgent } from "../../shared/browser-tools.ts";
-import { UNASKED_HARNESSES } from "../../shared/harness-tool.ts";
+import { isRecord, UNASKED_HARNESSES } from "../../shared/harness-tool.ts";
 import { acpWire, modeHeld, terminalWire } from "../../shared/agent-descriptions.ts";
 import { meetsMinVersion } from "../../shared/agent-catalog.ts";
 import type { Capabilities, SessionRef, VersionWindow } from "../../shared/harness-contract.generated.ts";
 import type { ConversationResponse } from "../../shared/protocol.ts";
+import type { AcpSpec } from "./fap-specs.ts";
 
 type ReaderAgent = ConversationResponse["source"] extends infer S ? S extends `${infer A}-transcript` ? A : never : never;
 const READER_AGENTS: ReadonlySet<string> = new Set<ReaderAgent>(["dsh", "kiro", "copilot", "grok", "agy", "muse", "letta", "kimi", "claude", "omp", "omo", "gjc", "pi", "cmd", "codex", "devin", "opencode", "hermes"]);
@@ -30,11 +32,19 @@ export interface OwnDaemon { readonly socketArg: string; readonly stop: readonly
 const resolved = (path: string | null): string | null => {
   try { return path && realpathSync(path); } catch { return null; }
 };
-const onPath = (binary: string): string | null => resolved(Bun.which(binary, { PATH: process.env["PATH"] }));
+const onPath = (binary: string, path = process.env["PATH"]): string | null => resolved(Bun.which(binary, { PATH: path }));
 
-/** The ACP launch of `kind` on this PC, from its description file (shared/agents): null where its binaries are not here. */
-export function resolveHarness(kind: string): HarnessCommand | null {
+/** The ACP launch on this PC, from a built-in description or a validated attachment. */
+export function resolveHarness(kind: string, spec?: AcpSpec): HarnessCommand | null {
   const wire = acpWire(kind);
+  if (spec?.id === kind && !wire) {
+    const [binary, ...args] = spec.command;
+    // The caller chooses cwd, not where the spec's executable is looked up.
+    const path = (spec.env?.PATH ?? process.env["PATH"] ?? "").split(delimiter).filter(isAbsolute).join(delimiter);
+    const program = onPath(binary, path);
+    const setMode = spec.acp.presets?.["read-only"]?.mode;
+    return program ? { argv: [program, ...args], ...(spec.env && { env: spec.env }), ...(setMode && { setMode }) } : null;
+  }
   if (!wire) return null;
   const adapter = wire.command.adapter;
   const program = onPath(wire.command.binary);
@@ -65,7 +75,20 @@ export const harnessVersionExecutable = (kind: string, command: HarnessCommand):
  * keeper takes it only while the agent reports no mode at all (crates/acp-keeper, `permits_tool_mode`).
  */
 export const NO_MODES = "_keeper/no-modes";
-export function allowsDelegatedMode(kind: string, mode: string): boolean {
+/** Modes named by wider presets, including the agent's config option of category `mode`. */
+export function widerAcpModes(spec: AcpSpec, options: readonly unknown[]): string[] {
+  const ids = new Set(["mode"]);
+  for (const option of options) {
+    if (isRecord(option) && option.category === "mode" && typeof option.id === "string") ids.add(option.id);
+  }
+  return (["full-access", "accept-edits", "auto"] as const).flatMap(name => {
+    const preset = spec.acp.presets?.[name];
+    return [preset?.mode, ...[...ids].map(id => preset?.config?.[id])].filter((v): v is string => typeof v === "string" && v !== "");
+  });
+}
+export function allowsDelegatedMode(kind: string, mode: string, wider?: readonly string[]): boolean {
+  // an attached agent must tell its mode: only the built-in harnesses listed as unasked may start without one
+  if (wider) return mode !== NO_MODES && !wider.includes(mode);
   if (UNASKED_HARNESSES.includes(kind) || mode === NO_MODES) return UNASKED_HARNESSES.includes(kind) && mode === NO_MODES;
   const modes = acpWire(kind)?.modes;
   if (modes?.ordinary !== undefined) return mode === modes.ordinary;
@@ -131,8 +154,8 @@ export function harnessPresets(kind: string): string[] {
  * is not proven reports its safe value (docs/harness-contract.md, "Capability flags"); `turn_end` is the best end a
  * proven path always gives, never the best it sometimes gives.
  */
-export function harnessCapabilities(kind: string, hasHook: boolean, version: string | null = null): Capabilities {
-  const acp = resolveHarness(kind) !== null, browser = isBrowserToolAgent(kind);
+export function harnessCapabilities(kind: string, hasHook: boolean, version: string | null = null, spec?: AcpSpec): Capabilities {
+  const acp = resolveHarness(kind, spec) !== null, browser = isBrowserToolAgent(kind);
   const wire = terminalOpens(kind) ? terminalWire(kind) : null;
   const sdk = wire !== null && sdkServes(kind, version);
   const from = wire === null ? [] : wire.turn_end.filter(source => source === "sdk" ? sdk : source === "hook" ? hasHook : source !== "screen");
@@ -142,7 +165,7 @@ export function harnessCapabilities(kind: string, hasHook: boolean, version: str
     approvals: ["keys", ...(hasHook ? ["hook"] : []), ...(acp ? ["acp"] : [])], transcript: acp ? "acp" : wire?.transcript ? "file" : "none",
     // a terminal wire always may give a weak end (a task typed before its server knows the thread, a server that is down)
     turn_end: acp ? "strong" : ends.length ? "weak" : "none", turn_end_from: ends,
-    model_switch: "none", resume: false, images: false, slash_commands: false, subagents: false, tool_delivery: browser || acp ? ["mcp", "shell"] : [],
+    model_switch: "none", resume: wire?.launch.resume_args !== undefined, images: false, slash_commands: false, subagents: false, tool_delivery: browser || acp ? ["mcp", "shell"] : [],
     browser_tool: browser, memory_tool: false,
   };
 }
