@@ -64,6 +64,18 @@ if (previewFeed && !(previewFeed.startsWith("https://") && previewFeed.endsWith(
     throw new GradleException("OVIS_PREVIEW_FEED must be an https folder ending in /: ${previewFeed}")
 }
 def previewNumber = (System.getenv("OVIS_PREVIEW_NUMBER") ?: "0") as int
+// CI supplies the published Nightly's version and signs the APK in a separate job.
+def nightlyVersionCodeText = System.getenv("OVIS_NIGHTLY_VERSION_CODE") ?: ""
+def nightlyVersionCode = nightlyVersionCodeText ? nightlyVersionCodeText.toInteger() : null
+// A Nightly built in GitHub Actions without it (a rerun of a Beta run from before the signing job) would be signed
+// with that runner's debug key and could replace the signed Nightly: it fails instead.
+if (nightlyVersionCode == null && System.getenv("GITHUB_ACTIONS") == "true") {
+    gradle.taskGraph.whenReady { graph ->
+        if (graph.allTasks.any { it.project == project && it.name.contains("Nightly") }) {
+            throw new GradleException("A Nightly built in GitHub Actions needs OVIS_NIGHTLY_VERSION_CODE (.github/workflows/beta.yml): start a new Beta run")
+        }
+    }
+}
 
 android {
     namespace = "sh.ovis.app"
@@ -144,10 +156,10 @@ android {
             buildConfigField "String", "PREVIEW_FEED", "\"${previewFeed}\""
         }
         // The nightly APK of main (beta.yml's android job), for anyone to try: an app of its own beside the store one,
-        // a release build signed with the debug key of the machine that built it (never the upload key), with no feed.
+        // CI builds it unsigned for the Nightly signing job; local builds keep their debug key. Neither has a feed.
         nightly {
             initWith release
-            signingConfig signingConfigs.debug
+            signingConfig = nightlyVersionCode == null ? signingConfigs.debug : null
             applicationIdSuffix ".nightly"
             versionNameSuffix "-nightly"
             matchingFallbacks = ['release']
@@ -158,6 +170,9 @@ android {
 androidComponents {
     onVariants(selector().withBuildType("preview")) { variant ->
         variant.outputs.each { it.versionCode.set(1000 + previewNumber) }
+    }
+    onVariants(selector().withBuildType("nightly")) { variant ->
+        if (nightlyVersionCode != null) variant.outputs.each { it.versionCode.set(nightlyVersionCode) }
     }
 }
 

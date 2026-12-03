@@ -936,12 +936,15 @@ debug APK asks to allow installs from that source.
 
 To try main without building, take the nightly APK from the `android-nightly` prerelease
 (<https://github.com/devswha/ovis/releases/tag/android-nightly>). The daily **Beta** run
-(`.github/workflows/beta.yml`, its `android` and `android-publish` jobs) builds it from the same green
-main commit as the desktop beta, with `./gradlew assembleNightly`: the build type `nightly`, a release
-build with the application ID `sh.ovis.app.nightly` and the name Ovis Nightly, so it installs beside
-the store app, carrying the shell built from that commit and no update feed. It is signed with the
-runner's own debug key, never the upload key, so each nightly has another key: uninstall the previous
-one before installing the next. The prerelease holds only the newest APK, named
+(`.github/workflows/beta.yml`) builds it from the same green main commit as the desktop beta,
+with `./gradlew assembleNightly`. It has the application ID `sh.ovis.app.nightly` and the name
+Ovis Nightly, so it installs beside the store app, carrying the shell built from that commit and
+no update feed. The number of commits reachable from that commit is its Android version code.
+The separate `android-sign` job signs with the same Nightly-only key each time, never with the
+Play upload key. Install a newer signed Nightly over the old one to keep its data. Uninstall a
+previous debug-signed Nightly once before switching; leave the store app alone. Local
+`assembleNightly` without `OVIS_NIGHTLY_VERSION_CODE` still uses the local debug key.
+The prerelease holds only the newest APK, named
 `Ovis-android-nightly-<YYYYMMDD>-<commit>.apk` after its commit's date (UTC) and commit, with its
 SHA-256 beside it; its tag is not a `v*` tag and the release is never GitHub's latest, so no updater
 sees it. A commit whose APK is there is not built again, a commit whose build failed is tried again
@@ -949,6 +952,17 @@ the next day, and a rerun of an older run leaves a newer commit's APK in place. 
 account comes back to `ovis://account/callback`, the one address the account service takes, which
 the store app claims too: with both installed, pick Ovis Nightly when Android asks which app opens
 it (Tailscale and SSH PCs need no sign-in).
+
+The Nightly key is a Nightly-only PKCS#12 keystore with alias `nightly`, kept with an offline copy.
+Its secrets `ANDROID_NIGHTLY_KEYSTORE_BASE64` (base64 of the keystore) and
+`ANDROID_NIGHTLY_KEYSTORE_PASSWORD` (the password shared by the store and the key) belong to the
+GitHub environment `nightly-signing`, whose deployment branches are `main` alone, never to the
+repository: `gh secret set <name> --env nightly-signing --repo devswha/ovis < <file>`. `android-sign`
+refuses an APK whose certificate is not the one in its `NIGHTLY_CERT_SHA256`, so a key put into the
+secrets by mistake fails the run; a new key means a new fingerprint there, and every tester
+uninstalls once more. Missing secrets stop Nightly publication without replacing the current APK. A
+Nightly built in GitHub Actions without `OVIS_NIGHTLY_VERSION_CODE` fails, so a rerun of a Beta run
+from before the signing job cannot publish a debug-signed APK: start a new Beta run instead.
 
 What was checked on 2026-10-19, on an Android 16 (API 36) emulator against a server on an
 isolated herdr session. Taps and typing were real touches through `adb shell input`; the pages
