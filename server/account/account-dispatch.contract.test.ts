@@ -84,6 +84,25 @@ test("R1-R10: only registered methods and explicitly allowed reads reach dispatc
   } finally { clock.mockRestore(); }
 });
 
+test("P5: an account device sees the browser this PC runs for its agents as it sees a pane, and gives files to a tab it holds", async () => {
+  const { rows, device, request } = await listedDispatcher();
+  const clock = spyOn(Date, "now").mockReturnValue(Date.now() + JOIN_HOLD_MS);
+  try {
+    expect(rows.access(device.id)).toEqual({ ok: true });
+    for (const [method, path] of [
+      ["GET", "/api/browser/tabs"], ["GET", "/api/machines/local/browser/tabs"], ["GET", "/api/browser/tabs/T1/picture"],
+      ["GET", "/api/browser/results"], ["GET", "/api/browser/results/R1"], ["POST", "/api/browser/tabs/T1/files"], ["PUT", "/api/browser/tabs/T1/files/0"],
+    ] as const) {
+      // past the account gate: this PC answers it runs no browser of its own
+      const response = await request(method, path);
+      expect({ method, path, code: (await response?.json())?.error?.code }).toEqual({ method, path, code: "no_server_browser" });
+    }
+    expect((await request("GET", "/api/browser/live"))?.status).not.toBe(403);
+    // downloading Chrome for this PC is its owner's
+    for (const method of ["GET", "POST"]) expect((await request(method, "/api/browser/chrome"))?.status).toBe(403);
+  } finally { clock.mockRestore(); }
+});
+
 test("R1-R10: every mutation registered by dispatch has an action or a proven handler guard", () => {
   for (const [method, paths] of Object.entries(DISPATCH_MUTATIONS)) {
     for (const path of paths) {
