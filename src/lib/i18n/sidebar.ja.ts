@@ -51,7 +51,6 @@ export const SIDEBAR_JA: Record<string, string> = {
   "No workspaces yet": "ワークスペースはまだありません",
   "Workspace name": "ワークスペース名",
   "Reorder workspace {name}": "ワークスペース {name} を並べ替え",
-  "Drag to reorder · Alt+↑/↓": "ドラッグで並べ替え · Alt+↑/↓",
   "Resize sidebar": "サイドバーの幅を変更",
   "Resize PCs and Agents": "PC とエージェントの高さを調整",
   "More for {title}": "{title} のその他",

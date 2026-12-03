@@ -44,6 +44,7 @@ const BASE: Record<string, string> = {
   "this PC": "이 PC",
   "Skip confirmations for every agent": "모든 에이전트를 확인 건너뛰기로",
   "Reconnect / setup": "연결 설정…",
+  "Drag to reorder · Alt+↑/↓": "끌어서 순서 바꾸기 · Alt+↑/↓",
   "Hide on this device": "이 기기에서 숨기기",
   "{agent} needs input in {workspace}": "{workspace}에서 {agent}의 요청에 응답이 필요합니다",
   "{agent} finished in {workspace}": "{workspace}에서 {agent}의 작업이 끝났습니다",

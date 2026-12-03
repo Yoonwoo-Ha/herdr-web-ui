@@ -51,7 +51,6 @@ export const SIDEBAR_ZH: Record<string, string> = {
   "No workspaces yet": "暂无工作区",
   "Workspace name": "工作区名称",
   "Reorder workspace {name}": "调整工作区 {name} 的顺序",
-  "Drag to reorder · Alt+↑/↓": "拖动以调整顺序 · Alt+↑/↓",
   "Resize sidebar": "调整侧边栏宽度",
   "Resize PCs and Agents": "调整 PC 与代理的高度",
   "More for {title}": "{title} 的更多操作",

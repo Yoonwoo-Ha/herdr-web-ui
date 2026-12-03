@@ -1810,6 +1810,16 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   a PC that needs setup or a bridge update still shows for a hidden PC: it asks for an action. herdr's
   TUI shows one session at a time and Orca hides other clients' workspaces; Ovis shows every PC of
   the roster, so the choice is per PC and per device, not a sidebar switch.
+- With two PCs or more shown, their groups can be put in another order on this device (`lib/machineOrder.ts`, its own
+  `ovis:pc-order` key, like the hidden PCs): a drag of a PC's header onto another PC's group puts it before or after
+  that one by the half of the group the pointer is over (an accent line on that edge says which, as a workspace's
+  drop does), and Alt+↑/↓ on the PC's name moves it one place. The PC menu holds no move: on a short landscape phone a
+  remote PC's menu would no longer open at its header. A filter that picks rows stops the moves, as it stops a workspace's.
+  Moves stay within each section: PCs in the offline fold do not move above it, but follow the saved order once they recover.
+  The order holds for every list that walks the PCs shown (the sidebar, the Agents list's PC order, the header's PC
+  switch and the palette); a PC the order does not name yet goes after the ones it names, and a hidden PC keeps its
+  place among the others. Nothing goes to the server: herdr's TUI shows one session and has no PC order to mirror,
+  so the precedent is Ovis's own workspace reorder, with the same gestures one level up.
 - A repository's parent row keeps `workspace.label`; its opened linked
   worktree rows show their actual checkout branches. Each row's compact status
   glyph rolls up all of the workspace's panes as herdr does (blocked, then done, then working,

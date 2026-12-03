@@ -46,6 +46,7 @@ const BASE: Record<string, string> = {
   "this PC": "このPC",
   "Skip confirmations for every agent": "すべてのエージェントで確認をスキップ",
   "Reconnect / setup": "再接続 / セットアップ",
+  "Drag to reorder · Alt+↑/↓": "ドラッグで並べ替え · Alt+↑/↓",
   "Hide on this device": "このデバイスで非表示",
   "{agent} needs input in {workspace}": "{workspace} の {agent} が入力を待っています",
   "{agent} finished in {workspace}": "{workspace} の {agent} が作業を完了しました",

@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type HTMLAttributes, type ReactNode, type Ref } from "react";
+import { useState, useSyncExternalStore, type DragEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { Monitor, Plus } from "lucide-react";
 
 import type { Machine } from "../../shared/machines.ts";
@@ -55,11 +55,13 @@ export interface MachineHeaderProps {
    * press (`onOpen`, at the header), which the Tab key skips: the keyboard has Shift+F10 on the title.
    */
   menu?: { handlers: HTMLAttributes<HTMLElement>; open: boolean; sheet: boolean; onOpen: (anchor: HTMLElement) => void };
+  /** the PC can move among the others (lib/machineOrder.ts): a drag of its header, or Alt+↑/↓ on its title */
+  arrange?: { onDragStart(event: DragEvent<HTMLElement>): void; onDragEnd(): void; onMove(direction: -1 | 1): void };
   /** a new workspace on this PC, the PC menu's own New workspace a press away */
   onNew?: () => void;
 }
 
-export function MachineHeader({ machine, folded, onToggle, compact, agents, dot, current = false, name, tail, titleRef, actions, menu, onNew }: MachineHeaderProps) {
+export function MachineHeader({ machine, folded, onToggle, compact, agents, dot, current = false, name, tail, titleRef, actions, menu, arrange, onNew }: MachineHeaderProps) {
   const t = useT();
   const wayWord = usePcWayWord();
   const way = pcWay(machine);
@@ -76,12 +78,22 @@ export function MachineHeader({ machine, folded, onToggle, compact, agents, dot,
     {dot !== null && <span className={`machine-dot is-${dot.state}`} title={dot.title} aria-hidden="true" />}
   </>;
   const menuWords = menu ? t("Right-click or press and hold for its menu") : null;
-  const description = [warning, menuWords].filter(Boolean).join(" · ");
-  return <header className={`machine-header${compact ? " is-compact" : ""}${menu?.open ? " is-menu-open" : ""}`} {...menu?.handlers}>
+  const moveWords = arrange ? t("Drag to reorder · Alt+↑/↓") : null;
+  const description = [warning, menuWords, moveWords].filter(Boolean).join(" · ");
+  // a renamed PC's field keeps its own text selection: no drag while it is open
+  const draggable = arrange !== undefined && name === undefined;
+  const onTitleKey = (event: KeyboardEvent<HTMLButtonElement>): void => {
+    if (!arrange || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+    event.preventDefault();
+    arrange.onMove(event.key === "ArrowUp" ? -1 : 1);
+  };
+  return <header className={`machine-header${compact ? " is-compact" : ""}${menu?.open ? " is-menu-open" : ""}`} {...menu?.handlers}
+    draggable={draggable || undefined} onDragStart={draggable ? arrange.onDragStart : undefined} onDragEnd={draggable ? arrange.onDragEnd : undefined}>
     {name !== undefined
       ? <div className="machine-title">{body}</div>
       : <button ref={titleRef} type="button" className={`machine-title${current ? " is-current" : ""}`} aria-expanded={!folded} aria-label={foldLabel} aria-description={description || undefined}
-        aria-keyshortcuts={menu ? "Shift+F10" : undefined}
+        aria-keyshortcuts={[menu ? "Shift+F10" : null, arrange ? "Alt+ArrowUp Alt+ArrowDown" : null].filter(Boolean).join(" ") || undefined}
+        onKeyDown={arrange ? onTitleKey : undefined}
         title={menuWords === null ? machine.name : `${machine.name} \u2014 ${menuWords}`} aria-current={current ? "true" : undefined} onClick={onToggle}>{body}</button>}
     {menu && <button type="button" className="visually-hidden machine-menu-reader" tabIndex={-1} aria-haspopup={menu.sheet ? "dialog" : "menu"} aria-expanded={menu.open}
       onClick={(event) => menu.onOpen(event.currentTarget.closest<HTMLElement>(".machine-header")!)}>{t("Manage {name}", { name: machine.name })}</button>}

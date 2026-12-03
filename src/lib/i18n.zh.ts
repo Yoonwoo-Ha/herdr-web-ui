@@ -48,6 +48,7 @@ const BASE: Record<string, string> = {
   "this PC": "这台电脑",
   "Skip confirmations for every agent": "所有代理都跳过确认",
   "Reconnect / setup": "重新连接 / 设置",
+  "Drag to reorder · Alt+↑/↓": "拖动以调整顺序 · Alt+↑/↓",
   "Hide on this device": "在此设备上隐藏",
   "{agent} needs input in {workspace}": "{workspace} 中的 {agent} 正在等待输入",
   "{agent} finished in {workspace}": "{workspace} 中的 {agent} 已完成工作",
