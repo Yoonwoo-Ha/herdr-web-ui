@@ -148,8 +148,20 @@ if (typeof window !== "undefined") window.addEventListener("storage", (event) =>
   if (event.key === null || event.key.startsWith(REPLY_COMMENTS_PREFIX) || isSendLeaseKey(event.key)) replyComments.refresh();
 });
 
+function trimQuoteEnd(value: string): string {
+  const withoutBlankLines = value.replace(/(?:\n[ \t]*)+$/, "");
+  const trimmed = withoutBlankLines.replace(/[ \t]+$/, "");
+  // Keep a trailing TeX control space (`\ `) when preceded by an odd number of backslashes.
+  if (trimmed.length < withoutBlankLines.length && withoutBlankLines[trimmed.length] === " ") {
+    let slashes = 0;
+    for (let index = trimmed.length - 1; index >= 0 && trimmed[index] === "\\"; index--) slashes++;
+    if (slashes % 2 === 1) return `${trimmed} `;
+  }
+  return trimmed;
+}
+
 export function quoteBlock(quote: string): string {
-  const lines = quote.replace(/\r\n?/g, "\n").replace(/^\s*\n|\s+$/g, "").split("\n");
+  const lines = trimQuoteEnd(quote.replace(/\r\n?/g, "\n").replace(/^\s*\n/, "")).split("\n");
   return lines.map((line) => line.trim() === "" ? ">" : `> ${line}`).join("\n");
 }
 

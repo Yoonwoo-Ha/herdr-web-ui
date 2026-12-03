@@ -10,8 +10,10 @@ const root = mkdtempSync(join(tmpdir(), "herdr-chat-selection-copy-"));
 const longCode = Array.from({ length: FOLD_CODE_AFTER_LINES + 1 }, (_, index) => `line ${index + 1}`).join("\n");
 const shownCode = longCode.split("\n").slice(0, FOLDED_CODE_LINES).join("\n");
 const reply = "Outside **selection** and [docs](https://example.com).\n\n- First item\n- Second item\n- Third item\n\nKeep `src/main.ts` and `worker` here.\n\nNext paragraph.\n\n```sh\n  first\n\n  second  \n```\n\n| Name | Value |\n| --- | --- |\n| alpha | 1 |\n| beta | 2 |\n\n```\n" + longCode + "\n```\n\nOutside end.";
+const mathReply = "Before $\\frac{a}{b}$ tail and $\\verb|x  y|$.\n\n$$\n  u = 1\n  v = 2\n$$\n\nEnd.";
 const snapshot = "❯ Thought TPS Todo are my words\n\nThought: 1s\n\nTPS 12\n\nTodo\n[ ] task\nContext 20%\n──────\n  spaces preserved  \n" + "long-path-".repeat(100) + "\n";
 const safari = process.env.COPY_WEBKIT === "1";
+let mathMode = false;
 let snapshotMode = false;
 let snapshotReads = 0;
 let growing = false;
@@ -60,7 +62,7 @@ try {
     if (path.endsWith("/pane/commands")) return Response.json({ commands: [] });
     if (path.endsWith("/pane/conversation")) return Response.json(snapshotMode
       ? { source: "scrollback", turns: [] }
-      : { source: "claude-transcript", history_id: "copy-fixture", cursor: null, turns: [{ role: "assistant", ts: null, parts: [{ kind: "text", text: reply }] }] });
+      : { source: "claude-transcript", history_id: mathMode ? "math-fixture" : "copy-fixture", cursor: null, turns: [{ role: "assistant", ts: null, parts: [{ kind: "text", text: mathMode ? mathReply : reply }] }] });
     if (path.endsWith("/pane/read")) {
       snapshotReads++;
       const progress = Array.from({ length: snapshotReads * 30 }, (_, line) => `progress ${Math.floor(line / 30) + 1}.${line % 30 + 1}\n`).join("");
@@ -233,6 +235,67 @@ try {
         assert.equal(await readClipboard(page), reply, "per-message Markdown Copy is unchanged");
         await copyWith(page, page.getByRole("button", { name: "Copy as plain text", exact: true }));
         assert.equal(await readClipboard(page), "Outside selection and docs.\n\n- First item\n- Second item\n- Third item\n\nKeep src/main.ts and worker here.\n\nNext paragraph.\n\n  first\n\n  second  \n\n\n| Name | Value |\n| --- | --- |\n| alpha | 1 |\n| beta | 2 |\n\n" + longCode + "\n\n\nOutside end.", "per-message Plain text Copy keeps text and line breaks");
+        if (width === 1440) {
+          mathMode = true;
+          try {
+            await page.evaluate(() => { window.chatQa.interactive(true); window.chatQa.refresh(); });
+            await page.locator(".markdown-math-display .katex-html").waitFor();
+            // Whole math turn
+            await page.locator(".markdown").evaluate((node) => {
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              getSelection()!.removeAllRanges();
+              getSelection()!.addRange(range);
+            });
+            await page.keyboard.press("ControlOrMeta+c");
+            assert.equal(await readClipboard(page), "Before $\\frac{a}{b}$ tail and $\\verb|x  y|$.\n\n$$\n  u = 1\n  v = 2\n$$\n\nEnd.", "rendered KaTeX copies cleanly with paragraph spacing and multiline indentation");
+            if (!safari) {
+              const html = await page.evaluate(async () => (await (await navigator.clipboard.read())[0]!.getType("text/html")).text());
+              assert.ok(html.includes('white-space:pre-wrap') && html.includes("$$<br>  u = 1<br>  v = 2<br>$$"), `rich math HTML preserves indentation and breaks: ${html}`);
+            }
+            // Backward partial selection inside a rendered formula must settle with zero extra selectionchange events
+            const settled = await page.locator(".markdown-math").first().evaluate(async (math) => {
+              const visual = math.querySelector<HTMLElement>(".katex-html")!;
+              const walker = document.createTreeWalker(visual, NodeFilter.SHOW_TEXT);
+              const texts: Text[] = [];
+              for (let current = walker.nextNode(); current; current = walker.nextNode()) texts.push(current as Text);
+              const start = texts[0]!;
+              const end = texts[texts.length - 1]!;
+              const selection = getSelection()!;
+              selection.setBaseAndExtent(end, end.length, start, 0);
+              await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+              let extra = 0;
+              const count = () => { extra++; };
+              document.addEventListener("selectionchange", count);
+              await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+              document.removeEventListener("selectionchange", count);
+              return { extra, anchorSame: selection.anchorNode === end, focusSame: selection.focusNode === start, offerVisible: document.querySelector(".selection-offer") !== null };
+            });
+            assert.deepEqual(settled, { extra: 0, anchorSame: true, focusSame: true, offerVisible: true }, "partial backward selection inside KaTeX settles without selectionchange loops and keeps backward endpoints");
+            await page.keyboard.press("ControlOrMeta+c");
+            assert.equal(await readClipboard(page), "$\\frac{a}{b}$", "partial backward drag inside a formula copies the complete TeX");
+            // Boundary drag starting after fraction numerator `a` across KaTeX's trailing U+200B spacer must not include the fraction
+            await page.locator(".markdown").evaluate((node) => {
+              const math = node.querySelector<HTMLElement>(".markdown-math")!;
+              const visual = math.querySelector<HTMLElement>(".katex-html")!;
+              const walker = document.createTreeWalker(visual, NodeFilter.SHOW_TEXT);
+              let numerator: Text | null = null;
+              for (let current = walker.nextNode(); current; current = walker.nextNode()) {
+                if ((current as Text).data === "a") numerator = current as Text;
+              }
+              const tail = document.createTreeWalker(math.nextSibling!, NodeFilter.SHOW_TEXT).nextNode()! as Text;
+              const range = document.createRange();
+              range.setStart(numerator!, numerator!.length);
+              range.setEnd(tail, " tail".length);
+              getSelection()!.removeAllRanges();
+              getSelection()!.addRange(range);
+            });
+            await page.keyboard.press("ControlOrMeta+c");
+            assert.equal(await readClipboard(page), " tail", "dragging from the end of a fraction numerator across KaTeX's U+200B spacer does not copy the fraction");
+          } finally {
+            mathMode = false;
+          }
+        }
         await context.close();
         console.log(`PASS ${width}: selections copy as shown with safe rich HTML; explicit MD/TXT copy is unchanged`);
       }

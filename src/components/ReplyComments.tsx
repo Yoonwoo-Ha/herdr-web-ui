@@ -3,7 +3,7 @@ import { MessageSquarePlus, MessageSquareQuote, Quote, X } from "lucide-react";
 import { useT } from "../lib/i18n.ts";
 import { quoteFits, quoteIntoComposer } from "../lib/chatQuote.ts";
 import { composerDraftKey, composerDrafts } from "../lib/composerDraft.ts";
-import { chatSelectionClipboardPayload } from "../lib/markdownClipboard.ts";
+import { chatMathRangeText, chatSelectionClipboardPayload } from "../lib/markdownClipboard.ts";
 import { replyComments, type ReplyComment } from "../lib/replyComments.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { useSettings } from "../lib/settings.ts";
@@ -64,11 +64,14 @@ export function replySelectionText(selection: Selection | null, root: Element): 
   const past = wordsEnd(selected, turn);
   const range = past?.range ?? selected;
   for (const child of turn.children) if (range.intersectsNode(child) && !child.classList.contains("markdown")) return null;
-  let text = chatSelectionClipboardPayload(selection, root)?.text ?? selection.toString();
-  for (const piece of (past?.cut ?? []).reverse()) {
-    text = text.trimEnd();
-    if (!text.endsWith(piece.trim())) break;
-    text = text.slice(0, text.length - piece.trim().length);
+  const mathText = chatMathRangeText(range, root);
+  let text = mathText ?? chatSelectionClipboardPayload(selection, root)?.text ?? selection.toString();
+  if (mathText === null) {
+    for (const piece of (past?.cut ?? []).reverse()) {
+      text = text.trimEnd();
+      if (!text.endsWith(piece.trim())) break;
+      text = text.slice(0, text.length - piece.trim().length);
+    }
   }
   return text.trim() === "" ? null : text;
 }

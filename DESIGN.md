@@ -3912,7 +3912,13 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   Markdown. Safe rich HTML accompanies it for formatted paste; the explicit MD and TXT actions
   still copy the whole answer. This follows ordinary browser selection and the Claude/ChatGPT
   distinction between selecting text and copying an answer, rather than T3 Code's Markdown-first
-  selection behavior. No extra setting is needed.
+  selection behavior. Rendered KaTeX formulas are the one exception: because KaTeX draws both
+  offscreen MathML (`application/x-tex` annotation) and visual HTML spans, native selection copies
+  broken, duplicated glyphs. Selections touching a rendered formula instead read its TeX source
+  without mutating the live DOM or `Selection` (following KaTeX's `copy-tex` extension and
+  ChatGPT/Claude math copy), wrapped as Markdown math: `$…$` inline (`\(…\)` when `$` cannot
+  hold it) and `$$…$$` for display, so a paste renders as the same formula. No extra setting is
+  needed.
 - Markdown supports headings, lists (a task item `- [x]` / `- [ ]` shows a checked or empty box in
   place of its bullet, not clickable), links, quotes, tables, inline/fenced code and code-copy
   actions.

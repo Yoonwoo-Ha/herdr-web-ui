@@ -684,7 +684,8 @@ export function parseMarkdown(source: string, depth = 0, html = false, visualiza
         if (at !== -1 && next === index && part.slice(at + 2).trim() !== "") break;
         if (at !== -1 && part.slice(at + 2).trim() === "") {
           body.push(part.slice(0, at));
-          const value = body.join("\n").trim();
+          const raw = body.join("\n");
+          const value = next === index ? raw.trim() : raw.replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, "");
           blocks.push(open === "$$" ? { type: "math", value, dollar: true, ...(next === index ? { oneLine: true as const } : {}) } : { type: "math", value });
           index = next + 1;
           complete = true;

@@ -14,6 +14,7 @@ declare global {
       resize: (height: number, width?: number) => void;
       machine: (machine: string) => void;
       status: (status: "working" | "idle") => void;
+      interactive: (on: boolean) => void;
     };
   }
 }
@@ -24,6 +25,7 @@ function Fixture() {
   const [width, setWidth] = useState<number | "100%">("100%");
   const [machine, setMachine] = useState("local");
   const [status, setStatus] = useState<"working" | "idle">("working");
+  const [interactive, setInteractive] = useState(false);
   const pageScroll = useRef<((direction: -1 | 1) => void) | null>(null);
   window.chatQa = {
     refresh: () => setRefresh((value) => value + 1),
@@ -31,12 +33,13 @@ function Fixture() {
     resize: (height, width) => { setHeight(height); if (width !== undefined) setWidth(width); },
     machine: setMachine,
     status: setStatus,
+    interactive: setInteractive,
   };
   return <div className="terminal-host"><div className="terminal-stack is-chat" style={{ position: "relative", height, width }}>
     <MachineContext.Provider value={machine}>
       <Profiler id="chat" onRender={() => window.dispatchEvent(new Event("chat-qa-commit"))}>
         <OpenFileContext.Provider value={() => {}}>
-          <ChatView key={machine} paneId="same-pane" refreshKey={refresh} connected ended={false} agent={null} agentStatus={status} pageScroll={pageScroll}
+          <ChatView key={machine} paneId="same-pane" refreshKey={refresh} connected ended={false} interactive={interactive} quotable={interactive} agent={null} agentStatus={status} pageScroll={pageScroll}
             onMetadata={(_pane, metadata) => window.dispatchEvent(new CustomEvent("chat-qa-answer", { detail: metadata }))} />
         </OpenFileContext.Provider>
       </Profiler>

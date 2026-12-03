@@ -21,6 +21,8 @@ describe("reply comments", () => {
 
   it("quotes every line of a selection across paragraphs, its blank lines kept inside the quote", () => {
     expect(quoteBlock("First item\r\nSecond item\n\nNext paragraph.\n")).toBe("> First item\n> Second item\n>\n> Next paragraph.");
+    expect(quoteBlock("x\\ ")).toBe("> x\\ ");
+    expect(quoteBlock("x\\\\ ")).toBe("> x\\\\");
   });
 
   it("leaves the comments for the next message under a slash command or an answer", () => {
