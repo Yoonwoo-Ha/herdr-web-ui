@@ -731,6 +731,7 @@ the rules.
 | beta.yml | desktop | matrix: ubuntu-24.04, ubuntu-24.04-arm, macos-15 | yes | secrets MAC_NOTARY_KEY_P8, MAC_DEVELOPER_ID_P12, MAC_DEVELOPER_ID_P12_PASSWORD, MAC_NOTARY_KEY_ID, MAC_NOTARY_ISSUER | none |
 | beta.yml | desktop-publish | `ubuntu-24.04` | yes | contents write | none |
 | beta.yml | android | `ubuntu-24.04` | yes | - | none |
+| beta.yml | android-sign | `ubuntu-24.04` | yes | environment nightly-signing; secrets ANDROID_NIGHTLY_KEYSTORE_BASE64, ANDROID_NIGHTLY_KEYSTORE_PASSWORD | none |
 | beta.yml | android-publish | `ubuntu-24.04` | yes | contents write | none |
 | ci.yml | changes | HO ubuntu-24.04, else LIGHT | yes under hosted_only; else no: self-hosted unless a fork PR | - | none |
 | ci.yml | windows-install | `windows-latest` | yes | - | setup-ci save, none under hosted_only |
