@@ -575,18 +575,16 @@ function cuts(data: string): string[][] {
 }
 
 describe("probe replies never reach the input, whatever the read boundaries", () => {
-  for (const phase of ["probing", "late"] as const) {
-    it(`${phase}: every reply, cut in two at every offset, in three reads and byte by byte, is never input`, async () => {
-      for (const reply of REPLIES) {
-        for (const reads of cuts(latin(reply))) {
-          const { seen, feed } = await filtering(phase);
-          feed(reads);
-          feed(["k"]);
-          expect([reply, reads, seen]).toEqual([reply, reads, ["k"]]);
-        }
+  it.each(["probing", "late"] as const)("%s: every reply, cut in two at every offset, in three reads and byte by byte, is never input", async (phase) => {
+    for (const reply of REPLIES) {
+      for (const reads of cuts(latin(reply))) {
+        const { seen, feed } = await filtering(phase);
+        feed(reads);
+        feed(["k"]);
+        expect([reply, reads, seen]).toEqual([reply, reads, ["k"]]);
       }
-    });
-  }
+    }
+  });
 
   it("while probing, a reply cut across reads still counts for the result", async () => {
     const { feed, probed } = await filtering("probing");
@@ -703,10 +701,9 @@ describe("the filter loses and reorders nothing that is not a reply", () => {
 
 describe("colour depth", () => {
   it("is truecolor for COLORTERM truecolor or 24bit, else 256 colours", () => {
-    expect(new HeadlessHost({ colorTerm: "truecolor" }).colorDepth).toBe("truecolor");
-    expect(new HeadlessHost({ colorTerm: "24bit" }).colorDepth).toBe("truecolor");
-    expect(new HeadlessHost({ colorTerm: "yes" }).colorDepth).toBe("256");
-    expect(new HeadlessHost({}).colorDepth).toBe("256");
+    for (const [opts, expected] of [[{ colorTerm: "truecolor" }, "truecolor"], [{ colorTerm: "24bit" }, "truecolor"], [{ colorTerm: "yes" }, "256"], [{}, "256"]] as const) {
+      expect(new HeadlessHost(opts).colorDepth).toBe(expected);
+    }
   });
 });
 

@@ -1,7 +1,12 @@
 import { expect, it } from "bun:test";
 import { ConversationFinishEvidence, conversationFinishPresented, paneCovered, PANE_COVER_SELECTOR } from "./panePresentation.ts";
 import type { ConversationTurn } from "../../shared/protocol.ts";
+import { withGlobals } from "./test-helpers.ts";
 import { turnRevision } from "./turnRevision.ts";
+
+const withSavedFinish = (key: string, value: unknown, run: () => void): void => withGlobals({
+  localStorage: { getItem: (k: string) => k === key ? JSON.stringify(value) : null },
+}, run);
 
 for (const source of ["claude-transcript", "codex-transcript"] as const) {
   it(`${source} requires the newest answer's native final marker, not an earlier complete turn`, () => {
@@ -76,17 +81,10 @@ it("looks past a compaction's summary and its notices to the answer before them 
   expect(twice.accept("compact-twice", 41, compacted)).toBe(true);
   expect(twice.accept("compact-twice", 42, again)).toBe(true);
   expect(twice.accept("compact-twice", 43, structuredClone(again))).toBe(false);
-  const local = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
-    getItem: (key: string) => key === "compact-terminal" ? JSON.stringify({ id: 40, at: 1 }) : null,
-  } });
-  try {
+  withSavedFinish("compact-terminal", { id: 40, at: 1 }, () => {
     expect(new ConversationFinishEvidence().accept("compact-terminal", 41, compacted)).toBe(true);
     expect(new ConversationFinishEvidence().accept("compact-terminal", 42, compacted)).toBe(false);
-  } finally {
-    if (local) Object.defineProperty(globalThis, "localStorage", local);
-    else Reflect.deleteProperty(globalThis, "localStorage");
-  }
+  });
   const prompted = { ...compacted, turns: [...compacted.turns,
     { role: "user", ts: "2026-10-19T03:00:00Z", parts: [{ kind: "text", text: "Next request" }] }] } satisfies Parameters<typeof conversationFinishPresented>[0];
   expect(conversationFinishPresented(prompted)).toBe(false);
@@ -116,16 +114,9 @@ it("looks past a compaction's summary and its notices to the answer before them 
   const answer = answered.turns[0]!;
   const savedByMain = JSON.stringify([answered.source, answered.history_id, idle.turns[1]!.ts, turnRevision({ role: answer.role, ts: answer.ts,
     parts: [answer.parts[0]!, idle.turns[1]!.parts[0]!] })]);
-  const upgradeStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
-    getItem: (key: string) => key === "compact-upgrade" ? JSON.stringify({ id: 40, at: 1, answer: savedByMain }) : null,
-  } });
-  try {
+  withSavedFinish("compact-upgrade", { id: 40, at: 1, answer: savedByMain }, () => {
     expect(new ConversationFinishEvidence().accept("compact-upgrade", 41, idleThenCommanded)).toBe(true);
-  } finally {
-    if (upgradeStorage) Object.defineProperty(globalThis, "localStorage", upgradeStorage);
-    else Reflect.deleteProperty(globalThis, "localStorage");
-  }
+  });
   expect(conversationFinishPresented({ ...answered, turns: [...answered.turns, compacted.turns[1]!] })).toBe(false);
 });
 
@@ -167,18 +158,11 @@ it("binds a completed answer to one finish and rejects unchanged new-finish resp
   third.turns[0]!.ts = "2026-10-19T00:02:00Z";
   third.turns[0]!.parts[0]!.text = "Third";
   expect(evidence.accept("skipped-scope", 3, third)).toBe(false);
-  const local = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
-    getItem: (key: string) => key === "pc:epoch:pane" ? JSON.stringify({ id: 1, at: 1, answer: evidence.answer("pc:new-epoch:pane", 1) }) : null,
-  } });
-  try {
+  withSavedFinish("pc:epoch:pane", { id: 1, at: 1, answer: evidence.answer("pc:new-epoch:pane", 1) }, () => {
     const reloaded = new ConversationFinishEvidence();
     expect(reloaded.accept("pc:epoch:pane", 2, structuredClone(first))).toBe(false);
     expect(reloaded.accept("pc:epoch:pane", 2, structuredClone(next))).toBe(true);
-  } finally {
-    if (local) Object.defineProperty(globalThis, "localStorage", local);
-    else Reflect.deleteProperty(globalThis, "localStorage");
-  }
+  });
 });
 
 it("accepts finish 10 after finish 4 without waiting for the resting agent to answer again", () => {
@@ -227,26 +211,17 @@ it("does not take an older reply with the same text for the finish when no turn 
   expect(evidence.accept("no-start-scope", 3, structuredClone(newest), older)).toBe(true);
 });
 
-for (const id of [5, 10]) {
-  it(`accepts finish ${id} when the saved finish 4 has no answer proof`, () => {
-    const local = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
-      getItem: (key: string) => key === "terminal-baseline" ? JSON.stringify({ id: 4, at: 1 }) : null,
-    } });
-    try {
-      const evidence = new ConversationFinishEvidence();
-      const final = { source: "pi-transcript", turns: [
-        { role: "assistant", ts: "2026-10-19T00:10:00Z", parts: [{ kind: "text", text: "Finished", phase: "final_answer" }] },
-      ] } satisfies Parameters<typeof conversationFinishPresented>[0];
-      expect(evidence.accept("terminal-baseline", id, final, final)).toBe(false);
-      expect(evidence.accept("terminal-baseline", id, final)).toBe(true);
-      expect(evidence.accept("terminal-baseline", id, final, final)).toBe(true);
-    } finally {
-      if (local) Object.defineProperty(globalThis, "localStorage", local);
-      else Reflect.deleteProperty(globalThis, "localStorage");
-    }
+it.each([5, 10])("accepts finish %d when the saved finish 4 has no answer proof", (id) => {
+  withSavedFinish("terminal-baseline", { id: 4, at: 1 }, () => {
+    const evidence = new ConversationFinishEvidence();
+    const final = { source: "pi-transcript", turns: [
+      { role: "assistant", ts: "2026-10-19T00:10:00Z", parts: [{ kind: "text", text: "Finished", phase: "final_answer" }] },
+    ] } satisfies Parameters<typeof conversationFinishPresented>[0];
+    expect(evidence.accept("terminal-baseline", id, final, final)).toBe(false);
+    expect(evidence.accept("terminal-baseline", id, final)).toBe(true);
+    expect(evidence.accept("terminal-baseline", id, final, final)).toBe(true);
   });
-}
+});
 
 async function covered(html: string): Promise<boolean> {
   let matched = false;
@@ -268,23 +243,17 @@ it("leaves a docked file panel and a plain inline listbox uncovered", async () =
 });
 
 it("ignores retained hidden covers without ignoring another presented dialog", () => {
-  const before = Object.getOwnPropertyDescriptor(globalThis, "document");
-  const beforeStyle = Object.getOwnPropertyDescriptor(globalThis, "getComputedStyle");
   const nodes = [
     { closest: () => ({}), getClientRects: () => [{}], visibility: "visible" },
     { closest: () => null, getClientRects: () => [], visibility: "visible" },
     { closest: () => null, getClientRects: () => [{}], visibility: "hidden" },
   ];
-  Object.defineProperty(globalThis, "document", { configurable: true, value: { querySelectorAll: () => nodes } });
-  Object.defineProperty(globalThis, "getComputedStyle", { configurable: true, value: (node: { visibility: string }) => node });
-  try {
+  withGlobals({
+    document: { querySelectorAll: () => nodes },
+    getComputedStyle: (node: { visibility: string }) => node,
+  }, () => {
     expect(paneCovered()).toBe(false);
     nodes.push({ closest: () => null, getClientRects: () => [{}], visibility: "visible" });
     expect(paneCovered()).toBe(true);
-  } finally {
-    if (before) Object.defineProperty(globalThis, "document", before);
-    else Reflect.deleteProperty(globalThis, "document");
-    if (beforeStyle) Object.defineProperty(globalThis, "getComputedStyle", beforeStyle);
-    else Reflect.deleteProperty(globalThis, "getComputedStyle");
-  }
+  });
 });

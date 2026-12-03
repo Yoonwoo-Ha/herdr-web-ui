@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { DESKTOP_APP_UPDATES, type UpdateStatus } from "../../shared/update.ts";
 import * as desktopUpdate from "../lib/desktopUpdate.ts";
 import { SettingsProvider } from "../lib/settings.ts";
+import { withGlobals, withLanguages } from "../lib/test-helpers.ts";
 import type { UpdatesModel } from "../lib/updates.ts";
 import * as herdrUpdate from "../lib/herdrUpdate.ts";
 import { SettingsBare } from "./SettingsControls.tsx";
@@ -23,17 +24,9 @@ const updates = (status: UpdateStatus): UpdatesModel => ({
   request: async () => undefined, failure: null, offered: null,
 } as unknown as UpdatesModel);
 
-function render(bare: boolean, model = updates(blocked)): string {
-  const saved = Object.getOwnPropertyDescriptor(navigator, "languages");
-  Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
-  try {
-    return renderToStaticMarkup(createElement(SettingsProvider, null,
-      createElement(SettingsBare.Provider, { value: bare }, createElement(UpdateControls, { updates: model }))));
-  } finally {
-    if (saved) Object.defineProperty(navigator, "languages", saved);
-    else Reflect.deleteProperty(navigator, "languages");
-  }
-}
+const render = (bare: boolean, model = updates(blocked)): string => withLanguages(["en"], () =>
+  renderToStaticMarkup(createElement(SettingsProvider, null,
+    createElement(SettingsBare.Provider, { value: bare }, createElement(UpdateControls, { updates: model })))));
 
 const heading = (html: string): string => /<h3 id="settings-updates-title"[^>]*>/.exec(html)?.[0] ?? "";
 
@@ -50,22 +43,14 @@ describe("the Updates section's heading", () => {
 });
 
 describe("the update offer line", () => {
-  const offer = (revision: string, closed: string | null, model?: Partial<UpdatesModel>): string => {
-    const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
-    const languages = Object.getOwnPropertyDescriptor(navigator, "languages");
-    Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
-    Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: { getItem: (key: string) => key === "ovis:update-offer-closed" ? closed : null } } });
-    try {
+  const offer = (revision: string, closed: string | null, model?: Partial<UpdatesModel>): string => withLanguages(["en"], () => withGlobals(
+    { window: { localStorage: { getItem: (key: string) => key === "ovis:update-offer-closed" ? closed : null } } },
+    () => {
       const status = { ...blocked, blocked_reason: null, available: true, latest_version: "0.4.23", latest_revision: revision };
       return renderToStaticMarkup(createElement(SettingsProvider, null,
         createElement(UpdateNotice, { updates: { ...updates(status), ...model }, onOpen: () => undefined })));
-    } finally {
-      if (saved) Object.defineProperty(globalThis, "window", saved);
-      else Reflect.deleteProperty(globalThis, "window");
-      if (languages) Object.defineProperty(navigator, "languages", languages);
-      else Reflect.deleteProperty(navigator, "languages");
-    }
-  };
+    },
+  ));
 
   it("can be closed, and stays closed for that release only", () => {
     expect(offer("aaaa111", null)).toContain('aria-label="Dismiss"');
@@ -105,23 +90,17 @@ describe("update failure announcements", () => {
   });
 
   it.each(["request", "output"] as const)("announces a runtime update %s failure", (source) => {
-    const languages = Object.getOwnPropertyDescriptor(navigator, "languages");
-    Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
     const hook = spyOn(herdrUpdate, "useHerdrUpdate").mockReturnValue({
       status: { supported: true, phase: source === "output" ? "error" : "idle", server_version: "1.0", binary_version: "1.0", stale: false, output: source === "output" ? "Download failed" : null, finished_at: null },
       error: source === "request" ? "The update request was refused" : null,
       busy: false, request: async () => undefined,
     });
     try {
-      const html = renderToStaticMarkup(createElement(SettingsProvider, null,
-        createElement(HerdrUpdateControls, { enabled: true, herdrVersion: "1.0" })));
+      const html = withLanguages(["en"], () => renderToStaticMarkup(createElement(SettingsProvider, null,
+        createElement(HerdrUpdateControls, { enabled: true, herdrVersion: "1.0" }))));
       expect(html).toContain('role="alert"');
       expect(html).toContain(source === "request" ? "The update request was refused" : "Download failed");
-    } finally {
-      hook.mockRestore();
-      if (languages) Object.defineProperty(navigator, "languages", languages);
-      else Reflect.deleteProperty(navigator, "languages");
-    }
+    } finally { hook.mockRestore(); }
   });
 
   it.each(["Download failed", ""])("announces a refused retry once, not again with the failed update's output (%p) still shown", (output) => {
@@ -145,22 +124,16 @@ describe("update failure announcements", () => {
   });
 
   it.each([true, false])("announces a runtime update that failed without output (bare %p)", (bare) => {
-    const languages = Object.getOwnPropertyDescriptor(navigator, "languages");
-    Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
     const hook = spyOn(herdrUpdate, "useHerdrUpdate").mockReturnValue({
       status: { supported: true, phase: "error", server_version: "1.0", binary_version: "1.0", stale: false, output: null, finished_at: null },
       error: null, busy: false, request: async () => undefined,
     });
     try {
-      const html = renderToStaticMarkup(createElement(SettingsProvider, null,
-        createElement(SettingsBare.Provider, { value: bare }, createElement(HerdrUpdateControls, { enabled: true, herdrVersion: "1.0" }))));
+      const html = withLanguages(["en"], () => renderToStaticMarkup(createElement(SettingsProvider, null,
+        createElement(SettingsBare.Provider, { value: bare }, createElement(HerdrUpdateControls, { enabled: true, herdrVersion: "1.0" })))));
       expect(html).toContain('role="alert"');
       expect(html).toContain("Update herdr");
-    } finally {
-      hook.mockRestore();
-      if (languages) Object.defineProperty(navigator, "languages", languages);
-      else Reflect.deleteProperty(navigator, "languages");
-    }
+    } finally { hook.mockRestore(); }
   });
 });
 
@@ -220,16 +193,8 @@ describe("About's row for the desktop app itself", () => {
 });
 
 describe("the desktop app's update line", () => {
-  const line = (update: Parameters<typeof DesktopUpdateNotice>[0]["update"], language = "en"): string => {
-    const languages = Object.getOwnPropertyDescriptor(navigator, "languages");
-    Object.defineProperty(navigator, "languages", { configurable: true, value: [language] });
-    try {
-      return renderToStaticMarkup(createElement(SettingsProvider, null, createElement(DesktopUpdateNotice, { update })));
-    } finally {
-      if (languages) Object.defineProperty(navigator, "languages", languages);
-      else Reflect.deleteProperty(navigator, "languages");
-    }
-  };
+  const line = (update: Parameters<typeof DesktopUpdateNotice>[0]["update"], language = "en"): string => withLanguages([language], () =>
+    renderToStaticMarkup(createElement(SettingsProvider, null, createElement(DesktopUpdateNotice, { update }))));
   const ready = { version: "0.5.3", installing: false, install: () => undefined, close: () => undefined };
 
   it("names the version, with Restart to Update and a Close", () => {

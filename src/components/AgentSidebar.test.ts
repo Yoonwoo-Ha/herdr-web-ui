@@ -6,7 +6,22 @@ import type { Machine } from "../../shared/machines.ts";
 import type { AgentInfo, HerdrPane, SessionSnapshot } from "../../shared/protocol.ts";
 import { setAgentRowTokens } from "../lib/agentRowTokens.ts";
 import { SettingsProvider } from "../lib/settings.ts";
+import { memoryStorage, stubGlobals, stubProperties } from "../lib/test-helpers.ts";
 import { AgentSidebar } from "./AgentSidebar.tsx";
+
+const useEnglishWindow = (storage?: Record<string, string>) => {
+  let restore: (() => void) | undefined;
+  const setStored = (values: Record<string, string>): void => {
+    Object.defineProperty(window, "localStorage", { configurable: true, value: memoryStorage(values) });
+  };
+  beforeEach(() => {
+    const restoreWindow = stubGlobals({ window: { matchMedia: () => ({ matches: false }), ...(storage ? { localStorage: memoryStorage(storage) } : {}) } });
+    const restoreLanguages = stubProperties(navigator, { languages: ["en"] });
+    restore = () => { restoreLanguages(); restoreWindow(); };
+  });
+  afterEach(() => { restore?.(); restore = undefined; });
+  return { setStored };
+};
 
 const pane = (pane_id: string, extra: Partial<HerdrPane> = {}): HerdrPane => ({
   pane_id, workspace_id: "w1", tab_id: "w1:t1", terminal_id: `term-${pane_id}`, focused: false, revision: 1,
@@ -35,19 +50,8 @@ const tooltips = (html: string): string[][] =>
   [...html.matchAll(/class="agent-select agent-row"[^>]* title="([^"]*)"/g)].map((match) => decode(match[1]!).split("\n"));
 
 describe("AgentSidebar plugin tokens", () => {
-  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
-  const savedLanguages = Object.getOwnPropertyDescriptor(navigator, "languages");
-  beforeEach(() => {
-    Object.defineProperty(globalThis, "window", { configurable: true, value: { matchMedia: () => ({ matches: false }) } });
-    Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
-  });
-  afterEach(() => {
-    if (saved) Object.defineProperty(globalThis, "window", saved);
-    else Reflect.deleteProperty(globalThis, "window");
-    if (savedLanguages) Object.defineProperty(navigator, "languages", savedLanguages);
-    else Reflect.deleteProperty(navigator, "languages");
-    setAgentRowTokens(null);
-  });
+  useEnglishWindow();
+  afterEach(() => { setAgentRowTokens(null); });
 
   test("a row draws every token its pane has, by name, as text; a pane without any draws no line", () => {
     const html = render([machine([
@@ -102,16 +106,7 @@ describe("AgentSidebar plugin tokens", () => {
 });
 
 describe("AgentSidebar one-line row titles", () => {
-  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
-  const savedLanguages = Object.getOwnPropertyDescriptor(navigator, "languages");
-  beforeEach(() => {
-    Object.defineProperty(globalThis, "window", { configurable: true, value: { matchMedia: () => ({ matches: false }) } });
-    Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
-  });
-  afterEach(() => {
-    if (saved) Object.defineProperty(globalThis, "window", saved); else Reflect.deleteProperty(globalThis, "window");
-    if (savedLanguages) Object.defineProperty(navigator, "languages", savedLanguages); else Reflect.deleteProperty(navigator, "languages");
-  });
+  const { setStored: store } = useEnglishWindow();
 
   test("a tab herdr only numbers never replaces what the agent is on; a tab the user named leads", () => {
     const base = machine([
@@ -150,9 +145,6 @@ describe("AgentSidebar one-line row titles", () => {
     expect(html.match(/<span class="visually-hidden">claude: <\/span>/g)?.length).toBe(3);
   });
 
-  const store = (values: Record<string, string>): void => {
-    Object.defineProperty(globalThis, "window", { configurable: true, value: { matchMedia: () => ({ matches: false }), localStorage: { getItem: (key: string) => values[key] ?? null, setItem() {}, removeItem() {} } } });
-  };
   const twoLines = { "ovis:settings": JSON.stringify({ sidebarRows: "two" }) };
   const inWorkspaces = (labels: string[], panes: HerdrPane[]): Machine => {
     const base = machine(panes);
@@ -225,8 +217,7 @@ describe("AgentSidebar one-line row titles", () => {
     const rows = [pane("w1:p1", { agent_status: "working" }), pane("w1:p2", { agent_status: "blocked" })];
     const order = (html: string) => [...html.matchAll(/data-pane="([^"]+)"/g)].map((match) => match[1]);
     expect(order(render([machine(rows)]))).toEqual(["w1:p2", "w1:p1"]);
-    const plain = (globalThis as { window: object }).window;
-    Object.defineProperty(globalThis, "window", { configurable: true, value: { ...plain, localStorage: { getItem: (key: string) => key === "ovis:settings" ? JSON.stringify({ agentOrder: "workspace" }) : null, setItem() {}, removeItem() {} } } });
+    store({ "ovis:settings": JSON.stringify({ agentOrder: "workspace" }) });
     expect(order(render([machine(rows)]))).toEqual(["w1:p1", "w1:p2"]);
   });
 
@@ -234,15 +225,14 @@ describe("AgentSidebar one-line row titles", () => {
     const rows = [pane("w1:p1"), pane("w1:p2", { agent_status: "blocked" })];
     const entries = (html: string) => [...html.matchAll(/<li class="(agent-item|agent-background-label agent-resting-label)[^"]*"([^>]*)>/g)]
       .map((item) => item[1] === "agent-item" ? `${/data-pane="([^"]+)"/.exec(item[2]!)![1]}${/ hidden=""/.test(item[2]!) ? " hidden" : ""}` : "RESTING");
-    const plain = (globalThis as { window: object }).window;
-    Object.defineProperty(globalThis, "window", { configurable: true, value: { ...plain, localStorage: { getItem: (key: string) => key === "ovis:settings" ? JSON.stringify({ agentOrder: "workspace" }) : null, setItem() {}, removeItem() {} } } });
+    store({ "ovis:settings": JSON.stringify({ agentOrder: "workspace" }) });
     expect(entries(render([machine(rows)]))).toEqual(["w1:p1", "w1:p2"]);
     const waiting = JSON.stringify({ agentOrder: "waiting" });
-    Object.defineProperty(globalThis, "window", { configurable: true, value: { ...plain, localStorage: { getItem: (key: string) => key === "ovis:settings" ? waiting : null, setItem() {}, removeItem() {} } } });
+    store({ "ovis:settings": waiting });
     const html = render([machine(rows)]);
     expect(entries(html)).toEqual(["w1:p2", "RESTING", "w1:p1 hidden"]);
     expect(html).toMatch(/<button type="button" class="agent-background-toggle" aria-expanded="false">[\s\S]*?<span>\+1 resting<\/span><\/button>/);
-    Object.defineProperty(globalThis, "window", { configurable: true, value: { ...plain, localStorage: { getItem: (key: string) => key === "ovis:settings" ? waiting : key === "ovis:agents-resting-open" ? "1" : null, setItem() {}, removeItem() {} } } });
+    store({ "ovis:settings": waiting, "ovis:agents-resting-open": "1" });
     const open = render([machine(rows)]);
     expect(entries(open)).toEqual(["w1:p2", "RESTING", "w1:p1"]);
     expect(open).toMatch(/<button type="button" class="agent-background-toggle" aria-expanded="true">/);
@@ -250,18 +240,7 @@ describe("AgentSidebar one-line row titles", () => {
 });
 
 describe("AgentSidebar, what herdr-core reports", () => {
-  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
-  const savedLanguages = Object.getOwnPropertyDescriptor(navigator, "languages");
-  beforeEach(() => {
-    Object.defineProperty(globalThis, "window", { configurable: true, value: { matchMedia: () => ({ matches: false }) } });
-    Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
-  });
-  afterEach(() => {
-    if (saved) Object.defineProperty(globalThis, "window", saved);
-    else Reflect.deleteProperty(globalThis, "window");
-    if (savedLanguages) Object.defineProperty(navigator, "languages", savedLanguages);
-    else Reflect.deleteProperty(navigator, "languages");
-  });
+  useEnglishWindow();
 
   test("a helper reads on one line under the agent that started it, a blocked agent says why in a few words, and progress is a percent", () => {
     const html = render([machine([
@@ -300,21 +279,8 @@ describe("AgentSidebar, what herdr-core reports", () => {
 });
 
 describe("AgentSidebar folded helpers (#772)", () => {
-  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
-  const savedLanguages = Object.getOwnPropertyDescriptor(navigator, "languages");
-  let stored: Record<string, string> = {};
-  beforeEach(() => {
-    stored = { "ovis:settings": JSON.stringify({ agentOrder: "waiting" }) };
-    const localStorage = { getItem: (key: string) => stored[key] ?? null, setItem: (key: string, value: string) => { stored[key] = value; }, removeItem: (key: string) => { delete stored[key]; } };
-    Object.defineProperty(globalThis, "window", { configurable: true, value: { matchMedia: () => ({ matches: false }), localStorage } });
-    Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
-  });
-  afterEach(() => {
-    if (saved) Object.defineProperty(globalThis, "window", saved);
-    else Reflect.deleteProperty(globalThis, "window");
-    if (savedLanguages) Object.defineProperty(navigator, "languages", savedLanguages);
-    else Reflect.deleteProperty(navigator, "languages");
-  });
+  useEnglishWindow({ "ovis:settings": JSON.stringify({ agentOrder: "waiting" }) });
+  const set = (key: string, value: string): void => { window.localStorage.setItem(key, value); };
   const family = [
     pane("t1", { agent_status: "working" }),
     pane("t2", { agent_status: "working", parent_pane_id: "t1" }),
@@ -340,12 +306,12 @@ describe("AgentSidebar folded helpers (#772)", () => {
   });
 
   test("in a saved Workspaces order the resting helper stays under its agent, with no resting line", () => {
-    stored["ovis:settings"] = JSON.stringify({ agentOrder: "workspace" });
+    set("ovis:settings", JSON.stringify({ agentOrder: "workspace" }));
     expect(entries(draw())).toEqual(["t1", "t2", "t5", "t3", "t6", "t4", "t7"]);
   });
 
   test("on: an agent's helpers fold under one line that says how many, and a helper that needs you stays in sight", () => {
-    stored["ovis:fold-helpers"] = "true";
+    set("ovis:fold-helpers", "true");
     const html = draw();
     expect(entries(html)).toEqual(["t1", "+t1 4 false", "t2 hidden", "t5 hidden", "t3", "t6 hidden", "t4", "+1 resting false", "t7 hidden"]);
     expect(html).toMatch(/data-helpers-of="local:t1"[\s\S]*?<span class="agent-helpers-name" aria-hidden="true">Helpers<\/span><span class="visually-hidden">Helpers of t1<\/span>/);
@@ -354,33 +320,21 @@ describe("AgentSidebar folded helpers (#772)", () => {
   });
 
   test("on: the selected helper stays in sight", () => {
-    stored["ovis:fold-helpers"] = "true";
+    set("ovis:fold-helpers", "true");
     expect(entries(draw("t5"))).toEqual(["t1", "+t1 4 false", "t2 hidden", "t5", "t3", "t6 hidden", "t4", "+1 resting false", "t7 hidden"]);
   });
 
   test("on: an agent this device opened lists every helper, its line open, its resting helper too; a resting agent still waits under the resting line", () => {
-    stored["ovis:fold-helpers"] = "true";
-    stored["ovis:agents-helpers-open"] = JSON.stringify(["local:t1"]);
+    set("ovis:fold-helpers", "true");
+    set("ovis:agents-helpers-open", JSON.stringify(["local:t1"]));
     expect(entries(draw())).toEqual(["t1", "+t1 4 true", "t2", "t5", "t3", "t6", "t4", "+1 resting false", "t7 hidden"]);
-    stored["ovis:agents-resting-open"] = "1";
+    set("ovis:agents-resting-open", "1");
     expect(entries(draw())).toEqual(["t1", "+t1 4 true", "t2", "t5", "t3", "t6", "t4", "+1 resting true", "t7"]);
   });
 });
 
 describe("AgentSidebar background agents", () => {
-  const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
-  const savedLanguages = Object.getOwnPropertyDescriptor(navigator, "languages");
-  beforeEach(() => {
-    const localStorage = { getItem: (key: string) => key === "ovis:settings" ? JSON.stringify({ agentOrder: "waiting" }) : null, setItem() {}, removeItem() {} };
-    Object.defineProperty(globalThis, "window", { configurable: true, value: { matchMedia: () => ({ matches: false }), localStorage } });
-    Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
-  });
-  afterEach(() => {
-    if (saved) Object.defineProperty(globalThis, "window", saved);
-    else Reflect.deleteProperty(globalThis, "window");
-    if (savedLanguages) Object.defineProperty(navigator, "languages", savedLanguages);
-    else Reflect.deleteProperty(navigator, "languages");
-  });
+  const { setStored } = useEnglishWindow({ "ovis:settings": JSON.stringify({ agentOrder: "waiting" }) });
   const lists = (html: string): string[][] =>
     [...html.matchAll(/<ul class="agent-list[^"]*"[^>]*>([\s\S]*?)<\/ul>/g)].map((list) =>
       [...list[1]!.matchAll(/<li class="(agent-item|agent-background-label agent-resting-label|agent-background-label)"([^>]*)>/g)].map((item) =>
@@ -402,8 +356,7 @@ describe("AgentSidebar background agents", () => {
     const html = render([machine([pane("w1:p1"), pane("w1:p2", { tokens: { role: "lead" } })])]);
     expect(lists(html)).toEqual([["RESTING", "w1:p1 hidden", "w1:p2 hidden"]]);
     expect(html).not.toMatch(/\+\d+ background|Background agents|<li class="agent-background-label">/);
-    const plain = (globalThis as { window: object }).window;
-    Object.defineProperty(globalThis, "window", { configurable: true, value: { ...plain, localStorage: { getItem: (key: string) => key === "ovis:settings" ? JSON.stringify({ sidebarRows: "two" }) : null, setItem() {}, removeItem() {} } } });
+    setStored({ "ovis:settings": JSON.stringify({ sidebarRows: "two" }) });
     const twoLine = render([machine([pane("w1:p1"), pane("w1:p2", { tokens: { role: "lead" } })])]);
     expect(lists(twoLine)).toEqual([["w1:p1", "w1:p2"]]);
     expect(twoLine).not.toContain("agent-background-toggle");

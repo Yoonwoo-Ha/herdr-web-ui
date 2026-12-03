@@ -4,6 +4,7 @@ import type { PushDeliveryFailure, PushSubscriptionStatus } from "../../shared/p
 import { classifyPushHealth, dismissPushNotice, failureIsNewer, readPushHealth, refreshPushHealth, resetPushHealth, runPushAction, type PushHealthInput } from "./pushHealth.ts";
 import { refreshNotificationState } from "./notifications.ts";
 import { ensurePushSubscription, registeredPushEndpoint } from "./push.ts";
+import { stubGlobals, stubProperties, withProperties } from "./test-helpers.ts";
 
 const at = (seconds: number): string => new Date(1_700_000_000_000 + seconds * 1000).toISOString();
 const status = (fields: Partial<PushSubscriptionStatus> = {}): PushSubscriptionStatus =>
@@ -58,7 +59,7 @@ describe("the shared health state", () => {
   let answer: (init?: RequestInit) => Promise<Response>;
   let statusRequests: number;
   let issued: number;
-  const saved = { fetch: globalThis.fetch, PushManager: (globalThis as { PushManager?: unknown }).PushManager, Notification: (globalThis as { Notification?: unknown }).Notification };
+  let restoreEnv: (() => void) | undefined;
 
   const standIn = (endpoint: string) => ({
     endpoint,
@@ -90,21 +91,25 @@ describe("the shared health state", () => {
       getSubscription: async () => live,
       subscribe: async () => { issued += 1; live = standIn(`https://push.example/${issued}`); return live; },
     };
-    Object.defineProperty(globalThis.navigator, "serviceWorker", { configurable: true, value: { ready: Promise.resolve({ pushManager }), getRegistration: async () => ({ pushManager }) } });
-    Object.assign(globalThis, { PushManager: class {}, Notification: { permission: "granted" } });
-    globalThis.fetch = (async (url: string, init?: RequestInit) => {
-      if (url === "/api/push") return Response.json({ public_key: SERVER_KEY });
-      if (url === "/api/push/status") { statusRequests += 1; return answer(init); }
-      if (url === "/api/push/subscribe" && init?.method === "POST") return new Response(null, { status: 204 });
-      if (url === "/api/push/test") return new Response(null, { status: 204 });
-      return new Response(null, { status: 404 });
-    }) as typeof fetch;
+    const restoreNav = stubProperties(globalThis.navigator, { serviceWorker: { ready: Promise.resolve({ pushManager }), getRegistration: async () => ({ pushManager }) } });
+    const restoreGlob = stubGlobals({
+      PushManager: class {},
+      Notification: { permission: "granted" },
+      fetch: async (url: string, init?: RequestInit) => {
+        if (url === "/api/push") return Response.json({ public_key: SERVER_KEY });
+        if (url === "/api/push/status") { statusRequests += 1; return answer(init); }
+        if (url === "/api/push/subscribe" && init?.method === "POST") return new Response(null, { status: 204 });
+        if (url === "/api/push/test") return new Response(null, { status: 204 });
+        return new Response(null, { status: 404 });
+      },
+    });
+    restoreEnv = () => { restoreGlob(); restoreNav(); };
     resetPushHealth();
   });
 
   afterEach(() => {
-    delete (globalThis.navigator as { serviceWorker?: unknown }).serviceWorker;
-    Object.assign(globalThis, { PushManager: saved.PushManager, Notification: saved.Notification, fetch: saved.fetch });
+    restoreEnv?.();
+    restoreEnv = undefined;
     resetPushHealth();
   });
 
@@ -131,13 +136,10 @@ describe("the shared health state", () => {
     // Electron grants the page the notification permission and offers a PushManager whose subscribe
     // always fails: alerts on by default then read as a missing subscription on the first launch
     live = null;
-    Object.defineProperty(globalThis.navigator, "userAgent", { configurable: true, value: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Ovis/0.5.0 Chrome/156.0.8078.80 Electron/45.2.2 Safari/537.36" });
-    try {
+    await withProperties(globalThis.navigator, { userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Ovis/0.5.0 Chrome/156.0.8078.80 Electron/45.2.2 Safari/537.36" }, async () => {
       await refreshPushHealth(true);
       expect(readPushHealth().health).toEqual({ problem: null, repair: false, transient: null });
-    } finally {
-      delete (globalThis.navigator as { userAgent?: string }).userAgent;
-    }
+    });
     await refreshPushHealth(true);
     expect(readPushHealth().health).toEqual({ problem: "missing", repair: true, transient: null });
   });
@@ -335,12 +337,11 @@ describe("the shared health state", () => {
   it("keeps a no-worker repair failure through looks with no health evidence", async () => {
     live = null;
     await refreshPushHealth(true);
-    const worker = Object.getOwnPropertyDescriptor(navigator, "serviceWorker")!;
-    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { getRegistration: async () => undefined } });
-    await runPushAction("repair", async () => ({ result: "no-worker" }), () => true);
-    await refreshPushHealth(true);
-    expect(readPushHealth()).toMatchObject({ health: { problem: "missing", repair: true }, result: "no-worker" });
-    Object.defineProperty(navigator, "serviceWorker", worker);
+    await withProperties(navigator, { serviceWorker: { getRegistration: async () => undefined } }, async () => {
+      await runPushAction("repair", async () => ({ result: "no-worker" }), () => true);
+      await refreshPushHealth(true);
+      expect(readPushHealth()).toMatchObject({ health: { problem: "missing", repair: true }, result: "no-worker" });
+    });
     live = standIn("https://push.example/9");
     answer = async () => Response.json({ error: { code: "not_found", message: "no route" } }, { status: 404 });
     await refreshPushHealth(true);
@@ -364,7 +365,7 @@ describe("the shared health state", () => {
   });
 
   describe("a dismissed notice", () => {
-    const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+    let restoreWindow: (() => void) | undefined;
     let records: Map<string, string>;
     let events: EventTarget;
     let tabs = 0;
@@ -378,16 +379,15 @@ describe("the shared health state", () => {
     beforeEach(() => {
       records = new Map();
       events = new EventTarget();
-      Object.defineProperty(globalThis, "window", { configurable: true, value: {
-        addEventListener: events.addEventListener.bind(events),
-        removeEventListener: events.removeEventListener.bind(events),
-        localStorage: { getItem: (key: string) => records.get(key) ?? null, setItem: (key: string, value: string) => void records.set(key, value), removeItem: (key: string) => void records.delete(key) },
-      } });
+      restoreWindow = stubGlobals({
+        window: {
+          addEventListener: events.addEventListener.bind(events),
+          removeEventListener: events.removeEventListener.bind(events),
+          localStorage: { getItem: (key: string) => records.get(key) ?? null, setItem: (key: string, value: string) => void records.set(key, value), removeItem: (key: string) => void records.delete(key) },
+        },
+      });
     });
-    afterEach(() => {
-      if (original) Object.defineProperty(globalThis, "window", original);
-      else Reflect.deleteProperty(globalThis, "window");
-    });
+    afterEach(() => { restoreWindow?.(); restoreWindow = undefined; });
 
     it("clears a persisted dismissal when another already-open tab sees recovery", async () => {
       const other = await openTab();
@@ -441,10 +441,7 @@ describe("the shared health state", () => {
       expect(records.get("ovis:push-notice-dismissed")).toBe("missing");
       await refreshPushHealth(true);
       expect(readPushHealth().dismissed).toBe("missing");
-      const worker = Object.getOwnPropertyDescriptor(globalThis.navigator, "serviceWorker")!;
-      Object.defineProperty(globalThis.navigator, "serviceWorker", { configurable: true, value: { getRegistration: async () => undefined } });
-      await refreshPushHealth(true);
-      Object.defineProperty(globalThis.navigator, "serviceWorker", worker);
+      await withProperties(globalThis.navigator, { serviceWorker: { getRegistration: async () => undefined } }, () => refreshPushHealth(true));
       expect(readPushHealth()).toMatchObject({ health: { problem: null }, dismissed: "missing" });
       live = standIn("https://push.example/2");
       answer = async () => Response.json(gone);
