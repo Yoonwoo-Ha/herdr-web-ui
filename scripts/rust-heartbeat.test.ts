@@ -30,11 +30,11 @@ chmodSync(join(bin, "gh"), 0o755);
 
 type Runner = { status: string; labels: string[] };
 
-function heartbeat(pages: Runner[][], failing = false): { status: number | null; calls: string[] } {
+function heartbeat(pages: Runner[][], failing = false, env: Record<string, string> = {}): { status: number | null; calls: string[] } {
   const dir = tempDir();
   writeFileSync(join(dir, "runners.json"), pages.map((runners) => JSON.stringify({ runners: runners.map((runner) => ({ status: runner.status, labels: runner.labels.map((name) => ({ name })) })) })).join("\n"));
   if (failing) writeFileSync(join(dir, "runners-error"), "");
-  const result = spawnSync("bash", [script], { encoding: "utf8", timeout: 10_000, env: { PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_GH: dir, HEARTBEAT_NOW: String(now) } });
+  const result = spawnSync("bash", [script], { encoding: "utf8", timeout: 10_000, env: { PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_GH: dir, HEARTBEAT_NOW: String(now), ...env } });
   expect(result.error).toBeUndefined();
   return { status: result.status, calls: existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8").trim().split("\n") : [] };
 }
@@ -60,6 +60,13 @@ describe.skipIf(process.platform === "win32")("Rust runners' heartbeat", () => {
       expect(status).toBe(0);
       expect(written(calls)).toEqual([]);
     }
+  });
+
+  it("writes the VM runners' variable for their label", () => {
+    const vm = { RUST_RUNNER_LABEL: "ovis-vm", HEARTBEAT_VARIABLE: "CI_VM_RUNNER_SEEN" };
+    const online = heartbeat([[pool, { status: "online", labels: ["self-hosted", "ovis-vm"] }]], false, vm);
+    expect(written(online.calls)).toEqual([`variable set CI_VM_RUNNER_SEEN --repo ${repo} --body ${now}`]);
+    expect(written(heartbeat([[{ status: "online", labels: ["self-hosted", "self-hosted-ovis-rust"] }]], false, vm).calls)).toEqual([]);
   });
 
   it("writes nothing and fails when the runners cannot be listed", () => {

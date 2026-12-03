@@ -39,6 +39,13 @@ rust_seen_ahead=120
 # CI_INTEGRATION_SELF_HOSTED_LABELS; "prefer" below): they take about half as long there, so a wait of up to two minutes
 # for it still wins, and a longer one sends them to the Linux jobs' runners.
 prefer_queue_limit=120
+# The cloud VM runners (CI_VM_LABELS, scripts/self-hosted-runner/vm-runner.sh) take a same-repository pull request's
+# Linux jobs while the shared pool is busy: one of its jobs has waited vm_after, or vm_busy of its jobs run (about one
+# run's herdr-backed jobs, what the pool's host takes at once). Only while their heartbeat CI_VM_RUNNER_SEEN (written
+# like CI_RUST_RUNNER_SEEN) is fresh and none of their jobs has waited vm_queue_limit; otherwise the pool's own rule.
+vm_after=60
+vm_busy=6
+vm_queue_limit=120
 
 # One label list the self-hosted runners can take, compacted, or nothing.
 label_list() {
@@ -47,6 +54,7 @@ label_list() {
 # the preferred label lists the jobs read counts: [] when unset, not a label list or the pool's own labels
 fast_prefer=$(label_list "${FAST_LABELS:-}") && [[ "$fast_prefer" != "$default_labels" ]] || fast_prefer='[]'
 integration_prefer=$(label_list "${INTEGRATION_LABELS:-}") && [[ "$integration_prefer" != "$default_labels" ]] || integration_prefer='[]'
+vm_labels=$(label_list "${VM_LABELS:-}") && [[ "$vm_labels" != "$default_labels" ]] || vm_labels='[]'
 
 # Prints "<output>=<labels>"; the output is linux unless a third argument names another.
 choose_labels() {
@@ -95,16 +103,16 @@ api() {
 # asks for the Rust runners' label has waited, and how many jobs that name winvm's label are queued, or started
 # within the last hour and running. A job "in progress" for longer is a stale record (some stay so for days), not
 # a runner; so is a run nothing has updated for a day, which is not read. One read serves all three routes. Then, for
-# the preferred labels of Fast checks and of Integration tests, "<longest wait> <live>" of the jobs that ask for all
-# of them (0 0 when none are set).
+# the preferred labels of Fast checks and of Integration tests and for the VM runners' labels, "<longest wait> <live>"
+# of the jobs that ask for one of their own labels (0 0 when none are set).
 pool_jobs() {
-  local ids id jobs counts wait live rust win fw fl iw il longest=0 running=0 rust_longest=0 winvm_taken=0 fast_wait=0 fast_live=0 integration_wait=0 integration_live=0
+  local ids id jobs counts wait live rust win fw fl iw il vw vl longest=0 running=0 rust_longest=0 winvm_taken=0 fast_wait=0 fast_live=0 integration_wait=0 integration_live=0 vm_wait=0 vm_live=0
   ids=$(for status in in_progress queued; do
     api "repos/$REPOSITORY/actions/runs?status=$status&per_page=100" | jq '.workflow_runs[] | select(now - (.updated_at | fromdateiso8601) < 86400) | .id' || exit 1
   done) || return 1
   for id in $ids; do
     jobs=$(api "repos/$REPOSITORY/actions/runs/$id/jobs?filter=latest&per_page=100") || return 1
-    counts=$(jq -s -r -e --argjson pool "$pool_labels" --argjson live "$live_job" --arg rust "$rust_label" --argjson fast "$fast_prefer" --argjson integration "$integration_prefer" '# a missing time counts as now: no wait, and a running job that is live
+    counts=$(jq -s -r -e --argjson pool "$pool_labels" --argjson live "$live_job" --arg rust "$rust_label" --argjson fast "$fast_prefer" --argjson integration "$integration_prefer" --argjson vm "$vm_labels" '# a missing time counts as now: no wait, and a running job that is live
       def age(t): if t == null then 0 else now - (t | fromdateiso8601) end;
       # the longest wait and the live count of the jobs that ask for a label of $want other than self-hosted: the
       # label of that machine alone, which only its runners carry
@@ -120,8 +128,8 @@ pool_jobs() {
           | age(.created_at) | select(. < 86400)] | max // 0 | floor) as $rust_wait
       | ([$all[] | select([.labels[] | ascii_downcase] | index("self-hosted-ovis-win") != null)
           | select(.status == "queued" or (.status == "in_progress" and age(.started_at) < $live))] | length) as $win
-      | "\($wait) \($running) \($rust_wait) \($win) \(preferred($all; $fast)) \(preferred($all; $integration))"' <<<"$jobs") || return 1
-    read -r wait live rust win fw fl iw il <<<"$counts"
+      | "\($wait) \($running) \($rust_wait) \($win) \(preferred($all; $fast)) \(preferred($all; $integration)) \(preferred($all; $vm))"' <<<"$jobs") || return 1
+    read -r wait live rust win fw fl iw il vw vl <<<"$counts"
     if (( wait > longest )); then longest=$wait; fi
     if (( rust > rust_longest )); then rust_longest=$rust; fi
     running=$((running + live))
@@ -130,14 +138,17 @@ pool_jobs() {
     if (( iw > integration_wait )); then integration_wait=$iw; fi
     fast_live=$((fast_live + fl))
     integration_live=$((integration_live + il))
+    if (( vw > vm_wait )); then vm_wait=$vw; fi
+    vm_live=$((vm_live + vl))
     # the Rust route reads the scan only when opted in and the Windows route only while winvm waits; otherwise the
     # Linux route's answer is enough to stop
     if (( longest > queue_limit )) && { [[ "${RUST_SELF_HOSTED:-}" != true ]] || (( rust_longest > rust_queue_limit )); } \
       && { [[ -n "$winvm_why" ]] || (( winvm_taken > 0 )); } \
       && { [[ "$fast_prefer" == '[]' ]] || (( fast_wait > prefer_queue_limit )); } \
-      && { [[ "$integration_prefer" == '[]' ]] || (( integration_wait > prefer_queue_limit )); }; then break; fi
+      && { [[ "$integration_prefer" == '[]' ]] || (( integration_wait > prefer_queue_limit )); } \
+      && { [[ "$vm_labels" == '[]' ]] || (( vm_wait > vm_queue_limit )); }; then break; fi
   done
-  echo "$longest $running $rust_longest $winvm_taken $fast_wait $fast_live $integration_wait $integration_live"
+  echo "$longest $running $rust_longest $winvm_taken $fast_wait $fast_live $integration_wait $integration_live $vm_wait $vm_live"
 }
 
 # pool_jobs once for the three routes, the Linux and Rust ones each in a subshell: its answer, or "failed". Without a
@@ -150,26 +161,47 @@ pool_counts() {
   # only a whole answer counts: a cache the disk would not take (empty, cut short) is a failed read
   local counts
   counts=$(cat "$pool_file")
-  [[ "$counts" =~ ^[0-9]+(\ [0-9]+){7}$ ]] && echo "$counts"
+  [[ "$counts" =~ ^[0-9]+(\ [0-9]+){9}$ ]] && echo "$counts"
+}
+
+# Why the VM runners cannot take a run now, or nothing when they can (their heartbeat only: the queue comes after).
+vm_unready() {
+  local seen="${VM_SEEN:-}" now="${ROUTE_NOW:-$(date +%s)}"
+  if [[ "$vm_labels" == '[]' ]]; then echo "CI_VM_LABELS unset"
+  elif ! [[ "$seen" =~ ^[0-9]{1,12}$ ]]; then echo "their heartbeat CI_VM_RUNNER_SEEN is unset or not a number"
+  elif (( now - 10#$seen > rust_seen_limit )); then echo "no VM runner seen online for $(( now - 10#$seen ))s"
+  elif (( 10#$seen - now > rust_seen_ahead )); then echo "their heartbeat is $(( 10#$seen - now ))s ahead of this clock"
+  fi
 }
 
 route_pull_request() {
-  local counts waited running
+  local counts waited running vm_wait vm_live
   if ! counts=$(pool_counts); then
     echo "::warning::could not read the self-hosted runners' jobs; using ubuntu-24.04" >&2
     echo "linux=$hosted"
     return
   fi
-  read -r waited running _ <<<"$counts"
+  read -r waited running _ _ _ _ _ _ vm_wait vm_live <<<"$counts"
+  local pool
   if (( waited > queue_limit )); then
     echo "Runner: ubuntu-24.04 (a self-hosted job has waited ${waited}s for a runner, pull request)" >&2
-    echo "linux=$hosted"
+    pool=$hosted
   elif (( running == 0 && waited > offline_wait )); then
     echo "Runner: ubuntu-24.04 (no self-hosted job is running and one has waited ${waited}s: no runner looks online, pull request)" >&2
-    echo "linux=$hosted"
+    pool=$hosted
   else
     echo "Runner: self-hosted $default_labels (longest self-hosted wait ${waited}s, $running running, pull request)" >&2
-    echo "linux=$default_labels"
+    pool=$default_labels
+  fi
+  # The VMs' kernel has no UNIX_DIAG, so `ss` there names no Unix socket's peer, which Fast checks' and Integration
+  # tests' Codex app server cases read: only the browser jobs go there (pool= keeps the others' route).
+  if (( waited > vm_after || running >= vm_busy )) && [[ -z "$(vm_unready)" ]] \
+    && (( vm_wait <= vm_queue_limit )) && ! (( vm_live == 0 && vm_wait > offline_wait )); then
+    echo "Browser regression: self-hosted $vm_labels (the pool is busy: longest wait ${waited}s, $running running; VM runners' longest wait ${vm_wait}s, $vm_live running)" >&2
+    echo "linux=$vm_labels"
+    echo "pool=$pool"
+  else
+    echo "linux=$pool"
   fi
 }
 
@@ -283,6 +315,9 @@ elif (( now - ready > 180 || ready - now > 60 )); then
 fi
 
 line=$(route_linux)
+# the Linux jobs' route for Fast checks and Integration tests when the browser jobs alone go to the VM runners
+pool_line=$(sed -n 's/^pool=//p' <<<"$line")
+line=$(head -n 1 <<<"$line")
 rust_line=$(route_rust)
 echo "$line"
 # Fast checks and Integration tests: the Linux jobs' runners, or the labels of a repository variable naming the
@@ -322,8 +357,10 @@ prefer() {
 # The cloud VM runners (label ovis-vm) keep Fast checks' own rule: CI_FAST_SELF_HOSTED_LABELS applies as it is, without
 # the queue check, so a fork's Fast checks always follow its hosted Linux jobs.
 linux=${line#linux=}
+# the browser jobs alone took the VM runners: the rest follow the pool's own route
+if [[ -n "$pool_line" ]]; then linux=$pool_line; fi
 fast_labels="${FAST_LABELS:-}"
-if [[ ("$event" == pull_request || "$event" == push) && "$linux" == *'"ovis-vm"'* && -n "${fast_labels//[[:space:]]/}" ]]; then
+if [[ ("$event" == pull_request || "$event" == push) && -z "$pool_line" && "$linux" == *'"ovis-vm"'* && -n "${fast_labels//[[:space:]]/}" ]]; then
   fast=$linux
   if chosen=$(label_list "$fast_labels"); then
     echo "Fast checks: self-hosted $chosen (from repository variable CI_FAST_SELF_HOSTED_LABELS)" >&2

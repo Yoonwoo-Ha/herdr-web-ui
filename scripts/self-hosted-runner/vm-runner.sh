@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
-# vm-runner.sh setup | register <name> <labels> | supervise | stop   (on a cloud VM, as a user with passwordless sudo)
+# vm-runner.sh setup | register <name> <labels> | supervise | ensure | stop   (on a cloud VM, as a user with passwordless sudo)
 #   setup      docker.io, dockerd (no systemd: started here), image herdr-ci-runner:local built from public main's
 #              scripts/self-hosted-runner (the same Dockerfile, pins and job-started.sh guard as this PC's runners)
 #   register   reads a registration token on stdin (never in argv or env), runs config.sh once in a throwaway container
 #              and keeps the runner's credential files in the root-owned docker volume ovis-vm-cred (mode 700, uid 1001)
 #   supervise  forever: one fresh container per job (run.sh --once with the credential copied in), alone on its own
 #              docker network, tmpfs /w and /tmp, all 4 CPUs, the per-host check caps of a 4-vCPU machine
+#   ensure     starts the supervisor in the background unless it runs (these VMs have no systemd: the maintainer PC
+#              calls it every few minutes, README "Cloud VM runners")
 #   stop       stops the supervisor and the running job container
+# Sharing the VM with `dori heavy` (ovis-remote-run, one run at a time under the flock ~/ovis-remote/locks/slot.1): no
+# runner is offered while that run holds the slot, and while a job runs ~/.ovis-ci/busy exists, which the heavy pool
+# reads as "busy" (its probe fails and its run waits), so a job and a heavy run do not share the 4 vCPUs.
 set -euo pipefail
 IMAGE=herdr-ci-runner:local VOL=ovis-vm-cred NET=bridge LOG=$HOME/.ovis-ci/runner.log
+BUSY=$HOME/.ovis-ci/busy HEAVY_SLOT=$HOME/ovis-remote/locks/slot.1
+# held by the supervisor for its whole life: one supervisor per VM, and how `ensure` knows one runs
+SUPERVISOR_LOCK=$HOME/.ovis-ci/supervise.lock
 mkdir -p "$HOME/.ovis-ci"
 dockerd_up() {
   sudo -n docker info >/dev/null 2>&1 && return 0
@@ -59,23 +67,39 @@ case "${1:?setup|register|supervise|stop}" in
   supervise)
     # a job container that ends non-zero (a failed or cancelled job) must not end the loop: no set -e from here on
     set +e
+    exec 9>"$SUPERVISOR_LOCK"
+    flock -n 9 || { echo "a supervisor already runs"; exit 0; }
     dockerd_up
     echo "$$" > "$HOME/.ovis-ci/runner.pid"
+    # a job container a killed supervisor left keeps its busy mark until it ends
+    sudo -n docker wait ovis-vm-job >/dev/null 2>&1
+    rm -f "$BUSY"
     while :; do
       dockerd_up || { sleep 30; continue; }
       # never a job without the firewall
       firewall || { echo "$(date -u +%FT%TZ) firewall could not be applied; no job taken" >> "$LOG"; sleep 30; continue; }
+      # a heavy run holds the VM: offer no runner until it ends
+      if [ -e "$HEAVY_SLOT" ] && ! flock -n "$HEAVY_SLOT" true; then sleep 15; continue; fi
       sudo -n docker wait ovis-vm-job >/dev/null 2>&1
       started=$SECONDS
       out=$HOME/.ovis-ci/job.out
+      # emptied here, not by the job's redirection: the busy check below must never read the last job's output
+      : > "$out"
       echo "$(date -u +%FT%TZ) job container start" >> "$LOG"
       sudo -n docker run --rm --name ovis-vm-job --network "$NET" --cpuset-cpus "0-$(( $(nproc) - 1 ))" --shm-size 2g \
         --pids-limit 8192 --ulimit core=0 --security-opt no-new-privileges --cap-drop ALL \
         --tmpfs /w:rw,exec,nosuid,size=4g,uid=1001,gid=1001,mode=0755 --tmpfs /tmp:rw,exec,nosuid,size=4g,mode=1777 \
         -e CHECK_HOST_MAX_RUNS=2 -e CHECK_HOST_TEST_SHARDS=3 -e CHECK_HOST_BROWSER_WORKERS=3 -e CHECK_HOST_UNIT_WORKERS=4 \
         -v "$VOL:/cred:ro" --entrypoint bash "$IMAGE" \
-        -c 'cp /cred/.runner /cred/.credentials /cred/.credentials_rsaparams . && exec ./run.sh --once </dev/null' > "$out" 2>&1
-      rc=$?
+        -c 'cp /cred/.runner /cred/.credentials /cred/.credentials_rsaparams . && exec ./run.sh --once </dev/null' > "$out" 2>&1 9>&- &
+      job=$!
+      # the runner prints this line when GitHub hands it a job; from then until the container ends the VM is busy
+      while kill -0 "$job" 2>/dev/null; do
+        [ -e "$BUSY" ] || ! grep -qs 'Running job:' "$out" || touch "$BUSY"
+        sleep 2
+      done
+      wait "$job"; rc=$?
+      rm -f "$BUSY"
       cat "$out" >> "$LOG"
       echo "$(date -u +%FT%TZ) job container exit $rc" >> "$LOG"
       # run.sh exits 0 even when its listener gives up, so the output decides: a short run that took no job, or
@@ -84,7 +108,11 @@ case "${1:?setup|register|supervise|stop}" in
            || grep -qE 'terminated error|Session Conflict|unknown error code' "$out"; }; then wait_s=$(( ${wait_s:-3} * 2 > 300 ? 300 : ${wait_s:-3} * 2 )); else wait_s=3; fi
       sleep "$wait_s"
     done ;;
+  ensure)
+    if ! flock -n "$SUPERVISOR_LOCK" true; then echo running; exit 0; fi
+    (setsid nohup "$(readlink -f "$0")" supervise </dev/null >>"$HOME/.ovis-ci/supervise.log" 2>&1 &)
+    echo started ;;
   stop)
     [ -f "$HOME/.ovis-ci/runner.pid" ] && kill "$(cat "$HOME/.ovis-ci/runner.pid")" 2>/dev/null || true
-    sudo -n docker rm -f ovis-vm-job >/dev/null 2>&1 || true; rm -f "$HOME/.ovis-ci/runner.pid"; echo stopped ;;
+    sudo -n docker rm -f ovis-vm-job >/dev/null 2>&1 || true; rm -f "$HOME/.ovis-ci/runner.pid" "$BUSY"; echo stopped ;;
 esac

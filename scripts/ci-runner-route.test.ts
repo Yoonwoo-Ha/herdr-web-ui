@@ -242,6 +242,51 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
     });
   });
 
+  describe("the VM runners while the pool is busy (CI_VM_LABELS)", () => {
+    const vmLabels = ["self-hosted", "ovis-vm"];
+    const now = Math.floor(Date.now() / 1000);
+    const vm = { VM_LABELS: JSON.stringify(vmLabels), VM_SEEN: String(now - 30), ROUTE_NOW: String(now) };
+    const pr = { EVENT_NAME: "pull_request", HEAD_REPO: repo, ...vm };
+
+    it("takes a pull request's browser jobs once six pool jobs run or one has waited a minute, and leaves the rest on the pool's route", () => {
+      for (const state of [{ in_progress: { 1: running(6) } }, { in_progress: { 1: running(1) }, queued: { 2: waiting(1, 90) } }]) {
+        const result = route({ ...pr, FAKE_GH: actions(state) });
+        expect(result.stderr).toContain("the pool is busy");
+        const { linux, fast, integration } = allOutputs({ ...pr, FAKE_GH: actions(state) });
+        expect([linux, fast, integration]).toEqual([vmLabels, ovis, ovis]);
+      }
+      const long = allOutputs({ ...pr, FAKE_GH: actions({ in_progress: { 1: running(6) }, queued: { 2: waiting(1, 300) } }) });
+      expect([long.linux, long.fast, long.integration]).toEqual([vmLabels, "ubuntu-24.04", "ubuntu-24.04"]);
+      const p620 = '["self-hosted","self-hosted-ovis-p620"]';
+      const preferred = allOutputs({ ...pr, FAST_LABELS: p620, INTEGRATION_LABELS: p620, FAKE_GH: actions({ in_progress: { 1: running(6) } }) });
+      expect([preferred.linux, preferred.fast, preferred.integration]).toEqual([vmLabels, JSON.parse(p620), JSON.parse(p620)]);
+    });
+
+    it("leaves a quiet pool's run on the pool", () => {
+      expect(routed({ ...pr, FAKE_GH: actions({ in_progress: { 1: running(5) }, queued: { 2: waiting(1, 50) } }) })).toEqual(ovis);
+    });
+
+    it("keeps the pool's own rule while their heartbeat is not fresh or their queue is long", () => {
+      const busy = { in_progress: { 1: running(6) }, queued: { 2: waiting(1, 300) } };
+      for (const env of [{ VM_SEEN: "" }, { VM_SEEN: String(now - 400) }, { VM_SEEN: String(now + 400) }, { VM_LABELS: "" }, { VM_LABELS: '"ubuntu-24.04"' }]) {
+        expect(routed({ ...pr, ...env, FAKE_GH: actions(busy) })).toBe("ubuntu-24.04");
+      }
+      const full = { in_progress: { 1: [...running(6), ...running(3, vmLabels)] }, queued: { 2: waiting(1, 150, vmLabels) } };
+      expect(routed({ ...pr, FAKE_GH: actions(full) })).toEqual(ovis);
+      const offline = { in_progress: { 1: running(6) }, queued: { 2: waiting(1, 90, vmLabels) } };
+      expect(routed({ ...pr, FAKE_GH: actions(offline) })).toEqual(ovis);
+      const busyVms = { in_progress: { 1: [...running(6), ...running(8, vmLabels)] }, queued: { 2: waiting(1, 90, vmLabels) } };
+      expect(routed({ ...pr, FAKE_GH: actions(busyVms) })).toEqual(vmLabels);
+    });
+
+    it("never takes a fork's run, a push or a manual run", () => {
+      const state = actions({ in_progress: { 1: running(8) } });
+      expect(routed({ ...pr, HEAD_REPO: "someone/fork", FAKE_GH: state })).toBe("ubuntu-24.04");
+      expect(routed({ ...vm, EVENT_NAME: "push", REF: "refs/heads/topic", FAKE_GH: state })).toEqual(ovis);
+      expect(routed({ ...vm, EVENT_NAME: "workflow_dispatch", FAKE_GH: state })).toBe("ubuntu-24.04");
+    });
+  });
+
   describe("Fast checks", () => {
     const vm = '["self-hosted","ovis-vm"]';
     const pc = '["self-hosted","self-hosted-ovis"]';
@@ -772,6 +817,9 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
       expect(parts({ EVENT_NAME: "push", REF: "refs/heads/main", MAIN_LABELS: '["self-hosted","self-hosted-ovis-main"]' })).toEqual([1, 2, 3]);
       expect(parts({ EVENT_NAME: "pull_request", HEAD_REPO: repo, FAKE_GH: actions({ queued: { 1: waiting(1, 300) } }) })).toEqual([1, 2, 3, 4]);
       expect(parts({ EVENT_NAME: "push", REF: "refs/heads/topic", LINUX_LABELS: '["self-hosted","ovis-vm"]' })).toEqual([1, 2, 3, 4, 5]);
+      const vmSeen = String(Math.floor(Date.now() / 1000));
+      const busy = actions({ in_progress: { 1: running(6) } });
+      expect(parts({ EVENT_NAME: "pull_request", HEAD_REPO: repo, VM_LABELS: '["self-hosted","ovis-vm"]', VM_SEEN: vmSeen, FAKE_GH: busy })).toEqual([1, 2, 3, 4, 5]);
       expect(parts({ EVENT_NAME: "push", REF: "refs/heads/main", MAIN_LABELS: '["self-hosted","self-hosted-ovis-main"]', HOSTED_ONLY: "true" })).toEqual([1, 2, 3, 4]);
     });
   });

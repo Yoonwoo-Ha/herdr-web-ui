@@ -574,7 +574,26 @@ vm-runner.sh setup                                  # docker.io, dockerd, the im
 gh api -X POST repos/devswha/ovis/actions/runners/registration-token --jq .token \
   | ssh vm 'vm-runner.sh register vm-NAME ovis-vm'  # once; the token goes in on stdin and is used once
 vm-runner.sh supervise                              # forever: one container per job (run.sh --once)
+vm-runner.sh ensure                                 # starts the supervisor in the background unless it runs
 ```
+
+One runner per VM: a job uses all 4 vCPUs (one of Browser regression's parts, Integration tests' three shards), so a
+second would only make both slower. The VMs have no systemd, so the maintainer PC keeps them going and writes their
+heartbeat, as the Rust runners' (`rust-heartbeat.sh` with the VM label and variable), every minute:
+
+```ini
+# ~/.config/systemd/user/ovis-vm-runners.service (ovis-vm-runners.timer: OnBootSec=1min, OnUnitActiveSec=1min)
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'for h in pen-cc-01 pen-cc-02 pen-cc-03 pen-cc-04 pen-cc-05 pen-cc-06 pen-cc-07 pen-cc-08 pen-cc-09 pen-cc-10; do timeout 60 ssh -o BatchMode=yes -o ConnectTimeout=15 "$h" "~/vm-runner.sh ensure" >/dev/null 2>&1 & done; wait; true'
+ExecStart=/usr/bin/env RUST_RUNNER_LABEL=ovis-vm HEARTBEAT_VARIABLE=CI_VM_RUNNER_SEEN /bin/bash %h/.local/share/ovis-ci-runner/rust-heartbeat.sh
+```
+
+The same VMs serve `dori heavy` (a run of `ovis-remote-run`, one at a time under the flock `~/ovis-remote/locks/slot.1`).
+They take turns: while that run holds the slot the supervisor offers no runner, and while a job runs the supervisor
+keeps `~/.ovis-ci/busy`, which makes the heavy pool's probe answer "busy" (it goes to the next host) and a heavy run
+already sent there wait. A runner offered before a heavy run started can still take a job during it; the two then
+share the VM, the heavy run under `nice`.
 
 - Registration is not ephemeral: the VM keeps the runner's credential (a root-owned docker volume) and each job's
   container gets a copy. The runner reads it as the same user the job's steps run as, so **a job can read its runner's
@@ -590,7 +609,16 @@ vm-runner.sh supervise                              # forever: one container per
   of #3808 are on main. Until then keep it on this PC's runners while the rest moves:
   `gh variable set CI_FAST_SELF_HOSTED_LABELS --body '["self-hosted","self-hosted-ovis"]'`. It applies only while
   the Linux jobs go to `ovis-vm` (never to a fork's run); delete it once #3808 is in to move Fast checks too.
-- Routing: `gh variable set CI_LINUX_SELF_HOSTED_LABELS --body '["self-hosted","ovis-vm"]'` moves ci.yml's Linux jobs
+- Routing beside the pool: `gh variable set CI_VM_LABELS --body '["self-hosted","ovis-vm"]'` sends a same-repository
+  pull request's browser jobs (Browser regression's ui-regression and its five parts) to the VMs while the shared pool
+  is busy: one of its jobs has waited a minute, or six of them run (`scripts/ci-runner-route.sh`). Only while
+  `CI_VM_RUNNER_SEEN` is under five minutes old and no job of theirs has waited two minutes (all busy) or a minute with
+  none running (offline); otherwise the pool's own rule (the pool, or GitHub-hosted once a job has waited four
+  minutes). Fast checks and Integration tests keep the pool's route: the Cursor VMs' kernel is built without
+  `CONFIG_UNIX_DIAG`, so `ss` there names no Unix socket's peer, and their Codex app server cases
+  (`server/codex-processes.test.ts`, `server/tmux-terminal.contract.test.ts`) fail there (run 47041123480). Forks,
+  pushes and manual runs never go there by it. `gh variable delete CI_VM_LABELS` stops it.
+- Routing everything: `gh variable set CI_LINUX_SELF_HOSTED_LABELS --body '["self-hosted","ovis-vm"]'` moves ci.yml's Linux jobs
   of pull requests and branch pushes to them (main keeps `CI_MAIN_SELF_HOSTED_LABELS`; tag pushes, manual runs and
   relay-deploy's call to ci.yml keep `CI_SELF_HOSTED_LABELS`; pages.yml's and release-validate's calls are always hosted). With `ovis-vm` the browser scripts run as five jobs. A manual run takes
   `self_hosted_labels`. `gh variable delete CI_LINUX_SELF_HOSTED_LABELS` moves them back.

@@ -78,6 +78,10 @@ jobs:
           FAST_LABELS: ${{ vars.CI_FAST_SELF_HOSTED_LABELS }}
           # the fastest machine's own labels for Integration tests while its queue is short (scripts/ci-runner-route.sh)
           INTEGRATION_LABELS: ${{ vars.CI_INTEGRATION_SELF_HOSTED_LABELS }}
+          # the cloud VM runners, which a same-repository pull request's Linux jobs take while the pool is busy, and when
+          # scripts/self-hosted-runner/rust-heartbeat.sh last saw one online (scripts/ci-runner-route.sh); ci.yml's own runs only
+          VM_LABELS: ${{ github.workflow == 'CI' && vars.CI_VM_LABELS || '' }}
+          VM_SEEN: ${{ vars.CI_VM_RUNNER_SEEN }}
           # winvm's runner, while it waits for a job (scripts/self-hosted-runner/winvm-runner.sh); in ci.yml's own runs only
           WINVM_READY: ${{ github.workflow == 'CI' && vars.CI_WINVM_READY || '' }}
           # a draft's Native Windows install fails at its first step: it must not take winvm's one round
