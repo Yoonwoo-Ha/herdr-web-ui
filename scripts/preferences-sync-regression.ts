@@ -1,22 +1,21 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { chromium, type BrowserContext, type Page, type Response } from "playwright-core";
-import { chromePath } from "./chrome-path.ts";
-import { advanceUntil } from "./preferences-regression-clock.ts";
+import type { Browser, BrowserContext, Page, Response } from "playwright-core";
 import { HARNESS_TOOL_DEFAULT } from "../shared/harness-tool.ts";
+import { UsageService } from "../server/usage.ts";
+import { withLiveBrowser } from "./live-browser-harness.ts";
+import { advanceUntil } from "./preferences-regression-clock.ts";
+
 process.env["OVIS_MACHINE_EVENTS_WS"] = "0";
 
-await import("./test-herdr.ts");
-const { createServer } = await import("../server/index.ts");
-const { UsageService } = await import("../server/usage.ts");
-const { workspaceClose, workspaceCreate } = await import("../server/herdr/client.ts");
-const root = mkdtempSync(join(tmpdir(), "herdr-preferences-sync-"));
-const serve = (port: number) => createServer({ port, hostname: "127.0.0.1", token: "", stateDir: join(root, "state"), usage: new UsageService(undefined, []) });
-let server = serve(0);
-const origin = `http://127.0.0.1:${server.port}`;
 const isEventStream = (url: string | URL) => new URL(url).pathname === "/api/machines/events";
+const isPut = (response: Response) => response.url().endsWith("/api/preferences") && response.request().method() === "PUT";
+const mainKey = "ovis:settings";
+const qaDir = process.env["PREFERENCES_QA_DIR"];
+if (qaDir) mkdirSync(qaDir, { recursive: true });
+const qaShot = async (page: Page, name: string): Promise<void> => { if (qaDir) await page.screenshot({ path: join(qaDir, name) }); };
+const qaJson = (name: string, data: unknown): void => { if (qaDir) writeFileSync(join(qaDir, name), JSON.stringify(data, null, 2)); };
 
 interface Opened {
   context: BrowserContext;
@@ -24,44 +23,6 @@ interface Opened {
   puts: { settings: Record<string, unknown>; pins?: string[] }[];
   answers: Response[];
   read: number;
-}
-const mainKey = "ovis:settings";
-const qaDir = process.env["PREFERENCES_QA_DIR"];
-if (qaDir) mkdirSync(qaDir, { recursive: true });
-
-async function browserAt(browser: Awaited<ReturnType<typeof chromium.launch>>, own: Record<string, unknown> = {}, pins: string[] = [], before?: (context: BrowserContext) => Promise<void>): Promise<Opened> {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
-  await context.addInitScript(([own, pins]) => {
-    if (!localStorage.getItem("ovis:settings")) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark", terminalFontSize: 13, ...own }));
-    if (!localStorage.getItem("ovis:sidebar-agent-pins")) localStorage.setItem("ovis:sidebar-agent-pins", JSON.stringify(pins));
-    const setItem = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key, value) {
-      setItem.call(this, key, value);
-      window.dispatchEvent(new Event("preferences-test-storage"));
-    };
-    const NativeEventSource = window.EventSource;
-    window.EventSource = class extends NativeEventSource {
-      constructor(url: string | URL, init?: EventSourceInit) {
-        super(url, init);
-        if (new URL(String(url), location.href).pathname !== "/api/machines/events") return;
-        this.addEventListener("error", () => {
-          window.dispatchEvent(new Event("preferences-test-stream-lost"));
-          // a non-200 answer to its reconnect: the browser never reconnects this one
-          if (this.readyState === 2) window.dispatchEvent(new Event("preferences-test-stream-closed"));
-        });
-      }
-    };
-  }, [own, pins] as const);
-  await before?.(context);
-  const puts: Opened["puts"] = [];
-  const answers: Opened["answers"] = [];
-  const page = await context.newPage();
-  await page.clock.install();
-  page.on("request", (request) => { if (request.method() === "PUT" && request.url().endsWith("/api/preferences")) puts.push(request.postDataJSON()); });
-  page.on("response", (response) => { if (isPut(response)) answers.push(response); });
-  await page.goto(origin);
-  await page.locator(".conn-live").waitFor({ state: "attached" });
-  return { context, page, puts, answers, read: 0 };
 }
 
 function storageHolds(page: Page, key: string, expected: Record<string, unknown> | string[]): Promise<void> {
@@ -90,86 +51,145 @@ function storageHolds(page: Page, key: string, expected: Record<string, unknown>
   }, { key, expected });
 }
 const settingsHold = (page: Page, expected: Record<string, unknown>) => storageHolds(page, mainKey, expected);
-const held = async () => await (await fetch(`${origin}/api/preferences`)).json() as { revision: number; settings: Record<string, unknown>; pins?: string[] };
-const write = async (settings: Record<string, unknown>, pins?: string[]) => {
-  const response = await fetch(`${origin}/api/preferences`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ settings, ...(pins ? { pins } : {}) }) });
-  assert.equal(response.status, 200);
-};
+
 async function windows(opened: readonly Opened[], count = 3): Promise<void> {
   for (let index = 0; index < count; index++) for (const { page } of opened) await page.clock.runFor(600);
 }
-const isPut = (response: Response) => response.url().endsWith("/api/preferences") && response.request().method() === "PUT";
+
+async function withTimeout<T>(promise: Promise<T>, ms: number, message: string | (() => Promise<string>)): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const result = await Promise.race([
+    promise.then((value) => ({ ok: true as const, value })),
+    new Promise<{ ok: false }>((done) => { timer = setTimeout(() => done({ ok: false }), ms); }),
+  ]);
+  clearTimeout(timer);
+  if (!result.ok) throw new Error(typeof message === "function" ? await message() : message);
+  return result.value;
+}
+
 /**
  * A held save reaching the route. Bounded: a save that never goes fails here, saying what the page shows (its PUTs so
  * far, whether its save is paused), instead of holding the run until the browser lane's limit stops it with no word.
  */
-async function reached(onWay: Promise<void>, what: string, state: () => Promise<string>): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const came = await Promise.race([onWay.then(() => true), new Promise<false>((done) => { timer = setTimeout(() => done(false), 60_000); })]);
-  clearTimeout(timer);
-  if (!came) throw new Error(`${what}: no save reached the server in 60 s; ${await state()}`);
-}
+const reached = (onWay: Promise<void>, what: string, state: () => Promise<string>): Promise<void> =>
+  withTimeout(onWay, 60_000, async () => `${what}: no save reached the server in 60 s; ${await state()}`);
+
 async function nextPut(opened: Opened): Promise<Response> {
   const answer = opened.answers[opened.read] ?? await advanceUntil([opened.page], opened.page.waitForResponse(isPut));
   opened.read++;
   return answer;
 }
-const reopenMs: number[] = [];
-/**
- * The event stream reopens for real: the server restarts on its port, and each page's EventSource
- * reconnects. If Chromium closes the old source, the app's replacement timer needs the page clock.
- */
+
 const streamReopened = (page: Page) => page.waitForResponse((response) => isEventStream(response.url()) && response.status() === 200, { timeout: 120_000 });
-async function restartServer(pages: readonly Page[]): Promise<void> {
-  const reopened = Promise.all(pages.map(streamReopened));
-  const port = server.port;
-  const started = Date.now();
-  server.stop();
-  server = serve(port);
-  await advanceUntil(pages, reopened);
-  reopenMs.push(Date.now() - started);
-}
+
 async function chooseMode(opened: Opened, mode: "Light" | "Dark"): Promise<void> {
-  const answered = opened.page.waitForResponse((response) => response.url().endsWith("/api/preferences") && response.request().method() === "PUT");
+  const answered = opened.page.waitForResponse(isPut);
   await opened.page.getByRole("group", { name: "Theme", exact: true }).getByRole("button", { name: mode, exact: true }).click();
   await opened.page.clock.runFor(600);
   assert.equal((await answered).status(), 200);
 }
 
-try {
-  const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
+await withLiveBrowser({
+  tempPrefix: "herdr-preferences-sync-",
+  server: false,
+}, async ({ root, browser, createWorkspace }) => {
+  const { createServer } = await import("../server/index.ts");
+  const serve = (port: number) => createServer({ port, hostname: "127.0.0.1", token: "", stateDir: join(root, "state"), usage: new UsageService(undefined, []) });
+  let server = serve(0);
+  const origin = `http://127.0.0.1:${server.port}`;
+
+  const browserAt = async (targetBrowser: Browser, own: Record<string, unknown> = {}, pins: string[] = [], before?: (context: BrowserContext) => Promise<void>): Promise<Opened> => {
+    const context = await targetBrowser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
+    await context.addInitScript(([own, pins]) => {
+      if (!localStorage.getItem("ovis:settings")) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark", terminalFontSize: 13, ...own }));
+      if (!localStorage.getItem("ovis:sidebar-agent-pins")) localStorage.setItem("ovis:sidebar-agent-pins", JSON.stringify(pins));
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        setItem.call(this, key, value);
+        window.dispatchEvent(new Event("preferences-test-storage"));
+      };
+      const NativeEventSource = window.EventSource;
+      window.EventSource = class extends NativeEventSource {
+        constructor(url: string | URL, init?: EventSourceInit) {
+          super(url, init);
+          if (new URL(String(url), location.href).pathname !== "/api/machines/events") return;
+          this.addEventListener("error", () => {
+            window.dispatchEvent(new Event("preferences-test-stream-lost"));
+            // a non-200 answer to its reconnect: the browser never reconnects this one
+            if (this.readyState === 2) window.dispatchEvent(new Event("preferences-test-stream-closed"));
+          });
+        }
+      };
+    }, [own, pins] as const);
+    await before?.(context);
+    const puts: Opened["puts"] = [];
+    const answers: Opened["answers"] = [];
+    const page = await context.newPage();
+    await page.clock.install();
+    page.on("request", (request) => { if (request.method() === "PUT" && request.url().endsWith("/api/preferences")) puts.push(request.postDataJSON()); });
+    page.on("response", (response) => { if (isPut(response)) answers.push(response); });
+    await page.goto(origin);
+    await page.locator(".conn-live").waitFor({ state: "attached" });
+    return { context, page, puts, answers, read: 0 };
+  };
+
+  const held = async () => await (await fetch(`${origin}/api/preferences`)).json() as { revision: number; settings: Record<string, unknown>; pins?: string[] };
+  const write = async (settings: Record<string, unknown>, pins?: string[]) => {
+    const response = await fetch(`${origin}/api/preferences`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ settings, ...(pins ? { pins } : {}) }) });
+    assert.equal(response.status, 200);
+  };
+  const reopenMs: number[] = [];
+  const reopenServer = async (port: number, pages: readonly Page[]): Promise<void> => {
+    const reopened = Promise.all(pages.map(streamReopened));
+    server = serve(port);
+    await advanceUntil(pages, reopened);
+  };
+  /**
+   * The event stream reopens for real: the server restarts on its port, and each page's EventSource
+   * reconnects. If Chromium closes the old source, the app's replacement timer needs the page clock.
+   */
+  const restartServer = async (pages: readonly Page[]): Promise<void> => {
+    const port = server.port;
+    const started = Date.now();
+    server.stop();
+    await reopenServer(port, pages);
+    reopenMs.push(Date.now() - started);
+  };
+
   try {
     for (const [index, [record, dark, light]] of ([
       [{ theme: "system", palette: "amber", paletteLight: "catppuccin", paletteDark: "charcoal" }, "charcoal", "catppuccin"],
       [{ theme: "dark", palette: "catppuccin", paletteDark: "charcoal" }, "catppuccin", "catppuccin"],
     ] as const).entries()) {
       const fixture = await browserAt(browser, record);
-      await fixture.page.goto(`${origin}/?settings=appearance`);
-      await fixture.page.locator(".settings-dialog").waitFor();
-      await fixture.page.emulateMedia({ colorScheme: "dark" });
-      await fixture.page.locator(`html[data-theme="dark"][data-palette="${dark}"]`).waitFor({ state: "attached" });
-      if (qaDir) await fixture.page.screenshot({ path: join(qaDir, `f3-${index}-dark-desktop.png`) });
-      if (record.theme === "system") {
-        await fixture.page.emulateMedia({ colorScheme: "light" });
-        await fixture.page.locator(`html[data-theme="light"][data-palette="${light}"]`).waitFor({ state: "attached" });
-        if (qaDir) await fixture.page.screenshot({ path: join(qaDir, `f3-${index}-light-desktop.png`) });
-      }
-      await fixture.page.setViewportSize({ width: 390, height: 844 });
-      await fixture.page.clock.runFor(600);
-      if (qaDir) await fixture.page.screenshot({ path: join(qaDir, `f3-${index}-phone.png`) });
-      console.log(`PASS F3 ${JSON.stringify(record)} -> dark ${dark} / light ${light}`);
-      await fixture.context.close();
+      try {
+        await fixture.page.goto(`${origin}/?settings=appearance`);
+        await fixture.page.locator(".settings-dialog").waitFor();
+        await fixture.page.emulateMedia({ colorScheme: "dark" });
+        await fixture.page.locator(`html[data-theme="dark"][data-palette="${dark}"]`).waitFor({ state: "attached" });
+        await qaShot(fixture.page, `f3-${index}-dark-desktop.png`);
+        if (record.theme === "system") {
+          await fixture.page.emulateMedia({ colorScheme: "light" });
+          await fixture.page.locator(`html[data-theme="light"][data-palette="${light}"]`).waitFor({ state: "attached" });
+          await qaShot(fixture.page, `f3-${index}-light-desktop.png`);
+        }
+        await fixture.page.setViewportSize({ width: 390, height: 844 });
+        await fixture.page.clock.runFor(600);
+        await qaShot(fixture.page, `f3-${index}-phone.png`);
+        console.log(`PASS F3 ${JSON.stringify(record)} -> dark ${dark} / light ${light}`);
+      } finally { await fixture.context.close(); }
     }
     const anySide = await browserAt(browser, { theme: "light", lightTheme: "tokyo-night" });
-    await anySide.page.goto(`${origin}/?settings=appearance`);
-    await anySide.page.locator('html[data-theme="dark"][data-palette="tokyo-night"]').waitFor({ state: "attached" });
-    assert.equal(await anySide.page.evaluate(() => document.documentElement.style.colorScheme), "dark");
-    await anySide.page.locator(".settings-dialog").waitFor();
-    if (qaDir) await anySide.page.screenshot({ path: join(qaDir, "any-side-desktop.png") });
-    await anySide.page.setViewportSize({ width: 390, height: 844 });
-    await anySide.page.clock.runFor(600);
-    if (qaDir) await anySide.page.screenshot({ path: join(qaDir, "any-side-phone.png") });
-    await anySide.context.close();
+    try {
+      await anySide.page.goto(`${origin}/?settings=appearance`);
+      await anySide.page.locator('html[data-theme="dark"][data-palette="tokyo-night"]').waitFor({ state: "attached" });
+      assert.equal(await anySide.page.evaluate(() => document.documentElement.style.colorScheme), "dark");
+      await anySide.page.locator(".settings-dialog").waitFor();
+      await qaShot(anySide.page, "any-side-desktop.png");
+      await anySide.page.setViewportSize({ width: 390, height: 844 });
+      await anySide.page.clock.runFor(600);
+      await qaShot(anySide.page, "any-side-phone.png");
+    } finally { await anySide.context.close(); }
     console.log("PASS k Light mode with lightTheme=tokyo-night draws dark on desktop and phone");
     assert.equal((await held()).revision, 0);
     const a = await browserAt(browser, {}, ["local:w1:pa"]);
@@ -240,25 +260,25 @@ try {
     for (const opened of [a, b, c, d]) await opened.context.close();
     console.log("PASS shared settings and pins, device settings, gated concurrent writes, new theme sides, event-stream recovery and no correcting PUTs");
 
-    const pinnedWorkspace = (await workspaceCreate({ cwd: root, label: "ovis-test-preferences-pin" })).workspace.workspace_id;
-    try {
-      const refusal = { error: { code: "preferences_unwritable", message: "EACCES: permission denied, open '/state/preferences.json.tmp'" } };
-      let failing = false;
-      let hold: PromiseWithResolvers<void> | null = null;
-      let onWay = Promise.withResolvers<void>();
-      let sending = 0;
-      let mostAtOnce = 0;
-      const e = await browserAt(browser, {}, [], async (context) => {
-        await context.route("**/api/preferences", async (route) => {
-          if (route.request().method() !== "PUT") { await route.continue(); return; }
-          if (hold !== null) { onWay.resolve(); await hold.promise; }
-          if (failing) { await route.fulfill({ status: 500, json: refusal }); return; }
-          await route.continue();
-        });
+    const pinnedWorkspace = (await createWorkspace({ cwd: root, label: "ovis-test-preferences-pin" })).workspace.workspace_id;
+    const refusal = { error: { code: "preferences_unwritable", message: "EACCES: permission denied, open '/state/preferences.json.tmp'" } };
+    let failing = false;
+    let hold: PromiseWithResolvers<void> | null = null;
+    let onWaySave = Promise.withResolvers<void>();
+    let sending = 0;
+    let mostAtOnce = 0;
+    const e = await browserAt(browser, {}, [], async (context) => {
+      await context.route("**/api/preferences", async (route) => {
+        if (route.request().method() !== "PUT") { await route.continue(); return; }
+        if (hold !== null) { onWaySave.resolve(); await hold.promise; }
+        if (failing) { await route.fulfill({ status: 500, json: refusal }); return; }
+        await route.continue();
       });
-      e.page.on("request", (request) => { if (request.method() === "PUT" && request.url().endsWith("/api/preferences")) mostAtOnce = Math.max(mostAtOnce, ++sending); });
-      for (const settled of ["requestfinished", "requestfailed"] as const) e.page.on(settled, (request) => { if (request.method() === "PUT" && request.url().endsWith("/api/preferences")) sending--; });
-      const f = await browserAt(browser);
+    });
+    e.page.on("request", (request) => { if (request.method() === "PUT" && request.url().endsWith("/api/preferences")) mostAtOnce = Math.max(mostAtOnce, ++sending); });
+    for (const settled of ["requestfinished", "requestfailed"] as const) e.page.on(settled, (request) => { if (request.method() === "PUT" && request.url().endsWith("/api/preferences")) sending--; });
+    const f = await browserAt(browser);
+    try {
       await e.page.goto(`${origin}/?settings=appearance`);
       const alert = e.page.locator(".settings-save-error");
       const saveState = async (): Promise<string> => `${e.puts.length} PUTs sent, ${await alert.count() === 0 ? "no alert" : `the alert ${await alert.getAttribute("data-paused") === null ? "not paused" : "paused"}: ${await alert.innerText()}`}`;
@@ -309,7 +329,7 @@ try {
       assert.equal(await retry.isDisabled(), true, "Retry is disabled while its save is on the way");
       await retry.dispatchEvent("click");
       await e.page.clock.runFor(600);
-      await reached(onWay.promise, "retry-confirms-latest", saveState);
+      await reached(onWaySave.promise, "retry-confirms-latest", saveState);
       const retried = e.puts[4];
       assert.equal(retried?.settings["theme"], "system");
       assert.deepEqual(retried?.pins, pins);
@@ -318,10 +338,10 @@ try {
       assert.equal(e.puts.length, 5, "a second Retry and a new edit start no parallel send");
       const first = hold;
       hold = Promise.withResolvers<void>();
-      onWay = Promise.withResolvers<void>();
+      onWaySave = Promise.withResolvers<void>();
       first.resolve();
       assert.equal((await nextPut(e)).status(), 200);
-      await advanceUntil([e.page], reached(onWay.promise, "retry-confirms-latest follow-up", saveState));
+      await advanceUntil([e.page], reached(onWaySave.promise, "retry-confirms-latest follow-up", saveState));
       assert.equal(await alert.count(), 1, "the status stays while the newer edit is unconfirmed");
       hold.resolve();
       hold = null;
@@ -334,7 +354,7 @@ try {
       assert.deepEqual(confirmed.pins, pins);
       assert.equal(mostAtOnce, 1, "never two PUTs at once");
       const happy = { scenario: "retry-confirms-latest", failedBeforePause: firstRound, putsAfterPausedWait: 1, retriedBody: retried, followUpBody: e.puts[5], server: confirmed, secondClient: { theme: "light", pins }, mostPutsAtOnce: mostAtOnce, alertAfter: "cleared" };
-      if (qaDir) writeFileSync(join(qaDir, "retry-confirms-latest.json"), JSON.stringify(happy, null, 2));
+      qaJson("retry-confirms-latest.json", happy);
       console.log(`PASS retry-confirms-latest ${JSON.stringify(happy)}`);
 
       failing = true;
@@ -358,16 +378,16 @@ try {
       assert.equal((await held()).settings["theme"], "dark");
       assert.equal(mostAtOnce, 1);
       const failure = { scenario: "persistent-save-refusal", firstRound, putsAfterPause: 0, putsAfterPausedWait: 1, ordinaryEventResumed: false, secondRound, reopenedRound, unchangedRevisionOnReopen: revisionBefore, afterRecovery: { theme: "dark", puts: e.puts.length }, mostPutsAtOnce: mostAtOnce, revisionsWritten: (await held()).revision - start, reopenMs };
-      if (qaDir) writeFileSync(join(qaDir, "persistent-save-refusal.json"), JSON.stringify(failure, null, 2));
+      qaJson("persistent-save-refusal.json", failure);
       console.log(`PASS persistent-save-refusal ${JSON.stringify(failure)}`);
 
       const putsBefore = e.puts.length;
-      onWay = Promise.withResolvers<void>();
+      onWaySave = Promise.withResolvers<void>();
       hold = Promise.withResolvers<void>();
       failing = true;
       await mode("Light");
       await e.page.clock.runFor(600);
-      await reached(onWay.promise, "undone-while-refused", saveState);
+      await reached(onWaySave.promise, "undone-while-refused", saveState);
       await mode("Dark");
       hold.resolve();
       hold = null;
@@ -390,9 +410,7 @@ try {
         });
         const port = server.port;
         server.stop();
-        const deadline = Promise.withResolvers<never>();
-        const lostTimer = setTimeout(() => deadline.reject(new Error("the event stream never reported its loss")), 120_000);
-        try { await Promise.race([e.page.evaluate(() => Reflect.get(window, "__preferencesStreamLost") as Promise<void>), deadline.promise]); } finally { clearTimeout(lostTimer); }
+        await withTimeout(e.page.evaluate(() => Reflect.get(window, "__preferencesStreamLost") as Promise<void>), 120_000, "the event stream never reported its loss");
         return port;
       };
       const port = await loseStream();
@@ -401,9 +419,7 @@ try {
       assert.equal(e.puts.length, atDisconnect, "a lost event stream cancels the wait for the next save");
       assert.equal(atDisconnect, putsAtStart + 1);
       failing = false;
-      const reopened = Promise.all([e.page, f.page].map(streamReopened));
-      server = serve(port);
-      await advanceUntil([e.page, f.page], reopened);
+      await reopenServer(port, [e.page, f.page]);
       assert.equal((await nextPut(e)).status(), 200);
       await alert.waitFor({ state: "detached" });
       await settingsHold(f.page, { theme: "light" });
@@ -412,7 +428,7 @@ try {
       assert.equal((await held()).settings["theme"], "light");
       assert.equal(mostAtOnce, 1);
       const lost = { scenario: "disconnected-while-refused", putsBeforeDisconnect: atDisconnect - putsAtStart, putsWhileDisconnected: 0, putsAfterReopen: e.puts.length - atDisconnect, server: (await held()).settings["theme"], secondClient: "light", mostPutsAtOnce: mostAtOnce };
-      if (qaDir) writeFileSync(join(qaDir, "disconnected-while-refused.json"), JSON.stringify(lost, null, 2));
+      qaJson("disconnected-while-refused.json", lost);
       console.log(`PASS disconnected-while-refused ${JSON.stringify(lost)}`);
 
       const putsFirst = e.puts.length;
@@ -421,10 +437,10 @@ try {
       assert.equal((await nextPut(e)).status(), 500);
       await alert.waitFor();
       failing = false;
-      onWay = Promise.withResolvers<void>();
+      onWaySave = Promise.withResolvers<void>();
       hold = Promise.withResolvers<void>();
       // The retry timer requests a React update; only the resulting effect schedules the send.
-      await advanceUntil([e.page], reached(onWay.promise, "retry-during-automatic-send", saveState));
+      await advanceUntil([e.page], reached(onWaySave.promise, "retry-during-automatic-send", saveState));
       assert.equal(e.puts.length, putsFirst + 2);
       await retry.click();
       hold.resolve();
@@ -436,16 +452,14 @@ try {
       await mode("Light");
       await quiet();
       assert.equal(e.puts.length, atLoss, "a Retry already answered authorizes no later send while the stream is lost");
-      const reopenedAgain = Promise.all([e.page, f.page].map(streamReopened));
-      server = serve(portAgain);
-      await advanceUntil([e.page, f.page], reopenedAgain);
+      await reopenServer(portAgain, [e.page, f.page]);
       assert.equal((await nextPut(e)).status(), 200);
       await settingsHold(f.page, { theme: "light" });
       await quiet();
       assert.equal(e.puts.length, atLoss + 1, "the reopened stream sends the edit once");
       assert.equal(mostAtOnce, 1);
       const used = { scenario: "retry-during-automatic-send", putsBeforeRetryAnswer: atLoss - putsFirst, putsWhileDisconnected: 0, putsAfterReopen: e.puts.length - atLoss, server: (await held()).settings["theme"], secondClient: "light", mostPutsAtOnce: mostAtOnce };
-      if (qaDir) writeFileSync(join(qaDir, "retry-during-automatic-send.json"), JSON.stringify(used, null, 2));
+      qaJson("retry-during-automatic-send.json", used);
       console.log(`PASS retry-during-automatic-send ${JSON.stringify(used)}`);
 
       // closed-stream: the server restarts behind a proxy, whose 502 answers the browser's reconnect, so
@@ -466,9 +480,7 @@ try {
       });
       const fBack = f.page.waitForResponse(isStream, { timeout: 120_000 });
       server = serve(portClosed);
-      const closedDeadline = Promise.withResolvers<never>();
-      const closedTimer = setTimeout(() => closedDeadline.reject(new Error("the browser never closed the refused stream")), 120_000);
-      try { await Promise.race([e.page.evaluate(() => Reflect.get(window, "__preferencesStreamClosed") as Promise<void>), closedDeadline.promise]); } finally { clearTimeout(closedTimer); }
+      await withTimeout(e.page.evaluate(() => Reflect.get(window, "__preferencesStreamClosed") as Promise<void>), 120_000, "the browser never closed the refused stream");
       await fBack;
       const atClose = e.puts.length;
       await mode("Dark");
@@ -480,7 +492,7 @@ try {
       assert.equal(e.puts.length, atClose + 1);
       assert.equal(mostAtOnce, 1);
       const closedStream = { scenario: "closed-stream", putsAfterClose: e.puts.length - atClose, server: (await held()).settings["theme"], secondClient: "dark", newStreamReceives: true, mostPutsAtOnce: mostAtOnce };
-      if (qaDir) writeFileSync(join(qaDir, "closed-stream.json"), JSON.stringify(closedStream, null, 2));
+      qaJson("closed-stream.json", closedStream);
       console.log(`PASS closed-stream ${JSON.stringify(closedStream)}`);
 
       failing = true;
@@ -501,22 +513,18 @@ try {
       void tookNewer.catch(() => {});
       streamHold.resolve();
       streamHold = null;
-      const newerDeadline = Promise.withResolvers<never>();
-      const newerTimer = setTimeout(() => newerDeadline.reject(new Error("the reopened stream's newer value never replaced the refused change")), 60_000);
-      try { await Promise.race([tookNewer, newerDeadline.promise]); } finally { clearTimeout(newerTimer); }
+      await withTimeout(tookNewer, 60_000, "the reopened stream's newer value never replaced the refused change");
       await alert.waitFor({ state: "detached" });
       await quiet();
       assert.equal(e.puts.length, atRefusal, "the reopened stream resends nothing over the newer value");
       assert.equal((await held()).settings["theme"], "system");
       const gaveWay = { scenario: "reopened-gives-way", putsAfterReopen: e.puts.length - atRefusal, server: (await held()).settings["theme"], page: "system" };
-      if (qaDir) writeFileSync(join(qaDir, "reopened-gives-way.json"), JSON.stringify(gaveWay, null, 2));
+      qaJson("reopened-gives-way.json", gaveWay);
       console.log(`PASS reopened-gives-way ${JSON.stringify(gaveWay)}`);
-      for (const opened of [e, f]) await opened.context.close();
     } finally {
-      await workspaceClose(pinnedWorkspace).catch((error) => { if (error?.code !== "workspace_not_found") throw error; });
+      for (const opened of [e, f]) await opened.context.close();
     }
-  } finally { await browser.close(); }
-} finally {
-  server.stop();
-  rmSync(root, { recursive: true, force: true });
-}
+  } finally {
+    server.stop();
+  }
+});

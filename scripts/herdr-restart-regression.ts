@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium, type Browser, type WebSocket as BrowserSocket } from "playwright-core";
+import type { WebSocket as BrowserSocket } from "playwright-core";
 import type { ServerMessage } from "../shared/protocol.ts";
-import { chromePath } from "./chrome-path.ts";
+import { withBrowser, withBrowserPage } from "./browser-page.ts";
 import { SOCKET_PATH_MAX } from "./check.ts";
 
 // This script stops its herdr, so it must not share even the browser lane's test session.
@@ -30,7 +30,6 @@ const { createServer } = await import("../server/index.ts");
 const { workspaceCreate, sessionSnapshot, paneRead } = await import("../server/herdr/client.ts");
 let daemon: ReturnType<typeof Bun.spawn> | undefined;
 let server: ReturnType<typeof createServer> | undefined;
-let browser: Browser | undefined;
 
 async function startHerdr(): Promise<void> {
   const child = Bun.spawn([binary, "--session", session, "server"], { env, stdout: "ignore", stderr: "pipe" });
@@ -81,82 +80,85 @@ try {
   const pane = made.root_pane.pane_id;
   const other = (await workspaceCreate({ cwd: root, label: "restart-cached" }, socketPath)).root_pane.pane_id;
   server = createServer({ hostname: "127.0.0.1", port: 0, stateDir: join(root, "web"), token: "" });
-  browser = await chromium.launch({ executablePath: chromePath(), headless: true });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  await page.addInitScript(({ pane }) => {
-    localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
-    localStorage.setItem(`ovis:view:${pane}`, "terminal");
-  }, { pane });
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  let initial: Promise<ServerMessage> | undefined;
-  page.once("websocket", (socket) => {
-    initial = frame(socket, "initial input-ready", (m) => m.type === "input-ready" && m.pane_id === pane && m.ready !== false);
-  });
-  const opened = page.waitForEvent("websocket");
-  await page.goto(`http://127.0.0.1:${server.port}/?pane=${encodeURIComponent(pane)}`);
-  const socket = await opened;
-  assert.ok(initial);
-  await initial;
-  const otherReady = frame(socket, "other pane ready", (m) => m.type === "input-ready" && m.pane_id === other && m.ready !== false);
-  await page.locator(`.pane-select[title^="${other} —"]`).click();
-  await otherReady;
-  await page.locator(`.pane-select[title^="${pane} —"]`).click();
-  await page.locator(`[data-layout-pane="${pane}"] [data-pane-content]`).waitFor();
-  const attaches: string[] = [];
-  socket.on("framesent", ({ payload }) => {
-    const message: { type: string; pane_id?: string } = JSON.parse(String(payload));
-    if (message.type === "attach" && message.pane_id) attaches.push(message.pane_id);
-  });
-  const original = (await sessionSnapshot(socketPath)).panes.find((p) => p.pane_id === pane);
-  assert.ok(original);
-  console.log("Before restart", { pane: original.pane_id, terminal: original.terminal_id });
-  await page.evaluate(() => { document.documentElement.dataset.restartProof = "same-document"; });
+  const origin = `http://127.0.0.1:${server.port}`;
+  await withBrowser(undefined, async (browser) => {
+    let initial: Promise<ServerMessage> | undefined;
+    let opened!: Promise<BrowserSocket>;
+    await withBrowserPage(browser, {
+      viewport: { width: 1440, height: 900 },
+      language: "en",
+      storage: { [`ovis:view:${pane}`]: "terminal" },
+      url: `${origin}/?pane=${encodeURIComponent(pane)}`,
+      checkErrors: true,
+      beforeGoto: async (page) => {
+        page.once("websocket", (socket) => {
+          initial = frame(socket, "initial input-ready", (m) => m.type === "input-ready" && m.pane_id === pane && m.ready !== false);
+        });
+        opened = page.waitForEvent("websocket");
+      },
+    }, async ({ page }) => {
+      const socket = await opened;
+      assert.ok(initial);
+      await initial;
+      const otherReady = frame(socket, "other pane ready", (m) => m.type === "input-ready" && m.pane_id === other && m.ready !== false);
+      await page.locator(`.pane-select[title^="${other} —"]`).click();
+      await otherReady;
+      await page.locator(`.pane-select[title^="${pane} —"]`).click();
+      await page.locator(`[data-layout-pane="${pane}"] [data-pane-content]`).waitFor();
+      const attaches: string[] = [];
+      socket.on("framesent", ({ payload }) => {
+        const message: { type: string; pane_id?: string } = JSON.parse(String(payload));
+        if (message.type === "attach" && message.pane_id) attaches.push(message.pane_id);
+      });
+      const original = (await sessionSnapshot(socketPath)).panes.find((p) => p.pane_id === pane);
+      assert.ok(original);
+      console.log("Before restart", { pane: original.pane_id, terminal: original.terminal_id });
+      await page.evaluate(() => { document.documentElement.dataset.restartProof = "same-document"; });
 
-  const ended = frame(socket, "old attachment exited", (m) => m.type === "pty-exit" && m.pane_id === pane);
-  await stopHerdr();
-  console.log("Old attachment", await ended);
-  const recovered = frame(socket, "open pane automatically reattaches after herdr restart",
-    (m) => m.type === "input-ready" && m.pane_id === pane && m.ready !== false);
-  const recovery = recovered.then(() => null, (error: unknown) => error);
-  await startHerdr();
-  const restored = (await sessionSnapshot(socketPath)).panes.find((p) => p.pane_id === pane);
-  assert.ok(restored);
-  assert.notEqual(restored.terminal_id, original.terminal_id);
-  console.log("Restored", { pane: restored.pane_id, terminal: restored.terminal_id });
-  const failure = await recovery;
-  if (failure) {
-    console.log("Visible status", await page.locator(".terminal-banner").allTextContents());
-    throw failure;
-  }
+      const ended = frame(socket, "old attachment exited", (m) => m.type === "pty-exit" && m.pane_id === pane);
+      await stopHerdr();
+      console.log("Old attachment", await ended);
+      const recovered = frame(socket, "open pane automatically reattaches after herdr restart",
+        (m) => m.type === "input-ready" && m.pane_id === pane && m.ready !== false);
+      const recovery = recovered.then(() => null, (error: unknown) => error);
+      await startHerdr();
+      const restored = (await sessionSnapshot(socketPath)).panes.find((p) => p.pane_id === pane);
+      assert.ok(restored);
+      assert.notEqual(restored.terminal_id, original.terminal_id);
+      console.log("Restored", { pane: restored.pane_id, terminal: restored.terminal_id });
+      const failure = await recovery;
+      if (failure) {
+        console.log("Visible status", await page.locator(".terminal-banner").allTextContents());
+        throw failure;
+      }
 
-  await page.locator(`[data-layout-pane="${pane}"] .xterm-helper-textarea`).focus();
-  const output = frame(socket, "fresh command output", (m) => m.type === "pty-data" && m.pane_id === pane && m.data.includes("REATTACH-OK"));
-  // The echoed command does not contain the output sentinel, so only execution satisfies it.
-  await page.keyboard.type("printf 'REATTACH-%s\\n' OK");
-  await page.keyboard.press("Enter");
-  await output;
-  const read = await paneRead({ paneId: pane, source: "visible" }, socketPath);
-  assert.match(read.text, /(?:^|\n)REATTACH-OK(?:\r?\n|$)/);
-  await page.evaluate(() => new Promise<void>((resolve, reject) => {
-    const observer = new MutationObserver(check);
-    const timer = setTimeout(() => { observer.disconnect(); reject(new Error("terminal ended notice did not clear")); }, 5_000);
-    function check(): void {
-      if ([...document.querySelectorAll(".terminal-banner")].some((banner) => banner.textContent?.includes("terminal ended"))) return;
-      clearTimeout(timer);
-      observer.disconnect();
-      resolve();
-    }
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-    check();
-  }));
-  assert.equal(await page.getByText("terminal ended", { exact: true }).count(), 0);
-  assert.deepEqual(attaches, [pane], "only the presented pane reattaches; the cached tab waits");
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.restartProof), "same-document");
-  assert.deepEqual(errors, []);
-  console.log("PASS same pane reattached without re-pick/reload; fresh input works; terminal ended cleared");
+      await page.locator(`[data-layout-pane="${pane}"] .xterm-helper-textarea`).focus();
+      const output = frame(socket, "fresh command output", (m) => m.type === "pty-data" && m.pane_id === pane && m.data.includes("REATTACH-OK"));
+      // The echoed command does not contain the output sentinel, so only execution satisfies it.
+      await page.keyboard.type("printf 'REATTACH-%s\\n' OK");
+      await page.keyboard.press("Enter");
+      await output;
+      const read = await paneRead({ paneId: pane, source: "visible" }, socketPath);
+      assert.match(read.text, /(?:^|\n)REATTACH-OK(?:\r?\n|$)/);
+      await page.evaluate(() => new Promise<void>((resolve, reject) => {
+        const observer = new MutationObserver(check);
+        const timer = setTimeout(() => { observer.disconnect(); reject(new Error("terminal ended notice did not clear")); }, 5_000);
+        function check(): void {
+          if ([...document.querySelectorAll(".terminal-banner")].some((banner) => banner.textContent?.includes("terminal ended"))) return;
+          clearTimeout(timer);
+          observer.disconnect();
+          resolve();
+        }
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+        check();
+      }));
+      assert.equal(await page.getByText("terminal ended", { exact: true }).count(), 0);
+      assert.deepEqual(attaches, [pane], "only the presented pane reattaches; the cached tab waits");
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.restartProof), "same-document");
+      console.log("PASS same pane reattached without re-pick/reload; fresh input works; terminal ended cleared");
+    });
+  });
 } finally {
-  await browser?.close();
   await server?.stop();
   if (daemon?.exitCode === null) await stopHerdr();
   rmSync(root, { recursive: true, force: true });

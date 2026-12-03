@@ -6,9 +6,10 @@
  *   of: one with the app's service worker and one without, one in the machine's language and one in English.
  *   `newContext(overrides)` of withDemoBrowser's session and `appContext(browser, overrides)` (scripts/app-context.ts)
  *   start every script from the same context instead.
- * - Demo launches, counted in scripts/demo-launches.json: a call of `launch` or `launchPersistentContext` in a script
- *   that imports scripts/demo-build.ts or scripts/demo-browser.ts, under whatever name (a second browser beside
- *   withDemoBrowser's is a launch of its own). A `*.test.ts` file is not counted here: it tests the factory or the
+ * - Demo launches, counted in scripts/demo-launches.json: a call of `launch` or `launchPersistentContext`, or of a
+ *   harness that launches a browser (`launchBrowser` and `withBrowser` of scripts/browser-page.ts, the fixture and live
+ *   harnesses), in a script that imports scripts/demo-build.ts or scripts/demo-browser.ts, under whatever name (a
+ *   second browser beside withDemoBrowser's is a launch of its own). A `*.test.ts` file is not counted here: it tests the factory or the
  *   harness, and its browser is the one it tests them with. withDemoBrowser (scripts/demo-browser.ts) builds, serves
  *   and launches the same way for all.
  *
@@ -49,8 +50,18 @@ function isBrowser(node: ts.Expression): boolean {
   return name !== null && /browser/i.test(name) && !/context/i.test(name);
 }
 
+const imported = (file: string, specifier: string): string | null =>
+  specifier.startsWith(".") ? posix.normalize(posix.join(posix.dirname(file), specifier.replace(/\?.*$/, ""))) : null;
+
 const isDemoSetup = (file: string, specifier: string): boolean =>
-  specifier.startsWith(".") && ["scripts/demo-build.ts", "scripts/demo-browser.ts"].includes(posix.normalize(posix.join(posix.dirname(file), specifier.replace(/\?.*$/, ""))));
+  ["scripts/demo-build.ts", "scripts/demo-browser.ts"].includes(imported(file, specifier) ?? "");
+
+/** The harnesses that launch a browser of their own, by the module that exports them. */
+const LAUNCHERS: Readonly<Record<string, readonly string[]>> = {
+  "scripts/browser-page.ts": ["launchBrowser", "withBrowser"],
+  "scripts/fixture-browser-harness.ts": ["withBunFixtureBrowser", "withViteFixtureBrowser"],
+  "scripts/live-browser-harness.ts": ["withLiveBrowser"],
+};
 
 interface Found { contexts: string[]; launches: string[] }
 const scanned = new Map<string, { text: string; found: Found }>();
@@ -68,13 +79,38 @@ function scan(file: string, text: string): Found {
   };
   const found: Found = { contexts: [], launches: [] };
   let setsUpDemo = false;
+  // the names a launcher is bound to here, however it was imported: `{ launchBrowser as open }`, `* as page`, `await import(…)`
+  const launchers = new Set<string>();
+  const namespaces = new Map<string, readonly string[]>();
+  const bind = (specifier: string, binding: ts.NamedImportBindings | ts.BindingName | undefined): void => {
+    const names = LAUNCHERS[imported(file, specifier) ?? ""];
+    if (names === undefined || binding === undefined) return;
+    if (ts.isNamespaceImport(binding) || ts.isIdentifier(binding)) {
+      namespaces.set(ts.isIdentifier(binding) ? binding.text : binding.name.text, names);
+      return;
+    }
+    if (ts.isArrayBindingPattern(binding)) return;
+    for (const element of binding.elements) {
+      const exported = element.propertyName ?? element.name;
+      if (ts.isIdentifier(element.name) && (ts.isIdentifier(exported) || ts.isStringLiteral(exported)) && names.includes(exported.text)) launchers.add(element.name.text);
+    }
+  };
   const visit = (node: ts.Node): void => {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined && ts.isStringLiteralLike(node.moduleSpecifier)) {
       setsUpDemo ||= isDemoSetup(file, node.moduleSpecifier.text);
+      if (ts.isImportDeclaration(node)) bind(node.moduleSpecifier.text, node.importClause?.namedBindings);
+    } else if (ts.isVariableDeclaration(node) && node.initializer !== undefined) {
+      const init = inner(node.initializer);
+      const [first] = ts.isCallExpression(init) ? init.arguments : [];
+      if (ts.isCallExpression(init) && init.expression.kind === ts.SyntaxKind.ImportKeyword && first !== undefined && ts.isStringLiteralLike(first)) bind(first.text, node.name);
     } else if (ts.isCallExpression(node)) {
       const [first] = node.arguments;
       if (node.expression.kind === ts.SyntaxKind.ImportKeyword && first !== undefined && ts.isStringLiteralLike(first)) setsUpDemo ||= isDemoSetup(file, first.text);
       const called = method(node);
+      const callee = inner(node.expression);
+      if (ts.isIdentifier(callee) && launchers.has(callee.text)) found.launches.push(where(callee));
+      const on = called === null ? null : inner(called.on);
+      if (called !== null && on !== null && ts.isIdentifier(on) && namespaces.get(on.text)?.includes(called.name)) found.launches.push(where(called.at));
       if (called !== null) {
         const { name } = called;
         if (name === "newContext" || name === "launchPersistentContext" || (name === "newPage" && isBrowser(called.on))) found.contexts.push(where(called.at));

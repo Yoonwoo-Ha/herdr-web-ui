@@ -4,15 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
 import { paneSplit, sessionSnapshot, tabCreate, tabRename, workspaceClose, workspaceCreate } from "../server/herdr/client.ts";
-import { chromePath } from "./chrome-path.ts";
-
-async function until(check: () => boolean | Promise<boolean>, label: string): Promise<void> {
-  const deadline = Date.now() + 10_000;
-  while (!(await check())) {
-    assert.ok(Date.now() < deadline, `timed out: ${label}`);
-    await Bun.sleep(25);
-  }
-}
+import { waitUntil, withBrowserPage } from "./browser-page.ts";
+import { withLiveBrowser } from "./live-browser-harness.ts";
 
 async function centerOf(locator: Locator, label: string): Promise<{ x: number; y: number }> {
   const box = await locator.boundingBox();
@@ -60,26 +53,22 @@ export async function checkTabWorkspaceDrag(browser: Browser, origin: string): P
     targetId = target.workspace.workspace_id;
     await tabRename(target.tab.tab_id, "target-home");
 
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "en-US" });
-    await context.addInitScript(() => {
-      if (localStorage.getItem("ovis:settings") === null) {
-        localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", defaultView: "terminal", alertsOn: false }));
-      }
-    });
-    try {
-      const page = await context.newPage();
-      page.setDefaultTimeout(10_000);
-      await page.goto(`${origin}/?pane=${encodeURIComponent(mover.root_pane.pane_id)}`);
-      await page.locator(".conn-live").waitFor();
-
+    await withBrowserPage(browser, {
+      viewport: { width: 1280, height: 900 },
+      settings: { language: "en", defaultView: "terminal", alertsOn: false },
+      preserveSettings: true,
+      timeoutMs: 10_000,
+      url: `${origin}/?pane=${encodeURIComponent(mover.root_pane.pane_id)}`,
+      waitForLive: true,
+    }, async ({ page }) => {
       const headerTab = (label: string) => page.locator('.header-tabs [role="tab"]', { has: page.locator(".tab-strip-label", { hasText: new RegExp(`^${label}$`) }) });
       const rowHeader = (workspaceId: string) => page.locator(`.workspace-group[data-workspace="${workspaceId}"] > .workspace-header`);
       await headerTab("mover").waitFor();
-      await rowHeader(sourceId).waitFor();
-      await rowHeader(targetId).waitFor();
+      await rowHeader(sourceId!).waitFor();
+      await rowHeader(targetId!).waitFor();
 
       // 1. Dragging a tab onto its own workspace row never marks or moves it
-      await dragOnto(page, headerTab("mover"), rowHeader(sourceId), async () => {
+      await dragOnto(page, headerTab("mover"), rowHeader(sourceId!), async () => {
         await settleFrames(page);
         assert.equal(await page.locator(".workspace-group.is-tab-drop").count(), 0, "own workspace row is never highlighted");
       });
@@ -90,7 +79,7 @@ export async function checkTabWorkspaceDrag(browser: Browser, origin: string): P
       }
 
       // 2. Dragging over another workspace highlights the row and hides split drop preview; Escape cancels cleanly
-      await dragOnto(page, headerTab("mover"), rowHeader(targetId), async () => {
+      await dragOnto(page, headerTab("mover"), rowHeader(targetId!), async () => {
         const dropGroup = page.locator(`.workspace-group[data-workspace="${targetId}"].is-tab-drop`);
         await dropGroup.waitFor();
         // the header's background eases in (a transition): read it once that transition has finished, not on its first frame
@@ -104,7 +93,7 @@ export async function checkTabWorkspaceDrag(browser: Browser, origin: string): P
         assert.equal(await page.locator(".split-drop.is-visible").count(), 0, "split drop overlay hides while aimed at a workspace row");
 
         await page.keyboard.press("Escape");
-        await until(async () => (await page.locator(".workspace-group.is-tab-drop").count()) === 0, "Escape clears the workspace drop highlight");
+        await waitUntil(async () => (await page.locator(".workspace-group.is-tab-drop").count()) === 0, "Escape clears the workspace drop highlight", 10_000);
       });
       {
         const snap = await sessionSnapshot();
@@ -114,7 +103,7 @@ export async function checkTabWorkspaceDrag(browser: Browser, origin: string): P
 
       // 3. A split tab (2 panes) never highlights or moves onto another workspace
       await headerTab("split-tab").click();
-      await dragOnto(page, headerTab("split-tab"), rowHeader(targetId), async () => {
+      await dragOnto(page, headerTab("split-tab"), rowHeader(targetId!), async () => {
         await settleFrames(page);
         assert.equal(await page.locator(".workspace-group.is-tab-drop").count(), 0, "a split tab never marks a workspace row");
       });
@@ -126,11 +115,11 @@ export async function checkTabWorkspaceDrag(browser: Browser, origin: string): P
       // 4. Re-select mover and drop onto target workspace row -> moves tab to target workspace
       await headerTab("mover").click();
       await headerTab("mover").locator('[aria-selected="true"]').or(headerTab("mover")).waitFor();
-      await until(async () => (await headerTab("mover").getAttribute("aria-selected")) === "true", "mover tab is selected");
-      await dragOnto(page, headerTab("mover"), rowHeader(targetId), async () => {
+      await waitUntil(async () => (await headerTab("mover").getAttribute("aria-selected")) === "true", "mover tab is selected", 10_000);
+      await dragOnto(page, headerTab("mover"), rowHeader(targetId!), async () => {
         await page.locator(`.workspace-group[data-workspace="${targetId}"].is-tab-drop`).waitFor();
       });
-      await until(async () => {
+      await waitUntil(async () => {
         const snap = await sessionSnapshot();
         const targetTabs = snap.tabs.filter((tab) => tab.workspace_id === targetId);
         const sourceTabs = snap.tabs.filter((tab) => tab.workspace_id === sourceId);
@@ -138,14 +127,12 @@ export async function checkTabWorkspaceDrag(browser: Browser, origin: string): P
           && targetTabs.some((tab) => tab.label === "mover")
           && sourceTabs.length === 2
           && !sourceTabs.some((tab) => tab.label === "mover");
-      }, "mover tab moved to the target workspace");
+      }, "mover tab moved to the target workspace", 10_000);
       assert.equal(await page.locator(".workspace-group.is-tab-drop").count(), 0, "drop clears the highlight");
       await page.locator(`.workspace-group[data-workspace="${targetId}"].is-selected`).waitFor();
-      await until(async () => (await headerTab("mover").getAttribute("aria-selected")) === "true", "moved tab opens in the target workspace");
+      await waitUntil(async () => (await headerTab("mover").getAttribute("aria-selected")) === "true", "moved tab opens in the target workspace", 10_000);
       console.log("PASS dragging a one-pane tab onto another sidebar workspace outlines that row and moves it there; own rows, split tabs, and Escape move nothing");
-    } finally {
-      await context.close();
-    }
+    });
   } finally {
     if (sourceId) await workspaceClose(sourceId).catch(() => {});
     if (targetId) await workspaceClose(targetId).catch(() => {});
@@ -154,18 +141,5 @@ export async function checkTabWorkspaceDrag(browser: Browser, origin: string): P
 }
 
 if (import.meta.main) {
-  await import("./test-herdr.ts");
-  const { chromium } = await import("playwright-core");
-  const { createServer } = await import("../server/index.ts");
-  const { UsageService } = await import("../server/usage.ts");
-  const state = mkdtempSync(join(tmpdir(), "ovis-tab-ws-drag-state-"));
-  const server = createServer({ port: 0, hostname: "127.0.0.1", token: "", stateDir: state, usage: new UsageService(undefined, []) });
-  const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
-  try {
-    await checkTabWorkspaceDrag(browser, `http://127.0.0.1:${server.port}`);
-  } finally {
-    await browser.close();
-    server.stop();
-    rmSync(state, { recursive: true, force: true });
-  }
+  await withLiveBrowser({ tempPrefix: "ovis-tab-ws-drag-state-" }, ({ browser, origin }) => checkTabWorkspaceDrag(browser, origin));
 }

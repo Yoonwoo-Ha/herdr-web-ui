@@ -1,21 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
 import { appFaces } from "./app-faces.ts";
 import panes from "../site/demo/fixtures/panes.json";
-import { composerFitDemo } from "./composer-fit-harness.ts";
+import { withComposerFitDemo } from "./composer-fit-harness.ts";
 import { openSettingsPage } from "./settings-page.ts";
-import { chromePath } from "./chrome-path.ts";
 import { SUPPORTED_ENTRIES } from "../src/lib/themes.ts";
 
-const app = mkdtempSync(join(tmpdir(), "herdr-composer-fit-demo-"));
-try {
-  const { server, url, withCard } = await composerFitDemo(app);
-  try {
-    const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
-    try {
+await withComposerFitDemo(async ({ browser, url, withCard }) => {
       for (const width of [390, 1440]) await withCard(browser, width, { status: "idle", model: "gpt-5.6" }, async (page) => {
         await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
         const box = page.getByRole("textbox", { name: "Message", exact: true });
@@ -396,12 +388,4 @@ try {
         await cdp.detach();
       });
       console.log("PASS a drop while Send waits for the word withdraws it; the reconnect sends nothing");
-    } finally {
-      await browser.close();
-    }
-  } finally {
-    server.stop(true);
-  }
-} finally {
-  rmSync(app, { recursive: true, force: true });
-}
+});

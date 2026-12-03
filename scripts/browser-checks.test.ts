@@ -51,6 +51,12 @@ describe("browser-checks feature map and matcher", () => {
     expect(directScript.matches[0]?.reasons).toContain("edited script");
   });
 
+  it("follows a shared harness to what it loads, so a change there selects the scripts that reach it through the harness", () => {
+    const page = findBrowserChecks(["scripts/browser-page.ts"], { root: REPO, limit: 0 });
+    const viaFixture = page.matches.find((match) => match.script === "scripts/artifacts-browser-regression.ts");
+    expect(viaFixture?.reasons).toContain("imports scripts/browser-page.ts");
+  });
+
   it("extracts specific DOM, route and protocol tokens while ignoring generic layout classes", () => {
     const tokens = extractCouplingTokens(`
       <div className="flex-row text-sm prompt-card-header" data-page-shield="1" />

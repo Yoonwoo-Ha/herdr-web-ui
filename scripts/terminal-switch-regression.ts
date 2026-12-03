@@ -1,13 +1,7 @@
-import "./test-herdr.ts";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { chromium, type WebSocket } from "playwright-core";
-import { createServer } from "../server/index.ts";
-import { paneSendText, tabCreate, workspaceClose, workspaceCreate } from "../server/herdr/client.ts";
-import { UsageService } from "../server/usage.ts";
-import { chromePath } from "./chrome-path.ts";
+import type { WebSocket } from "playwright-core";
+import { paneSendText, tabCreate } from "../server/herdr/client.ts";
+import { withLiveBrowser } from "./live-browser-harness.ts";
 import { shownRows } from "./shown-rows.ts";
 import { pickTab } from "./tab-pick.ts";
 
@@ -17,16 +11,11 @@ declare global {
   }
 }
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), "ovis-terminal-switch-")));
-const evidence = process.env["UI_EVIDENCE_DIR"];
-if (evidence) mkdirSync(evidence, { recursive: true });
 const baseline = process.env["SWITCH_BASELINE"] === "1";
-const server = createServer({ port: 0, hostname: "127.0.0.1", token: "", stateDir: join(root, "state"), usage: new UsageService(undefined, []) });
-const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
-let workspace: string | null = null;
-try {
-  const made = await workspaceCreate({ cwd: root, label: "terminal-switch-fixture" });
-  workspace = made.workspace.workspace_id;
+
+await withLiveBrowser({ tempPrefix: "ovis-terminal-switch-" }, async ({ root, origin, createWorkspace, openPage, shot }) => {
+  const made = await createWorkspace({ cwd: root, label: "terminal-switch-fixture" });
+  const workspace = made.workspace.workspace_id;
   const panes = [made.root_pane.pane_id];
   const tabs = new Map([[made.root_pane.pane_id, made.root_pane.tab_id]]);
   for (let i = 1; i < 5; i++) {
@@ -37,23 +26,26 @@ try {
   for (let i = 0; i < panes.length; i++) {
     await paneSendText(panes[i]!, `printf '\\033[2J\\033[HOVIS-SWITCH-${i}\\n'\\n`.replace(/\\n$/, "\n"));
   }
+  const storage = Object.fromEntries(panes.map((id) => [`ovis:view:${id}`, "terminal"]));
   for (const width of [1440, 390]) for (const theme of ["dark", "light"] as const) {
-    const context = await browser.newContext({ viewport: { width, height: 900 }, isMobile: width === 390, hasTouch: width === 390, colorScheme: theme });
-    try {
-      await context.addInitScript(({ panes, theme }) => {
-        localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme, releasePaneAway: false }));
-        for (const id of panes) localStorage.setItem(`ovis:view:${id}`, "terminal");
-      }, { panes, theme });
-      const page = await context.newPage();
-      const frames: { type: string; pane_id?: string; keep_size?: boolean }[] = [];
-      const sockets: WebSocket[] = [];
-      page.on("websocket", (ws) => {
-        sockets.push(ws);
-        ws.on("framesent", ({ payload }) => { frames.push(JSON.parse(String(payload))); });
-      });
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`http://127.0.0.1:${server.port}/?pane=${encodeURIComponent(panes[0]!)}`);
+    const frames: { type: string; pane_id?: string; keep_size?: boolean }[] = [];
+    const sockets: WebSocket[] = [];
+    await openPage({
+      viewport: { width, height: 900 },
+      contextOptions: { isMobile: width === 390, hasTouch: width === 390 },
+      theme,
+      language: "en",
+      settings: { releasePaneAway: false },
+      storage,
+      url: `${origin}/?pane=${encodeURIComponent(panes[0]!)}`,
+      checkErrors: "no browser errors",
+      beforeGoto: async (page) => {
+        page.on("websocket", (ws) => {
+          sockets.push(ws);
+          ws.on("framesent", ({ payload }) => { frames.push(JSON.parse(String(payload))); });
+        });
+      },
+    }, async ({ page }) => {
       const frame = (id: string) => page.locator(`[data-layout-pane="${id}"]`);
       const ready = (id: string) => frame(id).locator("[data-pane-content]").waitFor();
       const select = async (id: string) => {
@@ -121,7 +113,7 @@ try {
         // its screen stays current through herdr's read-only view instead
         assert.ok(warm.some((sent) => sent.type === "watch" && sent.pane_id === panes[1]), "a hidden recent tab watches its pane");
       }
-      if (evidence) await page.screenshot({ path: join(evidence, `terminal-switch-${width}-${theme}.png`) });
+      await shot(page, `terminal-switch-${width}-${theme}.png`);
       if (!baseline) {
         const hidden = `OVIS-HIDDEN-${width}-${theme}`;
         const delivered = Promise.withResolvers<void>();
@@ -193,12 +185,6 @@ try {
           for (const socket of sockets) socket.off("framesent", onWatch);
         }
       }
-      assert.deepEqual(errors, [], "no browser errors");
-    } finally { await context.close(); }
+    });
   }
-} finally {
-  await browser.close();
-  server.stop();
-  if (workspace !== null) await workspaceClose(workspace);
-  rmSync(root, { recursive: true, force: true });
-}
+});

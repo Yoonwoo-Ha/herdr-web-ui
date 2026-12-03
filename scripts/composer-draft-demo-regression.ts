@@ -1,21 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
-import { composerFitDemo, type ComposerScrollGeometry } from "./composer-fit-harness.ts";
+import { withComposerFitDemo, type ComposerScrollGeometry } from "./composer-fit-harness.ts";
 import { openSettingsPage } from "./settings-page.ts";
-import { chromePath } from "./chrome-path.ts";
 import { MAX_COMPOSER_CHARS } from "../src/lib/compose.ts";
 import { MAX_ATTACHMENT_BYTES } from "../shared/attachments.ts";
 import { openLens } from "./header-lens.ts";
 
-const app = mkdtempSync(join(tmpdir(), "herdr-composer-fit-demo-"));
-try {
-  const { server, withCard } = await composerFitDemo(app);
-  try {
-    const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
-    try {
+await withComposerFitDemo(async ({ app, browser, withCard }) => {
       for (const width of [390, 1440]) await withCard(browser, width, { status: "idle", model: "gpt-5.6" }, async (page) => {
         await page.evaluate(() => {
           const fetchDemo = window.fetch;
@@ -535,12 +527,4 @@ try {
         if (width === 1440 && process.env.COMPOSER_FIT_SCREENSHOT) await page.locator(".composer").screenshot({ path: process.env.COMPOSER_FIT_SCREENSHOT });
       });
       console.log("PASS stable thin scrollbars, wrapped drafts and wheel/keyboard scrolling at 80–200% CSS layout zoom");
-    } finally {
-      await browser.close();
-    }
-  } finally {
-    server.stop(true);
-  }
-} finally {
-  rmSync(app, { recursive: true, force: true });
-}
+});

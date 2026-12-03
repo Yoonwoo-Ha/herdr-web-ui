@@ -9,7 +9,6 @@
   "scripts/pane-mute-demo-run.ts": 1,
   "scripts/pane-paging-demo-regression.ts": 1,
   "scripts/repo-diff-browser-qa.ts": 1,
-  "scripts/revision-bound-update-demo-regression.ts": 1,
   "scripts/settings-pages-demo-regression.ts": 1,
   "scripts/settings-rows-demo-regression.ts": 1,
   "scripts/setup-dialog-demo-regression.ts": 1,

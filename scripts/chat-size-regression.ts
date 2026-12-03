@@ -4,11 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import type { Machine } from "../shared/machines.ts";
-import { chromium } from "playwright-core";
-import { createServer } from "../server/index.ts";
 import { PtySession } from "../server/pty/session.ts";
 import { herdrRpc, herdrSocketPath, type WorkspaceCreateResult, paneRead, paneSendKeys, paneSendText, tabCreate, workspaceClose, workspaceCreate } from "../server/herdr/client.ts";
-import { chromePath } from "./chrome-path.ts";
+import { ensureEvidenceDir, saveEvidence, waitUntil, withBrowserPage } from "./browser-page.ts";
+import { withLiveBrowser } from "./live-browser-harness.ts";
 import { shownRow, shownRows } from "./shown-rows.ts";
 import { clickTab } from "./tab-pick.ts";
 import { openLens } from "./header-lens.ts";
@@ -17,6 +16,42 @@ const NO_RESIZE_WAIT_MS = 400;
 
 type Frame = { dir: "in" | "out"; type: string; keep_size?: boolean; pane_id?: string; cols?: number; rows?: number; text?: string };
 const framesOf = (page: Page) => page.evaluate(() => (window as unknown as { frames_: Frame[] }).frames_);
+
+function setPageFocus(page: Page, focused: boolean): Promise<void> {
+  return page.evaluate((hasFocus) => {
+    Object.defineProperty(document, "hasFocus", { configurable: true, value: () => hasFocus });
+    window.dispatchEvent(new Event(hasFocus ? "focus" : "blur"));
+  }, focused);
+}
+
+interface SizeScope {
+  readonly root: string;
+  readonly contexts: BrowserContext[];
+  readonly workspaces: string[];
+  createPaneWorkspace(subdir: string, label: string, opts?: { focus?: boolean }): Promise<WorkspaceCreateResult>;
+}
+
+async function withSizeScope(tempPrefix: string, run: (scope: SizeScope) => Promise<void>): Promise<void> {
+  const root = mkdtempSync(join(tmpdir(), tempPrefix));
+  const contexts: BrowserContext[] = [];
+  const workspaces: string[] = [];
+  const createPaneWorkspace: SizeScope["createPaneWorkspace"] = async (subdir, label, opts) => {
+    const cwd = join(root, subdir);
+    mkdirSync(cwd);
+    const created = opts?.focus
+      ? await herdrRpc<WorkspaceCreateResult>("workspace.create", { cwd, label, focus: true })
+      : await workspaceCreate({ cwd, label });
+    workspaces.push(created.workspace.workspace_id);
+    return created;
+  };
+  try {
+    await run({ root, contexts, workspaces, createPaneWorkspace });
+  } finally {
+    for (const context of contexts) await context.close().catch(() => undefined);
+    for (const id of workspaces) await workspaceClose(id).catch(() => undefined);
+    rmSync(root, { recursive: true, force: true });
+  }
+}
 
 /**
  * Installs the page clock and pauses it. The pause time is read from the page, plus a margin for the
@@ -111,13 +146,10 @@ async function openRecording(browser: Browser, contexts: BrowserContext[], origi
  * the terminal lens fits the shared grid to that page, which is what these checks say does not happen.
  */
 async function agentListed(origin: string, paneId: string): Promise<void> {
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
+  await waitUntil(async () => {
     const roster = await (await fetch(`${origin}/api/machines`)).json() as { machines: Machine[] };
-    if (roster.machines.some((machine) => machine.snapshot?.panes.some((pane) => pane.pane_id === paneId && pane.agent === "claude"))) return;
-    await Bun.sleep(50);
-  }
-  throw new Error(`the roster never named the agent in ${paneId}`);
+    return roster.machines.some((machine) => machine.snapshot?.panes.some((pane) => pane.pane_id === paneId && pane.agent === "claude"));
+  }, `the roster never named the agent in ${paneId}`);
 }
 
 // the server answers an attach with input-ready, and resizes in the same step: once the
@@ -128,13 +160,10 @@ const attached = (page: Page, nth = 1) => page.waitForFunction((count) => (windo
  * The size is the one the pane's own shell reports (`stty size`), not what either browser thinks.
  */
 export async function checkChatKeepsTerminalSize(browser: Browser, origin: string): Promise<void> {
-  const root = mkdtempSync(join(tmpdir(), "ovis-chat-size-"));
-  const cwd = join(root, "pane");
-  mkdirSync(cwd);
-  const created = await workspaceCreate({ cwd, label: "ovis-test-chat-size" });
-  const paneId = created.root_pane.pane_id;
-  const contexts: BrowserContext[] = [];
-  try {
+  await withSizeScope("ovis-chat-size-", async ({ root, contexts, createPaneWorkspace }) => {
+    const created = await createPaneWorkspace("pane", "ovis-test-chat-size");
+    const paneId = created.root_pane.pane_id;
+    const cwd = join(root, "pane");
     await herdrRpc("pane.report_agent", { pane_id: paneId, source: "manual", agent: "claude", state: "idle" });
     await agentListed(origin, paneId);
     // This scenario resizes the pty while probing it. Read each shell answer from a file:
@@ -152,7 +181,7 @@ export async function checkChatKeepsTerminalSize(browser: Browser, origin: strin
     await attached(phone);
     assert.deepEqual(await sent(phone), [{ dir: "out", type: "attach", keep_size: true }]);
     assert.equal(await size(), desktopSize, "the phone's chat lens leaves the desktop's grid");
-    if (process.env.UI_EVIDENCE_DIR) await desktop.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "chat-size-desktop.png") });
+    await saveEvidence(desktop, ensureEvidenceDir(), "chat-size-desktop.png");
     console.log(`PASS a phone's chat lens leaves the shared grid at the desktop's ${desktopSize}`);
 
     await openLens(phone, "terminal", "tap");
@@ -219,32 +248,16 @@ export async function checkChatKeepsTerminalSize(browser: Browser, origin: strin
     assert.notEqual(await hiddenRows(), phoneRows, "the desktop's terminal lens kept its own grid");
     await desktop.locator(".view-switch").getByRole("button", { name: "Chat", exact: true }).click();
     await desktop.locator(".terminal-stack.is-chat").waitFor({ state: "attached" });
-    const adopted = Date.now() + 10_000;
-    while (await hiddenRows() !== phoneRows && Date.now() < adopted) await Bun.sleep(100);
-    assert.equal(await hiddenRows(), phoneRows, "the desktop's chat lens draws its hidden screen for the shared grid");
+    await waitUntil(async () => await hiddenRows() === phoneRows, "the desktop's chat lens draws its hidden screen for the shared grid", 10_000);
     assert.equal(await size(), phoneSize, "entering the chat lens resizes nothing");
     console.log(`PASS the desktop's chat lens draws its hidden screen for the shared grid of ${phoneSize}`);
-  } finally {
-    for (const context of contexts) await context.close();
-    await workspaceClose(created.workspace.workspace_id).catch(() => undefined);
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 }
 
 export async function checkPaneSwitchKeepsTerminalSize(browser: Browser, origin: string): Promise<void> {
-  const root = mkdtempSync(join(tmpdir(), "ovis-chat-switch-"));
-  const contexts: BrowserContext[] = [];
-  const workspaces: string[] = [];
-  try {
-    const panes: string[] = [];
-    for (const name of ["agent", "shell"]) {
-      const cwd = join(root, name);
-      mkdirSync(cwd);
-      const created = await workspaceCreate({ cwd, label: `ovis-test-chat-switch-${name}` });
-      workspaces.push(created.workspace.workspace_id);
-      panes.push(created.root_pane.pane_id);
-    }
-    const [agentPane, shellPane] = panes as [string, string];
+  await withSizeScope("ovis-chat-switch-", async ({ contexts, createPaneWorkspace }) => {
+    const agentPane = (await createPaneWorkspace("agent", "ovis-test-chat-switch-agent")).root_pane.pane_id;
+    const shellPane = (await createPaneWorkspace("shell", "ovis-test-chat-switch-shell")).root_pane.pane_id;
     await herdrRpc("pane.report_agent", { pane_id: agentPane, source: "manual", agent: "claude", state: "idle" });
     await agentListed(origin, agentPane);
     const size = shellSize(agentPane);
@@ -266,11 +279,7 @@ export async function checkPaneSwitchKeepsTerminalSize(browser: Browser, origin:
     assert.deepEqual(sent, [{ dir: "out", type: "attach", keep_size: true }], "the picked pane attaches in its own lens");
     assert.equal(await size(), desktopSize, "picking a chat-lens pane leaves the desktop's grid");
     console.log(`PASS picking a chat-lens pane from a terminal-lens pane leaves the shared grid at ${desktopSize}`);
-  } finally {
-    for (const context of contexts) await context.close();
-    for (const id of workspaces) await workspaceClose(id).catch(() => undefined);
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 }
 
 /** Whether this bridge holds herdr's attach on the terminal: herdr gives a pane back to its own TUI only once none does. */
@@ -291,20 +300,11 @@ function attachRunning(terminalId: string): boolean {
  */
 export async function checkBackgroundTabKeepsTerminalSize(browser: Browser, origin: string): Promise<void> {
   await checkInactiveAttachLifecycle(browser, origin);
-  const root = mkdtempSync(join(tmpdir(), "ovis-background-size-"));
-  const contexts: BrowserContext[] = [];
-  const workspaces: string[] = [];
-  try {
-    const cwd = join(root, "pane");
-    mkdirSync(cwd);
-    const created = await workspaceCreate({ cwd, label: "ovis-test-background-size" });
-    workspaces.push(created.workspace.workspace_id);
+  await withSizeScope("ovis-background-size-", async ({ contexts, createPaneWorkspace }) => {
+    const created = await createPaneWorkspace("pane", "ovis-test-background-size");
     const paneId = created.root_pane.pane_id;
     const terminalId = created.root_pane.terminal_id;
-    const nextCwd = join(root, "next");
-    mkdirSync(nextCwd);
-    const next = await herdrRpc<WorkspaceCreateResult>("workspace.create", { cwd: nextCwd, label: "ovis-test-background-size-next", focus: true });
-    workspaces.push(next.workspace.workspace_id);
+    const next = await createPaneWorkspace("next", "ovis-test-background-size-next", { focus: true });
     const nextPane = next.root_pane.pane_id;
     const size = shellSize(paneId);
     const nextSize = shellSize(nextPane);
@@ -316,10 +316,7 @@ export async function checkBackgroundTabKeepsTerminalSize(browser: Browser, orig
     const keeping = await openRecording(browser, contexts, origin, paneId, { viewport: { width: 1280, height: 800 } }, { language: "en", defaultView: "terminal" });
     await attached(keeping);
     await pauseClock(keeping);
-    await keeping.evaluate(() => {
-      Object.defineProperty(document, "hasFocus", { configurable: true, value: () => false });
-      window.dispatchEvent(new Event("blur"));
-    });
+    await setPageFocus(keeping, false);
     await keeping.clock.runFor(2_000);
     assert.ok(!(await framesOf(keeping)).some((f) => f.dir === "out" && f.type === "detach"), "a window out of use keeps its pane by default");
     assert.equal(await viewOnly(keeping).count(), 0, "a window out of use is not view only by default");
@@ -327,9 +324,7 @@ export async function checkBackgroundTabKeepsTerminalSize(browser: Browser, orig
     const outputCount = async () => (await framesOf(keeping)).filter((f) => f.dir === "in" && f.type === "pty-data").length;
     const output = await outputCount();
     await size();
-    const arrives = Date.now() + 10_000;
-    while (await outputCount() <= output && Date.now() < arrives) await Bun.sleep(100);
-    assert.ok(await outputCount() > output, "a window out of use still gets the pane's output by default");
+    await waitUntil(async () => await outputCount() > output, "a window out of use still gets the pane's output by default", 10_000);
     await keeping.context().close();
     console.log("PASS by default a desktop window out of use keeps its pane and its output");
 
@@ -429,16 +424,12 @@ export async function checkBackgroundTabKeepsTerminalSize(browser: Browser, orig
     // which is what gives the pane back to herdr's own TUI
     assert.ok(attachRunning(terminalId), "the phone still holds the attach");
     await phone.context().close();
-    const gone = Date.now() + 10_000;
-    while (attachRunning(terminalId) && Date.now() < gone) await Bun.sleep(100);
-    assert.ok(!attachRunning(terminalId), "no tab in use holds herdr's attach on the pane");
+    await waitUntil(() => !attachRunning(terminalId), "no tab in use holds herdr's attach on the pane", 10_000);
     console.log("PASS with no tab in use, the bridge holds no attach on the pane");
 
     const watched = await watchFrames(desktop);
     await size();
-    const shows = Date.now() + 10_000;
-    while (await watchFrames(desktop) <= watched && Date.now() < shows) await Bun.sleep(100);
-    assert.ok(await watchFrames(desktop) > watched, "the watched pane's output reaches the window");
+    await waitUntil(async () => await watchFrames(desktop) > watched, "the watched pane's output reaches the window", 10_000);
     assert.ok(!attachRunning(terminalId), "watching holds no attach on the pane");
     console.log("PASS a window out of use keeps showing the pane's output with no attach on it");
 
@@ -472,32 +463,22 @@ export async function checkBackgroundTabKeepsTerminalSize(browser: Browser, orig
     assert.equal(current, desktopSize, "the focused window fits the grid to itself again");
     assert.equal(await viewOnly(desktop).count(), 0, "the window back in use is not view only");
     console.log(`PASS the desktop window attaches again at ${desktopSize} when it takes the focus`);
-  } finally {
-    for (const context of contexts) await context.close().catch(() => undefined);
-    for (const id of workspaces) await workspaceClose(id).catch(() => undefined);
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 }
 
 export async function checkInactiveAttachLifecycle(browser: Browser, origin: string): Promise<void> {
-  const root = mkdtempSync(join(tmpdir(), "ovis-inactive-"));
-  const contexts: BrowserContext[] = [];
-  const workspaces: string[] = [];
-  const failures: string[] = [];
-  try {
+  await withSizeScope("ovis-inactive-", async ({ root, contexts, workspaces, createPaneWorkspace }) => {
+    const failures: string[] = [];
     const panes: string[] = [];
     const tabs = new Map<string, string>();
     const terminals = new Map<string, string>();
     let heldTerminal: string | null = null;
     for (const name of ["first", "next", "held"]) {
-      const cwd = join(root, name);
-      mkdirSync(cwd);
-      const created = await workspaceCreate({ cwd, label: `ovis-test-inactive-${name}` });
+      const created = await createPaneWorkspace(name, `ovis-test-inactive-${name}`);
       panes.push(created.root_pane.pane_id);
       terminals.set(created.root_pane.pane_id, created.root_pane.terminal_id);
       tabs.set(created.root_pane.pane_id, created.root_pane.tab_id);
       if (name === "held") heldTerminal = created.root_pane.terminal_id;
-      workspaces.push(created.workspace.workspace_id);
     }
     const first = panes[0]!;
     const next = panes[1]!;
@@ -676,19 +657,13 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
         if (scenario === "held") {
           await page.getByText("Another app has this pane open.", { exact: false }).waitFor();
           await pauseClock(page);
-          await page.evaluate(() => {
-            Object.defineProperty(document, "hasFocus", { configurable: true, value: () => false });
-            window.dispatchEvent(new Event("blur"));
-          });
+          await setPageFocus(page, false);
           await page.clock.runFor(1000);
           await waitDetach(page);
           await page.locator(".terminal-banner", { hasText: "View only while you use another window" }).waitFor();
           assert.ok(holder);
           await stopHolder(holder);
-          await page.evaluate(() => {
-            Object.defineProperty(document, "hasFocus", { configurable: true, value: () => true });
-            window.dispatchEvent(new Event("focus"));
-          });
+          await setPageFocus(page, true);
           await attached(page);
           assert.equal((await framesOf(page)).filter((f) => f.dir === "in" && f.type === "attach-resumed").length, 0,
             "the fresh attach succeeds without a held retry");
@@ -742,17 +717,13 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
           await page.locator(".terminal-banner", { hasText: "View only while you are not typing here" }).waitFor();
           await page.waitForFunction(() => (window as unknown as { frames_: Frame[] }).frames_.some((frame) => frame.type === "watch-data"));
           // the bridge's attach ends with the tab's: herdr gives the pane back to its own window
-          const gone = Date.now() + 10_000;
-          while (attachRunning(firstTerminal) && Date.now() < gone) await Bun.sleep(100);
-          assert.ok(!attachRunning(firstTerminal), "an idle tab holds no attach on the pane");
+          await waitUntil(() => !attachRunning(firstTerminal), "an idle tab holds no attach on the pane", 10_000);
           // From here the page clock stays paused: the keys' wait (RESUME_INPUT_WAIT_MS, 5 s) runs out only where a case
           // advances it, and the attach that takes the pane back answers input-ready only when the case lets it.
           const start = (await framesOf(page)).length;
           const typedOut = async () => (await framesOf(idlePage)).slice(start).filter((f) => f.dir === "out" && f.type === "input").map((f) => f.text);
           const readyComes = async (): Promise<void> => {
-            const readyDeadline = Date.now() + 10_000;
-            while (heldReady.length === 0 && Date.now() < readyDeadline) await Bun.sleep(50);
-            assert.ok(heldReady.length > 0, "the server answered the attach with input-ready");
+            await waitUntil(() => heldReady.length > 0, "the server answered the attach with input-ready", 10_000);
             const readies = wire.filter((f) => f.dir === "in" && f.type === "input-ready").length;
             holdReady = false;
             for (const deliver of heldReady.splice(0)) deliver();
@@ -778,9 +749,8 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
           if (scenario === "idle") {
             assert.deepEqual(await typedOut(), [], "nothing is typed before the attach takes input");
             await readyComes();
-            const ran = Date.now() + 10_000;
-            while (!existsSync(proof) && Date.now() < ran) await Bun.sleep(100);
-            assert.equal(existsSync(proof) ? readFileSync(proof, "utf8") : "(no file)", "typed-once\n", "the line typed into the idle tab ran, its first key included");
+            await waitUntil(() => existsSync(proof), "the line typed into the idle tab ran", 10_000);
+            assert.equal(readFileSync(proof, "utf8"), "typed-once\n", "the line typed into the idle tab ran, its first key included");
             assert.equal((await typedOut()).join(""), `${line}\r`, "every key went to the pane once, in order");
             assert.deepEqual((await framesOf(page)).slice(start).filter((f) => f.dir === "out" && f.type === "attach").map((f) => f.keep_size ?? false), [false],
               "the key takes the pane back with one attach, at this window's size");
@@ -933,10 +903,7 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
             await page.clock.runFor(50);
             holdOutput = true;
           }
-          await page.evaluate(() => {
-            Object.defineProperty(document, "hasFocus", { configurable: true, value: () => false });
-            window.dispatchEvent(new Event("blur"));
-          });
+          await setPageFocus(page, false);
           if (queueScenario) {
             await page.clock.runFor(1000);
             assert.equal((await recorded()).filter((f) => f.dir === "out" && f.type === "detach").length, 0,
@@ -1004,10 +971,7 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
             await waitWire("out", "watch", 3);
             await viewOnly.waitFor();
             const returning = (await recorded()).length;
-            await page.evaluate(() => {
-              Object.defineProperty(document, "hasFocus", { configurable: true, value: () => true });
-              window.dispatchEvent(new Event("focus"));
-            });
+            await setPageFocus(page, true);
             await waitWire("in", "input-ready", 2);
             assert.equal((await recorded()).slice(returning).filter((frame) => frame.dir === "out" && frame.type === "attach").length, 1,
               "focus attaches only the presented pane");
@@ -1085,17 +1049,11 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
             let frames = await framesOf(page);
             assert.equal(frames.filter((f) => f.dir === "out" && f.type === "detach").length, 0);
             assert.equal(frames.filter((f) => f.dir === "out" && f.type === "attach").length, 1);
-            await page.evaluate(() => {
-              Object.defineProperty(document, "hasFocus", { configurable: true, value: () => false });
-              window.dispatchEvent(new Event("blur"));
-            });
+            await setPageFocus(page, false);
             await page.clock.runFor(1000);
             await waitDetach(page);
             await page.locator(".terminal-banner", { hasText: "View only while you use another window" }).waitFor();
-            await page.evaluate(() => {
-              Object.defineProperty(document, "hasFocus", { configurable: true, value: () => true });
-              window.dispatchEvent(new Event("focus"));
-            });
+            await setPageFocus(page, true);
             await attached(page, 2);
             await page.clock.runFor(1000);
             frames = await framesOf(page);
@@ -1116,61 +1074,58 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
     assert.deepEqual(failures, [], "inactive attach lifecycle scenarios");
     if (!process.env.CHAT_SIZE_CASE || process.env.CHAT_SIZE_CASE === "embedded") {
       // Exercise the demo's embedded client without weakening the real app's anti-framing CSP.
-      const context = await browser.newContext();
-      contexts.push(context);
-      // An intercepted iframe document has no network address space until Chrome grants it.
-      await context.grantPermissions(["local-network-access"], { origin });
-      await context.addInitScript(() => {
-        localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", defaultView: "terminal" }));
-        Object.defineProperty(document, "hasFocus", { configurable: true, value: () => false });
-      });
-      const page = await context.newPage();
       const wire: string[] = [];
       let attachedFrame: () => void = () => {};
       const inputReady = new Promise<void>((resolve) => { attachedFrame = resolve; });
-      page.on("websocket", (socket) => {
-        socket.on("framesent", ({ payload }) => wire.push(JSON.parse(String(payload)).type));
-        socket.on("framereceived", ({ payload }) => {
-          if (JSON.parse(String(payload)).type === "input-ready") attachedFrame();
-        });
+      await withBrowserPage(browser, {
+        viewport: { width: 1280, height: 720 },
+        language: "en",
+        settings: { defaultView: "terminal" },
+        url: `${origin}/embed-test`,
+        beforeGoto: async (page, context) => {
+          // An intercepted iframe document has no network address space until Chrome grants it.
+          await context.grantPermissions(["local-network-access"], { origin });
+          await context.addInitScript(() => {
+            Object.defineProperty(document, "hasFocus", { configurable: true, value: () => false });
+          });
+          page.on("websocket", (socket) => {
+            socket.on("framesent", ({ payload }) => wire.push(JSON.parse(String(payload)).type));
+            socket.on("framereceived", ({ payload }) => {
+              if (JSON.parse(String(payload)).type === "input-ready") attachedFrame();
+            });
+          });
+          await page.route("**/embed-test", (route) => route.fulfill({ contentType: "text/html",
+            body: `<iframe style="width:1000px;height:700px" src="/?pane=${encodeURIComponent(first)}"></iframe>` }));
+          await page.route(`${origin}/?pane=${encodeURIComponent(first)}`, async (route) => {
+            const response = await route.fetch();
+            const headers = response.headers();
+            const policy = headers["content-security-policy"];
+            assert.ok(policy);
+            await route.fulfill({ response, headers: { ...headers,
+              "content-security-policy": policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'") } });
+          });
+        },
+      }, async () => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([inputReady, new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error("embedded pane never attached")), 15_000);
+          })]);
+          assert.equal(wire.filter((type) => type === "attach").length, 1);
+          assert.equal(wire.includes("watch"), false, "the embedded page keeps its attach without document focus");
+          console.log("PASS inactive attach lifecycle: embedded");
+        } finally { clearTimeout(timer); }
       });
-      await page.route("**/embed-test", (route) => route.fulfill({ contentType: "text/html",
-        body: `<iframe style="width:1000px;height:700px" src="/?pane=${encodeURIComponent(first)}"></iframe>` }));
-      await page.route(`${origin}/?pane=${encodeURIComponent(first)}`, async (route) => {
-        const response = await route.fetch();
-        const headers = response.headers();
-        const policy = headers["content-security-policy"];
-        assert.ok(policy);
-        await route.fulfill({ response, headers: { ...headers,
-          "content-security-policy": policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'") } });
-      });
-      await page.goto(`${origin}/embed-test`);
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([inputReady, new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("embedded pane never attached")), 15_000);
-        })]);
-        assert.equal(wire.filter((type) => type === "attach").length, 1);
-        assert.equal(wire.includes("watch"), false, "the embedded page keeps its attach without document focus");
-        console.log("PASS inactive attach lifecycle: embedded");
-      } finally { clearTimeout(timer); await context.close(); }
     }
-  } finally {
-    for (const context of contexts) await context.close().catch(() => undefined);
-    for (const id of workspaces) await workspaceClose(id).catch(() => undefined);
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 }
 
 // This file is also the focused manual-QA entry point; imports from ui-regression do not run it.
 if (import.meta.main) {
-  await import("./test-herdr.ts");
-  const root = mkdtempSync(join(tmpdir(), "ovis-chat-size-run-"));
-  const server = createServer({ port: 0, hostname: "127.0.0.1", token: "", stateDir: join(root, "state") });
-  let browser: Browser | undefined;
-  try {
-    browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox", "--accept-lang=en-US"] });
-    const origin = `http://127.0.0.1:${server.port}`;
+  await withLiveBrowser({
+    tempPrefix: "ovis-chat-size-run-",
+    args: ["--no-sandbox", "--accept-lang=en-US"],
+  }, async ({ browser, origin }) => {
     if (process.env.CHAT_SIZE_CASE === "reclaim") await checkFocusedWindowReclaimsTerminalSize(browser, origin);
     else if (process.env.CHAT_SIZE_CASE) await checkInactiveAttachLifecycle(browser, origin);
     else {
@@ -1178,11 +1133,7 @@ if (import.meta.main) {
       await checkPaneSwitchKeepsTerminalSize(browser, origin);
       await checkBackgroundTabKeepsTerminalSize(browser, origin);
     }
-  } finally {
-    await browser?.close();
-    server.stop();
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 }
 
 
@@ -1191,15 +1142,10 @@ if (import.meta.main) {
  * (a phone used beside a PC left in front): a click or a key in its terminal takes the pane back.
  */
 export async function checkFocusedWindowReclaimsTerminalSize(browser: Browser, origin: string): Promise<void> {
-  const root = mkdtempSync(join(tmpdir(), "ovis-reclaim-size-"));
-  const contexts: BrowserContext[] = [];
-  let workspace: string | null = null;
-  try {
-    const cwd = join(root, "pane");
-    mkdirSync(cwd);
-    const created = await workspaceCreate({ cwd, label: "ovis-test-reclaim-size" });
-    workspace = created.workspace.workspace_id;
+  await withSizeScope("ovis-reclaim-size-", async ({ root, contexts, createPaneWorkspace }) => {
+    const created = await createPaneWorkspace("pane", "ovis-test-reclaim-size");
     const paneId = created.root_pane.pane_id;
+    const cwd = join(root, "pane");
     const size = shellSize(paneId, cwd);
     const sizeBecomes = async (expected: string, what: string) => {
       const deadline = Date.now() + 10_000;
@@ -1305,11 +1251,7 @@ export async function checkFocusedWindowReclaimsTerminalSize(browser: Browser, o
     };
     let mark = (await framesOf(phone)).length;
     await phone.locator(".terminal-input-text").tap();
-    const focusDeadline = Date.now() + 10_000;
-    while (Date.now() < focusDeadline) {
-      if ((await outFrom(phone, mark)).some((f) => f.type === "resize")) break;
-      await Bun.sleep(50);
-    }
+    await waitUntil(async () => (await outFrom(phone, mark)).some((f) => f.type === "resize"), "a tap into the input line sends a resize", 10_000);
     assert.ok((await outFrom(phone, mark)).some((f) => f.type === "resize" && f.cols === phoneCols && f.rows === phoneRows), "a tap into the input line takes the pane back to the phone's grid");
     await took(phoneSize, "a tap into the input line");
     await desktop.keyboard.press("Shift");
@@ -1337,9 +1279,5 @@ export async function checkFocusedWindowReclaimsTerminalSize(browser: Browser, o
     await phone.locator(".terminal-input-send").tap();
     await resizedBefore("Enter from the phone's empty input line", mark, ["input", "keys"]);
     console.log("PASS the phone's input line, its Enter and the key bar take the pane back before they send");
-  } finally {
-    for (const context of contexts) await context.close().catch(() => undefined);
-    if (workspace) await workspaceClose(workspace).catch(() => undefined);
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 }

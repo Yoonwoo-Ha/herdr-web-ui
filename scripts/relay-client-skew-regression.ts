@@ -16,22 +16,20 @@
  *
  * UI_EVIDENCE_DIR=<dir> keeps the screenshots and the report there.
  */
-import "./test-herdr.ts";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { $ } from "bun";
-import { chromium } from "playwright-core";
-import type { Browser, Page } from "playwright-core";
 import { startBunRelay } from "../relay/bun.ts";
-import { paneRead, workspaceClose, workspaceCreate } from "../server/herdr/client.ts";
+import { paneRead } from "../server/herdr/client.ts";
 import { createServer } from "../server/index.ts";
 import { MIN_SUPPORTED_CLIENT_VERSION } from "../server/relay/client-floor.ts";
 import { RelayService } from "../server/relay/service.ts";
 import { decodeOffer, encodeOffer } from "../shared/relay-offer.ts";
 import { compareVersions, parseVersion } from "../src/lib/relay/skew.ts";
-import { chromePath } from "./chrome-path.ts";
+import { waitUntil, withBrowserPage } from "./browser-page.ts";
+import { withLiveBrowser } from "./live-browser-harness.ts";
 import { servePagesSite } from "./pages-static.ts";
 import { relayBrowserSocket } from "./relay-browser-bridge.ts";
 import { shownRow } from "./shown-rows.ts";
@@ -87,90 +85,81 @@ async function shellOf(tag: string, root: string): Promise<{ dir: string; done: 
 async function smoke(shellDir: string, label: string): Promise<string[]> {
   const report: string[] = [];
   const note = (line: string): void => { report.push(line); console.log(line); };
-  const evidence = process.env["UI_EVIDENCE_DIR"] || null;
-  if (evidence) mkdirSync(evidence, { recursive: true });
   const shellVersion = (() => { try { return (JSON.parse(readFileSync(join(shellDir, "build.json"), "utf8")) as { revision?: string }).revision ?? "?"; } catch { return "?"; } })();
-  const root = mkdtempSync(join(tmpdir(), "ovis-relay-client-skew-"));
-  const relay = startBunRelay({ port: 0, limits: { perAddressPerMinute: 10_000, globalPerMinute: 10_000 } });
-  const relayAddress = (url: string): string => { const target = new URL(url); return `ws://127.0.0.1:${relay.port}${target.pathname}${target.search}`; };
-  const site = servePagesSite(shellDir, 0);
-  const origin = `http://127.0.0.1:${site.port}`;
-  const stateDir = mkdtempSync(join(root, "state-"));
-  const dir = mkdtempSync(join(root, "files-"));
-  let synced = Promise.withResolvers<void>();
-  const service = new RelayService({ stateDir, relay: RELAY, connect: (url) => {
-    const socket = new WebSocket(relayAddress(url));
-    socket.addEventListener("message", (event) => { if (typeof event.data === "string" && event.data.includes('"sync"')) synced.resolve(); });
-    return socket;
-  } });
-  const app = createServer({ port: 0, hostname: "127.0.0.1", stateDir, token: "", tailscaleOwner: null, relay: service, accountOpensAll: false });
-  const base = `http://127.0.0.1:${app.port}`;
-  const post = (path: string) => fetch(`${base}/api/relay${path}`, { method: "POST", headers: { origin: base, "x-herdr-update": "1" } });
-  let browser: Browser | undefined;
-  const workspaces: string[] = [];
-  let page: Page | undefined;
-  try {
-    synced = Promise.withResolvers<void>();
-    assert.equal((await post("/start")).status, 200, "the PC's relay started");
-    await Promise.race([synced.promise, Bun.sleep(30_000).then(() => { throw new Error("the PC did not sync with the relay within 30 s"); })]);
-    const offered = await post("/offer");
-    const offer = decodeOffer((JSON.parse(await offered.text()) as { url: string }).url);
-    assert.ok(offer, "the PC gave an offer");
-    note(`client ${label} (build ${shellVersion.slice(0, 12)}) from ${shellDir} at ${origin}; this checkout's PC at ${base}, floor ${MIN_SUPPORTED_CLIENT_VERSION}; relay ws://127.0.0.1:${relay.port} as ${RELAY}`);
+  return withLiveBrowser({ tempPrefix: "ovis-relay-client-skew-", server: false }, async ({ root, browser, evidence, createWorkspace, shot }) => {
+    const relay = startBunRelay({ port: 0, limits: { perAddressPerMinute: 10_000, globalPerMinute: 10_000 } });
+    const relayAddress = (url: string): string => { const target = new URL(url); return `ws://127.0.0.1:${relay.port}${target.pathname}${target.search}`; };
+    const site = servePagesSite(shellDir, 0);
+    const origin = `http://127.0.0.1:${site.port}`;
+    const stateDir = mkdtempSync(join(root, "state-"));
+    const dir = mkdtempSync(join(root, "files-"));
+    let synced = Promise.withResolvers<void>();
+    const service = new RelayService({ stateDir, relay: RELAY, connect: (url) => {
+      const socket = new WebSocket(relayAddress(url));
+      socket.addEventListener("message", (event) => { if (typeof event.data === "string" && event.data.includes('"sync"')) synced.resolve(); });
+      return socket;
+    } });
+    const app = createServer({ port: 0, hostname: "127.0.0.1", stateDir, token: "", tailscaleOwner: null, relay: service, accountOpensAll: false });
+    const base = `http://127.0.0.1:${app.port}`;
+    const post = (path: string) => fetch(`${base}/api/relay${path}`, { method: "POST", headers: { origin: base, "x-herdr-update": "1" } });
+    try {
+      synced = Promise.withResolvers<void>();
+      assert.equal((await post("/start")).status, 200, "the PC's relay started");
+      await Promise.race([synced.promise, Bun.sleep(30_000).then(() => { throw new Error("the PC did not sync with the relay within 30 s"); })]);
+      const offered = await post("/offer");
+      const offer = decodeOffer((JSON.parse(await offered.text()) as { url: string }).url);
+      assert.ok(offer, "the PC gave an offer");
+      note(`client ${label} (build ${shellVersion.slice(0, 12)}) from ${shellDir} at ${origin}; this checkout's PC at ${base}, floor ${MIN_SUPPORTED_CLIENT_VERSION}; relay ws://127.0.0.1:${relay.port} as ${RELAY}`);
 
-    browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
-    await context.routeWebSocket(/^wss:\/\/relay\.test\//, (ws) => relayBrowserSocket(ws, () => relayAddress(ws.url())));
-    await context.addInitScript(() => {
-      Object.defineProperty(window, "__ovisAppShell", { value: { bundled: true, platform: "android", appVersion: "0.0.0", build: 1 } });
-      localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", ...JSON.parse(localStorage.getItem("ovis:settings") ?? "{}") as object }));
-    });
-    page = await context.newPage();
-    page.setDefaultTimeout(30_000);
-    page.on("pageerror", (error) => console.error("page error", error.stack));
+      const workspace = await createWorkspace({ cwd: dir, label: "relay-client-skew" });
+      const pane = workspace.root_pane.pane_id;
+      await withBrowserPage(browser, {
+        viewport: { width: 1440, height: 900 },
+        contextOptions: { deviceScaleFactor: 1 },
+        timeoutMs: 30_000,
+        url: encodeOffer({ ...offer, name: "Skew PC" }, origin),
+        beforeGoto: async (page, context) => {
+          await context.routeWebSocket(/^wss:\/\/relay\.test\//, (ws) => relayBrowserSocket(ws, () => relayAddress(ws.url())));
+          await context.addInitScript(() => {
+            Object.defineProperty(window, "__ovisAppShell", { value: { bundled: true, platform: "android", appVersion: "0.0.0", build: 1 } });
+            localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", ...JSON.parse(localStorage.getItem("ovis:settings") ?? "{}") as object }));
+          });
+          page.on("pageerror", (error) => console.error("page error", error.stack));
+        },
+      }, async ({ page }) => {
+        try {
+          await page.locator('main[data-relay-state="confirm"]').waitFor();
+          await page.getByRole("button", { name: "Pair", exact: true }).click();
+          await page.locator(".app").waitFor();
+          assert.ok(app.context.services.devices.list(null).some((device) => device.via_relay), "the PC enrolled the phone via the relay");
+          note("paired through the relay: confirm -> Pair -> the app");
 
-    const workspace = await workspaceCreate({ cwd: dir, label: "relay-client-skew" });
-    workspaces.push(workspace.workspace.workspace_id);
-    const pane = workspace.root_pane.pane_id;
-    await page.goto(encodeOffer({ ...offer, name: "Skew PC" }, origin));
-    await page.locator('main[data-relay-state="confirm"]').waitFor();
-    await page.getByRole("button", { name: "Pair", exact: true }).click();
-    await page.locator(".app").waitFor();
-    assert.ok(app.context.services.devices.list(null).some((device) => device.via_relay), "the PC enrolled the phone via the relay");
-    note("paired through the relay: confirm -> Pair -> the app");
-
-    await page.locator(`.workspace-group[data-workspace=${JSON.stringify(workspace.workspace.workspace_id)}] .workspace-select`).first().click();
-    const stack = page.locator(`.terminal-stack[data-pane-owner=${JSON.stringify(pane)}]`);
-    await stack.locator(".xterm-screen").waitFor({ state: "attached" });
-    const text = (): Promise<string> => page!.evaluate((rows) => [...document.querySelectorAll(rows)].map((row) => (row.textContent ?? "").replaceAll(" ", " ")).join("\n"), shownRow(`.terminal-stack[data-pane-owner="${pane}"]`));
-    const until = async (what: string, check: () => Promise<boolean>): Promise<void> => {
-      for (const deadline = Date.now() + 30_000; !(await check());) {
-        if (Date.now() > deadline) throw new Error(`${what}: not within 30 s`);
-        await Bun.sleep(100);
-      }
-    };
-    await until("the pane's terminal attached and drew its prompt", async () => (await text()).trim() !== "");
-    await stack.locator(".xterm-screen").click();
-    await page.keyboard.type("echo skew-ok");
-    await page.keyboard.press("Enter");
-    await until("skew-ok in the terminal", async () => /^skew-ok\s*$/m.test(await text()));
-    assert.match((await paneRead({ paneId: pane })).text, /^skew-ok\s*$/m, "herdr's own pane printed it");
-    if (evidence) await page.screenshot({ path: join(evidence, "client-skew-terminal.png") });
-    note(`terminal: pane ${pane} attached, typed "echo skew-ok" + Enter -> skew-ok in the page and in herdr's pane.read`);
-  } catch (error) {
-    if (evidence && page) await page.screenshot({ path: join(evidence, "client-skew-failure.png") }).catch(() => undefined);
-    throw error;
-  } finally {
-    await browser?.close();
-    site.stop(true);
-    await service.shutdown();
-    app.stop();
-    await relay.stop();
-    for (const id of workspaces) await workspaceClose(id).catch(() => undefined);
-    rmSync(root, { recursive: true, force: true });
-  }
-  if (evidence) writeFileSync(join(evidence, "client-skew-report.txt"), `${report.join("\n")}\n`);
-  return report;
+          await page.locator(`.workspace-group[data-workspace=${JSON.stringify(workspace.workspace.workspace_id)}] .workspace-select`).first().click();
+          const stack = page.locator(`.terminal-stack[data-pane-owner=${JSON.stringify(pane)}]`);
+          await stack.locator(".xterm-screen").waitFor({ state: "attached" });
+          const text = (): Promise<string> => page.evaluate((rows) => [...document.querySelectorAll(rows)].map((row) => (row.textContent ?? "").replaceAll(" ", " ")).join("\n"), shownRow(`.terminal-stack[data-pane-owner="${pane}"]`));
+          await waitUntil(async () => (await text()).trim() !== "", "the pane's terminal attached and drew its prompt", 30_000);
+          await stack.locator(".xterm-screen").click();
+          await page.keyboard.type("echo skew-ok");
+          await page.keyboard.press("Enter");
+          await waitUntil(async () => /^skew-ok\s*$/m.test(await text()), "skew-ok in the terminal", 30_000);
+          assert.match((await paneRead({ paneId: pane })).text, /^skew-ok\s*$/m, "herdr's own pane printed it");
+          await shot(page, "client-skew-terminal.png");
+          note(`terminal: pane ${pane} attached, typed "echo skew-ok" + Enter -> skew-ok in the page and in herdr's pane.read`);
+        } catch (error) {
+          await shot(page, "client-skew-failure.png").catch(() => undefined);
+          throw error;
+        }
+      });
+    } finally {
+      site.stop(true);
+      await service.shutdown();
+      app.stop();
+      await relay.stop();
+    }
+    if (evidence) writeFileSync(join(evidence, "client-skew-report.txt"), `${report.join("\n")}\n`);
+    return report;
+  });
 }
 
 const given = process.env["RELAY_CLIENT_SHELL_DIR"];

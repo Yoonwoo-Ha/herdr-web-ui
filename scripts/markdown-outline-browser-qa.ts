@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { chromium, type Browser, type Page } from "playwright-core";
-import { build as viteBuild } from "vite";
+import type { Page } from "playwright-core";
 import { serveStatic } from "../server/static.ts";
-import { chromePath } from "./chrome-path.ts";
+import { withViteFixtureBrowser } from "./fixture-browser-harness.ts";
 import { sheetsSettled } from "./sheets-settled.ts";
 
 const SECTIONS = 30;
@@ -18,30 +14,6 @@ const markdown = ["# Guide", prose, table, code, mermaid, image, ...Array.from({
   `## Section ${index + 1}`, prose, prose, "### Notes", prose,
 ].join("\n\n"))].join("\n\n") + "\n";
 const ENTRIES = 1 + SECTIONS * 2;
-
-const root = realpathSync(mkdtempSync(join(tmpdir(), "ovis-markdown-outline-")));
-const evidence = process.env.UI_EVIDENCE_DIR;
-let browser: Browser | undefined;
-let server: ReturnType<typeof Bun.serve> | undefined;
-
-async function open(width: number, height: number, { outline, theme = "dark", docked = false }: { outline: boolean; theme?: "dark" | "light"; docked?: boolean }): Promise<{ page: Page; errors: string[]; close: () => Promise<void> }> {
-  const touch = width < 600;
-  const context = await browser!.newContext({ viewport: { width, height }, isMobile: touch, hasTouch: touch, locale: "en-US" });
-  await context.addInitScript(([outline, theme]) => {
-    localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme }));
-    localStorage.setItem("ovis:markdown-outline", JSON.stringify(outline));
-  }, [outline, theme] as const);
-  const page = await context.newPage();
-  page.setDefaultTimeout(10_000);
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(`http://127.0.0.1:${server!.port}/${docked ? "?docked" : ""}`);
-  await page.locator(".file-viewer-markdown > h3").nth(ENTRIES - 1).waitFor();
-  await page.locator(".markdown-mermaid svg").waitFor();
-  await page.locator(".image-slot.is-failed").waitFor();
-  await sheetsSettled(page);
-  return { page, errors, close: () => context.close() };
-}
 
 async function scrollToHeading(page: Page, index: number): Promise<void> {
   await page.evaluate((index) => {
@@ -75,189 +47,197 @@ async function markedAt(page: Page, index: number): Promise<void> {
   }, index);
 }
 
-try {
-  const repo = join(import.meta.dir, ".."), output = join(root, "dist");
-  symlinkSync(join(repo, "node_modules"), join(root, "node_modules"), "dir");
-  symlinkSync(join(repo, "scripts/markdown-outline-fixture.tsx"), join(root, "fixture.tsx"));
-  writeFileSync(join(root, "index.html"), '<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/fixture.tsx"></script></body></html>');
-  await viteBuild({ configFile: join(repo, "vite.config.ts"), root, publicDir: false, logLevel: "warn", build: { outDir: output, emptyOutDir: true } });
-  const policy = (await serveStatic("/")).headers.get("content-security-policy");
-  assert.ok(policy, "build the app before its enforcing CSP regression");
-  server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
-    const url = new URL(request.url), path = url.searchParams.get("path");
+const policy = (await serveStatic("/")).headers.get("content-security-policy");
+assert.ok(policy, "build the app before its enforcing CSP regression");
+
+await withViteFixtureBrowser({
+  tempPrefix: "ovis-markdown-outline-",
+  fixture: "scripts/markdown-outline-fixture.tsx",
+  headers: { "content-security-policy": policy },
+  fetch(_request, url) {
+    const path = url.searchParams.get("path");
     if (path?.endsWith("missing.png")) {
       if (url.pathname === "/api/fs/stat") return Response.json({ path, name: "missing.png", kind: "image", size: 100, mime: "image/png", modified: "2026-01-01T00:00:00Z" });
       if (url.pathname === "/api/fs/file") return new Response("gone", { status: 404 });
     }
     if (url.pathname === "/api/fs/stat") return Response.json({ path, name: path, kind: "text", size: markdown.length, mime: "text/markdown", modified: "2026-01-01T00:00:00Z" });
     if (url.pathname === "/api/fs/file") return new Response(markdown);
-    if (url.pathname === "/favicon.ico") return new Response(null, { status: 204 });
-    return new Response(Bun.file(join(output, url.pathname === "/" ? "index.html" : url.pathname.slice(1))), { headers: { "content-security-policy": policy } });
-  } });
-  browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
-  if (evidence) mkdirSync(evidence, { recursive: true });
+    return null;
+  },
+}, async ({ origin, openPage, shot }) => {
+  const open = (
+    width: number,
+    height: number,
+    { outline, theme = "dark", docked = false }: { outline: boolean; theme?: "dark" | "light"; docked?: boolean },
+    run: (page: Page) => Promise<void>,
+  ) => openPage({
+    url: `${origin}/${docked ? "?docked" : ""}`,
+    width, height, phone: width < 600, language: "en", theme,
+    storage: { "ovis:markdown-outline": JSON.stringify(outline) },
+    timeoutMs: 10_000, checkErrors: true,
+  }, async ({ page }) => {
+    await page.locator(".file-viewer-markdown > h3").nth(ENTRIES - 1).waitFor();
+    await page.locator(".markdown-mermaid svg").waitFor();
+    await page.locator(".image-slot.is-failed").waitFor();
+    await sheetsSettled(page);
+    await run(page);
+  });
 
-  {
-    const { page, errors, close } = await open(1280, 800, { outline: false });
+  await open(1280, 800, { outline: false }, async (page) => {
     await page.getByRole("navigation", { name: "Outline" }).waitFor();
-    assert.deepEqual(errors, []);
-    await close();
     console.log("PASS a stored old off is ignored: the outline is drawn");
+  });
+
+  for (const theme of ["dark", "light"] as const) {
+    await open(1280, 800, { outline: true, theme }, async (page) => {
+      const nav = page.getByRole("navigation", { name: "Outline" });
+      await nav.waitFor();
+      assert.equal(await nav.evaluate((element) => element.classList.contains("is-drawer")), false, "wide: a column, not a drawer");
+      assert.equal(await nav.getByRole("button").count(), ENTRIES, "every heading listed, each Notes its own entry");
+      const toggle = page.getByRole("button", { name: "Outline", exact: true });
+      assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+      const layout = await page.evaluate(() => {
+        const width = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().width;
+        return { split: width(".file-viewer-split"), body: width(".file-viewer-body"), nav: width(".markdown-outline") };
+      });
+      assert.ok(Math.abs(layout.body + layout.nav - layout.split) <= 1, `wide: the body and the column share the row ${JSON.stringify(layout)}`);
+      assert.deepEqual(await nav.locator(".markdown-outline-item").evaluateAll((items) => items.slice(0, 3).map((item) => item.className)),
+        ["markdown-outline-item is-depth-0", "markdown-outline-item is-depth-1", "markdown-outline-item is-depth-2"], "levels kept: # ## ###");
+      await markedAt(page, 0);
+      assert.equal((await marked(page)).scrollTop, 0, "at the start the list is at its own start");
+
+      const focused = await page.evaluate(() => document.activeElement?.className ?? null);
+      await scrollToHeading(page, 31);
+      const bodyTop = await page.locator(".file-viewer-body").evaluate((element) => element.scrollTop);
+      await markedAt(page, 31);
+      const middle = await marked(page);
+      assert.equal(middle.text, "Section 16");
+      assert.ok(middle.offCenter !== null && middle.offCenter <= 2, `the marked entry is centered ${JSON.stringify(middle)}`);
+      assert.equal(await page.locator(".file-viewer-body").evaluate((element) => element.scrollTop), bodyTop, "following the reading never moves the document");
+      assert.equal(await page.evaluate(() => document.activeElement?.className ?? null), focused, "following the reading never moves the focus");
+      await shot(page, `outline-1280-${theme}.png`);
+
+      await page.locator(".file-viewer-body").evaluate((element) => { element.scrollTop = element.scrollHeight; });
+      await markedAt(page, ENTRIES - 1);
+      const end = await marked(page);
+      assert.ok(Math.abs(end.scrollTop - end.maxScroll) <= 1, `at the end the list is at its own end ${JSON.stringify(end)}`);
+
+      await nav.getByRole("button", { name: "Notes", exact: true }).nth(2).click();
+      await markedAt(page, 6);
+      const landed = await page.evaluate(() => {
+        const body = document.querySelector<HTMLElement>(".file-viewer-body")!;
+        const heading = document.querySelectorAll<HTMLElement>(".file-viewer-markdown > h3")[6]!;
+        return { text: heading.textContent, offset: heading.getBoundingClientRect().top - body.getBoundingClientRect().top };
+      });
+      assert.equal(landed.text, "Notes");
+      assert.ok(Math.abs(landed.offset - 8) <= 1, `the chosen heading comes to the top ${JSON.stringify(landed)}`);
+
+      await nav.getByRole("button", { name: "Section 30", exact: true }).click();
+      await markedAt(page, ENTRIES - 2);
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal((await marked(page)).index, ENTRIES - 2, "the choice holds once the document rests");
+
+      await toggle.click();
+      assert.equal(await nav.count(), 0, "the column folds");
+      assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+      await toggle.click();
+      await nav.waitFor();
+      console.log(`PASS wide ${theme}: column, levels, centered mark, document and focus untouched, clamped ends, repeated titles, fold`);
+    });
   }
 
   for (const theme of ["dark", "light"] as const) {
-    const { page, errors, close } = await open(1280, 800, { outline: true, theme });
-    const nav = page.getByRole("navigation", { name: "Outline" });
-    await nav.waitFor();
-    assert.equal(await nav.evaluate((element) => element.classList.contains("is-drawer")), false, "wide: a column, not a drawer");
-    assert.equal(await nav.getByRole("button").count(), ENTRIES, "every heading listed, each Notes its own entry");
-    const toggle = page.getByRole("button", { name: "Outline", exact: true });
-    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
-    const layout = await page.evaluate(() => {
-      const width = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().width;
-      return { split: width(".file-viewer-split"), body: width(".file-viewer-body"), nav: width(".markdown-outline") };
+    await open(390, 844, { outline: true, theme }, async (page) => {
+      const toggle = page.getByRole("button", { name: "Outline", exact: true });
+      await toggle.waitFor();
+      assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+      assert.equal(await page.locator(".markdown-outline").count(), 0, "narrow: the outline waits for its button");
+      const bodyWidth = await page.locator(".file-viewer-body").evaluate((element) => element.clientWidth);
+      await scrollToHeading(page, 41);
+      await toggle.tap();
+      const drawer = page.locator(".markdown-outline.is-drawer");
+      await drawer.waitFor();
+      await markedAt(page, 41);
+      assert.equal(await page.locator(".file-viewer-body").evaluate((element) => element.clientWidth), bodyWidth, "the drawer does not narrow the document");
+      const opened = await marked(page);
+      assert.equal(opened.text, "Section 21");
+      assert.ok(opened.offCenter !== null && opened.offCenter <= 2, `opening, the drawer centers the heading being read ${JSON.stringify(opened)}`);
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-current")), "location", "the drawer takes the focus on the marked entry");
+      await shot(page, `outline-390-${theme}.png`);
+
+      await page.keyboard.press("Escape");
+      await drawer.waitFor({ state: "detached" });
+      assert.equal(await page.getByRole("dialog").count(), 1, "the viewer stays open");
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Outline");
+
+      await toggle.tap();
+      await drawer.waitFor();
+      await page.getByRole("button", { name: "More", exact: true }).focus();
+      await page.keyboard.press("Enter");
+      const menu = page.getByRole("menu", { name: "More" });
+      await menu.waitFor();
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "detached" });
+      assert.equal(await drawer.count(), 1, "Escape in the More menu leaves the drawer open");
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "More", "the focus goes back to More");
+      await page.keyboard.press("Escape");
+      await drawer.waitFor({ state: "detached" });
+      assert.equal(await page.getByRole("dialog").count(), 1, "the viewer stays open");
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Outline");
+
+      await toggle.tap();
+      await drawer.getByRole("button", { name: "Section 5", exact: true }).tap();
+      await drawer.waitFor({ state: "detached" });
+      await page.waitForFunction(() => {
+        const body = document.querySelector<HTMLElement>(".file-viewer-body")!;
+        const heading = document.querySelectorAll<HTMLElement>(".file-viewer-markdown > h3")[9]!;
+        return Math.abs(heading.getBoundingClientRect().top - body.getBoundingClientRect().top - 8) <= 1;
+      });
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Outline", "the focus goes back to the button");
+
+      await toggle.tap();
+      await drawer.waitFor();
+      await page.touchscreen.tap(40, 500);
+      await drawer.waitFor({ state: "detached" });
+
+      await toggle.tap();
+      await drawer.waitFor();
+      await page.evaluate(() => {
+        window.outlineQA.keyboard(false);
+        const front = document.createElement("div");
+        front.id = "front";
+        front.setAttribute("role", "dialog");
+        front.setAttribute("aria-modal", "true");
+        front.append(Object.assign(document.createElement("button"), { textContent: "Front" }));
+        document.body.append(front);
+        front.querySelector("button")!.focus();
+        window.addEventListener("keydown", (event) => { if (event.key === "Escape") front.dataset["escaped"] = "yes"; });
+      });
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator("#front").getAttribute("data-escaped"), "yes", "Escape reaches the dialog in front");
+      assert.equal(await drawer.count(), 1, "the drawer behind it stays open");
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Front", "the focus stays in the dialog in front");
+      await page.evaluate(() => {
+        document.getElementById("front")!.remove();
+        window.outlineQA.keyboard(true);
+      });
+
+      await drawer.evaluate((element) => { element.scrollTop = 0; });
+      const start = (await drawer.boundingBox())!;
+      const cdp = await page.context().newCDPSession(page);
+      const x = start.x + start.width / 2, y = start.y + 40;
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      for (const step of [20, 60, 120, 240]) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + step }] });
+      assert.equal(await page.locator(".file-viewer").evaluate((element) => (element as HTMLElement).style.transform), "", "the sheet is not dragged from the drawer");
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      assert.equal(await page.getByRole("dialog", { name: "guide.md" }).count(), 1, "the viewer stays open");
+      await toggle.tap();
+      await drawer.waitFor({ state: "detached" });
+      console.log(`PASS narrow ${theme}: drawer on request, full-width document, centered on open, Escape/choice/outside close it, the More menu's Escape is its own`);
     });
-    assert.ok(Math.abs(layout.body + layout.nav - layout.split) <= 1, `wide: the body and the column share the row ${JSON.stringify(layout)}`);
-    assert.deepEqual(await nav.locator(".markdown-outline-item").evaluateAll((items) => items.slice(0, 3).map((item) => item.className)),
-      ["markdown-outline-item is-depth-0", "markdown-outline-item is-depth-1", "markdown-outline-item is-depth-2"], "levels kept: # ## ###");
-    await markedAt(page, 0);
-    assert.equal((await marked(page)).scrollTop, 0, "at the start the list is at its own start");
-
-    const focused = await page.evaluate(() => document.activeElement?.className ?? null);
-    await scrollToHeading(page, 31);
-    const bodyTop = await page.locator(".file-viewer-body").evaluate((element) => element.scrollTop);
-    await markedAt(page, 31);
-    const middle = await marked(page);
-    assert.equal(middle.text, "Section 16");
-    assert.ok(middle.offCenter !== null && middle.offCenter <= 2, `the marked entry is centered ${JSON.stringify(middle)}`);
-    assert.equal(await page.locator(".file-viewer-body").evaluate((element) => element.scrollTop), bodyTop, "following the reading never moves the document");
-    assert.equal(await page.evaluate(() => document.activeElement?.className ?? null), focused, "following the reading never moves the focus");
-    if (evidence) await page.screenshot({ path: join(evidence, `outline-1280-${theme}.png`) });
-
-    await page.locator(".file-viewer-body").evaluate((element) => { element.scrollTop = element.scrollHeight; });
-    await markedAt(page, ENTRIES - 1);
-    const end = await marked(page);
-    assert.ok(Math.abs(end.scrollTop - end.maxScroll) <= 1, `at the end the list is at its own end ${JSON.stringify(end)}`);
-
-    await nav.getByRole("button", { name: "Notes", exact: true }).nth(2).click();
-    await markedAt(page, 6);
-    const landed = await page.evaluate(() => {
-      const body = document.querySelector<HTMLElement>(".file-viewer-body")!;
-      const heading = document.querySelectorAll<HTMLElement>(".file-viewer-markdown > h3")[6]!;
-      return { text: heading.textContent, offset: heading.getBoundingClientRect().top - body.getBoundingClientRect().top };
-    });
-    assert.equal(landed.text, "Notes");
-    assert.ok(Math.abs(landed.offset - 8) <= 1, `the chosen heading comes to the top ${JSON.stringify(landed)}`);
-
-    await nav.getByRole("button", { name: "Section 30", exact: true }).click();
-    await markedAt(page, ENTRIES - 2);
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    assert.equal((await marked(page)).index, ENTRIES - 2, "the choice holds once the document rests");
-
-    await toggle.click();
-    assert.equal(await nav.count(), 0, "the column folds");
-    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
-    await toggle.click();
-    await nav.waitFor();
-    assert.deepEqual(errors, []);
-    await close();
-    console.log(`PASS wide ${theme}: column, levels, centered mark, document and focus untouched, clamped ends, repeated titles, fold`);
   }
 
-  for (const theme of ["dark", "light"] as const) {
-    const { page, errors, close } = await open(390, 844, { outline: true, theme });
-    const toggle = page.getByRole("button", { name: "Outline", exact: true });
-    await toggle.waitFor();
-    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
-    assert.equal(await page.locator(".markdown-outline").count(), 0, "narrow: the outline waits for its button");
-    const bodyWidth = await page.locator(".file-viewer-body").evaluate((element) => element.clientWidth);
-    await scrollToHeading(page, 41);
-    await toggle.tap();
-    const drawer = page.locator(".markdown-outline.is-drawer");
-    await drawer.waitFor();
-    await markedAt(page, 41);
-    assert.equal(await page.locator(".file-viewer-body").evaluate((element) => element.clientWidth), bodyWidth, "the drawer does not narrow the document");
-    const opened = await marked(page);
-    assert.equal(opened.text, "Section 21");
-    assert.ok(opened.offCenter !== null && opened.offCenter <= 2, `opening, the drawer centers the heading being read ${JSON.stringify(opened)}`);
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-current")), "location", "the drawer takes the focus on the marked entry");
-    if (evidence) await page.screenshot({ path: join(evidence, `outline-390-${theme}.png`) });
-
-    await page.keyboard.press("Escape");
-    await drawer.waitFor({ state: "detached" });
-    assert.equal(await page.getByRole("dialog").count(), 1, "the viewer stays open");
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Outline");
-
-    await toggle.tap();
-    await drawer.waitFor();
-    await page.getByRole("button", { name: "More", exact: true }).focus();
-    await page.keyboard.press("Enter");
-    const menu = page.getByRole("menu", { name: "More" });
-    await menu.waitFor();
-    await page.keyboard.press("Escape");
-    await menu.waitFor({ state: "detached" });
-    assert.equal(await drawer.count(), 1, "Escape in the More menu leaves the drawer open");
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "More", "the focus goes back to More");
-    await page.keyboard.press("Escape");
-    await drawer.waitFor({ state: "detached" });
-    assert.equal(await page.getByRole("dialog").count(), 1, "the viewer stays open");
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Outline");
-
-    await toggle.tap();
-    await drawer.getByRole("button", { name: "Section 5", exact: true }).tap();
-    await drawer.waitFor({ state: "detached" });
-    await page.waitForFunction(() => {
-      const body = document.querySelector<HTMLElement>(".file-viewer-body")!;
-      const heading = document.querySelectorAll<HTMLElement>(".file-viewer-markdown > h3")[9]!;
-      return Math.abs(heading.getBoundingClientRect().top - body.getBoundingClientRect().top - 8) <= 1;
-    });
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Outline", "the focus goes back to the button");
-
-    await toggle.tap();
-    await drawer.waitFor();
-    await page.touchscreen.tap(40, 500);
-    await drawer.waitFor({ state: "detached" });
-
-    await toggle.tap();
-    await drawer.waitFor();
-    await page.evaluate(() => {
-      window.outlineQA.keyboard(false);
-      const front = document.createElement("div");
-      front.id = "front";
-      front.setAttribute("role", "dialog");
-      front.setAttribute("aria-modal", "true");
-      front.append(Object.assign(document.createElement("button"), { textContent: "Front" }));
-      document.body.append(front);
-      front.querySelector("button")!.focus();
-      window.addEventListener("keydown", (event) => { if (event.key === "Escape") front.dataset["escaped"] = "yes"; });
-    });
-    await page.keyboard.press("Escape");
-    assert.equal(await page.locator("#front").getAttribute("data-escaped"), "yes", "Escape reaches the dialog in front");
-    assert.equal(await drawer.count(), 1, "the drawer behind it stays open");
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Front", "the focus stays in the dialog in front");
-    await page.evaluate(() => {
-      document.getElementById("front")!.remove();
-      window.outlineQA.keyboard(true);
-    });
-
-    await drawer.evaluate((element) => { element.scrollTop = 0; });
-    const start = (await drawer.boundingBox())!;
-    const cdp = await page.context().newCDPSession(page);
-    const x = start.x + start.width / 2, y = start.y + 40;
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-    for (const step of [20, 60, 120, 240]) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + step }] });
-    assert.equal(await page.locator(".file-viewer").evaluate((element) => (element as HTMLElement).style.transform), "", "the sheet is not dragged from the drawer");
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    assert.equal(await page.getByRole("dialog", { name: "guide.md" }).count(), 1, "the viewer stays open");
-    await toggle.tap();
-    await drawer.waitFor({ state: "detached" });
-    assert.deepEqual(errors, []);
-    await close();
-    console.log(`PASS narrow ${theme}: drawer on request, full-width document, centered on open, Escape/choice/outside close it, the More menu's Escape is its own`);
-  }
-
-  {
-    const { page, errors, close } = await open(390, 844, { outline: true });
+  await open(390, 844, { outline: true }, async (page) => {
     const cdp = await page.context().newCDPSession(page);
     for (const selector of [".markdown-table-wrap", ".markdown-code .hl-code", ".markdown-mermaid", ".image-slot.is-failed"]) {
       const before = await page.locator(".file-viewer-body").evaluate((body, selector) => {
@@ -280,30 +260,21 @@ try {
         .catch((error: unknown) => { throw new Error(`a stroke begun on ${selector} did not scroll the document`, { cause: error }); });
       await page.locator(".file-viewer-body[data-flung=yes]").waitFor();
     }
-    assert.deepEqual(errors, []);
-    await close();
     console.log("PASS narrow: a stroke begun on a table, a code block, a diagram or a failed image scrolls the document");
-  }
+  });
 
-  {
-    const { page, errors, close } = await open(1280, 800, { outline: true, docked: true });
+  await open(1280, 800, { outline: true, docked: true }, async (page) => {
     const toggle = page.locator(".file-viewer-toolbar").getByRole("button", { name: "Outline", exact: true });
     await toggle.click();
     await page.locator(".file-panel .markdown-outline.is-drawer").waitFor();
     await markedAt(page, 0);
-    if (evidence) await page.screenshot({ path: join(evidence, "outline-docked-1280-dark.png") });
+    await shot(page, "outline-docked-1280-dark.png");
     const paneInput = page.getByRole("textbox", { name: "Pane input" });
     await paneInput.focus();
     await page.keyboard.press("Escape");
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Pane input", "the focus stays in the pane");
     assert.equal(await page.locator(".file-panel .markdown-outline.is-drawer").count(), 1, "the drawer did not take the pane's Escape");
-    assert.deepEqual(errors, []);
-    await close();
     console.log("PASS docked: the toolbar's Outline button opens a drawer over the panel; the pane beside it keeps its Escape");
-  }
+  });
   console.log("markdown outline: browser OK");
-} finally {
-  await browser?.close();
-  server?.stop(true);
-  rmSync(root, { recursive: true, force: true });
-}
+});

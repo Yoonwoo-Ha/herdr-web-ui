@@ -1,48 +1,34 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Browser, Locator, Page } from "playwright-core";
+import type { Browser, BrowserContextOptions, Locator, Page } from "playwright-core";
 import type { PaneLayoutSnapshot, PaneSplit } from "../shared/protocol.ts";
 import { paneClose, paneFocus, paneRead, paneRename, paneSplit, paneZoom, sessionSnapshot, tabClose, tabCreate, tabMove, workspaceClose, workspaceCreate } from "../server/herdr/client.ts";
+import { ensureEvidenceDir, saveEvidence, waitUntil, withBrowserPage, type BrowserPageSession } from "./browser-page.ts";
+import { withLiveBrowser } from "./live-browser-harness.ts";
 import { sheetsSettled } from "./sheets-settled.ts";
 import { routeDrained } from "./drained-route.ts";
-import { chromePath } from "./chrome-path.ts";
 
 const TAB = "Tab 1";
-const evidence = process.env.UI_EVIDENCE_DIR;
 const frameSelector = (id: string) => `[data-layout-pane=${JSON.stringify(id)}]`;
 const frame = (page: Page, id: string) => page.locator(frameSelector(id));
 const screen = (page: Page, id: string) => frame(page, id).locator(".xterm-screen");
 
-async function until(check: () => boolean | Promise<boolean>, label: string): Promise<void> {
-  const deadline = Date.now() + 10_000;
-  while (!(await check())) {
-    assert.ok(Date.now() < deadline, `timed out: ${label}`);
-    await Bun.sleep(25);
-  }
-}
+const until = (check: () => boolean | Promise<boolean>, label: string): Promise<void> => waitUntil(check, label, 10_000);
+
 async function rect(locator: Locator, label: string) {
   const found = await locator.boundingBox();
   assert.ok(found, `${label} is visible`);
   return { top: found.y, bottom: found.y + found.height, left: found.x, right: found.x + found.width, width: found.width, height: found.height };
 }
-async function screenshot(page: Page, name: string): Promise<void> {
-  if (!evidence) return;
-  mkdirSync(evidence, { recursive: true });
-  await page.screenshot({ path: join(evidence, `tab-menu-${name}.png`), animations: "disabled" });
+function screenshot(page: Page, name: string): Promise<void> {
+  return saveEvidence(page, ensureEvidenceDir(), `tab-menu-${name}.png`, { animations: "disabled" });
 }
 async function layout(tabId: string): Promise<PaneLayoutSnapshot> {
   const found = (await sessionSnapshot()).layouts.find((candidate) => candidate.tab_id === tabId);
   assert.ok(found, "the owned tab has a layout");
   return found;
-}
-async function openApp(page: Page, origin: string, paneId: string): Promise<void> {
-  await page.goto(`${origin}/?pane=${encodeURIComponent(paneId)}`);
-  await page.locator(".conn-live").waitFor();
-  if ((page.viewportSize()?.width ?? Infinity) <= 640) await page.locator(".app-header .header-tabs-sheet").waitFor();
-  else await page.getByRole("tab", { name: TAB, exact: true }).waitFor();
-  await screen(page, paneId).waitFor();
 }
 async function currentPane(page: Page, paneId: string): Promise<void> {
   await page.locator(`${frameSelector(paneId)}.is-current`).waitFor();
@@ -54,33 +40,57 @@ async function paneMenu(page: Page, paneId: string): Promise<Locator> {
   await until(() => menu.evaluate((node) => node.contains(document.activeElement)), "the pane menu takes keyboard focus");
   return menu;
 }
+function withTabMenuPage<T>(
+  browser: Browser,
+  origin: string,
+  paneId: string,
+  options: { viewport: { width: number; height: number }; contextOptions?: BrowserContextOptions; checkErrors?: boolean; beforeGoto?: (page: Page) => Promise<void> },
+  run: (session: BrowserPageSession) => Promise<T>,
+): Promise<T> {
+  return withBrowserPage(browser, {
+    viewport: options.viewport,
+    contextOptions: options.contextOptions,
+    language: "en",
+    settings: { defaultView: "terminal", alertsOn: false },
+    storage: { "ovis:phone-tabs": JSON.stringify("header") },
+    timeoutMs: 10_000,
+    url: `${origin}/?pane=${encodeURIComponent(paneId)}`,
+    waitForLive: true,
+    checkErrors: options.checkErrors,
+    beforeGoto: options.beforeGoto ? async (page) => options.beforeGoto!(page) : undefined,
+  }, async (session) => {
+    const { page } = session;
+    if ((page.viewportSize()?.width ?? Infinity) <= 640) await page.locator(".app-header .header-tabs-sheet").waitFor();
+    else await page.getByRole("tab", { name: TAB, exact: true }).waitFor();
+    await screen(page, paneId).waitFor();
+    return run(session);
+  });
+}
 
 async function checkDesktop(browser: Browser, origin: string, first: string, second: string, tabId: string): Promise<void> {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
-  await context.addInitScript(() => { localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", defaultView: "terminal", alertsOn: false })); localStorage.setItem("ovis:phone-tabs", JSON.stringify("header")); });
-  try {
-    const page = await context.newPage();
-    page.setDefaultTimeout(10_000);
-    const errors: string[] = [];
-    const input: Array<{ type: string; pane_id: string; text?: string; keys?: string[] }> = [];
-    const attaches: string[] = [];
-    const detaches: string[] = [];
-    const ready = new Set<string>();
-    page.on("pageerror", (error) => errors.push(error.message));
-    page.on("websocket", (socket) => {
-      socket.on("framesent", ({ payload }) => {
-        const message = JSON.parse(String(payload));
-        if (message.type === "input" || message.type === "keys") input.push(message);
-        if (message.type === "attach") attaches.push(message.pane_id);
-        if (message.type === "detach") detaches.push(message.pane_id);
+  const input: Array<{ type: string; pane_id: string; text?: string; keys?: string[] }> = [];
+  const attaches: string[] = [];
+  const detaches: string[] = [];
+  const ready = new Set<string>();
+  await paneFocus(first);
+  await withTabMenuPage(browser, origin, first, {
+    viewport: { width: 1280, height: 800 },
+    checkErrors: true,
+    beforeGoto: async (page) => {
+      page.on("websocket", (socket) => {
+        socket.on("framesent", ({ payload }) => {
+          const message = JSON.parse(String(payload));
+          if (message.type === "input" || message.type === "keys") input.push(message);
+          if (message.type === "attach") attaches.push(message.pane_id);
+          if (message.type === "detach") detaches.push(message.pane_id);
+        });
+        socket.on("framereceived", ({ payload }) => {
+          const message = JSON.parse(String(payload));
+          if (message.type === "input-ready" && message.ready !== false) ready.add(message.pane_id);
+        });
       });
-      socket.on("framereceived", ({ payload }) => {
-        const message = JSON.parse(String(payload));
-        if (message.type === "input-ready" && message.ready !== false) ready.add(message.pane_id);
-      });
-    });
-    await paneFocus(first);
-    await openApp(page, origin, first);
+    },
+  }, async ({ page }) => {
     await screen(page, second).waitFor();
     await until(() => ready.has(first) && ready.has(second), "both split terminals accept input");
     assert.equal(await page.locator(".pane-frame:visible").count(), 2, "both panes are shown simultaneously");
@@ -546,20 +556,16 @@ async function checkDesktop(browser: Browser, origin: string, first: string, sec
       await firstTerm?.dispose();
       await secondTerm?.dispose();
     }
-    assert.deepEqual(errors, []);
-  } finally { await context.close(); }
+  });
 }
 
 async function checkPhone(browser: Browser, origin: string, first: string, second: string, viewport: { width: number; height: number }): Promise<void> {
   await paneFocus(first);
-  const context = await browser.newContext({ viewport, isMobile: true, hasTouch: true, locale: "en-US" });
-  await context.addInitScript(() => { localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", defaultView: "terminal", alertsOn: false })); localStorage.setItem("ovis:phone-tabs", JSON.stringify("header")); });
-  try {
-    const page = await context.newPage();
-    page.setDefaultTimeout(10_000);
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await openApp(page, origin, first);
+  await withTabMenuPage(browser, origin, first, {
+    viewport,
+    contextOptions: { isMobile: true, hasTouch: true, locale: "en-US" },
+    checkErrors: true,
+  }, async ({ page }) => {
     await screen(page, second).waitFor({ state: "attached" });
     assert.equal(await page.locator(".pane-frame:visible").count(), 1, "a phone shows the split tab's open pane alone");
     assert.equal(await frame(page, first).isVisible(), true, "the open pane is the one shown");
@@ -571,9 +577,13 @@ async function checkPhone(browser: Browser, origin: string, first: string, secon
     const touchMenu = page.locator(".header-more-button");
     const touchBox = await rect(touchMenu, "the header's More");
     assert.ok(touchBox.width >= 40 && touchBox.height >= 40, "More remains a touch-sized target");
-    await touchMenu.tap();
     const tabSheet = page.getByRole("dialog", { name: "More", exact: true });
-    await tabSheet.waitFor();
+    const openMoreSheet = async (): Promise<void> => {
+      await touchMenu.tap();
+      await tabSheet.waitFor();
+      await sheetsSettled(page);
+    };
+    await openMoreSheet();
     const all = await tabSheet.locator(".row-sheet-item .row-sheet-label").allTextContents();
     const at = all.findIndex((item) => item === "canvas-first" || item === "canvas-second");
     const phoneItems = all.slice(at);
@@ -589,7 +599,6 @@ async function checkPhone(browser: Browser, origin: string, first: string, secon
       await paneSheet.waitFor();
       await sheetsSettled(page);
     };
-    await sheetsSettled(page);
     await openPaneSheet();
     const actions = await paneSheet.locator(".row-sheet-item .row-sheet-label").allTextContents();
     assert.deepEqual(actions.slice(-2), ["Rename tab", "Close tab"], "the tab's own actions close the list; New tab is the title list's");
@@ -597,22 +606,16 @@ async function checkPhone(browser: Browser, origin: string, first: string, secon
       ["Rename pane", "Close pane"], "the open pane's actions, less split and zoom, come before the tab's");
     await paneSheet.getByRole("button", { name: "Cancel", exact: true }).tap();
     await paneSheet.waitFor({ state: "detached" });
-    await touchMenu.tap();
-    await tabSheet.waitFor();
+    await openMoreSheet();
     assert.equal(await tabSheet.getByRole("button", { name: "canvas-first", exact: true }).getAttribute("aria-current"), "true", "the open pane is marked");
-    await sheetsSettled(page);
     await tabSheet.getByRole("button", { name: "canvas-second", exact: true }).tap();
     await currentPane(page, second);
     await until(async () => await frame(page, second).isVisible() && !(await frame(page, first).isVisible()), "the picked pane replaces the open one");
     assert.equal((await sessionSnapshot()).layouts.find((entry) => entry.panes.some((pane) => pane.pane_id === first))?.zoomed, false, "showing one pane on a phone does not zoom herdr's layout");
-    await touchMenu.tap();
-    await tabSheet.waitFor();
-    await sheetsSettled(page);
+    await openMoreSheet();
     await tabSheet.getByRole("button", { name: "canvas-first", exact: true }).tap();
     await currentPane(page, first);
-    await touchMenu.tap();
-    await tabSheet.waitFor();
-    await sheetsSettled(page);
+    await openMoreSheet();
     const sheetBox = await rect(tabSheet, "the phone's More");
     assert.ok(sheetBox.top >= 0 && sheetBox.bottom <= viewport.height + 1);
     await openPaneSheet();
@@ -641,9 +644,7 @@ async function checkPhone(browser: Browser, origin: string, first: string, secon
     } finally { await tabClose(sibling.tab.tab_id); }
     await page.locator(".app-header .header-tabs-count").waitFor({ state: "detached" });
     assert.equal(await frame(page, first).locator(".pane-frame-menu").isVisible(), false, "the lone pane draws no ellipsis beside More");
-    await touchMenu.tap();
-    await tabSheet.waitFor();
-    await sheetsSettled(page);
+    await openMoreSheet();
     await openPaneSheet();
     const cancel = paneSheet.getByRole("button", { name: "Cancel", exact: true });
     assert.ok((await rect(cancel, "Cancel")).bottom <= viewport.height + 1, "Cancel remains reachable");
@@ -679,24 +680,19 @@ async function checkPhone(browser: Browser, origin: string, first: string, secon
       await paneSheet.waitFor({ state: "detached" });
       return gone;
     }, "the phone's More stops offering Unzoom once the zoom is gone");
-    await touchMenu.tap();
-    await tabSheet.waitFor();
-    await sheetsSettled(page);
+    await openMoreSheet();
     await tabSheet.getByRole("button", { name: "canvas-second", exact: true }).tap();
     await currentPane(page, second);
     await frame(page, second).waitFor({ state: "visible" });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "the canvas never overflows the phone sideways");
-    assert.deepEqual(errors, []);
-  } finally { await context.close(); }
+  });
 }
 
 async function checkTouchTablet(browser: Browser, origin: string, first: string, second: string): Promise<void> {
-  const context = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true, locale: "en-US" });
-  await context.addInitScript(() => { localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", defaultView: "terminal", alertsOn: false })); localStorage.setItem("ovis:phone-tabs", JSON.stringify("header")); });
-  try {
-    const page = await context.newPage();
-    page.setDefaultTimeout(10_000);
-    await openApp(page, origin, first);
+  await withTabMenuPage(browser, origin, first, {
+    viewport: { width: 1024, height: 768 },
+    contextOptions: { hasTouch: true, locale: "en-US" },
+  }, async ({ page }) => {
     assert.equal(await page.locator(".tab-strip-menu:visible").count(), 1, "a wide touch screen retains the explicit menu");
     const button = page.getByRole("button", { name: `Actions for ${TAB}`, exact: true });
     const size = await rect(button, "the tablet's tab menu");
@@ -732,7 +728,7 @@ async function checkTouchTablet(browser: Browser, origin: string, first: string,
       assert.ok(opened, "a tap on the top of the lower pane's ellipsis opens the pane menu");
       await page.keyboard.press("Escape");
     } finally { await paneClose(lower); }
-  } finally { await context.close(); }
+  });
 }
 
 export async function checkTabMenu(browser: Browser, origin: string): Promise<void> {
@@ -756,13 +752,7 @@ export async function checkTabMenu(browser: Browser, origin: string): Promise<vo
 }
 
 if (import.meta.main) {
-  await import("./test-herdr.ts");
-  const { chromium } = await import("playwright-core");
-  const { createServer } = await import("../server/index.ts");
-  const { UsageService } = await import("../server/usage.ts");
-  const state = mkdtempSync(join(tmpdir(), "ovis-tab-menu-state-"));
-  const server = createServer({ port: 0, hostname: "127.0.0.1", token: "", stateDir: state, usage: new UsageService(undefined, []) });
-  const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
-  try { await checkTabMenu(browser, `http://127.0.0.1:${server.port}`); }
-  finally { await browser.close(); server.stop(); rmSync(state, { recursive: true, force: true }); }
+  await withLiveBrowser({ tempPrefix: "ovis-tab-menu-state-" }, async ({ browser, origin }) => {
+    await checkTabMenu(browser, origin);
+  });
 }

@@ -1,19 +1,14 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
 import type { RelayDevice } from "../src/lib/relay/device.ts";
-import { chromePath } from "./chrome-path.ts";
+import { withBunFixtureBrowser } from "./fixture-browser-harness.ts";
 
-const build = await Bun.build({ entrypoints: [fileURLToPath(new URL("../src/lib/relay/device.ts", import.meta.url))], target: "browser" });
-const module = build.outputs[0];
-if (!build.success || module === undefined) throw new AggregateError(build.logs, "Could not build device store");
-const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => new URL(request.url).pathname === "/device.js"
-  ? new Response(module, { headers: { "content-type": "text/javascript" } }) : new Response("<!doctype html><title>IndexedDB test</title>", { headers: { "content-type": "text/html" } }) });
-try {
-  const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
-  try {
-    const page = await browser.newPage();
-    await page.goto(`http://127.0.0.1:${server.port}`);
+await withBunFixtureBrowser({
+  tempPrefix: "ovis-relay-device-idb-",
+  entry: fileURLToPath(new URL("../src/lib/relay/device.ts", import.meta.url)),
+  html: "<!doctype html><title>IndexedDB test</title>",
+}, async ({ openPage }) => {
+  await openPage({}, async ({ page }) => {
     const result = await page.evaluate(async () => {
       const modulePath = "/device.js";
       const { indexedDeviceStore: store }: typeof import("../src/lib/relay/device.ts") = await import(modulePath);
@@ -34,9 +29,5 @@ try {
     });
     assert.deepEqual(result, { outcome: "AbortError", devices: [] });
     console.log("PASS IndexedDB source removal: introduced pairing refused with AbortError, no devices saved");
-  } finally {
-    await browser.close();
-  }
-} finally {
-  await server.stop(true);
-}
+  });
+});

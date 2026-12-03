@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser } from "playwright-core";
 import { workspaceClose, workspaceCreate } from "../server/herdr/client.ts";
-import { chromePath } from "./chrome-path.ts";
+import { saveEvidence, withBrowserPage } from "./browser-page.ts";
 import { openLens } from "./header-lens.ts";
+import { withLiveBrowser } from "./live-browser-harness.ts";
 
 const TOUCH_TARGET = 44;
 const CLEARANCE = 6;
 
-export async function checkHeaderLensSwitch(browser: Browser, origin: string, evidence?: string): Promise<void> {
+export async function checkHeaderLensSwitch(browser: Browser, origin: string, evidence?: string | null): Promise<void> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "ovis-lens-switch-")));
   let workspaceId: string | null = null;
   try {
@@ -23,17 +24,19 @@ export async function checkHeaderLensSwitch(browser: Browser, origin: string, ev
       { label: "landscape 740x360", width: 740, height: 360, inset: 0 },
       { label: "compact density 412x915", width: 412, height: 915, inset: 0, density: "compact" },
     ] as Array<{ label: string; width: number; height: number; inset: number; density?: string }>) {
-      const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: "en-US" });
-      try {
-        await context.addInitScript((density) => {
-          if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", ...(density ? { density } : {}) }));
-        }, size.density ?? null);
-        const page = await context.newPage();
-        if (size.inset > 0) {
-          const cdp = await context.newCDPSession(page);
-          await cdp.send("Emulation.setSafeAreaInsetsOverride" as never, { insets: { top: size.inset, topMax: size.inset, left: 0, leftMax: 0, bottom: 0, bottomMax: 0, right: 0, rightMax: 0 } } as never);
-        }
-        await page.goto(`${origin}/?pane=${encodeURIComponent(created.root_pane.pane_id)}`);
+      await withBrowserPage(browser, {
+        viewport: { width: size.width, height: size.height },
+        contextOptions: { isMobile: true, hasTouch: true, deviceScaleFactor: 2 },
+        settings: { language: "en", ...(size.density ? { density: size.density } : {}) },
+        preserveSettings: true,
+        url: `${origin}/?pane=${encodeURIComponent(created.root_pane.pane_id)}`,
+        beforeGoto: async (page, context) => {
+          if (size.inset > 0) {
+            const cdp = await context.newCDPSession(page);
+            await cdp.send("Emulation.setSafeAreaInsetsOverride" as never, { insets: { top: size.inset, topMax: size.inset, left: 0, leftMax: 0, bottom: 0, bottomMax: 0, right: 0, rightMax: 0 } } as never);
+          }
+        },
+      }, async ({ page }) => {
         if (size.width <= 640) {
           const toggle = page.locator(".app-header .lens-toggle");
           await toggle.waitFor();
@@ -56,8 +59,8 @@ export async function checkHeaderLensSwitch(browser: Browser, origin: string, ev
             await page.locator(`.app-header .lens-toggle[data-view="${after}"]`).waitFor();
             assert.equal(await toggle.getAttribute("aria-label"), `Switch to ${before}`, `${size.label}: after a press the button names the lens it left`);
           }
-          if (evidence) await page.screenshot({ path: join(evidence, `lens-switch-${size.label.replace(/\s+/g, "-")}.png`), clip: { x: 0, y: 0, width: size.width, height: 140 } });
-          continue;
+          await saveEvidence(page, evidence ?? null, `lens-switch-${size.label.replace(/\s+/g, "-")}.png`, { clip: { x: 0, y: 0, width: size.width, height: 140 } });
+          return;
         }
         await page.locator(".app-header .view-switch").waitFor();
         const geometry = await page.evaluate(() => {
@@ -84,14 +87,17 @@ export async function checkHeaderLensSwitch(browser: Browser, origin: string, ev
           assert.ok(option.width >= TOUCH_TARGET - 0.5, `${size.label}: an option is a finger wide (${option.width})`);
           assert.ok(option.top >= bar.top - 0.5 && option.bottom <= bar.bottom + 0.5, `${size.label}: the touch target stays inside the bar`);
         }
-        if (evidence) await page.screenshot({ path: join(evidence, `lens-switch-${size.label.replace(/\s+/g, "-")}.png`), clip: { x: 0, y: 0, width: size.width, height: 140 } });
-      } finally { await context.close(); }
+        await saveEvidence(page, evidence ?? null, `lens-switch-${size.label.replace(/\s+/g, "-")}.png`, { clip: { x: 0, y: 0, width: size.width, height: 140 } });
+      });
     }
-    {
-      const context = await browser.newContext({ viewport: { width: 720, height: 870 }, isMobile: true, hasTouch: true, locale: "en-US" });
-      try {
+    await withBrowserPage(browser, {
+      viewport: { width: 720, height: 870 },
+      contextOptions: { isMobile: true, hasTouch: true },
+      language: "en",
+      preserveSettings: true,
+      url: `${origin}/?pane=${encodeURIComponent(created.root_pane.pane_id)}`,
+      beforeGoto: async (_page, context) => {
         await context.addInitScript(() => {
-          if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
           const qa = window as unknown as { holdMedia: boolean; wideClicks: number; heldMedia: Array<() => void>; releaseMedia: () => void };
           qa.holdMedia = false;
           qa.wideClicks = 0;
@@ -117,18 +123,17 @@ export async function checkHeaderLensSwitch(browser: Browser, origin: string, ev
             if ((event.target as Element | null)?.closest?.(".app-header .view-switch")) { qa.wideClicks += 1; if (qa.holdMedia) qa.releaseMedia(); }
           }, true);
         });
-        const page = await context.newPage();
-        await page.goto(`${origin}/?pane=${encodeURIComponent(created.root_pane.pane_id)}`);
-        await page.locator(".app-header .view-switch").waitFor();
-        await page.evaluate(() => { (window as unknown as { holdMedia: boolean }).holdMedia = true; });
-        await page.setViewportSize({ width: 412, height: 915 });
-        assert.equal(await page.evaluate(() => matchMedia("(min-width: 641px)").matches), false, "the page is a phone's width");
-        assert.equal(await page.locator(".app-header .view-switch").count(), 1, "the wide switch is still drawn: its change is held");
-        await openLens(page, "terminal");
-        await page.locator('.app-header .lens-toggle[data-view="terminal"]').waitFor();
-        assert.equal(await page.evaluate(() => (window as unknown as { wideClicks: number }).wideClicks), 0, "openLens never clicks the wide switch a phone's width no longer shows");
-      } finally { await context.close(); }
-    }
+      },
+    }, async ({ page }) => {
+      await page.locator(".app-header .view-switch").waitFor();
+      await page.evaluate(() => { (window as unknown as { holdMedia: boolean }).holdMedia = true; });
+      await page.setViewportSize({ width: 412, height: 915 });
+      assert.equal(await page.evaluate(() => matchMedia("(min-width: 641px)").matches), false, "the page is a phone's width");
+      assert.equal(await page.locator(".app-header .view-switch").count(), 1, "the wide switch is still drawn: its change is held");
+      await openLens(page, "terminal");
+      await page.locator('.app-header .lens-toggle[data-view="terminal"]').waitFor();
+      assert.equal(await page.evaluate(() => (window as unknown as { wideClicks: number }).wideClicks), 0, "openLens never clicks the wide switch a phone's width no longer shows");
+    });
     console.log("PASS the touch header's Chat/Terminal switch: from 641px a compact track with room above and below and 44px touch targets inside the bar, on a phone one 44px button inside the bar that switches the lens and no session counts, folded, unfolded, landscape, under a notch and in the compact density");
   } finally {
     if (workspaceId) await workspaceClose(workspaceId).catch(() => {});
@@ -137,20 +142,5 @@ export async function checkHeaderLensSwitch(browser: Browser, origin: string, ev
 }
 
 if (import.meta.main) {
-  await import("./test-herdr.ts");
-  const { chromium } = await import("playwright-core");
-  const { createServer } = await import("../server/index.ts");
-  const { UsageService } = await import("../server/usage.ts");
-  const state = mkdtempSync(join(tmpdir(), "ovis-lens-switch-state-"));
-  const evidence = process.env["UI_EVIDENCE_DIR"];
-  if (evidence) mkdirSync(evidence, { recursive: true });
-  const server = createServer({ port: 0, hostname: "127.0.0.1", token: "", stateDir: state, usage: new UsageService(undefined, []) });
-  const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
-  try {
-    await checkHeaderLensSwitch(browser, `http://127.0.0.1:${server.port}`, evidence);
-  } finally {
-    await browser.close();
-    server.stop();
-    rmSync(state, { recursive: true, force: true });
-  }
+  await withLiveBrowser({ tempPrefix: "ovis-lens-switch-state-" }, ({ browser, origin, evidence }) => checkHeaderLensSwitch(browser, origin, evidence));
 }

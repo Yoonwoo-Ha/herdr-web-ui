@@ -1,12 +1,12 @@
 /** Replay the native iPadOS Safari + hardware keyboard and iPhone on-screen keyboard traces (Korean 2-set), not a claim to automate the OS IME. */
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
-import { mkdirSync } from "node:fs";
 import type { Browser } from "playwright-core";
-import { shownRows } from "./shown-rows.ts";
+import { ensureEvidenceDir, saveEvidence, withBrowserPage } from "./browser-page.ts";
 import { openLens } from "./header-lens.ts";
+import { withLiveBrowser } from "./live-browser-harness.ts";
+import { shownRows } from "./shown-rows.ts";
 import { IME_INITIAL_ATTACH_TIMEOUT, resetImeInput, selectImePane, waitForImeTerminal } from "./terminal-ime-ready.ts";
-import { checkChromeTmpdir } from "./chrome-path.ts";
 
 /**
  * iPadOS 27 Safari with a Magic Keyboard sends each jamo as a printable keydown (its own keyCode,
@@ -17,31 +17,31 @@ import { checkChromeTmpdir } from "./chrome-path.ts";
  * with keyCode 0 on each jamo's keydown. So does the Ovis iOS app (iOS 27 simulator, 2026-10-29),
  * whose WKWebView reports no "Safari" in its user agent: there each jamo reached the pane on its own.
  */
-export async function checkIpadIme(browser: Browser, origin: string, pane: string, otherPane: string): Promise<void> {
-  const context = await browser.newContext({
-    userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
-    viewport: { width: 1100, height: 700 },
-  });
-  const iphone = await browser.newContext({
-    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
-    viewport: { width: 1100, height: 700 },
-  });
+const USER_AGENTS: Record<string, string> = {
+  MacIntel: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+  iPad: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+  iPhone: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
   // the Ovis iOS app's web view, as recorded: WebKit, but no Version/ or Safari/ in its user agent
-  const iphoneApp = await browser.newContext({
-    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
-    viewport: { width: 1100, height: 700 },
-  });
-  try {
+  "iPhone app": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+};
+
+export async function checkIpadIme(browser: Browser, origin: string, pane: string, otherPane: string): Promise<void> {
+  const evidence = ensureEvidenceDir();
   // the platform iPadOS Safari reports by default (desktop site), the one it reports otherwise,
   // an iPhone's, and the iPhone app's
   for (const platform of ["MacIntel", "iPad", "iPhone", "iPhone app"]) {
-    const page = await (platform === "iPhone" ? iphone : platform === "iPhone app" ? iphoneApp : context).newPage();
-    await page.addInitScript(({ pane, platform }) => {
-      Object.defineProperty(navigator, "platform", { get: () => platform });
-      Object.defineProperty(navigator, "maxTouchPoints", { get: () => 5 });
-      localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", terminalInputMode: "direct" }));
-      localStorage.setItem(`ovis:view:${pane}`, "terminal");
-    }, { pane, platform: platform === "iPhone app" ? "iPhone" : platform });
+    await withBrowserPage(browser, {
+      viewport: { width: 1100, height: 700 },
+      contextOptions: { userAgent: USER_AGENTS[platform] },
+      settings: { language: "en", terminalInputMode: "direct" },
+      storage: { [`ovis:view:${pane}`]: "terminal" },
+      beforeGoto: async (page) => {
+        await page.addInitScript((navigatorPlatform) => {
+          Object.defineProperty(navigator, "platform", { get: () => navigatorPlatform });
+          Object.defineProperty(navigator, "maxTouchPoints", { get: () => 5 });
+        }, platform === "iPhone app" ? "iPhone" : platform);
+      },
+    }, async ({ page }) => {
     const sent: Array<{ pane_id: string; text: string }> = [];
     const keyed: Array<{ pane_id: string; keys: string[]; after: number }> = [];
     const signals = new EventEmitter();
@@ -262,8 +262,7 @@ export async function checkIpadIme(browser: Browser, origin: string, pane: strin
       await input.focus();
       await check("한", "blur commits the pending syllable once");
 
-      if (process.env.UI_EVIDENCE_DIR) {
-        mkdirSync(process.env.UI_EVIDENCE_DIR, { recursive: true });
+      if (evidence) {
         toPage("\r\nCaret replay passed: 한 日本\r\n");
         await page.waitForFunction((shown) => [...document.querySelector(shown)?.querySelectorAll("span") ?? []].some((span) => span.textContent?.includes("Caret replay passed")), shownRows());
         for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
@@ -273,7 +272,7 @@ export async function checkIpadIme(browser: Browser, origin: string, pane: strin
             const terminal = document.querySelector(".terminal-host");
             return terminal && terminal.getBoundingClientRect().width > Math.min(innerWidth - 40, 600);
           });
-          await page.screenshot({ path: `${process.env.UI_EVIDENCE_DIR}/${platform}-${viewport.width}x${viewport.height}.png`, animations: "disabled" });
+          await saveEvidence(page, evidence, `${platform}-${viewport.width}x${viewport.height}.png`, { animations: "disabled" });
         }
         await page.setViewportSize({ width: 1100, height: 700 });
       }
@@ -376,36 +375,19 @@ export async function checkIpadIme(browser: Browser, origin: string, pane: strin
       // whole headless browser down on macOS
       await page.goto("about:blank").catch(() => {});
     }
+    });
   }
-  } finally { await context.close(); await iphone.close(); await iphoneApp.close(); }
   console.log("PASS iPad hardware-keyboard and iPhone keyboard replay: jamo keys composed in the editor, pending syllable at its row's size, commit keys, two-syllable replacement, blur, pane reset, dictation, SwiftKey and refused contexts");
 }
 
 if (import.meta.main) {
-  await import("./test-herdr.ts");
-  const { createServer } = await import("../server/index.ts");
-  const { workspaceCreate, workspaceClose } = await import("../server/herdr/client.ts");
-  const { chromium } = await import("playwright-core");
-  const { mkdtempSync, rmSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-  const root = mkdtempSync(join(tmpdir(), "herdr-ipad-replay-"));
-  const server = createServer({ port: 0, hostname: "127.0.0.1", stateDir: root, token: "" });
-  console.log(`QA resources: pid=${process.pid} port=${server.port} state=${root}`);
-  const owned: string[] = [];
-  let browser: Browser | undefined;
-  try {
-    checkChromeTmpdir();
-    browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? "/opt/google/chrome/chrome", headless: true });
+  await withLiveBrowser({ tempPrefix: "herdr-ipad-replay-" }, async ({ root, browser, server, origin, createWorkspace }) => {
+    console.log(`QA resources: pid=${process.pid} port=${server!.port} state=${root}`);
     const panes: string[] = [];
     for (let i = 0; i < 2; i++) {
-      const made = await workspaceCreate({ cwd: root, label: "ovis-test-ipad-replay" });
-      owned.push(made.workspace.workspace_id); panes.push(made.root_pane.pane_id);
+      const made = await createWorkspace({ cwd: root, label: "ovis-test-ipad-replay" });
+      panes.push(made.root_pane.pane_id);
     }
-    await checkIpadIme(browser, `http://127.0.0.1:${server.port}`, panes[0]!, panes[1]!);
-  } finally {
-    await browser?.close(); server.stop();
-    for (const workspace of owned) await workspaceClose(workspace);
-    rmSync(root, { recursive: true, force: true });
-  }
+    await checkIpadIme(browser, origin, panes[0]!, panes[1]!);
+  });
 }

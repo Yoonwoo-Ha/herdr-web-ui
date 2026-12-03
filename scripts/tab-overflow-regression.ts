@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { tabCreate, tabRename, workspaceClose, workspaceCreate } from "../server/herdr/client.ts";
-import { chromePath } from "./chrome-path.ts";
+import { withBrowserPage } from "./browser-page.ts";
+import { withLiveBrowser } from "./live-browser-harness.ts";
 
 const TAB_LABELS = ["api", "web", "docs", "deploy", "review", "tests", "release-notes", "migrations", "infra", "billing",
   "search", "mobile", "analytics", "onboarding", "payments", "metrics", "support", "staging", "backups", "last-tab"];
@@ -50,13 +51,11 @@ export async function checkTabOverflow(browser: Browser, origin: string): Promis
     const few = await workspaceCreate({ cwd: root, label: "ovis-test-tab-overflow-few" });
     fewId = few.workspace.workspace_id;
 
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "en-US" });
-    try {
-      await context.addInitScript(() => {
-        if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
-      });
-      const page = await context.newPage();
-
+    await withBrowserPage(browser, {
+      viewport: { width: 1280, height: 900 },
+      language: "en",
+      preserveSettings: true,
+    }, async ({ page }) => {
       const rowSettled = async (when: string, open: string, selector = HEADER): Promise<Awaited<ReturnType<typeof browserRow>>> => {
         await page.locator(`${selector} [role="tab"][aria-selected="true"]`, { has: page.locator(".tab-strip-label", { hasText: new RegExp(`^${open}$`) }) }).waitFor({ timeout: 15_000 });
         await page.locator(`${selector} .tab-strip-more`).waitFor({ timeout: 5_000 })
@@ -209,7 +208,7 @@ export async function checkTabOverflow(browser: Browser, origin: string): Promis
       await page.locator(`${STRIP} [role="tab"][aria-selected="true"]`).waitFor({ timeout: 15_000 });
       assert.equal(await strip.evaluate((node) => node.scrollWidth <= node.clientWidth), true, "the one tab fits");
       assert.equal(await leftAlone({ deltaY: 120 }), true, "a strip whose tabs fit leaves the wheel alone");
-    } finally { await context.close(); }
+    });
     console.log("PASS below 769px the pane's own strip keeps its compact spacing; a vertical mouse wheel scrolls it sideways to its last tab (pixels, lines, pages), and leaves a sideways wheel, a diagonal swipe, a pinch and a strip that fits to the browser");
   } finally {
     if (workspaceId) await workspaceClose(workspaceId).catch(() => {});
@@ -227,18 +226,5 @@ async function closeOnlyOnFullTabs(page: Page, selector: string): Promise<void> 
 }
 
 if (import.meta.main) {
-  await import("./test-herdr.ts");
-  const { chromium } = await import("playwright-core");
-  const { createServer } = await import("../server/index.ts");
-  const { UsageService } = await import("../server/usage.ts");
-  const state = mkdtempSync(join(tmpdir(), "ovis-tab-overflow-state-"));
-  const server = createServer({ port: 0, hostname: "127.0.0.1", token: "", stateDir: state, usage: new UsageService(undefined, []) });
-  const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
-  try {
-    await checkTabOverflow(browser, `http://127.0.0.1:${server.port}`);
-  } finally {
-    await browser.close();
-    server.stop();
-    rmSync(state, { recursive: true, force: true });
-  }
+  await withLiveBrowser({ tempPrefix: "ovis-tab-overflow-state-" }, ({ browser, origin }) => checkTabOverflow(browser, origin));
 }

@@ -1,17 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { chromium, devices, type Browser, type BrowserContext, type Page } from "playwright-core";
+import { devices, type BrowserContext, type Page } from "playwright-core";
 import type { UpdateNotes, UpdateStatus } from "../shared/update.ts";
 import { KO } from "../src/lib/i18n.ko.ts";
-import { buildDemoApp } from "./demo-build.ts";
+import { withDemoBrowser, type DemoBrowserSession } from "./demo-browser.ts";
 import { DEMO_FILE_PREVIEW_SCRIPT } from "./demo-file-preview.ts";
 import { openSettingsPage } from "./settings-page.ts";
-import { serveDemo } from "./demo-server.ts";
-import { checkChromeTmpdir } from "./chrome-path.ts";
 
 // Update consent on the unmodified app over the demo's fixture transport: Settings' Update and
 // restart and the header's Update send the revision of the offer they were drawn with, a release
@@ -24,7 +21,6 @@ import { checkChromeTmpdir } from "./chrome-path.ts";
 // UPDATE_CONSENT_SHOTS: a directory for the capture matrix (phone and desktop, light and dark,
 // Korean), with its manifest and measurements. VISUAL_QA_CHECKLIST: a checklist path the manifest
 // names, when set.
-const app = mkdtempSync(join(tmpdir(), "herdr-revision-update-demo-"));
 const repo = join(import.meta.dir, "..");
 const A = "a1".repeat(20), B = "b2".repeat(20);
 const LONG = "f".repeat(64);
@@ -113,19 +109,32 @@ const UPDATE_FETCH = `<script>(() => {
   };
 })();</script>`;
 
-async function open(browser: Browser, fixture: Fixture, options: { width: number; theme: "light" | "dark"; language: "en" | "ko" }): Promise<BrowserContext> {
-  const device = options.width === 390 ? devices["iPhone 14"] : null;
-  const context = await browser.newContext(device
-    ? { ...device, viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, locale: options.language }
-    : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: options.language });
-  await context.addInitScript((settings) => { localStorage.setItem("ovis:settings", settings); }, JSON.stringify({ language: options.language, theme: options.theme }));
-  let tabs = 0;
-  const names = new WeakMap<Page, string>();
-  await context.exposeBinding("__updateFixture", (source, path: string, method: string, body: string | null) => {
-    if (!names.has(source.page)) names.set(source.page, `tab-${++tabs}`);
-    return fixture.answer(names.get(source.page)!, path, method, body);
-  });
-  return context;
+function withFixturePage<T>(
+  { openPage }: DemoBrowserSession,
+  fixture: Fixture,
+  options: { width: number; theme: "light" | "dark"; language: "en" | "ko"; url?: string; checkErrors?: boolean },
+  run: (session: { context: BrowserContext; page: Page }) => Promise<T>,
+): Promise<T> {
+  const phone = options.width === 390;
+  return openPage({
+    viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+    phone,
+    theme: options.theme,
+    language: options.language,
+    url: options.url,
+    checkErrors: options.checkErrors,
+    contextOptions: phone
+      ? { ...devices["iPhone 14"], viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, locale: options.language }
+      : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: options.language },
+    beforeGoto: async (_page, context) => {
+      let tabs = 0;
+      const names = new WeakMap<Page, string>();
+      await context.exposeBinding("__updateFixture", (source, path: string, method: string, body: string | null) => {
+        if (!names.has(source.page)) names.set(source.page, `tab-${++tabs}`);
+        return fixture.answer(names.get(source.page)!, path, method, body);
+      });
+    },
+  }, run);
 }
 
 const label = (language: "en" | "ko", text: string) => language === "ko" ? KO[text] ?? text : text;
@@ -179,15 +188,11 @@ const settingsOpen = async (page: Page, language: "en" | "ko") => {
 
 const frames = (page: Page) => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
-async function behaviour(browser: Browser, url: string): Promise<Record<string, unknown>> {
+async function behaviour(session: DemoBrowserSession): Promise<Record<string, unknown>> {
+  const url = session.baseUrl;
   const fixture = new Fixture();
   const receipts: Record<string, unknown> = { offered_revision: A, moved_revision: B };
-  const context = await open(browser, fixture, { width: 390, theme: "light", language: "en" });
-  try {
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(url);
+  return withFixturePage(session, fixture, { width: 390, theme: "light", language: "en", url, checkErrors: true }, async ({ context, page }) => {
     await page.locator(".conn-live").waitFor({ state: "attached" });
     const line = page.locator(".update-notice");
 
@@ -349,17 +354,15 @@ async function behaviour(browser: Browser, url: string): Promise<Record<string, 
     receipts["observe"] = { status: watched.status, code: watched.code, status_unchanged: true };
     fixture.role = "drive";
     console.log("PASS a watching device's install is refused and changes nothing");
-    assert.deepEqual(errors, []);
     receipts["posts"] = fixture.posts;
     return receipts;
-  } finally {
-    await context.close();
-  }
+  });
 }
 
 interface Shot { file: string; width: number; height: number; theme: string; language: string; state: string; sha256?: string; capturedAt?: string }
 
-async function captures(browser: Browser, url: string, dir: string): Promise<void> {
+async function captures(session: DemoBrowserSession, dir: string): Promise<void> {
+  const url = session.baseUrl;
   mkdirSync(dir, { recursive: true });
   const shots: Shot[] = [];
   const measurements: Record<string, unknown>[] = [];
@@ -388,9 +391,7 @@ async function captures(browser: Browser, url: string, dir: string): Promise<voi
   ];
   for (const combo of combos) {
     const fixture = new Fixture();
-    const context = await open(browser, fixture, combo);
-    try {
-      const page = await context.newPage();
+    await withFixturePage(session, fixture, { ...combo, url: undefined }, async ({ page }) => {
       const t = (text: string) => label(combo.language, text);
       for (const { state, status, notes, only } of states) {
         if (only && only !== combo.width) continue;
@@ -506,9 +507,7 @@ async function captures(browser: Browser, url: string, dir: string): Promise<voi
           }
         }
       }
-    } finally {
-      await context.close();
-    }
+    });
   }
   for (const shot of shots) {
     const path = join(dir, shot.file);
@@ -531,27 +530,21 @@ async function captures(browser: Browser, url: string, dir: string): Promise<voi
 
 let failed = false;
 try {
-  await buildDemoApp(app);
-  const index = join(app, "index.html");
-  writeFileSync(index, readFileSync(index, "utf8").replace(/<script type="module"/, () => `<script src="./demo-transport.js"></script>${UPDATE_FETCH}${DEMO_FILE_PREVIEW_SCRIPT}\n    <script type="module"`));
-  const server = serveDemo(app);
-  console.log(`fixture server pid=${process.pid} port=${server.port}`);
-  const port = server.port;
-  const url = `http://127.0.0.1:${port}/herdr-web-ui/demo/app/`;
-  try {
-    checkChromeTmpdir();
-    const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? chromium.executablePath(), headless: true, args: ["--no-sandbox"] });
+  await withDemoBrowser({
+    tempPrefix: "herdr-revision-update-demo-",
+    afterTransport: `${UPDATE_FETCH}${DEMO_FILE_PREVIEW_SCRIPT}`,
+  }, async (session) => {
+    console.log(`fixture server pid=${process.pid} port=${session.port}`);
     try {
-      const receipts = await behaviour(browser, url);
+      const receipts = await behaviour(session);
       if (process.env["REVISION_UPDATE_RECEIPTS"]) writeFileSync(process.env["REVISION_UPDATE_RECEIPTS"], JSON.stringify(receipts, null, 2));
-      if (process.env["UPDATE_CONSENT_SHOTS"]) await captures(browser, url, process.env["UPDATE_CONSENT_SHOTS"]);
-    } finally { await browser.close(); }
-  } finally { server.stop(true); console.log(`fixture server stopped port=${port}`); }
+      if (process.env["UPDATE_CONSENT_SHOTS"]) await captures(session, process.env["UPDATE_CONSENT_SHOTS"]);
+    } finally {
+      console.log(`fixture server stopped port=${session.port}`);
+    }
+  });
 } catch (error) {
   failed = true;
   console.error(error);
-} finally {
-  rmSync(app, { recursive: true, force: true });
-  console.log(`removed ${app}`);
 }
 process.exit(failed ? 1 : 0);

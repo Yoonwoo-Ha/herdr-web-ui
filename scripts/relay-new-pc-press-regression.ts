@@ -17,10 +17,10 @@
  * UI_EVIDENCE_DIR=<dir> keeps a screenshot of each screen; without it the checks still run.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium, type Browser, type Page } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 import { startBunRelay } from "../relay/bun.ts";
 import { createServer } from "../server/index.ts";
 import { RelayService } from "../server/relay/service.ts";
@@ -28,7 +28,7 @@ import { bounded, deferred } from "../server/relay/test-helpers.ts";
 import { UsageService } from "../server/usage.ts";
 import { FakeAccountService } from "../shared/account-service-fake.ts";
 import { importPublicKey } from "../shared/relay-e2ee.ts";
-import { chromePath } from "./chrome-path.ts";
+import { ensureEvidenceDir, launchBrowser, saveEvidence } from "./browser-page.ts";
 import { servePagesSite } from "./pages-static.ts";
 import { relayBrowserSocket } from "./relay-browser-bridge.ts";
 import { closeMarked, whileOpen } from "./relay-qa-teardown.ts";
@@ -40,17 +40,13 @@ const PHONE = { width: 390, height: 844 } as const;
 const DESK = { width: 1440, height: 900 } as const;
 type Size = typeof PHONE | typeof DESK;
 type Way = "address" | "row" | "launch";
-const evidence = process.env["UI_EVIDENCE_DIR"] || null;
+const evidence = ensureEvidenceDir();
 const cleanup: (() => unknown)[] = [];
 const fake = new FakeAccountService();
 // Step 2 on at the service: its PC list says how new each PC is (new_until)
 fake.opensAll = true;
 
-async function shot(page: Page, name: string): Promise<void> {
-  if (!evidence) return;
-  mkdirSync(evidence, { recursive: true });
-  await page.screenshot({ path: join(evidence, `relay-new-pc-press-${name}.png`) });
-}
+const shot = (page: Page, name: string): Promise<void> => saveEvidence(page, evidence, `relay-new-pc-press-${name}.png`);
 
 const relay = startBunRelay({ port: 0, limits: { perAddressPerMinute: 10_000, globalPerMinute: 10_000 } });
 cleanup.push(() => relay.stop());
@@ -221,7 +217,7 @@ try {
   if (!existsSync(join(shellDir, "index.html"))) throw new Error("no dist-shell/: run bun run build:shell first");
   const site = servePagesSite(shellDir, 0, "127.0.0.1");
   cleanup.push(() => site.stop(true));
-  const browser = await chromium.launch({ headless: true, executablePath: chromePath(), args: ["--no-sandbox"] });
+  const browser = await launchBrowser();
   cleanup.push(() => closeMarked(browser));
   const at = `http://127.0.0.1:${site.port}`;
   for (const eligible of [false, true]) {

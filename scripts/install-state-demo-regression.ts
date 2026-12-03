@@ -4,9 +4,11 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type BrowserContext, type CDPSession, type Locator, type Page } from "playwright-core";
 import { manifestBody } from "../server/static.ts";
+import { ensureEvidenceDir, saveEvidence } from "./browser-page.ts";
+import { chromePath } from "./chrome-path.ts";
 import { buildDemoApp } from "./demo-build.ts";
+import { serveDemo } from "./demo-server.ts";
 import { openSettingsPage } from "./settings-page.ts";
-import { checkChromeTmpdir } from "./chrome-path.ts";
 
 // Install app against a real install: the unmodified app over the demo's fixture
 // transport, served at the ROOT of a loopback origin so the manifest's id, start_url and scope "/"
@@ -24,6 +26,7 @@ const home = join(root, "home");
 const realApplications = join(process.env["XDG_DATA_HOME"] || join(homedir(), ".local/share"), "applications");
 const started = Date.now();
 const headless = process.env["HEADED"] !== "1";
+const evidence = ensureEvidenceDir();
 
 const newRealDesktopEntries = (): string[] => existsSync(realApplications)
   ? readdirSync(realApplications).filter((name) => /^chrome-.*\.desktop$/.test(name) && statSync(join(realApplications, name)).mtimeMs >= started)
@@ -59,10 +62,7 @@ const nextPage = async (context: BrowserContext, open: () => Promise<unknown>): 
 };
 const send = <T>(cdp: CDPSession, method: string, params: Record<string, unknown>): Promise<T> =>
   (cdp.send as unknown as (method: string, params: Record<string, unknown>) => Promise<T>)(method, params);
-const shot = async (page: Page, name: string): Promise<void> => {
-  const dir = process.env["UI_EVIDENCE_DIR"];
-  if (dir) await page.screenshot({ path: join(dir, `install-state-${name}.png`) });
-};
+const shot = (page: Page, name: string): Promise<void> => saveEvidence(page, evidence, `install-state-${name}.png`);
 
 let failed = false;
 try {
@@ -72,22 +72,17 @@ try {
   writeFileSync(index, readFileSync(index, "utf8").replace(/<script type="module"/, () => `<script src="./demo-transport.js"></script>\n    <script type="module"`));
   const manifest = readFileSync(join(app, "manifest.webmanifest"), "utf8");
   let origin = "";
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
-    let file: string;
-    try { file = decodeURIComponent(new URL(request.url).pathname.slice(1)); }
-    catch { return new Response("bad path", { status: 400 }); }
-    if (!file || file.endsWith("/")) file += "index.html";
-    if (file.split("/").includes("..") || file.includes("\\")) return new Response("bad path", { status: 400 });
-    if (file === "manifest.webmanifest") return new Response(manifestBody(manifest, origin), { headers: { "content-type": "application/manifest+json" } });
-    const body = Bun.file(join(app, file));
-    return await body.exists() ? new Response(body) : new Response("not found", { status: 404 });
-  } });
+  const server = serveDemo(app, {
+    prefix: "/",
+    handle: (_request, url) => url.pathname === "/manifest.webmanifest"
+      ? new Response(manifestBody(manifest, origin), { headers: { "content-type": "application/manifest+json" } })
+      : null,
+  });
   origin = `http://127.0.0.1:${server.port}`;
   const manifestId = `${origin}/`;
   try {
-    checkChromeTmpdir();
     const context = await chromium.launchPersistentContext(profile, {
-      executablePath: process.env["CHROME_PATH"] ?? chromium.executablePath(),
+      executablePath: chromePath(),
       headless,
       args: ["--no-sandbox"],
       viewport: { width: 1280, height: 800 },

@@ -5,8 +5,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { chromium, type Browser, type Page } from "playwright-core";
-import { chromePath } from "./chrome-path.ts";
+import type { Page } from "playwright-core";
+import { withBunFixtureBrowser } from "./fixture-browser-harness.ts";
 
 async function checkState(page: Page, visible: boolean, height: number, inset: number, correction = false): Promise<void> {
   // The page's clock is paused: this lets only the timers already due run (the zero timer a blur leaves), so the
@@ -44,71 +44,71 @@ async function geometry(page: Page, height: number, layout: number, large: numbe
 }
 
 const repo = join(import.meta.dir, "..");
-const bundle = await Bun.build({ entrypoints: [join(repo, "src/lib/viewport.ts")], target: "browser" });
-assert.ok(bundle.success, String(bundle.logs));
-const js = bundle.outputs.find((output) => output.path.endsWith(".js"));
-assert.ok(js);
 const css = readFileSync(join(repo, "src/styles.css"), "utf8") + "\n" + readFileSync(join(repo, "src/components/Composer.css"), "utf8");
-const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
-  const url = new URL(request.url);
-  if (url.pathname === "/viewport.js") return new Response(js, { headers: { "content-type": "text/javascript" } });
-  if (url.pathname === "/styles.css") {
-    const inset = url.searchParams.get("inset") ?? "0";
-    const fixtureCss = url.searchParams.has("short")
-      ? css.replace("height: var(--app-height, 100dvh);", "height: var(--app-height, 793px);") + "\n@media (orientation: landscape) { .app { height: var(--app-height, 100dvh); } }"
-      : css;
-    return new Response(fixtureCss.replace(/env\(safe-area-inset-bottom,\s*0px\)/g, `${inset}px`), { headers: { "content-type": "text/css" } });
-  }
-  return new Response(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="stylesheet" href="/styles.css?inset=${url.searchParams.get("inset") ?? "0"}${url.searchParams.has("short") ? "&short" : ""}"><style>.terminal-host{display:flex;flex-direction:column}.fixture-chat{flex:1;min-height:0}.xterm-helper-textarea{position:absolute;width:1px;height:1px;opacity:0}</style></head><body><div class="app"><div class="app-body"><div class="terminal-host"><div class="fixture-chat"></div><div class="composer"><textarea aria-label="Message"></textarea></div><textarea class="xterm-helper-textarea"></textarea></div></div></div><script src="/viewport.js"></script></body></html>`, { headers: { "content-type": "text/html" } });
-} });
-let browser: Browser | undefined;
-try {
-  browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
+
+await withBunFixtureBrowser({
+  tempPrefix: "ovis-keyboard-viewport-",
+  entry: join(repo, "src/lib/viewport.ts"),
+  fetch(_request, url) {
+    if (url.pathname === "/styles.css") {
+      const inset = url.searchParams.get("inset") ?? "0";
+      const fixtureCss = url.searchParams.has("short")
+        ? css.replace("height: var(--app-height, 100dvh);", "height: var(--app-height, 793px);") + "\n@media (orientation: landscape) { .app { height: var(--app-height, 100dvh); } }"
+        : css;
+      return new Response(fixtureCss.replace(/env\(safe-area-inset-bottom,\s*0px\)/g, `${inset}px`), { headers: { "content-type": "text/css" } });
+    }
+    if (url.pathname === "/") {
+      return new Response(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="stylesheet" href="/styles.css?inset=${url.searchParams.get("inset") ?? "0"}${url.searchParams.has("short") ? "&short" : ""}"><style>.terminal-host{display:flex;flex-direction:column}.fixture-chat{flex:1;min-height:0}.xterm-helper-textarea{position:absolute;width:1px;height:1px;opacity:0}</style></head><body><div class="app"><div class="app-body"><div class="terminal-host"><div class="fixture-chat"></div><div class="composer"><textarea aria-label="Message"></textarea></div><textarea class="xterm-helper-textarea"></textarea></div></div></div><script src="/viewport.js"></script></body></html>`, { headers: { "content-type": "text/html" } });
+    }
+    return null;
+  },
+}, async ({ origin, openPage }) => {
   for (const scenario of ["mobile", "split-view", "desktop", "virtual-keyboard", "standalone", "standalone-full", "browser-short", "ipad"] as const) {
     const mobile = scenario !== "desktop";
     // "ipad" is an iPad home-screen app in landscape: the platform and the portrait-valued screen iPadOS reports
-    const context = await browser.newContext(scenario === "ipad"
-      ? { viewport: { width: 1180, height: 820 }, screen: { width: 820, height: 1180 }, isMobile: true, hasTouch: true }
-      : { viewport: mobile ? { width: 393, height: 852 } : { width: 1280, height: 800 }, isMobile: mobile, hasTouch: mobile });
-    try {
-      await context.addInitScript(({ mobile, virtualKeyboard, scenario }) => {
-        // Init scripts run before the viewport meta tag is parsed. Playwright's
-        // emulated screen, unlike innerHeight at that point, has the requested size.
-        const ipad = scenario === "ipad";
-        if (ipad) {
-          Object.defineProperty(Navigator.prototype, "platform", { configurable: true, get: () => "MacIntel" });
-          Object.defineProperty(Navigator.prototype, "maxTouchPoints", { configurable: true, get: () => 5 });
-        }
-        const initialHeight = ipad ? 820 : window.screen.height;
-        const fake = {
-          height: ipad ? 796 : initialHeight - (mobile ? (window.screen.width > initialHeight ? 21 : 59) : 0), layout: initialHeight, large: scenario === "standalone" || scenario === "browser-short" ? 793 : initialHeight,
-          scale: 1, viewport: new EventTarget(), keyboard: new EventTarget(), keyboardHeight: 0,
-        };
-        Object.assign(window, { viewportFixture: fake });
-        for (const key of ["height", "scale"] as const) Object.defineProperty(fake.viewport, key, { get: () => fake[key] });
-        // a pinch zoom narrows the visual viewport by its scale; Safari's page zoom keeps the width (fake.width)
-        Object.defineProperty(fake.viewport, "width", { get: () => fake.width ?? document.documentElement.clientWidth / fake.scale });
-        Object.defineProperty(window, "visualViewport", { configurable: true, value: fake.viewport });
-        Object.defineProperty(window, "innerHeight", { configurable: true, get: () => fake.layout });
-        const originalMatchMedia = window.matchMedia.bind(window);
-        window.matchMedia = (query) => query === "(display-mode: standalone)"
-          ? ({ matches: scenario.startsWith("standalone") || ipad } as MediaQueryList) : originalMatchMedia(query);
-        const nativeRect = HTMLElement.prototype.getBoundingClientRect;
-        HTMLElement.prototype.getBoundingClientRect = function () {
-          if (this.style.height === "100lvh") return new DOMRect(0, 0, 0, fake.large);
-          if (this.style.height === "env(safe-area-inset-top, 0px)") return new DOMRect(0, 0, 0, ipad ? 24 : mobile ? 59 : 0);
-          return nativeRect.call(this);
-        };
-        if (virtualKeyboard) {
-          Object.defineProperty(fake.keyboard, "boundingRect", { get: () => new DOMRect(0, 0, 393, fake.keyboardHeight) });
-          Object.defineProperty(navigator, "virtualKeyboard", { configurable: true, value: fake.keyboard });
-        } else Object.defineProperty(navigator, "virtualKeyboard", { configurable: true, value: undefined });
-      }, { mobile, virtualKeyboard: scenario === "virtual-keyboard", scenario });
-      const page = await context.newPage();
-      await page.clock.install();
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`http://127.0.0.1:${server.port}/?inset=${mobile ? 34 : 0}${scenario === "standalone" || scenario === "browser-short" ? "&short" : ""}`);
+    await openPage({
+      url: `${origin}/?inset=${mobile ? 34 : 0}${scenario === "standalone" || scenario === "browser-short" ? "&short" : ""}`,
+      checkErrors: true,
+      contextOptions: scenario === "ipad"
+        ? { viewport: { width: 1180, height: 820 }, screen: { width: 820, height: 1180 }, isMobile: true, hasTouch: true }
+        : { viewport: mobile ? { width: 393, height: 852 } : { width: 1280, height: 800 }, isMobile: mobile, hasTouch: mobile },
+      beforeGoto: async (page, context) => {
+        await context.addInitScript(({ mobile, virtualKeyboard, scenario }) => {
+          // Init scripts run before the viewport meta tag is parsed. Playwright's
+          // emulated screen, unlike innerHeight at that point, has the requested size.
+          const ipad = scenario === "ipad";
+          if (ipad) {
+            Object.defineProperty(Navigator.prototype, "platform", { configurable: true, get: () => "MacIntel" });
+            Object.defineProperty(Navigator.prototype, "maxTouchPoints", { configurable: true, get: () => 5 });
+          }
+          const initialHeight = ipad ? 820 : window.screen.height;
+          const fake = {
+            height: ipad ? 796 : initialHeight - (mobile ? (window.screen.width > initialHeight ? 21 : 59) : 0), layout: initialHeight, large: scenario === "standalone" || scenario === "browser-short" ? 793 : initialHeight,
+            scale: 1, viewport: new EventTarget(), keyboard: new EventTarget(), keyboardHeight: 0,
+          };
+          Object.assign(window, { viewportFixture: fake });
+          for (const key of ["height", "scale"] as const) Object.defineProperty(fake.viewport, key, { get: () => fake[key] });
+          // a pinch zoom narrows the visual viewport by its scale; Safari's page zoom keeps the width (fake.width)
+          Object.defineProperty(fake.viewport, "width", { get: () => (fake as { width?: number }).width ?? document.documentElement.clientWidth / fake.scale });
+          Object.defineProperty(window, "visualViewport", { configurable: true, value: fake.viewport });
+          Object.defineProperty(window, "innerHeight", { configurable: true, get: () => fake.layout });
+          const originalMatchMedia = window.matchMedia.bind(window);
+          window.matchMedia = (query) => query === "(display-mode: standalone)"
+            ? ({ matches: scenario.startsWith("standalone") || ipad } as MediaQueryList) : originalMatchMedia(query);
+          const nativeRect = HTMLElement.prototype.getBoundingClientRect;
+          HTMLElement.prototype.getBoundingClientRect = function () {
+            if (this.style.height === "100lvh") return new DOMRect(0, 0, 0, fake.large);
+            if (this.style.height === "env(safe-area-inset-top, 0px)") return new DOMRect(0, 0, 0, ipad ? 24 : mobile ? 59 : 0);
+            return nativeRect.call(this);
+          };
+          if (virtualKeyboard) {
+            Object.defineProperty(fake.keyboard, "boundingRect", { get: () => new DOMRect(0, 0, 393, fake.keyboardHeight) });
+            Object.defineProperty(navigator, "virtualKeyboard", { configurable: true, value: fake.keyboard });
+          } else Object.defineProperty(navigator, "virtualKeyboard", { configurable: true, value: undefined });
+        }, { mobile, virtualKeyboard: scenario === "virtual-keyboard", scenario });
+        await page.clock.install();
+      },
+    }, async ({ page }) => {
       // an installed clock still runs in real time: paused, only runFor moves it, so a slow runner cannot let the
       // shrink wait run out between two steps, and nothing can land late unseen
       await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
@@ -220,7 +220,7 @@ try {
         await checkState(page, true, 210, 34);
         await geometry(page, 372, 393, 393);
         await checkState(page, false, 393, 34);
-        await page.goto(`http://127.0.0.1:${server.port}/?inset=21`);
+        await page.goto(`${origin}/?inset=21`);
         await geometry(page, 372, 393, 393);
         await page.getByRole("textbox", { name: "Message", exact: true }).focus();
         await checkState(page, false, 393, 21);
@@ -279,8 +279,7 @@ try {
         await geometry(page, 400, 400, 800);
         await checkState(page, false, 800, 0);
       }
-      assert.deepEqual(errors, []);
-    } finally { await context.close(); }
+    });
   }
   // an iPad home-screen app in landscape: the visual viewport stops above the status bar while the shell would be
   // 100dvh tall, so the page could scroll by that band whenever a field takes the focus.
@@ -298,42 +297,44 @@ try {
     ["iPad landscape Safari tab", landscape, ipad, 796, 1, false, false, false],
     ["phone landscape", { width: 852, height: 393 }, { width: 852, height: 393 }, 372, 1, false, true, false],
   ] as const) {
-    const context = await browser.newContext({ viewport: size, screen, isMobile: true, hasTouch: true });
-    try {
-      await context.addInitScript(({ layout, visual, scale, pinched, standalone }) => {
-        const fake = new EventTarget();
-        Object.defineProperty(fake, "height", { get: () => visual });
-        Object.defineProperty(fake, "scale", { get: () => scale });
-        Object.defineProperty(fake, "width", { get: () => document.documentElement.clientWidth / (pinched ? scale : 1) });
-        Object.defineProperty(window, "visualViewport", { configurable: true, value: fake });
-        Object.defineProperty(window, "innerHeight", { configurable: true, get: () => layout });
-        const originalMatchMedia = window.matchMedia.bind(window);
-        window.matchMedia = (query) => query === "(display-mode: standalone)" ? ({ matches: standalone } as MediaQueryList) : originalMatchMedia(query);
-        const nativeRect = HTMLElement.prototype.getBoundingClientRect;
-        HTMLElement.prototype.getBoundingClientRect = function () {
-          if (this.style.height === "100lvh") return new DOMRect(0, 0, 0, layout);
-          if (this.style.height === "env(safe-area-inset-top, 0px)") return new DOMRect(0, 0, 0, 24);
-          return nativeRect.call(this);
-        };
-      }, { layout: size.height, visual, scale, pinched, standalone });
-      const page = await context.newPage();
-      await page.goto(`http://127.0.0.1:${server.port}/`);
+    await openPage({
+      contextOptions: { viewport: size, screen, isMobile: true, hasTouch: true },
+      beforeGoto: async (_page, context) => {
+        await context.addInitScript(({ layout, visual, scale, pinched, standalone }) => {
+          const fake = new EventTarget();
+          Object.defineProperty(fake, "height", { get: () => visual });
+          Object.defineProperty(fake, "scale", { get: () => scale });
+          Object.defineProperty(fake, "width", { get: () => document.documentElement.clientWidth / (pinched ? scale : 1) });
+          Object.defineProperty(window, "visualViewport", { configurable: true, value: fake });
+          Object.defineProperty(window, "innerHeight", { configurable: true, get: () => layout });
+          const originalMatchMedia = window.matchMedia.bind(window);
+          window.matchMedia = (query) => query === "(display-mode: standalone)" ? ({ matches: standalone } as MediaQueryList) : originalMatchMedia(query);
+          const nativeRect = HTMLElement.prototype.getBoundingClientRect;
+          HTMLElement.prototype.getBoundingClientRect = function () {
+            if (this.style.height === "100lvh") return new DOMRect(0, 0, 0, layout);
+            if (this.style.height === "env(safe-area-inset-top, 0px)") return new DOMRect(0, 0, 0, 24);
+            return nativeRect.call(this);
+          };
+        }, { layout: size.height, visual, scale, pinched, standalone });
+      },
+    }, async ({ page }) => {
       const shell = await page.evaluate(() => ({ published: document.documentElement.style.getPropertyValue("--app-height"), height: document.querySelector(".app")!.getBoundingClientRect().height }));
       assert.deepEqual(shell, fits ? { published: `${visual}px`, height: visual } : { published: "", height: size.height }, `${name}: the shell ${fits ? "fits the visual viewport" : "keeps 100dvh"}`);
-    } finally { await context.close(); }
+    });
   }
   // a field draws at the interface size like the label beside it (--fs-md on a phone, --fs-sm from 641px); on iOS the
   // press before its focus arms it to 16px, the size Safari does not zoom the page for, and the blur disarms it. A
   // desktop browser never arms it
   for (const [ios, width] of [[true, 393], [true, 1180], [false, 1180]] as const) {
-    const context = await browser.newContext({ viewport: { width, height: 820 }, hasTouch: ios });
-    try {
-      if (ios) await context.addInitScript(() => {
-        Object.defineProperty(Navigator.prototype, "platform", { configurable: true, get: () => "MacIntel" });
-        Object.defineProperty(Navigator.prototype, "maxTouchPoints", { configurable: true, get: () => 5 });
-      });
-      const page = await context.newPage();
-      await page.goto(`http://127.0.0.1:${server.port}/`);
+    await openPage({
+      contextOptions: { viewport: { width, height: 820 }, hasTouch: ios },
+      beforeGoto: ios ? async (_page, context) => {
+        await context.addInitScript(() => {
+          Object.defineProperty(Navigator.prototype, "platform", { configurable: true, get: () => "MacIntel" });
+          Object.defineProperty(Navigator.prototype, "maxTouchPoints", { configurable: true, get: () => 5 });
+        });
+      } : undefined,
+    }, async ({ page }) => {
       await page.evaluate((token) => document.querySelector(".app")!.insertAdjacentHTML("afterbegin", `<input class="input" aria-label="Field"><span style="display: inline-flex"><select class="select" aria-label="Choice"><option>Comfortable spacing</option></select></span><span class="fixture-label" style="font-size: var(${token})">Label</span>`), width < 641 ? "--fs-md" : "--fs-sm");
       const size = (selector: string) => page.locator(selector).evaluate((el) => getComputedStyle(el).fontSize);
       const body = await size(".fixture-label");
@@ -406,16 +407,17 @@ try {
         await page.locator("#fixture-find").dispatchEvent("pointerdown");
         assert.equal(await size("#fixture-dir"), body, `${where}: the next press disarms a field that lost the focus without a blur`);
       }
-    } finally { await context.close(); }
+    });
   }
   for (const width of [393, 1180]) {
-    const context = await browser.newContext({ viewport: { width, height: 820 }, hasTouch: true });
-    try {
-      await context.addInitScript(() => {
-        Object.defineProperty(Navigator.prototype, "platform", { configurable: true, get: () => "iPhone" });
-      });
-      const page = await context.newPage();
-      await page.goto(`http://127.0.0.1:${server.port}/`);
+    await openPage({
+      contextOptions: { viewport: { width, height: 820 }, hasTouch: true },
+      beforeGoto: async (_page, context) => {
+        await context.addInitScript(() => {
+          Object.defineProperty(Navigator.prototype, "platform", { configurable: true, get: () => "iPhone" });
+        });
+      },
+    }, async ({ page }) => {
       await page.evaluate(() => {
         document.documentElement.style.setProperty("--ui-scale", String(20 / 14));
         document.querySelector(".app")!.insertAdjacentHTML("afterbegin", '<input class="input" aria-label="Large field">');
@@ -426,7 +428,7 @@ try {
       await field.dispatchEvent("pointerdown");
       await field.focus();
       assert.equal(await field.evaluate((el) => getComputedStyle(el).fontSize), rest, `iOS ${width}px: the press keeps a size over 16px`);
-    } finally { await context.close(); }
+    });
   }
   // an iPad home-screen app in a window (iPadOS 26): the window's controls sit over the page's top-left corner, so
   // the header's first button moves clear of them, by the controls' width in points through Safari's page zoom.
@@ -448,28 +450,29 @@ try {
     ["Safari tab", 800, 1, air, false, false, true, true, null],
     ["desktop", 800, 1, air, false, true, false, true, null],
   ] as const) {
-    const context = await browser.newContext({ viewport: { width, height: 820 }, screen, hasTouch: ipad });
-    try {
-      await context.addInitScript(({ width, scale, portrait, standalone, ipad, os26 }) => {
-        if (ipad) {
-          Object.defineProperty(Navigator.prototype, "platform", { configurable: true, get: () => "MacIntel" });
-          Object.defineProperty(Navigator.prototype, "maxTouchPoints", { configurable: true, get: () => 5 });
-        }
-        const fixture = { width, viewport: new EventTarget() };
-        Object.assign(window, { windowFixture: fixture });
-        Object.defineProperty(fixture.viewport, "width", { get: () => fixture.width });
-        for (const [key, value] of [["height", 820], ["scale", scale]] as const) Object.defineProperty(fixture.viewport, key, { get: () => value });
-        Object.defineProperty(window, "visualViewport", { configurable: true, value: fixture.viewport });
-        // iOS keeps screen.width and screen.height as they are in portrait, whichever way the iPad is held
-        Object.defineProperty(window.screen, "orientation", { configurable: true, value: { type: portrait ? "portrait-primary" : "landscape-primary" } });
-        const originalMatchMedia = window.matchMedia.bind(window);
-        window.matchMedia = (query) => query === "(display-mode: standalone)" ? ({ matches: standalone } as MediaQueryList) : originalMatchMedia(query);
-        // what lib/viewport.ts asks to tell iPadOS 26 from the ones before it, whatever this Chromium supports
-        const supports = CSS.supports.bind(CSS);
-        CSS.supports = ((...args: [string, string?]) => args[0] === "anchor-name: --a" ? os26 : supports(...(args as [string]))) as typeof CSS.supports;
-      }, { width, scale, portrait, standalone, ipad, os26 });
-      const page = await context.newPage();
-      await page.goto(`http://127.0.0.1:${server.port}/`);
+    await openPage({
+      contextOptions: { viewport: { width, height: 820 }, screen, hasTouch: ipad },
+      beforeGoto: async (_page, context) => {
+        await context.addInitScript(({ width, scale, portrait, standalone, ipad, os26 }) => {
+          if (ipad) {
+            Object.defineProperty(Navigator.prototype, "platform", { configurable: true, get: () => "MacIntel" });
+            Object.defineProperty(Navigator.prototype, "maxTouchPoints", { configurable: true, get: () => 5 });
+          }
+          const fixture = { width, viewport: new EventTarget() };
+          Object.assign(window, { windowFixture: fixture });
+          Object.defineProperty(fixture.viewport, "width", { get: () => fixture.width });
+          for (const [key, value] of [["height", 820], ["scale", scale]] as const) Object.defineProperty(fixture.viewport, key, { get: () => value });
+          Object.defineProperty(window, "visualViewport", { configurable: true, value: fixture.viewport });
+          // iOS keeps screen.width and screen.height as they are in portrait, whichever way the iPad is held
+          Object.defineProperty(window.screen, "orientation", { configurable: true, value: { type: portrait ? "portrait-primary" : "landscape-primary" } });
+          const originalMatchMedia = window.matchMedia.bind(window);
+          window.matchMedia = (query) => query === "(display-mode: standalone)" ? ({ matches: standalone } as MediaQueryList) : originalMatchMedia(query);
+          // what lib/viewport.ts asks to tell iPadOS 26 from the ones before it, whatever this Chromium supports
+          const supports = CSS.supports.bind(CSS);
+          CSS.supports = ((...args: [string, string?]) => args[0] === "anchor-name: --a" ? os26 : supports(...(args as [string]))) as typeof CSS.supports;
+        }, { width, scale, portrait, standalone, ipad, os26 });
+      },
+    }, async ({ page }) => {
       await page.evaluate(() => document.querySelector(".app")!.insertAdjacentHTML("afterbegin", '<header class="app-header" id="fixture-bare"></header><header class="app-header is-zoned" id="fixture-zoned"><div class="header-side"></div></header>'));
       const header = () => page.evaluate(() => {
         const left = (selector: string) => parseFloat(getComputedStyle(document.querySelector(selector)!).paddingLeft);
@@ -477,7 +480,7 @@ try {
       });
       const open = await header();
       assert.equal(open.marked, room !== null, `${name}: the window's controls are ${room === null ? "not " : ""}there`);
-      if (room === null) continue;
+      if (room === null) return;
       assert.equal(open.bare, room, `${name}: a bare header leaves the controls' room`);
       assert.deepEqual({ zoned: open.zoned, side: open.side }, width >= 769 ? { zoned: 0, side: room } : { zoned: room, side: 0 }, `${name}: the room is left once, in the zone that holds the first button`);
       await page.locator(".app").evaluate((app) => app.classList.add("sidebar-collapsed"));
@@ -493,7 +496,7 @@ try {
       assert.equal((await header()).marked, false, `${name}: full screen clears the mark`);
       await resize(width);
       assert.equal((await header()).marked, true, `${name}: a window again is marked again`);
-    } finally { await context.close(); }
+    });
   }
   console.log("PASS mobile viewport: same-width split view, dismissal without blur, hardware keyboard, dual viewport resize, orientation, standalone, safe area, desktop, zoom, page zoom, xterm, keyboard geometry, a phone keyboard in its own event, an iPad's one-frame shrink, iPad landscape home-screen shell, field size on iOS, iPad window controls");
-} finally { await browser?.close(); server.stop(); }
+});

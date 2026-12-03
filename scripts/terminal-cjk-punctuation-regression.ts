@@ -8,9 +8,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
 import { herdrRpc, workspaceClose, workspaceCreate } from "../server/herdr/client.ts";
-import { chromePath } from "./chrome-path.ts";
+import { withBrowser, withBrowserPage } from "./browser-page.ts";
 import { shownRow, shownRows } from "./shown-rows.ts";
 import { gridTestServer, terminalGrid } from "./terminal-grid.ts";
 
@@ -27,7 +26,6 @@ const evidence = process.env["CHECK_BROWSER_EVIDENCE_DIR"] || state;
 mkdirSync(evidence, { recursive: true });
 const workspaces: string[] = [];
 let server: Awaited<ReturnType<typeof gridTestServer>> | undefined;
-let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 try {
@@ -40,20 +38,19 @@ setInterval(() => {}, 1 << 30);
   workspaces.push(made.workspace.workspace_id);
   const pane = made.root_pane.pane_id;
   server = await gridTestServer(state);
-  browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
+  const port = server.port;
+  await withBrowser(undefined, (browser) => withBrowserPage(browser, {
+    viewport: { width: 1280, height: 800 },
+    contextOptions: { locale: "zh-CN" },
+    settings: { language: "zh", defaultView: "terminal", alertsOn: false },
+    timeoutMs: 10000,
+    checkErrors: true,
+  }, async ({ page }) => {
   // a Chinese page, as the report's: under zh every fullwidth mark is trimmed, not only ，（）
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "zh-CN" });
-  await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({
-    language: "zh", defaultView: "terminal", alertsOn: false,
-  })));
-  const page = await context.newPage();
-  page.setDefaultTimeout(10000);
-  const errors: string[] = [];
-  page.on("pageerror", error => errors.push(error.message));
   // Draw after herdr has taken the browser's grid, so column 100 and the marker fit.
   const waitForGrid = await terminalGrid(page, pane);
   const [grid] = await Promise.all([waitForGrid(10_000),
-    page.goto(`http://127.0.0.1:${server.port}/?pane=${encodeURIComponent(pane)}`)]);
+    page.goto(`http://127.0.0.1:${port}/?pane=${encodeURIComponent(pane)}`)]);
   assert.ok(grid.cols >= MARK_COLUMN + `|MARK${ROWS.length - 1}`.length - 1);
   await page.locator(".conn-live").waitFor();
   await Promise.all([
@@ -110,10 +107,9 @@ setInterval(() => {}, 1 << 30);
   const [plain, ...others] = drawn.marks;
   others.forEach((x, index) => assert.ok(Math.abs(x - plain!) < 1,
     `row ${index + 1}'s marker is drawn ${(x - plain!).toFixed(1)}px from its column`));
-  assert.deepEqual(errors, []);
   console.log(`PASS fullwidth punctuation keeps its row's later cells in their columns${drawn.trims ? "" : " (this browser does not trim punctuation)"}`);
+  }));
 } finally {
-  await browser?.close();
   server?.stop();
   for (const workspace of workspaces) await workspaceClose(workspace);
   rmSync(state, { recursive: true, force: true });

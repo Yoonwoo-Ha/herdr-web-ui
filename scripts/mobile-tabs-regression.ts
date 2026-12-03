@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
 import { appFaces } from "./app-faces.ts";
+import { ensureEvidenceDir, saveEvidence, withBrowserPage } from "./browser-page.ts";
 import { herdrRpc, paneRename, paneSplit, tabCreate, workspaceClose, workspaceCreate } from "../server/herdr/client.ts";
-import { chromePath } from "./chrome-path.ts";
 import { openLens } from "./header-lens.ts";
+import { withLiveBrowser } from "./live-browser-harness.ts";
 
 type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 type KeyboardQA = Window & { keyboardQA: (height: number | null) => void };
@@ -86,14 +87,14 @@ async function activeTabInView(page: Page, label: string): Promise<void> {
 
 async function checkPhoneRow(browser: Browser, origin: string, first: string, second: string, panes: string[]): Promise<void> {
   for (const width of [360, 390]) {
-    const context = await browser.newContext({ viewport: { width, height: 780 }, isMobile: true, hasTouch: true, locale: "en-US" });
-    try {
-      await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" })));
-      const page = await context.newPage();
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`${origin}/?pane=${encodeURIComponent(first)}`);
-      await page.locator(".conn-live").waitFor();
+    await withBrowserPage(browser, {
+      viewport: { width, height: 780 },
+      contextOptions: { isMobile: true, hasTouch: true },
+      language: "en",
+      url: `${origin}/?pane=${encodeURIComponent(first)}`,
+      waitForLive: true,
+      checkErrors: true,
+    }, async ({ page }) => {
       const label = `the row at ${width}px`;
       await page.locator(".pane-slot .tab-strip").waitFor();
       const header = await box(page, ".app-header");
@@ -138,24 +139,21 @@ async function checkPhoneRow(browser: Browser, origin: string, first: string, se
       await page.locator(`[data-layout-pane=${JSON.stringify(panes[2])}]`).waitFor({ state: "visible" });
       await activeTabInView(page, `${label}, after a tap on a tab further on`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${label}: nothing overflows sideways`);
-      assert.deepEqual(errors, []);
-    } finally { await context.close(); }
+    });
   }
 }
 
 async function checkHeaderLongPress(browser: Browser, origin: string, first: string, second: string): Promise<void> {
-  const context = await browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true, locale: "en-US" });
-  try {
-    await context.addInitScript(() => {
-      localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
-      localStorage.setItem("ovis:phone-tabs", JSON.stringify("header"));
-    });
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await page.clock.install();
-    await page.goto(`${origin}/?pane=${encodeURIComponent(second)}`);
-    await page.locator(".conn-live").waitFor();
+  await withBrowserPage(browser, {
+    viewport: { width: 360, height: 780 },
+    contextOptions: { isMobile: true, hasTouch: true },
+    language: "en",
+    storage: { "ovis:phone-tabs": JSON.stringify("header") },
+    beforeGoto: async (page) => { await page.clock.install(); },
+    url: `${origin}/?pane=${encodeURIComponent(second)}`,
+    waitForLive: true,
+    checkErrors: true,
+  }, async ({ context, page }) => {
     const row = page.locator(".app-header .header-tabs .tab-strip");
     const secondTab = row.getByRole("tab", { name: "second", exact: true });
     await secondTab.waitFor();
@@ -216,15 +214,14 @@ async function checkHeaderLongPress(browser: Browser, origin: string, first: str
     await open.tap();
     await paneMenu.waitFor();
     assert.equal(await listed(), 2, "a tap on the open split tab lists its panes");
-    assert.deepEqual(errors, []);
-  } finally { await context.close(); }
+  });
 }
 
 export async function checkMobileTabs(browser: Browser, origin: string): Promise<void> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "ovis-mobile-tabs-")));
+  const evidence = ensureEvidenceDir();
   let workspaceId: string | null = null;
   let otherWorkspaceId: string | null = null;
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: "en-US" });
   try {
     const created = await workspaceCreate({ cwd: root, label: "ovis-test-mobile-tabs" });
     workspaceId = created.workspace.workspace_id;
@@ -242,134 +239,135 @@ export async function checkMobileTabs(browser: Browser, origin: string): Promise
 
     await checkPhoneRow(browser, origin, first, second, panes);
     await checkHeaderLongPress(browser, origin, first, second);
-    await context.addInitScript(() => {
-      if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
-      if (localStorage.getItem("ovis:phone-tabs") === null) localStorage.setItem("ovis:phone-tabs", JSON.stringify("header"));
-      const viewport = window.visualViewport!;
-      let height: number | null = null;
-      Object.defineProperty(viewport, "height", { get: () => height ?? window.innerHeight });
-      (window as unknown as KeyboardQA).keyboardQA = (value) => { height = value; viewport.dispatchEvent(new Event("resize")); };
+    await withBrowserPage(browser, {
+      viewport: { width: 390, height: 844 },
+      contextOptions: { isMobile: true, hasTouch: true },
+      language: "en",
+      preserveSettings: true,
+      beforeGoto: async (_page, context) => {
+        await context.addInitScript(() => {
+          if (localStorage.getItem("ovis:phone-tabs") === null) localStorage.setItem("ovis:phone-tabs", JSON.stringify("header"));
+          const viewport = window.visualViewport!;
+          let height: number | null = null;
+          Object.defineProperty(viewport, "height", { get: () => height ?? window.innerHeight });
+          (window as unknown as KeyboardQA).keyboardQA = (value) => { height = value; viewport.dispatchEvent(new Event("resize")); };
+        });
+      },
+      url: `${origin}/?pane=${encodeURIComponent(first)}`,
+      waitForLive: true,
+      checkErrors: true,
+    }, async ({ page }) => {
+      const screenshot = (name: string): Promise<void> => saveEvidence(page, evidence, `mobile-tabs-${name}.png`, { animations: "disabled" });
+
+      await page.locator(".app-header .header-tabs-sheet").waitFor();
+      await openLens(page, "chat");
+      const firstFrame = page.locator(`[data-layout-pane=${JSON.stringify(first)}]`);
+      const composer = firstFrame.getByRole("textbox", { name: "Message", exact: true });
+      await composer.waitFor();
+      await assertShell(page, "chat");
+      await screenshot("chat");
+
+      await composer.tap();
+      await page.evaluate(() => (window as unknown as KeyboardQA).keyboardQA(480));
+      await page.waitForFunction(() => document.documentElement.hasAttribute("data-keyboard") && Math.round(document.querySelector(".app")!.getBoundingClientRect().height) === 480);
+      await assertShell(page, "chat with the keyboard up");
+      assert.ok((await box(page, ".composer")).bottom <= 481, "the composer stays above the keyboard");
+      await screenshot("chat-keyboard");
+      await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); (window as unknown as KeyboardQA).keyboardQA(null); });
+      await page.waitForFunction(() => !document.documentElement.hasAttribute("data-keyboard"));
+
+      await openLens(page, "terminal");
+      await firstFrame.locator(".key-bar").waitFor();
+      assert.equal(await page.locator(".pane-frame:visible").count(), 1, "a phone shows the split tab's open pane alone");
+      assert.equal(await page.locator(".pane-frame").count(), 2, "and keeps its sibling mounted");
+      await assertShell(page, "terminal");
+
+      const tabs = await openTabs(page);
+      assert.equal(await page.locator(".app-header .header-tabs-sheet").getAttribute("aria-expanded"), "true", "the chevron says its list is open");
+      assert.deepEqual(await tabs.locator(".row-sheet-item .row-sheet-label").allTextContents(), ["Tab 1", ...TAB_LABELS, "Move tab right", "New terminal", "New tab with agent…"],
+        "the list holds the workspace's tabs in order, the first tab's one move, and New terminal and New tab with agent…");
+      assert.equal(await tabs.locator('.row-sheet-item[aria-current="true"]').textContent(), "Tab 1", "the open tab is marked");
+      assert.deepEqual(await tabs.locator(".row-sheet-aside").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))),
+        ["Close Tab 1", ...TAB_LABELS.map((label) => `Close ${label}`)], "each tab has its own Close, named for it");
+      const row = await tabs.locator('.row-sheet-item[aria-current="true"]').boundingBox();
+      const close = await tabs.locator(".row-sheet-aside").first().boundingBox();
+      assert.ok(row && close && row.height >= 44 && close.width >= 44 && close.height >= 44, "a tab and its Close are touch targets");
+      assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("row-sheet-item")), true, "the list takes the focus");
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Close Tab 1", "the arrows reach each tab's Close after it");
+      await screenshot("tabs");
+      await cancelSheet(page, tabs);
+      assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("header-tabs-sheet")), true, "the focus goes back to the chevron");
+
+      await page.locator(".header-more-button").tap();
+      const more = page.getByRole("dialog", { name: "More", exact: true });
+      await more.waitFor();
+      const ids = await more.locator(".row-sheet-item").evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).dataset["item"] ?? ""));
+      assert.deepEqual(ids.slice(-4).map((id) => id.startsWith("pane:") ? "pane" : id), ["pane", "pane", "pane-group", "enter-inbox"], `a split tab's two panes come before its pane's actions (${ids.join(", ")})`);
+      await more.locator('.row-sheet-item[data-item="pane-group"]').tap();
+      const actions = page.getByRole("dialog", { name: "Pane and tab…", exact: true });
+      await actions.waitFor();
+      const actionIds = await actions.locator(".row-sheet-item").evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).dataset["item"] ?? ""));
+      assert.ok(actionIds.includes("rename") && actionIds.includes("close"), `the open pane's actions are in More on a phone (${actionIds.join(", ")})`);
+      assert.deepEqual(actionIds.slice(-2), ["rename-tab", "close-tab"], "the open tab is renamed and closed from More, with no second way to a new tab");
+      await cancelSheet(page, actions);
+
+      await page.goto(`${origin}/?pane=${encodeURIComponent(last)}`);
+      await page.locator(".conn-live").waitFor();
+      await page.locator(`[data-layout-pane=${JSON.stringify(last)}]`).waitFor({ state: "visible" });
+      await assertShell(page, "the last tab");
+      await screenshot("last-tab");
+
+      await pickTab(page, "Tab 1");
+      await page.locator(`[data-layout-pane=${JSON.stringify(first)}]`).waitFor({ state: "visible" });
+
+      // The pane a tab and a workspace row were last seen on outlives a reload (a phone drops a page
+      // left in the background): both open the split pane last seen, not the one herdr has in front.
+      const shown = (pane: string) => page.locator(`[data-layout-pane=${JSON.stringify(pane)}]`).waitFor({ state: "visible" });
+      await page.goto(`${origin}/?pane=${encodeURIComponent(second)}`);
+      await page.locator(".conn-live").waitFor();
+      await shown(second);
+      await pickTab(page, "docs");
+      await shown(last);
+      await page.reload();
+      await page.locator(".conn-live").waitFor();
+      await shown(last);
+      await pickTab(page, "Tab 1");
+      await shown(second);
+      assert.equal(await page.locator(`[data-layout-pane=${JSON.stringify(first)}]`).isVisible(), false, "a tab opened again after a reload shows the pane it was left on");
+      await page.goto(`${origin}/?pane=${encodeURIComponent(other.root_pane.pane_id)}`);
+      await page.locator(".conn-live").waitFor();
+      await page.reload();
+      await page.locator(".conn-live").waitFor();
+      await page.getByRole("button", { name: "Open workspace list", exact: true }).tap();
+      await page.locator(`.workspace-group[data-workspace=${JSON.stringify(workspaceId)}] > .workspace-header .workspace-select`).tap();
+      await shown(second);
+      assert.equal(await page.locator(`[data-layout-pane=${JSON.stringify(first)}]`).isVisible(), false, "a workspace row picked after a reload opens the pane it was left on");
+
+      await page.setViewportSize({ width: 320, height: 640 });
+      await assertShell(page, "a 320px phone", 0);
+      await screenshot("narrow");
+
+      await page.setViewportSize(TABLET);
+      await page.locator(".pane-slot .tab-strip").waitFor();
+      assert.equal(await page.locator(".app-header .header-tabs-sheet").count(), 0, "no chevron lists the tabs where the row is drawn");
+      assert.equal(await page.locator(".tab-strip-close, .tab-strip-panes").count(), 0, "tabs have no close buttons or chevrons");
+      assert.equal(await page.locator(".tab-strip-menu:visible").count(), 1, "only the active tab exposes a touch menu");
+      const tab = await box(page, ".tab-strip-item.is-active .tab-strip-tab");
+      const menu = await box(page, ".tab-strip-item.is-active .tab-strip-menu");
+      assert.ok(menu.left >= tab.right - 0.5, `the tab's menu button is beside its name, not over it (${menu.left} vs ${tab.right})`);
+      assert.ok(menu.width >= 40 && menu.height >= 40, "the tab menu button is a touch target");
+      assert.ok((await box(page, ".tab-strip")).height >= 40, "the strip is a touch target tall");
+      await activeTabInView(page, "a tablet's strip");
     });
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    const evidence = process.env.UI_EVIDENCE_DIR;
-    if (evidence) mkdirSync(evidence, { recursive: true });
-    const screenshot = async (name: string): Promise<void> => {
-      if (evidence) await page.screenshot({ path: join(evidence, `mobile-tabs-${name}.png`), animations: "disabled" });
-    };
-
-    await page.goto(`${origin}/?pane=${encodeURIComponent(first)}`);
-    await page.locator(".conn-live").waitFor();
-    await page.locator(".app-header .header-tabs-sheet").waitFor();
-    await openLens(page, "chat");
-    const firstFrame = page.locator(`[data-layout-pane=${JSON.stringify(first)}]`);
-    const composer = firstFrame.getByRole("textbox", { name: "Message", exact: true });
-    await composer.waitFor();
-    await assertShell(page, "chat");
-    await screenshot("chat");
-
-    await composer.tap();
-    await page.evaluate(() => (window as unknown as KeyboardQA).keyboardQA(480));
-    await page.waitForFunction(() => document.documentElement.hasAttribute("data-keyboard") && Math.round(document.querySelector(".app")!.getBoundingClientRect().height) === 480);
-    await assertShell(page, "chat with the keyboard up");
-    assert.ok((await box(page, ".composer")).bottom <= 481, "the composer stays above the keyboard");
-    await screenshot("chat-keyboard");
-    await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); (window as unknown as KeyboardQA).keyboardQA(null); });
-    await page.waitForFunction(() => !document.documentElement.hasAttribute("data-keyboard"));
-
-    await openLens(page, "terminal");
-    await firstFrame.locator(".key-bar").waitFor();
-    assert.equal(await page.locator(".pane-frame:visible").count(), 1, "a phone shows the split tab's open pane alone");
-    assert.equal(await page.locator(".pane-frame").count(), 2, "and keeps its sibling mounted");
-    await assertShell(page, "terminal");
-
-    const tabs = await openTabs(page);
-    assert.equal(await page.locator(".app-header .header-tabs-sheet").getAttribute("aria-expanded"), "true", "the chevron says its list is open");
-    assert.deepEqual(await tabs.locator(".row-sheet-item .row-sheet-label").allTextContents(), ["Tab 1", ...TAB_LABELS, "Move tab right", "New terminal", "New tab with agent…"],
-      "the list holds the workspace's tabs in order, the first tab's one move, and New terminal and New tab with agent…");
-    assert.equal(await tabs.locator('.row-sheet-item[aria-current="true"]').textContent(), "Tab 1", "the open tab is marked");
-    assert.deepEqual(await tabs.locator(".row-sheet-aside").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))),
-      ["Close Tab 1", ...TAB_LABELS.map((label) => `Close ${label}`)], "each tab has its own Close, named for it");
-    const row = await tabs.locator('.row-sheet-item[aria-current="true"]').boundingBox();
-    const close = await tabs.locator(".row-sheet-aside").first().boundingBox();
-    assert.ok(row && close && row.height >= 44 && close.width >= 44 && close.height >= 44, "a tab and its Close are touch targets");
-    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("row-sheet-item")), true, "the list takes the focus");
-    await page.keyboard.press("ArrowDown");
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Close Tab 1", "the arrows reach each tab's Close after it");
-    await screenshot("tabs");
-    await cancelSheet(page, tabs);
-    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("header-tabs-sheet")), true, "the focus goes back to the chevron");
-
-    await page.locator(".header-more-button").tap();
-    const more = page.getByRole("dialog", { name: "More", exact: true });
-    await more.waitFor();
-    const ids = await more.locator(".row-sheet-item").evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).dataset["item"] ?? ""));
-    assert.deepEqual(ids.slice(-4).map((id) => id.startsWith("pane:") ? "pane" : id), ["pane", "pane", "pane-group", "enter-inbox"], `a split tab's two panes come before its pane's actions (${ids.join(", ")})`);
-    await more.locator('.row-sheet-item[data-item="pane-group"]').tap();
-    const actions = page.getByRole("dialog", { name: "Pane and tab…", exact: true });
-    await actions.waitFor();
-    const actionIds = await actions.locator(".row-sheet-item").evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).dataset["item"] ?? ""));
-    assert.ok(actionIds.includes("rename") && actionIds.includes("close"), `the open pane's actions are in More on a phone (${actionIds.join(", ")})`);
-    assert.deepEqual(actionIds.slice(-2), ["rename-tab", "close-tab"], "the open tab is renamed and closed from More, with no second way to a new tab");
-    await cancelSheet(page, actions);
-
-    await page.goto(`${origin}/?pane=${encodeURIComponent(last)}`);
-    await page.locator(".conn-live").waitFor();
-    await page.locator(`[data-layout-pane=${JSON.stringify(last)}]`).waitFor({ state: "visible" });
-    await assertShell(page, "the last tab");
-    await screenshot("last-tab");
-
-    await pickTab(page, "Tab 1");
-    await page.locator(`[data-layout-pane=${JSON.stringify(first)}]`).waitFor({ state: "visible" });
-
-    // The pane a tab and a workspace row were last seen on outlives a reload (a phone drops a page
-    // left in the background): both open the split pane last seen, not the one herdr has in front.
-    const shown = (pane: string) => page.locator(`[data-layout-pane=${JSON.stringify(pane)}]`).waitFor({ state: "visible" });
-    await page.goto(`${origin}/?pane=${encodeURIComponent(second)}`);
-    await page.locator(".conn-live").waitFor();
-    await shown(second);
-    await pickTab(page, "docs");
-    await shown(last);
-    await page.reload();
-    await page.locator(".conn-live").waitFor();
-    await shown(last);
-    await pickTab(page, "Tab 1");
-    await shown(second);
-    assert.equal(await page.locator(`[data-layout-pane=${JSON.stringify(first)}]`).isVisible(), false, "a tab opened again after a reload shows the pane it was left on");
-    await page.goto(`${origin}/?pane=${encodeURIComponent(other.root_pane.pane_id)}`);
-    await page.locator(".conn-live").waitFor();
-    await page.reload();
-    await page.locator(".conn-live").waitFor();
-    await page.getByRole("button", { name: "Open workspace list", exact: true }).tap();
-    await page.locator(`.workspace-group[data-workspace=${JSON.stringify(workspaceId)}] > .workspace-header .workspace-select`).tap();
-    await shown(second);
-    assert.equal(await page.locator(`[data-layout-pane=${JSON.stringify(first)}]`).isVisible(), false, "a workspace row picked after a reload opens the pane it was left on");
-
-    await page.setViewportSize({ width: 320, height: 640 });
-    await assertShell(page, "a 320px phone", 0);
-    await screenshot("narrow");
-
-    await page.setViewportSize(TABLET);
-    await page.locator(".pane-slot .tab-strip").waitFor();
-    assert.equal(await page.locator(".app-header .header-tabs-sheet").count(), 0, "no chevron lists the tabs where the row is drawn");
-    assert.equal(await page.locator(".tab-strip-close, .tab-strip-panes").count(), 0, "tabs have no close buttons or chevrons");
-    assert.equal(await page.locator(".tab-strip-menu:visible").count(), 1, "only the active tab exposes a touch menu");
-    const tab = await box(page, ".tab-strip-item.is-active .tab-strip-tab");
-    const menu = await box(page, ".tab-strip-item.is-active .tab-strip-menu");
-    assert.ok(menu.left >= tab.right - 0.5, `the tab's menu button is beside its name, not over it (${menu.left} vs ${tab.right})`);
-    assert.ok(menu.width >= 40 && menu.height >= 40, "the tab menu button is a touch target");
-    assert.ok((await box(page, ".tab-strip")).height >= 40, "the strip is a touch target tall");
-    await activeTabInView(page, "a tablet's strip");
-    assert.deepEqual(errors, []);
 
     for (const scrolled of [false, true]) {
-      const slow = await browser.newContext({ viewport: TABLET, isMobile: true, hasTouch: true, locale: "en-US", serviceWorkers: "block" });
-      try {
-        await slow.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" })));
-        const late = await slow.newPage();
-        const lateErrors: string[] = [];
-        late.on("pageerror", (error) => lateErrors.push(error.message));
+      await withBrowserPage(browser, {
+        viewport: TABLET,
+        contextOptions: { isMobile: true, hasTouch: true, serviceWorkers: "block" },
+        language: "en",
+        checkErrors: true,
+      }, async ({ page: late }) => {
         let release = (): void => undefined;
         const released = new Promise<void>((done) => { release = done; });
         await late.route("**/*.woff2", async (route) => { await released; await route.continue().catch(() => undefined); });
@@ -403,12 +401,10 @@ export async function checkMobileTabs(browser: Browser, origin: string): Promise
         } else {
           await activeTabInView(late, "the last tab, after the faces came");
         }
-        assert.deepEqual(lateErrors, []);
-      } finally { await slow.close(); }
+      });
     }
     console.log("PASS a phone's tabs are a row under the header by default, one tap to another; in the header, they keep a one-row header whose chevron lists them, in both lenses and with the keyboard up, reopens a tab and a workspace on the pane last seen after a reload, and a tablet keeps the open tab and the + in its strip");
   } finally {
-    await context.close();
     if (workspaceId) await workspaceClose(workspaceId).catch(() => undefined);
     if (otherWorkspaceId) await workspaceClose(otherWorkspaceId).catch(() => undefined);
     rmSync(root, { recursive: true, force: true });
@@ -416,18 +412,5 @@ export async function checkMobileTabs(browser: Browser, origin: string): Promise
 }
 
 if (import.meta.main) {
-  await import("./test-herdr.ts");
-  const { chromium } = await import("playwright-core");
-  const { createServer } = await import("../server/index.ts");
-  const { UsageService } = await import("../server/usage.ts");
-  const state = mkdtempSync(join(tmpdir(), "ovis-mobile-tabs-state-"));
-  const server = createServer({ port: 0, hostname: "127.0.0.1", token: "", stateDir: state, usage: new UsageService(undefined, []) });
-  const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
-  try {
-    await checkMobileTabs(browser, `http://127.0.0.1:${server.port}`);
-  } finally {
-    await browser.close();
-    server.stop();
-    rmSync(state, { recursive: true, force: true });
-  }
+  await withLiveBrowser({ tempPrefix: "ovis-mobile-tabs-state-" }, ({ browser, origin }) => checkMobileTabs(browser, origin));
 }

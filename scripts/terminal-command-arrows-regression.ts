@@ -1,51 +1,45 @@
 import assert from "node:assert/strict";
 import type { Browser } from "playwright-core";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { paneRead, paneSendKeys } from "../server/herdr/client.ts";
-import { chromePath } from "./chrome-path.ts";
+import { ensureEvidenceDir, saveEvidence, waitUntil, withBrowserPage } from "./browser-page.ts";
+import { withLiveBrowser } from "./live-browser-harness.ts";
 import { shownRows } from "./shown-rows.ts";
 
-async function until(check: () => boolean | Promise<boolean>, label: string): Promise<void> {
-  const deadline = Date.now() + 10_000;
-  while (!(await check())) {
-    assert(Date.now() < deadline, label);
-    await Bun.sleep(25);
-  }
-}
-
 export async function checkCommandArrows(browser: Browser, origin: string, paneId: string): Promise<void> {
+  const evidence = ensureEvidenceDir();
   for (const platform of ["MacIntel", "Linux x86_64", "Win32"]) {
-    const context = await browser.newContext({ viewport: { width: 1100, height: 650 } });
-    await context.addInitScript(({ platform, paneId }) => {
-      Object.defineProperty(navigator, "platform", { get: () => platform });
-      localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
-      localStorage.setItem(`ovis:view:${paneId}`, "terminal");
-    }, { platform, paneId });
-    try {
-      const page = await context.newPage();
-      const inputs: Array<{ pane_id: string; text: string }> = [];
-      let ready = false;
-      page.on("websocket", (socket) => {
-        socket.on("framereceived", ({ payload }) => {
-          const message = JSON.parse(String(payload));
-          if (message.type === "input-ready" && message.pane_id === paneId) ready = message.ready !== false;
+    const inputs: Array<{ pane_id: string; text: string }> = [];
+    let ready = false;
+    await withBrowserPage(browser, {
+      viewport: { width: 1100, height: 650 },
+      language: "en",
+      storage: { [`ovis:view:${paneId}`]: "terminal" },
+      url: `${origin}/?pane=${encodeURIComponent(paneId)}`,
+      beforeGoto: async (page, context) => {
+        await context.addInitScript((p) => { Object.defineProperty(navigator, "platform", { get: () => p }); }, platform);
+        page.on("websocket", (socket) => {
+          socket.on("framereceived", ({ payload }) => {
+            const message = JSON.parse(String(payload));
+            if (message.type === "input-ready" && message.pane_id === paneId) ready = message.ready !== false;
+          });
+          socket.on("framesent", ({ payload }) => {
+            const message = JSON.parse(String(payload));
+            if (message.type === "input") inputs.push({ pane_id: message.pane_id, text: message.text });
+          });
         });
-        socket.on("framesent", ({ payload }) => {
-          const message = JSON.parse(String(payload));
-          if (message.type === "input") inputs.push({ pane_id: message.pane_id, text: message.text });
-        });
-      });
-      await page.goto(`${origin}/?pane=${encodeURIComponent(paneId)}`);
-      await until(() => ready, "owned terminal must accept input");
+      },
+    }, async ({ page }) => {
+      await waitUntil(() => ready, "owned terminal must accept input", 10_000);
       const input = page.locator(".xterm-helper-textarea");
       const check = async (action: () => Promise<unknown>, expected: string[], label: string) => {
         const before = inputs.length;
         await action();
         await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
         await input.press("Control+g");
-        await until(() => inputs.slice(before).some(({ text }) => text === "\x07"), "input marker must arrive");
+        await waitUntil(() => inputs.slice(before).some(({ text }) => text === "\x07"), "input marker must arrive", 10_000);
         assert.deepEqual(inputs.slice(before), [...expected, "\x07"].map((text) => ({ pane_id: paneId, text })), label);
       };
       const mac = platform === "MacIntel";
@@ -86,7 +80,7 @@ export async function checkCommandArrows(browser: Browser, origin: string, paneI
           if (!event.defaultPrevented) throw new Error("Cmd+arrow must prevent the browser's navigation default");
         }, { key, code }), [sequence], "held Cmd+arrow repeats once per keydown");
       }
-      if (!mac) { console.log(`PASS ${platform} Meta/Ctrl+arrows stay native`); continue; }
+      if (!mac) { console.log(`PASS ${platform} Meta/Ctrl+arrows stay native`); return; }
 
       const fixture = mkdtempSync(join(tmpdir(), "herdr-command-arrows-"));
       const result = join(fixture, "cursor.json");
@@ -109,14 +103,14 @@ process.stdin.on("data", (data) => {
         await input.press("Meta+Backspace");
         await input.pressSequentially(`node '${script.replaceAll("'", "'\\''")}'`);
         await input.press("Enter");
-        await until(async () => (await paneRead({ paneId, source: "visible" })).text.includes("Owned macOS Cmd+Left"), "readline fixture must start");
+        await waitUntil(async () => (await paneRead({ paneId, source: "visible" })).text.includes("Owned macOS Cmd+Left"), "readline fixture must start", 10_000);
         const probe = async (line: string, cursor: number) => {
           await input.press("Control+g");
-          await until(() => {
+          await waitUntil(() => {
             if (!existsSync(result)) return false;
             try { const actual = JSON.parse(readFileSync(result, "utf8")); return actual.line === line && actual.cursor === cursor; }
             catch { return false; }
-          }, `readline must contain ${JSON.stringify(line)} with cursor ${cursor}`);
+          }, `readline must contain ${JSON.stringify(line)} with cursor ${cursor}`, 10_000);
         };
         await input.pressSequentially("middle");
         await probe("middle", 6);
@@ -128,10 +122,9 @@ process.stdin.on("data", (data) => {
         await probe("start middle", 12);
         await input.pressSequentially(" end");
         await probe("start middle end", 16);
-        if (process.env.UI_EVIDENCE_DIR) {
-          mkdirSync(process.env.UI_EVIDENCE_DIR, { recursive: true });
+        if (evidence) {
           await page.locator(shownRows(), { hasText: "start middle end" }).waitFor();
-          await page.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "macos-command-arrows.png") });
+          await saveEvidence(page, evidence, "macos-command-arrows.png");
         }
         await input.press("ArrowLeft"); await probe("start middle end", 15);
         await input.press("ArrowRight"); await probe("start middle end", 16);
@@ -149,28 +142,13 @@ process.stdin.on("data", (data) => {
       }
       console.log("PASS macOS Cmd+Left/Right moves to readline boundaries; normal and word arrows still work");
       console.log("PASS Cmd+arrows preserve IME order and modifiers, suppress browser navigation and handle repeats; Ctrl+arrows reach the pane unchanged");
-    } finally { await context.close(); }
+    });
   }
 }
 
 if (import.meta.main) {
-  await import("./test-herdr.ts");
-  const { createServer } = await import("../server/index.ts");
-  const { workspaceCreate, workspaceClose } = await import("../server/herdr/client.ts");
-  const { UsageService } = await import("../server/usage.ts");
-  const { chromium } = await import("playwright-core");
-  const root = mkdtempSync(join(tmpdir(), "herdr-command-arrows-qa-"));
-  const server = createServer({ port: 0, hostname: "127.0.0.1", stateDir: root, token: "", usage: new UsageService(undefined, []) });
-  let browser: Browser | undefined;
-  let workspace: string | undefined;
-  try {
-    const made = await workspaceCreate({ cwd: root, label: "ovis-test-command-arrows" });
-    workspace = made.workspace.workspace_id;
-    browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
-    await checkCommandArrows(browser, `http://127.0.0.1:${server.port}`, made.root_pane.pane_id);
-  } finally {
-    await browser?.close(); server.stop();
-    if (workspace) await workspaceClose(workspace);
-    rmSync(root, { recursive: true, force: true });
-  }
+  await withLiveBrowser({ tempPrefix: "herdr-command-arrows-qa-" }, async ({ root, browser, origin, createWorkspace }) => {
+    const made = await createWorkspace({ cwd: root, label: "ovis-test-command-arrows" });
+    await checkCommandArrows(browser, origin, made.root_pane.pane_id);
+  });
 }

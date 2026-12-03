@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { chromium } from "playwright-core";
 import type { Machine, RemoteOvis } from "../shared/machines.ts";
-import { chromePath } from "./chrome-path.ts";
+import { withBrowser, withBrowserPage } from "./browser-page.ts";
 import { sheetEntryLeft } from "./sheets-settled.ts";
 
 const snapshot = { version: "0.9.3", protocol: 22, focused_workspace_id: null, focused_tab_id: null, focused_pane_id: null, workspaces: [], tabs: [], panes: [], layouts: [], agents: [] };
@@ -43,17 +42,16 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) 
   const file = Bun.file(resolve("dist", path === "/" ? "index.html" : path.slice(1)));
   return new Response(await file.exists() ? file : Bun.file("dist/index.html"));
 } });
-const browser = await chromium.launch({ headless: true, executablePath: chromePath() });
 const shots = resolve("evidence/machine-own-ovis"); mkdirSync(shots, { recursive: true });
 try {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ["clipboard-read", "clipboard-write"] });
-  const page = await context.newPage();
-  const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
-  await page.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" })));
-  const card = page.locator(".machine-action");
-
-  await page.goto(server.url.href);
-  await card.getByText("This PC's Ovis is older than this app", { exact: true }).waitFor({ timeout: 10_000 });
+  await withBrowser(undefined, (browser) => withBrowserPage(browser, {
+    url: server.url.href,
+    language: "en",
+    contextOptions: { permissions: ["clipboard-read", "clipboard-write"] },
+    checkErrors: true,
+  }, async ({ page }) => {
+    const card = page.locator(".machine-action");
+    await card.getByText("This PC's Ovis is older than this app", { exact: true }).waitFor({ timeout: 10_000 });
   await page.locator(".update-notice").getByText("QA remote's own Ovis needs an update to reconnect.", { exact: true }).waitFor();
   assert.equal(await page.getByText("Bridge update needed", { exact: true }).count(), 0, "not called a bridge this app installs");
   assert.equal(await card.locator(".machine-action-reason").count(), 0, "a plain offer shows no reason");
@@ -179,6 +177,6 @@ try {
   assert.equal(await failedSection.locator(".machine-dot.is-error").count(), 1, "its dot says error");
   assert.equal(await page.locator(".update-notice").getByText("Choose what QA remote connects to.", { exact: true }).count(), 0);
   await card.getByRole("button", { name: "Use work", exact: true }).waitFor();
-  assert.deepEqual(errors, []);
   console.log("PASS: an older PC's own Ovis is offered its own update on the card, shown updating under its own title, and otherwise named with why and where it answers; screenshots:", shots);
-} finally { await browser.close(); server.stop(true); }
+  }));
+} finally { server.stop(true); }

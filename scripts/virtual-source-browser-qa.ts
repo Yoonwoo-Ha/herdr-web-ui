@@ -3,15 +3,13 @@
  * touches the clipboard of the PC running the check.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { chromium, type Page } from "playwright-core";
-import { build as viteBuild } from "vite";
 import { serveStatic } from "../server/static.ts";
 import { formatBytes } from "../src/lib/bridgeProgress.ts";
 import { SOURCE_PREVIEW_LINES, TEXT_PREVIEW_BYTES } from "../src/lib/filePreviewText.ts";
 import { VIRTUAL_HIGHLIGHT_LINES, VIRTUAL_SOURCE_LINES } from "../src/lib/sourcePreview.ts";
+import { withBrowserPage } from "./browser-page.ts";
+import { withViteFixtureBrowser } from "./fixture-browser-harness.ts";
 
 function numberedSource(lines: number, longLines: boolean): string {
   const out: string[] = [];
@@ -41,12 +39,6 @@ const encoder = new TextEncoder();
 const bodies = new Map(Object.entries(files).map(([path, text]) => [path, encoder.encode(text)] as const));
 const bigLines = files["/src/big.ts"]!.split("\n");
 const midLines = files["/src/mid.ts"]!.split("\n");
-
-const root = realpathSync(mkdtempSync(join(tmpdir(), "herdr-virtual-source-")));
-const evidence = process.env.UI_EVIDENCE_DIR;
-if (evidence) mkdirSync(evidence, { recursive: true });
-let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
-let server: ReturnType<typeof Bun.serve> | undefined;
 const requests: string[] = [];
 
 const shadowRows = () => Array.from(document.querySelector("diffs-container")?.shadowRoot?.querySelectorAll<HTMLElement>("[data-line]") ?? []);
@@ -67,6 +59,9 @@ async function close(page: Page): Promise<void> {
 }
 async function waitRows(page: Page): Promise<void> {
   await page.waitForFunction(() => (document.querySelector("diffs-container")?.shadowRoot?.querySelectorAll("[data-line]").length ?? 0) > 0);
+}
+async function waitColored(page: Page): Promise<void> {
+  await page.waitForFunction(() => document.querySelector("diffs-container")!.shadowRoot!.querySelectorAll("[data-line] span[style*='--herdr-code-token']").length > 0, undefined, { timeout: 20_000 });
 }
 interface Mounted { rows: number; first: number; last: number; inView: number; nodes: number }
 async function mounted(page: Page): Promise<Mounted> {
@@ -201,291 +196,277 @@ async function assertSyntaxPalette(page: Page, tokenText = "export", variable = 
   }, { tokenText, variable });
   assert.equal(colors.actual, colors.expected, "virtualized syntax uses the current app palette");
 }
-async function shot(page: Page, name: string): Promise<void> {
-  if (evidence) await page.screenshot({ path: join(evidence, `virtual-source-${name}.png`) });
-}
 
-try {
-  const repo = join(import.meta.dir, ".."), output = join(root, "dist");
-  symlinkSync(join(repo, "node_modules"), join(root, "node_modules"), "dir");
-  symlinkSync(join(repo, "scripts/virtual-source-fixture.tsx"), join(root, "fixture.tsx"));
-  writeFileSync(join(root, "index.html"), '<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/fixture.tsx"></script></body></html>');
-  await viteBuild({ configFile: join(repo, "vite.config.ts"), root, publicDir: false, logLevel: "warn", build: { outDir: output, emptyOutDir: true } });
-  const policy = (await serveStatic("/")).headers.get("content-security-policy");
-  assert.ok(policy, "build the app before its enforcing CSP regression");
-  server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
-    const url = new URL(request.url);
+const policy = (await serveStatic("/")).headers.get("content-security-policy");
+assert.ok(policy, "build the app before its enforcing CSP regression");
+
+await withViteFixtureBrowser({
+  tempPrefix: "herdr-virtual-source-",
+  fixture: "scripts/virtual-source-fixture.tsx",
+  headers: { "content-security-policy": policy },
+  fetch(request, url) {
     const api = /^\/api\/(?:machines\/([^/]+)\/)?fs\/(stat|file)$/.exec(url.pathname);
-    if (api) {
-      requests.push(url.pathname);
-      const path = url.searchParams.get("path") ?? "";
-      const body = bodies.get(path);
-      if (body === undefined) return Response.json({ error: { code: "not_found", message: "No readable file at this path." } }, { status: 404 });
-      if (api[2] === "stat") return Response.json({ path, name: path.split("/").pop(), kind: "text", size: body.byteLength, mime: path.endsWith(".md") ? "text/markdown" : "text/plain", modified: "2026-01-01T00:00:00Z" });
-      const range = /^bytes=0-(\d+)$/.exec(request.headers.get("range") ?? "");
-      if (range && Number(range[1]) < body.byteLength - 1) {
-        const end = Number(range[1]);
-        return new Response(body.slice(0, end + 1), { status: 206, headers: { "content-range": `bytes 0-${end}/${body.byteLength}`, "content-type": "text/plain; charset=utf-8" } });
-      }
-      return new Response(body, { headers: { "content-type": "text/plain; charset=utf-8" } });
+    if (!api) return null;
+    requests.push(url.pathname);
+    const path = url.searchParams.get("path") ?? "";
+    const body = bodies.get(path);
+    if (body === undefined) return Response.json({ error: { code: "not_found", message: "No readable file at this path." } }, { status: 404 });
+    if (api[2] === "stat") return Response.json({ path, name: path.split("/").pop(), kind: "text", size: body.byteLength, mime: path.endsWith(".md") ? "text/markdown" : "text/plain", modified: "2026-01-01T00:00:00Z" });
+    const range = /^bytes=0-(\d+)$/.exec(request.headers.get("range") ?? "");
+    if (range && Number(range[1]) < body.byteLength - 1) {
+      const end = Number(range[1]);
+      return new Response(body.slice(0, end + 1), { status: 206, headers: { "content-range": `bytes 0-${end}/${body.byteLength}`, "content-type": "text/plain; charset=utf-8" } });
     }
-    if (url.pathname === "/favicon.ico") return new Response(null, { status: 204 });
-    return new Response(Bun.file(join(output, url.pathname === "/" ? "index.html" : url.pathname.slice(1))), { headers: { "content-security-policy": policy } });
-  } });
-  const origin = `http://127.0.0.1:${server.port}`;
+    return new Response(body, { headers: { "content-type": "text/plain; charset=utf-8" } });
+  },
+}, async ({ origin, shot: saveShot }) => {
   // the headless shell, not the full browser of CHROME_PATH: its clipboard is in memory, so the real copy below is owned here
-  browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
-  assert.match(browser.version(), /^\d+\./, "a browser launched");
+  const headless = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  assert.match(headless.version(), /^\d+\./, "a browser launched");
+  const shot = (page: Page, name: string) => saveShot(page, `virtual-source-${name}.png`);
+  try {
+    for (const [width, theme] of [[1440, "dark"], [1440, "light"], [390, "dark"], [390, "light"]] as const) {
+      const label = `${width}px ${theme}`;
+      await withBrowserPage(headless, {
+        url: origin, width, height: width === 390 ? 844 : 900, phone: width === 390, theme, language: "en",
+        contextOptions: { permissions: ["clipboard-read", "clipboard-write"], ...(width === 390 ? { deviceScaleFactor: 1 } : {}) },
+        timeoutMs: 15_000, consoleErrors: true,
+        beforeGoto: async (_page, context) => {
+          await context.addInitScript(() => {
+            const record = window as unknown as { longTasks: number[] };
+            record.longTasks = [];
+            new PerformanceObserver((list) => { for (const entry of list.getEntries()) record.longTasks.push(entry.duration); }).observe({ type: "longtask" });
+          });
+        },
+      }, async ({ page, errors }) => {
+        await open(page, "/src/big.ts");
+        await waitRows(page);
+        const top = await mounted(page);
+        assert.ok(top.rows > 0 && top.rows < 500, `${label}: bounded rows at the top: ${JSON.stringify(top)}`);
+        assert.equal(top.first, 1, `${label}: the first row is line 1`);
+        assert.ok(top.inView > 0, `${label}: rows in view at the top`);
+        assert.equal(await page.locator(".file-viewer-text").count(), 0, `${label}: not an element per line`);
+        assert.equal(await noticeTitle(page), "Too long to highlight", `${label}: a source past the colors bound says so`);
+        await page.getByRole("button", { name: "Copy file", exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => document.querySelector("diffs-container")!.shadowRoot!.querySelectorAll("[data-line] span[style*='--herdr-code-token']").length), 0, `${label}: plain rows, no colors`);
+        await shot(page, `top-${width}-${theme}`);
+        await scrollRootTo(page, "middle");
+        await page.waitForFunction((half) => { const rows = [...(document.querySelector("diffs-container")?.shadowRoot?.querySelectorAll<HTMLElement>("[data-line]") ?? [])]; return rows.some((row) => Number(row.dataset["line"]) > half); }, Math.floor(BIG_LINES / 2) - 1000);
+        const middle = await mounted(page);
+        assert.ok(middle.rows > 0 && middle.rows < 500 && middle.inView > 0 && middle.first > 1000, `${label}: bounded rows in the middle: ${JSON.stringify(middle)}`);
+        await scrollRootTo(page, "end");
+        await page.waitForFunction((last) => [...(document.querySelector("diffs-container")?.shadowRoot?.querySelectorAll<HTMLElement>("[data-line]") ?? [])].some((row) => Number(row.dataset["line"]) === last), BIG_LINES + 1);
+        const end = await mounted(page);
+        assert.ok(end.rows > 0 && end.rows < 500 && end.inView > 0, `${label}: bounded rows at the end: ${JSON.stringify(end)}`);
+        assert.equal(end.last, BIG_LINES + 1, `${label}: the last row is the empty line after the final newline`);
+        await shot(page, `end-${width}-${theme}`);
+        const colors = await page.evaluate(() => {
+          const probe = document.createElement("span");
+          document.body.append(probe);
+          const resolve = (token: string) => { probe.style.color = `var(${token})`; return getComputedStyle(probe).color; };
+          const shadow = document.querySelector("diffs-container")!.shadowRoot!;
+          const row = shadow.querySelector<HTMLElement>("[data-line]")!;
+          const result = { text: resolve("--text"), row: getComputedStyle(row).color, bg: resolve("--bg"), pre: getComputedStyle(shadow.querySelector("pre")!).backgroundColor, host: getComputedStyle(document.querySelector("diffs-container")!).backgroundColor };
+          probe.remove();
+          return result;
+        });
+        assert.equal(colors.row, colors.text, `${label}: the rows read in the app's text color: ${JSON.stringify(colors)}`);
+        assert.ok([colors.bg, "rgba(0, 0, 0, 0)"].includes(colors.pre) && [colors.bg, "rgba(0, 0, 0, 0)"].includes(colors.host), `${label}: no code background of the package's own: ${JSON.stringify(colors)}`);
+        await close(page);
+        assert.deepEqual(errors, [], `${label}: no errors while opening the big source`);
+        console.log(`PASS ${label}: 120 000+ lines as a bounded window of rows at the top, the middle and the end (rows ${top.rows}/${middle.rows}/${end.rows})`);
 
-  for (const [width, theme] of [[1440, "dark"], [1440, "light"], [390, "dark"], [390, "light"]] as const) {
-    const label = `${width}px ${theme}`;
-    const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, isMobile: width === 390, hasTouch: width === 390, colorScheme: theme });
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    await context.addInitScript((theme) => {
-      localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme }));
-      const record = window as unknown as { longTasks: number[] };
-      record.longTasks = [];
-      new PerformanceObserver((list) => { for (const entry of list.getEntries()) record.longTasks.push(entry.duration); }).observe({ type: "longtask" });
-    }, theme);
-    const page = await context.newPage();
-    page.setDefaultTimeout(15_000);
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    page.on("console", (message) => { if (message.type() === "error") errors.push(`console: ${message.text()}`); });
-    await page.goto(origin);
+        await open(page, `/src/big.ts:${FAR_LINE}`);
+        await waitRows(page);
+        await settled(page, FAR_LINE, `${label} reveal`);
+        assert.equal(await page.evaluate((line) => document.querySelector("diffs-container")!.shadowRoot!.querySelector(`[data-line="${line}"]`)!.hasAttribute("data-selected-line"), FAR_LINE), true, `${label}: the requested line is marked`);
+        assert.equal(await page.evaluate(() => document.querySelector("diffs-container")!.shadowRoot!.querySelectorAll("[data-line][data-selected-line]").length), 1, `${label}: one line is marked`);
+        const far = await mounted(page);
+        assert.ok(far.rows < 500 && far.first <= FAR_LINE && far.last >= FAR_LINE, `${label}: the far line's rows are a bounded window: ${JSON.stringify(far)}`);
+        await shot(page, `far-${width}-${theme}`);
+        await page.evaluate(() => window.virtualQA.settings({ wrapCode: true }));
+        await settled(page, FAR_LINE, `${label} wrap on`);
+        assert.ok((await mounted(page)).rows < 500, `${label}: wrapped rows stay bounded`);
+        await shot(page, `far-wrap-${width}-${theme}`);
+        for (const fileFontSize of [24, null]) {
+          const was = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.querySelector(".virtual-source")!).lineHeight));
+          await page.evaluate((fileFontSize) => window.virtualQA.settings({ fileFontSize }), fileFontSize);
+          await page.waitForFunction((was) => Number.parseFloat(getComputedStyle(document.querySelector(".virtual-source")!).lineHeight) !== was, was);
+          await settled(page, FAR_LINE, `${label} wrapped, File text size ${fileFontSize ?? "reset"}`);
+        }
+        const other = width === 1440 ? { width: 390, height: 844 } : { width: 1440, height: 900 };
+        await page.setViewportSize(other);
+        await settled(page, FAR_LINE, `${label} resized to ${other.width}px`);
+        assert.ok((await mounted(page)).rows < 500, `${label}: rows stay bounded after a resize`);
+        await shot(page, `far-resized-${width}-${theme}`);
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+        await settled(page, FAR_LINE, `${label} resized back`);
+        await page.evaluate(() => window.virtualQA.settings({ wrapCode: false }));
+        await settled(page, FAR_LINE, `${label} wrap off`);
+        await close(page);
+        assert.deepEqual(errors, [], `${label}: no errors around the far line`);
+        console.log(`PASS ${label}: line ${FAR_LINE} marked and in view, with wrap off and on, across a File text size change while wrapped, after a resize to ${other.width}px and back`);
 
-    await open(page, "/src/big.ts");
-    await waitRows(page);
-    const top = await mounted(page);
-    assert.ok(top.rows > 0 && top.rows < 500, `${label}: bounded rows at the top: ${JSON.stringify(top)}`);
-    assert.equal(top.first, 1, `${label}: the first row is line 1`);
-    assert.ok(top.inView > 0, `${label}: rows in view at the top`);
-    assert.equal(await page.locator(".file-viewer-text").count(), 0, `${label}: not an element per line`);
-    assert.equal(await noticeTitle(page), "Too long to highlight", `${label}: a source past the colors bound says so`);
-    await page.getByRole("button", { name: "Copy file", exact: true }).waitFor();
-    assert.equal(await page.evaluate(() => document.querySelector("diffs-container")!.shadowRoot!.querySelectorAll("[data-line] span[style*='--herdr-code-token']").length), 0, `${label}: plain rows, no colors`);
-    await shot(page, `top-${width}-${theme}`);
-    await scrollRootTo(page, "middle");
-    await page.waitForFunction((half) => { const rows = [...(document.querySelector("diffs-container")?.shadowRoot?.querySelectorAll<HTMLElement>("[data-line]") ?? [])]; return rows.some((row) => Number(row.dataset["line"]) > half); }, Math.floor(BIG_LINES / 2) - 1000);
-    const middle = await mounted(page);
-    assert.ok(middle.rows > 0 && middle.rows < 500 && middle.inView > 0 && middle.first > 1000, `${label}: bounded rows in the middle: ${JSON.stringify(middle)}`);
-    await scrollRootTo(page, "end");
-    await page.waitForFunction((last) => [...(document.querySelector("diffs-container")?.shadowRoot?.querySelectorAll<HTMLElement>("[data-line]") ?? [])].some((row) => Number(row.dataset["line"]) === last), BIG_LINES + 1);
-    const end = await mounted(page);
-    assert.ok(end.rows > 0 && end.rows < 500 && end.inView > 0, `${label}: bounded rows at the end: ${JSON.stringify(end)}`);
-    assert.equal(end.last, BIG_LINES + 1, `${label}: the last row is the empty line after the final newline`);
-    await shot(page, `end-${width}-${theme}`);
-    const colors = await page.evaluate(() => {
-      const probe = document.createElement("span");
-      document.body.append(probe);
-      const resolve = (token: string) => { probe.style.color = `var(${token})`; return getComputedStyle(probe).color; };
-      const shadow = document.querySelector("diffs-container")!.shadowRoot!;
-      const row = shadow.querySelector<HTMLElement>("[data-line]")!;
-      const result = { text: resolve("--text"), row: getComputedStyle(row).color, bg: resolve("--bg"), pre: getComputedStyle(shadow.querySelector("pre")!).backgroundColor, host: getComputedStyle(document.querySelector("diffs-container")!).backgroundColor };
-      probe.remove();
-      return result;
-    });
-    assert.equal(colors.row, colors.text, `${label}: the rows read in the app's text color: ${JSON.stringify(colors)}`);
-    assert.ok([colors.bg, "rgba(0, 0, 0, 0)"].includes(colors.pre) && [colors.bg, "rgba(0, 0, 0, 0)"].includes(colors.host), `${label}: no code background of the package's own: ${JSON.stringify(colors)}`);
-    await close(page);
-    assert.deepEqual(errors, [], `${label}: no errors while opening the big source`);
-    console.log(`PASS ${label}: 120 000+ lines as a bounded window of rows at the top, the middle and the end (rows ${top.rows}/${middle.rows}/${end.rows})`);
+        await open(page, `/src/big.ts:${FAR_LINE}`);
+        await waitRows(page);
+        await settled(page, FAR_LINE, `${label} reopened`);
+        await close(page);
+        await open(page, "/src/mid.ts");
+        await waitRows(page);
+        await waitColored(page);
+        assert.equal(await page.locator(".file-viewer-notice").count(), 0, `${label}: a colored source has no notice`);
+        await assertSyntaxPalette(page);
+        await shot(page, `colored-${width}-${theme}`);
+        await close(page);
+        assert.deepEqual(errors, [], `${label}: no errors on reopen and colors`);
+        console.log(`PASS ${label}: close and reopen, and a 3 000-line source colored in the worker`);
 
-    await open(page, `/src/big.ts:${FAR_LINE}`);
-    await waitRows(page);
-    await settled(page, FAR_LINE, `${label} reveal`);
-    assert.equal(await page.evaluate((line) => document.querySelector("diffs-container")!.shadowRoot!.querySelector(`[data-line="${line}"]`)!.hasAttribute("data-selected-line"), FAR_LINE), true, `${label}: the requested line is marked`);
-    assert.equal(await page.evaluate((line) => document.querySelector("diffs-container")!.shadowRoot!.querySelectorAll("[data-line][data-selected-line]").length, FAR_LINE), 1, `${label}: one line is marked`);
-    const far = await mounted(page);
-    assert.ok(far.rows < 500 && far.first <= FAR_LINE && far.last >= FAR_LINE, `${label}: the far line's rows are a bounded window: ${JSON.stringify(far)}`);
-    await shot(page, `far-${width}-${theme}`);
-    await page.evaluate(() => window.virtualQA.settings({ wrapCode: true }));
-    await settled(page, FAR_LINE, `${label} wrap on`);
-    assert.ok((await mounted(page)).rows < 500, `${label}: wrapped rows stay bounded`);
-    await shot(page, `far-wrap-${width}-${theme}`);
-    for (const fileFontSize of [24, null]) {
-      const lineHeight = (): Promise<number> => page.evaluate(() => Number.parseFloat(getComputedStyle(document.querySelector(".virtual-source")!).lineHeight));
-      const was = await lineHeight();
-      await page.evaluate((fileFontSize) => window.virtualQA.settings({ fileFontSize }), fileFontSize);
-      await page.waitForFunction((was) => Number.parseFloat(getComputedStyle(document.querySelector(".virtual-source")!).lineHeight) !== was, was);
-      await settled(page, FAR_LINE, `${label} wrapped, File text size ${fileFontSize ?? "reset"}`);
+        const frozen = (await page.evaluate(() => (window as unknown as { longTasks?: number[] }).longTasks ?? [])).filter((duration) => duration >= 1_000);
+        assert.deepEqual(frozen, [], `${label}: no task held the page for a second`);
+      });
     }
-    const other = width === 1440 ? { width: 390, height: 844 } : { width: 1440, height: 900 };
-    await page.setViewportSize(other);
-    await settled(page, FAR_LINE, `${label} resized to ${other.width}px`);
-    assert.ok((await mounted(page)).rows < 500, `${label}: rows stay bounded after a resize`);
-    await shot(page, `far-resized-${width}-${theme}`);
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-    await settled(page, FAR_LINE, `${label} resized back`);
-    await page.evaluate(() => window.virtualQA.settings({ wrapCode: false }));
-    await settled(page, FAR_LINE, `${label} wrap off`);
-    await close(page);
-    assert.deepEqual(errors, [], `${label}: no errors around the far line`);
-    console.log(`PASS ${label}: line ${FAR_LINE} marked and in view, with wrap off and on, across a File text size change while wrapped, after a resize to ${other.width}px and back`);
 
-    await open(page, `/src/big.ts:${FAR_LINE}`);
-    await waitRows(page);
-    await settled(page, FAR_LINE, `${label} reopened`);
-    await close(page);
-    await open(page, "/src/mid.ts");
-    await waitRows(page);
-    await page.waitForFunction(() => document.querySelector("diffs-container")!.shadowRoot!.querySelectorAll("[data-line] span[style*='--herdr-code-token']").length > 0, undefined, { timeout: 20_000 });
-    assert.equal(await page.locator(".file-viewer-notice").count(), 0, `${label}: a colored source has no notice`);
-    await assertSyntaxPalette(page);
-    await shot(page, `colored-${width}-${theme}`);
-    await close(page);
-    assert.deepEqual(errors, [], `${label}: no errors on reopen and colors`);
-    console.log(`PASS ${label}: close and reopen, and a 3 000-line source colored in the worker`);
+    await withBrowserPage(headless, {
+      url: origin, width: 1440, height: 900, theme: "dark", language: "en",
+      contextOptions: { permissions: ["clipboard-read", "clipboard-write"] },
+      timeoutMs: 15_000, consoleErrors: true,
+    }, async ({ page, errors }) => {
+      for (const [path, lines, colored] of [["/src/big.ts", bigLines, false], ["/src/mid.ts", midLines, true]] as const) {
+        await open(page, path);
+        await waitRows(page);
+        if (colored) await waitColored(page);
+        const interior = lines.slice(24, 35).join("\n");
+        const whole = await selectAndCopy(page, 25, 35);
+        assert.equal(whole.selected, interior, `${path}: a selection over an interior blank line is the source's text`);
+        assert.equal(whole.copied, interior, `${path}: a real copy of it is exact`);
+        const partial = `${lines[25]!.slice(3)}\n${lines[26]!}\n${lines[27]!.slice(0, 5)}`;
+        const part = await selectAndCopy(page, 26, 28, 3, 5);
+        assert.equal(part.selected, partial, `${path}: a partial selection is exact`);
+        assert.equal(part.copied, partial, `${path}: a real copy of a partial selection is exact`);
+        const edges = lines.slice(29, 41).join("\n");
+        assert.equal(await selectRows(page, 30, 41), await nativeSelection(page, edges), `${path}: blank first and last lines read as a native pre/code`);
+        // the trailing blank line and the empty line after the final newline: the source's own tail,
+        // where a native pre/code would drop the final newline
+        await scrollRootTo(page, "end");
+        await page.waitForFunction((last) => document.querySelector("diffs-container")!.shadowRoot!.querySelector(`[data-line="${last}"]`) !== null, lines.length);
+        const tail = lines.slice(lines.length - 4).join("\n");
+        assert.ok(tail.endsWith("\n\n"), `${path}: the fixture ends with a blank line and its newline`);
+        const end = await selectAndCopy(page, lines.length - 3, lines.length);
+        assert.equal(end.selected, tail, `${path}: a selection to the end keeps the trailing blank line and the final newline`);
+        assert.equal(end.copied, tail, `${path}: a real copy of the tail is the source's tail`);
+        const heights = await page.evaluate(() => [...document.querySelector("diffs-container")!.shadowRoot!.querySelectorAll<HTMLElement>("[data-line]")].map((row) => ({ line: Number(row.dataset["line"]), empty: row.textContent === "" || row.textContent === "\n", height: row.getBoundingClientRect().height })));
+        const base = heights.find((row) => !row.empty)!.height;
+        assert.ok(heights.some((row) => row.empty) && heights.filter((row) => row.empty).every((row) => row.height === base), `${path}: blank rows keep the row height ${base}: ${JSON.stringify(heights.filter((row) => row.empty).slice(0, 4))}`);
+        await close(page);
+        console.log(`PASS ${path}: native selection and a real copy keep blank, partial and trailing lines, without the gutter`);
+      }
+      await open(page, "/src/mid.ts");
+      await waitRows(page);
+      await page.getByRole("button", { name: "Copy file", exact: true }).click();
+      await page.getByRole("button", { name: "File copied", exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), files["/src/mid.ts"], "Copy file copies the whole source");
+      await close(page);
+      await open(page, "/src/mid.ts");
+      await waitRows(page);
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("no clipboard")) }, configurable: true });
+        document.execCommand = () => false;
+      });
+      await page.getByRole("button", { name: "Copy file", exact: true }).click();
+      const box = page.locator(".file-viewer-select-source");
+      await box.waitFor();
+      assert.deepEqual(await box.evaluate((element: HTMLTextAreaElement) => ({ focused: document.activeElement === element, start: element.selectionStart, end: element.selectionEnd, length: element.value.length, readOnly: element.readOnly })), { focused: true, start: 0, end: files["/src/mid.ts"]!.length, length: files["/src/mid.ts"]!.length, readOnly: true }, "the whole source is selected in a readonly box");
+      assert.equal(await page.locator("diffs-container").count(), 0, "the rows give way to the box");
+      await close(page);
+      assert.deepEqual(errors, [], "no errors around selection and copy");
+      console.log("PASS Copy file copies the whole source; without a clipboard it selects the source in a readonly box");
 
-    const frozen = (await page.evaluate(() => (window as unknown as { longTasks?: number[] }).longTasks ?? [])).filter((duration) => duration >= 1_000);
-    assert.deepEqual(frozen, [], `${label}: no task held the page for a second`);
-    await context.close();
+      await open(page, "/src/lines.txt");
+      await waitRows(page);
+      assert.equal(await noticeTitle(page), `Showing the first ${SOURCE_PREVIEW_LINES.toLocaleString("en-US")} lines of this file. Download it to read the rest.`, "a file past the line cap says so");
+      assert.equal(await page.getByRole("button", { name: "Copy file", exact: true }).count(), 0, "a cut file has no Copy");
+      await scrollRootTo(page, "end");
+      await page.waitForFunction((last) => document.querySelector("diffs-container")!.shadowRoot!.querySelector(`[data-line="${last}"]`) !== null, SOURCE_PREVIEW_LINES);
+      assert.equal((await mounted(page)).last, SOURCE_PREVIEW_LINES, "the rows end at the cap, without an artificial row after it");
+      await close(page);
+      await open(page, `/src/lines.txt:${SOURCE_PREVIEW_LINES}`);
+      await waitRows(page);
+      await settled(page, SOURCE_PREVIEW_LINES, "the line at the cap");
+      assert.equal(await page.evaluate((line) => document.querySelector("diffs-container")!.shadowRoot!.querySelector(`[data-line="${line}"]`)!.hasAttribute("data-selected-line"), SOURCE_PREVIEW_LINES), true, "the line at the cap is marked");
+      await close(page);
+      await open(page, `/src/lines.txt:${SOURCE_PREVIEW_LINES + 1}`);
+      await waitRows(page);
+      const pastCap = await noticeTitle(page);
+      assert.ok(pastCap.includes(`Line ${SOURCE_PREVIEW_LINES + 1} is past the part of this file shown here.`), `the line past the cap is unseen: ${pastCap}`);
+      assert.equal(await page.evaluate(() => document.querySelector("diffs-container")!.shadowRoot!.querySelectorAll("[data-line][data-selected-line]").length), 0, "no row is marked for the line past the cap");
+      assert.equal(await page.evaluate((line) => document.querySelector("diffs-container")!.shadowRoot!.querySelector(`[data-line="${line}"]`), SOURCE_PREVIEW_LINES + 1), null, "no row carries the number past the cap");
+      await close(page);
+      await open(page, "/src/huge.log");
+      await waitRows(page);
+      assert.equal(await noticeTitle(page), "Showing the first 8 MB of 9 MB.", "a file past the byte budget says so");
+      assert.equal(await page.locator(".file-viewer-meta .file-viewer-notice span").first().innerText(), "8 MB of 9 MB", "the header's size is the part shown");
+      assert.equal(await page.getByRole("button", { name: "Copy file", exact: true }).count(), 0, "a cut file has no Copy");
+      const lastComplete = files["/src/huge.log"]!.slice(0, 8 * 1024 * 1024).split("\n").length - 1;
+      await scrollRootTo(page, "end");
+      await page.waitForFunction((last) => document.querySelector("diffs-container")!.shadowRoot!.querySelector(`[data-line="${last}"]`) !== null, lastComplete);
+      const lastRow = await page.evaluate((last) => ({ last: Math.max(...[...document.querySelector("diffs-container")!.shadowRoot!.querySelectorAll<HTMLElement>("[data-line]")].map((row) => Number(row.dataset["line"]))), text: document.querySelector("diffs-container")!.shadowRoot!.querySelector(`[data-line="${last}"]`)!.textContent ?? "" }), lastComplete);
+      assert.ok(lastRow.last === lastComplete && lastRow.text.length > 0, `a byte cut ends on its last complete line ${lastComplete}: ${JSON.stringify(lastRow).slice(0, 80)}`);
+      await close(page);
+      await open(page, "/src/small.ts");
+      await page.locator(".file-viewer-text .hl-line").first().waitFor();
+      assert.equal(await page.locator(".file-viewer-text .hl-line").count(), 51, "a small source stays an element per line");
+      assert.equal(await page.locator("diffs-container").count(), 0, "and is not virtualized");
+      await close(page);
+      assert.deepEqual(errors, [], "no errors around the cuts");
+      console.log("PASS a file past the line cap and one past the byte budget say so truthfully and end on their last complete line, the cap is marked and the line past it explained; a small source is unchanged");
+
+      await open(page, "/src/mid.ts");
+      await waitRows(page);
+      await waitColored(page);
+      await page.evaluate(() => window.virtualQA.settings({ theme: "light" }));
+      await page.locator(".virtual-source[data-colored]").waitFor();
+      await waitRows(page);
+      await page.waitForFunction(() => document.documentElement.dataset["theme"] === "light");
+      const light = await page.evaluate(() => {
+        const probe = document.createElement("span");
+        document.body.append(probe);
+        probe.style.color = "var(--text)";
+        const text = getComputedStyle(probe).color;
+        probe.remove();
+        return { text, row: getComputedStyle(document.querySelector("diffs-container")!.shadowRoot!.querySelector("[data-line]")!).color };
+      });
+      assert.equal(light.row, light.text, `the rows follow the light theme's text color: ${JSON.stringify(light)}`);
+      await assertSyntaxPalette(page);
+      await close(page);
+      await page.evaluate(() => window.virtualQA.settings({ theme: "dark" }));
+      console.log("PASS Settings: the theme reaches the rows");
+
+      await open(page, "/docs/long.md");
+      await page.locator(".file-viewer-markdown .markdown-h1").first().waitFor();
+      assert.equal(await noticeTitle(page), `Showing the first 256 KB of ${formatBytes(bodies.get("/docs/long.md")!.byteLength)}.`, "a Markdown file past the Preview's budget keeps it");
+      await page.getByRole("button", { name: "Show source", exact: true }).click();
+      await waitRows(page);
+      assert.ok((await mounted(page)).rows < 500, "the Markdown source is virtualized");
+      await close(page);
+      await open(page, "/docs/notes.md");
+      await page.locator(".file-viewer-markdown").waitFor();
+      await page.getByRole("button", { name: "Show source", exact: true }).click();
+      await waitRows(page);
+      await waitColored(page);
+      await assertSyntaxPalette(page, "## Section", "--syntax-meta");
+      await close(page);
+      console.log("PASS Markdown keeps the Preview's budget, and its source is virtualized and colored");
+
+      requests.length = 0;
+      await open(page, "/src/mid.ts", "remote-fixture");
+      await waitRows(page);
+      assert.ok(requests.length >= 2 && requests.every((path) => path.startsWith("/api/machines/remote-fixture/fs/")), `remote requests: ${requests.join(", ")}`);
+      await close(page);
+      assert.deepEqual(errors, [], "no errors at the end");
+      console.log("PASS a remote PC's source reads through its bridge");
+    });
+    console.log("virtual source: browser OK (bounded rows, far line, wrap and resize, native selection and real copy, whole copy and its fallback, cuts, settings, Markdown, remote)");
+  } finally {
+    await headless.close();
   }
-
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark" })));
-  const page = await context.newPage();
-  page.setDefaultTimeout(15_000);
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => { if (message.type() === "error") errors.push(`console: ${message.text()}`); });
-  await page.goto(origin);
-  for (const [path, lines, colored] of [["/src/big.ts", bigLines, false], ["/src/mid.ts", midLines, true]] as const) {
-    await open(page, path);
-    await waitRows(page);
-    if (colored) await page.waitForFunction(() => document.querySelector("diffs-container")!.shadowRoot!.querySelectorAll("[data-line] span[style*='--herdr-code-token']").length > 0, undefined, { timeout: 20_000 });
-    const interior = lines.slice(24, 35).join("\n");
-    const whole = await selectAndCopy(page, 25, 35);
-    assert.equal(whole.selected, interior, `${path}: a selection over an interior blank line is the source's text`);
-    assert.equal(whole.copied, interior, `${path}: a real copy of it is exact`);
-    const partial = `${lines[25]!.slice(3)}\n${lines[26]!}\n${lines[27]!.slice(0, 5)}`;
-    const part = await selectAndCopy(page, 26, 28, 3, 5);
-    assert.equal(part.selected, partial, `${path}: a partial selection is exact`);
-    assert.equal(part.copied, partial, `${path}: a real copy of a partial selection is exact`);
-    const edges = lines.slice(29, 41).join("\n");
-    assert.equal(await selectRows(page, 30, 41), await nativeSelection(page, edges), `${path}: blank first and last lines read as a native pre/code`);
-    // the trailing blank line and the empty line after the final newline: the source's own tail,
-    // where a native pre/code would drop the final newline
-    await scrollRootTo(page, "end");
-    await page.waitForFunction((last) => document.querySelector("diffs-container")!.shadowRoot!.querySelector(`[data-line="${last}"]`) !== null, lines.length);
-    const tail = lines.slice(lines.length - 4).join("\n");
-    assert.ok(tail.endsWith("\n\n"), `${path}: the fixture ends with a blank line and its newline`);
-    const end = await selectAndCopy(page, lines.length - 3, lines.length);
-    assert.equal(end.selected, tail, `${path}: a selection to the end keeps the trailing blank line and the final newline`);
-    assert.equal(end.copied, tail, `${path}: a real copy of the tail is the source's tail`);
-    const heights = await page.evaluate(() => [...document.querySelector("diffs-container")!.shadowRoot!.querySelectorAll<HTMLElement>("[data-line]")].map((row) => ({ line: Number(row.dataset["line"]), empty: row.textContent === "" || row.textContent === "\n", height: row.getBoundingClientRect().height })));
-    const base = heights.find((row) => !row.empty)!.height;
-    assert.ok(heights.some((row) => row.empty) && heights.filter((row) => row.empty).every((row) => row.height === base), `${path}: blank rows keep the row height ${base}: ${JSON.stringify(heights.filter((row) => row.empty).slice(0, 4))}`);
-    await close(page);
-    console.log(`PASS ${path}: native selection and a real copy keep blank, partial and trailing lines, without the gutter`);
-  }
-  await open(page, "/src/mid.ts");
-  await waitRows(page);
-  await page.getByRole("button", { name: "Copy file", exact: true }).click();
-  await page.getByRole("button", { name: "File copied", exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), files["/src/mid.ts"], "Copy file copies the whole source");
-  await close(page);
-  await open(page, "/src/mid.ts");
-  await waitRows(page);
-  await page.evaluate(() => {
-    Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("no clipboard")) }, configurable: true });
-    document.execCommand = () => false;
-  });
-  await page.getByRole("button", { name: "Copy file", exact: true }).click();
-  const box = page.locator(".file-viewer-select-source");
-  await box.waitFor();
-  assert.deepEqual(await box.evaluate((element: HTMLTextAreaElement) => ({ focused: document.activeElement === element, start: element.selectionStart, end: element.selectionEnd, length: element.value.length, readOnly: element.readOnly })), { focused: true, start: 0, end: files["/src/mid.ts"]!.length, length: files["/src/mid.ts"]!.length, readOnly: true }, "the whole source is selected in a readonly box");
-  assert.equal(await page.locator("diffs-container").count(), 0, "the rows give way to the box");
-  await close(page);
-  assert.deepEqual(errors, [], "no errors around selection and copy");
-  console.log("PASS Copy file copies the whole source; without a clipboard it selects the source in a readonly box");
-
-  await open(page, "/src/lines.txt");
-  await waitRows(page);
-  assert.equal(await noticeTitle(page), `Showing the first ${SOURCE_PREVIEW_LINES.toLocaleString("en-US")} lines of this file. Download it to read the rest.`, "a file past the line cap says so");
-  assert.equal(await page.getByRole("button", { name: "Copy file", exact: true }).count(), 0, "a cut file has no Copy");
-  await scrollRootTo(page, "end");
-  await page.waitForFunction((last) => document.querySelector("diffs-container")!.shadowRoot!.querySelector(`[data-line="${last}"]`) !== null, SOURCE_PREVIEW_LINES);
-  assert.equal((await mounted(page)).last, SOURCE_PREVIEW_LINES, "the rows end at the cap, without an artificial row after it");
-  await close(page);
-  await open(page, `/src/lines.txt:${SOURCE_PREVIEW_LINES}`);
-  await waitRows(page);
-  await settled(page, SOURCE_PREVIEW_LINES, "the line at the cap");
-  assert.equal(await page.evaluate((line) => document.querySelector("diffs-container")!.shadowRoot!.querySelector(`[data-line="${line}"]`)!.hasAttribute("data-selected-line"), SOURCE_PREVIEW_LINES), true, "the line at the cap is marked");
-  await close(page);
-  await open(page, `/src/lines.txt:${SOURCE_PREVIEW_LINES + 1}`);
-  await waitRows(page);
-  const pastCap = await noticeTitle(page);
-  assert.ok(pastCap.includes(`Line ${SOURCE_PREVIEW_LINES + 1} is past the part of this file shown here.`), `the line past the cap is unseen: ${pastCap}`);
-  assert.equal(await page.evaluate(() => document.querySelector("diffs-container")!.shadowRoot!.querySelectorAll("[data-line][data-selected-line]").length), 0, "no row is marked for the line past the cap");
-  assert.equal(await page.evaluate((line) => document.querySelector("diffs-container")!.shadowRoot!.querySelector(`[data-line="${line}"]`), SOURCE_PREVIEW_LINES + 1), null, "no row carries the number past the cap");
-  await close(page);
-  await open(page, "/src/huge.log");
-  await waitRows(page);
-  assert.equal(await noticeTitle(page), "Showing the first 8 MB of 9 MB.", "a file past the byte budget says so");
-  assert.equal(await page.locator(".file-viewer-meta .file-viewer-notice span").first().innerText(), "8 MB of 9 MB", "the header's size is the part shown");
-  assert.equal(await page.getByRole("button", { name: "Copy file", exact: true }).count(), 0, "a cut file has no Copy");
-  const lastComplete = files["/src/huge.log"]!.slice(0, 8 * 1024 * 1024).split("\n").length - 1;
-  await scrollRootTo(page, "end");
-  await page.waitForFunction((last) => document.querySelector("diffs-container")!.shadowRoot!.querySelector(`[data-line="${last}"]`) !== null, lastComplete);
-  const lastRow = await page.evaluate((last) => ({ last: Math.max(...[...document.querySelector("diffs-container")!.shadowRoot!.querySelectorAll<HTMLElement>("[data-line]")].map((row) => Number(row.dataset["line"]))), text: document.querySelector("diffs-container")!.shadowRoot!.querySelector(`[data-line="${last}"]`)!.textContent ?? "" }), lastComplete);
-  assert.ok(lastRow.last === lastComplete && lastRow.text.length > 0, `a byte cut ends on its last complete line ${lastComplete}: ${JSON.stringify(lastRow).slice(0, 80)}`);
-  await close(page);
-  await open(page, "/src/small.ts");
-  await page.locator(".file-viewer-text .hl-line").first().waitFor();
-  assert.equal(await page.locator(".file-viewer-text .hl-line").count(), 51, "a small source stays an element per line");
-  assert.equal(await page.locator("diffs-container").count(), 0, "and is not virtualized");
-  await close(page);
-  assert.deepEqual(errors, [], "no errors around the cuts");
-  console.log("PASS a file past the line cap and one past the byte budget say so truthfully and end on their last complete line, the cap is marked and the line past it explained; a small source is unchanged");
-
-  await open(page, "/src/mid.ts");
-  await waitRows(page);
-  await page.waitForFunction(() => document.querySelector("diffs-container")!.shadowRoot!.querySelectorAll("[data-line] span[style*='--herdr-code-token']").length > 0, undefined, { timeout: 20_000 });
-  await page.evaluate(() => window.virtualQA.settings({ theme: "light" }));
-  await page.locator(".virtual-source[data-colored]").waitFor();
-  await waitRows(page);
-  await page.waitForFunction(() => document.documentElement.dataset["theme"] === "light");
-  const light = await page.evaluate(() => {
-    const probe = document.createElement("span");
-    document.body.append(probe);
-    probe.style.color = "var(--text)";
-    const text = getComputedStyle(probe).color;
-    probe.remove();
-    return { text, row: getComputedStyle(document.querySelector("diffs-container")!.shadowRoot!.querySelector("[data-line]")!).color };
-  });
-  assert.equal(light.row, light.text, `the rows follow the light theme's text color: ${JSON.stringify(light)}`);
-  await assertSyntaxPalette(page);
-  await close(page);
-  await page.evaluate(() => window.virtualQA.settings({ theme: "dark" }));
-  console.log("PASS Settings: the theme reaches the rows");
-
-  await open(page, "/docs/long.md");
-  await page.locator(".file-viewer-markdown .markdown-h1").first().waitFor();
-  assert.equal(await noticeTitle(page), `Showing the first 256 KB of ${formatBytes(bodies.get("/docs/long.md")!.byteLength)}.`, "a Markdown file past the Preview's budget keeps it");
-  await page.getByRole("button", { name: "Show source", exact: true }).click();
-  await waitRows(page);
-  assert.ok((await mounted(page)).rows < 500, "the Markdown source is virtualized");
-  await close(page);
-  await open(page, "/docs/notes.md");
-  await page.locator(".file-viewer-markdown").waitFor();
-  await page.getByRole("button", { name: "Show source", exact: true }).click();
-  await waitRows(page);
-  await page.waitForFunction(() => document.querySelector("diffs-container")!.shadowRoot!.querySelectorAll("[data-line] span[style*='--herdr-code-token']").length > 0, undefined, { timeout: 20_000 });
-  await assertSyntaxPalette(page, "## Section", "--syntax-meta");
-  await close(page);
-  console.log("PASS Markdown keeps the Preview's budget, and its source is virtualized and colored");
-
-  requests.length = 0;
-  await open(page, "/src/mid.ts", "remote-fixture");
-  await waitRows(page);
-  assert.ok(requests.length >= 2 && requests.every((path) => path.startsWith("/api/machines/remote-fixture/fs/")), `remote requests: ${requests.join(", ")}`);
-  await close(page);
-  assert.deepEqual(errors, [], "no errors at the end");
-  await context.close();
-  console.log("PASS a remote PC's source reads through its bridge");
-  console.log("virtual source: browser OK (bounded rows, far line, wrap and resize, native selection and real copy, whole copy and its fallback, cuts, settings, Markdown, remote)");
-} finally {
-  await browser?.close(); server?.stop(true); rmSync(root, { recursive: true, force: true });
-}
+});

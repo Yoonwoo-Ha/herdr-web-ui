@@ -1,19 +1,18 @@
-import "./test-herdr.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { chromePath } from "./chrome-path.ts";
+import { withBrowserPage } from "./browser-page.ts";
+import { withLiveBrowser } from "./live-browser-harness.ts";
 import { openSettingsPage } from "./settings-page.ts";
 
 export async function checkSettingsAcrossTabs(browser: Browser, origin: string): Promise<void> {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
-  try {
-    await context.addInitScript(() => {
-      if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
-    });
-    const errors: string[] = [];
+  await withBrowserPage(browser, {
+    viewport: { width: 1280, height: 800 },
+    language: "en",
+    preserveSettings: true,
+    url: origin,
+    waitForLive: true,
+    checkErrors: true,
+  }, async ({ context, page: tabA, errors }) => {
     const open = async (): Promise<Page> => {
       const page = await context.newPage();
       page.on("pageerror", (error) => errors.push(error.message));
@@ -26,7 +25,6 @@ export async function checkSettingsAcrossTabs(browser: Browser, origin: string):
       foldWork: localStorage.getItem("ovis:fold-work"),
       terminalFontSize: (JSON.parse(localStorage.getItem("ovis:settings") ?? "{}") as { terminalFontSize?: number }).terminalFontSize,
     }));
-    const tabA = await open();
     const tabB = await open();
 
     await tabA.bringToFront();
@@ -54,34 +52,11 @@ export async function checkSettingsAcrossTabs(browser: Browser, origin: string):
     for (const [name, page] of [["reloaded tab B", tabB], ["a new tab", fresh]] as const) {
       assert.deepEqual(await settingsOf(page), { chatWidth: "wide", foldWork: "true", terminalFontSize: font }, `${name} keeps tab A's Chat width and Collapse work and tab B's font size`);
     }
-    assert.deepEqual(errors, []);
     console.log("PASS a tab's settings save keeps another tab's change");
-  } finally {
-    await context.close();
-  }
+  });
 }
 
 // Also runnable on its own through `bun run check run --build bun scripts/settings-tabs-regression.ts`.
 if (import.meta.main) {
-  const { chromium } = await import("playwright-core");
-  const { createServer } = await import("../server/index.ts");
-  const { UsageService } = await import("../server/usage.ts");
-  const stateDir = mkdtempSync(join(tmpdir(), "ovis-settings-tabs-"));
-  let server: ReturnType<typeof createServer> | undefined;
-  let browser: Browser | undefined;
-  try {
-    server = createServer({ port: 0, hostname: "127.0.0.1", token: "", stateDir, usage: new UsageService(undefined, []) });
-    browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox", "--accept-lang=en-US"] });
-    await checkSettingsAcrossTabs(browser, `http://127.0.0.1:${server.port}`);
-  } finally {
-    try {
-      await browser?.close();
-    } finally {
-      try {
-        server?.stop();
-      } finally {
-        rmSync(stateDir, { recursive: true, force: true });
-      }
-    }
-  }
+  await withLiveBrowser({ tempPrefix: "ovis-settings-tabs-", args: ["--no-sandbox", "--accept-lang=en-US"] }, ({ browser, origin }) => checkSettingsAcrossTabs(browser, origin));
 }
