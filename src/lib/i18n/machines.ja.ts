@@ -110,6 +110,8 @@ export const MACHINES_JA: Record<string, string> = {
   "Clear filter": "絞り込みを消去",
   "Close filter": "絞り込みを閉じる",
   "No workspaces or agents match": "一致するワークスペースやエージェントはありません",
+  "No agents match": "一致するエージェントはありません",
+  "No agents match on the PCs that answered": "応答した PC には一致するエージェントはありません",
   "No workspaces or agents match on the PCs that answered": "応答した PC には一致するワークスペースやエージェントはありません",
   "Try other words, or clear the filter.": "別の言葉で探すか、絞り込みを消去してください。",
   "Updating this PC's Ovis": "この PC の Ovis を更新しています",
@@ -172,4 +174,6 @@ export const MACHINES_JA: Record<string, string> = {
   "Running the official installer…": "公式インストーラーを実行しています…",
   "Starting Ovis there…": "そのPCでOvisを起動しています…",
   "Connecting to that PC's Ovis…": "そのPCのOvisに接続しています…",
+  "Workspaces|sidebar lists": "ワークスペース",
+  "Sidebar lists": "サイドバーの一覧",
 };

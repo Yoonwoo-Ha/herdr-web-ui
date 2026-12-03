@@ -189,7 +189,7 @@ async function wide(browser: Browser, origin: string, theme: "light" | "dark"): 
   await side.waitFor();
   assert.equal((await calls(page)).filter(([name]) => name === "close").length, 0, `${tag}: going back to the panel closes no tab`);
   assert.equal(await group.locator(".browser-tab").count(), 2, `${tag}: the tab stays in the sidebar`);
-  await side.getByRole("button", { name: "Notion 로그인 열기", exact: true }).click();
+  await side.getByRole("button", { name: "크게 · 제어 가져오기: Notion 로그인", exact: true }).click();
   await holder.getByText("에이전트가 쓰는 중", { exact: true }).waitFor();
   assert.equal(await side.count(), 0, `${tag}: the open tab takes the panel's place`);
 
@@ -200,7 +200,7 @@ async function wide(browser: Browser, origin: string, theme: "light" | "dark"): 
   await page.locator(".browser-panel").getByRole("button", { name: "닫기", exact: true }).click();
   await side.waitFor();
   assert.deepEqual((await calls(page)).filter(([name]) => name === "hold"), [["hold", 1, false]], `${tag}: leaving a held tab gives it back`);
-  await side.getByRole("button", { name: "Notion 로그인 열기", exact: true }).click();
+  await side.getByRole("button", { name: "크게 · 제어 가져오기: Notion 로그인", exact: true }).click();
   await holder.getByText("에이전트가 쓰는 중", { exact: true }).waitFor();
 
   await group.getByRole("button", { name: "새 탭", exact: true }).click();

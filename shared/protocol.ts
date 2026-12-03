@@ -1575,6 +1575,33 @@ export type ChromeDownloadState =
   | { state: "installing" }
   | { state: "failed"; error: string };
 
+/** what a browser call did (`ovis_browser_<call>`), a tab call by its action (`tab_new`, `tab_select`, `tab_close`) */
+export type BrowserStepCall = "open" | "back" | "snapshot" | "click" | "hover" | "type" | "press" | "select" | "wait" | "screenshot" | "evaluate" | "tab_new" | "tab_select" | "tab_close";
+
+/**
+ * One browser call an agent made that worked (server/agent-tools/browser-calls.ts), as the right panel tells it in a
+ * line: `target`, the element's name in the agent's last outline of the page (a click's, a hover's, a field typed in or
+ * chosen in) or a named key pressed (never a character, never the text typed); `title`, the page's title where it acted
+ * (a page's own words, an address in it without its query); `address`, the page's address without its query and
+ * fragment; `tab`, the browser's id of the tab it acted on (the target id the PC's own browser lists its tabs by), null
+ * for a tab it closed. `at`: ms since the epoch.
+ */
+export interface BrowserStep {
+  at: number;
+  call: BrowserStepCall;
+  target: string | null;
+  title: string;
+  address: string;
+  tab: string | null;
+}
+
+/** GET /api/browser/steps: each pane's latest browser steps, newest first, its pane's newest first; `agent` null for a shell's calls */
+export interface BrowserPaneSteps {
+  pane: string;
+  agent: string | null;
+  steps: BrowserStep[];
+}
+
 export type ServerMessage =
   | { type: "machine-event"; event: MachineEvent }
   /** the subscription ended because a machine event would overrun this socket's output budget: the page takes them over SSE until its next connection */

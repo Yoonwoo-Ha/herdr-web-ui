@@ -98,6 +98,8 @@ test("P5: an account device sees the browser this PC runs for its agents as it s
       expect({ method, path, code: (await response?.json())?.error?.code }).toEqual({ method, path, code: "no_server_browser" });
     }
     expect((await request("GET", "/api/browser/live"))?.status).not.toBe(403);
+    // what the agents did in a browser, told by a PC whatever browser it drives for them
+    for (const path of ["/api/browser/steps", "/api/machines/local/browser/steps"]) expect(await (await request("GET", path))?.json()).toEqual({ panes: [] });
     // downloading Chrome for this PC is its owner's
     for (const method of ["GET", "POST"]) expect((await request(method, "/api/browser/chrome"))?.status).toBe(403);
   } finally { clock.mockRestore(); }

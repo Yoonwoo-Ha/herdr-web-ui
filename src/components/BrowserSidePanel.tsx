@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppWindow, Download, Globe, Image as ImageIcon, X } from "lucide-react";
+import { AppWindow, ChevronRight, Download, Globe, Image as ImageIcon, Maximize2, X } from "lucide-react";
 
 import "./BrowserSidePanel.css";
 
@@ -8,18 +8,21 @@ import { BrowserPopup } from "./BrowserPopup.tsx";
 import { formatBytes } from "../lib/bridgeProgress.ts";
 import { formatChatTimestamp } from "../lib/chatTimestamp.ts";
 import { browserAgentPanes, browserTabThumbnail, closeBrowserTab, revealBrowserResult, type DesktopBrowser, type DesktopBrowserResult } from "../lib/desktopBrowser.ts";
+import { useBrowserSteps } from "../lib/browserSteps.ts";
 import { useLocale, useT } from "../lib/i18n.ts";
 import { agentName } from "../lib/runtimeMove.ts";
 import { useSettings } from "../lib/settings.ts";
 import { BROWSER_TOOL_AGENTS, BUILT_IN_BROWSER_TOOL, isBrowserToolAgent } from "../../shared/browser-tools.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { downloadServerBrowserResult, serverBrowserPicture, type ServerBrowserResult, type ServerBrowserTab } from "../lib/serverBrowser.ts";
-import type { AgentStatus } from "../../shared/protocol.ts";
+import type { AgentStatus, BrowserStep } from "../../shared/protocol.ts";
 
 /** how often a card's picture is taken again while the panel shows it */
 const CARD_PICTURE_MS = 4000;
 /** pictures missed in a row after which a card shows none rather than an old one */
 const CARD_PICTURE_MISSES = 3;
+/** how long after its last step an agent's card says it is using the browser */
+const STEPPING_MS = 60_000;
 
 export interface BrowserSidePanelPane {
   id: string;
@@ -45,9 +48,49 @@ interface CardTab {
   loading: boolean;
   held: boolean;
   agent: string | null;
+  /** the pane whose agent opened it */
+  owner: string | null;
   picture: () => Promise<string | null>;
   close?: () => void;
   open?: () => void;
+}
+
+/** one agent's card: its tabs, the one it acts on first, and what it did, newest first */
+interface AgentCard {
+  key: string;
+  agent: string | null;
+  tabs: CardTab[];
+  steps: BrowserStep[];
+}
+
+/** an address as both a tab and a step tell it: without its query and fragment */
+const bare = (address: string): string => address.replace(/[?#].*$/, "");
+
+/** the agents' cards: one for each pane's tabs (a tab of no known pane is a card of its own), each with its pane's steps */
+function agentCards(tabs: readonly CardTab[], steps: ReadonlyMap<string, { agent: string | null; steps: BrowserStep[] }>): AgentCard[] {
+  const cards = new Map<string, AgentCard>();
+  for (const tab of tabs) {
+    const key = tab.owner ?? `tab:${tab.key}`;
+    const card = cards.get(key);
+    if (card) card.tabs.push(tab);
+    else {
+      const told = tab.owner === null ? undefined : steps.get(tab.owner);
+      cards.set(key, { key, agent: tab.agent ?? told?.agent ?? null, tabs: [tab], steps: told?.steps ?? [] });
+    }
+  }
+  // the tab of its newest step first: by its id where the browser lists its tabs by it (a PC's own); else (the desktop
+  // app's, whose tab numbers are not the ids its agents see) by its address and title, two tabs a query apart being two
+  // pages; else by its address alone; else the one it opened last
+  for (const card of cards.values()) {
+    // a step on no page (a tab closed) tells nothing of where the agent is
+    const newest = card.steps.find((step) => step.tab !== null || step.address !== "");
+    const atAddress = (tab: CardTab) => newest !== undefined && newest.address !== "" && bare(tab.address) === newest.address;
+    const matches = [(tab: CardTab) => newest?.tab != null && tab.key === newest.tab, (tab: CardTab) => atAddress(tab) && tab.title === newest?.title, atAddress];
+    const current = matches.map((match) => card.tabs.findIndex(match)).find((index) => index >= 0) ?? -1;
+    const first = current >= 0 ? current : card.tabs.length - 1;
+    card.tabs = [card.tabs[first]!, ...card.tabs.filter((_, index) => index !== first)];
+  }
+  return [...cards.values()];
 }
 
 /**
@@ -61,12 +104,15 @@ export function BrowserSidePanel({ browser, server = null, pane, agentOf, onOpen
   const t = useT();
   const locale = useLocale();
   const artifacts = usePaneArtifacts(pane?.agent === "claude" ? pane.id : null, pane?.status, false);
-  const cards: CardTab[] = server !== null
-    ? server.tabs.map((tab) => ({ key: tab.id, title: tab.title, address: tab.address, loading: false, held: false, agent: tab.agent, picture: () => serverBrowserPicture(server.machineId, tab.id), ...(onOpenServer ? { open: () => onOpenServer(tab.id) } : {}) }))
+  const tabs: CardTab[] = server !== null
+    ? server.tabs.map((tab) => ({ key: tab.id, title: tab.title, address: tab.address, loading: false, held: false, agent: tab.agent, owner: tab.owner, picture: () => serverBrowserPicture(server.machineId, tab.id), ...(onOpenServer ? { open: () => onOpenServer(tab.id) } : {}) }))
     : (browser?.tabs ?? []).filter((tab) => tab.profile === "agent").map((tab) => ({
-      key: String(tab.id), title: tab.title, address: tab.address, loading: tab.loading, held: tab.held, agent: tab.owner === null ? null : agentOf(tab.owner),
+      key: String(tab.id), title: tab.title, address: tab.address, loading: tab.loading, held: tab.held, agent: tab.owner === null ? null : agentOf(tab.owner), owner: tab.owner,
       picture: () => browserTabThumbnail(tab.id), close: () => closeBrowserTab(tab.id), open: () => onOpen(tab.id),
     }));
+  // what the agents did is told by the PC that drives the browser for them: the one whose own browser this is, else this one
+  const steps = useBrowserSteps(tabs.length === 0 ? null : server?.machineId ?? "local");
+  const cards = agentCards(tabs, steps);
   // the agents told to browse here (Settings → Browser → Browser tool), so it is plain which one opens its pages in this panel
   const { settings } = useSettings();
   const users = BROWSER_TOOL_AGENTS.filter((agent) => settings.agentBrowserTools[agent] === BUILT_IN_BROWSER_TOOL).map(agentName);
@@ -82,7 +128,7 @@ export function BrowserSidePanel({ browser, server = null, pane, agentOf, onOpen
       if (current) setLookup(panes === null ? null : { paneId, hasTool: panes.includes(paneId) });
     });
     return () => { current = false; };
-  }, [paneId, pane?.status, cards.length]);
+  }, [paneId, pane?.status, tabs.length]);
   const without = told?.agent != null && lookup?.paneId === told.id && !lookup.hasTool ? agentName(told.agent) : null;
   const kept = browser?.results ?? [];
   const fromServer = server?.results ?? [];
@@ -113,14 +159,14 @@ export function BrowserSidePanel({ browser, server = null, pane, agentOf, onOpen
         <h2 className="browser-side-heading" id="browser-side-tabs">
           <span>{t("Tabs the agents use")}</span>
           {server?.name && <span className="browser-side-pc">{server.name}</span>}
-          <span className="browser-side-count">{cards.length}</span>
+          <span className="browser-side-count">{tabs.length}</span>
         </h2>
         {without !== null && <p className="browser-side-empty" role="status">{t("This {agent} was started without the Ovis browser, so it uses its own browser tools. Start a new {agent} from Ovis to give it this one.", { agent: without })}</p>}
         {cards.length === 0
           ? <p className="browser-side-empty">{users.length === 0 || server !== null
             ? t("No agent uses this browser yet: choose Ovis built-in browser as its browser tool in Settings → Browser.")
             : t("{agents} browses here from its next start. Ask it to open a page.", { agents: users.join(", ") })}</p>
-          : cards.map((tab) => <TabCard key={tab.key} tab={tab} />)}
+          : cards.map((card) => <AgentTabsCard key={card.key} card={card} now={now} when={when} />)}
       </section>
     </aside>
   );
@@ -168,10 +214,44 @@ function ServerResultRow({ machineId, result, time }: { machineId: string; resul
   </li>;
 }
 
-function TabCard({ tab }: { tab: CardTab }) {
-  const t = useT();
-  const [picture, setPicture] = useState<string | null>(null);
-  // a live picture: taken when the page settles and every few seconds after; main takes it on request and keeps none
+type Translate = ReturnType<typeof useT>;
+
+const hostOf = (address: string): string => {
+  try {
+    return new URL(address).host;
+  } catch {
+    return "";
+  }
+};
+
+/** a step as one short line of what the agent does: the call, what it acts on, and on which page */
+export function stepLine(step: BrowserStep, t: Translate): string {
+  const page = step.title || hostOf(step.address) || t("a page");
+  const target = step.target ?? "";
+  switch (step.call) {
+    case "open": return t("Opening {page}", { page });
+    case "back": return t("Going back to {page}", { page });
+    case "snapshot":
+    case "evaluate": return t("Reading {page}", { page });
+    case "click": return target ? t("Clicking “{target}” on {page}", { target, page }) : t("Clicking on {page}", { page });
+    case "hover": return target ? t("Pointing at “{target}” on {page}", { target, page }) : t("Pointing on {page}", { page });
+    case "type": return target ? t("Typing in “{target}” on {page}", { target, page }) : t("Typing on {page}", { page });
+    case "select": return target ? t("Choosing in “{target}” on {page}", { target, page }) : t("Choosing on {page}", { page });
+    case "press": return target ? t("Pressing {key} on {page}", { key: target, page }) : t("Pressing a key on {page}", { page });
+    case "wait": return t("Waiting on {page}", { page });
+    case "screenshot": return t("Taking a screenshot of {page}", { page });
+    case "tab_new": return t("Opening a new tab");
+    case "tab_select": return t("Switching to {page}", { page });
+    case "tab_close": return t("Closing a tab");
+  }
+}
+
+/** a live picture of `tab`: taken when the page settles and every few seconds after; main takes it on request and keeps none */
+function useTabPicture(tab: CardTab): string | null {
+  // a picture is its tab's: another tab shown in the card has none until its own comes
+  const [taken, setTaken] = useState<{ key: string; picture: string | null }>({ key: tab.key, picture: null });
+  const key = tab.key;
+  const setPicture = (picture: string | null) => setTaken({ key, picture });
   useEffect(() => {
     if (tab.loading) return;
     let alive = true;
@@ -197,24 +277,56 @@ function TabCard({ tab }: { tab: CardTab }) {
     document.addEventListener("visibilitychange", shown);
     return () => { alive = false; clearInterval(timer); document.removeEventListener("visibilitychange", shown); };
   }, [tab.key, tab.loading, tab.address]);
-  const name = tab.title || tab.address;
-  const who = tab.held ? t("You have control") : tab.agent ? t("{agent} is using it", { agent: agentName(tab.agent) }) : t("An agent is using it");
+  return taken.key === tab.key ? taken.picture : null;
+}
+
+/**
+ * An agent's card: the page it acts on as a picture, which opens it large (where a person takes control), and one line of
+ * what it does now, its earlier steps folded behind it; its other tabs below.
+ */
+function AgentTabsCard({ card, now, when }: { card: AgentCard; now: number; when: (at: string | null) => ReturnType<typeof formatChatTimestamp> }) {
+  const t = useT();
+  const [unfolded, setUnfolded] = useState(false);
+  const [tab, ...others] = card.tabs as [CardTab, ...CardTab[]];
+  const picture = useTabPicture(tab);
+  const name = card.agent ? agentName(card.agent) : t("An agent");
+  const [latest, ...past] = card.steps;
+  const line = latest ? stepLine(latest, t) : tab.title || tab.address;
+  const time = (step: BrowserStep | undefined) => step === undefined ? null : <time dateTime={new Date(step.at).toISOString()}>{when(new Date(step.at).toISOString())?.label}</time>;
+  const pageName = tab.title || tab.address;
+  const shot = <span className="browser-side-card-shot">
+    {picture !== null && <img src={picture} alt="" />}
+    {tab.address !== "" && <span className="browser-side-card-address">{hostOf(tab.address) || tab.address}</span>}
+    {tab.open && <span className="browser-side-card-chip"><Maximize2 aria-hidden="true" />{t("Enlarge · take control")}</span>}
+  </span>;
+  const doing = <><span className="browser-side-card-line" title={line}>{line}</span>{time(latest)}</>;
   return (
     <article className="browser-side-card" aria-label={name}>
       <header className="browser-side-card-head">
         <Globe aria-hidden="true" />
-        <span className="browser-side-card-title" title={tab.address}>{name}</span>
+        <span className="browser-side-card-title">{name}</span>
+        {tab.held
+          ? <span className="browser-side-card-status is-held">{t("You have control")}</span>
+          : latest !== undefined && now - latest.at < STEPPING_MS && <span className="browser-side-card-status is-stepping">{t("Using the browser")}</span>}
         {tab.close && <button type="button" className="icon-button browser-side-card-close" aria-label={t("Close tab")} title={t("Close tab")} onClick={tab.close}><X aria-hidden="true" /></button>}
       </header>
       {tab.open
-        ? <button type="button" className="browser-side-card-open" aria-label={t("Open {name}", { name })} onClick={tab.open}>
-          <span className="browser-side-card-shot">{picture !== null && <img src={picture} alt="" />}</span>
-          <span className={`browser-side-card-who${tab.held ? " is-held" : ""}`}>{who}</span>
-        </button>
-        : <div className="browser-side-card-open">
-          <span className="browser-side-card-shot">{picture !== null && <img src={picture} alt="" />}</span>
-          <span className="browser-side-card-who">{who}</span>
-        </div>}
+        ? <button type="button" className="browser-side-card-open" aria-label={`${t("Enlarge · take control")}: ${pageName}`} title={tab.address} onClick={tab.open}>{shot}</button>
+        : <div className="browser-side-card-open" title={tab.address}>{shot}</div>}
+      {past.length > 0
+        ? <button type="button" className="browser-side-card-doing" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}><ChevronRight aria-hidden="true" />{doing}</button>
+        : <p className="browser-side-card-doing">{doing}</p>}
+      {unfolded && past.length > 0 && <ol className="browser-side-card-past">
+        {past.map((step, index) => <li key={`${step.at}:${index}`}><span className="browser-side-card-line">{stepLine(step, t)}</span>{time(step)}</li>)}
+      </ol>}
+      {others.length > 0 && <ul className="browser-side-card-tabs">
+        {others.map((other) => <li key={other.key}>
+          {other.open
+            ? <button type="button" className="browser-side-card-tab" title={other.address} onClick={other.open}><Globe aria-hidden="true" /><span>{other.title || other.address}</span></button>
+            : <span className="browser-side-card-tab" title={other.address}><Globe aria-hidden="true" /><span>{other.title || other.address}</span></span>}
+          {other.close && <button type="button" className="icon-button browser-side-card-close" aria-label={t("Close tab")} title={t("Close tab")} onClick={other.close}><X aria-hidden="true" /></button>}
+        </li>)}
+      </ul>}
     </article>
   );
 }

@@ -2,7 +2,8 @@
  * The right panel's cards of the browser a PC's server runs for its agents (server/browser-host/host.ts), in the demo:
  * shown only where the PC's server says it runs one (`server-browser`) and answers with its tabs, each card with a still
  * picture of the tab from that PC and no control, without the desktop app. A phone, which has no right panel, reaches
- * them from More: a sheet of the cards, and a card's tab over the whole screen with Take control. The server's answers
+ * them from More: a sheet of the cards, and a card's tab over the whole screen with Take control. Each agent's card tells
+ * in one line what it does now, from the steps the PC tells, its earlier steps folded behind it. The server's answers
  * are stood in by the page, the picture a real JPEG of a page. UI_EVIDENCE_DIR keeps captures.
  */
 import assert from "node:assert/strict";
@@ -11,7 +12,7 @@ import { serverBrowserFeature, withDemoBrowser, type DemoBrowserSession } from "
 
 const SHOP = `<!doctype html><title>Ovis test shop</title><body style="font:16px system-ui;margin:32px"><h1>Ovis test shop</h1><p>Today's code word is <b>HERON-77</b>.</p><form><input aria-label="Search" value="hello-ovis"> <button>Send</button></form></body>`;
 
-/** the PC's server answering for its browser's tabs and their pictures, where the page asked for it */
+/** the PC's server answering for its browser's tabs, their pictures and its agents' steps, where the page asked for it */
 function serverBrowserTabs(): void {
   const picture = localStorage.getItem("ovis:test-server-browser-picture");
   if (picture === null) return;
@@ -20,8 +21,19 @@ function serverBrowserTabs(): void {
     const path = new URL(String(input instanceof Request ? input.url : input), location.href).pathname;
     if (/^\/api(?:\/machines\/local)?\/browser\/tabs$/.test(path)) {
       return Response.json({ tabs: [
-        { id: "T1", title: "Ovis test shop", address: "http://shop.localhost:47812/", owner: null, agent: "claude" },
-        { id: "T2", title: "", address: "https://github.com/devswha/ovis/pulls", owner: null, agent: "codex" },
+        { id: "T1", title: "Ovis test shop", address: "http://shop.localhost:47812/", owner: "w1:p1", agent: "claude" },
+        { id: "T2", title: "", address: "https://github.com/devswha/ovis/pulls", owner: "w1:p2", agent: "codex" },
+      ] });
+    }
+    if (/^\/api(?:\/machines\/local)?\/browser\/steps$/.test(path)) {
+      const now = Date.now(), shop = { title: "Ovis test shop", address: "http://shop.localhost:47812/" };
+      return Response.json({ panes: [
+        { pane: "w1:p1", agent: "claude", steps: [
+          { at: now - 4_000, call: "click", target: "Send", ...shop },
+          { at: now - 9_000, call: "type", target: "Search", ...shop },
+          { at: now - 15_000, call: "open", target: null, ...shop },
+        ] },
+        { pane: "w1:p2", agent: "codex", steps: [{ at: now - 120_000, call: "snapshot", target: null, title: "Pull requests · devswha/ovis", address: "https://github.com/devswha/ovis/pulls" }] },
       ] });
     }
     if (/^\/api(?:\/machines\/local)?\/browser\/results$/.test(path)) {
@@ -49,8 +61,8 @@ function serverBrowserTabs(): void {
   window.WebSocket = Live as unknown as typeof WebSocket;
 }
 
-async function panel({ newContext, baseUrl, evidence }: DemoBrowserSession, server: boolean, picture: string, shot: string | null): Promise<{ shown: boolean; cards: string[]; pictures: number; live: boolean; results: string[] }> {
-  const context = await newContext({ viewport: { width: 1440, height: 900 }, locale: "ko-KR", colorScheme: "light" });
+async function panel({ newContext, baseUrl, evidence }: DemoBrowserSession, server: boolean, picture: string, shot: string | null): Promise<{ shown: boolean; cards: string[]; pictures: number; live: boolean; results: string[]; lines: string[] }> {
+  const context = await newContext({ viewport: { width: 1280, height: 800 }, locale: "ko-KR", colorScheme: "light" });
   await context.addInitScript(({ on, jpeg }) => {
     localStorage.setItem("ovis:settings", JSON.stringify({ language: "ko", theme: "light" }));
     if (on) {
@@ -68,6 +80,13 @@ async function panel({ newContext, baseUrl, evidence }: DemoBrowserSession, serv
   const cards = shown ? await aside.locator(".browser-side-card").evaluateAll((all) => all.map((card) => card.getAttribute("aria-label") ?? "")) : [];
   const pictures = shown ? await aside.locator(".browser-side-card img").count() : 0;
   const results = shown ? await aside.locator(".browser-side-result-name").allTextContents() : [];
+  let lines: string[] = [];
+  if (server) {
+    // the line of what each agent does now, once the PC told its steps; the first one's earlier steps unfolded
+    await aside.locator("button.browser-side-card-doing").first().click();
+    await aside.locator(".browser-side-card-past").waitFor();
+    lines = await aside.locator(".browser-side-card-line").allTextContents();
+  }
   if (shot !== null && evidence !== null) await page.screenshot({ path: join(evidence, shot) });
   let live = false;
   if (server) {
@@ -78,7 +97,7 @@ async function panel({ newContext, baseUrl, evidence }: DemoBrowserSession, serv
     if (shot !== null && evidence !== null) await page.screenshot({ path: join(evidence, shot.replace(".png", "-live.png")) });
   }
   await context.close();
-  return { shown, cards, pictures, live, results };
+  return { shown, cards, pictures, live, results, lines };
 }
 
 /** a phone's way to the same cards: More → Browser, a card, and back to the pane */
@@ -163,17 +182,21 @@ await withDemoBrowser({ tempPrefix: "ovis-server-browser-cards-demo-", prefix: "
   const picture = (await shopPage.screenshot({ type: "jpeg", quality: 50 })).toString("base64");
   await maker.close();
 
-  const without = await panel(session, false, picture, "server-browser-cards-before-1440-light.png");
+  const without = await panel(session, false, picture, "server-browser-cards-before-1280-light.png");
   assert.equal(without.shown, false, "a PC whose server runs no browser shows no browser panel outside the desktop app");
-  const withCards = await panel(session, true, picture, "server-browser-cards-1440-light.png");
+  const withCards = await panel(session, true, picture, "server-browser-cards-1280-light.png");
   assert.ok(withCards.shown, "a PC whose server runs a browser shows its panel");
-  assert.deepEqual(withCards.cards, ["Ovis test shop", "https://github.com/devswha/ovis/pulls"], "each agent tab is a card, a tab without a title named by its address");
+  assert.deepEqual(withCards.cards, ["Claude Code", "Codex"], "each agent is a card");
   assert.equal(withCards.pictures, 2, "each card has the picture the PC took of it");
+  assert.deepEqual(withCards.lines, [
+    "Ovis test shop에서 “Send” 누르는 중", "Ovis test shop에서 “Search”에 입력하는 중", "Ovis test shop 여는 중",
+    "Pull requests · devswha/ovis 읽는 중",
+  ], "each card tells what its agent does now in one line, the first one's earlier steps unfolded under it");
   assert.deepEqual(withCards.results, ["pricing-2026.csv"], "what the agents' tabs downloaded is listed under Results");
   assert.ok(withCards.live, "a card opens its tab large, drawn from the PC's live pictures");
   const onPhone = await phone(session, picture);
   assert.ok(onPhone.row, "a phone, which has no right panel, offers the PC's browser in More");
-  assert.deepEqual(onPhone.cards, ["Ovis test shop", "https://github.com/devswha/ovis/pulls"], "More → Browser shows each agent tab as a card");
+  assert.deepEqual(onPhone.cards, ["Claude Code", "Codex"], "More → Browser shows each agent as a card");
   assert.ok(onPhone.live, "a card opens its tab over the whole screen, drawn from the PC's live pictures");
   assert.ok(onPhone.take, "a phone can take control of the tab");
   assert.ok(onPhone.closed, "closing the tab goes back to the pane, no sheet left over");

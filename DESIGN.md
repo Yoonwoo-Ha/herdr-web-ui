@@ -3618,12 +3618,22 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   the pages the selected Claude Code pane published (`GET /api/pane/artifacts`, the Artifacts
   chip's own read). A file row shows it in its folder; nothing is opened. Each row: icon,
   name, `kind · size · time` in `--fs-xs` `--text-dim`.
-- **Tabs the agents use** (`에이전트가 쓰는 탭`): one card per agent-profile tab, title and **x**
-  (closes the tab), a 96px picture main takes on request when the page settles (only of a tab it
-  draws) and keeps nowhere, then `<agent> is using it` (the agent of the pane that opened it), or
-  **You have control** in `--accent` while a person holds the tab.
-- Empty sections say what will show there in one dim line. The panel never polls the browser:
-  it follows main's change events.
+- **Tabs the agents use** (`에이전트가 쓰는 탭`): one card per agent (the pane that opened its tabs; a tab of
+  no known pane is a card of its own). Its head: the agent's name, then **Using the browser** (`조작 중`,
+  a `--status-working` dot) for a minute after its last step, or **You have control** in `--accent` while
+  a person holds its tab, and **x** (closes the tab). Then a 132px picture of the tab of its newest step
+  (else the one it opened last), taken on request when the page settles and kept nowhere, its site at
+  the foot and **Enlarge · take control** (`크게 · 제어 가져오기`): pressing it opens the tab large. Under
+  it one line of what the agent does now, with its time, built from its newest browser call
+  (`GET /api/browser/steps`): the call, the element's name in the agent's last outline, the page's
+  title, as `Clicking “First post” on News`; never the text it typed or an address's query. A chevron
+  unfolds its earlier steps (a PC keeps 20 a pane, for 32 panes). Its other tabs follow as rows. It
+  follows the step line of ChatGPT's agent mode and Claude in Chrome: the screen on top, what it does
+  in words under it, every command folded away. A PC that tells no steps (an older one) shows the
+  tab's title in the line.
+- Empty sections say what will show there in one dim line. The panel never polls the desktop app's
+  browser: it follows main's change events. The agents' steps are read from the PC that drives the
+  browser for them every 4 s while the panel shows a tab, whichever browser that is.
 - A tab the selected pane's agent opens after the list came takes the panel's place at once, as
   pressing its card does (`lib/agentTabReveal.ts`), the way T3 Code's browser panel shows the page its
   agent opens: an agent typed in a terminal (`ovis browser`) otherwise left one small card to find.
@@ -4208,6 +4218,27 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   the space; unlike Zed's separate project-grouped Threads Sidebar, the workspace tree keeps the
   agent rows and their menus in the PCs list. Those menus then leave out what only the hidden list
   shows: the named groups, and Pin unless Agent locks is on (a pin is then the way to a lock).
+- Settings → Appearance → **List switch atop the sidebar** (`sidebarListSwitch`, device-only and off by default, so
+  the sidebar stays as it is until someone asks for it) adds a switch atop the sidebar (`.sidebar-lists`, the device setting
+  `sidebarLists`, `shownSidebarLists` in settings.ts) that picks its lists. Hide the Agents list wins over it: with that on the
+  sidebar has one list already, so the switch is neither offered nor drawn. The switch picks
+  **All** (the PCs and workspaces list and the Agents list, as before, and the default),
+  **Workspaces** (the PCs list alone) or **Agents** (the Agents list alone). It is drawn as T3 Code
+  and Herdr Desktop's Better Sidebar mod draw theirs: text tabs aligned to the start, only the chosen
+  one filled, the Agents count in a hairline chip, and at the row's end a `+` (`.sidebar-lists-new`,
+  named New tab with agent…) that opens the new-tab dialog for the open agent's workspace, with the
+  same target as that workspace row's New tab with agent…, kept in reach when the workspaces are out of sight; it is
+  disabled while nothing on a connected PC is open, the PC is view-only, or the device only watches.
+  One list alone takes the sidebar's height, with no split (`.is-workspaces-only`,
+  `.is-agents-only`). The PCs list alone lists each workspace's agents under it whatever Agents under
+  workspaces says, as Better Sidebar's Spaces tab does: it would show no agent otherwise. The Agents
+  list alone has no heading of its own, since the switch names it, so it never folds, and it lists
+  its agents in their state groups (Needs you, Working, Done, Idle, their headings in the state
+  colors) whatever Settings → Agents order says, as T3 Code's thread list does (named groups, when
+  Settings has them and hold an agent, stand in for the state groups, as they do in By state); PC rows and their
+  states show in All and Workspaces, while Agents alone keeps what only those rows said in sight: a PC waiting
+  for its first Connect stands above the agents with its notice, and a lost connection's error and Retry take
+  the list's top, as with the inbox shown. Each tab is a finger's width on a coarse pointer (#5131).
 - While the tree is on, a workspace row with agents under it is a fold (#3771), as a project row is in
   the Codex app and T3 Code: a click, Enter or Space folds or unfolds what hangs under it and opens
   nothing (the agent rows open panes), so a phone's drawer stays open while one folds a way to the

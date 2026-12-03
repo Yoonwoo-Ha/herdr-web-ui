@@ -72,4 +72,5 @@ export const SETTINGS_HELP_JA: Record<string, string> = {
   "The herdr plugins on this PC, to read only: a plugin is installed, enabled or removed in herdr.": "この PC の herdr プラグインの一覧で、表示だけです。プラグインのインストール、有効化、削除は herdr で行います。",
   "Adds a theme from a file of colors: a Base16 scheme, or a file with a dark and a light side. Only colors are read from it; the theme is chosen at once and joins the cards above.": "Base16 のスキームか、ダーク側とライト側を 1 つにまとめた色のファイルからテーマを追加します。ファイルからは色だけを読み取り、追加したテーマはすぐに選択されて上のカード一覧に表示されます。",
   "Gives this PC a new identity on the relay. Phones paired through the relay will then need to scan a new code.": "この PC のリレー ID を新しく作り直します。リレー経由でペアリングしたスマートフォンは、新しいコードを読み取り直す必要があります。",
+  "On this device, a row at the top of the sidebar shows All, only Workspaces or only Agents.": "この端末で、サイドバーの一番上に、すべて・ワークスペースのみ・エージェントのみを選ぶ行を置きます。",
 };

@@ -13,6 +13,8 @@ import { join } from "node:path";
 import { untrusted } from "./turns.ts";
 import { fail, type Failure } from "./fap-errors.ts";
 import { CdpClient, CdpClosed, CdpRefused, CdpTimeout, type CdpEvent } from "./cdp-client.ts";
+import { TERMINAL_GRANT } from "../../shared/browser-tools.ts";
+import type { BrowserPaneSteps, BrowserStep, BrowserStepCall } from "../../shared/protocol.ts";
 
 type Json = Record<string, unknown>;
 
@@ -53,6 +55,13 @@ const START_MS = 500;
 /** calls one pane makes in a minute at most: a page is read and acted on in many small steps */
 export const BROWSER_CALLS_PER_MINUTE = 120;
 const NAME_CHARS = 200;
+/** the steps kept of one pane, and the panes kept (the ones whose last step is oldest go first) */
+export const STEPS_PER_PANE = 20;
+export const STEP_PANES = 32;
+/** how much of an element's name, a page's title and its address one step keeps */
+const STEP_TARGET_CHARS = 80;
+const STEP_TITLE_CHARS = 120;
+const STEP_ADDRESS_CHARS = 200;
 
 interface AxValue { value?: unknown }
 export interface AxNode {
@@ -80,13 +89,14 @@ const text = (value: unknown, max = NAME_CHARS): string => {
 /**
  * The page's accessibility tree as an indented outline, `- role "name" [state] [ref=eN]: value`, and each ref's DOM
  * node. Ignored and nameless plain nodes are told as their children; a text that only repeats its parent's name is
- * left out. Cut at OUTLINE_BYTES.
+ * left out. Cut at OUTLINE_BYTES. `names`: each named ref's name, which the panel's line of a step on it tells.
  */
-export function outline(nodes: readonly AxNode[], first = 1): { text: string; refs: Map<string, number>; truncated: boolean } {
+export function outline(nodes: readonly AxNode[], first = 1): { text: string; refs: Map<string, number>; names: Map<string, string>; truncated: boolean } {
   const byId = new Map(nodes.map((node) => [node.nodeId, node]));
   const root = nodes.find((node) => node.parentId === undefined || !byId.has(node.parentId));
   const lines: string[] = [];
   const refs = new Map<string, number>();
+  const names = new Map<string, string>();
   let bytes = 0, truncated = false;
   const add = (line: string): boolean => {
     bytes += Buffer.byteLength(line) + 1;
@@ -118,6 +128,7 @@ export function outline(nodes: readonly AxNode[], first = 1): { text: string; re
     if (node.backendDOMNodeId !== undefined) {
       const ref = `e${first + refs.size}`;
       refs.set(ref, node.backendDOMNodeId);
+      if (name !== "") names.set(ref, name);
       line += ` [ref=${ref}]`;
     }
     const value = text(node.value?.value);
@@ -128,7 +139,7 @@ export function outline(nodes: readonly AxNode[], first = 1): { text: string; re
   };
   if (root) walk(root, 0, []);
   if (truncated) lines.push("- (the page is longer than one outline: read a part of it with ovis_browser_evaluate)");
-  return { text: lines.join("\n"), refs, truncated };
+  return { text: lines.join("\n"), refs, names, truncated };
 }
 
 const MODIFIERS: Record<string, number> = { Alt: 1, Control: 2, Ctrl: 2, Meta: 4, Command: 4, Shift: 8 };
@@ -209,7 +220,77 @@ interface Tab {
 interface Kept {
   current: string | null;
   nextRef: number;
-  refs: Map<string, Map<string, number>>;
+  refs: Map<string, Told>;
+}
+
+/** a tab's last outline: each ref's DOM node and name, and the page's title then */
+interface Told {
+  nodes: Map<string, number>;
+  names: Map<string, string>;
+  title: string;
+}
+
+/** a call's step before it runs: what it acts on and the page it acts on, from the caller's last outline of its tab */
+interface Before {
+  call: BrowserStepCall;
+  target: string | null;
+  title: string | null;
+}
+
+const cut = (value: string, max: number): string => value.length > max ? `${value.slice(0, max - 1)}…` : value;
+/** a web address without its query and fragment, which may carry what is not the panel's to show (a token, a search); none of another kind */
+const stepAddress = (url: unknown): string => {
+  try {
+    const parsed = new URL(String(url));
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? cut(`${parsed.origin}${parsed.pathname}`, STEP_ADDRESS_CHARS) : "";
+  } catch {
+    return "";
+  }
+};
+/**
+ * A page's words without the query and fragment of an address in them, with its scheme (`https://x/?t=1`) or without
+ * (`x.com/?t=1`): a page may title itself, or name a link, with a whole address
+ */
+const withoutQueries = (words: string): string => words
+  .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s?#]*)[?#]\S*/gi, "$1")
+  .replace(/(\b(?:(?:[a-z0-9-]+\.)+[a-z]{2,}|localhost|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?(?:\/[^\s?#]*)?)[?#]\S+/gi, "$1");
+/** a key the panel may name: a named key, or a chord with a command key; never a character typed, as a PIN typed key by key */
+const namedKey = (chord: string): string | null => {
+  const literalPlus = chord.endsWith("+");
+  const parts = (literalPlus ? chord.slice(0, -1) : chord).split("+").filter((part) => part !== "");
+  const key = literalPlus ? "+" : parts.pop() ?? "";
+  return Object.hasOwn(KEYS, key) || parts.some((part) => part !== "Shift") ? chord : null;
+};
+const TAB_STEPS: Record<string, BrowserStepCall> = { new: "tab_new", select: "tab_select", close: "tab_close" };
+const pageTitle = (answer: Json): string | null => {
+  const title = answer["title"];
+  return typeof title === "object" && title !== null && typeof (title as Json)["text"] === "string" ? (title as Json)["text"] as string : null;
+};
+
+/** the step a call is, before it runs; null for one the panel tells nothing of (listing the tabs) */
+function before(kept: Kept, name: string, params: Json): Before | null {
+  const told = kept.current === null ? undefined : kept.refs.get(kept.current);
+  const title = told?.title ?? null;
+  const on = (call: BrowserStepCall): Before => ({ call, target: told?.names.get(String(params["ref"])) ?? null, title });
+  switch (name) {
+    case "ovis_browser_click": return on("click");
+    case "ovis_browser_hover": return on("hover");
+    // never the text typed or the values chosen: a field's name only
+    case "ovis_browser_type": return on("type");
+    case "ovis_browser_select": return on("select");
+    case "ovis_browser_press": return { call: "press", target: namedKey(String(params["key"])), title };
+    case "ovis_browser_wait": return { call: "wait", target: null, title };
+    case "ovis_browser_open": return { call: "open", target: null, title: null };
+    case "ovis_browser_back": return { call: "back", target: null, title: null };
+    case "ovis_browser_snapshot": return { call: "snapshot", target: null, title: null };
+    case "ovis_browser_evaluate": return { call: "evaluate", target: null, title: null };
+    case "ovis_browser_screenshot": return { call: "screenshot", target: null, title: null };
+    case "ovis_browser_tabs": {
+      const call = TAB_STEPS[String(params["action"] ?? "list")];
+      return call === undefined ? null : { call, target: null, title: null };
+    }
+    default: return null;
+  }
 }
 
 /** one grant's connection: its tabs' sessions, its calls one after another, and how many are under way */
@@ -235,6 +316,8 @@ export class BrowserCalls {
   private kept = new Map<string, Kept>();
   private shot = 0;
   private calls = new Map<string, number[]>();
+  /** each pane's steps, newest last, in the order its panes last stepped */
+  private stepsOf = new Map<string, BrowserPaneSteps & { born?: number | undefined }>();
   private closed = false;
 
   constructor(private options: BrowserCallsOptions) {}
@@ -263,7 +346,13 @@ export class BrowserCalls {
     const run = driver.tail.then(() => {
       if (signal?.aborted) return failure("device_unavailable", "The call was given up before it ran: nothing was done.", "Call again if it is still wanted.", "given_up");
       const refusal = this.options.refusal(caller.agent ?? caller.kind);
-      return refusal === null ? this.act(driver, name, params) : REFUSED[refusal];
+      if (refusal !== null) return REFUSED[refusal];
+      const step = before(driver.kept, name, params);
+      const on = driver.kept.current;
+      return this.act(driver, name, params).then((answer) => {
+        if (step !== null && !isFailure(answer)) this.step(caller, step, on, answer, now);
+        return answer;
+      });
     });
     driver.tail = run.catch(() => undefined);
     try {
@@ -273,6 +362,33 @@ export class BrowserCalls {
     } finally {
       if (--driver.busy === 0) this.idle(grant.key, driver);
     }
+  }
+
+  /** each pane's latest steps (GET /api/browser/steps): the pane that stepped last first, each one's newest step first */
+  steps(): BrowserPaneSteps[] {
+    return [...this.stepsOf.values()].reverse().map(({ pane, agent, steps }) => ({ pane, agent, steps: [...steps].reverse() }));
+  }
+
+  /** keeps a call that worked as its pane's step; one that only repeats the step before it (a page read again) moves it on */
+  private step(caller: BrowserCaller, step: Before, on: string | null, answer: Json, at: number): void {
+    const tab = step.call === "tab_close" || typeof answer["tab"] !== "string" ? null : answer["tab"];
+    // the page's title from before the act only where it acted on that tab (not one closed meanwhile)
+    const title = cut(withoutQueries((tab === on ? step.title : null) ?? pageTitle(answer) ?? ""), STEP_TITLE_CHARS);
+    const target = step.target === null ? null : cut(withoutQueries(step.target), STEP_TARGET_CHARS);
+    const next: BrowserStep = { at, call: step.call, target, title, address: tab === null ? "" : stepAddress(answer["url"]), tab };
+    const pane = this.stepsOf.get(caller.pane) ?? { pane: caller.pane, agent: null, steps: [] };
+    const agent = caller.agent ?? (caller.kind === TERMINAL_GRANT ? null : caller.kind);
+    // another agent in the pane, or a new pane given the old one's id, has none of the steps before (a call that tells no
+    // birth, as a launched agent's, is of the pane it knew)
+    if (pane.agent !== agent || (pane.born !== undefined && caller.born !== undefined && pane.born !== caller.born)) pane.steps = [];
+    pane.agent = agent;
+    pane.born = caller.born ?? pane.born;
+    const last = pane.steps.at(-1);
+    if (last && last.call === next.call && last.target === next.target && last.title === next.title && last.address === next.address && last.tab === next.tab) last.at = at;
+    else pane.steps = [...pane.steps, next].slice(-STEPS_PER_PANE);
+    this.stepsOf.delete(caller.pane);
+    this.stepsOf.set(caller.pane, pane);
+    for (const oldest of [...this.stepsOf.keys()].slice(0, Math.max(0, this.stepsOf.size - STEP_PANES))) this.stepsOf.delete(oldest);
   }
 
   close(): void {
@@ -373,7 +489,7 @@ export class BrowserCalls {
     const tab = await this.tab(driver);
     if (isFailure(tab)) return tab;
     const [id, at] = tab;
-    const node = (ref: unknown): number | Failure => driver.kept.refs.get(id)?.get(String(ref)) ?? failure("not_found", `No element ${String(ref)} in your last snapshot of this page.`, "Take a new snapshot (ovis_browser_snapshot) and use its refs.", "stale_ref");
+    const node = (ref: unknown): number | Failure => driver.kept.refs.get(id)?.nodes.get(String(ref)) ?? failure("not_found", `No element ${String(ref)} in your last snapshot of this page.`, "Take a new snapshot (ovis_browser_snapshot) and use its refs.", "stale_ref");
     const send = (method: string, args: Json = {}) => driver.client.send(method, args, at.sessionId);
     switch (name) {
       case "ovis_browser_back": {
@@ -529,12 +645,13 @@ export class BrowserCalls {
   /** the page's address and title, and with `outlined` its outline (whose refs the next acts take) */
   private async state(driver: Driver, [id, tab]: [string, Tab], outlined: boolean): Promise<Json> {
     const { result } = await driver.client.send("Runtime.evaluate", { expression: "({ url: location.href, title: document.title })", returnByValue: true }, tab.sessionId) as { result?: { value?: { url?: string; title?: string } } };
-    const page: Json = { tab: id, url: result?.value?.url ?? "", title: untrusted("page", text(result?.value?.title, 500)) };
+    const title = text(result?.value?.title, 500);
+    const page: Json = { tab: id, url: result?.value?.url ?? "", title: untrusted("page", title) };
     if (!outlined) return page;
     const { nodes } = await driver.client.send("Accessibility.getFullAXTree", {}, tab.sessionId) as { nodes?: AxNode[] };
     const told = outline(nodes ?? [], driver.kept.nextRef);
     driver.kept.nextRef += told.refs.size;
-    driver.kept.refs.set(id, told.refs);
+    driver.kept.refs.set(id, { nodes: told.refs, names: told.names, title });
     return { kind: "ok", ...page, snapshot: untrusted("page", told.text), ...(told.truncated ? { truncated: true } : {}) };
   }
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement, StrictMode } from "react";
 import { openPage, type Page } from "./page.fixture.ts";
-import { COMPOSER_ARTIFACTS_STORAGE_KEY, DEFAULT_SETTINGS, ENTER_SENDS_STORAGE_KEY, enterSendsOn, KEY_BAR_CUSTOM_STYLE_STORAGE_KEY, KEY_BAR_OWN_STORAGE_KEY, KEY_BAR_STORAGE_KEY, PHONE_TABS_STORAGE_KEY, SettingsProvider, useSettings, VOICE_ENGINE_STORAGE_KEY, type Settings } from "./settings.ts";
+import { COMPOSER_ARTIFACTS_STORAGE_KEY, DEFAULT_SETTINGS, ENTER_SENDS_STORAGE_KEY, enterSendsOn, KEY_BAR_CUSTOM_STYLE_STORAGE_KEY, KEY_BAR_OWN_STORAGE_KEY, KEY_BAR_STORAGE_KEY, PHONE_TABS_STORAGE_KEY, SettingsProvider, SIDEBAR_LIST_SWITCH_STORAGE_KEY, SIDEBAR_LISTS_STORAGE_KEY, useSettings, VOICE_ENGINE_STORAGE_KEY, type Settings } from "./settings.ts";
 import { SETTINGS_STORAGE_KEY } from "./themeBoot.ts";
 
 describe("settings across tabs", () => {
@@ -58,6 +58,28 @@ describe("settings across tabs", () => {
     expect(settings.shortcutOverrides).toEqual({ palette: "ctrl+k" });
     expect(settings.terminalFontSize).toBe(DEFAULT_SETTINGS.terminalFontSize);
     expect(writes).toBe(0);
+  });
+
+  it("follows the sidebar switch another tab chose, so a click here on the list it left writes it back", async () => {
+    await open();
+    writeRecord(SIDEBAR_LISTS_STORAGE_KEY, JSON.stringify("agents"));
+
+    await storage(SIDEBAR_LISTS_STORAGE_KEY);
+    expect(settings.sidebarLists).toBe("agents");
+
+    await act(async () => { update({ sidebarLists: "all" }); });
+    expect(JSON.parse(readRecord(SIDEBAR_LISTS_STORAGE_KEY) ?? "null")).toBe("all");
+  });
+
+  it("follows the list switch another tab turned off", async () => {
+    writeRecord(SIDEBAR_LIST_SWITCH_STORAGE_KEY, "true");
+    await open();
+    expect(settings.sidebarListSwitch).toBe(true);
+    writeRecord(SIDEBAR_LIST_SWITCH_STORAGE_KEY, "false");
+
+    await storage(SIDEBAR_LIST_SWITCH_STORAGE_KEY);
+
+    expect(settings.sidebarListSwitch).toBe(false);
   });
 
   it.each([SETTINGS_STORAGE_KEY, null])("restores defaults when storage is removed with key %j", async (key) => {

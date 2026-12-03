@@ -1155,3 +1155,83 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   background: transparent;
   transform: rotate(45deg);
 }
+
+/* the switch atop the sidebar (MachineSidebar.tsx, DESIGN.md): both lists, or one of them alone */
+.sidebar-lists {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--side-gutter) 0;
+  container-type: inline-size;
+}
+.sidebar-lists-options {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-half);
+  min-width: 0;
+}
+.sidebar-lists-option {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  height: var(--side-row);
+  padding: 0 var(--space-2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+.sidebar-lists-option > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+@media (hover: hover) {
+  .sidebar-lists-option:hover:not([aria-pressed="true"]) { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
+}
+.sidebar-lists-option[aria-pressed="true"] {
+  color: var(--text-strong);
+  font-weight: var(--fw-selected);
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+.sidebar-lists-option:focus-visible { outline-offset: calc(var(--ring-offset) * -1); }
+.sidebar-lists-count {
+  flex: none;
+  min-width: calc(var(--space-4) + var(--space-1));
+  padding: 0 var(--space-1);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  font-size: var(--fs-meta);
+  font-weight: normal;
+  line-height: calc(var(--space-4) + var(--space-half));
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* a narrower sidebar (the drag handle goes down to 240px) or a longer language: tighter tabs before an ellipsis */
+/* a finger's width as well as height (--touch-target), as a segmented option has */
+@media (pointer: coarse) {
+  .sidebar-lists-option { min-width: var(--touch-target); justify-content: center; }
+}
+@container (max-width: 300px) {
+  .sidebar-lists-option { gap: var(--space-1); padding: 0 var(--space-1-5); }
+}
+@container (max-width: 260px) {
+  .sidebar-lists-options { gap: 0; }
+  .sidebar-lists-option { padding: 0 var(--space-1); }
+}
+
+/* one list alone fills the sidebar above the footer, with no min-height left from the split it had */
+.sidebar-shell.is-workspaces-only > .pcs-sidebar { flex: 1 1 auto; min-height: 0; max-height: none; }
+
+/* the switch's Agents: the Agents list fills the sidebar above the footer */
+.sidebar-shell.is-agents-only > .agents-sidebar { flex: 1 1 auto; min-height: 0; max-height: none; }
+/* the PCs list stays mounted out of sight: its branch labels feed the filter and its edge fades keep their list */
+.sidebar-shell.is-agents-only > .pcs-sidebar { display: none; }
+/* a PC waiting for its first Connect, its notice above the agents since its row is out of sight */
+.sidebar-alone-pc { flex: none; --machine-indent: var(--side-gutter); }
+.sidebar-alone-pc-name { margin: var(--space-2) var(--side-gutter) var(--space-1); color: var(--text-dim); font-size: var(--fs-sm); }
