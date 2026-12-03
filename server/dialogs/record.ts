@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ANSI_RE, CARD_BODY_MAX, cleanLine, isDivider, type ParsedPrompt } from "./shared.ts";
+import { CARD_BODY_MAX, cleanLine, isDivider, plainLines, type ParsedPrompt } from "./shared.ts";
 
 /**
  * A shell command waiting on the user's approval, as the agent's own record holds it (its session file or
@@ -89,16 +89,19 @@ export function commandRows(command: string, rows: readonly string[], bounded: (
   return null;
 }
 
+function screenDialogRows(screen: string, dialog: RegExp): string[] | null {
+  const lines = plainLines(screen).map(cleanLine);
+  let start = lines.length - 1;
+  while (start >= 0 && !dialog.test(lines[start]!)) start -= 1;
+  return start < 0 ? null : lines.slice(start);
+}
+
 /**
  * The rows of the screen's last approval dialog, from its last `dialog` line to the screen's end, as the generic card
  * reads them (cleanLine); the card's own body where the agent draws no such line. Null when the line is not there.
  */
 function dialogRows(card: ParsedPrompt, screen: string, { dialog }: DialogShape): string[] | null {
-  if (dialog === undefined) return (card.body ?? "").split("\n");
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/).map(cleanLine);
-  let start = lines.length - 1;
-  while (start >= 0 && !dialog.test(lines[start]!)) start -= 1;
-  return start < 0 ? null : lines.slice(start);
+  return dialog === undefined ? (card.body ?? "").split("\n") : screenDialogRows(screen, dialog);
 }
 
 /**
@@ -134,10 +137,8 @@ export function withRecord(card: ParsedPrompt, request: RecordRequest | null, sc
  */
 export function commandCut(screen: string, record: DialogShape): boolean {
   if (record.cut === undefined || record.dialog === undefined) return false;
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/).map(cleanLine);
-  let start = lines.length - 1;
-  while (start >= 0 && !record.dialog.test(lines[start]!)) start -= 1;
-  return start >= 0 && lines.slice(start + 1).some((line) => record.cut!.test(line));
+  const rows = screenDialogRows(screen, record.dialog);
+  return rows !== null && rows.slice(1).some((line) => record.cut!.test(line));
 }
 
 /**

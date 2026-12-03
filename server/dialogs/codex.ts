@@ -1,7 +1,6 @@
 import type { DialogReader } from "./registry.ts";
-import { pickerPlan } from "./interaction-plan.ts";
 import { type InteractivePrompt } from "../../shared/protocol.ts";
-import { ANSI_RE, type AnswerStep, KEY, NUMBERED_OPTION_RE, type ParsedPrompt, cleanLine, findLastIndex, finishPrompt, isDivider, own, keySteps, listNames, listRows, menuRows, navigationKeys, nearestQuestion, normalizeText, parseNumberedRows, sequentialRows, wrapped } from "./shared.ts";
+import { dialogReader, plainLines, stepsPickerInteraction, type AnswerStep, KEY, NUMBERED_OPTION_RE, type ParsedPrompt, cleanLine, findLastIndex, finishPrompt, isDivider, own, keySteps, listNames, listRows, menuRows, navigationKeys, nearestQuestion, normalizeText, parseNumberedRows, sequentialRows, wrapped } from "./shared.ts";
 
 // the last of several questions submits them all
 export const CODEX_ASK_HINT_RE = /tab to add notes.*enter to submit (?:answer|all).*esc to interrupt/i;
@@ -36,7 +35,7 @@ const CODEX_APPROVAL_HEADER_RE =
   /(?:Would you like to (?:run|make|apply|continue|grant)|Allow Codex to|Approve (?:this )?(?:app )?tool call|Do you trust the contents|Trust this folder\?|Enable full access)/i;
 
 function parseCodexContinueMenu(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = plainLines(screen);
   const hintIndex = findLastIndex(lines, (_, index) => CODEX_CONTINUE_HINT_RE.test(wrapped(lines, index)));
   if (hintIndex < 0) return null;
   const rows = menuRows(lines, Math.max(0, hintIndex - 64), hintIndex);
@@ -49,13 +48,12 @@ function parseCodexContinueMenu(screen: string): ParsedPrompt | null {
     multi_select: false, custom_option_index: null,
   }, {
     responder: "codex-menu", menuLabels: rows.map((row) => row.label),
-    selectedIndex: rows.findIndex((row) => row.selected), checkedOptionIndices: [], customMenuIndex: null,
-    rejectWithEscapeIndex: null,
+    selectedIndex: rows.findIndex((row) => row.selected),
   });
 }
 
 function parseCodexQuestion(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = plainLines(screen);
   const hintIndex = findLastIndex(lines, (_, index) => CODEX_ASK_HINT_RE.test(wrapped(lines, index)));
   return readCodexQuestion(lines, hintIndex, CODEX_NAVIGATE_RE.test(wrapped(lines, hintIndex)));
 }
@@ -86,15 +84,14 @@ function readCodexQuestion(lines: string[], hintIndex: number, canNavigate: bool
   }, {
     ...(navigates ? { nativeSteps: { identity: `codex:${total}`, index: at, count: total, next: KEY.right, previous: KEY.left } } : {}),
     responder: "codex-question", menuLabels: rows.map((row) => row.label),
-    selectedIndex: rows.findIndex((row) => row.selected), checkedOptionIndices: [], customMenuIndex: customIndex,
-    rejectWithEscapeIndex: null,
+    selectedIndex: rows.findIndex((row) => row.selected), customMenuIndex: customIndex,
   }, { can_step_back: undefined, can_step_next: undefined });
 }
 
 // Codex replaces the options footer when Tab opens notes. The menu above the notes
 // composer still identifies the question, but the composer itself isn't an option row.
 export function parseCodexNotes(screen: string, answer?: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = plainLines(screen);
   const end = findLastIndex(lines, (line) => line.trim() !== "");
   const last = cleanLine(lines[end] ?? "");
   const before = cleanLine(lines[end - 1] ?? "");
@@ -128,7 +125,7 @@ export function parseCodexNotes(screen: string, answer?: string): ParsedPrompt |
  * has no options, only that answer line ("Type your answer").
  */
 function parseCodexAsyncQuestion(screen: string, answer?: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = plainLines(screen);
   const hintIndex = findLastIndex(lines, (line, index) => CODEX_ASYNC_ASK_HINT_RE.test(wrapped(lines, index))
     && (answer === undefined || /^(?:enter|return)\s+submit\b/i.test(cleanLine(line))));
   if (hintIndex < 0) return null;
@@ -186,8 +183,8 @@ function parseCodexAsyncQuestion(screen: string, answer?: string): ParsedPrompt 
     // Codex keeps working while it asks: the card answers it, never a message typed in the chat
     options, multi_select: false, custom_option_index: options.length, queued: "open",
   }, {
-    responder: "codex-async-question", menuLabels, selectedIndex, checkedOptionIndices: [],
-    customMenuIndex: menuLabels.length === 0 ? 0 : menuLabels.length - 1, rejectWithEscapeIndex: null,
+    responder: "codex-async-question", menuLabels, selectedIndex,
+    customMenuIndex: menuLabels.length === 0 ? 0 : menuLabels.length - 1,
   });
 }
 
@@ -220,7 +217,7 @@ function codexApproval(header: string, lines: readonly string[]): Pick<ParsedPro
 }
 
 function parseCodexApproval(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = plainLines(screen);
   const headerIndex = findLastIndex(lines, (line) => CODEX_APPROVAL_HEADER_RE.test(line) && !NUMBERED_OPTION_RE.test(line));
   if (headerIndex < 0) return null;
   const rows = parseNumberedRows(lines, headerIndex + 1, lines.length);
@@ -348,7 +345,7 @@ function codexModelRowKey(footer: string): AnswerStep | null {
  * session.
  */
 export function codexModelListWaits(screen: string): boolean {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/).map((line) => line.trimEnd());
+  const lines = plainLines(screen, true);
   const shown = lines.map((line, index) => ({ text: cleanLine(line), index }))
     .filter(({ text }) => text && !isDivider(text)).slice(-CODEX_MODEL_TAIL_LINES);
   for (let start = 0; start < shown.length; start += 1) {
@@ -426,7 +423,7 @@ const CODEX_FOOTER_ROWS = 3;
  * status line under it.
  */
 export function codexOwnScreenOpen(screen: string): boolean {
-  const rows = screen.replace(ANSI_RE, "").split(/\r?\n/).map((row) => row.trimEnd());
+  const rows = plainLines(screen, true);
   const filled = rows.map((row, at) => ({ text: row.trim(), at })).filter(({ text }) => text !== "");
   if (filled.length === 0) return false;
   const end = filled.at(-1)!;
@@ -458,7 +455,7 @@ export function codexOwnScreenOpen(screen: string): boolean {
 }
 
 function parseCodexModel(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/).map((line) => line.trimEnd());
+  const lines = plainLines(screen, true);
   const hintIndex = findLastIndex(lines, (_, index) => codexModelRowKey(wrapped(lines, index)) !== null);
   if (hintIndex < 0) return null;
   const { rows, first, last, unread } = listRows(lines, hintIndex, CODEX_MODEL_ROW_RE, null);
@@ -491,52 +488,17 @@ function parseCodexModel(screen: string): ParsedPrompt | null {
     custom_option_index: null,
   }, {
     responder: "codex-model", menuLabels: rows.map((row, index) => `${header.title}  ${row.number}. ${drawn[index]!.label}  ${drawn[index]!.description ?? ""}`), selectedIndex,
-    checkedOptionIndices: [], customMenuIndex: null, rejectWithEscapeIndex: null,
     optionSteps: offered.map((row) => [...keySteps(navigationKeys(row - selectedIndex)), { pick: true as const }]),
     rowKey: opens ? models ? footer : null : footer,
   });
 }
 
 export const readers: readonly DialogReader[] = [
-  {
-    id: "codex-menu", agents: ["codex"], priority: 10,
-    reread: "none", list: "none",
-    parse: (screen) => {
-      const parsed = parseCodexContinueMenu(screen);
-      return parsed?.responder === "codex-menu" ? parsed : null;
-    },
-  },
-  {
-    id: "codex-question", agents: ["codex"], priority: 20,
-    reread: "none", list: "none",
-    parse: (screen) => {
-      const parsed = parseCodexQuestion(screen);
-      return parsed?.responder === "codex-question" ? parsed : null;
-    },
-  },
-  {
-    id: "codex-async-question", agents: ["codex"], priority: 30,
-    reread: "none", list: "none",
-    parse: (screen) => {
-      const parsed = parseCodexAsyncQuestion(screen);
-      return parsed?.responder === "codex-async-question" ? parsed : null;
-    },
-  },
-  {
-    id: "codex-approval", agents: ["codex"], priority: 40,
-    reread: "none", list: "none",
-    parse: (screen) => {
-      const parsed = parseCodexApproval(screen);
-      return parsed?.responder === "codex-approval" ? parsed : null;
-    },
-  },
-  {
-    id: "codex-model", agents: ["codex"], priority: 50,
-    reread: "before-commit", list: "letter-window",
-    interaction: (parsed) => pickerPlan(parsed, parseCodexModel, parsed.optionSteps ?? [], (shown, cursor) => shown.menuLabels[cursor]),
-    parse: (screen) => {
-      const parsed = parseCodexModel(screen);
-      return parsed?.responder === "codex-model" ? parsed : null;
-    },
-  },
+  dialogReader("codex-menu", ["codex"], 10, parseCodexContinueMenu),
+  dialogReader("codex-question", ["codex"], 20, parseCodexQuestion),
+  dialogReader("codex-async-question", ["codex"], 30, (screen) => parseCodexAsyncQuestion(screen)),
+  dialogReader("codex-approval", ["codex"], 40, parseCodexApproval),
+  dialogReader("codex-model", ["codex"], 50, parseCodexModel, {
+    reread: "before-commit", list: "letter-window", interaction: stepsPickerInteraction(parseCodexModel),
+  }),
 ];

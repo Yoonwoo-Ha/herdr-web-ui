@@ -1,6 +1,10 @@
 import { join, resolve } from "node:path";
 import type { AgentCommandContext, AgentCommandSource } from "./index.ts";
-import { ancestorsToRepoRoot, createWalkBudget, customCommandSteps, readSkillText, walkSkillSteps } from "./walk.ts";
+import {
+  ancestorsToRepoRoot, BARE_NONE, BARE_OTHER_TERMINAL, BARE_OTHER_UNKNOWN, BARE_TERMINAL, BARE_TERMINAL_OTHER_NONE,
+  BARE_TERMINAL_OTHER_UNKNOWN, BARE_UNKNOWN, createWalkBudget, customCommandSteps, expandHome, formMap, plainObject,
+  readSkillText, stringList, walkSkillSteps,
+} from "./walk.ts";
 import type { WalkBudget } from "./walk.ts";
 import type { SlashCommand } from "../../shared/protocol.ts";
 
@@ -74,72 +78,26 @@ const descriptions: Readonly<Record<string, string>> = {
 
 const aliases = ["new", "sessions", "quit", "issue", "courses"] as const;
 const forms: NonNullable<AgentCommandSource["forms"]> = {
-  "mode:default": [{ match: "bare", interaction: "none" }],
-  "mode:accept-edits": [{ match: "bare", interaction: "none" }],
-  "mode:plan": [{ match: "bare", interaction: "none" }],
-  "plan-review": [{ match: "bare", interaction: "terminal" }],
-  "pr-comments": [{ match: "bare", interaction: "terminal" }],
+  ...formMap(["mode:default", "mode:accept-edits", "mode:plan", "clear", "compact", "init", "new"], BARE_NONE),
+  ...formMap([
+    "plan-review", "pr-comments", "agents", "compact-mode", "context", "connect", "copy", "exit", "extra",
+    "help", "hotkeys", "ide", "learn", "learn-taste", "login", "logout", "mcp", "memory", "quit", "reload",
+    "rewind", "sessions", "skills", "status", "taste", "terminal-setup", "trace", "tree", "unshare",
+    "update", "upgrade", "usage",
+  ], BARE_TERMINAL),
   // bare opens the add-dir modal, the compact mode or language selector, or the full-screen context view (dist/cli.mjs dispatchCommand)
-  "add-dir": [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "none" }],
-  agents: [{ match: "bare", interaction: "terminal" }],
+  ...formMap(["add-dir", "effort", "language", "mode", "model", "theme"], BARE_TERMINAL_OTHER_NONE),
+  ...formMap(["config", "feedback", "plans", "share", "todos"], BARE_OTHER_TERMINAL),
+  ...formMap(["design", "resume"], BARE_TERMINAL_OTHER_UNKNOWN),
+  ...formMap(["fork", "import", "loop", "review"], BARE_OTHER_UNKNOWN),
+  ...formMap(["clone"], BARE_UNKNOWN),
+  ...formMap(["name", "rename"], [{ match: "bare", interaction: "unknown" }, { match: "other", interaction: "none" }]),
   changelog: [{ match: "bare", interaction: "terminal" }, { match: { sub: "all" }, interaction: "terminal" }],
-  clear: [{ match: "bare", interaction: "none" }],
-  clone: [{ match: "bare", interaction: "unknown" }],
-  compact: [{ match: "bare", interaction: "none" }],
-  "compact-mode": [{ match: "bare", interaction: "terminal" }],
-  context: [{ match: "bare", interaction: "terminal" }],
-  config: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "terminal" }],
-  connect: [{ match: "bare", interaction: "terminal" }],
-  copy: [{ match: "bare", interaction: "terminal" }],
-  design: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "unknown" }],
-  effort: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "none" }],
-  exit: [{ match: "bare", interaction: "terminal" }],
-  extra: [{ match: "bare", interaction: "terminal" }],
-  feedback: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "terminal" }],
-  fork: [{ match: "bare", interaction: "unknown" }, { match: "other", interaction: "unknown" }],
   goal: [{ match: "bare", interaction: "unknown" }, { match: { sub: "status" }, interaction: "unknown" }, { match: { sub: "clear" }, interaction: "none" }, { match: "other", interaction: "none" }],
-  help: [{ match: "bare", interaction: "terminal" }],
-  hotkeys: [{ match: "bare", interaction: "terminal" }],
-  ide: [{ match: "bare", interaction: "terminal" }],
-  import: [{ match: "bare", interaction: "unknown" }, { match: "other", interaction: "unknown" }],
-  init: [{ match: "bare", interaction: "none" }],
-  language: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "none" }],
-  learn: [{ match: "bare", interaction: "terminal" }],
-  "learn-taste": [{ match: "bare", interaction: "terminal" }],
-  login: [{ match: "bare", interaction: "terminal" }],
-  logout: [{ match: "bare", interaction: "terminal" }],
-  loop: [{ match: "bare", interaction: "unknown" }, { match: "other", interaction: "unknown" }],
-  mcp: [{ match: "bare", interaction: "terminal" }],
-  memory: [{ match: "bare", interaction: "terminal" }],
-  mode: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "none" }],
-  model: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "none" }],
   mods: [{ match: "bare", interaction: "terminal" }, { match: { sub: "reload" }, interaction: "unknown" }, { match: { sub: "open" }, interaction: "unknown" }, { match: { sub: "close" }, interaction: "unknown" }],
-  name: [{ match: "bare", interaction: "unknown" }, { match: "other", interaction: "none" }],
-  new: [{ match: "bare", interaction: "none" }],
   plan: [{ match: "bare", interaction: "none" }, { match: "other", interaction: "none" }],
-  plans: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "terminal" }],
-  quit: [{ match: "bare", interaction: "terminal" }],
   rc: [{ match: "bare", interaction: "terminal" }, { match: { sub: "status" }, interaction: "terminal" }, { match: { sub: "off" }, interaction: "none" }, { match: "other", interaction: "unknown" }],
-  reload: [{ match: "bare", interaction: "terminal" }],
-  rename: [{ match: "bare", interaction: "unknown" }, { match: "other", interaction: "none" }],
-  resume: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "unknown" }],
-  review: [{ match: "bare", interaction: "unknown" }, { match: "other", interaction: "unknown" }],
-  rewind: [{ match: "bare", interaction: "terminal" }],
-  sessions: [{ match: "bare", interaction: "terminal" }],
-  share: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "terminal" }],
-  skills: [{ match: "bare", interaction: "terminal" }],
-  status: [{ match: "bare", interaction: "terminal" }],
   statusline: [{ match: "bare", interaction: "terminal" }, { match: { sub: "off" }, interaction: "none" }, { match: { sub: "on" }, interaction: "none" }, { match: { sub: "reset" }, interaction: "none" }],
-  taste: [{ match: "bare", interaction: "terminal" }],
-  "terminal-setup": [{ match: "bare", interaction: "terminal" }],
-  theme: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "none" }],
-  todos: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "terminal" }],
-  trace: [{ match: "bare", interaction: "terminal" }],
-  tree: [{ match: "bare", interaction: "terminal" }],
-  unshare: [{ match: "bare", interaction: "terminal" }],
-  update: [{ match: "bare", interaction: "terminal" }],
-  upgrade: [{ match: "bare", interaction: "terminal" }],
-  usage: [{ match: "bare", interaction: "terminal" }],
   worktree: [{ match: "bare", interaction: "unknown" }, { match: { sub: "list" }, interaction: "terminal" }, { match: { sub: "remove" }, interaction: "unknown" }, { match: "other", interaction: "unknown" }],
 };
 
@@ -157,13 +115,8 @@ const bundledDescriptions: Readonly<Record<string, string>> = {
 };
 
 const readSettings = (path: string): Record<string, unknown> => {
-  try {
-    // bounded and regular files only: a FIFO or a link to /dev/zero committed as settings must not block the server
-    const value: unknown = JSON.parse(readSkillText(path));
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  } catch { return {}; }
+  try { return plainObject(JSON.parse(readSkillText(path))); } catch { return {}; }
 };
-const stringArray = (value: unknown): string[] => Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
 
 function* skillsAt(root: string, origin: NonNullable<SlashCommand["origin"]>, disabled: ReadonlySet<string>, budget: WalkBudget): Generator<SlashCommand | null> {
   try {
@@ -200,14 +153,14 @@ function discover(ctx: AgentCommandContext): SlashCommand[] {
   const projectSettings = cwd ? readSettings(join(projectSettingsDir, "settings.json")) : {};
   const projectLocalSettings = cwd ? readSettings(join(projectSettingsDir, "settings.local.json")) : {};
   const disabled = new Set([
-    ...stringArray(userSettings.disabledSkills),
-    ...stringArray(projectSettings.disabledSkills),
-    ...stringArray(projectLocalSettings.disabledSkills),
+    ...stringList(userSettings.disabledSkills),
+    ...stringList(projectSettings.disabledSkills),
+    ...stringList(projectLocalSettings.disabledSkills),
   ]);
   const projectSkillsConfig = Array.isArray(projectLocalSettings.skills) ? projectLocalSettings.skills : projectSettings.skills;
   const projectDefinesSkills = Array.isArray(projectLocalSettings.skills) || Array.isArray(projectSettings.skills);
-  const configured = stringArray(projectDefinesSkills ? projectSkillsConfig : userSettings.skills);
-  const extraRoots = new Set(configured.map((path) => resolve(repoRoot, path === "~" || path.startsWith("~/") ? join(home, path.slice(2)) : path)));
+  const configured = stringList(projectDefinesSkills ? projectSkillsConfig : userSettings.skills);
+  const extraRoots = new Set(configured.map((path) => resolve(repoRoot, expandHome(path, home))));
   const personalRoots = [
     { path: join(agentDir, "skills"), origin: "user" as const },
     { path: join(home, ".agents", "skills"), origin: "user" as const },

@@ -297,6 +297,39 @@ describe("push delivery", () => {
     expect(fake.received.map((received) => received.payload.title)).toEqual(["api", "site", "vim /etc/hosts", "web", "cli", "billing", "w1:p7"]);
   });
 
+  it("names a pane by the window it is in, when herdr was given a name for that window", async () => {
+    const push = subscribed();
+    const { terminal_title: _untitled, ...untitled } = pane("w1:p1", "working", "");
+    const folder = { cwd: "/home/u/projects/distark_config" };
+    push.seed([{ ...untitled, ...folder }, { ...pane("w1:p2", "working", ""), ...folder, tab_id: "t2" }, { ...pane("w1:p3", "working", ""), ...folder, tab_id: "t3" }], "local", undefined, undefined, {
+      // the tab before t2 and t3 closed: herdr relabelled them by their new places, and they keep their numbers
+      tabs: [{ tab_id: "t1", workspace_id: "w1", label: "ovis", number: 7 }, { tab_id: "t2", workspace_id: "w1", label: "2", number: 3 }, { tab_id: "t3", workspace_id: "w1", label: "3", number: 4 }],
+    });
+    await push.onStatus("w1:p1", "blocked");
+    await push.onStatus("w1:p2", "blocked");
+    await push.onStatus("w1:p3", "blocked");
+    expect(fake.received.map((received) => received.payload.title)).toEqual(["distark_config · ovis", "distark_config", "distark_config"]);
+  });
+
+  it("says a pane named as its window once, after another PC's name", async () => {
+    const push = subscribed();
+    push.seed([pane("w1:p1", "working", "ovis"), pane("w1:p2", "working", "api")], "pc-a", "Work PC", undefined, {
+      tabs: [{ tab_id: "t1", workspace_id: "w1", label: "ovis", number: 7 }],
+    });
+    await push.onStatus("w1:p1", "blocked", "pc-a");
+    await push.onStatus("w1:p2", "blocked", "pc-a");
+    expect(fake.received.map((received) => received.payload.title)).toEqual(["Work PC · ovis", "Work PC · api · ovis"]);
+  });
+
+  it("names the window on a fresh lookup of the pane, not only from the seeded title", async () => {
+    const push = subscribed({ lookupPane: async () => ({ title: "distark_config" }) });
+    push.seed([{ ...pane("w1:p1", "working", ""), cwd: "/home/u/projects/distark_config" }], "local", undefined, undefined, {
+      tabs: [{ tab_id: "t1", workspace_id: "w1", label: "ovis", number: 7 }],
+    });
+    await push.onStatus("w1:p1", "blocked");
+    expect(fake.received.map((received) => received.payload.title)).toEqual(["distark_config · ovis"]);
+  });
+
   it("tells the device a pane's terminal ended, under its last known title", async () => {
     const push = subscribed();
     push.seed([pane("w1:p1", "working", "vim notes.md")]);
@@ -1567,6 +1600,23 @@ it("rekeys a finish already under way even when the destination reported work be
 
   await push.settled();
   expect(fake.received.map(({ payload }) => [payload.kind, payload.pane_id])).toEqual([["done", "w2:p1"]]);
+});
+
+it("names the window of a pane that moved while its title was read", async () => {
+  const asked = Promise.withResolvers<void>();
+  const looked = Promise.withResolvers<void>();
+  const push = createPushService({ loopbackHttp: true, stateDir, timing: { short: 0, long: 0, longTurn: 0 },
+    lookupPane: async () => { asked.resolve(); await looked.promise; return { title: "distark_config" }; } });
+  push.subscribe(fake.subscription);
+  push.seed([pane("w1:p1", "working", "")], "local", undefined, undefined, { tabs: [{ tab_id: "t1", workspace_id: "w1", label: "ovis", number: 7 }] });
+  await push.onStatus("w1:p1", "done");
+  await asked.promise;
+  try {
+    push.moved("w1:p1", "w2:p1", "done");
+  } finally { looked.resolve(); }
+
+  await push.settled();
+  expect(fake.received.map(({ payload }) => [payload.title, payload.pane_id])).toEqual([["distark_config · ovis", "w2:p1"]]);
 });
 
 describe("the shared pane mute (shared/preferences.ts muted_panes)", () => {

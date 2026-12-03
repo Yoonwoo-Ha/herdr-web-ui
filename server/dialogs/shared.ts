@@ -3,10 +3,53 @@ import { type CardTextKey } from "../../shared/card-text.ts";
 import { type OpenCodeFormFieldOption, type OpenCodeFormInfo, type OpenCodePermissionDecision, type OpenCodePermissionRequest } from "../opencode-service.ts";
 import { createHash } from "node:crypto";
 import type { ReaderContext } from "./registry.ts";
-import type { InteractionPlan } from "./interaction-plan.ts";
+import { pickerPlan, type InteractionPlan } from "./interaction-plan.ts";
 import type { PiAskUserForm } from "../pi-ask-bridge.ts";
 import type { NativeSteps } from "./step-navigate.ts";
 import type { RecordRequest } from "./record.ts";
+
+/** Strips ANSI sequences and splits a terminal screen into lines. */
+export function plainLines(screen: string, trimEnd = false): string[] {
+  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  return trimEnd ? lines.map((line) => line.trimEnd()) : lines;
+}
+
+/** Builds a DialogReader matching `id` on `parsed?.responder` with `reread: "none"` and `list: "none"` defaults. */
+export function dialogReader(
+  id: ParsedPrompt["responder"],
+  agents: readonly string[],
+  priority: number,
+  parse: (screen: string, ctx: ReaderContext) => ParsedPrompt | null,
+  options: Partial<Pick<DialogReader, "reread" | "list" | "interaction" | "kind" | "echoOf" | "chromeStart">> = {},
+): DialogReader {
+  return {
+    id, agents, priority,
+    reread: options.reread ?? "none",
+    list: options.list ?? "none",
+    ...options,
+    parse: (screen, ctx) => {
+      const parsed = parse(screen, ctx);
+      return parsed?.responder === id ? parsed : null;
+    },
+  };
+}
+
+/** Standard arrow-key picker interaction verifying the option label under the cursor before Enter. */
+export function menuPickerInteraction(parse: (screen: string) => ParsedPrompt | null): (parsed: ParsedPrompt) => InteractionPlan {
+  return (parsed) => pickerPlan(
+    parsed, parse,
+    parsed.options.map((_, index) => keySteps([...navigationKeys(index - parsed.selectedIndex), KEY.enter])),
+    (shown, cursor) => shown.options[cursor]?.label,
+  );
+}
+
+/** Picker interaction driven by `parsed.optionSteps`, verifying a label function under the cursor. */
+export function stepsPickerInteraction(
+  parse: (screen: string) => ParsedPrompt | null,
+  label: (shown: ParsedPrompt, cursor: number, toggles: number) => string | undefined = (shown, cursor) => shown.menuLabels[cursor],
+): (parsed: ParsedPrompt) => InteractionPlan {
+  return (parsed) => pickerPlan(parsed, parse, parsed.optionSteps ?? [], label);
+}
 
 export function onePerPass<T>(parse: (screen: string, ctx: ReaderContext) => T): (screen: string, ctx: ReaderContext) => T {
   let last: { screen: string; ctx: ReaderContext; value: T } | null = null;
@@ -368,10 +411,14 @@ function ownByIndex(words: readonly (CardWords | null)[]): Record<number, CardTe
 /** The most of a card's body the card shows; finishPrompt cuts a longer one there. */
 export const CARD_BODY_MAX = 12_000;
 
+type PromptInternalDefaults = "checkedOptionIndices" | "customMenuIndex" | "rejectWithEscapeIndex";
+export type PromptInternal = Omit<ParsedPrompt, keyof InteractivePrompt | PromptInternalDefaults>
+  & Partial<Pick<ParsedPrompt, PromptInternalDefaults>>;
+
 export function finishPrompt(
   agent: string,
   draft: PromptDraft,
-  internal: Omit<ParsedPrompt, keyof InteractivePrompt>,
+  internal: PromptInternal,
   hashed: Partial<Pick<InteractivePrompt, "title" | "question" | "body" | "steps" | "can_step_back" | "can_step_next" | "default_option_index" | "default_option_indices" | "default_custom_text">> & { call?: string } = {},
 ): ParsedPrompt {
   const input: Omit<InteractivePrompt, "id" | "agent"> = {
@@ -398,7 +445,12 @@ export function finishPrompt(
     .slice(0, 12);
   // Hash all approval details before applying the display cap. Cursor movement
   // is excluded, but a different command, plan or option description is stale.
-  return { id, agent, ...input, body: input.body?.slice(0, CARD_BODY_MAX) ?? null, ...(Object.keys(owned).length > 0 ? { own_text: owned } : {}), ...internal };
+  return {
+    id, agent, ...input, body: input.body?.slice(0, CARD_BODY_MAX) ?? null,
+    ...(Object.keys(owned).length > 0 ? { own_text: owned } : {}),
+    checkedOptionIndices: [], customMenuIndex: null, rejectWithEscapeIndex: null,
+    ...internal,
+  };
 }
 
 export function publicPrompt(parsed: ParsedPrompt): InteractivePrompt {

@@ -1,8 +1,11 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import type { CommandForm, SlashCommand } from "../../shared/protocol.ts";
+import type { SlashCommand } from "../../shared/protocol.ts";
 import type { AgentCommandSource } from "./index.ts";
-import { createWalkBudget, environValue, parseJsonc, plainObject, readConfigText, walkSkills } from "./walk.ts";
+import {
+  BARE_TERMINAL_OTHER_UNKNOWN, createWalkBudget, environValue, formMap, isDirectory,
+  readJsoncObject, stringList, walkSkills,
+} from "./walk.ts";
 
 /**
  * GitHub Copilot CLI 1.0.105: the rows of its own `/` menu, scrolled through in an isolated
@@ -79,13 +82,9 @@ const terminalBare = [
   "session", "share", "feedback", "theme", "statusline", "footer", "instructions", "chronicle", "limits", "search",
   "settings", "subagents", "voice", "login", "logout", "update",
 ] as const;
-const forms: Record<string, CommandForm[]> = Object.fromEntries(terminalBare.map((name) => [
-  name, [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "unknown" }],
-]));
+const forms = formMap(terminalBare, BARE_TERMINAL_OTHER_UNKNOWN);
 
 const typedOnly: ReadonlySet<string> = new Set(Object.keys(descriptions));
-const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item !== "") : [];
-const isDirectory = (path: string): boolean => { try { return statSync(path).isDirectory(); } catch { return false; } };
 
 /**
  * The folders Copilot reads project skills from, nearest first: up to the repository root inside a
@@ -109,12 +108,10 @@ export const source: AgentCommandSource = {
   forms,
   discover({ home, cwd, env }) {
     const copilotHome = environValue(env, "COPILOT_HOME") || join(home, ".copilot");
-    let settings: Record<string, unknown> = {};
-    try { settings = plainObject(parseJsonc(readConfigText(join(copilotHome, "settings.json")))); }
-    catch {}
-    const disabled = new Set(strings(settings.disabledSkills));
+    const settings = readJsoncObject(join(copilotHome, "settings.json"), true);
+    const disabled = new Set(stringList(settings.disabledSkills, true));
     // a relative folder is the Copilot process's, which works in the pane's folder
-    const added = strings(settings.skillDirectories).flatMap((path) =>
+    const added = stringList(settings.skillDirectories, true).flatMap((path) =>
       path.startsWith("~/") ? [join(home, path.slice(2))] : isAbsolute(path) ? [path] : cwd ? [resolve(cwd, path)] : []);
     // Copilot's order, the first skill of a name winning: the project folders, then the personal
     // folders, then the folders `copilot skill add` saved

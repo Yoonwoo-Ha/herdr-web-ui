@@ -1,5 +1,5 @@
 import type { DialogReader } from "./registry.ts";
-import { ANSI_RE, KEY, cleanLine, findLastIndex, finishPrompt, joinWrapped, keySteps, navigationKeys, own, screenWidth, toggleMultiSelectKeys, type ParsedPrompt } from "./shared.ts";
+import { dialogReader, KEY, plainLines, cleanLine, findLastIndex, finishPrompt, joinWrapped, keySteps, navigationKeys, own, screenWidth, toggleMultiSelectKeys, type ParsedPrompt } from "./shared.ts";
 
 /**
  * DeepSeek Harness's `ask_user_question` panel, as dsh-tui 0.20.0 draws it
@@ -126,7 +126,7 @@ export function dshFreeTextRow(screen: string, expected: ParsedPrompt, text: str
 }
 
 function readDshPanel(screen: string): DshPanel | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/).map((line) => line.trimEnd());
+  const lines = plainLines(screen, true);
   const headerIndex = findLastIndex(lines, (line) => DSH_HEADER_RE.test(line));
   if (headerIndex < 0) return null;
   const header = DSH_HEADER_RE.exec(lines[headerIndex]!)!;
@@ -245,7 +245,6 @@ function readDshPanel(screen: string): DshPanel | null {
     selectedIndex,
     checkedOptionIndices: checked,
     customMenuIndex: multi ? null : options.length,
-    rejectWithEscapeIndex: null,
     // Enter on the free-text row with nothing typed only says to type first: the text goes in
     // once the cursor is there, then Enter sends it (measured on dsh-tui 0.20.0)
     customSteps: (text: string) => [
@@ -270,7 +269,7 @@ function readDshPanel(screen: string): DshPanel | null {
  * anything else under it (later output, dsh's input box) asks nothing.
  */
 export function dshQuestionActive(screen: string): boolean {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/).map(cleanLine).filter(Boolean);
+  const lines = plainLines(screen).map(cleanLine).filter(Boolean);
   // the hint, as many lines as the pane wrapped it onto, ends with its own last words right over the footer: dsh's
   // input box and its conversation, under a panel already answered, are more rows than the footer has and start apart
   for (let end = lines.length - 1; end >= Math.max(0, lines.length - 1 - DSH_FOOTER_ROWS); end -= 1) {
@@ -283,12 +282,7 @@ export function dshQuestionActive(screen: string): boolean {
   return false;
 }
 
-export const readers: readonly DialogReader[] = [{
-  id: "dsh-question",
-  agents: ["dsh-tui"],
-  priority: 10,
+export const readers: readonly DialogReader[] = [
   // the cursor is read off the screen: a row moved to in the terminal since the card was drawn is looked at again before Enter
-  reread: "before-commit",
-  list: "none",
-  parse: (screen) => parseDshQuestion(screen),
-}];
+  dialogReader("dsh-question", ["dsh-tui"], 10, parseDshQuestion, { reread: "before-commit" }),
+];

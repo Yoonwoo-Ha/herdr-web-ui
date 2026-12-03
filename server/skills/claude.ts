@@ -1,7 +1,11 @@
 import { basename, dirname, join, resolve } from "node:path";
 import type { AgentCommandSource } from "./index.ts";
 import { readFileSync, realpathSync } from "node:fs";
-import { ancestorsToRepoRoot, createWalkBudget, customCommands, environValue, plainObject, walkSkills } from "./walk.ts";
+import { readJsonSync } from "../fs-json.ts";
+import {
+  ancestorsToRepoRoot, BARE_OTHER_TERMINAL, BARE_TERMINAL, BARE_TERMINAL_OTHER_NONE, BARE_UNKNOWN,
+  createWalkBudget, customCommands, environValue, formMap, plainObject, walkSkills,
+} from "./walk.ts";
 import type { WalkBudget } from "./walk.ts";
 import type { CommandForm, SlashCommand } from "../../shared/protocol.ts";
 
@@ -92,23 +96,18 @@ export function comparableName(name: string): string {
 }
 
 const PIN = "2.1.301";
-/** `/review` is the reference's alias of `/code-review`, so both are typed the same way. */
-const reviewForms: CommandForm[] = [{ match: "bare", interaction: "unknown" }];
 const forms: Record<string, CommandForm[]> = {
   model: [{ match: "bare", interaction: "dialog", dialog: "claude-model" }, { match: "other", interaction: "none" }],
   effort: [{ match: "bare", interaction: "dialog", dialog: "claude-effort" }, { match: "other", interaction: "none" }],
   goal: [{ match: "bare", interaction: "dialog", dialog: "claude-goal" }, { match: { sub: "clear" }, interaction: "none" }, { match: "other", interaction: "none" }],
-  btw: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "terminal" }],
-  rewind: [{ match: "bare", interaction: "terminal" }],
+  btw: BARE_OTHER_TERMINAL,
+  rewind: BARE_TERMINAL,
   // bare opens a picker; given a value they set it and return
-  fast: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "none" }],
-  autocompact: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "none" }],
-  advisor: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "none" }],
-  export: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "none" }],
+  ...formMap(["fast", "autocompact", "advisor", "export"], BARE_TERMINAL_OTHER_NONE),
   // `/plan open` opens the plan in the PC's editor
   plan: [{ match: "bare", interaction: "unknown" }, { match: { sub: "open" }, interaction: "terminal" }, { match: "other", interaction: "unknown" }],
-  "code-review": reviewForms,
-  review: reviewForms,
+  "code-review": BARE_UNKNOWN,
+  review: BARE_UNKNOWN,
 };
 
 /** Skills docs: boolean frontmatter takes yes, no, on, off, 1 and 0 in any letter case. */
@@ -150,7 +149,6 @@ function claudeCommands(root: string, source: SlashCommand["source"], budget: Wa
  * "off" hides a skill from the `/` menu; the other three states still list it.
  */
 function skillOverrides(config: string, ancestors: readonly string[], managed: string): Map<string, string> {
-  const read = (path: string): Record<string, unknown> => { try { return plainObject(plainObject(JSON.parse(readFileSync(path, "utf8"))).skillOverrides); } catch { return {}; } };
   const near = [...ancestors].reverse();
   const files = [
     join(config, "settings.json"),
@@ -159,7 +157,7 @@ function skillOverrides(config: string, ancestors: readonly string[], managed: s
     join(managed, "managed-settings.json"),
   ];
   const result = new Map<string, string>();
-  for (const file of files) for (const [name, state] of Object.entries(read(file))) if (typeof state === "string") result.set(name, state);
+  for (const file of files) for (const [name, state] of Object.entries(plainObject(plainObject(readJsonSync(file)).skillOverrides))) if (typeof state === "string") result.set(name, state);
   return result;
 }
 
@@ -185,9 +183,8 @@ function managedSettingsDir(serverEnv: Readonly<Record<string, string | undefine
  * offers them: `/<plugin>:<name>`.
  */
 function pluginCommands(config: string, budget: WalkBudget): SlashCommand[] {
-  const read = (path: string): unknown => { try { return JSON.parse(readFileSync(path, "utf8")); } catch { return null; } };
-  const enabled = (read(join(config, "settings.json")) as { enabledPlugins?: Record<string, unknown> } | null)?.enabledPlugins ?? {};
-  const installed = (read(join(config, "plugins", "installed_plugins.json")) as { plugins?: Record<string, Array<{ installPath?: unknown }>> } | null)?.plugins ?? {};
+  const enabled = (readJsonSync<{ enabledPlugins?: Record<string, unknown> }>(join(config, "settings.json")))?.enabledPlugins ?? {};
+  const installed = (readJsonSync<{ plugins?: Record<string, Array<{ installPath?: unknown }>> }>(join(config, "plugins", "installed_plugins.json")))?.plugins ?? {};
   const result: SlashCommand[] = [];
   for (const [id, on] of Object.entries(enabled)) {
     if (on !== true) continue;

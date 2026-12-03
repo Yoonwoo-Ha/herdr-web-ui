@@ -87,10 +87,6 @@ function optionsShown(rows: readonly string[], labels: readonly string[]): boole
     && labels.every((label, index) => shows(rows[index]!, drawn(label, false)));
 }
 
-export function gjcOpenCall(open: OmoAsks, session: string): string | null {
-  return open.length === 1 && session ? JSON.stringify([session, open[0]!.id]) : null;
-}
-
 /**
  * gjc's ask in the agent's own Markdown. gjc asks through its selector (`ctx.ui.select`), which the generic card reads off
  * the screen (dialogs/fallback.ts): it takes the title's last row for the question and the rows above it for a body,
@@ -141,11 +137,23 @@ export function gjcAskPrompt(prompt: InteractivePrompt, open: OmoAsks, session =
 const reader = new OmoAskReader(ompAsksAfter);
 const unreadable = new Set<string>();
 
+function parseGjcCall(gjcCall: string): [string, string] | null {
+  let expected: unknown;
+  try { expected = JSON.parse(gjcCall); } catch { return null; }
+  return Array.isArray(expected) && typeof expected[0] === "string" && typeof expected[1] === "string" ? [expected[0], expected[1]] : null;
+}
+
+function warnUnreadable(paneId: string, error: unknown): void {
+  const kind = error instanceof Error ? error.name : typeof error;
+  if (unreadable.has(kind)) return;
+  unreadable.add(kind);
+  console.warn(`prompt: gjc's session could not be read for pane ${paneId}; its ask card stays the screen's (${error instanceof Error ? error.message : String(error)})`);
+}
+
 /** Synchronously checks whether the bound `gjcCall` is still the one open ask in its already-verified session file. */
 export function gjcCallStillOpenInFile(gjcCall: string): boolean {
-  let expected: [string, string, number];
-  try { expected = JSON.parse(gjcCall) as [string, string, number]; } catch { return false; }
-  if (!Array.isArray(expected) || typeof expected[0] !== "string" || typeof expected[1] !== "string") return false;
+  const expected = parseGjcCall(gjcCall);
+  if (!expected) return false;
   try {
     const open = reader.read(expected[0]);
     return open.length === 1 && open[0]!.id === expected[1];
@@ -156,9 +164,8 @@ export function gjcCallStillOpenInFile(gjcCall: string): boolean {
 
 /** Whether the gjc ask call bound in `gjcCall` is still the pane's one open ask call. */
 export async function gjcCallStillOpen(paneId: string, gjcCall: string): Promise<boolean> {
-  let expected: [string, string, number];
-  try { expected = JSON.parse(gjcCall) as [string, string, number]; } catch { return false; }
-  if (!Array.isArray(expected) || typeof expected[0] !== "string" || typeof expected[1] !== "string") return false;
+  const expected = parseGjcCall(gjcCall);
+  if (!expected) return false;
   try {
     const found = await paneTranscript(paneId);
     if (found.source !== "gjc-transcript" || found.path !== expected[0]) return false;
@@ -183,12 +190,7 @@ export async function withGjcFallback(paneId: string, card: InteractivePrompt, s
     const found = await paneTranscript(paneId);
     if (found.source === "gjc-transcript") path = found.path;
   } catch (error) {
-    if (error instanceof ConversationUnavailable || (error as NodeJS.ErrnoException).code === "ENOENT") return card;
-    const kind = error instanceof Error ? error.name : typeof error;
-    if (!unreadable.has(kind)) {
-      unreadable.add(kind);
-      console.warn(`prompt: gjc's session could not be read for pane ${paneId}; its ask card stays the screen's (${error instanceof Error ? error.message : String(error)})`);
-    }
+    if (!(error instanceof ConversationUnavailable || (error as NodeJS.ErrnoException).code === "ENOENT")) warnUnreadable(paneId, error);
     return card;
   }
   const recorded = await withGjcRecordAt(paneId, card, screen, path);
@@ -196,29 +198,7 @@ export async function withGjcFallback(paneId: string, card: InteractivePrompt, s
   try {
     return gjcAskPrompt(recorded, reader.read(path), path);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return recorded;
-    const kind = error instanceof Error ? error.name : typeof error;
-    if (!unreadable.has(kind)) {
-      unreadable.add(kind);
-      console.warn(`prompt: gjc's session could not be read for pane ${paneId}; its ask card stays the screen's (${error instanceof Error ? error.message : String(error)})`);
-    }
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") warnUnreadable(paneId, error);
     return recorded;
-  }
-}
-
-/** A gjc selector's card with its open ask call's Markdown (gjcAskPrompt), or as read when the pane's session cannot be found. */
-export async function withGjcAsk(paneId: string, card: InteractivePrompt): Promise<InteractivePrompt> {
-  if (parsedByPublicPrompt.get(card)?.responder !== "fallback-gjc-menu") return card;
-  try {
-    const found = await paneTranscript(paneId);
-    return found.source === "gjc-transcript" ? gjcAskPrompt(card, reader.read(found.path), found.path) : card;
-  } catch (error) {
-    if (error instanceof ConversationUnavailable || (error as NodeJS.ErrnoException).code === "ENOENT") return card;
-    const kind = error instanceof Error ? error.name : typeof error;
-    if (!unreadable.has(kind)) {
-      unreadable.add(kind);
-      console.warn(`prompt: gjc's session could not be read for pane ${paneId}; its ask card stays the screen's (${error instanceof Error ? error.message : String(error)})`);
-    }
-    return card;
   }
 }

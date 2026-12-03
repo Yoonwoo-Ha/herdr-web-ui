@@ -6410,6 +6410,13 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
 - One at a time; a newer one folds the current one away first. Tap opens the pane; a drag or flick
   up puts it away; it leaves by itself 3.6s after its text shows, and waits while touched.
 - Not for the pane already open, and not while the app is hidden (system notifications cover that).
+- Its name is the alert's, and so the system notification's and the push's (shared/notify-policy.ts
+  `withWindowName`): the pane's as its sidebar row says it (its label, its own title, its terminal's
+  title, then the folder it was opened in) and, when herdr has a name for its window (a renamed
+  tab, "ovis"), that name after it: `distark_config · ovis`. A window herdr names by its place in
+  the row adds nothing (judged by its place, as the tab strip does: shared/tab-name.ts), and a
+  window named as the pane already is says it once. A project with several sessions sends one
+  alert per session, and the name says which.
 - Reduced motion: it fades in and out where it rests, without falling or spreading.
 
 ### Alerts health notice (`.update-notice.is-alerts`)

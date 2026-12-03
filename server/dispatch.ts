@@ -986,17 +986,21 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   // drives may: a connection server reaches a PC added through the relay as one
   const moveDriver = bridgeAuthorized || access.level === "full" && access.role === "drive" && access.via !== "open" && access.via !== "portal";
 
+  const requireMovePost = (driverMsg: string, pageMsg: string): NonNullable<typeof ctx.services.runtimeMove> | Response => {
+    if (!moveDriver) return jsonResponse({ error: { code: "forbidden", message: driverMsg } }, 403);
+    if (request.method !== "POST") return badRequest("method_not_allowed", "use POST");
+    if (!updateRequestAllowed(request)) return jsonResponse({ error: { code: "forbidden", message: pageMsg } }, 403);
+    return ctx.services.runtimeMove ?? jsonResponse({ error: { code: "runtime_locked", message: "this server cannot switch its runtime" } }, 409);
+  };
+
   if (pathname === `${RUNTIME_MOVE_PATH}/install`) {
     setRequestRoute(pathname);
     // downloads and runs a program on this PC: the runtime switch's own boundary, and only from this app's page
-    if (!moveDriver) return jsonResponse({ error: { code: "forbidden", message: "only a device that drives this PC can install herdr-core" } }, 403);
-    if (request.method !== "POST") return badRequest("method_not_allowed", "use POST");
     // its download alone may take 120 s (herdr-core/install.ts): the answer outlasts the usual minute, as
     // another PC's proxy waits for it (machine-api.ts slowMachinePath)
-    ctx.timeout(request, 180);
-    if (!updateRequestAllowed(request)) return jsonResponse({ error: { code: "forbidden", message: "an install must come from this app's own page" } }, 403);
-    const move = ctx.services.runtimeMove;
-    if (!move) return jsonResponse({ error: { code: "runtime_locked", message: "this server cannot switch its runtime" } }, 409);
+    if (moveDriver && request.method === "POST") ctx.timeout(request, 180);
+    const move = requireMovePost("only a device that drives this PC can install herdr-core", "an install must come from this app's own page");
+    if (move instanceof Response) return move;
     try {
       const refused = await move.install();
       if (refused === null) return jsonResponse({ installed: true });
@@ -1009,11 +1013,8 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   if (pathname === `${RUNTIME_MOVE_PATH}/stop`) {
     setRequestRoute(pathname);
     // ends a command in a pane of this PC: the move's own boundary, and only from this app's page
-    if (!moveDriver) return jsonResponse({ error: { code: "forbidden", message: "only a device that drives this PC can end a pane's command" } }, 403);
-    if (request.method !== "POST") return badRequest("method_not_allowed", "use POST");
-    if (!updateRequestAllowed(request)) return jsonResponse({ error: { code: "forbidden", message: "a stop must come from this app's own page" } }, 403);
-    const move = ctx.services.runtimeMove;
-    if (!move) return jsonResponse({ error: { code: "runtime_locked", message: "this server cannot switch its runtime" } }, 409);
+    const move = requireMovePost("only a device that drives this PC can end a pane's command", "a stop must come from this app's own page");
+    if (move instanceof Response) return move;
     let body: unknown;
     try { body = await request.json(); } catch { return badRequest("invalid_json", "send { \"pane_id\": \"...\", \"force\"?: true }"); }
     const fields = body !== null && typeof body === "object" ? body as Record<string, unknown> : {};
@@ -1034,11 +1035,8 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   if (pathname === `${RUNTIME_MOVE_PATH}/stop-all`) {
     setRequestRoute(pathname);
     // ends commands in panes of this PC: the move's own boundary, and only from this app's page
-    if (!moveDriver) return jsonResponse({ error: { code: "forbidden", message: "only a device that drives this PC can end a pane's command" } }, 403);
-    if (request.method !== "POST") return badRequest("method_not_allowed", "use POST");
-    if (!updateRequestAllowed(request)) return jsonResponse({ error: { code: "forbidden", message: "a stop must come from this app's own page" } }, 403);
-    const move = ctx.services.runtimeMove;
-    if (!move) return jsonResponse({ error: { code: "runtime_locked", message: "this server cannot switch its runtime" } }, 409);
+    const move = requireMovePost("only a device that drives this PC can end a pane's command", "a stop must come from this app's own page");
+    if (move instanceof Response) return move;
     let body: unknown;
     try { body = await request.json(); } catch { return badRequest("invalid_json", "send {} to ask, or { \"token\": \"...\" } to confirm"); }
     const token = body !== null && typeof body === "object" ? (body as Record<string, unknown>)["token"] : undefined;

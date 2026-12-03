@@ -4,6 +4,7 @@
  * so a key searched for in advance cannot be made to show a chosen fingerprint, here or on another PC. Every field is
  * length-framed behind a domain tag, so bytes cannot move between fields.
  */
+import { signingBytes } from "./account-records.ts";
 import { fromBase64Url, toBase64Url } from "./relay-pair-sas.ts";
 
 /** Time the PC allows for on-screen confirmation of a pending key. */
@@ -18,22 +19,6 @@ const SIGN = { name: "ECDSA", hash: "SHA-256" } as const;
 /** Eight Crockford base32 characters in two groups of four. */
 export const PAIR_FINGERPRINT_PATTERN = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
 
-function framed(domain: string, fields: readonly string[]): Uint8Array<ArrayBuffer> {
-  const encoder = new TextEncoder();
-  const prefix = encoder.encode(domain);
-  const parts = fields.map((field) => encoder.encode(field));
-  const bytes = new Uint8Array(prefix.length + parts.reduce((sum, part) => sum + 4 + part.length, 0));
-  bytes.set(prefix);
-  const view = new DataView(bytes.buffer);
-  let offset = prefix.length;
-  for (const part of parts) {
-    view.setUint32(offset, part.length);
-    bytes.set(part, offset + 4);
-    offset += 4 + part.length;
-  }
-  return bytes;
-}
-
 /** A fresh challenge: 32 random bytes, base64url. */
 export function pairChallenge(): string {
   return toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
@@ -41,12 +26,12 @@ export function pairChallenge(): string {
 
 /** What the device signs to prove the key it named: this PC's relay identity, the challenge and the key. */
 export function pairProofBytes(serverId: string, challenge: string, key: string): Uint8Array<ArrayBuffer> {
-  return framed(PROOF_DOMAIN, [serverId, challenge, key]);
+  return signingBytes([serverId, challenge, key], PROOF_DOMAIN);
 }
 
 /** The first 40 bits of the SHA-256 over this PC's relay identity, the challenge and the key, as `XXXX-XXXX`. */
 export async function pairFingerprint(serverId: string, challenge: string, key: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", framed(FINGERPRINT_DOMAIN, [serverId, challenge, key])));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", signingBytes([serverId, challenge, key], FINGERPRINT_DOMAIN)));
   let bits = 0n;
   for (const byte of digest.subarray(0, 5)) bits = (bits << 8n) | BigInt(byte);
   let text = "";

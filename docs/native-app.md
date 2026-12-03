@@ -1086,8 +1086,7 @@ app's own page, `error.html`, home and a relay PC's page in both builds.
 
 The Android and iOS apps can add a PC the person already reaches over SSH: **SSH** under **Add a PC** on
 the connect screen (the iPhone's: [The iPhone's SSH](#the-iphones-ssh) below). The phone talks to the PC's sshd itself (ConnectBot's `sshlib`, BSD-3-Clause), with no Ovis
-relay, no account and no port open but SSH. A user guide is [ssh-from-phone.md](ssh-from-phone.md);
-the iOS plan is [ios-ssh-plan.md](ios-ssh-plan.md). Nothing in `server/` or `shared/` changes: the PC
+relay, no account and no port open but SSH. A user guide is [ssh-from-phone.md](ssh-from-phone.md). Nothing in `server/` or `shared/` changes: the PC
 runs the Ovis it already has.
 
 Only the app's own pages add an SSH PC (`OvisSshPlugin.fromAppPage`); a PC's page, the hosted app's included,

@@ -887,6 +887,26 @@ function Start-HerdrForOvis {
     $result.Wait = 60
     $result
 }
+# Starts the plugin's app in herdr (a herdr started just now does it itself) and waits for it: Get-OvisStatus's line
+function Start-OvisPluginAndWait($Herdr, [switch]$IncludePluginLog) {
+    if (-not $Herdr.Started) { Run-Tool herdr @('plugin', 'action', 'invoke', "$pluginId.start-windows") | Out-Null }
+    for ($attempt = 0; $attempt -lt $Herdr.Wait; $attempt++) {
+        $status = Get-OvisStatus
+        if ($status) { return $status }
+        Start-Sleep -Seconds 1
+    }
+    $why = ''
+    if ($IncludePluginLog) {
+        # The start ran inside herdr, so what it said is in herdr's plugin log, not on this terminal.
+        try {
+            $failed = (& herdr plugin log list | ConvertFrom-Json).result.logs |
+                Where-Object { $_.plugin_id -eq $pluginId -and $_.stderr } | Select-Object -Last 1
+            if ($failed) { $why = "`n" + $failed.stderr.Trim() }
+        } catch { $why = '' }
+    }
+    throw "The app did not start within $($Herdr.Wait) seconds.$why`nSee: herdr plugin log list"
+}
+
 # What runs now and what starts herdr again, as install.sh's closing lines say it; $Ovis is the command that runs Ovis
 function Write-HerdrLines($Herdr, [string]$Ovis) {
     $signIn = switch ($Herdr.SignIn) {
@@ -1434,15 +1454,7 @@ if (-not $fromSource) {
             $handoffSince = [DateTimeOffset]::UtcNow
             $herdrNow = Start-HerdrForOvis
             if ($herdrNow.Running) {
-                # a herdr started just now starts the app itself (the plugin's startup hook)
-                if (-not $herdrNow.Started) { Run-Tool herdr @('plugin', 'action', 'invoke', "$pluginId.start-windows") | Out-Null }
-                $status = $null
-                for ($attempt = 0; $attempt -lt $herdrNow.Wait; $attempt++) {
-                    $status = Get-OvisStatus
-                    if ($status) { break }
-                    Start-Sleep -Seconds 1
-                }
-                if (-not $status) { throw "The app did not start within $($herdrNow.Wait) seconds.`nSee: herdr plugin log list" }
+                $status = Start-OvisPluginAndWait $herdrNow
                 $ovisRunning = $true
                 Write-Host $status
                 if ($newInstall -and $status) { Write-Host "Ovis: open $([regex]::Match($status, '^running (\S+)').Groups[1].Value) in your browser and click Install in the address bar" }
@@ -1805,24 +1817,7 @@ try {
     $herdrNow = Start-HerdrForOvis
     if ($leavingCore -and -not $herdrNow.Running) { throw 'herdr is not running, so the source plugin could not start.' }
     if ($herdrNow.Running) {
-        # a herdr started just now starts the app itself (the plugin's startup hook)
-        if (-not $herdrNow.Started) { Run-Tool herdr @('plugin', 'action', 'invoke', "$pluginId.start-windows") | Out-Null }
-        $status = $null
-        for ($attempt = 0; $attempt -lt $herdrNow.Wait; $attempt++) {
-            $status = Get-OvisStatus
-            if ($status) { break }
-            Start-Sleep -Seconds 1
-        }
-        if (-not $status) {
-            # The start ran inside herdr, so what it said is in herdr's plugin log, not on this terminal.
-            $why = ''
-            try {
-                $failed = (& herdr plugin log list | ConvertFrom-Json).result.logs |
-                    Where-Object { $_.plugin_id -eq $pluginId -and $_.stderr } | Select-Object -Last 1
-                if ($failed) { $why = "`n" + $failed.stderr.Trim() }
-            } catch { $why = '' }
-            throw "The app did not start within $($herdrNow.Wait) seconds.$why`nSee: herdr plugin log list"
-        }
+        $status = Start-OvisPluginAndWait $herdrNow -IncludePluginLog
     }
 } catch {
     $startFailure = $_

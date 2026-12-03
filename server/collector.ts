@@ -1,4 +1,4 @@
-import type { AgentStatus, CoreStatusTime, HerdrPane } from "../shared/protocol.ts";
+import type { AgentStatus, CoreStatusTime, HerdrPane, TabInfo } from "../shared/protocol.ts";
 import { focusFromMove, HerdrError, sessionSnapshot, subscribeEvents, type EventFrame, type Subscription } from "./herdr/client.ts";
 
 /**
@@ -66,8 +66,9 @@ export interface StatusCollectorHandlers {
    * `askedAt`: when it was asked for (`Date.now()`).
    * `created`: the status each pane this snapshot reads first began with, from its creation frame, for web push alone
    * (the panes' baseline is this snapshot's, as for any pane)
+   * `tabs`: the windows those panes are in, whose names web push adds to an alert (shared/notify-policy.ts)
    */
-  onBaseline: (panes: readonly HerdrPane[], newer: ReadonlySet<string>, askedAt: number, created: ReadonlyMap<string, AgentStatus>) => void;
+  onBaseline: (panes: readonly HerdrPane[], newer: ReadonlySet<string>, askedAt: number, created: ReadonlyMap<string, AgentStatus>, tabs: readonly TabInfo[]) => void;
   onResync?: (panes: readonly HerdrPane[], newer: ReadonlySet<string>, askedAt: number) => void;
   onReconciled?: (panes: readonly HerdrPane[]) => void;
   onPaneEnded: (paneId: string) => void;
@@ -94,7 +95,7 @@ export interface StatusCollectorHandlers {
 
 export interface StatusCollectorDeps {
   subscribe: typeof subscribeEvents;
-  snapshot: () => Promise<{ panes: HerdrPane[] }>;
+  snapshot: () => Promise<{ panes: HerdrPane[]; tabs?: readonly TabInfo[] }>;
   reconnectMinMs: number;
   reconnectMaxMs: number;
   backstopMs: number;
@@ -407,7 +408,7 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
         born.delete(paneId);
       }
       for (const [paneId, began] of born) if (began.seq <= askedAt && !paneIds.includes(paneId)) born.delete(paneId);
-      handlers.onBaseline(snapshot.panes, newer, askedTime, created);
+      handlers.onBaseline(snapshot.panes, newer, askedTime, created, snapshot.tabs ?? []);
       for (const pane of snapshot.panes) if (!displayAgents.has(pane.pane_id)) displayAgents.set(pane.pane_id, pane.display_agent ?? null);
       const resynced = resync !== null && resync === statusGeneration && statusSubscription !== null;
       if (resynced) {

@@ -1,8 +1,11 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import type { CommandForm, SlashCommand } from "../../shared/protocol.ts";
 import type { AgentCommandSource } from "./index.ts";
-import { createWalkBudget, customCommands, environValue, parseJsonc, plainObject, walkSkills } from "./walk.ts";
+import {
+  BARE_TERMINAL, BARE_TERMINAL_OTHER_NONE, BARE_TERMINAL_OTHER_UNKNOWN, createWalkBudget,
+  customCommands, environValue, formMap, plainObject, readJsoncObject, walkSkills,
+} from "./walk.ts";
 
 /**
  * Devin CLI 3000.11.92, cross-checked against https://cli.devin.ai/docs/changelog: imported
@@ -56,13 +59,11 @@ const terminalBound = [
   "shortcuts", "btw", "handoff", "logout",
 ] as const;
 const forms: Record<string, CommandForm[]> = {
-  ...Object.fromEntries(terminalBound.map((name) => [
-    name, [{ match: "bare" as const, interaction: "terminal" as const }],
-  ])),
+  ...formMap(terminalBound, BARE_TERMINAL),
   // bare opens the "Select mode:" picker, the "Revert to step:" picker or the bug form; given a value they act
-  mode: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "none" }],
-  revert: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "unknown" }],
-  bug: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "unknown" }],
+  mode: BARE_TERMINAL_OTHER_NONE,
+  revert: BARE_TERMINAL_OTHER_UNKNOWN,
+  bug: BARE_TERMINAL_OTHER_UNKNOWN,
   // bare lists the directories; a directory Devin has not trusted yet asks "Do you trust the authors…?"
   "add-dir": [{ match: "bare", interaction: "unknown" }, { match: "other", interaction: "terminal" }],
 };
@@ -91,12 +92,7 @@ function mcpPrompts(configs: readonly Record<string, unknown>[]): SlashCommand[]
   return [...prompts.values()];
 }
 
-function config(path: string): Record<string, unknown> {
-  if (!existsSync(path)) return {};
-  try {
-    return plainObject(parseJsonc(readFileSync(path, "utf8")));
-  } catch { return {}; }
-}
+const config = (path: string): Record<string, unknown> => existsSync(path) ? readJsoncObject(path) : {};
 
 export const source: AgentCommandSource = {
   builtins: Object.keys(descriptions),

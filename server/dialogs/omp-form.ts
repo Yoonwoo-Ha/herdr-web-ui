@@ -1,7 +1,7 @@
 import type { AskedQuestion } from "../../shared/askQuestions.ts";
 import type { DialogReader } from "./registry.ts";
-import type { InteractivePrompt, InteractivePromptAnswer, InteractivePromptStep } from "../../shared/protocol.ts";
-import { ANSI_RE, KEY, type AnswerStep, type CardWords, type OmpFormChoices, type OmpFormChoiceWindow, type ParsedPrompt, type PromptDraft, finishPrompt, findLastIndex, keySteps, navigationKeys, own } from "./shared.ts";
+import type { InteractivePromptAnswer, InteractivePromptStep } from "../../shared/protocol.ts";
+import { ANSI_RE, KEY, type AnswerStep, type CardWords, type OmpFormChoices, type OmpFormChoiceWindow, type ParsedPrompt, type PromptDraft, type PromptInternal, finishPrompt, findLastIndex, keySteps, navigationKeys, own } from "./shared.ts";
 import { formChoiceGroups } from "./omp-form-html.ts";
 
 /**
@@ -149,7 +149,7 @@ function toggleKeys(checked: readonly boolean[], desired: ReadonlySet<number>, f
   return { keys, cursor };
 }
 
-type Field = { question: CardWords; draft: PromptDraft; internal: Omit<ParsedPrompt, keyof InteractivePrompt | "responder"> };
+type Field = { question: CardWords; draft: PromptDraft; internal: Omit<PromptInternal, "responder"> };
 
 /**
  * The choice group under the cursor. In a scrolled box it can run past an edge: past the top when no caption is above
@@ -223,7 +223,7 @@ function choiceCard(group: OmpFormChoices, body: string | null, cut: boolean): F
     },
     internal: {
       menuLabels: [...labels, ...(otherIndex === null ? [] : ["Other"])], selectedIndex: cursor,
-      checkedOptionIndices: checked.flatMap((ticked, index) => ticked ? [index] : []), customMenuIndex: otherIndex, rejectWithEscapeIndex: null,
+      checkedOptionIndices: checked.flatMap((ticked, index) => ticked ? [index] : []), customMenuIndex: otherIndex,
       ...(otherIndex === null ? {} : { customSteps: typedOther }),
       // Space ticks, and Enter leaves the group once something is ticked (it would tick the focused box of an empty one).
       // Other is ticked while it holds text, and Space there would type one: emptying its text unticks it
@@ -363,7 +363,7 @@ function dropdownField(rows: readonly string[], at: number, block: Block, contex
         multi_select: false, custom_option_index: null, default_option_index: 0,
       },
       internal: {
-        menuLabels: [value[1]!, "Show all choices"], selectedIndex: 0, checkedOptionIndices: [], customMenuIndex: null, rejectWithEscapeIndex: null,
+        menuLabels: [value[1]!, "Show all choices"], selectedIndex: 0,
         optionSteps: [keySteps([KEY.enter]), keySteps([KEY.space])],
       },
     };
@@ -391,7 +391,7 @@ function dropdownField(rows: readonly string[], at: number, block: Block, contex
       multi_select: false, custom_option_index: null, default_option_index: current >= 0 ? current : null,
     },
     // ↑/↓ move the highlight and Enter picks it and closes the list (the field keeps the focus)
-    internal: { menuLabels: options.map((option) => option.label), selectedIndex: highlight, checkedOptionIndices: [], customMenuIndex: null, rejectWithEscapeIndex: null },
+    internal: { menuLabels: options.map((option) => option.label), selectedIndex: highlight },
   };
 }
 
@@ -418,7 +418,7 @@ function textField(rows: readonly string[], at: number, block: Block, context: s
       ...(value ? { default_custom_text: value } : {}),
     },
     internal: {
-      menuLabels: ["Type your answer"], selectedIndex: 0, checkedOptionIndices: [], customMenuIndex: 0, rejectWithEscapeIndex: null,
+      menuLabels: ["Type your answer"], selectedIndex: 0, customMenuIndex: 0,
       customSteps: (text: string) => typedSteps(text, multiline),
     },
   };
@@ -498,7 +498,7 @@ function parseOmpForm(screen: string, allowMultilineDraft = false): ParsedPrompt
       ...navigation,
     }, {
       ...nativeSteps,
-      responder: "omp-form", menuLabels: ["Submit"], selectedIndex: 0, checkedOptionIndices: [], customMenuIndex: null, rejectWithEscapeIndex: null,
+      responder: "omp-form", menuLabels: ["Submit"], selectedIndex: 0,
       optionSteps: [keySteps([KEY.enter])],
     }, hashed);
   }

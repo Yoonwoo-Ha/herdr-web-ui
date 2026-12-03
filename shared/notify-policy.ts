@@ -1,6 +1,8 @@
-import type { AgentStatus, PaneInfo } from "./herdr-api.generated.ts";
-import { paneStorageId } from "./machines.ts";
+import type { AgentStatus, PaneInfo, TabInfo } from "./herdr-api.generated.ts";
+import { MAX_LABEL_CHARS } from "./labels.ts";
+import { HC_OTHER_WORKSPACE_ID, paneStorageId } from "./machines.ts";
 import { shortPathTitle, stripPaneChrome } from "./pane-title.ts";
+import { customTabLabel } from "./tab-name.ts";
 
 export function shouldNotifyStatus(previous: AgentStatus | undefined, next: AgentStatus): boolean {
   if (previous === undefined) return false;
@@ -20,6 +22,27 @@ export function paneTitle(pane: Pick<PaneInfo, "pane_id" | "cwd" | "terminal_tit
 
 export function pushPaneTitle(pane: Parameters<typeof paneTitle>[0] & Pick<PaneInfo, "agent" | "label">): string {
   return pane.label?.trim() || shortPathTitle(stripPaneChrome(paneTitle(pane), pane.agent, true)) || pane.pane_id;
+}
+
+/**
+ * The name the window (tab) holding a pane was given, or null while herdr names it by its place in
+ * its workspace's row: an alert that names no window leaves two sessions of one project sending the same one.
+ * herdr-core's "Other terminals" hold one terminal per tab, named after it (or its address): no window of its own.
+ * A name longer than Ovis lets a tab have (herdr takes any) is cut there, to keep a push within its size.
+ */
+export function paneWindowName(pane: Pick<PaneInfo, "tab_id" | "workspace_id">, tabs: readonly Pick<TabInfo, "tab_id" | "workspace_id" | "label" | "number">[]): string | null {
+  if (pane.workspace_id === HC_OTHER_WORKSPACE_ID) return null;
+  const row = tabs.filter((tab) => tab.workspace_id === pane.workspace_id);
+  const place = row.findIndex((tab) => tab.tab_id === pane.tab_id);
+  const name = place === -1 ? null : customTabLabel(row[place]!, place + 1);
+  const chars = name === null ? [] : [...name];
+  return chars.length > MAX_LABEL_CHARS ? `${chars.slice(0, MAX_LABEL_CHARS - 1).join("")}…` : name;
+}
+
+/** A pane's name in an alert, with the window's own name when it has one: "distark_config · ovis". */
+export function withWindowName(name: string, window: string | null): string {
+  const own = name.trim();
+  return window === null || window === own ? own : `${own} · ${window}`;
 }
 
 const STATUS_BODY: Readonly<Record<string, string>> = {

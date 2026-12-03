@@ -1,8 +1,7 @@
 import type { DialogReader } from "./registry.ts";
-import { pickerPlan } from "./interaction-plan.ts";
 import { piActiveTab } from "./pi-ask-tabs.ts";
 import { type InteractivePromptAnswer } from "../../shared/protocol.ts";
-import { ANSI_RE, KEY, type MenuRow, type ParsedPrompt, type TypedEditorAnswer, cleanLine, editorRowsMatch, findLastIndex, finishPrompt, isDivider, own, keySteps, navigationKeys, nearestQuestion, normalizeText, toggleMultiSelectKeys, wrapped } from "./shared.ts";
+import { ANSI_RE, KEY, dialogReader, menuPickerInteraction, plainLines, type MenuRow, type ParsedPrompt, type TypedEditorAnswer, cleanLine, editorRowsMatch, findLastIndex, finishPrompt, isDivider, own, keySteps, navigationKeys, nearestQuestion, normalizeText, toggleMultiSelectKeys, wrapped } from "./shared.ts";
 
 /** the option markers: unicode, and the Nerd Font preset's icons (checkbox \uf096/\uf14a, radio \uf10c/\uf192, cursor \uf054) (#3282) */
 const OMP_MARKERS = "○●◉◯☐☑☒✓\uf096\uf14a\uf10c\uf192";
@@ -178,7 +177,7 @@ function ompReviewAnswers(panel: string[]): InteractivePromptAnswer[] | null {
 
 /** The Submit tab is a separate review state: Enter submits, Esc cancels the native dialog. */
 function parseOmpSubmit(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = plainLines(screen);
   const hintIndex = findLastIndex(lines, (_, index) => OMP_REVIEW_HINT_RE.test(wrapped(lines, index)));
   if (hintIndex < 0) return null;
   const panelTop = findLastIndex(lines, (_, index) => index < hintIndex && /^\s*╭/.test(lines[index]!));
@@ -208,7 +207,7 @@ function parseOmpSubmit(screen: string): ParsedPrompt | null {
   }, {
     ...(navigation ? { nativeSteps: navigation.nativeSteps } : {}),
     responder: "omp-submit", menuLabels: ["Submit", "Cancel"], selectedIndex: 0,
-    checkedOptionIndices: [], customMenuIndex: null, rejectWithEscapeIndex: 1,
+    rejectWithEscapeIndex: 1,
   }, { steps: undefined, can_step_back: undefined, can_step_next: undefined });
 }
 
@@ -266,7 +265,7 @@ export function ompCustomEditorMatches(screen: string, { prompt, text }: TypedEd
 }
 
 function parseOmpQuestion(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = plainLines(screen);
   const clippedHintIndex = findLastIndex(lines, (_, index) => OMP_SINGLE_CLIPPED_HINT_RE.test(wrapped(lines, index)));
   const hintIndex = findLastIndex(lines, (_, index) => OMP_SINGLE_HINT_RE.test(wrapped(lines, index))
     || OMP_CLIPPED_SINGLE_HINT_RE.test(wrapped(lines, index)) || OMP_SINGLE_CLIPPED_HINT_RE.test(wrapped(lines, index)) || OMP_MULTI_HINT_RE.test(wrapped(lines, index))
@@ -300,7 +299,7 @@ function parseOmpQuestion(screen: string): ParsedPrompt | null {
     // (pi-tui ask-dialog.ts `#expandHint`, 18.12.6 to 18.13.2); a footer cut short shows neither
     ...(questionRows === OMP_QUESTION_ROWS && OMP_EXPAND_HINT_RE.test(hint) ? { ompQuestionCut: true as const } : {}),
     checkedOptionIndices: optionRows.flatMap((row, index) => row.checked ? [index] : []),
-    customMenuIndex: customIndex, rejectWithEscapeIndex: null,
+    customMenuIndex: customIndex,
     // OMP's Other row opens its own text prompt on Enter. The ordinary Enter in
     // the question dialog selects an option, so keep the activation step explicit.
     ...(!multiSelect ? { customSteps: (text: string) => [
@@ -516,7 +515,7 @@ function ompChoices(rows: string[]): { choices: OmpChoice[]; first: number; appr
 }
 
 function parseOmpApprovalPanel(screen: string): ParsedPrompt | null {
-  const raw = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const raw = plainLines(screen);
   const lines = raw.map((line) => line.trim());
   const bottom = ompAboveComposer(lines, raw);
   if (bottom < 4 || !OMP_PANEL_RULE_RE.test(lines[bottom]!) || !OMP_PANEL_RULE_RE.test(lines[bottom - 2]!)) return null;
@@ -537,7 +536,7 @@ function parseOmpApprovalPanel(screen: string): ParsedPrompt | null {
   if (!title) return null;
   const rows = lines.slice(top + 1, bottom - 2).map((line) => OMP_PANEL_ROW_RE.exec(line)![1]!);
   const card = { kind: "approval" as const, title: title[1]!, question: title[1]!, multi_select: false, custom_option_index: null };
-  const internal = { responder: "omp-approval" as const, checkedOptionIndices: [], customMenuIndex: null, rejectWithEscapeIndex: null };
+  const internal = { responder: "omp-approval" as const };
   if (chooseKeys === undefined) {
     // 18.10 has no rows to move to: both answers need a key that arrives as drawn
     if (rows.length === 0 || !plainKey || !directDeny || rows.some((row) => OMP_DETAIL_CUT_RE.test(row))) return null;
@@ -583,7 +582,7 @@ export function ompApprovalPanelShown(screen: string): boolean {
 function parseOmpApproval(screen: string): ParsedPrompt | null {
   const panel = parseOmpApprovalPanel(screen);
   if (panel) return panel;
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = plainLines(screen);
   const headerIndex = findLastIndex(lines, (line) => /^\s*Allow tool:\s*\S+/i.test(cleanLine(line)));
   if (headerIndex < 0) return null;
   const rows: MenuRow[] = [];
@@ -598,8 +597,7 @@ function parseOmpApproval(screen: string): ParsedPrompt | null {
     options: rows.map((row) => ({ label: row.label, description: null })), multi_select: false, custom_option_index: null,
   }, {
     responder: "omp-approval", menuLabels: rows.map((row) => row.label),
-    selectedIndex: rows.findIndex((row) => row.selected), checkedOptionIndices: [], customMenuIndex: null,
-    rejectWithEscapeIndex: null,
+    selectedIndex: rows.findIndex((row) => row.selected),
   });
 }
 
@@ -669,7 +667,7 @@ function ompModelPicker(lines: string[]): { rows: { label: string; cursor: boole
 }
 
 function parseOmpModel(screen: string): ParsedPrompt | null {
-  const list = ompModelPicker(screen.replace(ANSI_RE, "").split(/\r?\n/));
+  const list = ompModelPicker(plainLines(screen));
   if (list === null) return null;
   const labels = list.rows.map((row) => row.label);
   const current = list.rows.find((row) => row.current);
@@ -686,8 +684,7 @@ function parseOmpModel(screen: string): ParsedPrompt | null {
     multi_select: false,
     custom_option_index: null,
   }, {
-    responder: "omp-model", menuLabels: labels, selectedIndex: list.rows.findIndex((row) => row.cursor), checkedOptionIndices: [], customMenuIndex: null,
-    rejectWithEscapeIndex: null,
+    responder: "omp-model", menuLabels: labels, selectedIndex: list.rows.findIndex((row) => row.cursor),
   });
 }
 
@@ -699,7 +696,7 @@ const OMP_HANDOFF_RE = /^\S\s+(Generating handoff…)\s+\((?:⎋|esc|escape)\s+t
  * omp's status bar and editor; a line left in the transcript above them is history.
  */
 function parseOmpHandoff(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/).map((line) => line.trim());
+  const lines = plainLines(screen).map((line) => line.trim());
   const index = findLastIndex(lines, (line) => OMP_HANDOFF_RE.test(line));
   if (index < 0) return null;
   const below = lines.slice(index + 1).filter(Boolean);
@@ -709,53 +706,21 @@ function parseOmpHandoff(screen: string): ParsedPrompt | null {
     options: [{ label: own("Cancel"), description: null }], multi_select: false, custom_option_index: null,
   }, {
     responder: "omp-handoff", menuLabels: ["Cancel"], selectedIndex: 0,
-    checkedOptionIndices: [], customMenuIndex: null, rejectWithEscapeIndex: 0,
+    rejectWithEscapeIndex: 0,
   });
 }
 
 export const readers: readonly DialogReader[] = [
-  {
-    id: "omp-question", agents: ["omp"], priority: 10,
-    reread: "none", list: "none",
-    parse: (screen) => {
-      const parsed = parseOmpQuestion(screen);
-      return parsed?.responder === "omp-question" ? parsed : null;
-    },
-  },
-  {
-    id: "omp-submit", agents: ["omp"], priority: 20,
-    reread: "none", list: "none",
-    parse: (screen) => {
-      const parsed = parseOmpSubmit(screen);
-      return parsed?.responder === "omp-submit" ? parsed : null;
-    },
-  },
-  {
-    id: "omp-approval", agents: ["omp"], priority: 30,
-    reread: "none", list: "none",
-    parse: (screen) => {
-      const parsed = parseOmpApproval(screen);
-      return parsed?.responder === "omp-approval" ? parsed : null;
-    },
-  },
-  {
-    id: "omp-model", agents: ["omp"], priority: 40,
+  dialogReader("omp-question", ["omp"], 10, parseOmpQuestion),
+  dialogReader("omp-submit", ["omp"], 20, parseOmpSubmit),
+  dialogReader("omp-approval", ["omp"], 30, parseOmpApproval),
+  dialogReader("omp-model", ["omp"], 40, parseOmpModel, {
     // closed under the moves (Esc in the terminal), the picker leaves omp's input box, which takes
     // ↑/↓ as its history: every move after the first waits for the picker on the row before it
-    reread: "each-move", list: "none",
+    reread: "each-move",
     // ↑/↓ step over the rule between recent and other models, as the rows do. omp reorders its
     // rows when its catalogue refreshes under them, which the name under the cursor catches
-    interaction: (parsed) => pickerPlan(parsed, parseOmpModel,
-      parsed.options.map((_, index) => keySteps([...navigationKeys(index - parsed.selectedIndex), KEY.enter])),
-      (shown, cursor) => shown.options[cursor]?.label),
-    parse: (screen) => {
-      const parsed = parseOmpModel(screen);
-      return parsed?.responder === "omp-model" ? parsed : null;
-    },
-  },
-  {
-    id: "omp-handoff", agents: ["omp"], priority: 40,
-    reread: "before-commit", list: "none",
-    parse: parseOmpHandoff,
-  },
+    interaction: menuPickerInteraction(parseOmpModel),
+  }),
+  dialogReader("omp-handoff", ["omp"], 40, parseOmpHandoff, { reread: "before-commit" }),
 ];

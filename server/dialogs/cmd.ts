@@ -1,5 +1,5 @@
 import type { DialogReader } from "./registry.ts";
-import { ANSI_RE, type CardWords, type ParsedPrompt, cleanLine, findLastIndex, finishPrompt, isDivider, own } from "./shared.ts";
+import { dialogReader, plainLines, type CardWords, type ParsedPrompt, cleanLine, findLastIndex, finishPrompt, isDivider, own } from "./shared.ts";
 
 /**
  * Command Code's permission prompt, as its TUI draws it (ACP `session/request_permission`):
@@ -32,7 +32,7 @@ export function cmdFooterStart(lines: string[]): number {
 }
 
 function parseCmdQuestion(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = plainLines(screen);
   const hintIndex = cmdFooterStart(lines);
   if (hintIndex < 0) return null;
   let blockStart = hintIndex;
@@ -110,22 +110,12 @@ function parseCmdQuestion(screen: string): ParsedPrompt | null {
     responder: "cmd-question",
     menuLabels: rows.map((row) => row.label),
     selectedIndex,
-    checkedOptionIndices: [],
-    customMenuIndex: null,
-    rejectWithEscapeIndex: null,
   }, { body: dialog });
 }
 
 export const readers: readonly DialogReader[] = [
-  {
-    id: "cmd-question", agents: ["cmd"], priority: 10,
-    // the cursor is read off the screen, so it is re-read before the Enter: a cursor the user
-    // moved in the terminal since the card was drawn would otherwise be answered from a
-    // position the chat never saw
-    reread: "before-commit", list: "none",
-    parse: (screen) => {
-      const parsed = parseCmdQuestion(screen);
-      return parsed?.responder === "cmd-question" ? parsed : null;
-    },
-  },
+  // the cursor is read off the screen, so it is re-read before the Enter: a cursor the user
+  // moved in the terminal since the card was drawn would otherwise be answered from a
+  // position the chat never saw
+  dialogReader("cmd-question", ["cmd"], 10, parseCmdQuestion, { reread: "before-commit" }),
 ];

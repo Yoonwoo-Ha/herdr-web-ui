@@ -10,6 +10,7 @@ import { basename, isAbsolute, join } from "node:path";
 import type { HerdrPane } from "../shared/protocol.ts";
 import { paneProcessInfo, type ProcessInfo } from "./herdr/client.ts";
 import { processStartUpperBoundAsync } from "./process-start.ts";
+import { lruSet } from "./transcript-store.ts";
 
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
@@ -88,12 +89,6 @@ type MuseBinding = { path: string; owner: MuseOwner };
 const missed = new Map<string, number>();
 const MISS_MS = 2000;
 
-function remember<T>(map: Map<string, T>, key: string, value: T): void {
-  map.delete(key);
-  map.set(key, value);
-  if (map.size > 64) map.delete(map.keys().next().value!);
-}
-
 /**
  * The log in `dir` when its lock names one of `owners` (with this host, when it names one), the
  * lock was written since that process started and the log has not ended; else null. A
@@ -132,7 +127,7 @@ function sessionBinding(data: string, owners: readonly MuseOwner[], host = hostn
   if ((missed.get(scan) ?? 0) > now) return null;
   const found = scanStore(data, owners, host);
   if (found === null) {
-    remember(missed, scan, now + MISS_MS);
+    lruSet(missed, scan, now + MISS_MS, 64);
     return null;
   }
   missed.delete(scan);

@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { version as packaged } from "../package.json";
 import { REVISION } from "../shared/update.ts";
 import { stampedVersion } from "./build-version.ts";
 import { ASSETS } from "./entries.ts";
+import { readJsonSync } from "./fs-json.ts";
 
 /**
  * The commit this app's own server build is, where that can be told: OVIS_REVISION where a supervisor runs a release of
@@ -17,10 +17,8 @@ export function buildRevision(root = ASSETS, env: Record<string, string | undefi
     const named = env["OVIS_REVISION"];
     return named && REVISION.test(named) ? named : undefined;
   }
-  try {
-    const build = JSON.parse(readFileSync(join(root, "dist", "build.json"), "utf8")) as { revision?: unknown; dirty?: unknown };
-    return typeof build.revision === "string" && REVISION.test(build.revision) && build.dirty === false ? build.revision : undefined;
-  } catch { return undefined; }
+  const build = readJsonSync<{ revision?: unknown; dirty?: unknown }>(join(root, "dist", "build.json"));
+  return typeof build?.revision === "string" && REVISION.test(build.revision) && build.dirty === false ? build.revision : undefined;
 }
 
 /**

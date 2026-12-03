@@ -132,7 +132,7 @@ export function parsePiQuestionnaire(screen: string, source?: PiQuestionnaire): 
   while (own.at(-1)?.trim() === "") own.pop();
   const internal = {
     ...(tabs ? { piAskForm: { identity: `${source.id}\0${tabIdentity}`, index } } : {}),
-    menuLabels: [] as string[], selectedIndex: 0, checkedOptionIndices: [], customMenuIndex: null, rejectWithEscapeIndex: null,
+    menuLabels: [] as string[], selectedIndex: 0,
   };
   const hashed = { call: `${source.id}\0${index}\0${tabIdentity}`, steps: undefined, can_step_back: undefined };
   if (index === source.questions.length) {

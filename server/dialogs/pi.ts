@@ -1,6 +1,5 @@
 import type { DialogReader } from "./registry.ts";
-import { pickerPlan } from "./interaction-plan.ts";
-import { ANSI_RE, onePerPass, KEY, PI_MODEL_HINT_RE, PI_ROW_RE, type ParsedPrompt, cleanLine, findLastIndex, finishPrompt, isDivider, keySteps, navigationKeys, own, piModelRows, wrapped } from "./shared.ts";
+import { ANSI_RE, dialogReader, menuPickerInteraction, onePerPass, plainLines, PI_MODEL_HINT_RE, PI_ROW_RE, type ParsedPrompt, cleanLine, findLastIndex, finishPrompt, isDivider, own, piModelRows, wrapped } from "./shared.ts";
 
 /**
  * pi draws one menu widget for its dialogs — an extension's `ctx.ui.select`, `confirm` and
@@ -120,7 +119,7 @@ function permissionCommand(lines: string[], top: number, labels: string[]): stri
 }
 
 function parsePiModel(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = plainLines(screen);
   const hintIndex = findLastIndex(lines, (_, index) => PI_MODEL_HINT_RE.test(wrapped(lines, index)));
   if (hintIndex < 0) return null;
   // the filter line is the anchor: the catalogue is what sits under it, and anything above
@@ -146,8 +145,7 @@ function parsePiModel(screen: string): ParsedPrompt | null {
     multi_select: false,
     custom_option_index: null,
   }, {
-    responder: "pi-model", menuLabels: labels, selectedIndex, checkedOptionIndices: [], customMenuIndex: null,
-    rejectWithEscapeIndex: null,
+    responder: "pi-model", menuLabels: labels, selectedIndex,
   });
 }
 
@@ -155,7 +153,7 @@ export const PI_THINKING_HINT_LINES = 6;
 
 /** Thinking uses the model selector's footer, but only visibly offered level rows are choices. */
 function parsePiThinking(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = plainLines(screen);
   const hintIndex = findLastIndex(lines, (_, index) => PI_MODEL_HINT_RE.test(wrapped(lines, index, PI_THINKING_HINT_LINES)));
   if (hintIndex < 0) return null;
   const headingIndex = findLastIndex(lines.slice(0, hintIndex), (line) => cleanLine(line) === "Thinking Level");
@@ -178,13 +176,12 @@ function parsePiThinking(screen: string): ParsedPrompt | null {
     multi_select: false, custom_option_index: null,
   }, {
     responder: "pi-thinking", menuLabels: rows.map((row) => row.label),
-    selectedIndex: rows.findIndex((row) => row.cursor), checkedOptionIndices: [], customMenuIndex: null,
-    rejectWithEscapeIndex: null,
+    selectedIndex: rows.findIndex((row) => row.cursor),
   });
 }
 
 export function parsePiDialog(screen: string, moved = false): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const lines = plainLines(screen);
   const hintIndex = findLastIndex(lines, (_, index) => PI_MENU_HINT_RE.test(wrapped(lines, index)) || PI_INPUT_HINT_RE.test(wrapped(lines, index)));
   if (hintIndex < 0) return null;
   const block = piDialogRows(lines, hintIndex);
@@ -196,7 +193,7 @@ export function parsePiDialog(screen: string, moved = false): ParsedPrompt | nul
     return finishPrompt("pi", {
       kind: "question", ...text(block.title), body: null,
       options: [{ label: own("Type your answer"), description: null }], multi_select: false, custom_option_index: 0,
-    }, { responder: "pi-input", menuLabels: [], selectedIndex: 0, checkedOptionIndices: [], customMenuIndex: 0, rejectWithEscapeIndex: null },
+    }, { responder: "pi-input", menuLabels: [], selectedIndex: 0, customMenuIndex: 0 },
     text(uncounted(block.title)));
   }
   // every line of the block must be a row, and a row must be a single label: pi sets its
@@ -229,10 +226,9 @@ export function parsePiDialog(screen: string, moved = false): ParsedPrompt | nul
   }, {
     responder: confirming ? "pi-confirm" : "pi-question",
     menuLabels: block.rows.map((row) => row.line),
-    selectedIndex: cursor, checkedOptionIndices: [], customMenuIndex: null,
+    selectedIndex: cursor,
     // "No" is pressed, not cancelled: pi's own Yes/No answers the question false, which is
     // what a confirmation means, where Escape would leave it unanswered
-    rejectWithEscapeIndex: null,
     ...(approvalCommand === undefined ? {} : { approvalCommand }),
   }, text(uncounted(block.title)));
 }
@@ -243,47 +239,9 @@ const dialogRead = onePerPass((screen) => parsePiDialog(screen));
 const DIALOG_AGENTS = ["pi", "omo"];
 
 export const readers: readonly DialogReader[] = [
-  {
-    id: "pi-thinking", agents: ["pi"], priority: 10,
-    reread: "before-commit", list: "none",
-    interaction: (parsed) => pickerPlan(parsed, parsePiThinking,
-      parsed.options.map((_, index) => keySteps([...navigationKeys(index - parsed.selectedIndex), KEY.enter])),
-      (shown, cursor) => shown.options[cursor]?.label),
-    parse: (screen) => parsePiThinking(screen),
-  },
-  {
-    id: "pi-model", agents: ["pi"], priority: 10,
-    reread: "before-commit", list: "none",
-    interaction: (parsed) => pickerPlan(parsed, parsePiModel,
-      parsed.options.map((_, index) => keySteps([...navigationKeys(index - parsed.selectedIndex), KEY.enter])),
-      (shown, cursor) => shown.options[cursor]?.label),
-    parse: (screen) => {
-      const parsed = parsePiModel(screen);
-      return parsed?.responder === "pi-model" ? parsed : null;
-    },
-  },
-  {
-    id: "pi-question", agents: DIALOG_AGENTS, priority: 90,
-    reread: "none", list: "none",
-    parse: (screen, ctx) => {
-      const parsed = dialogRead(screen, ctx);
-      return parsed?.responder === "pi-question" ? parsed : null;
-    },
-  },
-  {
-    id: "pi-confirm", agents: DIALOG_AGENTS, priority: 90,
-    reread: "none", list: "none",
-    parse: (screen, ctx) => {
-      const parsed = dialogRead(screen, ctx);
-      return parsed?.responder === "pi-confirm" ? parsed : null;
-    },
-  },
-  {
-    id: "pi-input", agents: DIALOG_AGENTS, priority: 90,
-    reread: "none", list: "none",
-    parse: (screen, ctx) => {
-      const parsed = dialogRead(screen, ctx);
-      return parsed?.responder === "pi-input" ? parsed : null;
-    },
-  },
+  dialogReader("pi-thinking", ["pi"], 10, parsePiThinking, { reread: "before-commit", interaction: menuPickerInteraction(parsePiThinking) }),
+  dialogReader("pi-model", ["pi"], 10, parsePiModel, { reread: "before-commit", interaction: menuPickerInteraction(parsePiModel) }),
+  dialogReader("pi-question", DIALOG_AGENTS, 90, dialogRead),
+  dialogReader("pi-confirm", DIALOG_AGENTS, 90, dialogRead),
+  dialogReader("pi-input", DIALOG_AGENTS, 90, dialogRead),
 ];
