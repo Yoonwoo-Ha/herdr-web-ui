@@ -836,9 +836,34 @@ describe("providers", () => {
     expect(usage).toMatchObject({ problem: null, windows: [] });
   });
 
+  const AGY_VERSION = ["agy", "--version"];
+  const AGY_USAGE_SUBCOMMAND = ["agy", "usage", "--json"];
   const AGY_USAGE = ["agy", "--print", "/usage", "--output-format", "json", "--print-timeout", "20s"];
   const agyData = () => mkdirSync(join(home, ".gemini", "antigravity-cli"), { recursive: true });
   const agyUsage = (buckets: object[]) => JSON.stringify({ status: "SUCCESS", command: { data: { groups: [{ buckets }] } } });
+
+  it.each([
+    ["1.5.21", AGY_USAGE],
+    ["agy 1.5.22", AGY_USAGE_SUBCOMMAND],
+    ["1.6.0", AGY_USAGE_SUBCOMMAND],
+    ["unrecognized version", AGY_USAGE],
+  ] as const)("selects one supported Antigravity quota command for %s", async (version, argv) => {
+    agyData();
+    commands.set(AGY_VERSION.join(" "), version);
+    commands.set(argv.join(" "), agyUsage([{ id: "gemini-weekly", remaining_fraction: 0.75 }]));
+    const report = await new UsageService(context(), only("antigravity")).report();
+    expect(report.providers).toMatchObject([{ problem: null, windows: [{ kind: "week", used_percent: 25 }] }]);
+    expect(commandCalls).toEqual([AGY_VERSION, argv]);
+    expect(requests).toEqual([]);
+  });
+
+  it("does not retry via print mode when the Antigravity usage subcommand cannot read quota", async () => {
+    agyData();
+    commands.set(AGY_VERSION.join(" "), "1.5.22");
+    commands.set(AGY_USAGE.join(" "), agyUsage([{ id: "gemini-weekly", remaining_fraction: 0.75 }]));
+    expect((await new UsageService(context(), only("antigravity")).report()).providers).toEqual([]);
+    expect(commandCalls).toEqual([AGY_VERSION, AGY_USAGE_SUBCOMMAND]);
+  });
 
   it.each(["linux", "darwin", "win32"] as const)("reads Antigravity's limits from its own CLI's /usage alone, never its sign-in (%s)", async (platform) => {
     // a sign-in in every place the CLI keeps one: none of them is read, and its quota service is not asked
@@ -864,7 +889,7 @@ describe("providers", () => {
       { kind: "session", scope: "Other models", used_percent: 100, resets_at: null, starts_at: null },
     ] }]);
     expect(report.missing_commands).toBeUndefined();
-    expect(commandCalls).toEqual([AGY_USAGE]);
+    expect(commandCalls).toEqual([AGY_VERSION, AGY_USAGE]);
     expect(keychainReads).toEqual([]);
     expect(requests).toEqual([]);
   });
@@ -890,7 +915,7 @@ describe("providers", () => {
     agyData();
     if (output !== null) commands.set(AGY_USAGE.join(" "), output);
     expect((await new UsageService(context(), only("antigravity")).report()).providers).toEqual([]);
-    expect(commandCalls).toEqual([AGY_USAGE]);
+    expect(commandCalls).toEqual([AGY_VERSION, AGY_USAGE]);
   });
 
   it.each([null, "not json"])("keeps the last Antigravity numbers, marked failed, when its CLI gives no usable answer: %s", async (output) => {
@@ -935,14 +960,14 @@ describe("providers", () => {
   it("starts one /usage at a time: a report asked while one runs waits on it", async () => {
     agyData();
     const { promise: answered, resolve: answer } = Promise.withResolvers<string>();
-    const ctx: UsageContext = { ...context(), run: async (argv) => { commandCalls.push(argv); return answered; } };
+    const ctx: UsageContext = { ...context(), run: async (argv) => { commandCalls.push(argv); return argv[1] === "--version" ? null : answered; } };
     const service = new UsageService(ctx, only("antigravity"));
     const first = service.report();
     now += MIN_REFRESH_MS;
     const second = service.report(true);
     answer(agyUsage([{ id: "gemini-weekly", remaining_fraction: 0.5 }]));
     for (const report of await Promise.all([first, second])) expect(report.providers).toMatchObject([{ windows: [{ used_percent: 50 }] }]);
-    expect(commandCalls).toEqual([AGY_USAGE]);
+    expect(commandCalls).toEqual([AGY_VERSION, AGY_USAGE]);
   });
 
   it("drops the last Antigravity numbers when a /usage run that gave no answer ran across a switch to a Gemini API key", async () => {
@@ -953,6 +978,7 @@ describe("providers", () => {
     expect((await service.report()).providers).toMatchObject([{ windows: [{ used_percent: 25 }] }]);
     ctx.run = async (argv) => {
       commandCalls.push(argv);
+      if (argv[1] === "--version") return null;
       write(join(home, ".gemini", "antigravity-cli", "settings.json"), { modelProvider: "gemini" });
       return null;
     };
@@ -964,11 +990,23 @@ describe("providers", () => {
     agyData();
     const ctx: UsageContext = { ...context(), run: async (argv) => {
       commandCalls.push(argv);
+      if (argv[1] === "--version") return null;
       write(join(home, ".gemini", "antigravity-cli", "settings.json"), { modelProvider: "gemini" });
       return agyUsage([{ id: "gemini-weekly", remaining_fraction: 0.5 }]);
     } };
     expect((await new UsageService(ctx, only("antigravity")).report()).providers).toEqual([]);
-    expect(commandCalls).toEqual([AGY_USAGE]);
+    expect(commandCalls).toEqual([AGY_VERSION, AGY_USAGE]);
+  });
+
+  it("does not ask for quota when the CLI was switched to a Gemini API key while its version was read", async () => {
+    agyData();
+    const ctx: UsageContext = { ...context(), run: async (argv) => {
+      commandCalls.push(argv);
+      write(join(home, ".gemini", "antigravity-cli", "settings.json"), { modelProvider: "gemini" });
+      return "1.5.22";
+    } };
+    expect((await new UsageService(ctx, only("antigravity")).report()).providers).toEqual([]);
+    expect(commandCalls).toEqual([AGY_VERSION]);
   });
 
   it("does not ask Antigravity's CLI when it uses a Gemini API key", async () => {
@@ -988,7 +1026,7 @@ describe("providers", () => {
     if (hidden) service.skipAccounts(() => new Set(initial.map(({ key }) => key)));
     write(join(dir, "settings.json"), { modelProvider: "gemini" });
     expect((await service.report(true)).providers).toEqual([]);
-    expect(commandCalls).toEqual([AGY_USAGE]);
+    expect(commandCalls).toEqual([AGY_VERSION, AGY_USAGE]);
   });
 
   it("reads the Antigravity mode from ANTIGRAVITY_APP_DATA_DIR", async () => {
@@ -1513,6 +1551,30 @@ it.skipIf(process.platform === "win32")("runs Antigravity usage from the catalog
   const output = await new Response(child.stdout).json();
   expect(await child.exited).toBe(0);
   expect(output).toBe("installed outside PATH");
+});
+
+it.skipIf(process.platform === "win32")("reads Antigravity limits through the installed CLI's usage subcommand", async () => {
+  const bin = join(home, "bin");
+  const executable = join(bin, "agy");
+  write(executable, `#!/bin/sh
+case "$*" in
+  --version) echo 'agy 1.5.22' ;;
+  'usage --json') echo '{"status":"SUCCESS","command":{"data":{"groups":[{"buckets":[{"id":"gemini-weekly","remaining_fraction":0.75}]}]}}}' ;;
+  *) exit 1 ;;
+esac
+`);
+  chmodSync(executable, 0o700);
+  const child = Bun.spawn([process.execPath, "-e", `
+    import { systemUsageContext, UsageService, USAGE_PROVIDERS } from ${JSON.stringify(join(import.meta.dir, "usage.ts"))};
+    const service = new UsageService(systemUsageContext(), USAGE_PROVIDERS.filter((provider) => provider.id === "antigravity"));
+    console.log(JSON.stringify((await service.report()).providers));
+  `], {
+    cwd: home, env: { PATH: bin, HOME: home, ANTIGRAVITY_APP_DATA_DIR: home },
+    stdin: "ignore", stdout: "pipe", stderr: "inherit",
+  });
+  const output = await new Response(child.stdout).json();
+  expect(await child.exited).toBe(0);
+  expect(output).toMatchObject([{ id: "antigravity", problem: null, windows: [{ kind: "week", used_percent: 25 }] }]);
 });
 
 describe("the service", () => {

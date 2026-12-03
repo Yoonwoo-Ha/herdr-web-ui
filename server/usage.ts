@@ -21,7 +21,7 @@ import { closeSync, mkdtempSync, openSync, readdirSync, readSync, rmSync, statSy
 import { open, type FileHandle } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
-import { AGENT_CATALOG, catalogPlatform } from "../shared/agent-catalog.ts";
+import { AGENT_CATALOG, catalogPlatform, meetsMinVersion, parseVersion } from "../shared/agent-catalog.ts";
 import { AgentDetector, antigravityAuthMode, captureAgentCommand, catalogLocator, defaultLoginProbe } from "./agent-catalog-detect.ts";
 import { readStatusline, STALE_MS, type StatuslinePayload } from "./statusline.ts";
 import { installStatusline, removeStatusline, StatuslineInstallError, statuslineInstallState, type StatuslineInstallState } from "./statusline-install.ts";
@@ -747,7 +747,23 @@ async function antigravityUsesApiKey(ctx: UsageContext): Promise<boolean> {
   return await antigravityAuthMode(ctx.home, ctx.env["ANTIGRAVITY_APP_DATA_DIR"]) === "gemini-api-key";
 }
 
-/** The `/usage` run in flight for a context: a report queued behind another waits on it instead of starting its own. */
+const ANTIGRAVITY_USAGE_MIN_VERSION = "1.5.22";
+const ANTIGRAVITY_VERSION_TIMEOUT_MS = 2_000;
+const ANTIGRAVITY_USAGE_TIMEOUT_MS = 23_000;
+
+async function runAntigravityUsage(ctx: UsageContext): Promise<string | null> {
+  const reported = await ctx.run(["agy", "--version"], ANTIGRAVITY_VERSION_TIMEOUT_MS);
+  // switched to a Gemini API key while the version was read: no quota to ask for
+  if (await antigravityUsesApiKey(ctx)) return null;
+  const version = reported === null ? null : parseVersion(reported);
+  // Choose before asking for quota: either version gets one read, even when signed out or timed out.
+  const argv = version !== null && meetsMinVersion(version, ANTIGRAVITY_USAGE_MIN_VERSION)
+    ? ["agy", "usage", "--json"]
+    : ["agy", "--print", "/usage", "--output-format", "json", "--print-timeout", "20s"];
+  return ctx.run(argv, ANTIGRAVITY_USAGE_TIMEOUT_MS);
+}
+
+/** The usage read in flight for a context, including the version check, is shared between reports. */
 const antigravityRuns = new WeakMap<UsageContext, Promise<string | null>>();
 /**
  * Per context, the `/usage` runs in a row that gave no answer since the last that gave numbers; absent until one does,
@@ -769,7 +785,7 @@ const antigravity: UsageProvider = {
   async read(ctx) {
     let run = antigravityRuns.get(ctx);
     if (!run) {
-      run = ctx.run(["agy", "--print", "/usage", "--output-format", "json", "--print-timeout", "20s"], 25_000);
+      run = runAntigravityUsage(ctx);
       antigravityRuns.set(ctx, run);
       run.then(() => antigravityRuns.delete(ctx), () => antigravityRuns.delete(ctx));
     }
@@ -782,7 +798,7 @@ const antigravity: UsageProvider = {
       const misses = antigravityMisses.get(ctx);
       if (misses === undefined || misses >= ANTIGRAVITY_MISSES_KEPT) { antigravityMisses.delete(ctx); return null; }
       antigravityMisses.set(ctx, misses + 1);
-      throw new UsageFailed("bad_response", "agy --print /usage gave no JSON answer");
+      throw new UsageFailed("bad_response", "Antigravity CLI usage gave no JSON answer");
     }
     const cli = record(parsed);
     // signed out, or a CLI with no /usage: nothing to show
