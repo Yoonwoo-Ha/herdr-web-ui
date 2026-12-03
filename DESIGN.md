@@ -3618,12 +3618,22 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   the pages the selected Claude Code pane published (`GET /api/pane/artifacts`, the Artifacts
   chip's own read). A file row shows it in its folder; nothing is opened. Each row: icon,
   name, `kind · size · time` in `--fs-xs` `--text-dim`.
-- **Tabs the agents use** (`에이전트가 쓰는 탭`): one card per agent-profile tab, title and **x**
-  (closes the tab), a 96px picture main takes on request when the page settles (only of a tab it
-  draws) and keeps nowhere, then `<agent> is using it` (the agent of the pane that opened it), or
-  **You have control** in `--accent` while a person holds the tab.
-- Empty sections say what will show there in one dim line. The panel never polls the browser:
-  it follows main's change events.
+- **Tabs the agents use** (`에이전트가 쓰는 탭`): one card per agent (the pane that opened its tabs; a tab of
+  no known pane is a card of its own). Its head: the agent's name, then **Using the browser** (`조작 중`,
+  a `--status-working` dot) for a minute after its last step, or **You have control** in `--accent` while
+  a person holds its tab, and **x** (closes the tab). Then a 132px picture of the tab of its newest step
+  (else the one it opened last), taken on request when the page settles and kept nowhere, its site at
+  the foot and **Enlarge · take control** (`크게 · 제어 가져오기`): pressing it opens the tab large. Under
+  it one line of what the agent does now, with its time, built from its newest browser call
+  (`GET /api/browser/steps`): the call, the element's name in the agent's last outline, the page's
+  title, as `Clicking “First post” on News`; never the text it typed or an address's query. A chevron
+  unfolds its earlier steps (a PC keeps 20 a pane, for 32 panes). Its other tabs follow as rows. It
+  follows the step line of ChatGPT's agent mode and Claude in Chrome: the screen on top, what it does
+  in words under it, every command folded away. A PC that tells no steps (an older one) shows the
+  tab's title in the line.
+- Empty sections say what will show there in one dim line. The panel never polls the desktop app's
+  browser: it follows main's change events. The agents' steps are read from the PC that drives the
+  browser for them every 4 s while the panel shows a tab, whichever browser that is.
 - A tab the selected pane's agent opens after the list came takes the panel's place at once, as
   pressing its card does (`lib/agentTabReveal.ts`), the way T3 Code's browser panel shows the page its
   agent opens: an agent typed in a terminal (`ovis browser`) otherwise left one small card to find.

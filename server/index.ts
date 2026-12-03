@@ -654,6 +654,8 @@ export function createServer(
   const shownSnapshot = <S extends SessionSnapshot>(snapshot: S): S => options.bridgeOnly ? snapshot : snapshotWithoutHiddenTokens(herdrSidebar.get(), snapshot);
   const browserSnapshot = options.profile === "machine" ? <S extends SessionSnapshot>(snapshot: S): S => machineSnapshot(shownSnapshot(snapshot)) : shownSnapshot;
   let agentTools: AgentToolHub | null = null;
+  /** the agent tools' browser calls, whose steps the right panel tells (GET /api/browser/steps) */
+  let browserCalls: BrowserCalls | null = null;
   const core = createCore({ options: { ...options, acp, codexServers, stateDir, serverBrowser, serverBrowserFeature: () => serverBrowser === null ? null : browserProgram() === null ? "server-browser-download" : "server-browser", openCodeState, orderSequence, ...(options.profile === "machine" ? { herdrFailure: machineFailure } : {}), serverId: () => ovisRelay.serverId(), seenMoved: (from, to, renumber) => { void seen.moved(LOCAL_MACHINE, from, to, renumber).catch((error) => console.warn("seen: could not carry local reads:", error)); },
     hookContextOf: (paneId, kind) => approvals.contextOf(paneId, kind),
     chatLeft: () => approvals.releaseUnwatched(),
@@ -871,6 +873,7 @@ export function createServer(
     options, relay: ovisRelay, relayReceiptIds: new RelayReceiptIds(), hostname, token, windowSecret, bridgeToken, bootId, devices, joins, accountMailbox, accountIntroductions: new AccountIntroductions(Date.now, join(stateDir, "account-introductions.json")), accountHolds, safetyLog, catchUp, accountRows, preferences, herdrSidebar, identityOf, serveOnly, tailnetNodes, whoisNode: (address: string) => tailnet.node(address), portalGuards, shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, acp, cliProxyRoutes, usageLogin, usage, usageAccounts, systemSampler, fontsDir: join(stateDir, "fonts"), voice, memory, browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, portalStartup, recoveryReleases, lockSignal,
     accountMove,
     serverBrowser,
+    browserSteps: () => browserCalls?.steps() ?? [],
     chromeDownload: chromeDownload === null ? null : {
       get state() { return chromeDownload.state; },
       // once it is in, the endpoint opens where the setting is on, and every device hears this PC now runs a browser
@@ -967,7 +970,7 @@ export function createServer(
           startTurn: async (pane, input, clientId, mayWrite, outputSchema) => { const thread = servedStatus(pane)?.threadId; return thread ? servedTurn(pane, thread, input, clientId, mayWrite, outputSchema) : "unsent"; },
         } }, setting: () => harnessToolSetting(preferences.get().settings.agentHarnessTool), paneRunEpoch: () => preferences.paneRunEpoch,
         browser: { issue: kind => builtInBrowserFor(kind, null), drop: dropBuiltInBrowserLaunch },
-        browserCalls: new BrowserCalls({ grant: caller => browserGrantForPane(caller.kind, caller.pane, { ...(caller.born !== undefined && { born: caller.born }), ...(caller.agent && { agent: caller.agent }) }), refusal: browserCallsRefusal, shots: join(stateDir, "agent-tools", "browser-shots") }),
+        browserCalls: browserCalls = new BrowserCalls({ grant: caller => browserGrantForPane(caller.kind, caller.pane, { ...(caller.born !== undefined && { born: caller.born }), ...(caller.agent && { agent: caller.agent }) }), refusal: browserCallsRefusal, shots: join(stateDir, "agent-tools", "browser-shots") }),
         paneAgent: async pane => (await sessionSnapshot()).panes.find(each => each.pane_id === pane)?.agent ?? null });
       const hub = agentTools;
       void acpReady?.then(async restored => {
@@ -983,7 +986,7 @@ export function createServer(
         onChatSubmitted(pane => agentTools?.personTyped(pane));
       }).catch((error: unknown) => {
         console.warn(`Agent tools are off: ${error instanceof Error ? error.message : String(error)}`);
-        hub.close(); if (agentTools === hub) agentTools = null;
+        hub.close(); if (agentTools === hub) { agentTools = null; browserCalls = null; }
       });
       preferences.subscribe(() => agentTools?.settingsChanged());
     } catch { console.warn("Agent tools unavailable for this state directory."); }

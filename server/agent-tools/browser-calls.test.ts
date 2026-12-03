@@ -6,7 +6,7 @@ import { CdpDoor, type CdpBack, type CdpCommand } from "../../shared/browser-cdp
 import { FAP_FACE, type HarnessToolSetting } from "../../shared/harness-tool.ts";
 import { AcpChildren } from "../acp/children.ts";
 import { callProblem } from "./fap-face.ts";
-import { BROWSER_CALLS_PER_MINUTE, BrowserCalls, OUTLINE_BYTES, keyEvents, outline, webAddress, type AxNode, type BrowserCaller, type BrowserRefusal } from "./browser-calls.ts";
+import { BROWSER_CALLS_PER_MINUTE, BrowserCalls, OUTLINE_BYTES, STEP_PANES, STEPS_PER_PANE, keyEvents, outline, webAddress, type AxNode, type BrowserCaller, type BrowserRefusal } from "./browser-calls.ts";
 import { AgentToolHub } from "./hub.ts";
 import { callHarness, mcpMessage } from "./mcp.ts";
 import type { PaneTerminal } from "./pane-proof.ts";
@@ -83,7 +83,7 @@ describe("keys and addresses", () => {
 function fakeBrowser() {
   const tabs: { id: string; url: string }[] = [];
   const viewport = { clientWidth: 1000, clientHeight: 1000 };
-  const page = { covered: false };
+  const page = { covered: false, title: "Shop", button: "Save" };
   const sent: { grant: string; command: CdpCommand }[] = [];
   const back: CdpBack = {
     version: async () => ({ product: "Fake", userAgent: "Fake", jsVersion: "0" }),
@@ -103,15 +103,15 @@ function fakeBrowser() {
             return { targetId: tabs.at(-1)!.id };
           }
           case "Target.attachToTarget": return { sessionId: `session-${String(params["targetId"])}` };
-          case "Runtime.evaluate": return { result: { value: String(params["expression"]).includes("readyState") ? "complete" : { url: tabs.at(-1)?.url, title: "Shop" } } };
-          case "Accessibility.getFullAXTree": return { nodes: ax([{ role: { value: "RootWebArea" }, childIds: ["1"] }, { parentId: "0", role: { value: "button" }, name: { value: "Save" }, backendDOMNodeId: 42 }]) };
+          case "Runtime.evaluate": return { result: { value: String(params["expression"]).includes("readyState") ? "complete" : { url: tabs.at(-1)?.url, title: page.title } } };
+          case "Accessibility.getFullAXTree": return { nodes: ax([{ role: { value: "RootWebArea" }, childIds: ["1"] }, { parentId: "0", role: { value: "button" }, name: { value: page.button }, backendDOMNodeId: 42 }]) };
           case "DOM.getContentQuads": return { quads: [[10, 20, 30, 20, 30, 40, 10, 40]] };
           case "Page.getLayoutMetrics": return { cssLayoutViewport: viewport };
           case "Page.getFrameTree": return { frameTree: { frame: { id: "main" } } };
           case "DOM.resolveNode": return { object: { objectId: "node-42" } };
           case "Runtime.callFunctionOn": return { result: { value: !page.covered } };
           case "Page.captureScreenshot": return { data: Buffer.from("png").toString("base64") };
-          case "Page.enable": case "DOM.scrollIntoViewIfNeeded": case "Input.dispatchMouseEvent": return {};
+          case "Page.enable": case "DOM.scrollIntoViewIfNeeded": case "Input.dispatchMouseEvent": case "DOM.focus": case "Input.insertText": case "Input.dispatchKeyEvent": return {};
           default: throw new Error(`${command.method} is not offered.`);
         }
       },
@@ -131,6 +131,8 @@ describe("the browser calls, through the browser's endpoint", () => {
     browser.sent.length = 0;
     Object.assign(browser.viewport, { clientWidth: 1000, clientHeight: 1000 });
     browser.page.covered = false;
+    browser.page.title = "Shop";
+    browser.page.button = "Save";
     asked = [];
     refusal = null;
     door = new CdpDoor(() => browser.back, tokens(), join(state, "cdp.json"));
@@ -206,6 +208,62 @@ describe("the browser calls, through the browser's endpoint", () => {
     for (let i = 1; i < BROWSER_CALLS_PER_MINUTE; i++) await calls.call(caller, "ovis_browser_snapshot", {}, undefined, i);
     expect(await calls.call(caller, "ovis_browser_snapshot", {}, undefined, 500)).toMatchObject({ kind: "error", error: { details: { ovis_code: "rate_limited" } } });
     expect(await calls.call({ pane: "t8", kind: "terminal" }, "ovis_browser_snapshot", {}, undefined, 500)).toMatchObject({ error: { details: { ovis_code: "browser_off" } } });
+  });
+
+  it("keeps each pane's steps for the panel: what it acted on and where, never the text typed or an address's query", async () => {
+    expect(calls.steps()).toEqual([]);
+    await calls.call(caller, "ovis_browser_open", { url: "https://example.com/list?token=secret#top" }, undefined, 1000);
+    await calls.call(caller, "ovis_browser_click", { ref: "e1" }, undefined, 2000);
+    await calls.call(caller, "ovis_browser_type", { ref: "e2", text: "hunter2", submit: true }, undefined, 3000);
+    await calls.call(caller, "ovis_browser_press", { key: "Enter" }, undefined, 4000);
+    // a character pressed is typed text, as a PIN typed key by key: no key is named; a chord with a command key is
+    await calls.call(caller, "ovis_browser_press", { key: "7" }, undefined, 4200);
+    await calls.call(caller, "ovis_browser_press", { key: "Shift+A" }, undefined, 4400);
+    await calls.call(caller, "ovis_browser_press", { key: "Control+a" }, undefined, 4600);
+    // a page read again moves its step on; a call that failed is no step
+    await calls.call(caller, "ovis_browser_snapshot", {}, undefined, 5000);
+    await calls.call(caller, "ovis_browser_snapshot", {}, undefined, 6000);
+    expect(await calls.call(caller, "ovis_browser_click", { ref: "e1" }, undefined, 7000)).toMatchObject({ kind: "error" });
+    await calls.call(caller, "ovis_browser_tabs", { action: "list" }, undefined, 8000);
+    const page = { title: "Shop", address: "https://example.com/list", tab: "tab1" };
+    expect(calls.steps()).toEqual([{ pane: "t7", agent: null, steps: [
+      { at: 6000, call: "snapshot", target: null, ...page },
+      { at: 4600, call: "press", target: "Control+a", ...page },
+      { at: 4400, call: "press", target: null, ...page },
+      { at: 4000, call: "press", target: "Enter", ...page },
+      { at: 3000, call: "type", target: "Save", ...page },
+      { at: 2000, call: "click", target: "Save", ...page },
+      { at: 1000, call: "open", target: null, ...page },
+    ] }]);
+    expect(JSON.stringify(calls.steps())).not.toMatch(/hunter2|secret|top|"7"|"Shift\+A"/);
+  });
+
+  it("starts a pane's steps anew for another agent in it or a new pane of its id, and keeps no query of an address a page names", async () => {
+    await calls.call({ pane: "t7", kind: "claude" }, "ovis_browser_open", { url: "https://example.com" }, undefined, 1000);
+    browser.page.title = "https://shop.test/order?token=secret#top – Shop";
+    browser.page.button = "example.test/join?code=demo#private or localhost:3000/reset?token=x or 127.0.0.1:8080/?k=1";
+    await calls.call({ pane: "t7", kind: "terminal", agent: "codex", born: 1 }, "ovis_browser_snapshot", {}, undefined, 2000);
+    // a call that tells no birth (a launched agent's) is of the same pane
+    await calls.call({ pane: "t7", kind: "codex" }, "ovis_browser_click", { ref: "e2" }, undefined, 3000);
+    const shop = { title: "https://shop.test/order – Shop", address: "https://example.com/", tab: "tab1" };
+    expect(calls.steps()).toEqual([{ pane: "t7", agent: "codex", steps: [
+      { at: 3000, call: "click", target: "example.test/join or localhost:3000/reset or 127.0.0.1:8080/", ...shop },
+      { at: 2000, call: "snapshot", target: null, ...shop },
+    ] }]);
+    expect(JSON.stringify(calls.steps())).not.toMatch(/secret|demo|private|token|k=1/);
+    // a pane hc made anew under the same id
+    await calls.call({ pane: "t7", kind: "terminal", agent: "codex", born: 2 }, "ovis_browser_snapshot", {}, undefined, 4000);
+    expect(calls.steps()[0]!.steps.map((step) => step.at)).toEqual([4000]);
+  });
+
+  it("keeps at most a pane's latest steps, and the panes that stepped last", async () => {
+    await calls.call(caller, "ovis_browser_open", { url: "https://example.com" }, undefined, 0);
+    for (let at = 1; at <= STEPS_PER_PANE; at++) await calls.call(caller, at % 2 === 0 ? "ovis_browser_snapshot" : "ovis_browser_evaluate", { expression: "1" }, undefined, at);
+    expect(calls.steps()[0]!.steps.map((step) => step.at)).toEqual(Array.from({ length: STEPS_PER_PANE }, (_, at) => STEPS_PER_PANE - at));
+    for (let pane = 1; pane <= STEP_PANES; pane++) await calls.call({ pane: `p${pane}`, kind: "codex" }, "ovis_browser_snapshot", {}, undefined, 100 + pane);
+    const panes = calls.steps();
+    expect(panes).toHaveLength(STEP_PANES);
+    expect([panes[0]!.pane, panes[0]!.agent, panes.at(-1)!.pane]).toEqual([`p${STEP_PANES}`, "codex", "p1"]);
   });
 
   it("writes a screenshot only the user can read and names it", async () => {
