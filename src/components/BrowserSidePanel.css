@@ -390,3 +390,51 @@ button.browser-side-card-tab:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Show in <browser>, under the line of what the agent does, with that the window did not come */
+.browser-side-card-foot {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+  padding: 0 var(--space-1) var(--space-1);
+}
+
+.browser-side-card-show {
+  min-height: var(--pointer-target);
+  padding: 0 var(--space-1);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .browser-side-card-show:hover:not([aria-disabled="true"]) {
+    background: var(--bg-hover);
+  }
+}
+
+.browser-side-card-show:active:not([aria-disabled="true"]) {
+  background: var(--bg-hover);
+}
+
+.browser-side-card-show[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.browser-side-card-failed {
+  padding: 0 var(--space-1);
+  color: var(--status-blocked);
+  font-size: var(--fs-xs);
+}
+
+@media (pointer: coarse) {
+  .browser-side-card-show {
+    min-height: var(--touch-target);
+  }
+}

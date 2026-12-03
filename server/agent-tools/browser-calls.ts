@@ -218,6 +218,8 @@ interface Tab {
  * another tab names nothing
  */
 interface Kept {
+  /** the endpoint these tabs and refs are of: another browser chosen meanwhile starts them anew */
+  url: string;
   current: string | null;
   nextRef: number;
   refs: Map<string, Told>;
@@ -299,7 +301,7 @@ class Driver {
   tail: Promise<unknown> = Promise.resolve();
   timer: ReturnType<typeof setTimeout> | null = null;
   busy = 0;
-  constructor(readonly client: CdpClient, readonly token: string, readonly kept: Kept) {}
+  constructor(readonly client: CdpClient, readonly token: string, readonly kept: Kept, readonly url: string) {}
 }
 
 const failure = (code: string, message: string, next: string, ovis: string, extra: Json = {}): Failure => fail(code, message, next, { ovis_code: ovis, ...extra });
@@ -310,9 +312,20 @@ const REFUSED: Record<BrowserRefusal, Failure> = {
   unreachable: failure("unsupported", "The Ovis browser is not open on this PC.", "Do not retry: open the Ovis desktop app, or turn the Built-in browser on in Ovis.", "browser_unreachable"),
 };
 
+/** a connection that finished opening for an endpoint its grant no longer names: the one that does name it stays */
+class Superseded extends Error {
+  constructor() {
+    super("Another browser was chosen for agents while this one connected.");
+  }
+}
+
 export class BrowserCalls {
   private drivers = new Map<string, Driver>();
   private connecting = new Map<string, Promise<Driver>>();
+  /** the endpoint each grant asked for last */
+  private asked = new Map<string, string>();
+  /** the next ref of each grant whose tabs and refs were let go of: its new ones carry on from there */
+  private refsGiven = new Map<string, number>();
   private kept = new Map<string, Kept>();
   private shot = 0;
   private calls = new Map<string, number[]>();
@@ -399,12 +412,15 @@ export class BrowserCalls {
   /** the grant's connection: the one open, else one opened now, once however many calls ask at the same time */
   private driver(grant: BrowserGrant): Promise<Driver> {
     const known = this.drivers.get(grant.key);
-    if (known && !known.client.closed && known.token === grant.token) return Promise.resolve(known);
+    if (known && !known.client.closed && known.token === grant.token && known.url === grant.url) return Promise.resolve(known);
     if (known) this.drop(grant.key, known);
-    const opening = this.connecting.get(grant.key);
+    // a connection on its way to an endpoint the grant no longer names is not the one asked for
+    const pending = `${grant.key} ${grant.url}`;
+    this.asked.set(grant.key, grant.url);
+    const opening = this.connecting.get(pending);
     if (opening) return opening;
-    const connected = this.connect(grant).finally(() => this.connecting.delete(grant.key));
-    this.connecting.set(grant.key, connected);
+    const connected = this.connect(grant).finally(() => this.connecting.delete(pending));
+    this.connecting.set(pending, connected);
     return connected;
   }
 
@@ -414,18 +430,25 @@ export class BrowserCalls {
       client.close();
       throw new CdpClosed("Ovis is stopping.");
     }
+    // one opened for an endpoint the grant no longer names (another browser chosen while it opened) is not kept
+    if (this.asked.get(grant.key) !== grant.url) {
+      client.close();
+      throw new Superseded();
+    }
+    // another browser chosen for agents meanwhile (the endpoint moved): the tabs and refs kept were the other browser's.
+    // Refs are never given twice for a grant, across a switch or a closed connection: an old one stays stale here
     let kept = this.kept.get(grant.key);
-    if (!kept) {
-      kept = { current: null, nextRef: 1, refs: new Map() };
+    if (!kept || kept.url !== grant.url) {
+      kept = { url: grant.url, current: null, nextRef: kept?.nextRef ?? this.refsGiven.get(grant.key) ?? 1, refs: new Map() };
       this.kept.set(grant.key, kept);
     }
-    const driver = new Driver(client, grant.token, kept);
+    const driver = new Driver(client, grant.token, kept, grant.url);
     // closed from the other end (its token taken back, the browser off): what the grant kept goes with it; an idle
     // close of ours (drop) unregisters the connection first, and keeps it for the next call
     client.whenClosed(() => {
       if (this.drivers.get(grant.key) !== driver) return;
       this.drop(grant.key, driver);
-      this.kept.delete(grant.key);
+      this.forget(grant.key);
     });
     // a tab closed by the person or the page drops out of the caller's view at once
     client.listen((event) => {
@@ -450,13 +473,21 @@ export class BrowserCalls {
   }
 
   /** a call's error as the caller's failure; `by`, the connection it ran on: a newer one of the grant is never dropped for it */
+  /** what a grant kept goes, but where its refs were up to */
+  private forget(key: string): void {
+    const kept = this.kept.get(key);
+    if (kept !== undefined) this.refsGiven.set(key, kept.nextRef);
+    this.kept.delete(key);
+  }
+
   private failed(key: string, error: unknown, by?: Driver): Failure {
+    if (error instanceof Superseded) return failure("device_unavailable", error.message, "Call again: it goes to the browser chosen now.", "browser_unreachable", { reason: "delivery_unknown" });
     // the endpoint answers a token taken back before it closes the connection (shared/browser-cdp-door.ts)
     if (error instanceof CdpClosed || (error instanceof CdpRefused && /taken back/i.test(error.message))) {
       const driver = this.drivers.get(key);
       if (driver && (by === undefined || driver === by)) {
         this.drop(key, driver);
-        this.kept.delete(key);
+        this.forget(key);
       }
       return failure("device_unavailable", `The Ovis browser is not answering: ${error.message}`, "Call again; if it keeps failing, the person checks the Built-in browser in Ovis's Settings.", "browser_unreachable", { reason: "delivery_unknown" });
     }
@@ -464,6 +495,8 @@ export class BrowserCalls {
       return failure("device_unavailable", `${error.message} A person may have taken control of this tab in Ovis.`, "Take a snapshot before acting again.", "browser_timeout", { reason: "delivery_unknown" });
     }
     const message = error instanceof Error ? error.message : String(error);
+    // the person's own browser, chosen for agents, is closed or did not let Ovis in (server/browser-host/host.ts ownUnreachable)
+    if (/is not open to Ovis/.test(message)) return failure("unsupported", message, "Do not retry now: tell the person what the message says; call again once they did.", "browser_unreachable");
     // the desktop app's one refusal of a new tab names both reasons
     if (/blocked/i.test(message) && /most tabs/i.test(message)) return failure("scope_denied", message, "Close a tab you no longer need (ovis_browser_tabs) and open it once more; if it is refused again, the person blocked this site in Ovis.", "not_opened");
     if (/blocked/i.test(message)) return failure("scope_denied", message, "Do not retry: the person blocked this site in Ovis.", "blocked");

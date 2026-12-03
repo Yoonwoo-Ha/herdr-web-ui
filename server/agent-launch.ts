@@ -116,11 +116,12 @@ export function readAgentAliases(read: (kind: string) => Promise<string | null>)
 
 interface BuiltInBrowserHost {
   /**
-   * the file the desktop app writes its built-in browser's endpoint port in while that endpoint is open (OVIS_BROWSER_CDP,
-   * app/electron/src/browserCdp.ts), null outside the desktop app
+   * the file the endpoint agents' browsers are driven through writes its port in while it is open: the desktop app's
+   * built-in browser's (OVIS_BROWSER_CDP, app/electron/src/browserCdp.ts), or the server's own (server/browser-host/host.ts),
+   * which drives the person's own browser when they chose it; null where there is none
    */
-  door: string | null;
-  /** whether the shared Built-in browser setting is on */
+  door: () => string | null;
+  /** whether the shared Built-in browser setting is on, or the person chose their own browser for agents */
   enabled: () => boolean;
   /** where each launch's token goes (shared/browser-tools.ts BROWSER_TOKENS_DIR) */
   tokensDir: string;
@@ -152,9 +153,10 @@ function writeAnew(file: string, text: string): void {
 
 /** the built-in browser's endpoint while the app has it open, read from the file the app keeps it in */
 function doorUrl(host: BuiltInBrowserHost): string | null {
-  if (host.door === null) return null;
+  const door = host.door();
+  if (door === null) return null;
   try {
-    const port = (JSON.parse(readFileSync(host.door, "utf8")) as { port?: unknown }).port;
+    const port = (JSON.parse(readFileSync(door, "utf8")) as { port?: unknown }).port;
     return typeof port === "number" && Number.isInteger(port) && port > 0 && port < 65_536 ? `http://127.0.0.1:${port}` : null;
   } catch {
     return null;
@@ -403,7 +405,7 @@ async function waitForBrowserDoor(kind: string, paneId: string): Promise<void> {
   const tools = browserTools;
   if (tools === null) return;
   const host = tools.builtIn;
-  if (!host?.door || !isBrowserToolAgent(kind) || !BROWSER_PANE_ID.test(paneId) || hcMachine() !== null
+  if (!host || host.door() === null || !isBrowserToolAgent(kind) || !BROWSER_PANE_ID.test(paneId) || hcMachine() !== null
     || browserToolChoices(tools.read())[kind] !== BUILT_IN_BROWSER_TOOL) return;
   // Electron watches the preferences once a second. Let it catch up to a just-saved enable,
   // without holding the launch indefinitely when the desktop isn't running.

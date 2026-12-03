@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerBrowser } from "./host.ts";
 import type { ChromeDownloadState } from "../../shared/protocol.ts";
-import { type ChromeDownloadService, handleServerBrowserRequest, SERVER_BROWSER_CHROME } from "./routes.ts";
+import { type ChromeDownloadService, handleServerBrowserRequest, SERVER_BROWSER_CHROME, SERVER_BROWSER_OWN } from "./routes.ts";
+import type { OwnBrowsersAnswer } from "../../shared/browser-own.ts";
 
 const kept = join(mkdtempSync(join(tmpdir(), "ovis-browser-results-")), "guid-1");
 writeFileSync(kept, "the agent's report\n");
@@ -14,13 +15,31 @@ const browser = (enabled: boolean) => ({
   resultFile: async (id: string) => id === "G1" ? { path: kept, name: "report 1.txt" } : null,
   tabs: async () => [{ id: "T1", title: "Shop", address: "https://shop.example/", owner: "p1", agent: "claude" }],
   picture: async (id: string) => id === "T1" ? new Blob([new Uint8Array([0xff, 0xd8])], { type: "image/jpeg" }) : null,
+  attached: { id: "ego", name: "ego lite" },
+  front: async (id: string) => id === "T1",
 }) as unknown as ServerBrowser;
 const get = (path: string, from: ServerBrowser | null, method = "GET") => handleServerBrowserRequest(new Request(`http://pc${path}`, { method }), path, from);
+
+describe("the person's own browser over HTTP", () => {
+  it("brings an agent's window to the front, only one of an agent's tabs and only by POST", async () => {
+    expect((await get("/api/browser/tabs/T1/front", browser(true), "POST")).status).toBe(204);
+    expect((await get("/api/browser/tabs/T2/front", browser(true), "POST")).status).toBe(404);
+    expect((await get("/api/browser/tabs/T1/front", browser(true))).status).toBe(405);
+  });
+
+  it("lists the browsers found and the one chosen, also while the Ovis browser is off", async () => {
+    const answer: OwnBrowsersAnswer = { chosen: "ego", browsers: [{ id: "ego", name: "ego lite", state: "ready" }] };
+    const asked = (method: string) => handleServerBrowserRequest(new Request(`http://pc${SERVER_BROWSER_OWN}`, { method }), SERVER_BROWSER_OWN, null, null, false, () => answer);
+    expect(await (await asked("GET")).json()).toEqual(answer);
+    expect((await asked("POST")).status).toBe(405);
+    expect((await get(SERVER_BROWSER_OWN, null)).status).toBe(404);
+  });
+});
 
 describe("the server browser's cards over HTTP", () => {
   it("answers with the agents' tabs and a tab's picture, never cached", async () => {
     const listed = await get("/api/browser/tabs", browser(true));
-    expect(await listed.json()).toEqual({ tabs: [{ id: "T1", title: "Shop", address: "https://shop.example/", owner: "p1", agent: "claude" }] });
+    expect(await listed.json()).toEqual({ tabs: [{ id: "T1", title: "Shop", address: "https://shop.example/", owner: "p1", agent: "claude" }], browser: "ego lite" });
     expect(listed.headers.get("cache-control")).toBe("no-store");
     const picture = await get("/api/browser/tabs/T1/picture", browser(true));
     expect(picture.headers.get("content-type")).toBe("image/jpeg");

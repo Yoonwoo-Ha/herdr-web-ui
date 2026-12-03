@@ -4,6 +4,7 @@ import { CalendarClock, Check, ChevronDown, ChevronRight, ChevronUp, Compass, Ey
 import type { AgentCatalogRow } from "../../shared/agent-catalog.ts";
 import type { AgentModelChoice, AgentModelsMissing } from "../../shared/agent-models.ts";
 import { BROWSER_TOOLS, BUILT_IN_BROWSER_TOOL, browserToolsFor, type BrowserToolAgent, type BrowserToolChoice } from "../../shared/browser-tools.ts";
+import { ownBrowser } from "../../shared/browser-own.ts";
 import type { AgentIntegration, CLIProxyStatus, ProviderUsage, UsageProviderId } from "../../shared/protocol.ts";
 import type { UsageLoginRequest } from "../../shared/usage-login.ts";
 
@@ -160,20 +161,24 @@ export function BrowserToolRow({ agent, label, mark }: { agent: BrowserToolAgent
     update({ agentBrowserTools: next === undefined ? rest : { ...rest, [agent]: next } });
   };
   const serverBrowser = useServerBrowser();
+  // the person's own browser, where they chose it for agents (Settings → Browser → Browser agents use): the tool drives it
+  const own = ownBrowser(settings.agentBrowser);
   // the desktop app's built-in browser, offered while its setting is on and the app can let agents in (not on Windows
-  // yet), or the browser this PC's server runs for its agents
-  const offered = browserToolsFor(agent).filter((known) => known !== BUILT_IN_BROWSER_TOOL || (settings.builtInBrowser && (builtInBrowserForAgents() || serverBrowser)));
+  // yet), or the browser this PC's server runs for its agents, or the person's own
+  const offered = browserToolsFor(agent).filter((known) => known !== BUILT_IN_BROWSER_TOOL || own !== null || (settings.builtInBrowser && (builtInBrowserForAgents() || serverBrowser)));
   // a choice kept from where it was offered: on another device (a phone, a browser) this page cannot tell what the
   // desktop app's server will do, so it shows it, not to be picked; in a desktop app that cannot let agents in it is none
   const elsewhere = tool === BUILT_IN_BROWSER_TOOL && !offered.includes(tool) && !inDesktopApp();
   const shown = tool !== undefined && tool !== "none" && (offered.includes(tool) || elsewhere) ? tool : undefined;
   const builtIn = shown === BUILT_IN_BROWSER_TOOL;
-  // the desktop app tells which running agents hold it; the server's own browser is not asked yet
-  const holders = useBrowserHolders(local && builtIn && !elsewhere && inDesktopApp(), agent);
+  // the desktop app tells which running agents hold its built-in browser; the server, which also drives the person's own, is not asked yet
+  const holders = useBrowserHolders(local && builtIn && own === null && !elsewhere && inDesktopApp(), agent);
   if (!local || (offered.length === 0 && shown === undefined)) return null;
   return (
     <SettingsRow icon={Globe} mark={mark} label={label ?? t("Browser tool")} htmlFor={id} wide resetAlso={{ changed: tool !== undefined, restore: () => choose() }}
-      description={builtIn && serverBrowser
+      description={builtIn && own !== null
+        ? t("The agent drives windows of its own in {browser}, signed in as you: Ovis adds Playwright MCP pointed at them, and gives the agent their address for a browser tool of its own. Your blocked sites apply. Applies from the next start; an agent started from a terminal is not changed.", { browser: own.name })
+        : builtIn && serverBrowser
         ? t("The agent drives tabs of its own in the browser this PC runs for it: Ovis adds Playwright MCP pointed at them, and gives the agent their address for a browser tool of its own. Your blocked sites apply. Applies from the next start; an agent started from a terminal is not changed.")
         : builtIn
         ? t("The agent drives tabs of its own in this app's built-in browser: Ovis adds Playwright MCP pointed at them, and gives the agent their address for a browser tool of its own. Your blocked sites apply, and its tabs keep cookies apart from yours. Applies from the next start; an agent started from a terminal is not changed.")

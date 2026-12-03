@@ -12,6 +12,7 @@ import { jsonResponse } from "../http.ts";
 import type { ChromeDownloadState } from "./download.ts";
 import type { ServerBrowser } from "./host.ts";
 import { UPLOAD_CHUNK_BYTES } from "../../shared/browser-input.ts";
+import type { OwnBrowsersAnswer } from "../../shared/browser-own.ts";
 
 export const SERVER_BROWSER_TABS = "/api/browser/tabs";
 /** GET: how the download of Chrome for Testing goes; POST (the PC's owner, from this app's page): start it */
@@ -23,6 +24,10 @@ export interface ChromeDownloadService {
   start(): Promise<unknown>;
 }
 export const SERVER_BROWSER_RESULTS = "/api/browser/results";
+/** GET: the person's own browsers on this PC and the one its agents use (own.ts), also while none is chosen */
+export const SERVER_BROWSER_OWN = "/api/browser/own";
+/** POST: an agent's window in the person's own browser comes to the front on this PC */
+export const SERVER_BROWSER_FRONT = /^\/api\/browser\/tabs\/([A-Za-z0-9_-]{1,64})\/front$/;
 /**
  * GET: what each pane's agent did in whichever browser Ovis drives for it (the desktop app's, this PC's own, or another
  * the agent tools reach), as the right panel tells it in a line (server/agent-tools/browser-calls.ts steps): asked of a
@@ -35,7 +40,11 @@ export const SERVER_BROWSER_FILES = /^\/api\/browser\/tabs\/([A-Za-z0-9_-]{1,64}
 const json = (body: unknown, status = 200) => jsonResponse(body, status, { "cache-control": "no-store" });
 const refused = (code: string, message: string, status: number) => json({ error: { code, message } }, status);
 
-export async function handleServerBrowserRequest(request: Request, pathname: string, browser: ServerBrowser | null, download: ChromeDownloadService | null = null, owner = false): Promise<Response> {
+export async function handleServerBrowserRequest(request: Request, pathname: string, browser: ServerBrowser | null, download: ChromeDownloadService | null = null, owner = false, own: (() => OwnBrowsersAnswer) | null = null): Promise<Response> {
+  if (pathname === SERVER_BROWSER_OWN) {
+    if (request.method !== "GET") return refused("method_not_allowed", "Use GET", 405);
+    return own === null ? refused("not_found", "This PC does not look for browsers", 404) : json(own());
+  }
   if (pathname === SERVER_BROWSER_CHROME) {
     if (download === null) return json({ error: { code: "no_download", message: "This PC has a browser of its own, or none Ovis can download" } }, 404);
     if (request.method === "GET") return json(download.state);
@@ -48,8 +57,14 @@ export async function handleServerBrowserRequest(request: Request, pathname: str
   if (browser === null || !browser.enabled) return refused("no_server_browser", "This PC runs no browser of its own", 404);
   const files = SERVER_BROWSER_FILES.exec(pathname);
   if (files !== null) return handleFiles(request, browser, files[1]!, files[2]);
+  const front = SERVER_BROWSER_FRONT.exec(pathname)?.[1];
+  if (front !== undefined) {
+    if (request.method !== "POST") return refused("method_not_allowed", "Use POST", 405);
+    return await browser.front(front) ? new Response(null, { status: 204 }) : refused("not_found", "No such window of an agent in your browser", 404);
+  }
   if (request.method !== "GET") return refused("method_not_allowed", "Use GET", 405);
-  if (pathname === SERVER_BROWSER_TABS) return json({ tabs: await browser.tabs() });
+  // `browser`: the name of the person's own browser the tabs are in, null for the Ovis one
+  if (pathname === SERVER_BROWSER_TABS) return json({ tabs: await browser.tabs(), browser: browser.attached?.name ?? null });
   if (pathname === SERVER_BROWSER_RESULTS) return json({ results: await browser.results() });
   const result = /^\/api\/browser\/results\/([A-Za-z0-9_-]{1,64})$/.exec(pathname)?.[1];
   if (result !== undefined) {

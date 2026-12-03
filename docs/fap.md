@@ -48,13 +48,22 @@ Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so every
   lead takes its child back), offered only while the person has Lead agents on.
 - **Browser calls**: `ovis_browser_open`, `_snapshot`, `_click`, `_hover`, `_type`, `_press`,
   `_select`, `_wait`, `_screenshot`, `_tabs`, `_back` and `_evaluate` drive the Ovis browser (the
-  desktop app's built-in one, or the one the server runs) for the pane the caller runs in: Ovis
+  desktop app's built-in one, or the one the server runs), or the person's own Chromium browser
+  (Chrome, Edge, Brave, ego lite, Vivaldi, Chromium) once they chose it under Settings → Browser and
+  opened it to agents from `chrome://inspect/#remote-debugging`: each agent tab is then a window of
+  its own in it, every request of the tab, its frames, workers and popups is screened by the same
+  rules, a socket to a refused address closes the tab, and turning it off closes only the agents'
+  windows. A debugger cannot hold a socket before it connects, so such a socket's handshake may already have gone
+  when the tab closes; WebRTC traffic and a name the browser resolves again after Ovis checked it are not screened:
+  a page an agent opens there reaches what any page the person opens in that browser reaches. Where that is too
+  much, the Ovis browser (its proxy screens every connection) is the one to choose. A chosen browser that is closed or did not let Ovis in answers `browser_unreachable`
+  with the step to take; Ovis never falls back to another browser. The calls drive it for the pane the caller runs in: Ovis
   connects to the browser's own endpoint with that pane's grant, the one a browser tool of the
   agent's would use, so the caller sees and drives only its own tabs, they show under its pane in the
   Browser panel, a tab a person took waits for them, and the block list holds. The pane is the run's
   for a token (an agent Ovis starts, while agent tools are on: its token goes when they are turned
   off), or the proved pane for a process hc started (Linux and macOS), whatever Let agents call other
-  agents says: the Built-in browser setting is their switch (`ovis_code: browser_off`), and a
+  agents says: the Built-in browser setting, or the person's own browser chosen, is their switch (`ovis_code: browser_off`), and a
   Browser tool of None for the caller's agent (the run's, or the one detected in the pane) refuses
   them (`not_granted`). A pane's own grant lasts as long as the pane. A snapshot is the page's
   accessibility tree as an outline whose refs (`e12`) the acting calls take; refs are never reused

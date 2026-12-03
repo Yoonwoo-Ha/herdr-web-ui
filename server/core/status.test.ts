@@ -30,7 +30,7 @@ it.each(["event", "snapshot"] as const)("revokes a pane's browser grant when its
   const dir = mkdtempSync(join(root, "browser-grant-"));
   const door = join(dir, "cdp.json");
   writeFileSync(door, JSON.stringify({ port: 4321 }));
-  readBrowserToolSetting(() => ({ claude: "ovis" }), dir, { enabled: () => true, door, tokensDir: dir, command: ["ovis", "browser-cdp"] });
+  readBrowserToolSetting(() => ({ claude: "ovis" }), dir, { enabled: () => true, door: () => door, tokensDir: dir, command: ["ovis", "browser-cdp"] });
   const pane = { ...claude, pane_id: "browser-owner", agent_status: "idle" };
   try {
     const config = withBrowserTool("claude", [], "linux", builtInBrowserFor("claude", pane.pane_id))?.[1];

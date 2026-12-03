@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChromePipe } from "./chrome.ts";
+import { attachEndpoint, ChromePipe, ChromeSocket } from "./chrome.ts";
 import { ServerBrowser } from "./host.ts";
 
 let root: string;
@@ -44,3 +44,27 @@ it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("starts noth
     chmodSync(join(dir, "downloads", "kept"), 0o700);
   }
 }, 10_000);
+
+it("finds the person's browser's socket in the file it writes while open to agents", async () => {
+  const file = join(root, "DevToolsActivePort");
+  writeFileSync(file, "9333\n/devtools/browser/0b5c7e2e-a1f4-4c38-9d6a-0123456789ab\n");
+  expect(await attachEndpoint(file)).toBe("ws://127.0.0.1:9333/devtools/browser/0b5c7e2e-a1f4-4c38-9d6a-0123456789ab");
+  // nothing but a port and a browser's socket path, on this PC alone
+  for (const text of ["9333\n", "x\n/devtools/browser/a\n", "9333\n/devtools/page/a\n", "9333\nws://evil.example/devtools/browser/a\n"]) {
+    writeFileSync(file, text);
+    await expect(attachEndpoint(file)).rejects.toThrow(/does not name a debugging socket/);
+  }
+  await expect(attachEndpoint(join(root, "none"))).rejects.toThrow();
+});
+
+it("says the person's browser refused when it closes the connection before letting Ovis in", async () => {
+  // a browser that turned remote debugging off, or whose person pressed Cancel on its allow prompt
+  const refusing = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(null, { status: 403 }) });
+  try {
+    const file = join(root, "DevToolsActivePort");
+    writeFileSync(file, `${refusing.port}\n/devtools/browser/abc\n`);
+    await expect(ChromeSocket.connect(file, 2000)).rejects.toThrow(/refused the connection/);
+  } finally {
+    refusing.stop(true);
+  }
+});

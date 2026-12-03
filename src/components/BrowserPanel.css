@@ -198,3 +198,10 @@
   font-size: var(--fs-sm);
   resize: vertical;
 }
+
+/* under its name on a phone, the box takes the card's width as every stacked control does */
+@media (max-width: 640px) {
+  .settings-row.is-wide > .settings-blocked-sites {
+    width: 100%;
+  }
+}

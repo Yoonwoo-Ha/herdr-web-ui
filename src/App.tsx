@@ -533,7 +533,7 @@ export function App() {
   const desktopBrowser = useDesktopBrowser();
   // the browser the selected PC's server runs for its agents (server/browser-host/host.ts), where it runs one
   // beside the pane on a wide window, from More as a sheet on a narrow one; not in the inbox
-  const { tabs: serverBrowserTabs, results: serverBrowserResults, live: liveTab, open: openServerTab, close: closeServerTab, offered: serverBrowserOffered, sheet: serverBrowserSheet, openSheet: openServerBrowserSheet } = useServerBrowserPanel(inMode ? null : selectedMachineId, filePanelAvailable, machineSessions);
+  const { tabs: serverBrowserTabs, results: serverBrowserResults, browser: serverBrowserName, live: liveTab, open: openServerTab, close: closeServerTab, offered: serverBrowserOffered, sheet: serverBrowserSheet, openSheet: openServerBrowserSheet } = useServerBrowserPanel(inMode ? null : selectedMachineId, filePanelAvailable, machineSessions);
   // a herdr not heard from yet (or a server that predates the flag) counts as attach-capable; a failed
   // health read keeps this PC's last answer (lib/healthPresentation.ts)
   const terminalAttach = targetHerdr?.terminal_attach !== false || targetHerdr?.terminal_mirror === true;
@@ -1042,7 +1042,7 @@ export function App() {
   };
   // the agents' tabs beside the pane, or a narrow window's sheet of the PC's own (none yet while its list is on its way)
   const browserSidePanel = (sheet: boolean): ReactNode => <MachineContext.Provider value={selectedMachineId}>
-    <BrowserSidePanel browser={sheet ? null : desktopBrowser} server={serverBrowserTabs === null && !sheet ? null : { machineId: selectedMachineId, name: selectedMachineId === "local" ? null : selectedMachine?.name ?? null, tabs: serverBrowserTabs ?? [], results: serverBrowserResults }} pane={selectedPane ? { id: selectedPane.pane_id, agent: selectedAgent, status: selectedPane.agent_status } : null}
+    <BrowserSidePanel browser={sheet ? null : desktopBrowser} server={serverBrowserTabs === null && !sheet ? null : { machineId: selectedMachineId, name: selectedMachineId === "local" ? null : selectedMachine?.name ?? null, tabs: serverBrowserTabs ?? [], results: serverBrowserResults, browser: serverBrowserName, watching: viewOnly(selectedMachineId) }} pane={selectedPane ? { id: selectedPane.pane_id, agent: selectedAgent, status: selectedPane.agent_status } : null}
       agentOf={(paneId) => machines.find((machine) => machine.id === "local")?.snapshot?.panes.find((pane) => pane.pane_id === paneId)?.agent ?? null}
       onOpen={openBrowserTab} onOpenServer={(id) => {
         // as a tab of the app's own: a web page or a docked file there gives way to it

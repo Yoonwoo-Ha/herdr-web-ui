@@ -3670,6 +3670,61 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   (read from main when the row opens and when the window comes back to the front, never polled), or
   that none does yet and a new one has to be started from Ovis. Claude Code's `/mcp` list follows the
   same idea: a configured server is not shown as working until a running session has it.
+- **Browser agents use** (`에이전트가 쓰는 브라우저`, Settings → Browser, a group of its own after the links; the
+  shared `agentBrowser` setting) picks the browser the agents' browser calls drive on that PC, as two radio
+  rows (Settings dialog, above). **My browser** lists the browsers of the person's that the PC's server found
+  (`GET /api/browser/own`), a chip each: a chip chooses that browser, the radio the first of them. The chosen
+  one's state is at the row's end: **Connected** after a green dot while Ovis holds its connection, **Ready**
+  once it is open to agents, nothing while it still needs its step. The other row is the Ovis browser, named
+  for where it runs: **Ovis built-in browser** in the desktop app and for a PC whose server is that app's
+  (its update status says so), **PC server browser** on a PC that runs only the server. Chosen while its switch
+  on the page is off, it says **Turn on Built-in browser above**; the Built-in browser switch itself stays
+  where it was, off by default. **Blocked sites** is the group's last row while the built-in browser is on or a
+  browser of the person's is chosen, and holds for whichever agents use. With one of the person's chosen, each
+  agent's Browser tool offers **Ovis built-in browser** as while the built-in browser is on: the tool then
+  drives that browser, and its sentence says so.
+- Primary action: choosing the browser (a chip or a radio); the page has no prominent button, as no Settings
+  page has. Priorities: which browser agents use now, how it stands, the blocked sites. Left out on purpose:
+  a caption that the browsers were found on this PC (the chips say it), a warning about what an agent can
+  reach in the person's browser (that browser's own dialog says it when it asks, and nothing in Settings
+  changes it), states of browsers that are not chosen, a reset arrow on the radio rows (the other radio is
+  the way back), and the two rows themselves on a PC with no browser of the person's, where there is nothing
+  to choose. A page of another device (a phone, another PC) adds that PC's name to the caption
+  (`에이전트가 쓰는 브라우저 · <PC>`, `SettingsGroup`'s `where`): the browsers listed are that PC's, never the
+  device's own. The name is a name, not a label: `--fw-regular` with no label tracking
+  (`.settings-title-where`), and a long one breaks rather than widen the page.
+- **One-time step** (`처음 한 번만`) shows under the chips only while the chosen browser still needs it: open
+  `chrome://inspect/#remote-debugging` in that browser and turn on *Allow remote debugging for this browser
+  instance*; press Allow when it asks, the first time Ovis connects; and one line that an ask that comes
+  again while Ovis is connected is not Ovis asking. The two steps are those of
+  [Chrome DevTools MCP's auto-connect](https://developer.chrome.com/docs/devtools/agents/use-cases/auto-connect),
+  which asks for the same switch and the same Allow; no code was taken. The list is read when the page shows,
+  when it comes back into sight and after a choice, and every 4 s while a browser of the person's is chosen,
+  so the step goes by itself once it is done in that browser.
+
+  | State, and what decides it | The person sees | Next | Requests | Never shown |
+  |---|---|---|---|---|
+  | Not known: the PC has not answered yet while the app runs | no radio rows, unless a browser of theirs is already chosen, which is then its only chip, with no state | none | the read, again when the page shows | "no browsers", a step, a state |
+  | A read is on its way, or did not reach the PC, after an answer | what the PC last answered, kept while the app runs: the page opens again as it was left and does not grow when the PC answers | none | the read, again when the page shows | an emptied list, rows that come in late |
+  | The PC found none, and the Ovis browser is chosen | no radio rows | none | none | an empty My browser row |
+  | Found, the Ovis browser chosen | both rows, no chip pressed | a chip, or My browser | none | a state, a step |
+  | One of theirs chosen, still to open to agents (`needs_step`, or the PC finds it no longer) | its chip pressed, the one-time step | the step, in that browser | the read every 4 s | a state word |
+  | Chosen and open (`ready`) | **Ready** | none: Ovis connects when an agent first asks | the read every 4 s | the step |
+  | Chosen and held (`connected`) | the dot and **Connected** | none | the read every 4 s | the step |
+  | A choice was just made | the new choice at once, with what the last answer said of it | none | the save (the shared settings' own, whose failure is the dialog's banner) and one read | the choice before |
+- While a PC's agents use the person's own browser (the tabs answer names it), each card of the right panel
+  is named `<browser> · <address>`: the address without its scheme, the whole one in the tooltip. There the
+  agent is signed in as the person, so where its window is matters more than the page's own title. Under the
+  picture, with who uses it, the card has one action, **Show in <browser>** (`<browser>에서 보기`; accent ink,
+  `--fs-xs`), which brings that agent's window to the front on the PC (`POST /api/browser/tabs/<id>/front`):
+  one under the other in the 232px panel (`--space-1` apart, the reach of the action's focus ring), so
+  every card is alike whatever the agent's name, and on one line on a phone's sheet, which has the room.
+  One request at a time: the button stays focusable and dims while it is asked (`aria-disabled`); a window
+  that did not come, or a PC that did not answer within 8 s, is said beside it (**Could not show it**,
+  `--status-blocked`) until the next press. A device that only watches gets no action. T3 Code's browser
+  panel and the Claude app's computer-use view, which this panel follows, show the agent's page inside the
+  app and have no second window to bring forward, so this action differs from both: its wording is this
+  panel's own **Show in folder**, for a window instead of a file.
 
 ### Browser element picker (`.browser-panel-pick`)
 - In the desktop app's built-in browser panel (`BrowserPanel.tsx`), a single **Pick element**
@@ -5291,7 +5346,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   `--model`), **Usage** (Plan limits and Limit shown, each account's limits as bars, then Other
   accounts with Add account and the hub; **Read Claude's limits from its status line** shows there
   only while it is on, and is turned on from the usage popover's offer) and **Browser** (links, the
-  built-in browser in the desktop app, blocked sites and the agents' browser tool). **Agents** keeps the list
+  built-in browser in the desktop app, the browser agents use with its blocked sites, and the agents' browser tool). **Agents** keeps the list
   of agents with each one's sign-in, binary, version and session resume, read only, in two columns
   beside a phone's width (list and detail, as T3 Code's providers page). Ovis only adds launch
   flags: no agent's own settings file is written.
@@ -5477,6 +5532,32 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   [T3 Code](https://github.com/pingdotgg/t3code/blob/main/apps/web/src/components/ui/select.tsx),
   but keeps the native select and OS picker rather than a custom popup. The decorative arrow
   passes clicks through; forced-colors mode restores the native indicator.
+- A question whose choices need a line each is rows of one group, each choice a row with a radio before
+  its icon (`SettingsRadio`, the row's `lead`), as macOS System Settings lists its exclusive choices. The
+  radio is the native control in `--accent`, `--settings-icon` wide, in a hit box of `--pointer-target`
+  (`--touch-target` under a finger), on the name's line, so it stays level with the name whatever the row
+  holds under it; the radio itself starts on the card's inset, where a row's icon does, and the icon
+  follows `--space-2` after it. The radios of one group share a `name`, so the arrow keys move the choice,
+  and the row's label names its radio. A press anywhere in the hit box is the radio's, a finger's too (a
+  tap on the rest of the name still opens the row's sentence). What a choice holds further is a line of its
+  own under the name, as wide as the row and starting where the name does (`.settings-row-under`, as a
+  sentence a tap opened is): chips for its own choices, the steps it needs. How the choice stands is a
+  word at the row's end (`.settings-fact.settings-state`), after a `StatusDot` where the state has one.
+  Steps a choice needs once are a short numbered list on `--notice-tint`, the surface of what needs the
+  user (`.settings-steps`: `--fs-xs`, `--text`, `--radius-md`, no border, no wider than `54ch`,
+  `text-wrap: balance` as a title has, so a step never ends on a line of one syllable, and Japanese
+  breaks between phrases: `word-break: auto-phrase`), there only while they are still to do. An address a
+  step has typed elsewhere is no link (a page cannot open `chrome://`): it is text of its own in
+  `--text-strong` (`.settings-steps-address`), whole on one line where the line has the room, and one
+  press takes all of it (`user-select: all`) to paste; a translation puts a word, not a comma, after it,
+  as the line may break there. First used by Settings → Browser → Browser agents use (Browser side
+  panel, below).
+- Layout: a choice row with further choices under it - a short set of labels that must stay together and
+  wrap rather than scroll -> a `cluster` under the row's name
+  (<https://github.com/changeroa/StyleGallery/blob/main/patterns/in-line-grouping/cluster.md>); scroll
+  owner: `.settings-body`, and neither the row nor the cluster scrolls; anti-patterns: chips in a sideways
+  scroller, a chip's name cut with an ellipsis, a visual order the keyboard's focus does not follow (the
+  radio comes first in the source too), the state word pushed under the chips on a phone.
 - Terminal keeps Key bar as a compact description and Edit key bar button. That button opens
   a detail screen in the same dialog with a Back to settings control. Back or Escape returns to
   the Terminal page's scroll position and focuses Edit key bar; closing the dialog resets it for

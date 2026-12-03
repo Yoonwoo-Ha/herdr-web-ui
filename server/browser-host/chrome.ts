@@ -3,9 +3,13 @@
  * headless with a profile of Ovis's own and spoken to over a pipe (`--remote-debugging-pipe`), so no port of it is open
  * to any other program or user of the PC. Every request it makes goes through the server's policy proxy
  * (server/browser-host/proxy.ts), loopback included.
+ *
+ * Or the browser the person uses (ChromeSocket): one they opened to agents themselves, reached at the socket it names
+ * in its profile folder (DevToolsActivePort). Ovis did not start it and never ends it.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { posix, win32 } from "node:path";
 import type { Readable, Writable } from "node:stream";
 
@@ -75,20 +79,63 @@ export class CdpError extends Error {
   }
 }
 
-/** a started browser and its pipe: commands with their answers, and every event */
-export class ChromePipe {
+/** what the server's browser is driven through: commands with their answers, and every event */
+export abstract class CdpLink {
   private next = 1;
-  private waiting = new Map<number, { done: (result: Record<string, unknown>) => void; failed: (error: Error) => void }>();
+  protected waiting = new Map<number, { done: (result: Record<string, unknown>) => void; failed: (error: Error) => void }>();
   private listeners = new Set<(message: CdpMessage) => void>();
-  private ended = false;
+  protected ended = false;
+  abstract readonly exited: Promise<void>;
+  /** the browser's process, when Ovis started it */
+  abstract readonly pid: number | undefined;
+  /** ends the link: a browser Ovis started is ended, the person's own is only let go of */
+  abstract close(): void;
+  protected abstract write(text: string): void;
+
+  get closed(): boolean {
+    return this.ended;
+  }
+
+  send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<Record<string, unknown>> {
+    if (this.ended) return Promise.reject(new CdpError("The browser closed.", -32000));
+    const id = this.next++;
+    return new Promise((done, failed) => {
+      this.waiting.set(id, { done, failed });
+      this.write(JSON.stringify({ id, method, params, ...(sessionId === undefined ? {} : { sessionId }) }));
+    });
+  }
+
+  listen(listener: (message: CdpMessage) => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  /** every command waiting fails with `error` */
+  protected fail(error: Error): void {
+    for (const { failed } of this.waiting.values()) failed(error);
+    this.waiting.clear();
+  }
+
+  protected receive(message: CdpMessage): void {
+    if (typeof message.id === "number") {
+      const waiting = this.waiting.get(message.id);
+      this.waiting.delete(message.id);
+      if (message.error) waiting?.failed(new CdpError(message.error.message, message.error.code));
+      else waiting?.done(message.result ?? {});
+      return;
+    }
+    for (const listener of [...this.listeners]) listener(message);
+  }
+}
+
+/** a started browser and its pipe */
+export class ChromePipe extends CdpLink {
   readonly exited: Promise<void>;
 
   private constructor(private child: ChildProcess, private input: Writable, output: Readable) {
+    super();
     // a browser gone before it read its pipe fails the write (EPIPE): every command waiting fails, never the server
-    input.on("error", (error) => {
-      for (const { failed } of this.waiting.values()) failed(new CdpError(`The browser closed: ${error.message}`, -32000));
-      this.waiting.clear();
-    });
+    input.on("error", (error) => this.fail(new CdpError(`The browser closed: ${error.message}`, -32000)));
     let buffered = "";
     // a character may be split across two chunks
     const decoder = new TextDecoder();
@@ -108,8 +155,7 @@ export class ChromePipe {
     });
     this.exited = new Promise((exited) => child.once("exit", () => {
       this.ended = true;
-      for (const { failed } of this.waiting.values()) failed(new CdpError("The browser closed.", -32000));
-      this.waiting.clear();
+      this.fail(new CdpError("The browser closed.", -32000));
       exited();
     }));
   }
@@ -142,37 +188,73 @@ export class ChromePipe {
     return this.child.pid;
   }
 
-  get closed(): boolean {
-    return this.ended;
-  }
-
-  send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<Record<string, unknown>> {
-    if (this.ended) return Promise.reject(new CdpError("The browser closed.", -32000));
-    const id = this.next++;
-    return new Promise((done, failed) => {
-      this.waiting.set(id, { done, failed });
-      this.input.write(`${JSON.stringify({ id, method, params, ...(sessionId === undefined ? {} : { sessionId }) })}\0`);
-    });
-  }
-
-  listen(listener: (message: CdpMessage) => void): () => void {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+  protected write(text: string): void {
+    this.input.write(`${text}\0`);
   }
 
   close(): void {
     if (this.ended) return;
     this.child.kill("SIGTERM");
   }
+}
 
-  private receive(message: CdpMessage): void {
-    if (typeof message.id === "number") {
-      const waiting = this.waiting.get(message.id);
-      this.waiting.delete(message.id);
-      if (message.error) waiting?.failed(new CdpError(message.error.message, message.error.code));
-      else waiting?.done(message.result ?? {});
-      return;
+/**
+ * The browser-level WebSocket of the person's own browser, from the DevToolsActivePort file it writes in its profile
+ * folder while open to agents (chrome://inspect/#remote-debugging): a port line, then the socket's path. Loopback only.
+ */
+export async function attachEndpoint(portFile: string): Promise<string> {
+  const [port, path] = (await readFile(portFile, "utf8")).split("\n").map((line) => line.trim());
+  if (!/^\d{1,5}$/.test(port ?? "") || !/^\/devtools\/browser\/[\w-]+$/.test(path ?? "")) throw new Error("The browser's DevToolsActivePort file does not name a debugging socket.");
+  return `ws://127.0.0.1:${port}${path}`;
+}
+
+/** the person's own browser over its debugging socket: closing lets go of it, the browser and its tabs stay */
+export class ChromeSocket extends CdpLink {
+  readonly exited: Promise<void>;
+  readonly pid = undefined;
+
+  private constructor(private socket: WebSocket) {
+    super();
+    socket.addEventListener("message", (event) => {
+      try {
+        this.receive(JSON.parse(String(event.data)) as CdpMessage);
+      } catch {}
+    });
+    this.exited = new Promise((exited) => socket.addEventListener("close", () => {
+      this.ended = true;
+      this.fail(new CdpError("The browser closed the connection.", -32000));
+      exited();
+    }));
+  }
+
+  /** connects to the browser whose DevToolsActivePort file `portFile` is (attachEndpoint); rejects with why it could not */
+  static async connect(portFile: string, ms = START_MS): Promise<ChromeSocket> {
+    const socket = new WebSocket(await attachEndpoint(portFile));
+    await new Promise<void>((opened, failed) => {
+      // a browser opened from chrome://inspect asks the person to allow each connection: the wait covers their answer
+      const timer = setTimeout(() => { socket.close(); failed(new Error(`The browser did not answer within ${ms / 1000} s.`)); }, ms);
+      socket.addEventListener("open", () => { clearTimeout(timer); opened(); }, { once: true });
+      socket.addEventListener("close", () => { clearTimeout(timer); failed(new Error("The browser refused the connection (remote debugging is off, or it was not allowed).")); }, { once: true });
+    });
+    const link = new ChromeSocket(socket);
+    // one that let Ovis in but never answers is let go of, never waited for
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([link.send("Browser.getVersion"), new Promise((_, late) => { timer = setTimeout(() => late(new Error(`The browser did not answer within ${ms / 1000} s.`)), ms); })]);
+    } catch (error) {
+      link.close();
+      throw error;
+    } finally {
+      clearTimeout(timer);
     }
-    for (const listener of [...this.listeners]) listener(message);
+    return link;
+  }
+
+  protected write(text: string): void {
+    this.socket.send(text);
+  }
+
+  close(): void {
+    if (!this.ended) this.socket.close();
   }
 }

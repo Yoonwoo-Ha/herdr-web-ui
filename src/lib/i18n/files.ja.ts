@@ -281,4 +281,6 @@ export const FILES_JA: Record<string, string> = {
   "Opening a new tab": "新しいタブを開いています",
   "Switching to {page}": "{page} のタブに切り替えています",
   "Closing a tab": "タブを閉じています",
+  "Show in {browser}": "{browser} で表示",
+  "Could not show it": "表示できませんでした",
 };

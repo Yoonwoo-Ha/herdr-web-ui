@@ -281,4 +281,6 @@ export const FILES_ZH: Record<string, string> = {
   "Opening a new tab": "正在打开新标签页",
   "Switching to {page}": "正在切换到 {page}",
   "Closing a tab": "正在关闭标签页",
+  "Show in {browser}": "在 {browser} 中显示",
+  "Could not show it": "无法显示",
 };

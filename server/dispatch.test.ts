@@ -420,7 +420,7 @@ it.each(["paired owner", "watching device", "open LAN visitor", "portal visitor"
 });
 
 // the files a person holding a tab of another PC's browser sends go through this PC's bridge, with that PC's bridge token
-it.each(["PUT /api/browser/tabs/T1/files/0", "POST /api/browser/tabs/T1/files"])("lets the bridge token send a held tab's files: %s", async (asked) => {
+it.each(["PUT /api/browser/tabs/T1/files/0", "POST /api/browser/tabs/T1/files", "POST /api/browser/tabs/T1/front"])("lets the bridge token send a held tab's files, or bring an agent's window to the front: %s", async (asked) => {
   const stateDir = mkdtempSync(join(tmpdir(), "ovis-server-browser-files-"));
   const app = createServer({ port: 0, hostname: "127.0.0.1", stateDir, token: "shared-token", bridgeToken: "bridge-token", tailscaleOwner: null, machines: false, sidecar: false });
   try {

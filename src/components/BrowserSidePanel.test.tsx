@@ -370,6 +370,64 @@ test("tells a card's page where its PC tells no steps, as an older one", async (
   expect(card.querySelector("time")).toBeNull();
 });
 
+
+test("names the person's own browser on a card's picture beside where its window is, and brings the window to the front from the card", async () => {
+  jest.useRealTimers();
+  const asked: string[] = [];
+  let front = () => new Response(null, { status: 204 });
+  spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (!path.endsWith("/front")) return new Response(null, { status: 404 });
+    asked.push(`${init?.method ?? "GET"} ${path}`);
+    return front();
+  }, { preconnect: globalThis.fetch.preconnect }));
+  const tabs = [{ id: "T1", title: "Ovis test shop", address: "https://shop.example/cart", owner: null, agent: "claude" }];
+  const panel = (more: { browser?: string | null; watching?: boolean }) => createElement(SettingsProvider, { children: createElement(BrowserSidePanel, { browser: null, server: { machineId: "p620", name: "P620", tabs, ...more }, pane: null, agentOf: () => null, onOpen: () => {} }) });
+  await page.render(panel({ browser: "ego lite" }));
+  const show = () => page.container.querySelector<HTMLButtonElement>("article .browser-side-card-show");
+  expect(page.one("article .browser-side-card-address").textContent).toBe("ego lite · shop.example");
+  await act(async () => { show()!.click(); });
+  expect(asked).toEqual(["POST /api/machines/p620/browser/tabs/T1/front"]);
+  expect(page.container.querySelector('article [role="alert"]')).toBeNull();
+  // a window that did not come (it was closed meanwhile) is said in the card, and the next press asks again
+  front = () => new Response(null, { status: 404 });
+  await act(async () => { show()!.click(); });
+  expect(page.container.querySelectorAll('article [role="alert"]')).toHaveLength(1);
+  front = () => new Response(null, { status: 204 });
+  await act(async () => { show()!.click(); });
+  expect(asked).toHaveLength(3);
+  expect(page.container.querySelector('article [role="alert"]')).toBeNull();
+  // a device that only watches is offered no action, and the Ovis browser's cards have none to offer
+  await page.render(panel({ browser: "ego lite", watching: true }));
+  expect(page.one("article .browser-side-card-address").textContent).toBe("ego lite · shop.example");
+  expect(show()).toBeNull();
+  await page.render(panel({ browser: null }));
+  expect(page.one("article .browser-side-card-address").textContent).toBe("shop.example");
+  expect(show()).toBeNull();
+});
+
+test("sends one request for a window still being brought to the front, however often its button is pressed", async () => {
+  jest.useRealTimers();
+  const held = Promise.withResolvers<Response>();
+  let asked = 0;
+  spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => {
+    if (!new URL(String(input), "http://localhost").pathname.endsWith("/front")) return new Response(null, { status: 404 });
+    asked += 1;
+    return held.promise;
+  }, { preconnect: globalThis.fetch.preconnect }));
+  const tabs = [{ id: "T1", title: "", address: "https://shop.example/", owner: null, agent: "claude" }];
+  await page.render(createElement(SettingsProvider, { children: createElement(BrowserSidePanel, { browser: null, server: { machineId: "local", name: null, tabs, browser: "Chrome" }, pane: null, agentOf: () => null, onOpen: () => {} }) }));
+  const show = page.one<HTMLButtonElement>("article .browser-side-card-show");
+  await act(async () => { show.click(); });
+  await act(async () => { show.click(); });
+  expect(asked).toBe(1);
+  expect(show.getAttribute("aria-disabled")).toBe("true");
+  await act(async () => { held.resolve(new Response(null, { status: 204 })); });
+  expect(show.getAttribute("aria-disabled")).toBeNull();
+  await act(async () => { show.click(); });
+  expect(asked).toBe(2);
+});
+
 const started = "This Claude Code was started without the Ovis browser, so it uses its own browser tools. Start a new Claude Code from Ovis to give it this one.";
 const claudePane: BrowserSidePanelPane = { id: "w1:p1", agent: "claude", status: "idle" };
 

@@ -31,7 +31,7 @@ function host(enabled: boolean, doorAt: string | null | "missing" = "made") {
   const door = doorAt === null ? null : join(dir, "cdp.json");
   if (doorAt === "made") writeFileSync(join(dir, "cdp.json"), JSON.stringify({ port: 4321 }));
   const tokensDir = join(dir, "browser-tokens");
-  readBrowserToolSetting(() => ({ claude: "ovis", codex: "ovis", omo: "ovis" }), join(dir, "browser tools"), { door, enabled: () => enabled, tokensDir, command: ["/opt/ovis/ovis-server", "browser-cdp"] });
+  readBrowserToolSetting(() => ({ claude: "ovis", codex: "ovis", omo: "ovis" }), join(dir, "browser tools"), { door: () => door, enabled: () => enabled, tokensDir, command: ["/opt/ovis/ovis-server", "browser-cdp"] });
   return { dir, tokensDir };
 }
 
@@ -124,7 +124,7 @@ describe("the built-in browser as an agent's browser tool", () => {
     const door = join(dir, "cdp.json");
     let opening = false;
     readBrowserToolSetting(() => ({ claude: "ovis" }), join(dir, "browser tools"), {
-      door, tokensDir, command: ["/opt/ovis/ovis-server", "browser-cdp"],
+      door: () => door, tokensDir, command: ["/opt/ovis/ovis-server", "browser-cdp"],
       enabled: () => {
         if (!opening) {
           opening = true;
@@ -246,7 +246,7 @@ describe("the built-in browser as an agent's browser tool", () => {
     host(false);
     expect(browserGrantForPane("terminal", "p2")).toBe("off");
     const { dir } = host(true);
-    readBrowserToolSetting(() => ({ codex: "none" }), join(dir, "browser tools"), { door: join(dir, "cdp.json"), enabled: () => true, tokensDir: join(dir, "browser-tokens"), command: ["/opt/ovis/ovis-server", "browser-cdp"] });
+    readBrowserToolSetting(() => ({ codex: "none" }), join(dir, "browser tools"), { door: () => join(dir, "cdp.json"), enabled: () => true, tokensDir: join(dir, "browser-tokens"), command: ["/opt/ovis/ovis-server", "browser-cdp"] });
     expect(browserGrantForPane("codex", "p3")).toBe("not_chosen");
     expect(browserGrantForPane("terminal", "p3", { agent: "codex" })).toBe("not_chosen");
     expect(typeof browserGrantForPane("claude", "p3")).toBe("object");

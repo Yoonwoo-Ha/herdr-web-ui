@@ -281,4 +281,6 @@ export const FILES_KO: Record<string, string> = {
   "Opening a new tab": "새 탭 여는 중",
   "Switching to {page}": "{page} 탭으로 바꾸는 중",
   "Closing a tab": "탭 닫는 중",
+  "Show in {browser}": "{browser}에서 보기",
+  "Could not show it": "보여 주지 못함",
 };

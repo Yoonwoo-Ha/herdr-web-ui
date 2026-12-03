@@ -21,6 +21,14 @@
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
   letter-spacing: var(--tracking-caps);
+  /* a caption may end in a name the person gave (a PC's): a long one breaks rather than widen the page */
+  overflow-wrap: anywhere;
+}
+
+/* whose settings the group holds, after its title: a name, so set as a name and not as the label before it */
+.settings-title-where {
+  font-weight: var(--fw-regular);
+  letter-spacing: normal;
 }
 
 .settings-fold:not([open]) > :not(summary),
@@ -170,7 +178,7 @@
 }
 
 .settings-row-text.has-icon > :not(.settings-label-line) {
-  padding-inline-start: var(--settings-icon-column);
+  padding-inline-start: calc(var(--settings-lead, 0px) + var(--settings-icon-column));
 }
 
 .settings-reset {
@@ -518,18 +526,131 @@
   max-width: 54ch;
 }
 
-.settings-row.is-explained {
+.settings-row.is-explained,
+.settings-row:has(> .settings-row-under) {
   flex-wrap: wrap;
   row-gap: var(--space-2);
 }
 
-.settings-row > .settings-row-sentence {
+/* a line of the row's own under its name and control, as wide as the row and starting where the name does: its
+   sentence opened by a tap, or what a choice holds further (.settings-row-under: its own choices, its steps) */
+.settings-row > :is(.settings-row-sentence, .settings-row-under) {
   flex: 1 0 100%;
   min-width: 0;
+  padding-inline-start: var(--settings-lead, 0px);
 }
 
-.settings-row:has(> .settings-row-text .settings-row-icon) > .settings-row-sentence {
-  padding-inline-start: var(--settings-icon-column);
+.settings-row:has(> .settings-row-text .settings-row-icon) > :is(.settings-row-sentence, .settings-row-under) {
+  padding-inline-start: calc(var(--settings-lead, 0px) + var(--settings-icon-column));
+}
+
+.settings-row-under {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+/* chips under their name start where the name does */
+.settings-row-under > .settings-chips {
+  justify-content: flex-start;
+}
+
+/* a choice's radio before its icon and name, on the name's line (SettingsRadio): the native control in the accent, in
+   a hit box a pointer can take. The box is wider than the radio, so its margins put the radio itself on the card's
+   inset, where a row's icon starts, and the icon one small step after it; --settings-lead is the room that takes, by
+   which what starts under the name starts further in */
+.settings-row:has(.settings-radio) {
+  --settings-lead: var(--settings-icon-column);
+}
+
+.settings-radio {
+  --radio-halo: calc((var(--settings-icon) - var(--pointer-target)) / 2);
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: var(--pointer-target);
+  height: var(--pointer-target);
+  margin-inline: var(--radio-halo) calc(var(--radio-halo) + var(--space-1));
+  cursor: pointer;
+  /* as a button's (styles.css): the native tap overlay would cover the radio as it is chosen */
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.settings-radio > input {
+  width: var(--settings-icon);
+  height: var(--settings-icon);
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .settings-radio {
+    --radio-halo: calc((var(--settings-icon) - var(--touch-target)) / 2);
+    width: var(--touch-target);
+    height: var(--touch-target);
+    margin-block: calc((var(--control-h) - var(--touch-target)) / 2);
+  }
+}
+
+/* how a row's choice stands now, at the row's end: a word, with the state's dot before it where it has one */
+.settings-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+/* what a choice needs done once before it works, under that choice: on the surface of what needs the user */
+.settings-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--notice-tint);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-base);
+  /* an address in a step breaks rather than widen a phone's card */
+  overflow-wrap: anywhere;
+}
+
+/* even lines, as a title's: a step never ends on a line of one syllable */
+.settings-steps > :is(p, ol) {
+  max-width: 54ch;
+  margin: 0;
+  text-wrap: balance;
+}
+
+/* Japanese has no spaces to even the lines at: they break between phrases, never inside a word */
+.settings-steps:lang(ja) > :is(p, ol) {
+  word-break: auto-phrase;
+}
+
+.settings-steps > ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-half);
+  padding-inline-start: var(--space-4);
+}
+
+.settings-steps-title {
+  color: var(--text-strong);
+  font-weight: var(--fw-semibold);
+}
+
+/* an address a step has typed into a browser: whole on one line where the line has the room, and taken whole by one
+   press, to paste there */
+.settings-steps-address {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--text-strong);
+  font-weight: var(--fw-medium);
+  -webkit-user-select: all;
+  user-select: all;
 }
 
 .settings-condition {
@@ -913,6 +1034,7 @@
   .settings-hint,
   .settings-help,
   .settings-help-copy,
+  .settings-steps,
   .settings-row-text > .settings-condition {
     font-size: var(--fs-sm);
   }

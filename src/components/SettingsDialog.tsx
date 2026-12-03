@@ -12,7 +12,9 @@ import { SettingsQuery, settingsQueryWords, useTouchPhone } from "./SettingsCont
 import { useSettings } from "../lib/settings.ts";
 import type { UpdatesModel } from "../lib/updates.ts";
 import type { UserError } from "../lib/userError.ts";
-import { type HerdrCoreFacts, type HerdrRuntimeFacts, type Machine, type MachineSettings } from "../../shared/machines.ts";
+import { LOCAL_MACHINE, type HerdrCoreFacts, type HerdrRuntimeFacts, type Machine, type MachineSettings } from "../../shared/machines.ts";
+import { DESKTOP_APP_UPDATES } from "../../shared/update.ts";
+import { ownWindowHere } from "../lib/account/addThisPc.ts";
 import { fetchMemory, machineRequest } from "../lib/api.ts";
 import type { PushActionResult } from "../lib/pushHealth.ts";
 import type { HealthAuth } from "../../shared/protocol.ts";
@@ -410,7 +412,10 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
       case "environments": return <DevicesPage opensAll={opensAll} withdrawn={withdrawn} auth={auth} security={security} onSignOut={actions.lock} onRevokedAll={actions.refresh} openAddPc={actions.openAddPc} connectPc={actions.connectPc} onHome={onClose}
         machines={machines} pcSettings={pcSettings} pcSettingsError={pcSettingsError} onPcSettings={(patch) => void updatePcSettings(patch)} />;
       case "agent-calls": return <AgentCallsPage watching={auth?.role === "watch"} />;
-      case "browser": return <BrowserPage />;
+      // on another device the browsers listed are this PC's, so its name is said; a server that is part of the desktop
+      // app (its update status says so) has that app's built-in browser for its Ovis browser
+      case "browser": return <BrowserPage pcName={auth === null || ownWindowHere(auth) ? null : machines.find((machine) => machine.id === LOCAL_MACHINE)?.name ?? null}
+        appPc={updates.status?.blocked_reason === DESKTOP_APP_UPDATES} />;
       case "permissions": return <PermissionsPage watching={auth?.role === "watch"} />;
       case "models": return <ModelsPage />;
       case "usage": return <>
