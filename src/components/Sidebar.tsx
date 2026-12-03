@@ -28,7 +28,7 @@ import { rosterPanes } from "../lib/dagPane.ts";
 import { useSidebarActivity } from "../lib/sidebarActivity.tsx";
 import { filterWorkspaceGroups, machineFilter } from "../lib/sidebarFilter.ts";
 import { useSidebarFilter } from "../lib/sidebarFilterContext.ts";
-import { useSettings } from "../lib/settings.ts";
+import { shownSidebarLists, useSettings } from "../lib/settings.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { SHEET_QUERY } from "../lib/sheets.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
@@ -258,7 +258,9 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
   const t = useT();
   const { settings } = useSettings();
   const twoLine = settings.sidebarRows === "two";
-  const agentTree = settings.sidebarAgentTree;
+  // Settings → Appearance → Agents under workspaces, and always with the sidebar switch's Workspaces: that list alone
+  // would show no agent at all, where Better Sidebar's Spaces tab lists what runs under each space
+  const agentTree = settings.sidebarAgentTree || shownSidebarLists(settings) === "workspaces";
   const machineId = useMachineId();
   const pressPane = useContext(PanePressContext);
   // what the PC's herdr answers for its workspaces (lib/machineContext.tsx): herdr-core has no worktrees, and

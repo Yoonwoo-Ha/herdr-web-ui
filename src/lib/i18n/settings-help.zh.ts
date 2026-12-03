@@ -72,4 +72,5 @@ export const SETTINGS_HELP_ZH: Record<string, string> = {
   "The herdr plugins on this PC, to read only: a plugin is installed, enabled or removed in herdr.": "此 PC 上的 herdr 插件，仅供查看：插件的安装、启用和移除都在 herdr 中进行。",
   "Adds a theme from a file of colors: a Base16 scheme, or a file with a dark and a light side. Only colors are read from it; the theme is chosen at once and joins the cards above.": "从颜色文件添加主题：可以是 Base16 配色方案，或同时包含深色和浅色两面的文件。只从文件中读取颜色；添加的主题会立即被选中，并出现在上方的卡片中。",
   "Gives this PC a new identity on the relay. Phones paired through the relay will then need to scan a new code.": "为此 PC 重新生成中继身份。通过中继配对的手机之后需要重新扫描新代码。",
+  "On this device, a row at the top of the sidebar shows All, only Workspaces or only Agents.": "在此设备上，侧边栏顶部显示一行，可选择全部、仅工作区或仅代理。",
 };

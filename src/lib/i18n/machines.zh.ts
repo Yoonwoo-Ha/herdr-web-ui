@@ -110,6 +110,8 @@ export const MACHINES_ZH: Record<string, string> = {
   "Clear filter": "清除筛选",
   "Close filter": "关闭筛选",
   "No workspaces or agents match": "没有匹配的工作区或代理",
+  "No agents match": "没有匹配的代理",
+  "No agents match on the PCs that answered": "已响应的 PC 上没有匹配的代理",
   "No workspaces or agents match on the PCs that answered": "已响应的 PC 上没有匹配的工作区或代理",
   "Try other words, or clear the filter.": "换个词试试，或清除筛选。",
   "Updating this PC's Ovis": "正在更新此 PC 的 Ovis",
@@ -172,4 +174,6 @@ export const MACHINES_ZH: Record<string, string> = {
   "Running the official installer…": "正在运行官方安装程序…",
   "Starting Ovis there…": "正在那台电脑上启动 Ovis…",
   "Connecting to that PC's Ovis…": "正在连接那台电脑上的 Ovis…",
+  "Workspaces|sidebar lists": "工作区",
+  "Sidebar lists": "侧边栏列表",
 };

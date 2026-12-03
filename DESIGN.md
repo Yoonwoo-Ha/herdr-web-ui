@@ -4218,6 +4218,27 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   the space; unlike Zed's separate project-grouped Threads Sidebar, the workspace tree keeps the
   agent rows and their menus in the PCs list. Those menus then leave out what only the hidden list
   shows: the named groups, and Pin unless Agent locks is on (a pin is then the way to a lock).
+- Settings → Appearance → **List switch atop the sidebar** (`sidebarListSwitch`, device-only and off by default, so
+  the sidebar stays as it is until someone asks for it) adds a switch atop the sidebar (`.sidebar-lists`, the device setting
+  `sidebarLists`, `shownSidebarLists` in settings.ts) that picks its lists. Hide the Agents list wins over it: with that on the
+  sidebar has one list already, so the switch is neither offered nor drawn. The switch picks
+  **All** (the PCs and workspaces list and the Agents list, as before, and the default),
+  **Workspaces** (the PCs list alone) or **Agents** (the Agents list alone). It is drawn as T3 Code
+  and Herdr Desktop's Better Sidebar mod draw theirs: text tabs aligned to the start, only the chosen
+  one filled, the Agents count in a hairline chip, and at the row's end a `+` (`.sidebar-lists-new`,
+  named New tab with agent…) that opens the new-tab dialog for the open agent's workspace, with the
+  same target as that workspace row's New tab with agent…, kept in reach when the workspaces are out of sight; it is
+  disabled while nothing on a connected PC is open, the PC is view-only, or the device only watches.
+  One list alone takes the sidebar's height, with no split (`.is-workspaces-only`,
+  `.is-agents-only`). The PCs list alone lists each workspace's agents under it whatever Agents under
+  workspaces says, as Better Sidebar's Spaces tab does: it would show no agent otherwise. The Agents
+  list alone has no heading of its own, since the switch names it, so it never folds, and it lists
+  its agents in their state groups (Needs you, Working, Done, Idle, their headings in the state
+  colors) whatever Settings → Agents order says, as T3 Code's thread list does (named groups, when
+  Settings has them and hold an agent, stand in for the state groups, as they do in By state); PC rows and their
+  states show in All and Workspaces, while Agents alone keeps what only those rows said in sight: a PC waiting
+  for its first Connect stands above the agents with its notice, and a lost connection's error and Retry take
+  the list's top, as with the inbox shown. Each tab is a finger's width on a coarse pointer (#5131).
 - While the tree is on, a workspace row with agents under it is a fold (#3771), as a project row is in
   the Codex app and T3 Code: a click, Enter or Space folds or unfolds what hangs under it and opens
   nothing (the agent rows open panes), so a phone's drawer stays open while one folds a way to the

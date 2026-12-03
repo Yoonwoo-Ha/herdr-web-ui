@@ -8,6 +8,7 @@ export const SETTINGS_ACCESS_JA: Record<string, string> = {
   "Devices and access": "デバイスとアクセス",
   "Named agent groups": "名前付きエージェントグループ",
   "Agents under workspaces": "ワークスペースの下にエージェント",
+  "List switch atop the sidebar": "サイドバー上部の一覧切り替え",
   "Hide the Agents list": "エージェント一覧を隠す",
   "Sign out of this PC": "この PC からサインアウト",
   "This app": "このアプリ",

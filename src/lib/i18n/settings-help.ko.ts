@@ -72,4 +72,5 @@ export const SETTINGS_HELP_KO: Record<string, string> = {
   "The herdr plugins on this PC, to read only: a plugin is installed, enabled or removed in herdr.": "이 PC의 herdr 플러그인 목록이며 읽기 전용입니다. 플러그인의 설치, 켜기, 제거는 herdr에서 합니다.",
   "Adds a theme from a file of colors: a Base16 scheme, or a file with a dark and a light side. Only colors are read from it; the theme is chosen at once and joins the cards above.": "Base16 테마나, 어두운 쪽과 밝은 쪽을 함께 담은 색상 파일에서 테마를 추가합니다. 파일에서는 색만 읽으며, 추가한 테마는 바로 선택되어 위 카드 목록에 나타납니다.",
   "Gives this PC a new identity on the relay. Phones paired through the relay will then need to scan a new code.": "이 PC의 릴레이 신원을 새로 만듭니다. 릴레이로 페어링된 폰은 새 코드를 다시 스캔해야 합니다.",
+  "On this device, a row at the top of the sidebar shows All, only Workspaces or only Agents.": "이 기기에서 사이드바 맨 위에 전체, 워크스페이스만, 에이전트만을 고르는 줄을 둡니다.",
 };
