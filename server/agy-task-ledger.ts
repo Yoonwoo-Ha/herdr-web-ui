@@ -6,6 +6,7 @@ const label = (value: unknown): string | null => typeof value === "string" && va
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const CREATED = new RegExp(`^Created the following subagent:\\s*\\{[\\s\\S]*?"conversationId"\\s*:\\s*"(${UUID})"`, "i");
 const SUBAGENT = new RegExp(`^Subagent (${UUID}) (has gone idle\\b|(?:was |has been )?(killed|terminated|cancelled|canceled|failed|errored)\\b)`, "i");
+const SYSTEM_MESSAGE_PREAMBLE = /^The following is a <SYSTEM_MESSAGE> not actually sent by the user\. It is provided by the system as important information to pay attention to\.\s*(?=<SYSTEM_MESSAGE>)/;
 const UNIT_MS: Record<string, number> = { h: 3_600_000, m: 60_000, s: 1000 };
 const TIMER_LIMIT_MS = 24 * 3_600_000;
 
@@ -49,11 +50,12 @@ function rememberDispatch(state: AgyTaskState, entry: Row, at: number): void {
 type Notice = { id: string; status: OmoTaskResult["status"]; body: string | null };
 
 function notice(content: string): Notice | null {
+  const message = content.replace(SYSTEM_MESSAGE_PREAMBLE, "");
   // Only the first [Message] header is metadata. Everything following content= belongs to that sender.
-  const header = /^(?:<SYSTEM_MESSAGE>\s*)?\[Message\][ \t]+(?:timestamp=\S+[ \t]+)?sender=(\S+)[ \t]+(?:priority=\S+[ \t]+)?content=/.exec(content);
+  const header = /^(?:<SYSTEM_MESSAGE>\s*)?\[Message\][ \t]+(?:timestamp=\S+[ \t]+)?sender=(\S+)[ \t]+(?:priority=\S+[ \t]+)?content=/.exec(message);
   if (!header) return null;
   const sender = header[1] ?? "";
-  const text = content.slice(header[0].length).replace(/\r?\n<\/SYSTEM_MESSAGE>\s*$/, "");
+  const text = message.slice(header[0].length).replace(/\r?\n<\/SYSTEM_MESSAGE>\s*$/, "");
   if (/^[\w-]+\/task-\d+$/.test(sender)) {
     const prefix = `Task id "${sender}" finished with result:`;
     // A timer's wakeup from its task id ends it too, but carries no command result card.

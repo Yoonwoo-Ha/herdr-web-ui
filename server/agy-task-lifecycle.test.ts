@@ -32,6 +32,18 @@ it("reads one lifecycle header, not notifications quoted in the response", () =>
   expect(cards).toMatchObject([{ id: first, status: "completed", result: body }]);
 });
 
+it.each(["\n\n", "\r\n\r\n", "\n", " \n \n"])("ends a background command when the system message includes the transcript preamble (%j)", gap => {
+  const id = "s1/task-3";
+  const start = step(3, "GENERIC", `Tool is running as a background task with task id: ${id}`, { status: "RUNNING" });
+  const result = "Command exited with code 1.\n\nCommand output:\nBuild failed";
+  const content = "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to." + gap
+    + `<SYSTEM_MESSAGE>\n[Message] timestamp=${iso(4)} sender=${id} priority=MESSAGE_PRIORITY_HIGH content=Task id "${id}" finished with result:\n${result}\n</SYSTEM_MESSAGE>`;
+  const { running, drawer, cards } = views([...pair, start, step(4, "SYSTEM_MESSAGE", content)]);
+  expect(running).toBe(2);
+  expect(drawer.find(task => task.id === id)).toMatchObject({ status: "failed", ended_at: iso(4) });
+  expect(cards).toMatchObject([{ id, status: "failed", result }]);
+});
+
 it("keeps both recipients unchanged after rejected send and kill requests", () => {
   const { drawer } = views([...pair, notice(3, `Subagent ${first} was killed.`), send(4),
     step(5, "GENERIC", "Cannot send to a killed subagent"),
