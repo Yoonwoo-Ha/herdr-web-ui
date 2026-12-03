@@ -808,7 +808,7 @@ describe("ci.yml", () => {
 
   const EVENT_VARIABLE_READS = [
     // A release that takes main's run takes that restored build for
-    // the Integration and Browser jobs (docs/development.md#releasing); an entry is one a job of
+    // the Integration and Browser jobs (scripts/self-hosted-runner/README.md#build-cache); an entry is one a job of
     // that same run built, named after the commit and everything else the build reads, and a
     // restore checks every file's sha256
     "scripts/build-cache.ts",

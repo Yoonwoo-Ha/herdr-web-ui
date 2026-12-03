@@ -1,3 +1,15 @@
+/**
+ * Native Windows pane-fit QA, on the Windows QA VM: checks the native control transport apart from the fixed-mirror
+ * fixture. Use a disposable named daemon (`HERDR_TEST_SESSION=ovis-fit-<unique name>`) in a fresh `XDG_CONFIG_HOME`,
+ * with new panes opening PowerShell and `OVIS_HERDR_BIN` set to the matching CLI. Start it from a separate PowerShell
+ * with the same private environment and no inherited socket overrides:
+ * `& $env:OVIS_HERDR_BIN --session $env:HERDR_TEST_SESSION server`. In the QA shell set `HERDR_SOCKET` to
+ * `herdr/sessions/<name>/herdr.sock` under that config home and `CHROME_PATH` to installed Chromium, build the client,
+ * then run `bun scripts/windows-pane-fit-qa.ts`. It creates and closes its own workspace, checks PowerShell's console
+ * size after claims and browser resizes, and checks that Open here fits Ghostty before its first owned frame and
+ * delivers typed input. `UI_EVIDENCE_DIR` keeps before/after screenshots. Afterwards stop only that daemon
+ * (`& $env:OVIS_HERDR_BIN session stop $env:HERDR_TEST_SESSION`) and remove its private state.
+ */
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

@@ -322,8 +322,9 @@ explicitly install the web UI's pi extension on each PC that runs pi, from this 
 bun scripts/install-pi-integration.ts
 ```
 
-Nothing installs it for you: the web UI never adds or changes pi's settings, hooks or extensions
-on its own. Restart running pi sessions to load it. The installer writes only its own file,
+Nothing installs it for you. (The approval extension Ovis adds to the pi sessions it launches is
+another one, left out with the pi approvals setting in Settings, Agents.) Restart running pi
+sessions to load it. The installer writes only its own file,
 `~/.pi/agent/extensions/herdr-web-ui.js` (or under `PI_CODING_AGENT_DIR`), and refuses to replace
 a file it did not write; it does not replace pi settings or other extensions, and no running
 session is modified by it. To remove it, run the same command with `--remove` and restart pi.
