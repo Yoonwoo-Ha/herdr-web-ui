@@ -56,6 +56,21 @@ describe("waitingText", () => {
     expect(leftWaiting(["compare A    B", "compare A\tB"], "compare A\tB", "claude-transcript")).toEqual(["compare A    B"]);
   });
 
+  it("reads an Agy transcript without the private-use icons Agy drops, and only an Agy one", () => {
+    const leftWaiting = (sends: readonly string[], recorded: string, source: "agy-transcript" | "claude-transcript"): string[] => {
+      const key = waitingKey("local", `probe-${++probes}`);
+      try {
+        sends.forEach((text, index) => rememberWaitingSend(key, text, index + 1));
+        settleWaitingSends(key, [user(recorded, sends.length + 1)], sends.length + 2, true, source);
+        return currentWaitingSends(key).map((waiting) => waiting.text);
+      } finally { forgetWaitingSends(key); }
+    };
+    const pasted = "\uE0A0 \uF113 main \u2262 ?26 \u{F0C8E} & adb devices -l";
+    expect(leftWaiting([pasted], "  main \u2262 ?26  & adb devices -l", "agy-transcript")).toEqual([]);
+    expect(leftWaiting([pasted], "  main \u2262 ?26  & adb devices -l", "claude-transcript")).toEqual([pasted]);
+    expect(leftWaiting(["compare A\tB"], "compare A    B", "agy-transcript")).toEqual(["compare A\tB"]);
+  });
+
   it("does not take another turn's words for it", () => {
     expect(transcriptHolds(send, [user("还有发消息提示")])).toBe(false);
     expect(transcriptHolds(send, [assistant(send.text)])).toBe(false);
@@ -505,9 +520,9 @@ describe("waitingText", () => {
     Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: { getItem: (name: string) => items.get(name) ?? null, setItem: (name: string, value: string) => { items.set(name, value); }, removeItem: (name: string) => { items.delete(name); } } });
     return { items, load: (page: string): Promise<typeof import("./sentWaiting.ts")> => import(`./sentWaiting.ts?${page}`) };
   };
-  const readOn = (api: typeof import("./sentWaiting.ts"), key: string, turns: ConversationTurn[], at: number) => {
+  const readOn = (api: typeof import("./sentWaiting.ts"), key: string, turns: ConversationTurn[], at: number, source?: "agy-transcript") => {
     api.observeWaitingClock(key, new Date(at).toISOString(), 0, at);
-    api.settleWaitingSends(key, turns, at, true);
+    api.settleWaitingSends(key, turns, at, true, source);
   };
 
   it("matches an unanswered send after a reload to no turn it would not have taken before", async () => {
@@ -538,6 +553,26 @@ describe("waitingText", () => {
       readOn(after, held, heldTurns, sent + WAITING_SEND_MS + 500);
       expect(after.currentWaitingSends(taken).map((send) => [send.text, send.unanswered])).toEqual([["yes", true]]);
       expect(after.currentWaitingSends(held).map((send) => [send.text, send.unanswered])).toEqual([["go", true]]);
+    } finally { Reflect.deleteProperty(globalThis, "sessionStorage"); }
+  });
+
+  it("keeps an Agy turn recorded before the send barred after a reload, though Agy dropped the send's icons", async () => {
+    const tab = openTab();
+    try {
+      const before = await tab.load("kept-agy-before");
+      paneLifetimes.observe([{ id: "kept-agy", snapshot: { panes: [], herdr_lifetime: "kept-agy-herdr" } } as unknown as Machine], (item) => item.pane_id);
+      const sent = Date.now() - 10 * WAITING_SEND_MS;
+      const held = before.waitingKey("kept-agy", "held");
+      const heldTurns = [user("go", sent + 3_000), assistant("ok")];
+      readOn(before, held, heldTurns, sent, "agy-transcript");
+      before.rememberWaitingSend(held, "\uE0A0 go", sent + 10, before.waitingBaseline(held, 0, sent + 10));
+      before.restingSince(held, sent + 20);
+      readOn(before, held, heldTurns, sent + WAITING_SEND_MS + 100, "agy-transcript");
+      before.markUnanswered(held, sent + WAITING_SEND_MS + 101);
+      const after = await tab.load("kept-agy-after");
+      after.currentWaitingSends(held);
+      readOn(after, held, heldTurns, sent + WAITING_SEND_MS + 500, "agy-transcript");
+      expect(after.currentWaitingSends(held).map((send) => [send.text, send.unanswered])).toEqual([["\uE0A0 go", true]]);
     } finally { Reflect.deleteProperty(globalThis, "sessionStorage"); }
   });
 
