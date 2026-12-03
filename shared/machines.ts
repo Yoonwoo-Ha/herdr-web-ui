@@ -166,12 +166,6 @@ export interface PcInstallJob {
   connect_job: string | null;
 }
 /**
- * POST /api/machines/:id/update, with an optional JSON body: `revision`, the offer's as shown. When the offer this
- * server holds names another release, nothing is installed: 409 `update_unavailable`. When the PC itself offers
- * another one by the time it is asked, the 202 update ends with `update_error` saying so, and nothing is installed.
- */
-export interface PcUpdateRequest { revision?: string }
-/**
  * POST /api/machines/:id/update: the update started; its steps show on the PC's `updating`. This and update-all are
  * this PC's owner's only (403 `forbidden` otherwise), and need the `X-Herdr-Update: 1` header.
  */
@@ -207,10 +201,6 @@ export type PcMoveStatus =
   | { state: "idle" | "waiting" | "done" }
   | Extract<MoveStatus, { state: "moving" }>
   | { state: "rolled_back" | "interrupted"; left: number };
-/** POST /api/machines/runtime/move-all: the revision of each PC's plan as the person previewed it. */
-export interface MoveAllRequest {
-  plans: { machine_id: string; revision: string }[];
-}
 /**
  * Its 202 answer: the PCs whose move started (each waits for its own busy panes), why the others did not,
  * and those whose answer never came: the start may have reached them, so their move status says.

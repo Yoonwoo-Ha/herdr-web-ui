@@ -2,7 +2,7 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import type { AgentCommandSource } from "./index.ts";
-import { environValue, parseJsonc, plainObject, readSkillText, walkSkills } from "./walk.ts";
+import { BARE_TERMINAL, BARE_TERMINAL_OTHER_NONE, environValue, formMap, parseJsonc, plainObject, readSkillText, walkSkills } from "./walk.ts";
 import type { SlashCommand } from "../../shared/protocol.ts";
 
 /** Catalog inputs: Senpi 46d15a1c93551df9a879125d4d4235010434a639 and OmO senpi b6230fcd621f35f6f504883067d889d6f13b4d8e. */
@@ -81,8 +81,6 @@ const terminalCommands = [
   "settings", "tree", "thinking", "scoped-models", "favorite-models", "login", "logout", "fork", "resume", "sessions",
   "share", "trust",
 ] as const;
-
-const terminalForm = [{ match: "bare", interaction: "terminal" }] as const;
 
 function omoSkills(root: string, mode: "pi" | "agents", origin: NonNullable<SlashCommand["origin"]>, disabled: ReadonlySet<string> = new Set()): SlashCommand[] {
   return walkSkills(root, { depth: "recursive", looseMarkdown: mode === "pi" ? "root" : "nested", ignoreFiles: true, requireDescription: true })
@@ -165,16 +163,11 @@ export const source: AgentCommandSource = {
   pin: "2026.10.19",
   forms: {
     model: [{ match: "bare", interaction: "dialog", dialog: "omo-model" }],
-    tasks: [...terminalForm], dag: [...terminalForm], btw: [...terminalForm],
-    settings: [...terminalForm], tree: [...terminalForm], thinking: [...terminalForm],
-    "scoped-models": [...terminalForm], "favorite-models": [...terminalForm],
-    login: [...terminalForm], logout: [...terminalForm], fork: [...terminalForm],
-    resume: [...terminalForm], sessions: [...terminalForm],
-    share: [...terminalForm], trust: [...terminalForm],
+    ...formMap([...pluginTerminalCommands, ...terminalCommands], BARE_TERMINAL),
     // bare /import prints its usage; /import <path> asks "Replace current session with …?" (interactive-mode.js 8034-8040)
     import: [{ match: "bare", interaction: "unknown" }, { match: "other", interaction: "terminal" }],
     // bare opens an inline "Rename session" text input; given a name it is stored in the session (interactive-mode.js 8173-8194)
-    rename: [...terminalForm, { match: "other", interaction: "none" }], name: [...terminalForm, { match: "other", interaction: "none" }],
+    rename: BARE_TERMINAL_OTHER_NONE, name: BARE_TERMINAL_OTHER_NONE,
   },
   terminalBound: terminalCommands,
   discover({ home, cwd, env, roots }) {

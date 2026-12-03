@@ -4,7 +4,32 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { parse } from "jsonc-parser";
 import { SkillIgnore } from "../skill-ignore.ts";
 import { userHome } from "../user-home.ts";
-import type { SlashCommand } from "../../shared/protocol.ts";
+import type { CommandForm, SlashCommand } from "../../shared/protocol.ts";
+
+export const BARE_TERMINAL: CommandForm[] = [{ match: "bare", interaction: "terminal" }];
+export const BARE_NONE: CommandForm[] = [{ match: "bare", interaction: "none" }];
+export const BARE_UNKNOWN: CommandForm[] = [{ match: "bare", interaction: "unknown" }];
+export const BARE_OTHER_TERMINAL: CommandForm[] = [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "terminal" }];
+export const BARE_TERMINAL_OTHER_NONE: CommandForm[] = [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "none" }];
+export const BARE_TERMINAL_OTHER_UNKNOWN: CommandForm[] = [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "unknown" }];
+export const BARE_OTHER_UNKNOWN: CommandForm[] = [{ match: "bare", interaction: "unknown" }, { match: "other", interaction: "unknown" }];
+
+export const formMap = (names: readonly string[], form: CommandForm[]): Record<string, CommandForm[]> =>
+  Object.fromEntries(names.map((name) => [name, form]));
+
+export const stringList = (value: unknown, nonEmpty = false): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && (!nonEmpty || item !== "")) : [];
+
+export const expandHome = (path: string, home: string): string =>
+  path === "~" ? home : path.startsWith("~/") ? join(home, path.slice(2)) : path;
+
+export const isDirectory = (path: string): boolean => {
+  try { return statSync(path).isDirectory(); } catch { return false; }
+};
+
+export function readJsoncObject(path: string, bounded = false): Record<string, unknown> {
+  try { return plainObject(parseJsonc(bounded ? readConfigText(path) : readFileSync(path, "utf8"))); } catch { return {}; }
+}
 
 export interface WalkRules {
   readonly depth: "one" | "recursive";

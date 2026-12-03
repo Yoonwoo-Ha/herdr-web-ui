@@ -1,8 +1,8 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { CommandForm, SlashCommand } from "../../shared/protocol.ts";
 import type { AgentCommandSource } from "./index.ts";
-import { createWalkBudget, environValue, walkSkills } from "./walk.ts";
+import { BARE_OTHER_TERMINAL, BARE_TERMINAL_OTHER_UNKNOWN, createWalkBudget, environValue, formMap, isDirectory, walkSkills } from "./walk.ts";
 
 /**
  * Letta Code 0.34.44: the commands of its own registry (src/cli/commands/registry.ts, the same list from
@@ -89,16 +89,13 @@ const terminalBare = [
   "help", "install-github-app", "login", "logout", "exit", "pinned", "profiles",
 ] as const;
 const forms: Record<string, CommandForm[]> = {
-  ...Object.fromEntries(terminalBare.map((name) => [
-    name, [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "unknown" }],
-  ])),
-  feedback: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "terminal" }],
+  ...formMap(terminalBare, BARE_TERMINAL_OTHER_UNKNOWN),
+  feedback: BARE_OTHER_TERMINAL,
   model: [{ match: "bare", interaction: "dialog", dialog: "letta-model" }],
 };
 
 /** a skill named like a builtin is left out of the menu, as Letta's own leaves it out (SlashCommandAutocomplete.tsx) */
 const builtinNames: ReadonlySet<string> = new Set(Object.keys(descriptions));
-const isDirectory = (path: string): boolean => { try { return statSync(path).isDirectory(); } catch { return false; } };
 
 /**
  * The skills Letta's `/` menu lists, by the rules of its discovery (src/agent/skills.ts): a

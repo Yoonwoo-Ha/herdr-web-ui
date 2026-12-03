@@ -14,8 +14,6 @@ import { deriveServerId } from "./relay-server-proof.ts";
 
 export type TypedCodeFailure = "not-a-code" | "no-pc" | "wrong" | "expired" | "busy" | "unreachable" | "forged";
 
-export const TYPED_CODE_FAILURES: readonly TypedCodeFailure[] = ["not-a-code", "no-pc", "wrong", "expired", "busy", "unreachable", "forged"];
-
 export class TypedCodeError extends Error {
   constructor(readonly failure: TypedCodeFailure) { super(failure); }
 }

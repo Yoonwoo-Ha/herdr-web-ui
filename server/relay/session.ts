@@ -313,8 +313,8 @@ export class RelaySession {
     if (bytes.byteLength >= 8) this.activity.get(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4))?.();
   }
 
-  close(code: SessionError = "auth_revoked", receipts?: readonly BlockReceipt[], reason: SessionError = code): void {
-    if (this.state === "closed") return;
+  private markClosed(reason: SessionError): boolean {
+    if (this.state === "closed") return false;
     this.closingReason = reason;
     this.state = "closed";
     this.leaveKeyProof();
@@ -322,6 +322,11 @@ export class RelaySession {
     this.unwatch?.();
     this.unwatch = undefined;
     this.leaving?.();
+    return true;
+  }
+
+  close(code: SessionError = "auth_revoked", receipts?: readonly BlockReceipt[], reason: SessionError = code): void {
+    if (!this.markClosed(reason)) return;
     if (code !== "auth_revoked" && code !== "auth_changed") { this.mux.fail(code, code, receipts); return; }
     // Stop application work now, but let the known WS policy close reach the peer before
     // SESSION_ERROR tears down the carrier. WsStream bounds both draining and the close exchange.
@@ -618,14 +623,7 @@ export class RelaySession {
 
   /** Ends a join this PC keeps out: SESSION_ERROR `auth_failed`, with the cause as its message. */
   private failJoin(cause: string): void {
-    if (this.state === "closed") return;
-    this.closingReason = "auth_failed";
-    this.state = "closed";
-    this.leaveKeyProof();
-    this.endPairing(false);
-    this.unwatch?.();
-    this.unwatch = undefined;
-    this.leaving?.();
+    if (!this.markClosed("auth_failed")) return;
     this.mux.fail("auth_failed", cause);
   }
 

@@ -1,6 +1,6 @@
 import type { OpenCodePermissionDecision, OpenCodePermissionRequest } from "../opencode-service.ts";
 import type { DialogReader } from "./registry.ts";
-import { ANSI_RE, type AnswerStep, CARD_BODY_MAX, type CardWords, KEY, editorRowsMatch, finishPrompt, keySteps, own, type ParsedPrompt, type TypedEditorAnswer } from "./shared.ts";
+import { dialogReader, plainLines, type AnswerStep, CARD_BODY_MAX, type CardWords, KEY, editorRowsMatch, finishPrompt, keySteps, own, type ParsedPrompt, type TypedEditorAnswer } from "./shared.ts";
 
 /**
  * OpenCode v2's questions are forms its service holds (GET /api/session/{id}/form), read for the
@@ -108,7 +108,7 @@ export function parseOpenCodeV1Question(screen: string): ParsedPrompt | null {
 }
 
 function readOpenCodeV1Question(screen: string, answer?: TypedEditorAnswer): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/u).map((line) => line.trimEnd());
+  const lines = plainLines(screen, true);
   let end = lines.length - 1;
   while (end >= 0 && (lines[end] === "" || ROW_RE.exec(lines[end]!)?.[1] === undefined && ROW_RE.test(lines[end]!))) end--;
   const row = (index: number): string | undefined => {
@@ -161,9 +161,7 @@ function readOpenCodeV1Question(screen: string, answer?: TypedEditorAnswer): Par
     responder: "opencode-v1-question",
     menuLabels: options.map((option) => option.label),
     selectedIndex: 0,
-    checkedOptionIndices: [],
     customMenuIndex: custom,
-    rejectWithEscapeIndex: null,
     optionSteps: options.map((_, index) => [digit(index)]),
     // the custom row's digit opens its text box; Enter there submits the typed answer
     ...(custom !== null ? { customSteps: (text: string) => [digit(custom), { text }, ...keySteps([KEY.enter])] } : {}),
@@ -177,13 +175,6 @@ export function openCodeV1CustomEditorMatches(screen: string, answer: TypedEdito
 
 export const openCodeV1QuestionActive = (screen: string): boolean => parseOpenCodeV1Question(screen) !== null;
 
-export const v1QuestionReader: DialogReader = {
-  id: "opencode-v1-question",
-  agents: ["opencode"],
-  priority: 90,
-  reread: "none",
-  list: "none",
-  parse: (screen) => parseOpenCodeV1Question(screen),
-};
+export const v1QuestionReader: DialogReader = dialogReader("opencode-v1-question", ["opencode"], 90, parseOpenCodeV1Question);
 
 export const readers: readonly DialogReader[] = [nativeQuestionReader, nativePermissionReader, v1QuestionReader];

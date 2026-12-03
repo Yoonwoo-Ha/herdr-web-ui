@@ -459,6 +459,10 @@ function sessionMetadata(db: Database, key: string, sessionId: string, end: numb
     // `default` is the model's own reasoning, not a level anyone chose
     reasoning_effort: setting?.variant !== null && setting?.variant !== undefined && setting.variant !== "default" ? setting.variant : null,
   };
+  return withUsageContext(metadata, usage);
+}
+
+function withUsageContext(metadata: ConversationMetadata, usage: Row | null): ConversationMetadata {
   if (usage !== null) {
     const cache = record(usage.cache);
     const used = count(usage.input) + count(usage.output) + count(usage.reasoning) + count(cache.read) + count(cache.write);
@@ -915,12 +919,7 @@ function sessionMetadata1(messages: readonly Message1[], end: number): Conversat
     if (model !== null && usage !== null) break;
   }
   const metadata: ConversationMetadata = { model, reasoning_effort: null };
-  if (usage !== null) {
-    const cache = record(usage.cache);
-    const used = count(usage.input) + count(usage.output) + count(usage.reasoning) + count(cache.read) + count(cache.write);
-    if (used > 0) metadata.context = { used, window: null };
-  }
-  return metadata;
+  return withUsageContext(metadata, usage);
 }
 
 function conversation1(db: Database, cacheKey: string, sessionId: string, page: OpencodePage): OpencodeAnswer {

@@ -217,7 +217,7 @@ export function parseFallbackPrompt(agent: string, screen: string): InteractiveP
       multi_select: false, custom_option_index: null,
     }, {
       responder: "fallback-menu", menuLabels: choices.map(({ label }) => label), selectedIndex: 0,
-      checkedOptionIndices: [], customMenuIndex: null, rejectWithEscapeIndex: escapeRow,
+      rejectWithEscapeIndex: escapeRow,
       optionSteps: choices.map(({ steps }) => steps),
     }, steadyFields(agent, question, body, steady.read)));
   }
@@ -256,7 +256,7 @@ export function parseFallbackPrompt(agent: string, screen: string): InteractiveP
       multi_select: false, custom_option_index: customIndex,
     }, {
       responder: "fallback-gjc-menu", menuLabels: choices.map(({ label }) => label), selectedIndex: selectionMenu.selectedIndex,
-      checkedOptionIndices: [], customMenuIndex: customIndex, rejectWithEscapeIndex: null,
+      customMenuIndex: customIndex,
       optionSteps: choices.map(({ steps }) => steps),
       gjcTitleRows: above,
       ...(border >= 0 && closing ? { gjcTitleWidth: closing.length } : {}),

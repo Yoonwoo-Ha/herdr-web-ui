@@ -1,5 +1,5 @@
 import type { DialogReader } from "./registry.ts";
-import { ANSI_RE, onePerPass, type AnswerStep, type CardWords, KEY, type ParsedPrompt, type PromptDraft, editorRowsMatch, englishOf, findLastIndex, finishPrompt, keySteps, navigationKeys, own, toggleMultiSelectKeys } from "./shared.ts";
+import { dialogReader, onePerPass, plainLines, type AnswerStep, type CardWords, KEY, type ParsedPrompt, type PromptDraft, editorRowsMatch, englishOf, findLastIndex, finishPrompt, keySteps, navigationKeys, own, toggleMultiSelectKeys } from "./shared.ts";
 import type { NativeSteps } from "./step-navigate.ts";
 
 /**
@@ -63,7 +63,7 @@ function hermesNavigation(block: string[], base: number, current: number, switch
 }
 
 function parseHermesClarify(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/).map((line) => line.trimEnd());
+  const lines = plainLines(screen, true);
   const hintIndex = findLastIndex(lines, (line) => HERMES_HINT_RE.test(line.trim()));
   if (hintIndex < 0) return null;
   const askIndex = findLastIndex(lines.slice(0, hintIndex), (line) => HERMES_ASK_RE.test(line.trim()));
@@ -97,8 +97,7 @@ function parseHermesClarify(screen: string): ParsedPrompt | null {
       ...navigation,
     }, {
       ...(nativeSteps ? { nativeSteps } : {}),
-      responder: "hermes-input", menuLabels: [], selectedIndex: 0, checkedOptionIndices: [], customMenuIndex: 0,
-      rejectWithEscapeIndex: null, customSteps: typed,
+      responder: "hermes-input", menuLabels: [], selectedIndex: 0, customMenuIndex: 0, customSteps: typed,
       customEditorMatches: ({ prompt, text }) => {
         const start = occupied[end];
         if (start === undefined || question !== prompt.question || (total! > 1 && prompt.steps?.length !== total)
@@ -138,7 +137,7 @@ function parseHermesClarify(screen: string): ParsedPrompt | null {
   }, {
     ...(nativeSteps ? { nativeSteps } : {}),
     responder: "hermes-question", menuLabels: rows.map((row) => row.label), selectedIndex,
-    checkedOptionIndices: checked, customMenuIndex: multi ? null : choices.length, rejectWithEscapeIndex: null,
+    checkedOptionIndices: checked, customMenuIndex: multi ? null : choices.length,
     // Enter on the Other row opens its `>` line
     ...(multi ? {} : { customSteps: (text: string) => [...keySteps([...navigationKeys(choices.length - selectedIndex), KEY.enter]), ...typed(text)] }),
     // Space ticks the row under the cursor; Enter then locks the ticked rows
@@ -268,7 +267,7 @@ function hermesInputLine(lines: string[]): number {
  * language, a pane too narrow for its hint) and a command's confirmation alike stay for the terminal.
  */
 export function hermesModalWaits(screen: string): boolean {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/).map((line) => line.trimEnd());
+  const lines = plainLines(screen, true);
   // a draft longer than the pane wraps the input onto more lines: its mark is on the first of them, so the lines
   // up to the rule over the input (or Hermes's own line above it) are looked at, not only the last
   // (a draft can hold blank rows, so only Hermes's own lines over the input end the look: a rule, the status bar, the hint)
@@ -281,7 +280,7 @@ export function hermesModalWaits(screen: string): boolean {
 }
 
 function parseHermesApproval(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/).map((line) => line.trimEnd());
+  const lines = plainLines(screen, true);
   const hint = hermesApprovalHint(lines);
   if (hint < 0) return null;
   // the panel's bottom border, over the spinner's line or lines; the rows a pane has to spare (a phone's
@@ -329,7 +328,6 @@ function parseHermesApproval(screen: string): ParsedPrompt | null {
     options: offered.map((label) => ({ label, description: null })), multi_select: false, custom_option_index: null,
   }, {
     responder: "hermes-approval", menuLabels: labels, selectedIndex: choices.findIndex((choice) => choice.cursor),
-    checkedOptionIndices: [], customMenuIndex: null, rejectWithEscapeIndex: null,
   });
 }
 
@@ -432,13 +430,11 @@ function blockAt(lines: string[], start: number, layout: (typeof HERMES_LAYOUTS)
   return layout.reader === "hermes-reload-skills" && reloadLayout(block) === "succeeded" ? { lines: block, catalogChanged: true } : { lines: block };
 }
 
-const screenLines = (screen: string): string[] => screen.replace(ANSI_RE, "").split(/\r?\n/);
-
 function parseHermesResult(below: string, sent: string | null, reader: HermesResultReader): ParsedPrompt | null {
   const layout = HERMES_LAYOUTS.find((candidate) => candidate.reader === reader)!;
   const command = sent?.trim() ?? "";
   if (!layout.names.includes(command)) return null;
-  const block = blockAt(screenLines(below), 0, layout);
+  const block = blockAt(plainLines(below), 0, layout);
   if (!block) return null;
   const text = block.lines.join("\n");
   return {
@@ -446,8 +442,7 @@ function parseHermesResult(below: string, sent: string | null, reader: HermesRes
       kind: "menu", title: command, question: command, body: text,
       options: [{ label: own("Dismiss"), description: null }], multi_select: false, custom_option_index: null,
     }, {
-      responder: reader, menuLabels: ["Dismiss"], selectedIndex: 0, checkedOptionIndices: [], customMenuIndex: null,
-      rejectWithEscapeIndex: null, optionSteps: [[]],
+      responder: reader, menuLabels: ["Dismiss"], selectedIndex: 0, optionSteps: [[]],
     }),
     resultText: text,
     ...(block.catalogChanged ? { catalogChanged: true as const } : {}),
@@ -489,26 +484,8 @@ const resultReader = (id: HermesResultReader): DialogReader => ({
 const clarifyRead = onePerPass((screen) => parseHermesClarify(screen));
 
 export const readers: readonly DialogReader[] = [
-  {
-    id: "hermes-question", agents: ["hermes"], priority: 10,
-    reread: "none", list: "none",
-    parse: (screen, ctx) => {
-      const parsed = clarifyRead(screen, ctx);
-      return parsed?.responder === "hermes-question" ? parsed : null;
-    },
-  },
-  {
-    id: "hermes-input", agents: ["hermes"], priority: 10,
-    reread: "none", list: "none",
-    parse: (screen, ctx) => {
-      const parsed = clarifyRead(screen, ctx);
-      return parsed?.responder === "hermes-input" ? parsed : null;
-    },
-  },
-  {
-    id: "hermes-approval", agents: ["hermes"], priority: 10,
-    reread: "none", list: "none",
-    parse: (screen) => parseHermesApproval(screen),
-  },
+  dialogReader("hermes-question", ["hermes"], 10, clarifyRead),
+  dialogReader("hermes-input", ["hermes"], 10, clarifyRead),
+  dialogReader("hermes-approval", ["hermes"], 10, parseHermesApproval),
   ...HERMES_LAYOUTS.map(({ reader }) => resultReader(reader)),
 ];

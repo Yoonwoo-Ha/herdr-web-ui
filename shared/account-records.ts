@@ -114,7 +114,7 @@ export function recordSigningBytes(record: UnsignedAccountRecord): Uint8Array {
   return signingBytes([record.v, ...fields.map((name) => record[name])]);
 }
 
-function signingBytes(values: readonly unknown[], domain = ACCOUNT_RECORD_PREFIX): Uint8Array<ArrayBuffer> {
+export function signingBytes(values: readonly unknown[], domain = ACCOUNT_RECORD_PREFIX): Uint8Array<ArrayBuffer> {
   const encoder = new TextEncoder();
   const parts = values.map((value) => encoder.encode(String(value)));
   const prefix = encoder.encode(domain);

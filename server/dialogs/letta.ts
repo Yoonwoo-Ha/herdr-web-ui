@@ -1,6 +1,5 @@
 import type { DialogReader } from "./registry.ts";
-import { pickerPlan } from "./interaction-plan.ts";
-import { ANSI_RE, KEY, type ParsedPrompt, findLastIndex, finishPrompt, keySteps, navigationKeys, normalizeText, own } from "./shared.ts";
+import { dialogReader, KEY, plainLines, stepsPickerInteraction, type ParsedPrompt, findLastIndex, finishPrompt, keySteps, navigationKeys, normalizeText, own } from "./shared.ts";
 
 /**
  * Letta Code's `/model` picker, as letta-code 0.34.31 draws it (src/cli/components/ModelSelector.tsx):
@@ -55,7 +54,7 @@ const LETTA_EFFORT_HINT = "Enter select · ←→/Tab switch · Esc back";
 const LETTA_EFFORT_RE = /^▌+ (\S.*) reasoning effort$/;
 
 function screenLines(screen: string): { lines: string[]; end: number } {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/).map((line) => line.trimEnd());
+  const lines = plainLines(screen, true);
   let end = lines.length - 1;
   while (end >= 0 && lines[end]!.trim() === "") end -= 1;
   return { lines, end };
@@ -133,7 +132,7 @@ function parseLettaModel(screen: string): ParsedPrompt | null {
   }, {
     responder: "letta-model", menuLabels: [...rows.map((row) => row.label), ...beside.map(({ tab }) => `tab ${names[tab]}`), "search", "cancel"], selectedIndex, lettaSearch: typed,
     lettaTab: shown, lettaTabs: names,
-    checkedOptionIndices: [], customMenuIndex: searchIndex, rejectWithEscapeIndex: cancelIndex,
+    customMenuIndex: searchIndex, rejectWithEscapeIndex: cancelIndex,
     optionSteps: [
       ...rows.map((_, index) => [...keySteps(navigationKeys(index - selectedIndex)), { keys: [KEY.enter] }]),
       // one key switches the tab, and Letta clears the search with it
@@ -173,7 +172,7 @@ function parseLettaEffort(screen: string): ParsedPrompt | null {
     custom_option_index: null,
   }, {
     responder: "letta-effort", menuLabels: [`${named[0]}  ${shown}`, "cancel"], selectedIndex: 0,
-    checkedOptionIndices: [], customMenuIndex: null, rejectWithEscapeIndex: 1,
+    rejectWithEscapeIndex: 1,
     optionSteps: [[{ keys: [KEY.enter] }], [{ keys: [KEY.escape] }]],
   });
 }
@@ -195,24 +194,12 @@ export function lettaPick(parsed: ParsedPrompt | undefined): string | undefined 
 }
 
 export const readers: readonly DialogReader[] = [
-  {
-    id: "letta-model", agents: ["letta"], priority: 50,
+  dialogReader("letta-model", ["letta"], 50, parseLettaModel, {
     reread: "before-commit", list: "letter-window",
     // a row is its tab's and its search's: Recents and Recommended may both have one model under the cursor
-    interaction: (parsed) => pickerPlan(parsed, parseLettaModel, parsed.optionSteps ?? [],
-      (shown, cursor) => `${shown.lettaTab}\n${shown.lettaSearch}\n${shown.menuLabels[cursor]}`),
-    parse: (screen) => {
-      const parsed = parseLettaModel(screen);
-      return parsed?.responder === "letta-model" ? parsed : null;
-    },
-  },
-  {
-    id: "letta-effort", agents: ["letta"], priority: 60,
-    reread: "before-commit", list: "none",
-    interaction: (parsed) => pickerPlan(parsed, parseLettaEffort, parsed.optionSteps ?? [], (shown, cursor) => shown.menuLabels[cursor]),
-    parse: (screen) => {
-      const parsed = parseLettaEffort(screen);
-      return parsed?.responder === "letta-effort" ? parsed : null;
-    },
-  },
+    interaction: stepsPickerInteraction(parseLettaModel, (shown, cursor) => `${shown.lettaTab}\n${shown.lettaSearch}\n${shown.menuLabels[cursor]}`),
+  }),
+  dialogReader("letta-effort", ["letta"], 60, parseLettaEffort, {
+    reread: "before-commit", interaction: stepsPickerInteraction(parseLettaEffort),
+  }),
 ];

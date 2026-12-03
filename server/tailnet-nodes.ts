@@ -16,10 +16,11 @@
  * journalled as an Allow, since a tagged node never brings a login to be asked about. A node never seen before gets
  * in as it always did: keeping that one out is the tailnet admin's job.
  */
-import { readFileSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { TAILNET_NODE_ROUTES, type TailnetNodePrompt, type TailnetNodeView, type TailnetNodesAnswer } from "../shared/tailnet-nodes.ts";
 import type { Access } from "./access.ts";
+import { readJsonOrUndefined } from "./fs-json.ts";
 import { isJsonObject, jsonResponse, readJsonObject, setRequestRoute } from "./http.ts";
 import { sameOrigin } from "./machine-security.ts";
 import { privateStateRefusal, writePrivateState } from "./private-state.ts";
@@ -54,28 +55,23 @@ function isStoredNode(value: unknown): value is StoredTailnetNode {
     && isTextOrNull(value.login) && isTextOrNull(value.seen_at) && typeof value.blocked === "boolean" && isTextOrNull(value.changed_at);
 }
 
-/** Null for a file that exists and cannot be trusted or parsed; an absent file holds no nodes. */
-function readNodes(path: string): StoredTailnetNode[] | null {
-  const refused = privateStateRefusal(path);
-  if (refused !== null) return null;
-  let parsed: unknown;
-  try { parsed = JSON.parse(readFileSync(path, "utf8")); } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
-  }
-  return isJsonObject(parsed) && parsed.v === 1 && Array.isArray(parsed.nodes) && parsed.nodes.every(isStoredNode) ? parsed.nodes : null;
-}
-
-/** Null for a file that exists and cannot be trusted or parsed; an absent file holds no denials. */
-function readDenials(path: string): { id: string; at: string }[] | null {
+function readPrivateList<T>(path: string, field: string, check: (item: unknown) => item is T): T[] | null {
   if (privateStateRefusal(path) !== null) return null;
   let parsed: unknown;
-  try { parsed = JSON.parse(readFileSync(path, "utf8")); } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
-  }
-  return isJsonObject(parsed) && parsed.v === 1 && Array.isArray(parsed.denials)
-    && parsed.denials.every((d) => isJsonObject(d) && typeof d.id === "string" && STABLE_NODE_ID.test(d.id) && typeof d.at === "string")
-    ? parsed.denials as { id: string; at: string }[] : null;
+  try { parsed = readJsonOrUndefined(path); } catch { return null; }
+  if (parsed === undefined) return [];
+  const list = isJsonObject(parsed) && parsed.v === 1 ? parsed[field] : undefined;
+  return Array.isArray(list) && list.every(check) ? list : null;
 }
+
+const isDenial = (d: unknown): d is { id: string; at: string } =>
+  isJsonObject(d) && typeof d.id === "string" && STABLE_NODE_ID.test(d.id) && typeof d.at === "string";
+
+/** Null for a file that exists and cannot be trusted or parsed; an absent file holds no nodes. */
+const readNodes = (path: string): StoredTailnetNode[] | null => readPrivateList(path, "nodes", isStoredNode);
+
+/** Null for a file that exists and cannot be trusted or parsed; an absent file holds no denials. */
+const readDenials = (path: string): { id: string; at: string }[] | null => readPrivateList(path, "denials", isDenial);
 
 const time = (at: string | null) => at === null ? -Infinity : Date.parse(at);
 

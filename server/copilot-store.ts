@@ -1,8 +1,9 @@
-import { constants, closeSync, fstatSync, lstatSync, openSync, opendirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync, type BigIntStats } from "node:fs";
+import { constants, closeSync, fstatSync, lstatSync, openSync, opendirSync, readlinkSync, readSync, realpathSync, statSync, type BigIntStats } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { createHash, randomUUID, type Hash } from "node:crypto";
 import { readProcessBirth } from "./process-owner.ts";
 import { checkBound, type COPILOT_STORE_DIAGNOSTICS } from "./conversation-shared.ts";
+import { flagValues, isPathInside, readProcStatFields } from "./transcript-store.ts";
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEADER_BYTES = 64 * 1024;
@@ -499,9 +500,8 @@ function scanHeldSessions(pid: number, store: string): Set<string> | null | unde
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
         return null;
       }
-      const path = relative(store, target);
-      if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) continue;
-      const parts = path.split(sep);
+      if (!isPathInside(store, target, true)) continue;
+      const parts = relative(store, target).split(sep);
       if (parts.length !== 2 || !SESSION_ID.test(parts[0]!) || parts[1] !== `inuse.${pid}.hold`) {
         if (target.includes("inuse.") || target.includes(".hold")) return null;
         continue;
@@ -547,13 +547,7 @@ function copilotStoreLayout(environment: readonly string[] | null, argv: readonl
   const home = values("HOME");
   const explicit = values("COPILOT_HOME");
   if (home.length > 1 || explicit.length > 1) return null;
-  const config: string[] = [];
-  for (let i = 1; i < argv.length; i++) {
-    const option = argv[i]!;
-    if (option === "--") break;
-    if (option.startsWith("--config-dir=")) config.push(option.slice("--config-dir=".length));
-    else if (option === "--config-dir") config.push(argv[++i] ?? "");
-  }
+  const config = flagValues(argv, "--config-dir");
   if (config.length > 1) return null;
   const chosen = config[0] ?? explicit[0] ?? (home[0] ? join(home[0], ".copilot") : "");
   if (!isAbsolute(chosen)) return null;
@@ -562,12 +556,7 @@ function copilotStoreLayout(environment: readonly string[] | null, argv: readonl
     if (!statSync(canonicalHome).isDirectory()) return null;
     const store = join(canonicalHome, "session-state");
     if (realpathSync(store) !== store) return null;
-    const logOptions: string[] = [];
-    for (let i = 1; i < argv.length; i++) {
-      if (argv[i] === "--") break;
-      if (argv[i] === "--log-dir") logOptions.push(argv[++i] ?? "");
-      else if (argv[i]?.startsWith("--log-dir=")) logOptions.push(argv[i]!.slice("--log-dir=".length));
-    }
+    const logOptions = flagValues(argv, "--log-dir");
     if (logOptions.length > 1 || (logOptions.length && !isAbsolute(logOptions[0]!))) return null;
     const logs = logOptions.length ? logOptions : [join(canonicalHome, "logs"), ...(home[0] ? [join(home[0], ".copilot", "logs")] : [])];
     return { store, logs };
@@ -606,19 +595,21 @@ export function readCopilotProcessSession(environment: readonly string[] | null,
   try {
     const foreground = loggedForeground(pid, logs, store);
     if (foreground.kind === "unavailable") return fail(foreground.diagnostic);
+    const canonicalEvents = (sessionId: string): string | null => {
+      const directory = join(store, sessionId);
+      return realpathSync(directory) === directory ? join(directory, "events.jsonl") : null;
+    };
     stage = "copilot_session_directory_unproved";
     if (mode === "unregistered") {
       const ended = foreground.kind === "unregistered" ? foreground.binding : null;
       if (!ended) return fail("copilot_session_unregistered");
-      const directory = join(store, ended.sessionId);
-      if (realpathSync(directory) !== directory) return fail(stage);
-      return { session: { ...ended, path: join(directory, "events.jsonl"), logged: true } };
+      const path = canonicalEvents(ended.sessionId);
+      return path === null ? fail(stage) : { session: { ...ended, path, logged: true } };
     }
     if (foreground.kind === "unregistered") return fail("copilot_session_unregistered");
     if (foreground.kind === "selected") {
-      const directory = join(store, foreground.binding.sessionId);
-      if (realpathSync(directory) !== directory) return fail(stage);
-      return { session: { ...foreground.binding, path: join(directory, "events.jsonl"), logged: true } };
+      const path = canonicalEvents(foreground.binding.sessionId);
+      return path === null ? fail(stage) : { session: { ...foreground.binding, path, logged: true } };
     }
     stage = "copilot_marker_unreadable";
     const held = heldSessions(pid, store);
@@ -626,10 +617,9 @@ export function readCopilotProcessSession(environment: readonly string[] | null,
     if (held.size === 0) return fail("copilot_marker_missing");
     if (held.size !== 1) return fail("copilot_marker_ambiguous");
     const session = [...held][0]!;
-    const directory = join(store, session);
     stage = "copilot_session_directory_unproved";
-    if (realpathSync(directory) !== directory) return fail(stage);
-    return { session: { sessionId: session, path: join(directory, "events.jsonl"), logged: false } };
+    const path = canonicalEvents(session);
+    return path === null ? fail(stage) : { session: { sessionId: session, path, logged: false } };
   } catch { return fail(stage); }
 }
 
@@ -637,24 +627,17 @@ interface HandoffProcess { pid: number; argv: readonly string[] }
 interface LinuxGroup { parent: number; group: number; session: number; terminal: number; foreground: number; birth: number }
 
 function linuxGroup(pid: number): LinuxGroup | null {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const fields = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
-    const [parent, group, session, terminal, foreground, birth] = [1, 2, 3, 4, 5, 19].map((index) => Number(fields[index]));
-    if (![parent, group, session, terminal, foreground, birth].every(Number.isSafeInteger)) return null;
-    return { parent: parent!, group: group!, session: session!, terminal: terminal!, foreground: foreground!, birth: birth! };
-  } catch { return null; }
+  const fields = readProcStatFields(pid);
+  if (!fields) return null;
+  const [parent, group, session, terminal, foreground, birth] = [1, 2, 3, 4, 5, 19].map((index) => Number(fields[index]));
+  return [parent, group, session, terminal, foreground, birth].every(Number.isSafeInteger)
+    ? { parent: parent!, group: group!, session: session!, terminal: terminal!, foreground: foreground!, birth: birth! } : null;
 }
 
-function onlyOption(argv: readonly string[], name: string, expected: string): boolean {
-  const values: string[] = [];
-  for (let i = 1; i < argv.length; i++) {
-    if (argv[i] === "--") break;
-    if (argv[i] === name) values.push(argv[++i] ?? "");
-    else if (argv[i]?.startsWith(`${name}=`)) values.push(argv[i]!.slice(name.length + 1));
-  }
+const onlyOption = (argv: readonly string[], name: string, expected: string): boolean => {
+  const values = flagValues(argv, name);
   return values.length === 1 && values[0] === expected;
-}
+};
 
 export function copilotHandoffSession(
   parent: HandoffProcess, child: HandoffProcess, report: string, groupId: number | null | undefined, tty: string | null | undefined,
