@@ -53,9 +53,9 @@ async function card(): Promise<InteractivePrompt | null> {
   return ((await (await handlePromptRequest(new Request(url), url, {}))!.json()) as { prompt: InteractivePrompt | null }).prompt;
 }
 
-async function answer(promptId: string, choice: { option_index: number }, signal?: AbortSignal): Promise<{ status: number; code?: string }> {
+async function answer(promptId: string, choice: { option_index: number } | { custom_text: string }, signal?: AbortSignal, beforeKey?: () => Promise<void>): Promise<{ status: number; code?: string }> {
   const url = new URL("http://127.0.0.1/api/pane/prompt/answer");
-  const response = (await handlePromptRequest(new Request(url, { method: "POST", signal, body: JSON.stringify({ pane_id: "p_1", prompt_id: promptId, ...choice }) }), url, {}))!;
+  const response = (await handlePromptRequest(new Request(url, { method: "POST", signal, body: JSON.stringify({ pane_id: "p_1", prompt_id: promptId, ...choice }) }), url, { beforeKey }))!;
   const body = await response.json() as { error?: { code: string } };
   return { status: response.status, code: body.error?.code };
 }
@@ -67,6 +67,121 @@ const labels = (prompt: InteractivePrompt) => prompt.options.map((option) => opt
 // (Copilot's logo and timer, Grok's status line) changed the id every second. Recorded on Copilot 1.0.109, Grok
 // 1.0.77 and Antigravity 1.5.6.
 const recorded = (name: string): string => readFileSync(new URL(`./fixtures/${name}.txt`, import.meta.url), "utf8");
+
+test.each([false, true])("answers a Copilot option only while the same ask_user call is live (replaced: %p)", async replaced => {
+  const screen = recorded("copilot-1.0.109-ask-32s");
+  let id = "session\0first";
+  const calls = spyOn(recordCards, "recordRequest").mockImplementation(async (_pane, source) =>
+    source === "copilot-question" ? { id, command: JSON.stringify(["Which color?", ["red", "blue"]]), unchanged: () => !replaced || id.endsWith("first"), stillForeground: async () => true, foregroundUnchanged: () => true } : null);
+  try {
+    await withPane("copilot", "blocked", screen, async pane => {
+      const prompt = (await card())!;
+      expect(labels(prompt)).toEqual(["red", "blue", "Cancel"]);
+      pane.onRead = () => {
+        if (pane.sent.includes("down")) {
+          pane.screen = screen.replace(" ❯ red", "   red").replace("   blue", " ❯ blue");
+          if (replaced) id = "session\0second";
+        }
+      };
+      expect((await answer(prompt.id, { option_index: 1 })).status).toBe(replaced ? 409 : 200);
+      expect(pane.sent).toEqual(replaced ? ["down"] : ["down", "enter"]);
+    });
+  } finally { calls.mockRestore(); }
+});
+
+test("cancels a Copilot question from its card with the panel's own Esc", async () => {
+  const screen = recorded("copilot-1.0.109-ask-32s");
+  const calls = spyOn(recordCards, "recordRequest").mockImplementation(async (_pane, source) =>
+    source === "copilot-question" ? { id: "session\0ask", command: JSON.stringify(["Which color?", ["red", "blue"]]), unchanged: () => true, stillForeground: async () => true, foregroundUnchanged: () => true } : null);
+  try {
+    await withPane("copilot", "blocked", screen, async pane => {
+      const prompt = (await card())!;
+      expect((await answer(prompt.id, { option_index: 2 })).status).toBe(200);
+      expect(pane.sent).toEqual(["esc"]);
+    });
+  } finally { calls.mockRestore(); }
+});
+
+test.each(["cursor", "completion", "foreground", "post-lookup-cursor", "post-lookup-foreground"] as const)("rejects a Copilot %s change during the last screen read before Enter", async change => {
+  const screen = recorded("copilot-1.0.109-ask-32s");
+  let open = true;
+  let binding = "first";
+  const calls = spyOn(recordCards, "recordRequest").mockImplementation(async (_pane, source) => {
+    const found = binding;
+    return source === "copilot-question" && open ? { id: `${binding}\0ask`, command: JSON.stringify(["Which color?", ["red", "blue"]]),
+      unchanged: () => open, stillForeground: async () => binding === found, foregroundUnchanged: () => binding === found } : null;
+  });
+  try {
+    await withPane("copilot", "blocked", screen, async pane => {
+      const prompt = (await card())!;
+      let reads = 0;
+      const beforeKey = async () => {
+        pane.onRead = () => {
+          if (++reads !== (change.startsWith("post-lookup-") ? 4 : 3)) return;
+          if (change === "completion") open = false;
+          else if (change.endsWith("foreground")) binding = "second";
+          else pane.screen = screen.replace(" ❯ red", "   red").replace("   blue", " ❯ blue");
+        };
+      };
+      expect((await answer(prompt.id, { option_index: 0 }, undefined, beforeKey)).status).toBe(409);
+      expect(reads).toBeGreaterThanOrEqual(3);
+      expect(pane.sent).toEqual([]);
+    });
+  } finally { calls.mockRestore(); }
+});
+
+test.each(["cursor", "options", "question", "identical-replacement", "move-identical-replacement", "no-generation"] as const)("refuses input if the connected Copilot lookup cannot confirm the selected panel: %s", async change => {
+  const screen = recorded("copilot-1.0.109-ask-32s");
+  await withPane("copilot", "blocked", screen, async pane => {
+    let unchanged = true;
+    const calls = spyOn(recordCards, "recordRequest").mockImplementation(async (_pane, source) =>
+      source !== "copilot-question" ? null : { id: "session\0ask", command: JSON.stringify(["Which color?", ["red", "blue"]]), unchanged: () => true,
+        foregroundUnchanged: change === "no-generation" ? undefined : () => unchanged,
+        stillForeground: async () => {
+          await Promise.resolve();
+          if (change === "cursor") pane.screen = screen.replace(" ❯ red", "   red").replace("   blue", " ❯ blue");
+          if (change === "options") pane.screen = screen.replace("   blue", "   green");
+          if (change === "question") pane.screen = screen.replace("\n Which color?", "\n Which one?");
+          if (change.endsWith("identical-replacement")) pane.onRead = () => { unchanged = false; };
+          return true;
+        } });
+    try {
+      expect((await answer((await card())!.id, { option_index: change === "move-identical-replacement" ? 1 : 0 })).status).toBe(409);
+      expect(pane.sent).toEqual([]);
+    } finally { calls.mockRestore(); }
+  });
+});
+
+test.each(["", "Type your answer...", "half finished"])("leaves Copilot Other to Terminal, including a placeholder-shaped draft (buffer: %j)", async buffer => {
+  const screen = recorded("copilot-1.0.109-ask-32s");
+  const rule = "─".repeat(100);
+  const editor = screen.trimEnd().replace(" ❯ red", "   red").replace("   Other (type your answer)", " ❯ Other (type your answer below)")
+    + `\n${rule}\n❯ ${buffer || "Type your answer..."}\n${rule}`;
+  await withPane("copilot", "blocked", screen, async pane => {
+    let confirmations = 0;
+    const calls = spyOn(recordCards, "recordRequest").mockImplementation(async (_pane, source) =>
+      source !== "copilot-question" ? null : { id: "session\0ask", command: JSON.stringify(["Which color?", ["red", "blue"]]),
+        unchanged: () => true, foregroundUnchanged: () => true, stillForeground: async () => {
+          await Promise.resolve();
+          confirmations++;
+          pane.screen = editor;
+          return true;
+        } });
+    try {
+      const prompt = (await card())!;
+      expect(labels(prompt)).toEqual(["red", "blue", "Cancel"]);
+      expect(prompt.custom_option_index).toBeNull();
+      expect((await answer(prompt.id, { custom_text: "violet" })).status).toBe(400);
+      expect((await answer(prompt.id, { option_index: 3 })).status).toBe(400);
+      expect(confirmations).toBe(0);
+      expect((await answer(prompt.id, { option_index: 0 })).status).toBe(409);
+      expect(confirmations).toBe(1);
+      expect(await card()).toBeNull(); // no fallback Enter or text box for an active editor
+      expect((await answer(prompt.id, { custom_text: "violet" })).status).toBe(409);
+      expect(pane.sent).toEqual([]);
+    } finally { calls.mockRestore(); }
+  });
+});
 
 test.each([
   ["copilot", "copilot-1.0.109-trust-logo-a", "Do you trust the files in this folder?"],

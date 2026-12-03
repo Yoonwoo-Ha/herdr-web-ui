@@ -2,12 +2,12 @@
 e69c487df05ff58fb4f9e980330029ccffa8eebf server/pending-input.ts
 1edcf70294e64eaaebe7bacde4833aa937058302 server/input-guard.ts
 f63d541191ff8099a526def1a388bda49c33cae8 server/core/terminals.ts
-37b98ea94e7988deedae1ada7dfd7bd02022ada9 server/core/terminal-process.ts
-b4a2d887eaaedead887e6ffa72c82cc381182490 server/core/connections.ts
-962caa62ee659f3fc04f17baf3570042c7841a57 server/core/socket.ts
-54cd13609ce9505be835c6e051f3f254bb12e491 server/core/server-core.ts
+21d9dae9566918ddfabd5aaf2e0bad6e734f62ae server/core/terminal-process.ts
+b6aa84e516e834044a51ad156b3742d482eb42e9 server/core/connections.ts
+f77d2de1fdd87d57f9542978fd34ddab4a895717 server/core/socket.ts
+8868cc78368c9ea0c3bafffe9a7b76bcb479ae99 server/core/server-core.ts
 1961ab8f0a9946ccdaf9092eaaba26bb40f808c7 server/core/input.ts
 04ff8fb2b926c9b9b88e682cf98251ebf308b990 server/core/composer.ts
 be2220ce2bd7b07d0e6da288a4a324656d50fdbd server/opencode-skill-attach.ts
 790d262d12fa16a77723839857f1bee743bf9add server/workspace-routes.ts
-bedad15317717ca854c1d01cfefdfd3b49795bc6 server/herdr/client.ts
+b251e0544dcf650068767d2a7ef60f8866550d4e server/herdr/client.ts

@@ -9,6 +9,9 @@ import { CARD_BODY_MAX, cleanLine, isDivider, plainLines, type ParsedPrompt } fr
 export interface RecordRequest {
   readonly id: string;
   readonly command: string;
+  unchanged?: () => boolean;
+  stillForeground?: () => Promise<boolean>;
+  foregroundUnchanged?: () => boolean;
 }
 
 /**
