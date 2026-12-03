@@ -24,6 +24,12 @@ import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type AccountSession, type A
 const RECHECK_MS = 60_000;
 const REQUEST_MS = 10_000;
 /**
+ * A failed open is checked and tried again after this, then twice as long each time up to RECHECK_MS, until it opens or
+ * is refused as already listed: a PC holds a key signed in after it joined the account for ten seconds (its join hold),
+ * and the window gets no event of its own when that ends.
+ */
+export const OPEN_RETRY_MS = 10_000;
+/**
  * How long a hidden window keeps its PCs open: a Mac window under another app reads hidden, and the server drops the
  * PCs 15 s after their signs stream ends, so a quick trip to another app would come back to PCs that were dropped and
  * reopened. Past this the PCs go, as when the window is closed to the tray, and the data they use stops.
@@ -110,6 +116,8 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
   const latest = useRef(new Map<string, symbol>());
   // how many checks of each PC answered: a failed open is tried again once per newer one
   const answeredChecks = useRef(new Map<string, number>());
+  // PCs whose open retry came due while the list was hidden: checked once it is shown, past RECHECK_MS
+  const dueRetries = useRef(new Set<string>());
   const visible = useRef(shown);
   visible.current = shown;
   // Electron hides the window on Close (to the tray), and another app over it reads hidden too: the server drops its
@@ -182,7 +190,8 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
   }, [on, reads, load]);
 
   useEffect(() => {
-    if (on && shown) for (const pc of targets) check(pc, false);
+    // a due retry waits for a shown window: the read its return starts lists the PCs to check
+    if (on && shown) for (const pc of targets) check(pc, !document.hidden && dueRetries.current.delete(pc.server_id));
   }, [on, targets, shown]);
 
   const findings = useRef({ targets, status, roster });
@@ -209,6 +218,37 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
         return signal.aborted || current?.no == null || current.key.public_spki !== publicKey
           || session?.account !== current.account || session.sign_in_id !== current.sign_in_id ? null : current;
       };
+      const failures = new Map<string, number>();
+      const openRetries = new Map<string, ReturnType<typeof setTimeout>>();
+      const retried = (serverId: string): void => {
+        failures.delete(serverId);
+        clearTimeout(openRetries.get(serverId));
+        openRetries.delete(serverId);
+        dueRetries.current.delete(serverId);
+      };
+      const retryLater = (serverId: string): void => {
+        const failed = (failures.get(serverId) ?? 0) + 1;
+        failures.set(serverId, failed);
+        clearTimeout(openRetries.get(serverId));
+        openRetries.set(serverId, setTimeout(() => void (async () => {
+          openRetries.delete(serverId);
+          // another sign-in, or a PC the account no longer lists (looked up once the key is read), ends its retries
+          // a store that could not be read says nothing: the next retry reads it again
+          const key = await keyNow().catch(() => undefined);
+          if (key === undefined) { if (!signal.aborted) retryLater(serverId); return; }
+          if (signal.aborted) return;
+          const state = attempts.get(serverId)?.state;
+          const pc = findings.current.targets.find((target) => target.server_id === serverId);
+          if (key === null || state === "opened" || state === "refused" || pc === undefined) {
+            if (!signal.aborted) retried(serverId);
+            return;
+          }
+          // its answer offers the PC again (offerAnswered); a check that finds it off leaves the next retry to try again.
+          // A hidden list or window checks nothing: the PC is checked once the list is read again.
+          if (visible.current && !document.hidden) check(pc, true); else dueRetries.current.add(serverId);
+          retryLater(serverId);
+        })(), Math.min(RECHECK_MS, OPEN_RETRY_MS * 2 ** (failed - 1))));
+      };
       try {
         for await (const line of accountPcSigns(publicKey, signal)) {
           if (signal.aborted) return;
@@ -228,10 +268,12 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
                 previouslyOffered.add(pc.server_id);
                 // The roster alone replaces a link: a refusal or failed request leaves the link in place until a retry opens it.
                 void openAccountPc(pc, publicKey, requestSignal()).then(
-                  () => { attempts.set(pc.server_id, { state: "opened" }); },
+                  () => { attempts.set(pc.server_id, { state: "opened" }); retried(pc.server_id); },
                   (error: unknown) => {
-                    attempts.set(pc.server_id, error instanceof ApiError && error.code === "already_listed"
-                      ? { state: "refused", roster: listedNow } : { state: "failed", answered });
+                    const listedThere = error instanceof ApiError && error.code === "already_listed";
+                    attempts.set(pc.server_id, listedThere ? { state: "refused", roster: listedNow } : { state: "failed", answered });
+                    if (listedThere) retried(pc.server_id);
+                    else if (!signal.aborted && !openRetries.has(pc.server_id)) retryLater(pc.server_id);
                     if (!signal.aborted) offerAnswered.current?.();
                   },
                 );
@@ -257,6 +299,8 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
         if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return;
       } finally {
         connection.abort();
+        // a retry the stream's end cut short is checked when the list is read again (a sign-in, the window shown again)
+        for (const [serverId, timer] of openRetries) { clearTimeout(timer); dueRetries.current.add(serverId); }
         if (!lifetime.signal.aborted) offerAnswered.current = null;
       }
       if (!lifetime.signal.aborted) retry = setTimeout(() => { void connect(); }, backoffDelay(retries++));

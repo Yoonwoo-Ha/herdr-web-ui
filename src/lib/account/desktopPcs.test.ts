@@ -8,10 +8,10 @@ import { bounded } from "../../../server/relay/test-helpers.ts";
 import { ShellPcs } from "../../components/ShellPcs.tsx";
 import { openPage } from "../page.fixture.ts";
 import { SettingsProvider } from "../settings.ts";
-import { AWAY_KEEP_MS, readKeyPcs, useDesktopKeyPcs, type DesktopKeyPcs, type KeyPcsDeps } from "./desktopPcs.ts";
+import { AWAY_KEEP_MS, OPEN_RETRY_MS, readKeyPcs, useDesktopKeyPcs, type DesktopKeyPcs, type KeyPcsDeps } from "./desktopPcs.ts";
 import { AccountService } from "./service.ts";
 import { beginSignIn, finishSignIn, signInReturn } from "./signin.ts";
-import { memoryAccountStore, memoryLock, type AccountStore } from "./store.ts";
+import { ACCOUNT_SESSION_EVENT, memoryAccountStore, memoryLock, type AccountStore } from "./store.ts";
 
 const SERVICE = "https://account.example";
 
@@ -102,13 +102,13 @@ async function withDesktopLink(answer: (path: string, init: RequestInit | undefi
   readonly checks: () => number;
   readonly recheck: () => void;
   readonly setRoster: (roster: Roster) => Promise<void>;
-}) => Promise<void>, initialRoster: Roster = []) {
+}) => Promise<void>, initialRoster: Roster = [], checkAnswer?: (check: number) => Promise<Awaited<ReturnType<KeyPcsDeps["check"]>>> | undefined) {
   const { deps, store } = await desktopSignedIn("desk-driving", "fresh");
   requested.length = 0;
   const page = openPage();
   const checked = Promise.withResolvers<Awaited<ReturnType<KeyPcsDeps["check"]>>>();
   let checks = 0;
-  const load = async (): Promise<KeyPcsDeps> => ({ ...deps, openable: () => [office], check: () => { checks++; return checked.promise; } });
+  const load = async (): Promise<KeyPcsDeps> => ({ ...deps, openable: () => [office], check: () => { checks++; return checkAnswer?.(checks) ?? checked.promise; } });
   // answered by path; the sign stream's query (its key) is kept for the tests that read it
   const fetched = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
     requested.push(String(input));
@@ -348,4 +348,176 @@ it.each(["a fresh answered check", "the conflicting roster row leaving"] as cons
     await act(async () => { recheck(); });
     expect(opens).toBe(2);
   }, roster);
+});
+
+it("checks a PC whose open failed again by itself as its retry times come, past a check that finds it off, and opens it then", async () => {
+  const arrived = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const scheduled = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let opens = 0;
+  // the retries' timers (10 s, then 20 s), run by the test when their time comes; every other timer runs as it would
+  const due: { readonly ms: number; readonly run: () => void }[] = [];
+  const original = globalThis.setTimeout;
+  const timers = spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms !== OPEN_RETRY_MS && ms !== 2 * OPEN_RETRY_MS) return original(callback, ms, ...rest);
+    due.push({ ms, run: callback });
+    scheduled[due.length - 1]?.resolve();
+    return 1e9 + due.length;
+  }) as unknown as typeof setTimeout);
+  // the first retry's check finds the PC off: the next retry checks it again
+  const off = { kind: "offline", reason: "relay", at: 0 } as const;
+  await withDesktopLink((path) => {
+    if (path === `${relayApi}/signs`) return signs((tell) => tell({ ready: true }));
+    if (path === `${relayApi}/open`) {
+      arrived[opens]?.resolve();
+      // the first try meets the PC's ten-second join hold for a key signed in after it joined the account
+      return ++opens === 1
+        ? Response.json({ error: { code: "machine_unavailable", message: "This device waits for its join hold on this PC" } }, { status: 502 })
+        : Response.json({ machine: { id: "account-office" } });
+    }
+    return new Response(null, { status: 404 });
+  }, async ({ checked, checks }) => {
+    await act(async () => { checked.resolve(answered); });
+    await bounded(arrived[0]!.promise, 5_000);
+    // no window event, sign-in or Check again follows: only the retries' own times
+    await bounded(scheduled[0]!.promise, 5_000);
+    expect({ opens, checks: checks(), due: due.map((timer) => timer.ms) }).toEqual({ opens: 1, checks: 1, due: [OPEN_RETRY_MS] });
+    await act(async () => { due[0]!.run(); });
+    await bounded(scheduled[1]!.promise, 5_000);
+    expect({ opens, checks: checks(), due: due.map((timer) => timer.ms) }).toEqual({ opens: 1, checks: 2, due: [OPEN_RETRY_MS, 2 * OPEN_RETRY_MS] });
+    await act(async () => { due[1]!.run(); });
+    await bounded(arrived[1]!.promise, 5_000);
+    expect({ opens, checks: checks() }).toEqual({ opens: 2, checks: 3 });
+  }, [], (check) => check === 2 ? Promise.resolve(off) : undefined).finally(() => { timers.mockRestore(); });
+});
+
+describe("an open retry over time (a clock of the test's own)", () => {
+  type Target = Parameters<KeyPcsDeps["check"]>[0];
+  type Finding = Awaited<ReturnType<KeyPcsDeps["check"]>>;
+  const off = { kind: "offline", reason: "relay", at: 0 } as const;
+
+  /** The first open fails (502); the retries' timers run as `times(until)` moves the clock, every other timer as it would. */
+  async function scenario(run: (fixture: {
+    times: (until: number) => Promise<void>;
+    visibility: (hidden: boolean) => Promise<void>;
+    directory: (targets: Target[]) => Promise<void>;
+    results: () => { probes: string[]; opens: string[]; listed: string[] };
+    setCheck: (answer: (pc: Target) => Finding) => void;
+    setOpen: (ok: boolean) => void;
+  }) => Promise<void>) {
+    const { deps } = await desktopSignedIn("desk-retry-clock", "fresh");
+    const page = openPage();
+    const probes: string[] = [];
+    const opens: string[] = [];
+    let checkResult: (pc: Target) => Finding = () => answered;
+    let willOpen = false;
+    let targets: Target[] = [office];
+    const load = async (): Promise<KeyPcsDeps> => ({ ...deps, openable: () => [...targets], check: async (pc) => {
+      probes.push(pc.relay);
+      return checkResult(pc);
+    } });
+    let hook: DesktopKeyPcs | undefined;
+    function Probe() {
+      hook = useDesktopKeyPcs(true, true, load, []);
+      return createElement(ShellPcs, hook);
+    }
+    const start = Date.now();
+    let now = 0;
+    const clock = spyOn(Date, "now").mockImplementation(() => start + now);
+    let nextTimer = 1e8;
+    const timers = new Map<number, { time: number; run: () => void }>();
+    const scheduled = Promise.withResolvers<void>();
+    const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout;
+    const setSpy = spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void, ms?: number, ...rest: unknown[]) => {
+      if (![OPEN_RETRY_MS, 2 * OPEN_RETRY_MS, 4 * OPEN_RETRY_MS, 60_000, AWAY_KEEP_MS].includes(ms!)) return originalSet(callback, ms, ...rest);
+      timers.set(++nextTimer, { time: now + ms!, run: callback });
+      if (ms === OPEN_RETRY_MS) scheduled.resolve();
+      return nextTimer;
+    }) as unknown as typeof setTimeout);
+    const clearSpy = spyOn(globalThis, "clearTimeout").mockImplementation(((id?: number) => { if (!timers.delete(id!)) originalClear(id); }) as typeof clearTimeout);
+    const server = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).split("?")[0];
+      if (path === `${relayApi}/signs`) return signs((tell) => tell({ ready: true }));
+      if (path === `${relayApi}/open`) {
+        opens.push(JSON.parse(String(init?.body)).pc.relay);
+        return willOpen ? Response.json({ machine: { id: "account-office" } }) : Response.json({}, { status: 502 });
+      }
+      return new Response(null, { status: 404 });
+    }, { preconnect: globalThis.fetch.preconnect }));
+    let hidden = false;
+    const doc = page.window.document;
+    Object.defineProperty(doc, "hidden", { get: () => hidden });
+    Object.defineProperty(doc, "visibilityState", { get: () => hidden ? "hidden" : "visible" });
+    try {
+      await page.render(createElement(SettingsProvider, null, createElement(Probe)));
+      await bounded(scheduled.promise, 5_000);
+      expect(opens).toEqual([office.relay]);
+      await run({
+        times: async (until) => {
+          for (;;) {
+            const entry = [...timers.entries()].filter(([, timer]) => timer.time <= until).sort(([, a], [, b]) => a.time - b.time)[0];
+            if (!entry) break;
+            timers.delete(entry[0]);
+            now = entry[1].time;
+            await act(async () => { entry[1].run(); });
+          }
+          now = until;
+        },
+        visibility: async (value) => { hidden = value; await act(async () => { doc.dispatchEvent(new page.window.Event("visibilitychange")); }); },
+        directory: async (pcs) => { targets = pcs; await act(async () => { page.window.dispatchEvent(new page.window.Event(ACCOUNT_SESSION_EVENT)); }); },
+        results: () => ({ probes: [...probes], opens: [...opens], listed: hook?.pcs.map((pc) => pc.name ?? "") ?? [] }),
+        setCheck: (answer) => { checkResult = answer; },
+        setOpen: (ok) => { willOpen = ok; },
+      });
+    } finally {
+      await page.close();
+      server.mockRestore(); setSpy.mockRestore(); clearSpy.mockRestore(); clock.mockRestore();
+    }
+  }
+
+  it("checks a PC that moved to another relay at its new one", async () => {
+    await scenario(async ({ times, directory, results, setCheck, setOpen }) => {
+      const moved = { ...office, relay: "wss://new.example", name: "Moved Office" };
+      setCheck((pc) => pc.relay === moved.relay ? answered : off);
+      setOpen(true);
+      await directory([moved]);
+      expect(results().listed).toEqual(["Moved Office"]);
+      await times(130_000);
+      expect(results().opens).toEqual([office.relay, moved.relay]);
+    });
+  });
+
+  it("stops once the account no longer lists the PC", async () => {
+    await scenario(async ({ times, directory, results }) => {
+      await directory([]);
+      expect(results().listed).toEqual([]);
+      await times(130_000);
+      expect(results().probes).toEqual([office.relay]);
+    });
+  });
+
+  it("checks nothing while the window is hidden, and the due retry as soon as it is shown", async () => {
+    await scenario(async ({ times, visibility, results, setOpen }) => {
+      await visibility(true);
+      setOpen(true);
+      await times(OPEN_RETRY_MS);
+      expect(results()).toMatchObject({ probes: [office.relay], opens: [office.relay] });
+      await visibility(false);
+      expect(results().opens).toEqual([office.relay, office.relay]);
+    });
+  });
+
+  it("opens a PC that came back while the window stayed hidden past AWAY_KEEP_MS, once it is shown", async () => {
+    await scenario(async ({ times, visibility, results, setCheck, setOpen }) => {
+      await times(OPEN_RETRY_MS + 1_000);
+      setCheck(() => off);
+      await visibility(true);
+      await times(AWAY_KEEP_MS + 12_000);
+      const before = results().opens.length;
+      setCheck(() => answered);
+      setOpen(true);
+      await visibility(false);
+      await times(AWAY_KEEP_MS + 300_000);
+      expect(results().opens.length).toBe(before + 1);
+    });
+  });
 });
