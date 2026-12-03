@@ -1,4 +1,98 @@
 {
+  "0.5.15": {
+    "en": {
+      "new": [
+        "Agents can browse in your own Chrome, Edge or Brave, signed in as you.",
+        "Show only workspaces or only agents with a switch atop the sidebar.",
+        "Ovis from install.sh now updates itself from Settings.",
+        "Settings names the firewall blocking phones and how to open it.",
+        "Reorder the PCs in the sidebar by dragging them or with Alt+Up/Down."
+      ],
+      "improved": [
+        "The Browser panel shows each agent's page and what it does now.",
+        "Alerts name the window a pane is in, not just the project.",
+        "Hide the Agents list when agents already show under workspaces.",
+        "A pasted image shows as [Image #N] and appears as soon as it's sent.",
+        "Answer GitHub Copilot's single-choice questions from Chat on Linux."
+      ],
+      "fixed": [
+        "The Linux desktop app no longer turns black after half an hour.",
+        "The phone apps' sidebar lists every PC of your account.",
+        "An update that keeps crashing goes back to the version before.",
+        "A PC that fails to open after sign-in on desktop opens by itself.",
+        "Copying a math formula from Chat gives clean LaTeX."
+      ]
+    },
+    "ko": {
+      "new": [
+        "에이전트가 내 Chrome·Edge·Brave에서 내 로그인 그대로 웹을 볼 수 있어요.",
+        "사이드바 위 스위치로 워크스페이스나 에이전트만 볼 수 있어요.",
+        "install.sh로 설치한 Ovis도 설정에서 바로 업데이트돼요.",
+        "폰 연결을 막는 방화벽과 여는 명령을 설정에서 알려 줘요.",
+        "사이드바의 PC 순서를 끌어 놓거나 Alt+↑/↓로 바꿀 수 있어요."
+      ],
+      "improved": [
+        "브라우저 패널에 에이전트별 화면과 지금 하는 일이 보여요.",
+        "알림이 프로젝트뿐 아니라 패널이 있는 창 이름도 알려 줘요.",
+        "에이전트가 워크스페이스 아래 보이면 에이전트 목록을 숨길 수 있어요.",
+        "붙여 넣은 이미지가 [Image #N]으로 보이고, 보내자마자 바로 나타나요.",
+        "리눅스에서 GitHub Copilot의 객관식 질문에 채팅으로 답할 수 있어요."
+      ],
+      "fixed": [
+        "리눅스 데스크톱 앱이 30분쯤 뒤 검게 변하던 문제를 고쳤어요.",
+        "폰 앱 사이드바에 계정의 모든 PC가 나와요.",
+        "계속 멈추는 업데이트는 이전 버전으로 되돌아가요.",
+        "데스크톱에서 로그인 뒤 열리지 않던 PC가 저절로 다시 열려요.",
+        "채팅의 수식을 복사하면 깔끔한 LaTeX가 나와요."
+      ]
+    },
+    "ja": {
+      "new": [
+        "エージェントが自分の Chrome・Edge・Brave でログインしたまま閲覧できます。",
+        "サイドバー上部のスイッチでワークスペースかエージェントだけを表示。",
+        "install.sh で入れた Ovis も設定からアップデートできます。",
+        "スマホをふさぐファイアウォールと開くコマンドを設定で案内します。",
+        "サイドバーの PC の並びをドラッグか Alt+↑/↓ で変えられます。"
+      ],
+      "improved": [
+        "ブラウザパネルにエージェントごとの画面と今の作業が出ます。",
+        "通知がプロジェクトだけでなくペインのあるウィンドウ名も示します。",
+        "エージェントがワークスペース下にあるとき一覧を隠せます。",
+        "貼り付けた画像は [Image #N] と表示され、送るとすぐに表示されます。",
+        "Linux で GitHub Copilot の単一選択の質問にチャットから答えられます。"
+      ],
+      "fixed": [
+        "Linux のデスクトップアプリが30分ほどで黒くなる問題を修正。",
+        "スマホアプリのサイドバーにアカウントのすべての PC が出ます。",
+        "落ち続けるアップデートは前のバージョンに戻ります。",
+        "デスクトップでサインイン後に開けなかった PC が自動で開きます。",
+        "チャットの数式をコピーするときれいな LaTeX になります。"
+      ]
+    },
+    "zh": {
+      "new": [
+        "代理可以在你自己的 Chrome、Edge 或 Brave 里以你的登录身份浏览。",
+        "用侧边栏顶部的开关只看工作区或只看代理。",
+        "用 install.sh 安装的 Ovis 也能在设置里直接更新。",
+        "设置会指出挡住手机的防火墙，并给出打开它的命令。",
+        "可以拖动或用 Alt+↑/↓ 调整侧边栏里 PC 的顺序。"
+      ],
+      "improved": [
+        "浏览器面板显示每个代理的页面和它正在做的事。",
+        "提醒会写出窗格所在的窗口名，而不只是项目名。",
+        "代理已显示在工作区下时，可以隐藏代理列表。",
+        "粘贴的图片显示为 [Image #N]，发送后会立刻出现。",
+        "在 Linux 上可以在聊天里回答 GitHub Copilot 的单选问题。"
+      ],
+      "fixed": [
+        "Linux 桌面应用约半小时后变黑的问题已修复。",
+        "手机应用的侧边栏列出账号的所有 PC。",
+        "一直崩溃的更新会退回到之前的版本。",
+        "桌面端登录后打不开的 PC 会自动重新打开。",
+        "从聊天复制数学公式会得到干净的 LaTeX。"
+      ]
+    }
+  },
   "0.5.14": {
     "en": {
       "new": [

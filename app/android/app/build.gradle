@@ -87,8 +87,8 @@ android {
         applicationId "sh.ovis.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 19
-        versionName "1.0.11"
+        versionCode 20
+        versionName "1.0.12"
         buildConfigField "String", "PREVIEW_FEED", '""'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "String", "APP_ORIGIN", "\"${appOrigin}\""
