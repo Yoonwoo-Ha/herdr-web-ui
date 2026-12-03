@@ -11,6 +11,7 @@ const CODES: Readonly<Record<string, readonly [string, string?]>> = {
   bad_request: ["invalid_arguments", "Fix the arguments as the message says."],
   unknown_contract: ["invalid_arguments"],
   unknown_session: ["not_found", "List the threads with thread_list."],
+  idempotency_conflict: ["idempotency_conflict", "Use a new idempotency_key."],
   tools_off: ["scope_denied", "Do not retry: a person turns agent tools on in Ovis."],
   not_granted: ["scope_denied", "Do not retry: a person decides in Ovis what this agent may do."],
   approval_required: ["scope_denied", "A person answers the card in Ovis; call again with the same idempotency_key to read its outcome."],
@@ -31,6 +32,8 @@ const CODES: Readonly<Record<string, readonly [string, string?]>> = {
 /** A fap/1 refusal as the spec's error; `code` overrides the mapped one (a model the agent does not offer, say). */
 export function fromRefusal(reply: Json, code?: string, next_action?: string): Failure {
   const error = isRecord(reply.error) ? reply.error : {};
+  if (isRecord(error.details) && error.details.reason === "content_unsupported")
+    return fail("unsupported", String(error.message), typeof error.next_action === "string" ? error.next_action : undefined, error.details);
   const ovis = typeof error.code === "string" ? error.code : "unavailable";
   const reason = typeof error.reason === "string" ? error.reason : ovis === "unavailable" ? "delivery_unknown" : undefined;
   // a pinned spec that changed is its own spec code; any other reason refines Ovis's mapped one

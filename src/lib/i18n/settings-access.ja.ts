@@ -8,6 +8,7 @@ export const SETTINGS_ACCESS_JA: Record<string, string> = {
   "Devices and access": "デバイスとアクセス",
   "Named agent groups": "名前付きエージェントグループ",
   "Agents under workspaces": "ワークスペースの下にエージェント",
+  "Hide the Agents list": "エージェント一覧を隠す",
   "Sign out of this PC": "この PC からサインアウト",
   "This app": "このアプリ",
   "Use the relay": "リレーを使う",

@@ -6,3 +6,5 @@
  * file, plus the copy it decodes into), and the route bounds that body itself (server/paste.ts).
  */
 export const MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024;
+/** The chat and FAP terminal prompt refer to a stored picture the same way. */
+export const imageMention = (path: string): string => `@${path} `;

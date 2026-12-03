@@ -9,7 +9,8 @@
       },
       "launch": {
         "binary": "pi",
-        "mode_args": []
+        "mode_args": [],
+        "resume_args": ["--session", "{session}"]
       },
       "mode": {},
       "transcript": {

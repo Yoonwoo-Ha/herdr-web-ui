@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { AcpChildren } from "../../acp/children.ts";
 import { lineCall } from "../../line-call.ts";
 import { AgentToolHub } from "../hub.ts";
-import { loadFapSpecs, type NativeSpec } from "../fap-specs.ts";
+import { loadFapSpecs, type AcpSpec, type NativeSpec } from "../fap-specs.ts";
 import { isRecord, type HarnessToolSetting } from "../../../shared/harness-tool.ts";
 
 let dir: string, folder: string, token: string, hub: AgentToolHub, level: HarnessToolSetting["level"], lead: boolean, granted: string[];
@@ -113,4 +113,34 @@ it("lists only runnable wire formats and names the bad field of each rejected at
   const { specs, rejected } = loadFapSpecs(folder);
   expect(specs).toEqual([spec]);
   expect(rejected.map(x => x.reason.split(":")[0]).sort()).toEqual([...Object.keys(fields), "JSON", "id"].sort());
+});
+
+it("loads ACP v1 specs with anchored scripts and rejects invalid ACP fields by name", () => {
+  const acp: AcpSpec = { fap: 1, id: "acp-test", label: "ACP fixture", wire: "acp", command: ["bun", "agent.ts"],
+    env: { FIXTURE: "1" }, usage: "tokens", default_model: "fixture-model",
+    acp: { versions: [2, 1], presets: { "read-only": { mode: "plan", config: { ask: true }, args: ["--ask"] } }, reasoning: ["low"], fs: false } };
+  put("acp.json", acp);
+  put("default-acp.json", { ...acp, id: "acp-default", acp: undefined });
+  const bad = [
+    ["acp", { acp: [] }],
+    ["acp.versions", { acp: { versions: [2] } }],
+    ["acp.versions", { acp: { versions: [1, "2"] } }],
+    ["acp.presets", { acp: { presets: [] } }],
+    ["acp.presets.ordinary", { acp: { presets: { ordinary: {} } } }],
+    ["acp.presets.full-access.mode", { acp: { presets: { "full-access": { mode: "" } } } }],
+    ["acp.presets.auto.args", { acp: { presets: { auto: { args: [1] } } } }],
+    ["acp.presets.accept-edits.config", { acp: { presets: { "accept-edits": { config: [] } } } }],
+    ["acp.presets.read-only.mode", { acp: { presets: { "read-only": { config: { ask: true } } } } }],
+    ["acp.reasoning", { acp: { reasoning: "low" } }],
+    ["acp.fs", { acp: { fs: "yes" } }],
+    ["command", { command: ["python3", "-m", "agent"] }],
+    ["id", { id: "claude" }],
+  ] as const;
+  for (const [index, [, change]] of bad.entries()) put(`bad-acp-${index}.json`, { ...acp, id: `bad-acp-${index}`, ...change });
+  const { specs, rejected } = loadFapSpecs(folder);
+  expect(specs.find(s => s.id === acp.id)).toEqual({ ...acp, command: ["bun", join(folder, "agent.ts")] });
+  expect(specs.find(s => s.id === "acp-default")?.wire).toBe("acp");
+  for (const [index, [field]] of bad.entries()) {
+    expect(rejected.find(row => row.file === join(folder, `bad-acp-${index}.json`))?.reason.split(":")[0]).toBe(field);
+  }
 });

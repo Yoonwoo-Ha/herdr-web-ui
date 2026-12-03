@@ -33,24 +33,51 @@ test("a machine's refusal to make a pairing code is said in words, and any other
   expect(failureText(new ApiError("/api/relay/offer", 409, "This PC is already in an Ovis account.", "in_account"))).toBe("This PC is already in an Ovis account.");
 });
 
-/** the Direct connection row as Settings draws it, in `language`, under a Settings search for `query`: its name, its one line and its switch */
-function directRow(direct: NonNullable<RelayStatus["direct"]>, language = "en", query = ""): { label: string; line: string; toggle: string } {
+/** the Direct connection row's markup as Settings draws it, in `language`, under a Settings search for `query` */
+function directHtml(direct: NonNullable<RelayStatus["direct"]>, language = "en", query = "", readOnly = false): string {
   const relay = { status: { ...base, direct }, pending: false, request: async () => ({ ...base, direct }) } as unknown as RelayState;
   const saved = Object.getOwnPropertyDescriptor(navigator, "languages");
   Object.defineProperty(navigator, "languages", { configurable: true, value: [language] });
   try {
-    const row = createElement(RelayDirectRow, { relay, readOnly: false });
-    const html = renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(SettingsQuery.Provider, { value: settingsQueryWords(query) }, row) }));
-    const text = (pattern: RegExp): string => pattern.exec(html)?.[1]?.replace(/<[^>]+>/g, "") ?? "";
-    const toggle = /<button[^>]*role="switch"[^>]*>/.exec(html)?.[0] ?? "";
-    const name = /aria-label="([^"]*)"/.exec(toggle)?.[1];
-    return { label: text(/class="settings-label">([^<]*)</), line: text(/class="(?:visually-hidden|settings-description)">([\s\S]*?)<\/span>/),
-      toggle: name === undefined ? "" : `${name} ${/aria-checked="true"/.test(toggle) ? "on" : "off"}` };
+    const row = createElement(RelayDirectRow, { relay, readOnly });
+    return renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(SettingsQuery.Provider, { value: settingsQueryWords(query) }, row) }));
   } finally {
     if (saved) Object.defineProperty(navigator, "languages", saved);
     else Reflect.deleteProperty(navigator, "languages");
   }
 }
+
+/** the Direct connection row as Settings draws it: its name, its one line and its switch */
+function directRow(direct: NonNullable<RelayStatus["direct"]>, language = "en", query = ""): { label: string; line: string; toggle: string } {
+  const html = directHtml(direct, language, query);
+  const text = (pattern: RegExp): string => pattern.exec(html)?.[1]?.replace(/<[^>]+>/g, "") ?? "";
+  const toggle = /<button[^>]*role="switch"[^>]*>/.exec(html)?.[0] ?? "";
+  const name = /aria-label="([^"]*)"/.exec(toggle)?.[1];
+  return { label: text(/class="settings-label">([^<]*)</), line: text(/class="(?:visually-hidden|settings-description)">([\s\S]*?)<\/span>/),
+    toggle: name === undefined ? "" : `${name} ${/aria-checked="true"/.test(toggle) ? "on" : "off"}` };
+}
+
+/** the firewall line under the Direct connection row: what it says, the command it offers to copy, and its button */
+function firewallLine(direct: NonNullable<RelayStatus["direct"]>, language = "en", readOnly = false): { say: string; command: string; button: string } | null {
+  const html = directHtml(direct, language, "", readOnly);
+  const line = /class="relay-firewall">([\s\S]*)/.exec(html)?.[1];
+  if (line === undefined) return null;
+  const plain = (pattern: RegExp): string => (pattern.exec(line)?.[1] ?? "").replace(/<[^>]+>/g, "").replaceAll("&amp;", "&").replaceAll("&#x27;", "'").replaceAll("&quot;", "\"");
+  return { say: plain(/class="relay-firewall-say">([\s\S]*?)<\/span>/), command: plain(/<code[^>]*>([\s\S]*?)<\/code>/), button: plain(/<button[^>]*>([\s\S]*?)<\/button>/) };
+}
+
+test("the Direct connection row names the firewall in the way and the one command that opens it, only while direct connections are on", () => {
+  const command = "sudo firewall-cmd --permanent --add-port=7319/tcp && sudo firewall-cmd --reload";
+  const blocked = { on: true, carriers: ["ws://192.168.0.10:7319"], firewall: { state: "blocked" as const, port: 7319, command } };
+  expect(firewallLine(blocked)).toEqual({ say: "A firewall on this PC is blocking port 7319:", command, button: "Copy" });
+  expect(firewallLine({ ...blocked, firewall: { state: "maybe", port: 7320, command: "sudo ufw allow 7320/tcp" } }))
+    .toEqual({ say: "A firewall on this PC may be blocking port 7320:", command: "sudo ufw allow 7320/tcp", button: "Copy" });
+  expect(firewallLine(blocked, "ko")?.say).toBe("이 PC의 방화벽이 7319 포트를 막고 있어요:");
+  // a phone, which reads this PC's state without its switch, is shown the same line to run on the PC
+  expect(firewallLine(blocked, "en", true)?.command).toBe(command);
+  expect(firewallLine({ on: true, carriers: ["ws://192.168.0.10:7319"] })).toBeNull();
+  expect(firewallLine({ ...blocked, on: false })).toBeNull();
+});
 
 test("the Direct connection row says what its switch does, off and on, and names the Tailscale carrier too", () => {
   expect(directRow({ on: false, carriers: [] })).toEqual({ label: "Direct connection", line: "Relay connections stay on the relay.", toggle: "Direct connection off" });

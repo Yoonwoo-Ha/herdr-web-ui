@@ -112,7 +112,7 @@ it("the MCP relay lists the FAP calls and still answers Ovis's fap/1 and ovis-ha
   relay.stdin.end();
   const replies = (await new Response(relay.stdout).text()).trim().split("\n").map(line => JSON.parse(line)).sort((a, b) => a.id - b.id);
   expect(await relay.exited).toBe(0);
-  expect(replies[0].result.tools.map((tool: { name: string }) => tool.name)).toEqual(["harnesses", "devices", "thread_list", "thread_read", "thread_create", "thread_send", "thread_rename",
+  expect(replies[0].result.tools.map((tool: { name: string }) => tool.name)).toEqual(["harnesses", "devices", "thread_list", "thread_read", "sessions", "thread_create", "thread_send", "thread_rename", "request_answer",
     "thread_interrupt", "thread_close", "models", "thread_set_model", "thread_set_reasoning"]);
   expect(replies[1].result.structuredContent).toMatchObject({ contract: "ovis-harness/0", error: { code: "unknown_session" } });
   expect(replies[2].result.structuredContent).toMatchObject({ contract: "fap/1", error: { code: "unknown_session" } });

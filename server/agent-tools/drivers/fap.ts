@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { answer, refuse } from "../../../shared/harness-tool.ts";
 import type { SessionRef, SessionState, TurnResult } from "../../../shared/harness-contract.generated.ts";
-import { loadFapSpecs, nativeSpec, type NativeSpec } from "../fap-specs.ts";
+import { nativeSpec, type NativeSpec } from "../fap-specs.ts";
 import type { FapEvents } from "../events.ts";
 import { receiptOf, type Ledger, type ToolChild } from "../ledger.ts";
 import { PANE_RUN, PEER_RUN, type RunStore } from "../runs.ts";
@@ -47,7 +47,6 @@ export class NativeFapDriver implements SessionDriver {
   dispose(): void { this.disposed = true; for (const { runner } of this.active.values()) void runner.stop(); }
   opens(kind: string): boolean { return nativeSpec(kind, this.options.specsDir) !== undefined; }
   /** The agents attached by a spec file in the person's drivers folder, and the files that failed to load. */
-  attached() { return loadFapSpecs(this.options.specsDir); }
   async open({ run, kind, cwd, key, args, regranted, lead }: Launch) {
     const spec = nativeSpec(kind, this.options.specsDir);
     const changed = regranted();

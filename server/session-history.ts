@@ -39,6 +39,7 @@ import { opencodeDatabasePath } from "./opencode.ts";
 import { environmentHome } from "./user-home.ts";
 import { defaultPiSessionReader, PI_CACHE_ENTRIES, PI_HEADER_DEADLINE_MS, PiMetadataBusy, PiMetadataDeadline, type PiSessionReader } from "./pi-session-metadata.ts";
 import type { PiLabel } from "./pi-session-label.ts";
+import { STORED_SESSION_ARG, STORED_SESSION_ID } from "./session-resume.ts";
 
 export const HEAD_BYTES = 64 * 1024;
 export const TAIL_BYTES = 64 * 1024;
@@ -86,41 +87,6 @@ export interface SessionHistoryOptions {
   tmpdir?: string;
 }
 
-/** A session id safe to put after a flag: it cannot be read as another option. */
-const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
-
-const RESUME: Record<SessionHistoryAgent, (id: string) => string[]> = {
-  // https://code.claude.com/docs/en/cli-reference: `--resume`, `-r` "Resume a specific session by ID or name"
-  claude: (id) => ["claude", "--resume", id],
-  // server/codex.ts:1049 (resumedThread reads `codex resume <thread>`); https://learn.chatgpt.com/docs/developer-commands
-  // "`codex resume` Continue an interactive session by ID"
-  codex: (id) => ["codex", "resume", id],
-  // @earendil-works/pi-coding-agent 0.86.0 README.md:251: `pi --session <path|id> # Use specific session file or ID`
-  pi: (id) => ["pi", "--session", id],
-  // @oh-my-pi/pi-coding-agent 17.4.1 CHANGELOG.md:158 and :976: `omp --resume <id>`
-  omp: (id) => ["omp", "--resume", id],
-  // gajae-code (https://github.com/Yeachan-Heo/gajae-code), its docs embedded in the gjc build of
-  // 2026-10-18: "### `--resume <value>`", and its exit banner prints `gjc --resume <id>`
-  gjc: (id) => ["gjc", "--resume", id],
-  // https://commandcode.ai/docs/reference/cli: "`--session <path|id>` Resume a session by transcript
-  // path (`.jsonl`) or a unique session-id prefix"
-  cmd: (id) => ["cmd", "--session", id],
-  // omo-ai 5.1.38, node_modules/@code-yeongyu/senpi/dist/cli/args.js:389: "`--session-id <id>` Use
-  // exact project session ID"; server/omo.ts:313 reads the same flag from a running omo
-  omo: (id) => ["omo", "--session-id", id],
-  // https://opencode.ai/docs/cli/: `--session`, `-s` "Session ID to continue"
-  opencode: (id) => ["opencode", "--session", id],
-  // hermes-agent 354724fb085162678964c116ceb4c40fc57c717c, hermes_cli/_parser.py:98:
-  // "hermes --resume <session_id>  Resume a specific session by ID"
-  hermes: (id) => ["hermes", "--resume", id],
-  // https://docs.x.ai/build/features/sessions: "grok --resume <session-id>   # a specific session"
-  grok: (id) => ["grok", "--resume", id],
-  // https://antigravity.google/docs/cli/commands/resume: "agy --conversation <conversation-id>"
-  agy: (id) => ["agy", "--conversation", id],
-  // server/conversation.ts:1455-1459 (devinSessionForPane reads `--resume <id>` / `--resume=<id>`)
-  devin: (id) => ["devin", "--resume", id],
-};
-
 type Row = SessionHistoryRow;
 type Json = Record<string, unknown>;
 const record = (value: unknown): Json => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Json : {};
@@ -152,7 +118,7 @@ function row(agent: SessionHistoryAgent, id: string, fields: { title?: string | 
     firstMessage: clip(fields.firstMessage ?? null, MESSAGE_CHARS),
     startedAt: fields.startedAt ?? null,
     updatedAt: fields.updatedAt,
-    resume: SAFE_ID.test(id) ? { argv: RESUME[agent](id) } : null,
+    resume: STORED_SESSION_ID.test(id) ? { argv: [agent, STORED_SESSION_ARG[agent], id] } : null,
   };
 }
 
@@ -1121,7 +1087,7 @@ function agySessions(cwds: readonly string[], home: string, budget: Budget, read
   return matching.map((entry) => {
     let firstMessage: string | null = null;
     let startedAt: string | null = null;
-    const file = scan && SAFE_ID.test(entry.id) ? scan.file(join(brain, entry.id, ".system_generated", "logs", "transcript_full.jsonl")) : null;
+    const file = scan && STORED_SESSION_ID.test(entry.id) ? scan.file(join(brain, entry.id, ".system_generated", "logs", "transcript_full.jsonl")) : null;
     if (scan && file) {
       for (const value of scan.records(file)) {
         startedAt ??= iso(value.created_at);

@@ -11,7 +11,12 @@ export const STREAM_SCHEMAS = schema.streams;
  * The FAP calls as the Sisyphus Labs FAP spec names them (docs/fap.md), answered `{kind: "ok"}` or `{kind: "error"}` by
  * Ovis's own calls (server/agent-tools/fap-face.ts); `ovis_report` and `ovis_claim` are Ovis's extensions.
  */
-export const FAP_CALL_SCHEMAS = schema.fap_calls;
+const contentDefs = { FapContentBlock: schema.$defs.FapContentBlock };
+export const FAP_CALL_SCHEMAS = {
+  ...schema.fap_calls,
+  thread_create: { ...schema.fap_calls.thread_create, $defs: contentDefs },
+  thread_send: { ...schema.fap_calls.thread_send, $defs: contentDefs },
+};
 /** The face's event stream: `events`, on the hub's socket only. */
 export const FAP_STREAM_SCHEMAS = schema.fap_streams;
 export const FAP_FACE = "fap";

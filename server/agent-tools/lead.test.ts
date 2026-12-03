@@ -159,7 +159,7 @@ describe("a lead agent", () => {
   });
   it("creates an accept-edits thread through the FAP calls and reads it back as that preset and mode", async () => {
     setting = { ...setting, lead: true };
-    const made = await lineCall(hub.address, { contract: "fap", id: 1, token, verb: "thread_create", args: { harness: "omo", wire: "terminal", cwd: repo, permission_preset: "accept-edits" } }, 5000) as Record<string, any>;
+    const made = await lineCall(hub.address, { contract: "fap", id: 1, token, verb: "thread_create", args: { harness: "omo", wire: "terminal", cwd: repo, prompt: "start", permission_preset: "accept-edits" } }, 5000) as Record<string, any>;
     expect(made).toMatchObject({ kind: "ok", thread: { permission_preset: "accept-edits", ovis: { mode: "accept-edits" } } });
     expect(runs.at(-1)!.argv).toEqual(["/bin/omo", "--permission-preset", "accept-edits"]);
   });

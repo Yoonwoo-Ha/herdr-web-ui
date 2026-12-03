@@ -27,6 +27,7 @@ Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so every
 | `harnesses`, `devices` | `harnesses`, `machines` |
 | `thread_create` | `open`, then `model` for `model` and `reasoning` |
 | `thread_send` | `send` |
+| `request_answer` | `send` with a question `answer`, under the same checks |
 | `thread_read` | `read` of the state (with the wait), the result and the transcript |
 | `thread_interrupt`, `thread_close` | `interrupt`, `close` |
 | `thread_rename` | the name kept with the child in Ovis's ledger |
@@ -78,9 +79,27 @@ Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so every
   spec's details. Ovis's refusals map onto the spec's codes: refusals of
   a person's rule (owner protection, take-over, the policy, depth, time and rate limits, a waiting
   card) are `scope_denied`, an unknown session `not_found`, a call that may have reached the agent
-  `device_unavailable` with `reason: delivery_unknown`. Content blocks ([Content][content]) are not
-  taken yet: `content` on `thread_create` or `thread_send` answers `unsupported` with
-  `details.param: "content"`.
+  `device_unavailable` with `reason: delivery_unknown`.
+- **Content blocks** ([Content][content]): use `content` instead of `prompt` on `thread_create`
+  or `message` on `thread_send`. A create without either opens the thread without a first turn.
+  When resuming with `session`, `content` starts a turn on the resumed thread under the same
+  rules as a first `prompt`. `harnesses` lists extra block types in `capabilities.content`.
+  ACP children take `image`, `audio` and embedded `resource` only when their own `initialize`
+  answer offers them; the harness row shows the latest connected child's capabilities, or none
+  until Ovis has seen them. A local Claude Code terminal takes PNG, JPEG, GIF and WebP through
+  the chat's private paste files. Other terminals, attached FAP spec agents and sends to another
+  PC's children take only text and resource links. A create on another PC takes `prompt`, not
+  `content`, so the person sees the entire first message on the approval card. It uses that PC's
+  default model and reasoning and never sends a deferred first message after approval.
+  On text-only paths Ovis joins their text and link
+  URIs by blank lines; a terminal without verified multiline input refuses the whole prompt
+  rather than typing separate messages. A block the child cannot take answers `unsupported`
+  with `details.reason: content_unsupported`. If a send would need to queue blocks, Ovis refuses it with
+  `content_queue_unsupported` so the caller can wait and send them intact.
+  The limits are 5 MiB decoded per block, 20 MiB decoded per message and 32,768 bytes of joined
+  text. The direct HTTP `POST /api/fap` server ceiling is 64 MiB for the encoded body, including
+  the envelope; the local socket also admits content calls within a shared 64 MiB request budget.
+  A device still starts threads in Ovis and sends to ACP children from their chat, not this route.
 - **Safety**: a person's terminal (`ovis.owner=user`) and a child a person took over refuse an
   agent's send, interrupt and close; only a person answers a permission card (G8); a start on
   another PC waits for the owner's card or his Always allow (G3); a person's device acts as that
@@ -94,11 +113,42 @@ Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so every
   stream"): an attached agent's output or end that carries a `turn_id` naming another turn is dropped,
   and before the agent acks a prompt only its `session` frame is read, so a late `turn_ended` never
   ends the next (queued) turn. `turn_id` on agent frames is optional.
-- **Attached agents** ([Spec files][spec-files]): an agent that speaks FAP itself is attached with a
-  spec file in `~/.config/ovis/drivers/` (only `wire: "fap"`; a `wire: "terminal"` file is listed under `rejected`,
-  since Ovis cannot hold its permission mode). The file alone grants nothing: a lead agent may open it
-  while the person has Lead agents on, and any other agent only once the person lists it in its
-  grant. It starts `read-only`; a wider preset is a lead's to ask, as the write mode is.
+- **Attached agents** ([Spec files][spec-files]): a spec file in `~/.config/ovis/drivers/` can attach
+  an agent that speaks FAP itself (`wire: "fap"`) or ACP (`wire: "acp"`). The file alone grants
+  nothing: a lead agent may open it while the person has Lead agents on, and any other agent only
+  once the person lists the ID in its grant. See the [example and limits](#attached-agents).
+
+## Attached agents
+
+Save `~/.config/ovis/drivers/my-agent.json` with an unused ID and the installed agent's command:
+
+```json
+{
+  "fap": 1, "id": "my-agent", "label": "My ACP agent", "wire": "acp",
+  "command": ["my-agent", "acp"],
+  "acp": {
+    "versions": [1, 2],
+    "presets": { "read-only": { "mode": "plan" }, "full-access": { "mode": "bypass" } }
+  }
+}
+```
+
+`harnesses` lists the agent with its label and `origin: "external"`; it is `available` when its
+executable resolves. Invalid files, reserved built-in IDs and `wire: "terminal"` are listed in
+`rejected`. Relative executable and interpreter script paths belong to the spec's folder, not the
+child's working folder. `env` adds variables to the launch; `usage` and `default_model` are listing
+metadata for ACP, not launch settings.
+
+An ACP attachment runs in the same local hc keeper as a built-in ACP child. Ovis speaks ACP v1
+only (`acp.versions` defaults to `[1]` and must include `1` when given). The child starts in the
+agent's ordinary mode. Ovis sets `acp.presets.read-only.mode` before the first task if given, and
+refuses agents that start in a mapped wider mode or report no mode at all. The keeper rechecks the confirmed mode before
+each delegated prompt. Only `read-only` is offered; wider presets answer `unsupported` even for a
+lead. ACP permission requests are advisory: only a person can answer them in Ovis, but the agent
+can act without asking. Only attach a program you trust. Preset `args` and `config` are
+not applied at launch (a `read-only` preset that names no `mode` is rejected), `acp.reasoning` does not enable a reasoning control, and `acp.fs` does not
+enable client file methods. A native FAP attachment still starts `read-only` and can take a wider
+preset when a lead asks for one.
 
 ## Where Ovis differs
 
@@ -128,6 +178,29 @@ Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so every
   `unsupported`. What the agent still asks goes to a person, as in every mode (G8). A create that names
   no preset gets the ordinary mode, never the spec's default of `full-access` ([Schema][schema], "What
   a host must offer"): a wider mode is always asked for.
+- **Requests** ([Requests][requests]): `thread_create` takes `requests: "wait"` and shows that
+  setting on the thread. Leaving it out does the same, unlike the spec's `preset` default.
+  Neither `"preset"` nor `{ answer_ms }` is offered (`unsupported`, `request_fallback_unsupported`):
+  Ovis sends no fallback answer. It still passes an unanswered parent question to a person as
+  before; that is not an answer and does not set a deadline on the person's card.
+  With event vocabulary 1 there are no `request` or `request_resolved` lines. `events` with
+  `until_idle` wakes on `waiting_parent` or `waiting_human`; read `thread_read` for pending
+  `requests` beside the thread. The parent sees its child's question as an `elicitation`;
+  a device can also see the cards meant for a person, including `permission`. Card ids stay the
+  same as in Ovis, and the agent's words are marked untrusted under `ovis`.
+  `request_answer` takes one listed `option_id` (a zero-based choice as a string), or
+  `answer: { action: "accept", content: { option_ids?, text? } }` for multiple choices or
+  custom text. A text answer can also be sent as a string. Comments and dismissal are not
+  supported; use `thread_send` with a question ID and no choice to pass it to a person.
+  A retry of a known settled question reports `already_answered` with `details.outcome`; Ovis
+  keeps recent outcomes, not a separate request log. Unknown IDs report `not_found` with
+  `details.request_id`; invalid picks report `invalid_arguments`. If nothing can deliver the
+  answer, it reports `approval_unavailable`.
+  An agent can neither allow nor reject a permission request (`scope_denied`, reason
+  `preset_ceiling`, `ovis_code: waiting_human`): Ovis's ceiling for agents is no permission
+  answers. As before, people answer in Ovis's card UI, not through device FAP.
+  `capabilities.ovis_requests` gives the policy and whether the harness has an ACP wire for
+  parent questions; the question must still be offered to this parent.
 - **Closing** ([Thread setup][thread-setup], "Closing"). A plain `thread_close` of a thread whose turn
   runs (or waits on a person) answers `closed: false`, `reason: turn_running`; `force: true` ends the
   turn and drops queued messages; `graceful: true` waits for the turn first, in whole seconds and at
@@ -138,11 +211,12 @@ Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so every
   their address (`t12`, or `<pc>/t12` on another PC), or by the name their owner gave them, which is
   never a session's address. A prefix names nothing. `alias` is refused. `thread_list` lists every
   agent session the caller may view and takes `all_scope` without changing that; the calls that act on
-  a thread act only on the caller's own children and do not take `all_scope`. `max_bytes` is accepted and not applied: a read pages the
+  a thread act only on the caller's own children. `request_answer` accepts `all_scope` without
+  widening access. `max_bytes` is accepted and not applied: a read pages the
   transcript its own way. `summary` is accepted and not kept with the turn.
 - **Waits** ([Receipts][receipts], "Waiting instead") last at most 45 seconds per call;
   `wait.ended: false` says to read again.
-- **Attached agents' turns.** Ovis starts the agent's process for each turn and closes its input when
+- **Native FAP attachments' turns.** Ovis starts the agent's process for each turn and closes its input when
   the turn ends, also while more turns wait, so the agent keeps its conversation only through its
   `session` frame. Its `assistant`, `tool` and `usage` frames stay with Ovis: `events` tells facts
   (no `assistant`, `tool` or `steered` lines), and a turn has no `usage` or `failures` of the spec's
@@ -156,6 +230,18 @@ Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so every
   agent already told its session; the new child opens in a terminal on a copy of that session where
   the agent's launch can fork one (Claude Code `--resume <session> --fork-session`), which
   `capabilities.fork` says per harness. Any other answers `unsupported`.
+- **Resume**: `sessions({ harness, cwd?, limit? })` lists the native ids of this run's closed terminal
+  children whose sessions Ovis could identify, newest first (`session`, `cwd`, `updated_at`). Ovis
+  keeps at most 64 records on this PC. `thread_create({ harness, session })` continues one in its
+  original folder, in the ordinary terminal mode, without replaying the old history into FAP's event
+  log. It cannot be combined with `fork_from`. The same starter run must own the record: restarting
+  in the same pane grants nothing, and a person's history stays on the person's own Ovis surface
+  (`scope_denied`, `ovis_code: not_owner`). An in-progress resume or a live pane reporting the session
+  answers `busy` (`ovis_code: busy`). `capabilities.resume` marks terminal harnesses Ovis can launch
+  here with their resume command (Claude Code, Codex, OmO or omp); Codex resumes through its CLI,
+  not Ovis's app server. Pi has a CLI resume flag but no delegated terminal mode Ovis can hold.
+  ACP, attached FAP drivers, other PCs and a person's FAP device do not offer adoption; an unlisted
+  harness's `sessions` answers `unsupported` with `details.op`.
 - **Structured output** ([Prompt turn][prompt-turn], "Structured output"): `thread_create` takes `json_schema`, kept with the thread so every send carries
   it, on this PC only. A Codex child on its own server holds its final message to the schema itself
   (`structured_output: native`, `strict_schema: true`): a schema it cannot take (a root that is not an
@@ -178,7 +264,7 @@ Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so every
   `thread_create`'s `device` over Ovis's own route, and an answer lost there is `delivery_unknown`
   whether or not the call went out. A harness row's `capabilities` holds
   only what Ovis can say (`steer`, `resume`, `fork`, `presets`, `placement`, `live_reconfigure`,
-  `structured_output`, `strict_schema`); the rest of Ovis's flags are under `ovis.capabilities`.
+  `structured_output`, `strict_schema`, `content`, `ovis_requests`); the rest of Ovis's flags are under `ovis.capabilities`.
 - **Files** ([Receipts][receipts], "The result file"): `result_path`, `events_path` and `watch_command` come only for the caller's own children
   on this PC (a child on another PC tells its turns there), and are deleted when the child is closed.
   The events file stops growing at 1 MiB; the stream still tells every event. A watch wakes the caller
@@ -198,6 +284,7 @@ Ovis's earlier calls answer as before for one release: `fap/1` (`open`, `send`, 
 [prompt-turn]: https://github.com/sisyphuslabs/fap/blob/main/docs/protocol/prompt-turn.mdx
 [steering]: https://github.com/sisyphuslabs/fap/blob/main/docs/protocol/steering.mdx
 [receipts]: https://github.com/sisyphuslabs/fap/blob/main/docs/protocol/receipts.mdx
+[requests]: https://github.com/sisyphuslabs/fap/blob/main/docs/protocol/requests.mdx
 [thread-setup]: https://github.com/sisyphuslabs/fap/blob/main/docs/protocol/thread-setup.mdx
 [link]: https://github.com/sisyphuslabs/fap/blob/main/docs/protocol/link.mdx
 [spec-files]: https://github.com/sisyphuslabs/fap/blob/main/docs/examples/spec-files.mdx

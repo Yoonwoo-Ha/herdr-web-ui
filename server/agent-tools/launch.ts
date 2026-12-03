@@ -7,6 +7,8 @@ import { capabilities } from "../runtime/capabilities.ts";
 import type { AgentToolHub } from "./hub.ts";
 import { privateDir, writePrivate } from "./runs.ts";
 import { projectSafeCommand } from "../entries.ts";
+import { lockSessionResume, resumeSessionId, type ResumeLock } from "../session-resume.ts";
+import type { PaneInfo } from "../../shared/herdr-api.generated.ts";
 
 /**
  * Agents that take the relay from an extension Ovis writes for the launch and adds with `-e <file>`, which loads it for
@@ -36,6 +38,29 @@ export const OVIS_AGENT_LAUNCH_LABEL = "ovis.agent-launch";
 export function useAgentToolHub(current: AgentToolHub | null): void { hub = current; }
 /** Whether this PC runs agent tools: only then has it FAP for a device (`/api/fap`, the `fap-events` feature). */
 export function fapRunning(): boolean { return hub !== null; }
+/** A person's resume cannot open beside a FAP child or leave its old resume grant behind. */
+export const personAgentResume = {
+  active: (harness: string, session: string) => hub?.resumedChildActive(harness, session) ?? Promise.resolve(false),
+  take: (harness: string, session: string) => hub?.personResuming(harness, session),
+};
+
+/** For launches without a store-specific resume route. The caller holds the returned lock until launch settles. */
+export async function beginPersonResume(harness: string, session: string, snapshot: () => Promise<{ panes: readonly PaneInfo[] }>): Promise<
+  { lock: ResumeLock } | { agent_started: false; error: { code: string; message: string } }
+> {
+  const lock = lockSessionResume(harness, session);
+  if (!lock) return { agent_started: false, error: { code: "resume_in_progress", message: "This session is being resumed." } };
+  let starting = false;
+  try {
+    if ((await snapshot()).panes.some(pane => !pane.pane_id.includes("/") && resumeSessionId(harness, pane.agent_session) === session)
+      || await personAgentResume.active(harness, session)) {
+      return { agent_started: false, error: { code: "session_in_use", message: "A live pane already runs this session." } };
+    }
+    personAgentResume.take(harness, session);
+    starting = true;
+    return { lock };
+  } finally { if (!starting) lock[Symbol.dispose](); }
+}
 /** POST /api/fap: a person's device calls FAP with its own access as the authority (AgentToolHub.device). */
 export function fapDevice(input: unknown, who: { id: string; role: "drive" | "watch" }, signal: AbortSignal): Promise<object> {
   return hub ? hub.device(input, who, signal) : Promise.resolve(refuse("unavailable", "Agent tools are not running on this PC."));

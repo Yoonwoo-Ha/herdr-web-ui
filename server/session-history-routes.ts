@@ -26,6 +26,7 @@ import { isSessionHistoryAgent, listSessions, type SessionHistoryOptions } from 
 import type { ProcessRow } from "./windows-processes.ts";
 import { userHome } from "./user-home.ts";
 import { PiMetadataBusy } from "./pi-session-metadata.ts";
+import { lockSessionResume, resumeSessionId } from "./session-resume.ts";
 
 export const SESSION_HISTORY_PATH = "/api/sessions/history";
 export const SESSION_RESUME_PATH = "/api/sessions/resume";
@@ -42,6 +43,7 @@ interface StoreOptions {
   table?: () => Promise<ProcessRow[]>;
   tabs?: { create: typeof tabCreate; start: typeof agentLaunch; close: typeof tabClose };
   launchCheckMs?: number;
+  agentResume?: { active(harness: string, session: string): Promise<boolean>; take(harness: string, session: string): void };
 }
 
 const CLAUDE_SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -196,12 +198,6 @@ export async function handleSessionHistoryRequest(request: Request, url: URL, op
   return response;
 }
 
-function reportsSession(pane: Snapshot["panes"][number], id: string): boolean {
-  const session = pane.agent_session;
-  if (!session || session.agent !== "claude" || typeof session.value !== "string") return false;
-  return session.kind === "id" ? session.value === id : session.kind === "path" && (session.value.split(/[/\\]/).pop() ?? "") === `${id}.jsonl`;
-}
-
 /**
  * How long a resume's request is kept open, in seconds from its start (holdOpen). The resume answers
  * by RESUME_ANSWER_MS, before Bun would drop it with nothing said: herdr's calls each have a limit,
@@ -212,12 +208,6 @@ function reportsSession(pane: Snapshot["panes"][number], id: string): boolean {
 export const RESUME_BUDGET_S = 150;
 const RESUME_ANSWER_MS = (RESUME_BUDGET_S - 10) * 1000;
 const timedOut = () => refuse(504, "resume_timed_out", "the resume took too long, so it was stopped; a tab it started is closed once its start ends");
-/**
- * The resumes whose work still runs, answered or not, by workspace, session and store folder: another
- * resume of the same session waits for it to end (409 resume_in_progress) rather than opening, or
- * starting beside, a tab that work may still close.
- */
-const resumesRunning = new Set<string>();
 const inProgress = () => refuse(409, "resume_in_progress", "this session is still being resumed: try again once that ends");
 
 /**
@@ -265,6 +255,8 @@ async function resumeIn(
   options: StoreOptions,
   run: { late: boolean },
 ): Promise<Response> {
+  using lock = lockSessionResume("claude", sessionId);
+  if (!lock) return inProgress();
   let snapshot;
   try { snapshot = await (options.snapshot ?? sessionSnapshot)(); } catch (error) { return errorResponse(error); }
   if (!snapshot.workspaces.some((entry) => entry.workspace_id === workspaceId)) return refuse(404, "workspace_not_found", "no such workspace");
@@ -280,25 +272,27 @@ async function resumeIn(
   if (!listSessions("claude", cwd, inStore(options.stores, store.dir)).some((row) => row.id === sessionId && row.resume !== null)) {
     return refuse(404, "session_not_found", "no such session in this folder's store");
   }
-  // a resume of this session whose work still runs may close the pane that now shows it
-  const running = `${workspaceId}\0${sessionId}\0${store.place}`;
-  if (resumesRunning.has(running)) return inProgress();
+  if (await options.agentResume?.active("claude", sessionId)) return refuse(409, "session_in_use", "an agent's child is running this session");
   for (const pane of snapshot.panes) {
-    if (pane.workspace_id !== workspaceId || !reportsSession(pane, sessionId)) continue;
+    if (pane.pane_id.includes("/") || resumeSessionId("claude", pane.agent_session) !== sessionId) continue;
     const showing = pane.pane_id === paneId ? found : await paneStore(pane.pane_id, options, { reportedClaude: pane.agent === "claude" });
-    if (showing?.store.place === store.place) return jsonResponse({ action: "opened", workspace_id: workspaceId, pane_id: pane.pane_id } satisfies SessionResumeResponse);
+    if (showing?.store.place === store.place) {
+      options.agentResume?.take("claude", sessionId);
+      return jsonResponse({ action: "opened", workspace_id: pane.workspace_id, pane_id: pane.pane_id } satisfies SessionResumeResponse);
+    }
   }
   if (found.wrapped) return refuse(409, "launch_wrapped", "a new tab cannot resume this Claude session through its wrapper");
   if (store.env === null && !await launchKeepsAbsence(options)) return refuse(409, "launch_unsupported", "a new tab here would not start Claude in the same store");
-  const tabs = options.tabs ?? { create: tabCreate, start: agentLaunch, close: tabClose };
+  const tabs = options.tabs ?? { create: tabCreate, close: tabClose };
   if (run.late) return timedOut();
-  if (resumesRunning.has(running)) return inProgress();
-  resumesRunning.add(running);
   try {
+    options.agentResume?.take("claude", sessionId);
     const created = await tabs.create({ workspaceId, cwd, ...(store.env === null ? {} : { env: store.env }) });
     const abandon = async () => { await tabs.close(created.tab.tab_id); return timedOut(); };
     if (run.late) return await abandon();
-    const launched = await tabs.start(created.root_pane.pane_id, { kind: "claude", args: ["--resume", sessionId] });
+    const agent = { kind: "claude", args: ["--resume", sessionId] };
+    const launched = await (options.tabs ? options.tabs.start(created.root_pane.pane_id, agent)
+      : agentLaunch(created.root_pane.pane_id, agent, undefined, undefined, { resumeLock: lock }));
     if (run.late) return await abandon();
     if (launched.agent_started) {
       const landed = await startedStore(created.root_pane.pane_id, store.dir, options, () => run.late);
@@ -315,7 +309,5 @@ async function resumeIn(
     return jsonResponse({ action: "created", workspace_id: created.tab.workspace_id, pane_id: created.root_pane.pane_id, ...launched } satisfies SessionResumeResponse);
   } catch (error) {
     return errorResponse(error);
-  } finally {
-    resumesRunning.delete(running);
   }
 }

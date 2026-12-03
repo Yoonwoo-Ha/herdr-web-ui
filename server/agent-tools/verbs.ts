@@ -1,7 +1,7 @@
 import { LEGACY_CONTRACT, type HarnessVerb, type LegacyVerb } from "../../shared/harness-tool.ts";
 
 /** One call in fap/1 terms. `legacy` names the ovis-harness/0 verb it came from, which decides the answer's shape. */
-export interface FapCall { readonly verb: HarnessVerb | "scope"; readonly args: Record<string, unknown>; readonly legacy?: LegacyVerb }
+export interface FapCall { readonly verb: HarnessVerb | "scope"; readonly args: Record<string, unknown>; readonly legacy?: LegacyVerb; readonly request?: Record<string, unknown> }
 
 const pick = (args: Record<string, unknown>, keys: readonly string[]) => Object.fromEntries(keys.filter(k => args[k] !== undefined).map(k => [k, args[k]]));
 /**

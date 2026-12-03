@@ -690,6 +690,17 @@ export type { PortalAuth, PortalAuthMethod, PortalInvite, PortalSignIn, PortalSt
 export type RelayErrorCode = "start_failed" | "identity_unreadable" | "relay_unreachable" | "server_key_refused"
   | "pass_required" | "pass_not_listed" | "pass_limit" | "pass_unavailable" | "pass_refused" | "pass_unsupported";
 
+/**
+ * A firewall on this PC that keeps phones off the direct carrier's port (server/relay/firewall.ts): `blocked` when its
+ * own rules say so, `maybe` when it is on and its rules cannot be read or do not settle it. `command` opens the port:
+ * the person runs it on this PC (in an administrator PowerShell on Windows).
+ */
+export interface DirectFirewall {
+  readonly state: "blocked" | "maybe";
+  readonly port: number;
+  readonly command: string;
+}
+
 /** GET /api/relay; relay and app are configured secure origins, never pairing credentials. */
 export interface RelayStatus {
   readonly phase: "off" | "connecting" | "online" | "error";
@@ -712,9 +723,11 @@ export interface RelayStatus {
   readonly relay_account?: string | null;
   /**
    * Direct connections on this PC's networks (docs/relay.md): whether they are on, and the carriers
-   * listened on now (none while the relay is off). Absent from a server without them.
+   * listened on now (none while the relay is off). Absent from a server without them. `firewall` while this PC's
+   * firewall keeps phones off the port listened on, as far as the PC can tell, until a phone on its home network
+   * has come in directly; absent from an older server.
    */
-  readonly direct?: { readonly on: boolean; readonly carriers: readonly string[] };
+  readonly direct?: { readonly on: boolean; readonly carriers: readonly string[]; readonly firewall?: DirectFirewall };
   /**
    * This PC's relay pass, on Ovis's own relays only (docs/relay.md, "Relay pass"): `state` is where
    * getting one stands (server/relay/pass.ts), `relay` what the relay last said of it (null before it

@@ -50,6 +50,9 @@ export class KeeperClient {
   private openedIn: { readonly mode: string | null; readonly allowAll: boolean | null } | null = null;
   get initialPermissions() { return this.openedIn; }
   private opening: unknown;
+  private initializing: unknown;
+  private offeredPromptContent: readonly string[] = [];
+  get promptContent(): readonly string[] { return this.offeredPromptContent; }
   turn: AcpTurn | null = null;
   agentGone = false;
   malformedRows = 0;
@@ -138,9 +141,9 @@ export class KeeperClient {
     return this.requests.request(method, params, signal);
   }
 
-  async submit(text: string, expectedMode?: string): Promise<void> {
+  async submit(prompt: string | readonly Record<string, unknown>[], expectedMode?: string): Promise<void> {
     if (!this.session || (this.status !== "idle" && this.status !== "done")) throw new KeeperDisconnected();
-    await this.requests.submit(this.session, text, expectedMode);
+    await this.requests.submit(this.session, typeof prompt === "string" ? [{ type: "text", text: prompt }] : prompt, expectedMode);
   }
 
   async hold(sessionId: string): Promise<number> {
@@ -286,6 +289,7 @@ export class KeeperClient {
         if (row.client === this.client && this.client !== null && method === null) this.requests.answered(message);
         return false;
       case "to-agent":
+        if (method === "initialize") this.initializing = message.id;
         if (method === "initialize" || method === "session/new" || method === "session/load") {
           this.opening = message.id;
           this.sessionError = null;
@@ -317,6 +321,15 @@ export class KeeperClient {
   }
 
   private fromAgent(row: Row, message: Message, method: string | null, params: Record<string, unknown>): boolean {
+    if (method === null && typeof message.id === "string" && message.id === this.initializing) {
+      this.initializing = undefined;
+      const caps = record(record(message.result?.agentCapabilities)?.promptCapabilities);
+      this.offeredPromptContent = [
+        ...(caps?.image === true ? ["image"] : []),
+        ...(caps?.audio === true ? ["audio"] : []),
+        ...(caps?.embeddedContext === true ? ["resource"] : []),
+      ];
+    }
     if (method === null && typeof message.id === "string" && message.id === this.opening) {
       this.opening = undefined;
       if (message.error) this.sessionError = { code: typeof message.error.code === "number" ? message.error.code : 0, message: text(message.error.message) ?? "error" };
@@ -408,7 +421,7 @@ export class KeeperClient {
       case "_keeper/resolved": {
         if (id === null) return false;
         this.approvals.delete(id);
-        this.questions.remove(id);
+        this.questions.remove(id, "answered");
         this.answers.acknowledge(id, text(params["by"]), text(params["optionId"]));
         return true;
       }
@@ -419,7 +432,7 @@ export class KeeperClient {
       case "_keeper/auto_answered":
         if (id === null) return false;
         this.approvals.delete(id);
-        this.questions.remove(id);
+        this.questions.remove(id, "cancelled");
         this.answers.settle(id, "gone");
         return true;
       default:

@@ -934,6 +934,10 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
 }
 .sidebar-shell > .agents-sidebar:is(.is-collapsed, .is-empty) { flex: 0 1 auto; min-height: 0; }
 
+/* the PCs list takes the room but keeps what follows it (the desktop app's Browser group) right under its rows */
+.sidebar-shell.is-agents-list-hidden > .pcs-sidebar { flex: 1000 1 0; min-height: 0; max-height: max-content; }
+.sidebar-shell.is-agents-list-hidden > .sidebar-footer { margin-top: auto; }
+
 .sidebar-shell:not(.is-agents-first) > .sidebar-split { margin-top: auto; }
 .sidebar-shell.is-agents-first > .sidebar-footer { margin-top: auto; }
 

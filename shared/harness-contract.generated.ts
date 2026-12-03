@@ -1,5 +1,24 @@
 /** Generated from shared/harness-contract.schema.json by bun run generate:types. */
 
+export interface FapContentBlock {
+  _meta?: Record<string, unknown>;
+  annotations?: {
+    audience?: ("assistant" | "user" | (string & {}))[];
+    last_modified?: string;
+    priority?: number;
+  };
+  data?: string;
+  description?: string;
+  mime_type?: string;
+  name?: string;
+  resource?: unknown;
+  size?: number;
+  text?: string;
+  title?: string;
+  type: string;
+  uri?: string;
+}
+
 export interface Machine {
   id: string;
   name: string;
@@ -14,6 +33,11 @@ export interface Machine {
 
 export interface Harness {
   capabilities: Capabilities;
+  external?: {
+    default_model?: string;
+    label: string;
+    usage: "none" | "tokens" | "tokens+cost" | (string & {});
+  };
   installed: boolean | null;
   kind: string;
   presets?: ("accept-edits" | "auto" | "full-access" | "read-only" | (string & {}))[];
@@ -158,6 +182,27 @@ export interface ChildQuestion {
   prompt: Untrusted;
 }
 
+export interface FapRequest {
+  approval_kind?: "command" | "file_change" | "other" | "permission" | "question" | (string & {});
+  blocking: true;
+  options?: ({
+    name: string;
+    option_id: string;
+    option_kind?: "allow_always" | "allow_once" | "reject_always" | "reject_once" | (string & {});
+  })[];
+  ovis: {
+    accepts_text?: boolean;
+    description?: Untrusted;
+    multiple?: boolean;
+    options?: Untrusted[];
+    question?: ChildQuestion;
+    title?: Untrusted;
+  };
+  request_id: string;
+  request_kind: "elicitation" | "permission" | (string & {});
+  title: string;
+}
+
 export interface SendAccepted {
   accepted: true;
   duplicate: boolean;
@@ -265,6 +310,7 @@ export interface TerminalWire {
       "accept-edits"?: PresetLaunch;
       auto?: PresetLaunch;
     };
+    resume_args?: string[];
     via?: "codex-server" | (string & {});
     write_args?: string[];
   };

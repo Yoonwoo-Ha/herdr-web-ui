@@ -30,6 +30,8 @@ import { RelaySession, relayClock } from "./session.ts";
 import type { RelaySocketHandlers } from "./virtual-socket.ts";
 import { appBuild } from "../app-revision.ts";
 import { MIN_SUPPORTED_CLIENT_VERSION } from "./client-floor.ts";
+import type { DirectFirewall } from "../../shared/protocol.ts";
+import { readFirewall, systemFirewallProbe } from "./firewall.ts";
 
 export const DIRECT_PORT = 7319;
 /** Carriers not yet signed in: per source address, and in total across every address listened on. */
@@ -41,6 +43,8 @@ const SIGN_IN_MS = 15_000;
 /** How long a client that has not signed in keeps its place against newer ones. */
 const GRACE_MS = 1_000;
 const REFRESH_MS = 30_000;
+/** How often the firewall is read again on the same port: a person who opened it sees the line go within this. */
+const FIREWALL_MS = 120_000;
 
 /** Adapters a phone on the PC's network is not on: containers, VMs, VPNs and tunnels. */
 const VIRTUAL_INTERFACE = /^(docker|br-|virbr|veth|vmnet|vboxnet|vnic|utun|tun|tap|tailscale|zt|wg|lxc|lxd|podman|cni|flannel|cali|vethernet|vmware|virtualbox|hyper-v|wsl|bridge)/i;
@@ -122,6 +126,8 @@ export interface DirectCarrierOptions {
   /** This PC's Tailscale address as `tailscale status` says it (tailnetAddresses), or null when unknown. */
   readonly tailnetIp?: () => string | null;
   readonly tailnetAddresses?: () => readonly string[];
+  /** What this PC's firewall does to `port` (firewall.ts); read on this PC by default, never where tests name `addresses`. */
+  readonly firewall?: (port: number, lan: readonly string[]) => Promise<DirectFirewall | null>;
 }
 
 interface SocketData {
@@ -138,6 +144,8 @@ interface Carrier {
   readonly order: number;
   /** when it opened, on the carrier's clock: a client gets GRACE_MS before a newer one may take its place */
   readonly openedAt: number;
+  /** the port listened on when it opened */
+  readonly port: number | undefined;
   session?: RelaySession;
   deviceId?: string;
   release?: () => void;
@@ -187,6 +195,11 @@ export class DirectCarrier {
   private cancelRefresh: (() => void) | undefined;
   private readonly clock: MuxClock;
   private readonly signedIn: SignedInSessions;
+  private firewallFound: DirectFirewall | null = null;
+  private firewallReadAt: { port: number; at: number } | null = null;
+  private firewallReads = 0;
+  /** a port a device came in on directly from the home network: no firewall stops it there */
+  private provenPort: number | null = null;
 
   constructor(private readonly options: DirectCarrierOptions) {
     this.clock = options.clock ?? relayClock;
@@ -208,6 +221,28 @@ export class DirectCarrier {
       ?? (this.options.addresses ? [] : tailnetAddresses(networkInterfaces(), this.options.tailnetIp?.() ?? null));
     const lan = this.options.addresses?.() ?? rankLanAddresses(networkInterfaces(), await routedAddress());
     if (!this.stopped) this.bind([...lan.slice(0, MAX_DIRECT_CARRIERS - Math.min(tailnet.length, 1)), ...tailnet.slice(0, 1)]);
+    this.readFirewall();
+  }
+
+  /** Reads the firewall again for a new port, or once FIREWALL_MS has passed; in the background, so a slow read holds nothing up. */
+  private readFirewall(): void {
+    const read = this.options.firewall ?? (this.options.addresses ? undefined : (port: number, lan: readonly string[]) => readFirewall(port, systemFirewallProbe, lan));
+    const bound = this.bound;
+    if (!read || !bound || this.stopped || this.provenPort === bound.port) return;
+    const { port } = bound;
+    const last = this.firewallReadAt;
+    if (last && last.port === port && this.clock.now() - last.at < FIREWALL_MS) return;
+    this.firewallReadAt = { port, at: this.clock.now() };
+    // only the latest read's answer counts: an older one that ends late would bring back what a newer one found gone
+    const ticket = ++this.firewallReads;
+    const keep = (found: DirectFirewall | null): void => { if (ticket === this.firewallReads && this.bound?.port === port) this.firewallFound = found; };
+    void read(port, bound.addresses.filter((address) => !tailnetPeer(address))).then(keep, () => keep(null));
+  }
+
+  /** What keeps phones off the port listened on, until one on the home network has come in directly. */
+  get firewall(): DirectFirewall | undefined {
+    const found = this.firewallFound;
+    return found && found.port === this.bound?.port && found.port !== this.provenPort ? found : undefined;
   }
 
   /**
@@ -327,7 +362,7 @@ export class DirectCarrier {
       send: (data) => { if (socket.send(data) === 0) socket.close(1011, "Send dropped"); },
       close: (code, reason) => socket.close(code, reason),
     };
-    const carrier: Carrier = { socket, source, transport, order: ++this.opened, openedAt: this.clock.now(), sockets: new Set(), cancelTimeout: this.clock.setTimeout(() => socket.close(), HANDSHAKE_MS) };
+    const carrier: Carrier = { socket, source, transport, order: ++this.opened, openedAt: this.clock.now(), port: this.bound?.port, sockets: new Set(), cancelTimeout: this.clock.setTimeout(() => socket.close(), HANDSHAKE_MS) };
     this.carriers.set(id, carrier);
     socket.send(JSON.stringify({ type: "assigned", connection_id: id }));
     const { identity, services } = this.options;
@@ -378,6 +413,7 @@ export class DirectCarrier {
     if (this.carriers.get(id) !== carrier) return;
     carrier.cancelTimeout();
     carrier.deviceId = deviceId;
+    if (!inTailnet(carrier.source) && carrier.port !== undefined) this.provenPort = carrier.port;
     const line = carrier.session ? { route: inTailnet(carrier.source) ? "tailscale" as const : "lan" as const, since: Date.now(), mux: carrier.session.mux } : undefined;
     const admission = this.signedIn.candidate(deviceId, () => carrier.session?.close("resource_exhausted"), line);
     carrier.release = admission.release;

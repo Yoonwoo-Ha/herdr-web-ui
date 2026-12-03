@@ -172,13 +172,7 @@ export function submitNote(code: string, message: string, agent?: string | null)
   return t("Not sent: {message}", { message });
 }
 
-/**
- * How a stored image is referenced in the prompt: the agent TUI reads the file from
- * its path, so the mention is plain text the user can still edit before sending.
- */
-export function imageMention(path: string): string {
-  return `@${path} `;
-}
+export { imageMention } from "../../shared/attachments.ts";
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 /** `index`, or the start of the character it falls inside: an emoji's two halves, or a letter and its accent, stay together */

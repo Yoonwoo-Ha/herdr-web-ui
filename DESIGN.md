@@ -4203,7 +4203,11 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   only the agents it keeps are listed, the selection's as context; a folded worktree group, a folded
   PC and an offline PC treat them as they treat the rows they hang from. Conductor and the Codex app
   list a project's sessions under it the same way; Ovis keeps herdr's workspace as the parent and the
-  flat Agents list beside it.
+  flat Agents list beside it. **Hide the Agents list** (`sidebarHideAgentsList`, device-only and off
+  by default) removes that separate list and its divider while the tree is on, leaving the PCs list
+  the space; unlike Zed's separate project-grouped Threads Sidebar, the workspace tree keeps the
+  agent rows and their menus in the PCs list. Those menus then leave out what only the hidden list
+  shows: the named groups, and Pin unless Agent locks is on (a pin is then the way to a lock).
 - While the tree is on, a workspace row with agents under it is a fold (#3771), as a project row is in
   the Codex app and T3 Code: a click, Enter or Space folds or unfolds what hangs under it and opens
   nothing (the agent rows open panes), so a phone's drawer stays open while one folds a way to the
@@ -5528,7 +5532,13 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   the relay). It is off by default: one switch for the home network and the Tailscale carrier, since both are a
   listener on this PC, and a person who wants the faster path turns it on; the relay never moves a connection off
   itself unasked. Settings search finds it by Wi-Fi, Tailscale, LAN, same Wi-Fi or home network (`keywords`, in each
-  language), whichever line it shows.
+  language), whichever line it shows. While it is on and this PC's firewall keeps phones off its port
+  (`direct.firewall` in `GET /api/relay`, `server/relay/firewall.ts`), one more line under it says so ("A firewall on
+  this PC is blocking port 7319:", or "may be blocking" where the rules cannot be read, as ufw's) with the one command
+  for this PC's system and Copy (`CommandToCopy`, cut to one line; the whole command is copied). No panel, no new row,
+  nothing changed for the person: they run the command. The line goes once a phone on the home network has come in
+  directly. None of the coding-agent apps diagnose a firewall; this follows Plex's Remote Access, which says the port
+  it cannot be reached on and what to open, in the setting it concerns.
 - My devices (`MyPcRows` in SettingsDevicesPage.tsx, then `components/DevicesPanel.tsx`): this PC
   first (its name and a **This PC** pill in the accent; no ID line), then
   the PCs this app shows (a neutral **PC** pill and their state; one that is not connected is

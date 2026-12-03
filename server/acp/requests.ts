@@ -11,14 +11,14 @@ export class KeeperRequests {
   constructor(private readonly write: (message: unknown) => void) {}
 
   /** Chat waits for the writer, not the end of a turn that may itself wait for an approval. */
-  async submit(sessionId: string, text: string, expectedMode?: string): Promise<void> {
+  async submit(sessionId: string, prompt: readonly Record<string, unknown>[], expectedMode?: string): Promise<void> {
     const id = this.nextId++;
     const receipt = Promise.withResolvers<void>();
     this.receipts.set(id, receipt.resolve);
     const timer = setTimeout(() => receipt.reject(new KeeperDisconnected()), 5000);
     try {
       this.inFlight.set(id, { resolve: () => {}, reject: receipt.reject });
-      this.write({ jsonrpc: "2.0", id, method: expectedMode !== undefined ? "_keeper/tool_prompt" : "session/prompt", ...(expectedMode !== undefined ? { expectedMode } : {}), params: { sessionId, prompt: [{ type: "text", text }] } });
+      this.write({ jsonrpc: "2.0", id, method: expectedMode !== undefined ? "_keeper/tool_prompt" : "session/prompt", ...(expectedMode !== undefined ? { expectedMode } : {}), params: { sessionId, prompt } });
       await receipt.promise;
     } finally { clearTimeout(timer); this.receipts.delete(id); this.inFlight.delete(id); }
   }

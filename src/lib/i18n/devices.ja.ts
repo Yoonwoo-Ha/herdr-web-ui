@@ -186,6 +186,8 @@ export const DEVICES_JA: Record<string, string> = {
   "A new desktop app is out. Sign in and it connects to your other PCs right away.": "新しいデスクトップアプリが出ました。サインインすると、ほかの PC にすぐつながります。",
   "It runs its own herdr-core, so this Mac's herdr terminals do not show in it. To keep this app too, choose Keep Both when Finder asks.": "デスクトップアプリは独自の herdr-core を使うため、この Mac の herdr ターミナルは表示されません。このアプリも残すには、Finder に聞かれたら「両方とも残す」を選んでください。",
   "Blocked: this PC's relay identity cannot be read. Reset it under More settings in PCs & devices to use the relay again.": "ブロック中: この PC のリレー ID を読み取れません。PCとデバイスの「その他の設定」でリセットすると再び使えます。",
+  "A firewall on this PC is blocking port {port}:": "この PC のファイアウォールがポート {port} を塞いでいます:",
+  "A firewall on this PC may be blocking port {port}:": "この PC のファイアウォールがポート {port} を塞いでいる可能性があります:",
   "Relay connections stay on the relay.": "リレー接続はリレーのままです。",
   "The Ovis app on a phone that reaches this PC on the same Wi-Fi or over Tailscale moves to a direct connection: faster, and this PC listens for it on those addresses.": "同じWi-FiかTailscaleでこのPCに届くスマホのOvisアプリは直接接続に切り替わります。速くなり、このPCはそのアドレスで接続を待ち受けます。",
   "Same Wi-Fi, home network, local network": "同じWi-Fi、自宅ネットワーク、ローカルネットワーク",

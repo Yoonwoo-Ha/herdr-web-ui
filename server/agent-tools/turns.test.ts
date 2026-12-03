@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FAP_CONTRACT, LEGACY_CONTRACT, isRecord } from "../../shared/harness-tool.ts";
+import { Socket } from "node:net";
+import { FAP_CONTRACT, FAP_FACE, LEGACY_CONTRACT, isRecord } from "../../shared/harness-tool.ts";
 import { FakeHcCore } from "../herdr-core/core.fake.ts";
 import { HcConnection } from "../herdr-core/connection.ts";
 import { HERDR_CORE, serveRuntime } from "../runtime/capabilities.ts";
@@ -12,6 +13,73 @@ import { lineCall } from "../line-call.ts";
 import { AgentToolHub } from "./hub.ts";
 import { KeeperClient, KeeperRequestError } from "../acp/client.ts";
 import { acpPrompt, answerAcpPrompt } from "../approvals/acp.ts";
+import { ChildTurns } from "./turns.ts";
+import { Ledger, type ToolChild } from "./ledger.ts";
+import { ContentMessage } from "./fap-content.ts";
+
+it("keeps ACP prompt capabilities from replay and sends converted blocks in the guarded turn once", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "acp-content-"));
+  const socket = new Socket();
+  const client = new KeeperClient(dir, { connect: () => socket });
+  const acp = new AcpChildren(dir);
+  const ledger = new Ledger(dir);
+  const turns = new ChildTurns(ledger, acp, Date.now);
+  let seq = 0;
+  const emit = (value: object) => socket.emit("data", `${JSON.stringify(value)}\n`);
+  const entry = (dir: string, raw: object) => emit({ seq: ++seq, dir, raw: JSON.stringify(raw) });
+  const wire: unknown[] = [];
+  const write = spyOn(socket, "write").mockImplementation(data => {
+    const request: unknown = JSON.parse(String(data));
+    if (!isRecord(request)) throw new Error("Expected a keeper request");
+    wire.push(request);
+    entry("to-agent", { ...request, id: "client-4-1", method: "session/prompt" });
+    entry("keeper", { method: "_keeper/delivered", params: { client: 4, id: request.id } });
+    return true;
+  });
+  try {
+    entry("to-agent", { id: "init", method: "initialize" });
+    entry("from-agent", { id: "init", result: { agentCapabilities: { promptCapabilities: { image: true, audio: true, embeddedContext: true } } } });
+    entry("keeper", { method: "_keeper/selections", params: { mode: "default", allowAll: false } });
+    entry("keeper", { method: "_keeper/session", params: { sessionId: "session" } });
+    emit({ through: seq, client: 4 });
+    expect(client.promptContent).toEqual(["image", "audio", "resource"]);
+    const content = ContentMessage.parse([
+      { type: "text", text: "Look", annotations: { audience: ["assistant"], last_modified: "2026-01-01" }, _meta: { mime_type: "unchanged" } },
+      { type: "resource_link", name: "a", uri: "file:///a", mime_type: "text/plain" },
+      { type: "image", data: "eA==", mime_type: "image/png" },
+      { type: "audio", data: "eA==", mime_type: "audio/wav" },
+      { type: "resource", resource: { uri: "file:///b", mime_type: "application/octet-stream", blob: "eQ==" } },
+    ]);
+    if (!(content instanceof ContentMessage)) throw new Error("Expected parsed blocks");
+    const child = { id: "child", terminal: "t1", harness: "claude", root: dir, client };
+    const row: ToolChild = { ...child, drive: "acp", parent: "top", starter: "p", run: "c", created: Date.now(), held: false, turns: [] };
+    const unknown = ContentMessage.parse([{ type: "future_type", value: "kept" }]);
+    expect(await turns.send(child, row, { content: unknown })).toMatchObject({
+      kind: "refusal", error: { code: "unsupported", details: { wanted: "future_type", supported: ["text", "resource_link", "image", "audio", "resource"] } },
+    });
+    expect(wire).toEqual([]);
+    const args = { content, key: "one" };
+    expect(await turns.send(child, row, args)).toMatchObject({ kind: "accepted", duplicate: false });
+    expect(await turns.send(child, row, args)).toMatchObject({ kind: "accepted", duplicate: true });
+    const reused = { kind: "refusal", error: { code: "bad_request", message: "This key was used for another task." } };
+    expect(await turns.send(child, row, { ...args, content: ContentMessage.parse([{ type: "text", text: "different" }]) })).toMatchObject(reused);
+    expect(await turns.send(child, row, { key: args.key, task: content.text })).toMatchObject(reused);
+    expect(wire).toEqual([{ jsonrpc: "2.0", id: 1, method: "_keeper/tool_prompt", expectedMode: "default", params: { sessionId: "session", prompt: [
+      { type: "text", text: "Look", annotations: { audience: ["assistant"], lastModified: "2026-01-01" }, _meta: { mime_type: "unchanged" } },
+      { type: "resource_link", name: "a", uri: "file:///a", mimeType: "text/plain" },
+      { type: "image", data: "eA==", mimeType: "image/png" },
+      { type: "audio", data: "eA==", mimeType: "audio/wav" },
+      { type: "resource", resource: { uri: "file:///b", mimeType: "application/octet-stream", blob: "eQ==" } },
+    ] } }]);
+  } finally {
+    write.mockRestore();
+    turns.close();
+    client.close();
+    socket.destroy();
+    acp.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 describe.skipIf(!keeperBuilt)("the agent tool through its socket and real keepers", () => {
   let dir: string, hub: AgentToolHub, acp: AcpChildren, token: string, connection: HcConnection, hc: AcpHc, now: number;
@@ -58,6 +126,68 @@ describe.skipIf(!keeperBuilt)("the agent tool through its socket and real keeper
     if (!isRecord(value)) throw new Error("invalid answer");
     return value as Record<string, any>;
   };
+  const face = (verb: string, args: object) => lineCall(hub.address, { contract: FAP_FACE, token, verb, args }, 15_000);
+  it("answers an offered choice exactly once through the same guarded and audited path", async () => {
+    const opened = await fap("open", { harness: "opencode", cwd: dir, task: "question", wait_s: 1 });
+    const thread: string = opened.session.address, request_id: string = opened.state.question.id;
+    const params = { thread, request_id, option_id: "1" };
+    expect(await face("thread_read", { thread })).toMatchObject({
+      thread: { requests: "wait" },
+      requests: [{ request_id, request_kind: "elicitation", blocking: true, title: "Which color?",
+        options: [{ option_id: "0", name: "Red" }, { option_id: "1", name: "Blue" }],
+        ovis: { question: { prompt: { untrusted: true, from: thread, text: "Which color?" } } } }],
+    });
+    expect(await face("request_answer", { ...params, request_id: "missing" })).toMatchObject({ error: { code: "not_found", details: { request_id: "missing" } } });
+    expect(await face("request_answer", { ...params, option_id: "2" })).toMatchObject({ error: { code: "invalid_arguments" } });
+    expect(await face("request_answer", { thread, request_id })).toMatchObject({ error: { code: "invalid_arguments" } });
+    const parent = token, other = hub.runs.reserve();
+    other.bind({ self: "other", root: other.id, started_by: null, depth: 0, harness: "fixture" });
+    token = readFileSync(other.tokenFile, "utf8");
+    expect(await face("request_answer", { ...params, all_scope: true })).toMatchObject({ error: { code: "scope_denied", details: { ovis_code: "not_owner" } } });
+    token = parent;
+    expect(await face("request_answer", params)).toMatchObject({ kind: "ok", thread, request_id, outcome: "answered", ovis: { receipt: { verb: "answer" } } });
+    expect(await face("request_answer", params)).toMatchObject({ error: { code: "already_answered", details: { outcome: "answered" } } });
+    expect(await fap("read", { session: thread, what: "result", wait_s: 1 })).toMatchObject({ final_message: { text: '{"action":"accept","content":{"q0":"blue"}}' } });
+    expect(await face("thread_read", { thread })).not.toHaveProperty("requests");
+    expect(readFileSync(join(dir, "tools/audit.jsonl"), "utf8").split("\n").filter(line => line.includes('"verb":"answer"'))).toHaveLength(1);
+  });
+  it("delivers multiple choices and free text as one answer", async () => {
+    const form = { mode: "form", message: "Choose colors", toolCallId: "tool-1", requestedSchema: { type: "object", properties: {
+      q0: { type: "array", description: "Which colors?", items: { anyOf: [{ const: "red", title: "Red" }, { const: "blue", title: "Blue" }] } },
+      q0_custom: { type: "string" },
+    } } };
+    const opened = await fap("open", { harness: "opencode", cwd: dir, task: `elicit ${JSON.stringify(form)}`, wait_s: 1 });
+    const thread: string = opened.session.address, request_id: string = opened.state.question.id;
+    const answer = { action: "accept", content: { option_ids: ["0", "1"], text: "green" } };
+    expect(await face("request_answer", { thread, request_id, answer })).toMatchObject({ kind: "ok", outcome: "answered" });
+    expect(await fap("read", { session: thread, what: "result", wait_s: 1 })).toMatchObject({ final_message: {
+      text: '{"action":"accept","content":{"q0":["red","blue"],"q0_custom":"green"}}',
+    } });
+  });
+  it("refuses an answer when the keeper is no longer connected", async () => {
+    const opened = await fap("open", { harness: "opencode", cwd: dir, task: "question", wait_s: 1 });
+    const thread: string = opened.session.address, request_id: string = opened.state.question.id;
+    const child = acp.forPane(thread);
+    if (!child) throw new Error("missing keeper");
+    child.client.close();
+    expect(await face("request_answer", { thread, request_id, option_id: "0" })).toMatchObject({ error: { code: "approval_unavailable", details: { request_id } } });
+  });
+  it("shows the stable ACP permission card only to a device, without letting FAP answer it", async () => {
+    const thread = await start("ask");
+    expect(await call("wait", { session: thread })).toMatchObject({ state: { state: "waiting_human" } });
+    const child = acp.forPane(thread), card = child && acpPrompt(child);
+    if (!child || !card) throw new Error("missing permission card");
+    const device = (verb: string, args: object) => hub.device({ contract: FAP_FACE, verb, args }, { id: "phone", role: "drive" }, new AbortController().signal);
+    const visible = await device("thread_read", { thread, what: "state" });
+    expect(visible).toMatchObject({ requests: [{ request_id: card.id, request_kind: "permission", blocking: true,
+      options: expect.arrayContaining([expect.objectContaining({ option_kind: "reject_once" })]),
+      ovis: { title: { untrusted: true, from: thread } } }] });
+    expect(await face("thread_read", { thread })).not.toHaveProperty("requests");
+    const params = { thread, request_id: card.id, option_id: "reject" };
+    expect(await face("request_answer", params)).toMatchObject({ error: { code: "scope_denied", details: { reason: "preset_ceiling", ovis_code: "waiting_human" } } });
+    expect(await device("request_answer", params)).toMatchObject({ error: { code: "approval_unavailable" } });
+    expect(acpPrompt(child)?.id).toBe(card.id);
+  });
   it("fap/1: interrupt cancels a running ACP turn through the keeper and keeps the session", async () => {
     const opened = await fap("open", { harness: "test", cwd: dir, task: "hold" });
     const session = opened.session.address;
@@ -91,6 +221,7 @@ describe.skipIf(!keeperBuilt)("the agent tool through its socket and real keeper
     const session = await start();
     const first = await call("send", { session, task: "echo A", key: "one" });
     expect(await call("send", { session, task: "echo A", key: "one" })).toMatchObject({ duplicate: true, turn_id: first.turn_id });
+    expect(await call("send", { session, task: "echo B", key: "one" })).toMatchObject({ error: { code: "bad_request", message: "This key was used for another task." } });
     await call("wait", { session });
     expect(await call("send", { session, task: "echo B", key: "two" })).toMatchObject({ duplicate: false });
     await call("wait", { session });

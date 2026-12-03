@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Keyboard, Link2, RefreshCw } from "lucide-react";
+import { Keyboard, Link2, RefreshCw, ShieldAlert } from "lucide-react";
 
 import "./RelayPanel.css";
 
@@ -8,12 +8,13 @@ import { ApiError, cancelRelayCode, endPairing, requestRelayCode, requestRelayLi
 import { t, useT } from "../lib/i18n.ts";
 import { callNative, hasNativePlugin } from "../lib/nativeApp.ts";
 import { announcePairingCode, PAIRING_CODE_EVENT, QR_CODE_ENDED_CHANNEL, tellOtherWindowsQrCodeEnded, type AnnouncedCode, type RelayState } from "../lib/useRelay.ts";
-import type { RelayStatus } from "../../shared/protocol.ts";
+import type { DirectFirewall, RelayStatus } from "../../shared/protocol.ts";
 import { GLOBAL_APP, REGIONAL_APPS } from "../../shared/relay-regions.ts";
 import { decodeOffer } from "../../shared/relay-offer.ts";
 import { QrReveal, ShareLink } from "./PhonePanel.tsx";
 import { KeyId } from "./KeyId.tsx";
 import { QrCode } from "./QrCode.tsx";
+import { CommandToCopy } from "./CommandToCopy.tsx";
 import { CompactPair } from "./CompactPair.tsx";
 import { SettingsRow, Toggle } from "./SettingsControls.tsx";
 
@@ -80,10 +81,24 @@ export function RelayDirectRow({ relay, readOnly }: { relay: RelayState; readOnl
     <SettingsRow label={t("Direct connection")} keywords={`Wi-Fi Tailscale LAN ${t("Same Wi-Fi, home network, local network")}`} description={<>
       {direct.on ? t("The Ovis app on a phone that reaches this PC on the same Wi-Fi or over Tailscale moves to a direct connection: faster, and this PC listens for it on those addresses.")
         : t("Relay connections stay on the relay.")}
+      {direct.on && direct.firewall && <FirewallLine firewall={direct.firewall} />}
       {failure !== null && <span className="settings-hint relay-error" role="alert">{failure}</span>}
     </>}>
       {!readOnly && <Toggle label={t("Direct connection")} checked={direct.on} disabled={relay.pending} onChange={change} />}
     </SettingsRow>
+  );
+}
+
+/** What keeps phones off the direct port, as the PC read its firewall, with the one command that opens it. */
+function FirewallLine({ firewall }: { firewall: DirectFirewall }) {
+  const t = useT();
+  return (
+    <span className="relay-firewall">
+      <span className="relay-firewall-say"><ShieldAlert aria-hidden="true" />{firewall.state === "blocked"
+        ? t("A firewall on this PC is blocking port {port}:", { port: firewall.port })
+        : t("A firewall on this PC may be blocking port {port}:", { port: firewall.port })}</span>
+      <CommandToCopy command={firewall.command} oneLine />
+    </span>
   );
 }
 

@@ -50,6 +50,7 @@
           "{session}",
           "--fork-session"
         ],
+        "resume_args": ["--resume", "{session}"],
         "preset_args": {
           "accept-edits": {
             "args": [
