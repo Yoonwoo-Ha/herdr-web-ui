@@ -51,6 +51,23 @@ export function installedBinaryAt(root: string, compiled: boolean): boolean {
 }
 export const INSTALLED_BINARY_REASON = "Ovis runs here as an installed release: update it by running the installer again (curl -fsSL https://ovis.sh/install.sh | sh, or irm https://ovis.sh/install.ps1 | iex on Windows), then restart Ovis.";
 
+/**
+ * The updates of a compiled server install.sh put in place (server/binary-updates.ts): its releases are tags, each
+ * named by its commit, whose signed ovis-server.json ships this platform's binary. An install downloads one beside the
+ * release that runs and hands it to the launcher, which points the install's link at it once it answers.
+ */
+export interface BinaryUpdates {
+  /** the release that runs: its folder, the version its manifest names, and the commit its client was built from */
+  running: { directory: string; version: string | null; revision: string | null };
+  /** the newest release tag and its commit; null when there is none */
+  latest(signal: AbortSignal): Promise<{ version: string; revision: string } | null>;
+  /** whether `version`'s signed manifest is published, with this platform's binary: a tag is pushed before its files */
+  ships(version: string, signal: AbortSignal): Promise<boolean>;
+  /** `version`, downloaded and checked into a release folder beside the one that runs, and built from `revision`;
+   * `fresh` unless it is the release the install's link names already (an installer run since this server started) */
+  stage(version: string, revision: string, signal: AbortSignal): Promise<{ directory: string; fresh: boolean }>;
+}
+
 export const RELEASE_FOLDER_REASON = "This server runs from an installed update's folder, not from its source checkout. Restart Ovis from its source checkout (the herdr plugin's Stop, then Start, or bun run start there) to update.";
 
 /**
@@ -81,7 +98,7 @@ export function updateChannel(env: Record<string, string | undefined>, appStateD
  * The version of the signed ovis-server.json the installers keep beside an installed compiled server, when it is a
  * release's: read as a release's notes are (a bounded regular file, so a FIFO or a huge file cannot hold startup).
  */
-function manifestVersion(directory: string): string | null {
+export function manifestVersion(directory: string): string | null {
   try {
     return releaseVersion((JSON.parse(readNotesFile(join(directory, "ovis-server.json"))) as { version?: unknown }).version);
   } catch { return null; }
@@ -213,7 +230,9 @@ export class Updater {
     /** The herdr plugin checkout whose launcher runs this compiled server, and its version: its updates come from
      * `herdr plugin update`, so the app offers none and says so (the binary's own updates are todo 7's). */
     pluginBinary?: { checkout: string; version: string };
+    /** an installed compiled server whose updates the installer alone brings (Windows, or no launcher that swaps it in) */
     installedBinary?: boolean;
+    binary?: BinaryUpdates;
     afterInstall?: (release: Release) => void | Promise<void>;
     notice?: string;
     activate: (release: Release, commit: () => void) => Promise<void>;
@@ -245,6 +264,13 @@ export class Updater {
     }
     if (this.options.installedBinary) {
       this.patch({ managed: false, current_version: manifestVersion(this.options.root), blocked_reason: INSTALLED_BINARY_REASON });
+      return this.release;
+    }
+    const binary = this.options.binary?.running;
+    if (binary) {
+      this.sourceRevision = binary.revision ?? "";
+      this.release = { directory: binary.directory, revision: this.sourceRevision, source_revision: this.sourceRevision };
+      this.patch({ current_revision: binary.revision, current_version: binary.version, blocked_reason: null });
       return this.release;
     }
     try {
@@ -306,6 +332,7 @@ export class Updater {
   }
 
   private async sourceBlock(): Promise<string | null> {
+    if (this.options.binary) return null;
     if (this.options.pluginBinary) return PLUGIN_BINARY_REASON;
     if (this.options.installedBinary) return INSTALLED_BINARY_REASON;
     if (isReleaseFolder(this.options.root)) return RELEASE_FOLDER_REASON;
@@ -342,6 +369,7 @@ export class Updater {
     this.patch({ phase: "checking", error: this.options.notice ?? null, error_code: null, blocked_reason: null, channel, ...kept });
     const reason = await this.sourceBlock();
     if (reason) { this.patch({ blocked_reason: reason, checked_at: new Date().toISOString(), available: false }); return; }
+    if (this.options.binary) return this.discoverBinary(this.options.binary);
     const betas = channel === "beta" ? ["+refs/tags/beta/*:refs/tags/beta/*"] : [];
     await this.fetchInto(() => this.tagFetch(betas));
     const tags = (await this.git("for-each-ref", "--format=%(refname:short)", "refs/tags/v*", "refs/tags/beta/")).split("\n");
@@ -366,6 +394,27 @@ export class Updater {
     }
     this.notes = available ? await this.changes(target, releaseBase(tagVersion(latest))) : noUpdateNotes();
     this.patch({ latest_revision: target, latest_version: tagVersion(latest), checked_at, blocked_reason: block, available });
+  }
+
+  /** An installed binary's offer: the newest stable release, once its files are published, when it is newer than this
+   * one (a beta has no binary of its own, and no release is offered by ancestry: there is no history here). */
+  private async discoverBinary(binary: BinaryUpdates): Promise<void> {
+    // a cancelled install's check ends here too, as its tag fetch does (cancel)
+    const fetching = this.fetching = new AbortController();
+    // a cancel that came while the check began (before there was anything to abort) ends it at once
+    if (this.cancelPending) fetching.abort(new Error("Update cancelled"));
+    const signal = AbortSignal.any([this.controller.signal, fetching.signal]);
+    const offer = async () => {
+      const latest = await binary.latest(signal);
+      const current = this.status.current_version;
+      if (latest === null || current === null || !((compareVersions(latest.version, current) ?? 0) > 0)) return { latest, available: false };
+      return { latest, available: await binary.ships(latest.version, signal) };
+    };
+    let found: Awaited<ReturnType<typeof offer>>;
+    try { found = await offer(); } finally { this.fetching = null; }
+    const { latest, available } = found;
+    this.notes = available && latest ? { ...noUpdateNotes(), revision: latest.revision } : noUpdateNotes();
+    this.patch({ latest_revision: latest?.revision ?? null, latest_version: latest?.version ?? null, checked_at: new Date().toISOString(), blocked_reason: null, available });
   }
 
   /**
@@ -484,25 +533,34 @@ export class Updater {
         this.installing = new AbortController();
         const signal = AbortSignal.any([this.controller.signal, this.installing.signal]);
         this.patch({ phase: "building", step: "download" });
-        stage = mkdtempSync(join(this.options.stateDir, "release-"));
-        // Network filesystems and low-memory builds can take minutes even without a network fetch.
-        const run = (args: string[], timeout = 10 * 60_000) => runCommand(stage!, args, signal, timeout);
-        await run(["git", "clone", "--quiet", "--no-checkout", "--no-hardlinks", this.options.root, "."]);
-        await run(["git", "fetch", "--quiet", this.options.root, revision]);
-        await run(["git", "checkout", "--quiet", "--detach", revision]);
-        await run(["git", "remote", "set-url", "origin", await this.git("remote", "get-url", "origin")]);
-        this.patch({ step: "dependencies" });
-        await run([process.execPath, "install", "--frozen-lockfile"]);
-        this.patch({ step: "typecheck" });
-        // --bun: tsc's `#!/usr/bin/env node` would otherwise run on whatever node herdr's PATH has first, which
-        // may be older than tsc supports now that install.sh no longer puts its own Node there (#596)
-        await run([process.execPath, "--bun", "run", "typecheck"]);
-        this.patch({ step: "build" });
-        await run([process.execPath, "run", "build"]);
-        // the release's Rust PTY host, checked against its manifest; without it the release mirrors herdr's terminals
-        if (existsSync(join(stage, "scripts", "pty-sidecar.ts"))) {
-          try { console.log((await run([process.execPath, "scripts/pty-sidecar.ts", "install"], 120_000))); }
-          catch (error) { console.error("Rust PTY host install failed; the release mirrors herdr's terminals until it is installed", error); }
+        let directory: string;
+        if (this.options.binary) {
+          // an installed binary's release is downloaded, checked and ready to run: nothing to build
+          const staged = await this.options.binary.stage(this.status.latest_version!, revision, signal);
+          directory = staged.directory;
+          // the release the install's link names already is never removed when its start fails
+          stage = staged.fresh ? directory : null;
+        } else {
+          directory = stage = mkdtempSync(join(this.options.stateDir, "release-"));
+          // Network filesystems and low-memory builds can take minutes even without a network fetch.
+          const run = (args: string[], timeout = 10 * 60_000) => runCommand(directory, args, signal, timeout);
+          await run(["git", "clone", "--quiet", "--no-checkout", "--no-hardlinks", this.options.root, "."]);
+          await run(["git", "fetch", "--quiet", this.options.root, revision]);
+          await run(["git", "checkout", "--quiet", "--detach", revision]);
+          await run(["git", "remote", "set-url", "origin", await this.git("remote", "get-url", "origin")]);
+          this.patch({ step: "dependencies" });
+          await run([process.execPath, "install", "--frozen-lockfile"]);
+          this.patch({ step: "typecheck" });
+          // --bun: tsc's `#!/usr/bin/env node` would otherwise run on whatever node herdr's PATH has first, which
+          // may be older than tsc supports now that install.sh no longer puts its own Node there (#596)
+          await run([process.execPath, "--bun", "run", "typecheck"]);
+          this.patch({ step: "build" });
+          await run([process.execPath, "run", "build"]);
+          // the release's Rust PTY host, checked against its manifest; without it the release mirrors herdr's terminals
+          if (existsSync(join(directory, "scripts", "pty-sidecar.ts"))) {
+            try { console.log((await run([process.execPath, "scripts/pty-sidecar.ts", "install"], 120_000))); }
+            catch (error) { console.error("Rust PTY host install failed; the release mirrors herdr's terminals until it is installed", error); }
+          }
         }
         const reason = await this.sourceBlock();
         if (reason) {
@@ -512,8 +570,8 @@ export class Updater {
         signal.throwIfAborted();
         this.installing = null;
         const previous = this.release;
-        const next: Release = { directory: stage, revision, source_revision: this.sourceRevision,
-          previous_version: previous ? packageVersion(previous.directory) : null, installed_at: new Date().toISOString() };
+        const next: Release = { directory, revision, source_revision: this.sourceRevision,
+          previous_version: this.options.binary ? this.status.current_version : previous ? packageVersion(previous.directory) : null, installed_at: new Date().toISOString() };
         this.patch({ phase: "restarting", step: "restart" });
         await this.options.activate(next, () => {
           const file = join(this.options.stateDir, "current.json");

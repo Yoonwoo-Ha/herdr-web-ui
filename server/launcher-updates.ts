@@ -5,11 +5,14 @@
  * install hands the release it built to the launcher (`activate`), which starts it, records it in
  * current.json once it answers, and otherwise starts this release again, told why (OVIS_UPDATE_NOTICE)
  * with the revision in failed.json. This server is stopped either way, so nothing after the hand-over runs here.
+ * A compiled server install.sh installed updates the same way from the releases it downloads (server/binary-updates.ts),
+ * where its launcher points the install's link in place of current.json.
  */
 import { readdirSync, realpathSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DEFAULT_PORT } from "../shared/protocol.ts";
 import { readUpdateIpcRequest } from "../shared/update.ts";
+import { installedBinaryUpdates } from "./binary-updates.ts";
 import { COMPILED, ROOT } from "./entries.ts";
 import { installMissingRustHost } from "./rust-host-install.ts";
 import type { SupervisorChannel } from "./update-api.ts";
@@ -68,13 +71,16 @@ export function launcherUpdates(env: Env = process.env): SupervisorChannel {
     for (const listener of listeners) listener(message);
   };
   const pluginRoot = env["HERDR_PLUGIN_ROOT"];
+  const binary = installedBinaryUpdates(env);
   const updater = new Updater({ root, stateDir, autoUpdate: env["OVIS_AUTO_UPDATE"] === "1", publish,
     channel: () => updateChannel(env, appStateDir),
     pluginCheckout: pluginRoot !== undefined && resolve(pluginRoot) === root,
     pluginBinary: pluginBinaryOf(env["OVIS_PLUGIN_CHECKOUT"], COMPILED),
-    installedBinary: installedBinaryAt(root, COMPILED),
+    installedBinary: binary === undefined && installedBinaryAt(root, COMPILED),
+    binary,
     notice: env["OVIS_UPDATE_NOTICE"] || undefined,
-    activate: (next) => handOver({ ...next, ...(updater.release && updater.release.directory !== root ? { previous_directory: updater.release.directory } : {}) }),
+    // an installed binary's release before the update stays as its installer keeps it (scripts/server-install.ts)
+    activate: (next) => handOver({ ...next, ...(binary === undefined && updater.release && updater.release.directory !== root ? { previous_directory: updater.release.directory } : {}) }),
   });
   // the launcher accepts this server once its health check passed: an install before then would stop it under the check
   const accepted = Promise.withResolvers<void>();

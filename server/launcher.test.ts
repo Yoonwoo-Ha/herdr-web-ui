@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launcherPaths } from "./launcher-bin.ts";
@@ -9,16 +9,17 @@ const LAUNCHER = process.env["OVIS_LAUNCHER_BIN"] || (existsSync(launcherPaths()
 const LIMIT_MS = 20_000;
 const REVISION = "a".repeat(40);
 
-type Seen = { what: string; boot?: string; pid?: number; cwd?: string; notice?: string | null };
+type Seen = { what: string; boot?: string; pid?: number; cwd?: string; notice?: string | null; rollback?: string | null };
 
 // A server as the launcher sees one: it talks through the real channel (server/launcher-channel.ts), answers
 // /api/health with its boot id, and logs what happens to it. One that finds `fail-once` (removed) or `fail-always`
-// in its folder exits at once, as a release that cannot start does.
+// in its folder exits at once, as a release that cannot start does; one that finds `crash-soon` answers, and exits
+// once accepted, as a release that passes its health check and then falls over does.
 const SERVER = `
 import ${JSON.stringify(join(import.meta.dir, "launcher-channel.ts"))};
 import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 const boot = process.env.OVIS_BOOT_ID;
-const say = (what) => appendFileSync(process.env.TEST_EVENTS, JSON.stringify({ what, boot, pid: process.pid, cwd: process.cwd(), notice: process.env.OVIS_UPDATE_NOTICE ?? null }) + "\\n");
+const say = (what) => appendFileSync(process.env.TEST_EVENTS, JSON.stringify({ what, boot, pid: process.pid, cwd: process.cwd(), notice: process.env.OVIS_UPDATE_NOTICE ?? null, rollback: process.env.OVIS_ROLLBACK_RELEASE ?? null }) + "\\n");
 if (existsSync("fail-once") || existsSync("fail-always")) {
   rmSync("fail-once", { force: true });
   say("start-failed");
@@ -28,6 +29,7 @@ process.on("message", (message) => {
   say("message:" + message.type);
   // what an accepted server's updater reads first: it must already name an update the launcher just started
   if (message.type === "bridge-accepted") say("current:" + (existsSync(process.env.TEST_CURRENT) ? readFileSync(process.env.TEST_CURRENT, "utf8") : "none"));
+  if (message.type === "bridge-accepted" && existsSync("crash-soon")) setTimeout(() => { say("crashed"); process.exit(3); }, 50);
 });
 process.on("SIGTERM", () => { say("sigterm"); process.exit(0); });
 process.on("disconnect", () => { say("disconnect"); process.exit(0); });
@@ -99,7 +101,16 @@ async function send(run: Run, message: unknown): Promise<void> {
   expect(response.status).toBe(200);
 }
 
-async function launch({ saved, env: extra = {} }: { saved?: (state: string) => string; env?: Record<string, string> } = {}): Promise<Run> {
+/** An installed binary's folders as the installers lay them out: <home>/releases/<name>, each with its server binary (here
+ * a link to Bun, which runs the test server), and <home>/bin naming the one that runs. */
+function binaryRelease(home: string, name: string): string {
+  const release = join(home, "releases", name);
+  mkdirSync(release, { recursive: true });
+  symlinkSync(process.execPath, join(release, "bun"));
+  return release;
+}
+
+async function launch({ saved, env: extra = {}, binary }: { saved?: (state: string) => string; env?: Record<string, string>; binary?: boolean } = {}): Promise<Run> {
   // the real path: a server reports its folder as the OS does (macOS's /var is /private/var)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "ovis-launcher-")));
   const state = join(dir, "state");
@@ -112,11 +123,18 @@ async function launch({ saved, env: extra = {} }: { saved?: (state: string) => s
   writeFileSync(join(dir, "plan.ts"), PLAN);
   const partial = { dir, state, source, port, events };
   const release = saved?.(state);
+  const home = join(dir, "home");
+  if (binary) {
+    binaryRelease(home, "a");
+    symlinkSync(join("releases", "a"), join(home, "bin"));
+  }
+  const first = binary ? join(home, "releases", "a") : release ?? source;
   const plan = {
     lock: join(state, "launcher.lock"), state_dir: state, probe: `127.0.0.1:${port}`,
     herdr: process.platform === "win32" ? "\\\\.\\pipe\\ovis-launcher-test-none" : join(dir, "no-herdr.sock"),
     argv: [process.execPath, join(dir, "server.ts")], env: { TEST_EVENTS: events, TEST_CURRENT: join(state, "current.json"), PORT: String(port) },
-    release: { directory: release ?? source, revision: release ? REVISION : "" }, source: { directory: source, revision: "" },
+    release: { directory: first, revision: release ? REVISION : "" }, source: { directory: binary ? first : source, revision: "" },
+    ...(binary ? { binary: { link: join(home, "bin"), releases: join(home, "releases"), name: "bun" } } : {}),
   };
   const env = { ...process.env, TEST_EVENTS: events, TEST_PLAN: JSON.stringify(plan), ...extra } as Record<string, string>;
   const launcher = Bun.spawn([LAUNCHER!, process.execPath, join(dir, "plan.ts")], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
@@ -240,6 +258,76 @@ describe.skipIf(LAUNCHER === null)("ovis-launcher", () => {
     expect(restored.notice).toContain("current.json could not be written");
     expect(JSON.parse(readFileSync(join(run.state, "failed.json"), "utf8"))).toEqual({ revision: REVISION });
   }, LIMIT_MS * 2);
+
+  it("takes back an update that keeps stopping after it answered, and puts back what recorded the release before it", async () => {
+    let saved = "";
+    const record = (directory: string) => JSON.stringify({ directory, revision: REVISION });
+    const run = await launch({ saved: (state) => {
+      saved = join(state, "release-saved");
+      mkdirSync(saved);
+      writeFileSync(join(state, "current.json"), record(saved));
+      return saved;
+    } });
+    const first = await accepted(run);
+    expect(first.cwd).toBe(saved);
+    const next = join(run.state, "release-crashing");
+    mkdirSync(next);
+    writeFileSync(join(next, "crash-soon"), "");
+    const revision = "c".repeat(40);
+    await send(run, { type: "activate", release: { directory: next, revision } });
+    const restored = await until(() => seen(run).find((event) => event.what === "start" && event.cwd === saved && event.boot !== first.boot), "the release from before the update, started again", LIMIT_MS * 2);
+    expect(restored.notice).toContain("Previous version restored.");
+    // it stopped three times, and was never started past them: the launcher did not give up
+    expect(seen(run).filter((event) => event.what === "crashed" && event.cwd === next).length).toBe(3);
+    expect(readFileSync(join(run.state, "current.json"), "utf8")).toBe(record(saved));
+    expect(JSON.parse(readFileSync(join(run.state, "failed.json"), "utf8"))).toEqual({ revision });
+    await accepted(run, restored.boot);
+    expect(run.launcher.exitCode).toBeNull();
+  }, LIMIT_MS * 4);
+
+  it.skipIf(process.platform === "win32")("runs an installed binary's update from its own folder, points the link at it, and takes it back when it keeps stopping", async () => {
+    const run = await launch({ binary: true });
+    const home = join(run.dir, "home");
+    const first = await accepted(run);
+    expect(first.cwd).toBe(join(home, "releases", "a"));
+    const good = binaryRelease(home, "b");
+    await send(run, { type: "activate", release: { directory: good, revision: "b".repeat(40) } });
+    const second = await acceptedAfter(run, first.boot!);
+    expect(second.cwd).toBe(good);
+    expect(readlinkSync(join(home, "bin"))).toBe(join("releases", "b"));
+    // told, while on trial, the release a rollback runs: its downloads keep that one
+    expect(first.rollback).toBeNull();
+    expect(second.rollback).toBe(join(home, "releases", "a"));
+    // an installed binary's update is recorded by its link alone
+    expect(existsSync(join(run.state, "current.json"))).toBe(false);
+    const bad = binaryRelease(home, "c");
+    writeFileSync(join(bad, "crash-soon"), "");
+    await send(run, { type: "activate", release: { directory: bad, revision: "c".repeat(40) } });
+    const restored = await until(() => seen(run).find((event) => event.what === "start" && event.cwd === good && event.boot !== second.boot), "the release from before the update, started again", LIMIT_MS * 2);
+    expect(restored.notice).toContain("Previous version restored.");
+    expect(readlinkSync(join(home, "bin"))).toBe(join("releases", "b"));
+    expect(JSON.parse(readFileSync(join(run.state, "failed.json"), "utf8"))).toEqual({ revision: "c".repeat(40) });
+    // a folder of the state dir is no release of an installed binary
+    const stateRelease = join(run.state, "release-x");
+    mkdirSync(stateRelease);
+    await accepted(run, restored.boot);
+    await send(run, { type: "activate", release: { directory: stateRelease, revision: REVISION } });
+    await until(() => seen(run).find((event) => event.what === "message:activate-refused" && event.boot === restored.boot), "the refusal");
+  }, LIMIT_MS * 4);
+
+  it.skipIf(process.platform === "win32")("points the link back at the release it ran when an update an installer had linked already keeps stopping", async () => {
+    const run = await launch({ binary: true });
+    const home = join(run.dir, "home");
+    const first = await accepted(run);
+    const bad = binaryRelease(home, "c");
+    writeFileSync(join(bad, "crash-soon"), "");
+    // an installer run since the launcher started put c in place: the in-app update to it reuses that folder
+    rmSync(join(home, "bin"));
+    symlinkSync(join("releases", "c"), join(home, "bin"));
+    await send(run, { type: "activate", release: { directory: bad, revision: "c".repeat(40) } });
+    await until(() => seen(run).find((event) => event.what === "start" && event.cwd === first.cwd && event.boot !== first.boot), "the release it ran, started again", LIMIT_MS * 2);
+    expect(readlinkSync(join(home, "bin"))).toBe(join("releases", "a"));
+  }, LIMIT_MS * 4);
 
   it.skipIf(process.platform === "win32")("stops at once on SIGTERM while its launch plan is held up", async () => {
     const run = await launch({ env: { TEST_SLOW_PLAN: "1" } });

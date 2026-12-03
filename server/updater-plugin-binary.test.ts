@@ -1,11 +1,11 @@
 import { afterEach, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { layout } from "../app/electron/src/children.ts";
 import { BUNDLE_DIR, WINDOWS_BUNDLE_BASE } from "./remote-host.ts";
-import { INSTALLED_BINARY_REASON, installedBinaryAt, PLUGIN_BINARY_REASON, pluginBinaryOf, Updater } from "./updater.ts";
+import { type BinaryUpdates, INSTALLED_BINARY_REASON, installedBinaryAt, PLUGIN_BINARY_REASON, pluginBinaryOf, type Release, Updater } from "./updater.ts";
 
 // A herdr plugin checkout that scripts/plugin-launch.ts runs as the release's binary: the server's root is the release
 // folder inside the checkout's .ovis/server, where git still finds the checkout. Settings must say the update runs
@@ -86,6 +86,74 @@ it("takes an installed server's version only from a small regular ovis-server.js
     if (writers.length > 0) expect(fifo).toBeNull();
   } finally { for (const writer of writers) writer.kill(); }
   expect(await versionOf("release", (manifest) => writeFileSync(manifest, valid))).toBe("0.5.4");
+});
+
+// An installed binary under a launcher that points its link (server/binary-updates.ts): its releases come from tags, and
+// an install hands the downloaded release to the launcher.
+function installedUpdates(latest: { version: string; revision: string } | null, options: { ships?: boolean; fresh?: boolean } = {}) {
+  const scratch = mkdtempSync(join(tmpdir(), "ovis-binary-updater-"));
+  dirs.push(scratch);
+  const staged = join(scratch, "ovis", "releases", "0.5.15-ab");
+  const binary: BinaryUpdates = {
+    running: { directory: join(scratch, "ovis", "releases", "0.5.14-ab"), version: "0.5.14", revision: "1".repeat(40) },
+    latest: async () => latest,
+    ships: async () => options.ships ?? true,
+    stage: async () => { mkdirSync(staged, { recursive: true }); return { directory: staged, fresh: options.fresh ?? true }; },
+  };
+  const handed: Release[] = [];
+  const make = (activate: (release: Release) => Promise<void>) =>
+    new Updater({ root: join(scratch, "ovis", "bin"), stateDir: join(scratch, "state"), autoUpdate: false, binary, publish() {}, activate: (release) => { handed.push(release); return activate(release); } });
+  return { scratch, staged, handed, make };
+}
+
+it("offers an installed binary's newer release once its files are published, and hands the download to the launcher", async () => {
+  const { staged, handed, make } = installedUpdates({ version: "0.5.15", revision: "2".repeat(40) });
+  const updater = make(async () => {});
+  await updater.initialize();
+  expect(updater.status).toMatchObject({ managed: true, current_version: "0.5.14", current_revision: "1".repeat(40), blocked_reason: null });
+  await updater.request("check");
+  expect(updater.status).toMatchObject({ available: true, latest_version: "0.5.15", latest_revision: "2".repeat(40), error: null });
+  await updater.request("install", true, "2".repeat(40));
+  expect(handed).toEqual([expect.objectContaining({ directory: staged, revision: "2".repeat(40), previous_version: "0.5.14" })]);
+});
+
+it("offers an installed binary no release that is not newer, nor one whose files are not published yet", async () => {
+  for (const [latest, ships] of [[{ version: "0.5.14", revision: "1".repeat(40) }, true], [{ version: "0.5.13", revision: "3".repeat(40) }, true], [{ version: "0.5.15", revision: "2".repeat(40) }, false], [null, true]] as const) {
+    const updater = installedUpdates(latest, { ships }).make(async () => {});
+    await updater.initialize();
+    await updater.request("check");
+    expect(updater.status.available).toBe(false);
+    expect(updater.status.error).toBeNull();
+  }
+});
+
+it("ends an installed binary's check when the install it started is cancelled", async () => {
+  const { make } = installedUpdates({ version: "0.5.15", revision: "2".repeat(40) });
+  const updater = make(async () => {});
+  // a listing that answers only when it is aborted, as a git ls-remote held up by the network
+  updater.options.binary!.latest = (signal) => new Promise((_, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    else signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+  await updater.initialize();
+  const install = updater.request("install", true, "2".repeat(40), "install-1");
+  expect(updater.status.phase).toBe("checking");
+  expect(updater.cancel("install-1")).toBe(true);
+  await install;
+  expect(updater.status).toMatchObject({ phase: "error", error_code: "update_cancelled" });
+});
+
+it("removes and remembers a download the launcher did not start, but never the release the install's link names", async () => {
+  for (const fresh of [true, false]) {
+    const { scratch, staged, make } = installedUpdates({ version: "0.5.15", revision: "2".repeat(40) }, { fresh });
+    const updater = make(async () => { throw new Error("The launcher did not start the update: no"); });
+    await updater.initialize();
+    await updater.request("check");
+    await updater.request("install", true, "2".repeat(40));
+    expect(updater.status.phase).toBe("error");
+    expect(existsSync(staged)).toBe(!fresh);
+    expect(JSON.parse(readFileSync(join(scratch, "state", "failed.json"), "utf8"))).toEqual({ revision: "2".repeat(40) });
+  }
 });
 
 it("knows where the installers put a compiled server, and nothing else for one", () => {

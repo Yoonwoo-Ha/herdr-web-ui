@@ -6,6 +6,9 @@
  *   <home>/bin -> releases/<version>-<id>   the release that runs: ovis-server(.exe), dist/, the manifest and its
  *                                           signature as checked, and the optional native binaries and records in bin/
  *   <home>/releases/.stage-<id>             a download in progress; one an interrupted run left is removed first
+ *
+ * An in-app update (server/binary-updates.ts, `stage`) stops before the rename: the release waits in
+ * releases/<version>-<id> for the launcher (crates/ovis-launcher) to point bin at it once it answers.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -205,9 +208,15 @@ export interface InstallServerOptions {
   lockWaitMs?: number;
   onLockWait?: () => void;
   fetchFile?: typeof fetch;
+  /** an in-app update: the release is checked into releases/<name> and bin left as it is; the releases kept are bin's,
+   * `keep` (the one that runs) and the new one */
+  stage?: { keep: string[] };
 }
 
-export async function installServer(options: InstallServerOptions): Promise<{ installed: boolean; message: string; binary: string }> {
+/** `release`: the folder of the release installed (or, with `stage`, the one put beside bin, or bin's when it is that version already) */
+export interface InstallResult { installed: boolean; message: string; binary: string; release: string }
+
+export async function installServer(options: InstallServerOptions): Promise<InstallResult> {
   const platform = options.platform ?? hostPlatform();
   if (!platform) throw new Error(`no release has a server binary for ${process.platform}-${process.arch}`);
   const base = releasesBase(options.releases ?? process.env["OVIS_RELEASES_URL"]);
@@ -215,11 +224,11 @@ export async function installServer(options: InstallServerOptions): Promise<{ in
   const publicKey = options.publicKey ?? RELEASE_PUBLIC_KEY;
   const current = join(home, "bin");
   const binary = join(current, binaryName(platform));
-  if ((options.repairKeeper === false || (options.sources && "error" in options.sources)) && verifiedInstall(home, version, platform, publicKey)) return { installed: false, message: `Ovis ${version} is installed already in ${current}; nothing to do`, binary };
+  if ((options.repairKeeper === false || (options.sources && "error" in options.sources)) && verifiedInstall(home, version, platform, publicKey)) return { installed: false, message: `Ovis ${version} is installed already in ${current}; nothing to do`, binary, release: realpathSync(current) };
   return await withInstallLock(home, () => installLocked(options, platform, base, publicKey), options.lockWaitMs, options.onLockWait);
 }
 
-async function installLocked(options: InstallServerOptions, platform: ServerPlatform, base: string, publicKey: string): Promise<{ installed: boolean; message: string; binary: string }> {
+async function installLocked(options: InstallServerOptions, platform: ServerPlatform, base: string, publicKey: string): Promise<InstallResult> {
   const { home, version } = options;
   const releases = join(home, "releases");
   mkdirSync(releases, { recursive: true });
@@ -235,7 +244,7 @@ async function installLocked(options: InstallServerOptions, platform: ServerPlat
       if (build) notes.push(await installKeeper(join(current, "bin"), build, release));
       notes.push(await installLauncher(join(current, "bin"), launcherAssetFor(platform), release));
     }
-    return { installed: false, message: "Ovis " + version + " is installed already; nothing to do for the server" + notes.map((note) => "; " + note).join(""), binary };
+    return { installed: false, message: "Ovis " + version + " is installed already; nothing to do for the server" + notes.map((note) => "; " + note).join(""), binary, release: realpathSync(current) };
   }
   // sources nothing ties to a release (no git, no checkout, changes not committed) take no binary whatever the release
   // holds: it is not asked, so one out of reach does not stop them
@@ -296,20 +305,24 @@ async function installLocked(options: InstallServerOptions, platform: ServerPlat
     // the release bin names now: a server started from it may still run, so it stays until the next install
     try { previous = WINDOWS ? null : realpathSync(join(home, "bin")).split(/[/\\]/).at(-1)!; } catch { previous = null; }
     renameSync(stage, join(releases, name));
-    try {
-      swap(home, name);
-      remember(home, join(home, "bin", binaryName(platform)), manifest.assets[platform].sha256);
-    } catch (error) {
-      rmSync(join(releases, name), { recursive: true, force: true });
-      throw error;
+    if (!options.stage) {
+      try {
+        swap(home, name);
+        remember(home, join(home, "bin", binaryName(platform)), manifest.assets[platform].sha256);
+      } catch (error) {
+        rmSync(join(releases, name), { recursive: true, force: true });
+        throw error;
+      }
     }
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
   // the releases that no longer run, never the one bin names; on Linux and macOS a server still running from one keeps
   // its open files
-  for (const old of readdirSync(releases).filter((entry) => entry !== name && entry !== previous && !entry.startsWith("."))) {
+  const kept = new Set([name, previous, ...(options.stage?.keep ?? [])]);
+  for (const old of readdirSync(releases).filter((entry) => !kept.has(entry) && !entry.startsWith("."))) {
     try { rmSync(join(releases, old), { recursive: true, force: true }); } catch {}
   }
-  return { installed: true, message: `installed Ovis ${version} (${releaseFile(platform)}, sha256 ${manifest.assets[platform].sha256}) in ${current}; ${native.join("; ")}`, binary };
+  const where = options.stage ? join(releases, name) : current;
+  return { installed: true, message: `installed Ovis ${version} (${releaseFile(platform)}, sha256 ${manifest.assets[platform].sha256}) in ${where}; ${native.join("; ")}`, binary, release: join(releases, name) };
 }

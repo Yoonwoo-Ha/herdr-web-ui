@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchPlan, probeHost } from "./launch-plan.ts";
@@ -38,6 +38,29 @@ describe("launchPlan", () => {
     const plan = await launchPlan({ ...env, OVIS_LAUNCHER_RELEASE: root }, "linux");
     if (typeof plan === "string") throw new Error(plan);
     expect(plan.source).toEqual(plan.release);
+  });
+
+  it.skipIf(process.platform === "win32")("plans an installed binary from its install's link, running its own release, and names its folders for the launcher", async () => {
+    const home = join(scratch, "ovis");
+    const release = join(home, "releases", "0.5.15-ab");
+    mkdirSync(join(release, "dist"), { recursive: true });
+    writeFileSync(join(release, "dist", "build.json"), JSON.stringify({ revision: "c".repeat(40), dirty: false }));
+    symlinkSync(join("releases", "0.5.15-ab"), join(home, "bin"));
+    const env = { OVIS_STATE_DIR: join(scratch, "state"), PORT: "7400" };
+    const server = { compiled: true, root: release, execPath: join(release, "ovis-server") };
+    const plan = await launchPlan(env, "linux", server);
+    if (typeof plan === "string") throw new Error(plan);
+    // the update state is the install's, the same for every release the link names
+    expect(plan.state_dir).toBe(updateStateDir(join(home, "bin"), 7400, join(scratch, "state")));
+    expect(plan.env["OVIS_SOURCE_ROOT"]).toBe(join(home, "bin"));
+    expect(plan.release).toEqual({ directory: release, revision: "c".repeat(40) });
+    expect(plan.source).toEqual(plan.release);
+    expect(plan.argv).toEqual([join(release, "ovis-server"), "serve"]);
+    expect(plan.binary).toEqual({ link: join(home, "bin"), releases: join(home, "releases"), name: "ovis-server" });
+    // Windows' installed folder is the release itself: no link, so no folders to name
+    const windows = await launchPlan(env, "win32", server);
+    if (typeof windows === "string") throw new Error(windows);
+    expect(windows.binary).toBeUndefined();
   });
 
   it("names herdr's socket as the named pipe Windows reaches it at", async () => {
