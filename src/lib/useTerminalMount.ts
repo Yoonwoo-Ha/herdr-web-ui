@@ -1427,7 +1427,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
             if (stamp.boundary || coreOutput) {
               const live = !currentOutput || message.replay === true ? null : coreOutput ? "core" : demoBuild() ? "demo" : "terminal";
               const mayDismiss = frameGate.canDismissPrompt(stamp, live);
-              const prompt = secretScreen.read(owner, mayDismiss);
+              const prompt = secretScreen.read(owner, mayDismiss || (frameGate.reflowing && "reflow"));
               secretRef.current = prompt;
               if (promptUnknownFor === owner && mayDismiss) promptUnknownFor = null;
               showSecret(owner, prompt);

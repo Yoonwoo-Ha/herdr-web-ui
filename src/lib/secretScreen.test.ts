@@ -112,6 +112,34 @@ describe("read off libghostty's screen", () => {
     } finally { term.dispose(); }
   });
 
+  test("a resize reflow dismisses a prompt the program printed past, the last screen of a program that does not redraw", async () => {
+    const term = await attached(80);
+    const screen = createSecretScreen(term, () => true);
+    const gate = new FrameGate();
+    const output = async (bytes: string): Promise<string | null> => {
+      const stamp = gate.enqueue(bytes, true);
+      await parse(term, bytes);
+      gate.settle(stamp, true);
+      return screen.read("a", gate.canDismissPrompt(stamp, "terminal") || (gate.reflowing && "reflow"));
+    };
+    const reflow = (rows: string[], cursor: [number, number]): Promise<string | null> => {
+      gate.resized();
+      gate.reflowed();
+      return output(frame(80, rows, cursor));
+    };
+    try {
+      expect(await output(frame(80, [GIT, ""], [0, GIT.length]))).toBe(GIT);
+      // control: a reflow that only moved the cursor off the prompt, or drew nothing, proves no answer
+      expect(await reflow([GIT, "", ""], [1, 0])).toBe(GIT);
+      expect(await reflow(["", "", ""], [0, 0])).toBe(GIT);
+      expect(await reflow([GIT, "Cancelled>", ""], [1, 10])).toBeNull();
+      // sudo's pwfeedback stars stay on the prompt's row once the program printed below it
+      const SUDO = "[sudo] password for alice:";
+      expect(await output(frame(80, [`${SUDO} ***`, ""], [0, 30]))).toBe(SUDO);
+      expect(await reflow([`${SUDO} ***`, "Cancelled>", ""], [1, 10])).toBeNull();
+    } finally { term.dispose(); }
+  });
+
   test("plain shell output can dismiss a prompt before the browser and shared grids agree", async () => {
     const term = await terminal(80);
     const screen = createSecretScreen(term, () => true);
