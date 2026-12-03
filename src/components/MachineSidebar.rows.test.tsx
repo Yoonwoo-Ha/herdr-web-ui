@@ -374,6 +374,23 @@ it("steps with Down and Up through every shown row, across PCs and on into the A
   expect(focused()).toBe("api");
 });
 
+it("steps through the agents under their workspace when the Agents list is hidden", async () => {
+  laidOut();
+  page.window.localStorage.setItem("ovis:sidebar-agent-tree", "true");
+  page.window.localStorage.setItem("ovis:sidebar-hide-agents-list", "true");
+  await mount([desk]);
+  await act(async () => workspaceRow("api").focus());
+  const row = () => document.activeElement?.closest("li[data-agent-pane]")?.getAttribute("data-agent-pane") ?? focused();
+  const down: (string | null)[] = [];
+  for (let step = 0; step < 3; step++) {
+    expect(await press("ArrowDown")).toBe(true);
+    down.push(row());
+  }
+  expect(down).toEqual(["api:claude", "web", "web:pi"]);
+  expect(await press("ArrowUp")).toBe(true);
+  expect(row()).toBe("web");
+});
+
 it("passes over the agent row of a PC that is off, which cannot take the focus", async () => {
   laidOut();
   const nas = pc("nas", "relay", "NAS", snapshotOf(["media"], [pane("media:opencode", "media", { agent: "opencode", title: "sync" })]));

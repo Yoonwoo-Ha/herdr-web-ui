@@ -20,7 +20,9 @@ const STOP_ERROR_MS = 5000;
  * Pin / Unpin, Lock, the named groups and Mute alerts, then Stop agents it called where the caller offers it.
  * A watching device sees them disabled (it sends no settings); a locked agent keeps its pin.
  */
-export function agentOwnMenuItems({ pinned, locked, locks, groups, called, muted, watching, viewOnly, run, t }: {
+export function agentOwnMenuItems({ pinnable = true, pinned, locked, locks, groups, called, muted, watching, viewOnly, run, t }: {
+  /** false leaves Pin / Unpin out, where a pin would change nothing in sight */
+  pinnable?: boolean;
   pinned: boolean;
   locked: boolean;
   /** Settings → Agent locks */
@@ -37,7 +39,7 @@ export function agentOwnMenuItems({ pinned, locked, locks, groups, called, muted
   t: (key: string, vars?: Record<string, string | number>) => string;
 }): RowMenuItem[] {
   return [
-    ...(locked ? [] : [pinned
+    ...(locked || !pinnable ? [] : [pinned
       ? { id: "unpin", label: t("Unpin agent"), icon: PinOff, run: run.pin }
       : { id: "pin", label: t("Pin agent"), icon: Pin, run: run.pin }]),
     ...(!pinned || !locks ? [] : [{
@@ -108,17 +110,23 @@ export function useAgentOwnMenu(machines: readonly Machine[], watching: boolean)
     void holdAcpChildren(entry.pane.pane_id, machine.id).then(({ failed: panes }) => { if (panes.length > 0) setStopError(failed); }, () => setStopError(failed));
   };
 
-  /** the items for one row; `pin` and `grouped` let the Agents list keep its own focus and folds */
-  const items = (row: AgentRow, options: { pin?: () => void; grouped?: (name: string) => void } = {}): RowMenuItem[] => {
+  /**
+   * the items for one row; `pin` and `grouped` let the Agents list keep its own focus and folds. `listed: false` (Settings →
+   * Hide the Agents list) leaves out what only that list shows: the named groups, and a pin unless Agent locks makes it the
+   * way to a lock
+   */
+  const items = (row: AgentRow, options: { pin?: () => void; grouped?: (name: string) => void; listed?: boolean } = {}): RowMenuItem[] => {
+    const listed = options.listed ?? true;
     const { machine, entry } = row;
     const key = sidebarPinKey(machine.id, entry.pane.pane_id);
     const isPinned = pinned.includes(key);
     const background = groupNames.length > 0 && splitBackgroundRows([row], () => undefined, allRows).background.length > 0;
     return agentOwnMenuItems({
+      pinnable: listed || settings.agentLocks,
       pinned: isPinned,
       locked: locked.has(key),
       locks: settings.agentLocks,
-      groups: groupNames.length === 0 || background ? null : { names: groupNames, current: rowAgentGroup(row, settings.agentGroupOf, groupNames, allRows), own: settings.agentGroupOf[key] },
+      groups: !listed || groupNames.length === 0 || background ? null : { names: groupNames, current: rowAgentGroup(row, settings.agentGroupOf, groupNames, allRows), own: settings.agentGroupOf[key] },
       called: (machine.snapshot?.panes ?? []).filter((pane) => pane.acp_child === true && pane.acp_hold === undefined && pane.parent_pane_id === entry.pane.pane_id).length,
       muted: muted === null ? null : muted.includes(paneMuteKey(machine.id, entry.pane.pane_id)),
       watching,

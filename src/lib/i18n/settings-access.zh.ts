@@ -8,6 +8,7 @@ export const SETTINGS_ACCESS_ZH: Record<string, string> = {
   "Devices and access": "设备与访问",
   "Named agent groups": "自命名代理分组",
   "Agents under workspaces": "在工作区下显示代理",
+  "Hide the Agents list": "隐藏 Agent 列表",
   "Sign out of this PC": "从此 PC 退出登录",
   "This app": "此应用",
   "Use the relay": "使用中继",

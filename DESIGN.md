@@ -4203,7 +4203,11 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   only the agents it keeps are listed, the selection's as context; a folded worktree group, a folded
   PC and an offline PC treat them as they treat the rows they hang from. Conductor and the Codex app
   list a project's sessions under it the same way; Ovis keeps herdr's workspace as the parent and the
-  flat Agents list beside it.
+  flat Agents list beside it. **Hide the Agents list** (`sidebarHideAgentsList`, device-only and off
+  by default) removes that separate list and its divider while the tree is on, leaving the PCs list
+  the space; unlike Zed's separate project-grouped Threads Sidebar, the workspace tree keeps the
+  agent rows and their menus in the PCs list. Those menus then leave out what only the hidden list
+  shows: the named groups, and Pin unless Agent locks is on (a pin is then the way to a lock).
 - While the tree is on, a workspace row with agents under it is a fold (#3771), as a project row is in
   the Codex app and T3 Code: a click, Enter or Space folds or unfolds what hangs under it and opens
   nothing (the agent rows open panes), so a phone's drawer stays open while one folds a way to the

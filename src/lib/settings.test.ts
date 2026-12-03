@@ -281,6 +281,22 @@ describe("saved theme migration", () => {
     expect(loadSettings().sidebarFilter).toBe(false);
   });
 
+  it("keeps the hidden Agents list choice on this device through an old tab's save", () => {
+    expect(SETTING_SCOPE.sidebarHideAgentsList).toBe("device");
+    expect(loadSettings().sidebarHideAgentsList).toBe(false);
+    expect(sanitizeSettings({ sidebarHideAgentsList: "true" }).sidebarHideAgentsList).toBe(false);
+    expect(sanitizeSettings({ sidebarHideAgentsList: true }).sidebarHideAgentsList).toBe(true);
+    saveSettings(sanitizeSettings({ sidebarHideAgentsList: true }));
+    expect(records.get("ovis:sidebar-hide-agents-list")).toBe("true");
+    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("sidebarHideAgentsList");
+    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
+    expect(loadSettings().sidebarHideAgentsList).toBe(true);
+    saveSettings({ ...loadSettings(), sidebarHideAgentsList: false });
+    expect(loadSettings().sidebarHideAgentsList).toBe(false);
+    records.set("ovis:sidebar-hide-agents-list", "invalid");
+    expect(loadSettings().sidebarHideAgentsList).toBe(false);
+  });
+
   it("keeps the PC load choice in its own key, out of an old tab's whole-record save, and unchosen until chosen", () => {
     expect(loadSettings().pcLoad).toBeNull();
     saveSettings(sanitizeSettings({ pcLoad: false }));
