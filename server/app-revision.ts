@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { version as packaged } from "../package.json";
 import { REVISION } from "../shared/update.ts";
+import { stampedVersion } from "./build-version.ts";
 import { ASSETS } from "./entries.ts";
 
 /**
@@ -21,6 +23,15 @@ export function buildRevision(root = ASSETS, env: Record<string, string | undefi
   } catch { return undefined; }
 }
 
-/** what it was when this server started: a dist/ rebuilt since is not the server that runs */
+/**
+ * This server's own version, as the page it serves says it (Settings > About): the version its build stamped (a beta
+ * tag's, where package.json still names the release before it), else package.json's (embedded in the compiled binary).
+ */
+export function buildVersion(root = ASSETS): string {
+  return stampedVersion(root) ?? packaged;
+}
+
+/** what they were when this server started: a dist/ rebuilt since is not the server that runs */
 const atStart = buildRevision();
-export const appBuild = { revision: (): string | undefined => atStart };
+const versionAtStart = buildVersion();
+export const appBuild = { revision: (): string | undefined => atStart, version: (): string => versionAtStart };

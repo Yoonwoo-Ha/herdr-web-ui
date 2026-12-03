@@ -17,7 +17,7 @@ import { OrderSequence } from "./order-sequence.ts";
 import { readHerdrProfiles, type HerdrMachineProfile } from "./herdr-profiles.ts";
 import { accessSync, chmodSync, constants, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { recordDesktopListener } from "./desktop-listener.ts";
-import { version } from "../package.json";
+import { appBuild } from "./app-revision.ts";
 import { dirname, join } from "node:path";
 import type { PendingMessage, SessionSnapshot } from "../shared/protocol.ts";
 import { DEFAULT_PORT } from "../shared/protocol.ts";
@@ -1152,7 +1152,7 @@ export async function serve(): Promise<void> {
   // named after any fallback above, so the line says what this server serves
   if (!profile) console.log(`Runtime: ${choice.runtime} (${choice.reason})`);
   const updates = connectUpdater(LAUNCHED_BY_RUST ? launcherUpdates() : undefined);
-  const telemetry = new Telemetry({ stateDir, version, env: process.env, fetch, previousVersion: () => updates.installed().previous_version, runtime: herdrCore === null ? "herdr" : "herdr-core" });
+  const telemetry = new Telemetry({ stateDir, version: appBuild.version(), env: process.env, fetch, previousVersion: () => updates.installed().previous_version, runtime: herdrCore === null ? "herdr" : "herdr-core" });
   const portal = profile ? undefined : new PortalService({ stateDir });
   // the direct carrier on this PC's private and Tailscale addresses, which the phone apps' OvisDirect plugin opens (docs/relay.md)
   const tailnet = new TailnetIdentitySource();

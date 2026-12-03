@@ -6,7 +6,7 @@ import type { RelayIdentity } from "./identity.ts";
 import { PAIR_APPROVAL_MS } from "../../shared/relay-pair-sas.ts";
 import { RelaySession, relayClock } from "./session.ts";
 import type { RelaySocketHandlers } from "./virtual-socket.ts";
-import { version } from "../../package.json";
+import { appBuild } from "../app-revision.ts";
 import { MIN_SUPPORTED_CLIENT_VERSION } from "./client-floor.ts";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { answerServerChallenge, PERMANENT_SERVER_PROOF_REFUSALS, SERVER_PROOF_CLOSE } from "../../shared/relay-server-proof.ts";
@@ -419,7 +419,7 @@ export class RelayLink {
       const handlers = this.options.services.core.socketHandlers;
       entry.session = new RelaySession({
         channel, services: this.options.services, port: this.options.port, serverId: this.options.identity.server_id,
-        serverVersion: this.options.serverVersion ?? version, minSupportedClient: this.options.minSupportedClient ?? MIN_SUPPORTED_CLIENT_VERSION,
+        serverVersion: this.options.serverVersion ?? appBuild.version(), minSupportedClient: this.options.minSupportedClient ?? MIN_SUPPORTED_CLIENT_VERSION,
         routingOverhead: 0, maxWireMessageBytes: 64 * 1024,
         onAuthenticated: (deviceId) => this.authenticated(id, entry, deviceId),
         onChosen: () => entry.chosen?.(),

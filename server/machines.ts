@@ -4,7 +4,6 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync
 import { createServer as tcpServer } from "node:net";
 import { hostname } from "node:os";
 import { basename, join, posix } from "node:path";
-import { version } from "../package.json";
 import { accountAddRelay, BRIDGE_PROTOCOL, LOCAL_MACHINE, OWN_UPDATE_OFFER, pcServerId, REMOTE_BUNDLE_VERSION, type AccountAddRelay, type AccountAddTarget, type BridgeIdentity, type HerdrIdentity, type RemoteOvis, type Machine, type MachineAction, type SetupErrorCode, type SetupStepCode, type MachineEvent, type MachineSettings, type PcInstallJob, type PcInstallRequest, type PcUpdateAll, type PcUpdateOffer, type SetupAction, type SetupJob, type SetupProgress, type SetupRequest, type SshTarget } from "../shared/machines.ts";
 import type { ServerMessage, SessionSnapshot, HerdrPane } from "../shared/protocol.ts";
 import type { PushService } from "./push.ts";
@@ -219,7 +218,6 @@ const SETUP_JOBS_AT_ONCE = 4;
 const DEFAULT_SESSION_ONLY = "Installing from here sets Ovis up for herdr's default session only, and this PC is added with a named session. Install it on that PC, or add it without a session.";
 const UNREAD_RELEASE = "That PC's Ovis did not tell which release it would install, so it was not updated from here. Reconnect it, then try again.";
 const NEWER_THAN_APP = "That release is newer than this app, which would then refuse to connect to that PC: update this app first, then this PC.";
-const APP_VERSION = version;
 const UNKNOWN_RELEASE = "That PC offers a release that does not tell its version, so this app cannot check that it would still connect to that PC: update it on that PC.";
 const releaseRank = (version: string): number[] | null => {
   const parts = /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:-beta\.(\d{1,6}))?$/.exec(version);
@@ -231,7 +229,7 @@ function sameRelease(a: string | null | undefined, b: string): boolean {
 }
 function newerThanThisApp(version: string | null | undefined): boolean {
   if (!version) return false;
-  const [a, b] = [releaseRank(version), releaseRank(APP_VERSION)];
+  const [a, b] = [releaseRank(version), releaseRank(appBuild.version())];
   if (!a || !b) return true;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! > b[i]!;
   return false;
@@ -1041,14 +1039,16 @@ export class MachineManager {
         const past = pastThisApp(result.remote_ovis ? { updatable: true, latest_version: result.remote_ovis.latest_version } : null);
         if (past) return past;
         // without a card's revision (a replacement, or a fresh install that found an older Ovis there), the release shown was
-        // this app's own: its update installs that release only, never another one the PC offers by now
-        if (!request.revision && !sameRelease(result.remote_ovis?.latest_version, APP_VERSION)) return `That PC offers another release now (${result.remote_ovis?.latest_version ? `v${result.remote_ovis.latest_version}` : "none it names"}) than the one shown (v${APP_VERSION}). Look at it again, then update.`;
+        // the one this app installs (appRelease, a release tag: a beta of this app has none of its own): its update installs
+        // that release only, never another one the PC offers by now
+        const shown = appRelease().slice(1);
+        if (!request.revision && !sameRelease(result.remote_ovis?.latest_version, shown)) return `That PC offers another release now (${result.remote_ovis?.latest_version ? `v${result.remote_ovis.latest_version}` : "none it names"}) than the one shown (v${shown}). Look at it again, then update.`;
         // the build shown is this app's own (its revision): another build of that version the PC offers is never adopted
         const offered = this.jobs.get(current.id)?.offeredRevision;
         if (!offered) return UNREAD_RELEASE;
         const revision = request.revision ?? appBuild.revision();
         if (!revision) return "This app is not a release build, so it cannot tell which build of its release it showed; update that PC from its own Settings → Updates.";
-        if (!request.revision && offered !== revision) return `That PC offers another build of v${APP_VERSION} than this app's, the one shown. Look at it again, then update.`;
+        if (!request.revision && offered !== revision) return `That PC offers another build of v${shown} than this app's, the one shown. Look at it again, then update.`;
         current = start(true, revision); request.onJob?.(current.id); result = await ended(current);
         followed = true;
       }

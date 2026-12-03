@@ -1,7 +1,8 @@
 import { expect, it, spyOn } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { appBuild } from "./app-revision.ts";
 import { handleRequest, type ServerContext } from "./dispatch.ts";
 import type { SocketData } from "./core/index.ts";
 import * as herdr from "./herdr/client.ts";
@@ -357,10 +358,11 @@ it("names a visit's way in from what the server knows, its relay session or Port
   }
 });
 
-it("tells the server's built version to a signed-in client only", async () => {
+it("tells the server's built version to a signed-in client only: a beta's, where package.json names the release before it", async () => {
   const stateDir = mkdtempSync(join(tmpdir(), "ovis-dispatch-version-"));
   const ping = spyOn(herdr, "ping").mockResolvedValue({ version: "fixture", protocol: 22, terminal_attach: false, terminal_mirror: true });
-  const built = (JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")) as { version: string }).version;
+  const built = "9.9.9-beta.1";
+  const stamped = spyOn(appBuild, "version").mockReturnValue(built);
   const app = createServer({ port: 0, hostname: "127.0.0.1", stateDir, token: "owner-token", tailscaleOwner: null, machines: false, sidecar: false });
   try {
     const ctx: ServerContext = { ...app.context, requestIP: () => ({ address: "127.0.0.1" }), timeout() {}, upgrade() { throw new Error("Unexpected WebSocket upgrade"); } };
@@ -381,7 +383,7 @@ it("tells the server's built version to a signed-in client only", async () => {
       expect(stranger).not.toHaveProperty("version");
     }
     expect(await health({}, "?scope=bridge")).not.toHaveProperty("version");
-  } finally { app.stop(); ping.mockRestore(); rmSync(stateDir, { recursive: true, force: true }); }
+  } finally { app.stop(); ping.mockRestore(); stamped.mockRestore(); rmSync(stateDir, { recursive: true, force: true }); }
 });
 
 // the right panel's cards of a PC's own browser: a paired device (a watching one too) and the connection server's bridge

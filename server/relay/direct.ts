@@ -28,7 +28,7 @@ import { SignedInSessions } from "./admissions.ts";
 import type { RelayIdentity } from "./identity.ts";
 import { RelaySession, relayClock } from "./session.ts";
 import type { RelaySocketHandlers } from "./virtual-socket.ts";
-import { version } from "../../package.json";
+import { appBuild } from "../app-revision.ts";
 import { MIN_SUPPORTED_CLIENT_VERSION } from "./client-floor.ts";
 
 export const DIRECT_PORT = 7319;
@@ -344,7 +344,7 @@ export class DirectCarrier {
       const handlers = services.core.socketHandlers;
       carrier.session = new RelaySession({
         channel, services, port: this.options.port, serverId: identity.server_id,
-        serverVersion: this.options.serverVersion ?? version, minSupportedClient: this.options.minSupportedClient ?? MIN_SUPPORTED_CLIENT_VERSION,
+        serverVersion: this.options.serverVersion ?? appBuild.version(), minSupportedClient: this.options.minSupportedClient ?? MIN_SUPPORTED_CLIENT_VERSION,
         routingOverhead: 0, maxWireMessageBytes: 64 * 1024, signInOnly: true,
         directCarriers: (tailnet) => this.advertised(tailnet),
         onAuthenticated: (deviceId) => this.authenticated(id, carrier, deviceId),

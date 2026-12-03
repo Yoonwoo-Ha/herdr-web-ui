@@ -1,5 +1,5 @@
 import { afterEach, expect, it, spyOn, setSystemTime } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Machine, PcInstallJob, RemoteOvis, SshTarget } from "../shared/machines.ts";
@@ -7,9 +7,11 @@ import type { CompletionTracker } from "./completion.ts";
 import { appBuild } from "./app-revision.ts";
 import { handleMachineRequest } from "./machine-api.ts";
 import { MachineManager } from "./machines.ts";
+import { appRelease } from "./pc-install.ts";
 import type { PushService } from "./push.ts";
 import { SshConnection } from "./ssh.ts";
-const APP_VERSION = (JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")) as { version: string }).version;
+/** the release a replacement or a fresh install shows and installs: this app's release tag */
+const APP_VERSION = appRelease().slice(1);
 import {forgetSshAddresses, literalAddress, resolveWithSsh, samePc, sshAddresses, warmSshAddresses } from "./ssh-address.ts";
 
 
@@ -163,6 +165,17 @@ it("updates an older Ovis a fresh install finds already installed there, only to
     expect(await connect({ target: { destination: "me@fresh.invalid" }, update: true }).finished).toContain(words);
     expect(asked).toEqual([{ update: false, revision: undefined }]);
   }
+});
+
+it("updates it to the release shown also when this app is a beta, never to the beta the PC offers", async () => {
+  const { manager } = fixture();
+  const { asked, outcomes, connect } = connects(manager);
+  const build = spyOn(appBuild, "revision").mockReturnValue("b".repeat(40));
+  const stamped = spyOn(appBuild, "version").mockReturnValue("999.0.0-beta.1");
+  cleanups.push(() => { build.mockRestore(); stamped.mockRestore(); });
+  outcomes.push({ ...OLDER, remote_ovis: { latest_version: "999.0.0-beta.1" }, offeredRevision: "b".repeat(40) });
+  expect(await connect({ target: { destination: "me@fresh.invalid" }, update: true }).finished).toContain(`another release now (v999.0.0-beta.1) than the one shown (v${APP_VERSION})`);
+  expect(asked).toEqual([{ update: false, revision: undefined }]);
 });
 
 it("restarts a PC's Ovis from its card with the release that card showed, for the update after it", async () => {

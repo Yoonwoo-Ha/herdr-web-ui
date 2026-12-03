@@ -5,6 +5,7 @@ import { CHECKOUT_CHANGED_REASON, latestTag, noInstalledNotes, readUpdateChannel
 import { compareVersions, releaseNotes, releaseSummaries, SUMMARIES_FILE } from "./release-notes.ts";
 import { releaseVersion } from "./pc-update.ts";
 import { releaseIn } from "./update-state.ts";
+import { builtVersion, packageVersion } from "./build-version.ts";
 
 export interface Release {
   directory: string; revision: string; source_revision: string;
@@ -74,25 +75,6 @@ export function updateChannel(env: Record<string, string | undefined>, appStateD
   if (set) return set;
   try { return readUpdateChannel(readFileSync(join(appStateDir, UPDATE_CHANNEL_FILE), "utf8")) ?? "stable"; }
   catch { return "stable"; }
-}
-
-function packageVersion(directory: string): string | null {
-  try {
-    const version = (JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as { version?: unknown }).version;
-    return typeof version === "string" ? version : null;
-  } catch { return null; }
-}
-
-/**
- * The version a build of `directory` says it is (dist/build.json, vite.config.ts: a beta tag's where package.json still
- * names the release before it), else its package.json's: the version of the page it serves, which Settings shows.
- */
-function builtVersion(directory: string): string | null {
-  try {
-    const version = releaseVersion((JSON.parse(readFileSync(join(directory, "dist", "build.json"), "utf8")) as { version?: unknown }).version);
-    if (version !== null) return version;
-  } catch { }
-  return packageVersion(directory);
 }
 
 /**

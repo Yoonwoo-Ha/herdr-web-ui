@@ -15,7 +15,7 @@ try { revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8", 
 let dirty = true;
 try { dirty = execFileSync("git", ["status", "--porcelain", "--untracked-files=normal"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).trim() !== ""; } catch { /* non-Git build: unverified */ }
 // a beta tag's version, where package.json still names the release before it; build.json carries it to the server
-// (server/updater.ts builtVersion), so the page and Settings say the same
+// (server/build-version.ts), so the page, Settings, /api/health and `ovis --version` say the same
 let tags: string[] = [];
 try { tags = execFileSync("git", ["tag", "--points-at", "HEAD"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).split("\n"); } catch { /* non-Git build: package.json's */ }
 const version = taggedVersion(tags) ?? (JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version;
