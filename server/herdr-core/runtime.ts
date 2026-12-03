@@ -7,7 +7,7 @@ import { spawnHcConnect } from "./hc-connect.ts";
 import { MachineScopedConnection } from "./machine-scope.ts";
 import { SeenMarker } from "./seen-label.ts";
 import { hcConfigPath, restoreScreenSupported, writeRestoreScreen } from "./restore-screen.ts";
-import { answeredTerminalEnv, coreStartEnv, fixCoreEnvironment, terminalEnvFor, userTerminalEnv } from "./terminal-env.ts";
+import { answeredTerminalEnv, coreEnvironment, coreStartEnv, fixCoreEnvironment, terminalEnvFor, userTerminalEnv } from "./terminal-env.ts";
 import { existsSync } from "node:fs";
 import { createConnection } from "node:net";
 import { coreSocket } from "./core-socket.ts";
@@ -251,7 +251,7 @@ export async function startRuntime(stateDir: string, find: (onRefused?: (bin: st
   const acp = hcMachine() === null ? new AcpChildren(join(stateDir, "acp"), { hc }) : null;
   const adapter = await startHerdrCoreAdapter(hc, adapterAddress(unix ? stateDir : realpathSync.native(stateDir), platform), (address, turn, labels) => coreSeenMarker().observe(address, turn, labels),
     // another machine's OpenCode keeps its sessions there: none of its panes is bound to one here
-    hcMachine() !== null ? { otherMachine: true } : { acp, opencodeTitled: (title) => opencodeSessionsTitled(opencodeDatabasePath(), title), terminalEnv: terminalEnvFor(hc, reading, hcEnv() ?? process.env) });
+    hcMachine() !== null ? { otherMachine: true } : { acp, opencodeTitled: (title) => opencodeSessionsTitled(opencodeDatabasePath(), title), terminalEnv: terminalEnvFor(hc, reading, hcEnv() ?? process.env, coreEnvironment, unix ? join(stateDir, "shell") : undefined) });
   if (unix) chmodSync(adapter.socketPath, 0o600);
   // how its Claude or Codex comes back after hc lost a kept terminal, read off this PC's processes: another machine's are not here
   const processes = hcMachine() === null ? platformProcesses(platform) : null;

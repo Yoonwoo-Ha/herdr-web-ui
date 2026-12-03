@@ -94,9 +94,12 @@ export function turnView(result: Json, files: Json | null): Json {
 }
 
 const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
-/** A command that prints the turn's events and exits after its end: arm it as a monitor (spec: Receipts and watching). */
+/**
+ * A command that prints the turn's events and exits after its end: arm it as a monitor (spec: Receipts and watching).
+ * OVIS_CLI: where a shell profile left `ovis` off the PATH (server/herdr-core/terminal-env.ts withTerminalCommand).
+ */
 export const watchCommand = (session: string, turn: string) =>
-  `ovis agent call events --params ${quote(JSON.stringify({ thread: session, until_idle: true, from_turn: turn }))}`;
+  `"\${OVIS_CLI:-ovis}" agent call events --params ${quote(JSON.stringify({ thread: session, until_idle: true, from_turn: turn }))}`;
 
 /** a receipt names files and a watch only where this PC sees the turn end: never for a child on another PC, or a device's */
 function receipt(port: FacePort, session: string, turn: string, delivery: string, ovis: Json): Json {

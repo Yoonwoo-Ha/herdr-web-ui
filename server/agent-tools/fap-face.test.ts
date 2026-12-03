@@ -11,7 +11,16 @@ import { lineCall } from "../line-call.ts";
 import { LineStream } from "./connections.ts";
 import type { FapCore } from "./drivers/core.ts";
 import type { ModelControl } from "./drivers/driver.ts";
-import { callProblem, faceCall, faceEvents, type FacePort } from "./fap-face.ts";
+import { callProblem, faceCall, faceEvents, type FacePort, watchCommand } from "./fap-face.ts";
+
+it.skipIf(process.platform === "win32")("names a watch command that runs the ovis OVIS_CLI names where the shell's PATH has none", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "ovis watch "));
+  try {
+    writeFileSync(join(folder, "ovis"), "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", { mode: 0o755 });
+    const run = Bun.spawn(["/bin/sh", "-c", watchCommand("t1", "u'1")], { env: { PATH: "/usr/bin:/bin", OVIS_CLI: join(folder, "ovis") }, stdout: "pipe", stderr: "pipe" });
+    expect([await new Response(run.stdout).text(), await run.exited]).toEqual([["agent", "call", "events", "--params", JSON.stringify({ thread: "t1", until_idle: true, from_turn: "u'1" }), ""].join("\n"), 0]);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+});
 
 it("answers the spec's content blocks unsupported, naming the parameter, and any other unknown parameter invalid", () => {
   expect(callProblem("thread_send", { thread: "t1", content: [{ type: "text", text: "hi" }] })).toMatchObject({ error: { code: "unsupported", details: { op: "thread_send", param: "content" } } });
@@ -103,7 +112,7 @@ describe("the calls", () => {
     expect(made).toMatchObject({ kind: "ok", thread: { name: "pinger", harness: "omo", permission_preset: "read-only", ovis: { session: { harness: "omo", drive: "terminal" } } } });
     const thread = made.thread.thread as string;
     expect(made.prompt).toMatchObject({ thread, delivery: "new_turn", ovis: { key: "k1", duplicate: false } });
-    expect(made.prompt.watch_command).toBe(`ovis agent call events --params '${JSON.stringify({ thread, until_idle: true, from_turn: made.prompt.turn_id })}'`);
+    expect(made.prompt.watch_command).toBe(watchCommand(thread, made.prompt.turn_id));
     expect(made.prompt.result_path).toStartWith(join(dir, "fap", thread));
     expect(sent).toEqual(["Reply with exactly: pong"]);
     expect(await face("thread_create", { harness: "omo", wire: "terminal", cwd: dir, name: "pinger" })).toMatchObject({ kind: "error", error: { code: "name_conflict" } });

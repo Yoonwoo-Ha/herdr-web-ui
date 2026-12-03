@@ -15,7 +15,7 @@ the safety rules in [Harness contract](harness-contract.md).
 | Caller | How |
 | --- | --- |
 | An agent Ovis launched (Claude Code, Codex, Copilot, OmO, pi) | MCP tools named as the spec's calls |
-| Any shell in that launch, or a pane hc started | `ovis agent call <name> [--params '<json>']`, the JSON on stdin otherwise; the browser calls also as `ovis browser <verb>` |
+| Any shell in that launch, or a pane hc started | `ovis agent call <name> [--params '<json>']`, the JSON on stdin otherwise; the browser calls also as `ovis browser <verb>`. `"$OVIS_CLI"` is the same command where a shell profile left `ovis` off the PATH |
 | A program on the hub's socket | one line `{"contract": "fap", "token" or "principal": "pane", "verb": "<call>", "args": {...}}` |
 | A person's device | `POST /api/fap` with `{"contract": "fap", "verb", "args"}` |
 
