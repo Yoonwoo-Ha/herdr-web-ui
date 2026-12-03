@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { processStart } from "./check.ts";
 import { parseLaneLog } from "./ci-flakes.ts";
-import { demoOnlyScripts, programName, processName, failureSite, longestFirst, quarantineNote, quarantineStatus, scriptTimeoutSeconds, serialBrowserScripts, shardScripts, stopReport, stopRun } from "./ci-browser-parallel.ts";
+import { buildShell, demoOnlyScripts, programName, processName, failureSite, longestFirst, quarantineNote, quarantineStatus, scriptTimeoutSeconds, serialBrowserScripts, shardScripts, stopReport, stopRun } from "./ci-browser-parallel.ts";
 import { QUARANTINE, QUARANTINE_MAX_DAYS } from "./ci-browser-quarantine.ts";
 import type { StopIo } from "./ci-browser-parallel.ts";
 
@@ -663,9 +663,10 @@ describe("the scripts a change to the server alone leaves out", () => {
   });
 
   it("let a part they leave empty pass without starting a browser, and a part empty before them fail", () => {
-    const empty = lane({ BROWSER_LIVE_ONLY: "true" });
+    const empty = lane({ BROWSER_LIVE_ONLY: "true", BROWSER_BUILD_SHELL: "1" });
     expect(empty.status, empty.stderr).toBe(0);
     expect(empty.stdout).toContain("no script left for this part (shard 2/2)");
+    expect(empty.stdout).not.toContain("Building hosted shell");
     expect(empty.stdout).not.toContain("Building demo app");
     const unexplained = lane({ BROWSER_SCRIPTS: "scripts/sidebar-filter-demo-regression.ts" });
     expect(unexplained.status).toBe(1);
@@ -673,5 +674,11 @@ describe("the scripts a change to the server alone leaves out", () => {
     const emptyAnyway = lane({ BROWSER_LIVE_ONLY: "true", BROWSER_SHARD: "3/3", BROWSER_SCRIPTS: "scripts/sidebar-filter-demo-regression.ts,scripts/ui-regression.ts" });
     expect(emptyAnyway.status).toBe(1);
     expect(emptyAnyway.stderr).toContain("No browser scripts selected for shard 3/3");
+  });
+
+  it("runs the hosted shell build inside the lane and surfaces stdout and stderr when it fails", async () => {
+    await expect(buildShell([process.execPath, "-e", "process.exit(0)"])).resolves.toBeUndefined();
+    await expect(buildShell([process.execPath, "-e", "console.log('shell-out'); console.error('shell-err'); process.exit(2)"]))
+      .rejects.toThrow(/Hosted shell build failed:\s*shell-out\s*shell-err/);
   });
 });

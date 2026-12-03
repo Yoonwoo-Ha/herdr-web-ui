@@ -566,14 +566,12 @@ jobs:
         with:
           path: .ci-cache/playwright
           key: playwright-workspace-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}
-      - run: bun run build
-        if: needs.changes.outputs.draft != 'true'
       - name: Browser regression (UI suites)
         if: needs.changes.outputs.draft != 'true'
         env:
           BROWSER_SCRIPTS: scripts/ui-regression.ts,scripts/ui-terminal-regression.ts,scripts/ui-ime-regression.ts,scripts/ui-access-regression.ts,scripts/ui-contexts-regression.ts,scripts/ui-contexts-layout-regression.ts
           BROWSER_WORKERS: 2
-        run: bun run check run -- bun scripts/ci-browser-parallel.ts
+        run: bun run check run --build -- bun scripts/ci-browser-parallel.ts
       - name: Preserve browser logs and evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -638,10 +636,6 @@ jobs:
         with:
           path: .ci-cache/playwright
           key: playwright-workspace-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}
-      - run: bun run build
-        if: needs.changes.outputs.draft != 'true'
-      - run: bun run build:shell
-        if: needs.changes.outputs.draft != 'true'
       - name: Pinned ffmpeg for the relay media run
         if: needs.changes.outputs.draft != 'true'
         run: |
@@ -651,6 +645,7 @@ jobs:
       - name: Browser regression (parallel)
         if: needs.changes.outputs.draft != 'true'
         env:
+          BROWSER_BUILD_SHELL: '1'
           BROWSER_EXCLUDE: scripts/ui-regression.ts,scripts/ui-terminal-regression.ts,scripts/ui-ime-regression.ts,scripts/ui-access-regression.ts,scripts/ui-contexts-regression.ts,scripts/ui-contexts-layout-regression.ts
           BROWSER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           BROWSER_WORKERS: ${{ runner.environment == 'self-hosted' && '6' || '3' }}
@@ -658,7 +653,7 @@ jobs:
           # static demo alone and load no file of the server are left out (scripts/ci-browser-parallel.ts); in ci.yml's
           # own runs only, so no workflow that calls it from a pull request leaves any out
           BROWSER_LIVE_ONLY: ${{ github.workflow == 'CI' && needs.changes.outputs.browser == 'live' }}
-        run: bun run check run -- bun scripts/ci-browser-parallel.ts
+        run: bun run check run --build -- bun scripts/ci-browser-parallel.ts
       # About 2,000 screenshots of a green run cost ~50 s to upload on the job that ends a run last,
       # so they go up only when the job failed; the report and every script's log always do.
       - name: Preserve browser logs

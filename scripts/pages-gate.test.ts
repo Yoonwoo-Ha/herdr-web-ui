@@ -225,7 +225,7 @@ describe("Browser lane script lists", () => {
   it("splits the serial lane across the CI browser jobs with nothing dropped or run twice", () => {
     const shards = ["browser-main", "browser-other"].map((name) => {
       const job = ciJob(name);
-      expect(job).toContain("run: bun run check run -- bun scripts/ci-browser-parallel.ts");
+      expect(job).toContain("run: bun run check run --build -- bun scripts/ci-browser-parallel.ts");
       return selectBrowserScripts(serial, env(job, "BROWSER_SCRIPTS"), env(job, "BROWSER_EXCLUDE"));
     });
     const all = shards.flat();
@@ -260,6 +260,13 @@ describe("Browser lane script lists", () => {
       expect(wait).toBeGreaterThan(0);
       expect(timeout * 60).toBeGreaterThanOrEqual(wait + 600);
     }
+    for (const name of ["browser-main", "browser-other"]) {
+      const job = ciJob(name);
+      expect(job).not.toMatch(/^\s+- run: bun run build(?::shell)?\s*$/m);
+      expect(job).toContain("run: bun run check run --build -- bun scripts/ci-browser-parallel.ts");
+    }
+    expect(env(ciJob("browser-main"), "BROWSER_BUILD_SHELL")).toBeUndefined();
+    expect(env(ciJob("browser-other"), "BROWSER_BUILD_SHELL")).toBe("'1'");
   });
 
   it("calls a script that passed only on its second run flaky, and one that failed again a failure", () => {

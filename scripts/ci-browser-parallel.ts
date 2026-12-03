@@ -246,6 +246,15 @@ function installChromium(): string {
   return path;
 }
 
+export async function buildShell(command = [process.execPath, "run", "build:shell"], cwd = repo): Promise<void> {
+  console.log("[setup] Building hosted shell...");
+  const started = Date.now();
+  const child = Bun.spawn(command, { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  if (code !== 0) throw new Error(`Hosted shell build failed:\n${stdout}\n${stderr}`);
+  console.log(`[setup] Hosted shell build completed in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+}
+
 async function buildDemo(dir: string): Promise<void> {
   console.log("[setup] Building demo app...");
   const started = Date.now();
@@ -502,6 +511,7 @@ async function main(): Promise<void> {
   console.log(`Browser lane: ${scripts.length} scripts${shard ? ` (shard ${shard})` : ""}, ${workers} workers, logs in ${logDir}`);
 
   const chromePath = installChromium();
+  if (process.env.BROWSER_BUILD_SHELL === "1") await buildShell();
   const demoBuild = mkdtempSync(join(tmpdir(), "herdr-demo-parallel-"));
   await buildDemo(demoBuild);
 
