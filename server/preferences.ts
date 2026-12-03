@@ -142,6 +142,11 @@ export class PreferenceStore {
       if (base.revision !== this.current.revision) {
         const policy = this.current.settings.agentHarnessTool;
         this.current = { ...base, settings: { ...base.settings, ...(policy === undefined ? {} : { agentHarnessTool: policy }) } };
+        // what another server on this folder saved is now this one's too: its listeners hear of it as of a save here
+        // (devices told whether this PC's browser is on, #5263); the conflict is the caller's answer either way
+        for (const listener of [...this.listeners]) {
+          try { listener(this.current); } catch (error) { console.error(`A preferences listener failed on settings saved by another server: ${error instanceof Error ? error.message : String(error)}`); }
+        }
       }
       throw new PreferencesRevisionConflict();
     }

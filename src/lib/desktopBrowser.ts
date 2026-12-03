@@ -106,18 +106,36 @@ export function builtInBrowserForAgents(): boolean {
  * download is in, so the answer is state, not a read.
  */
 export function useServerBrowserOffer(machineId: string | null, given?: MachineSessionRegistry): ServerBrowserFeature | null {
+  return useBrowserFeatures(machineId, given, offerOf);
+}
+
+type FeatureSocket = NonNullable<ReturnType<MachineSessionRegistry["peek"]>>["socket"];
+const offerOf = (socket: FeatureSocket): ServerBrowserFeature | null =>
+  socket.hostsBrowser() ? "server-browser" : socket.offersBrowserDownload() ? "server-browser-download" : null;
+const runningOf = (socket: FeatureSocket): boolean | null => socket.runsBrowser();
+
+/** what `read` makes of `machineId`'s connection's features, read again with each features frame; null without one */
+function useBrowserFeatures<T>(machineId: string | null, given: MachineSessionRegistry | undefined, read: (socket: FeatureSocket) => T | null): T | null {
   // App draws the sessions' provider itself, so it hands its registry in; a page inside it reads the provider's
   const provided = useMachineSessions();
   const sessions = given ?? provided;
   const socket = machineId === null ? undefined : sessions?.peek(machineId)?.socket;
-  const read = useCallback((): ServerBrowserFeature | null => socket === undefined ? null
-    : socket.hostsBrowser() ? "server-browser" : socket.offersBrowserDownload() ? "server-browser-download" : null, [socket]);
-  const [offer, setOffer] = useState(read);
+  const readNow = useCallback((): T | null => socket === undefined ? null : read(socket), [socket, read]);
+  // kept with the socket it was read from: another PC's word is never this one's, not even for the render before the effect
+  const [kept, setKept] = useState(() => ({ socket, value: readNow() }));
   useEffect(() => {
-    setOffer(read());
-    return socket?.on((message) => { if (message.type === "features" || message.type === "snapshot") setOffer(read()); });
-  }, [socket, read]);
-  return offer;
+    setKept({ socket, value: readNow() });
+    return socket?.on((message) => { if (message.type === "features" || message.type === "snapshot") setKept({ socket, value: readNow() }); });
+  }, [socket, readNow]);
+  return kept.socket === socket ? kept.value : readNow();
+}
+
+/**
+ * whether `machineId`'s server runs a browser of its own with its setting on, so its agents' tabs are there to read:
+ * one turned off is asked nothing (the beta stays quiet for everyone who never turned it on)
+ */
+export function useRunsBrowser(machineId: string | null, given?: MachineSessionRegistry): boolean {
+  return useBrowserFeatures(machineId, given, runningOf) === true;
 }
 
 /** whether `machineId`'s server runs a browser of its own (useServerBrowserOffer) */

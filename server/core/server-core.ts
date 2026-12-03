@@ -41,6 +41,8 @@ type CoreOptions = Parameters<typeof createTerminalRegistry>[0]["options"] & Par
     serverBrowser?: ServerBrowser | null;
     /** what this PC's own browser offers its devices (server/browser-host, socket.ts), null where it runs none */
     serverBrowserFeature?: () => ServerBrowserFeature | null;
+    /** that browser's setting is off (socket.ts `server-browser-off`) */
+    serverBrowserOff?: () => boolean;
   };
 
 export function createCore({ options, devices, preferences, usage, usageLogin, browserSnapshot, TYPED_SETTLE_MS, KEY_SETTLE_MS, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS, DRAFT_CLEAR_WAIT_MS, DRAFT_CLEAR_POLL_MS }: {
@@ -106,6 +108,7 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
     herdrFailure: options.herdrFailure,
     accountEnabled: options.accountOpensAll,
     serverBrowser: options.serverBrowserFeature,
+    serverBrowserOff: options.serverBrowserOff,
     clients, present, stopped: () => stopped, admit, setRole: (client, mode) => { setRole(client, mode); if (mode === "observe") releaseFit(client); }, watchable: () => capabilities().attach === "pty-cli", terminalHistory: () => capabilities().attach !== "pty-cli", terminalModes: () => capabilities().attach === "hc", watchPane, unwatchPane, end, holdPending, attachments, clientSnapshot, herdrLifetime: currentHerdrLifetime, browserSnapshot, countVisit, drainOutput,
     notices: { replay: (deviceId) => devices.noticeReplay(deviceId), seen: (deviceId, seq) => devices.noticeSeen(deviceId, seq), block: (record, onApplied) => devices.applyBlock(record, "session", onApplied), open: id => devices.openNotices().find(n => n.id === id), mayAnswer: (caller, id) => devices.mayAnswerNotice(caller, id), decide: (id, replay) => devices.decideNotice(id, replay), itsMe: (deviceId, id, provedKey) => devices.itsMe(deviceId, id, provedKey) },
     // each frame type by name, with the handler of the module that owns it: anything else on a frame object never

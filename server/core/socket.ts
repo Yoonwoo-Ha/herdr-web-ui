@@ -47,7 +47,7 @@ function watchablePane(paneId: unknown): paneId is string {
   return typeof paneId === "string" && paneId.length <= 256 && paneId.trim() !== "" && !paneId.trim().startsWith("-") && !/[\u0000-\u001f\u007f]/.test(paneId);
 }
 
-export function createSocket({ clients, present, stopped, admit, setRole, watchable, terminalHistory, terminalModes, watchPane, unwatchPane, end, holdPending, attachments, clientSnapshot, herdrLifetime, browserSnapshot, countVisit, drainOutput, frames, herdrFailure, chatLeft, accountEnabled = accountOpensAll(), serverBrowser = () => null, notices: noticeHandlers }: {
+export function createSocket({ clients, present, stopped, admit, setRole, watchable, terminalHistory, terminalModes, watchPane, unwatchPane, end, holdPending, attachments, clientSnapshot, herdrLifetime, browserSnapshot, countVisit, drainOutput, frames, herdrFailure, chatLeft, accountEnabled = accountOpensAll(), serverBrowser = () => null, serverBrowserOff = () => false, notices: noticeHandlers }: {
   chatLeft?: () => void;
   herdrFailure?: HerdrFailureView;
   clients: Set<Client>;
@@ -78,6 +78,8 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
   accountEnabled?: boolean | undefined;
   /** what this PC's own browser offers (server/browser-host): running one, or Chrome for Testing to download for it */
   serverBrowser?: () => ServerBrowserFeature | null;
+  /** that browser's setting is off: devices read none of its tabs (`server-browser-off`) */
+  serverBrowserOff?: () => boolean;
   /** the device journal's notices for a paired device (server/devices.ts), with OVIS_ACCOUNT_OPENS_ALL on */
   notices?: { replay(deviceId: string): NoticeReplay | null; seen(deviceId: string, seq: number): void; block(record: unknown, onApplied: () => void): Promise<BlockReceipt>; mayAnswer(caller: string | undefined, id: string): boolean; open(id: string): { readonly key: string | null; readonly account: string | null } | undefined; decide(id: string, replay: boolean): void; itsMe(deviceId: string, id: string, provedKey: string): boolean };
 }): SocketHandler {
@@ -153,6 +155,7 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
     if (accountEnabled) features.push(ACCOUNT_OPENS_ALL_CAPABILITY);
     const browser = serverBrowser();
     if (browser !== null) features.push(browser);
+    if (browser === "server-browser" && serverBrowserOff()) features.push("server-browser-off");
     // a tab is there to take only once the PC has a browser to run
     if (browser === "server-browser") features.push("browser-control");
     return features;

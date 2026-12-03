@@ -153,6 +153,8 @@ export class HerdrSocket {
   /** `terminal-history` from this connection's latest features frame (trusted or not) or snapshot: it says how to draw, not what to send */
   private terminalHistory = false;
   private machineEventsOffered: boolean | null = null;
+  /** the `server-browser…` words of this connection's latest features frame (trusted or not) or snapshot: the PC's browser is the PC's, not one herdr's */
+  private browserFeatures = new Set<ServerFeature>();
   private readonly outputSeen = new Set<string>();
   private readonly inputReady = new Set<string>();
   private readonly leaseChanges = new Map<string, number>();
@@ -372,6 +374,7 @@ export class HerdrSocket {
     this.lifetime = null;
     this.terminalHistory = false;
     this.machineEventsOffered = null;
+    this.browserFeatures = new Set();
     this.featuresSeen = new Promise((resolve) => { this.markFeatures = resolve; });
     this.clearConnectTimer();
     this.connectTimer = window.setTimeout(() => {
@@ -473,6 +476,7 @@ export class HerdrSocket {
       if (message.type === "features" || message.type === "snapshot") {
         this.terminalHistory = (message.features ?? []).includes("terminal-history");
         this.machineEventsOffered = message.features?.includes("machine-events") ?? false;
+        this.browserFeatures = new Set((message.features ?? []).filter((feature) => feature.startsWith("server-browser")));
       }
       if ((message.type === "features" && this.featuresTrusted(message)) || message.type === "snapshot") {
         const first = !this.featuresKnown;
@@ -1090,12 +1094,20 @@ export class HerdrSocket {
 
   /** whether the PC runs a browser of its own for its agents (server/browser-host/host.ts) */
   hostsBrowser(): boolean {
-    return this.features.has("server-browser");
+    return this.browserFeatures.has("server-browser");
+  }
+
+  /**
+   * whether it runs one with its setting on, so its agents' tabs are there to read: a PC that has one turned off says
+   * `server-browser-off` (one from before that word was there says nothing and is read as on)
+   */
+  runsBrowser(): boolean {
+    return this.hostsBrowser() && !this.browserFeatures.has("server-browser-off");
   }
 
   /** whether the PC would, but has no Chrome or Edge, so its owner may download Chrome for Testing for it (server/browser-host/download.ts) */
   offersBrowserDownload(): boolean {
-    return this.features.has("server-browser-download");
+    return this.browserFeatures.has("server-browser-download");
   }
 
   /** whether this connection may take an agent's tab of that browser from its agent (server/browser-host/control.ts) */

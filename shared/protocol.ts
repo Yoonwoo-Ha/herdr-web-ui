@@ -1557,6 +1557,7 @@ export interface ClientConnectionTrace {
  */
 export type ServerFeature = typeof ACCOUNT_OPENS_ALL_CAPABILITY | "submit" | "pending-input" | "pending-hold" | "secret-input" | "input-ready" | "take-over" | "watch" | "conversation-watch" | "ping" | "terminal-insert" | "agent-only" | "machine-events" | "terminal-history" | "terminal-modes" | "input-receipt" | "conversation-search" | "conversation-watch-detached" | "prompt-watch" | "secret-prompts-2" | "secret-prompts-3" | "fap-events"
   | ServerBrowserFeature
+  | "server-browser-off"
   /** a person may take an agent's tab of that browser: `browser-control` and `browser-input` */
   | "browser-control";
 
@@ -1564,7 +1565,9 @@ export type ServerFeature = typeof ACCOUNT_OPENS_ALL_CAPABILITY | "submit" | "pe
  * `server-browser`: the PC runs a browser of its own for its agents (server/browser-host/host.ts): Settings offers it as
  * the desktop app's built-in one. `server-browser-download`: it would, but has no Chrome or Edge, so Settings offers
  * its owner Chrome for Testing to download (POST /api/browser/chrome, server/browser-host/download.ts); once that is
- * in, the PC lists `server-browser` instead in a new `features` frame.
+ * in, the PC lists `server-browser` instead in a new `features` frame. `server-browser-off`, beside `server-browser`: its
+ * setting is off, so it has no agents' tabs and a device asks it for none (no reads of /browser/*) until a new
+ * `features` frame lists it no more.
  */
 export type ServerBrowserFeature = "server-browser" | "server-browser-download";
 

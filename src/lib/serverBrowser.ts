@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { machinePath } from "../../shared/machines.ts";
 import { apiFetch } from "./api-request-id.ts";
-import { useHostsBrowser } from "./desktopBrowser.ts";
+import { useRunsBrowser } from "./desktopBrowser.ts";
 import type { MachineSessionRegistry } from "./machineSession.ts";
 import { useSettings } from "./settings.ts";
 import type { ChromeDownloadState } from "../../shared/protocol.ts";
@@ -87,10 +87,12 @@ export interface ServerBrowserState {
 
 /** the agents' tabs of `candidate`'s own browser and what they downloaded, while it runs one with its setting on; null otherwise or while not asked */
 export function useServerBrowserTabs(candidate: string | null, sessions?: MachineSessionRegistry): ServerBrowserState | null {
-  // asked only of a PC that says it runs one, once it has said so
-  const hosts = useHostsBrowser(candidate, sessions);
+  // asked only of a PC that says it runs one with its setting on, once it has said so: one turned off is asked nothing
+  const hosts = useRunsBrowser(candidate, sessions);
   const machineId = hosts ? candidate : null;
-  const [state, setState] = useState<ServerBrowserState | null>(null);
+  // kept with the PC it was read from: another PC's tabs are never shown as this one's, not even for the render before the effect
+  const [kept, setKept] = useState<{ machineId: string | null; state: ServerBrowserState | null }>({ machineId: null, state: null });
+  const setState = useCallback((state: ServerBrowserState | null) => setKept({ machineId, state }), [machineId]);
   const readNow = useRef<(() => void) | null>(null);
   useEffect(() => {
     setState(null);
@@ -146,7 +148,7 @@ export function useServerBrowserTabs(candidate: string | null, sessions?: Machin
     read();
     document.addEventListener("visibilitychange", read);
     return () => { alive = false; readNow.current = null; clearTimeout(timer); document.removeEventListener("visibilitychange", read); };
-  }, [machineId]);
+  }, [machineId, setState]);
   // the browser turned on here is asked for at once, not after the slower wait of one turned off
   const { settings: { builtInBrowser } } = useSettings();
   const wasOn = useRef(builtInBrowser);
@@ -154,7 +156,7 @@ export function useServerBrowserTabs(candidate: string | null, sessions?: Machin
     if (builtInBrowser && !wasOn.current) readNow.current?.();
     wasOn.current = builtInBrowser;
   }, [builtInBrowser]);
-  return state;
+  return kept.machineId === machineId ? kept.state : null;
 }
 
 /**
@@ -185,7 +187,7 @@ export async function downloadServerBrowserResult(machineId: string, result: Ser
  * PC still lists it.
  */
 export function useServerBrowserPanel(machineId: string | null, wide: boolean, sessions?: MachineSessionRegistry) {
-  const hosts = useHostsBrowser(machineId, sessions);
+  const hosts = useRunsBrowser(machineId, sessions);
   const [opened, setOpened] = useState<"cards" | "live" | null>(null);
   // a sheet is one PC's on a narrow window: another PC, a wide window or the inbox puts it away
   useEffect(() => { setOpened(null); }, [machineId, wide]);

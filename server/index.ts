@@ -675,19 +675,21 @@ export function createServer(
   let agentTools: AgentToolHub | null = null;
   /** the agent tools' browser calls, whose steps the right panel tells (GET /api/browser/steps) */
   let browserCalls: BrowserCalls | null = null;
-  const core = createCore({ options: { ...options, acp, codexServers, stateDir, serverBrowser, serverBrowserFeature: () => ownChoice() !== null ? "server-browser" : !runsOvisBrowser ? null : browserProgram() === null ? "server-browser-download" : "server-browser", openCodeState, orderSequence, ...(options.profile === "machine" ? { herdrFailure: machineFailure } : {}), serverId: () => ovisRelay.serverId(), seenMoved: (from, to, renumber) => { void seen.moved(LOCAL_MACHINE, from, to, renumber).catch((error) => console.warn("seen: could not carry local reads:", error)); },
+  const core = createCore({ options: { ...options, acp, codexServers, stateDir, serverBrowser, serverBrowserFeature: () => ownChoice() !== null ? "server-browser" : !runsOvisBrowser ? null : browserProgram() === null ? "server-browser-download" : "server-browser", serverBrowserOff: () => !serverBrowser.enabled, openCodeState, orderSequence, ...(options.profile === "machine" ? { herdrFailure: machineFailure } : {}), serverId: () => ovisRelay.serverId(), seenMoved: (from, to, renumber) => { void seen.moved(LOCAL_MACHINE, from, to, renumber).catch((error) => console.warn("seen: could not carry local reads:", error)); },
     hookContextOf: (paneId, kind) => approvals.contextOf(paneId, kind),
     chatLeft: () => approvals.releaseUnwatched(),
     observeHookAgent: (paneId, kind) => approvals.observeContextAgent(paneId, kind),
     paneVacated: (paneId) => { approvals.forget(paneId); codexServers.forget(paneId); agentTools?.runs.forgetTerminal(paneId); },
   }, devices, preferences, usage, usageLogin, browserSnapshot, TYPED_SETTLE_MS, KEY_SETTLE_MS, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS, DRAFT_CLEAR_WAIT_MS, DRAFT_CLEAR_POLL_MS });
   const { machines, collector, queueFirstMessage, push } = core;
-  // the person's own browser chosen or let go: every device hears whether this PC now shows agents' tabs
-  let ownChosen = ownChoice();
+  // the person's own browser chosen or let go, or this PC's browser turned on or off: every device hears whether this
+  // PC now shows agents' tabs (one turned off is asked for none)
+  let ownChosen = ownChoice(), browserOn = serverBrowser.enabled;
   preferences.subscribe(() => {
-    const chosen = ownChoice();
-    if (chosen === ownChosen) return;
+    const chosen = ownChoice(), on = serverBrowser.enabled;
+    if (chosen === ownChosen && on === browserOn) return;
     ownChosen = chosen;
+    browserOn = on;
     core.featuresChanged();
   });
   const seen = new SeenStore(stateDir, (pc, epoch) => machines?.finishEnded(pc, epoch) ?? false);

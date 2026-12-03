@@ -19,6 +19,7 @@ let savedTransport: ReturnType<typeof getTransport>;
 beforeEach(() => {
   page = openPage();
   savedTransport = getTransport();
+  pc.off = false;
   jest.useFakeTimers();
 });
 
@@ -29,11 +30,17 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
+/** a PC whose features say it hosts a browser, turned on unless `pc.off`; `pc.tell()` sends it a new features frame */
+const pc = { off: false, tell: () => {} };
+
 function hostingSessions(machineId: string): MachineSessionRegistry {
+  const handlers = new Set<(message: { type: string }) => void>();
+  pc.tell = () => { for (const handler of handlers) handler({ type: "features" }); };
   const socket = {
     hostsBrowser: () => true,
+    runsBrowser: () => !pc.off,
     offersBrowserDownload: () => false,
-    on: () => () => {},
+    on: (handler: (message: { type: string }) => void) => { handlers.add(handler); return () => handlers.delete(handler); },
   };
   return {
     peek: (id: string) => id === machineId ? { socket } : undefined,
@@ -190,6 +197,71 @@ test("turning the browser on in Settings reads its tabs at once instead of after
   // and is read every few seconds again from then on
   await advance(SERVER_BROWSER_POLL_MS);
   expect(calls).toBe(6);
+});
+
+test("a PC whose browser is turned off is not asked anything until it says it is on, and no more once it says it is off", async () => {
+  const requested: string[] = [];
+  setTransport({ ...savedTransport, fetch: async (input) => { requested.push(String(input)); return answer(String(input)); } });
+  pc.off = true;
+
+  await render();
+  await flushMicrotasks();
+  await advance(SERVER_BROWSER_DISABLED_POLL_MS * 30);
+  expect(requested).toEqual([]);
+
+  pc.off = false;
+  await act(async () => { pc.tell(); });
+  await flushMicrotasks();
+  expect(requested.filter((path) => path.includes("/browser/"))).toHaveLength(2);
+  expect(page.one("output").textContent).toBe("1");
+
+  pc.off = true;
+  await act(async () => { pc.tell(); });
+  await flushMicrotasks();
+  await advance(SERVER_BROWSER_DISABLED_POLL_MS * 30);
+  expect(requested).toHaveLength(2);
+  expect(page.one("output").textContent).toBe("none");
+});
+
+test("switching from a PC whose browser is on to one whose browser is off asks the second one nothing", async () => {
+  const requested: string[] = [];
+  setTransport({ ...savedTransport, fetch: async (input) => { requested.push(String(input)); return answer(String(input)); } });
+  const socket = (on: boolean) => ({ hostsBrowser: () => true, runsBrowser: () => on, offersBrowserDownload: () => false, on: () => () => {} });
+  const sockets: Record<string, ReturnType<typeof socket>> = { on: socket(true), off: socket(false) };
+  const sessions = { peek: (id: string) => sockets[id] ? { socket: sockets[id] } : undefined, retainMachines: () => {}, closeAll: () => {} } as unknown as MachineSessionRegistry;
+  const draw = (machineId: string) => page.render(createElement(SettingsProvider, null, createElement(Harness, { machineId, sessions })));
+
+  await draw("on");
+  await flushMicrotasks();
+  expect(requested.filter((path) => path.includes("/machines/on/"))).toHaveLength(2);
+
+  await draw("off");
+  await flushMicrotasks();
+  await advance(SERVER_BROWSER_DISABLED_POLL_MS * 2);
+  expect(requested.filter((path) => path.includes("/machines/off/"))).toEqual([]);
+});
+
+// #5263 review: the panel drew the first PC's tabs under the second one's id for a render, and asked it for their steps
+function Seen({ machineId, sessions, seen }: { machineId: string; sessions: MachineSessionRegistry; seen: string[] }) {
+  const state = useServerBrowserTabs(machineId, sessions);
+  seen.push(`${machineId}:${state === null ? "none" : state.tabs.length}`);
+  return null;
+}
+
+test("never shows one PC's tabs as another's, not even for the render after switching", async () => {
+  setTransport({ ...savedTransport, fetch: async (input) => answer(String(input)) });
+  const socket = (on: boolean) => ({ hostsBrowser: () => true, runsBrowser: () => on, offersBrowserDownload: () => false, on: () => () => {} });
+  const sockets: Record<string, ReturnType<typeof socket>> = { on: socket(true), off: socket(false) };
+  const sessions = { peek: (id: string) => sockets[id] ? { socket: sockets[id] } : undefined, retainMachines: () => {}, closeAll: () => {} } as unknown as MachineSessionRegistry;
+  const seen: string[] = [];
+  const draw = (machineId: string) => page.render(createElement(SettingsProvider, null, createElement(Seen, { machineId, sessions, seen })));
+
+  await draw("on");
+  await flushMicrotasks();
+  expect(seen.at(-1)).toBe("on:1");
+  await draw("off");
+  await flushMicrotasks();
+  expect(seen.filter((entry) => entry.startsWith("off:"))).not.toContain("off:1");
 });
 
 test("serverBrowserPicture cancels unread bodies on non-OK and non-JPEG responses", async () => {
