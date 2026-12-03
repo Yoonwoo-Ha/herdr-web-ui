@@ -87,4 +87,5 @@ export const SIDEBAR_ZH: Record<string, string> = {
   "Stopped": "已停止",
   "Stop agents it called ({count})": "停止它调用的全部 Agent（{count}）",
   "Some agents it called were not stopped. Try again.": "部分被调用的 Agent 未能停止。请重试。",
+  "Close tab ({n} panes)": "关闭标签页（{n} 个面板）",
 };

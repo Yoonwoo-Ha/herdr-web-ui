@@ -99,7 +99,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-agent-tree-", prefix: "/", af
       assert.ok(fit.inside, "the rows stay inside the list");
       assert.deepEqual(fit.heights, [fit.header], "an agent row is a one-line workspace row's height");
 
-      await agent(page, "workstation", panes.web).locator("button").click();
+      await agent(page, "workstation", panes.web).locator(".workspace-agent-select").click();
       if (phone) await page.getByRole("button", { name: "Open workspace list", exact: true }).click();
       await page.waitForFunction((pane) => document.querySelector(`.workspace-agent[data-agent-pane="${pane}"]`)?.classList.contains("is-selected"), panes.web);
       const fills = await page.evaluate((pane) => {

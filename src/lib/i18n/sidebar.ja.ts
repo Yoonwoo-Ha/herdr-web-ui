@@ -87,4 +87,5 @@ export const SIDEBAR_JA: Record<string, string> = {
   "Stopped": "停止中",
   "Stop agents it called ({count})": "呼び出したエージェントをすべて停止 ({count})",
   "Some agents it called were not stopped. Try again.": "呼び出したエージェントの一部を停止できませんでした。もう一度お試しください。",
+  "Close tab ({n} panes)": "タブを閉じる（{n} 個のペイン）",
 };

@@ -12,6 +12,7 @@ import { Sidebar } from "./Sidebar.tsx";
 import { MachineHeader, useMachineFold } from "./MachineHeader.tsx";
 import { logoutWarningText, machineLogoutWarning } from "./MachineLogoutMark.tsx";
 import { AgentSidebar } from "./AgentSidebar.tsx";
+import { useAgentOwnMenu } from "./agentOwnMenu.ts";
 import { SidebarSplit } from "./SidebarSplit.tsx";
 import { storedSidebarSplit, storeSidebarSplit, type SplitFold, type SplitOrder } from "../lib/sidebarSplit.ts";
 import { SidebarActivityProvider, type SidebarActivity } from "../lib/sidebarActivity.tsx";
@@ -251,6 +252,8 @@ export function MachineSidebar(props: Props) {
   };
   const hiddenIds = useHiddenMachines();
   const roster = props.allMachines ?? props.machines;
+  // an agent row's own items under its workspace, from the state the Agents list changes (agentOwnMenu.ts)
+  const ownMenu = useAgentOwnMenu(props.machines, props.watching === true);
   const listId = useId();
   const machineList = useRef<HTMLDivElement>(null);
   useEdgeFades(machineList);
@@ -285,7 +288,7 @@ export function MachineSidebar(props: Props) {
   const noMatchWords = useAnnouncedText(filter.active && filter.matches === 0 && props.machines.length > 0 ? `${t(unanswered ? "No workspaces or agents match on the PCs that answered" : "No workspaces or agents match")}\n${t("Try other words, or clear the filter.")}` : null);
   // a filter reaches into the fold: a PC that is off and matches shows, and the filter hides the rest as anywhere else
   const offShown = offOpen || filter.active;
-  const group = (machine: Machine, offlineFolded = false) => <MachineGroup key={machine.id} {...props} watching={props.watching || machine.view_only === true} machine={machine} headerless={headerless && machine.id === loneHost} offlineFolded={offlineFolded} canHide={canHideMachine(roster, hiddenIds, machine.id)} onHide={() => hideMachine(machine.id)} tail={tails.get(machine.id)} />;
+  const group = (machine: Machine, offlineFolded = false) => <MachineGroup key={machine.id} {...props} agentOwnItems={(paneId) => { const row = ownMenu.rowOf(machine.id, paneId); return row === undefined ? [] : ownMenu.items(row); }} watching={props.watching || machine.view_only === true} machine={machine} headerless={headerless && machine.id === loneHost} offlineFolded={offlineFolded} canHide={canHideMachine(roster, hiddenIds, machine.id)} onHide={() => hideMachine(machine.id)} tail={tails.get(machine.id)} />;
   // One keyed row list: a recovering PC moves up without remounting, so Check again can return focus to its header.
   const pcRows = [
     ...otherMachines.map((machine) => group(machine)),
@@ -304,7 +307,7 @@ export function MachineSidebar(props: Props) {
     ...offMachines.map((machine) => group(machine, !offShown)),
     <div key="offline-links" hidden={!offShown}>{offLinks.length > 0 && <ShellPcs {...shellPcs} pcs={offLinks} tails={tails} />}</div>,
   ];
-  const agentList = <AgentSidebar key="agents" foldRequest={agentsFold} listId={agentsListId} machines={props.machines} selectedMachineId={props.selectedMachineId} selectedPaneId={props.selectedPaneId} stateWord={(machine) => t(STATE_WORD[machine.state])} watching={props.watching} onSelect={props.onSelect} />;
+  const agentList = <AgentSidebar key="agents" foldRequest={agentsFold} listId={agentsListId} machines={props.machines} selectedMachineId={props.selectedMachineId} selectedPaneId={props.selectedPaneId} stateWord={(machine) => t(STATE_WORD[machine.state])} watching={props.watching} onSelect={props.onSelect} tabActions={props.actions} appLayout={props.appLayout} />;
   return <SidebarActivityProvider value={activity}><SidebarFilterProvider value={filterView}><div ref={shell} className={`sidebar-shell${order === "agents" ? " is-agents-first" : ""}`} onBlur={onSidebarBlur} onKeyDown={stepRows}>
     {filterShown && <div className="sidebar-filter" role="search" aria-label={t("Filter workspaces and agents")}>
       <Search className="sidebar-filter-glass" aria-hidden="true" />
@@ -319,6 +322,7 @@ export function MachineSidebar(props: Props) {
       <div ref={machineList} className="machine-list" id={listId} aria-label={t("PCs and workspaces")}>
         <p className={noMatchWords === null ? "visually-hidden" : "tree-state sidebar-filter-empty"} role="status">{noMatchWords}</p>
         {pcRows}
+        {ownMenu.stopError !== null && <p className="sidebar-inline-error" role="alert">{ownMenu.stopError}</p>}
       </div>
       {/* part of the PC section, so the split below measures it with the PCs (SidebarSplit.tsx) */}
       {props.afterPcs}
@@ -404,7 +408,7 @@ export function manageActions(machine: Pick<Machine, "kind" | "herdr_profile_id"
   return actions;
 }
 
-function MachineGroup({ machine, headerless = false, offlineFolded = false, canHide, onHide, tail, ...props }: Props & { machine: Machine; headerless?: boolean; offlineFolded?: boolean; canHide: boolean; onHide(): void; tail?: string | undefined }) {
+function MachineGroup({ machine, headerless = false, offlineFolded = false, canHide, onHide, tail, agentOwnItems, ...props }: Props & { machine: Machine; headerless?: boolean; offlineFolded?: boolean; canHide: boolean; onHide(): void; tail?: string | undefined; agentOwnItems(paneId: string): RowMenuItem[] }) {
   const t = useT();
   const compact = useSettings().settings.sidebarRows === "one";
   const drawer = useMediaQuery(DRAWER_QUERY);
@@ -570,7 +574,7 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
     {error && <p className="machine-error" role="alert">{error}</p>}
     {!quiet && !folded && !online && !machine.snapshot && (machine.state === "disconnected" || machine.state === "error") && <p className="tree-state machine-empty" role="status">{t("No saved sessions")}</p>}
     {(!folded || filtered !== null) && (machine.snapshot !== null || online) && <div className={online ? "" : "machine-offline"} inert={!online} hidden={folded}>
-      <MachineContext.Provider value={machine.id}><AppLayoutContext.Provider value={props.appLayout?.(machine.id) ?? FULL_LAYOUT}><Sidebar snapshot={machine.snapshot} online={online} selectedPaneId={props.selectedMachineId === machine.id ? props.selectedPaneId : null} actions={actions} watching={props.watching} /></AppLayoutContext.Provider></MachineContext.Provider>
+      <MachineContext.Provider value={machine.id}><AppLayoutContext.Provider value={props.appLayout?.(machine.id) ?? FULL_LAYOUT}><Sidebar snapshot={machine.snapshot} online={online} selectedPaneId={props.selectedMachineId === machine.id ? props.selectedPaneId : null} actions={actions} watching={props.watching} agentOwnItems={agentOwnItems} /></AppLayoutContext.Provider></MachineContext.Provider>
     </div>}
     {headerless && (!compact || drawer) && online && machine.snapshot?.workspaces.length !== 0 && !filter.active && <button type="button" className="machine-new-row" disabled={!canCreate} title={props.watching ? createTitle : undefined} onClick={() => props.onNew(machine.id)}><span className="sidebar-mark" aria-hidden="true"><Plus /></span><span className="machine-new-row-label">{t("New workspace")}</span></button>}
   </section>;

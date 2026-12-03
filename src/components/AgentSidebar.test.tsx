@@ -162,6 +162,48 @@ describe("AgentSidebar phone sheet live row", () => {
     }
   });
 
+  describe("the agent's tab items (#4250)", () => {
+    const tabView = (asked: string[], { watching = false, renames = true, offered = true } = {}) => <SettingsProvider>
+      <AgentSidebar machines={roster()} selectedMachineId="local" selectedPaneId={null} watching={watching} stateWord={(machine) => machine.state} onSelect={() => {}}
+        appLayout={() => ({ rename: renames, split: true, move: true, arrange: true, worktrees: true })}
+        tabActions={{
+          openNewTab: (target) => { asked.push(`openNewTab ${target?.machineId} ${target?.workspaceId}`); },
+          renameTabOf: offered ? ({ machineId, paneId: pane }) => { asked.push(`renameTabOf ${machineId} ${pane}`); } : null,
+          closeTabOf: offered ? ({ machineId, paneId: pane }) => { asked.push(`closeTabOf ${machineId} ${pane}`); } : null,
+          moveTabToWorkspace: async ({ machineId, tabId, workspaceId }) => { asked.push(`moveTabToWorkspace ${machineId} ${tabId} ${workspaceId}`); },
+        }} />
+    </SettingsProvider>;
+    const ids = () => menuItems().map((item) => item.dataset.item);
+
+    it("follows the agent's own items with its tab's, aimed at the row's pane and workspace", async () => {
+      const asked: string[] = [];
+      await page.render(tabView(asked));
+      await openRowMenu();
+      expect(ids()).toEqual(["pin", "move-workspace", "new-agent-tab", "rename-tab", "close-tab"]);
+      await act(async () => { menuItem("close-tab").click(); });
+      expect(asked).toEqual([`closeTabOf local ${paneId}`]);
+    });
+
+    it("leaves Rename tab out where the PC's layout does not rename, and Close tab out of a tab holding a locked agent", async () => {
+      lockSetting(true, [`local:${paneId}`]);
+      setSidebarPins([`local:${paneId}`]);
+      try {
+        await page.render(tabView([], { renames: false }));
+        await openRowMenu();
+        expect(ids()).toEqual(["unlock", "move-workspace", "new-agent-tab"]);
+      } finally {
+        await act(async () => { setSidebarPins([]); });
+      }
+    });
+
+    it("shows a watching device the tab's items disabled, with no Close", async () => {
+      await page.render(tabView([], { watching: true, offered: false }));
+      await openRowMenu();
+      expect(menuItems().map((item) => [item.dataset.item, item.getAttribute("aria-disabled")]).slice(-1)).toEqual([["new-agent-tab", "true"]]);
+      expect(ids()).not.toContain("close-tab");
+    });
+  });
+
   it("locks only a pinned row, which keeps its pin and shows a lock until it is unlocked (#2432)", async () => {
     lockSetting(true);
     setSidebarPins([]);

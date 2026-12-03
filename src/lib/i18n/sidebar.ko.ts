@@ -87,4 +87,5 @@ export const SIDEBAR_KO: Record<string, string> = {
   "Stopped": "멈춤",
   "Stop agents it called ({count})": "부른 에이전트 모두 멈추기 ({count})",
   "Some agents it called were not stopped. Try again.": "부른 에이전트 일부를 멈추지 못했습니다. 다시 시도하세요.",
+  "Close tab ({n} panes)": "탭 닫기 (패널 {n}개)",
 };

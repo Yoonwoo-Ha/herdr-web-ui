@@ -1,12 +1,11 @@
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Bell, BellOff, ChevronDown, ChevronRight, Ellipsis, FolderInput, FolderOutput, Lock, LockOpen, Pause, Pin, PinOff, Terminal } from "lucide-react";
+import { BellOff, ChevronDown, ChevronRight, Ellipsis, Lock, Pin, Terminal } from "lucide-react";
 
 import type { Machine } from "../../shared/machines.ts";
 import { paneStorageId } from "../../shared/machines.ts";
 import { paneTokenValues } from "../../shared/pane-tokens.ts";
-import type { AgentStatus, HerdrPane, PaneContext, PlanSummary, TabInfo } from "../../shared/protocol.ts";
+import type { AgentStatus, HerdrPane, HerdrWorkspace, PaneContext, PlanSummary, TabInfo } from "../../shared/protocol.ts";
 import { currentAgentRowTokens, subscribeAgentRowTokens } from "../lib/agentRowTokens.ts";
-import { holdAcpChildren } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { useEdgeFades } from "../lib/useEdgeFades.ts";
@@ -14,9 +13,8 @@ import { AGENT_GROUPS, agentFamilies, agentGroup, agentRoster, groupAgentRows, s
 import { reportedSince, stampState, stateSince } from "../lib/agentStateSince.ts";
 import { useAgentStateStamps } from "../lib/useAgentStateSince.ts";
 import { knownStatus } from "../lib/status.ts";
-import { assignAgentGroup, liveGroupKeys, loadFoldedAgentGroups, rowAgentGroup, saveFoldedAgentGroups, splitNamedGroups } from "../lib/namedAgentGroups.ts";
-import { currentPaneMutes, paneMuteKey, prunePaneMutes, setPaneMutes, subscribePaneMutes, togglePaneMute } from "../lib/paneMutes.ts";
-import { lockedPinKeys, locksAfterPinToggle, toggleAgentLock } from "../lib/paneLocks.ts";
+import { loadFoldedAgentGroups, saveFoldedAgentGroups, splitNamedGroups } from "../lib/namedAgentGroups.ts";
+import { paneMuteKey } from "../lib/paneMutes.ts";
 import { agentContext, agentTabName, paneMark, titleOnlyNamesAgent } from "../lib/sidebarAgents.ts";
 import { agentName } from "../lib/runtimeMove.ts";
 import { folderName } from "../lib/paneName.ts";
@@ -29,11 +27,16 @@ import { useSidebarActivity } from "../lib/sidebarActivity.tsx";
 import { machineFilter } from "../lib/sidebarFilter.ts";
 import { useSidebarFilter } from "../lib/sidebarFilterContext.ts";
 import { useHiddenMachines } from "../lib/hiddenMachines.ts";
-import { currentSidebarPins, pruneSidebarPins, setSidebarPins, sidebarPinKey, subscribeSidebarPins, toggleSidebarPin } from "../lib/sidebarPins.ts";
+import { pruneSidebarPins, sidebarPinKey } from "../lib/sidebarPins.ts";
 import { PANE_DRAG_TYPE, paneDragData } from "../lib/split.ts";
 import { PanePressContext } from "../lib/paneSubmitContext.ts";
 import { AgentMark, hasAgentMark } from "./AgentMark.tsx";
-import { RowMenu } from "./RowMenu.tsx";
+import type { AppActions } from "../lib/actions.ts";
+import type { LayoutOffer } from "../lib/machineContext.tsx";
+import { useAgentOwnMenu } from "./agentOwnMenu.ts";
+import { agentTabMenuItems, agentTabMoveItems } from "./agentTabMenu.ts";
+import { moveDestinations } from "../lib/layoutTargets.ts";
+import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
 import { BackgroundBadge, compactWorktreeName, ContextBadge, displayPaneTitle, onRowContextMenu, PlanBadge, StatusBadge } from "./Sidebar.tsx";
 import "./AgentSidebar.css";
 
@@ -135,6 +138,10 @@ export interface AgentSidebarProps {
   foldRequest?: { folded: boolean; seq: number } | null;
   listId?: string;
   onSelect(machineId: string, paneId: string): void;
+  /** the row menu's tab items (agentTabMenu.ts); without them the menu holds the agent's own items only */
+  tabActions?: Pick<AppActions, "openNewTab" | "renameTabOf" | "closeTabOf" | "moveTabToWorkspace">;
+  /** a PC's layout offer: Rename tab only where its tab row renames (lib/machineContext.tsx) */
+  appLayout?: (machineId: string) => LayoutOffer;
 }
 
 function rowTitle({ pane, agent }: AgentRow["entry"]): string {
@@ -192,7 +199,6 @@ function groupLabel(group: AgentGroup, t: (key: string) => string): string {
 
 const DRAWER_QUERY = "(max-width: 768px)";
 const FOLD_KEY = "ovis:agents-collapsed";
-const STOP_ERROR_MS = 5000;
 
 const RESTING_OPEN_KEY = "ovis:agents-resting-open";
 
@@ -251,20 +257,21 @@ function initialFold(): boolean {
   } catch {}
   return window.matchMedia?.(DRAWER_QUERY).matches === true;
 }
-interface PinMenu { key: string; anchor: HTMLElement; point?: { x: number; y: number }; previousFocus?: HTMLElement | null }
+/** `workspaces`: Move to workspace… turned the menu into its second level, the workspaces the tab can go to */
+interface PinMenu { key: string; anchor: HTMLElement; point?: { x: number; y: number }; previousFocus?: HTMLElement | null; workspaces?: boolean }
 
-export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stateWord, watching = false, foldRequest = null, listId: givenListId, onSelect }: AgentSidebarProps) {
+export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stateWord, watching = false, foldRequest = null, listId: givenListId, onSelect, tabActions, appLayout }: AgentSidebarProps) {
   const t = useT();
   const [now, setNow] = useState(() => Date.now());
   const ownListId = useId();
   const listId = givenListId ?? ownListId;
   const [collapsed, setCollapsed] = useState(initialFold);
   const [backgroundCollapsed, setBackgroundCollapsed] = useState(initialBackgroundFold);
-  const { settings, update: updateSettings } = useSettings();
+  const { settings } = useSettings();
   const pressPane = useContext(PanePressContext);
-  const pinned = useSyncExternalStore(subscribeSidebarPins, currentSidebarPins, currentSidebarPins);
-  const muted = useSyncExternalStore(subscribePaneMutes, currentPaneMutes, currentPaneMutes);
-  const locked = useMemo(() => lockedPinKeys(settings.lockedAgents, pinned, settings.agentLocks), [settings.lockedAgents, pinned, settings.agentLocks]);
+  // pins, locks, mutes and named groups, shared with the host tree's agent rows (agentOwnMenu.ts)
+  const ownMenu = useAgentOwnMenu(machines, watching);
+  const { pinned, muted, locked, togglePin } = ownMenu;
   // which `$name` tokens herdr's own sidebar draws, from this server's herdr config (server/herdr-sidebar.ts)
   const rowTokens = useSyncExternalStore(subscribeAgentRowTokens, currentAgentRowTokens, currentAgentRowTokens);
   const activity = useSidebarActivity();
@@ -378,19 +385,6 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
   }, [foldRequest?.seq]);
   // the PCs this device hides are not in `machines`: their pins are kept, not taken for gone panes
   const hidden = useHiddenMachines();
-  const togglePin = (key: string): void => {
-    // pins of panes gone from this server leave with a change of the user's, never by themselves: the
-    // list is shared, and a pane this page has not seen yet (a PC still loading) is not gone
-    const live = new Set(allRows.map(({ machine, entry }) => sidebarPinKey(machine.id, entry.pane.pane_id)));
-    const next = toggleSidebarPin(pruneSidebarPins(pinned, live, machines, hidden), key);
-    setSidebarPins(next);
-    // a lock leaves with its pin, so a pane that later takes the same id is not locked by it; a fresh pin starts unlocked,
-    // also of a lock only another tab of this browser saved (lib/settings.ts: a change made from the stored settings)
-    updateSettings(({ lockedAgents }) => ({ lockedAgents: locksAfterPinToggle(lockedAgents, next, key) }));
-  };
-  const toggleMute = (machineId: string, paneId: string): void => {
-    if (muted !== null) setPaneMutes(togglePaneMute(prunePaneMutes(muted, machines), paneMuteKey(machineId, paneId)));
-  };
   const sectionRef = useRef<HTMLElement>(null);
   const heldFocus = useRef<Element | null>(null);
   const forgetFocus = (left: Element): void => { queueMicrotask(() => { if (heldFocus.current === left) heldFocus.current = null; }); };
@@ -611,34 +605,9 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
   // the empty list's line is a live region that is in the list from its first render, clipped while empty (never
   // display: none), and its words land a frame after it (lib/useAnnouncedText.ts)
   const shownEmpty = useAnnouncedText(rows.length === 0 && !filter.active ? (loading ? t("Loading agents…") : t("No agents running")) : null);
-  const menuPinned = menu !== null && pinned.includes(menu.key);
-  const menuLocked = menu !== null && locked.has(menu.key);
   const menuShown = menuRow === undefined ? null : describe(menuRow);
   // a phone has no tooltip: its sheet says a blocked agent's whole reason, as the row's tooltip does
   const menuBlocked = menuRow !== undefined && menuShown?.online && activity.status(menuRow.machine.id, menuRow.entry.pane) === "blocked" ? blockedNote(menuRow.entry.pane, t) : null;
-  const menuMuted = menuRow !== undefined && muted !== null && muted.includes(paneMuteKey(menuRow.machine.id, menuRow.entry.pane.pane_id));
-  const menuGroup = menuRow === undefined || groupNames.length === 0 ? null : rowAgentGroup(menuRow, settings.agentGroupOf, groupNames, allRows);
-  const menuBackground = menuRow !== undefined && groupNames.length > 0 && splitBackgroundRows([menuRow], () => undefined, allRows).background.length > 0;
-  const menuOwnGroup = menu === null ? undefined : settings.agentGroupOf[menu.key];
-  // the ACP children the menu's agent started that still take new work from it: a person's Stop holds them all
-  const menuCalled = menuRow === undefined ? 0 : (menuRow.machine.snapshot?.panes ?? []).filter((pane) => pane.acp_child === true && pane.acp_hold === undefined && pane.parent_pane_id === menuRow.entry.pane.pane_id).length;
-  const [stopError, setStopError] = useState<string | null>(null);
-  useEffect(() => {
-    if (stopError === null) return;
-    const timer = window.setTimeout(() => setStopError(null), STOP_ERROR_MS);
-    return () => window.clearTimeout(timer);
-  }, [stopError]);
-  const stopCalled = (row: AgentRow): void => {
-    const failed = t("Some agents it called were not stopped. Try again.");
-    void holdAcpChildren(row.entry.pane.pane_id, row.machine.id).then(({ failed: panes }) => { if (panes.length > 0) setStopError(failed); }, () => setStopError(failed));
-  };
-  const setGroup = (key: string, name: string | null): void => {
-    const kept = liveGroupKeys(settings.agentGroupOf, machines, hidden);
-    const next = assignAgentGroup(settings.agentGroupOf, key, name, (held) => kept.has(held));
-    if (next === null) return;
-    updateSettings({ agentGroupOf: next });
-    if (name !== null && groupFolds.includes(name)) toggleGroupFold(name);
-  };
   const toggleGroupFold = (name: string): void => {
     const next = groupFolds.includes(name) ? groupFolds.filter((held) => held !== name) : [...groupFolds, name];
     setGroupFolds(next);
@@ -708,6 +677,33 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     togglePin(state.key);
   };
   const oneLine = settings.sidebarRows === "one";
+  // the tab the row's agent sits in, as its tab row offers it: a new agent tab in its workspace, Rename tab where the
+  // PC's layout renames, and Close tab unless a locked agent is in it
+  // where the row's tab can move, as its tab row offers it: a one-pane tab, on a PC whose layout moves tabs
+  const moveTargets = ({ machine, entry }: AgentRow): HerdrWorkspace[] => {
+    const snapshot = machine.snapshot;
+    if (snapshot === null || appLayout?.(machine.id).move === false || snapshot.panes.filter((pane) => pane.tab_id === entry.pane.tab_id).length !== 1) return [];
+    return moveDestinations(snapshot.workspaces, entry.pane, entry.workspace.workspace_id);
+  };
+  const withTabItems = (row: AgentRow | undefined, own: RowMenuItem[]): RowMenuItem[] => {
+    if (row === undefined || tabActions === undefined || row.machine.state !== "connected") return own;
+    const { machine, entry } = row;
+    const target = { machineId: machine.id, paneId: entry.pane.pane_id };
+    const tabPanes = (machine.snapshot?.panes ?? []).filter((pane) => pane.tab_id === entry.pane.tab_id);
+    const tabLocked = tabPanes.some((pane) => locked.has(sidebarPinKey(machine.id, pane.pane_id)));
+    const { renameTabOf, closeTabOf } = tabActions;
+    return [...own, ...agentTabMenuItems({
+      // the menu closes before an item runs: the second level reopens it from the state it had, as the tab row's does
+      move: moveTargets(row).length === 0 ? null : () => { if (menu) setMenu({ ...menu, workspaces: true }); },
+      newTab: () => tabActions.openNewTab({ machineId: machine.id, workspaceId: entry.workspace.workspace_id }),
+      rename: renameTabOf === null || appLayout?.(machine.id).rename === false ? null : () => renameTabOf(target),
+      close: closeTabOf === null || tabLocked ? null : () => closeTabOf(target),
+      panes: tabPanes.length,
+      watching: watching || machine.view_only === true,
+      divided: own.length > 0,
+      t,
+    })];
+  };
   return <section ref={sectionRef} onPointerEnter={() => setPointerIn(true)} onPointerLeave={() => setPointerIn(false)} onTouchEnd={holdAfterTouch} onTouchCancel={holdAfterTouch} onFocus={(event) => { setFocusIn(true); heldFocus.current = event.target; }} onBlur={(event) => { forgetFocus(event.target); if (!(typeof Node === "function" && event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setFocusIn(false); }} className={`agents-sidebar${folded ? " is-collapsed" : ""}${rows.length === 0 ? " is-empty" : ""}${oneLine ? " is-one-line is-compact" : ""}`} aria-label={t("Agents")}>
     <button type="button" className="agent-section-toggle sidebar-section-label" aria-expanded={!folded} aria-controls={listId} onClick={() => {
       if (filter.active) { setFilterFold(!folded); return; }
@@ -745,36 +741,16 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
         </ul>}
       </>}
     </div>
-    {stopError !== null && <p className="sidebar-inline-error" role="alert">{stopError}</p>}
-    {menu && menuShown && <RowMenu anchor={menu.anchor} point={menu.point} restoreFocusTo={menu.previousFocus} title={menuShown.title} subtitle={menuShown.place} alert={menuBlocked ?? undefined} detail={menuShown.tokens.join(" · ") || undefined} onClose={closeMenu}
+    {ownMenu.stopError !== null && <p className="sidebar-inline-error" role="alert">{ownMenu.stopError}</p>}
+    {menu?.workspaces && menuRow && tabActions && <RowMenu key="workspaces" anchor={menu.anchor} point={menu.point} restoreFocusTo={menu.previousFocus} title={t("Move {tab} to", { tab: describe(menuRow).title })} onClose={closeMenu}
+      header={<span className="row-menu-target"><span className="row-menu-target-name">{t("Move {tab} to", { tab: describe(menuRow).title })}</span></span>}
+      items={agentTabMoveItems(moveTargets(menuRow), (workspaceId) => { void tabActions.moveTabToWorkspace({ machineId: menuRow.machine.id, tabId: menuRow.entry.pane.tab_id, workspaceId, notice: true }).catch(() => undefined); })} />}
+    {menu && !menu.workspaces && menuShown && <RowMenu key="agent" anchor={menu.anchor} point={menu.point} restoreFocusTo={menu.previousFocus} title={menuShown.title} subtitle={menuShown.place} alert={menuBlocked ?? undefined} detail={menuShown.tokens.join(" · ") || undefined} onClose={closeMenu}
       header={<span className="row-menu-target"><span className="row-menu-target-name" title={menuShown.title}>{menuShown.title}</span>{menuShown.place && <span className="row-menu-target-place" title={menuShown.place}>{menuShown.place}</span>}</span>}
-      items={[
-      ...(menuLocked ? [] : [menuPinned
-        ? { id: "unpin", label: t("Unpin agent"), icon: PinOff, run: () => runPin(menu) }
-        : { id: "pin", label: t("Pin agent"), icon: Pin, run: () => runPin(menu) }]),
-      ...(!menuPinned || !settings.agentLocks ? [] : [{
-        // a watching device sends no settings: it sees the lock and cannot change it, as with Mute alerts
-        id: menuLocked ? "unlock" : "lock", label: menuLocked ? t("Unlock agent") : t("Lock agent"), icon: menuLocked ? LockOpen : Lock, disabled: watching,
-        run: () => updateSettings({ lockedAgents: toggleAgentLock(settings.lockedAgents, pinned, menu.key) }),
-      }]),
-      // Settings -> Named agent groups: into each other group, and out of the one it was put in; a watching device sends no settings
-      ...(menuRow === undefined || menuBackground ? [] : groupNames.filter((name) => name !== menuGroup).map((name) => ({
-        id: `group:${name}`, label: t("Move to {group}", { group: name }), icon: FolderInput, disabled: watching,
-        run: () => setGroup(menu.key, name),
-      }))),
-      ...(menuOwnGroup === undefined || menuBackground || !groupNames.includes(menuOwnGroup) ? [] : [{
-        id: "ungroup", label: t("Remove from {group}", { group: menuOwnGroup }), icon: FolderOutput, disabled: watching,
-        run: () => setGroup(menu.key, null),
-      }]),
-      // one switch for every alert channel and every browser (lib/paneMutes.ts); a watching device sees its state and cannot flip it
-      ...(menuRow === undefined || menuCalled === 0 ? [] : [{
-        id: "stop-called", label: t("Stop agents it called ({count})", { count: menuCalled }), icon: Pause, disabled: watching || menuRow.machine.view_only === true,
-        run: () => stopCalled(menuRow),
-      }]),
-      ...(muted === null || menuRow === undefined ? [] : [{
-        id: "mute", label: menuMuted ? t("Unmute alerts") : t("Mute alerts"), icon: menuMuted ? Bell : BellOff, checked: menuMuted, disabled: watching,
-        run: () => toggleMute(menuRow.machine.id, menuRow.entry.pane.pane_id),
-      }]),
-    ]} />}
+      items={withTabItems(menuRow, menuRow === undefined ? [] : ownMenu.items(menuRow, {
+        pin: () => runPin(menu),
+        // a named group folded shut opens when an agent moves into it, so the agent stays in sight
+        grouped: (name) => { if (groupFolds.includes(name)) toggleGroupFold(name); },
+      }))} />}
   </section>;
 }

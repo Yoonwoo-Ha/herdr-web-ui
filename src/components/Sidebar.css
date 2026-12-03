@@ -362,13 +362,53 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
 
 .workspace-agent {
   position: relative;
+  display: flex;
+  align-items: center;
   border-radius: var(--radius-md);
   transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+/* the agent row's ⋯, shown as the workspace row's is: on hover, focus or an open menu, and on a touch screen */
+.workspace-agent-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  width: 0;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.workspace-agent:focus-within > .workspace-agent-actions,
+.workspace-agent-actions:has([aria-expanded="true"]) {
+  width: auto;
+  overflow: visible;
+  opacity: 1;
+  visibility: visible;
+}
+
+@media (hover: hover) {
+  .workspace-agent:hover > .workspace-agent-actions {
+    width: auto;
+    overflow: visible;
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+@media (pointer: coarse) {
+  .workspace-agent-actions {
+    width: auto;
+    overflow: visible;
+    opacity: 1;
+    visibility: visible;
+  }
 }
 
 .workspace-agent-select {
   position: relative;
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: var(--space-2);
   width: 100%;

@@ -1039,7 +1039,9 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     await infraSelect.click({ button: "right" });
     const agentMenu = page.getByRole("menu", { name: INFRA, exact: true });
     await agentMenu.waitFor();
-    assert.deepEqual(await agentMenu.getByRole("menuitem").allTextContents(), ["Pin agent"], "an agent's right-click menu offers its pin");
+    // #4250: its tab's items follow the agent's own
+    const tabItems = ["Move to workspace…", "New tab with agent…", "Rename tab", "Close tab"];
+    assert.deepEqual(await agentMenu.getByRole("menuitem").allTextContents(), ["Pin agent", ...tabItems], "an agent's right-click menu offers its pin, then its tab's items");
     await agentMenu.getByRole("menuitem", { name: "Pin agent" }).click();
     await page.waitForFunction((key) => JSON.parse(localStorage.getItem("ovis:sidebar-agent-pins") ?? "[]").includes(key), `local:${panes.omp}`);
     assert.deepEqual(await agentTitles(page), [INFRA, ...AGENTS_LIST_ORDER.filter((title) => title !== INFRA)], "a pinned agent moves to the top, the rest keep the list's order");
@@ -1052,7 +1054,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     await infraSelect.focus();
     await contextMenuKey(page);
     await agentMenu.waitFor();
-    assert.deepEqual(await agentMenu.getByRole("menuitem").allTextContents(), ["Unpin agent"], "a pinned agent's menu offers Unpin");
+    assert.deepEqual(await agentMenu.getByRole("menuitem").allTextContents(), ["Unpin agent", ...tabItems], "a pinned agent's menu offers Unpin");
     await page.waitForFunction(() => document.activeElement?.textContent === "Unpin agent", undefined, { timeout: 5_000 });
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => JSON.parse(localStorage.getItem("ovis:sidebar-agent-pins") ?? "[]").length === 0);

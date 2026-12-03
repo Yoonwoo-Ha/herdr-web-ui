@@ -1478,7 +1478,19 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   menu (below).
   An agent row selects its pane. Its `⋯` (drawn as a workspace row's is) opens its menu with
   Pin agent or Unpin agent and Mute alerts or Unmute alerts; a right-click opens the same menu at
-  the pointer and leaves the focus where it was.
+  the pointer and leaves the focus where it was. After a divider come the items of the tab the agent
+  sits in (#4250, `agentTabMenu.ts`), in the tab row's order: **Move to workspace…** for a one-pane
+  tab where the PC's layout moves tabs (it turns the menu into the workspaces it can go to, the tab
+  row's second level, and moves the tab with `moveTabToWorkspace` as the palette does), **New tab with
+  agent…** in the row's workspace, **Rename tab** where the PC's layout renames, and **Close tab**
+  unless a locked agent is in that tab (**Close tab (2 panes)** for a split tab, which closes whole),
+  so an agent seen in the sidebar is moved, renamed or closed without opening it first, as the Claude and ChatGPT apps
+  rename or delete a conversation from its row. Rename and Close select the row's pane and ask its
+  tab row as the command palette does (`renameTabOf` / `closeTabOf`, lib/useRenameRequest.ts keeps a
+  request aimed at the pane being selected), so the inline rename, the confirmation (which names a
+  split tab's other panes) and the lock check are the tab row's own. Move tab left / right stay in
+  the tab row, where they have a meaning. A watching device sees the tab's items disabled, as Mute
+  alerts is, and no Close tab, which it could not send; so does a device that only views the row's PC.
   Mute alerts is one switch for every alert channel (web push, the in-app alert, the chime and
   the tab notification) and every browser and device of the server: the list of muted panes is
   shared with the pins (`muted_panes` in shared/preferences.ts), keyed by the PC and the pane as
@@ -4176,8 +4188,10 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   further in. An agent row is a one-line workspace row's height: its mark, the title the Agents list
   gives it, its live name and its tab's name where the workspace has several, its background and plan
   counts, the context ring while Context left on agent rows is on, and its state in the rows' trailing
-  cell (NOT RESTORED for a pane herdr could not bring back, as on a workspace row). It opens its pane as the Agents row does; its pin, mute and group
-  stay in the Agents list's menu, which stays as it is. The selected agent's row takes the selection's
+  cell (NOT RESTORED for a pane herdr could not bring back, as on a workspace row). It opens its pane as the Agents row does. Its `⋯` (on hover, focus or an open menu, and
+  always on a touch screen, as a workspace row's) and a right-click open the Agents row's menu
+  (#4250): the agent's own items (Pin, Lock, the named groups, Mute alerts; `agentOwnMenu.ts`, one hook
+  over the same pins, locks, mutes and settings, so both lists change one state), then the tab's. The selected agent's row takes the selection's
   fill (and the forced-colors bar) from its workspace's row, so one row is filled. Under the filter
   only the agents it keeps are listed, the selection's as context; a folded worktree group, a folded
   PC and an offline PC treat them as they treat the rows they hang from. Conductor and the Codex app

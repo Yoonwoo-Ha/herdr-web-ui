@@ -7,7 +7,7 @@ import type { AppActions } from "../lib/actions.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { inactiveSidebarFilter, sidebarFilter } from "../lib/sidebarFilter.ts";
 import { SidebarFilterProvider } from "../lib/sidebarFilterContext.ts";
-import { currentSidebarPins, setSidebarPins } from "../lib/sidebarPins.ts";
+import { currentSidebarPins, setSidebarPins, sidebarPinKey } from "../lib/sidebarPins.ts";
 import { PanePressContext } from "../lib/paneSubmitContext.ts";
 import { Sidebar } from "./Sidebar.tsx";
 
@@ -63,7 +63,7 @@ describe("Settings > Appearance > Agents under workspaces (#773)", () => {
   }
   const tree = () => [...page.container.querySelectorAll("li[data-workspace]")].map((row) =>
     [row.getAttribute("data-workspace"), ...[...row.querySelectorAll("li[data-agent-pane]")].map((agent) => agent.getAttribute("data-agent-pane"))]);
-  const agentButton = (paneId: string) => page.one<HTMLButtonElement>(`li[data-agent-pane="${paneId}"] button`);
+  const agentButton = (paneId: string) => page.one<HTMLButtonElement>(`li[data-agent-pane="${paneId}"] .workspace-agent-select`);
   const text = (node: Element): string => node.textContent ?? "";
 
   it("lists no agent under a workspace until the setting is on", async () => {
@@ -220,5 +220,94 @@ describe("Settings > Appearance > Agents under workspaces (#773)", () => {
     await draw({ online: false });
     expect(agentButton("api:codex").disabled).toBe(true);
     expect([...agentButton("api:codex").querySelectorAll("[data-status]")].map((node) => node.getAttribute("data-status"))).toEqual(["unknown"]);
+    expect(page.container.querySelector('li[data-agent-pane="api:codex"] .row-menu-toggle')).toBeNull();
+  });
+
+  describe("an agent row's menu (#4250)", () => {
+    let asked: string[];
+    const tabActions = (watching = false) => new Proxy({}, { get: (_, key) => {
+      if (key === "selectPane") return (id: string) => { selected.push(id); };
+      if (key === "renameTabOf" || key === "closeTabOf") return watching ? null : ({ machineId, paneId }: { machineId: string; paneId: string }) => { asked.push(`${String(key)} ${machineId} ${paneId}`); };
+      if (key === "openNewTab") return ({ machineId, workspaceId }: { machineId: string; workspaceId: string }) => { asked.push(`openNewTab ${machineId} ${workspaceId}`); };
+      if (key === "moveTabToWorkspace") return async ({ machineId, tabId, workspaceId, notice }: { machineId: string; tabId: string; workspaceId: string; notice?: boolean }) => { asked.push(`moveTabToWorkspace ${machineId} ${tabId} ${workspaceId} ${notice}`); };
+      return () => {};
+    } }) as AppActions;
+    const drawWith = async (actionsShown: AppActions, watching = false): Promise<void> => {
+      await page.render(createElement(SettingsProvider, null, createElement(SidebarFilterProvider, { value: { filter: inactiveSidebarFilter(), reportBranches: () => {} } },
+        createElement(Sidebar, { snapshot, online: true, selectedPaneId: "web:pi", actions: actionsShown, watching }))));
+    };
+    const openMenu = (paneId: string) => act(async () => { page.one<HTMLButtonElement>(`li[data-agent-pane="${paneId}"] .row-menu-toggle`).click(); });
+    const items = () => [...page.window.document.body.querySelectorAll("[data-item]")] as unknown as HTMLButtonElement[];
+    const item = (id: string) => items().find((node) => node.getAttribute("data-item") === id)!;
+
+    beforeEach(() => {
+      asked = [];
+      page.window.localStorage.setItem("ovis:sidebar-agent-tree", "true");
+      // the phone's sheet: the popover places itself by layout, which the test page has none of, as in AgentSidebar.test.tsx
+      // with a mouse as the main pointer, so a right-click opens it as on a desktop
+      Object.defineProperty(page.window, "matchMedia", { configurable: true, value: (query: string) => ({ matches: query !== "(pointer: coarse)", addEventListener() {}, removeEventListener() {} }) });
+    });
+
+    it("offers the agent's tab items from its ⋯ and right-click, aimed at that row's pane and workspace", async () => {
+      await drawWith(tabActions());
+      await openMenu("api:codex");
+      expect(items().map((node) => node.getAttribute("data-item"))).toEqual(["move-workspace", "new-agent-tab", "rename-tab", "close-tab"]);
+      await act(async () => item("rename-tab").click());
+      await openMenu("api:codex");
+      await act(async () => item("close-tab").click());
+      await openMenu("api:codex");
+      await act(async () => item("new-agent-tab").click());
+      // Move to workspace… turns the menu into the workspaces the one-pane tab can go to, as the tab row's does
+      await openMenu("api:codex");
+      await act(async () => item("move-workspace").click());
+      expect(items().map((node) => node.getAttribute("data-item"))).toEqual(["workspace:web"]);
+      await act(async () => item("workspace:web").click());
+      expect(asked).toEqual(["renameTabOf local api:codex", "closeTabOf local api:codex", "openNewTab local api", "moveTabToWorkspace local api:t2 web true"]);
+      // the row's own pick is untouched: the menu selects nothing itself
+      expect(selected).toEqual([]);
+    });
+
+    it("opens the same menu on a right-click of the row, as a desktop's popover", async () => {
+      Object.defineProperty(page.window, "matchMedia", { configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
+      // the popover follows its row and closes once the row has no room in view: happy-dom lays nothing out (as in MachineSidebar.recheck.test.tsx)
+      for (const [key, value] of Object.entries({ clientWidth: 200, clientHeight: 800 })) Object.defineProperty(page.window.HTMLElement.prototype, key, { configurable: true, value });
+      Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: () => 1 });
+      const boxes = spyOn(page.window.HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new page.window.DOMRect(0, 0, 200, 24));
+      // onRowContextMenu reads the focus with `instanceof HTMLElement`, a global the test page does not set
+      const elementBefore = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
+      Object.defineProperty(globalThis, "HTMLElement", { configurable: true, writable: true, value: page.window.HTMLElement });
+      try {
+        await drawWith(tabActions());
+        const row = page.one('li[data-agent-pane="web:pi"]');
+        await act(async () => { row.dispatchEvent(new page.window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }) as unknown as Event); });
+        expect(items().map((node) => node.getAttribute("data-item"))).toEqual(["move-workspace", "new-agent-tab", "rename-tab", "close-tab"]);
+        await act(async () => item("rename-tab").click());
+        expect(asked).toEqual(["renameTabOf local web:pi"]);
+      } finally {
+        boxes.mockRestore();
+        if (elementBefore) Object.defineProperty(globalThis, "HTMLElement", elementBefore);
+        else Reflect.deleteProperty(globalThis, "HTMLElement");
+      }
+    });
+
+    it("leaves Close tab out of a tab holding a locked agent, and shows a watching device the rest disabled", async () => {
+      setSidebarPins([sidebarPinKey("local", "api:shell")]);
+      page.window.localStorage.setItem("ovis:settings", JSON.stringify({ agentLocks: true, lockedAgents: [sidebarPinKey("local", "api:shell")] }));
+      await drawWith(tabActions());
+      await openMenu("api:claude");
+      expect(items().map((node) => node.getAttribute("data-item"))).toEqual(["new-agent-tab", "rename-tab"]);
+      await page.render(null);
+      setSidebarPins([]);
+      await drawWith(tabActions(true), true);
+      await openMenu("api:codex");
+      expect(items().map((node) => [node.getAttribute("data-item"), node.getAttribute("aria-disabled")])).toEqual([["move-workspace", "true"], ["new-agent-tab", "true"]]);
+    });
+
+    it("says how many panes a split tab's Close takes, and offers it no Move, as herdr moves a tab only as its one pane", async () => {
+      await drawWith(tabActions());
+      await openMenu("api:claude");
+      expect(items().map((node) => node.getAttribute("data-item"))).toEqual(["new-agent-tab", "rename-tab", "close-tab"]);
+      expect(item("close-tab").textContent).toContain("Close tab (2 panes)");
+    });
   });
 });

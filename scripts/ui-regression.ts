@@ -1952,6 +1952,37 @@ try {
     await tabName.fill("build");
     await page.keyboard.press("Enter");
     await until(async () => (await tabsInHerdr()).join() === "first,build", "the menu's rename reaches herdr");
+    // #4250: an agent row under its workspace (Agents under workspaces) opens its tab's menu by right-click, after the
+    // agent's own items, and its Rename tab renames that tab in herdr though another pane was open
+    const treeCwd = join(root, "agent-tree"); mkdirSync(treeCwd);
+    const treeWorkspace = await workspaceCreate({ cwd: treeCwd, label: "ovis-test-agent-tree" });
+    workspaces.push(treeWorkspace.workspace.workspace_id);
+    const treePane = treeWorkspace.root_pane.pane_id;
+    await herdrRpc("pane.report_agent", { pane_id: treePane, source: "manual", agent: "claude", state: "idle" });
+    const treeContext = await appContext(browser, { viewport: { width: 1280, height: 800 } });
+    await treeContext.addInitScript(() => {
+      localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
+      localStorage.setItem("ovis:sidebar-agent-tree", "true");
+    });
+    const treePage = await treeContext.newPage();
+    treePage.on("pageerror", (error) => errors.push(error.message));
+    await treePage.goto(`${origin}/?pane=${encodeURIComponent(createdTab.pane_id)}`);
+    const treeRow = treePage.locator(`.pcs-sidebar li[data-agent-pane="${treePane}"]`);
+    await treeRow.waitFor();
+    await treeRow.click({ button: "right" });
+    const treeMenu = treePage.locator('[role="menu"]');
+    await treeMenu.waitFor();
+    const treeItems = await treeMenu.getByRole("menuitem").allTextContents();
+    assert.equal(treeItems[0], "Pin agent", "the agent's own items lead its row's menu under the workspace");
+    assert.ok(["New tab with agent…", "Rename tab", "Close tab"].every((label) => treeItems.includes(label)), `the tab's items follow them: ${treeItems.join(", ")}`);
+    await treeMenu.getByRole("menuitem", { name: "Rename tab", exact: true }).click();
+    // the inline field of a tab row, or the dialog of a lone tab whose row is hidden (PaneCanvas.tsx): the tab row's own rename either way
+    const treeTabName = treePage.getByLabel("Tab name", { exact: true });
+    await treeTabName.waitFor();
+    await treeTabName.fill("from the tree");
+    await treePage.keyboard.press("Enter");
+    await until(async () => (await sessionSnapshot()).tabs.some((tab) => tab.workspace_id === treeWorkspace.workspace.workspace_id && tab.label === "from the tree"), "the tree row's rename reaches herdr");
+    await treeContext.close();
     await herdrRpc("pane.focus", { pane_id: createdTab.pane_id });
     const neighbour = await herdrRpc<{ tab: { tab_id: string } }>("tab.create", { workspace_id: created.workspace_id, label: "neighbour", focus: false });
     await until(async () => (await tabsInHerdr()).length === 3, "build has two neighbours");

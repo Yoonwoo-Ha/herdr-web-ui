@@ -480,6 +480,8 @@ const BASE: Record<string, string> = {
   "Turning on the relay closes the device gate: a new browser then needs a pairing code or the access token.": "リレーをオンにするとデバイスゲートが閉じます。以後、新しいブラウザーにはペアリングコードかアクセストークンが必要です。",
   "New tab": "新しいタブ",
   "New tab with agent…": "エージェントで新しいタブ…",
+  "Move to workspace…": "ワークスペースへ移動…",
+  "Move {tab} to": "{tab} の移動先",
   "New worktree": "新しいワークツリー",
   "Open worktree…": "ワークツリーを開く…",
   "Earlier sessions…": "以前のセッション…",
