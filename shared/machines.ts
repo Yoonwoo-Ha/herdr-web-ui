@@ -16,7 +16,7 @@ export const WINDOW_SECRET_HEADER = "x-ovis-window";
 export const windowPcId = (serverId: string): string => `account-${serverId}`;
 export const isWindowPc = (machineId: string): boolean => machineId.startsWith("account-");
 export const BRIDGE_PROTOCOL = 1;
-export const REMOTE_BUNDLE_VERSION = "57";
+export const REMOTE_BUNDLE_VERSION = "58";
 export interface PaneTarget { machine_id: string; pane_id: string }
 export type MachineState = "connecting" | "connected" | "reconnecting" | "disconnected" | "error";
 export interface SshTarget {

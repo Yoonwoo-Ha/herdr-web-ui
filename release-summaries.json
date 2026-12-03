@@ -1,4 +1,98 @@
 {
+  "0.5.14": {
+    "en": {
+      "new": [
+        "Agents can use the desktop app's built-in browser.",
+        "Watch and take over an agent's browser on a PC from any device.",
+        "Ask a side question with /btw and keep the chat going.",
+        "The sidebar lists your other PCs, each folding open, on every device.",
+        "Change an agent's model and effort from the message box."
+      ],
+      "improved": [
+        "Settings groups its pages by topic down the left.",
+        "Build your own phone key bar, with an arrow pad and your keys.",
+        "See and remove your account's sign-in devices in Settings.",
+        "A lost Claude or Codex pane comes back on its conversation.",
+        "Chat, interface and terminal fonts go down to 9px."
+      ],
+      "fixed": [
+        "Antigravity file edits ask in Chat with an approval card.",
+        "Typing with Chinese, Korean and phone keyboards is more reliable.",
+        "The phone's lost-connection mark clears once the PC is back.",
+        "Starting and stopping Ovis on Windows is more reliable.",
+        "Many fixes across Chat, the key bar and Settings."
+      ]
+    },
+    "ko": {
+      "new": [
+        "에이전트가 데스크톱 앱의 내장 브라우저를 쓸 수 있어요.",
+        "PC에서 에이전트가 쓰는 브라우저를 어느 기기에서나 보고 넘겨받을 수 있어요.",
+        "/btw로 대화를 멈추지 않고 곁가지 질문을 할 수 있어요.",
+        "폰·웹·데스크톱 사이드바에 내 다른 PC가 나오고, 하나씩 펼쳐 볼 수 있어요.",
+        "메시지 입력칸에서 에이전트의 모델과 추론 수준을 바꿀 수 있어요."
+      ],
+      "improved": [
+        "설정 페이지가 왼쪽에 주제별로 묶였어요.",
+        "방향키 패드와 내 키로 폰 키 바를 직접 꾸밀 수 있어요.",
+        "설정에서 계정에 로그인한 기기를 보고 지울 수 있어요.",
+        "멈췄던 Claude·Codex 패널이 하던 대화 그대로 돌아와요.",
+        "채팅·화면·터미널 글자를 9px까지 줄일 수 있어요."
+      ],
+      "fixed": [
+        "Antigravity의 파일 수정이 채팅의 승인 카드로 물어봐요.",
+        "중국어·한국어 입력기와 폰 키보드 입력이 더 안정적이에요.",
+        "PC가 돌아오면 폰의 연결 끊김 표시가 바로 사라져요.",
+        "Windows에서 Ovis 시작과 종료가 더 안정적이에요.",
+        "채팅·키 바·설정의 여러 문제를 고쳤어요."
+      ]
+    },
+    "ja": {
+      "new": [
+        "エージェントがデスクトップアプリの内蔵ブラウザを使えます。",
+        "PC 上のエージェントのブラウザを、どの端末からでも見て操作を引き継げます。",
+        "/btw で会話を止めずに横道の質問ができます。",
+        "スマホ・Web・デスクトップのサイドバーにほかの PC が並び、開いて見られます。",
+        "メッセージ欄からエージェントのモデルと推論レベルを変えられます。"
+      ],
+      "improved": [
+        "設定のページが左側でトピック別にまとまりました。",
+        "矢印パッドや自分のキーで、スマホのキーバーを作れます。",
+        "設定でアカウントにサインインしたデバイスを確認・削除できます。",
+        "止まった Claude や Codex のペインが、元の会話のまま戻ります。",
+        "チャット・画面・ターミナルの文字を 9px まで小さくできます。"
+      ],
+      "fixed": [
+        "Antigravity のファイル編集がチャットの承認カードで確認されます。",
+        "中国語・韓国語の入力方式とスマホのキーボード入力が安定しました。",
+        "PC が戻るとスマホの接続切れ表示がすぐ消えます。",
+        "Windows での Ovis の起動と停止が安定しました。",
+        "チャット・キーバー・設定の多くの問題を修正しました。"
+      ]
+    },
+    "zh": {
+      "new": [
+        "智能体可以使用桌面应用的内置浏览器。",
+        "可在任何设备上查看并接管 PC 上智能体的浏览器。",
+        "用 /btw 提出旁支问题，对话照常进行。",
+        "手机、网页和桌面的侧边栏都会列出你的其他 PC，可逐台展开。",
+        "在消息框中切换智能体的模型和推理强度。"
+      ],
+      "improved": [
+        "设置页面按主题在左侧分组。",
+        "用方向键盘和自定义按键打造手机按键栏。",
+        "在设置中查看并移除登录到账户的设备。",
+        "中断的 Claude 或 Codex 窗格会带着原来的对话恢复。",
+        "聊天、界面和终端字体可缩小到 9px。"
+      ],
+      "fixed": [
+        "Antigravity 的文件编辑会在聊天中以审批卡片询问。",
+        "中文、韩文输入法和手机键盘输入更稳定。",
+        "PC 恢复后，手机上的断线标记会立即消失。",
+        "Windows 上启动和停止 Ovis 更稳定。",
+        "修复了聊天、按键栏和设置中的许多问题。"
+      ]
+    }
+  },
   "0.5.13": {
     "en": {
       "new": [
