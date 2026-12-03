@@ -20,7 +20,8 @@ import { filterSuggestions, machineFilter, sidebarFilter, type SidebarBranchLabe
 import { SidebarFilterProvider, useSidebarFilter } from "../lib/sidebarFilterContext.ts";
 import { UsageMeters } from "./UsageMeters.tsx";
 import { SidebarAccountPcs } from "./SidebarAccountPcs.tsx";
-import { otherPcRows, ShellPcs, shellPcOff, useShellPcs } from "./ShellPcs.tsx";
+import { otherPcRows, ShellPcs, shellPcOff, shownOf, unlistedShellPcs, useShellPcs } from "./ShellPcs.tsx";
+import { currentOtherPcs, otherPcServer } from "../lib/relay/otherPcs.ts";
 import { DesktopSignInAgain } from "./DesktopSignInAgain.tsx";
 import type { DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
@@ -39,7 +40,7 @@ import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { usePressMenu } from "../lib/usePressMenu.ts";
 import { SHEET_QUERY } from "../lib/sheets.ts";
 import { leavePageFromSheet } from "../lib/sheetHistory.ts";
-import { chooseAnotherPc, inNativeApp } from "../lib/nativeApp.ts";
+import { chooseAnotherPc } from "../lib/nativeApp.ts";
 import { serverIdOfPath, shellMode } from "../lib/shellMode.ts";
 import { canHideMachine, HIDDEN_MACHINES_MAX, setHiddenMachines, useHiddenMachines, withMachineHidden } from "../lib/hiddenMachines.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
@@ -125,13 +126,25 @@ export function MachineSidebar(props: Props) {
   }), []);
   const loneHost = props.machines.length === 1 && props.machines[0]!.kind === "local" ? props.machines[0]!.id : null;
 
-  const exitToPcs = useMemo(() => pcListExit({ nativeApp: inNativeApp(), relayShell: shellMode() === "relay", pathname: window.location.pathname }), []);
   const drawerWidth = useMediaQuery(DRAWER_QUERY);
   const listShown = drawerWidth ? props.drawerOpen === true : true;
-  const pagePcs = useShellPcs(exitToPcs === "shell", listShown);
+  // a PC's page of the hosted app, in a browser or inside the phone apps: the other PCs this device is paired with are its own
+  const relayPage = useMemo(() => shellMode() === "relay" && serverIdOfPath(window.location.pathname) !== null, []);
+  const pagePcs = useShellPcs(relayPage, listShown);
   const keyPcs = props.desktopKeyPcs;
   const listedPcs = props.allMachines ?? props.machines;
+  // the PCs this page's PC lists itself, without the other PCs this page opens on their own sessions
+  const ownListed = useMemo(() => listedPcs.filter((machine) => otherPcServer(machine.id) === null), [listedPcs]);
   const [accountRows, setAccountRows] = useState<readonly string[]>([]);
+  const [others] = useState(currentOtherPcs);
+  // every render: the front page's sweep changes its findings in place. The list does nothing for an unchanged set
+  useEffect(() => {
+    if (!relayPage) return;
+    others?.setCandidates(unlistedShellPcs(pagePcs.pcs, ownListed, accountRows).flatMap((pc) => {
+      const check = shownOf(pagePcs.status.get(pc.server_id));
+      return pc.relay === undefined || shellPcOff(check) ? [] : [{ server_id: pc.server_id, name: pc.name, relay: pc.relay, check }];
+    }));
+  });
   const [accountShown, setAccountShown] = useState<readonly { readonly server_id: string; readonly name: string }[]>([]);
   const byKey = useMemo(() => new Set(keyPcs?.pcs.map((pc) => pc.server_id)), [keyPcs?.pcs]);
   const shellPcs = useMemo(() => ({
@@ -288,12 +301,13 @@ export function MachineSidebar(props: Props) {
   const noMatchWords = useAnnouncedText(filter.active && filter.matches === 0 && props.machines.length > 0 ? `${t(unanswered ? "No workspaces or agents match on the PCs that answered" : "No workspaces or agents match")}\n${t("Try other words, or clear the filter.")}` : null);
   // a filter reaches into the fold: a PC that is off and matches shows, and the filter hides the rest as anywhere else
   const offShown = offOpen || filter.active;
-  const group = (machine: Machine, offlineFolded = false) => <MachineGroup key={machine.id} {...props} agentOwnItems={(paneId) => { const row = ownMenu.rowOf(machine.id, paneId); return row === undefined ? [] : ownMenu.items(row); }} watching={props.watching || machine.view_only === true} machine={machine} headerless={headerless && machine.id === loneHost} offlineFolded={offlineFolded} canHide={canHideMachine(roster, hiddenIds, machine.id)} onHide={() => hideMachine(machine.id)} tail={tails.get(machine.id)} />;
+  // another PC the page opens itself is driven or watched as that PC admitted this device, whatever the page's PC did
+  const group = (machine: Machine, offlineFolded = false) => <MachineGroup key={machine.id} {...props} agentOwnItems={(paneId) => { const row = ownMenu.rowOf(machine.id, paneId); return row === undefined ? [] : ownMenu.items(row); }} watching={otherPcServer(machine.id) === null ? props.watching || machine.view_only === true : machine.view_only === true} machine={machine} headerless={headerless && machine.id === loneHost} offlineFolded={offlineFolded} canHide={canHideMachine(roster, hiddenIds, machine.id)} onHide={() => hideMachine(machine.id)} tail={tails.get(machine.id)} />;
   // One keyed row list: a recovering PC moves up without remounting, so Check again can return focus to its header.
   const pcRows = [
     ...otherMachines.map((machine) => group(machine)),
     <Fragment key="other-pcs">
-      {!props.watching && <SidebarAccountPcs machines={roster} hidden={filter.active} onAdded={props.actions.connectPc} onListed={setAccountRows} onRows={setAccountShown} tails={tails} openable={ownLinks} byKey={byKey} />}
+      {!props.watching && <SidebarAccountPcs machines={ownListed} hidden={filter.active} onAdded={props.actions.connectPc} onListed={setAccountRows} onRows={setAccountShown} tails={tails} openable={ownLinks} byKey={byKey} />}
       <p className={loadingWords === null ? "visually-hidden" : "tree-state"} role="status">{loadingWords}</p>
       <ShellPcs {...shellPcs} pcs={otherLinks} tails={tails} />
       {keyPcs?.signInAgain && <DesktopSignInAgain key={keyPcs.signInAgain.sign_in_id} session={keyPcs.signInAgain} />}
@@ -428,6 +442,9 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const online = machine.state === "connected";
+  // another PC the hosted app opens on its own session (relay/otherPcs.ts): folded, it has none, and that is no fault
+  const otherPc = otherPcServer(machine.id) !== null;
+  const resting = otherPc && machine.state === "disconnected";
   const noticed = Boolean(machine.action_required || machine.updating);
   const stateWord = useAnnouncedText(noticed ? null : t(STATE_WORD[machine.state]));
   const ssh = !noticed && machine.kind === "ssh" && machine.error !== null ? sshFailure(machine.error) : null;
@@ -501,7 +518,8 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   });
   const menuItems = (): RowMenuItem[] => [
     { id: "new", disabled: !canCreate, label: createTitle, icon: Plus, run: () => props.onNew(machine.id) },
-    ...(machine.kind === "local" ? [] : manageItems().map((item, index) => index === 0 ? { ...item, divider: true } : item)),
+    // another PC's own row is that PC's: only this device's view of it (hide) is changed here
+    ...(machine.kind === "local" ? [] : manageItems().filter((item) => !otherPc || item.id === "hide").map((item, index) => index === 0 ? { ...item, divider: true } : item)),
   ];
   const actions: AppActions = { ...props.actions, selectPane: (id) => props.onSelect(machine.id, id), openNewSession: () => props.onNew(machine.id) };
   const { filter } = useSidebarFilter();
@@ -521,6 +539,18 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   const current = props.selectedMachineId === machine.id;
   // a watching device is refused a new workspace (G-040): its menu item stays, disabled, and says why
   const canCreate = online && !props.watching;
+  // the + of another PC not connected yet unfolds it, which connects it, and opens New workspace once it is
+  const [newOnceOnline, setNewOnceOnline] = useState(false);
+  const onNew = props.onNew;
+  useEffect(() => { if (collapsed) setNewOnceOnline(false); }, [collapsed]);
+  useEffect(() => {
+    if (!newOnceOnline || !online) return;
+    setNewOnceOnline(false);
+    onNew(machine.id);
+  }, [newOnceOnline, online, onNew, machine.id]);
+  const newHere = canCreate ? () => props.onNew(machine.id)
+    // the PC's own fold, not a filter's view of it: that is what connects it
+    : otherPc && !props.watching ? () => { if (collapsed) toggleCollapsed(); setNewOnceOnline(true); } : undefined;
   const createTitle = props.watching ? `${t("New workspace")} · ${t("View only")}` : t("New workspace");
   const renameField = renaming ? <input
           className="input machine-rename-input"
@@ -541,13 +571,13 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
             window.requestAnimationFrame(() => titleButton.current?.focus({ preventScroll: true }));
           }}
     /> : undefined;
-  return <section className={`machine-group${current ? " is-current" : ""}${online ? "" : " is-offline"}${context ? " is-filter-context" : ""}${headerless ? " is-headerless" : ""}${folded ? " is-folded" : ""}${compact ? "" : " is-two-line"}`} hidden={offlineFolded || (hidden && lostWords === null)} aria-label={t("PC {name}", { name: machine.name })}>
+  return <section className={`machine-group${current ? " is-current" : ""}${online || resting ? "" : " is-offline"}${context ? " is-filter-context" : ""}${headerless ? " is-headerless" : ""}${folded ? " is-folded" : ""}${compact ? "" : " is-two-line"}`} hidden={offlineFolded || (hidden && lostWords === null)} aria-label={t("PC {name}", { name: machine.name })}>
     {!headerless && <MachineHeader machine={machine} folded={folded} onToggle={toggle} compact={compact || machine.own_window_drives === true} current={current} name={renameField} tail={tail} titleRef={titleButton}
       agents={online && agentCount > 0 ? { count: agentCount, words: agentCount === 1 ? t("1 agent") : t("{n} agents", { n: agentCount }) } : null}
-      dot={online || lostWords !== null ? null : { state: machineDotState(machine), title: quiet ? dotWords : stateWords }}
+      dot={online || resting || lostWords !== null ? null : { state: machineDotState(machine), title: quiet ? dotWords : stateWords }}
       actions={lostWords !== null ? <button type="button" className="sidebar-row-action machine-lost" aria-label={lostWords.word} title={lostWords.word} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={lostMenu !== null} onClick={(event) => setLostMenu(lostMenu === null ? event.currentTarget : null)}><span className="machine-dot is-error" aria-hidden="true" /></button> : null}
       menu={{ handlers: pressMenu, open: menu !== null, sheet, onOpen: (anchor) => setMenu({ anchor, point: undefined }) }}
-      onNew={canCreate && renameField === undefined ? () => props.onNew(machine.id) : undefined} />}
+      onNew={renameField === undefined ? newHere : undefined} />}
     {noticed && <MachineActionNotice machine={machine} onSetup={props.onSetup} />}
     {lostWords !== null ? <p className="machine-state visually-hidden" role="status">{lostWords.word}</p>
     : away !== null && !quiet ? <MachineOffLine state={away === "off" ? "off" : "unreachable"} reason={awayReason} title={awayReason ?? machineErrorText(machine.error!, t)} checking={recheck.checking} failure={recheck.failure} onCheck={props.watching || machine.kind === "relay" ? undefined : recheck.check} returnFocus={() => titleButton.current} />

@@ -16,7 +16,8 @@ import type { MovePlanResponse, MoveStartRequest, MoveStopAllOffer, MoveStopAllR
 import type { EditableText, PaneDocuments, TextSaved, TextSaveRequest } from "../../shared/files.ts";
 import { parseSystemReport } from "./systemReport.ts";
 import { TAILNET_NODE_ROUTES, type TailnetNodesAnswer } from "../../shared/tailnet-nodes.ts";
-import { machinePath, type OwnJoinRequest, type BridgeHealth, type HerdrCoreFacts, type HerdrIdentity, type HerdrRuntimeFacts, type Machine, type MachineRoster, type PcInstallJob, type PcInstallRequest, type PendingKey, type RuntimeName, type SetupAction, type SetupJob, type SetupRequest } from "../../shared/machines.ts";
+import { otherPcServer } from "./relay/otherPcs.ts";
+import { LOCAL_MACHINE, machinePath, type OwnJoinRequest, type BridgeHealth, type HerdrCoreFacts, type HerdrIdentity, type HerdrRuntimeFacts, type Machine, type MachineRoster, type PcInstallJob, type PcInstallRequest, type PendingKey, type RuntimeName, type SetupAction, type SetupJob, type SetupRequest } from "../../shared/machines.ts";
 import type {
   WorkspaceMoved,
   HerdrPane,
@@ -459,9 +460,12 @@ export async function savePreferences(body: PreferencesPut, keepalive = false): 
  * predates `presented` ignores it.
  */
 export async function shareSeen(finish: SeenFinish, presented?: SeenPresentation): Promise<void> {
-  const url = "/api/seen";
+  // another PC the hosted app opens itself (relay/otherPcs.ts) is told on its own session, of its own pane
+  const other = otherPcServer(finish.pc) !== null;
+  const url = other ? machinePath(finish.pc, "seen") : "/api/seen";
+  const told = other ? { ...finish, pc: LOCAL_MACHINE } : finish;
   const response = await apiFetch(url, { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify(presented === undefined ? finish : { ...finish, presented }) });
+    body: JSON.stringify(presented === undefined ? told : { ...told, presented }) });
   if (response.ok || response.status === 404 || response.status === 403) return;
   throw await errorFrom(url, response);
 }

@@ -14,16 +14,17 @@ export async function relayServerTree(dir = process.env["RELAY_E2E_SERVER_DIR"] 
   return { dir: tree, createServer, RelayService };
 }
 
-export function relayBrowserSocket(ws: WebSocketRoute, address: () => string, frame: () => void = () => {}, release?: Promise<void>, sent: () => void = () => {}): void {
+/** `frame` and `sent` are told each message's size in bytes, toward the page and from it; `ended` once either side closed. */
+export function relayBrowserSocket(ws: WebSocketRoute, address: () => string, frame: (bytes: number) => void = () => {}, release?: Promise<void>, sent: (bytes: number) => void = () => {}, ended: () => void = () => {}): void {
   const queue: (string | Uint8Array<ArrayBuffer>)[] = [];
   let upstream: WebSocket | null = null;
   let closed = false;
   ws.onMessage((received) => {
-    sent();
     const message = typeof received === "string" ? received : new Uint8Array(received);
+    sent(typeof message === "string" ? Buffer.byteLength(message) : message.byteLength);
     if (upstream?.readyState === WebSocket.OPEN) upstream.send(message); else queue.push(message);
   });
-  ws.onClose(() => { closed = true; upstream?.close(); });
+  ws.onClose(() => { closed = true; ended(); upstream?.close(); });
   const start = (): void => {
     if (closed) return;
     const socket = new WebSocket(address());
@@ -31,12 +32,13 @@ export function relayBrowserSocket(ws: WebSocketRoute, address: () => string, fr
     upstream = socket;
     socket.onopen = () => { for (const message of queue.splice(0)) socket.send(message); };
     socket.onmessage = (event) => {
-      frame();
+      frame(typeof event.data === "string" ? Buffer.byteLength(event.data) : (event.data as ArrayBuffer).byteLength);
       ws.send(typeof event.data === "string" ? event.data : Buffer.from(event.data as ArrayBuffer));
     };
     socket.onerror = () => { /* The close event carries the browser's network failure. */ };
     socket.onclose = (event) => {
       if (closed) return;
+      ended();
       const code = [1005, 1006, 1015].includes(event.code) ? 1011 : event.code;
       ws.close({ code, reason: event.reason || "relay connection lost" });
     };

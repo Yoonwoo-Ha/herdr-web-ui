@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { isWindowPc, paneStorageId, type Machine } from "../../shared/machines.ts";
+import { currentOtherPcs, otherPcServer } from "./relay/otherPcs.ts";
 import { fetchSession } from "./api.ts";
 import { fileFromLink, noteAfterSelection, resolveLink, type AppLink, type LinkNote } from "./deepLink.ts";
 import { linkLanding, machineGone, notificationLanding, notificationTargetFromSearch, sameLink, onNotificationTarget, type NotificationTarget } from "./notificationTarget.ts";
@@ -35,6 +36,8 @@ export function useSelectedMachine({ initialLink, machines }: { initialLink: App
   });
   const selectedMachine = machines.find((m) => m.id === selectedMachineId);
   const snapshot = selectedMachine?.snapshot ?? null;
+  // the hosted app keeps the other PC whose pane is shown connected, from the sidebar and the inbox alike
+  useEffect(() => { currentOtherPcs()?.setInUse(selectedMachineId); }, [selectedMachineId]);
   return { selectedMachineId, setSelectedMachineId, selectedMachine, snapshot };
 }
 
@@ -396,8 +399,9 @@ export function useMachineGone({ machines, pendingLink, pendingFile, pendingCrea
     const since = linked ? linkSince.current : selectionSince.current;
     if (!machineGone(machines, rosterSeq.current, since, machineId)) { backBy.current = null; return; }
     // The window's PCs leave after it has been away a while (desktopPcs.ts AWAY_KEEP_MS) and come back under the same
-    // id once it shows again: the place shown there (or a link's) waits for that, rather than moving to this PC.
-    if (isWindowPc(machineId)) {
+    // id once it shows again: the place shown there (or a link's) waits for that, rather than moving to this PC. So does
+    // a PC the hosted app opens itself (relay/otherPcs.ts), listed once this device's pairings are read after a load.
+    if (isWindowPc(machineId) || otherPcServer(machineId) !== null) {
       if (backBy.current?.machine !== machineId) backBy.current = { machine: machineId, at: null };
       if (!shown) return;
       backBy.current.at ??= Date.now() + WINDOW_PC_BACK_MS;

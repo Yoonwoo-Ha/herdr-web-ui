@@ -1301,6 +1301,30 @@ meanwhile, and only a PC not back within 20 seconds of that moves the window to 
 The service takes a key only within ten minutes of a sign-in, so an app signed in before it
 registered a key asks once, in the sidebar, to sign in again.
 
+### The hosted app and the phone apps
+
+app.ovis.sh and the phone apps have no server of their own, so on a PC's page (`/s/<server_id>/`)
+the page itself opens the other PCs this device is paired with, each on an end-to-end encrypted
+relay session of its own, with the key this device keeps for that PC (`src/lib/relay/otherPcs.ts`).
+Each is a row of the same sidebar tree as the page's own PC, under the ID `shell-pc-<server_id>`,
+with that PC's workspaces, agents and tabs. Requests, sockets and event streams for that row go to
+that PC directly, as its own `local` (a read receipt for its pane too); the page's PC never carries
+them and never sees that row, and a row of the page's PC under such an ID is dropped. Each row is
+driven or watched as that PC admitted this device, and shows that PC's own state (its herdr's error
+included). A PC the front page's check found off, and one whose session did not open after two more
+tries (2 and 6 seconds later), keeps its link to its own page (`/s/<server_id>/`) until a newer check
+answers. Its menu changes only this device's view (Hide): renaming or removing it belongs to that PC.
+
+What it costs a phone is kept small:
+
+- A PC's row starts folded, and only an unfolded PC (or the one whose pane is shown) has a session.
+- At most 3 other PCs are connected at once, a folded PC still in its 2 minutes included: unfolding a
+  fourth folds the one unfolded longest ago, and ends a folded one's session first.
+- A folded PC's session ends 2 minutes after it was folded, so a quick fold and unfold opens nothing.
+- Every other PC's session ends as soon as the page is hidden (the app in the background, the tab
+  switched away) and opens again when it shows.
+- A row's `+` on a PC with no session unfolds it and opens New workspace once it is connected.
+
 ### Adding a PC over SSH
 
 From this PC's own window, signed in to the account this PC is in, Add PC over SSH can also add

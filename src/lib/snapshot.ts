@@ -1,4 +1,5 @@
-import type { AgentStatus, CoreStatusTime, HerdrPane, PaneContext, PlanSummary, SessionSnapshot } from "../../shared/protocol.ts";
+import type { Machine } from "../../shared/machines.ts";
+import type { AgentStatus, CoreStatusTime, HerdrPane, PaneContext, PlanSummary, ServerMessage, SessionSnapshot } from "../../shared/protocol.ts";
 
 const samePlan = (a: PlanSummary | undefined, b: PlanSummary | undefined): boolean =>
   a === b || (a !== undefined && b !== undefined && a.done === b.done && a.total === b.total && a.current === b.current);
@@ -30,4 +31,11 @@ export function applyPaneStatus(snapshot: SessionSnapshot, paneId: string, statu
     agent.pane_id === paneId && agent.agent_status !== status ? { ...agent, agent_status: status } : agent,
   );
   return { ...snapshot, finish_epoch: finishEpoch, panes, agents };
+}
+
+/** A PC's row with one pane-status message applied to its snapshot; the same row when it changes nothing. */
+export function machineWithPaneStatus(machine: Machine, message: Extract<ServerMessage, { type: "pane-status" }>): Machine {
+  if (!machine.snapshot) return machine;
+  const snapshot = applyPaneStatus(machine.snapshot, message.pane_id, message.agent_status, message.background_tasks, message.background_wait === true, message.plan, message.finish_id, message.finish_epoch, message.context, message.changed_at, message.fap_working, message.core_status_time);
+  return snapshot === machine.snapshot ? machine : { ...machine, snapshot };
 }

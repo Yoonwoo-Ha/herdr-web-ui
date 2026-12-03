@@ -29,6 +29,8 @@ import { signInEntry, failureOf, forgedOffer, forgetsDevice, iosBrowserTab, keyM
 import { setPcNewness, type PcNewness } from "./newPcHere.ts";
 import type { AccountView, Attempt, RelayShellMount, RelayShellState, SheetJoin } from "./shellState.ts";
 import { openRelayTransport, type RelayTransport } from "./transport.ts";
+import { installOtherPcs, routedTransport } from "./otherPcs.ts";
+import { shellOtherPcs } from "./otherPcsShell.ts";
 import { offerFromCode, shellRelayOf, TypedCodeError } from "./pairCode.ts";
 import { ADMISSION_WAIT_MS, ConsentChangedError, createAccountController } from "./accountController.ts";
 import { keepShellAccount } from "../account/hostedSignIn.ts";
@@ -925,6 +927,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
           transport = null;
           app?.unmount();
           app = null;
+          installOtherPcs(null);
           updates.cancel();
           void failed(error, last);
         },
@@ -1019,7 +1022,10 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     // the pairing's own page opened the PC: a later load of it acts as whoever is signed in then
     keepDeviceOnlyPc(null);
     keepConfirmedSignIn(null);
-    setTransport(opened);
+    // the sidebar's other PCs, each on a session of its own (otherPcs.ts): their requests leave this PC's carrier
+    const others = shellOtherPcs({ label, directSocket, directTailnet });
+    installOtherPcs(others);
+    setTransport(routedTransport(opened, others));
     shell?.unmount(); shell = null;
     app = mount.renderApp(); account.armRefresh();
     registerPending(attempt.offer.server_id);

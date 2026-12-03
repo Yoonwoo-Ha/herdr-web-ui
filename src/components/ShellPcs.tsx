@@ -11,7 +11,7 @@ import type { RelayDeviceStore, ShellDeviceStore } from "../lib/relay/device.ts"
 import type { createPcSweep as createPcSweepType } from "../lib/relay/pcSweep.ts";
 import { StatusDot } from "./StatusDot.tsx";
 
-interface ShellPc { readonly server_id: string; readonly name: string | null }
+interface ShellPc { readonly server_id: string; readonly name: string | null; readonly relay?: string }
 interface Sweep { readonly status: ReadonlyMap<string, PcStatus>; readonly check: () => Promise<void>; readonly checkOne: (serverId: string) => Promise<void>; readonly stop: () => void }
 
 /** What the sidebar's list reads and checks with: this device's pairings, the front page's sweep and the key's id. */
@@ -78,7 +78,7 @@ export function useShellPcs(on: boolean, shown: boolean, load: () => Promise<She
       const others = { ...store, list: async () => shellPcRows(await store.list(), here, keyIdOf) };
       const devices = await others.list();
       if (gone) return;
-      setPcs(devices.map((device) => ({ server_id: device.server_id, name: device.name ?? null })));
+      setPcs(devices.map((device) => ({ server_id: device.server_id, name: device.name ?? null, relay: device.relay })));
       sweep.current = createPcSweep(others, { active: () => !gone && visible.current, redraw: () => { if (!gone) redraw((n) => n + 1); } }, { pauseOutOfSight: true });
       // a PC forgotten in another tab since: its row goes instead of being checked
       forget.current = async (serverId) => {
@@ -98,7 +98,7 @@ export function useShellPcs(on: boolean, shown: boolean, load: () => Promise<She
 }
 
 /** What a row says of its PC: a re-check keeps what the last one found, so Check again stays where the focus is. */
-function shownOf(status: PcStatus | undefined): PcStatus | undefined {
+export function shownOf(status: PcStatus | undefined): PcStatus | undefined {
   return status?.kind === "checking" ? status.previous ?? status : status;
 }
 

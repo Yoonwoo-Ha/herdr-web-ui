@@ -7,6 +7,7 @@ import type { PaneInfo, SessionSnapshot, WorkspaceInfo } from "../../shared/prot
 import type { AppActions } from "../lib/actions.ts";
 import { SettingsProvider, SIDEBAR_FILTER_STORAGE_KEY } from "../lib/settings.ts";
 import { useRosterState } from "../lib/useMachineRoster.ts";
+import { installOtherPcs, OtherPcs, type OtherPcEvents } from "../lib/relay/otherPcs.ts";
 import { MachineSidebar } from "./MachineSidebar.tsx";
 
 const actions = new Proxy({}, { get: () => () => {} }) as AppActions;
@@ -110,6 +111,52 @@ it("opens a new workspace on the PC whose + was pressed, from every PC row a dri
   expect(asked).toEqual(["lab"]);
   await page.render(sidebar(true));
   expect(page.container.querySelector("button.machine-new")).toBeNull();
+});
+
+it("lists another PC of the hosted app as a folded tree of its own, whose + connects it and then opens New workspace there", async () => {
+  const laptopId = "b".repeat(32);
+  const opened: string[] = [];
+  let events: OtherPcEvents | undefined;
+  const others = new OtherPcs({
+    open: async (serverId) => {
+      opened.push(serverId);
+      return { kind: "relay", route: "relay", fetch: async () => Response.json({}), openSocket: () => ({}) as never, openEventSource: () => ({}) as never, resourceUrl: (path: string) => path, close: () => {} };
+    },
+    events: (_machineId, _transport, told) => { events = told; return () => {}; },
+    hidden: () => false, onVisibility: () => () => {}, setTimeout: () => () => {}, storage: null, foldKey: (id) => id,
+  });
+  installOtherPcs(others);
+  others.setCandidates([{ server_id: laptopId, name: "Laptop", relay: "wss://relay.ovis.sh" }]);
+  const asked: string[] = [];
+  function Shell() {
+    const { machines, setMachines } = useRosterState();
+    useEffect(() => { setMachines([desk]); }, [setMachines]);
+    return createElement(MachineSidebar, {
+      machines, selectedMachineId: "local", selectedPaneId: null, activity, actions,
+      onSelect: () => {}, onNew: (machineId: string) => { asked.push(machineId); }, onSetup: () => {}, onUsageLogin: () => {},
+    });
+  }
+  try {
+    await page.render(createElement(SettingsProvider, null, createElement(Shell)));
+    const group = page.one('section[aria-label="PC Laptop"]');
+    expect(page.one('button[aria-label="Expand Laptop"]').getAttribute("aria-expanded")).toBe("false");
+    // folded with no session is no fault: no off dot, no greyed name, and nothing opened
+    expect(group.querySelector(".machine-dot")).toBeNull();
+    expect(group.classList.contains("is-offline")).toBe(false);
+    expect(opened).toEqual([]);
+    await act(async () => { page.one<HTMLButtonElement>('button[aria-label="New workspace · Laptop"]').click(); });
+    expect(opened).toEqual([laptopId]);
+    expect(asked).toEqual([]);
+    await act(async () => {
+      events!.live(true);
+      events!.machines([{ ...pc("local", "local", "Laptop", snapshotOf(["laptop-ws"], [pane("laptop:term", "laptop-ws")])) }]);
+    });
+    expect(asked).toEqual([`shell-pc-${laptopId}`]);
+    expect(group.querySelector('li[data-workspace="laptop-ws"]')).not.toBeNull();
+    expect(page.container.querySelector(`a[href="/s/${laptopId}/"]`)).toBeNull();
+  } finally {
+    installOtherPcs(null);
+  }
 });
 
 it("folds an unreachable group and an off link together at the end of the PC list", async () => {

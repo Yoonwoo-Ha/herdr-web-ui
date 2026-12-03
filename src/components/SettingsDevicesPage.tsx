@@ -48,6 +48,7 @@ import { closedBySignIn, ConnectPhoneDialog, relayOffered, relayPending } from "
 import { ACCOUNT_QR_WATCH_EVENT, accountQrNoticeWaiting } from "../lib/accountQrWatch.ts";
 import { ADD_CONNECTION_EVENT, takeAddConnection, type AddConnectionTab } from "../lib/addConnectionRequest.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
+import { otherPcServer } from "../lib/relay/otherPcs.ts";
 
 
 function deviceKind(label: string, t: ReturnType<typeof useT>): string | null {
@@ -334,7 +335,8 @@ export function MyPcRows({ machines, account, accountPcs, accountReachable, onAc
     return () => { live = false; };
   }, [relayKey, local?.server_id]);
   const id = ownId ?? local?.server_id;
-  const others = machines.filter((machine) => machine.kind !== "local");
+  // another PC the hosted app opens itself is not this PC's to rename or remove (relay/otherPcs.ts)
+  const others = machines.filter((machine) => machine.kind !== "local" && otherPcServer(machine.id) === null);
   const shown = new Set<string>([id, local?.server_id, ...others.map((machine) => machine.server_id ?? machine.relay?.server_id)].filter((id): id is string => id !== undefined));
   const fromAccount = (accountPcs ?? []).filter((pc) => !shown.has(pc.server_id));
   // two PCs of one name, among the rows this list draws, are told apart by the start of their relay IDs, as in the sidebar

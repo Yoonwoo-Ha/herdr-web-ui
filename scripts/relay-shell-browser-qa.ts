@@ -206,17 +206,28 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
   const offerUrl = (offer: RelayOffer): string => encodeOffer(offer, origin);
   const scopeOf = (serverId: string): string => `${origin}/s/${serverId}/`;
 
-  interface BridgeSocket { url: string; assigned: Promise<void>; pcAnswered: Promise<void>; answeredRelay: Promise<void>; answeredPc: Promise<void> }
+  interface BridgeSocket { url: string; assigned: Promise<void>; pcAnswered: Promise<void>; answeredRelay: Promise<void>; answeredPc: Promise<void>; bytes: { in: number; out: number }; ended: boolean }
   class Bridge {
     mode: "carry" | "hold" | "silent" = "carry";
     release = deferred<void>();
     readonly sockets: BridgeSocket[] = [];
     private readonly waiters: ((socket: BridgeSocket) => void)[] = [];
     private readonly pending: BridgeSocket[] = [];
+    private readonly watchers = new Set<() => void>();
     opened(socket: BridgeSocket): void {
       this.sockets.push(socket);
       const waiter = this.waiters.shift();
       if (waiter) waiter(socket); else this.pending.push(socket);
+      this.changed();
+    }
+    changed(): void { for (const watcher of [...this.watchers]) watcher(); }
+    /** settles once `holds` is true of the sockets, checked as each opens or ends */
+    until(holds: () => boolean): Promise<void> {
+      return new Promise((resolve) => {
+        const check = (): void => { if (holds()) { this.watchers.delete(check); resolve(); } };
+        this.watchers.add(check);
+        check();
+      });
     }
     next(): Promise<BridgeSocket> {
       const ready = this.pending.shift();
@@ -230,17 +241,20 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       const pcAnswered = deferred<void>();
       const answeredRelay = deferred<void>();
       const answeredPc = deferred<void>();
-      bridge.opened({ url: ws.url(), assigned: assigned.promise, pcAnswered: pcAnswered.promise, answeredRelay: answeredRelay.promise, answeredPc: answeredPc.promise });
+      const socket: BridgeSocket = { url: ws.url(), assigned: assigned.promise, pcAnswered: pcAnswered.promise, answeredRelay: answeredRelay.promise, answeredPc: answeredPc.promise, bytes: { in: 0, out: 0 }, ended: false };
+      bridge.opened(socket);
       if (bridge.mode === "silent") return;
       let frames = 0;
       let sent = 0;
-      relayBrowserSocket(ws, () => relayUrl(ws.url()), () => {
+      relayBrowserSocket(ws, () => relayUrl(ws.url()), (bytes) => {
         frames += 1;
+        socket.bytes.in += bytes;
         if (frames === 1) assigned.resolve(); else pcAnswered.resolve();
-      }, bridge.mode === "hold" ? bridge.release.promise : undefined, () => {
+      }, bridge.mode === "hold" ? bridge.release.promise : undefined, (bytes) => {
         sent += 1;
+        socket.bytes.out += bytes;
         if (sent === 1) answeredRelay.resolve(); else answeredPc.resolve();
-      });
+      }, () => { socket.ended = true; bridge.changed(); });
     });
   }
 
@@ -1372,7 +1386,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       const fakeA = await startFakePushService();
       const fakeB = await startFakePushService();
       fakes.push(fakeA, fakeB);
-      const { context, page: pageA } = await open({ width: 1440, height: 900 });
+      const { context, page: pageA, bridge: bridgeA } = await open({ width: 1440, height: 900, theme: "light" });
       await context.grantPermissions(["notifications"], { origin });
       await fakePushManager(context, { [A]: fakeA.subscription, [B]: fakeB.subscription });
       const requests: string[] = [];
@@ -1430,6 +1444,68 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       assert.deepEqual(direct, [], "the page never reached either PC except through the relay");
       say(`push: fake A received ${fakeA.received.length}, fake B received ${fakeB.received.length}; ${requests.length} page requests, none to either PC's own address (${base}, ${base2})`);
       keep("task-18-push.txt", `# relay-shell-browser-qa (l): push alerts over the relay, two PCs in one shell origin\n${push.join("\n")}\n`);
+
+      // (l2) the sidebar's other PCs (src/lib/relay/otherPcs.ts): on PC A's page, Laptop (PC B) is a fold-able tree of its
+      // own, reached on a relay session the page opens while it is unfolded and drops while the page is hidden
+      {
+        const trees: string[] = [];
+        const tellTree = (line: string): void => { trees.push(line); note(line); };
+        await closeMarked(pageB);
+        const workspace = await workspaceCreate({ cwd: stateDir2, label: "Laptop tree" });
+        try {
+          const toB = () => bridgeA.sockets.filter((socket) => socket.url.includes(B));
+          const openToB = () => toB().filter((socket) => !socket.ended).length;
+          const shotTree = async (name: string): Promise<void> => { if (evidence) await pageA.screenshot({ path: join(evidence, `task-18-tree-${name}.png`), animations: "disabled" }); };
+          const setHidden = (hidden: boolean) => pageA.evaluate((hidden) => {
+            Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
+            Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+            document.dispatchEvent(new Event("visibilitychange"));
+          }, hidden);
+          await pageA.setViewportSize({ width: 1280, height: 800 });
+          await pageA.goto(scopeOf(A));
+          await inApp(pageA);
+          const laptop = pageA.locator('.machine-group[aria-label="PC Laptop"]');
+          const fold = laptop.locator("button.machine-title[aria-expanded]");
+          await fold.waitFor();
+          // the page's own PC folded, so the shots show the other PC's tree
+          const own = pageA.locator(".machine-group").first().locator("button.machine-title[aria-expanded]");
+          if (await own.getAttribute("aria-expanded") === "true") await own.click();
+          // a pane of Laptop drawn from Laptop's own session: connected, its output shown
+          const drawn = pageA.locator(`.terminal-stack[data-pane-owner*="shell-pc-${B}"][data-pane-content]`);
+          const sessionsBefore = toB().length;
+          assert.equal(await pageA.locator(`a[href="/s/${B}/"]`).count(), 0, "Laptop is no link to its own page any more");
+          assert.equal(await fold.getAttribute("aria-expanded"), "false", "another PC starts folded");
+          assert.equal(openToB(), 0, "a folded PC is not connected");
+          await fold.click();
+          const row = laptop.locator(".workspace-select", { hasText: "Laptop tree" });
+          await row.waitFor();
+          assert.equal(openToB(), 1, "one relay session for the unfolded PC");
+          tellTree(`tree: Laptop listed folded on PC A's page with no /s/ link and no session to it (${sessionsBefore} before); unfolded -> its workspace "Laptop tree" under it over 1 session of its own`);
+          const path = new URL(pageA.url()).pathname;
+          await row.click();
+          await pageA.waitForFunction(() => document.querySelector('.machine-group[aria-label="PC Laptop"] .workspace-select[aria-current="true"]') !== null);
+          assert.equal(new URL(pageA.url()).pathname, path, "picking Laptop's workspace keeps PC A's page");
+          await drawn.waitFor();
+          // Laptop's herdr read from Laptop's own /api/health: no "herdr offline" for its pane
+          await pageA.locator(".pill-offline").waitFor({ state: "detached" });
+          await shotTree("1280");
+          await setHidden(true);
+          await bounded(bridgeA.until(() => openToB() === 0), "Laptop's session ended while the page is hidden");
+          await setHidden(false);
+          await bounded(bridgeA.until(() => openToB() === 1), "Laptop's session opened again when the page showed");
+          await row.waitFor();
+          await drawn.waitFor();
+          tellTree(`tree: picked Laptop's workspace -> still on ${path}, its terminal drawn from Laptop's session; page hidden -> that session closed; shown -> one session again and the terminal back`);
+          await pageA.setViewportSize({ width: 390, height: 844 });
+          await pageA.locator(".drawer-toggle").click();
+          await pageA.locator(".sidebar.is-open").waitFor();
+          await row.waitFor();
+          await shotTree("390");
+          keep("task-18-tree.txt", `# relay-shell-browser-qa (l2): another PC as a tree on a PC's page\n${trees.join("\n")}\n`);
+        } finally {
+          await workspaceClose(workspace.workspace.workspace_id);
+        }
+      }
 
       const pending: string[] = [];
       const tell = (line: string): void => { pending.push(line); note(line); };

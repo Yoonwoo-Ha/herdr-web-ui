@@ -1,10 +1,11 @@
-import { useState, type HTMLAttributes, type ReactNode, type Ref } from "react";
+import { useState, useSyncExternalStore, type HTMLAttributes, type ReactNode, type Ref } from "react";
 import { Monitor, Plus } from "lucide-react";
 
 import type { Machine } from "../../shared/machines.ts";
 import { useT } from "../lib/i18n.ts";
 import { pcWay, usePcWayWord } from "../lib/pcWay.ts";
 import { serverIdOfPath, shellMode } from "../lib/shellMode.ts";
+import { currentOtherPcs, otherPcServer } from "../lib/relay/otherPcs.ts";
 import { logoutWarningText, MachineLogoutMark, machineLogoutWarning } from "./MachineLogoutMark.tsx";
 
 /**
@@ -16,9 +17,17 @@ export function collapsedKey(machineId: string, page: { relayShell: boolean; pat
   return server === null ? `ovis:pc-collapsed:${machineId}` : `ovis:pc-collapsed:${server}:${machineId}`;
 }
 
-/** A PC's fold, one for the sidebar and the agent inbox alike: folded in one, it is folded in the other. */
+const noSubscription = (): (() => void) => () => {};
+
+/**
+ * A PC's fold, one for the sidebar and the agent inbox alike: folded in one, it is folded in the other. The hosted app's
+ * other PCs keep theirs in their list (relay/otherPcs.ts), which connects a PC as it is unfolded.
+ */
 export function useMachineFold(machineId: string): [collapsed: boolean, toggle: () => void] {
+  const [others] = useState(() => (otherPcServer(machineId) === null ? null : currentOtherPcs()));
+  const otherFolded = useSyncExternalStore(others?.subscribe ?? noSubscription, () => others?.folded(machineId) ?? false);
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(collapsedKey(machineId)) === "1"; } catch { return false; } });
+  if (others !== null) return [otherFolded, () => others.setFolded(machineId, !otherFolded)];
   const toggle = (): void => {
     setCollapsed(!collapsed);
     try { localStorage.setItem(collapsedKey(machineId), collapsed ? "0" : "1"); } catch {}
