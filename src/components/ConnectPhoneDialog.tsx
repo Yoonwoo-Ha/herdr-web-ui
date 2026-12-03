@@ -27,6 +27,7 @@ import { useSheetSwipe } from "../lib/sheets.ts";
 import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { announcePairingCode, announceQrCodeEnded, DEVICES_CHANGED_EVENT, inRelayShell, PAIRING_CODE_EVENT, tellOtherWindowsQrCodeEnded, type AnnouncedCode, type RelayState } from "../lib/useRelay.ts";
 import type { AccountMoveAnswer, AccountMoveStatus, PairedDevice, PairingCode, PortalStatus, RemoteAccess } from "../../shared/protocol.ts";
+import { CommandToCopy } from "./CommandToCopy.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { PROVIDER_NAMES } from "./AccountPcs.tsx";
 import { OtherAccountNotice, type OtherAccount } from "./OtherAccountNotice.tsx";
@@ -821,22 +822,6 @@ function TailscaleStep({ step, platform, onAccess }: { step: NonNullable<LocalWa
         </div>
       )}
     </>
-  );
-}
-
-function CommandToCopy({ command }: { command: string }) {
-  const t = useT();
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1600);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-  return (
-    <div className="connect-command">
-      <code>{command}</code>
-      <button type="button" className="btn btn-ghost" onClick={() => void copyText(command).then((ok) => { if (ok) setCopied(true); })}>{t(copied ? "Copied" : "Copy")}</button>
-    </div>
   );
 }
 

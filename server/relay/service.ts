@@ -242,7 +242,7 @@ export class RelayService {
     return { phase: this.phase, relay: this.advertised, app: this.app,
       sessions: (this.link?.sessions ?? 0) + (this.regionalLink?.sessions ?? 0) + (this.directCarrier?.sessions ?? 0),
       blocked: this.blocked, error: this.error, error_code: this.exactErrorCode(), account_named: this.savedRelayAccount() !== null,
-      ...(this.options.direct ? { direct: { on: this.directEnabled(), carriers: this.directCarrier?.advertised(true) ?? [] } } : {}),
+      ...(this.options.direct ? { direct: this.directStatus() } : {}),
       ...(this.passKeeper ? { pass: { state: this.passState(this.passKeeper), relay: this.passNotice?.state ?? null, enforce_at: this.passNotice?.enforce_at ?? null, refused: this.passRefused,
         // a relay that refuses this PC for its pass enforces them, whatever it last said in a `sync`
         enforced: this.passRefused || relayEnforcesPasses(this.passNotice, Date.now()), ...this.newSessions() } } : {}) };
@@ -459,6 +459,11 @@ export class RelayService {
     const direct = this.directCarrier;
     this.directCarrier = undefined;
     return direct?.stop() ?? Promise.resolve();
+  }
+
+  private directStatus(): NonNullable<RelayStatus["direct"]> {
+    const firewall = this.directCarrier?.firewall;
+    return { on: this.directEnabled(), carriers: this.directCarrier?.advertised(true) ?? [], ...(firewall ? { firewall } : {}) };
   }
 
   private directCarriers(tailnet: boolean): readonly string[] { return this.directCarrier?.advertised(tailnet) ?? []; }

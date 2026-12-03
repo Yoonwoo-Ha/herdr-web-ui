@@ -7,6 +7,32 @@
   overflow-wrap: anywhere;
 }
 
+.relay-firewall {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-top: var(--space-1);
+  font-size: var(--fs-xs);
+}
+
+.relay-firewall-say {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.relay-firewall-say svg {
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+  color: var(--danger-text);
+}
+
+.relay-firewall .command-to-copy {
+  flex: 1 1 14rem;
+}
+
 .relay-pairing {
   flex-direction: row;
   align-items: flex-start;

@@ -186,6 +186,8 @@ export const DEVICES_KO: Record<string, string> = {
   "A new desktop app is out. Sign in and it connects to your other PCs right away.": "새 데스크톱 앱이 나왔습니다. 로그인하면 다른 PC에 바로 연결됩니다.",
   "It runs its own herdr-core, so this Mac's herdr terminals do not show in it. To keep this app too, choose Keep Both when Finder asks.": "데스크톱 앱은 자체 herdr-core를 쓰므로 이 Mac의 herdr 터미널이 보이지 않습니다. 이 앱도 남기려면 Finder가 물을 때 '둘 다 유지'를 고르세요.",
   "Blocked: this PC's relay identity cannot be read. Reset it under More settings in PCs & devices to use the relay again.": "차단됨: 이 PC의 릴레이 신원을 읽을 수 없습니다. PC와 기기의 설정 더 보기에서 재설정하면 다시 사용할 수 있습니다.",
+  "A firewall on this PC is blocking port {port}:": "이 PC의 방화벽이 {port} 포트를 막고 있어요:",
+  "A firewall on this PC may be blocking port {port}:": "이 PC의 방화벽이 {port} 포트를 막고 있을 수 있어요:",
   "Relay connections stay on the relay.": "릴레이 연결은 릴레이로만 이어집니다.",
   "The Ovis app on a phone that reaches this PC on the same Wi-Fi or over Tailscale moves to a direct connection: faster, and this PC listens for it on those addresses.": "같은 Wi-Fi나 Tailscale로 이 PC에 닿는 휴대폰의 Ovis 앱은 직접 연결로 바뀝니다. 더 빠르고, 이 PC가 그 주소에서 연결을 받습니다.",
   "Same Wi-Fi, home network, local network": "같은 Wi-Fi, 집 네트워크, 로컬 네트워크",

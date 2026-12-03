@@ -1458,6 +1458,14 @@ plugin ([native-app.md](native-app.md#direct-on-the-same-network)); a browser st
   read again every 30 s, and the listener follows them on the same port. On Windows the first
   bind of a network address shows Windows' own firewall prompt; declining it leaves the relay as
   the only way in.
+- **The firewall in the way.** While it listens, the PC reads its own firewall as a user who is not an
+  administrator may (`server/relay/firewall.ts`): firewalld's answer for the port in the zone of the home
+  network's adapter, ufw's switch and default policy (its rules are root's to read), macOS's application
+  firewall for the server's program, and on Windows the rules for the port and the program on the networks
+  the PC is on now (a block rule for the program wins over any allow, so the command removes it too). It
+  reads again for a new port and at most every two minutes. `GET /api/relay` then names it in `direct.firewall`: `state` `blocked` or `maybe`, the `port`,
+  and the one `command` that opens it, which the person runs on the PC (nothing here changes the
+  firewall). It is left out once a device on the home network has signed in directly on that port.
 
 ## Code
 

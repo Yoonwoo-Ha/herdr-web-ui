@@ -186,6 +186,8 @@ export const DEVICES_ZH: Record<string, string> = {
   "A new desktop app is out. Sign in and it connects to your other PCs right away.": "新的桌面应用已推出。登录后即可立即连接你的其他 PC。",
   "It runs its own herdr-core, so this Mac's herdr terminals do not show in it. To keep this app too, choose Keep Both when Finder asks.": "桌面应用使用自己的 herdr-core，因此不会显示这台 Mac 上的 herdr 终端。如需保留此应用，请在 Finder 询问时选择“保留两者”。",
   "Blocked: this PC's relay identity cannot be read. Reset it under More settings in PCs & devices to use the relay again.": "已阻止：无法读取此电脑的中继身份。在“电脑和设备”的“更多设置”中重置后即可再次使用中继。",
+  "A firewall on this PC is blocking port {port}:": "这台电脑的防火墙挡住了端口 {port}：",
+  "A firewall on this PC may be blocking port {port}:": "这台电脑的防火墙可能挡住了端口 {port}：",
   "Relay connections stay on the relay.": "中继连接始终经由中继。",
   "The Ovis app on a phone that reaches this PC on the same Wi-Fi or over Tailscale moves to a direct connection: faster, and this PC listens for it on those addresses.": "通过同一 Wi-Fi 或 Tailscale 能连到这台电脑的手机 Ovis 应用会改为直接连接：更快，这台电脑会在这些地址上监听连接。",
   "Same Wi-Fi, home network, local network": "同一 Wi-Fi、家庭网络、局域网",
