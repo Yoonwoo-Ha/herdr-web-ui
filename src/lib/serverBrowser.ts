@@ -7,6 +7,7 @@ import { machinePath } from "../../shared/machines.ts";
 import { apiFetch } from "./api-request-id.ts";
 import { useHostsBrowser } from "./desktopBrowser.ts";
 import type { MachineSessionRegistry } from "./machineSession.ts";
+import { useSettings } from "./settings.ts";
 import type { ChromeDownloadState } from "../../shared/protocol.ts";
 
 const SERVER_BROWSER_CHROME = "/api/browser/chrome";
@@ -18,6 +19,9 @@ import type { WebSocketLike } from "./transport.ts";
 
 /** how often the tabs and each card's picture are read again while they show */
 export const SERVER_BROWSER_POLL_MS = 4000;
+/** slower poll interval once a PC reports its built-in server browser is turned off */
+export const SERVER_BROWSER_DISABLED_POLL_MS = 60_000;
+const NO_SERVER_BROWSER = Symbol("no_server_browser");
 
 export interface ServerBrowserTab {
   id: string;
@@ -76,23 +80,68 @@ export function useServerBrowserTabs(candidate: string | null, sessions?: Machin
   const hosts = useHostsBrowser(candidate, sessions);
   const machineId = hosts ? candidate : null;
   const [state, setState] = useState<ServerBrowserState | null>(null);
+  const readNow = useRef<(() => void) | null>(null);
   useEffect(() => {
     setState(null);
     if (machineId === null) return;
     let alive = true;
+    // one timer, set as each read starts, so a read that never settles does not stop the next ones
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // reads may overlap on a slow link: an answer is shown unless a newer read has answered already
+    let asked = 0, shown = 0;
+    // the PC said its browser is turned off: asked again only once a minute
+    let off = false;
+    const wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(read, off ? SERVER_BROWSER_DISABLED_POLL_MS : SERVER_BROWSER_POLL_MS);
+    };
     const read = () => {
-      if (document.visibilityState === "hidden") return;
+      clearTimeout(timer);
+      if (!alive || document.visibilityState === "hidden") return;
+      const ask = ++asked;
+      wait();
       const get = <T,>(path: string, parse: (value: unknown) => T | null) => apiFetch(machinePath(machineId, path), { cache: "no-store" })
-        .then(async (answer) => answer.ok ? parse(await answer.json()) : null);
+        .then(async (answer): Promise<T | null | typeof NO_SERVER_BROWSER> => {
+          if (answer.ok) return parse(await answer.json());
+          // Always drain or cancel unread error bodies so Chromium releases the Mojo DataPipe FD.
+          let code: unknown = null;
+          try {
+            const err = await answer.json() as { error?: { code?: unknown } };
+            code = err?.error?.code ?? null;
+          } catch {
+            try { await answer.body?.cancel(); } catch {}
+          }
+          if (answer.status === 404 && code === "no_server_browser") return NO_SERVER_BROWSER;
+          return null;
+        });
       // a read that did not reach the PC keeps what is shown; only the PC's answer (none, or a list) changes it
       void Promise.all([get("browser/tabs", serverBrowserTabs), get("browser/results", serverBrowserResults)])
-        .then(([tabs, results]) => { if (alive) setState(tabs === null ? null : { tabs, results: results ?? [] }); }, () => {});
+        .then(([tabs, results]) => {
+          if (!alive || ask < shown) return;
+          shown = ask;
+          const wasOff = off;
+          if (tabs === NO_SERVER_BROWSER || results === NO_SERVER_BROWSER) {
+            off = true;
+            setState(null);
+          } else {
+            off = false;
+            setState(tabs === null ? null : { tabs, results: results ?? [] });
+          }
+          if (off !== wasOff) wait();
+        }, () => {});
     };
+    readNow.current = read;
     read();
-    const timer = setInterval(read, SERVER_BROWSER_POLL_MS);
     document.addEventListener("visibilitychange", read);
-    return () => { alive = false; clearInterval(timer); document.removeEventListener("visibilitychange", read); };
+    return () => { alive = false; readNow.current = null; clearTimeout(timer); document.removeEventListener("visibilitychange", read); };
   }, [machineId]);
+  // the browser turned on here is asked for at once, not after the slower wait of one turned off
+  const { settings: { builtInBrowser } } = useSettings();
+  const wasOn = useRef(builtInBrowser);
+  useEffect(() => {
+    if (builtInBrowser && !wasOn.current) readNow.current?.();
+    wasOn.current = builtInBrowser;
+  }, [builtInBrowser]);
   return state;
 }
 
@@ -148,7 +197,7 @@ export function useServerBrowserPanel(machineId: string | null, wide: boolean, s
 export async function serverBrowserPicture(machineId: string, id: string): Promise<string | null> {
   try {
     const answer = await apiFetch(machinePath(machineId, `browser/tabs/${id}/picture`), { cache: "no-store" });
-    if (!answer.ok || answer.headers.get("content-type") !== "image/jpeg") return null;
+    if (!answer.ok || answer.headers.get("content-type") !== "image/jpeg") { void answer.body?.cancel().catch(() => {}); return null; }
     const bytes = new Uint8Array(await answer.arrayBuffer());
     let binary = "";
     for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));

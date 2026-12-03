@@ -44,7 +44,12 @@ export function useBrowserSteps(machineId: string | null): ReadonlyMap<string, B
       const ask = ++asked;
       // a PC that tells no steps (an older one) or refuses them answers no list: its cards show without a line
       void apiFetch(machinePath(machineId, "browser/steps"), { cache: "no-store" })
-        .then(async (answer) => answer.ok ? browserSteps(await answer.json()) ?? [] : [])
+        .then(async (answer) => {
+          if (answer.ok) return browserSteps(await answer.json()) ?? [];
+          // an unread body holds the connection's buffer (a file descriptor in Electron) until it is let go
+          void answer.body?.cancel().catch(() => {});
+          return [];
+        })
         .then((panes) => {
           if (!alive || ask < shown) return;
           shown = ask;
