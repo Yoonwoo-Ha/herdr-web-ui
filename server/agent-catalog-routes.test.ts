@@ -12,6 +12,7 @@ import { createServer } from "./index.ts";
 import * as runtime from "./herdr-core/runtime.ts";
 import { handleMachineRequest } from "./machine-api.ts";
 import type { MachineManager } from "./machines.ts";
+import { withTempDir } from "../shared/fs-test-helpers.ts";
 
 const BROWSER_TOKEN = "catalog-browser-token";
 const BRIDGE_TOKEN = "c".repeat(64);
@@ -132,8 +133,7 @@ it("says why the interactive shell's PATH was not read, and has Check again read
   let rereads = 0;
   let problem: string | null = "/bin/zsh -l timed out after 2000 ms";
   const probe: LoginPathProbe = Object.assign(async () => ({ path: "/nonexistent" }), { reread: () => { rereads += 1; problem = null; }, problem: () => problem });
-  const home = mkdtempSync(join(tmpdir(), "ovis-catalog-problem-"));
-  try {
+  await withTempDir("ovis-catalog-problem-", async (home) => {
     const detector = new AgentDetector({ locate: catalogLocator({ probe, servicePath: () => "/nonexistent" }), home, env: {} });
     const read = async (query: string, readOnly = false) => (await (await handleAgentCatalogRequest(new Request(`http://ovis/api/agent-catalog${query}`), "/api/agent-catalog", detector, "linux", readOnly))!.json()) as AgentCatalogResponse;
     expect((await read("")).path_problem).toBe("/bin/zsh -l timed out after 2000 ms");
@@ -144,9 +144,7 @@ it("says why the interactive shell's PATH was not read, and has Check again read
     const again = await read("?recheck=1");
     expect(rereads).toBe(1);
     expect("path_problem" in again).toBe(false);
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
+  });
 });
 
 it("serves the first agent catalog GET from the startup warm cache without another version read", async () => {

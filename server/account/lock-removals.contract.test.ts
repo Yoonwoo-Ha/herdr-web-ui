@@ -4,20 +4,21 @@
  * rows stay out for the run and no unlock is taken until a start can write them.
  */
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempTracker } from "../../shared/fs-test-helpers.ts";
+import { bindTestPc } from "../pc-add-policy.test-helpers.ts";
 import { relayConnection, relayDevice, relayFixture } from "../relay/test-helpers.ts";
 import { SafetyLog } from "./safety-log.ts";
 
 const ACCOUNT = "acct_1";
-const dirs: string[] = [];
+const temps = tempTracker("ovis-lock-removals-");
 const fixtures: ReturnType<typeof relayFixture>[] = [];
 afterEach(() => {
   for (const fixture of fixtures.splice(0)) fixture.app.stop();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  temps.cleanup();
 });
-const folder = () => { const dir = mkdtempSync(join(tmpdir(), "ovis-lock-removals-")); dirs.push(dir); return dir; };
+
 const start = (dir: string, sibling?: string) => {
   bindTestPc(dir);
   const made = relayFixture(false, { stateDir: dir, accountOpensAll: true, ...(sibling ? { siblingStateDir: sibling } : {}) });
@@ -29,13 +30,13 @@ const askUnlock = (made: ReturnType<typeof relayFixture>, lock: string) => fetch
 });
 
 test("T46/T47: a blocked start refuses the unlock; a start that can write ends the rows, and only then is the unlock taken, and the old row stays out", async () => {
-  const dir = folder();
+  const dir = temps.make();
   const first = start(dir);
   const device = await relayDevice(first);
   first.app.stop();
   // the stop: the lock is on disk, its removals are not
   const lock = SafetyLog.open(dir).appendLock({ account: ACCOUNT });
-  const sibling = folder();
+  const sibling = temps.make();
   writeFileSync(join(sibling, "devices.json"), "not json", { mode: 0o600 });
   const blocked = start(dir, sibling);
   expect(blocked.app.context.services.devices.pendingLockRemovals()).toEqual([device.id]);
@@ -54,7 +55,7 @@ test("T46/T47: a blocked start refuses the unlock; a start that can write ends t
 });
 
 test("S19/T41: on a PC whose only damage is an unreadable device journal, a loopback window gets 403 strict and the lock says strict", async () => {
-  const dir = folder();
+  const dir = temps.make();
   const first = start(dir);
   await relayDevice(first);
   first.app.stop();
@@ -66,4 +67,3 @@ test("S19/T41: on a PC whose only damage is an unreadable device journal, a loop
   expect([tried.status, ((await tried.json()) as { error?: { code?: string } }).error?.code]).toEqual([403, "strict"]);
   expect(((await (await fetch(`${base}/api/account/lock`)).json()) as { strict: boolean }).strict).toBe(true);
 });
-import { bindTestPc } from "../pc-add-policy.test-helpers.ts";

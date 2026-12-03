@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { MemoryDraft, MemoryItem } from "../../shared/memory.ts";
 import { formatEntry, type MemoryEntry } from "./entry.ts";
 import { MemoryError, MemoryStore } from "./store.ts";
+import { withTempDir } from "../../shared/fs-test-helpers.ts";
 
 const DAY = 86_400_000;
 const PROJECT = "git:github.com/devswha/ovis";
@@ -167,23 +168,18 @@ describe("MemoryStore", () => {
     expect(readdirSafe("account")).toEqual([`${added.id}.md`]);
   });
 
-  it.skipIf(process.platform === "win32")("reads, moves and deletes only inside its own folders: a linked folder is neither read nor written through", async () => {
-    const outside = mkdtempSync(join(tmpdir(), "ovis-memory-outside-"));
-    try {
-      writeFileSync(join(outside, "sentinel.md"), "keep me");
-      const linked = { ...inboxNote(), id: "01KA81B6YH3D0V7KQ2MZT4NL00", scope: "account" as const, project: null };
-      writeFileSync(join(outside, `${linked.id}.md`), formatEntry({ ...linked, verified: true }));
-      symlinkSync(outside, join(dir, "account"));
-      symlinkSync(outside, join(dir, "trash"));
-      expect((await items()).map((item) => item.scope)).toEqual(["project"]);
-      const waiting = (await items())[0]!;
-      expect(refusal(() => store.discard(waiting.id))).toBe("memory_too_new");
-      expect(refusal(() => store.add(draft(), "local"))).toBe("memory_too_new");
-      expect(readdirSync(outside).sort()).toEqual([`${linked.id}.md`, "sentinel.md"]);
-    } finally {
-      rmSync(outside, { recursive: true, force: true });
-    }
-  });
+  it.skipIf(process.platform === "win32")("reads, moves and deletes only inside its own folders: a linked folder is neither read nor written through", async () => withTempDir("ovis-memory-outside-", async (outside) => {
+    writeFileSync(join(outside, "sentinel.md"), "keep me");
+    const linked = { ...inboxNote(), id: "01KA81B6YH3D0V7KQ2MZT4NL00", scope: "account" as const, project: null };
+    writeFileSync(join(outside, `${linked.id}.md`), formatEntry({ ...linked, verified: true }));
+    symlinkSync(outside, join(dir, "account"));
+    symlinkSync(outside, join(dir, "trash"));
+    expect((await items()).map((item) => item.scope)).toEqual(["project"]);
+    const waiting = (await items())[0]!;
+    expect(refusal(() => store.discard(waiting.id))).toBe("memory_too_new");
+    expect(refusal(() => store.add(draft(), "local"))).toBe("memory_too_new");
+    expect(readdirSync(outside).sort()).toEqual([`${linked.id}.md`, "sentinel.md"]);
+  }));
 
   it("refuses a note whose stored header would be too long to read back, and writes nothing", async () => {
     const long = `git:git.example.com/${"a".repeat(900)}`;
@@ -221,17 +217,12 @@ describe("MemoryStore", () => {
     expect((await items()).map((item) => item.id)).toEqual([added.id]);
   });
 
-  it.skipIf(process.platform === "win32")("creates no folder through a linked one", () => {
-    const outside = mkdtempSync(join(tmpdir(), "ovis-memory-outside-"));
-    try {
-      mkdirSync(dir, { recursive: true });
-      symlinkSync(outside, join(dir, "project"));
-      expect(refusal(() => store.add(draft({ scope: "project", project: PROJECT }), "local"))).toBe("memory_too_new");
-      expect(readdirSync(outside)).toEqual([]);
-    } finally {
-      rmSync(outside, { recursive: true, force: true });
-    }
-  });
+  it.skipIf(process.platform === "win32")("creates no folder through a linked one", () => withTempDir("ovis-memory-outside-", (outside) => {
+    mkdirSync(dir, { recursive: true });
+    symlinkSync(outside, join(dir, "project"));
+    expect(refusal(() => store.add(draft({ scope: "project", project: PROJECT }), "local"))).toBe("memory_too_new");
+    expect(readdirSync(outside)).toEqual([]);
+  }));
 
   it("keeps a key unique in the scope a note moves to", () => {
     store.add(draft({ title: "Answer in Korean." }), "local");

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { SessionSnapshot } from "../shared/protocol.ts";
 import { CompletionTracker } from "./completion.ts";
 import { privateStateFs } from "./private-state.ts";
+import { withTempDir } from "../shared/fs-test-helpers.ts";
 
 const snapshot = (panes: { id: string; status: string; agent?: string | null; focused?: boolean }[]): SessionSnapshot => ({
   panes: panes.map((pane) => ({ pane_id: pane.id, agent: pane.agent === undefined ? "claude" : pane.agent, agent_status: pane.status, focused: pane.focused ?? false })),
@@ -189,17 +190,14 @@ describe("CompletionTracker", () => {
     expect(tracker.observe("replaced", "idle", "claude")).toBe("idle");
   });
 
-  it("does not transfer a persisted Codex finish to another agent after a restart", () => {
-    const dir = mkdtempSync(join(tmpdir(), "herdr-completion-replaced-"));
-    try {
-      const file = join(dir, "completions.json");
-      const before = new CompletionTracker(file, () => "herdr-a");
-      before.observe("p", "working", "codex");
-      before.observe("p", "unknown", "codex");
-      const after = new CompletionTracker(file, () => "herdr-a");
-      expect(after.present(snapshot([{ id: "p", agent: "claude", status: "unknown" }])).panes[0]!.agent_status).toBe("unknown");
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
+  it("does not transfer a persisted Codex finish to another agent after a restart", () => withTempDir("herdr-completion-replaced-", (dir) => {
+    const file = join(dir, "completions.json");
+    const before = new CompletionTracker(file, () => "herdr-a");
+    before.observe("p", "working", "codex");
+    before.observe("p", "unknown", "codex");
+    const after = new CompletionTracker(file, () => "herdr-a");
+    expect(after.present(snapshot([{ id: "p", agent: "claude", status: "unknown" }])).panes[0]!.agent_status).toBe("unknown");
+  }));
 
   it("reports an idle after work as done until focus moves onto the pane, as herdr does for agents it does not lose", () => {
     const tracker = new CompletionTracker();
@@ -278,22 +276,19 @@ describe("CompletionTracker", () => {
     expect(tracker.present(snapshot([{ id: "gone", status: "idle" }])).panes[0]!.agent_status).toBe("idle");
   });
 
-  it("keeps what finished across a restart of this server, and not what was still working", () => {
-    const dir = mkdtempSync(join(tmpdir(), "herdr-completion-"));
-    try {
-      const file = join(dir, "completions.json");
-      const before = new CompletionTracker(file, () => "herdr-a");
-      before.observe("finished", "working", "gjc");
-      expect(before.observe("finished", "idle", "gjc")).toBe("done");
-      before.observe("running", "working", "pi");
-      const after = new CompletionTracker(file, () => "herdr-a");
-      const panes = after.present(snapshot([{ id: "finished", agent: "gjc", status: "idle" }, { id: "running", agent: "pi", status: "idle" }])).panes;
-      expect(panes.map((pane) => pane.agent_status)).toEqual(["done", "idle"]);
-      expect(after.seen("finished")).toBe(true);
-      const again = new CompletionTracker(file, () => "herdr-a");
-      expect(again.present(snapshot([{ id: "finished", agent: "gjc", status: "idle" }])).panes[0]!.agent_status).toBe("idle");
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
+  it("keeps what finished across a restart of this server, and not what was still working", () => withTempDir("herdr-completion-", (dir) => {
+    const file = join(dir, "completions.json");
+    const before = new CompletionTracker(file, () => "herdr-a");
+    before.observe("finished", "working", "gjc");
+    expect(before.observe("finished", "idle", "gjc")).toBe("done");
+    before.observe("running", "working", "pi");
+    const after = new CompletionTracker(file, () => "herdr-a");
+    const panes = after.present(snapshot([{ id: "finished", agent: "gjc", status: "idle" }, { id: "running", agent: "pi", status: "idle" }])).panes;
+    expect(panes.map((pane) => pane.agent_status)).toEqual(["done", "idle"]);
+    expect(after.seen("finished")).toBe(true);
+    const again = new CompletionTracker(file, () => "herdr-a");
+    expect(again.present(snapshot([{ id: "finished", agent: "gjc", status: "idle" }])).panes[0]!.agent_status).toBe("idle");
+  }));
 
   it("flushes the kept finishes before they replace the old file, and the folder after", () => {
     const dir = mkdtempSync(join(tmpdir(), "herdr-completion-flush-"));
@@ -318,53 +313,44 @@ describe("CompletionTracker", () => {
     }
   });
 
-  it("keeps a Codex finish across a restart while herdr still reports unknown", () => {
-    const dir = mkdtempSync(join(tmpdir(), "herdr-completion-codex-"));
-    try {
-      const file = join(dir, "completions.json");
-      const before = new CompletionTracker(file, () => "herdr-a");
-      before.observe("p", "working", "codex");
-      before.observe("p", "unknown", "codex");
-      const atRest = snapshot([{ id: "p", agent: "codex", status: "unknown" }]);
-      const after = new CompletionTracker(file, () => "herdr-a");
-      expect(after.present(atRest).panes[0]!.agent_status).toBe("done");
-      expect(after.seen("p")).toBe(true);
-      expect(new CompletionTracker(file, () => "herdr-a").present(atRest).panes[0]!.agent_status).toBe("unknown");
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
+  it("keeps a Codex finish across a restart while herdr still reports unknown", () => withTempDir("herdr-completion-codex-", (dir) => {
+    const file = join(dir, "completions.json");
+    const before = new CompletionTracker(file, () => "herdr-a");
+    before.observe("p", "working", "codex");
+    before.observe("p", "unknown", "codex");
+    const atRest = snapshot([{ id: "p", agent: "codex", status: "unknown" }]);
+    const after = new CompletionTracker(file, () => "herdr-a");
+    expect(after.present(atRest).panes[0]!.agent_status).toBe("done");
+    expect(after.seen("p")).toBe(true);
+    expect(new CompletionTracker(file, () => "herdr-a").present(atRest).panes[0]!.agent_status).toBe("unknown");
+  }));
 
-  it("reads legacy idle finishes without assigning their unknown identity to a new agent", () => {
-    const dir = mkdtempSync(join(tmpdir(), "herdr-completion-legacy-"));
-    try {
-      const file = join(dir, "completions.json");
-      writeFileSync(file, JSON.stringify({ herdr: "herdr-a", finished: ["idle", "unknown"] }));
-      const tracker = new CompletionTracker(file, () => "herdr-a");
-      const shown = tracker.present(snapshot([{ id: "idle", agent: "gjc", status: "idle" }, { id: "unknown", agent: "codex", status: "unknown" }]));
-      expect(shown.panes.map((pane) => pane.agent_status)).toEqual(["done", "unknown"]);
-      expect(tracker.seen("unknown")).toBe(false);
-      expect(tracker.seen("idle")).toBe(true);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
+  it("reads legacy idle finishes without assigning their unknown identity to a new agent", () => withTempDir("herdr-completion-legacy-", (dir) => {
+    const file = join(dir, "completions.json");
+    writeFileSync(file, JSON.stringify({ herdr: "herdr-a", finished: ["idle", "unknown"] }));
+    const tracker = new CompletionTracker(file, () => "herdr-a");
+    const shown = tracker.present(snapshot([{ id: "idle", agent: "gjc", status: "idle" }, { id: "unknown", agent: "codex", status: "unknown" }]));
+    expect(shown.panes.map((pane) => pane.agent_status)).toEqual(["done", "unknown"]);
+    expect(tracker.seen("unknown")).toBe(false);
+    expect(tracker.seen("idle")).toBe(true);
+  }));
 
-  it("drops what was kept for another herdr, whose pane ids name other panes, and a broken file", () => {
-    const dir = mkdtempSync(join(tmpdir(), "herdr-completion-"));
-    try {
-      const file = join(dir, "completions.json");
-      const before = new CompletionTracker(file, () => "herdr-a");
-      before.observe("p", "working");
-      before.observe("p", "idle");
-      const restarted = new CompletionTracker(file, () => "herdr-b");
-      expect(restarted.present(snapshot([{ id: "p", status: "idle" }])).panes[0]!.agent_status).toBe("idle");
-      writeFileSync(file, "{not json");
-      expect(new CompletionTracker(file, () => "herdr-a").present(snapshot([{ id: "p", status: "idle" }])).panes[0]!.agent_status).toBe("idle");
-      const nowhere = join(dir, "none.json");
-      const unnamed = new CompletionTracker(nowhere, () => null);
-      unnamed.observe("p", "working");
-      unnamed.observe("p", "idle");
-      expect(existsSync(nowhere)).toBe(false);
-      expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ herdr: "herdr-a" });
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
+  it("drops what was kept for another herdr, whose pane ids name other panes, and a broken file", () => withTempDir("herdr-completion-", (dir) => {
+    const file = join(dir, "completions.json");
+    const before = new CompletionTracker(file, () => "herdr-a");
+    before.observe("p", "working");
+    before.observe("p", "idle");
+    const restarted = new CompletionTracker(file, () => "herdr-b");
+    expect(restarted.present(snapshot([{ id: "p", status: "idle" }])).panes[0]!.agent_status).toBe("idle");
+    writeFileSync(file, "{not json");
+    expect(new CompletionTracker(file, () => "herdr-a").present(snapshot([{ id: "p", status: "idle" }])).panes[0]!.agent_status).toBe("idle");
+    const nowhere = join(dir, "none.json");
+    const unnamed = new CompletionTracker(nowhere, () => null);
+    unnamed.observe("p", "working");
+    unnamed.observe("p", "idle");
+    expect(existsSync(nowhere)).toBe(false);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ herdr: "herdr-a" });
+  }));
 
   it("takes a status read back from a snapshot for news only where it is a change", () => {
     const tracker = new CompletionTracker(null);

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { assetsRoot, COMPILED, ENTRIES, entryCommand, ROOT, serverRoot, type EntryName } from "./entries.ts";
 import { launcherAction } from "./windows-herdr-start.ts";
+import { withTempDir } from "../shared/fs-test-helpers.ts";
 
 const root = join(import.meta.dir, "..");
 
@@ -90,15 +91,14 @@ describe("server entries", () => {
   }, 30_000);
 
   it("refuses an argument serve does not take, before it starts", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ovis-serve-argument-"));
-    const isolated = { HOST: "127.0.0.1", PORT: "1", HOME: dir, USERPROFILE: dir, OVIS_STATE_DIR: dir, HERDR_SOCKET: join(dir, "none.sock"), HERDR_SOCKET_PATH: join(dir, "none.sock") };
-    try {
+    await withTempDir("ovis-serve-argument-", async (dir) => {
+      const isolated = { HOST: "127.0.0.1", PORT: "1", HOME: dir, USERPROFILE: dir, OVIS_STATE_DIR: dir, HERDR_SOCKET: join(dir, "none.sock"), HERDR_SOCKET_PATH: join(dir, "none.sock") };
       const { code, stdout, stderr } = await main(["serve", "--port", "8080"], isolated, 10_000);
       expect(code).toBe(2);
       expect(stderr).toContain("ovis-server serve: unknown argument --port");
       expect(stderr).toContain("usage: ovis-server <");
       expect(stdout).not.toContain("Ovis listening");
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
   }, 30_000);
 
   it("runs the named entry, which refuses a machine start nothing asked for", async () => {
@@ -140,19 +140,16 @@ describe("server entries", () => {
     expect(assetsRoot({ OVIS_ASSETS: "" }, "/server")).toBe("/server");
   });
 
-  it("serves dist/ from OVIS_ASSETS when it is set", async () => {
-    const assets = mkdtempSync(join(tmpdir(), "ovis-assets-"));
-    try {
-      mkdirSync(join(assets, "dist"));
-      writeFileSync(join(assets, "dist", "index.html"), "<html>assets fixture</html>");
-      const probe = `const { serveStatic } = await import(${JSON.stringify(join(import.meta.dir, "static.ts"))});
-        const answer = await serveStatic("/");
-        process.stdout.write(await answer.text());`;
-      const child = Bun.spawn([process.execPath, "-e", probe], { env: { ...process.env, OVIS_ASSETS: assets }, stdout: "pipe", stderr: "inherit" });
-      expect(await new Response(child.stdout).text()).toContain("assets fixture");
-      expect(await child.exited).toBe(0);
-    } finally { rmSync(assets, { recursive: true, force: true }); }
-  });
+  it("serves dist/ from OVIS_ASSETS when it is set", async () => withTempDir("ovis-assets-", async (assets) => {
+    mkdirSync(join(assets, "dist"));
+    writeFileSync(join(assets, "dist", "index.html"), "<html>assets fixture</html>");
+    const probe = `const { serveStatic } = await import(${JSON.stringify(join(import.meta.dir, "static.ts"))});
+      const answer = await serveStatic("/");
+      process.stdout.write(await answer.text());`;
+    const child = Bun.spawn([process.execPath, "-e", probe], { env: { ...process.env, OVIS_ASSETS: assets }, stdout: "pipe", stderr: "inherit" });
+    expect(await new Response(child.stdout).text()).toContain("assets fixture");
+    expect(await child.exited).toBe(0);
+  }));
 
   it("hands an entry the arguments after its name, where it reads them from source", async () => {
     const dir = mkdtempSync(join(tmpdir(), "ovis-entry-argv-"));
@@ -176,18 +173,15 @@ describe("server entries", () => {
     } finally { server.close(); rmSync(dir, { recursive: true, force: true }); }
   });
 
-  it("runs the Windows desktop launcher file the scheduled task names", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ovis-windows-launch-"));
-    try {
-      writeFileSync(join(dir, "launch.json"), JSON.stringify({ said: "launched" }));
-      writeFileSync(join(dir, "start.ts"), `import { readFileSync } from "node:fs";
+  it("runs the Windows desktop launcher file the scheduled task names", async () => withTempDir("ovis-windows-launch-", async (dir) => {
+    writeFileSync(join(dir, "launch.json"), JSON.stringify({ said: "launched" }));
+    writeFileSync(join(dir, "start.ts"), `import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 process.stdout.write(JSON.parse(readFileSync(fileURLToPath(new URL("./launch.json", import.meta.url)), "utf8")).said);`);
-      const { code, stdout } = await main(["windows-launch", join(dir, "start.ts")]);
-      expect([code, stdout]).toEqual([0, "launched"]);
-      expect((await main(["windows-launch"])).code).toBe(2);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
+    const { code, stdout } = await main(["windows-launch", join(dir, "start.ts")]);
+    expect([code, stdout]).toEqual([0, "launched"]);
+    expect((await main(["windows-launch"])).code).toBe(2);
+  }));
 
   it("names the Windows task's program as from source, and the launcher entry only when compiled", () => {
     expect(launcherAction(false)).toEqual({ bun: process.execPath });

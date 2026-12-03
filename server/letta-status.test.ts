@@ -2,11 +2,11 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HerdrPane } from "../shared/protocol.ts";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createLettaStatus, lettaMessagesFile, lettaPanes, lettaRefreshKey, lettaTitleStatus, lettaTurnAfter } from "./letta-status.ts";
 import { noTurn } from "./omo-status.ts";
+import { withTempDir } from "../shared/fs-test-helpers.ts";
 
 // One turn of letta-code 0.34.44's local backend (old-desktop, 2026-11-08): the prompt, a Bash call, its result, the answer
 const turn = readFileSync(join(import.meta.dir, "fixtures", "letta", "messages-turn-0.34.44.jsonl"), "utf8").trim().split("\n");
@@ -31,42 +31,39 @@ describe("a Letta pane's status from its local messages", () => {
     expect(state.asks).toEqual([]);
   });
 
-  it("reads a messages file only as a regular file of its own conversation folder, never through a link or from a FIFO, and only its tail", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "letta-messages-"));
-    try {
-      const folder = join(dir, "conversations", "key");
-      mkdirSync(folder, { recursive: true });
-      const real = join(folder, "messages.jsonl");
-      writeFileSync(real, `${"x".repeat(100)}\n${turn.join("\n")}\n`);
-      const file = lettaMessagesFile(turn.at(-1)!.length + 50);
-      expect(file.stat(real)).not.toBeNull();
-      const seen: string[] = [];
-      await file.lines(real, 0, file.stat(real)!.size, (line) => { if ("text" in line) seen.push(line.text); }, () => true);
-      expect(seen.some((line) => line.startsWith("xxxx"))).toBe(false);
-      expect(seen.at(-1)).toBe(turn.at(-1));
-      // a link put where the file was, or a link for the conversation's folder, gives another conversation's status
-      const other = join(dir, "other.jsonl");
-      writeFileSync(other, turn.join("\n"));
-      const linkedFolder = join(dir, "conversations", "linked");
-      mkdirSync(linkedFolder);
-      symlinkSync(other, join(linkedFolder, "messages.jsonl"));
-      expect(file.stat(join(linkedFolder, "messages.jsonl"))).toBeNull();
-      symlinkSync(folder, join(dir, "conversations", "folder-link"));
-      expect(file.stat(join(dir, "conversations", "folder-link", "messages.jsonl"))).toBeNull();
-      // nor does a link for a folder above it, here the store's conversations folder pointing into another store
-      const otherStore = join(dir, "other-store");
-      mkdirSync(join(otherStore, "conversations", "key"), { recursive: true });
-      writeFileSync(join(otherStore, "conversations", "key", "messages.jsonl"), turn.join("\n"));
-      const linkedStore = join(dir, "linked-store");
-      mkdirSync(linkedStore);
-      symlinkSync(join(otherStore, "conversations"), join(linkedStore, "conversations"));
-      expect(file.stat(join(linkedStore, "conversations", "key", "messages.jsonl"))).toBeNull();
-      const fifoFolder = join(dir, "conversations", "fifo");
-      mkdirSync(fifoFolder);
-      spawnSync("mkfifo", [join(fifoFolder, "messages.jsonl")]);
-      expect(file.stat(join(fifoFolder, "messages.jsonl"))).toBeNull();
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
+  it("reads a messages file only as a regular file of its own conversation folder, never through a link or from a FIFO, and only its tail", async () => withTempDir("letta-messages-", async (dir) => {
+    const folder = join(dir, "conversations", "key");
+    mkdirSync(folder, { recursive: true });
+    const real = join(folder, "messages.jsonl");
+    writeFileSync(real, `${"x".repeat(100)}\n${turn.join("\n")}\n`);
+    const file = lettaMessagesFile(turn.at(-1)!.length + 50);
+    expect(file.stat(real)).not.toBeNull();
+    const seen: string[] = [];
+    await file.lines(real, 0, file.stat(real)!.size, (line) => { if ("text" in line) seen.push(line.text); }, () => true);
+    expect(seen.some((line) => line.startsWith("xxxx"))).toBe(false);
+    expect(seen.at(-1)).toBe(turn.at(-1));
+    // a link put where the file was, or a link for the conversation's folder, gives another conversation's status
+    const other = join(dir, "other.jsonl");
+    writeFileSync(other, turn.join("\n"));
+    const linkedFolder = join(dir, "conversations", "linked");
+    mkdirSync(linkedFolder);
+    symlinkSync(other, join(linkedFolder, "messages.jsonl"));
+    expect(file.stat(join(linkedFolder, "messages.jsonl"))).toBeNull();
+    symlinkSync(folder, join(dir, "conversations", "folder-link"));
+    expect(file.stat(join(dir, "conversations", "folder-link", "messages.jsonl"))).toBeNull();
+    // nor does a link for a folder above it, here the store's conversations folder pointing into another store
+    const otherStore = join(dir, "other-store");
+    mkdirSync(join(otherStore, "conversations", "key"), { recursive: true });
+    writeFileSync(join(otherStore, "conversations", "key", "messages.jsonl"), turn.join("\n"));
+    const linkedStore = join(dir, "linked-store");
+    mkdirSync(linkedStore);
+    symlinkSync(join(otherStore, "conversations"), join(linkedStore, "conversations"));
+    expect(file.stat(join(linkedStore, "conversations", "key", "messages.jsonl"))).toBeNull();
+    const fifoFolder = join(dir, "conversations", "fifo");
+    mkdirSync(fifoFolder);
+    spawnSync("mkfifo", [join(fifoFolder, "messages.jsonl")]);
+    expect(file.stat(join(fifoFolder, "messages.jsonl"))).toBeNull();
+  }));
 
   it("finds only Letta panes no report gives a status, with the messages file of the conversation it shows", async () => {
     const found = await lettaPanes([pane("t1", "letta", "unknown"), pane("t2", "letta", "working"), pane("t3", "claude", "unknown"), pane("t4", "letta", "unknown")], {

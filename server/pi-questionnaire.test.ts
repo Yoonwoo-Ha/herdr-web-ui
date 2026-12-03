@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pendingPiQuestionnaires } from "./pi-questionnaire.ts";
+import { withTempDir } from "../shared/fs-test-helpers.ts";
 
 const entry = (id: string, parentId: string | null, message: object) => ({ type: "message", id, parentId, message });
 const call = (id: string, parentId: string | null, toolId: string) => entry(id, parentId, {
@@ -12,13 +12,13 @@ const result = (id: string, parentId: string, toolId: string) => entry(id, paren
 const user = entry("root", null, { role: "user", content: "Synthetic branch fixture" });
 
 function withTranscript(run: (path: string, write: (entries: object[]) => void, append: (item: object) => void) => void) {
-  const root = mkdtempSync(join(tmpdir(), "ovis-questionnaire-branch-"));
-  const path = join(root, "session.jsonl");
-  const write = (entries: object[]) => writeFileSync(path, [
-    { type: "session", id: "session", version: 3, cwd: root }, ...entries,
-  ].map(item => JSON.stringify(item)).join("\n") + "\n");
-  try { run(path, write, item => appendFileSync(path, JSON.stringify(item) + "\n")); }
-  finally { rmSync(root, { recursive: true, force: true }); }
+  withTempDir("ovis-questionnaire-branch-", (root) => {
+    const path = join(root, "session.jsonl");
+    const write = (entries: object[]) => writeFileSync(path, [
+      { type: "session", id: "session", version: 3, cwd: root }, ...entries,
+    ].map(item => JSON.stringify(item)).join("\n") + "\n");
+    run(path, write, item => appendFileSync(path, JSON.stringify(item) + "\n"));
+  });
 }
 
 test("pending questionnaires follow the indexed Pi branch, including branch summaries and results", () => {

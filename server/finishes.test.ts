@@ -1,6 +1,5 @@
 import { expect, it } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentStatus, SessionSnapshot } from "../shared/protocol.ts";
 import machines from "../site/demo/fixtures/machines.json";
@@ -8,6 +7,7 @@ import { CompletionTracker } from "./completion.ts";
 import { Finishes, finishHerdrIdentity, herdrLifetime } from "./finishes.ts";
 import { LaunchedAgents } from "./launched-agents.ts";
 import { shownStatus } from "../src/lib/sidebarOrder.ts";
+import { withTempDir } from "../shared/fs-test-helpers.ts";
 
 function snapshot(status: AgentStatus): SessionSnapshot {
   const fixture = machines.machines[0]!.snapshot!;
@@ -126,17 +126,14 @@ it("names one herdr by the same opaque lifetime from every server, and another h
   expect(herdrLifetime("66306:1234568:1790829888292852700")).not.toBe(herdrLifetime(identity));
 });
 
-it("recognizes a replaced socket file and Windows marker incarnation, never just a reused PID", () => {
-  const dir = mkdtempSync(join(tmpdir(), "finish-identity-"));
-  try {
-    const first = join(dir, "first"), second = join(dir, "second");
-    writeFileSync(first, "123:1790829888292852700");
-    writeFileSync(second, "123:1790829888292852701");
-    expect(finishHerdrIdentity(first, "linux")).not.toBe(finishHerdrIdentity(second, "linux"));
-    expect(finishHerdrIdentity(first, "win32")).not.toBe(finishHerdrIdentity(second, "win32"));
-    expect(finishHerdrIdentity(join(dir, "missing"), "linux")).toBeNull();
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
+it("recognizes a replaced socket file and Windows marker incarnation, never just a reused PID", () => withTempDir("finish-identity-", (dir) => {
+  const first = join(dir, "first"), second = join(dir, "second");
+  writeFileSync(first, "123:1790829888292852700");
+  writeFileSync(second, "123:1790829888292852701");
+  expect(finishHerdrIdentity(first, "linux")).not.toBe(finishHerdrIdentity(second, "linux"));
+  expect(finishHerdrIdentity(first, "win32")).not.toBe(finishHerdrIdentity(second, "win32"));
+  expect(finishHerdrIdentity(join(dir, "missing"), "linux")).toBeNull();
+}));
 
 it("keeps a moved pane's finish count under its new ID, so a finish read before the move stays read (#1503)", () => {
   const finishes = new Finishes(() => "daemon-a");

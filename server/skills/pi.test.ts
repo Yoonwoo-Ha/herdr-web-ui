@@ -6,6 +6,7 @@ import { paneCommands } from "../commands.ts";
 import { source } from "./pi.ts";
 import type { SlashCommand } from "../../shared/protocol.ts";
 import { typedTerminalCommand } from "../../src/lib/compose.ts";
+import { withTempDir } from "../../shared/fs-test-helpers.ts";
 
 const roots: string[] = [];
 const previousHome = process.env.HOME;
@@ -259,10 +260,7 @@ describe("pi skill identity", () => {
 
 describe("pi's forms as the chat reads them", () => {
   it("tells pi's bare commands from the ones given an argument", () => {
-    const home = mkdtempSync(join(tmpdir(), "pi-forms-"));
-    let rows: SlashCommand[];
-    try { rows = JSON.parse(JSON.stringify(paneCommands("pi", null, home))) as SlashCommand[]; }
-    finally { rmSync(home, { recursive: true, force: true }); }
+    const rows = withTempDir("pi-forms-", (home) => JSON.parse(JSON.stringify(paneCommands("pi", null, home))) as SlashCommand[]);
     // bare /name shows the name in the terminal; with an argument it only sets it, like /model <id>
     expect(typedTerminalCommand(rows, "/name")?.name).toBe("name");
     expect(typedTerminalCommand(rows, "/name Release 1")).toBeNull();

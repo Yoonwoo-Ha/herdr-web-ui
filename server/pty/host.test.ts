@@ -6,6 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { defaultRustSidecar, installedHostVouched, probeRustHost, resetPtyHostForTests, RUST_HOST_FIX, RUST_SIDECAR_BUILD, rustSidecar, rustSidecarPath } from "./host.ts";
 import { LEAVE_WITHIN_MS, PtySession, type PtySessionOptions } from "./session.ts";
 import { sidecarAvailable } from "./sidecar.ts";
+import { withTempDir } from "../../shared/fs-test-helpers.ts";
 
 const RUST_HOST = rustSidecar();
 const built = RUST_HOST !== null;
@@ -39,51 +40,45 @@ describe("rustSidecar", () => {
     } finally { said.mockRestore(); }
   });
 
-  it("prefers the installed host to a local build only while its record vouches for it", () => {
-    const dir = mkdtempSync(join(tmpdir(), "ovis-pty-installed-"));
-    try {
-      mkdirSync(join(dir, "bin"));
-      writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "9.9.9" }));
-      const installed = join(dir, "bin", "ovis-pty-sidecar");
-      const record = (fields: Record<string, unknown>) => writeFileSync(`${installed}.json`, JSON.stringify(fields));
-      expect(defaultRustSidecar(installed)).toBe(RUST_SIDECAR_BUILD);
-      writeFileSync(installed, "host");
-      const digest = createHash("sha256").update("host").digest("hex");
-      expect(defaultRustSidecar(installed)).toBe(RUST_SIDECAR_BUILD);
-      record({ sha256: digest, version: "0.0.1" });
-      expect(defaultRustSidecar(installed)).toBe(RUST_SIDECAR_BUILD);
-      record({ sha256: "0".repeat(64), version: "9.9.9" });
-      writeFileSync(installed, "host\n");
-      expect(defaultRustSidecar(installed)).toBe(RUST_SIDECAR_BUILD);
-      writeFileSync(installed, "host");
-      record({ sha256: digest, version: "9.9.9" });
-      writeFileSync(installed, "host");
-      expect(installedHostVouched(installed)).toBe(true);
-      expect(defaultRustSidecar(installed)).toBe(installed);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
+  it("prefers the installed host to a local build only while its record vouches for it", () => withTempDir("ovis-pty-installed-", (dir) => {
+    mkdirSync(join(dir, "bin"));
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "9.9.9" }));
+    const installed = join(dir, "bin", "ovis-pty-sidecar");
+    const record = (fields: Record<string, unknown>) => writeFileSync(`${installed}.json`, JSON.stringify(fields));
+    expect(defaultRustSidecar(installed)).toBe(RUST_SIDECAR_BUILD);
+    writeFileSync(installed, "host");
+    const digest = createHash("sha256").update("host").digest("hex");
+    expect(defaultRustSidecar(installed)).toBe(RUST_SIDECAR_BUILD);
+    record({ sha256: digest, version: "0.0.1" });
+    expect(defaultRustSidecar(installed)).toBe(RUST_SIDECAR_BUILD);
+    record({ sha256: "0".repeat(64), version: "9.9.9" });
+    writeFileSync(installed, "host\n");
+    expect(defaultRustSidecar(installed)).toBe(RUST_SIDECAR_BUILD);
+    writeFileSync(installed, "host");
+    record({ sha256: digest, version: "9.9.9" });
+    writeFileSync(installed, "host");
+    expect(installedHostVouched(installed)).toBe(true);
+    expect(defaultRustSidecar(installed)).toBe(installed);
+  }));
 
-  it("reads a record rewritten within one tick of the file clock, not a cached verdict", () => {
-    const dir = mkdtempSync(join(tmpdir(), "ovis-pty-installed-"));
-    try {
-      mkdirSync(join(dir, "bin"));
-      writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "9.9.9" }));
-      const installed = join(dir, "bin", "ovis-pty-sidecar");
-      writeFileSync(installed, "host");
-      const digest = createHash("sha256").update("host").digest("hex");
-      // a whole second, so both writes carry exactly the same mtime, as on a coarse file clock
-      const tick = 1_700_000_000;
-      writeFileSync(`${installed}.json`, JSON.stringify({ sha256: digest, version: "0.0.1" }));
-      utimesSync(`${installed}.json`, tick, tick);
-      expect(installedHostVouched(installed)).toBe(false);
-      writeFileSync(`${installed}.json`, JSON.stringify({ sha256: digest, version: "9.9.9" }));
-      utimesSync(`${installed}.json`, tick, tick);
-      expect(statSync(`${installed}.json`).mtimeMs).toBe(tick * 1000);
-      expect(installedHostVouched(installed)).toBe(true);
-      writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "9.9.10" }));
-      expect(installedHostVouched(installed)).toBe(false);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
+  it("reads a record rewritten within one tick of the file clock, not a cached verdict", () => withTempDir("ovis-pty-installed-", (dir) => {
+    mkdirSync(join(dir, "bin"));
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "9.9.9" }));
+    const installed = join(dir, "bin", "ovis-pty-sidecar");
+    writeFileSync(installed, "host");
+    const digest = createHash("sha256").update("host").digest("hex");
+    // a whole second, so both writes carry exactly the same mtime, as on a coarse file clock
+    const tick = 1_700_000_000;
+    writeFileSync(`${installed}.json`, JSON.stringify({ sha256: digest, version: "0.0.1" }));
+    utimesSync(`${installed}.json`, tick, tick);
+    expect(installedHostVouched(installed)).toBe(false);
+    writeFileSync(`${installed}.json`, JSON.stringify({ sha256: digest, version: "9.9.9" }));
+    utimesSync(`${installed}.json`, tick, tick);
+    expect(statSync(`${installed}.json`).mtimeMs).toBe(tick * 1000);
+    expect(installedHostVouched(installed)).toBe(true);
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "9.9.10" }));
+    expect(installedHostVouched(installed)).toBe(false);
+  }));
 
   it.skipIf(!existsSync(defaultRustSidecar()))("runs the installed host or the Rust build, or OVIS_PTY_SIDECAR_BIN", () => {
     expect(rustSidecar({})).toBe(defaultRustSidecar());

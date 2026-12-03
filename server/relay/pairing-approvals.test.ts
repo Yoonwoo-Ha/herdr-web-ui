@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDir } from "../../shared/fs-test-helpers.ts";
 import type { RelayPairingRequest } from "../../shared/machines.ts";
 import { privateStateFs } from "../private-state.ts";
 import { PAIRING_WINDOW_MS, RelayPairingApprovals, pairingWindowFs } from "./pairing-approvals.ts";
@@ -10,7 +10,7 @@ const cleanup: (() => void)[] = [];
 afterEach(() => { for (const close of cleanup.splice(0).reverse()) close(); });
 
 function fixture() {
-  const stateDir = mkdtempSync(join(tmpdir(), "ovis-pairing-window-"));
+  const stateDir = tempDir("ovis-pairing-window-");
   cleanup.push(() => rmSync(stateDir, { recursive: true, force: true }));
   const path = join(stateDir, "relay", "pairing-window.json");
   const clock = { at: 1_700_000_000_000 };
@@ -23,6 +23,15 @@ function fixture() {
     },
     saved: () => JSON.parse(readFileSync(path, "utf8")) as unknown,
   };
+}
+
+function mockDiskFailure(message = "disk full", { failRm = false, failTruncate = false } = {}) {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const open = spyOn(privateStateFs, "openSync").mockImplementation(() => { throw new Error(message); });
+  const rm = failRm ? spyOn(pairingWindowFs, "rmSync").mockImplementation(() => { throw new Error(failTruncate ? message : "busy"); }) : undefined;
+  const truncate = failTruncate ? spyOn(pairingWindowFs, "truncateSync").mockImplementation(() => { throw new Error(message); }) : undefined;
+  cleanup.push(() => { warn.mockRestore(); open.mockRestore(); rm?.mockRestore(); truncate?.mockRestore(); });
+  return { warn, open, rm, truncate };
 }
 
 describe("the pairing window across a restart", () => {
@@ -165,9 +174,7 @@ describe("the pairing window across a restart", () => {
 
   it("still opens in memory when the file cannot be written, and says so", () => {
     const f = fixture();
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    const open = spyOn(privateStateFs, "openSync").mockImplementation(() => { throw new Error("disk full"); });
-    cleanup.push(() => { warn.mockRestore(); open.mockRestore(); });
+    const { warn } = mockDiskFailure();
     const approvals = f.open();
     approvals.openWindow(f.clock.at, { localOnly: true });
     expect(approvals.windowOpen()).toBe(true);
@@ -180,9 +187,7 @@ describe("the pairing window across a restart", () => {
     const f = fixture();
     const approvals = f.open();
     approvals.openWindow(f.clock.at, { localOnly: true });
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    const open = spyOn(privateStateFs, "openSync").mockImplementation(() => { throw new Error("disk full"); });
-    cleanup.push(() => { warn.mockRestore(); open.mockRestore(); });
+    mockDiskFailure();
     approvals.closeWindow();
     expect(approvals.windowOpen()).toBe(false);
     expect(existsSync(f.path)).toBe(false);
@@ -196,9 +201,7 @@ describe("the pairing window across a restart", () => {
     expect(f.open().windowOpen()).toBe(true);
     expect(f.open().localOnlyOpen()).toBe(false);
     f.clock.at += 60_000;
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    const open = spyOn(privateStateFs, "openSync").mockImplementation(() => { throw new Error("disk full"); });
-    cleanup.push(() => { warn.mockRestore(); open.mockRestore(); });
+    const { open } = mockDiskFailure();
     approvals.openWindow(f.clock.at, { localOnly: true });
     open.mockRestore();
     expect(approvals.windowOpen()).toBe(true);
@@ -251,10 +254,7 @@ describe("the pairing window across a restart", () => {
     const f = fixture();
     const approvals = f.open();
     approvals.openWindow(f.clock.at, { localOnly: true });
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    const open = spyOn(privateStateFs, "openSync").mockImplementation(() => { throw new Error("disk full"); });
-    const rm = spyOn(pairingWindowFs, "rmSync").mockImplementation(() => { throw new Error("busy"); });
-    cleanup.push(() => { warn.mockRestore(); open.mockRestore(); rm.mockRestore(); });
+    mockDiskFailure("disk full", { failRm: true });
     expect(approvals.closeWindow()).toBe(true);
     expect(readFileSync(f.path, "utf8")).toBe("");
     expect(f.open().windowOpen()).toBe(false);
@@ -301,11 +301,7 @@ describe("the pairing window across a restart", () => {
     const files = [{ v: 1, window_until: 0, local_only_until: 0 }, "", "{"].map((saved) => { const f = fixture(); f.write(saved); return f; });
     const g = fixture();
     g.write({ v: 1, window_until: g.clock.at + PAIRING_WINDOW_MS + 5, local_only_until: 0 });
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    const open = spyOn(privateStateFs, "openSync").mockImplementation(() => { throw new Error("read-only"); });
-    const rm = spyOn(pairingWindowFs, "rmSync").mockImplementation(() => { throw new Error("read-only"); });
-    const truncate = spyOn(pairingWindowFs, "truncateSync").mockImplementation(() => { throw new Error("read-only"); });
-    cleanup.push(() => { warn.mockRestore(); open.mockRestore(); rm.mockRestore(); truncate.mockRestore(); });
+    mockDiskFailure("read-only", { failRm: true, failTruncate: true });
     for (const f of files) expect(f.open().closeWindow()).toBe(true);
     expect(g.open().closeWindow()).toBe(false);
   });

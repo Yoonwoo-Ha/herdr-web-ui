@@ -3,6 +3,7 @@ import { exportAccountKey, newRecordId, signSafetyRecord } from "./account-recor
 import {
   AccountDevicesApiError, OVIS_ACCOUNT_OPENS_ALL, accountOpensAll, blockOutcome, parseBlockReceipt, parseHoldState, parseNoticeAnswer, parseRecoveryAction, type HoldState, type PcBlockOutcome,
 } from "./account-devices-api.ts";
+import { withEnv } from "./fs-test-helpers.ts";
 
 async function key() {
   const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
@@ -18,15 +19,7 @@ test.each([
   [undefined, true], ["0", false], ["1", true], ["", true], ["false", true],
   ["true", true], ["on", true], [" 1", true], [" 0", true],
 ] as const)("the PC Step 2 flag %j enables Step 2: %s", (value, enabled) => {
-  const saved = process.env[OVIS_ACCOUNT_OPENS_ALL];
-  if (value === undefined) delete process.env[OVIS_ACCOUNT_OPENS_ALL];
-  else process.env[OVIS_ACCOUNT_OPENS_ALL] = value;
-  try {
-    expect(accountOpensAll()).toBe(enabled);
-  } finally {
-    if (saved === undefined) delete process.env[OVIS_ACCOUNT_OPENS_ALL];
-    else process.env[OVIS_ACCOUNT_OPENS_ALL] = saved;
-  }
+  withEnv({ [OVIS_ACCOUNT_OPENS_ALL]: value }, () => expect(accountOpensAll()).toBe(enabled));
 });
 
 describe("notice answers (device table T51, T57)", () => {

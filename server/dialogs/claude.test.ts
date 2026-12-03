@@ -11,8 +11,10 @@ const fixture = (state: string, width: number): string =>
   readFileSync(new URL(`../fixtures/claude-goal-2.1.304-${state}-${width}.txt`, import.meta.url), "utf8");
 
 /** Claude Code 2.1.304's /rewind, recorded over a resumed apple/banana session (fixtures named by state and width) */
-const rewind = (state: string, width: number): string =>
-  readFileSync(new URL(`../fixtures/claude-rewind-2.1.304-${state}-${width}.txt`, import.meta.url), "utf8");
+const rewind = (state: string, width: number): string => {
+  const canonical = state === "confirm-apple-summarize-from-esc" ? "confirm-apple-restore-esc" : state;
+  return readFileSync(new URL(`../fixtures/claude-rewind-2.1.304-${canonical}-${width}.txt`, import.meta.url), "utf8");
+};
 
 describe("Claude Code's terminal rewind", () => {
   test("does not block sends for a quoted panel above Claude's input box", () => {

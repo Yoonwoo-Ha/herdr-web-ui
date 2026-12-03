@@ -10,6 +10,7 @@ import { MachineManager } from "./machines.ts";
 import type { PushService } from "./push.ts";
 import { forwardSaysReady, refusalHint, SshConnection, sshClient, sshVerboseLine, stdioSocketForward, sweepSshDirs } from "./ssh.ts";
 import { posixHost, type HostInspection } from "./remote-host.ts";
+import { withTempDir } from "../shared/fs-test-helpers.ts";
 
 // The direct mode Windows uses (its OpenSSH has no connection sharing), run here against a
 // stand-in ssh. Windows itself runs it against real hosts; this sh stand-in needs a POSIX shell.
@@ -376,18 +377,15 @@ describe.skipIf(process.platform === "win32")("SSH without connection sharing", 
 });
 
 describe("sweeping connection folders an earlier server left", () => {
-  it("removes only this prefix's empty folders older than the limit", async () => {
-    const root = mkdtempSync(join(tmpdir(), "ovis-ssh-sweep-"));
-    try {
-      const old = (Date.now() - 2 * 60 * 60_000) / 1000;
-      for (const name of ["herdr-ssh-old1", "herdr-ssh-old2", "herdr-ssh-busy", "herdr-ssh-new", "other-old"]) mkdirSync(join(root, name));
-      writeFileSync(join(root, "herdr-ssh-busy", "askpass"), "");
-      for (const name of ["herdr-ssh-old1", "herdr-ssh-old2", "herdr-ssh-busy", "other-old"]) utimesSync(join(root, name), old, old);
-      expect(await sweepSshDirs(root)).toBe(2);
-      expect(["herdr-ssh-old1", "herdr-ssh-old2", "herdr-ssh-busy", "herdr-ssh-new", "other-old"].filter((name) => existsSync(join(root, name)))).toEqual(["herdr-ssh-busy", "herdr-ssh-new", "other-old"]);
-      expect(await sweepSshDirs(join(root, "missing"))).toBe(0);
-    } finally { rmSync(root, { recursive: true, force: true }); }
-  });
+  it("removes only this prefix's empty folders older than the limit", async () => withTempDir("ovis-ssh-sweep-", async (root) => {
+    const old = (Date.now() - 2 * 60 * 60_000) / 1000;
+    for (const name of ["herdr-ssh-old1", "herdr-ssh-old2", "herdr-ssh-busy", "herdr-ssh-new", "other-old"]) mkdirSync(join(root, name));
+    writeFileSync(join(root, "herdr-ssh-busy", "askpass"), "");
+    for (const name of ["herdr-ssh-old1", "herdr-ssh-old2", "herdr-ssh-busy", "other-old"]) utimesSync(join(root, name), old, old);
+    expect(await sweepSshDirs(root)).toBe(2);
+    expect(["herdr-ssh-old1", "herdr-ssh-old2", "herdr-ssh-busy", "herdr-ssh-new", "other-old"].filter((name) => existsSync(join(root, name)))).toEqual(["herdr-ssh-busy", "herdr-ssh-new", "other-old"]);
+    expect(await sweepSshDirs(join(root, "missing"))).toBe(0);
+  }));
 });
 
 describe("which ssh reaches a Unix socket with -W", () => {

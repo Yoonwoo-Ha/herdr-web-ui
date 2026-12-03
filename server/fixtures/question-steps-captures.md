@@ -99,8 +99,8 @@ No question was answered.
 | `question-steps-codex-0.166.0-q1.txt` | Codex 0.166.0 | 120 x 40 | Plain counterpart of Q1 | none |
 | `question-steps-codex-0.166.0-q2.ansi` | Codex 0.166.0 | 120 x 40 | Question 2/2, size choices, Small focused, 2 unanswered | Right |
 | `question-steps-codex-0.166.0-q2.txt` | Codex 0.166.0 | 120 x 40 | Plain counterpart of Q2 | Right |
-| `question-steps-codex-0.166.0-q1-back.ansi` | Codex 0.166.0 | 120 x 40 | Back at Question 1/2, Red focused, 2 unanswered | Right, Left |
-| `question-steps-codex-0.166.0-q1-back.txt` | Codex 0.166.0 | 120 x 40 | Plain counterpart after navigating back | Right, Left |
+| `question-steps-codex-0.166.0-q1.ansi` (byte-identical on back) | Codex 0.166.0 | 120 x 40 | Back at Question 1/2, Red focused, 2 unanswered | Right, Left |
+| `question-steps-codex-0.166.0-q1.txt` (byte-identical on back) | Codex 0.166.0 | 120 x 40 | Plain counterpart after navigating back | Right, Left |
 
 After the last capture: Esc canceled the form. `/quit`, Enter, Enter exited
 Codex; `pane get` then showed the shell, with no agent.

@@ -111,9 +111,12 @@ describe("the exchange", () => {
     expect(guest.open(reply!)).toBe(offer);
   });
 
-  test("a wrong password gets nothing from the PC, and the PC's offer cannot be opened with it", () => {
+  test.each([
+    ["a wrong password", "AB3DEFGHJM"],
+    ["another nameplate with the same password", "XY9DEFGHJK"],
+  ] as const)("refuses %s", (_name, guestCode) => {
     const host = new PairCodeHost("AB3DEFGHJK");
-    const guest = new PairCodeGuest("AB3DEFGHJM");
+    const guest = new PairCodeGuest(guestCode);
     expect(host.answer(guest.answer(host.hello()), offer)).toBeNull();
   });
 
@@ -127,12 +130,6 @@ describe("the exchange", () => {
     const box = impostor.answer(impostorGuest.answer(impostor.hello()), offer)!;
     expect(() => guest.open(box)).toThrow(PairCodeProtocolError);
     expect(right.answer(m2, offer)).not.toBeNull();
-  });
-
-  test("another nameplate is another channel, even with the same password", () => {
-    const host = new PairCodeHost("AB3DEFGHJK");
-    const guest = new PairCodeGuest("XY9DEFGHJK");
-    expect(host.answer(guest.answer(host.hello()), offer)).toBeNull();
   });
 
   test("the identity or a broken point in a message aborts the exchange", () => {
