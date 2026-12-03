@@ -6,7 +6,7 @@ import { closeSync, openSync, readSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { RelaySocket } from "../../shared/relay-channel.ts";
-import type { AgentStatus, CoreStatusTime, HerdrPane, PaneContext, PlanSummary, ServerMessage, SessionSnapshot } from "../../shared/protocol.ts";
+import type { AgentStatus, CoreStatusTime, HerdrPane, PaneContext, PlanSummary, ServerMessage, SessionSnapshot, TabInfo } from "../../shared/protocol.ts";
 import { alertStatus, paneAlertsMuted, pushPaneTitle } from "../../shared/notify-policy.ts";
 import { holdsTaskTurn, isTaskAgent } from "../../shared/task-agents.ts";
 import { AgentTaskStatus } from "../agent-tasks.ts";
@@ -1307,7 +1307,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       broadcastAll(paneStatus(paneId, "idle"));
       alert(paneId, alertStatus("idle", waitingOn(paneId)));
     },
-    onBaseline: (panes, newer = new Set(), askedAt = Date.now(), created = new Map()) => {
+    onBaseline: (panes, newer = new Set(), askedAt = Date.now(), created = new Map(), tabs: readonly TabInfo[] = []) => {
       // A pane can still be there after its agent has exited. Newer events and launches in flight
       // win over a snapshot that only saw the shell.
       const withAgent = new Set(panes.filter((pane) => pane.agent != null).map((pane) => pane.pane_id));
@@ -1335,7 +1335,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
           && !present.has(before)) push.movedQuestion(before, pane.pane_id, newer.has(pane.pane_id));
       }
       alertRoster = roster;
-      push.seed(alerted);
+      push.seed(alerted, undefined, undefined, undefined, { tabs });
       // a tab, workspace or worktree that closed names none of its panes: the snapshot without them says they went
       push.gone(projected, newer);
       for (const pane of projected) {

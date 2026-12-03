@@ -63,7 +63,7 @@ import { dirname, join } from "node:path";
 import webpush from "web-push";
 
 import { paneStorageId } from "../shared/machines.ts";
-import type { AgentStatus, DevicePairedEvent, HerdrPane, InteractivePrompt, PushAction, PushDeliveryFailure, PushPayload, PushSubscriptionStatus } from "../shared/protocol.ts";
+import type { AgentStatus, DevicePairedEvent, HerdrPane, InteractivePrompt, PushAction, PushDeliveryFailure, PushPayload, PushSubscriptionStatus, TabInfo } from "../shared/protocol.ts";
 import {
   type AlertKind,
   type AlertPrefs,
@@ -77,10 +77,12 @@ import {
   paneNotificationTag,
   pcNotificationTag,
   pushPaneTitle,
+  paneWindowName,
   parseAlerts,
   shouldNotifyStatus,
   statusNotificationBody,
   TERMINALS_LOST_NOTIFICATION_BODY,
+  withWindowName,
 } from "../shared/notify-policy.ts";
 import { cleanLine, isDivider, parsedByPublicPrompt } from "./dialogs/shared.ts";
 import { badRequest, jsonResponse, setRequestRoute } from "./http.ts";
@@ -95,6 +97,12 @@ const PROMPT_LOOKUP_MS = 3_000;
 const FOCUSED_ALERT_WAIT_MS = 5 * 60_000;
 /** The longest option label an alert's button carries: a longer one is cut by the platform, so its alert opens the pane. */
 const ACTION_LABEL_MAX = 24;
+
+/** What a roster gives `seed` beside its panes: whether a refresh raced the observer, and the windows (tabs) they are in. */
+export interface SeedOptions {
+  reconcileDeferrals?: boolean;
+  tabs?: readonly Pick<TabInfo, "tab_id" | "workspace_id" | "label" | "number">[];
+}
 /** The most of a prompt an alert with buttons shows whole: the lines of its body, and its length in all. A longer one gets no buttons. */
 const PROMPT_SUMMARY_LINES = 4;
 const PROMPT_SUMMARY_MAX = 300;
@@ -190,7 +198,11 @@ export interface PushService {
    * token, local or Tailscale sign-in pairing itself, or a device pairing again. Resolves once delivered.
    */
   devicePaired(event: DevicePairedEvent, origin?: readonly string[]): Promise<void>;
-  seed(panes: readonly HerdrPane[], machineId?: string, machineName?: string, serverId?: string, options?: { reconcileDeferrals: boolean }): void;
+  /**
+   * What a PC's roster holds, so an alert can name a pane before the change it carries: `tabs` are
+   * the windows those panes are in, whose own names the alerts add (shared/notify-policy.ts).
+   */
+  seed(panes: readonly HerdrPane[], machineId?: string, machineName?: string, serverId?: string, options?: SeedOptions): void;
   resync(panes: readonly HerdrPane[], newer: ReadonlySet<string>, machineId?: string): void;
   /**
    * A status the pane already had, where nothing was heard of it yet: nothing is announced, and the change after it (a
@@ -401,6 +413,8 @@ export function createPushService(options: PushServiceOptions): PushService {
   let stale = false;
   const lastStatus = new Map<string, AgentStatus>();
   const titles = new Map<string, string>();
+  /** The own name of the window each seeded pane is in, by pane key: what an alert adds to the pane's name (withWindowName). */
+  const windows = new Map<string, string>();
   // the workspace a pane was last seen in: an alert names it, so the tap of an ended pane can open
   // its workspace (src/lib/deepLink.ts resolveLink) once herdr has dropped the pane
   const workspaces = new Map<string, string>();
@@ -738,15 +752,16 @@ export function createPushService(options: PushServiceOptions): PushService {
     return { ...(machineId === "local" ? {} : { machine_id: machineId }), ...(workspace ? { workspace_id: workspace } : {}) };
   }
 
-  async function lookUp(key: string, machineId: string, paneId: string): Promise<{ title: string; agentKind: string | undefined }> {
+  /** `pane` is the alert's own record: a move while the pane is read rekeys it, and its window is under the new key. */
+  async function lookUp(pane: { readonly key: string; readonly paneId: string }, machineId: string): Promise<{ title: string; agentKind: string | undefined }> {
     if (machineId === "local") {
       try {
-        const fresh = await options.lookupPane?.(paneId);
-        if (fresh?.title) return { title: fresh.title, agentKind: fresh.agent_kind };
+        const fresh = await options.lookupPane?.(pane.paneId);
+        if (fresh?.title) return { title: withWindowName(fresh.title, windows.get(pane.key) ?? null), agentKind: fresh.agent_kind };
       } catch {
       }
     }
-    return { title: titles.get(key) ?? paneId, agentKind: kinds.get(key) };
+    return { title: titles.get(pane.key) ?? pane.paneId, agentKind: kinds.get(pane.key) };
   }
 
   async function readActions(paneId: string): Promise<{ promptId: string; body: string; actions: PushAction[] } | null> {
@@ -959,7 +974,7 @@ export function createPushService(options: PushServiceOptions): PushService {
       if (muted(machineId, pane.paneId) || (ignorePresence && changes.get(pane.key) !== statusAt)) return;
       // only this PC's prompts are read here, and only a question's alert carries buttons
       const reading = status === "blocked" && machineId === "local" ? readActions(pane.paneId) : Promise.resolve(null);
-      const [{ title, agentKind }, answer] = await Promise.all([lookUp(pane.key, machineId, pane.paneId), reading]);
+      const [{ title, agentKind }, answer] = await Promise.all([lookUp(pane, machineId), reading]);
       if (silenced() || muted(machineId, pane.paneId)) return;
       // a question whose pane changed while its prompt was read: the next asking's alert, under the same tag, holds what
       // the pane asks now, and this one's buttons must not replace it. A finish already under way still goes out
@@ -1071,7 +1086,10 @@ export function createPushService(options: PushServiceOptions): PushService {
       if (serverId) pcIds.set(machineId, serverId);
       for (const pane of panes) {
         const key = paneStorageId(machineId, pane.pane_id);
-        titles.set(key, `${machineName ? machineName + " · " : ""}${pushPaneTitle(pane)}`);
+        const window = paneWindowName(pane, seedOptions?.tabs ?? []);
+        // the window goes with the pane's own name, so a pane named as its window says it once after the PC's name
+        titles.set(key, `${machineName ? machineName + " · " : ""}${withWindowName(pushPaneTitle(pane), window)}`);
+        if (window !== null) windows.set(key, window); else windows.delete(key);
         workspaces.set(key, pane.workspace_id);
         if (pane.agent_kind) kinds.set(key, pane.agent_kind); else kinds.delete(key);
         if (!lastStatus.has(key)) lastStatus.set(key, pane.agent_status);
@@ -1167,7 +1185,7 @@ export function createPushService(options: PushServiceOptions): PushService {
         return;
       }
       forget(after);
-      for (const state of [lastStatus, turnStart, changes, titles, workspaces, kinds] as Map<string, unknown>[]) {
+      for (const state of [lastStatus, turnStart, changes, titles, windows, workspaces, kinds] as Map<string, unknown>[]) {
         if (!state.has(before)) continue;
         state.set(after, state.get(before));
         state.delete(before);
@@ -1209,7 +1227,7 @@ export function createPushService(options: PushServiceOptions): PushService {
       const hookAt = options.webhook?.generation();
       schedule(key, machineId, paneId, new Map([[timing.short, to]]), async (group, silenced, _delay, pane) => {
         if (options.inUse?.() || muted(machineId, pane.paneId)) return;
-        const { title } = await lookUp(pane.key, machineId, pane.paneId);
+        const { title } = await lookUp(pane, machineId);
         if (options.inUse?.() || silenced() || muted(machineId, pane.paneId)) return;
         const live = group.flatMap((subscription) => {
           const current = store().get(subscription.endpoint);
