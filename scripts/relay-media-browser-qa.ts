@@ -11,7 +11,7 @@ import { opencodeImage } from "../server/opencode.ts";
 import { decodeOffer, encodeOffer } from "../shared/relay-offer.ts";
 import { relayResourcePath } from "../shared/relay-mux.ts";
 import { fileUrl } from "../src/lib/api.ts";
-import { userGalleryImages } from "../src/lib/chatImages.ts";
+import { userMessageImages } from "../src/lib/chatImages.ts";
 import { readerHref } from "../src/lib/fileReader.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { loadPagesSite, pagesResponse } from "./pages-static.ts";
@@ -396,7 +396,7 @@ export async function relayMediaQa(tree: RelayServerTree): Promise<void> {
         await image(page);
         note(`${p.name}: file image decoded`);
         assert.ok((await page.locator("img.file-viewer-media").getAttribute("src"))?.startsWith(`/s/${p.id}/~/api/`));
-        const attachment = userGalleryImages("local", p.pane, [{ kind: "image", ref: "opencode:msg_media:0", media_type: "image/png" }], "", (text) => text)[0];
+        const attachment = userMessageImages("local", p.pane, [{ kind: "image", ref: "opencode:msg_media:0", media_type: "image/png" }], "", (text) => text).images[0];
         assert.ok(attachment);
         await page.evaluate(async (src) => { const image = new Image(); image.src = src; document.body.append(image); await image.decode(); if (!image.naturalWidth) throw new Error("attachment empty"); }, relayResourcePath(p.id, attachment.src));
         note(`${p.name}: attachment image decoded`);

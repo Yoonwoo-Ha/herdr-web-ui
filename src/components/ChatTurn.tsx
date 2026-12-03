@@ -1,16 +1,14 @@
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent } from "react";
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react";
 import { BookOpen, Check, ChevronDown, Circle, CircleAlert, CircleCheck, CircleQuestionMark, CircleSlash, CircleX, Copy, Hourglass, Layers, SquareTerminal, Target, type LucideProps } from "lucide-react";
 
-import { Markdown } from "./Markdown.tsx";
+import { InlineImagesContext, Markdown, type InlineImages } from "./Markdown.tsx";
 import { ChatDetails, ChatRowMemoryContext, useChatRowToggle } from "../lib/chatRowState.tsx";
 import { turnSkills } from "../lib/skillActivity.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { plainText } from "../lib/plainText.ts";
-import { userGalleryImages } from "../lib/chatImages.ts";
 import { answerItems, formatWorkDuration, runNames, splitTurn, turnSegments, type WorkSegment, visibleWorkParts, workBlockStartsOpen } from "../lib/workBlocks.ts";
 import { formatGoalTime, goalWaitSources, goalWaitUntil, turnGoal, type GoalState, type GoalStatus } from "../lib/goals.ts";
 import { teammateMessageParts, type TeammateMessage } from "../lib/teammateMessage.ts";
-import { useMachineId } from "../lib/machineContext.tsx";
 import { type SkillMatcher } from "../lib/skillMentions.ts";
 import { formatTokens } from "../lib/compose.ts";
 import { formatElapsed, taskResultMarkdown } from "../lib/omoTasks.ts";
@@ -20,7 +18,7 @@ import { typedTerminalCommand } from "../lib/compose.ts";
 import type { CommandOutcome, ConversationPart, ConversationTurn, OmoTaskResult, SlashCommand } from "../../shared/protocol.ts";
 import { TurnTime } from "./TurnTime.tsx";
 import { currentLocale, useT } from "../lib/i18n.ts";
-import { ImageGallery, turnWork, WorkBlockView } from "./ChatWork.tsx";
+import { ImageGallery, turnWork, useUserImages, WorkBlockView } from "./ChatWork.tsx";
 
 export const userText = (turn: ConversationTurn): string => turn.parts.filter((part): part is Extract<ConversationPart, { kind: "text" }> => part.kind === "text").map((part) => part.text).join("\n\n");
 
@@ -106,15 +104,20 @@ function GoalActivity({ goal }: { goal: GoalState }) {
   </ChatDetails>;
 }
 
-function UserImages({ paneId, parts, text }: { paneId: string; parts: ConversationPart[]; text: string }) {
-  const t = useT();
-  const machineId = useMachineId();
-  const images = userGalleryImages(machineId, paneId, parts, text, t);
-  if (images.length === 0) return null;
-  return <ImageGallery images={images} className="chat-user-images" />;
+/** The images above the message, numbered as the chips its words show for them, and no bubble when it is only images. */
+function UserBody({ paneId, parts, text, skills, meta }: { paneId: string; parts: ConversationPart[]; text: string; skills: SkillMatcher | null; meta: ReactNode }) {
+  const { images, inline, words } = useUserImages(paneId, parts, text);
+  return <>
+    {images.length > 0 && <ImageGallery images={images} className="chat-user-images" numbered />}
+    {/* one row: with a mouse the time and copy sit beside the bubble, on touch under it */}
+    <div className="chat-user-row">
+      {words && <UserMessage text={text} skills={skills} images={inline} />}
+      {meta}
+    </div>
+  </>;
 }
 
-function UserMessage({ text, skills = null }: { text: string; skills?: SkillMatcher | null }) {
+function UserMessage({ text, skills = null, images = null }: { text: string; skills?: SkillMatcher | null; images?: InlineImages | null }) {
   const t = useT();
   const canFold = useMemo(() => shouldFoldUserMessage(text), [text]);
   const [chosen, setOpen] = useChatRowToggle("fold", false);
@@ -145,7 +148,7 @@ function UserMessage({ text, skills = null }: { text: string; skills?: SkillMatc
     if (node && view && node.getBoundingClientRect().top < view.getBoundingClientRect().top) node.scrollIntoView({ block: "start" });
   }, [open]);
   return <div ref={card} className={`chat-bubble${capped ? " is-capped" : ""}${clipped ? " is-folded" : ""}`}>
-    <div ref={body} className="chat-bubble-body"><Markdown skills={skills}>{text}</Markdown></div>
+    <div ref={body} className="chat-bubble-body"><InlineImagesContext.Provider value={images}><Markdown skills={skills}>{text}</Markdown></InlineImagesContext.Provider></div>
     {(open || clipped) && <div className="chat-bubble-foot">
       <button type="button" className="chat-bubble-fold" aria-expanded={open} onClick={toggle}>{open ? t("Show less") : t("Show full message")}</button>
     </div>}
@@ -429,12 +432,8 @@ export const Turn = memo(function Turn({ paneId, turn, rowKey, live, waiting, sh
       {copyError}
     </section>;
     return <article className="chat-turn chat-turn-user" {...metaTap}>
-      <UserImages paneId={paneId} parts={turn.parts} text={text} />
-      {/* one row: with a mouse the time and copy sit beside the bubble, on touch under it */}
-      <div className="chat-user-row">
-        {text.length > 0 && <UserMessage text={text} skills={userSkills} />}
-        <div className="chat-turn-meta">{time}{text.length > 0 && <CopyButton text={text} label={t("Copy message")} onResult={copied} />}</div>
-      </div>
+      <UserBody paneId={paneId} parts={turn.parts} text={text} skills={userSkills}
+        meta={<div className="chat-turn-meta">{time}{text.length > 0 && <CopyButton text={text} label={t("Copy message")} onResult={copied} />}</div>} />
       {copyError}
       {outcome !== null && <OutcomeChip outcome={outcome} actions={outcomeActions} />}
       {/* the skill this message invoked (omp, omo, pi): the runtime recorded its instructions with it */}

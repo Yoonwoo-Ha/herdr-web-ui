@@ -99,6 +99,7 @@ export const CHAT_ZH: Record<string, string> = {
   "Pictures from this work": "此次工作得到的图片",
   "All {count} pictures": "查看全部 {count} 张图片",
   "Attached image": "附加的图片",
+  "[Image #{n}]": "[图片 #{n}]",
   "Conversation compacted": "对话已压缩",
   "Show summary": "显示摘要",
   "Hide summary": "收起摘要",

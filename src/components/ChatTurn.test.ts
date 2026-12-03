@@ -1,11 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { openPage, type Page } from "../lib/page.fixture.ts";
+import * as clipboard from "../lib/clipboard.ts";
 
 import type { ConversationPart, ConversationTurn } from "../../shared/protocol.ts";
 import { ChatRowMemoryContext, type ChatRowMemory } from "../lib/chatRowState.tsx";
 import { SettingsProvider } from "../lib/settings.ts";
+import { imageMention } from "../lib/compose.ts";
+import { ImageViewerContext } from "./ChatWork.tsx";
+import { OpenFileContext } from "../lib/filePaths.ts";
 import { Turn } from "./ChatTurn.tsx";
 
 const text = (value: string): ConversationPart => ({ kind: "text", text: value });
@@ -352,5 +356,111 @@ describe("an agent turn's folded work, drawn again", () => {
     expect(opened()).toEqual(["false"]);
     await remount([tool("ls"), commentary("One shelf."), answer("Checking it.")]);
     expect(opened()).toEqual(["false"]);
+  });
+});
+
+describe("a user message's images", () => {
+  const shot = "/work/My App/.ovis/paste-20261202-080000-0a1b2c3d.png";
+  const other = "/work/.ovis/shot-20261202-080100-0a1b2c3e.png";
+  const chips = (html: string) => [...html.matchAll(/class="markdown-image-chip"[^>]*>([^<]*)</g)].map((match) => match[1]);
+  const numbers = (html: string) => [...html.matchAll(/class="chat-user-image-number"[^>]*>([^<]*)</g)].map((match) => match[1]);
+  const bubble = (html: string) => (/class="chat-bubble-body">(.*?)<\/div><\/div>/s.exec(html)?.[1] ?? "").replace(/<[^>]*>/g, "");
+
+  it("draws each image the words name as a numbered chip in its place, its thumbnail numbered the same, other paths as typed", () => {
+    const html = render([text(`${imageMention(shot)}why does this differ from ${imageMention(other)}in @src/app.ts?`)], { live: false }, "user");
+    expect(chips(html)).toEqual(["[Image #1]", "[Image #2]"]);
+    expect(numbers(html)).toEqual(["[Image #1]", "[Image #2]"]);
+    expect(bubble(html)).toBe("[Image #1] why does this differ from [Image #2] in @src/app.ts?");
+  });
+
+  it("keeps an image path the user typed as typed, beside its thumbnail: only an upload becomes a chip", () => {
+    const html = render([text(`compare @/home/me/new.png with ${imageMention(shot)}please`)], { live: false }, "user");
+    expect(numbers(html)).toEqual(["[Image #1]", "[Image #2]"]);
+    expect(chips(html)).toEqual(["[Image #2]"]);
+    expect(bubble(html)).toBe("compare @/home/me/new.png with [Image #2] please");
+  });
+
+  it("numbers the images the words name after the message's attachments", () => {
+    const html = render([{ kind: "image", ref: "r", media_type: "image/png" }, text(`see ${imageMention(shot)}`)], { live: false }, "user");
+    expect(numbers(html)).toEqual(["[Image #1]", "[Image #2]"]);
+    expect(chips(html)).toEqual(["[Image #2]"]);
+  });
+
+  it("draws an image whose path holds Markdown's delimiters as its chip, in code too, and keeps them in the words around it", () => {
+    const odd = "/home/__tests__/.ovis/paste-20261103-065352-8f69b25b.png";
+    const html = render([text(`Explain ${imageMention(odd)}please, **really** and \` @${odd} \` or \`npm test\``)], { live: false }, "user");
+    expect(chips(html)).toEqual(["[Image #1]", "[Image #1]"]);
+    expect(html).toContain("<strong><span>really</span></strong>");
+    expect(html).toContain("<code>npm test</code>");
+    expect(bubble(html)).toBe("Explain [Image #1] please, really and  [Image #1]  or npm test");
+  });
+
+  it("draws an image named in a code block or display math as its chip too, the rest of the block as typed", () => {
+    const html = render([text(`run\n\n\`\`\`sh\nopen @${shot} now\n\`\`\`\n\n$$\nx = @${other}\n$$`)], { live: false }, "user");
+    expect(chips(html)).toEqual(["[Image #1]", "[Image #2]"]);
+    const blocks = [...html.matchAll(/<pre class="hl-code"><code>(.*?)<\/code><\/pre>/gs)].map((match) => match[1]!.replace(/<[^>]*>/g, ""));
+    expect(blocks).toEqual(["open [Image #1] now", "x = [Image #2]"]);
+  });
+
+  it("shows a message that is only an image as its thumbnail, with no empty bubble", () => {
+    const html = render([text(imageMention(shot))], { live: false }, "user");
+    expect(numbers(html)).toEqual(["[Image #1]"]);
+    expect(html).not.toContain("chat-bubble");
+  });
+
+  describe("mounted", () => {
+    let page: Page;
+    beforeEach(() => { page = openPage(); });
+    afterEach(async () => { await page.close(); });
+
+    it("opens the chip's own image in the viewer the thumbnails open", async () => {
+      const opened: [string[], number][] = [];
+      const turn: ConversationTurn = { role: "user", ts: null, parts: [text(`${imageMention(shot)}and ${imageMention(other)}`)] };
+      await page.render(createElement(SettingsProvider, { children: createElement(ImageViewerContext.Provider, {
+        value: (images, index) => { opened.push([images.map((image) => image.name), index]); },
+        children: createElement(Turn, { paneId: "w1:p1", turn, rowKey: "turn:1", live: false, waiting: false, showThinking: false }),
+      }) }));
+      const chip = [...page.container.querySelectorAll<HTMLButtonElement>(".markdown-image-chip")][1]!;
+      await act(async () => { chip.click(); });
+      expect(opened).toEqual([[[shot, other], 1]]);
+    });
+
+    it("keeps the other file paths of a plain code block naming an image openable", async () => {
+      const files: string[] = [];
+      const turn: ConversationTurn = { role: "user", ts: null, parts: [text(`see\n\n\`\`\`text\nsee /work/src/app.ts and @${shot}\n\`\`\``)] };
+      await page.render(createElement(SettingsProvider, { children: createElement(OpenFileContext.Provider, { value: (path: string) => { files.push(path); },
+        children: createElement(Turn, { paneId: "w1:p1", turn, rowKey: "turn:1", live: false, waiting: false, showThinking: false }) }) }));
+      const code = page.container.querySelector("pre")!;
+      expect(code.querySelector(".markdown-image-chip")?.textContent).toBe("[Image #1]");
+      await act(async () => { code.querySelector<HTMLButtonElement>(".markdown-file")!.click(); });
+      expect(files).toEqual(["/work/src/app.ts"]);
+    });
+
+    it("opens an image named in a link's words as its own chip, beside the link, not the link", async () => {
+      const opened: number[] = [];
+      const turn: ConversationTurn = { role: "user", ts: null, parts: [text(`check [ see @${shot} here ](https://example.com) and [**bold @${shot} too**](/work/a.ts)`)] };
+      await page.render(createElement(SettingsProvider, { children: createElement(ImageViewerContext.Provider, {
+        value: (_images, index) => { opened.push(index); },
+        children: createElement(OpenFileContext.Provider, { value: () => {},
+          children: createElement(Turn, { paneId: "w1:p1", turn, rowKey: "turn:1", live: false, waiting: false, showThinking: false }) }),
+      }) }));
+      const chips = [...page.container.querySelectorAll<HTMLButtonElement>(".markdown-image-chip")];
+      expect(chips.map((chip) => chip.closest("a, .markdown-file") === null)).toEqual([true, true]);
+      expect([...page.container.querySelectorAll("a")].map((link) => link.textContent?.trim())).toEqual(["see", "here"]);
+      expect([...page.container.querySelectorAll(".markdown-file strong")].map((label) => label.textContent?.trim())).toEqual(["bold", "too"]);
+      const chip = chips[0]!;
+      await act(async () => { chip.click(); });
+      expect(opened).toEqual([0]);
+    });
+
+    it("copies a code block naming an image with its path as typed", async () => {
+      const copied = spyOn(clipboard, "copyText").mockImplementation(() => Promise.resolve(true));
+      try {
+        const turn: ConversationTurn = { role: "user", ts: null, parts: [text(`see\n\n\`\`\`\nopen @${shot}\n\`\`\``)] };
+        await page.render(createElement(SettingsProvider, { children: createElement(Turn, { paneId: "w1:p1", turn, rowKey: "turn:1", live: false, waiting: false, showThinking: false }) }));
+        await act(async () => { page.container.querySelector<HTMLButtonElement>(".markdown-code-copy")!.click(); });
+        expect(copied).toHaveBeenCalledWith(`open @${shot}`);
+      } finally { copied.mockRestore(); }
+    });
   });
 });

@@ -4,7 +4,7 @@ import { BookOpen, Check, Copy, ImageOff, Maximize2 } from "lucide-react";
 
 import { foldCode, healStreamingMarkdown, mathNestsTooDeep, parseInline, parseMarkdown, type InlineNode, LIST_NUMBER_LIMIT, type ListBlock, type MarkdownBlock } from "../../shared/markdown.ts";
 import { codeIsFilePath, OpenFileContext, splitFilePaths } from "../lib/filePaths.ts";
-import { CodeFileName, FilePathLink } from "./FilePathLink.tsx";
+import { CodeFileName, FilePathLink, linkFilePaths } from "./FilePathLink.tsx";
 import { fileUriPath } from "../../shared/fileUri.ts";
 import { shouldOpenWebPage, WebPanelContext } from "../lib/webPanel.ts";
 import { MachineContext, MachineRosterContext } from "../lib/machineContext.tsx";
@@ -23,12 +23,29 @@ import { svgFigurePalette, svgFigureUrl } from "../lib/svgFigure.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { lazyChunk } from "../lib/lazyChunk.ts";
 import type { SkillMatcher } from "../lib/skillMentions.ts";
+import type { ImageMention, ImageTokens } from "../lib/chatImages.ts";
 import { previewChunks } from "../lib/textPreview.ts";
 import type { GalleryImage } from "../lib/imageViewer.ts";
 import { useSettings } from "../lib/settings.ts";
 import { ExternalLink, isWebLink, openExternal, openRemoteLoopbackLink } from "../lib/externalLink.ts";
 
 const SkillMatcherContext = createContext<SkillMatcher | null>(null);
+
+/**
+ * The images a user message's words (`text`) name, held as tokens through the parse (lib/chatImages.ts):
+ * each is drawn as its chip, which opens it.
+ */
+export interface InlineImages extends ImageTokens { text: string; open: (mention: ImageMention) => void }
+export const InlineImagesContext = createContext<InlineImages | null>(null);
+
+/** An image a message names, labelled in its place as Claude Code labels a pasted one. */
+export function ImageChip({ mention, onOpen }: { mention: ImageMention; onOpen?: (mention: ImageMention) => void }) {
+  const t = useT();
+  const label = t("[Image #{n}]", { n: mention.n });
+  if (onOpen === undefined) return <span className="markdown-image-chip">{label}</span>;
+  // focused first, so the viewer gives the focus back here on close, as a thumbnail does (ChatWork.tsx)
+  return <button type="button" className="markdown-image-chip" title={t("Open image")} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); onOpen(mention); }}>{label}</button>;
+}
 
 type Katex = typeof import("katex").default;
 /** KaTeX is a fifth of the app's script: the first expression loads it (lib/katex.ts), and every later one has it at once. */
@@ -254,6 +271,7 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
   const t = useT();
   const imageResolver = useContext(MarkdownImageContext);
   const skillMatcher = useContext(SkillMatcherContext);
+  const images = useContext(InlineImagesContext);
   const openWebPage = useContext(WebPanelContext);
   const machineId = useContext(MachineContext);
   const roster = useContext(MachineRosterContext);
@@ -273,12 +291,16 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
   return <>{nodes.map((node, index) => {
     const key = `${node.type}-${index}`;
     switch (node.type) {
-      case "text":
-        return <span key={key}>{(interactive && skillMatcher !== null ? skillMatcher(node.value) : [node.value]).map((piece, p) => {
+      case "text": {
+        const words = (value: string) => (interactive && skillMatcher !== null ? skillMatcher(value) : [value]).map((piece, p) => {
           if (typeof piece !== "string") return <span key={p} className="markdown-skill"><BookOpen aria-hidden="true" />{piece.raw}</span>;
           if (open === null) return piece;
           return <Fragment key={p}>{splitFilePaths(piece).map((part, n) => typeof part === "string" ? part : <FilePathLink key={n} path={part.path} code={false} open={open} />)}</Fragment>;
-        })}</span>;
+        });
+        return <span key={key}>{images === null ? words(node.value) : images.split(node.value).map((piece, i) => typeof piece === "string"
+          ? <Fragment key={i}>{words(piece)}</Fragment>
+          : <ImageChip key={i} mention={piece} onOpen={interactive ? images.open : undefined} />)}</span>;
+      }
       case "code": {
         const file = fileUriPath(node.value);
         if (open !== null && file !== null) return <FilePathLink key={key} path={file} code open={open} />;
@@ -351,8 +373,13 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
   const fold = useMemo(() => foldCode(value), [value]);
   const folded = fold !== null && !expanded;
   const tail = useFindableTail<HTMLSpanElement>(folded, setExpanded);
+  // a user message's image named here is its chip, and the block plain text around it (InlineImages)
+  const images = useContext(InlineImagesContext);
+  const typed = (code: string): string => images === null ? code : images.restore(code);
+  const shown = folded ? fold.head : value;
+  const named = images?.split(shown) ?? [];
   const copy = async (): Promise<void> => {
-    const ok = await copyText(value);
+    const ok = await copyText(typed(value));
     setCopied(ok);
     setCopyFailed(!ok);
     if (ok) window.setTimeout(() => setCopied(false), 1500);
@@ -376,8 +403,10 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
         </button>
       </div>
       {copyFailed && <p className="markdown-code-error" role="alert">{t("Couldn't copy. Select the text and copy it manually.")}</p>}
-      <HighlightedCode code={folded ? fold.head : value} language={grammar} limit={CHAT_HIGHLIGHT_LIMIT} open={plain ? open : null} />
-      {folded && tail.findable && <span ref={tail.ref} className="markdown-code-tail">{value.slice(fold.head.length)}</span>}
+      {images !== null && named.some((piece) => typeof piece !== "string")
+        ? <pre className="hl-code"><code>{named.map((piece, index) => typeof piece === "string" ? <Fragment key={index}>{linkFilePaths(piece, plain ? open : null)}</Fragment> : <ImageChip key={index} mention={piece} onOpen={images.open} />)}</code></pre>
+        : <HighlightedCode code={shown} language={grammar} limit={CHAT_HIGHLIGHT_LIMIT} open={plain ? open : null} />}
+      {folded && tail.findable && <span ref={tail.ref} className="markdown-code-tail">{typed(value.slice(fold.head.length))}</span>}
       {fold !== null && (
         <button type="button" className="markdown-code-more" aria-expanded={expanded} onClick={toggle}>
           {expanded ? t("Show less") : t("Show all {n} lines", { n: fold.lines })}
@@ -389,6 +418,9 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
 
 function Blocks({ blocks }: { blocks: MarkdownBlock[] }) {
   const visualizations = new Map<string, number>();
+  const images = useContext(InlineImagesContext);
+  // a block naming a user message's image shows it as its chip in a code block, whatever its language
+  const namesImage = (value: string): boolean => images !== null && images.split(value).some((piece) => typeof piece !== "string");
   return <>{blocks.map((block, index): ReactNode => {
     const key = `${block.type}-${index}`;
     switch (block.type) {
@@ -403,7 +435,8 @@ function Blocks({ blocks }: { blocks: MarkdownBlock[] }) {
         return <p key={key} className={block.align ? "markdown-center" : undefined}>{block.lines.map((line, lineIndex) => <span key={lineIndex}><Inline nodes={line} standalone={standaloneImage(line)} />{lineIndex < block.lines.length - 1 && <br />}</span>)}</p>;
       case "list": return <List key={key} block={block} />;
       case "blockquote": return <blockquote key={key}><Blocks blocks={block.blocks} /></blockquote>;
-      case "code": return block.language === "mermaid"
+      case "code": return namesImage(block.value) ? <CodeBlock key={key} language={block.language} value={block.value} />
+        : block.language === "mermaid"
         ? <MermaidDiagram key={key} value={block.value} />
         : block.language.toLowerCase() === "svg"
           ? <SvgFigure key={key} value={block.value} />
@@ -411,7 +444,8 @@ function Blocks({ blocks }: { blocks: MarkdownBlock[] }) {
           : block.language === "math"
             ? <MathExpression key={key} value={block.value} displayMode fallback={<CodeBlock language="math" value={block.value} />} />
             : <CodeBlock key={key} language={block.language} value={block.value} />;
-      case "math": return <MathExpression key={key} value={block.value} displayMode dollar={block.dollar} oneLine={block.oneLine} />;
+      case "math": return namesImage(block.value) ? <CodeBlock key={key} language="math" value={block.value} />
+        : <MathExpression key={key} value={block.value} displayMode dollar={block.dollar} oneLine={block.oneLine} />;
       case "hr": return <hr key={key} />;
       case "table": return (
         <div className="markdown-table-wrap" key={key}>
@@ -429,13 +463,66 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
   children: string; className?: string; html?: boolean; skills?: SkillMatcher | null;
   visualizations?: boolean; streaming?: boolean;
 }) {
-  const blocks = useMemo(() => parseMarkdown(streaming ? healStreamingMarkdown(children) : children, 0, html, visualizations), [children, html, visualizations, streaming]);
+  const images = useContext(InlineImagesContext);
+  const held = images !== null && images.text === children ? images : null;
+  const blocks = useMemo(() => held === null ? parseMarkdown(streaming ? healStreamingMarkdown(children) : children, 0, html, visualizations)
+    : imagesOutOfCode(parseMarkdown(held.source, 0, html, visualizations), held), [children, held, html, visualizations, streaming]);
   // always a provider, which passes on the names around it when it has none of its own: the pane's skill names
   // load after its text, and a tree that changed shape then would mount every message again, a decoded image
   // dropping back to its loading slot
   const around = useContext(SkillMatcherContext);
   return <SkillMatcherContext.Provider value={skills ?? around}><ParsedMarkdown blocks={blocks} className={className} /></SkillMatcherContext.Provider>;
 });
+
+/**
+ * An image held as a token (InlineImages) that landed in inline code, math or a link's words leaves it for a text node of its own,
+ * which draws its chip, as the sent words' plain copy does (SentWaiting.tsx); a code block or display math keeps it for CodeBlock.
+ */
+function imagesOutOfCode(blocks: MarkdownBlock[], held: ImageTokens): MarkdownBlock[] {
+  const inline = (nodes: InlineNode[]): InlineNode[] => nodes.flatMap((node): InlineNode[] => {
+    switch (node.type) {
+      case "code": case "math": return held.split(node.value).map((piece): InlineNode => typeof piece !== "string" ? { type: "text", value: held.token(piece) }
+        : piece.trim() === "" && piece !== node.value ? { type: "text", value: piece } : { ...node, value: piece });
+      case "link": case "file": return runs(inline(node.children)).map((run): InlineNode => "token" in run ? { type: "text", value: run.token }
+        : run.nodes.every((child) => child.type === "text" && child.value.trim() === "") ? { type: "text", value: run.nodes.map((child) => child.type === "text" ? child.value : "").join("") }
+        : { ...node, children: run.nodes });
+      case "strong": case "em": case "del": return [{ ...node, children: inline(node.children) }];
+      case "image": return [{ ...node, fallback: inline(node.fallback) }];
+      default: return [node];
+    }
+  });
+  // a link's words cut around the images they name, so each chip opens its image and not the link
+  type Run = { token: string } | { nodes: InlineNode[] };
+  const runs = (nodes: InlineNode[]): Run[] => {
+    const out: Run[] = [];
+    const add = (node: InlineNode) => {
+      const last = out.at(-1);
+      if (last !== undefined && "nodes" in last) last.nodes.push(node); else out.push({ nodes: [node] });
+    };
+    for (const node of nodes) {
+      if (node.type === "text") {
+        for (const piece of held.split(node.value)) {
+          if (typeof piece !== "string") out.push({ token: held.token(piece) }); else if (piece !== "") add({ type: "text", value: piece });
+        }
+      } else if (node.type === "strong" || node.type === "em" || node.type === "del") {
+        for (const run of runs(node.children)) {
+          if ("token" in run) out.push(run); else add({ ...node, children: run.nodes });
+        }
+      } else add(node);
+    }
+    return out;
+  };
+  return blocks.map((block): MarkdownBlock => {
+    switch (block.type) {
+      case "heading": return { ...block, content: inline(block.content) };
+      case "paragraph": return { ...block, lines: block.lines.map(inline) };
+      case "list": return { ...block, items: block.items.map((item) => ({ ...item, content: inline(item.content), ...(item.blocks && { blocks: imagesOutOfCode(item.blocks, held) }) })) };
+      case "blockquote": return { ...block, blocks: imagesOutOfCode(block.blocks, held) };
+      case "table": return { ...block, header: block.header.map(inline), rows: block.rows.map((row) => row.map(inline)) };
+      default: return block;
+    }
+  });
+}
 
 function withoutLinks(nodes: InlineNode[]): InlineNode[] {
   return nodes.flatMap((node): InlineNode[] => {

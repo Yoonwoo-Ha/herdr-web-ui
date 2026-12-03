@@ -99,6 +99,7 @@ export const CHAT_JA: Record<string, string> = {
   "Pictures from this work": "この作業で得た画像",
   "All {count} pictures": "{count} 枚の画像をすべて表示",
   "Attached image": "添付画像",
+  "[Image #{n}]": "[画像 #{n}]",
   "Conversation compacted": "会話を圧縮しました",
   "Show summary": "要約を表示",
   "Hide summary": "要約を閉じる",

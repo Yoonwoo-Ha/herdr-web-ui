@@ -8,6 +8,10 @@ import type { ConversationTurn } from "../../shared/protocol.ts";
 import { paneLifetimes } from "../lib/paneLifetime.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { currentWaitingSends, forgetWaitingSends, observeWaitingClock, rememberWaitingSend, settleWaitingSends, WAITING_HINT_MS, WAITING_SEND_MS, waitingBaseline, waitingKey, type WaitingSend } from "../lib/sentWaiting.ts";
+import { imageMention } from "../lib/compose.ts";
+import { rememberUploadedImage } from "../lib/uploadedImages.ts";
+import { ChatPaneContext } from "./ChatWork.tsx";
+import { Turn } from "./ChatTurn.tsx";
 import { SentWaitingList, useWaitingSends } from "./SentWaiting.tsx";
 
 const at = Date.parse("2026-10-29T03:00:00Z");
@@ -60,6 +64,37 @@ describe("SentWaitingList", () => {
     expect(textWithoutTags(markup)).toBe(`${send.text}Not in the conversation. If Hermes showed an error, it is in the terminal.Open Terminal`);
     expect(markup).toContain('aria-label="Dismiss"');
     expect(markup).not.toContain("chat-sent-late");
+  });
+
+  test("hands its chips and thumbnails over to the sent turn as they were, a path in code, a code block or with Markdown's delimiters included", () => {
+    const odd = "/home/__tests__/.ovis/paste-20261103-065352-8f69b25b.png";
+    const other = "/work/.ovis/paste-20261202-080100-0a1b2c3e.png";
+    const third = "/work/.ovis/paste-20261202-080200-0a1b2c3f.png";
+    const text = `Explain ${imageMention(odd)}against \` @${other} \` and **why**\n\n\`\`\`\nopen @${third}\n\`\`\``;
+    const wrap = (child: ReturnType<typeof createElement>) => withEnglish(() => renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(ChatPaneContext.Provider, { value: "p1", children: child }) })));
+    setSystemTime(new Date(at));
+    const waiting = wrap(createElement(SentWaitingList, { sends: [{ ...send, text }] }));
+    const turn: ConversationTurn = { role: "user", ts: null, parts: [{ kind: "text", text }] };
+    const sent = wrap(createElement(Turn, { paneId: "p1", turn, rowKey: "turn:1", live: false, waiting: false, showThinking: false }));
+    const labels = (markup: string, kind: string) => [...markup.matchAll(new RegExp(`class="${kind}"[^>]*>([^<]*)<`, "gu"))].map((match) => match[1]);
+    for (const kind of ["markdown-image-chip", "chat-user-image-number"]) expect(labels(sent, kind)).toEqual(labels(waiting, kind));
+    expect(labels(sent, "markdown-image-chip")).toEqual(["[Image #1]", "[Image #2]", "[Image #3]"]);
+  });
+
+  test("draws the images the words name as their numbered chips under their thumbnails, at once from this page's own copy, as the turn will", () => {
+    const shot = "/work/.ovis/paste-20261202-080000-0a1b2c3d.png";
+    rememberUploadedImage("local", "p1", shot, new Blob(["png"], { type: "image/png" }));
+    const draw = (text: string) => {
+      setSystemTime(new Date(at));
+      return withEnglish(() => renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(ChatPaneContext.Provider, { value: "p1", children: createElement(SentWaitingList, { sends: [{ ...send, text }] }) }) })));
+    };
+    const markup = draw(`${imageMention(shot)}why is @src/app.ts this wide?`);
+    expect(markup).toMatch(/<img[^>]* src="blob:/u);
+    expect(markup).toContain('class="chat-user-image-number">[Image #1]<');
+    expect(textWithoutTags(markup)).toBe("[Image #1][Image #1] why is @src/app.ts this wide?");
+    const only = draw(imageMention(shot));
+    expect(only).toContain("chat-user-image-number");
+    expect(only).not.toContain("chat-bubble");
   });
 
   test("is no live region of its own: the chat footer's one status region stays the only one", () => {

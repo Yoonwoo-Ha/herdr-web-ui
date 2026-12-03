@@ -250,18 +250,21 @@ export function followPlace(at: number, edit: TextEdit, text: string): number {
  * caller shifts the caret and selection at or after `at` by `length`. The mention goes in whole or
  * not at all (`length` 0): a cut `@path` would name a file that does not exist, so the caller keeps
  * the attachment waiting until there is room; `missing` says how far short the message is of it.
+ * `grows`: how many characters more the message is when sent than `text` and `mention` are (an image's
+ * `[Image #n]` label goes out as its path).
  */
 export function insertMentionAt(
   text: string,
   mention: string,
   place: number,
+  grows = 0,
 ): { text: string; at: number; length: number; missing?: number } {
   const at = mentionPlace(text, place);
   const before = text.slice(0, at);
   const after = text.slice(at);
   const body = /^\s/u.test(after) ? mention.trimEnd() : mention;
   const snippet = before.length > 0 && !/\s$/u.test(before) ? ` ${body}` : body;
-  const missing = text.length + snippet.length - MAX_COMPOSER_CHARS;
+  const missing = text.length + snippet.length + grows - MAX_COMPOSER_CHARS;
   if (missing > 0) return { text, at, length: 0, missing };
   return { text: before + snippet + after, at, length: snippet.length };
 }

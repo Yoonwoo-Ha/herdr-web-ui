@@ -1,14 +1,16 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, ChevronRight, Circle, CircleAlert, CircleCheck, CircleDot, CircleSlash, type LucideProps } from "lucide-react";
 
 import { legacyEditText } from "../../shared/edit-output.ts";
 import { AnimatedHeight } from "./AnimatedHeight.tsx";
-import { Markdown, ReservedImage } from "./Markdown.tsx";
+import { Markdown, ReservedImage, type InlineImages } from "./Markdown.tsx";
 import { ChatRowMemoryContext, useChatRowToggle, useRowFocus } from "../lib/chatRowState.tsx";
 import { useWholeOutput as useScopedOutput } from "../lib/useWholeOutput.ts";
 import type { GalleryImage } from "../lib/imageViewer.ts";
-import { toolGalleryImage } from "../lib/chatImages.ts";
+import { imageMentionTokens, toolGalleryImage, userMessageImages } from "../lib/chatImages.ts";
+import { uploadedImagesChanged, uploadedImagesRevision } from "../lib/uploadedImages.ts";
+import { labelsUpload } from "../lib/imageLabels.ts";
 import { formatWorkDuration, todoGroups, visibleWorkParts, workFailed, workSummary, type TodoAttempt, type TodoGroup, type ToolPart as ToolPartType } from "../lib/workBlocks.ts";
 import { phaseRows, planRows, taskRows, todoRows, type ChecklistRow } from "../lib/checklist.ts";
 import { isTodoTool, parseTodoAnswer, todoCallSummary, todoSnapshot, type TodoItem, type TodoStatus } from "../lib/todos.ts";
@@ -214,21 +216,42 @@ function useWholeOutput(ref: string | undefined): { text: string | null; state: 
   return saved === undefined ? result : { text: saved, state: "idle", load: result.load };
 }
 
-function ImageThumb({ image, onOpen }: { image: GalleryImage; onOpen: () => void }) {
+function ImageThumb({ image, number, onOpen }: { image: GalleryImage; number?: number; onOpen: () => void }) {
   const t = useT();
   // the focus is placed on the thumbnail before the viewer opens, so the viewer's focus trap
   // records it as the opener and gives the focus back here on close (Safari does not focus a
   // clicked button on its own)
   return <button type="button" className="chat-user-image" title={t("Open image")} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); onOpen(); }}>
     <ReservedImage src={image.src} alt={image.name} slot />
+    {number !== undefined && <span className="chat-user-image-number">{t("[Image #{n}]", { n: number })}</span>}
   </button>;
 }
 
-export function ImageGallery({ images, className }: { images: GalleryImage[]; className: string }) {
+/** `numbered`: each thumbnail carries the number its chip in the message's words shows (useUserImages). */
+export function ImageGallery({ images, className, numbered = false }: { images: GalleryImage[]; className: string; numbered?: boolean }) {
   const openViewer = useContext(ImageViewerContext);
   return <div className={className}>
-    {images.map((image, index) => <ImageThumb key={image.src} image={image} onOpen={() => openViewer(images, index)} />)}
+    {images.map((image, index) => <ImageThumb key={image.src} image={image} number={numbered ? index + 1 : undefined} onOpen={() => openViewer(images, index)} />)}
   </div>;
+}
+
+/**
+ * A user message's images, attachments first, and the chips its words draw for the ones they name, each
+ * opening its image as its thumbnail does: the sent turn and the waiting row before it read them alike.
+ */
+export function useUserImages(paneId: string, parts: readonly ConversationPart[], text: string): { images: GalleryImage[]; inline: InlineImages | null; words: boolean } {
+  const t = useT();
+  const machineId = useMachineId();
+  const openViewer = useContext(ImageViewerContext);
+  // an upload's own copy that is let go is revoked: the turn draws the server's copy from then on
+  const uploads = useSyncExternalStore(uploadedImagesChanged, uploadedImagesRevision, uploadedImagesRevision);
+  return useMemo(() => {
+    const { images, mentions, words } = userMessageImages(machineId, paneId, parts, text, t);
+    // only an upload, which the box showed as its label, becomes a chip: a path the user typed stays as typed
+    const chips = mentions.filter((mention) => labelsUpload(machineId, mention.path));
+    const tokens = imageMentionTokens(text, chips);
+    return { images, words: words || chips.length < mentions.length, inline: tokens === null ? null : { ...tokens, text, open: (mention) => openViewer(images, mention.n - 1) } };
+  }, [machineId, paneId, parts, text, t, openViewer, uploads]);
 }
 
 /** Images a tool returned (pi reads a picture into the result), shown whole in the opened row. */

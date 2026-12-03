@@ -47,6 +47,7 @@ import { ComposerNotices, type ComposerNoticeRow } from "./ComposerNotices.tsx";
 import { PendingMessages } from "./PendingMessages.tsx";
 import type { AcpHold, AgentStatus, ClientRole, PlanSummary, ServerMessage } from "../../shared/protocol.ts";
 import { fapInterrupt, holdAcpChild, releaseAcpChild } from "../lib/api.ts";
+import { rememberUploadedImage } from "../lib/uploadedImages.ts";
 import { TERMINAL_HARNESSES } from "../../shared/harness-tool.ts";
 import type { PaneControls, PaneView } from "../lib/actions.ts";
 import { usePaneLane } from "../lib/chatLane.ts";
@@ -1123,7 +1124,12 @@ export function PaneTerminal({
   const { composerSend, actOnPending, waitingAnswer } = useComposerSends({ agent, agentStatus, answerPanePrompt, answering, answerPending, draftHeldForRef, dropSecondEscape, ended, heldByOpenQueue, heldRef, inputAtRest, inputRowNow, knownOutcomes, observeRef, paneId, paneRef, pendingAnswer, pendingScopeRef, queueOwner, queueStore, machineId, secretRef, setPendingAnswer, setPromptRefresh, settings, showSentCommand: showSentAndName, socketRef, stillOpenNote, stillOpenNotedRef, stillOpenRef, submitComposerMessage, submitRetention, t, chatNavigation, setChatLocalSend, sessionRef });
 
   // Capture the owner's pane for the entire upload batch, even across a pane switch.
-  const uploadImage = useCallback((file: Blob) => uploadPaneImage(paneId ?? "", file), [paneId]);
+  const uploadImage = useCallback(async (file: Blob) => {
+    const path = await uploadPaneImage(paneId ?? "", file);
+    // the turn that mentions it draws this copy, not a fetch of the file (lib/uploadedImages.ts)
+    rememberUploadedImage(machineId, paneId ?? "", path, file);
+    return path;
+  }, [paneId, machineId, uploadPaneImage]);
 
   useEffect(() => {
     if (!active || !paneId) return;

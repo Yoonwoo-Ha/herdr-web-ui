@@ -99,6 +99,7 @@ export const CHAT_KO: Record<string, string> = {
   "Pictures from this work": "이 작업에서 나온 이미지",
   "All {count} pictures": "이미지 {count}개 모두 보기",
   "Attached image": "첨부한 이미지",
+  "[Image #{n}]": "[이미지 #{n}]",
   "Conversation compacted": "대화가 압축됨",
   "Show summary": "요약 펼치기",
   "Hide summary": "요약 접기",

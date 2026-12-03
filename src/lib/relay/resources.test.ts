@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { bounded, deferred } from "../../../server/relay/test-helpers.ts";
 import { isRelayResourceTarget, relayResourcePath, relayResourceTarget } from "../../../shared/relay-mux.ts";
 import { fileUrl, projectFaviconUrl } from "../api.ts";
-import { toolGalleryImage, userGalleryImages } from "../chatImages.ts";
+import { toolGalleryImage, userMessageImages } from "../chatImages.ts";
 import { readerHref } from "../fileReader.ts";
 import { relayResourceBlob, RELAY_BLOB_LIMIT, RelayResourceTooLargeError, relayResourceUrl, serveRelayResources } from "./resources.ts";
 import { nativeTransport } from "../transport.ts";
@@ -19,7 +19,7 @@ describe("resource builders round trip through the per-PC scope", () => {
       projectFaviconUrl("/a &+#", machine),
       toolGalleryImage(machine, "p:1", { part: { kind: "tool", name: "Read", summary: "", input: "", output: "" },
         ref: "a:0&+#%", mediaType: "image/png", ordinal: 0 }, t).src,
-      ...userGalleryImages(machine, "p:1", [{ kind: "image", ref: "b:0&+#%", media_type: "image/png" }], "@/a/image.png", t).map((image) => image.src),
+      ...userMessageImages(machine, "p:1", [{ kind: "image", ref: "b:0&+#%", media_type: "image/png" }], "@/a/image.png", t).images.map((image) => image.src),
     ];
     expect(paths).toHaveLength(6);
     for (const path of paths) {
