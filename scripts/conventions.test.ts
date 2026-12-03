@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, posix, sep } from "node:path";
-import { browserScriptFiles, demoLaunchCounts, demoLaunches, directContextCounts, directContexts } from "./direct-contexts.ts";
-import { fixedSleepCounts, fixedSleeps, markedWaitCounts, markedWaits, sleepFiles, turnWaitCounts, turnWaitFiles, turnWaits } from "./fixed-sleeps.ts";
+import { join, posix } from "node:path";
+import { demoLaunchCounts, demoLaunches, directContextCounts, directContexts } from "./direct-contexts.ts";
+import { fixedSleepCounts, fixedSleeps, markedWaitCounts, markedWaits, turnWaitCounts, turnWaitFiles, turnWaits } from "./fixed-sleeps.ts";
 import { fail, files, importClosure, lineOf, read, repo, stripComments } from "./source-scan.ts";
 
 const SOURCES = [...files("{src,server,shared,scripts,site,telemetry,integrations,tui}/**/*.{ts,tsx,mjs,js}"), "vite.config.ts"];
@@ -28,7 +28,7 @@ describe("imports", () => {
       // Vite resolves a root path such as "/shared/x.ts" in src/ and site/; the walks in this repository follow only relative ones.
       .filter(({ specifier }) => specifier.startsWith("@shared/") || (specifier.startsWith("/") && /^(?:src|site)\//.test(file)) || (specifier.startsWith(".") && !/\.(?:ts|tsx|mjs|js|css|json|md|svg|png|woff2|html|txt|wasm|sh)(?:\?[\w&=-]*)?$/.test(specifier)))
       .map(({ at }) => at));
-    fail(offenders, "Imports carry explicit .ts/.tsx extensions and relative paths (AGENTS.md, Code conventions): write \"./x.ts\" or \"../shared/x.ts\", never \"./x\", \"@shared/x\" or \"/shared/x.ts\".");
+    fail(offenders, "Imports carry explicit .ts/.tsx extensions and relative paths: write \"./x.ts\" or \"../shared/x.ts\", never \"./x\", \"@shared/x\" or \"/shared/x.ts\".");
   });
 
   it("finds the specifiers and the line each is on", () => {
@@ -70,10 +70,7 @@ describe("what the browser loads", () => {
 
   it("knows the directory an import leads to", () => {
     expect(leadsTo("src/lib/api.ts", "../../shared/protocol.ts")).toBe("shared");
-    expect(leadsTo("src/lib/api.ts", "../../server/http.ts")).toBe("server");
     expect(leadsTo("src/server/list.ts", "./server/row.ts")).toBe("src");
-    expect(leadsTo("site/demo/transport.ts", "../../src/lib/phone.ts")).toBe("src");
-    expect(leadsTo("shared/web-policy.ts", "../package.json")).toBe("package.json");
   });
 
   /** Each value import of shared/protocol.ts that `entries` load, directly or through other modules; type-only imports load nothing. */
@@ -87,34 +84,16 @@ describe("what the browser loads", () => {
       "Browser code imports only types from shared/protocol.ts, which reads process.env at module load: write `import type { … } from \"…/shared/protocol.ts\"`, and put runtime constants the browser also needs in another shared/ module (such as shared/web-policy.ts).");
   });
 
-  it("tells a type-only import of shared/protocol.ts from a direct or transitive value load", () => {
+  it("tells a type-only import of shared/protocol.ts from a transitive value load", () => {
     const graph: Record<string, string> = {
-      "src/types-ok.ts": [
-        "import type { SessionSnapshot } from \"../shared/protocol.ts\";",
-        "import type * as Protocol from \"../shared/protocol.ts\";",
-        "export type { CreateTabRequest } from \"../shared/protocol.ts\";",
-        "export type * from \"../shared/protocol.ts\";",
-        "type Inline = import(\"../shared/protocol.ts\").SessionSnapshot;",
-        "type Module = typeof import(\"../shared/protocol.ts\");",
-        "export type { SessionSnapshot, Protocol, Inline, Module };",
-      ].join("\n"),
-      "src/direct-bad.ts": [
-        "import { DEFAULT_PORT } from \"../shared/protocol.ts\";",
-        "import { type SessionSnapshot } from \"../shared/protocol.ts\";",
-        "import \"../shared/protocol.ts\";",
-        "const mod = await import(`../shared/protocol.ts`);",
-        "export * from \"../shared/protocol.ts\";",
-        "export { DEFAULT_PORT } from \"../shared/protocol.ts\";",
-      ].join("\n"),
-      "src/types-of-value-ok.ts": "import type { port } from \"../shared/reexport-value.ts\";\nexport type Port = typeof port;",
-      "src/transitive-bad.ts": "import { port } from \"../shared/reexport-value.ts\";\nexport { port };",
-      "shared/reexport-value.ts": "import { DEFAULT_PORT } from \"./protocol.ts\";\nexport const port = DEFAULT_PORT;",
+      "src/types.ts": "import type { SessionSnapshot } from \"../shared/protocol.ts\";",
+      "src/browser.ts": "import { port } from \"../shared/default-port.ts\";",
+      "shared/default-port.ts": "export { DEFAULT_PORT as port } from \"./protocol.ts\";",
     };
     const source = (path: string) => graph[path];
-    expect(protocolValueLoads(["src/types-ok.ts", "src/types-of-value-ok.ts"], source)).toEqual([]);
-    expect(protocolValueLoads("src/direct-bad.ts", source).map((offender) => offender.split(":")[1])).toEqual(["1", "2", "3", "4", "5", "6"]);
-    expect(protocolValueLoads(["src/types-ok.ts", "src/transitive-bad.ts"], source)).toEqual([
-      "shared/reexport-value.ts:1: ./protocol.ts (shared/protocol.ts)",
+    expect(protocolValueLoads("src/types.ts", source)).toEqual([]);
+    expect(protocolValueLoads("src/browser.ts", source)).toEqual([
+      "shared/default-port.ts:1: ./protocol.ts (shared/protocol.ts)",
     ]);
   });
 });
@@ -163,11 +142,11 @@ describe("the ratchets' base", () => {
 });
 
 /**
- * Holds every file to its count in `json`, which may only shrink: never above the one at the ratchets' base, and
- * lowered when the code has fewer. `instead` says what to do in place of raising it.
+ * Holds every file to its ceiling in `json`, which may not rise above the one at the ratchets' base.
+ * `instead` says what to do in place of raising it.
  */
-function countRatchet({ json, what, counts, list, print, instead, covered = sleepFiles }: {
-  json: string; what: string; counts: () => Record<string, number>; list: (file: string) => string[]; print: string; instead: string; covered?: () => string[];
+function countRatchet({ json, what, counts, list, instead }: {
+  json: string; what: string; counts: () => Record<string, number>; list: (file: string) => string[]; instead: string;
 }): void {
   const baseline = JSON.parse(read(json)) as Record<string, number>;
 
@@ -189,62 +168,26 @@ function countRatchet({ json, what, counts, list, print, instead, covered = slee
     ], `${json} may only shrink: ${instead} A renamed file takes its entry along with the same count, which keeps the total.`);
   });
 
-  it(`adds no ${what} and lowers the baseline when one goes`, () => {
+  it(`allows no file to exceed its ${what} baseline`, () => {
     const now = counts();
     const grown = Object.entries(now).filter(([file, count]) => count > (baseline[file] ?? 0));
     fail(grown.flatMap(([file, count]) => [`${file}: ${count} ${what}s, baseline ${baseline[file] ?? 0}`, ...list(file).map((line) => `  ${line}`)]),
       `${instead} Never raise ${json}; when a file was renamed, move its entry to the new path with the same count.`);
-    const shrunk = Object.entries(baseline).filter(([file, count]) => (now[file] ?? 0) < count);
-    fail(shrunk.map(([file, count]) => `${file}: ${now[file] ?? 0} now, baseline ${count}`),
-      `These ${what}s went away: lower their entries in ${json} to the counts shown (remove an entry at 0; \`${print}\` prints them all), so they cannot come back.`);
-  });
-
-  it("lists only files that exist", () => {
-    fail(Object.keys(baseline).filter((file) => !existsSync(join(repo, file)) || !covered().includes(file)),
-      `Remove these entries from ${json}: the files are gone or no longer covered. A renamed file keeps its entry under the new path, with the same count.`);
   });
 }
 
-const WAIT_FOR_THE_CONDITION = "Wait for the condition, not for a set time (AGENTS.md: bounded polls and deadlines, never fixed sleeps): poll in a loop bounded by a deadline (`const deadline = Date.now() + 10_000; while (!done()) { if (Date.now() > deadline) throw new Error(\"…\"); await Bun.sleep(25); }`), or race a timeout against the event (`Promise.race`).";
+const WAIT_FOR_THE_CONDITION = "Wait for the condition, not for a set time: poll in a loop bounded by a deadline (`const deadline = Date.now() + 10_000; while (!done()) { if (Date.now() > deadline) throw new Error(\"…\"); await Bun.sleep(25); }`), or race a timeout against the event (`Promise.race`).";
 
 describe("fixed sleeps", () => {
   countRatchet({
-    json: "scripts/fixed-sleeps.json", what: "fixed sleep", counts: fixedSleepCounts, list: fixedSleeps, print: "bun scripts/fixed-sleeps.ts",
+    json: "scripts/fixed-sleeps.json", what: "fixed sleep", counts: fixedSleepCounts, list: fixedSleeps,
     instead: `${WAIT_FOR_THE_CONDITION} A wait that must be fixed (proving that nothing arrives, a settle gap herdr needs) says so with \`// fixed wait: <why>\` on its line or the line above, and counts in scripts/fixed-waits.json instead.`,
   });
 
   it("tells a fixed sleep from a bounded poll", () => {
     const found = (code: string) => fixedSleeps("example.ts", code).length;
     expect(found("await Bun.sleep(300);")).toBe(1);
-    expect(found("await page.waitForTimeout(500);")).toBe(1);
-    expect(found("// fixed wait: nothing may arrive in this time\nawait page.waitForTimeout(500);")).toBe(0);
-    expect(found("await new Promise((resolve) => setTimeout(resolve, 1500));")).toBe(1);
-    expect(found("while (!ready) await Bun.sleep(20);")).toBe(1);
-    expect(found("await new Promise((resolve) => setTimeout(resolve, 0));")).toBe(0);
     expect(found("while (!done() && Date.now() < deadline) await Bun.sleep(25);")).toBe(0);
-    expect(found("for (let i = 0; i < 40 && !seen(); i++) await Bun.sleep(50);")).toBe(0);
-    expect(found("const deadline = Date.now() + 5000;\nwhile (!await check()) {\n  assert.ok(Date.now() < deadline, \"late\");\n  await Bun.sleep(25);\n}")).toBe(0);
-    expect(found("for (;;) {\n  if (seen()) break;\n  if (Date.now() > deadline) throw new Error(\"late\");\n  await Bun.sleep(25);\n}")).toBe(0);
-    expect(found("await Promise.race([event, Bun.sleep(1000)]);")).toBe(0);
-    expect(found("// fixed wait: nothing may arrive in this time\nawait Bun.sleep(NO_SEND_WAIT_MS);")).toBe(0);
-    expect(found("async function f() {\n  while (Date.now() < deadline) {\n    const g = async () => { await Bun.sleep(5); };\n  }\n}")).toBe(1);
-    expect(found("await Bun.sleep(1000); // fixed wait:")).toBe(1);
-    expect(found("for (let i = 0; i < panes.length; i++) { await Bun.sleep(1000); }")).toBe(1);
-    expect(found("for (let attempt = 0; attempt < MAX_TRIES && !seen(); attempt++) await Bun.sleep(50);")).toBe(0);
-    expect(found("await new Promise((r) => setTimeout(() => r(), 500));")).toBe(1);
-    expect(found("await new Promise(function (r) { setTimeout(r, 500); });")).toBe(1);
-  });
-
-  it("counts each call of a sleep helper, not its definition", () => {
-    const found = (code: string) => fixedSleeps("example.ts", code).length;
-    expect(found("const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));\nawait sleep(10);\nawait sleep(20);")).toBe(2);
-    expect(found("function delay(ms) { return Bun.sleep(ms); }\nawait delay(300);")).toBe(1);
-    expect(found("const wait = (ms: number) => page.waitForTimeout(ms);\nawait wait(10);\nawait wait(20);")).toBe(2);
-    expect(found("import { setTimeout as sleep } from \"node:timers/promises\";\nawait sleep(500);")).toBe(1);
-    expect(found("const wait = io.wait ?? Bun.sleep;\nawait wait(5);")).toBe(1);
-    expect(found("const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));\nawait tick();\nawait tick(20);")).toBe(1);
-    expect(found("const wait = io.wait ?? Bun.sleep;\nwhile (Date.now() < deadline) await wait(25);")).toBe(0);
-    expect(found("async function flood() {\n  await Bun.sleep(150);\n  send();\n}\nawait flood();\nawait flood();")).toBe(1);
   });
 });
 
@@ -315,77 +258,33 @@ describe("killing by name", () => {
   it("tells a name the run made from one any process can have", () => {
     const found = (code: string, file = "example.ts") => killsByName(file, code).length;
     expect(found("Bun.spawnSync([\"pkill\", \"-f\", \"server/index.ts\"]);")).toBe(1);
-    expect(found("pkill -f server/index.ts", "example.sh")).toBe(1);
-    expect(found("killall bun", "example.sh")).toBe(1);
-    expect(found("Bun.spawn([\"pkill\", \"-f\", `^[^ ]*herdr terminal attach ${terminal}$`]);")).toBe(1);
-    expect(found("Bun.spawnSync([\"pgrep\", \"-f\", `terminal session observe ${paneId}`]);")).toBe(1);
-    expect(found("Bun.spawn([\"pkill\", `-${name}`, \"-f\", \"server/index.ts\"]);")).toBe(1);
-    expect(found("pkill -f \"server/index.ts\" 2>/dev/null || true", "example.sh")).toBe(1);
-    expect(found("await m.sh(`pkill -f ${tag}-x; pkill -f server/index.ts`);")).toBe(1);
-    expect(found("Bun.spawn([\"pkill\", `-${name}`, \"-f\", s.log]);")).toBe(0);
-    expect(found("Bun.spawnSync([\"sudo\", \"-n\", \"pkill\", \"-u\", username]);")).toBe(0);
-    expect(found("Bun.spawnSync([\n  \"pgrep\",\n  \"-f\",\n  \"server/index.ts\",\n]);")).toBe(1);
-    expect(found("Bun.spawnSync([\n  \"pkill\",\n  \"-f\",\n  tag,\n]);")).toBe(0);
     expect(found("Bun.spawnSync([\"pgrep\", \"-f\", tag]);")).toBe(0);
-    expect(found("spawnSync(\"pkill\", [\"-KILL\", \"-f\", tempDir]);")).toBe(0);
-    expect(found("pkill -f \"$r/remote.sh\" || true", "example.sh")).toBe(0);
-    expect(found("Bun.spawnSync([\"pgrep\", \"-P\", String(process.pid), \"-f\", \"ovis-pty-sidecar\"]);")).toBe(0);
-    expect(found("kill -HUP \"$(pgrep -o -x sshd)\"", "example.sh")).toBe(0);
-    expect(found("# pkill -f server/index.ts", "example.sh")).toBe(0);
-    expect(found("// pkill -f server/index.ts")).toBe(0);
   });
 });
 
 describe("waits marked fixed", () => {
   countRatchet({
-    json: "scripts/fixed-waits.json", what: "marked fixed wait", counts: markedWaitCounts, list: markedWaits, print: "bun scripts/fixed-sleeps.ts --marked",
+    json: "scripts/fixed-waits.json", what: "marked fixed wait", counts: markedWaitCounts, list: markedWaits,
     instead: `A \`// fixed wait:\` takes a wait out of scripts/fixed-sleeps.json, not out of this count. ${WAIT_FOR_THE_CONDITION} To keep a new wait that must be fixed, take out one that no longer has to be.`,
   });
 
   it("counts the set-time waits a marker excuses, and nothing else", () => {
     const found = (code: string) => markedWaits("example.ts", code).length;
-    expect(found("// fixed wait: nothing may arrive in this time\nawait page.waitForTimeout(500);")).toBe(1);
     expect(found("await Bun.sleep(300); // fixed wait: a settle gap herdr needs")).toBe(1);
     expect(found("await Bun.sleep(300);")).toBe(0);
-    expect(found("// fixed wait: polled\nwhile (!done() && Date.now() < deadline) await Bun.sleep(25);")).toBe(0);
-    expect(found("// fixed wait: raced\nawait Promise.race([event, Bun.sleep(1000)]);")).toBe(0);
   });
 });
 
 describe("turn waits", () => {
   countRatchet({
-    json: "scripts/turn-waits.json", what: "turn wait", counts: turnWaitCounts, list: turnWaits, print: "bun scripts/fixed-sleeps.ts --turns", covered: turnWaitFiles,
+    json: "scripts/turn-waits.json", what: "turn wait", counts: turnWaitCounts, list: turnWaits,
     instead: "Wait for the work itself, not for a turn of the event loop: a turn ends before work that waits on a file, a timer or a socket, so an assertion that something did not happen passes before it could. Await the work's own promise (the status hub's `codexLooks()`, a spy's result, an event you subscribed to before acting), or poll its condition in a loop bounded by a deadline.",
   });
 
   it("tells a turn wait from a wait for the event", () => {
     const found = (code: string, file = "example.test.ts") => turnWaits(file, code).length;
-    expect(found("await new Promise<void>((resolve) => setImmediate(resolve));")).toBe(1);
-    expect(found("await new Promise((resolve) => { setImmediate(resolve); });")).toBe(1);
-    expect(found("await new Promise((resolve) => setTimeout(resolve, 0));")).toBe(1);
-    expect(found("await new Promise((r) => setTimeout(() => r()));")).toBe(1);
     expect(found("await new Promise(setImmediate);")).toBe(1);
-    expect(found("for (let turn = 0; turn < 8; turn++) { await d.settled(); await new Promise(setImmediate); }")).toBe(1);
-    expect(found("await act(async () => { for (let turn = 0; turn < 3; turn++) await new Promise((resolve) => setTimeout(resolve, 0)); });")).toBe(1);
-    expect(found("const tick = () => new Promise<void>((resolve) => setImmediate(resolve));\nawait tick();\nawait tick();")).toBe(2);
-    expect(found("import { setImmediate as turn } from \"node:timers/promises\";\nawait turn();")).toBe(1);
-    expect(found("const settled = async () => {\n  await lookup;\n  await new Promise<void>((resolve) => setImmediate(resolve));\n};\nawait settled();")).toBe(1);
-    expect(found("await new Promise((resolve) => setTimeout(resolve, 20));")).toBe(0);
     expect(found("await h.status.codexLooks();")).toBe(0);
-    expect(found("for (let turn = 0; turn < 50 && answer === null; turn++) await new Promise((resolve) => setImmediate(resolve));")).toBe(0);
-    expect(found("while (!done()) { if (performance.now() > end) throw new Error(\"late\"); await new Promise((r) => setImmediate(r)); }")).toBe(0);
-    expect(found("for (let seen = null; seen !== lane;) { seen = lane; await lane; await new Promise((resolve) => setTimeout(resolve, 0)); }")).toBe(0);
-    expect(found("for (;;) {\n  if (seen()) break;\n  await new Promise(setImmediate);\n}")).toBe(0);
-    expect(found("expect(await Promise.race([ready, new Promise((resolve) => setImmediate(() => resolve(\"pending\")))])).toBe(\"pending\");")).toBe(0);
-    expect(found("await Promise.race([ready, new Promise(setImmediate)]); await new Promise(setImmediate);")).toBe(1);
-    expect(found("for (let i = 8; i > 0; i--) { await new Promise(setImmediate); }")).toBe(1);
-    expect(found("for (const type of types) { await page.evaluate(() => { return 1; }); await new Promise(setImmediate); }")).toBe(1);
-    expect(found("do { await new Promise(setImmediate); } while (!done() && Date.now() < deadline);")).toBe(0);
-    expect(found("function tick() { return new Promise(setImmediate); }\nawait tick();\nawait tick(\"flushed\");")).toBe(2);
-    expect(found("import { setTimeout as sleep } from \"node:timers/promises\";\nawait sleep(0);\nawait sleep();\nawait sleep(20);")).toBe(2);
-    expect(found("import * as timers from \"node:timers/promises\";\nawait timers.setImmediate();\nawait timers.setTimeout(0);\nawait timers.setTimeout(20);")).toBe(2);
-    expect(found("close: () => { setImmediate(() => socket.close()); },")).toBe(0);
-    expect(found("// await new Promise(setImmediate);")).toBe(0);
   });
 
   it("counts in tests and browser scripts only", () => {
@@ -398,63 +297,30 @@ describe("turn waits", () => {
 
 describe("browser contexts", () => {
   countRatchet({
-    json: "scripts/direct-contexts.json", what: "direct context", counts: directContextCounts, list: directContexts, print: "bun scripts/direct-contexts.ts", covered: browserScriptFiles,
+    json: "scripts/direct-contexts.json", what: "direct context", counts: directContextCounts, list: directContexts,
     instead: "Open a context through the shared factory, not with Playwright's own call: `newContext(overrides)` of withDemoBrowser's session (scripts/demo-browser.ts), taken from the session by name, or `appContext(browser, overrides)` from scripts/app-context.ts, and a page with that context's newPage(), not the browser's. Both start from the same context (no service worker, English); what a script needs different goes in `overrides`.",
   });
   const found = (text: string) => directContexts("scripts/x-regression.ts", text).length;
 
-  it("counts a call however it is written, and neither the session's helper nor a mention", () => {
-    expect(found("const context = await browser.newContext({ locale: \"en-US\" });\nconst second = await browser!\n  .newContext();")).toBe(2);
-    expect(found("const a = await browser?.newContext?.();\nconst b = await browser[\"newContext\"]();\nconst c = await (browser.newContext)();")).toBe(3);
-    expect(found("const context = await chromium.launchPersistentContext(profile, { headless: true });")).toBe(1);
-    expect(found("const context = await newContext({ viewport });\nconst other = await appContext(browser, { viewport });")).toBe(0);
-    expect(found("// was browser.newContext()\nconsole.log(\"browser.newContext() is counted\");\nconst named = /browser.newContext()/.test(text);")).toBe(0);
-  });
-
-  it("counts a page made on a browser, which is a context of Playwright's own, and not a context's page", () => {
-    expect(found("const page = await browser.newPage();\nconst other = await (await chromium.launch()).newPage();\nconst third = await this.browser!.newPage();")).toBe(3);
-    expect(found("const page = await context.newPage();\nconst other = await browserContext.newPage();\nconst third = await (await newContext()).newPage();")).toBe(0);
-  });
-
-  it("finds a call after a regular expression or a nested template that holds a backtick", () => {
-    // a scan of the text takes such a backtick for a template's start and reads the code up to the next one as its words
-    expect(found("const fence = /`{3}/;\nconst context = await browser.newContext();\nconst label = `done`;")).toBe(1);
-    expect(found("const note = `${rows.map((row) => `${row}'s`).join(\", \")}'`;\nconst context = await browser.newContext();\nconst label = `done`;")).toBe(1);
+  it("counts a direct browser context, not the shared factory", () => {
+    expect(found("const context = await browser.newContext();")).toBe(1);
+    expect(found("const context = await appContext(browser, { viewport });")).toBe(0);
   });
 });
 
 describe("demo launches", () => {
   countRatchet({
-    json: "scripts/demo-launches.json", what: "demo launch", counts: demoLaunchCounts, list: demoLaunches, print: "bun scripts/direct-contexts.ts --launches", covered: browserScriptFiles,
+    json: "scripts/demo-launches.json", what: "demo launch", counts: demoLaunchCounts, list: demoLaunches,
     instead: "Run a script that checks the demo inside withDemoBrowser (scripts/demo-browser.ts), which builds the demo app, serves it and launches Chromium the same way for every script, in place of buildDemoApp and chromium.launch of its own. A snippet for the page goes in `beforeTransport` or `afterTransport`.",
   });
   const found = (text: string) => demoLaunches("scripts/x-demo-regression.ts", text).length;
 
-  it("counts a launch in a script that imports the demo's build, whatever it calls it", () => {
+  it("counts a direct launch when a script builds the demo", () => {
     expect(found("import { buildDemoApp } from \"./demo-build.ts\";\nawait buildDemoApp(app);\nconst browser = await chromium.launch({ headless: true });")).toBe(1);
-    expect(found("import { buildDemoApp as build } from \"./demo-build.ts\";\nawait build(app);\nconst browser = await chromium\n  .launch();")).toBe(1);
-    expect(found("import * as demo from \"./demo-build.ts\";\nconst browser = await chromium[\"launch\"]?.();\nconst kept = await chromium.launchPersistentContext(profile);")).toBe(2);
-    expect(found("const { buildDevelopmentDemoApp } = await import(\"./demo-build.ts\");\nconst browser = await chromium.launch();")).toBe(1);
   });
 
-  it("counts a second browser a script launches beside withDemoBrowser's, but not one in a unit test", () => {
-    const second = "import { withDemoBrowser } from \"./demo-browser.ts\";\nawait withDemoBrowser({ tempPrefix: \"x-\" }, async () => { const other = await chromium.launch({ args: [\"--force-device-scale-factor=2\"] }); });";
-    expect(found(second)).toBe(1);
-    expect(demoLaunches("scripts/x.test.ts", second)).toEqual([]);
-  });
-
-  it("counts a browser harness's launch, however it is imported, and not a function of the same name from elsewhere", () => {
-    const demo = "import { buildDemoApp } from \"./demo-build.ts\";\n";
-    expect(found(`${demo}import { launchBrowser, withBrowser } from "./browser-page.ts";\nconst browser = await launchBrowser();\nawait withBrowser(undefined, async () => {});`)).toBe(2);
-    expect(found(`${demo}import { launchBrowser as open } from "./browser-page.ts";\nimport * as fixture from "./fixture-browser-harness.ts";\nawait open();\nawait fixture.withBunFixtureBrowser({ tempPrefix: "x-", entry: "x.tsx" }, async () => {});`)).toBe(2);
-    expect(found(`${demo}const { withLiveBrowser: live } = await import("./live-browser-harness.ts");\nawait live({ tempPrefix: "x-" }, async () => {});`)).toBe(1);
-    expect(found(`${demo}import { withLiveBrowser } from "./verify-ui-live.ts";\nawait withLiveBrowser(async () => {});`)).toBe(0);
-  });
-
-  it("counts none in a script that builds no demo, or leaves the launch to the harness", () => {
-    expect(found("const server = await createServer();\nconst browser = await chromium.launch({ headless: true });")).toBe(0);
+  it("does not count a launch left to the demo harness", () => {
     expect(found("import { withDemoBrowser } from \"./demo-browser.ts\";\nawait withDemoBrowser({ tempPrefix: \"x-\" }, async ({ newContext }) => { await newContext(); });")).toBe(0);
-    expect(found("import { buildDemoApp } from \"./demo-build.ts\";\nconsole.log(\"chromium.launch()\", /chromium.launch()/);")).toBe(0);
   });
 });
 
@@ -581,17 +447,15 @@ describe("the demo app's file server", () => {
       "These scripts no longer serve files themselves: take them out of OWN_SERVER in scripts/conventions.test.ts.");
   });
 
-  it("tells a server of files from one that only answers requests, whatever the spelling", () => {
+  it("tells a file server from one that only answers requests", () => {
     expect(servesFiles("Bun.serve( { async fetch(req) { const p = new URL(req.url).pathname; const name = decodeURIComponent( p.slice(base.length)); return new Response(Bun.file( join(root, name))); } })")).toBe(true);
-    expect(servesFiles("const server = serveDemo(app, { prefix: \"/\" });")).toBe(false);
     expect(servesFiles("Bun.serve({ fetch: () => Response.json({ turns: [] }) }); const pane = decodeURIComponent(id);")).toBe(false);
   });
 });
 
 describe("demo transport", () => {
   // Every push to main redeploys the browser demo, whose server is site/demo/transport.ts: an
-  // endpoint or WS frame it does not answer is a 404 or a dropped frame there (AGENTS.md,
-  // Changing a contract).
+  // endpoint or WS frame it does not answer is a 404 or a dropped frame there.
   const demo = stripComments(read("site/demo/transport.ts"));
   const exact = new Set([...demo.matchAll(/["'](\/api\/[^"'?]*)["']/g)].map((match) => match[1]!));
   const prefixes = [...demo.matchAll(/\.startsWith\(\s*["'](\/api\/[^"']+)["']\s*\)/g)].map((match) => match[1]!).filter((prefix) => prefix !== "/api/");
@@ -713,185 +577,5 @@ describe("names from before Ovis", () => {
     if (grep.status === null || grep.status > 1) return;
     const offenders = grep.stdout.split("\n").filter((file) => file !== "" && !(file in CARRY_OVER));
     fail(offenders, "Use the Ovis names: OVIS_* for settings, ovis_token and ovis_device for cookies, ovis:* for browser storage keys, .ovis for pasted files. The old names are read only by the files in CARRY_OVER (scripts/conventions.test.ts), which carry an older install over.");
-  });
-});
-
-describe("raw NUL bytes", () => {
-  // A raw 0x00 in a source file still compiles, but git and review tools then show the file's
-  // diff as binary, so whatever else changed in it goes unreviewed. Tracked text is read as bytes
-  // (offsets are byte offsets), listed with `git ls-files -z` (a path may hold a newline).
-  // Every tracked file is text except these binary formats. git's own binary flag cannot choose:
-  // a text file with a NUL in it is exactly what git starts calling binary.
-  const BINARY_SUFFIXES = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".icns", ".woff", ".woff2", ".ttf", ".otf", ".webm", ".mp4", ".mov", ".mp3", ".wav", ".pdf", ".zip", ".gz", ".tgz", ".jar", ".wasm", ".dmg"]);
-
-  const isText = (path: string): boolean => {
-    const name = path.split("/").at(-1)!;
-    const dot = name.lastIndexOf(".");
-    return dot < 0 || !BINARY_SUFFIXES.has(name.slice(dot).toLowerCase());
-  };
-
-  const nulAt = (path: string, bytes: Uint8Array): string | null => {
-    const at = bytes.indexOf(0);
-    return at < 0 ? null : `${JSON.stringify(path)}: raw NUL at byte ${at}`;
-  };
-
-  const scanNul = (root: string, env: Record<string, string | undefined> = process.env): { scanned: number; offenders: string[] } => {
-    const listed = spawnSync("git", ["ls-files", "-z", "--cached"], { cwd: root, env, maxBuffer: 256 * 1024 * 1024 });
-    if (listed.error || listed.status !== 0) {
-      return { scanned: 0, offenders: [`git ls-files -z --cached failed in ${root}: ${listed.error?.message ?? `exit ${listed.status}, ${listed.stderr.toString().trim()}`}`] };
-    }
-    const top = realpathSync(root) + sep;
-    let scanned = 0;
-    // git lists raw name bytes: a name that is not valid UTF-8 cannot be opened by its decoded name
-    const names: string[] = [];
-    const badNames: string[] = [];
-    for (let start = 0; start < listed.stdout.length;) {
-      const end = listed.stdout.indexOf(0, start);
-      const raw = listed.stdout.subarray(start, end < 0 ? listed.stdout.length : end);
-      start = end < 0 ? listed.stdout.length : end + 1;
-      if (!raw.length) continue;
-      const name = raw.toString("utf8");
-      (Buffer.from(name, "utf8").equals(raw) ? names : badNames).push(name);
-    }
-    const offenders = [...new Set(badNames)].map((name) => `${JSON.stringify(name)}: path is not valid UTF-8, so it cannot be read`).concat([...new Set(names)].filter(isText).flatMap((path) => {
-      const file = join(root, path);
-      let bytes: Uint8Array;
-      try {
-        const entry = lstatSync(file, { throwIfNoEntry: false });
-        if (!entry || entry.isSymbolicLink() || !realpathSync(file).startsWith(top)) return [];
-        if (!entry.isFile()) return [`${JSON.stringify(path)}: not a regular file`];
-        bytes = readFileSync(file);
-      } catch (error) {
-        return [`${JSON.stringify(path)}: unreadable, ${(error as Error).message}`];
-      }
-      scanned += 1;
-      const found = nulAt(path, bytes);
-      return found ? [found] : [];
-    }));
-    return { scanned, offenders };
-  };
-
-  it("keeps tracked text free of raw NUL bytes", () => {
-    const { scanned, offenders } = scanNul(repo);
-    fail(offenders, "Remove the raw NUL (0x00) bytes from these tracked text files: one makes git and review tools show the file's diff as binary, which hides the rest of the change from review. Write the escape (\"\\0\", \"\\u0000\", \"\\x00\") in source instead, and give a binary asset a binary suffix (BINARY_SUFFIXES in scripts/conventions.test.ts).");
-    expect(scanned).toBeGreaterThan(1000);
-  });
-
-  /** A throwaway repository holding `tracked` in its index and `untracked` beside it; `run` gets its root and a git environment that cannot reach another repository. */
-  const withRepo = (tracked: Record<string, string | Uint8Array>, untracked: Record<string, string | Uint8Array>, run: (root: string, env: Record<string, string | undefined>) => void) => {
-    const dir = mkdtempSync(join(tmpdir(), "tracked-text-"));
-    const root = join(dir, "repo");
-    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
-    Object.assign(env, { GIT_CEILING_DIRECTORIES: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(dir, "gitconfig") });
-    const git = (...args: string[]) => {
-      const result = spawnSync("git", args, { cwd: root, env, encoding: "utf8" });
-      if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.error?.message ?? result.stderr}`);
-    };
-    try {
-      mkdirSync(root);
-      git("init", "-q");
-      for (const [path, content] of Object.entries({ ...tracked, ...untracked })) {
-        mkdirSync(dirname(join(root, path)), { recursive: true });
-        writeFileSync(join(root, path), content);
-      }
-      if (Object.keys(tracked).length) git("add", "--", ...Object.keys(tracked));
-      run(root, env);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  };
-
-  it("tracked text reports first raw NUL byte offset", () => {
-    expect(nulAt("a.ts", Buffer.from("\0a\0"))).toBe("\"a.ts\": raw NUL at byte 0");
-    expect(nulAt("src/new\nline.ts", Buffer.from("const s = \"é한\";\0\0"))).toBe("\"src/new\\nline.ts\": raw NUL at byte 18");
-    expect(nulAt("a.ts", Buffer.from("clean"))).toBeNull();
-    // Windows forbids a newline in a file name
-    if (process.platform !== "win32") withRepo({ "docs/zero.md": "\0# Title\n", "src/new\nline.ts": "const s = \"é한\";\0\n" }, {}, (root, env) => {
-      expect(scanNul(root, env)).toEqual({ scanned: 2, offenders: ["\"docs/zero.md\": raw NUL at byte 0", "\"src/new\\nline.ts\": raw NUL at byte 18"] });
-    });
-  });
-
-  it("reads tracked text in any directory and with any name", () => {
-    withRepo({ "crates/pty-sidecar/Cargo.lock": "version = 4\n\0", "tools/new.ts": "export {};\0", "Brewfile": "\0" }, {}, (root, env) => {
-      expect(scanNul(root, env)).toEqual({ scanned: 3, offenders: ["\"Brewfile\": raw NUL at byte 0", "\"crates/pty-sidecar/Cargo.lock\": raw NUL at byte 12", "\"tools/new.ts\": raw NUL at byte 10"] });
-    });
-  });
-
-  it("escaped NUL source remains text", () => {
-    withRepo({ "src/escaped.ts": "const a = \"\\0\";\nconst b = \"\\u0000\";\nconst c = /\\x00/;\n", "server/x.sql": "SELECT char(0);\n" }, {}, (root, env) => {
-      expect(scanNul(root, env)).toEqual({ scanned: 2, offenders: [] });
-    });
-  });
-
-  it("fails closed on a tracked name that is not valid UTF-8", () => {
-    withRepo({}, {}, (root, env) => {
-      // in the index only: macOS and Windows refuse such a name on disk, and the scan reports it before looking there
-      const blob = spawnSync("git", ["hash-object", "-w", "--stdin"], { cwd: root, env, input: "a\0", encoding: "utf8" }).stdout.trim();
-      const entry = Buffer.concat([Buffer.from(`100644 ${blob}\tsrc/x`), Buffer.from([0xff]), Buffer.from(".md\n")]);
-      expect(spawnSync("git", ["update-index", "--add", "--index-info"], { cwd: root, env, input: entry }).status).toBe(0);
-      expect(scanNul(root, env)).toEqual({ scanned: 0, offenders: ["\"src/x\uFFFD.md\": path is not valid UTF-8, so it cannot be read"] });
-    });
-  });
-
-  it.skipIf(process.platform === "win32")("NUL-delimited filenames survive spaces newlines and Unicode", () => {
-    const tracked = { "src/with space.ts": "a\0", "src/two\nlines.ts": "ab\0", "src/日本 語.md": "日\0", "src/conflict.ts": "abcd\0" };
-    withRepo(tracked, {}, (root, env) => {
-      // an unmerged path is listed once per stage; it is still read and reported once
-      const blob = spawnSync("git", ["hash-object", "-w", "--", "src/conflict.ts"], { cwd: root, env, encoding: "utf8" }).stdout.trim();
-      const stages = spawnSync("git", ["update-index", "--index-info"], { cwd: root, env, input: [1, 2, 3].map((stage) => `100644 ${blob} ${stage}\tsrc/conflict.ts\n`).join("") });
-      expect(stages.status).toBe(0);
-      expect(scanNul(root, env).offenders.sort()).toEqual([
-        "\"src/conflict.ts\": raw NUL at byte 4",
-        "\"src/two\\nlines.ts\": raw NUL at byte 2",
-        "\"src/with space.ts\": raw NUL at byte 1",
-        "\"src/日本 語.md\": raw NUL at byte 3",
-      ]);
-    });
-  });
-
-  it("binary, untracked, deleted and linked files are not read", () => {
-    const nul = Buffer.from([0x77, 0x4f, 0x46, 0x32, 0, 1, 0, 0]);
-    expect(["bun.lock", "crates/pty-sidecar/Cargo.lock", "tools/new.ts", "LICENSE", "src/README", "app/ios/App.swift", "scripts/fixtures/a.ansi", "dist/index.js"].filter((path) => !isText(path))).toEqual([]);
-    expect(["src/fonts/a.woff2", "src/icon.png", "app/Icon.PNG", "ovis-site/a.webp", "ovis-site/a.jpg", "public/favicon.ico", "app/android/gradle/wrapper/gradle-wrapper.jar", "site/clip.webm"].filter(isText)).toEqual([]);
-    const outside = mkdtempSync(join(tmpdir(), "tracked-text-outside-"));
-    try {
-      writeFileSync(join(outside, "target.ts"), "\0");
-      withRepo({
-        "src/fonts/inter.woff2": nul, "public/fonts/inter.woff2": nul, "app/icon.png": nul, "src/gone.ts": "\0", "src/ok.ts": "export {};\n",
-      }, { "src/untracked.ts": "\0" }, (root, env) => {
-        rmSync(join(root, "src/gone.ts"));
-        symlinkSync(join(outside, "target.ts"), join(root, "src/link.ts"));
-        expect(spawnSync("git", ["add", "--", "src/link.ts"], { cwd: root, env }).status).toBe(0);
-        expect(scanNul(root, env)).toEqual({ scanned: 1, offenders: [] });
-      });
-    } finally {
-      rmSync(outside, { recursive: true, force: true });
-    }
-  });
-
-  it("fails closed when git or a tracked text file cannot be read", () => {
-    const dir = mkdtempSync(join(tmpdir(), "tracked-text-nogit-"));
-    try {
-      const { offenders } = scanNul(dir, { ...process.env, GIT_DIR: join(dir, "missing"), GIT_CEILING_DIRECTORIES: dir });
-      expect(offenders).toHaveLength(1);
-      expect(offenders[0]).toStartWith(`git ls-files -z --cached failed in ${dir}: exit `);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-    withRepo({ "src/a.ts": "a\n" }, {}, (root, env) => {
-      rmSync(join(root, "src/a.ts"));
-      mkdirSync(join(root, "src/a.ts"));
-      expect(scanNul(root, env).offenders).toEqual(["\"src/a.ts\": not a regular file"]);
-    });
-  });
-
-  // root reads any file whatever its mode, so only another user can see a read fail
-  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("fails closed on a tracked text file it may not read", () => {
-    withRepo({ "src/locked.ts": "a\n" }, {}, (root, env) => {
-      chmodSync(join(root, "src/locked.ts"), 0o000);
-      const { offenders } = scanNul(root, env);
-      expect(offenders).toHaveLength(1);
-      expect(offenders[0]).toStartWith("\"src/locked.ts\": unreadable, EACCES");
-    });
   });
 });

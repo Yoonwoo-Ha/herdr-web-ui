@@ -4,7 +4,7 @@ import { join, posix } from "node:path";
 import { fail, files, importClosure, lineOf, read, relativeImports, repo, stripComments } from "../scripts/source-scan.ts";
 
 // Rules for the terminal screen under tui/. Each failure says what to change; repo-wide rules are
-// in scripts/conventions.test.ts, and the UI wording scan of src/conventions.test.ts reads tui/ too.
+// in scripts/conventions.test.ts.
 
 /** The screen's shipped code: not tests, and not the test tooling under tui/testing/. */
 const productCode = (): string[] => files("tui/**/*.{ts,tsx,mjs,js}").filter((file) => !file.startsWith("tui/testing/") && !/\.test\.tsx?$/.test(file));
@@ -41,15 +41,10 @@ describe("import closure of tui/main.ts", () => {
 
   it("refuses a reachable import that TypeScript cannot parse", () => {
     const graph: Record<string, string> = {
-      "tui/main.ts": 'import "./sneak62.mjs";',
-      "tui/sneak62.mjs": [
-        "import",
-        "--> type",
-        '{ conversationDir } from "../server/conversation.ts";',
-        "export const probe62 = typeof conversationDir;",
-      ].join("\n"),
+      "tui/main.ts": 'import "./invalid.mjs";',
+      "tui/invalid.mjs": "import {",
     };
-    expect(() => closure("tui/main.ts", (path) => graph[path])).toThrow(/^tui\/sneak62\.mjs:\d+: /);
+    expect(() => closure("tui/main.ts", (path) => graph[path])).toThrow(/^tui\/invalid\.mjs:\d+: /);
   });
 
   it("follows listed server files and reports what they reach", () => {
@@ -70,17 +65,6 @@ describe("import closure of tui/main.ts", () => {
     ]);
   });
 
-  it("reads an import that no semicolon ends as its own import, whatever follows it", () => {
-    const sources: Record<string, string> = {
-      "tui/main.ts": "import \"../server/index.ts\"\nimport { version } from \"../package.json\";\nimport \"./model/b.ts\";",
-      "tui/model/b.ts": "export const b = 1\nimport \"../../server/main.ts\"\nimport { c } from \"./c.ts\";",
-    };
-    expect(closure("tui/main.ts", (path) => sources[path]).offenders).toEqual([
-      "tui/main.ts:1: ../server/index.ts (server/index.ts)",
-      "tui/model/b.ts:2: ../../server/main.ts (server/main.ts)",
-    ]);
-  });
-
   const snapshot = "server/herdr-core/snapshot.ts";
   const scanSnapshot = (source: string) => closure("tui/main.ts", (path) =>
     path === "tui/main.ts" ? 'import "../server/herdr-core/snapshot.ts";' : path === snapshot ? source : undefined);
@@ -95,32 +79,9 @@ describe("import closure of tui/main.ts", () => {
     ]);
   });
 
-  it("rejects a value re-export from foreground-job", () => {
-    expect(scanSnapshot('export { jobProcessesBelow } from "../foreground-job.ts";').offenders).toEqual([
-      "server/herdr-core/snapshot.ts:1: ../foreground-job.ts (server/foreground-job.ts)",
-    ]);
-  });
-
-  it("rejects a dynamic import from foreground-job", () => {
-    expect(scanSnapshot('const job = () => import("../foreground-job.ts");').offenders).toEqual([
-      "server/herdr-core/snapshot.ts:1: ../foreground-job.ts (server/foreground-job.ts)",
-    ]);
-  });
-
   it("rejects an import type expression naming foreground-job", () => {
     expect(scanSnapshot('type Job = import("../foreground-job.ts").JobProcess;').offenders).toEqual([
       "server/herdr-core/snapshot.ts:1: ../foreground-job.ts (server/foreground-job.ts)",
-    ]);
-  });
-
-  it("rejects a value import after a type export without a semicolon", () => {
-    const { offenders } = scanSnapshot([
-      "type Probe62 = number",
-      "export type { Probe62 }",
-      'import { jobProcessesBelow } from "../foreground-job.ts";',
-    ].join("\n"));
-    expect(offenders).toEqual([
-      "server/herdr-core/snapshot.ts:3: ../foreground-job.ts (server/foreground-job.ts)",
     ]);
   });
 

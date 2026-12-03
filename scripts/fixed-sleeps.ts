@@ -1,7 +1,6 @@
 /**
- * Fixed sleeps: waits that pass a set time instead of waiting for what they are after
- * (AGENTS.md: "Wait with bounded polls and deadlines, never fixed sleeps"). A fixed sleep is
- * too short on a slow CI runner and too long everywhere else.
+ * Fixed sleeps wait a set time instead of waiting for a condition. A fixed sleep is too short on
+ * a slow CI runner and too long everywhere else.
  *
  * Not counted:
  * - the pause between reads of a loop bounded by a deadline or a try count

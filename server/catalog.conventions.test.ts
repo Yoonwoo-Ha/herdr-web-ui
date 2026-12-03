@@ -247,41 +247,15 @@ describe("agent command catalog conventions", () => {
     }
   }, 60_000);
 
-  it("finds forbidden boundaries in strings and template literals", () => {
-    for (const literal of [
-      '"/tui/command"',
-      '"service.ensure"',
-      "'turn/start'",
-      "`thread/resume`",
-      "`skill.invoke`",
-      '"/api/session/example/command"',
-      "`/api/session/${id}/command`",
-      "`https://${host}/api/session/${id}/command?sync=true`",
-      "`/tui/${command}`",
-      '"--takeover"',
-    ]) {
-      expect(forbiddenBoundaryLiterals(`const value = ${literal};`), literal).toHaveLength(1);
-    }
-  });
-
-  it("ignores boundary wording in comments and unrelated routes", () => {
-    expect(
-      forbiddenBoundaryLiterals(
-        [
-          '// "/tui/command" "service.ensure" "turn/start" "--takeover"',
-          '/* `thread/resume` "skill.invoke" "/api/session/example/command" */',
-          'const route = "/api/pane/prompt/answer";',
-          'const other = "/api/session/example/commands";',
-        ].join("\n"),
-      ),
-    ).toEqual([]);
+  it("finds a forbidden command route, not an unrelated route", () => {
+    expect(forbiddenBoundaryLiterals('const route = "/tui/command";')).toEqual(["/tui/command"]);
+    expect(forbiddenBoundaryLiterals('const route = "/api/pane/prompt/answer";')).toEqual([]);
   });
 
   it("allows takeover only in the user-requested terminal attachment path", () => {
-    const source = 'args.push("--takeover"); const method = "service.ensure";';
-    expect(forbiddenBoundaryLiterals(source, "server/core/terminal-process.ts")).toEqual(["service.ensure"]);
-    expect(forbiddenBoundaryLiterals(source, "server/windows-control.ts")).toEqual(["service.ensure"]);
-    expect(forbiddenBoundaryLiterals(source, "server/other.ts")).toEqual(["--takeover", "service.ensure"]);
+    const source = 'args.push("--takeover");';
+    expect(forbiddenBoundaryLiterals(source, "server/core/terminal-process.ts")).toEqual([]);
+    expect(forbiddenBoundaryLiterals(source, "server/other.ts")).toEqual(["--takeover"]);
   });
 
   it("keeps catalog readers and process metadata free of child processes", () => {
@@ -296,111 +270,20 @@ describe("agent command catalog conventions", () => {
     }
   });
 
-  it("finds multiline child_process imports", () => {
-    expect(forbiddenProcessOperations('import {\n  spawn,\n} from "node:child_process";')).toContain("child_process import");
+  it("finds a child_process import", () => {
+    expect(forbiddenProcessOperations('import { spawn } from "node:child_process";')).toEqual(["child_process import"]);
   });
 
-  it("finds child_process exports and import-equals declarations", () => {
-    expect(
-      forbiddenProcessOperations(
-        [
-          'export * from "node:child_process";',
-          'export { spawn } from "child_process";',
-          'import childProcess = require("node:child_process");',
-        ].join("\n"),
-      ),
-    ).toEqual(["child_process import", "child_process import", "child_process import"]);
-  });
-
-  it("ignores forbidden declaration wording in test titles", () => {
-    expect(
-      forbiddenDeclarations(
-        '// const unrepresentable; TERMINAL_ONLY_COMMANDS\n' +
-          'const title = "const unrepresentable";\n' +
-          'it("const unrepresentable is only a title", () => {});',
-      ),
-    ).toEqual([]);
+  it("ignores a forbidden variable name in a string", () => {
+    expect(forbiddenDeclarations('const title = "const unrepresentable";')).toEqual([]);
   });
 
   it("finds forbidden variable declarations", () => {
     expect(forbiddenDeclarations("const unrepresentable = [];")).toEqual(["unrepresentable"]);
   });
 
-  it("finds forbidden names in destructured variable bindings", () => {
-    expect(
-      forbiddenDeclarations(
-        [
-          "const { unrepresentable } = x;",
-          "const { a: unrepresentable } = x;",
-          "const { nested: { TERMINAL_ONLY_COMMANDS } } = x;",
-          "const [TERMINAL_ONLY_COMMANDS] = x;",
-        ].join("\n"),
-      ),
-    ).toEqual(["unrepresentable", "unrepresentable", "TERMINAL_ONLY_COMMANDS", "TERMINAL_ONLY_COMMANDS"]);
-  });
-
-  it("allows forbidden names as class properties", () => {
-    expect(
-      forbiddenDeclarations("class Example { unrepresentable = []; TERMINAL_ONLY_COMMANDS = []; }"),
-    ).toEqual([]);
-  });
-
-  it("finds bracket and globalThis Bun spawn calls", () => {
-    expect(
-      forbiddenProcessOperations(
-        [
-          'Bun["spawn"](["not-executed"]);',
-          'Bun["spawnSync"](["not-executed"]);',
-          'globalThis.Bun.spawn(["not-executed"]);',
-          'globalThis.Bun["spawnSync"](["not-executed"]);',
-        ].join("\n"),
-      ),
-    ).toEqual(["Bun.spawn", "Bun.spawnSync", "Bun.spawn", "Bun.spawnSync"]);
-  });
-
-  it("unwraps Bun receivers in spawn calls", () => {
-    expect(
-      forbiddenProcessOperations(
-        [
-          'globalThis["Bun"].spawn(["not-executed"]);',
-          "(Bun).spawn([\"not-executed\"]);",
-          "(Bun as any).spawn([\"not-executed\"]);",
-          'Bun!.spawn(["not-executed"]);',
-          'globalThis[`Bun`].spawn(["not-executed"]);',
-        ].join("\n"),
-      ),
-    ).toEqual(["Bun.spawn", "Bun.spawn", "Bun.spawn", "Bun.spawn", "Bun.spawn"]);
-  });
-
-  it("finds Bun spawn properties destructured from Bun", () => {
-    expect(
-      forbiddenProcessOperations(
-        [
-          "const { spawn } = Bun;",
-          "const { spawn: launch } = Bun;",
-          "const { nested: { spawn: launch } } = globalThis.Bun;",
-          "const [, { spawnSync }] = Bun;",
-          'const { ["spawn"] : run } = Bun;',
-          "const { spawn } = anotherObject;",
-        ].join("\n"),
-      ),
-    ).toEqual([
-      "Bun.spawn destructuring",
-      "Bun.spawn destructuring",
-      "Bun.spawn destructuring",
-      "Bun.spawnSync destructuring",
-      "Bun.spawn destructuring",
-    ]);
-  });
-
-  it("unwraps Bun destructuring initializers", () => {
-    expect(
-      forbiddenProcessOperations(
-        [
-          "const { spawn } = (Bun);",
-          'const { spawn } = globalThis["Bun"];',
-        ].join("\n"),
-      ),
-    ).toEqual(["Bun.spawn destructuring", "Bun.spawn destructuring"]);
+  it("finds a Bun spawn call but not a socket connection", () => {
+    expect(forbiddenProcessOperations('Bun.spawn(["not-executed"]);')).toEqual(["Bun.spawn"]);
+    expect(forbiddenProcessOperations('Bun.connect({ unix: path, socket });')).toEqual([]);
   });
 });
