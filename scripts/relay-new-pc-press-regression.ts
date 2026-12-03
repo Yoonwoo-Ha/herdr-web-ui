@@ -165,8 +165,9 @@ async function device(browser: Browser, site: string, size: Size, eligible: bool
 
   if (way === "address") await page.goto(`${APP}/s/${pc.id}/`, { waitUntil: "domcontentloaded" });
   else if (way === "row") {
-    // My PCs, as a PC's More opens it: a front page with a fragment, which launches nothing
-    await page.goto(`${APP}/#add`, { waitUntil: "domcontentloaded" });
+    // My PCs, the front page a PC was left for (Back, Cancel: shell.tsx FRONT_CHOSEN), which launches nothing
+    await page.evaluate(() => sessionStorage.setItem("ovis-front-chosen", "1"));
+    await page.goto(`${APP}/`, { waitUntil: "domcontentloaded" });
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.locator('main.relay-add-screen[data-account-state="signed-in"] a.relay-add-saved-pc').filter({ hasText: "Desk" }).click();
   }

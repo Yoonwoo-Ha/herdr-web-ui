@@ -71,7 +71,7 @@ export interface RelayShellProps {
   onAskAgain?: () => void;
   accountProviders?: readonly AccountProvider[];
   onCodeStart: () => void; onCodeSubmit: (code: string) => void; onCodeMatch: () => void;
-  /** the front page was opened on My PCs (`/#add`: a PC page's More → Connect a PC), whatever the account's state */
+  /** the front page was opened on Add PC (`/#add`: a PC page's Add PC or More → Connect a PC), whatever the account's state */
   addEntry?: boolean;
 }
 
@@ -189,17 +189,19 @@ export function RelayShell(props: RelayShellProps) {
   const [addOpen, setAddOpen] = useState(props.addEntry === true);
   // the PC page whose More opened My PCs, read once as it opens: a mark left by an earlier one never sends Back elsewhere
   const [addFrom] = useState(() => props.addEntry === true ? takeAddFrom() : null);
-  // Add PC opened over My PCs (its Add PC, or the plain screen's Other ways to connect): its Back comes back to the list
-  const [addView, setAddView] = useState(false);
+  // Add PC opened over My PCs (its Add PC, or the plain screen's Other ways to connect): its Back comes back to the list.
+  // A PC page's Add PC (`/#add`) opens it at once, and its Back goes back to that PC: the sidebar there lists every PC
+  const [addView, setAddView] = useState(props.addEntry === true);
   // a sign-out found while the pairing dialog is open closes it: a later sign-in opens no stale dialog
   if (addingPc && signedOut && front) setAddingPc(false);
   // Add a PC's tab, kept here so leaving the relay tab can end a code it looks up
   const [addTab, setAddTab] = useState<ConnectWay>("relay");
-  // a sign-in made on Add PC lands on My PCs, where the account's PCs now are, and Add a PC on its relay tab
+  // a sign-in made on Add PC lands on My PCs, where the account's PCs now are, and Add a PC on its relay tab; Add PC opened
+  // from a PC's page stays (that PC's sidebar lists the account's PCs), its Back going back there
   const [accountKind, setAccountKind] = useState(account?.kind);
   if (account?.kind !== accountKind) {
     setAccountKind(account?.kind);
-    if (account?.kind === "signed-in" && (accountKind === "signed-out" || accountKind === "signing-in")) { setAddView(false); setAddTab("relay"); }
+    if (account?.kind === "signed-in" && (accountKind === "signed-out" || accountKind === "signing-in")) { if (!addOpen) setAddView(false); setAddTab("relay"); }
   }
   // My PCs opened by a PC's More (`/#add`) gives way to a screen of its own (a pairing, a failure); a code typed from its
   // Add PC comes back to it
@@ -278,11 +280,18 @@ export function RelayShell(props: RelayShellProps) {
   // focus moves only when the person opens or leaves it (`addFocus`, `listFocus`), never when a resize shows it again
   const [addFocus, setAddFocus] = useState(0);
   const [listFocus, setListFocus] = useState(0);
-  const closeAdd = (): void => { endCode(); setAddView(false); setListFocus((count) => count + 1); };
+  const closeAdd = (): void => {
+    endCode();
+    setAddView(false);
+    if (addOpen) { setAddOpen(false); leaveAddEntry(addFrom); return; }
+    setListFocus((count) => count + 1);
+  };
   const addOver = listed && !desk && addView;
+  // opened by its address (`/#add`), that entry is its step: Back leaves it for the PC page it came from
+  const addStep = addOver && !addOpen;
   const [addHeld, setAddHeld] = useState(false);
-  if (addOver && !addHeld && !addingPc) setAddHeld(true);
-  if (!addOver && addHeld) setAddHeld(false);
+  if (addStep && !addHeld && !addingPc) setAddHeld(true);
+  if (!addStep && addHeld) setAddHeld(false);
   useSheetHistory(addHeld, closeAdd);
   const signIn = signedOut && onSignIn ? (
     <AccountSignIn onSignIn={(provider) => { endCode(); onSignIn(provider); }} error={account.kind === "signed-out" ? account.error : null} notice={account.kind === "signed-out" ? (account.notice ?? null) : null}

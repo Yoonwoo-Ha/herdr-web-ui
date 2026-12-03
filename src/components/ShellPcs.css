@@ -10,14 +10,14 @@
   align-items: center;
   gap: var(--space-2);
   min-height: var(--side-row);
-  padding-inline: var(--space-2);
+  padding-inline: var(--side-gutter);
+  font-size: var(--fs-sm);
 }
 
 .shell-pc-open {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: var(--space-2);
   min-width: 0;
   min-height: var(--touch-target);
   color: var(--text-strong);
@@ -25,12 +25,8 @@
   text-decoration: none;
 }
 
-.shell-pc-open > svg {
-  flex: none;
-  width: var(--icon-size);
-  height: var(--icon-size);
-  color: var(--text-dim);
-}
+/* laid out as a PC group's header (Machines.css): the name right after its mark, the tail spaced by its own margin */
+.shell-pc-open > .shell-pc-name ~ :not(.machine-kind) { margin-inline-start: var(--space-2); }
 
 .shell-pc-name {
   min-width: 0;
@@ -39,7 +35,7 @@
   white-space: nowrap;
 }
 
-.shell-pc[data-pc-state="off"] .shell-pc-open { color: var(--text-dim); }
+.shell-pc[data-pc-state="off"] .shell-pc-open { color: var(--text-dim); font-weight: var(--fw-regular); }
 
 .shell-pc-off {
   display: flex;

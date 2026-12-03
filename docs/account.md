@@ -1315,9 +1315,22 @@ included). A PC the front page's check found off, and one whose session did not 
 tries (2 and 6 seconds later), keeps its link to its own page (`/s/<server_id>/`) until a newer check
 answers. Its menu changes only this device's view (Hide): renaming or removing it belongs to that PC.
 
+Signed in, the page lists the account's other PCs too, read from the account when the sidebar shows:
+one this device has no pairing for opens on its row through the account key, as its own page would
+open it, where the account's way in holds for it (`accountOpenablePcs`); any other is its link. One
+the account has not heard from in 15 minutes is in the sidebar's one muted "N PCs off" fold with the
+page PC's own PCs that are off. The page PC's add of the account's PCs to itself leaves out every PC
+the page lists, so no PC is listed twice. Adding a PC is the sidebar's last row and the header's PC
+menu, which open Add PC (`/#add`) with Back to the PC: the phone has no list of PCs to pick from.
+
+The page's pane is kept for every PC's page of the hosted app alike (`ovis:selection`, with the PC whose
+page kept it): opened on another PC's page, it names the same PC as that page does (its own PC is
+`local`, any other its `shell-pc-<server_id>` row).
+
 What it costs a phone is kept small:
 
 - A PC's row starts folded, and only an unfolded PC (or the one whose pane is shown) has a session.
+  The one whose pane is shown is unfolded unless the person folded it before.
 - At most 3 other PCs are connected at once, a folded PC still in its 2 minutes included: unfolding a
   fourth folds the one unfolded longest ago, and ends a folded one's session first.
 - A folded PC's session ends 2 minutes after it was folded, so a quick fold and unfold opens nothing.

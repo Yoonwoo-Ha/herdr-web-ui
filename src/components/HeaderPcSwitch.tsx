@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowLeftRight, ChevronDown, Monitor } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, Monitor, Plus } from "lucide-react";
 import type { Machine } from "../../shared/machines.ts";
 import type { LogoutWarning } from "../../shared/protocol.ts";
 import { useT } from "../lib/i18n.ts";
@@ -24,8 +24,9 @@ interface Props {
 }
 
 /**
- * The PC a header names, as a button listing the sidebar's PCs: a pick opens that PC at the pane last viewed on it,
- * and Other PCs leads where a phone's Connect a PC does (the phone app's PC list, the hosted app's My PCs). With
+ * The PC a header names, as a button listing the sidebar's PCs: a pick opens that PC at the pane last viewed on it.
+ * On a PC page of the hosted app, whose sidebar lists every PC, Add PC leads where a phone's Connect a PC does (the
+ * hosted app's Add PC); on a PC the phone app opened by its address, Other PCs goes back to the app's PC list. With
  * nothing else to pick it stays the plain name.
  */
 export function HeaderPcSwitch({ name, className, machines, selectedMachineId, logoutWarning, onPick }: Props) {
@@ -44,7 +45,7 @@ export function HeaderPcSwitch({ name, className, machines, selectedMachineId, l
     ...(machine.state === "connected" ? {} : { hint: t(STATE_WORD[machine.state]) }),
     run: () => { if (machine.id !== selectedMachineId) onPick(machine.id, lastViewedPane("pc", machine.id, machine.id) ?? null); },
   }));
-  if (exit !== null) items.push({ id: "other-pcs", label: t("Other PCs"), icon: ArrowLeftRight, divider: items.length > 0, run: () => void openAddPc(exit) });
+  if (exit !== null) items.push({ ...(exit === "shell" ? { id: "add-pc", label: t("Add PC"), icon: Plus } : { id: "other-pcs", label: t("Other PCs"), icon: ArrowLeftRight }), divider: items.length > 0, run: () => void openAddPc(exit) });
   return (
     <>
       <button ref={button} type="button" className={`${className} pc-switch`} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={open} onClick={() => setOpen((was) => !was)}>

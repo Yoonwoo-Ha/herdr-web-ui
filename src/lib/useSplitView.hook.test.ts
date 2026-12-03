@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement } from "react";
 import { openPage, type Page } from "./page.fixture.ts";
 import type { SplitState } from "./split.ts";
-import { useSplitLayout } from "./useSplitView.ts";
+import { selectionHere, useSplitLayout } from "./useSplitView.ts";
 
 describe("useSplitLayout", () => {
   let page: Page;
@@ -66,5 +66,26 @@ describe("useSplitLayout", () => {
     await draw({ wideScreen: true, threadDrawn: false });
     await act(async () => { layout.activateSlot("b"); });
     expect(notes).toEqual([null]);
+  });
+});
+
+describe("selectionHere", () => {
+  const [desk, laptop, nas] = ["d", "e", "f"].map((digit) => digit.repeat(32)) as [string, string, string];
+
+  it("names a pane kept on another PC's page of the hosted app as this page names that PC", () => {
+    // Desk's own pane, kept on Desk's page, is Desk's row on Laptop's page
+    expect(selectionHere({ machine_id: "local", pane_id: "w1:p1", page: desk }, laptop)).toEqual({ machine_id: `shell-pc-${desk}`, pane_id: "w1:p1", page: laptop });
+    // Laptop's pane, kept on Desk's page as Laptop's row there, is Laptop's own pane on Laptop's page
+    expect(selectionHere({ machine_id: `shell-pc-${laptop}`, pane_id: "w2:p1", page: desk }, laptop)).toEqual({ machine_id: "local", pane_id: "w2:p1", page: laptop });
+    expect(selectionHere({ machine_id: `shell-pc-${nas}`, pane_id: null, page: desk }, laptop)?.machine_id).toBe(`shell-pc-${nas}`);
+  });
+
+  it("restores nothing for a PC only that page's own server listed, and leaves a page's own selection and a PC's own page alone", () => {
+    expect(selectionHere({ machine_id: "ssh-lab", pane_id: "w1:p1", page: desk }, laptop)).toBeNull();
+    const own = { machine_id: "ssh-lab", pane_id: "w1:p1", page: laptop };
+    expect(selectionHere(own, laptop)).toBe(own);
+    const before = { machine_id: "local", pane_id: "w1:p1" };
+    expect(selectionHere(before, laptop)).toBe(before);
+    expect(selectionHere({ machine_id: "local", pane_id: "w1:p1", page: desk }, null)?.machine_id).toBe("local");
   });
 });

@@ -72,9 +72,10 @@ try {
         await page.locator(".account-provider").first().click();
         // a sign-in lands on My PCs, or on the join an account PC its launch picked asks by itself (#16)
         await page.locator('main.relay-add-screen[data-account-state="signed-in"] [data-view="my-pcs"], [data-add-pc-mode], [data-approval-wait]').first().waitFor({ timeout: 45_000 });
-        // the tab's launch is past; a PC's More opens My PCs (/#add), which lists the account's PCs
-        await page.goto(`${APP}/#add`);
-        // from the front page that is a same-document hash change: the load draws My PCs
+        // the front page a PC was left for (Back, Cancel: shell.tsx FRONT_CHOSEN) is My PCs, which lists the account's PCs
+        await page.evaluate(() => sessionStorage.setItem("ovis-front-chosen", "1"));
+        await page.goto(`${APP}/`);
+        // from the front page that may be a same-document change: the load draws My PCs
         await page.reload();
         const pc = mode === "new" ? "New mini PC" : "Old MacBook";
         await page.locator('main.relay-add-screen[data-account-state="signed-in"] a.relay-add-saved-pc').filter({ hasText: pc }).click();

@@ -4,11 +4,11 @@ import type { Machine } from "../../../shared/machines.ts";
 import type { SessionSnapshot } from "../../../shared/protocol.ts";
 import { CarrierDownError, type Transport } from "../transport.ts";
 import { shareSeen } from "../api.ts";
-import { FOLD_CLOSE_MS, otherPcId, OtherPcs, RETRY_MS, routedTransport, type OtherPcEvents, type OtherPcTransport } from "./otherPcs.ts";
+import { FOLD_CLOSE_MS, machineTitle, otherPcId, OtherPcs, RETRY_MS, routedTransport, type OtherPcEvents, type OtherPcsDeps, type OtherPcTransport } from "./otherPcs.ts";
 
 interface FakePc { transport: OtherPcTransport; closed: boolean; events?: OtherPcEvents; fatal: () => void; requests: string[] }
 
-function harness() {
+function harness(account?: OtherPcsDeps["account"]) {
   const opened: string[] = [];
   const pcs = new Map<string, FakePc>();
   const refuse = new Set<string>();
@@ -46,6 +46,7 @@ function harness() {
     setTimeout: (run, ms) => { const id = nextTimer++; timers.set(id, { run, ms }); return () => { timers.delete(id); }; },
     storage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => { storage.set(key, value); } },
     foldKey: (machineId) => `fold:${machineId}`,
+    ...(account ? { account } : {}),
   });
   const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
   return {
@@ -158,18 +159,63 @@ it("opens a PC kept unfolded from an earlier page as soon as it is listed", asyn
   expect(h.opened).toEqual(["a"]);
 });
 
-it("keeps the PC whose pane is shown connected while it is folded, and counts it in the three", async () => {
+it("unfolds the PC whose pane is shown unless the person folded it on this page, keeps it connected folded or not, and counts it in the three", async () => {
   const h = harness();
   h.list.setCandidates([pc("a"), pc("b"), pc("c"), pc("d")]);
+  // the person folds b on this page (memory alone, as on a page without storage, would do as well)
+  h.list.setFolded(otherPcId("b"), true);
   h.list.setInUse(otherPcId("a"));
   await h.settle();
   expect(h.open()).toEqual(["a"]);
-  for (const id of ["b", "c", "d"]) h.list.setFolded(otherPcId(id), false);
+  expect(h.list.folded(otherPcId("a"))).toBe(false);
+  // the person's own folds stay theirs: nothing is written for a row only shown
+  expect(h.storage.has("fold:shell-pc-a")).toBe(false);
+
+  h.list.setInUse(otherPcId("b"));
   await h.settle();
-  expect(h.open().sort()).toEqual(["a", "c", "d"]);
+  expect(h.list.folded(otherPcId("b"))).toBe(true);
+  expect(h.open().sort()).toEqual(["a", "b"]);
+  for (const id of ["c", "d"]) h.list.setFolded(otherPcId(id), false);
+  await h.settle();
+  expect(h.open().sort()).toEqual(["b", "c", "d"]);
+  expect(h.list.folded(otherPcId("a"))).toBe(true);
   h.list.setInUse("local");
   h.runTimers();
   expect(h.open().sort()).toEqual(["c", "d"]);
+  // a fold the limit made is no fold of the person's: picked again, a shows its workspaces
+  h.list.setInUse(otherPcId("a"));
+  expect(h.list.folded(otherPcId("a"))).toBe(false);
+});
+
+it("unfolds a PC the person unfolded and the limit then folded, once it is picked", () => {
+  const h = harness();
+  h.list.setCandidates([pc("a"), pc("b"), pc("c"), pc("d")]);
+  for (const id of ["a", "b", "c", "d"]) h.list.setFolded(otherPcId(id), false);
+  expect(h.list.folded(otherPcId("a"))).toBe(true);
+  h.list.setInUse(otherPcId("a"));
+  expect(h.list.folded(otherPcId("a"))).toBe(false);
+});
+
+it("lists the account's PCs this device has no pairing for, read again on request, and tells the change once", async () => {
+  let rows = [{ server_id: "a", name: "Desk", relay: "wss://relay.ovis.sh", open: true, off: false }];
+  let reads = 0;
+  const list = new OtherPcs({
+    open: async () => { throw new Error("unused"); }, events: () => () => {}, hidden: () => false, onVisibility: () => () => {},
+    setTimeout: () => () => {}, storage: null, foldKey: (machineId) => machineId,
+    account: { rows: () => rows, read: async () => { reads += 1; } },
+  });
+  let told = 0;
+  list.subscribe(() => { told += 1; });
+  expect(list.accountPcs()).toEqual([]);
+  await list.readAccount();
+  expect(list.accountPcs()).toEqual(rows);
+  expect(told).toBe(1);
+  await list.readAccount();
+  expect([reads, told]).toEqual([2, 1]);
+  rows = [{ ...rows[0]!, off: true }];
+  await list.readAccount();
+  expect(list.accountPcs()[0]?.off).toBe(true);
+  expect(told).toBe(2);
 });
 
 it("tries a PC that does not open twice more, then gives it back to its link until a newer check answers", async () => {
@@ -295,4 +341,66 @@ it("tells another PC that its pane's finish was seen on that PC's own session, a
     { url: "/api/machines/shell-pc-a/seen", body: { pc: "local", epoch: "e1", pane: "p1", id: 3, presented: "new" } },
     { url: "/api/seen", body: { pc: "local", epoch: "e2", pane: "p2", id: 4 } },
   ]);
+});
+
+it("names a PC in the header by its own name, and a row of this list not drawn yet by nothing rather than its id", () => {
+  expect(machineTitle({ name: "Desk" }, otherPcId("a"))).toBe("Desk");
+  expect(machineTitle(undefined, otherPcId("a"))).toBe("");
+  expect(machineTitle(undefined, "local")).toBe("local");
+});
+
+it("offers an account PC that failed to open again after the next read of the account, which is its only newer look", async () => {
+  const h = harness({ rows: () => [{ server_id: "a", name: "PC a", relay: "wss://relay.ovis.sh", open: true, off: false }], read: async () => {} });
+  h.refuse.add("a");
+  h.list.setCandidates([pc("a")]);
+  h.list.setFolded(otherPcId("a"), false);
+  await h.settle();
+  h.runTimers();
+  await h.settle();
+  h.runTimers();
+  await h.settle();
+  expect(h.opened).toEqual(["a", "a", "a"]);
+  expect(row(h, "a")).toBeUndefined();
+  h.refuse.delete("a");
+  await h.list.readAccount();
+  await h.settle();
+  expect(row(h, "a")).toBeDefined();
+  expect(h.opened).toEqual(["a", "a", "a", "a"]);
+});
+
+it("opens nothing again for a read of the account that ends after the list was disposed", async () => {
+  const h = harness({ rows: () => [{ server_id: "a", name: "PC a", relay: "wss://relay.ovis.sh", open: true, off: false }], read: async () => {} });
+  h.refuse.add("a");
+  h.list.setCandidates([pc("a")]);
+  h.list.setFolded(otherPcId("a"), false);
+  await h.settle();
+  h.runTimers();
+  await h.settle();
+  h.runTimers();
+  await h.settle();
+  expect(h.opened).toEqual(["a", "a", "a"]);
+  h.refuse.delete("a");
+  const read = h.list.readAccount();
+  h.list.dispose();
+  await read;
+  await h.settle();
+  expect(h.opened).toEqual(["a", "a", "a"]);
+});
+
+it("shows the account's rows as they are after a read that failed: none of an account signed out since", async () => {
+  let rows = [{ server_id: "a", name: "PC a", relay: "wss://relay.ovis.sh", open: true, off: false }];
+  let fail = false;
+  const warned = spyOn(console, "warn").mockImplementation(() => {});
+  const list = new OtherPcs({
+    open: async () => { throw new Error("unused"); }, events: () => () => {}, hidden: () => false, onVisibility: () => () => {},
+    setTimeout: () => () => {}, storage: null, foldKey: (machineId) => machineId,
+    account: { rows: () => rows, read: async () => { if (fail) { rows = []; throw new Error("offline"); } } },
+  });
+  try {
+    await list.readAccount();
+    expect(list.accountPcs().map((row) => row.server_id)).toEqual(["a"]);
+    fail = true;
+    await list.readAccount();
+    expect(list.accountPcs()).toEqual([]);
+  } finally { warned.mockRestore(); }
 });

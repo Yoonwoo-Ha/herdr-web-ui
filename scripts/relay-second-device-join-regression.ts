@@ -1,5 +1,5 @@
 /**
- * A second device of the account, signed in, finds the account's PCs it is not in yet on My PCs (/#add, as a PC's More opens it),
+ * A second device of the account, signed in, finds the account's PCs it is not in yet on My PCs (the front page a PC was left for),
  * each noted On like any other PC (never Needs approval: its own page asks for that), and joins one from that PC's own page: m1-box, which the directory heard from, asks to
  * join (the join sheet); desk2, never seen and new in the account, takes the number its own screen shows (the new
  * sheet). Escape leaves the sheet for the front page. The shell is the real build on https://app.ovis.sh (routed
@@ -108,8 +108,10 @@ try {
 
         // the tab's launch is past: My PCs lists both PCs, which this device is not in yet
         const front = async (): Promise<void> => {
-          await page.goto(`${APP}/#add`);
-          // from the front page that is a same-document hash change: the load draws My PCs
+          // the front page a PC was left for (Back, Cancel: shell.tsx FRONT_CHOSEN) is My PCs, and launches nothing
+          await page.evaluate(() => sessionStorage.setItem("ovis-front-chosen", "1"));
+          await page.goto(`${APP}/`);
+          // from the front page that may be a same-document change: the load draws My PCs
           await page.reload();
           await page.locator('main.relay-add-screen[data-account-state="signed-in"] a.relay-add-saved-pc').filter({ hasText: "desk2" }).waitFor({ timeout: 45_000 });
         };

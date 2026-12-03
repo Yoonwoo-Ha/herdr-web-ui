@@ -9,9 +9,11 @@
  * after it was folded, and every one ends as soon as the page is hidden (the app in the background), to be opened again
  * when it shows.
  */
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { HerdrIdentity, Machine, MachineEvent } from "../../../shared/machines.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT } from "../account/myPcs.ts";
+import { ACCOUNT_SESSION_EVENT } from "../account/store.ts";
 import { machineWithPaneStatus } from "../snapshot.ts";
 import { CarrierDownError, type EventSourceLike, type Transport, type WebSocketLike } from "../transport.ts";
 
@@ -34,6 +36,11 @@ export function otherPcServer(machineId: string): string | null {
   return machineId.startsWith(ID_PREFIX) && machineId.length > ID_PREFIX.length ? machineId.slice(ID_PREFIX.length) : null;
 }
 
+/** The name a header gives the PC `machineId`: its own, or none for a row of this list not drawn yet (its id is no name). */
+export function machineTitle(machine: { readonly name: string } | undefined, machineId: string): string {
+  return machine?.name ?? (otherPcServer(machineId) === null ? machineId : "");
+}
+
 /** A PC this list may show: one of this device's pairings, with what the front page's check last found of it. */
 export interface OtherPcCandidate {
   readonly server_id: string;
@@ -41,6 +48,19 @@ export interface OtherPcCandidate {
   readonly relay: string;
   /** the last finished check's finding object: a failed open is tried again only after a newer one that answered */
   readonly check?: { readonly kind: string } | undefined;
+}
+
+/**
+ * One of the account's PCs this device has no pairing for, as the page's own account read lists it: opened by the account
+ * key like a pairing (`open`: the account's way in holds for it, accountOpenablePcs), its link otherwise; `off`: the
+ * account has not heard from it lately (myPcs `offline`).
+ */
+export interface AccountOtherPc {
+  readonly server_id: string;
+  readonly name: string;
+  readonly relay: string;
+  readonly open: boolean;
+  readonly off: boolean;
 }
 
 /** A session to one PC: what routedTransport sends that PC's requests through. */
@@ -69,6 +89,8 @@ export interface OtherPcsDeps {
   readonly storage: Pick<Storage, "getItem" | "setItem"> | null;
   /** where folds are kept: one key per PC row, under the page's own PC */
   foldKey(machineId: string): string;
+  /** the account's PCs with no pairing here, read again by `read` (signed out: none) */
+  readonly account?: { rows(): readonly AccountOtherPc[]; read(): Promise<void> };
 }
 
 interface Connection {
@@ -91,6 +113,8 @@ export class OtherPcs {
   private readonly folds = new Map<string, boolean>();
   /** unfolded PCs, the one unfolded longest ago first */
   private readonly unfolded: string[] = [];
+  /** the rows the person folded on this page (and has not unfolded since): theirs to keep when the PC comes into use */
+  private readonly foldedByPerson = new Set<string>();
   private readonly connections = new Map<string, Connection>();
   /** what each PC last showed, kept while its session is closed: a folded row draws nothing of it, an unfolded one greys it */
   private readonly lastSelf = new Map<string, Machine>();
@@ -107,6 +131,8 @@ export class OtherPcs {
   private readonly listeners = new Set<() => void>();
   private readonly messageListeners = new Set<MachineMessageListener>();
   private shown: readonly Machine[] = [];
+  private accountShown: readonly AccountOtherPc[] = [];
+  private disposed = false;
   private readonly stopVisibility: () => void;
 
   constructor(private readonly deps: OtherPcsDeps) {
@@ -132,6 +158,33 @@ export class OtherPcs {
     return () => { this.messageListeners.delete(listener); };
   }
 
+  /** The account's PCs this device has no pairing for, as last read (readAccount). */
+  accountPcs = (): readonly AccountOtherPc[] => this.accountShown;
+
+  /** Reads the account's PCs again, then tells the subscribers if they changed; settles once that is done (a failed read changes nothing). */
+  readAccount(): Promise<void> {
+    const account = this.deps.account;
+    if (account === undefined) return Promise.resolve();
+    const show = (retry: boolean): void => {
+      // a read that ends after the list was disposed opens nothing again
+      if (this.disposed) return;
+      const rows = account.rows();
+      // a newer read of the account is the newer look an account PC that failed to open gets (it has no check of its own)
+      let retried = false;
+      if (retry) for (const row of rows) retried = this.failed.delete(row.server_id) || retried;
+      if (retried) this.reconcile();
+      const before = this.accountShown;
+      if (rows.length === before.length && rows.every((row, index) => sameAccountPc(row, before[index]!))) return;
+      this.accountShown = rows;
+      for (const listener of this.listeners) listener();
+    };
+    // a read that failed still shows what the account's rows are now (none of an account signed out since)
+    return account.read().then(() => show(true), (error: unknown) => {
+      console.warn("Ovis: the account's PCs could not be read for the sidebar", error instanceof Error ? error.name : error);
+      show(false);
+    });
+  }
+
   /** The session requests for the row `machineId` go through, while it has one. */
   transportOf = (machineId: string): OtherPcTransport | undefined => this.connections.get(machineId)?.transport ?? undefined;
 
@@ -149,6 +202,7 @@ export class OtherPcs {
   };
 
   setFolded(machineId: string, folded: boolean): void {
+    if (folded) this.foldedByPerson.add(machineId); else this.foldedByPerson.delete(machineId);
     if (this.folded(machineId) === folded && (folded || this.unfolded.at(-1) === machineId)) return;
     this.keepFold(machineId, folded);
     this.reconcile();
@@ -156,12 +210,21 @@ export class OtherPcs {
     for (const listener of this.listeners) listener();
   }
 
-  /** The PC whose pane the page shows: kept connected while it is, folded or not. */
+  /**
+   * The PC whose pane the page shows: kept connected while it is, and unfolded unless the person folded its row on this
+   * page, so its workspaces show under it as the page's own PC's do (a fold the limit made, or one kept from an earlier
+   * page, gives way to showing the PC picked).
+   */
   setInUse(machineId: string | null): void {
     const next = machineId !== null && otherPcServer(machineId) !== null ? machineId : null;
     if (next === this.inUse) return;
     this.inUse = next;
+    if (next !== null && !this.foldedByPerson.has(next) && this.folded(next)) {
+      this.folds.set(next, false);
+      this.unfolded.push(next);
+    }
     this.reconcile();
+    for (const listener of this.listeners) listener();
   }
 
   /** The PCs this device may list as trees: the front page's off ones stay its links, as do ones that failed to open. */
@@ -177,6 +240,7 @@ export class OtherPcs {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.stopVisibility();
     for (const id of [...this.connections.keys()]) this.close(id);
     for (const retry of this.retries.values()) retry.cancel?.();
@@ -375,6 +439,52 @@ export function useOtherPcRows(): readonly Machine[] {
   return useSyncExternalStore(pcs?.subscribe ?? noSubscription, pcs?.rows ?? (() => NO_ROWS));
 }
 
+const NO_ACCOUNT_PCS: readonly AccountOtherPc[] = [];
+
+/**
+ * The account's PCs with no pairing on this device (OtherPcs.accountPcs): read as the page opens, the list folded away
+ * too (the PC whose pane is shown may be one of them), then again each time the list comes into sight and when the
+ * account's PCs or the sign-in change, or the window is back (another tab may have signed out).
+ */
+export function useAccountOtherPcs(pcs: OtherPcs | null, shown: boolean): readonly AccountOtherPc[] {
+  const rows = useSyncExternalStore(pcs?.subscribe ?? noSubscription, pcs?.accountPcs ?? (() => NO_ACCOUNT_PCS));
+  const read = useRef(false);
+  useEffect(() => {
+    if (pcs === null || (read.current && !shown)) return;
+    read.current = true;
+    void pcs.readAccount();
+  }, [pcs, shown]);
+  useEffect(() => {
+    if (pcs === null) return;
+    const changed = (): void => { void pcs.readAccount(); };
+    // back to this window (a tab or app switch fires both blur and hidden, then focus and visible): read once, as the
+    // sign-in may have changed in another tab, whose session event this window does not get
+    // a page opened in a background tab, or in a window without the focus, is away until it is back
+    let away = document.visibilityState === "hidden" || !document.hasFocus();
+    const left = (): void => { away = true; };
+    const back = (): void => {
+      if (document.visibilityState === "hidden") { away = true; return; }
+      if (!away) return;
+      away = false;
+      changed();
+    };
+    // the account's PCs changed, or the sign-in did here (a sign-out, another account): read again
+    window.addEventListener(ACCOUNT_PCS_CHANGED_EVENT, changed);
+    window.addEventListener(ACCOUNT_SESSION_EVENT, changed);
+    window.addEventListener("blur", left);
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      window.removeEventListener(ACCOUNT_PCS_CHANGED_EVENT, changed);
+      window.removeEventListener(ACCOUNT_SESSION_EVENT, changed);
+      window.removeEventListener("blur", left);
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [pcs]);
+  return rows;
+}
+
 /** A PC of the list with no session: what a relay transport answers while its carrier is down. */
 class UnreachablePc implements Transport {
   readonly kind = "relay";
@@ -408,6 +518,10 @@ class LostSocket extends EventTarget {
   }
   send(): void { throw new DOMException("The socket is not open", "InvalidStateError"); }
   close(): void { this.readyState = this.closed; }
+}
+
+function sameAccountPc(a: AccountOtherPc, b: AccountOtherPc): boolean {
+  return a.server_id === b.server_id && a.name === b.name && a.relay === b.relay && a.open === b.open && a.off === b.off;
 }
 
 function sameRow(a: Machine, b: Machine): boolean {

@@ -5717,8 +5717,10 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   same screen as the front page) is the desktop's Add a connection tabs holding only the ways in: the sign-in signed out
   (under Reach your PCs from anywhere with your Ovis account, and over Tailscale and SSH need no sign-in), the PC's QR
   (its code in a browser), a Tailscale address (with Tailscale off on the phone, under Open Tailscale, for an address on
-  the home network), user@host. A PC page's More → Connect a PC opens My PCs
-  (`/#add`) with Back to that PC and its row marked In use now. A launch opens the PC this device opened last unless its
+  the home network), user@host. A PC page's Add PC (the sidebar's last row, the header's PC menu) and its More →
+  Connect a PC open Add PC itself (`/#add`), with Back to that PC: the sidebar there lists every PC of the account, the
+  ones this device opens as trees and the off ones in one muted fold, so a phone is never sent to a list of PCs to pick
+  from (owner, 2026-12-03, as the Codex app and T3 Code keep every project in the sidebar). A launch opens the PC this device opened last unless its
   check finds it off (the relay had nobody for it), then the next saved PC not found off (`launchOrder`, at most
   four, two at a time; signed in with none saved here or every saved one found off, the account's PC opened last, else the one seen most
   recently that has a way to join and is not off, on its own page with its join card; a check still running after four seconds, or one the relay refused, opens that PC, and when its

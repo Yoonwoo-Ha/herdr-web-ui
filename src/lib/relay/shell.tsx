@@ -1023,7 +1023,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     keepDeviceOnlyPc(null);
     keepConfirmedSignIn(null);
     // the sidebar's other PCs, each on a session of its own (otherPcs.ts): their requests leave this PC's carrier
-    const others = shellOtherPcs({ label, directSocket, directTailnet });
+    const others = shellOtherPcs({ label, directSocket, directTailnet, account });
     installOtherPcs(others);
     setTransport(routedTransport(opened, others));
     shell?.unmount(); shell = null;

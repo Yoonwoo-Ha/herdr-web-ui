@@ -11,7 +11,8 @@ import type { RelayDeviceStore, ShellDeviceStore } from "../lib/relay/device.ts"
 import type { createPcSweep as createPcSweepType } from "../lib/relay/pcSweep.ts";
 import { StatusDot } from "./StatusDot.tsx";
 
-interface ShellPc { readonly server_id: string; readonly name: string | null; readonly relay?: string }
+/** `account`: one of the account's PCs this device has no pairing for (relay/otherPcs.ts AccountOtherPc), which no check of this device's runs for */
+interface ShellPc { readonly server_id: string; readonly name: string | null; readonly relay?: string; readonly account?: true }
 interface Sweep { readonly status: ReadonlyMap<string, PcStatus>; readonly check: () => Promise<void>; readonly checkOne: (serverId: string) => Promise<void>; readonly stop: () => void }
 
 /** What the sidebar's list reads and checks with: this device's pairings, the front page's sweep and the key's id. */
@@ -118,22 +119,25 @@ export function ShellPcs({ pcs, status, recheck, tails }: ReturnType<typeof useS
         const now = status.get(pc.server_id), shown = shownOf(now);
         const off = shellPcOff(now);
         // a check that settled nothing (the relay could not be reached or turned this device away, which the sweep keeps
-        // no finding for) or none yet: Check again, without calling the PC off
-        const retry = shown === undefined || shown.kind === "offline";
+        // no finding for) or none yet: Check again, without calling the PC off. The account's word on a PC is read again
+        // with the account, not checked here
+        const retry = pc.account !== true && (shown === undefined || shown.kind === "offline");
         const name = pc.name ?? t("Unnamed PC");
         return (
           <li key={pc.server_id} className="shell-pc" data-pc-state={shown?.kind === "answered" ? "on" : off ? "off" : shown?.kind === "checking" ? "checking" : "unknown"}>
             <a className="shell-pc-open" href={serverScopePath(pc.server_id)}>
-              <Monitor aria-hidden="true" />
+              <span className="sidebar-mark" aria-hidden="true"><Monitor /></span>
               <span className="shell-pc-name">{name}</span>
               {tails?.get(`pc:${pc.server_id}`) !== undefined && <span className="machine-kind">· {tails.get(`pc:${pc.server_id}`)}</span>}
               {shown?.kind === "answered" && <StatusDot state="ready" size="inline" />}
               {shown?.kind === "checking" && <StatusDot state="checking" size="inline" />}
             </a>
-            {retry && (
-              <span className="shell-pc-off">
-                {off && <><span>{t("Off|pc state")}</span><span aria-hidden="true">·</span></>}
-                <button type="button" className="btn shell-pc-check" aria-busy={now?.kind === "checking" || undefined} onClick={() => recheck(pc.server_id)}>{t("Check again")}</button>
+            {/* in the off fold an account PC is only its muted name: Off is for a screen reader, the fold says it */}
+            {(retry || off) && (
+              <span className={retry ? "shell-pc-off" : "visually-hidden"}>
+                {off && <span>{t("Off|pc state")}</span>}
+                {off && retry && <span aria-hidden="true">·</span>}
+                {retry && <button type="button" className="btn shell-pc-check" aria-busy={now?.kind === "checking" || undefined} onClick={() => recheck(pc.server_id)}>{t("Check again")}</button>}
               </span>
             )}
           </li>

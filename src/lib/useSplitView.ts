@@ -5,9 +5,17 @@ import { fetchSession, type HealthInfo } from "./api.ts";
 import { activateSlot as activatedSlot, besideSide, MAX_SPLIT_SLOTS, closeSlots, dockPane, draggedPane, dropZone, pickInSlot, PANE_DRAG_TYPE, replaceSlotPane, resizeSplit, sameTarget, sideZone, slotRects, slotsOf, splitDividers, storedSplit, storeSplit, withoutSlots, zoneRect, type DropZone, type SplitChange, type SplitRect, type SplitSide, type SplitSlot, type SplitState, type SplitTarget } from "./split.ts";
 import { paneDrag, type PaneDrag } from "./paneDrag.ts";
 import { noteAfterSelection, type LinkNote } from "./deepLink.ts";
+import { otherPcId, otherPcServer } from "./relay/otherPcs.ts";
+import { serverIdOfPath, shellMode } from "./shellMode.ts";
 
 const SELECTION_KEY = "ovis:selection";
-type StoredSelection = { machine_id?: string; pane_id?: string | null };
+/** `page`: the PC whose page of the hosted app kept it, which every PC's page shares */
+type StoredSelection = { machine_id?: string; pane_id?: string | null; page?: string };
+
+/** The PC whose page of the hosted app this is, or null anywhere else. */
+function pageServer(): string | null {
+  return shellMode() === "relay" ? serverIdOfPath(window.location.pathname) : null;
+}
 
 /**
  * The pane to open: this window's own (sessionStorage is per window and survives
@@ -17,16 +25,30 @@ export function storedSelection(): StoredSelection | null {
   for (const storage of ["sessionStorage", "localStorage"] as const) {
     try {
       const value: unknown = JSON.parse(window[storage].getItem(SELECTION_KEY) ?? "null");
-      if (value !== null && typeof value === "object") return value as StoredSelection;
+      if (value !== null && typeof value === "object") return selectionHere(value as StoredSelection, pageServer());
     } catch {
     }
   }
   return null;
 }
 
+/**
+ * A selection kept on the page of one PC of the hosted app, as the page of PC `here` names the same PC: each page's own PC
+ * is its `local`, every other PC its row `shell-pc-<id>` (relay/otherPcs.ts). A PC only that page's own server listed
+ * has no name here: nothing is restored for it.
+ */
+export function selectionHere(stored: StoredSelection, here: string | null): StoredSelection | null {
+  if (here === null || stored.page === undefined || stored.page === here) return stored;
+  const machine = stored.machine_id ?? "local";
+  const server = machine === "local" ? stored.page : otherPcServer(machine);
+  if (server === null) return null;
+  return { ...stored, machine_id: server === here ? "local" : otherPcId(server), page: here };
+}
+
 export function storeSelection(machineId: string, paneId: string | null): void {
+  const page = pageServer();
   for (const storage of ["sessionStorage", "localStorage"] as const) {
-    try { window[storage].setItem(SELECTION_KEY, JSON.stringify({ machine_id: machineId, pane_id: paneId })); } catch {}
+    try { window[storage].setItem(SELECTION_KEY, JSON.stringify({ machine_id: machineId, pane_id: paneId, ...(page === null ? {} : { page }) })); } catch {}
   }
 }
 

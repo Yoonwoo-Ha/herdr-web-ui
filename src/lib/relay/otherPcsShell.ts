@@ -1,29 +1,43 @@
 import type { Machine } from "../../../shared/machines.ts";
 import { collapsedKey } from "../../components/MachineHeader.tsx";
+import { accountDevice, withAccountDevice } from "../account/accountDevice.ts";
+import type { SignInKey } from "../account/store.ts";
 import { keepEventStream } from "../eventStream.ts";
 import { keepMachineEvents } from "../machineEventStream.ts";
 import { currentSurface } from "../telemetrySurface.ts";
 import { HerdrSocket } from "../ws.ts";
 import type { RelaySocket } from "./channel.ts";
 import { indexedDeviceStore } from "./device.ts";
-import { OtherPcs, type OtherPcsDeps } from "./otherPcs.ts";
-import { offerOf } from "./shellState.ts";
+import { OtherPcs, type AccountOtherPc, type OtherPcsDeps } from "./otherPcs.ts";
+import { accountOpenablePcs } from "./pcPick.ts";
+import type { ProbeTarget } from "./pcStatus.ts";
+import { offerOf, type AccountView } from "./shellState.ts";
 import { openRelayTransport } from "./transport.ts";
 
 /**
  * The hosted app's list of other PCs (otherPcs.ts) on the page of a PC: each opens with this device's saved pairing as
  * the PC's own page would, on the same carriers (the phone apps' direct sockets included), and follows that PC's own
- * machine events over that session.
+ * machine events over that session. The account's PCs this device has no pairing for are listed too (`account`, the
+ * shell's account controller), each opened through the account key as its own page would open it.
  */
-export function shellOtherPcs({ label, directSocket, directTailnet }: { label: string; directSocket?: ((url: string) => RelaySocket) | undefined; directTailnet?: (() => boolean) | undefined }): OtherPcs {
+export function shellOtherPcs({ label, directSocket, directTailnet, account }: { label: string; directSocket?: ((url: string) => RelaySocket) | undefined; directTailnet?: (() => boolean) | undefined; account?: ShellAccount | undefined }): OtherPcs {
+  const direct = directSocket ? { directSocket, ...(directTailnet ? { directTailnet } : {}) } : {};
+  // the account's PCs as the newest read found them: the rows, and the ones the account's key opens, by the account read
+  let accountRows: readonly AccountOtherPc[] = [];
+  let byAccount = new Map<string, { readonly target: ProbeTarget; readonly account: string }>();
+  /** the account the rows were read for */
+  let rowsFor: string | null = null;
+  let reads = 0;
+  const clear = (): void => { accountRows = []; byAccount = new Map(); rowsFor = null; };
   const deps: OtherPcsDeps = {
     open: async (serverId, signal, fatal) => {
       const device = await indexedDeviceStore.get(serverId);
-      if (device === undefined || device.device_id === null) throw new Error("not paired on this device");
-      return openRelayTransport(offerOf(device), {
-        store: indexedDeviceStore, label, signal, onFatal: fatal,
-        ...(directSocket ? { directSocket, ...(directTailnet ? { directTailnet } : {}) } : {}),
-      });
+      if (device !== undefined && device.device_id !== null) return openRelayTransport(offerOf(device), { store: indexedDeviceStore, label, signal, onFatal: fatal, ...direct });
+      // the key signed in now, of the account that listed the PC: a sign-out or another account since opens nothing
+      const opens = byAccount.get(serverId), key = account?.openKey ?? null;
+      if (opens === undefined || key === null || key.account !== opens.account || account?.signedInAs?.account !== opens.account) throw new Error("not paired on this device");
+      const offer = { v: 1 as const, server_id: serverId, server_public_key: opens.target.server_public_key, relay: opens.target.relay, ...(opens.target.name ? { name: opens.target.name } : {}) };
+      return openRelayTransport(offer, { store: withAccountDevice(indexedDeviceStore, accountDevice(offer, key.key)), accountOpensAll: true, label, signal, onFatal: fatal, ...direct });
     },
     events: (machineId, transport, events) => {
       let self: Machine | undefined;
@@ -61,6 +75,43 @@ export function shellOtherPcs({ label, directSocket, directTailnet }: { label: s
     setTimeout: (run, ms) => { const timer = window.setTimeout(run, ms); return () => window.clearTimeout(timer); },
     storage: (() => { try { return localStorage; } catch { return null; } })(),
     foldKey: (machineId) => collapsedKey(machineId),
+    ...(account === undefined ? {} : {
+      account: {
+        rows: () => accountRows,
+        read: async () => {
+          const mine = ++reads;
+          // rows of an account signed out or switched since are never listed again, whatever the read below finds
+          if (rowsFor !== null && account.signedInAs?.account !== rowsFor) clear();
+          // a read of the account that failed leaves what the controller holds now, which is read below as it is
+          await account.reread().catch(() => undefined);
+          const view = account.state, signedIn = account.signedInAs, key = account.openKey;
+          if (mine !== reads) return;
+          if (view?.kind !== "signed-in" || view.pcs === null || signedIn === undefined) { clear(); return; }
+          const devices = await indexedDeviceStore.list();
+          // a newer read began while the pairings were read: its word stands
+          if (mine !== reads) return;
+          // the sign-in changed meanwhile (a sign-out, another account): nothing of the account read before stays listed
+          if (account.state !== view) {
+            if (account.signedInAs?.account !== signedIn.account) clear();
+            return;
+          }
+          const saved = new Set(devices.filter((device) => device.device_id !== null).map((device) => device.server_id));
+          byAccount = new Map(key === null ? [] : accountOpenablePcs(view.pcs, { account: signedIn.account, devices, now: Date.now() }).map((target) => [target.server_id, { target, account: signedIn.account }]));
+          // a PC of the account that finished joining it, with a key and relay its id vouches for; a pairing here lists it already
+          accountRows = view.pcs.flatMap((pc) => pc.paired || pc.joined !== true || pc.join === undefined || saved.has(pc.server_id) ? []
+            : [{ server_id: pc.server_id, name: pc.name, relay: pc.join.relay, open: byAccount.has(pc.server_id), off: pc.state === "offline" }]);
+          rowsFor = signedIn.account;
+        },
+      },
+    }),
   };
   return new OtherPcs(deps);
+}
+
+/** What the list reads of the shell's account controller (accountController.ts). */
+export interface ShellAccount {
+  readonly state: AccountView | null | undefined;
+  readonly signedInAs: { readonly account: string } | undefined;
+  readonly openKey: SignInKey | null;
+  reread(): Promise<void>;
 }

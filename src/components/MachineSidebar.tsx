@@ -21,7 +21,8 @@ import { SidebarFilterProvider, useSidebarFilter } from "../lib/sidebarFilterCon
 import { UsageMeters } from "./UsageMeters.tsx";
 import { SidebarAccountPcs } from "./SidebarAccountPcs.tsx";
 import { otherPcRows, ShellPcs, shellPcOff, shownOf, unlistedShellPcs, useShellPcs } from "./ShellPcs.tsx";
-import { currentOtherPcs, otherPcServer } from "../lib/relay/otherPcs.ts";
+import { currentOtherPcs, otherPcServer, useAccountOtherPcs } from "../lib/relay/otherPcs.ts";
+import type { PcStatus } from "../lib/relay/pcStatus.ts";
 import { DesktopSignInAgain } from "./DesktopSignInAgain.tsx";
 import type { DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
@@ -40,7 +41,7 @@ import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { usePressMenu } from "../lib/usePressMenu.ts";
 import { SHEET_QUERY } from "../lib/sheets.ts";
 import { leavePageFromSheet } from "../lib/sheetHistory.ts";
-import { chooseAnotherPc } from "../lib/nativeApp.ts";
+import { chooseAnotherPc, inNativeApp } from "../lib/nativeApp.ts";
 import { serverIdOfPath, shellMode } from "../lib/shellMode.ts";
 import { canHideMachine, HIDDEN_MACHINES_MAX, setHiddenMachines, useHiddenMachines, withMachineHidden } from "../lib/hiddenMachines.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
@@ -61,7 +62,7 @@ export function pcListExit(page: { nativeApp: boolean; relayShell: boolean; path
 
 /**
  * Where a phone's More → Connect a PC leads (relay step 1): a PC page of the hosted app, in a browser or inside the phone
- * app (which opens it there), goes to the hosted app's My PCs ("shell"); a PC the phone app opened by its address
+ * app (which opens it there), goes to the hosted app's Add PC ("shell"); a PC the phone app opened by its address
  * goes back to the app's own screens ("app"); anywhere else there is none. Unlike pcListExit, the phone app does not
  * come first: a hosted PC page inside it adds a PC on the hosted side, where its pairings are.
  */
@@ -69,7 +70,7 @@ export function addPcExit(page: { nativeApp: boolean; relayShell: boolean; pathn
   return pcListExit({ ...page, nativeApp: false }) ?? (page.nativeApp ? "app" : null);
 }
 
-/** The hosted app's My PCs, opened from a PC's More: its Back comes back here (RelayShell's `addEntry`). */
+/** The hosted app's Add PC, opened from a PC's page: its Back comes back here (RelayShell's `addEntry`). */
 export const ADD_PC_FROM_KEY = "ovis-add-pc-from";
 
 /**
@@ -105,7 +106,9 @@ export const STATE_WORD: Readonly<Record<MachineState, string>> = {
 interface Props { machines: Machine[]; footerStart?: ReactNode; inbox?: { waiting: number; open(): void } | null; afterPcs?: ReactNode; allMachines?: Machine[]; selectedMachineId: string; selectedPaneId: string | null; activity: SidebarActivity; actions: AppActions; watching?: boolean; appLayout?: (machineId: string) => LayoutOffer; drawerOpen?: boolean; filterRequest?: number; onSelect(machineId: string, paneId: string | null): void; onNew(machineId: string): void; onSetup(machine: Machine, update?: boolean): void; onUsageLogin(paneId: string): void;
   /** the roster's reads failed on a relay carrier that stayed down (useRosterError): told beside this PC's own row */
   carrierLost?: { at: number; retry(): void } | null;
-  desktopKeyPcs?: DesktopKeyPcs | undefined }
+  desktopKeyPcs?: DesktopKeyPcs | undefined;
+  /** closes the phone's drawer, whose step off the history a page left from it waits for (sheetHistory.ts leavePageFromSheet) */
+  closeDrawer?: () => void }
 export function MachineSidebar(props: Props) {
   const t = useT();
   const activity = props.activity;
@@ -131,27 +134,38 @@ export function MachineSidebar(props: Props) {
   // a PC's page of the hosted app, in a browser or inside the phone apps: the other PCs this device is paired with are its own
   const relayPage = useMemo(() => shellMode() === "relay" && serverIdOfPath(window.location.pathname) !== null, []);
   const pagePcs = useShellPcs(relayPage, listShown);
+  const [addExit] = useState(() => addPcExit({ nativeApp: inNativeApp(), relayShell: shellMode() === "relay", pathname: window.location.pathname }));
   const keyPcs = props.desktopKeyPcs;
   const listedPcs = props.allMachines ?? props.machines;
   // the PCs this page's PC lists itself, without the other PCs this page opens on their own sessions
   const ownListed = useMemo(() => listedPcs.filter((machine) => otherPcServer(machine.id) === null), [listedPcs]);
   const [accountRows, setAccountRows] = useState<readonly string[]>([]);
   const [others] = useState(currentOtherPcs);
+  // the account's PCs this device has no pairing for, after its own pairings: opened by the account key where it holds,
+  // links otherwise, and off where the account has not heard from them lately
+  const accountPcs = useAccountOtherPcs(relayPage ? others : null, listShown);
+  const ownPcs = [...pagePcs.pcs, ...accountPcs.filter((pc) => !pagePcs.pcs.some((own) => own.server_id === pc.server_id)).map((pc) => ({ server_id: pc.server_id, name: pc.name, relay: pc.relay, account: true as const }))];
+  const accountLinks = new Set(accountPcs.flatMap((pc) => pc.open ? [] : [pc.server_id]));
+  const ownStatus = new Map<string, PcStatus>([...pagePcs.status, ...accountPcs.flatMap((pc) => pc.off && !pagePcs.status.has(pc.server_id) ? [[pc.server_id, ACCOUNT_OFF] as const] : [])]);
+  // the page lists these PCs itself: the PC-side add of the account's PCs (SidebarAccountPcs) leaves them to it, and
+  // its rows being added never stand in for them
+  const listedHere = relayPage ? [] : accountRows;
   // every render: the front page's sweep changes its findings in place. The list does nothing for an unchanged set
   useEffect(() => {
     if (!relayPage) return;
-    others?.setCandidates(unlistedShellPcs(pagePcs.pcs, ownListed, accountRows).flatMap((pc) => {
-      const check = shownOf(pagePcs.status.get(pc.server_id));
-      return pc.relay === undefined || shellPcOff(check) ? [] : [{ server_id: pc.server_id, name: pc.name, relay: pc.relay, check }];
+    others?.setCandidates(unlistedShellPcs(ownPcs, ownListed, listedHere).flatMap((pc) => {
+      const check = shownOf(ownStatus.get(pc.server_id));
+      return pc.relay === undefined || shellPcOff(check) || accountLinks.has(pc.server_id) ? [] : [{ server_id: pc.server_id, name: pc.name, relay: pc.relay, check }];
     }));
   });
   const [accountShown, setAccountShown] = useState<readonly { readonly server_id: string; readonly name: string }[]>([]);
   const byKey = useMemo(() => new Set(keyPcs?.pcs.map((pc) => pc.server_id)), [keyPcs?.pcs]);
-  const shellPcs = useMemo(() => ({
-    pcs: otherPcRows(pagePcs.pcs, keyPcs?.pcs ?? [], listedPcs, accountRows, serverIdOfPath(window.location.pathname)),
-    status: new Map([...(keyPcs?.status ?? []), ...pagePcs.status]),
+  const ownWays = new Set([...byKey, ...(relayPage ? ownPcs.map((pc) => pc.server_id) : [])]);
+  const shellPcs = {
+    pcs: otherPcRows(ownPcs, keyPcs?.pcs ?? [], listedPcs, listedHere, serverIdOfPath(window.location.pathname)),
+    status: new Map([...(keyPcs?.status ?? []), ...ownStatus]),
     recheck: (serverId: string) => { if (keyPcs && byKey.has(serverId)) keyPcs.recheck(serverId); else pagePcs.recheck(serverId); },
-  }), [pagePcs, keyPcs, listedPcs, accountRows, byKey]);
+  };
   const [offMachines, otherMachines] = splitPcRows(props.machines, (machine) => machineAway(machine) !== null);
   const [offLinks, otherLinks] = splitPcRows(shellPcs.pcs, (pc) => shellPcOff(shellPcs.status.get(pc.server_id)));
   const offCount = offMachines.length + offLinks.length;
@@ -307,7 +321,7 @@ export function MachineSidebar(props: Props) {
   const pcRows = [
     ...otherMachines.map((machine) => group(machine)),
     <Fragment key="other-pcs">
-      {!props.watching && <SidebarAccountPcs machines={ownListed} hidden={filter.active} onAdded={props.actions.connectPc} onListed={setAccountRows} onRows={setAccountShown} tails={tails} openable={ownLinks} byKey={byKey} />}
+      {!props.watching && <SidebarAccountPcs machines={ownListed} hidden={filter.active} onAdded={props.actions.connectPc} onListed={setAccountRows} onRows={setAccountShown} tails={tails} openable={ownLinks} byKey={ownWays} />}
       <p className={loadingWords === null ? "visually-hidden" : "tree-state"} role="status">{loadingWords}</p>
       <ShellPcs {...shellPcs} pcs={otherLinks} tails={tails} />
       {keyPcs?.signInAgain && <DesktopSignInAgain key={keyPcs.signInAgain.sign_in_id} session={keyPcs.signInAgain} />}
@@ -320,6 +334,10 @@ export function MachineSidebar(props: Props) {
     </div>,
     ...offMachines.map((machine) => group(machine, !offShown)),
     <div key="offline-links" hidden={!offShown}>{offLinks.length > 0 && <ShellPcs {...shellPcs} pcs={offLinks} tails={tails} />}</div>,
+    // the hosted app's PC page lists every PC here, so adding one is here too, not on a list of PCs to pick from
+    addExit === "shell" && !filter.active && <button key="add-pc" type="button" className="machine-new-row machine-add-pc" onClick={() => { props.closeDrawer?.(); void openAddPc("shell"); }}>
+      <span className="sidebar-mark" aria-hidden="true"><Plus /></span><span className="machine-new-row-label">{t("Add PC")}</span>
+    </button>,
   ];
   const agentList = <AgentSidebar key="agents" foldRequest={agentsFold} listId={agentsListId} machines={props.machines} selectedMachineId={props.selectedMachineId} selectedPaneId={props.selectedPaneId} stateWord={(machine) => t(STATE_WORD[machine.state])} watching={props.watching} onSelect={props.onSelect} tabActions={props.actions} appLayout={props.appLayout} />;
   return <SidebarActivityProvider value={activity}><SidebarFilterProvider value={filterView}><div ref={shell} className={`sidebar-shell${order === "agents" ? " is-agents-first" : ""}`} onBlur={onSidebarBlur} onKeyDown={stepRows}>
@@ -355,6 +373,9 @@ export function MachineSidebar(props: Props) {
     </footer>
   </div></SidebarFilterProvider></SidebarActivityProvider>;
 }
+
+/** what an account PC the account has not heard from lately reads as: the relay had nobody for it, as a check would say */
+const ACCOUNT_OFF: PcStatus = { kind: "offline", reason: "pc" };
 
 function splitPcRows<T>(rows: readonly T[], off: (row: T) => boolean): [off: T[], other: T[]] {
   const away: T[] = [], other: T[] = [];

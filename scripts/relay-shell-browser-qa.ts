@@ -733,10 +733,11 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       await pcLink(a, "Mac mini").waitFor();
       assert.equal(await pcLink(a, "Mac mini").count(), 1, "the front page lists an account PC this device can open, once");
       assert.equal(await pcLink(a, "Mac mini").locator(".phone-pc-tag").textContent(), "Relay", "tagged as a relay PC");
-      await a.goto(`${APP}/#add`);
-      // from the front page that is a same-document hash change: the load draws My PCs, as a PC's More opens it
+      // the front page a PC was left for (Back, Cancel: shell.tsx FRONT_CHOSEN): the load draws My PCs, and launches nothing
+      await a.evaluate(() => sessionStorage.setItem("ovis-front-chosen", "1"));
+      await a.goto(`${APP}/`);
       await a.reload();
-      await a.locator('[data-view="my-pcs"] .relay-add-back').waitFor();
+      await a.locator('[data-view="my-pcs"]').waitFor();
       // a PC this device is not let into yet is On like any other: its own page asks for the approval
       await pcLink(a, "Mac mini").locator(".relay-add-saved-note", { hasText: /^On$/ }).waitFor();
       assert.equal(await front(a).getByText("Needs approval").count(), 0, "My PCs never says Needs approval");
@@ -768,7 +769,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       await front(a).locator("li.my-pc", { hasText: "Mac mini" }).locator('[data-action="forget-pc"]').waitFor();
       await front(a).locator('[data-action="forget-done"]').click();
       await front(a).locator("li.my-pc", { hasText: "Mac mini" }).locator("a.relay-add-saved-pc").waitFor();
-      log9(`new PC: Mac mini ${pc2.id} listed itself and opened its local-only window -> My PCs (/#add) notes it On -> its own page's sheet (new) -> Ask to join (no confirm step after it, no second Pair) -> typed the ${asked!.digits.length} digits its own screen listed -> approved on the PC -> app -> listed as this device's own`);
+      log9(`new PC: Mac mini ${pc2.id} listed itself and opened its local-only window -> My PCs notes it On -> its own page's sheet (new) -> Ask to join (no confirm step after it, no second Pair) -> typed the ${asked!.digits.length} digits its own screen listed -> approved on the PC -> app -> listed as this device's own`);
 
       await a.goto(`${APP}/s/${pc1.id}/`);
       await inApp(a);

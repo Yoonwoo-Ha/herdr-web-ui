@@ -95,4 +95,28 @@ describe("the header's PC name", () => {
     expect(nativeCalls).toEqual(["HerdrShell.chooseAnother"]);
     expect(picks).toEqual([]);
   });
+
+  it("offers Add PC, not a list of PCs to pick from, on a PC's page of the hosted app, inside the phone app too", async () => {
+    inPhoneApp();
+    const here = `/s/${"a".repeat(32)}/`;
+    const meta = document.createElement("meta");
+    meta.setAttribute("name", "ovis-shell");
+    meta.setAttribute("content", "relay");
+    document.head.append(meta);
+    page.window.history.replaceState(null, "", here);
+    Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: page.window.sessionStorage });
+    try {
+      await draw([WORKSTATION, LAPTOP]);
+      await press(nameButton());
+      expect(item("other-pcs")).toBeNull();
+      expect(item("add-pc")!.textContent).toBe("Add PC");
+      await press(item("add-pc"));
+      // Add PC's Back comes back to this PC's page (RelayShell addEntry)
+      expect(sessionStorage.getItem("ovis-add-pc-from")).toBe(here);
+      expect(nativeCalls).toEqual([]);
+    } finally {
+      meta.remove();
+      Reflect.deleteProperty(globalThis, "sessionStorage");
+    }
+  });
 });
