@@ -47,6 +47,15 @@ const said = (text: string): string => text.replace(/\r\n?/gu, "\n").split("\n")
  */
 const piSaid = (text: string): string => said(text.replace(/\t/gu, "    "));
 
+/**
+ * Agy drops private-use characters (the icons of a Nerd Font prompt pasted from a terminal) from the
+ * message it records; the other agents keep them. So only an Agy transcript is read without them.
+ */
+const PRIVATE_USE = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/gu;
+const agySaid = (text: string): string => said(text.replace(PRIVATE_USE, ""));
+/** Every agent's reading at once: Pi's tabs and Agy's dropped icons. */
+const widestSaid = (text: string): string => piSaid(text.replace(PRIVATE_USE, ""));
+
 const becomesTurn = (text: string): boolean => !/^\s*[/!]/u.test(text);
 
 const turnTime = (turn: Turn): number => turn.ts === null ? Number.NaN : Date.parse(turn.ts);
@@ -83,7 +92,7 @@ function newerThanSend(send: WaitingSend, at: number, key: string, answeredAt: n
 
 const turnSaid = (parts: Turn["parts"], words: (text: string) => string): string => words(parts.filter((part) => part.kind === "text").map((part) => part.text).join(" "));
 
-const keySaid = (key: string): string => turnSaid((JSON.parse(key.slice(0, key.lastIndexOf(":"))) as [Turn["ts"], Turn["parts"]])[1], piSaid);
+const keySaid = (key: string): string => turnSaid((JSON.parse(key.slice(0, key.lastIndexOf(":"))) as [Turn["ts"], Turn["parts"]])[1], widestSaid);
 
 function turnMatches(send: WaitingSend, turn: Turn, key: string, answeredAt: number, last: boolean, words: (text: string) => string): boolean {
   const at = turnTime(turn);
@@ -229,8 +238,8 @@ function storage(): Storage | null {
   try { return typeof sessionStorage === "undefined" ? null : sessionStorage; } catch { return null; }
 }
 function keptSend(key: string, send: WaitingSend, claimed: Iterable<string>) {
-  // Pi's wider reading, whatever the agent: after a reload it keeps more turns barred from the send, never fewer
-  const words = piSaid(send.text);
+  // the widest reading, whatever the agent: after a reload it keeps more turns barred from the send, never fewer
+  const words = widestSaid(send.text);
   const own = (turn: string) => keySaid(turn) === words;
   const after = send.after === null ? null : { ...send.after, keys: [...send.after.keys].filter(own) };
   return { key, text: send.text, at: send.at, herdr: send.herdr, after, claimed: [...claimed].filter(own) };
@@ -306,7 +315,7 @@ export function settleWaitingSends(key: string, turns: readonly Turn[], now = Da
   if (loaded) queueMicrotask(() => markUnanswered(key));
   const settled = new Set<WaitingSend>();
   const order = [...pane.sends.filter((send) => send.unanswered !== true), ...pane.sends.filter((send) => send.unanswered === true)];
-  const words = source === "pi-transcript" ? piSaid : said;
+  const words = source === "pi-transcript" ? piSaid : source === "agy-transcript" ? agySaid : said;
   for (const send of order) {
     const match = candidates.find((candidate) => !pane.claimed.has(candidate.key) && turnMatches(send, candidate.turn, candidate.key, candidate.answeredAt, candidate.last, words));
     if (!match) continue;
