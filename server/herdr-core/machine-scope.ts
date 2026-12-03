@@ -1,4 +1,4 @@
-import { type ChannelHandlers, HcConnection, HcError, type HcStreamMethod, type HcTransport } from "./connection.ts";
+import { type ChannelHandlers, HcConnection, type HcConnectionOptions, HcError, type HcStreamMethod, type HcTransport } from "./connection.ts";
 import type { HcMethod, HcMethods } from "./hc-api.generated.ts";
 import { isRecord, statusTimeSupported } from "./snapshot.ts";
 import { EVENT_LINE_BYTES } from "./event-stream.ts";
@@ -17,9 +17,11 @@ import { EVENT_LINE_BYTES } from "./event-stream.ts";
 
 export class MachineScopedConnection extends HcConnection {
   private readonly prefix: string;
+  /** the check under way, which calls made meanwhile share: none is kept past its answer, so a rename is heard at the next call */
+  private verifying: Promise<boolean> | null = null;
 
-  constructor(spawn: () => HcTransport, readonly machine: string, readonly id: string) {
-    super(spawn);
+  constructor(spawn: () => HcTransport, readonly machine: string, readonly id: string, options: HcConnectionOptions = {}) {
+    super(spawn, options);
     this.prefix = `${machine}/`;
   }
 
@@ -37,11 +39,20 @@ export class MachineScopedConnection extends HcConnection {
   }
 
   private async stillThis(timeoutMs?: number): Promise<boolean> {
-    const [hello, { machines }] = await Promise.all([this.hello(), super.call("machine.list", {}, timeoutMs)]);
-    const machine = machines.find((machine) => machine.name === this.machine && machine.id === this.id);
-    // Old hubs update the cached remote status but leave behind its previous timestamp.
-    if (machine) return statusTimeSupported(hello.version) && statusTimeSupported(machine.version);
-    throw new HcError("closed", `herdr-core no longer calls this machine ${this.machine}: it was renamed or removed`);
+    if (this.verifying !== null) return this.verifying;
+    const check = (async () => {
+      const [hello, { machines }] = await Promise.all([this.hello(), super.call("machine.list", {}, timeoutMs)]);
+      const machine = machines.find((machine) => machine.name === this.machine && machine.id === this.id);
+      // Old hubs update the cached remote status but leave behind its previous timestamp.
+      if (machine) return statusTimeSupported(hello.version) && statusTimeSupported(machine.version);
+      throw new HcError("closed", `herdr-core no longer calls this machine ${this.machine}: it was renamed or removed`);
+    })();
+    this.verifying = check;
+    try {
+      return await check;
+    } finally {
+      if (this.verifying === check) this.verifying = null;
+    }
   }
 
   address(local: string): string {

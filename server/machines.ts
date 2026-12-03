@@ -112,6 +112,7 @@ interface Runtime {
   retry?: ReturnType<typeof setTimeout>;
   triedAt?: number;
   poll?: ReturnType<typeof setInterval>;
+  refreshTimer?: ReturnType<typeof setTimeout>;
   abort?: AbortController;
   attempts: number;
   generation: number;
@@ -2226,12 +2227,27 @@ export class MachineManager {
       if (typeof herdr?.version === "string" && Number.isInteger(herdr.protocol)) runtime.machine.herdr = herdr;
     } catch { }
   }
+  private scheduleRefresh(runtime: Runtime, generation: number, delayMs: number): void {
+    if (generation !== runtime.generation || this.stopped || !runtime.endpoint) return;
+    if (runtime.refreshTimer !== undefined) return;
+    runtime.refreshTimer = setTimeout(() => {
+      runtime.refreshTimer = undefined;
+      if (generation !== runtime.generation || this.stopped) return;
+      void this.refresh(runtime).catch((e) => this.lost(runtime, generation, e));
+    }, delayMs);
+    runtime.refreshTimer.unref();
+  }
   private async refresh(runtime: Runtime): Promise<void> {
     if (!runtime.endpoint || this.stopped) return;
     if (runtime.refreshing) { runtime.refreshQueued = true; return; }
+    if (runtime.refreshTimer !== undefined) { clearTimeout(runtime.refreshTimer); runtime.refreshTimer = undefined; }
     runtime.refreshing = true;
     const endpoint = runtime.endpoint;
     const generation = runtime.generation;
+    // an hc machine's own server gives up on its core at 30 s (server/herdr/client.ts): its answer, not this deadline, ends a slow read
+    const timeoutMs = runtime.hc ? 45_000 : 15_000;
+    const maxInlineRetries = 1;
+    let inlineRetries = 0;
     try {
       if ((runtime.tunnel || runtime.forward || runtime.hc) && !runtime.machine.herdr) {
         await this.readRelayHerdr(runtime, endpoint, generation);
@@ -2241,24 +2257,37 @@ export class MachineManager {
         runtime.refreshQueued = false;
         const revision = runtime.snapshotRevision;
         try {
-          const r = await fetch(endpoint.url + "/api/session", { headers: { authorization: `Bearer ${endpoint.token}` }, signal: AbortSignal.timeout(15_000) });
+          const r = await fetch(endpoint.url + "/api/session", { headers: { authorization: `Bearer ${endpoint.token}` }, signal: AbortSignal.timeout(timeoutMs) });
           if (!r.ok) { await discard(r); throw new Error(`Remote herdr unavailable (${r.status})`); }
           const { snapshot } = await readCappedJson<{ snapshot: SessionSnapshot }>(r, REMOTE_LIMITS.sessionSnapshot);
           if (generation !== runtime.generation || this.stopped) return;
-          if (revision !== runtime.snapshotRevision) { runtime.refreshQueued = true; continue; }
+          if (revision !== runtime.snapshotRevision) {
+            runtime.refreshQueued = true;
+            if (inlineRetries < maxInlineRetries) { inlineRetries++; continue; }
+            break;
+          }
           if (!runtime.move) runtime.machine.error = null;
           if (this.admitRemote(runtime, snapshot)) { this.publish(runtime, snapshot, true); this.emit(); }
         } catch (e) {
           if (generation !== runtime.generation || this.stopped) return;
-          if (revision !== runtime.snapshotRevision) { runtime.refreshQueued = true; continue; }
+          if (revision !== runtime.snapshotRevision) {
+            runtime.refreshQueued = true;
+            if (inlineRetries < maxInlineRetries) { inlineRetries++; continue; }
+            break;
+          }
           throw e;
         }
       } while (runtime.refreshQueued && generation === runtime.generation && !this.stopped);
     } finally {
       runtime.refreshing = false;
-      if (runtime.refreshQueued && generation !== runtime.generation && runtime.endpoint && !this.stopped) {
-        const nextGeneration = runtime.generation;
-        void this.refresh(runtime).catch((e) => this.lost(runtime, nextGeneration, e));
+      if (runtime.refreshQueued && runtime.endpoint && !this.stopped) {
+        runtime.refreshQueued = false;
+        if (generation !== runtime.generation) {
+          const nextGeneration = runtime.generation;
+          void this.refresh(runtime).catch((e) => this.lost(runtime, nextGeneration, e));
+        } else {
+          this.scheduleRefresh(runtime, generation, runtime.hc ? 1_500 : 250);
+        }
       }
     }
   }
@@ -2271,7 +2300,7 @@ export class MachineManager {
     this.openObserver(runtime, generation);
     this.watchOwnOffer(runtime, generation);
     if (runtime.ssh) runtime.ssh.onExit = () => this.lost(runtime, generation, new Error("SSH connection ended"));
-    runtime.poll = setInterval(() => void this.refresh(runtime).catch((e) => this.lost(runtime, generation, e)), 5000);
+    runtime.poll = setInterval(() => void this.refresh(runtime).catch((e) => this.lost(runtime, generation, e)), runtime.hc ? 30_000 : 5000);
     runtime.poll.unref();
     if (runtime.ssh || runtime.tunnel || runtime.forward) this.watchMove(runtime, generation);
   }
@@ -2332,7 +2361,10 @@ export class MachineManager {
       if (message.type === "pane-exited") void this.push.onEnded(message.pane_id, runtime.machine.id).catch(() => {});
       if (message.type === "terminals-lost") void this.push.onTerminalsLost(runtime.machine.id).catch(() => {});
       this.emit({ type: "machine-message", machine_id: runtime.machine.id, message });
-      if (["pane-status", "pane-exited", "session-changed"].includes(message.type)) void this.refresh(runtime).catch((e) => this.lost(runtime, generation, e));
+      // a status frame is shown as it comes (above): behind an hc machine's stream of them (its core may be across a
+      // slow link) the snapshot is read once they settle
+      if (runtime.hc && message.type === "pane-status") this.scheduleRefresh(runtime, generation, 2_000);
+      else if (["pane-status", "pane-exited", "session-changed"].includes(message.type)) void this.refresh(runtime).catch((e) => this.lost(runtime, generation, e));
     };
     ws.onclose = () => this.lost(runtime, generation, new Error(runtime.tunnel ? "Relay connection to this PC was lost" : runtime.forward ? "Connection to this PC was lost" : runtime.hc ? "This machine's server connection was lost" : "SSH bridge connection interrupted"));
     ws.onerror = () => ws.close();
@@ -2484,6 +2516,7 @@ export class MachineManager {
     runtime.generation++;
     runtime.refreshQueued = false;
     clearTimeout(runtime.retry); runtime.retry = undefined; clearInterval(runtime.poll);
+    clearTimeout(runtime.refreshTimer); runtime.refreshTimer = undefined;
     clearInterval(runtime.offerTimer); runtime.offerTimer = undefined; runtime.ownOffer = undefined; runtime.offerRevision = undefined;
     runtime.abort?.abort(); runtime.abort = undefined;
     runtime.observer?.close(); runtime.observer = undefined;

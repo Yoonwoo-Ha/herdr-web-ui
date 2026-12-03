@@ -22,7 +22,7 @@ import { makeLineReader } from "./line-reader.ts";
 import type { WorktreeInfo } from "./worktree-info.ts";
 import { liveSessionsRefused, sameSocket } from "./test-session.ts";
 
-const DEFAULT_TIMEOUT_MS = 10_000;
+const DEFAULT_TIMEOUT_MS = process.env["OVIS_HC_MACHINE"] ? 30_000 : 10_000;
 /**
  * agent.prompt's answer: past the herdr-core adapter's own 30 s for hc's send (which waits for a person's
  * typing and for the turn it starts), so that the adapter's answer, not a timeout here, is what the caller hears.

@@ -2827,9 +2827,11 @@ describe("another machine of the core, as its own PC (#2497)", () => {
   });
 
   it("tells no process of that machine, and opens no checkout here", async () => {
-    const { socket } = await setup(listed(), {}, undefined, "lab");
+    const { socket, cores } = await setup(listed(), {}, undefined, "lab");
     expect(await paneProcessInfo("t1", socket)).toEqual({ pane_id: "t1", shell_pid: null, foreground_process_group_id: null, foreground_processes: [] });
+    expect(cores).toEqual([]);
     expect((await ping(socket)).layout?.worktrees).toBe(false);
+    expect(cores[0]!.calls.filter((call) => call.method === "terminal.get")).toEqual([]);
     const refused = await worktreeList("lab-s1", socket).then(() => null, (error: unknown) => (error instanceof HerdrError ? error.code : String(error)));
     expect(refused).toBe("unsupported");
   });
@@ -2917,5 +2919,53 @@ describe("another machine of the core, as its own PC (#2497)", () => {
       { event: "layout.updated", data: { type: "layout_updated" } },
       { event: "pane.created", data: { type: "pane_created", pane_id: "t4" } },
     ]);
+  });
+
+  it("reads a pane's place from a recent snapshot, not a list of every terminal", async () => {
+    const { socket, cores } = await setup(listed(), {
+      "terminal.read": () => ({ text: "ok", complete: true }),
+    }, undefined, "lab");
+    await sessionSnapshot(socket);
+    await paneRead({ paneId: "t1", source: "detection", format: "text" }, socket);
+    await paneRead({ paneId: "t2", source: "detection", format: "text" }, socket);
+    const counts = new Map<string, number>();
+    for (const call of cores[0]!.calls) counts.set(call.method, (counts.get(call.method) ?? 0) + 1);
+    expect(counts.get("terminal.list")).toBe(1);
+    expect(counts.get("doc.get")).toBe(2);
+    expect(counts.get("terminal.read")).toBe(2);
+  });
+});
+
+describe("reads of the core at once", () => {
+  it("share the read that begins after them, never one begun before (#5227)", async () => {
+    let terminals = [terminal("t1")];
+    let lists = 0;
+    let hold: ReturnType<typeof Promise.withResolvers<void>> | null = null;
+    const held = Promise.withResolvers<void>();
+    const { socket } = await setup([], {
+      "terminal.list": async () => {
+        lists++;
+        const seen = terminals;
+        if (hold !== null) {
+          const release = hold;
+          hold = null;
+          held.resolve();
+          await release.promise;
+        }
+        return { terminals: seen, hidden_finished: 0 };
+      },
+    });
+    const release = Promise.withResolvers<void>();
+    hold = release;
+    const before = lists;
+    const first = sessionSnapshot(socket);
+    await held.promise;
+    // a pane opens while that read is under way: calls made now must see it
+    terminals = [terminal("t1"), terminal("t2")];
+    const later = [sessionSnapshot(socket), sessionSnapshot(socket)];
+    release.resolve();
+    expect((await first).panes.map((pane) => pane.pane_id)).toEqual(["t1"]);
+    for (const shown of await Promise.all(later)) expect(shown.panes.map((pane) => pane.pane_id)).toEqual(["t1", "t2"]);
+    expect(lists - before).toBe(2);
   });
 });

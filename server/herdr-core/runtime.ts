@@ -171,10 +171,12 @@ export function coreSeenMarker(): SeenMarker {
   return marker;
 }
 
+const REMOTE_HC_TIMEOUT_MS = 30_000;
+
 export function coreConnection(): HcConnection {
   const spawn = () => spawnHcConnect(hcBin(), coreStartEnv({ ...(hcEnv() ?? process.env), ...herdrSocketBefore }, terminalEnvironment));
   const machine = hcMachine();
-  connection ??= machine === null ? new HcConnection(spawn) : new MachineScopedConnection(spawn, machine.name, machine.id);
+  connection ??= machine === null ? new HcConnection(spawn) : new MachineScopedConnection(spawn, machine.name, machine.id, { timeoutMs: REMOTE_HC_TIMEOUT_MS });
   return connection;
 }
 

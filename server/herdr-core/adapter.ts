@@ -495,6 +495,10 @@ export const DRAFT_HOLD_MS = 10_000;
 
 /** How long git's facts for a pane's folder are kept: a snapshot is read on every change in the core. */
 const CHECKOUT_FACTS_MS = 5_000;
+/** Longer TTL on remote cores where each checkout check runs git over SSH (`machine.exec`). */
+const REMOTE_CHECKOUT_FACTS_MS = 30_000;
+/** How long a snapshot's pane metadata may satisfy `pane.read` on a remote core without re-running `terminal.list`. */
+const REMOTE_PANE_READ_SNAPSHOT_MS = 5_000;
 /** How long a snapshot waits on git for one folder's facts before drawing it without them. */
 const CHECKOUT_FACTS_WAIT_MS = 2_000;
 
@@ -544,10 +548,11 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
   type GitAnswer = { facts: WorkspaceWorktreeInfo; gitId: string | null } | null;
   type GitEntry = { until: number; answer: GitAnswer; asking: Promise<GitAnswer> | null; first: Promise<GitAnswer> | null; waitedOut: boolean; used: number };
   const checkoutFacts = new Map<string, GitEntry>();
+  const checkoutFactsMs = options.otherMachine ? REMOTE_CHECKOUT_FACTS_MS : CHECKOUT_FACTS_MS;
   const askGit = (folder: string, entry: GitEntry): Promise<GitAnswer> => {
     entry.asking = repositoryOf(folder, gitReads).then((repository) => ({ facts: factsOf(repository, repository.checkout), gitId: options.otherMachine ? null : gitDirIdentity(repository.git_dir) }), () => null).then((answer) => {
       const changed = entry.waitedOut ? answer !== null : entry.until !== 0 && JSON.stringify(answer) !== JSON.stringify(entry.answer);
-      Object.assign(entry, { until: Date.now() + CHECKOUT_FACTS_MS, answer, asking: null, waitedOut: false });
+      Object.assign(entry, { until: Date.now() + checkoutFactsMs, answer, asking: null, waitedOut: false });
       if (changed) layoutChanged();
       return answer;
     });
@@ -581,7 +586,10 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
    * herdr's snapshot of the core, whether Ovis keeps its layout (ownsLayout), from one read of the
    * app's document, and the git folder identity behind each workspace's facts that git gave.
    */
-  const read = async (): Promise<{ shown: SessionSnapshot; own: boolean; gitIds: Map<string, string | null>; started: Map<string, string> }> => {
+  type ReadResult = { shown: SessionSnapshot; own: boolean; gitIds: Map<string, string | null>; started: Map<string, string> };
+  /** the panes of the latest read, which a remote pane.read takes for a moment (REMOTE_PANE_READ_SNAPSHOT_MS) */
+  let lastSnapshot: { at: number; panes: Map<string, PaneInfo> } | null = null;
+  const readOnce = async (): Promise<ReadResult> => {
     const began = Date.now();
     const { shown, own, terminals: listed } = await readCore(hc, {
       firstTurn, sessionOf, host: coreHost(options.otherMachine, platform),
@@ -635,7 +643,26 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
       const drawn: HerdrWorkspaceWorktree = { ...answer.facts, ...(gitId ? { git_id: gitId } : {}) };
       workspace.worktree = drawn;
     }));
+    lastSnapshot = { at: Date.now(), panes: new Map(shown.panes.map((pane) => [pane.pane_id, pane])) };
     return { shown, own, gitIds, started };
+  };
+  /**
+   * Calls at once share a read of the core, but never one begun before they asked: a snapshot asked for after
+   * a message's Enter (the pending turn's gate) or after a layout change must be read after it. A call made
+   * during a read waits for the next one, which begins as that read ends and which every call made meanwhile shares.
+   */
+  let reading: Promise<ReadResult> | null = null;
+  let next: Promise<ReadResult> | null = null;
+  const read = (): Promise<ReadResult> => {
+    if (reading !== null) {
+      next ??= reading.then(() => undefined, () => undefined).then(() => { next = null; return read(); });
+      return next;
+    }
+    const running = readOnce();
+    reading = running;
+    const done = () => { if (reading === running) reading = null; };
+    void running.then(done, done);
+    return running;
   };
   const snapshot = async (): Promise<SessionSnapshot> => (await read()).shown;
   /** The read, for a call that changes the layout Ovis keeps in labels: refused where the Herdr app arranges this core. */
@@ -665,6 +692,13 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
     const found = (await snapshot()).panes.find((pane) => pane.pane_id === paneId);
     if (!found) throw new AdapterError(missing, `pane ${paneId} not found`);
     return found;
+  };
+  const readPanePlace = async (paneId: string): Promise<PaneInfo> => {
+    if (options.otherMachine && lastSnapshot && Date.now() - lastSnapshot.at < REMOTE_PANE_READ_SNAPSHOT_MS) {
+      const cached = lastSnapshot.panes.get(paneId);
+      if (cached) return cached;
+    }
+    return paneOf(paneId);
   };
 
   /**
@@ -869,16 +903,17 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
       return { type: "agent_info", agent: agentInfoOf(pane) };
     },
     async "pane.process_info"(params) {
-      const found = await terminal(paneIdOf(params));
-      // another machine's pids name nothing here: a reader must not take one of this PC's processes for it
-      if (options.otherMachine) return { type: "pane_process_info", process_info: { pane_id: found.address, shell_pid: null, foreground_process_group_id: null, foreground_processes: [] } };
+      const paneId = paneIdOf(params);
+      // another machine's pids name nothing here: a reader must not take one of this PC's processes for it, nor fetch terminal.get over SSH only to discard it
+      if (options.otherMachine) return { type: "pane_process_info", process_info: { pane_id: paneId, shell_pid: null, foreground_process_group_id: null, foreground_processes: [] } };
+      const found = await terminal(paneId);
       // a template's program runs below the shell hc names in front: read the rest of that job (#4052)
       const job = runsCommandString(found.foreground) ? await jobProcessesBelow(found.foreground.pid) : null;
       return { type: "pane_process_info", process_info: processInfoOf(found, job) };
     },
     async "pane.read"(params) {
       const paneId = paneIdOf(params);
-      const pane = await paneOf(paneId);
+      const pane = await readPanePlace(paneId);
       const source = typeof params["source"] === "string" ? params["source"] : "visible";
       const format = typeof params["format"] === "string" ? params["format"] : "text";
       const recent = source === "recent" || source === "recent_unwrapped";
