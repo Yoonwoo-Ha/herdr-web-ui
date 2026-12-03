@@ -1,23 +1,36 @@
 import { describe, expect, it } from "bun:test";
-import type { RankedFailure, Scan } from "./ci-flakes.ts";
-import { ISSUE_AUTHOR, ISSUE_TITLE, MAX_ROWS, issueAction, issueBody } from "./ci-flakes-issue.ts";
+import type { OverloadedJob, RankedFailure, Scan } from "./ci-flakes.ts";
+import { ISSUE_AUTHOR, ISSUE_TITLE, MAX_OVERLOADED_ROWS, MAX_ROWS, issueAction, issueBody } from "./ci-flakes-issue.ts";
 
-const stats = { runs: 164, jobs: 682, jobsSkipped: 26, jobsClean: 602, logsRead: 52, runsUnread: 1, logsUnread: 1 };
+const stats = { runs: 164, jobs: 682, jobsSkipped: 26, jobsClean: 602, jobsOverloaded: 2, logsRead: 52, runsUnread: 1, logsUnread: 1 };
 const scanned = (rows: RankedFailure[], overrides: Partial<Scan> = {}): Scan => ({
-  repo: "devswha/ovis", hours: 24, since: "2026-11-16T07:00:00.000Z", until: "2026-11-17T07:00:00.000Z", stats, rows, ...overrides,
+  repo: "devswha/ovis", hours: 24, since: "2026-11-16T07:00:00.000Z", until: "2026-11-17T07:00:00.000Z", stats, rows, overloaded: [], ...overrides,
 });
 const failure = (index: number, message = "AssertionError: broken"): RankedFailure => ({
   script: `scripts/s${index}-regression.ts`, site: `scripts/s${index}-regression.ts:${index + 1}`, message,
   failed: index % 2, flaky: 3, main: 2, runId: 44_000_000_000 + index, branch: `fix/b${index}`, createdAt: "2026-11-17T06:00:00Z",
 });
+const overloadedJob = (index: number, main = index % 2 === 0): OverloadedJob => ({
+  runId: 47_000_000_000 + index,
+  jobId: 144_000_000_000 + index,
+  jobName: `Browser regression (other scripts ${(index % 3) + 1}/3)`,
+  branch: main ? "main" : `fix/o${index}`,
+  main,
+  createdAt: "2026-11-17T06:30:00Z",
+  timeouts: 4 + (index % 5),
+  scripts: 5 + (index % 5),
+});
 const tableRows = (body: string): string[][] =>
   body.split("\n").filter((line) => line.startsWith("| ")).map((line) => line.slice(2, -2).split(/(?<!\\)\|/).map((cell) => cell.trim()));
-const rankedRows = (body: string): string[][] => tableRows(body).filter((cells) => cells.some((cell) => cell.includes("/actions/runs/")));
+const rankedRows = (body: string): string[][] =>
+  tableRows(body).filter((cells) => cells.length === 7 && cells.some((cell) => cell.includes("/actions/runs/")));
+const overloadedRows = (body: string): string[][] =>
+  tableRows(body).filter((cells) => cells.length === 5 && cells.some((cell) => cell.includes("/job/")));
 
 describe("CI flakes issue body", () => {
   it("gives the scan's counts and one ranked row per failure with its counts, script, site and most recent run", () => {
     const body = issueBody(scanned([failure(1, "TimeoutError: a | b"), failure(2)]));
-    expect(tableRows(body)[1]).toEqual(["164", "682", "602", "52", "26", "1", "1"]);
+    expect(tableRows(body)[1]).toEqual(["164", "682", "602", "52", "2", "26", "1", "1"]);
     expect(body).toContain("2026-11-16T07:00:00.000Z");
     const rows = rankedRows(body);
     expect(rows.map((cells) => cells.length)).toEqual([7, 7]);
@@ -29,8 +42,26 @@ describe("CI flakes issue body", () => {
 
   it("has no ranked rows when nothing failed or needed a second run", () => {
     const body = issueBody(scanned([]));
-    expect(tableRows(body)[1]).toEqual(["164", "682", "602", "52", "26", "1", "1"]);
+    expect(tableRows(body)[1]).toEqual(["164", "682", "602", "52", "2", "26", "1", "1"]);
     expect(rankedRows(body)).toEqual([]);
+  });
+
+  it("lists overloaded browser jobs in their own section and keeps the body under GitHub's limit", () => {
+    const onlyOverloaded = issueBody(scanned([], { overloaded: [overloadedJob(0, true), overloadedJob(1, false)] }));
+    expect(onlyOverloaded).toContain("No browser script failed or needed a second run outside overloaded jobs in what could be read.");
+    expect(issueBody(scanned([], { stats: { ...stats, runsUnread: 0, logsUnread: 0 }, overloaded: [overloadedJob(0, true)] }))).toContain("No browser script failed or needed a second run outside overloaded jobs.");
+    expect(rankedRows(onlyOverloaded)).toEqual([]);
+    expect(overloadedRows(onlyOverloaded)).toEqual([
+      ["4", "5", "yes", "`Browser regression (other scripts 1/3)`", "[47000000000](https://github.com/devswha/ovis/actions/runs/47000000000/job/144000000000) on `main`"],
+      ["5", "6", "no", "`Browser regression (other scripts 2/3)`", "[47000000001](https://github.com/devswha/ovis/actions/runs/47000000001/job/144000000001) on `fix/o1`"],
+    ]);
+
+    const rows = Array.from({ length: 500 }, (_, index) => failure(index, "x".repeat(5_000)));
+    const overloaded = Array.from({ length: 100 }, (_, index) => ({ ...overloadedJob(index), jobName: "j".repeat(5_000), branch: "b".repeat(5_000) }));
+    const body = issueBody(scanned(rows, { overloaded }));
+    expect(body.length).toBeLessThan(65_536);
+    expect(overloadedRows(body)).toHaveLength(MAX_OVERLOADED_ROWS);
+    expect(body).toContain(`${100 - MAX_OVERLOADED_ROWS} more overloaded job attempts were left out`);
   });
 
   it("keeps the first rows within GitHub's body limit and counts the rest", () => {

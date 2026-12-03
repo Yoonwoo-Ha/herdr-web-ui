@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { aggregateFailures, flaggedJobs, isMainRun, parseLaneLog } from "./ci-flakes.ts";
+import { OVERLOADED_TIMEOUT_SCRIPTS, aggregateFailures, flaggedJobs, isMainRun, isOverloadedJob, isTimeoutFailure, overloadedTimeoutCount, parseLaneLog, sortOverloadedJobs } from "./ci-flakes.ts";
 
 describe("Browser lane log parsing", () => {
   it("reads a pre-retry final failure", () => {
@@ -71,6 +71,33 @@ describe("Failure ranking", () => {
     expect(rows.map((row) => [row.site, row.failed, row.flaky, row.main, row.runId, row.branch])).toEqual([
       ["scripts/ui-regression.ts:10", 1, 1, 1, 3, "new"], [null, 1, 0, 0, 4, "other"],
     ]);
+  });
+});
+
+describe("Overloaded browser jobs", () => {
+  it("counts distinct scripts that timed out at the lane limit or inside Playwright, and ignores assertion failures", () => {
+    const failures = [
+      { script: "scripts/a.ts", outcome: "failed" as const, site: null, message: "Timed out after 600s (the lane's limit)" },
+      { script: "scripts/b.ts", outcome: "failed" as const, site: "scripts/b.ts:10", message: "TimeoutError: waitFor: Timeout 30000ms exceeded." },
+      { script: "scripts/b.ts", outcome: "flaky" as const, site: "scripts/b.ts:20", message: "TimeoutError: click: Timeout 10000ms exceeded." },
+      { script: "scripts/c.ts", outcome: "flaky" as const, site: "scripts/c.ts:5", message: "TimeoutError: goto: Timeout 30000ms exceeded." },
+      { script: "scripts/d.ts", outcome: "failed" as const, site: "scripts/d.ts:12", message: "AssertionError: expected 1 to be 2" },
+    ];
+    expect(failures.map(isTimeoutFailure)).toEqual([true, true, true, true, false]);
+    expect(overloadedTimeoutCount(failures)).toBe(3);
+    expect(isOverloadedJob(failures)).toBe(false);
+    const fourth = [...failures, { script: "scripts/e.ts", outcome: "failed" as const, site: null, message: "Timed out (the lane's limit)" }];
+    expect(overloadedTimeoutCount(fourth)).toBe(OVERLOADED_TIMEOUT_SCRIPTS);
+    expect(isOverloadedJob(fourth)).toBe(true);
+  });
+
+  it("orders overloaded job attempts newest first, then by run and job id", () => {
+    const ordered = sortOverloadedJobs([
+      { runId: 10, jobId: 2, jobName: "Browser regression (other scripts 2/3)", branch: "main", main: true, createdAt: "2026-12-03T09:00:00Z", timeouts: 8, scripts: 8 },
+      { runId: 11, jobId: 1, jobName: "Browser regression (ui-regression)", branch: "fix/a", main: false, createdAt: "2026-12-03T10:00:00Z", timeouts: 4, scripts: 5 },
+      { runId: 10, jobId: 1, jobName: "Browser regression (other scripts 1/3)", branch: "main", main: true, createdAt: "2026-12-03T09:00:00Z", timeouts: 10, scripts: 10 },
+    ]);
+    expect(ordered.map((item) => [item.runId, item.jobId])).toEqual([[11, 1], [10, 1], [10, 2]]);
   });
 });
 

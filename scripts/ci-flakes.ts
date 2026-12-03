@@ -8,6 +8,29 @@ export interface LaneFailure {
   readonly message: string | null;
 }
 
+/** Distinct timed-out scripts in one browser job attempt at or above which the attempt counts as runner/host overload rather than individual script flakes. */
+export const OVERLOADED_TIMEOUT_SCRIPTS = 4;
+
+export const isTimeoutFailure = (failure: Pick<LaneFailure, "message">): boolean =>
+  failure.message !== null && (/^Timed out\b/.test(failure.message) || /\bTimeoutError:/.test(failure.message));
+
+export const overloadedTimeoutCount = (failures: readonly LaneFailure[]): number =>
+  new Set(failures.filter(isTimeoutFailure).map((failure) => failure.script)).size;
+
+export const isOverloadedJob = (failures: readonly LaneFailure[]): boolean =>
+  overloadedTimeoutCount(failures) >= OVERLOADED_TIMEOUT_SCRIPTS;
+
+export interface OverloadedJob {
+  readonly runId: number;
+  readonly jobId: number;
+  readonly jobName: string;
+  readonly branch: string;
+  readonly main: boolean;
+  readonly createdAt: string;
+  readonly timeouts: number;
+  readonly scripts: number;
+}
+
 function timedOut(header: string): string | null {
   const said = header.match(/Timed out after \d+s/)?.[0];
   if (said !== undefined) return said;
@@ -177,6 +200,7 @@ export interface ScanStats {
   jobs: number;
   jobsSkipped: number;
   jobsClean: number;
+  jobsOverloaded: number;
   logsRead: number;
   runsUnread: number;
   logsUnread: number;
@@ -189,6 +213,14 @@ export interface Scan {
   readonly until: string;
   readonly stats: ScanStats;
   readonly rows: readonly RankedFailure[];
+  readonly overloaded: readonly OverloadedJob[];
+}
+
+export function sortOverloadedJobs(jobs: readonly OverloadedJob[]): OverloadedJob[] {
+  return [...jobs].sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt) ||
+    b.runId - a.runId ||
+    a.jobId - b.jobId);
 }
 
 export async function scan(hours: number, repoName?: string): Promise<Scan> {
@@ -201,7 +233,7 @@ export async function scan(hours: number, repoName?: string): Promise<Scan> {
   ]));
   const runs = runPages.flatMap((page) => page.workflow_runs);
   const defaultBranch = (await gh(["api", `repos/${repo}`, "--jq", ".default_branch"])).trim();
-  const stats: ScanStats = { runs: runs.length, jobs: 0, jobsSkipped: 0, jobsClean: 0, logsRead: 0, runsUnread: 0, logsUnread: 0 };
+  const stats: ScanStats = { runs: runs.length, jobs: 0, jobsSkipped: 0, jobsClean: 0, jobsOverloaded: 0, logsRead: 0, runsUnread: 0, logsUnread: 0 };
   const groups = await pooled(runs, async (run) => {
     const jobs: { run: Run; job: Job }[] = [];
     for (let attempt = 1; attempt <= run.run_attempt; attempt++) {
@@ -226,6 +258,7 @@ export async function scan(hours: number, repoName?: string): Promise<Scan> {
   const passed = groups.flat().filter(({ job }) => job.conclusion === "success");
   const suites = await flaggedBySuite([...new Set(passed.map(({ run }) => run))]);
   let allowEscapes = true;
+  const overloaded: OverloadedJob[] = [];
   const observations = await pooled(groups.flat(), async ({ run, job }) => {
     const flagged = job.conclusion === "success" ? suites.get(job.id) ?? await flaggedFlaky(repo, job) : true;
     if (flagged === false) {
@@ -254,23 +287,40 @@ export async function scan(hours: number, repoName?: string): Promise<Scan> {
       return [];
     }
     stats.logsRead++;
-    return parseLaneLog(log).map((failure) => ({
-      ...failure, main: isMainRun(run, defaultBranch), runId: run.id, branch: run.head_branch, createdAt: run.created_at,
+    const parsed = parseLaneLog(log);
+    const main = isMainRun(run, defaultBranch);
+    if (isOverloadedJob(parsed)) {
+      stats.jobsOverloaded++;
+      overloaded.push({
+        runId: run.id,
+        jobId: job.id,
+        jobName: job.name,
+        branch: run.head_branch,
+        main,
+        createdAt: run.created_at,
+        timeouts: overloadedTimeoutCount(parsed),
+        scripts: new Set(parsed.map((failure) => failure.script)).size,
+      });
+      return [];
+    }
+    return parsed.map((failure) => ({
+      ...failure, main, runId: run.id, branch: run.head_branch, createdAt: run.created_at,
     }));
   });
-  return { repo, hours, since, until: until.toISOString(), stats, rows: aggregateFailures(observations.flat()) };
+  return { repo, hours, since, until: until.toISOString(), stats, rows: aggregateFailures(observations.flat()), overloaded: sortOverloadedJobs(overloaded) };
 }
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: { hours: { type: "string", default: "24" }, repo: { type: "string" }, json: { type: "boolean", default: false } },
   });
-  const { since, stats, rows } = await scan(Number(values.hours), values.repo);
+  const { since, stats, rows, overloaded } = await scan(Number(values.hours), values.repo);
   if (values.json) {
-    console.log(JSON.stringify({ ...stats, rows }, null, 2));
+    console.log(JSON.stringify({ ...stats, rows, overloaded }, null, 2));
     return;
   }
-  console.log(`${stats.runs} CI runs since ${since}; browser jobs: ${stats.jobs}, of which ${stats.jobsClean} passed with no second run, ${stats.logsRead} had their log read and ${stats.jobsSkipped} were skipped (running, skipped or without a log).`);
+  const overloadedNote = stats.jobsOverloaded > 0 ? `, ${stats.jobsOverloaded} overloaded` : "";
+  console.log(`${stats.runs} CI runs since ${since}; browser jobs: ${stats.jobs}, of which ${stats.jobsClean} passed with no second run, ${stats.logsRead} had their log read${overloadedNote} and ${stats.jobsSkipped} were skipped (running, skipped or without a log).`);
   if (stats.jobs === 0) {
     console.log(stats.runsUnread > 0 ? `Nothing was read: ${stats.runsUnread} run attempts' job lists answered a server error.` : "Nothing was read.");
     return;
@@ -278,11 +328,17 @@ async function main(): Promise<void> {
   const unread = stats.runsUnread + stats.logsUnread;
   if (unread > 0) console.log(`Not read for a server error: ${stats.runsUnread} run attempts' job lists and ${stats.logsUnread} jobs whose log or annotations could not be read.`);
   if (rows.length === 0) {
-    console.log(unread > 0 ? "No browser script failed or needed a second run in what could be read." : "No browser script failed or needed a second run.");
-    return;
+    const scope = overloaded.length > 0 ? " outside overloaded jobs" : "";
+    console.log(unread > 0 ? `No browser script failed or needed a second run${scope} in what could be read.` : `No browser script failed or needed a second run${scope}.`);
+  } else {
+    console.log("failed\tflaky\ton main\tscript\tsite\tmessage\tmost recent run\tbranch");
+    for (const row of rows) console.log([row.failed, row.flaky, row.main, row.script, row.site ?? "-", row.message ?? "-", row.runId, row.branch].join("\t"));
   }
-  console.log("failed\tflaky\ton main\tscript\tsite\tmessage\tmost recent run\tbranch");
-  for (const row of rows) console.log([row.failed, row.flaky, row.main, row.script, row.site ?? "-", row.message ?? "-", row.runId, row.branch].join("\t"));
+  if (overloaded.length > 0) {
+    console.log(`\noverloaded browser jobs (${OVERLOADED_TIMEOUT_SCRIPTS}+ timed-out scripts in one attempt, excluded from script counts):`);
+    console.log("timeouts\tscripts\ton main\tjob\trun\tbranch");
+    for (const item of overloaded) console.log([item.timeouts, item.scripts, item.main ? "yes" : "no", item.jobName, item.runId, item.branch].join("\t"));
+  }
 }
 
 if (import.meta.main) {

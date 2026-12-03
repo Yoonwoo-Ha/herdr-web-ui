@@ -8,12 +8,13 @@
  * would do and the body, and writes nothing.
  */
 import { parseArgs } from "node:util";
-import { gh, scan, type Scan } from "./ci-flakes.ts";
+import { OVERLOADED_TIMEOUT_SCRIPTS, gh, scan, type Scan } from "./ci-flakes.ts";
 
 export const ISSUE_TITLE = "CI flakes: browser scripts that failed or needed a second run";
 export const ISSUE_AUTHOR = "github-actions[bot]";
 /** Rows past this are left out and counted: 50 rows of capped cells stay below GitHub's 65,536-character body limit. */
 export const MAX_ROWS = 50;
+export const MAX_OVERLOADED_ROWS = 20;
 const MAX_CELL = 200;
 
 /** Text as a code span inside a table cell: one line, no backtick, its pipes escaped, then at most MAX_CELL characters. */
@@ -24,29 +25,49 @@ function code(text: string | null): string {
 }
 
 export function issueBody(result: Scan): string {
-  const { repo, hours, since, until, stats, rows } = result;
+  const { repo, hours, since, until, stats, rows, overloaded } = result;
   const unread = stats.runsUnread + stats.logsUnread;
   const lines = [
     "<!-- Written by .github/workflows/ci-flakes.yml (scripts/ci-flakes-issue.ts) once a day: edits here are replaced. -->",
     `Browser scripts in \`ci.yml\` runs from ${since} to ${until} (${hours} hours) that failed, or failed and then passed on their automatic second run (flaky). \`bun scripts/ci-flakes.ts --hours ${hours}\` gives the same list locally.`,
     "",
-    "The counts are job attempts, not runs: two attempts of one run count twice. \"Of those on main\" is how many were in runs of the default branch itself; the others were on other branches, where a change under review may have broken the script. A script the lane stopped at its time limit has no failure site: a loaded runner stops several at once. A job that failed outside a script (an upload, a cancellation, the job's own time limit) and a run still going have no row.",
+    `The counts are job attempts, not runs: two attempts of one run count twice. "Of those on main" is how many were in runs of the default branch itself; the others were on other branches, where a change under review may have broken the script. A script the lane stopped at its time limit has no failure site: a loaded runner stops several at once. A job attempt in which ${OVERLOADED_TIMEOUT_SCRIPTS} or more scripts timed out counts as overloaded and is listed separately below rather than in the per-script rows. A job that failed outside a script (an upload, a cancellation, the job's own time limit) and a run still going have no row.`,
     "",
-    "| CI runs | Browser jobs | Passed with no second run | Logs read | Skipped | Job lists not read | Logs not read |",
-    "|---:|---:|---:|---:|---:|---:|---:|",
-    `| ${stats.runs} | ${stats.jobs} | ${stats.jobsClean} | ${stats.logsRead} | ${stats.jobsSkipped} | ${stats.runsUnread} | ${stats.logsUnread} |`,
+    "| CI runs | Browser jobs | Passed with no second run | Logs read | Overloaded | Skipped | Job lists not read | Logs not read |",
+    "|---:|---:|---:|---:|---:|---:|---:|---:|",
+    `| ${stats.runs} | ${stats.jobs} | ${stats.jobsClean} | ${stats.logsRead} | ${stats.jobsOverloaded} | ${stats.jobsSkipped} | ${stats.runsUnread} | ${stats.logsUnread} |`,
     "",
   ];
   if (stats.jobs === 0) return [...lines, "No browser job was read."].join("\n");
   if (rows.length === 0) {
-    return [...lines, `No browser script failed or needed a second run${unread > 0 ? " in what could be read" : ""}.`].join("\n");
+    const scope = overloaded.length > 0 ? " outside overloaded jobs" : "";
+    lines.push(`No browser script failed or needed a second run${scope}${unread > 0 ? " in what could be read" : ""}.`);
+  } else {
+    lines.push("| Failed job attempts | Flaky job attempts | Of those on main | Script | Failure site | Message | Most recent run |", "|---:|---:|---:|---|---|---|---|");
+    for (const row of rows.slice(0, MAX_ROWS)) {
+      const run = `[${row.runId}](https://github.com/${repo}/actions/runs/${row.runId}) on ${code(row.branch)}`;
+      lines.push(`| ${row.failed} | ${row.flaky} | ${row.main} | ${code(row.script)} | ${code(row.site)} | ${code(row.message)} | ${run} |`);
+    }
+    if (rows.length > MAX_ROWS) lines.push("", `${rows.length - MAX_ROWS} more rows were left out; the command above lists them all.`);
   }
-  lines.push("| Failed job attempts | Flaky job attempts | Of those on main | Script | Failure site | Message | Most recent run |", "|---:|---:|---:|---|---|---|---|");
-  for (const row of rows.slice(0, MAX_ROWS)) {
-    const run = `[${row.runId}](https://github.com/${repo}/actions/runs/${row.runId}) on ${code(row.branch)}`;
-    lines.push(`| ${row.failed} | ${row.flaky} | ${row.main} | ${code(row.script)} | ${code(row.site)} | ${code(row.message)} | ${run} |`);
+  if (overloaded.length > 0) {
+    lines.push(
+      "",
+      "### Overloaded browser jobs",
+      "",
+      `Excluded from the per-script counts above because ${OVERLOADED_TIMEOUT_SCRIPTS} or more scripts timed out in one job attempt:`,
+      "",
+      "| Timed-out scripts | Failed or flaky scripts | On main | Job | Run |",
+      "|---:|---:|---|---|---|",
+    );
+    for (const item of overloaded.slice(0, MAX_OVERLOADED_ROWS)) {
+      const run = `[${item.runId}](https://github.com/${repo}/actions/runs/${item.runId}/job/${item.jobId}) on ${code(item.branch)}`;
+      lines.push(`| ${item.timeouts} | ${item.scripts} | ${item.main ? "yes" : "no"} | ${code(item.jobName)} | ${run} |`);
+    }
+    if (overloaded.length > MAX_OVERLOADED_ROWS) {
+      lines.push("", `${overloaded.length - MAX_OVERLOADED_ROWS} more overloaded job attempts were left out; the command above lists them all.`);
+    }
   }
-  if (rows.length > MAX_ROWS) lines.push("", `${rows.length - MAX_ROWS} more rows were left out; the command above lists them all.`);
   return lines.join("\n");
 }
 
