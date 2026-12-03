@@ -360,16 +360,15 @@ EOF
 # release, and a checkout from before `link`, `tui` or `join` still has them. start and stop stay with
 # the checkout, which starts that release's server and finds it by its own path. Where the release that
 # runs lacks a command too, the launcher says to update.
+# The launcher's own function stays indented: a closing brace in column 0 would end launcher_text for the tests
+# that cut this file's functions out (scripts/install-ovis-command.test.ts).
 launcher_text() {
   printf '%s\n' '#!/bin/sh' "$LAUNCHER_MARK"
   cat <<'EOF'
 # Runs the installed Ovis's command line (scripts/plugin.ts): ovis add, ovis pair, ovis status.
 set -eu
-# the release's compiled server, as install.sh installs it: it needs no Bun. On herdr-core it gets the
-# settings and state dirs its service gives it.
-ovis_home="$HOME/.local/share/ovis"
-if [ -x "$ovis_home/bin/ovis-server" ]; then
-  if [ "$(cat "$ovis_home/runtime" 2>/dev/null || true)" = herdr-core ]; then
+# the settings and state dirs a herdr-core service gives Ovis, unless already set; the old names' dirs where only they exist
+  set_core_dirs() {
     if [ -z "${HERDR_PLUGIN_CONFIG_DIR:-}" ]; then
       HERDR_PLUGIN_CONFIG_DIR="$HOME/.config/ovis"
       [ -d "$HERDR_PLUGIN_CONFIG_DIR" ] || [ ! -d "$HOME/.config/herdr-web-ui" ] || HERDR_PLUGIN_CONFIG_DIR="$HOME/.config/herdr-web-ui"
@@ -380,6 +379,13 @@ if [ -x "$ovis_home/bin/ovis-server" ]; then
       [ -d "$HERDR_PLUGIN_STATE_DIR" ] || [ ! -d "$HOME/.local/state/herdr-web-ui" ] || HERDR_PLUGIN_STATE_DIR="$HOME/.local/state/herdr-web-ui"
       export HERDR_PLUGIN_STATE_DIR
     fi
+  }
+# the release's compiled server, as install.sh installs it: it needs no Bun. On herdr-core it gets the
+# settings and state dirs its service gives it.
+ovis_home="$HOME/.local/share/ovis"
+if [ -x "$ovis_home/bin/ovis-server" ]; then
+  if [ "$(cat "$ovis_home/runtime" 2>/dev/null || true)" = herdr-core ]; then
+    set_core_dirs
   fi
   # herdr where the installer puts it, for a shell whose PATH lacks it: the plugin finds its config dir through herdr
   PATH="$PATH:$HOME/.local/bin"
@@ -407,16 +413,7 @@ if command -v herdr >/dev/null 2>&1; then
 fi
 if [ -z "$root" ] && [ -f "$app/scripts/plugin.ts" ]; then
   root=$app
-  if [ -z "${HERDR_PLUGIN_CONFIG_DIR:-}" ]; then
-    HERDR_PLUGIN_CONFIG_DIR="$HOME/.config/ovis"
-    [ -d "$HERDR_PLUGIN_CONFIG_DIR" ] || [ ! -d "$HOME/.config/herdr-web-ui" ] || HERDR_PLUGIN_CONFIG_DIR="$HOME/.config/herdr-web-ui"
-    export HERDR_PLUGIN_CONFIG_DIR
-  fi
-  if [ -z "${HERDR_PLUGIN_STATE_DIR:-}" ]; then
-    HERDR_PLUGIN_STATE_DIR="$HOME/.local/state/ovis"
-    [ -d "$HERDR_PLUGIN_STATE_DIR" ] || [ ! -d "$HOME/.local/state/herdr-web-ui" ] || HERDR_PLUGIN_STATE_DIR="$HOME/.local/state/herdr-web-ui"
-    export HERDR_PLUGIN_STATE_DIR
-  fi
+  set_core_dirs
 fi
 if [ -z "$root" ] || [ ! -f "$root/scripts/plugin.ts" ]; then
   echo "ovis: Ovis is not installed on this PC. Install it with: curl -fsSL https://ovis.sh/install.sh | sh" >&2
@@ -1762,6 +1759,48 @@ install_native_helpers() {
   [ ! -f "$1/scripts/pty-sidecar.ts" ] || (cd "$1" && bun scripts/pty-sidecar.ts install </dev/null) || true
 }
 
+export_core_settings() {
+  core_settings
+  HERDR_PLUGIN_CONFIG_DIR=$settings_dir
+  HERDR_PLUGIN_STATE_DIR=$state_dir
+  export HERDR_PLUGIN_CONFIG_DIR HERDR_PLUGIN_STATE_DIR
+}
+
+# start_plugin_via_herdr binary|source: starts the plugin's app through herdr (or starts herdr, whose startup hook starts
+# it) and waits until the app's status says running; source also shows the plugin log's reason when it does not
+start_plugin_via_herdr() {
+  start_mode=$1
+  ovis_wait=25
+  if herdr_running; then
+    unit_not_wanted
+    herdr plugin action invoke "$PLUGIN.start" >/dev/null </dev/null
+  elif start_herdr; then
+    ovis_wait=60
+  else
+    herdr_failed
+    return 0
+  fi
+  tries=0
+  while :; do
+    if [ "$start_mode" = binary ]; then
+      ovis_cli status </dev/null 2>/dev/null | grep -q '^running' && break
+    else
+      bun "$root/scripts/plugin.ts" status </dev/null | grep -q '^running' && break
+    fi
+    tries=$((tries + 1))
+    if [ "$tries" -ge "$ovis_wait" ]; then
+      say "did not start within $ovis_wait s; see: herdr plugin log list"
+      if [ "$start_mode" != binary ]; then
+        # the start ran inside herdr, so what it said is in herdr's plugin log, not on this terminal
+        # shellcheck disable=SC2016 # JavaScript, not shell
+        herdr plugin log list 2>/dev/null </dev/null | bun -e 'const logs = JSON.parse(await Bun.stdin.text()).result.logs.filter((log) => log.plugin_id === process.argv[1] && log.stderr); if (logs.length > 0) console.error(logs.at(-1).stderr.trim())' "$PLUGIN" || true
+      fi
+      break
+    fi
+    sleep 1
+  done
+}
+
 # Ovis on herdr-core, without herdr or its plugin: its own checkout in APP_DIR, its native helpers,
 # settings and service, and a start now.
 install_core() {
@@ -1791,10 +1830,7 @@ install_core() {
     new_install=1
   fi
   root=$APP_DIR
-  core_settings
-  HERDR_PLUGIN_CONFIG_DIR=$settings_dir
-  HERDR_PLUGIN_STATE_DIR=$state_dir
-  export HERDR_PLUGIN_CONFIG_DIR HERDR_PLUGIN_STATE_DIR
+  export_core_settings
   code=$(running_code "$root")
   install_native_helpers "$code"
   core_service
@@ -1875,28 +1911,7 @@ install_plugin() {
 
   # the action only queues the start (its output goes to herdr's plugin log), and a herdr started here starts the app
   # itself once it is up (the plugin's startup hook): either way, wait for it here
-  ovis_wait=25
-  if herdr_running; then
-    unit_not_wanted
-    herdr plugin action invoke "$PLUGIN.start" >/dev/null </dev/null
-  elif start_herdr; then
-    ovis_wait=60
-  else
-    herdr_failed
-    return 0
-  fi
-  tries=0
-  until bun "$root/scripts/plugin.ts" status </dev/null | grep -q '^running'; do
-    tries=$((tries + 1))
-    [ "$tries" -lt "$ovis_wait" ] || {
-      say "did not start within $ovis_wait s; see: herdr plugin log list"
-      # the start ran inside herdr, so what it said is in herdr's plugin log, not on this terminal
-      # shellcheck disable=SC2016 # JavaScript, not shell
-      herdr plugin log list 2>/dev/null </dev/null | bun -e 'const logs = JSON.parse(await Bun.stdin.text()).result.logs.filter((log) => log.plugin_id === process.argv[1] && log.stderr); if (logs.length > 0) console.error(logs.at(-1).stderr.trim())' "$PLUGIN" || true
-      break
-    }
-    sleep 1
-  done
+  start_plugin_via_herdr source
 }
 
 # old_shape_valid <manifest>: the release's ovis-server.json.sig is a valid signature of it by RELEASE_PUBLIC_KEY, and
@@ -2038,24 +2053,9 @@ install_plugin_binary() {
       fail "herdr could not link the plugin in $OVIS_HOME/plugin; its output is above"
     fi
   fi
-  ovis_wait=25
   # the release's server outlives a stopped herdr: one from the binary before keeps serving unless stopped first
   [ "$binary_changed" = 0 ] || stop_plugin_server
-  if herdr_running; then
-    unit_not_wanted
-    herdr plugin action invoke "$PLUGIN.start" >/dev/null </dev/null
-  elif start_herdr; then
-    ovis_wait=60
-  else
-    herdr_failed
-    return 0
-  fi
-  tries=0
-  until ovis_cli status </dev/null 2>/dev/null | grep -q '^running'; do
-    tries=$((tries + 1))
-    [ "$tries" -lt "$ovis_wait" ] || { say "did not start within $ovis_wait s; see: herdr plugin log list"; break; }
-    sleep 1
-  done
+  start_plugin_via_herdr binary
 }
 
 install_core_binary() {
@@ -2064,10 +2064,7 @@ install_core_binary() {
   printf '%s\n' herdr-core >"$OVIS_HOME/runtime"
   root=$OVIS_HOME
   code=$OVIS_HOME
-  core_settings
-  HERDR_PLUGIN_CONFIG_DIR=$settings_dir
-  HERDR_PLUGIN_STATE_DIR=$state_dir
-  export HERDR_PLUGIN_CONFIG_DIR HERDR_PLUGIN_STATE_DIR
+  export_core_settings
   if [ "$binary_changed" = 1 ]; then ovis_cli stop </dev/null >/dev/null 2>&1 || true; fi
   core_service "$OVIS_HOME/bin/ovis-server" plugin
   [ "$binary_changed" = 0 ] || new_install=1
