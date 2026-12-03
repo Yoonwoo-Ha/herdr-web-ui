@@ -47,10 +47,7 @@ to change. Also read [server/AGENTS.md](server/AGENTS.md) and [src/AGENTS.md](sr
 ## Maintainer workflow
 - A merge goes through `pr-merge <PR>` only (`pr-merge --help`; `--check` prints the gates and
   merges nothing). It never passes `--admin`.
-- These stay an open PR until the maintainer gives his word: a release, the README, an HTTP/WS
-  contract, a workflow change that removes or weakens a check or touches secrets, permissions,
-  triggers or fork handling, and an outside contributor's feature or docs PR. A PR he tests
-  himself waits for his word too.
+- A release waits for the maintainer's go.
 - Never push a `v*` tag by hand: installed updaters act on tags alone.
 - One session that edits files per worktree. A session never removes the worktree it runs in, and
   removes another only when no agent is working there and `git status` there is clean: with
