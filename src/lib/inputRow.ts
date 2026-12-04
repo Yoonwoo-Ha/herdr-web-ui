@@ -122,7 +122,14 @@ export class FrameGate {
     let stalePaintClose = false;
     let historyPaint = this.painting;
     let synchronizedOutput = this.open;
+    const groundJump = /[\x18\x1a\x1b]/g;
     for (let i = 0; i < data.length; i++) {
+      if (this.parse === "ground") {
+        groundJump.lastIndex = i;
+        const found = groundJump.exec(data);
+        if (found === null) break;
+        i = found.index;
+      }
       const code = data.charCodeAt(i);
       if (code === 0x18) {
         this.resetParser();

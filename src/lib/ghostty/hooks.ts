@@ -34,11 +34,31 @@ export function parseParams(text: string): HookParams {
 
 export class ParserHooks {
   private readonly csi = new Map<string, ((params: HookParams) => boolean)[]>();
+  private readonly csiFinals = new Uint32Array(128);
+  private readonly csiPlainFinals = new Uint32Array(128);
   private readonly dcs = new Map<string, ((data: string, params: HookParams) => boolean)[]>();
   private readonly osc = new Map<number, ((data: string) => boolean)[]>();
 
   registerCsiHandler(id: SequenceId, handler: (params: HookParams) => boolean): HookDisposable {
-    return add(this.csi, idKey(id), handler);
+    const code = id.final.charCodeAt(0);
+    const plain = !id.prefix && !id.intermediates;
+    if (code < 128) {
+      this.csiFinals[code] = this.csiFinals[code]! + 1;
+      if (plain) this.csiPlainFinals[code] = this.csiPlainFinals[code]! + 1;
+    }
+    const inner = add(this.csi, idKey(id), handler);
+    let disposed = false;
+    return {
+      dispose: () => {
+        if (disposed) return;
+        disposed = true;
+        if (code < 128) {
+          if (this.csiFinals[code]! > 0) this.csiFinals[code] = this.csiFinals[code]! - 1;
+          if (plain && this.csiPlainFinals[code]! > 0) this.csiPlainFinals[code] = this.csiPlainFinals[code]! - 1;
+        }
+        inner.dispose();
+      },
+    };
   }
 
   registerDcsHandler(id: SequenceId, handler: (data: string, params: HookParams) => boolean): HookDisposable {
@@ -50,6 +70,8 @@ export class ParserHooks {
   }
 
   hasCsi(key: string): boolean { return (this.csi.get(key)?.length ?? 0) > 0; }
+  hasCsiFinal(finalCode: number): boolean { return finalCode < 128 && this.csiFinals[finalCode]! > 0; }
+  hasPlainCsiFinal(finalCode: number): boolean { return finalCode < 128 && this.csiPlainFinals[finalCode]! > 0; }
   hasDcs(key: string): boolean { return (this.dcs.get(key)?.length ?? 0) > 0; }
   hasOsc(id: number): boolean { return (this.osc.get(id)?.length ?? 0) > 0; }
 
@@ -76,8 +98,6 @@ function run<H>(handlers: H[] | undefined, call: (handler: H) => boolean): boole
   for (let index = handlers.length - 1; index >= 0; index--) if (call(handlers[index]!)) return true;
   return false;
 }
-
-const INTRODUCERS = new Set([0x1b, 0x90, 0x98, 0x9b, 0x9d, 0x9e, 0x9f]);
 
 /**
  * The stream between the mount and the engine: `write` takes decoded text and hands `engine` every piece no hook
@@ -156,6 +176,8 @@ export function hookedStream(hooks: ParserHooks, engine: (text: string) => void)
       out += ch;
       state = GROUND;
       oscIdComplete = false;
+      oscId = -1;
+      oscAborted = false;
       clear();
       return true;
     }
@@ -297,7 +319,38 @@ export function hookedStream(hooks: ParserHooks, engine: (text: string) => void)
     while (at < length) {
       if (state === GROUND) {
         let next = at;
-        while (next < length && !INTRODUCERS.has(text.charCodeAt(next))) next++;
+        while (next < length) {
+          const code = text.charCodeAt(next);
+          if (code === 0x1b) {
+            // Fast-skip well-formed unhooked CSI sequences (e.g. SGR colors \x1b[38;2;...m) in place
+            if (next + 2 < length && text.charCodeAt(next + 1) === 0x5b) {
+              let p = next + 2;
+              let b = text.charCodeAt(p);
+              let prefixByte = 0;
+              if (b >= 0x3c && b <= 0x3f) { prefixByte = b; p++; if (p < length) b = text.charCodeAt(p); }
+              while (p < length && ((b >= 0x30 && b <= 0x39) || b === 0x3b || b === 0x3a)) { p++; if (p < length) b = text.charCodeAt(p); }
+              const interStart = p;
+              while (p < length && b >= 0x20 && b <= 0x2f) { p++; if (p < length) b = text.charCodeAt(p); }
+              if (p < length && b >= 0x40 && b <= 0x7e) {
+                const isPlain = prefixByte === 0 && interStart === p;
+                const unhooked = isPlain
+                  ? !hooks.hasPlainCsiFinal(b)
+                  : !hooks.hasCsiFinal(b) || !hooks.hasCsi(`${prefixByte ? String.fromCharCode(prefixByte) : ""}|${text.slice(interStart, p)}|${String.fromCharCode(b)}`);
+                if (unhooked) {
+                  next = p + 1;
+                  continue;
+                }
+              }
+            }
+            break;
+          }
+          if (code >= 0x90 && code <= 0x9f && (code === 0x9b || code === 0x9d || code === 0x90 || code === 0x98 || code === 0x9e || code === 0x9f)) break;
+          next++;
+        }
+        if (next === length && at === 0 && out === "") {
+          engine(text);
+          return;
+        }
         if (next > at) out += text.slice(at, next);
         at = next;
         if (at >= length) break;

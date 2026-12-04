@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { GhosttyVt, textCells } from "./vt.ts";
+import { canStreamWasmResponse, GhosttyVt, textCells } from "./vt.ts";
 
 
 interface Layout { cells: readonly (readonly [number, string])[]; cursor: number }
@@ -192,7 +192,7 @@ describe("the row above a view scrolled part of a row", () => {
       vt.write(Array.from({ length: 10 }, (_, line) => `L${line + 1}`).join("\r\n"));
       vt.scrollFromBottom(2);
       vt.frame(() => {});
-      const text = (runs: { cells: { text: string }[] }[] | null) => runs?.flatMap((run) => run.cells.map((cell) => cell.text)).join("").trim();
+      const text = (runs: { cells: readonly { text: string }[] }[] | null) => runs?.flatMap((run) => run.cells.map((cell) => cell.text)).join("").trim();
       const above = text(vt.rowAbove(2));
       const view: string[] = [];
       vt.frame((y, runs) => { view[y] = text(runs)!; });
@@ -220,5 +220,16 @@ describe("resize after a program changed its columns", () => {
     } finally {
       vt.dispose();
     }
+  });
+});
+
+describe("canStreamWasmResponse", () => {
+  it("accepts only bare application/wasm for WebAssembly.instantiateStreaming", () => {
+    const resp = (ct?: string) => ({ headers: new Headers(ct !== undefined ? { "content-type": ct } : undefined) });
+    expect(canStreamWasmResponse(resp("application/wasm"))).toBe(true);
+    expect(canStreamWasmResponse(resp(" APPLICATION/WASM "))).toBe(true);
+    expect(canStreamWasmResponse(resp("application/wasm; charset=utf-8"))).toBe(false);
+    expect(canStreamWasmResponse(resp("application/octet-stream"))).toBe(false);
+    expect(canStreamWasmResponse(resp())).toBe(false);
   });
 });

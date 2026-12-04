@@ -168,4 +168,16 @@ describe("the folded view of a mirrored grid", () => {
       wideGrids.set(second, null);
     }
   });
+
+  test("readableColor and dimmedColor caches do not collide across background strings containing NUL", () => {
+    const fresh7 = readableColor("#333333", "#000000", 7);
+    expect(readableColor("#333333", "#000000\u00007", 4.5)).toBe("#333333");
+    expect(readableColor("#333333", "#000000", 7)).toBe(fresh7);
+    expect(contrastRatio(fresh7, "#000000")!).toBeGreaterThanOrEqual(7);
+
+    const freshDim7 = dimmedColor("#333333", "#000000", 7);
+    expect(dimmedColor("#333333", "#000000\u00007", 4.5)).toBe("color-mix(in srgb, #333333 50%, transparent)");
+    expect(dimmedColor("#333333", "#000000", 7)).toBe(freshDim7);
+    expect(contrastRatio(freshDim7, "#000000")!).toBeGreaterThanOrEqual(7);
+  });
 });
