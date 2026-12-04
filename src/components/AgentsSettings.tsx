@@ -200,7 +200,7 @@ export function BrowserToolRow({ agent, label, mark }: { agent: BrowserToolAgent
       }}>
         <option value="" hidden disabled>{t("None")}</option>
         <option value="none">{t("None")}</option>
-        {offered.map((known) => <option key={known} value={known}>{known === BUILT_IN_BROWSER_TOOL ? t("Ovis built-in browser") : BROWSER_TOOLS[known].name}</option>)}
+        {offered.map((known) => <option key={known} value={known}>{known !== BUILT_IN_BROWSER_TOOL ? BROWSER_TOOLS[known].name : own !== null ? t("Your {browser}", { browser: own.name }) : t("Ovis built-in browser")}</option>)}
         {elsewhere && <option value={BUILT_IN_BROWSER_TOOL} disabled>{t("Ovis built-in browser")}</option>}
       </SettingsSelect>
     </SettingsRow>

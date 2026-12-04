@@ -776,6 +776,7 @@ const BASE: Record<string, string> = {
   "Type an address to open it in a tab of your own. Its cookies stay apart from the agents' tabs.": "输入地址即可在你自己的标签页中打开。其 Cookie 与 Agent 的标签页分开保存。",
   "Browser": "浏览器",
   "Ovis built-in browser": "Ovis 内置浏览器",
+  "Your {browser}": "你的 {browser}",
   "Reload page": "重新加载页面",
   "Stop": "停止",
   "Disconnect": "断开连接",

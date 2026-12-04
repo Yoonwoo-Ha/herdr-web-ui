@@ -8,6 +8,7 @@ import { AcpChildren } from "../acp/children.ts";
 import { callProblem } from "./fap-face.ts";
 import { BROWSER_CALLS_PER_MINUTE, BrowserCalls, OUTLINE_BYTES, STEP_PANES, STEPS_PER_PANE, keyEvents, outline, webAddress, type AxNode, type BrowserCaller, type BrowserRefusal } from "./browser-calls.ts";
 import { AgentToolHub } from "./hub.ts";
+import { ownAsking } from "../browser-host/host.ts";
 import { callHarness, mcpMessage } from "./mcp.ts";
 import type { PaneTerminal } from "./pane-proof.ts";
 import { paneCallers } from "./pane-test-fixture.ts";
@@ -99,6 +100,8 @@ function fakeBrowser() {
             // the server browser's refusal, and the desktop app's, which names every reason at once
             if (String(params["url"]).includes("blocked")) throw new Error("That address is blocked or is not a web address.");
             if (String(params["url"]).includes("refused")) throw new Error("That address was not opened: it is blocked, not a web address, failed to load, or you have the most tabs there may be.");
+            // the person's own browser, still waiting for them to let Ovis in
+            if (String(params["url"]).includes("asking")) throw new Error(ownAsking("Chrome"));
             tabs.push({ id: `tab${tabs.length + 1}`, url: String(params["url"]) });
             return { targetId: tabs.at(-1)!.id };
           }
@@ -194,6 +197,10 @@ describe("the browser calls, through the browser's endpoint", () => {
     expect(await calls.call(caller, "ovis_browser_snapshot", {})).toMatchObject({ kind: "error", error: { code: "not_found", details: { ovis_code: "no_tab" } } });
     expect(await calls.call(caller, "ovis_browser_open", { url: "https://blocked.test" })).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "blocked" } } });
     expect(await calls.call(caller, "ovis_browser_open", { url: "https://refused.test" })).toMatchObject({ kind: "error", error: { code: "scope_denied", details: { ovis_code: "not_opened" } } });
+  });
+
+  it("tells a call made while the person's browser asks them to allow Ovis to call again, not to stop", async () => {
+    expect(await calls.call(caller, "ovis_browser_open", { url: "https://asking.test" })).toMatchObject({ kind: "error", error: { code: "device_unavailable", details: { ovis_code: "browser_unreachable" } } });
   });
 
   it("stops at once when the pane's token is taken back", async () => {

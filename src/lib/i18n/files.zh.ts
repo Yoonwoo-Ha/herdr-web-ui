@@ -252,6 +252,8 @@ export const FILES_ZH: Record<string, string> = {
   "Choose files": "选择文件",
   "No agent uses this browser yet: choose Ovis built-in browser as its browser tool in Settings → Browser.": "还没有 Agent 使用这个浏览器：请在 设置 → 浏览器 中把浏览器工具选为 Ovis 内置浏览器。",
   "{agents} browses here from its next start. Ask it to open a page.": "{agents} 从下次启动起在这里浏览。可以让它打开一个页面。",
+  "No agent browses in your {browser} yet: choose “Your {browser}” as its browser tool in Settings → Browser.": "还没有 Agent 在你的 {browser} 中浏览：请在 设置 → 浏览器 中把浏览器工具选为“你的 {browser}”。",
+  "{agents} browses in your {browser} from its next start. Ask it to open a page.": "{agents} 从下次启动起在你的 {browser} 中浏览。可以让它打开一个页面。",
   "This {agent} was started without the Ovis browser, so it uses its own browser tools. Start a new {agent} from Ovis to give it this one.": "这个 {agent} 启动时没有 Ovis 浏览器，所以使用它自己的浏览器工具。从 Ovis 重新启动一个 {agent} 即可使用这个浏览器。",
   "Screenshot": "截图",
   "Downloading…": "下载中…",

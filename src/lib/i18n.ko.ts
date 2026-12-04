@@ -769,6 +769,7 @@ const BASE: Record<string, string> = {
   "Type an address to open it in a tab of your own. Its cookies stay apart from the agents' tabs.": "주소를 입력하면 내 탭으로 열립니다. 쿠키는 에이전트 탭과 따로 보관됩니다.",
   "Browser": "브라우저",
   "Ovis built-in browser": "Ovis 내장 브라우저",
+  "Your {browser}": "내 {browser}",
   "Reload page": "페이지 새로고침",
   "Stop": "중지",
   "Disconnect": "연결 끊기",

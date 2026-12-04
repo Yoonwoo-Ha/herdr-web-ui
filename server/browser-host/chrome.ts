@@ -227,25 +227,40 @@ export class ChromeSocket extends CdpLink {
     }));
   }
 
-  /** connects to the browser whose DevToolsActivePort file `portFile` is (attachEndpoint); rejects with why it could not */
-  static async connect(portFile: string, ms = START_MS): Promise<ChromeSocket> {
+  /**
+   * Connects to the browser whose DevToolsActivePort file `portFile` is (attachEndpoint); rejects with why it could not,
+   * also once `signal` aborts before it answered; `letIn` is told the moment the browser let Ovis in
+   */
+  static async connect(portFile: string, ms = START_MS, signal?: AbortSignal, letIn?: () => void): Promise<ChromeSocket> {
     const socket = new WebSocket(await attachEndpoint(portFile));
     await new Promise<void>((opened, failed) => {
       // a browser opened from chrome://inspect asks the person to allow each connection: the wait covers their answer
       const timer = setTimeout(() => { socket.close(); failed(new Error(`The browser did not answer within ${ms / 1000} s.`)); }, ms);
+      const stop = () => { clearTimeout(timer); socket.close(); failed(new Error("Ovis stopped waiting for it.")); };
+      if (signal?.aborted) stop();
+      signal?.addEventListener("abort", stop, { once: true });
+      socket.addEventListener("open", () => { signal?.removeEventListener("abort", stop); letIn?.(); }, { once: true });
       socket.addEventListener("open", () => { clearTimeout(timer); opened(); }, { once: true });
       socket.addEventListener("close", () => { clearTimeout(timer); failed(new Error("The browser refused the connection (remote debugging is off, or it was not allowed).")); }, { once: true });
     });
     const link = new ChromeSocket(socket);
-    // one that let Ovis in but never answers is let go of, never waited for
+    // one that let Ovis in but never answers is let go of, never waited for: within the time any start has, however long
+    // the person had to let it in
+    const answerMs = Math.min(ms, START_MS);
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let stop: (() => void) | undefined;
     try {
-      await Promise.race([link.send("Browser.getVersion"), new Promise((_, late) => { timer = setTimeout(() => late(new Error(`The browser did not answer within ${ms / 1000} s.`)), ms); })]);
+      await Promise.race([
+        link.send("Browser.getVersion"),
+        new Promise((_, late) => { timer = setTimeout(() => late(new Error(`The browser did not answer within ${answerMs / 1000} s.`)), answerMs); }),
+        new Promise((_, stopped) => { stop = () => stopped(new Error("Ovis stopped waiting for it.")); if (signal?.aborted) stop(); else signal?.addEventListener("abort", stop, { once: true }); }),
+      ]);
     } catch (error) {
       link.close();
       throw error;
     } finally {
       clearTimeout(timer);
+      if (stop) signal?.removeEventListener("abort", stop);
     }
     return link;
   }

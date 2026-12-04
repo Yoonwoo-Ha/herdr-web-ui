@@ -771,6 +771,7 @@ const BASE: Record<string, string> = {
   "Type an address to open it in a tab of your own. Its cookies stay apart from the agents' tabs.": "アドレスを入力すると自分のタブで開きます。Cookie はエージェントのタブとは別に保存されます。",
   "Browser": "ブラウザー",
   "Ovis built-in browser": "Ovis 内蔵ブラウザー",
+  "Your {browser}": "あなたの {browser}",
   "Reload page": "ページを再読み込み",
   "Stop": "停止",
   "Disconnect": "切断",

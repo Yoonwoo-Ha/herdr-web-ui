@@ -42,7 +42,8 @@ export function BrowserPage({ pcName = null, appPc = false }: { pcName?: string 
   const serverBrowser = browserOffer === "server-browser";
   const builtInOn = settings.builtInBrowser && (builtInBrowserForAgents() || serverBrowser);
   // the Ovis browser tool drives whichever browser agents use: the Ovis one while it is on, or the person's own
-  const offersOvisTool = builtInOn || settings.agentBrowser !== OVIS_AGENT_BROWSER;
+  const own = ownBrowser(settings.agentBrowser);
+  const offersOvisTool = builtInOn || own !== null;
   const offered = BROWSER_TOOL_IDS.filter((tool) => tool !== BUILT_IN_BROWSER_TOOL || offersOvisTool);
   const filledOnOpen = useRef(false);
   useEffect(() => {
@@ -77,7 +78,7 @@ export function BrowserPage({ pcName = null, appPc = false }: { pcName?: string 
           <SettingsSelect aria-label={t("Browser tool for every agent")} value={bulkChoice} onChange={(event) => setEvery(event.target.value === "none" ? "none" : offered.find((known) => known === event.target.value) ?? "")}>
             <option value="" disabled>{t("Choose…")}</option>
             <option value="none">{t("None")}</option>
-            {offered.map((known) => <option key={known} value={known}>{known === BUILT_IN_BROWSER_TOOL ? t("Ovis built-in browser") : BROWSER_TOOLS[known].name}</option>)}
+            {offered.map((known) => <option key={known} value={known}>{known !== BUILT_IN_BROWSER_TOOL ? BROWSER_TOOLS[known].name : own !== null ? t("Your {browser}", { browser: own.name }) : t("Ovis built-in browser")}</option>)}
           </SettingsSelect>
           <button type="button" className="btn" disabled={bulkChoice === ""} onClick={() => {
             if (bulkChoice !== "") update({ agentBrowserTools: Object.fromEntries(BROWSER_TOOL_AGENTS.map((agent) => [agent, bulkChoice])) });

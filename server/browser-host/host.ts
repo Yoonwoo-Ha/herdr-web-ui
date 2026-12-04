@@ -17,7 +17,7 @@ import { promisify } from "node:util";
 import { CDP_NOOP, CdpDoor, type AgentGrant, type CdpBack, type CdpCommand, type CdpPage, type CdpSend, type CdpSession } from "../../shared/browser-cdp-door.ts";
 import { decide, shownAddress, type BrowserPolicy } from "../../shared/browser-policy.ts";
 import type { BrowserInput } from "../../shared/browser-input.ts";
-import { CdpError, ChromePipe, ChromeSocket, type CdpLink, type CdpMessage } from "./chrome.ts";
+import { CdpError, ChromePipe, ChromeSocket, START_MS, type CdpLink, type CdpMessage } from "./chrome.ts";
 import { cdpInput, SELECTED_TEXT, TabHolds } from "./control.ts";
 import { Chooser, type ChunkRefusal } from "./upload.ts";
 import { PolicyProxy, reach, type ProxyRules } from "./proxy.ts";
@@ -29,10 +29,15 @@ export const IDLE_MS = 10 * 60_000;
 /** how long letting go of the person's own browser waits for its agents' windows to close */
 const CLOSE_MS = 5000;
 /**
- * How long Ovis waits for the person's browser to let it in (its Allow prompt): under the 30 s an agent's browser call
- * waits for its command, so the call hears why it was not let in rather than a timeout
+ * How long Ovis waits for the person's browser to let it in (its Allow prompt, which the person may not see at once).
+ * It goes on across an agent's calls: one call waits for it at most ALLOW_WAIT_MS
  */
-const ATTACH_MS = 20_000;
+const ATTACH_MS = 120_000;
+/**
+ * How long one agent command waits for that Allow before it is told the browser is still asking: under the 30 s an
+ * agent's browser call waits for its command, so the call hears why rather than a timeout
+ */
+const ALLOW_WAIT_MS = 20_000;
 export const MEMORY_CAP = 4 * 1024 ** 3;
 /** a download larger than this is cancelled, and at most MAX_DOWNLOADS are kept, the oldest going first */
 export const MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024;
@@ -109,6 +114,9 @@ export interface ServerBrowserOptions {
   /** the largest download kept (MAX_DOWNLOAD_BYTES), and how many are (MAX_DOWNLOADS) */
   maxDownloadBytes?: number;
   maxDownloads?: number;
+  /** how long the person's browser may take to let Ovis in (ATTACH_MS), and one agent command waits for that (ALLOW_WAIT_MS) */
+  attachMs?: number;
+  allowWaitMs?: number;
   now?(): number;
 }
 
@@ -125,6 +133,19 @@ export interface OwnAttach {
   id: string;
   name: string;
   portFile: string;
+}
+
+/** what an agent is told while the person's browser still asks them to let Ovis in: the asking goes on, so a call made once they did is let in */
+export function ownAsking(name: string): string {
+  return `${name} is asking the person to allow Ovis to connect, and waits for their answer. The person presses Allow in ${name}; then this call works.`;
+}
+
+/** what an agent is told when another browser was chosen for agents while its command waited for the one before */
+export const SWITCHED = "Another browser was chosen for agents while this call waited. Call again: it goes to the browser chosen now.";
+
+/** what an agent is told while the person's browser let Ovis in but has yet to answer it */
+export function ownSilent(name: string): string {
+  return `${name} let Ovis in but has not answered yet. Call again in a moment.`;
 }
 
 /** what an agent is told when the person's browser cannot be reached, with the step that fixes it */
@@ -614,6 +635,7 @@ class TabCast implements LiveSource {
 
 /** one connection: the tabs of one launch */
 class Client implements CdpSession {
+  private disposed = false;
   private discover = false;
   private autoAttach = false;
   /** this connection's sessions on its tabs: id -> target */
@@ -631,6 +653,7 @@ class Client implements CdpSession {
   }
 
   dispose(): void {
+    this.disposed = true;
     // a connection that never sent a command started no browser: none is started (or asked to allow Ovis) for its end
     void this.started()?.then((running) => {
       running.clients.delete(this);
@@ -705,6 +728,8 @@ class Client implements CdpSession {
 
   async handle(command: CdpCommand): Promise<object> {
     const running = await this.running();
+    // a connection that closed while the browser started is not one of its clients: it would keep it from going idle
+    if (this.disposed) throw refused("The connection closed.");
     running.clients.add(this);
     if (command.sessionId !== undefined) return this.page(running, command);
     const params = command.params ?? {};
@@ -814,6 +839,11 @@ export class ServerBrowser {
   private leftOpen: { portFile: string; tabs: string[] } | null = null;
   /** the person's browser (its DevToolsActivePort file) the running launch is of; null for one Ovis starts */
   private runningFor: string | null = null;
+  /**
+   * The person's browser while Ovis connects to it: whether it still asks them to let Ovis in (its Allow prompt), since
+   * when, and what stops the connecting when it is let go of
+   */
+  private attaching: { browser: OwnAttach; abort: AbortController; since: number; asking: boolean } | null = null;
 
   constructor(private options: ServerBrowserOptions) {
     this.now = options.now ?? Date.now;
@@ -853,6 +883,8 @@ export class ServerBrowser {
   close(): Promise<void> {
     const running = this.running;
     this.running = null;
+    // the person's browser Ovis still connects to (asking them, or not answering yet) is not waited for: the next one chosen starts at once
+    this.attaching?.abort.abort();
     this.ended(this.current);
     if (running === null) return this.closing;
     // the next start waits for it: the profile is this one's until its process ended
@@ -877,14 +909,14 @@ export class ServerBrowser {
 
   /** brings an agent's window in the person's own browser to the front on the PC: false for no such tab, or a browser without windows */
   async front(targetId: string): Promise<boolean> {
-    const running = await this.running?.catch(() => null);
+    const running = await this.runningNow();
     if (!running || running.external === null || !running.owners.has(targetId)) return false;
     return running.pipe.send("Target.activateTarget", { targetId }).then(() => true, () => false);
   }
 
   /** the agents' tabs while the browser runs; none when it does not, which this never starts */
   async tabs(): Promise<ServerBrowserTab[]> {
-    const running = await this.running?.catch(() => null);
+    const running = await this.runningNow();
     if (!running) return [];
     return [...running.owners].flatMap(([targetId, grant]) => {
       const info = running.targets.get(targetId);
@@ -908,20 +940,20 @@ export class ServerBrowser {
 
   /** what the agents' tabs downloaded while the browser runs, newest first */
   async results(): Promise<ServerBrowserResult[]> {
-    const running = await this.running?.catch(() => null);
+    const running = await this.runningNow();
     return running ? [...running.downloads.values()].reverse().map(({ grant: _grant, ...result }) => result) : [];
   }
 
   /** where a finished download is, and its name; null for none */
   async resultFile(id: string): Promise<{ path: string; name: string } | null> {
-    const running = await this.running?.catch(() => null);
+    const running = await this.runningNow();
     const kept = running?.downloads.get(id);
     return running && kept?.done ? { path: join(running.downloadDir, id), name: kept.name } : null;
   }
 
   /** a small JPEG of an agent's tab as it is now, at most PICTURE_WIDTH wide; null for no such tab or no picture */
   async picture(targetId: string): Promise<Blob | null> {
-    const running = await this.running?.catch(() => null);
+    const running = await this.runningNow();
     const info = running?.targets.get(targetId);
     // a tab the list shows no address of (its page refused) is not pictured either; one picture of a tab at a time
     if (!running || !running.owners.has(targetId) || info === undefined || running.picturing.has(targetId)) return null;
@@ -972,18 +1004,18 @@ export class ServerBrowser {
 
   /** `holder` takes an agent's tab from its agent: false while another holds it, null for no such tab */
   async take(targetId: string, holder: object): Promise<boolean | null> {
-    const running = await this.running?.catch(() => null);
+    const running = await this.runningNow();
     if (!running || !running.owners.has(targetId)) return null;
     return running.holds.take(targetId, holder);
   }
 
   async give(targetId: string, holder: object): Promise<void> {
-    (await this.running?.catch(() => null))?.holds.give(targetId, holder);
+    (await this.runningNow())?.holds.give(targetId, holder);
   }
 
   /** the holder's connection ended: every tab it held goes back to its agent */
   async leave(holder: object): Promise<void> {
-    (await this.running?.catch(() => null))?.holds.leave(holder);
+    (await this.runningNow())?.holds.leave(holder);
   }
 
   /**
@@ -991,7 +1023,7 @@ export class ServerBrowser {
    * tab's selected text.
    */
   async input(targetId: string, holder: object, input: BrowserInput): Promise<false | { copied?: string }> {
-    const running = await this.running?.catch(() => null);
+    const running = await this.runningNow();
     if (!running || !running.holds.touch(targetId, holder)) return false;
     const session = this.ownSession(running, targetId);
     const send = async (): Promise<{ copied?: string }> => {
@@ -1023,7 +1055,7 @@ export class ServerBrowser {
 
   /** a chunk of a file for the tab's open file chooser, which keeps the tab held while it comes */
   async upload(targetId: string, ticket: string, chunk: { index: number; name: string; offset: number; bytes: Uint8Array }): Promise<ChunkRefusal | "no_chooser" | null> {
-    const running = await this.running?.catch(() => null);
+    const running = await this.runningNow();
     const chooser = running?.choosers.get(targetId);
     const holder = running?.holds.holder(targetId);
     if (!running || chooser?.ticket !== ticket || holder == null) return "no_chooser";
@@ -1033,7 +1065,7 @@ export class ServerBrowser {
 
   /** gives the page the files sent under the ticket, each at the size named: "incomplete" while one is short */
   async choose(targetId: string, ticket: string, sizes: readonly number[]): Promise<"no_chooser" | "incomplete" | null> {
-    const running = await this.running?.catch(() => null);
+    const running = await this.runningNow();
     const chooser = running?.choosers.get(targetId);
     if (!running || chooser?.ticket !== ticket || running.holds.holder(targetId) === null) return "no_chooser";
     const files = chooser.paths(sizes);
@@ -1241,17 +1273,60 @@ export class ServerBrowser {
   private back(): CdpBack {
     return {
       version: async () => {
-        const version = await (await this.ensure()).pipe.send("Browser.getVersion") as { product: string; userAgent: string; jsVersion: string };
+        const version = await (await this.forAgent()).pipe.send("Browser.getVersion") as { product: string; userAgent: string; jsVersion: string };
         return { product: version.product, userAgent: version.userAgent, jsVersion: version.jsVersion };
       },
-      open: (grant: AgentGrant, send: CdpSend) => new Client(() => this.ensure(), grant, send, () => existsSync(join(this.options.tokensDir, `${grant.grant}.token`)), () => this.running),
-      pages: async (grant: AgentGrant): Promise<CdpPage[]> => (await this.ensure()).pagesOf(grant.grant).map((info) => ({ id: info.targetId, title: info.title, url: info.url })),
+      open: (grant: AgentGrant, send: CdpSend) => new Client(() => this.forAgent(), grant, send, () => existsSync(join(this.options.tokensDir, `${grant.grant}.token`)), () => this.running),
+      pages: async (grant: AgentGrant): Promise<CdpPage[]> => (await this.forAgent()).pagesOf(grant.grant).map((info) => ({ id: info.targetId, title: info.title, url: info.url })),
     };
+  }
+
+  /**
+   * The browser running for what never starts one (the right panel's tabs and results, a tab's picture, a hold): null
+   * while none runs, and while the person's browser still asks them to let Ovis in, which can take minutes
+   */
+  private runningNow(): Promise<Running | null> {
+    return this.attaching !== null || this.running === null ? Promise.resolve(null) : this.running.catch(() => null);
   }
 
   /** whether `running` is the browser chosen for the agents now: the person's own one chosen, or the one Ovis starts */
   private chosen(running: Running): boolean {
     return (this.options.attach?.()?.portFile ?? null) === (running.external?.browser.portFile ?? null);
+  }
+
+  /**
+   * The browser for an agent's command: one the person's browser has yet to let in (its Allow prompt) is told to the
+   * agent after ALLOW_WAIT_MS, while the asking goes on for the next command to find
+   */
+  private async forAgent(): Promise<Running> {
+    const running = this.ensure();
+    const chosenNow = () => this.options.attach?.()?.portFile ?? null;
+    // the browser this command is for: one chosen instead while it waited is not where it runs
+    const forWhich = this.runningFor;
+    // the ask of the browser chosen now, not of one let go of (it ends a moment later)
+    const asked = () => this.attaching?.asking === true && this.attaching.browser.portFile === (this.options.attach?.()?.portFile ?? null) ? this.attaching : null;
+    // a command queued behind one that waited for the answer already is told at once, not after a wait of its own
+    const since = asked()?.since;
+    const wait = Math.max(0, (this.options.allowWaitMs ?? ALLOW_WAIT_MS) - (since === undefined ? 0 : Date.now() - since));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      // a browser let go of for another chosen meanwhile fails with its own words: the call goes to the one chosen now
+      const first = await Promise.race([running, new Promise<null>((late) => { timer = setTimeout(() => late(null), wait); })])
+        .catch((error: unknown) => { throw forWhich !== chosenNow() ? refused(SWITCHED) : error; });
+      if (first !== null) {
+        if (this.chosen(first)) return first;
+        throw refused(SWITCHED);
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    if (forWhich !== chosenNow()) throw refused(SWITCHED);
+    const asking = asked();
+    if (asking !== null) throw refused(ownAsking(asking.browser.name));
+    // the person's browser let Ovis in but has not answered yet: the command is refused, never run after its caller gave up
+    const attach = this.options.attach?.() ?? null;
+    if (attach !== null) throw refused(ownSilent(attach.name));
+    return running;
   }
 
   private ensure(): Promise<Running> {
@@ -1261,7 +1336,7 @@ export class ServerBrowser {
     if (this.running !== null && this.runningFor !== wanted) void this.close();
     if (this.running === null) {
       this.runningFor = wanted;
-      this.running = this.launch();
+      this.running = this.launch(this.options.attach?.() ?? null);
     }
     const running = this.running;
     // a start that failed is tried again by the next command
@@ -1269,9 +1344,24 @@ export class ServerBrowser {
     return running;
   }
 
-  private async launch(): Promise<Running> {
+  /**
+   * Starts the browser chosen when it was asked for (`attach`, the person's own; null for one Ovis starts), whatever is
+   * chosen while the one before still closes. The person's browser counts as connecting from this moment until it is
+   * set up: what never starts one does not wait on it, and letting it go (close) stops it before it connects too
+   */
+  private async launch(attach: OwnAttach | null): Promise<Running> {
+    const attaching = attach === null ? null : { browser: attach, abort: new AbortController(), since: Date.now(), asking: true };
+    if (attaching !== null) this.attaching = attaching;
+    try {
+      return await this.startFor(attach, attaching);
+    } finally {
+      if (attaching !== null && this.attaching === attaching) this.attaching = null;
+    }
+  }
+
+  private async startFor(attach: OwnAttach | null, attaching: { browser: OwnAttach; abort: AbortController; since: number; asking: boolean } | null): Promise<Running> {
     await this.closing;
-    const attach = this.options.attach?.() ?? null;
+    if (attaching?.abort.signal.aborted) throw refused(ownUnreachable(attaching.browser.name, "Ovis stopped waiting for it"));
     const program = attach === null ? this.options.program() : null;
     if (attach === null && program === null) throw refused("This PC has no Chrome or Edge for the Ovis browser: download Chrome for Testing in Ovis's Settings, under Browser.");
     const profile = join(this.options.dir, "profile");
@@ -1289,14 +1379,24 @@ export class ServerBrowser {
     };
     const rules: ProxyRules = { ...this.options.rules, policy };
     let pipe: CdpLink, proxy: PolicyProxy | null = null;
-    if (attach !== null) {
+    let setup: ReturnType<typeof setTimeout> | undefined;
+    if (attach !== null && attaching !== null) {
       ports = this.door.address === null ? [] : [this.door.address];
       if (!existsSync(attach.portFile)) throw refused(ownUnreachable(attach.name, "it is closed, or not opened to agents"));
+      const connecting = attaching;
+      let link: ChromeSocket;
       try {
-        pipe = await ChromeSocket.connect(attach.portFile, ATTACH_MS);
+        // let in, it asks no more: one that then does not answer is a browser not answering, not the person's ask
+        link = await ChromeSocket.connect(attach.portFile, this.options.attachMs ?? ATTACH_MS, connecting.abort.signal, () => { connecting.asking = false; });
       } catch (error) {
         throw refused(ownUnreachable(attach.name, error instanceof Error ? error.message : String(error)));
       }
+      // one that stops answering while it is set up below is let go of the same way: every command waiting fails
+      // (also when it was let go of in the moment it let Ovis in), or that is not set up within START_MS
+      if (connecting.abort.signal.aborted) link.close();
+      else connecting.abort.signal.addEventListener("abort", () => link.close(), { once: true });
+      setup = setTimeout(() => connecting.abort.abort(), START_MS);
+      pipe = link;
     } else {
       proxy = new PolicyProxy(rules);
       const proxyPort = await proxy.start();
@@ -1349,11 +1449,13 @@ export class ServerBrowser {
         }
       }
     } catch (error) {
+      clearTimeout(setup);
       // a browser that would not be set up goes (its proxy with it), and the profile is free once its process ended
       pipe.close();
       await pipe.exited;
       throw error;
     }
+    clearTimeout(setup);
     this.current = running;
     return running;
   }
@@ -1372,6 +1474,9 @@ export class ServerBrowser {
   async sweep(): Promise<void> {
     const launch = this.running;
     if (launch === null) return;
+    // the person's browser Ovis still connects to is let go of once it is not the one chosen, with no agent's call
+    const attaching = this.attaching;
+    if (attaching !== null && (!this.options.enabled() || attaching.browser.portFile !== (this.options.attach?.()?.portFile ?? null))) return this.close();
     let running: Running;
     try {
       running = await launch;

@@ -185,6 +185,21 @@ test("names the agents told to browse here while none has a tab", async () => {
   expect(emptyTabsLine()).toBe("Claude Code browses here from its next start. Ask it to open a page.");
 });
 
+test.each([
+  [{}, "Chrome", "No agent browses in your Chrome yet: choose “Your Chrome” as its browser tool in Settings → Browser."],
+  [{ claude: "ovis" }, "Chrome", "Claude Code browses in your Chrome from its next start. Ask it to open a page."],
+  // before the PC's server first held it, which is when it names it
+  [{}, null, "No agent browses in your Chrome yet: choose “Your Chrome” as its browser tool in Settings → Browser."],
+  // still holding the one chosen before
+  [{}, "Edge", "No agent browses in your Chrome yet: choose “Your Chrome” as its browser tool in Settings → Browser."],
+])("names the person's own browser, not the built-in one, while agents use it (tools %j, told %p)", async (agentBrowserTools, told, line) => {
+  jest.useRealTimers();
+  spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => new Response(null, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
+  page.window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ agentBrowser: "chrome", agentBrowserTools }));
+  await page.render(createElement(SettingsProvider, { children: createElement(BrowserSidePanel, { browser: null, server: { machineId: "local", name: null, tabs: [], browser: told }, pane: null, agentOf: () => null, onOpen: () => {} }) }));
+  expect(emptyTabsLine()).toBe(line);
+});
+
 test("shows another PC's server browser tabs under its name, each with a picture from that PC and no control", async () => {
   jest.useRealTimers();
   const asked: string[] = [];

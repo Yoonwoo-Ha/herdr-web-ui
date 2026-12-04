@@ -252,6 +252,8 @@ export const FILES_JA: Record<string, string> = {
   "Choose files": "ファイルを選ぶ",
   "No agent uses this browser yet: choose Ovis built-in browser as its browser tool in Settings → Browser.": "このブラウザを使うエージェントはまだありません。設定 → ブラウザーでブラウザツールに Ovis 内蔵ブラウザを選んでください。",
   "{agents} browses here from its next start. Ask it to open a page.": "{agents} は次の起動からここでブラウズします。ページを開くよう頼んでみてください。",
+  "No agent browses in your {browser} yet: choose “Your {browser}” as its browser tool in Settings → Browser.": "あなたの {browser} でブラウズするエージェントはまだありません。設定 → ブラウザーでブラウザツールに「あなたの {browser}」を選んでください。",
+  "{agents} browses in your {browser} from its next start. Ask it to open a page.": "{agents} は次の起動からあなたの {browser} でブラウズします。ページを開くよう頼んでみてください。",
   "This {agent} was started without the Ovis browser, so it uses its own browser tools. Start a new {agent} from Ovis to give it this one.": "この {agent} は Ovis ブラウザなしで起動したため、自分のブラウザツールを使います。Ovis から {agent} を新しく起動すると、このブラウザを使います。",
   "Screenshot": "スクリーンショット",
   "Downloading…": "ダウンロード中…",

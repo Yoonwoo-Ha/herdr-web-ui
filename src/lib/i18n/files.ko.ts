@@ -252,6 +252,8 @@ export const FILES_KO: Record<string, string> = {
   "Choose files": "파일 고르기",
   "No agent uses this browser yet: choose Ovis built-in browser as its browser tool in Settings → Browser.": "아직 이 브라우저를 쓰는 에이전트가 없습니다. 설정 → 브라우저에서 브라우저 도구로 Ovis 내장 브라우저를 고르세요.",
   "{agents} browses here from its next start. Ask it to open a page.": "{agents}은(는) 다음 실행부터 여기서 브라우저를 씁니다. 페이지를 열어 달라고 해 보세요.",
+  "No agent browses in your {browser} yet: choose “Your {browser}” as its browser tool in Settings → Browser.": "아직 내 {browser}에서 브라우저를 쓰는 에이전트가 없습니다. 설정 → 브라우저에서 브라우저 도구로 “내 {browser}”를 고르세요.",
+  "{agents} browses in your {browser} from its next start. Ask it to open a page.": "{agents}은(는) 다음 실행부터 내 {browser}에서 브라우저를 씁니다. 페이지를 열어 달라고 해 보세요.",
   "This {agent} was started without the Ovis browser, so it uses its own browser tools. Start a new {agent} from Ovis to give it this one.": "이 {agent}은(는) Ovis 브라우저 없이 시작돼서 자기 브라우저 도구를 씁니다. Ovis에서 {agent}을(를) 새로 띄우면 이 브라우저를 씁니다.",
   "Screenshot": "스크린샷",
   "Downloading…": "받는 중…",
