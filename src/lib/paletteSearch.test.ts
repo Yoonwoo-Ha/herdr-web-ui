@@ -129,6 +129,13 @@ describe("filterPanesByStatus", () => {
     expect(ids(filterPanesByStatus([pane("running", { agent_status: "working", background_wait: true })], "waiting"))).toEqual([]);
   });
 
+  it("files and counts a pane under the status its reader gives, as for a finish that was read", () => {
+    const read = (shown: HerdrPane) => shown.pane_id === "finished" ? "idle" as const : "working" as const;
+    expect(ids(filterPanesByStatus(roster, "done", read))).toEqual([]);
+    expect(ids(filterPanesByStatus(roster, "idle", read))).toEqual(["finished"]);
+    expect(statusCounts(roster, read)).toEqual({ all: 7, blocked: 0, working: 6, idle: 1, done: 0, waiting: 0 });
+  });
+
   it("counts the whole roster for the chips, an unknown status only under All", () => {
     expect(statusCounts(roster)).toEqual({ all: 7, blocked: 1, working: 1, idle: 1, done: 1, waiting: 2 });
     expect(statusCounts([])).toEqual({ all: 0, blocked: 0, working: 0, idle: 0, done: 0, waiting: 0 });

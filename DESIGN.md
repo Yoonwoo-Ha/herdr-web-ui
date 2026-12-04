@@ -2126,8 +2126,10 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   `-number`, `-type`, `-variable`, `-meta`), which every theme sets in both modes and keeps
   readable on `--bg-elevated`, the disc's fill. It is the same on every device, and two unknown
   kinds tell apart. Agent logos → Mono leaves the mark quiet.
-- A DONE opened here draws as ready in the Agents list and its workspace roll-up, as herdr's
-  own client does. This follows the Codex app's [unread completion dot](https://github.com/openai/codex/issues/50856).
+- A DONE opened here draws as ready in the Agents list, its workspace roll-up, its tab in the tab
+  strip and its row and the status chips' counts in the command palette, as herdr's
+  own client does: every surface reads one status (`useSidebarActivity`), so none keeps a mark
+  another has dropped. This follows the Codex app's [unread completion dot](https://github.com/openai/codex/issues/50856).
   A finish read in one browser is read in every browser of the server (a phone and
   a desktop agree; herdr's own TUI keeps its own record, since herdr can mark a pane seen only by
   moving its focus). Only the

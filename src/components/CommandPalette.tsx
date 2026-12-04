@@ -10,7 +10,8 @@ import "./CommandPalette.css";
 import type { DirectoryListing, HerdrPane, PluginActions, SessionSnapshot, TabInfo } from "../../shared/protocol.ts";
 import type { Machine } from "../../shared/machines.ts";
 import { ApiError } from "../lib/api.ts";
-import { paneStatus, STATUS_WORD } from "../lib/status.ts";
+import { knownStatus, STATUS_WORD } from "../lib/status.ts";
+import { useSidebarActivity } from "../lib/sidebarActivity.tsx";
 import { zoomMode } from "../lib/layoutMap.ts";
 import type { AppActions, PaneView } from "../lib/actions.ts";
 import { FILTER_KEYS, filterKeyOf, offeredPluginActions, parseQuery, STATUS_FILTERS, statusCounts, type OfferedPluginAction, type PaletteStatusFilter } from "../lib/paletteSearch.ts";
@@ -360,10 +361,19 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines, onS
       run: () => { void actions.moveTabToWorkspace({ machineId, tabId: selectedTab, workspaceId: entry.workspace_id, notice: true }).catch(() => undefined); } })),
   [actions, moveOffered, machineId, selectedTab, selectedWorkspace, selectedPane, snapshot?.workspaces, t, tabPanes]);
 
-  const allPanes = useMemo(() => machines.flatMap((machine) => machine.state === "connected" ? machine.snapshot?.panes ?? [] : []), [machines]);
   const multiMachine = machines.length > 1;
   const selectedMachineName = machines.find((machine) => machine.id === machineId)?.name;
-  const counts = useMemo(() => statusCounts(allPanes), [allPanes]);
+  const activity = useSidebarActivity();
+  const statusOf = useCallback((id: string, pane: HerdrPane) => knownStatus(activity.status(id, pane)), [activity]);
+  const counts = useMemo(() => {
+    const total = statusCounts([]);
+    for (const machine of machines) {
+      if (machine.state !== "connected") continue;
+      const part = statusCounts(machine.snapshot?.panes ?? [], (pane) => statusOf(machine.id, pane));
+      for (const status of STATUS_FILTERS) total[status] += part[status];
+    }
+    return total;
+  }, [machines, statusOf]);
   const { actionsOnly, text } = parseQuery(query);
 
   // herdr's Goto picker: a row per pane under its workspace; `>` keeps the actions alone (T3 Code's
@@ -400,7 +410,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines, onS
       list.push({ id: "local-page", heading: t("Page on this PC"), branch: null, placeNamesWorkspace: false, rows: [{ kind: "action", action: { id: "open-local-page", label: t("Open {address}", { address: `${host}${rest === "/" ? "" : rest}` }), icon: Globe, run: () => openLocalPage(page) } }] });
     }
     if (!actionsOnly) {
-      const panes = rankMachinePanes(text, machines, filter, branches, t);
+      const panes = rankMachinePanes(text, machines, filter, branches, t, statusOf);
       if (text === "" && filter === "all") {
         const recent = recentTargets(panes, recentPaneIds, selectedPaneId === null ? null : { machineId, paneId: selectedPaneId }, RECENT_SHOWN);
         if (recent.length > 0) list.push({ id: "recent", heading: t("Recent"), branch: null, placeNamesWorkspace: true, rows: recent.map((entry) => ({ kind: "pane", ...entry })) });
@@ -419,7 +429,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines, onS
       if (offered.length > 0) list.push({ id: "plugins", heading: t("Plugin actions"), machineName: multiMachine ? selectedMachineName : undefined, branch: null, placeNamesWorkspace: false, rows: offered.map((item) => ({ kind: "plugin", offered: item })) });
     }
     return list;
-  }, [actionsOnly, text, filter, machines, multiMachine, selectedMachineName, machineId, branches, recentPaneIds, selectedPaneId, paletteActions, moveActions, aliasesByAction, settingsActions, plugins, t, folder?.directory, folder?.filter, query, browse, home, pins, recentFolders, snapshot, actions]);
+  }, [actionsOnly, text, filter, statusOf, machines, multiMachine, selectedMachineName, machineId, branches, recentPaneIds, selectedPaneId, paletteActions, moveActions, aliasesByAction, settingsActions, plugins, t, folder?.directory, folder?.filter, query, browse, home, pins, recentFolders, snapshot, actions]);
 
   const rows = useMemo(() => sections.flatMap((section) => section.rows), [sections]);
   const rowKeys = useMemo(() => sections.flatMap((section) => section.rows.map((row) => rowKey(section.id, row))), [sections]);
@@ -730,7 +740,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines, onS
                   <button key={targetKey(row)} data-machine={row.machineId} data-pane={pane.pane_id} id={`palette-item-${index}`} type="button" role="option" className="menu-item palette-pane" aria-selected={activeIndex === index} aria-current={selected ? "true" : undefined} title={title} onFocus={() => select(index)} onMouseMove={() => select(index)} onClick={() => runPane(row)}>
                     <span className="palette-mark"><AgentMark agent={pane.agent ?? "shell"} /></span>
                     <span className="menu-item-main"><span className="palette-row-title"><span className="palette-row-name">{title}</span>{selected && <span className="palette-selected">{t("Selected")}</span>}</span><span className="palette-row-subtitle">{place}</span></span>
-                    <StatusBadge status={paneStatus(pane)} />
+                    <StatusBadge status={statusOf(row.machineId, pane)} />
                   </button>
                 );
               })}

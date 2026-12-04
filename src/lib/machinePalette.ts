@@ -1,6 +1,7 @@
 import type { Machine } from "../../shared/machines.ts";
 import type { HerdrPane, WorkspaceInfo } from "../../shared/protocol.ts";
 import type { Translate } from "./i18n.ts";
+import type { KnownStatus } from "./status.ts";
 import { filterPanesByStatus, scorePanes, type PaletteStatusFilter } from "./paletteSearch.ts";
 import type { WorkspaceBranch } from "./worktreeBranches.ts";
 
@@ -22,11 +23,12 @@ export function availableTarget(machines: readonly Machine[], target: RecentPane
   return machine && pane ? { ...target, machine, pane } : null;
 }
 
-export function rankMachinePanes(query: string, machines: readonly Machine[], filter: PaletteStatusFilter, branches: MachineBranches, t: Translate): MachinePane[] {
+export function rankMachinePanes(query: string, machines: readonly Machine[], filter: PaletteStatusFilter, branches: MachineBranches, t: Translate,
+  statusOf?: (machineId: string, pane: HerdrPane) => KnownStatus): MachinePane[] {
   const ranked = machines.flatMap((machine) => {
     const snapshot = machine.snapshot;
     if (machine.state !== "connected" || !snapshot) return [];
-    return scorePanes(query, filterPanesByStatus(snapshot.panes, filter), snapshot.workspaces,
+    return scorePanes(query, filterPanesByStatus(snapshot.panes, filter, statusOf && ((pane) => statusOf(machine.id, pane))), snapshot.workspaces,
       { tabs: snapshot.tabs, branches: branches.get(machine.id), machineName: machine.name, t })
       .map(({ pane, score }) => ({ machineId: machine.id, paneId: pane.pane_id, machine, pane, score }));
   });

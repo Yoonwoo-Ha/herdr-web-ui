@@ -40,6 +40,11 @@ describe("all-PC palette", () => {
     expect(rankMachinePanes("remote-only", [machines[0]!, remote], "all", branches, t).map((entry) => entry.machineId)).toEqual(["remote"]);
     expect(rankMachinePanes("", [machines[0]!, remote], "blocked", branches, t).map((entry) => entry.machineId)).toEqual(["remote"]);
   });
+  it("filters each PC's panes by the status its reader gives", () => {
+    const remote = machine("remote", "Build PC");
+    const read = (machineId: string) => machineId === "remote" ? "done" as const : "idle" as const;
+    expect(rankMachinePanes("", [machines[0]!, remote], "done", new Map(), t, read).map((entry) => entry.machineId)).toEqual(["remote"]);
+  });
   it("keeps recent targets separate, skips vanished/offline panes and excludes only the selected tuple", () => {
     const local = { machineId: "local", paneId: "p1" }; const remote = { machineId: "remote", paneId: "p1" };
     const recent = rememberTarget(remote, rememberTarget(local, [remote]));

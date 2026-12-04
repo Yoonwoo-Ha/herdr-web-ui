@@ -30,15 +30,17 @@ export function parseQuery(query: string): PaletteQuery {
   return { actionsOnly: false, text: query.trim() };
 }
 
-export function filterPanesByStatus(panes: readonly HerdrPane[], filter: PaletteStatusFilter): HerdrPane[] {
+export type PaneStatusOf = (pane: HerdrPane) => KnownStatus;
+
+export function filterPanesByStatus(panes: readonly HerdrPane[], filter: PaletteStatusFilter, statusOf: PaneStatusOf = paneStatus): HerdrPane[] {
   if (filter === "all") return [...panes];
-  return panes.filter((pane) => paneStatus(pane) === filter);
+  return panes.filter((pane) => statusOf(pane) === filter);
 }
 
-export function statusCounts(panes: readonly HerdrPane[]): Record<PaletteStatusFilter, number> {
+export function statusCounts(panes: readonly HerdrPane[], statusOf: PaneStatusOf = paneStatus): Record<PaletteStatusFilter, number> {
   const counts: Record<PaletteStatusFilter, number> = { all: panes.length, blocked: 0, working: 0, idle: 0, done: 0, waiting: 0 };
   for (const pane of panes) {
-    const status = paneStatus(pane);
+    const status = statusOf(pane);
     if (status !== "unknown") counts[status] += 1;
   }
   return counts;
