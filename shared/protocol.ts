@@ -1314,6 +1314,8 @@ export interface PromptAnswer {
  *  attach {flow_control:"ack"} opts into per-subscription output credit.
  *  pty-data.flow carries a stream_id and cumulative UTF-8 payload offset;
  *  pty-ack is sent AFTER xterm's write callback, never on receipt or reconnect.
+ *  attach {flow_control:"ack", compress:"zstd"} lets that stream's pty-data come as `zstd`
+ *  (base64, empty `data`); the offset still counts the UTF-8 payload (shared/terminal-zstd.ts).
  *  Slow consumers close with code 4008; the UI requires an explicit pane reopen.
  *
  *  Roles: a connection starts as `interact`. `role {mode:"observe"}` demotes it server-side:
@@ -1373,7 +1375,7 @@ export type ClientMessage =
   /** Subscribe to this connection server's authorized machine document; requires machine-events. */
   | { type: "machine-events"; enabled: boolean; compact_agents?: boolean }
   /** keep_size: the grid is covered (the chat lens), so the attach leaves the shared pty's size as it is */
-  | { type: "attach"; pane_id: string; cols: number; rows: number; flow_control?: "ack"; keep_size?: boolean; /** Understands an explicit fixed:false geometry grant on a Windows mirror. Never grants authority by itself. */ windows_fit?: boolean; /** Opaque browser UUID for device-bound Pi presentation receipts only; never input authority. */ receipt_resume_id?: string }
+  | { type: "attach"; pane_id: string; cols: number; rows: number; flow_control?: "ack"; /** Output of this stream may come zstd-compressed (shared/terminal-zstd.ts); an older server ignores it. */ compress?: "zstd"; keep_size?: boolean; /** Understands an explicit fixed:false geometry grant on a Windows mirror. Never grants authority by itself. */ windows_fit?: boolean; /** Opaque browser UUID for device-bound Pi presentation receipts only; never input authority. */ receipt_resume_id?: string }
   | { type: "detach"; pane_id: string }
   /** Native invalidations require "conversation-watch" and an attachment; observers may subscribe.
    * Detaching clears interest, so reconnect/reattach must enable it again. REST remains authoritative.
@@ -1623,7 +1625,7 @@ export type ServerMessage =
    * attach), drawn but never asked again for side effects such as a clipboard write. Live output and
    * older bridges omit it.
    */
-  | { type: "pty-data"; pane_id: string; data: string; flow?: { stream_id: string; offset: number }; replay?: true }
+  | { type: "pty-data"; pane_id: string; data: string; /** Only to an attach that offered `compress`: this frame's output as the stream's next zstd bytes, base64, with `data` empty. */ zstd?: string; flow?: { stream_id: string; offset: number }; replay?: true }
   | { type: "pty-exit"; pane_id: string; code: number | null }
   /** a pane that waited for another web bridge to let go of its terminal (error `attach_held`) is attached again */
   | { type: "attach-resumed"; pane_id: string }

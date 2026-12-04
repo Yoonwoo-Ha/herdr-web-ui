@@ -800,6 +800,115 @@ it("answers unsupported, sending nothing, when the snapshot lists no masked inpu
   client.close();
 });
 
+const zstdFrame = (text: string) => Buffer.from(Bun.zstdCompressSync(Buffer.from(text))).toString("base64");
+
+it("offers zstd on attach and hands its listeners a zstd frame's output as text, in the order the frames came, beside an older server's plain frames", () => {
+  const client = new HerdrSocket("ws://test/ws");
+  client.connect();
+  const socket = FakeSocket.last;
+  socket.open();
+  socket.receive(snapshot(["submit"]));
+  client.attach("w1:p1", 80, 24);
+  expect(socket.sent.at(-1)).toMatchObject({ type: "attach", flow_control: "ack", compress: "zstd" });
+  const seen: unknown[] = [];
+  client.on((message) => { if (message.type === "pty-data" || message.type === "pty-exit") seen.push(message); });
+  const burst = "한글 출력 🚀 ".repeat(100);
+  socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "", zstd: zstdFrame(burst), flow: { stream_id: "s1", offset: 1_900 } });
+  socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "$ ", flow: { stream_id: "s1", offset: 1_902 } });
+  socket.receive({ type: "pty-exit", pane_id: "w1:p1", code: 0 });
+  expect(seen).toEqual([
+    { type: "pty-data", pane_id: "w1:p1", data: burst, flow: { stream_id: "s1", offset: 1_900 } },
+    { type: "pty-data", pane_id: "w1:p1", data: "$ ", flow: { stream_id: "s1", offset: 1_902 } },
+    { type: "pty-exit", pane_id: "w1:p1", code: 0 },
+  ]);
+  client.close();
+});
+
+it("draws nothing of a zstd frame that will not decode and drops the connection, so the pane attaches again for a fresh replay", () => {
+  const client = new HerdrSocket("ws://test/ws");
+  client.connect();
+  const socket = FakeSocket.last;
+  socket.open();
+  socket.receive(snapshot(["submit"]));
+  client.attach("w1:p1", 80, 24);
+  const seen: unknown[] = [];
+  client.on((message) => { if (message.type === "pty-data") seen.push(message); });
+  socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "", zstd: Buffer.from("plain terminal text").toString("base64"), flow: { stream_id: "s1", offset: 19 } });
+  expect(seen).toEqual([]);
+  expect(socket.readyState).toBe(3);
+  client.close();
+});
+
+it("drops a let-go pane's compressed output still in flight and keeps the connection and the other panes", () => {
+  const client = new HerdrSocket("ws://test/ws");
+  client.connect();
+  const socket = FakeSocket.last;
+  socket.open();
+  socket.receive(snapshot(["submit"]));
+  client.attach("w1:old", 80, 24);
+  client.attach("w1:other", 80, 24);
+  const seen: string[] = [];
+  client.on((message) => { if (message.type === "pty-data") seen.push(`${message.pane_id} ${message.data}`); });
+  const first = "line\r\n".repeat(100);
+  socket.receive({ type: "pty-data", pane_id: "w1:old", data: "", zstd: zstdFrame(first), flow: { stream_id: "old", offset: 600 } });
+  client.detach("w1:old");
+  socket.receive({ type: "pty-data", pane_id: "w1:old", data: "", zstd: Buffer.from("the stream's next block").toString("base64"), flow: { stream_id: "old", offset: 1_200 } });
+  socket.receive({ type: "pty-data", pane_id: "w1:other", data: "", zstd: zstdFrame("other ".repeat(50)), flow: { stream_id: "other", offset: 300 } });
+  expect(socket.readyState).toBe(FakeSocket.OPEN);
+  expect(seen).toEqual([`w1:old ${first}`, `w1:other ${"other ".repeat(50)}`]);
+  client.close();
+});
+
+it("draws nothing of a stream that first shows up while its pane is let go, even once the pane is attached again", () => {
+  const client = new HerdrSocket("ws://test/ws");
+  client.connect();
+  const socket = FakeSocket.last;
+  socket.open();
+  socket.receive(snapshot(["submit"]));
+  client.attach("w1:p1", 80, 24);
+  client.detach("w1:p1");
+  const seen: unknown[] = [];
+  client.on((message) => { if (message.type === "pty-data" && message.zstd === undefined && message.data) seen.push(message); });
+  socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "", zstd: zstdFrame("old ".repeat(100)), flow: { stream_id: "old", offset: 400 } });
+  client.attach("w1:p1", 80, 24);
+  socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "", zstd: Buffer.from("the old stream's next block").toString("base64"), flow: { stream_id: "old", offset: 800 } });
+  socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "", zstd: zstdFrame("new ".repeat(100)), flow: { stream_id: "new", offset: 400 }, replay: true });
+  expect(socket.readyState).toBe(FakeSocket.OPEN);
+  expect(seen).toEqual([{ type: "pty-data", pane_id: "w1:p1", data: "new ".repeat(100), flow: { stream_id: "new", offset: 400 }, replay: true }]);
+  client.close();
+});
+
+it("attaches again when a frame's zstd is not even base64", () => {
+  const client = new HerdrSocket("ws://test/ws");
+  client.connect();
+  const socket = FakeSocket.last;
+  socket.open();
+  socket.receive(snapshot(["submit"]));
+  client.attach("w1:p1", 80, 24);
+  const seen: string[] = [];
+  client.on((message) => { if (message.type === "pty-data" || message.type === "pty-exit") seen.push(message.type); });
+  socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "", zstd: "!", flow: { stream_id: "s1", offset: 10 } });
+  expect(socket.readyState).toBe(3);
+  expect(seen).toEqual([]);
+  client.close();
+});
+
+it("attaches again when a zstd frame decodes to fewer bytes than its offset moved by", () => {
+  const client = new HerdrSocket("ws://test/ws");
+  client.connect();
+  const socket = FakeSocket.last;
+  socket.open();
+  socket.receive(snapshot(["submit"]));
+  client.attach("w1:p1", 80, 24);
+  const seen: unknown[] = [];
+  client.on((message) => { if (message.type === "pty-data" || message.type === "pty-exit") seen.push(message); });
+  const whole = Buffer.from(zstdFrame("hello world\r\n".repeat(100)), "base64");
+  socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "", zstd: whole.subarray(0, -1).toString("base64"), flow: { stream_id: "s1", offset: 1_300 } });
+  expect(seen).toEqual([]);
+  expect(socket.readyState).toBe(3);
+  client.close();
+});
+
 it("requires attachment readiness and never replays held input after a detach", () => {
   const client = new HerdrSocket("ws://test/ws");
   client.connect();
@@ -885,13 +994,13 @@ it("attaches a grid the chat lens covers without resizing the shared pty, on a r
   const lastAttach = () => socket.sent.filter((m) => m.type === "attach").at(-1);
   client.attach("w1:p1", 40, 20, true);
   socket.open();
-  expect(lastAttach()).toEqual({ type: "attach", pane_id: "w1:p1", cols: 40, rows: 20, flow_control: "ack", receipt_resume_id: expect.any(String), keep_size: true });
+  expect(lastAttach()).toEqual({ type: "attach", pane_id: "w1:p1", cols: 40, rows: 20, flow_control: "ack", compress: "zstd", receipt_resume_id: expect.any(String), keep_size: true });
   client.resize("w1:p1", 100, 30, true);
   socket.open();
-  expect(lastAttach()).toEqual({ type: "attach", pane_id: "w1:p1", cols: 100, rows: 30, flow_control: "ack", receipt_resume_id: expect.any(String) });
+  expect(lastAttach()).toEqual({ type: "attach", pane_id: "w1:p1", cols: 100, rows: 30, flow_control: "ack", compress: "zstd", receipt_resume_id: expect.any(String) });
   client.keepSize("w1:p1");
   socket.open();
-  expect(lastAttach()).toEqual({ type: "attach", pane_id: "w1:p1", cols: 100, rows: 30, flow_control: "ack", receipt_resume_id: expect.any(String), keep_size: true });
+  expect(lastAttach()).toEqual({ type: "attach", pane_id: "w1:p1", cols: 100, rows: 30, flow_control: "ack", compress: "zstd", receipt_resume_id: expect.any(String), keep_size: true });
   client.close();
 });
 
@@ -927,7 +1036,7 @@ it("reattaches a newly shown pane at its own size before the server offers Windo
     const before = socket.sent.length;
     socket.open();
     expect(socket.sent.slice(before).filter(frame => frame.type === "attach" || frame.type === "resize")).toEqual([
-      { type: "attach", pane_id: pane, cols: 44, rows: 15, flow_control: "ack", receipt_resume_id: expect.any(String), windows_fit: true },
+      { type: "attach", pane_id: pane, cols: 44, rows: 15, flow_control: "ack", compress: "zstd", receipt_resume_id: expect.any(String), windows_fit: true },
     ]);
     const beforeOffer = socket.sent.length;
     socket.receive({ type: "pane-geometry", pane_id: pane, cols: 120, rows: 40, fixed: true, windows_fit: true });
@@ -995,7 +1104,7 @@ it("releases the shared grid once when the chat lens covers a terminal this tab 
   client.releaseSize("w1:p1");
   expect(releases()).toEqual([{ type: "release-size", pane_id: "w1:p1" }]);
   socket.open();
-  expect(lastAttach()).toEqual({ type: "attach", pane_id: "w1:p1", cols: 53, rows: 33, flow_control: "ack", receipt_resume_id: expect.any(String), keep_size: true });
+  expect(lastAttach()).toEqual({ type: "attach", pane_id: "w1:p1", cols: 53, rows: 33, flow_control: "ack", compress: "zstd", receipt_resume_id: expect.any(String), keep_size: true });
   expect(releases()).toHaveLength(1);
   // an observer never drives the grid, so it never releases it either
   client.setMode("observe");
@@ -1068,7 +1177,7 @@ it("keeps a visible unfocused grid while changing only its reconnect policy", ()
     client.keepSize("w1:p1", false);
     socket.open();
     expect(socket.sent.filter((m) => m.type === "attach").at(-1))
-      .toEqual({ type: "attach", pane_id: "w1:p1", cols: 120, rows: 40, flow_control: "ack", receipt_resume_id: expect.any(String), keep_size: true });
+      .toEqual({ type: "attach", pane_id: "w1:p1", cols: 120, rows: 40, flow_control: "ack", compress: "zstd", receipt_resume_id: expect.any(String), keep_size: true });
     expect(releases()).toHaveLength(1);
   } finally {
     client.close();
@@ -1092,7 +1201,7 @@ it("releases the shared grid once when a hidden terminal returns directly to Cha
     client.releaseSize("w1:p1");
     expect(releases()).toHaveLength(1);
     expect(socket.sent.filter((m) => m.type === "attach").at(-1))
-      .toEqual({ type: "attach", pane_id: "w1:p1", cols: 53, rows: 33, flow_control: "ack", receipt_resume_id: expect.any(String), keep_size: true });
+      .toEqual({ type: "attach", pane_id: "w1:p1", cols: 53, rows: 33, flow_control: "ack", compress: "zstd", receipt_resume_id: expect.any(String), keep_size: true });
     client.resize("w1:p1", 53, 33);
     expect(socket.sent.at(-1)).toEqual({ type: "resize", pane_id: "w1:p1", cols: 53, rows: 33 });
     client.keepSize("w1:p1");
@@ -1116,7 +1225,7 @@ it("sends no resize for a pane it let go of, and does not attach it again on a r
   socket.open();
   expect(socket.sent.slice(after).filter((m) => m.type === "attach" || m.type === "resize")).toEqual([]);
   client.attach("w1:p1", 120, 40);
-  expect(socket.sent.at(-1)).toEqual({ type: "attach", pane_id: "w1:p1", cols: 120, rows: 40, flow_control: "ack", receipt_resume_id: expect.any(String) });
+  expect(socket.sent.at(-1)).toEqual({ type: "attach", pane_id: "w1:p1", cols: 120, rows: 40, flow_control: "ack", compress: "zstd", receipt_resume_id: expect.any(String) });
   client.close();
 });
 
@@ -1889,7 +1998,7 @@ it("drops an open socket that answers no ping, reconnects at once and replays th
     expect(fresh).not.toBe(socket);
     expect(client.state).toBe("connecting");
     fresh.open();
-    expect(fresh.sent).toEqual([{ type: "role", mode: "interact" }, { type: "attach", pane_id: "w1:p1", cols: 100, rows: 30, flow_control: "ack", receipt_resume_id: expect.any(String) }]);
+    expect(fresh.sent).toEqual([{ type: "role", mode: "interact" }, { type: "attach", pane_id: "w1:p1", cols: 100, rows: 30, flow_control: "ack", compress: "zstd", receipt_resume_id: expect.any(String) }]);
     expect(client.state).toBe("open");
     socket.disconnect();
     expect(disconnects).toBe(1);

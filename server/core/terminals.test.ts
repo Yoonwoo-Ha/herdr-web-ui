@@ -14,6 +14,7 @@ import * as herdr from "../herdr/client.ts";
 import { HERDR_CORE, serveRuntime } from "../runtime/capabilities.ts";
 import type { ServerMessage } from "../../shared/protocol.ts";
 import { LIMITS_V1 } from "../../shared/relay-mux.ts";
+import { TERMINAL_ZSTD, TERMINAL_ZSTD_MIN_BYTES, zstdStream } from "../../shared/terminal-zstd.ts";
 
 let attachment: PaneAttachment;
 beforeEach(() => {
@@ -668,9 +669,9 @@ function corePane() {
     holdFor: 0, heldRetry: 0, retryFor: 0, relookupFor: 5_000,
     holdPending() {}, holdPendingPane() {}, attached() {}, inputReady() {}, end() {},
   });
-  const join = (member = client) => {
+  const join = (member = client, compress?: "zstd") => {
     clients.add(member);
-    return registry.terminalFrames.attach(member, { type: "attach", pane_id: "p", cols: 80, rows: 24, keep_size: true, flow_control: "ack" });
+    return registry.terminalFrames.attach(member, { type: "attach", pane_id: "p", cols: 80, rows: 24, keep_size: true, flow_control: "ack", ...(compress ? { compress } : {}) });
   };
   return {
     client, registry, viewer, join, close,
@@ -695,6 +696,42 @@ function corePane() {
 }
 
 const coreOutput = (frames: readonly ServerMessage[]) => frames.filter((frame) => frame.type === "pty-data");
+
+it("compresses a stream only for a viewer that offered zstd, keeps echo-sized output plain, and counts the payload in its offsets", async () => {
+  using pane = corePane();
+  await pane.join(pane.client, TERMINAL_ZSTD);
+  const plain = pane.viewer();
+  await pane.join(plain);
+  const other = pane.viewer();
+  await pane.join(other, "gzip" as "zstd");
+  jest.advanceTimersByTime(ATTACH_BATCH_MAX_MS);
+  let seq = "";
+  for (let n = 1; n <= 5_000; n++) seq += `${n}\r\n`;
+  pane.data(seq);
+  pane.data("한글 출력 🚀 ".repeat(300));
+  jest.advanceTimersByTime(ATTACH_STREAM_COALESCE_MS * 3);
+  pane.data("x");
+
+  const zstd = coreOutput(pane.client.frames);
+  const app = zstdStream();
+  const text = (frames: ReturnType<typeof coreOutput>) => frames.map((frame) => frame.data).join("");
+  let offset = 0;
+  const decoded = zstd.map((frame) => {
+    const bytes = frame.flow!.offset - offset;
+    offset = frame.flow!.offset;
+    if (frame.zstd === undefined) return frame.data;
+    expect(frame.data).toBe("");
+    return app(frame.zstd, bytes);
+  });
+  expect(decoded.join("")).toBe(text(coreOutput(plain.frames)));
+  expect(text(coreOutput(plain.frames))).toEndWith(`${seq}${"한글 출력 🚀 ".repeat(300)}x`);
+  expect(zstd.filter((frame) => frame.zstd !== undefined).length).toBeGreaterThan(0);
+  expect(zstd.at(-1)).toMatchObject({ data: "x" });
+  expect(zstd.at(-1)).not.toHaveProperty("zstd");
+  expect(zstd.filter((frame) => frame.zstd === undefined).every((frame) => Buffer.byteLength(frame.data) < TERMINAL_ZSTD_MIN_BYTES)).toBe(true);
+  for (const viewer of [plain, other]) expect(coreOutput(viewer.frames).some((frame) => "zstd" in frame)).toBe(false);
+  expect(zstd.at(-1)?.flow?.offset).toBe(coreOutput(plain.frames).at(-1)?.flow?.offset);
+});
 
 it("replays pre-join core bytes only to the joining viewer and delivers post-join bytes live", async () => {
   using pane = corePane();

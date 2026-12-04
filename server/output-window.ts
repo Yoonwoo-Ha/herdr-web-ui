@@ -1,3 +1,5 @@
+import type { OutputZstd } from "./output-zstd.ts";
+
 // A fresh subscription id keeps delayed callbacks from acknowledging a later attach.
 export const OUTPUT_HIGH_BYTES = 256 * 1024;
 export const OUTPUT_LOW_BYTES = 64 * 1024;
@@ -34,6 +36,9 @@ export type OutputVerdict = "flow" | "pause" | "stop";
 
 export class OutputWindow {
   readonly id = crypto.randomUUID();
+  /** `zstd`: this stream's compression context, when its attach offered it */
+  constructor(readonly zstd?: OutputZstd) {}
+
   sent = 0;
   acknowledged = 0;
   blocked = false;

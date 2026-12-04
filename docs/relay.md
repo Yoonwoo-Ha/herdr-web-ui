@@ -31,6 +31,9 @@ address, and when each frame passes and how big it is. From that it can tell whi
 when and for how long, and how much goes each way. The rhythm of the traffic shows too: a key typed
 in a terminal goes out at once as a small frame, so the timing of keystrokes is visible, and so is
 the size of what the PC sends back. Nothing is padded, and no cover traffic hides any of this.
+Terminal output of 256 bytes or more is zstd-compressed before it is encrypted, so its size is the
+compressed size; what that can and cannot reveal is in
+[Terminal output control](terminal-flow-control.md#compression).
 
 `relay.ovis.sh` writes no logs and uses the address only to rate-limit connections. It keeps only
 usage counters for capacity planning: per PC (under a hash of its relay ID), bytes each way, time

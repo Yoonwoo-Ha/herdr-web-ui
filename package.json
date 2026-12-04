@@ -38,6 +38,7 @@
     "@sindresorhus/slugify": "2.2.1",
     "@tanstack/highlight": "^1.0.0",
     "base64-js": "1.5.1",
+    "fzstd": "0.1.1",
     "jsonc-parser": "3.3.1",
     "katex": "^0.18.9",
     "lucide-react": "^1.47.0",
