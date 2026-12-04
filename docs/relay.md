@@ -869,8 +869,9 @@ it, and the identity reset is refused.
    time gives it the full 15-second answer deadline again; answered clients have no such deadline.
    Lost buffered frames after a relay eviction close the phone `1012` when its data socket
    attaches or the phone sends again.
-   When its connection drops, the phone connects again after 0.25 seconds, as a direct connection
-   does, then after a step twice as long after each failed attempt, up to 30 seconds; from the
+   When a connection that had been up for 10 seconds drops, the phone connects again at once, as a
+   direct connection does; otherwise, and after an attempt that failed, after 0.25 seconds, then
+   after a step twice as long after each failed attempt, up to 30 seconds; from the
    2-second step on, each wait is drawn between half and one and a half times the step (so at most
    45 seconds), so phones that one relay restart dropped do not come back in step. A retry armed
    while the page is hidden waits at least 1 second, and showing the page connects at once. After an

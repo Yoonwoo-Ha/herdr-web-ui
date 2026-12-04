@@ -801,7 +801,8 @@ export class HerdrSocket {
     socket.close();
     if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
-    this.retries = 0;
+    // this attempt is the immediate first retry: one that fails waits the backoff's first step
+    this.retries = 1;
     this.connect();
   }
 
@@ -877,7 +878,8 @@ export class HerdrSocket {
     }
     if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
-    this.retries = 0;
+    // this attempt is the immediate first retry: one that fails waits the backoff's first step
+    this.retries = 1;
     this.connectTimeouts = 0;
     this.connect();
   }
@@ -896,7 +898,10 @@ export class HerdrSocket {
 
   private scheduleReconnect(): void {
     if (this.disposed || this.reconnectTimer !== null) return;
-    const delay = backoffDelay(this.retries);
+    // the first try after a drop goes at once: a socket the server or a proxy dropped while the network is up is back
+    // after one handshake. retries is 0 again only once a connection held STABLE_CONNECTION_MS, so one that keeps
+    // dropping is never tried at once twice; the backoff after it keeps its steps (0, then 0.25 s ... inside the grace)
+    const delay = this.retries === 0 ? 0 : backoffDelay(this.retries - 1);
     this.retries += 1;
     this.connectionState = "waiting";
     this.reconnectTimer = window.setTimeout(() => {
