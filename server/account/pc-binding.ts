@@ -168,21 +168,6 @@ function settleLink(binding: AccountBinding | null, firstKey: string | null, row
   return standing;
 }
 
-/** The same projection and pending-link decision startup uses, before a recovery writer touches the rows. */
-export function restampMemberProblem(path: string, pc: (PcDoc & { counterOnly?: true }) | null, sibling: PcDoc | null, rows: readonly Member[]): string | null {
-  const merge = sibling === null ? null : mergePcBinding(pc, sibling);
-  if (merge?.conflict) return "The two folders bind this PC to two accounts";
-  if (merge?.ownBinding && merge.siblingBinding && merge.ownBinding.account !== merge.siblingBinding.account) {
-    return "A pending binding names a different account from the other folder's binding";
-  }
-  const binding = merge === null ? settleLink(pc?.binding ?? null, pc?.first?.key ?? null, rows) : merge.binding;
-  const movedFrom = new Set((merge?.clears ?? pc?.clears ?? []).flatMap(clear =>
-    clear.moved !== undefined && clear.moved.from !== binding?.account ? [clear.moved.from] : []));
-  const accounts = rows.flatMap(row => row.account === undefined || movedFrom.has(row.account) ? [] : [row.account]);
-  const migrating = pc === null || pc.counterOnly === true;
-  return memberBindingProblem(path, (migrating ? merge?.inherited?.account ?? accounts[0] : binding?.account) ?? null, accounts);
-}
-
 /** A lock file nobody removed for this long was left by a server that ended while it wrote. */
 const LOCK_STALE_MS = 10_000;
 /** How long one write waits for another server's write of the same file. */
@@ -475,14 +460,6 @@ export class PcAccountState {
   }
 
   get migrating(): boolean { return (this.fresh || this.upgrading) && this.problem === null; }
-
-  /** Give a recovery audit its required companion without migrating any member rows during rollback. */
-  ensureRestampAudit(): void {
-    if (!this.fresh || this.problem !== null) return;
-    writePrivateState(this.path, { v: 1, next_admit: this.doc.next_admit });
-    this.fresh = false;
-    this.upgradingFrom = true;
-  }
 
   /** S2-03's counter file, read: the rows are numbered already, and only the binding is migrated (T50). */
   get upgrading(): boolean { return this.upgradingFrom && this.problem === null; }

@@ -4,8 +4,9 @@ import { ACCOUNT_ENROLL_MAX, ACCOUNT_RECORDS_MAX, isAccountKeyEncoding } from ".
 import type { AccountAddRelay, AccountAddTaken } from "../../shared/machines.ts";
 import type { Access } from "../access.ts";
 import type { ServerContext } from "../dispatch.ts";
-import { jsonResponse, readJsonObject, setRequestRoute } from "../http.ts";
+import { isJsonObject, jsonResponse, readJsonObject, setRequestRoute } from "../http.ts";
 import { sameOrigin } from "../machine-security.ts";
+import { refuseBlock } from "./block-receipt.ts";
 import { parseIntroducedPcs } from "./introductions.ts";
 import { ACCOUNT_HELD_MAX } from "./holds.ts";
 import { AccountAddError } from "../machines.ts";
@@ -46,12 +47,6 @@ export async function handleAccountRequest(request: Request, pathname: string, c
   }
   const ownLink = waiting !== null && pathname === "/api/account/link" && request.method === "POST";
   if (!ownLink && (access.level !== "full" || access.role !== "drive")) return fail("read_only", "this device can only watch", 403);
-  if (pathname === "/api/account/approval") {
-    setRequestRoute(pathname);
-    if (peer.kind === "relay") return fail("owner_only", "Use this PC's own window.", 403);
-    if (!devices.accountPolicyActive() || devices.accountLocked()) return fail("not_found", "Unavailable on this PC", 404);
-    if (request.method === "GET") return reply({ required: devices.requiresListedApproval(), requests: context.services.accountMailbox.listedApprovals() });
-  }
   if (pathname === "/api/account/move" && request.method === "GET") {
     setRequestRoute(pathname);
     const move = context.services.accountMove;
@@ -79,22 +74,13 @@ export async function handleAccountRequest(request: Request, pathname: string, c
       waiting_for_add: waitingForAdd(devices),
     });
   }
+  if (request.method === "GET") return fail("not_found", "Unknown account action", 404);
   if (request.method !== "POST") return fail("method_not_allowed", "use POST", 405);
   if (!sameOrigin(request) || request.headers.get("x-herdr-machine") !== "1") return fail("invalid_origin", "Manage the account from this app", 403);
   const body = await readJsonObject(request);
   if (body instanceof Response) return body;
   const serverId = peer.kind === "relay" ? peer.serverId : context.services.relay.currentIdentity()?.server_id ?? null;
   switch (pathname) {
-    case "/api/account/approval": {
-      if (peer.kind === "relay" || devices.accountLocked() || !devices.accountPolicyActive()) return fail("owner_only", "Use this PC's own window.", 403);
-      if (Object.keys(body).length === 1 && typeof body.required === "boolean") devices.setListedApproval(body.required);
-      else if (Object.keys(body).length === 2 && typeof body.decline === "string" && isAccountKeyEncoding(body.key)) {
-        if (!devices.declineListed(body.key, body.decline)) return fail("request_changed", "This request is no longer waiting.", 409);
-      } else if (Object.keys(body).length === 2 && typeof body.request === "string" && isAccountKeyEncoding(body.key)) {
-        if (!devices.allowListed(body.key, body.request, null)) return fail("request_changed", "This request is no longer waiting.", 409);
-      } else return fail("invalid_request", "Name the setting or waiting device.", 400);
-      return reply({ required: devices.requiresListedApproval(), requests: context.services.accountMailbox.listedApprovals() });
-    }
     case "/api/account/relay-account": {
       setRequestRoute(pathname);
       // the account this PC asks its relay pass under (docs/relay.md, "Relay pass"): named over a direct
@@ -217,24 +203,17 @@ export async function handleAccountRequest(request: Request, pathname: string, c
       const records = body.records;
       if (!Array.isArray(records) || records.length > ACCOUNT_RECORDS_MAX) return fail("record_invalid", `Send at most ${ACCOUNT_RECORDS_MAX} records`, 400);
       const mailbox = context.services.accountMailbox;
-      // with the release flag on a block applies at once, each with its own receipt (T51, T60); an app that sends none
-      // gets today's answer
-      const blocks = context.services.safetyLog === null ? [] : records.filter((record) => (record as { kind?: unknown } | null)?.kind === "block");
-      const wasMember = blocks.length > 0 && peer.kind === "relay" && devices.isAccountApproverSession(peer.device.id, peer.key);
-      const receipts = [];
-      for (const block of blocks) receipts.push(await devices.applyBlock(block, "handed"));
       const gates = { ...mailbox.gates(), safetyLog: context.services.safetyLog, deferAdd: devices.opensAll() ? (record: unknown) => mailbox.wait(record) : undefined,
         requestRead: devices.opensAll() ? () => { void mailbox.readSnapshot(); } : undefined };
-      const remaining = records.filter((record) => !blocks.includes(record));
-      // Only a current member's session may leave a removal waiting. A session blocked in this batch may do neither that nor apply any other record.
+      const remaining: unknown[] = [];
+      const receipts = [];
+      for (const record of records) {
+        if (isJsonObject(record) && record.kind === "block") receipts.push(refuseBlock(record));
+        else remaining.push(record);
+      }
       const member = peer.kind === "relay" && devices.isAccountApproverSession(peer.device.id, peer.key);
-      const results = wasMember && !member
-        ? remaining.map((record: unknown) => ({
-          id: typeof record === "object" && record !== null && "id" in record && typeof record.id === "string" ? record.id : null,
-          outcome: "refused", code: "account_required",
-        }))
-        : await applyAccountRecords(devices, remaining, serverId, Date.now(), gates, member ? (record) => mailbox.wait(record) : undefined);
-      return reply({ results, ...(blocks.length > 0 ? { receipts } : {}) });
+      const results = await applyAccountRecords(devices, remaining, serverId, Date.now(), gates, member ? (record) => mailbox.wait(record) : undefined);
+      return reply({ results, ...(receipts.length > 0 ? { receipts } : {}) });
     }
     case "/api/account/enroll": {
       setRequestRoute(pathname);

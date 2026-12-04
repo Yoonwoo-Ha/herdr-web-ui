@@ -4,14 +4,13 @@
  * refused, while this PC's own programs keep working. A PC in no account offers no lock.
  */
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PcAccountState } from "./pc-binding.ts";
 import { LockSignal, untilLockFrom } from "../lock-boundary.ts";
 import { firstPairingRead, pairingPc, memberRow, signIn, type Pc } from "./pairing.test-helpers.ts";
 import { bounded, deferred, relayFixture } from "../relay/test-helpers.ts";
 import { handleRequest } from "../dispatch.ts";
-import { runConfirm } from "../../scripts/plugin-confirm.ts";
 import { provingDevice } from "./key-proof.test-helpers.ts";
 import { FrameType } from "../../shared/relay-mux.ts";
 import type { ClearReason } from "./pc-binding.ts";
@@ -297,14 +296,14 @@ for (const reason of clearReasons) for (const channel of ["screen", "terminal"] 
     expect(made.app.context.services.pendingRedemptions).toBeDefined();
     expect((await made.local("/api/devices")).body.error?.code).toBe("locked");
 
-    let page = "";
-    const confirmExit = await runConfirm({ stateDir: made.stateDir, platform: "linux", uid: process.getuid?.(),
-      env: { DISPLAY: "fixture" }, out() {}, open: url => { page = url; } });
+    const portFile = join(made.stateDir, "local-confirm.json");
+    const { port } = JSON.parse(readFileSync(portFile, "utf8"));
+    const page = `http://127.0.0.1:${port}/`;
     const health = await made.local("/api/health");
     const state = await made.local("/api/account/lock");
     const off = await post("/api/account/unlock", { lock });
     expect({ ownWindow: (health.body.auth as { own_window?: boolean }).own_window, state: state.status, lock: state.body.locked,
-      bound: state.body.bound, unlock: off.status, confirmExit }).toEqual({ ownWindow: true, state: 200, lock, bound: false, unlock: 202, confirmExit: 0 });
+      bound: state.body.bound, unlock: off.status }).toEqual({ ownWindow: true, state: 200, lock, bound: false, unlock: 202 });
     expect((await made.local("/api/account/lock", { headers: { "x-forwarded-for": "100.64.0.7" } })).status).toBeGreaterThanOrEqual(400);
     const remote = await made.local("/api/account/unlock", { method: "POST", headers: { "x-herdr-machine": "1", "x-forwarded-for": "100.64.0.7" }, body: { lock } });
     expect([remote.status, remote.body.error?.code]).toEqual([403, "local_required"]);
@@ -330,7 +329,7 @@ for (const reason of clearReasons) for (const channel of ["screen", "terminal"] 
     expect(devices.isTombstoned(made.member.key.spki)).toBe(true);
     expect((await post("/api/account/lock")).status).not.toBe(202);
     expect(((await made.local("/api/health")).body.auth as { own_window?: boolean }).own_window).toBeUndefined();
-    expect(await runConfirm({ stateDir: made.stateDir, platform: "linux", uid: process.getuid?.(), env: { DISPLAY: "fixture" }, out() {}, open() {} })).toBe(1);
+    expect(existsSync(portFile)).toBe(false);
   });
 }
 

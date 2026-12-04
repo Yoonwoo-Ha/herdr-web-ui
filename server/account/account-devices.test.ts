@@ -43,44 +43,6 @@ function ports(dir: string, over: Partial<AccountRowPorts> = {}) {
 }
 
 describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () => {
-  test("a listed device still needs explicit approval after its timer and after a restart", () => {
-    const dir = stateDir();
-    const p = ports(dir, { requiresApproval: () => true }).ports;
-    const listed = list(["new phone"]);
-    const first = new AccountDeviceStore(dir, SERVER, p);
-    first.commitList(listed);
-    const [phone] = first.rows();
-    if (!phone) throw new Error("missing listed device");
-    clock.now += JOIN_HOLD_MS + 1;
-    expect(first.access(phone.id)).toMatchObject({ refused: "approval" });
-    const reopened = new AccountDeviceStore(dir, SERVER, p);
-    reopened.commitList(listed);
-    clock.now += JOIN_HOLD_MS + 1;
-    expect(reopened.access(phone.id)).toEqual(first.access(phone.id));
-    if (!phone.approval) throw new Error("missing request id");
-    expect(reopened.allowListed(phone.key, phone.approval, null)).toBe(true);
-    expect(reopened.access(phone.id)).toEqual({ ok: true });
-  });
-  test("changing the switch affects new arrivals, not existing approval or timed holds", () => {
-    const dir = stateDir();
-    let required = true;
-    const store = new AccountDeviceStore(dir, SERVER, ports(dir, { requiresApproval: () => required }).ports);
-    store.commitList(list(["phone"]));
-    const [phone] = store.rows();
-    if (!phone?.approval) throw new Error("Missing held phone approval");
-    expect(store.access(phone.id)).toMatchObject({ refused: "approval" });
-    required = false;
-    clock.now += JOIN_HOLD_MS + 1;
-    expect(store.access(phone.id)).toEqual({ refused: "approval", request: phone.approval });
-    store.commitList(list(["phone", "tablet"]));
-    const tablet = store.rowsByKey(keyOf("tablet"))[0];
-    if (!tablet) throw new Error("Missing held tablet");
-    required = true;
-    expect(store.access(tablet.id)).toMatchObject({ refused: "join_hold" });
-    clock.now += JOIN_HOLD_MS;
-    expect(store.access(tablet.id)).toEqual({ ok: true });
-    expect(store.access(phone.id)).toEqual({ refused: "approval", request: phone.approval });
-  });
   test("T34: guarded whole read journals before writing a capped account row and makes it non-live until the hold is satisfied", () => {
     const dir = stateDir();
     const { events, ports: p } = ports(dir, { admits: (key) => key !== keyOf("k-guarded"), heldByDevicesJson: (key) => key === keyOf("k-paired") });

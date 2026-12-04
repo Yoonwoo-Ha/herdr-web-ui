@@ -42,15 +42,14 @@ async function member(devices: DeviceStore): Promise<Key & { id: string }> {
 const block = (target: string, by: Key) =>
   signSafetyRecord({ v: 1, kind: "block", account: ACCOUNT, target, target_no: 9, signer_no: 1, signer: by.spki, signed_at: new Date().toISOString(), nonce: newRecordId() }, by.keys.privateKey);
 
-function noticeSocket(devices: DeviceStore, deviceId: string, submit = (value: unknown) => devices.applyBlock(value, "session")) {
+function noticeSocket(devices: DeviceStore, deviceId: string) {
   const handler = createSocket({
     clients: new Set(), present: new Set(), stopped: () => false, admit: () => true, setRole() {},
     watchable: () => false, terminalHistory: () => false, terminalModes: () => false, watchPane() {}, unwatchPane() {},
     end() {}, holdPending() {}, attachments: new Map(), clientSnapshot: async () => { throw new Error("Snapshot not used"); },
     herdrLifetime: () => undefined, browserSnapshot: (snapshot) => snapshot, countVisit() {}, drainOutput() {}, frames: {} as never,
     accountEnabled: true,
-    notices: { replay: (id) => devices.noticeReplay(id), seen: (id, seq) => devices.noticeSeen(id, seq), block: submit, decide: (id) => devices.decideNotice(id), itsMe: () => false,
-      open: id => devices.openNotices().find(entry => entry.id === id), mayAnswer: (caller, id) => devices.mayAnswerNotice(caller, id) },
+    notices: { replay: (id) => devices.noticeReplay(id), seen: (id, seq) => devices.noticeSeen(id, seq), itsMe: () => false },
   });
   const replies: ServerMessage[] = [];
   const client: Client = {
@@ -74,7 +73,7 @@ describe("blocks and freezes on the PC (P16, P21, T51)", () => {
     expect(devices.has(target.id)).toBe(true);
   });
 
-  test("T51: flag off sends no reply bytes for an empty notice answer", async () => {
+  test("T51: an empty legacy Not me receives an empty receipt list", async () => {
     const fixture = relayFixture(false, { accountOpensAll: false });
     fixtures.push(fixture);
     const socket = new WebSocket(`ws://127.0.0.1:${fixture.app.port}/ws`);
@@ -96,7 +95,7 @@ describe("blocks and freezes on the PC (P16, P21, T51)", () => {
           else received.push(raw);
         };
       });
-      expect(replies).toEqual([]);
+      expect(replies.map(raw => JSON.parse(raw))).toEqual([{ type: "notice-answer-result", id: "gate", receipts: [] }]);
     } finally {
       socket.close();
     }
@@ -116,7 +115,11 @@ describe("blocks and freezes on the PC (P16, P21, T51)", () => {
       const response = await request.response;
       return await response.json() as { results: unknown[]; receipts?: unknown[] };
     };
-    // an old app sends no block: the answer is today's shape
+    const target = await member(devices);
+    const record = await block(target.spki, older);
+    expect(await post({ records: [record] })).toEqual({ results: [], receipts: [{ id: record.id, outcome: "refused", reason: "record_invalid" }] });
+    expect(devices.has(target.id)).toBe(true);
+    // An old app that sends no block gets no receipts.
     expect(Object.keys(await post({ records: [] })).sort()).toEqual(["results"]);
   });
 });

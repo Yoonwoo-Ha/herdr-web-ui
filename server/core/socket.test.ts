@@ -20,7 +20,7 @@ function socket(stopped: boolean, notices?: Parameters<typeof createSocket>[0]["
 
 it("T53: a socket answers It's me only with the session's proved key, never with a bare device id", async () => {
   const calls: string[][] = [];
-  const { handler, client } = socket(false, { replay: () => null, seen() {}, decide() {}, open: () => undefined, mayAnswer: () => false, block: async () => ({ outcome: "refused", id: "", reason: "record_invalid" }),
+  const { handler, client } = socket(false, { replay: () => null, seen() {},
     itsMe: (...args) => { calls.push(args); return true; } });
   const sent = spyOn(client, "send");
   client.data.deviceId = "member";
@@ -34,7 +34,7 @@ it("T53: a socket answers It's me only with the session's proved key, never with
 });
 
 it("T53: an It's me the PC cannot record (its journal or registry write throws) keeps the connection and says the notice stays open", async () => {
-  const { handler, client } = socket(false, { replay: () => null, seen() {}, decide() {}, open: () => undefined, mayAnswer: () => false, block: async () => ({ outcome: "refused", id: "", reason: "record_invalid" }),
+  const { handler, client } = socket(false, { replay: () => null, seen() {},
     itsMe: () => { throw new Error("EIO"); } });
   const sent = spyOn(client, "send");
   const logged = spyOn(console, "error").mockImplementation(() => {});
@@ -48,7 +48,7 @@ it("T53: an It's me the PC cannot record (its journal or registry write throws) 
 
 it("flag off: a socket ignores It's me as before, without answering", async () => {
   const itsMe = mock(() => true);
-  const { handler, client } = socket(false, { replay: () => null, seen() {}, decide() {}, open: () => undefined, mayAnswer: () => false, block: async () => ({ outcome: "refused", id: "", reason: "record_invalid" }), itsMe }, false);
+  const { handler, client } = socket(false, { replay: () => null, seen() {}, itsMe }, false);
   const sent = spyOn(client, "send");
   client.data.deviceId = "member";
   await handler.message(client, JSON.stringify({ type: "notice-answer", id: "admission", answer: "its_me" }));

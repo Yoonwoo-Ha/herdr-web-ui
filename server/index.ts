@@ -94,7 +94,6 @@ import { AccountHolds } from "./account/holds.ts";
 import { AccountIntroductions } from "./account/introductions.ts";
 import { RecoveryReleases } from "./account/recovery.ts";
 import { openPcRecovery } from "./account/recovery-server.ts";
-import { applyRestamp } from "./account/restamp.ts";
 import { PendingRedemptions, type PendingRedemption } from "./account/pending.ts";
 import { JoinNotices } from "./join-notices.ts";
 import { askScreenForKey, KeyProofPairings } from "./account/key-proof.ts";
@@ -323,8 +322,10 @@ export function createServer(
   const sameIdentity = (other: string) => { const [mine, theirs] = [savedServerId(stateDir), savedServerId(other)]; return mine === undefined || theirs === undefined || mine === theirs; };
   const askedOpensAll = provided.accountOpensAll ?? accountOpensAll();
   const candidate = options.siblingStateDir;
-  const restamp = askedOpensAll ? applyRestamp({ stateDir, sibling: candidate }) : {};
-  const restampBlocked = restamp.problem !== undefined && restamp.retry !== true;
+  // Obsolete PC state is ignored even if cleanup fails. Never follow paths named by a plan.
+  for (const name of ["account-approval.json", "restamp.json", "restamp-rollback.json", "restamp-participant.json", "restamp-folder-id.json", "restamp-done.json", "restamp-refused.json"]) {
+    try { rmSync(join(stateDir, name), { force: true }); } catch { /* an undeletable plan is still ignored */ }
+  }
   const ownSibling = typeof provided.siblingStateDir === "string" && sameIdentity(provided.siblingStateDir) ? provided.siblingStateDir : null;
   // An Ovis from 0.5.10 to 0.5.13 that followed its account's signed list left an account file this Ovis cannot trust
   // (pc-binding.ts PcDoc.v): it is read whatever this start is told of Step 2, so the PC fails closed rather than go by
@@ -332,9 +333,8 @@ export function createServer(
   const listedHere = signedListOnDisk(stateDir) || (ownSibling !== null && signedListOnDisk(ownSibling));
   if (listedHere && !askedOpensAll) console.warn("[account] this PC followed its account's signed list, which this Ovis no longer does, so it lets nobody of its account in although Step 2 is turned off here");
   const opensAll = askedOpensAll || listedHere;
-  const foreignSibling = !!candidate && !restampBlocked && !sameIdentity(candidate);
-  const sibling = restamp.sibling !== undefined ? restamp.sibling : foreignSibling || restampBlocked ? null : candidate;
-  if (restamp.problem) console.error(restamp.problem);
+  const foreignSibling = !!candidate && !sameIdentity(candidate);
+  const sibling = foreignSibling ? null : candidate;
   /** paired devices (server/devices.ts) and the PC's Tailscale login: the two ways in besides the token and this PC itself */
   const ovisRelay = (typeof options.relay === "function" ? options.relay() : options.relay)
     ?? new RelayService({ stateDir, accountService: passAccountService(options.accountService?.url), ...(options.accountService?.fetch ? { accountFetch: options.accountService.fetch } : {}) });
@@ -342,7 +342,7 @@ export function createServer(
   // the order is checked against this folder's own rows before the sibling merge, which may remove some (P21, S29)
   const checkedOrder = (dir: string) => {
     const state = PcAccountState.open(dir);
-    const own = readDeviceRegistry(join(dir, "devices.json"), opensAll, restamp.problem === undefined);
+    const own = readDeviceRegistry(join(dir, "devices.json"), opensAll);
     if (own.kind === "ok") state.checkRows(own.devices);
     return state;
   };
@@ -353,12 +353,12 @@ export function createServer(
   const damage = (dir: string) => checkedOrder(dir).strict;
   const damaged = pcAccount?.strict ?? damage(stateDir) ?? (sibling ? damage(sibling) : null);
   // a binding is trusted only once the sibling folder's clears are read: a cleared bind_id never stands again (P12, T59)
-  if (pcAccount !== null && sibling && damaged === null && restamp.problem === undefined) pcAccount.takeSibling(sibling);
+  if (pcAccount !== null && sibling && damaged === null) pcAccount.takeSibling(sibling);
   // A folder whose other folder holds a pin it does not hold itself is closed by that look (takeSibling), before
   // anything is merged: as with damage, this start then writes nothing to either folder
   const blocked = damaged ?? pcAccount?.strict ?? null;
   if (blocked !== null) console.error(blocked);
-  const untouched = blocked !== null || restamp.problem !== undefined;
+  const untouched = blocked !== null;
   // every tombstone of both folders is evidence before the merge below coalesces them one per key (T48, P13)
   const carried = opensAll && sibling && !untouched ? [...folderTombstones(stateDir), ...folderTombstones(sibling)] : [];
   // the account safety log is replayed before any listener: what it holds in force decides who may get in (P24, T41)
@@ -366,7 +366,7 @@ export function createServer(
   const logMerge = opensAll && sibling && !untouched ? mergeSafetyLogs(stateDir, sibling) : null;
   // a sibling dir's account state is merged too; one that cannot be fails this PC closed like a damaged log (S19)
   const accountMerge = opensAll && sibling && !untouched ? mergeAccountState(stateDir, sibling) : null;
-  const safetyLog = opensAll ? SafetyLog.open(stateDir, restampBlocked ? restamp.problem : logMerge ?? accountMerge) : null;
+  const safetyLog = opensAll ? SafetyLog.open(stateDir, logMerge ?? accountMerge) : null;
   // then its rows: none is imported while the merged log holds a lock, a block or a freeze in force, and a row whose
   // key differs between the two copies is dropped (T48, T27)
   const conflicts: StoredDevice[] = [];
@@ -428,14 +428,13 @@ export function createServer(
   // Step 2 (S2-25): the rows the account's list admits, kept apart from devices.json and judged by the device store
   const opened: { rows: ReturnType<typeof deviceStoreRows> | null } = { rows: null };
   // Recovery can use row ports inside the DeviceStore constructor, before its caller has a reference.
-  const rowsForDevices = (devices: DeviceStore) => opened.rows = restamp.problem === undefined && safetyLog !== null && pcAccount !== null && journal !== null && removals !== null ? deviceStoreRows({ stateDir, serverId: serverIdNow, pc: pcAccount, journal, removals }, devices, {
+  const rowsForDevices = (devices: DeviceStore) => opened.rows = safetyLog !== null && pcAccount !== null && journal !== null && removals !== null ? deviceStoreRows({ stateDir, serverId: serverIdNow, pc: pcAccount, journal, removals }, devices, {
     checkFreshness: () => accountCatchUp.checkFreshness(),
     releaseOf: id => recoveryReleases?.releaseOf(id) ?? null,
     admits: (key, account) => devices.admitsFromList(key, account) && !accountMailbox.listHeld(key),
   }) : null;
   const devices: DeviceStore = new DeviceStore(stateDir, merge?.devicesBlocked ?? blocked, accountBlocked, {
     safety: safetyLog, pc: pcAccount, removals, journal, carried, joinedRows: rowsForDevices, held: (key) => accountMailbox.gates().held(key),
-    restampProblem: restamp.problem, restampRetry: restamp.retry === true, reconcileRestamp: restamp.reconcile === true,
     ...(siblingLegacyCredential ? { siblingLegacyCredential } : {}),
     ...(merge?.devicesBlocked === null && screenApprovedTwins.length > 0 ? { twinScreenOrigin: (row: StoredDevice) => screenApprovedTwins.find(twin =>
       twin.id === row.id && twin.relay_public_key === row.relay_public_key && twin.token_hash === row.token_hash)?.origin } : {}),
@@ -469,7 +468,7 @@ export function createServer(
   }
   for (const strict of [safetyLog?.strict, pcAccount?.strict, removals?.strict, journal?.strict]) if (strict) console.error(strict);
   // the machine profile has no open install: from its first answer only the caller on its owner's socket and a device through the relay with its proof get in
-  if (options.profile === "machine" && restamp.problem === undefined) devices.closeGate();
+  if (options.profile === "machine") devices.closeGate();
   const preferences = new PreferenceStore(stateDir);
   readOmpHeldFilesSetting(() => preferences.get().settings.ompHeldFiles === true);
   // the desktop app names the file its built-in browser's endpoint is in (app/electron/src/children.ts serverEnv); the
@@ -845,7 +844,6 @@ export function createServer(
   }) : undefined;
   const recoverySocket = recoveryReleases && journal && safetyLog ? openPcRecovery({
     stateDir, devices, pcAccount, journal, safetyLog, releases: recoveryReleases, pending: pendingRedemptions, pairings: keyProofPairings,
-    sibling, restampEnabled: askedOpensAll, retryRestamp: restamp.retry === true,
     relay: ovisRelay, accountMailbox, addedRelayOnlineMs: options.accountAddRelayMs,
   }) : null;
   // the lock is written only after this PC's screen approves it, then the rows it does not let in end (T46)
@@ -921,9 +919,7 @@ export function createServer(
     get lockRoutes() { return devices.screenApprovalActive() ? lockHandler : undefined; },
     get portalStartupResult() { return portalStartupResult; },
   };
-  if (restamp.problem === undefined) {
-    ovisRelay.resume(services, server.port ?? DEFAULT_PORT);
-  }
+  ovisRelay.resume(services, server.port ?? DEFAULT_PORT);
   accountMove?.resume();
   accountMailbox.start();
 

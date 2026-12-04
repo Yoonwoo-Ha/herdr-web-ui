@@ -12,7 +12,7 @@ describe("S2-25 how a PC refuses an account-joined sign-in (S25)", () => {
   });
 
   test("S25: an old-app hello gets today's code for the same refusal", () => {
-    const waiting = { refused: "approval", request: "1".repeat(32) } as const;
+    const waiting = { refused: "catching_up" } as const;
     expect(accountSignInRefusal(waiting, null, false).code).toBe("internal_error");
     expect(accountSignInRefusal(waiting, null, true).hold).toEqual({ reason: "catching_up" });
     for (const answer of [{ refused: "join_hold", seconds: null } as const, { refused: "not_listed" } as const]) {

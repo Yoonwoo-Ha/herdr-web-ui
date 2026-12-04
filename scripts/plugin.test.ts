@@ -1417,7 +1417,7 @@ describe("add and login", () => {
     expect([result.exitCode, result.out, result.err]).toEqual([2, "", "ovis: unknown command constructor\nRun ovis --help for the commands.\n"]);
     const help = await run("--help", { HERDR_PLUGIN_CONFIG_DIR: configDir, OVIS_ACCOUNT_OPENS_ALL: "1" });
     expect([help.exitCode, help.err]).toEqual([0, ""]);
-    for (const line of ["  login      Add this PC to your Ovis account (also: add)", "  logout     ", "  recover    ", "  confirm    "]) expect(help.out).toContain(line);
+    for (const line of ["  login      Add this PC to your Ovis account (also: add)", "  logout     "]) expect(help.out).toContain(line);
   });
 
   it("--help and an unknown flag come before a command runs: stop --help stops nothing", async () => {
@@ -1439,50 +1439,11 @@ describe("add and login", () => {
     expect([code, out.split(" ")[0]]).toEqual([0, "down"]);
   });
 
-  it("with the release flag off, recover is not a command and the usage does not offer it (T70, flag off)", async () => {
-    const result = await run("recover", { HERDR_PLUGIN_CONFIG_DIR: configDir, OVIS_ACCOUNT_OPENS_ALL: "0" });
-    expect([result.exitCode, result.err]).toEqual([2, "ovis: unknown command recover\nRun ovis --help for the commands.\n"]);
-    expect((await run("--help", { HERDR_PLUGIN_CONFIG_DIR: configDir, OVIS_ACCOUNT_OPENS_ALL: "0" })).out).not.toContain("recover");
-  });
-
-  it.each([undefined, "1", "", "false"])("with Step 2 flag %j, confirm prints this PC's confirm page without a desktop", async (flag) => {
-    const state = join(scratch, "app-state");
-    mkdirSync(state, { recursive: true, mode: 0o700 });
-    writeFileSync(join(state, "local-confirm.json"), JSON.stringify({ port: 41234 }), { mode: 0o600 });
-    const result = await run("confirm", { HERDR_PLUGIN_CONFIG_DIR: configDir, OVIS_ACCOUNT_OPENS_ALL: flag, OVIS_STATE_DIR: state, DISPLAY: undefined, WAYLAND_DISPLAY: undefined });
-    expect({ code: result.exitCode, out: result.out }).toEqual({ code: process.platform === "linux" ? 0 : 1, out: expect.stringContaining(process.platform === "linux" ? "http://127.0.0.1:41234/" : "Linux") });
-  });
-
-  it("with the release flag on under Wayland, confirm opens the page it built with xdg-open", async () => {
-    const state = join(scratch, "app-state");
-    mkdirSync(state, { recursive: true, mode: 0o700 });
-    writeFileSync(join(state, "local-confirm.json"), JSON.stringify({ port: 41234 }), { mode: 0o600 });
-    const opened = join(scratch, "opened");
-    writeFileSync(join(scratch, "bin", "xdg-open"), `#!/bin/sh\nprintf '%s\\n' "$@" >> "${opened}"\n`);
-    chmodSync(join(scratch, "bin", "xdg-open"), 0o755);
-    const result = await run("confirm", { HERDR_PLUGIN_CONFIG_DIR: configDir, OVIS_ACCOUNT_OPENS_ALL: "1", OVIS_STATE_DIR: state, DISPLAY: undefined, WAYLAND_DISPLAY: "wayland-0" });
-    if (process.platform !== "linux") { expect(result.exitCode).toBe(1); return; }
-    expect(result.exitCode).toBe(0);
-    // the opener is started detached: wait for what it writes, not for a time
-    const written = (): boolean => existsSync(opened) && readFileSync(opened, "utf8").endsWith("\n");
-    await new Promise<void>((resolve) => {
-      const watcher = watch(scratch, () => { if (written()) { watcher.close(); resolve(); } });
-      if (written()) { watcher.close(); resolve(); }
-    });
-    expect(readFileSync(opened, "utf8")).toBe("http://127.0.0.1:41234/\n");
-  });
-
-  it("with the release flag off, confirm is not a command and the usage does not offer it (flag off)", async () => {
-    const result = await run("confirm", { HERDR_PLUGIN_CONFIG_DIR: configDir, OVIS_ACCOUNT_OPENS_ALL: "0" });
-    expect([result.exitCode, result.err]).toEqual([2, "ovis: unknown command confirm\nRun ovis --help for the commands.\n"]);
-    expect((await run("--help", { HERDR_PLUGIN_CONFIG_DIR: configDir, OVIS_ACCOUNT_OPENS_ALL: "0" })).out).not.toContain("confirm");
-  });
-
-  it("T70: recover uses the release flag from the same config as the server", async () => {
-    writeFileSync(join(configDir, ".env"), "OVIS_ACCOUNT_OPENS_ALL=1\n");
-    const result = await run("recover", { HERDR_PLUGIN_CONFIG_DIR: configDir, OVIS_ACCOUNT_OPENS_ALL: "0" });
-    expect(result.exitCode).toBe(1);
-    expect(result.out).toMatch(/recovery socket|desktop app/);
+  it.each(["recover", "confirm"])("%s is not offered, even with the old release flag", async word => {
+    const env = { HERDR_PLUGIN_CONFIG_DIR: configDir, OVIS_ACCOUNT_OPENS_ALL: "1" };
+    const result = await run(word, env);
+    expect([result.exitCode, result.err]).toEqual([2, `ovis: unknown command ${word}\nRun ovis --help for the commands.\n`]);
+    expect((await run("--help", env)).out).not.toContain(word);
   });
 });
 

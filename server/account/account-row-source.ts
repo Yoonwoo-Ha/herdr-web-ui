@@ -64,8 +64,6 @@ export function accountRowsFor(stateDir: string, serverId: () => string | null, 
     pruneDenied: (evidence, legacyRevoke) => { store()?.pruneDenied(evidence, legacyRevoke); },
     removeRows: (ids, reason, close) => { store()?.removeRows(ids, reason, close); },
     itsMe: (id, sayer) => store()?.itsMe(id, sayer) ?? false,
-    allowListed: (key, request, by) => store()?.allowListed(key, request, by) ?? false,
-    renewListedApproval: (key, request) => store()?.renewListedApproval(key, request),
     seen: (id) => { store()?.seen(id); },
     readmission: (id) => store()?.readmission(id),
   } satisfies AccountRowSource & { store(): AccountDeviceStore | null; stop(): void };

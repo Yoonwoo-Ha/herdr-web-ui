@@ -660,7 +660,7 @@ test("the PC selects the account feature for a client that offers it", async () 
   expect(welcome).toEqual([ACCOUNT_FEATURE]);
 });
 
-test.each([false, true])("the PC proves and collects its mailbox removals, including from a service refusing approval details: %s", async legacy => {
+test("the PC proves and collects its mailbox removals without asking for approval details", async () => {
   const f = fixture();
   const { key, link } = await member(f);
   const lost = await accountKey();
@@ -674,21 +674,19 @@ test.each([false, true])("the PC proves and collects its mailbox removals, inclu
     await service.fetch(new Request("https://account.test/v1/records", { method: "POST", body: JSON.stringify({ server_ids: [identity.server_id], record }), headers: { authorization: `Bearer ${token}` } }));
   }
   const devices = f.app.context.services.devices;
-  devices.setListedApproval(true);
   const pages: boolean[] = [];
   const mailbox = new AccountMailbox({ devices, identity: () => identity, service: "https://account.test", fetch: async req => {
     if (new URL(req.url).pathname === "/v1/pc/mailbox") {
       const details = (await req.clone().json()).with_approval_requests === true;
       pages.push(details);
-      if (legacy && details) return Response.json({ error: { code: "unknown_field" } }, { status: 400 });
+      if (details) return Response.json({ error: { code: "unknown_field" } }, { status: 400 });
     }
     return service.fetch(req);
   } });
   expect(await mailbox.pull()).toBe(1);
-  expect(pages).toEqual(legacy ? [true, false, false] : [true, true]);
+  expect(pages).toEqual([false, false]);
   await mailbox.pull();
-  expect(pages.at(-1)).toBe(!legacy);
-  if (legacy) expect(pages.filter(Boolean)).toHaveLength(1);
+  expect(pages.at(-1)).toBe(false);
   expect(mailbox.error).toBeNull();
   expect(f.app.context.services.devices.hasKey(lost.spki)).toBe(false);
   expect(f.app.context.services.devices.hasKey(key.spki)).toBe(true);

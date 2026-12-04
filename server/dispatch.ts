@@ -550,10 +550,6 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
     setRequestRoute("owner-refusal");
     return jsonResponse({ error: { code: "owner_only", message: "Add this PC to your account on this PC itself." } }, 403);
   }
-  if (pathname === "/api/account/approval" && (!ownWindow || funnel || forwarded || ctx.peer.kind === "relay")) {
-    setRequestRoute("owner-refusal");
-    return jsonResponse({ error: { code: "owner_only", message: "Use this PC's own window." } }, 403);
-  }
   if (pathname === "/api/account/move" && (!ownWindow || funnel)) {
     setRequestRoute("owner-refusal");
     return jsonResponse({ error: { code: "owner_only", message: "Move this PC from its own window." } }, 403);

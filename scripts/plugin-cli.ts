@@ -8,7 +8,7 @@
 
 import { BROWSER_SKILL, HARNESS_SKILL } from "../shared/harness-skill.ts";
 
-export type Command = "start" | "stop" | "status" | "pair" | "link" | "join" | "logout" | "recover" | "confirm" | "phone" | "phone-setup" | "agent" | "browser";
+export type Command = "start" | "stop" | "status" | "pair" | "link" | "join" | "logout" | "phone" | "phone-setup" | "agent" | "browser";
 
 export type Parsed =
   | { readonly kind: "help"; readonly text: string }
@@ -18,11 +18,6 @@ export type Parsed =
   | { readonly kind: "unknown"; readonly word: string }
   | { readonly kind: "bad"; readonly text: string };
 
-export interface CliContext {
-  /** OVIS_ACCOUNT_OPENS_ALL is not "0": logout, recover and confirm are commands */
-  readonly account: boolean;
-}
-
 interface Spec {
   readonly command: Command;
   readonly prefix?: readonly string[];
@@ -30,9 +25,8 @@ interface Spec {
   readonly usage: string;
   readonly flags?: readonly (readonly [string, string])[];
   readonly hidden?: readonly string[];
-  /** its arguments go on as they are, to a parser of its own (recover) */
+  /** its arguments go on as they are, to a parser of its own */
   readonly passThrough?: true;
-  readonly gated?: true;
   readonly more?: string;
 }
 
@@ -88,7 +82,7 @@ const SPECS: Readonly<Record<string, Spec>> = {
     more: "The Ovis apps no longer make invites: without one, add this PC with ovis login. An invite line you already\nhave works once, for 15 minutes. Pass it in a file or on standard input: an invite typed on the command line\nshows in the process list to other users of this PC and lands in your shell history (OVIS_INVITE also works).\nThe command shows the account the invite is for and asks you to type yes (or checks it against --account),\nthen lists this PC in that account. A plain invite then waits for Add on a device of the account while its\ncard offers it (10 minutes); an auto invite adds the PC at once. A run that does not add the PC takes it off\nthat account's list again, a listing an earlier ovis add left included.\n\nExit codes: 0 added (or already in that account), 1 not added or stopped (--json tells which), 2 usage, 3 invite\nnot valid (mistyped, used, expired, or for another account service), 4 not confirmed, 5 --account names another\naccount, 6 this PC is in another account, 7 rate limited, 8 the account's daily PC adds used up, 9 the account's PC\nlist full, 10 account service unreachable or unclear, 11 not available here, 12 relay or account service off,\n13 Ovis not running, 14 not added while its card offered Add (nobody pressed it, or a device declined), 15 an error\nof ovis join's own.",
   },
   logout: {
-    command: "logout", gated: true,
+    command: "logout",
     summary: "Take this PC out of its Ovis account",
     usage: "ovis logout",
     more: "Asks you to type yes, then revokes every device paired with this PC, as Revoke all does, which leaves its\naccount. Pair them again with ovis login or ovis pair.",
@@ -119,16 +113,6 @@ const SPECS: Readonly<Record<string, Spec>> = {
   start: { command: "start", summary: "Start Ovis on this PC", usage: "ovis start" },
   // --if-down: Ovis for Windows' Start, which leaves alone a server that answers once the stop has its turn
   stop: { command: "stop", summary: "Stop Ovis on this PC", usage: "ovis stop", hidden: ["--if-down"] },
-  recover: {
-    command: "recover", gated: true, passThrough: true,
-    summary: "List the devices this PC holds back; release, admit or remove them",
-    usage: "ovis recover [--release <row id>... | --undo [<row id>...] | --admit <waiting id> | --remove <row id or key>... | --lift <block or freeze id>... | --revoke-all | --restamp]",
-  },
-  confirm: {
-    command: "confirm", gated: true,
-    summary: "Open this PC's confirm page, for changes that wait for a yes here",
-    usage: "ovis confirm",
-  },
   // herdr's Phone setup pane runs this; it is not typed
   "phone-setup": { command: "phone-setup", summary: "", usage: "ovis phone-setup" },
 };
@@ -136,7 +120,6 @@ const SPECS: Readonly<Record<string, Spec>> = {
 const GROUPS: readonly (readonly [string, readonly string[]])[] = [
   ["Connect", ["login", "join", "logout", "pair", "approve", "phone"]],
   ["Run", ["status", "start", "stop", "agent", "browser"]],
-  ["Recovery (at this PC only)", ["recover", "confirm"]],
 ];
 
 export const GUIDE = "https://github.com/devswha/ovis/blob/main/docs/guide.md";
@@ -144,7 +127,7 @@ export const GUIDE = "https://github.com/devswha/ovis/blob/main/docs/guide.md";
 /** An Ovis account as every command names it (login, logout, status): its first characters, never the whole id. */
 export const shortAccount = (account: string): string => account.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").slice(0, 12);
 
-export function mainHelp(context: CliContext): string {
+export function mainHelp(): string {
   const lines = [
     "Ovis - herdr in your browser and on your phone",
     "",
@@ -152,9 +135,7 @@ export function mainHelp(context: CliContext): string {
     "       ovis              Show status",
   ];
   for (const [title, names] of GROUPS) {
-    const shown = names.filter((name) => offered(name, context));
-    if (shown.length === 0) continue;
-    lines.push("", title, ...shown.map((name) => `  ${name.padEnd(9)}  ${SPECS[name]!.summary}`));
+    lines.push("", title, ...names.map((name) => `  ${name.padEnd(9)}  ${SPECS[name]!.summary}`));
   }
   lines.push(
     "",
@@ -179,18 +160,16 @@ function commandHelp(name: string, spec: Spec): string {
   return lines.join("\n") + "\n";
 }
 
-const offered = (name: string, context: CliContext): boolean => Object.hasOwn(SPECS, name) && (context.account || SPECS[name]!.gated !== true);
-
 const HELP = new Set(["-h", "--help"]);
 
-export function parseCommand(words: readonly string[], context: CliContext): Parsed {
+export function parseCommand(words: readonly string[]): Parsed {
   const [word = "", ...rest] = words;
   if (word === "-V" || word === "--version" || word === "version") return { kind: "version" };
   if (HELP.has(word) || word === "help") {
     const about = rest[0];
-    return { kind: "help", text: about !== undefined && offered(about, context) ? commandHelp(about, SPECS[about]!) : mainHelp(context) };
+    return { kind: "help", text: about !== undefined && Object.hasOwn(SPECS, about) ? commandHelp(about, SPECS[about]!) : mainHelp() };
   }
-  if (!offered(word, context)) return { kind: "unknown", word };
+  if (!Object.hasOwn(SPECS, word)) return { kind: "unknown", word };
   const spec = SPECS[word]!;
   if (rest.some((arg) => HELP.has(arg))) return { kind: "help", text: commandHelp(word, spec) };
   if (spec.passThrough) return { kind: "run", command: spec.command, args: rest };

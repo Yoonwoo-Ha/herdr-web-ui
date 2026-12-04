@@ -635,7 +635,7 @@ export async function approveWaiting(pairings: readonly WaitingDevice[], options
 export function lockRefusal(code: "locked" | "strict"): string {
   return code === "locked"
     ? "This PC is locked, so no device can be approved from its terminal. Unlock it on its own screen, then run this again.\n"
-    : "This PC cannot read its safety log, so no device can be approved from its terminal. Open it on its own screen, or run ovis recover there, then run this again.\n";
+    : "This PC cannot read its safety log, so no device can be approved from its terminal. Open it on its own screen, then run this again.\n";
 }
 
 /**

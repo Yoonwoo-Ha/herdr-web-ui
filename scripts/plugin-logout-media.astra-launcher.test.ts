@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import { memberRow, pairingPc } from "../server/account/pairing.test-helpers.ts";
 import { askRecovery } from "../server/account/recovery.ts";
 import { watchPageMedia } from "../server/file-view.ts";
-import { runLogout } from "./plugin-recover.ts";
+import { runLogout } from "./plugin-logout.ts";
 
 it.skipIf(process.platform === "win32")("logout invalidates device media authorizations as well as paired rows", async () => {
   const member = await memberRow("acct_fixture");

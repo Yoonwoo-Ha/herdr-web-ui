@@ -43,7 +43,6 @@ function pc(dir = mkdtempSync(join(tmpdir(), "s2-25-signin-")), admits?: (key: s
     ...listNotices(journal, evidence, (entry) => devices.publish(entry)),
     closeSessions: (id) => { devices.closeAccountSessions(id); },
     heldByDevicesJson: (candidate) => devices.hasKey(candidate),
-    requiresApproval: () => devices.requiresListedApproval(),
     admits: admits ?? ((key, account) => devices.admitsFromList(key, account)),
     now: () => clock.now,
     admitOrigin: (at) => binding.admit("remote", "list", null, at),
@@ -214,14 +213,13 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
     });
   }
 
-  test.each(["join_hold", "approval"] as const)("P5, S25, T36: a key in %s can apply its own signed leave", async hold => {
+  test("P5, S25, T36: a key on its join hold can apply its own signed leave", async () => {
     const { devices, rows, dir } = pc();
     await member(devices);
-    devices.setListedApproval(hold === "approval");
     const phone = await key();
     rows.commitList(listed(phone));
     const [row] = rows.rows();
-    expect(rows.access(row!.id)).toMatchObject({ refused: hold });
+    expect(rows.access(row!.id)).toMatchObject({ refused: "join_hold" });
     const leave = await signAccountRecord({ v: 1, kind: "remove", account: ACCOUNT, key: phone.spki, issued_at: new Date().toISOString(), id: newRecordId(), signer: phone.spki }, phone.keys.privateKey);
     const [outcome] = await applyAccountRecords(devices, [leave], SERVER);
     expect(outcome).toMatchObject({ outcome: "applied" });

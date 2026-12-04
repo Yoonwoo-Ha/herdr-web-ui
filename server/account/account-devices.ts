@@ -1,7 +1,7 @@
 /** Account-list admission lifecycle: durable holds, expiry, and guarded readmission. */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { accountDeviceId, newRecordId } from "../../shared/account-records.ts";
+import { accountDeviceId } from "../../shared/account-records.ts";
 import { accountLabel } from "../../shared/account-asker.ts";
 import type { SnapshotDevice, UsedReport } from "../../shared/account-snapshot.ts";
 import { writePrivateState } from "../private-state.ts";
@@ -138,7 +138,6 @@ export class AccountDeviceStore implements AccountRowSource {
     if (row.state === "expired") return { refused: "expired" };
     if (this.ports.serviceStep2Off?.() || (this.waiting.has(id) && this.release(row) === null)) return { refused: "catching_up" };
     if (row.state === "live") return { ok: true };
-    if (row.approval && row.hold_until !== null) return { refused: "approval", request: row.approval };
     const seconds = holdSecondsLeft(row.hold_until === null ? null : Date.parse(row.hold_until), this.ports.now());
     if (seconds === null || seconds > 0) return { refused: "join_hold", seconds };
     if (!this.admits(row.key)) {
@@ -158,23 +157,6 @@ export class AccountDeviceStore implements AccountRowSource {
     if (!this.admits(row.key)) return false;
     this.ports.journal({ kind: "its_me", key: row.key, row: row.id, account: this.file.account, no: row.origin.admit_no, by: sayer.key });
     if (row.state === "hold") this.goLive(id);
-    return true;
-  }
-
-  /** The service has closed this request. A retrying phone learns its replacement from access(). */
-  renewListedApproval(key: string, request: string): void {
-    const row = this.rowsByKey(key)[0];
-    if (row?.state !== "hold" || row.approval !== request) return;
-    this.write({ ...this.file, devices: this.file.devices.map(r => r === row ? { ...r, approval: newRecordId() } : r) });
-  }
-
-  /** Only the current, published admission can be answered. It must still pass every local guard. */
-  allowListed(key: string, request: string, by: string | null): boolean {
-    const row = this.rowsByKey(key)[0];
-    if (!row || row.approval !== request || row.hold_until === null || row.state !== "hold" ||
-      this.waiting.has(row.id) || this.ports.serviceStep2Off?.() || expiresAt(row) <= this.ports.now() || !this.admits(key)) return false;
-    this.ports.journal({ kind: "allow", key, row: row.id, account: this.file.account, no: row.origin.admit_no, by: by ?? "pc" });
-    this.goLive(row.id);
     return true;
   }
 
@@ -349,12 +331,10 @@ export class AccountDeviceStore implements AccountRowSource {
     if (!first.othersEver()) first.setOthersEver();
     const now = this.ports.now();
     const origin = this.ports.admitOrigin(now);
-    const approval = this.ports.requiresApproval?.() ? newRecordId() : undefined;
     const row: AccountRow = {
       id: accountDeviceId(this.serverId, entry.key), key: entry.key, no: entry.no, label: entry.label,
       origin,
-      confirmed_at: origin.at, last_signin_day: null, state: bypass && !approval ? "live" : "hold", hold_until: null,
-      ...(approval ? { approval } : {}),
+      confirmed_at: origin.at, last_signin_day: null, state: bypass ? "live" : "hold", hold_until: null,
     };
     const standing = this.ports.admitListedRows(() => {
       this.ports.journal({ kind: "admit", key: row.key, row: row.id, account: this.file.account, no: row.origin.admit_no, label: row.label,
