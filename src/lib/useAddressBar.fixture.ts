@@ -23,12 +23,9 @@ export interface ShownPlace {
   snapshot: Snapshot;
   viewing: Preview | null;
   linkLanded: boolean;
-  inbox: { open: boolean; enabled: boolean };
   /** the Settings page open over the place, if any */
   settings?: string | null;
-  dialogMachineId?: string;
   rosterOut?: boolean;
-  mode?: boolean;
 }
 
 export type AddressBarRefs = ReturnType<typeof addressBarRefs>;
@@ -41,34 +38,29 @@ export function addressBarRefs() {
     pendingFile: { current: null as string | null },
     pendingLink: { current: null as AppLink | null },
     pendingCreate: { current: null as CreateDraft | null },
-    newSessionPending: { current: false },
     linkSince: { current: 0 },
     rosterSeq: { current: 0 },
   };
 }
 
 export function useAddressBarOf(place: ShownPlace, refs: AddressBarRefs, app: {
-  showInbox(): void;
-  leaveInbox(): void;
   leaveFile(): boolean;
   setNewSessionOpen(open: boolean): void;
 }): void {
-  const { machineId, paneId, newSessionOpen, newFields, sidebarCollapsed, snapshot, viewing, linkLanded, inbox, settings = null, dialogMachineId, rosterOut, mode } = place;
+  const { machineId, paneId, newSessionOpen, newFields, sidebarCollapsed, snapshot, viewing, linkLanded, settings = null, rosterOut } = place;
   const machine = { id: machineId, name: "workstation", kind: "local", enabled: true, state: "connected", error: null, snapshot } as Machine;
   const pane = snapshot.panes.find((candidate) => candidate.pane_id === paneId) as HerdrPane;
   refs.machines.current = rosterOut ? [] : [machine];
   useLayoutEffect(() => { refs.selection.current = { machineId, paneId, generation: 0 }; }, [machineId, paneId]);
   useAddressBar({
-    inbox: { shown: inbox.open && inbox.enabled, enabled: inbox.enabled, show: app.showInbox, leave: app.leaveInbox },
-    mode: mode === undefined ? undefined : { on: mode, lands: () => new URLSearchParams(window.location.search).get("app") === "inbox" },
-    newSessionOpen, newSessionMachineId: dialogMachineId ?? machineId, newFields, sidebarCollapsed, snapshot, selectedPaneId: paneId, selectedPane: pane,
+    newSessionOpen, newFields, sidebarCollapsed, snapshot, selectedPaneId: paneId, selectedPane: pane,
     selectedWorkspace: snapshot.workspaces.find((workspace) => workspace.workspace_id === pane?.workspace_id) as HerdrWorkspace,
     selectedMachineId: machineId, selectedMachine: machine, machines: refs.machines.current, machinesRef: refs.machines,
     viewing, leaveFile: app.leaveFile,
     restoreFile: () => {}, fileFromPop: () => 0, forgetLeftFiles: () => {}, openFile: () => {},
     locked: false, linkLanded, view: "chat", wideScreen: true, autoSelected: false, newTab: null,
     settingsOpen: settings !== null, settingsPage: settings, settingsLinkPage: null, settingsLinkSection: null,
-    pendingFile: refs.pendingFile, pendingLink: refs.pendingLink, pendingCreate: refs.pendingCreate, newSessionPending: refs.newSessionPending, linkSince: refs.linkSince, rosterSeq: refs.rosterSeq,
+    pendingFile: refs.pendingFile, pendingLink: refs.pendingLink, pendingCreate: refs.pendingCreate, linkSince: refs.linkSince, rosterSeq: refs.rosterSeq,
     selectTargetRef: refs.selectTarget, selectionRef: refs.selection,
     setLinkLanded: () => {}, setHeaderNote: () => {},
     setNewSessionOpen: app.setNewSessionOpen,

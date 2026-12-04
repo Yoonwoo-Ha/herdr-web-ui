@@ -55,8 +55,8 @@ class FakeDocument {
 }
 
 /**
- * The page's header: a title on its bare surface, a button, an open menu and a focusable group in it, and the pane
- * below. Beside it, the inbox's top bars and rail, and a screen with no bar.
+ * The page's header: a title on its bare surface, a button, an open menu and a focusable group in it, the pane
+ * below, and a screen with no bar.
  */
 function page() {
   const document = new FakeDocument();
@@ -69,20 +69,10 @@ function page() {
   const scrim = new FakeElement("div", { class: "modal-scrim" });
   const pane = new FakeElement("div", { class: "terminal-host" }, app);
   const row = new FakeElement("span", {}, new FakeElement("div", { class: "agent-row", tabindex: "0" }, header));
-  const inboxTop = new FakeElement("div", { class: "inbox-top" }, app);
-  const search = new FakeElement("input", {}, inboxTop);
-  const threadTop = new FakeElement("span", { class: "thread-chip-name" }, new FakeElement("div", { class: "thread-top" }, app));
-  const rail = new FakeElement("nav", { class: "inbox-rail" }, app);
   const screen = new FakeElement("main", { class: "access-gate-screen" });
-  // the wide inbox's thread bar over a chat, letting presses through to it (InboxMode.css)
-  const column = new FakeElement("div", { class: "pane-column is-chat" }, app);
-  const threadBar = new FakeElement("div", { class: "thread-top" }, column);
-  threadBar.box = { left: 400, right: 1000, top: 0, bottom: 52 };
-  const chat = new FakeElement("p", {}, new FakeElement("div", { class: "chat-scroll", tabindex: "0" }, column));
-  document.elements.push(threadBar);
   const asked: Ask[] = [];
   titleBar(document, 40, 72, (ask) => asked.push(ask));
-  return { document, header, title, button, menu, switcher, scrim, pane, row, inboxTop, search, threadTop, rail, screen, chat, asked };
+  return { document, header, title, button, menu, switcher, scrim, pane, row, screen, asked };
 }
 
 const drag = (x = 300, y = 200): Ask => ({ ask: "drag", x, y });
@@ -101,27 +91,13 @@ describe("Mac app title bar", () => {
     expect(asked).toEqual([drag(140, 18), drag(600, 30)]);
   });
 
-  test("asks to move the window from the inbox's top bars, off their controls", () => {
-    const { document, inboxTop, search, threadTop, asked } = page();
-    for (const target of [inboxTop, threadTop, search]) document.fire("mousedown", target);
-    expect(asked).toEqual([drag(), drag()]);
-  });
-
   test("asks to move the window from a press within the bar's height of the window's top where no bar is, as a title bar's", () => {
-    const { document, rail, screen, pane, asked } = page();
-    document.fire("mousedown", rail, { clientY: 39 });
+    const { document, screen, pane, asked } = page();
+    document.fire("mousedown", screen, { clientY: 39 });
     document.fire("mousedown", screen, { clientY: 10 });
-    document.fire("mousedown", rail, { clientY: 40 });
+    document.fire("mousedown", screen, { clientY: 40 });
     document.fire("mousedown", pane, { clientY: 300 });
     expect(asked).toEqual([drag(300, 39), drag(300, 10)]);
-  });
-
-  test("asks to move the window from a press the inbox's thread bar lets through to its pane, inside the bar's box only", () => {
-    const { document, chat, scrim, asked } = page();
-    document.fire("mousedown", chat, { clientX: 500, clientY: 45 });
-    document.fire("mousedown", chat, { clientX: 500, clientY: 60 });
-    document.fire("mousedown", scrim, { clientX: 500, clientY: 45 });
-    expect(asked).toEqual([drag(500, 45)]);
   });
 
   test("leaves a press on a control, a focusable row, a modal scrim, in an open menu, on a group of buttons or off the bars to the page", () => {

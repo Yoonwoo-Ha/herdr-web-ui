@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppLink } from "./deepLink.ts";
 import { watchDrawerSwipe } from "./edgeSwipe.ts";
 import { FILE_PANEL_DOCK_QUERY, storedFilePanelWidth } from "./filePanelWidth.ts";
@@ -13,21 +13,16 @@ export function secondTapOf(openedAt: number | null, at: number): boolean {
 
 export interface SidebarLayoutParams {
   initialLink: AppLink | null;
-  drawerBlocked?: RefObject<boolean>;
 }
 
-export function useSidebarLayout({ initialLink, drawerBlocked }: SidebarLayoutParams) {
-  const [drawerOpen, setDrawerOpenState] = useState(() => initialLink?.sidebar === "shown" && window.matchMedia?.("(min-width: 769px)").matches !== true && drawerBlocked?.current !== true);
-  const setDrawerOpen = useCallback<Dispatch<SetStateAction<boolean>>>((next) => setDrawerOpenState((open) => {
-    const asked = typeof next === "function" ? next(open) : next;
-    return asked && drawerBlocked?.current !== true;
-  }), [drawerBlocked]);
+export function useSidebarLayout({ initialLink }: SidebarLayoutParams) {
+  const [drawerOpen, setDrawerOpen] = useState(() => initialLink?.sidebar === "shown" && window.matchMedia?.("(min-width: 769px)").matches !== true);
   const drawerOpenRef = useRef(drawerOpen); drawerOpenRef.current = drawerOpen;
   const wideScreen = useMediaQuery("(min-width: 769px)");
   useEffect(() => { if (wideScreen) setDrawerOpen(false); }, [wideScreen]);
   // on a phone the drawer follows a swipe in from the left edge, and a swipe back (lib/edgeSwipe.ts)
   useEffect(() => watchDrawerSwipe(() => drawerOpenRef.current, setDrawerOpen,
-    () => drawerBlocked?.current !== true && document.getElementById("workspace-drawer") !== null), [drawerBlocked, setDrawerOpen]);
+    () => document.getElementById("workspace-drawer") !== null), []);
   const drawerOpenedAt = useRef<number | null>(null);
   const toggleDrawerByButton = useCallback((at: number) => {
     if (!drawerOpenRef.current) drawerOpenedAt.current = at;

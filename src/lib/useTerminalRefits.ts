@@ -20,7 +20,6 @@ export interface TerminalRefitsDeps {
   chatView: boolean;
   chatViewRef: RefObject<boolean>;
   coarseRef: RefObject<boolean>;
-  covered: boolean;
   findOpenRef: RefObject<boolean>;
   fitRef: RefObject<GhosttyFit | null>;
   fittedRef: RefObject<() => void>;
@@ -42,8 +41,8 @@ export interface TerminalRefitsDeps {
 }
 
 export function useTerminalRefits(deps: TerminalRefitsDeps): void {
-  const { activeRef, autoSelected, baseFontRef, pinchingRef, fontSettledRef, chatView, chatViewRef, coarseRef, findOpenRef, fitRef, fittedRef, fixedGridRef, follow, followCursorRef, keyboardHoldsRef, observeRef, colors, covered, paneRef, peekRef, sharedGridRef, shown, sizesPty, socketRef, termRef, terminalFontFamily, terminalFontSize } = deps;
-  // a fit that sizes no pty (out of use, or not this page's to size: covered, a following split) leaves a kept herdr-core
+  const { activeRef, autoSelected, baseFontRef, pinchingRef, fontSettledRef, chatView, chatViewRef, coarseRef, findOpenRef, fitRef, fittedRef, fixedGridRef, follow, followCursorRef, keyboardHoldsRef, observeRef, colors, paneRef, peekRef, sharedGridRef, shown, sizesPty, socketRef, termRef, terminalFontFamily, terminalFontSize } = deps;
+  // a fit that sizes no pty (out of use, or not this page's to size: a following split) leaves a kept herdr-core
   // pty drawn in its grid
   const keptUndriven = (): boolean => keepsCoreGrid(socketRef.current, paneRef.current) && !(inUse() && sizesPty());
   useEffect(() => {
@@ -128,12 +127,10 @@ export function useTerminalRefits(deps: TerminalRefitsDeps): void {
     if (activeRef.current && (!autoSelected || peekRef.current !== null) && !coarseRef.current && !modalOpen() && !findOpenRef.current && !typeAheadFocused()) term?.focus();
   }, [chatView]);
 
-  const heldWhileHidden = useRef(false);
   const wasShown = useRef(shown);
   useEffect(() => {
     if (wasShown.current === shown) return;
     wasShown.current = shown;
-    if (shown && !covered) heldWhileHidden.current = false;
     const pane = paneRef.current;
     if (!pane || observeRef.current || fixedGridRef.current || chatViewRef.current) return;
     if (!shown) {
@@ -152,40 +149,6 @@ export function useTerminalRefits(deps: TerminalRefitsDeps): void {
     }
     if (term && sizesPty() && inUse()) socketRef.current?.resize(pane, term.cols, term.rows, true);
   }, [shown]);
-
-  const wasCovered = useRef(covered);
-  const heldAtCover = useRef(false);
-  useEffect(() => {
-    if (wasCovered.current === covered) return;
-    wasCovered.current = covered;
-    const pane = paneRef.current;
-    if (covered) {
-      heldAtCover.current = heldWhileHidden.current || (pane !== null && socketRef.current?.holdsSize(pane) === true);
-      heldWhileHidden.current = false;
-      return;
-    }
-    const held = heldAtCover.current;
-    heldAtCover.current = false;
-    if (!shown) { heldWhileHidden.current = held; return; }
-    if (!held || !pane || observeRef.current || fixedGridRef.current || chatViewRef.current) return;
-    if (keyboardHoldsRef.current(true) || keptUndriven()) return;
-    const term = termRef.current;
-    try {
-      fitRef.current?.fit();
-      fittedRef.current();
-    } catch {
-      return;
-    }
-    if (term && sizesPty() && inUse()) socketRef.current?.resize(pane, term.cols, term.rows);
-  }, [covered]);
-  useEffect(() => {
-    const socket = socketRef.current;
-    if (!covered || socket === null) return;
-    return socket.onBeforeReplay(() => {
-      const pane = paneRef.current;
-      if (pane !== null && socket.holdsSize(pane)) socket.keepSize(pane, false);
-    });
-  }, [covered]);
 
   const wasFollowing = useRef(follow);
   useEffect(() => {

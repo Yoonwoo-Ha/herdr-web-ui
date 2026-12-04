@@ -4,7 +4,6 @@
   "scripts/design-gate-qa.ts": 1,
   "scripts/drawer-modal-regression.ts": 1,
   "scripts/ideal-state-behaviour-harness.ts": 1,
-  "scripts/inbox-mode-demo-regression.ts": 2,
   "scripts/install-state-demo-regression.ts": 1,
   "scripts/pane-mute-demo-run.ts": 1,
   "scripts/pane-paging-demo-regression.ts": 1,

@@ -123,7 +123,7 @@ export interface SlotView {
   attach: boolean;
 }
 
-export function useSplitLayout({ machines, split, wideScreen, selectedPaneId, selectedPane, selectedMachineId, splitShownRef, health, machineRosterLoaded, endSplit, otherRecheck, otherRosterTick, setSplit, soloSlot, setConnected, setConnectedBefore, setSelectedMachineId, setSelectedPaneId, setAutoSelected, setOutputStopped, setHeaderNote, splitRef, selectPane, paneAreaRef, gridDrop, gridDropRef, clearDropPreview, tabDrag, showGridDrop, hideDropTarget, setPaneDragging, movingPanes, draggedPaneRef, markSwap, markMove, swapPanes, movePanes, arrangeRefused, followPaneMove, threadDrawn }: {
+export function useSplitLayout({ machines, split, wideScreen, selectedPaneId, selectedPane, selectedMachineId, splitShownRef, health, machineRosterLoaded, endSplit, otherRecheck, otherRosterTick, setSplit, soloSlot, setConnected, setConnectedBefore, setSelectedMachineId, setSelectedPaneId, setAutoSelected, setOutputStopped, setHeaderNote, splitRef, selectPane, paneAreaRef, gridDrop, gridDropRef, clearDropPreview, tabDrag, showGridDrop, hideDropTarget, setPaneDragging, movingPanes, draggedPaneRef, markSwap, markMove, swapPanes, movePanes, arrangeRefused, followPaneMove }: {
   machines: Machine[];
   split: SplitState | null;
   wideScreen: boolean;
@@ -165,10 +165,9 @@ export function useSplitLayout({ machines, split, wideScreen, selectedPaneId, se
   arrangeRefused: (machineId: string) => boolean;
   /** herdr moved a pane under a new ID: what is kept under the old one, and every view of it, goes to the new one (App's followPaneMove) */
   followPaneMove: (machineId: string, from: string, to: string) => void;
-  threadDrawn: boolean;
 }) {
   const splitOn = split !== null && wideScreen && selectedPaneId !== null;
-  splitShownRef.current = splitOn && !threadDrawn;
+  splitShownRef.current = splitOn;
   const current: SplitTarget | null = selectedPaneId === null ? null : { machineId: selectedMachineId, paneId: selectedPaneId };
   const others = new Map<SplitSlot, SlotView>();
   for (const [slot, target] of Object.entries(split?.panes ?? {})) {

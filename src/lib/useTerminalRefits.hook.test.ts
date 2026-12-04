@@ -23,7 +23,7 @@ class FakeSocket {
 const PANE = "w1:p1";
 const COLORS = {} as TerminalRefitsDeps["colors"];
 
-describe("useTerminalRefits under the inbox mode's list", () => {
+describe("useTerminalRefits", () => {
   const saved = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
   let client: HerdrSocket;
@@ -55,10 +55,10 @@ describe("useTerminalRefits under the inbox mode's list", () => {
   });
 
   const ref = <T,>(current: T): RefObject<T> => ({ current });
-  function Probe({ covered, chatView = false }: { covered: boolean; chatView?: boolean }) {
+  function Probe({ chatView = false }: { chatView?: boolean }) {
     const deps: TerminalRefitsDeps = {
       activeRef: ref(false), autoSelected: false, baseFontRef: ref(13), pinchingRef: ref(false), fontSettledRef: ref(fontSettled()),
-      chatView, chatViewRef: ref(chatView), coarseRef: ref(false), covered, findOpenRef: ref(false), fitRef: ref(null), fittedRef: ref(() => {}),
+      chatView, chatViewRef: ref(chatView), coarseRef: ref(false), findOpenRef: ref(false), fitRef: ref(null), fittedRef: ref(() => {}),
       fixedGridRef: ref(false), follow: false, followCursorRef: ref(() => {}), keyboardHoldsRef: ref(() => false),
       observeRef: ref(false), colors: COLORS, paneRef: ref(PANE), peekRef: ref(null),
       sharedGridRef: ref(null), shown: true, sizesPty: () => true, socketRef: ref(client), termRef, terminalFontFamily: "", terminalFontSize: 13,
@@ -66,45 +66,23 @@ describe("useTerminalRefits under the inbox mode's list", () => {
     useTerminalRefits(deps);
     return null;
   }
-  const draw = async (covered: boolean, chatView = false): Promise<void> => {
-    await page.render(createElement(Probe, { covered, chatView }));
+  const draw = async (chatView = false): Promise<void> => {
+    await page.render(createElement(Probe, { chatView }));
   };
-  const sizing = (from: number) => socket.sent.slice(from).filter((frame) => ["attach", "resize", "release-size"].includes(frame.type));
-
-  it("attaches a pane the list covers keeping the pty's size when the connection comes back, and asks for its grid as it is shown", async () => {
-    await draw(false);
-    await draw(true);
-    const from = socket.sent.length;
-    socket.open();
-    expect(sizing(from)).toEqual([{ type: "attach", pane_id: PANE, cols: 100, rows: 30, flow_control: "ack", receipt_resume_id: expect.any(String), keep_size: true }]);
-    termRef.current = { cols: 100, rows: 30 } as GhosttyTerminal;
-    const shown = socket.sent.length;
-    await draw(false);
-    expect(sizing(shown)).toEqual([{ type: "resize", pane_id: PANE, cols: 100, rows: 30 }]);
-  });
 
   it("takes the history the browser keeps to its newest rows once as the chat stops covering the grid, and not under a selection", async () => {
     let bottoms = 0;
     let selecting = false;
-    await draw(false, true);
+    await draw(true);
     termRef.current = { cols: 100, rows: 30, hasSelection: () => selecting, scrollToBottom: () => { bottoms += 1; } } as unknown as GhosttyTerminal;
     expect(bottoms).toBe(0);
-    await draw(false, false);
+    await draw(false);
     expect(bottoms).toBe(1);
-    await draw(false, false);
+    await draw(false);
     expect(bottoms).toBe(1);
     selecting = true;
-    await draw(false, true);
-    await draw(false, false);
-    expect(bottoms).toBe(1);
-  });
-
-  it("sends nothing for a pane the list covers and shows again in the box it had, the connection unbroken", async () => {
-    await draw(false);
-    const from = socket.sent.length;
     await draw(true);
-    termRef.current = { cols: 100, rows: 30 } as GhosttyTerminal;
     await draw(false);
-    expect(sizing(from)).toEqual([]);
+    expect(bottoms).toBe(1);
   });
 });

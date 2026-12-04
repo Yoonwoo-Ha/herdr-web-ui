@@ -72,27 +72,3 @@ it("counts its Settings gear as a button, and opens Settings even when the count
     await page.render(null);
   }
 });
-
-it("draws Inbox beside the Settings gear, which opens the inbox and shows the sessions waiting as its badge", async () => {
-  for (const inbox of [{ waiting: 3 }, { waiting: 0 }, null]) {
-    const opened: string[] = [];
-    await page.render(createElement(SettingsProvider, null, createElement(MachineSidebar, {
-      machines: [connectedNoRoster("local", "local", "Laptop")], selectedMachineId: "local", selectedPaneId: null, activity, actions,
-      inbox: inbox === null ? null : { waiting: inbox.waiting, open: () => opened.push("inbox") },
-      onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
-    })));
-    const row = page.one('div[class="sidebar-footer-row"]');
-    const buttons = [...row.querySelectorAll("button")].map((found) => found.className);
-    const entry = row.querySelector<HTMLButtonElement>("button.sidebar-footer-inbox");
-    if (inbox === null) {
-      expect(entry).toBeNull();
-    } else {
-      expect(buttons.findIndex((name) => name.includes("sidebar-footer-inbox"))).toBe(buttons.findIndex((name) => name.includes("sidebar-footer-settings")) + 1);
-      expect([entry!.getAttribute("type"), entry!.title, entry!.getAttribute("aria-label")]).toEqual(["button", "Inbox", inbox.waiting > 0 ? "Inbox · 3 waiting for you" : "Inbox"]);
-      expect([...entry!.querySelectorAll('[class="header-more-dot is-waiting"]')].map((found) => found.getAttribute("data-count"))).toEqual(inbox.waiting > 0 ? ["3"] : []);
-      await act(async () => { entry!.click(); });
-      expect(opened).toEqual(["inbox"]);
-    }
-    await page.render(null);
-  }
-});

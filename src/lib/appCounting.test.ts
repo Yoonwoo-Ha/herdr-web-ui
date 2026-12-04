@@ -3,11 +3,9 @@ import type { AppActions } from "./actions.ts";
 import { appCounted, closeFromPaneMenu, moreFilesRun, type AppCountingState } from "./appCounting.ts";
 
 const offered = { splitPane: () => {}, closePane: () => {}, openFiles: () => {} } as Pick<AppActions, "splitPane" | "closePane" | "openFiles">;
-const app = (over: Partial<{ actions: Partial<typeof offered> | Record<string, null>; machineId: string; inboxShown: boolean; inMode: boolean; tabTarget: boolean }> = {}): (() => AppCountingState) => () => ({
+const app = (over: Partial<{ actions: Partial<typeof offered> | Record<string, null>; machineId: string; tabTarget: boolean }> = {}): (() => AppCountingState) => () => ({
   actions: { ...offered, ...over.actions } as typeof offered,
   machineId: over.machineId ?? "local",
-  inbox: { shown: over.inboxShown ?? false },
-  inMode: over.inMode ?? false,
   tabTarget: over.tabTarget ?? true,
 });
 const told = (state: () => AppCountingState, taken: [Parameters<ReturnType<typeof appCounted>>[0], Parameters<ReturnType<typeof appCounted>>[1]][]) => {
@@ -23,10 +21,8 @@ describe("App's counting", () => {
       .toEqual(["split_by_shortcut", "files_by_menu", "new_tab_by_palette", "sidebar_by_button", "settings_by_menu"]);
   });
 
-  test("counts nothing App cannot do now: no split, close or Files offered, no new tab in the inbox or without a workspace, no sidebar in the mode", () => {
+  test("counts nothing App cannot do now: no split, close or Files offered, or no workspace for a new tab", () => {
     expect(told(app({ actions: { splitPane: null, closePane: null, openFiles: null } }), [["split", "shortcut"], ["close_pane", "palette"], ["files", "menu"]])).toEqual([]);
-    expect(told(app({ inboxShown: true }), [["new_tab", "shortcut"], ["sidebar", "shortcut"]])).toEqual(["sidebar_by_shortcut"]);
-    expect(told(app({ inMode: true }), [["new_tab", "shortcut"], ["sidebar", "shortcut"]])).toEqual([]);
     expect(told(app({ tabTarget: false }), [["new_tab", "button"]])).toEqual([]);
   });
 

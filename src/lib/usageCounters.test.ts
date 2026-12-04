@@ -298,13 +298,10 @@ describe("usage counters", () => {
     expect(sent.map((counts) => Object.keys(counts.add))).toEqual([["chat_send"]]);
   });
 
-  test("what App can do now decides what is counted: no new tab in the inbox or without a workspace, no sidebar in the mode", () => {
-    const now = { split: true, closePane: true, files: true, inboxShown: false, inMode: false, tabTarget: true };
+  test("what App can do now decides what is counted: no new tab without a workspace", () => {
+    const now = { split: true, closePane: true, files: true, tabTarget: true };
     expect(actionsCan(now)).toEqual({ split: true, close_pane: true, files: true, new_tab: true, sidebar: true });
-    expect(actionsCan({ ...now, inboxShown: true })).toMatchObject({ new_tab: false, sidebar: true });
-    expect(actionsCan({ ...now, inMode: true })).toMatchObject({ new_tab: false, sidebar: false });
     expect(actionsCan({ ...now, tabTarget: false, split: false, closePane: false, files: false })).toEqual({ split: false, close_pane: false, files: false, new_tab: false, sidebar: true });
-    expect(actionUse("sidebar", "shortcut", { machineId: "local", can: actionsCan({ ...now, inMode: true }) })).toBeNull();
     expect(actionUse("files", "menu", { machineId: "local", can: actionsCan(now) })).toBe("files_by_menu");
   });
 

@@ -5,7 +5,7 @@ export function focusWorkspaceListToggle(when: "always" | "lost" = "always"): vo
   window.requestAnimationFrame(() => {
     if (when === "lost" && document.activeElement !== null && document.activeElement !== document.body) return;
     const shown = (selector: string): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>(selector)].find((toggle) => toggle.getClientRects().length > 0);
-    (shown(".app-header .drawer-toggle, .app-header .sidebar-toggle") ?? shown(".app-header .inbox-back"))?.focus();
+    shown(".app-header .drawer-toggle, .app-header .sidebar-toggle")?.focus();
   });
 }
 

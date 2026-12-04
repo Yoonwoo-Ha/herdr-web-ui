@@ -52,8 +52,6 @@
   "src/lib/relay/shellFirstLink.test.tsx": 1,
   "src/lib/runtimeSwitch.test.ts": 2,
   "src/lib/usageCounters.test.ts": 33,
-  "src/lib/useInboxQuestions.test.ts": 1,
-  "src/lib/useInboxSummaries.test.ts": 1,
   "src/lib/workspaceOrder.test.ts": 7,
   "src/pwa.test.ts": 1
 }

@@ -12,7 +12,7 @@
  * notice is ever told. A pane on another PC is not counted, and neither is a switch the app makes by
  * itself. A window at most SHEET_QUERY wide counts as narrow, any other as wide.
  */
-import { useCallback, useEffect } from "react";
+import { useEffect } from "react";
 import { LOCAL_MACHINE } from "../../shared/machines.ts";
 import { COUNTS_ON } from "../../shared/telemetry-notice.ts";
 import { harnessOf, type TelemetryAction, type TelemetryActionSource, type TelemetryCounter, type TelemetryCountsChange, type TelemetryShown, type TelemetryStatus, type TelemetryViewSource, type TelemetryWidth } from "../../shared/telemetry.ts";
@@ -197,13 +197,6 @@ export function useShownCount(name: TelemetryShown, drawn: boolean, machineId: s
   }, [name, drawn, machineId]);
 }
 
-export function useCountedInboxWays(enter: () => void, leave: () => void): { enter: () => void; leave: () => void } {
-  return {
-    enter: useCallback(() => { tally(() => usageCounters.count("inbox_enter")); enter(); }, [enter]),
-    leave: useCallback(() => { tally(() => usageCounters.count("inbox_leave")); leave(); }, [leave]),
-  };
-}
-
 /**
  * The counter an action taken by `source` goes to, or null: none when it would do nothing here (a shortcut or a
  * palette row for a split, a close or a new tab with nothing to act on), and none for a pane on another PC (split,
@@ -215,8 +208,8 @@ export function actionUse(action: TelemetryAction, source: TelemetryActionSource
   return `${action}_by_${source}`;
 }
 
-export function actionsCan(now: { split: boolean; closePane: boolean; files: boolean; inboxShown: boolean; inMode: boolean; tabTarget: boolean }): Partial<Record<TelemetryAction, boolean>> {
-  return { split: now.split, close_pane: now.closePane, files: now.files, new_tab: !now.inboxShown && !now.inMode && now.tabTarget, sidebar: !now.inMode };
+export function actionsCan(now: { split: boolean; closePane: boolean; files: boolean; tabTarget: boolean }): Partial<Record<TelemetryAction, boolean>> {
+  return { split: now.split, close_pane: now.closePane, files: now.files, new_tab: now.tabTarget, sidebar: true };
 }
 
 export function tally(count: () => void): void {

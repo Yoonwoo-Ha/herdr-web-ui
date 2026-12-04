@@ -99,12 +99,6 @@ export const BROWSER_SURFACES: readonly BrowserSurface[] = [
     scripts: /^scripts\/(?:sidebar-|workspace-rows-|workspace-touch-reorder-|agent-lock-|agent-groups-|agent-state-groups-|agent-helpers-fold-|hide-pc-|pc-load-)/,
   },
   {
-    id: "inbox",
-    summary: "Agent inbox mode on phone and desktop, inbox rail, filters and thread switching",
-    sources: /^(?:src\/components\/Inbox|src\/lib\/inbox)/,
-    scripts: /^scripts\/inbox-mode-/,
-  },
-  {
     id: "settings",
     summary: "Settings dialog pages, segmented controls, search, interface/chat fonts and synced preferences",
     sources: /^(?:src\/components\/(?:Settings|AgentsSettings|Font)|src\/lib\/(?:settings|preferencesSync|i18n\/settings))/,

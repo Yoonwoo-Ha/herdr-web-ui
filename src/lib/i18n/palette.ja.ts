@@ -4,6 +4,7 @@
  * Register and fixed terms follow ../i18n.ja.ts; a key another feature also uses goes there.
  */
 export const PALETTE_JA: Record<string, string> = {
+  "Search": "検索",
   "Move tab to {workspace}": "タブを {workspace} へ移動",
   "Enable notifications": "通知を有効にする",
   "Toggle theme": "テーマを切り替え",

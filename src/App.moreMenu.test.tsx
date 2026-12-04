@@ -7,7 +7,7 @@ import { indexedAccountStore } from "./lib/account/store.ts";
 import { DeviceNoticeWire, NOTICE_SNAPSHOT } from "./lib/deviceNoticeWire.fixture.ts";
 import { openPage, type Page } from "./lib/page.fixture.ts";
 import { CRAMPED_QUERY } from "./lib/paneCanvas.ts";
-import { PHONE_INBOX_STORAGE_KEY, SettingsProvider } from "./lib/settings.ts";
+import { SettingsProvider } from "./lib/settings.ts";
 import { SHEET_QUERY } from "./lib/sheets.ts";
 import { storeSelection } from "./lib/useSplitView.ts";
 
@@ -29,7 +29,6 @@ async function withPhoneMore(check: (page: Page, dismissKeyboard: () => Promise<
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   };
   const { window } = page;
-  window.localStorage.setItem(PHONE_INBOX_STORAGE_KEY, "false");
   const cramped = Object.assign(new EventTarget(), { matches: true });
   const matchMedia = (query: string) => query === CRAMPED_QUERY ? cramped : Object.assign(new EventTarget(), { matches: query === SHEET_QUERY });
   Object.defineProperties(window, {

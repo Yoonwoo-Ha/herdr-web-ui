@@ -1004,7 +1004,7 @@ describe("the address bar over a phone's sheets: a pane's address goes onto that
   function Probe() {
     const [, refresh] = useReducer((version: number) => version + 1, 0);
     redraw = refresh;
-    useAddressBarOf(place, refs, { showInbox: () => {}, leaveInbox: () => {}, leaveFile: () => false, setNewSessionOpen: () => {} });
+    useAddressBarOf(place, refs, { leaveFile: () => false, setNewSessionOpen: () => {} });
     return null;
   }
 
@@ -1037,7 +1037,7 @@ describe("the address bar over a phone's sheets: a pane's address goes onto that
   async function open(unkeyed = false): Promise<number> {
     if (unkeyed) fake.fragment("/?pane=a");
     else h.pushState(null, "", "/?pane=a");
-    place = { machineId: "local", paneId: "a", newSessionOpen: false, newFields: null, sidebarCollapsed: false, snapshot: panes(), viewing: null, linkLanded: true, inbox: { open: false, enabled: false } };
+    place = { machineId: "local", paneId: "a", newSessionOpen: false, newFields: null, sidebarCollapsed: false, snapshot: panes(), viewing: null, linkLanded: true };
     refs.selectTarget.current = (_machineId, paneId) => { if (paneId !== null) { place.paneId = paneId; redraw?.(); } };
     const browser = { window: Object.getOwnPropertyDescriptor(globalThis, "window")!, navigator: Object.getOwnPropertyDescriptor(globalThis, "navigator")! };
     // React draws in a page's document, while the window and its history stay this file's browser

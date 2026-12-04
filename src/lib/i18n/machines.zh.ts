@@ -5,7 +5,8 @@
  * Register and fixed terms follow ../i18n.zh.ts; a key another feature also uses goes there.
  */
 export const MACHINES_ZH: Record<string, string> = {
-  "Inbox": "收件箱",
+  "1 agent": "1 个代理",
+  "{n} agents": "{n} 个代理",
   "1 PC off": "1 台电脑已关闭",
   "{count} PCs off": "{count} 台电脑已关闭",
   "{where} refused the SSH connection: the PC may be off, or nothing answers on that port.": "{where} 拒绝了 SSH 连接：PC 可能已关机，或该端口上没有服务响应。",

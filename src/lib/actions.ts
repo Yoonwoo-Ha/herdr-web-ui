@@ -39,7 +39,6 @@ export interface AppActions {
   /** a PC's setup (`update`: its bridge's update), or a paired PC selected */
   connectPc: (machine: Machine, update?: boolean) => void;
   toggleSidebar: () => void;
-  inboxMode: { on: boolean; go: () => void } | null;
   openSidebarFilter: () => void;
   toggleTheme: () => void;
   /** Sign out of token/device authentication; null for automatic local/Tailscale access. */
@@ -72,7 +71,7 @@ export interface AppActions {
   /**
    * A sidebar agent row's Rename tab and Close tab: they select the row's pane, then ask its tab row (or the pane's
    * menu where the tab has no row) as the palette's Rename tab and Close tab do, with the same inline rename,
-   * confirmation and lock check. null where that cannot be asked: a watching device, the inbox or a mode thread
+   * confirmation and lock check. null where that cannot be asked: a watching device or during the setup guide
    */
   renameTabOf: ((target: { machineId: string; paneId: string }) => void) | null;
   closeTabOf: ((target: { machineId: string; paneId: string }) => void) | null;

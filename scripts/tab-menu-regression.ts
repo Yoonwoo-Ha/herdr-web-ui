@@ -588,7 +588,7 @@ async function checkPhone(browser: Browser, origin: string, first: string, secon
     const at = all.findIndex((item) => item === "canvas-first" || item === "canvas-second");
     const phoneItems = all.slice(at);
     assert.deepEqual(phoneItems.slice(0, 2).sort(), ["canvas-first", "canvas-second"], "the split tab's panes lead its actions in More on a phone");
-    assert.deepEqual(phoneItems.slice(2), ["Pane and tab…", "Open agent inbox"], "More ends in Pane and tab… and Open agent inbox on a phone");
+    assert.deepEqual(phoneItems.slice(2), ["Pane and tab…"], "More ends in Pane and tab… on a phone");
     const paneSheet = page.getByRole("dialog", { name: "Pane and tab…", exact: true });
     const openPaneSheet = async (): Promise<void> => {
       // Every entry to this submenu needs the parent sheet to finish rising
