@@ -13,7 +13,7 @@ import { reserveOsc52Copy, type Osc52Reservation } from "./osc52Clipboard.ts";
 import { copyText } from "./clipboard.ts";
 import { unwrapAgentRows } from "./agentCopy.ts";
 import { paneStorageId } from "../../shared/machines.ts";
-import { createSecretScreen } from "./secretScreen.ts";
+import { createSecretScreen, throttledReads } from "./secretScreen.ts";
 import { TERMINAL_HISTORY_LINES } from "../../shared/terminal-flow.ts";
 import type { ClientRole, ServerMessage } from "../../shared/protocol.ts";
 import type { Settings } from "./settings.ts";
@@ -189,6 +189,9 @@ export interface TerminalMountDeps {
 
 /** Hangul jamo and syllables, as a Korean keyboard types them */
 const HANGUL = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/u;
+/** a herdr-core stream's screen is read for a masked prompt at most this often (secretScreen.ts throttledReads) */
+const PROMPT_READ_GAP_MS = 50;
+const USER_EVENTS = ["keydown", "beforeinput", "paste", "compositionstart", "compositionend", "pointerdown"] as const;
 
 export function useTerminalMount(deps: TerminalMountDeps): void {
   const roster = useContext(MachineRosterContext);
@@ -1043,6 +1046,9 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       // the masked prompt the screen shows now, if any (lib/secretScreen.ts). An attached pane's cursor is the
       // program's; a mirrored pane's repaints carry none, and a pane not known to be attached is read the same way
       const secretScreen = createSecretScreen(term, () => mirroredRef.current === false);
+      // what judges a typed key against the prompt (onData, the keys caught before an attach, typing lost with a
+      // connection) runs promptReads.now() first
+      const promptReads = throttledReads(PROMPT_READ_GAP_MS);
       // What the field shows: the prompt, and whether its answer is typed unchecked (HerdrSocket.typesSecret). That
       // changes when the bridge says what it takes, which can come after the prompt was drawn
       const showSecret = (pane: string, prompt: string | null): void => {
@@ -1229,6 +1235,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       let promptUnknownFor: string | null = null;
       let resumeTimer: number | null = null;
       const takeResume = (): { pane: string; items: Typed[]; since: number } | null => {
+        promptReads.now();
         const resumed = resumeInput;
         resumeInput = null;
         if (resumeTimer !== null) window.clearTimeout(resumeTimer);
@@ -1261,6 +1268,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       const adoptTypeAhead = (pane: string): void => {
         let held = false;
         const take = (items: CaughtKey[], heldNow: boolean): void => {
+          promptReads.now();
           held ||= heldNow || !socket.connected;
           // a key typed before the link that is up now was confirmed holds every key after it, whichever way it goes
           // (the resume queue refuses it without telling the catch)
@@ -1426,10 +1434,20 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
             if (stamp.boundary || coreOutput) {
               const live = !currentOutput || message.replay === true ? null : coreOutput ? "core" : demoBuild() ? "demo" : "terminal";
               const mayDismiss = frameGate.canDismissPrompt(stamp, live);
-              const prompt = secretScreen.read(owner, mayDismiss || (frameGate.reflowing && "reflow"));
-              secretRef.current = prompt;
-              if (promptUnknownFor === owner && mayDismiss) promptUnknownFor = null;
-              showSecret(owner, prompt);
+              const settled = mayDismiss || (frameGate.reflowing && "reflow");
+              const readPrompt = (): void => {
+                const prompt = secretScreen.read(owner, settled);
+                secretRef.current = prompt;
+                if (promptUnknownFor === owner && mayDismiss) promptUnknownFor = null;
+                showSecret(owner, prompt);
+              };
+              // a flood of chunks with no prompt seen reads the screen a few times, not once a chunk, and never after its
+              // pane or stream changed; once a prompt is seen every chunk is read, as the screens in between tell its answer
+              if (coreOutput && secretScreen.idle()) promptReads.read(() => { if (!disposed && paneRef.current === owner && generation === outputGeneration) readPrompt(); });
+              else {
+                promptReads.now();
+                readPrompt();
+              }
             }
             term.options.disableStdin = observeRef.current || heldRef.current;
             if (frameSettled) {
@@ -1587,6 +1605,8 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         setConversationPushes(socket.conversationPushes());
       });
       const offDisconnect = session.onDisconnect(() => {
+        // the screen still shows what was parsed: its prompt decides what is kept of the typing the connection lost
+        promptReads.now();
         cancelTouchRef.current();
         rereadHerdrUi = true;
         clearModifiers();
@@ -1615,6 +1635,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           const t = tRef.current;
           setInputError(t("A key may not have reached the terminal: the connection ended before it was confirmed."));
         }
+        promptReads.now();
         if (current !== null && secretRef.current === null && !draftIsEmpty(holdBefore(lost, EMPTY_DRAFT))) {
           const samePane = draftPaneRef.current === current;
           draftPaneRef.current = current;
@@ -1829,6 +1850,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         if (!current || !presentedRef.current || !shownRef.current || observeRef.current || heldRef.current) return;
         // while a masked prompt is on screen, what is typed goes to the program or nowhere: never
         // into a draft, which is kept in the clear and offered back for review
+        promptReads.now();
         const secret = secretRef.current !== null || promptUnknownFor === current;
         const input = data;
         const key = keyFromData(data);
@@ -2761,6 +2783,10 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         if (idleReleased && releasedRef.current) back();
       };
       const onWheelActivity = (): void => noteActivity();
+      // Whatever the user gives the page (a key here, in the input line or the composer, a paste, a composition, a press on
+      // a button) first reads the prompt a waiting read is for, so nothing is judged on an older screen than the one parsed
+      const onUserEvent = (): void => promptReads.now();
+      for (const type of USER_EVENTS) window.addEventListener(type, onUserEvent, { capture: true });
       window.addEventListener("focus", back);
       window.addEventListener("blur", leave);
       window.addEventListener("pointerdown", onPointer, { capture: true });
@@ -2808,6 +2834,8 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         if (releaseTimer !== null) window.clearTimeout(releaseTimer);
         if (idleTimer !== null) window.clearTimeout(idleTimer);
         if (resumeTimer !== null) window.clearTimeout(resumeTimer);
+        for (const type of USER_EVENTS) window.removeEventListener(type, onUserEvent, { capture: true });
+        promptReads.cancel();
         dropViewChange(reconcileView);
         releaseRef.current = () => {};
         presentationRef.current = () => {};

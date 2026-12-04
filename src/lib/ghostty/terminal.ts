@@ -11,6 +11,7 @@ import { TerminalInput, type TerminalInputModes, type TextAreaViewportBounds } f
 import { createLinkifier, createSelection, type ILinkProvider, type Linkifier, type LinkUnderline, type Selection } from "../terminalSelection/index.ts";
 import { holdScreenRows, type ScreenRows } from "../terminalScreen.ts";
 import { requestShownFrame } from "../shownFrame.ts";
+import { DrawPace } from "./drawPace.ts";
 import { fitCompositionView } from "../terminalGlyphs.ts";
 import { wheelPansGrid } from "../terminalWheel.ts";
 import type { PictureLimits } from "../itermPictures.ts";
@@ -191,6 +192,11 @@ export class GhosttyTerminal {
   /** the kept row the view showed first after the last write, while it is scrolled back */
   private viewTop: number | null = null;
   private cancelFrame: (() => void) | null = null;
+  /** the frame asked for waits out a flood's pause (DrawPace) before it asks for an animation frame */
+  private paced = false;
+  /** while a parsed write is followed (afterWrite): a frame asked for then, by the selection's redraw too, is output's */
+  private afterOutput = false;
+  private readonly pace = new DrawPace();
   private written = false;
   private announceUntil = 0;
   private readonly cleanups: (() => void)[] = [];
@@ -326,7 +332,7 @@ export class GhosttyTerminal {
       input.onData((data) => this.onDataEmitter.fire(data)).dispose,
       input.onBinary((data) => this.onBinaryEmitter.fire(data)).dispose,
       input.onKey((event) => this.onKeyEmitter.fire(event)).dispose,
-      input.onUserInput(() => this.onUserInputEmitter.fire()).dispose,
+      input.onUserInput(() => { this.noteTyping(); this.onUserInputEmitter.fire(); }).dispose,
     );
 
     const linkifier = createLinkifier({
@@ -418,7 +424,7 @@ export class GhosttyTerminal {
         this.holdTimer = null;
         try { this.vt?.releaseHold(); } catch (error) { this.fail(error); }
       }, SYNC_HOLD_MS);
-    } else this.schedule();
+    } else this.schedule(true);
   }
 
   /**
@@ -498,6 +504,7 @@ export class GhosttyTerminal {
 
   private parseWrite(data: string | Uint8Array, callback: (() => void) | undefined): void {
     if (this.failed !== null) { callback?.(); return; }
+    this.pace.wrote(typeof data === "string" ? data.length : data.byteLength);
     // a picture conversion past its deadline is skipped (itermPictureWriter.ts), so a frame is told parsed only once it is
     this.pictures.write(data, (part, picture) => this.parse(part, picture), () => {
       try {
@@ -515,6 +522,11 @@ export class GhosttyTerminal {
    * rows it shows, so the offset is read back from it, and a selection follows the rows history let go of.
    */
   private afterWrite(): void {
+    this.afterOutput = true;
+    try { this.followWrite(); } finally { this.afterOutput = false; }
+  }
+
+  private followWrite(): void {
     const vt = this.vt;
     if (vt && this.fromBottom > 0) {
       const top = this.viewTop;
@@ -808,17 +820,52 @@ export class GhosttyTerminal {
 
   refresh(_start = 0, _end = this.rows - 1): void { this.schedule(); }
 
-  private schedule(): void {
-    if (this.cancelFrame !== null || this.disposed) return;
+  /**
+   * A frame for new output (`output`) may wait out a flood's pause (DrawPace); anything else (a scroll, a resize, a
+   * selection, a key typed) is drawn in the next animation frame, and takes the place of a frame still waiting.
+   */
+  private schedule(output = this.afterOutput): void {
+    if (this.disposed) return;
+    const wait = output ? this.pace.wait(performance.now()) : 0;
+    if (this.cancelFrame !== null) {
+      // a frame waiting out a pause gives way once the pause is over (a key typed, even inside a synchronized update)
+      if (!this.paced || wait > 0) return;
+      this.cancelFrame();
+    }
+    this.paced = wait > 0;
+    if (!this.paced) {
+      this.requestFrame();
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.paced = false;
+      this.cancelFrame = null;
+      // a synchronized update opened meanwhile: its end asks for the frame (held), which then has what it drew to tell
+      if (!this.modes.synchronizedOutputMode) this.requestFrame();
+    }, wait);
+    this.cancelFrame = () => clearTimeout(timer);
+  }
+
+  private requestFrame(): void {
     this.cancelFrame = requestShownFrame(() => {
       this.cancelFrame = null;
       this.draw();
     });
   }
 
+  /** the user typed, here or in a field that sends to this terminal: what the program answers is drawn at once */
+  noteTyping(): void {
+    this.pace.typed();
+    // inside a synchronized update the waiting frame stays: its end asks for the frame (held)
+    if (this.paced && !this.modes.synchronizedOutputMode) this.schedule();
+  }
+
   private draw(): void {
     const { vt, renderer } = this;
     if (!vt || !renderer || this.disposed || this.failed !== null) return;
+    const began = performance.now();
+    // a flood's frame is told what it cost once the browser laid it out, in the task after this frame
+    if (this.pace.drawing(began)) setTimeout(() => { if (!this.disposed) this.pace.drawn(performance.now() - began); });
     try {
       vt.scrollFromBottom(this.fromBottom);
       // the row over the first is read again only when the view moved a row or output came, not on every pixel

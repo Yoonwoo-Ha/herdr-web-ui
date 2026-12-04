@@ -43,11 +43,62 @@ function printedPast(lines: readonly string[], prompt: string, columns: number):
  * program that does not redraw leaves as its last screen) dismisses one only with the program's text printed below it:
  * herdr's redraw writes no text of its own.
  */
-export function createSecretScreen(term: Parameters<typeof screenRows>[0] & { readonly cols: number }, cursorKnown: () => boolean): { read: (pane: string, settled?: boolean | "reflow") => string | null } {
+interface ReadTimers {
+  now(): number;
+  setTimeout(run: () => void, ms: number): unknown;
+  clearTimeout(timer: unknown): void;
+}
+const pageTimers: ReadTimers = {
+  now: () => performance.now(),
+  setTimeout: (run, ms) => setTimeout(run, ms),
+  clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+};
+
+/**
+ * Screen reads for a masked prompt, at most one every `gapMs`: a read asked for sooner waits out the gap, and only the
+ * last one asked for then runs. A herdr-core stream comes a chunk at a time, thousands in a flood, and a read passes over
+ * every row of the screen. `now` runs the read still waiting at once: whatever judges a key typed calls it first, so a
+ * key is never judged on an older screen than the one parsed.
+ */
+export function throttledReads(gapMs: number, timers: ReadTimers = pageTimers): { read: (read: () => void) => void; now: () => void; cancel: () => void } {
+  let readAt = -Infinity;
+  let waiting: (() => void) | null = null;
+  let timer: unknown = null;
+  const cancel = (): void => {
+    if (timer !== null) timers.clearTimeout(timer);
+    timer = null;
+    waiting = null;
+  };
+  const now = (): void => {
+    const read = waiting;
+    cancel();
+    if (read === null) return;
+    readAt = timers.now();
+    read();
+  };
+  return {
+    read(read: () => void): void {
+      waiting = read;
+      const wait = readAt + gapMs - timers.now();
+      if (wait <= 0) now();
+      else timer ??= timers.setTimeout(now, wait);
+    },
+    now,
+    cancel,
+  };
+}
+
+export function createSecretScreen(term: Parameters<typeof screenRows>[0] & { readonly cols: number }, cursorKnown: () => boolean): { read: (pane: string, settled?: boolean | "reflow") => string | null; idle: () => boolean } {
   let seen: Asking | null = null;
   let seenOn: string | null = null;
   let active: string | null = null;
   return {
+    /**
+     * No prompt seen and none asking: what the next screens hold decides nothing that an earlier one of them could change,
+     * so its reads may be skipped (throttledReads). Once a prompt is seen, every screen is read: whether it was answered is
+     * told by the screens in between (the cursor leaving its line, a clear, a redraw).
+     */
+    idle: (): boolean => seen === null && active === null,
     read(pane: string, settled: boolean | "reflow" = true): string | null {
       if (pane !== seenOn) { seen = null; active = null; seenOn = pane; }
       const lines: string[] = [];

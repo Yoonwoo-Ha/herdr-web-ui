@@ -170,6 +170,7 @@ export function useTerminalSends(deps: TerminalSendsDeps) {
     if (sent === null) return false;
     consumeModifiers();
     const releaseSubmit = submitRetention?.retain(pane);
+    term.noteTyping();
     term.scrollToBottom();
     forgetTyped(paneStorageId(machineId, pane));
     return sent.then((result) => {
@@ -192,6 +193,7 @@ export function useTerminalSends(deps: TerminalSendsDeps) {
     const sent = socket.insert(pane, text);
     if (sent === null) return false;
     const releaseInsert = submitRetention?.retain(pane);
+    term.noteTyping();
     term.scrollToBottom();
     return sent.then((result) => {
       if (!result.ok) return insertNote(result.code, result.message);
@@ -224,6 +226,7 @@ export function useTerminalSends(deps: TerminalSendsDeps) {
     // the input row's Enter ends the line typed straight in, as a typed Enter does (sentHistory.ts)
     const term = termRef.current;
     if (sent && !modified && term) noteTyped(machineId, paneStorageId(machineId, pane), "\r", false, (line) => echoed(beforeCursor(term.buffer.active), line));
+    if (sent) term?.noteTyping();
     term?.scrollToBottom();
     return sent;
   }, [machineId]);
