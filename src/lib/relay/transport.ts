@@ -162,6 +162,21 @@ function eventProperties(target: EventTarget, names: readonly string[]): void {
  */
 export const RECONNECT_PC_ANSWER_MS = 25_000;
 
+/**
+ * The pause before the carrier is reconnected after it dropped: 0.25 s first, as for the browser's own WebSocket
+ * (ws.ts backoffDelay), then twice as long after each failed attempt, up to 30 s. From the 2 s step on, each pause is
+ * `step * (0.5 + random)`, so the phones one relay restart dropped together do not try again in lockstep. In its first
+ * minute down that is about eight attempts, each one socket per relay raced, well under the relay's per-address limit
+ * (relay/bun-limits.ts, 120 a minute). A retry armed while the page is hidden waits 1 s at least: nobody is looking, and
+ * showing it reconnects at once (wake).
+ */
+export const RETRY_FIRST_MS = 250;
+const RETRY_HIDDEN_FIRST_MS = 1_000;
+const RETRY_JITTER_FROM_MS = 2_000;
+const RETRY_MAX_MS = 30_000;
+/** the pause after an attempt the relay held for a PC that is away: that attempt was a wait, not a hammering */
+const RETRY_PC_AWAY_MS = 1_000;
+
 export async function openRelayTransport(offer: RelayOffer, options: RelayTransportOptions = {}): Promise<RelayTransport> {
   const transport = new RelayTransport(offer, options);
   try { await transport.connect(); return transport; }
@@ -183,7 +198,7 @@ export class RelayTransport implements Transport {
    */
   private attempt: { readonly abort: AbortController; hidden: boolean } | undefined;
   private stopped = false;
-  private delay = 1000;
+  private delay = RETRY_FIRST_MS;
   private cancelRetry: (() => void) | undefined;
   private readonly abort = new AbortController();
   private readonly waitingHttp = new Set<{ run: () => boolean; fail: (error: unknown) => void }>();
@@ -335,7 +350,7 @@ export class RelayTransport implements Transport {
     };
     this.cancelRetry?.();
     this.cancelRetry = undefined;
-    this.delay = 1000;
+    this.delay = RETRY_FIRST_MS;
     for (const waiting of this.renewing) {
       if (generation > waiting.after) { this.renewing.delete(waiting); waiting.up(); }
     }
@@ -639,7 +654,7 @@ export class RelayTransport implements Transport {
       // an attempt the relay held for an absent PC was a wait, not a hammering: no growing pause
       // between such waits, so a PC back from a restart is reached within a second
       // (a hidden page keeps the growing pause: showing it again reconnects at once, through wake)
-      if (error instanceof RelayPcOfflineError && globalThis.document?.visibilityState !== "hidden") this.delay = 1000;
+      if (error instanceof RelayPcOfflineError && globalThis.document?.visibilityState !== "hidden") this.delay = RETRY_PC_AWAY_MS;
       this.unreachedNow(error instanceof RelayPcOfflineError ? "pc" : "relay");
       this.retry();
       if (error instanceof RelayPcOfflineError) this.options.onPcAway?.();
@@ -651,11 +666,12 @@ export class RelayTransport implements Transport {
 
   private retry(): void {
     if (this.stopped || this.cancelRetry) return;
+    const step = globalThis.document?.visibilityState === "hidden" ? Math.max(RETRY_HIDDEN_FIRST_MS, this.delay) : this.delay;
     this.cancelRetry = (this.options.clock ?? clock).setTimeout(() => {
       this.cancelRetry = undefined;
       void this.connect().catch((error: unknown) => this.failed(error));
-    }, this.delay);
-    this.delay = Math.min(30_000, this.delay * 2);
+    }, step < RETRY_JITTER_FROM_MS ? step : step * (0.5 + Math.random()));
+    this.delay = Math.min(RETRY_MAX_MS, step * 2);
   }
 
   /**
