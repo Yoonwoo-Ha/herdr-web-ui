@@ -1960,7 +1960,11 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
 - Appearance's **Group agents by state** (off by default, kept on this device, as the sidebar
   filter is) moves the Agents list above the workspaces and splits its unpinned rows into
   groups: **Needs you** (blocked), **Working** (BG included), **Done** (a finish not read yet)
-  and **Idle** (ready, a finish already read, an unknown state, or a PC that is away). Each
+  and **Idle** (ready, a finish already read, an unknown state, or a PC that is away). A
+  translation says a state in one word wherever it is named: the badge, the group heading, a
+  count, the chat's live line and the resting fold (`src/lib/i18n.test.ts` holds it), so Korean
+  reads 작업 중 and 준비됨 in each, the owner's choice of 2026-12-04 over the earlier 실행, 대기 and
+  쉬는 중. Each
   group has a quiet heading that says its state once (`.agent-group-toggle`): the fold's caret in
   the leading cell, the state's word in sentence case, `--fs-meta` `--fw-medium`, in the state's
   own colour (`--status-blocked`, `--status-working`, `--status-done`; Idle in `--text-dim`), and

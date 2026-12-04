@@ -193,7 +193,7 @@ const BASE: Record<string, string> = {
   "Next workspace": "下一个工作区",
 
   "READY": "就绪",
-  "RUN": "运行",
+  "RUN": "工作中",
   "INPUT": "需回应",
   "DONE": "完成",
   "BG": "后台",

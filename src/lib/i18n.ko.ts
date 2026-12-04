@@ -189,7 +189,7 @@ const BASE: Record<string, string> = {
   "Next workspace": "다음 워크스페이스",
 
   "READY": "준비됨",
-  "RUN": "실행",
+  "RUN": "작업 중",
   "INPUT": "응답 필요",
   "DONE": "완료",
   "BG": "백그라운드",
