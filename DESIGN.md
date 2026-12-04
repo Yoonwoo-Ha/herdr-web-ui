@@ -481,7 +481,6 @@ floor of `--fs-meta` holds at scale 1 and only grows with it.
 | Dense row | `--fs-dense-row` | `var(--fs-md)` | `var(--fs-md)` | Dense document and table rows |
 | Reading | `--fs-chat` | `calc(15px * var(--ui-scale))` | `calc(14px * var(--ui-scale))` | Chat prose, the user's bubble, live narration; the message box with a mouse (`16px` on coarse pointer) |
 | Reading role | `--fs-reading` | `var(--fs-chat)` | `var(--fs-chat)` | Long-form reading copy |
-| Row words | `--fs-row-sub` | `calc(15px * var(--ui-scale))` | `calc(14px * var(--ui-scale))` | A list row's second line under a `--fs-lg` name, one step smaller at every pointer (`--fs-chat` reaches the name's size under a finger): the inbox mode's row words on a phone |
 | Large | `--fs-lg` | `calc(16px * var(--ui-scale))` | `calc(15px * var(--ui-scale))` | Header title, modal title |
 | Section title | `--fs-section-title` | `calc(17px * var(--ui-scale))` | `calc(16px * var(--ui-scale))` | Dialog and settings section heading (>= 1.25x over row labels) |
 | Title | `--fs-xl` | `calc(18px * var(--ui-scale))` | `calc(17px * var(--ui-scale))` | Compact heading |

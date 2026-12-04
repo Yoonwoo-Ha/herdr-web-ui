@@ -181,7 +181,7 @@ export async function downloadServerBrowserResult(machineId: string, result: Ser
 }
 
 /**
- * The selected PC's own browser as this page shows it (`machineId`, null in the inbox): beside the pane on a `wide`
+ * The selected PC's own browser as this page shows it (`machineId`, null when no PC is selected): beside the pane on a `wide`
  * window, else from More (`offered`) as a sheet of its tabs and the one opened from it over the whole screen (`sheet`).
  * Its tabs are read (`useServerBrowserTabs`) only while one of those can show; `live` is the tab shown large, while that
  * PC still lists it.
@@ -189,7 +189,7 @@ export async function downloadServerBrowserResult(machineId: string, result: Ser
 export function useServerBrowserPanel(machineId: string | null, wide: boolean, sessions?: MachineSessionRegistry) {
   const hosts = useRunsBrowser(machineId, sessions);
   const [opened, setOpened] = useState<"cards" | "live" | null>(null);
-  // a sheet is one PC's on a narrow window: another PC, a wide window or the inbox puts it away
+  // a sheet is one PC's on a narrow window: another PC or a wide window puts it away
   useEffect(() => { setOpened(null); }, [machineId, wide]);
   const state = useServerBrowserTabs(machineId !== null && (wide || opened !== null) ? machineId : null, sessions);
   const tabs = state?.tabs ?? null;

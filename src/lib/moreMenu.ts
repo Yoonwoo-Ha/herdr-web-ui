@@ -20,9 +20,8 @@ export function useMoreMenu(paneKey: string | null, paneMenuInMore: boolean, she
   const closeMore = useCallback(() => setMore(null), []);
   const morePaneChanged = openedMore?.paneKey != null && (!sheet || openedMore.paneKey !== paneKey);
   const more = morePaneChanged ? null : openedMore;
-  // A More whose button left the document goes with it, before a frame is drawn: the thread it stood over closed
-  // under it (a system Back in the inbox mode's wide layout takes the pane's More away), and what it listed was that
-  // thread's. Checked after every render: nothing tells of a button's leaving.
+  // A More whose button left the document goes with it, before a frame is drawn: what it listed was for a view that
+  // closed under it. Checked after every render: nothing tells of a button's leaving.
   useLayoutEffect(() => { if (morePaneChanged || (more !== null && !more.anchor.isConnected)) closeMore(); });
   const [opened, setGroup] = useState<{ kind: MoreGroup; anchor: HTMLElement; paneKey: string | null } | null>(null);
   const openGroup = useCallback((kind: MoreGroup, anchor: HTMLElement) => setGroup({ kind, anchor, paneKey }), [paneKey]);

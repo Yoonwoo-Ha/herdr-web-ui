@@ -64,7 +64,7 @@ describe("a herdr-core pane whose agent asks on screen what it did not report", 
     screen(question);
     await h.status.cardTick();
     expect(h.last().status).toBe("blocked");
-    // the inbox's Needs you and the Agents list go by this status (src/lib/agentInbox.ts inboxStatus)
+    // the Agents list goes by this status
     expect((await h.snapshot()).panes[0]).toMatchObject({ agent_status: "blocked", agent_kind: "question" });
     handlers.onStatus("t1", "working", "codex");
     expect(h.last().status).toBe("blocked");
