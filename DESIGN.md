@@ -1605,9 +1605,12 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   It changes only the Agents list; herdr's order and the workspace rows stay as they are.
   A raw counter rollback clears synthetic recency even on older bridges without an epoch.
   This ordering correction never changes finish identities or read records.
-- **Waiting first** on One line rows folds the families that rest (idle or finished) under a
-  **+N resting** line, after the ones that wait or work, with the selected agent in sight through
-  it. While the pointer, the keyboard focus or a touch that just ended is in the list, the rows
+- **Waiting first** on One line rows folds the families that rest (idle, or a finish already read)
+  under a **+N resting** line, after the ones that wait, work or finished unread, with the selected
+  agent in sight through it. A finish nobody read stays above the line, as the state groups keep
+  Done open and the Codex app keeps its unread dot in the list: its workspace row already draws
+  the check, and a row folded away is a finish nobody is told about. Reading it folds it. While
+  the pointer, the keyboard focus or a touch that just ended is in the list, the rows
   keep the order and the side of the line they were drawn on, so no row moves under a hand; what
   the reader does (the filter, the fold, a selection, a pin) draws them anew at once. One change
   does not wait for the hand to leave: an agent that starts to wait for the reader shows through
