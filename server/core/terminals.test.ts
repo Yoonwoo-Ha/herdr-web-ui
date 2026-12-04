@@ -4,7 +4,7 @@ import { connectionData, send } from "./connections.ts";
 import { createInputLane } from "./input.ts";
 import type { PaneAttachment } from "./terminal-process.ts";
 import * as terminalProcess from "./terminal-process.ts";
-import { ATTACH_BATCH_MAX_MS } from "./attach-batch.ts";
+import { ATTACH_BATCH_MAX_MS, ATTACH_STREAM_COALESCE_MS } from "./attach-batch.ts";
 import * as pty from "../pty/session.ts";
 import * as coreAttach from "../herdr-core/attach-session.ts";
 import type { CoreAttachOptions } from "../herdr-core/attach-session.ts";
@@ -710,6 +710,59 @@ it("holds hc's first paint through pauses until its 9001 mark, though a frame sp
   expect(historyFrames().map(({ data }) => data.slice(data.indexOf("\x18")))).toEqual(["\x18history one\r\nhistory two\r\nscreen\x1b[0m\x1b[?9001lprompt"]);
   pane.data("live");
   expect(coreOutput(pane.client.frames).at(-1)?.data).toBe("live");
+});
+
+it("gathers a burst of live core output into a few frames, every byte once and in order, and sends a chunk after a quiet spell at once", async () => {
+  using pane = corePane();
+  await pane.join();
+  pane.data("screen");
+  jest.advanceTimersByTime(ATTACH_BATCH_MAX_MS);
+  pane.client.frames.length = 0;
+
+  const lines = Array.from({ length: 2000 }, (_, at) => `${at}\r\n`);
+  for (const line of lines) pane.data(line);
+  expect(coreOutput(pane.client.frames).map(({ data }) => data)).toEqual(["0\r\n"]);
+  jest.advanceTimersByTime(ATTACH_STREAM_COALESCE_MS);
+  expect(coreOutput(pane.client.frames).map(({ data }) => data)).toEqual(["0\r\n", lines.slice(1).join("")]);
+
+  const chunk = "x".repeat(1000);
+  for (let at = 0; at < 100; at++) pane.data(chunk);
+  jest.advanceTimersByTime(ATTACH_STREAM_COALESCE_MS);
+  const burst = coreOutput(pane.client.frames).slice(2).map(({ data }) => data);
+  expect(burst.join("")).toBe(chunk.repeat(100));
+  expect(burst.length).toBeLessThanOrEqual(4);
+  expect(Math.max(...burst.map((data) => Buffer.byteLength(data)))).toBeLessThanOrEqual(40 * 1024);
+
+  jest.advanceTimersByTime(ATTACH_STREAM_COALESCE_MS);
+  pane.data("typed");
+  expect(coreOutput(pane.client.frames).at(-1)?.data).toBe("typed");
+  pane.data(" echo");
+  expect(coreOutput(pane.client.frames).at(-1)?.data).toBe("typed");
+  jest.advanceTimersByTime(ATTACH_STREAM_COALESCE_MS - 1);
+  expect(coreOutput(pane.client.frames).at(-1)?.data).toBe("typed");
+  jest.advanceTimersByTime(1);
+  expect(coreOutput(pane.client.frames).at(-1)?.data).toBe(" echo");
+});
+
+it("passes gathered core output on before a newcomer's replay and before the pane ends", async () => {
+  using pane = corePane();
+  await pane.join();
+  pane.data("screen");
+  jest.advanceTimersByTime(ATTACH_BATCH_MAX_MS);
+  pane.data("first");
+  pane.data(" gathered");
+  const peer = pane.viewer();
+  await pane.join(peer);
+  expect(coreOutput(pane.client.frames).slice(-2).map(({ data }) => data)).toEqual(["first", " gathered"]);
+  expect(coreOutput(peer.frames).map(({ replay }) => replay)).toEqual([true]);
+  expect(coreOutput(peer.frames)[0]?.data).toEndWith("first gathered");
+
+  pane.data("last");
+  pane.data(" words");
+  pane.removePane();
+  await pane.client.exited;
+  expect(pane.client.frames.filter((frame) => frame.type === "pty-data" || frame.type === "pty-exit").slice(-2))
+    .toMatchObject([{ type: "pty-data", data: "last words" }, { type: "pty-exit" }]);
 });
 
 it("splits control-heavy core batches below the legacy relay limit without losing a UTF-8 character", async () => {

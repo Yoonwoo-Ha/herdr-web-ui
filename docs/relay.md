@@ -986,7 +986,9 @@ oversized frame ends the session before anything in it is parsed.
 - **WebSockets.** A message may be up to 1 MiB (a larger one closes the socket with 1009), and text
   has to be valid UTF-8 (or the socket closes with 1007). The terminal's own flow control works as
   on a direct connection: a terminal whose reader stops acknowledging output is closed with 4008, on
-  its own socket only ([terminal flow control](terminal-flow-control.md)).
+  its own socket only ([terminal flow control](terminal-flow-control.md)). A herdr-core terminal's
+  output goes out in frames of up to 40 KiB gathered over 8 ms, not one frame per chunk hc sends, so
+  a burst is a few hundred sealed records and mux frames rather than thousands.
 
 ### Files
 
