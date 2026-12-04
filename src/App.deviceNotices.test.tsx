@@ -31,10 +31,10 @@ afterEach(async () => {
 });
 
 async function withDeviceNotices(
-  options: { readonly signInFeed?: boolean | ((key: string) => Response | Promise<Response>); readonly blockOffline?: () => boolean; readonly no?: number | null; readonly laptopId?: string; readonly remoteNotice?: boolean; readonly deskFeatures?: Parameters<DeviceNoticeWire["snapshot"]>[0]; readonly admission?: Partial<DeviceNotice>; readonly decline?: () => Promise<Response>; readonly role?: () => DeviceRole; readonly ownJoins?: () => Response | Promise<Response> },
+  options: { readonly signInFeed?: boolean | ((key: string) => Response | Promise<Response>); readonly blockOffline?: () => boolean; readonly no?: number | null; readonly laptopId?: string; readonly remoteNotice?: boolean; readonly deskFeatures?: Parameters<DeviceNoticeWire["snapshot"]>[0]; readonly admission?: Partial<DeviceNotice>; readonly decline?: () => Promise<Response>; readonly role?: () => DeviceRole; readonly ownJoins?: () => Response | Promise<Response>; readonly device?: "desktop" | "phone" | "native app" | "small touch desktop app" },
   check: (fixture: { readonly page: Page; readonly laptop: DeviceNoticeWire; readonly desk: DeviceNoticeWire;
     readonly admission: DeviceNotice; readonly registeredKey: string; readonly blockPosted: Promise<void>;
-    readonly delivered: readonly BlockRecord[]; readonly servicePosts: readonly { readonly body: unknown; readonly status: number }[] }) => void | Promise<void>,
+    readonly delivered: readonly BlockRecord[]; readonly servicePosts: readonly { readonly body: unknown; readonly status: number }[]; readonly toPhone: () => void }) => void | Promise<void>,
 ) {
   const keys = memoryAccountStore();
   const service = new FakeAccountService();
@@ -54,7 +54,18 @@ async function withDeviceNotices(
   };
   const location = new URL("http://localhost:4880/");
   const page = openPage(location.href);
-  const matchMedia = () => Object.assign(new EventTarget(), { matches: false });
+  // a phone answers the touch-screen queries; the native app is told by its Capacitor bridge, at any size
+  let touchPhone = options.device === "phone" || options.device === "small touch desktop app";
+  const media = new Set<EventTarget>();
+  const matchMedia = (query: string) => {
+    const list = Object.defineProperty(new EventTarget(), "matches", { get: () => touchPhone && query.includes("(pointer: coarse)") });
+    media.add(list);
+    return list;
+  };
+  const toPhone = () => {
+    touchPhone = true;
+    for (const list of media) list.dispatchEvent(new Event("change"));
+  };
   const wires = new Map<string, DeviceNoticeWire>();
   const delivered: BlockRecord[] = [];
   const blockPosted = Promise.withResolvers<void>();
@@ -77,7 +88,7 @@ async function withDeviceNotices(
   Object.defineProperty(page.window.document, "visibilityState", { configurable: true, value: "visible" });
   Object.defineProperty(page.window.document, "hasFocus", { configurable: true, value: () => true });
   Object.defineProperty(page.window.navigator, "languages", { configurable: true, value: ["en-US"] });
-  Object.defineProperty(page.window.navigator, "userAgent", { configurable: true, value: "Test" });
+  Object.defineProperty(page.window.navigator, "userAgent", { configurable: true, value: options.device === "small touch desktop app" ? "Test Electron/40.0.0" : "Test" });
   Object.defineProperty(page.window.navigator, "platform", { configurable: true, value: "Linux" });
   Object.defineProperty(page.window.navigator, "onLine", { configurable: true, value: true });
   install("localStorage", page.window.localStorage);
@@ -91,6 +102,7 @@ async function withDeviceNotices(
   install("MutationObserver", class { observe() {} disconnect() {} });
   install("ResizeObserver", class { observe() {} disconnect() {} });
   install("__HERDR_TEST_HOOKS__", false);
+  if (options.device === "native app") install("Capacitor", { isNativePlatform: () => true, getPlatform: () => "android" });
   install("WebSocket", Wire);
   install("EventSource", class extends EventTarget { close() {} });
   install("fetch", async (input: string | URL, init?: RequestInit) => {
@@ -168,7 +180,7 @@ async function withDeviceNotices(
     laptop.read({ type: "device-notice", notice: admission });
     desk.read({ type: "device-notice", notice: deviceNotice({ label: "Desk phone", key: target.public_spki }) });
   });
-  await check({ page, get laptop() { return wires.get("local") ?? laptop; }, desk, admission, registeredKey: target.public_spki, blockPosted: blockPosted.promise, delivered, servicePosts });
+  await check({ page, get laptop() { return wires.get("local") ?? laptop; }, desk, admission, registeredKey: target.public_spki, blockPosted: blockPosted.promise, delivered, servicePosts, toPhone });
 }
 
 it("one registration replaces both PCs' prompts and its older device can block it across the account", async () => {
@@ -308,6 +320,44 @@ it("offers no sign-in card for a key another device already blocked", async () =
     expect(page.container.querySelector("[data-device-signin]")).toBeNull();
     expect(page.container.querySelector('[data-testid="device-notice"]')).toBeNull();
     expect(laptop.seen()).toEqual([{ type: "notice-seen", seq: 1 }]);
+  });
+});
+
+it.each([["desktop", true], ["small touch desktop app", true], ["phone", false], ["native app", false]] as const)("a %s shows the sign-in card: %p (a one-tap Not me is too easy to press on a phone)", async (device, shown) => {
+  await withDeviceNotices({ no: 3, signInFeed: true, device }, ({ page }) => {
+    expect(page.container.querySelector("[data-device-signin]") !== null).toBe(shown);
+    // the PCs' own prompts for the registration stay covered by the account's card either way
+    expect(page.container.querySelector('[data-testid="device-notice"]')).toBeNull();
+    expect([...page.container.querySelectorAll("button")].some(node => node.textContent === "Not me")).toBe(shown);
+  });
+});
+
+it.each([
+  ["desktop", {}, true], ["phone", {}, false], ["native app", {}, false], ["phone", { how: "code" }, true],
+] as const)("without the account's feed a %s shows a PC's prompt for %o: %p", async (device, admission, shown) => {
+  await withDeviceNotices({ no: 3, device, admission }, ({ page }) => {
+    expect(page.container.querySelector("[data-device-signin]")).toBeNull();
+    expect(page.container.querySelector('[data-testid="device-notice"]') !== null).toBe(shown);
+  });
+});
+
+it("a phone offers no answer on a PC's prompt for an account sign-in that another sign-in here blocked", async () => {
+  await withDeviceNotices({ no: 3 }, async ({ page, blockPosted, toPhone }) => {
+    const answers = () => [...page.container.querySelectorAll('[data-testid="device-notice"] button')]
+      .map(node => node.textContent ?? "").filter(text => text.includes("It's me") || text.includes("Not me"));
+    const notMe = [...page.one('[data-testid="device-notice"]').querySelectorAll("button")].find(node => node.textContent?.includes("Not me"));
+    if (!notMe) throw new Error("Missing Not me");
+    await act(async () => { notMe.click(); await blockPosted; });
+    const first = await indexedAccountStore.get("session");
+    if (!first) throw new Error("Missing fixture session");
+    await act(async () => {
+      await indexedAccountStore.update("session", () => ({ ...first, sign_in_id: "another" }));
+      page.window.dispatchEvent(new page.window.Event(ACCOUNT_SESSION_EVENT));
+    });
+    // the other sign-in may answer the admission on a desktop
+    expect(answers()).toEqual([expect.stringContaining("It's me")]);
+    await act(async () => toPhone());
+    expect(answers()).toEqual([]);
   });
 });
 

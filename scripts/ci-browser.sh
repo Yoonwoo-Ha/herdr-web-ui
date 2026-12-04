@@ -271,6 +271,7 @@ run_script scripts/machine-conflict-regression.ts
 run_script scripts/relay-pairing-prompt-regression.ts
 run_script scripts/relay-account-pcs-regression.ts
 run_script scripts/unconfirmed-pc-notice-regression.ts
+run_script scripts/device-signin-notice-regression.ts
 run_script scripts/relay-first-link-regression.ts
 run_script scripts/relay-second-device-join-regression.ts
 run_script scripts/relay-new-pc-press-regression.ts

@@ -10,7 +10,9 @@ import { SIGN_IN_KEY_REGISTERED_EVENT } from "../lib/account/signInKey.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type AccountSession, type SignInKey } from "../lib/account/store.ts";
 import { postKept, refusalShown, unsentBlocks } from "../lib/account/unsentBlocks.ts";
 import { useLocale, useT } from "../lib/i18n.ts";
+import { inDesktopApp, inNativeApp } from "../lib/nativeApp.ts";
 import { PROVIDER_NAMES } from "./AccountPcs.tsx";
+import { useTouchPhone } from "./SettingsControls.tsx";
 
 import "./DevicePairedNotice.css";
 import "./UpdateControls.css";
@@ -108,7 +110,19 @@ function SigninCard({ row, feed, close, fleet, onConfirm }: { row: DeviceSignin;
   </div>;
 }
 
+/**
+ * Whether this device tells of a new device's sign-in: desktop only. On the phone apps and a phone-size touch screen a
+ * one-tap Not me was too easy to press by accident, so neither the account's card nor a PC's prompt for an account
+ * sign-in shows there; My devices in Settings still lists the new device. The desktop app keeps them on a touch screen
+ * in a small window.
+ */
+export function useSigninNoticesShown(): boolean {
+  const phone = useTouchPhone();
+  return !inNativeApp() && (!phone || inDesktopApp());
+}
+
 export function DeviceSigninNotice({ feed, fleet, onConfirm }: { feed: DeviceSigninFeed | null | undefined; fleet?: ConnectedFleet; onConfirm?: ConfirmSignin }) {
+  const shownHere = useSigninNoticesShown();
   const [, redraw] = useReducer(n => n + 1, 0);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
@@ -116,7 +130,7 @@ export function DeviceSigninNotice({ feed, fleet, onConfirm }: { feed: DeviceSig
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
   }, []);
-  if (!feed) return null;
+  if (!feed || !shownHere) return null;
   const row = feed.rows.find(item => !item.revoked && item.key !== feed.own?.key.public_spki &&
     !closed.has(closedKey(feed.session, item.no)) && !pcNoticeClosed(closedKey(feed.session, item.no)));
   if (!row) return null;

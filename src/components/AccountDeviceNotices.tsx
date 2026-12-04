@@ -17,7 +17,7 @@ import { itsMeAnswer } from "../lib/relay/joinHold.ts";
 import { useDeviceNotices, type NoticeSocket } from "../lib/useDeviceNotices.ts";
 import { BlockOutcomes, NotMeButton } from "./BlockOutcomes.tsx";
 import { DeviceNotices } from "./DevicePairedNotice.tsx";
-import { signinNoticeClosed, type DeviceSigninFeed } from "./DeviceSigninNotice.tsx";
+import { signinNoticeClosed, useSigninNoticesShown, type DeviceSigninFeed } from "./DeviceSigninNotice.tsx";
 import { ItsMeButton } from "./JoinWait.tsx";
 
 const ANSWER_TIMEOUT_MS = 5000;
@@ -272,6 +272,7 @@ export function useAccountDeviceNotices({ machines, machineSessions, selectedMac
   });
   const sending = useRef<AnswerLocks>(new Map());
   const refusedItsMe = useRef(new Map<string, AccountSession>());
+  const signinsShown = useSigninNoticesShown();
   const onClose = useCallback((pcId: string, noticeId: string) => {
     const key = noticeKey(pcId, noticeId);
     refusedItsMe.current.delete(key);
@@ -449,6 +450,9 @@ export function useAccountDeviceNotices({ machines, machineSessions, selectedMac
   for (const [id, notice] of notices) {
     // The account now asks about registrations. Keep local pairings and method changes on their own paths.
     if (covered(notice) && !results.has(noticeKey(pc.id, id))) notices.delete(id);
+    // a phone tells of no account sign-in, the feed read or not (useSigninNoticesShown), past this sign-in's own block line
+    const blocked = results.get(noticeKey(pc.id, id));
+    if (!signinsShown && notice.kind === "admit" && notice.how === "list" && (blocked === undefined || blocked.signer !== ownSpki)) notices.delete(id);
     if (hidden.has(noticeKey(pc.id, id)) || (ownSpki !== undefined && notice.key === ownSpki)) notices.delete(id);
   }
   const renderOutcomes = (id: string, result: BlockResult, dismissed = false) => {
@@ -476,6 +480,7 @@ export function useAccountDeviceNotices({ machines, machineSessions, selectedMac
         const id = noticeKey(pc.id, notice.id);
         const result = results.get(id);
         if (result !== undefined && result.signer === own?.key?.public_spki) return renderOutcomes(id, result);
+        if (!signinsShown && notice.kind === "admit" && notice.how === "list") return null;
         return socket === undefined ? null : <AdmissionActions notice={notice} pc={pc} socket={socket} fleet={{ machines, machineSessions, pageServerId }} own={own}
           inFlight={sending.current} refusedItsMe={refusedItsMe.current} changed={answersChanged} onResult={(result) => {
             for (const record of result.fleet.ids) pressed.current.set(record, signIn);

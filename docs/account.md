@@ -285,7 +285,8 @@ One rule for every way in: a pairing code, comparing digits, and joining through
 - **A code can name the account it is for** ([A code made for an account](#a-code-made-for-an-account)):
   its devices wait to link in the same way, and only a link into that account makes one a device.
 - Each PC journals its admissions. An account sign-in notice replaces the per-PC list admission
-  only for the same key. A list admission outside the feed stays visible. Pairing notices still
+  only for the same key. A list admission outside the feed stays visible, except on a phone,
+  which shows no account sign-in ("A new device signed in" below). Pairing notices still
   name the device and who approved it.
 
 `GET /api/relay/pairings` lists the waiting requests: with their `digits` on the PC itself, and with
@@ -1950,14 +1951,20 @@ registration for the same key does not ring again. Every ring is the same payloa
 `{ "pane_id": null, "title": "Ovis", "body": "Your Ovis account has news", "tag": "ovis-account" }`,
 with nothing about which device or PC.
 
-**A new device signed in** appears on the account's other devices, even before the new device
-opens a PC. The card shows its name and OS, approximate network location, registration time and
+**A new device signed in** appears on the account's other desktop devices (the desktop app, at
+any window size, and a browser that is not a phone-size touch screen), even before the new device
+opens a PC. The iOS and Android apps (phone and tablet) and a phone-size touch screen show neither it nor a PC's own prompt for
+an account sign-in (a list admission), whether or not the account's read answered: a one-tap
+**Not me** there was too easy to press by accident. They still list the new device under My
+devices in Settings, where those apps and app.ovis.sh remove it; a browser at a PC's own
+address lists it without Remove, as before, so there it is blocked from a desktop or with Sign out
+every device. The card shows its name and OS, approximate network location, registration time and
 sign-in method. **That was me** closes the card here and sends **It's me** to each connected PC
 with an open list admission for this account and key. Each PC decides its own notice; a PC that
 did not accept the answer still offers its own controls. A seen notice alone is not a decision.
 Only a device with an older registered key offers **Not me**: its signed block removes the key,
 ends that sign-in and goes to connected PCs. An offline PC learns it on its next account read.
-A service from before these notices keeps the existing per-PC prompts.
+A service from before these notices keeps the existing per-PC prompts, on desktop only.
 
 `GET /v1/admissions?include=device-signins` keeps `admissions` and adds `device_signins`:
 `[{ no, key, label, os, country, city, at, provider, revoked }]`. A revoked key no longer gets
