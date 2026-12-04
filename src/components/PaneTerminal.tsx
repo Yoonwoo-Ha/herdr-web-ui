@@ -27,7 +27,7 @@ import { FrameGate, inputRowState, readScreen, readScreenLines, readsInputRow, t
 import { frameRows, viewRows } from "../lib/terminalScreen.ts";
 import { outcomeCommand } from "../lib/outcomeChip.ts";
 import { composerLift, greetingMemory, greetingFits, greetingFolder, roomOverComposer, showsGreeting } from "../lib/greeting.ts";
-import { answerHint } from "../lib/promptAnswer.ts";
+import { answerHint, answerRefusal } from "../lib/promptAnswer.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
 import { appendQuote, formatTerminalQuote } from "../lib/terminalQuote.ts";
 import { copyText } from "../lib/clipboard.ts";
@@ -1548,6 +1548,7 @@ export function PaneTerminal({
           connectedBefore={connectedBefore}
           answerHint={viewOnly ? t("View only") : answering === null ? null
             : pendingAnswer?.promptId === answering.id ? t("Confirm your answer in the card above, or type another…") : answerHint(answering)}
+          card={answering === null ? null : { id: answering.id, refusal: answerRefusal(answering) }}
           suggestion={chatPrompt?.pane !== paneId && chatSuggestion?.pane === paneId ? chatSuggestion.value : null}
           restored={chatPrompt?.pane !== paneId && chatRestored?.pane === paneId ? chatRestored.value : null}
           notices={composerNotices}

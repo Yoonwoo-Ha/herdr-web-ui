@@ -104,6 +104,8 @@ export interface ComposerProps {
   backgroundWait?: boolean;
   metadata?: ConversationMetadata | null;
   answerHint?: string | null;
+  /** the question card open now: its prompt's id, and the refusal a send gets for a reply that is none of its options, which goes with it */
+  card?: { id: string; refusal: string } | null;
   waitingAnswer?: { confirm(): Promise<boolean | string>; cancel(): void } | null;
   /** what the agent suggests typing next (the grey text in Claude's, gjc's or omp's empty input): the placeholder, taken with Tab */
   suggestion?: string | null;
@@ -191,6 +193,7 @@ export function Composer({
   backgroundWait = false,
   metadata,
   answerHint = null,
+  card = null,
   waitingAnswer = null,
   suggestion = null,
   restored = null,
@@ -419,6 +422,27 @@ export function Composer({
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
   const [note, setNote] = useState<string | DraftRefusal | UploadFailure | null>(null);
+  // the card's own refusal (a reply that is none of its options) is about that card: it goes once the card is answered
+  // or another takes its place, and one that comes back after that is not shown. Any other note stays
+  const openCard = useRef(card);
+  const cardNote = useRef<{ note: string; card: string } | null>(null);
+  /** whether a send's answer is shown: `askedOf` is the card open when it was sent */
+  const showsAnswer = (result: string, askedOf: typeof card): boolean => {
+    const open = openCard.current;
+    // its refusal as it was sent, or as the card says it now (the page's language changed while the send waited)
+    if (askedOf === null || (result !== askedOf.refusal && !(open?.id === askedOf.id && result === open.refusal))) return true;
+    if (open?.id !== askedOf.id) return false;
+    cardNote.current = { note: result, card: askedOf.id };
+    return true;
+  };
+  // as it is now: its refusal is in the language the page shows now
+  useEffect(() => { openCard.current = card; });
+  useEffect(() => {
+    const kept = cardNote.current;
+    if (kept === null || kept.card === card?.id) return;
+    cardNote.current = null;
+    setNote((current) => current === kept.note ? null : current);
+  }, [card?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- a card is its id
   const quickOpen = settings.showQuickReplies;
   const quickReplies = quickReplyButtons(settings);
   const [boxWidth, setBoxWidth] = useState(0);
@@ -1121,6 +1145,7 @@ export function Composer({
     const sent = text;
     const sentAttachments = attachments;
     let sendId: number | undefined;
+    const askedOf = openCard.current;
     const settle = (result: boolean | string | DraftRefusal): void => {
       if (result === true) {
         try {
@@ -1134,6 +1159,7 @@ export function Composer({
       const acknowledged = result === true ? composerDrafts.settle(draftKey, draft, sendId) : null;
       if (result === true && sentComments.length > 0) replyComments.removeSent(commentsKey, sentComments);
       if (!mounted.current) return;
+      if (typeof result === "string" && !showsAnswer(result, askedOf)) return;
       if (typeof result !== "boolean") setNote(result);
       if (acknowledged === null) return;
       const { text: left, edited } = acknowledged;
@@ -1266,9 +1292,11 @@ export function Composer({
   const sendBeside = useCallback((deliver: () => ReturnType<typeof onSend>, draft?: string) => {
     if (!connected || sending) return;
     if (draft === undefined) setNote(null);
+    const askedOf = openCard.current;
     const settle = (result: boolean | string | DraftRefusal): void => {
       if (!mounted.current) return;
       if (draft !== undefined) { if (result === true) setNote(null); else if (result !== false) setNote(draftSendNote(result, draft)); return; }
+      if (typeof result === "string" && !showsAnswer(result, askedOf)) return;
       if (typeof result !== "boolean") setNote(typeof result === "string" ? result : "plain" in result && result.plain === true ? result.note : submitNote("input_draft", result.note));
     };
     const unconfirmed = (): void => {
