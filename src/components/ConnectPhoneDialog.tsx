@@ -26,7 +26,7 @@ import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { useSheetSwipe } from "../lib/sheets.ts";
 import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { announcePairingCode, announceQrCodeEnded, DEVICES_CHANGED_EVENT, inRelayShell, PAIRING_CODE_EVENT, tellOtherWindowsQrCodeEnded, type AnnouncedCode, type RelayState } from "../lib/useRelay.ts";
-import type { AccountMoveAnswer, AccountMoveStatus, PairedDevice, PairingCode, PortalStatus, RemoteAccess } from "../../shared/protocol.ts";
+import type { AccountMoveAnswer, AccountMoveStatus, PairingCode, PortalStatus, RemoteAccess } from "../../shared/protocol.ts";
 import { CommandToCopy } from "./CommandToCopy.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { PROVIDER_NAMES } from "./AccountPcs.tsx";
@@ -63,15 +63,6 @@ const OVIS_ADDRESS = /^https?:/i;
 const PHONE_QUERY = "(pointer: coarse), (max-width: 768px)";
 /** a screen held in the hand: its own camera cannot scan it, so no QR code to scan with a phone is drawn on one (a narrow window on a PC still shows it) */
 const TOUCH_QUERY = "(pointer: coarse)";
-
-/**
- * The label of a device paired through the relay under this phone's own name, for a quiet hint.
- * A name is no proof (two iPhones share one, and any device can be renamed), so it never stands in
- * for the phone's pairing: the relay key is the hosted shell's, out of this page's reach.
- */
-export function sameNameRelayDevice(devices: readonly PairedDevice[], label: string): string | null {
-  return devices.find((device) => device.via_relay === true && !device.current && device.label === label)?.label ?? null;
-}
 
 export const relayOffered = (relay: RelayState): boolean => !relay.unsupported && relay.status !== null && !inRelayShell();
 

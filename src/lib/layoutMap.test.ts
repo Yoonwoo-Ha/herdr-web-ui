@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { PaneLayoutSnapshot } from "../../shared/protocol.ts";
-import { layoutCells, paneNeighbors, resizeMove, zoomMode, zoomedPaneId } from "./layoutMap.ts";
+import { layoutCells, zoomMode, zoomedPaneId } from "./layoutMap.ts";
 
 const rect = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 const tab = (panes: { id: string; rect: ReturnType<typeof rect>; focused?: boolean }[], zoomed = false, area = rect(0, 0, 120, 40)): PaneLayoutSnapshot => ({
@@ -45,48 +45,6 @@ describe("zoomedPaneId", () => {
   it("names the focused pane while the tab is zoomed, and nothing otherwise", () => {
     expect(zoomedPaneId(columns)).toBeNull();
     expect(zoomedPaneId({ ...columns, zoomed: true })).toBe("p1");
-  });
-});
-
-describe("paneNeighbors", () => {
-  it("finds the panes against each side", () => {
-    expect(paneNeighbors(columns, "p1")).toEqual({ left: false, right: true, up: false, down: false });
-    expect(paneNeighbors(columns, "p2")).toEqual({ left: true, right: false, up: false, down: false });
-    expect(paneNeighbors(grid, "p2")).toEqual({ left: true, right: true, up: false, down: true });
-    expect(paneNeighbors(grid, "p4")).toEqual({ left: true, right: true, up: true, down: false });
-    expect(paneNeighbors(grid, "p1")).toEqual({ left: false, right: true, up: false, down: false });
-  });
-
-  it("takes a split rounded a cell either way as touching, and a pane off the layout as alone", () => {
-    const rounded = tab([{ id: "p1", rect: rect(0, 0, 59, 40) }, { id: "p2", rect: rect(60, 0, 60, 40) }]);
-    expect(paneNeighbors(rounded, "p1").right).toBe(true);
-    const apart = tab([{ id: "p1", rect: rect(0, 0, 50, 40) }, { id: "p2", rect: rect(60, 0, 60, 40) }]);
-    expect(paneNeighbors(apart, "p1").right).toBe(false);
-    expect(paneNeighbors(columns, "nope")).toEqual({ left: false, right: false, up: false, down: false });
-  });
-});
-
-describe("resizeMove", () => {
-  it("grows a pane toward its neighbour and shrinks it away from the one it has", () => {
-    expect(resizeMove(columns, "p1", "wider")).toEqual({ paneId: "p1", direction: "right" });
-    expect(resizeMove(columns, "p1", "narrower")).toEqual({ paneId: "p1", direction: "left" });
-    expect(resizeMove(columns, "p2", "wider")).toEqual({ paneId: "p2", direction: "left" });
-    expect(resizeMove(columns, "p2", "narrower")).toEqual({ paneId: "p2", direction: "right" });
-    expect(resizeMove(grid, "p4", "taller")).toEqual({ paneId: "p4", direction: "up" });
-    expect(resizeMove(grid, "p4", "shorter")).toEqual({ paneId: "p4", direction: "down" });
-    expect(resizeMove(grid, "p2", "shorter")).toEqual({ paneId: "p2", direction: "up" });
-  });
-
-  it("narrows a pane between two others through its neighbour, which herdr would only grow", () => {
-    expect(resizeMove(grid, "p2", "wider")).toEqual({ paneId: "p2", direction: "right" });
-    expect(resizeMove(grid, "p2", "narrower")).toEqual({ paneId: "p3", direction: "left" });
-  });
-
-  it("has nothing to do on an axis the pane fills", () => {
-    expect(resizeMove(columns, "p1", "taller")).toBeNull();
-    expect(resizeMove(columns, "p1", "shorter")).toBeNull();
-    expect(resizeMove(grid, "p1", "taller")).toBeNull();
-    expect(resizeMove(tab([{ id: "p1", rect: rect(0, 0, 120, 40) }]), "p1", "wider")).toBeNull();
   });
 });
 

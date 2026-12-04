@@ -160,38 +160,3 @@ export function scorePanes(query: string, panes: readonly HerdrPane[], workspace
 export function rankPanes(query: string, panes: readonly HerdrPane[], workspaces: readonly WorkspaceInfo[], context: PaletteSearchContext = {}): HerdrPane[] {
   return scorePanes(query, panes, workspaces, context).map(({ pane }) => pane);
 }
-
-export interface PaletteSection {
-  workspaceId: string;
-  workspace: WorkspaceInfo | undefined;
-  panes: HerdrPane[];
-}
-
-/** One section per workspace, as herdr's Goto picker lists its rows. */
-export function groupByWorkspace(panes: readonly HerdrPane[], workspaces: readonly WorkspaceInfo[], ranked = false): PaletteSection[] {
-  const byId = new Map(workspaces.map((workspace) => [workspace.workspace_id, workspace]));
-  const sections = new Map<string, PaletteSection>();
-  for (const pane of panes) {
-    let section = sections.get(pane.workspace_id);
-    if (!section) {
-      section = { workspaceId: pane.workspace_id, workspace: byId.get(pane.workspace_id), panes: [] };
-      sections.set(pane.workspace_id, section);
-    }
-    section.panes.push(pane);
-  }
-  const list = [...sections.values()];
-  if (ranked) return list;
-  const order = new Map(workspaces.map((workspace, index) => [workspace.workspace_id, index]));
-  return list.sort((a, b) => (order.get(a.workspaceId) ?? workspaces.length) - (order.get(b.workspaceId) ?? workspaces.length));
-}
-
-export function recentPanes(panes: readonly HerdrPane[], recentIds: readonly string[], selectedPaneId: string | null, limit: number): HerdrPane[] {
-  const byId = new Map(panes.map((pane) => [pane.pane_id, pane]));
-  const recent: HerdrPane[] = [];
-  for (const id of recentIds) {
-    const pane = byId.get(id);
-    if (pane && id !== selectedPaneId) recent.push(pane);
-    if (recent.length === limit) break;
-  }
-  return recent;
-}

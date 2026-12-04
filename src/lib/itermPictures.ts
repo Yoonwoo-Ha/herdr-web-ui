@@ -1,42 +1,10 @@
 /**
- * iTerm2 inline pictures that xterm's image addon (0.9.0) does not take on its own, put into a form it
- * does before it sees them (lib/terminalImages.ts):
- *
- * - the multipart form iTerm2's own `imgcat` sends: `MultipartFile=<args>`, then `FilePart=<base64>`
- *   pieces, then `FileEnd`, joined into one `File=<args>:<base64>`;
- * - a picture without `size=` (`chafa -f iterm`), which the addon drops: the size is taken from the data;
- * - a TIFF picture (`chafa -f iterm` sends uncompressed RGBA TIFF), which a browser cannot decode: the
- *   baseline uncompressed 8-bit kind is turned into a PNG, any other kind into a hatched placeholder of
- *   its size, so the picture is not lost without a trace and the text after it lands where it would.
- *
- * Every other picture goes to the addon as it came. The addon's own caps still apply to what it is given.
+ * The picture codecs the iTerm2 picture path uses (src/lib/ghostty/itermKitty.ts, itermPictureWriter.ts): a TIFF
+ * (`chafa -f iterm` sends uncompressed RGBA TIFF, which a browser cannot decode) is read into pixels, and pixels are
+ * written as a PNG.
  */
 
-import { base64Length, decodedLength, fromBase64, ITERM_ARGS_ROOM, ITERM_PICTURE_COMMANDS, itermFile, itermMultipart, sizeOf, toBase64, validBase64, type PictureLimits } from "./itermPicturePayload.ts";
 export type { PictureLimits } from "./itermPicturePayload.ts";
-
-export type PictureFeed = (payload: string) => boolean | Promise<boolean>;
-
-/** an OSC handler of xterm's own parser, fed a payload piece by piece, as the addon's decoders are */
-export interface OscStreamHandler {
-  start(): void;
-  put(data: Uint32Array, start: number, end: number): void;
-  end(success: boolean): boolean | Promise<boolean>;
-}
-
-function textOf(data: Uint32Array, start: number, end: number): string {
-  let out = "";
-  // the parser hands code points; a slice at a time keeps the argument list short
-  for (let i = start; i < end; i += 0x2000) out += String.fromCodePoint(...data.subarray(i, Math.min(end, i + 0x2000)));
-  return out;
-}
-
-const withSize = (args: string, size: number): string =>
-  sizeOf(args) === null ? `${args};size=${size}` : args.replace(/(^|;)size=\d+/, `$1size=${size}`);
-
-function headOf(base64: string): Uint8Array {
-  try { return fromBase64(base64.slice(0, 8).replace(/=+$/, "")); } catch { return new Uint8Array(); }
-}
 
 export const isTiff = (head: Uint8Array): boolean =>
   head.length >= 4 && ((head[0] === 0x49 && head[1] === 0x49 && head[2] === 0x2a && head[3] === 0)
@@ -159,107 +127,4 @@ export async function encodePng(width: number, height: number, rgba: Uint8Array)
     at += 12 + data.length;
   }
   return png;
-}
-
-/** the side of the most pixels a placeholder holds: the addon scales it to the picture's place anyway */
-const PLACEHOLDER_SIDE = 256;
-
-export function placeholderPng(width: number, height: number): Promise<Uint8Array> {
-  const scale = Math.min(1, PLACEHOLDER_SIDE / Math.max(width, height, 1));
-  const w = Math.max(1, Math.round(width * scale) || PLACEHOLDER_SIDE);
-  const h = Math.max(1, Math.round(height * scale) || PLACEHOLDER_SIDE / 4);
-  const rgba = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const v = (x + y) % 12 < 4 ? 0x60 : 0x90;
-      rgba.set([v, v, v, 255], (y * w + x) * 4);
-    }
-  }
-  return encodePng(w, h, rgba);
-}
-
-async function fromTiff(args: string, base64: string, limits: PictureLimits): Promise<{ args: string; png: Uint8Array }> {
-  const tiff = decodeTiff(fromBase64(base64), limits.pixelLimit);
-  if (tiff?.rgba) {
-    const png = await encodePng(tiff.width, tiff.height, tiff.rgba);
-    if (png.length <= limits.sizeLimit) return { args, png };
-  }
-  const sized = tiff && !/(?:^|;)(?:width|height)=/.test(args) ? `${args};width=${tiff.width}px;height=${tiff.height}px` : args;
-  return { args: sized, png: await placeholderPng(tiff?.width ?? 0, tiff?.height ?? 0) };
-}
-
-/**
- * An OSC 1337 handler, registered after the addon so it reads each payload first: true where it took
- * the payload (a multipart piece, or a picture it handed on in a form the addon takes), false where the
- * addon reads it as it came.
- */
-export function itermPictures(feed: PictureFeed, limits: () => PictureLimits): { handle(data: string): boolean | Promise<boolean>; stream: OscStreamHandler; reset(): void } {
-  const picture = (args: string, base64: string): boolean | Promise<boolean> => {
-    if (!validBase64(base64)) return true;
-    if (!isTiff(headOf(base64))) return feed(`File=${withSize(args, decodedLength(base64))}:${base64}`);
-    return fromTiff(args, base64, limits()).then(({ args: sized, png }) => feed(`File=${withSize(sized, png.length)}:${toBase64(png)}`), () => true);
-  };
-  const multipart = itermMultipart(picture, limits);
-
-  const handle = (data: string): boolean | Promise<boolean> => {
-    if (data.startsWith("File=")) {
-      const file = itermFile(data);
-      if (!file) return false;
-      const { args, base64 } = file;
-      if (sizeOf(args) !== null && !isTiff(headOf(base64))) return false;
-      if (base64.length > base64Length(limits().sizeLimit)) return true;
-      return picture(args, base64);
-    }
-    if (ITERM_PICTURE_COMMANDS.some((command) => data.startsWith(command))) return multipart.handle(data) ?? true;
-    return false;
-  };
-
-  const leftToAddon = (head: string): boolean => {
-    if (!ITERM_PICTURE_COMMANDS.some((command) => head.startsWith(command) || command.startsWith(head))) return true;
-    if (!head.startsWith("File=")) return false;
-    const colon = head.indexOf(":");
-    return colon >= 0 && head.length >= colon + 9 && sizeOf(head.slice("File=".length, colon)) !== null && !isTiff(headOf(head.slice(colon + 1)));
-  };
-
-  // xterm's string handlers hold a payload up to 10,000,000 characters and are not called for a longer
-  // one, which then went to the addon as it came: a picture of 7.5 MB or more without a size, or a TIFF,
-  // was not drawn. Fed piece by piece, a payload is held here up to the addon's own cap.
-  // pieces as the parser hands them, joined a thousand at a time: one string each costs more than its text
-  let held: string[] = [];
-  let recent: string[] = [];
-  let heldLength = 0;
-  let head = "";
-  let state: "hold" | "addon" | "over" | "drop" = "hold";
-  const release = () => { held = []; recent = []; };
-  const stream: OscStreamHandler = {
-    start: () => { release(); heldLength = 0; head = ""; state = "hold"; },
-    put: (data, start, end) => {
-      if (state !== "hold") return;
-      const text = textOf(data, start, end);
-      const colon = head.indexOf(":");
-      const room = colon >= 0 ? colon + 16 : ITERM_ARGS_ROOM;
-      if (head.length < room) head += text.slice(0, room - head.length);
-      heldLength += text.length;
-      // the cap is on the base64 after the arguments, as the addon's is on the file
-      const argsLength = head.indexOf(":") >= 0 ? head.indexOf(":") + 1 : ITERM_ARGS_ROOM;
-      if (heldLength - argsLength > base64Length(limits().sizeLimit)) { release(); state = "over"; return; }
-      if (leftToAddon(head)) { release(); state = "addon"; return; }
-      if (head.startsWith("FilePart=") && !multipart.active()) { release(); state = "drop"; return; }
-      recent.push(text);
-      if (recent.length >= 1024) { held.push(recent.join("")); recent = []; }
-    },
-    end: (success) => {
-      if (!success || state === "addon") { release(); return false; }
-      if (state === "hold") {
-        const data = held.join("") + recent.join("");
-        release();
-        return handle(data);
-      }
-      // past the addon's cap: a picture, or a piece of one, is dropped as the addon would drop it
-      if (state === "over" && !head.startsWith("File=")) multipart.reset();
-      return true;
-    },
-  };
-
-  return { handle, stream, reset: multipart.reset };
 }

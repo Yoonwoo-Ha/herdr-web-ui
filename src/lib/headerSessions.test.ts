@@ -2,7 +2,7 @@ import { afterEach, expect, it } from "bun:test";
 import { createElement } from "react";
 import type { Machine } from "../../shared/machines.ts";
 import type { AgentStatus, HerdrPane, SessionSnapshot, TabInfo } from "../../shared/protocol.ts";
-import { nextWaitingTarget, sessionCounts, sessionCountsAcross, tabPosition, useWaitingRosters, waitingElsewhere, waitingTargets, type MachineRoster } from "./headerSessions.ts";
+import { nextWaitingTarget, sessionCounts, sessionCountsAcross, tabPosition, useWaitingRosters, type MachineRoster } from "./headerSessions.ts";
 import { openPage, type Page } from "./page.fixture.ts";
 
 let page: Page | undefined;
@@ -63,19 +63,6 @@ it("counts and walks the waiting panes of every connected PC, the selected PC fi
   expect(nextWaitingTarget(twoPlusOne, { machineId: "laptop", paneId: "l1" })).toEqual({ machineId: "workstation", paneId: "w1" });
 });
 
-it("counts the waiting sessions other than the selected pane, on every connected PC", () => {
-  const rosters = [
-    { machineId: "local", panes: [pane("a", "idle"), pane("b", "blocked")], status: raw },
-    { machineId: "work", panes: [pane("b", "blocked"), pane("d", "working")], status: raw },
-  ];
-  // the selected pane waits: it is the one left out, and only on its own PC (two PCs may reuse a pane id)
-  expect(waitingElsewhere(rosters, { machineId: "local", paneId: "b" })).toBe(1);
-  expect(waitingElsewhere(rosters, { machineId: "work", paneId: "b" })).toBe(1);
-  expect(waitingElsewhere(rosters, { machineId: "local", paneId: "a" })).toBe(2);
-  expect(waitingElsewhere(rosters, { machineId: "local", paneId: null })).toBe(sessionCountsAcross(rosters).waiting);
-  expect(waitingElsewhere([rosters[0]!], { machineId: "local", paneId: "b" })).toBe(0);
-});
-
 it("skips a waiting pane its tab's zoom hides, which a pick would never reach", () => {
   const panes = [pane("a", "working", "t1"), pane("b", "blocked", "t1"), pane("c", "blocked", "t2")];
   const zoomed = [{ tab_id: "t1", zoomed: true, focused_pane_id: "a" }] as unknown as MachineRoster<HerdrPane>["layouts"];
@@ -84,7 +71,7 @@ it("skips a waiting pane its tab's zoom hides, which a pick would never reach", 
   expect(nextOnOnePc(panes, "a")).toBe("b");
 });
 
-it("counts for a count on the jump exactly the panes its presses open, never one a tab's zoom hides", () => {
+it("walks exactly the waiting panes a press can open, never one a tab's zoom hides", () => {
   type At = { machineId: string; paneId: string | null };
   const key = (at: At): string => `${at.machineId}:${at.paneId}`;
   const zoomed = (...tabs: [tab: string, onto: string][]) => tabs.map(([tab_id, focused_pane_id]) => ({ tab_id, zoomed: true, focused_pane_id })) as unknown as MachineRoster<HerdrPane>["layouts"];
@@ -95,11 +82,9 @@ it("counts for a count on the jump exactly the panes its presses open, never one
   };
 
   const onePc = [{ machineId: "local", panes: [pane("a", "working", "t1"), pane("b", "blocked", "t1"), pane("c", "blocked", "t2")], status: raw, layouts: zoomed(["t1", "a"]) }];
-  expect([waitingElsewhere(onePc, { machineId: "local", paneId: "a" }), waitingTargets(onePc, { machineId: "local", paneId: "a" })]).toEqual([2, 1]);
   expect(pressedThrough(onePc, { machineId: "local", paneId: "a" })).toEqual(["local:c"]);
-  expect([waitingElsewhere(onePc, { machineId: "local", paneId: "c" }), waitingTargets(onePc, { machineId: "local", paneId: "c" })]).toEqual([1, 0]);
   expect(nextWaitingTarget(onePc, { machineId: "local", paneId: "c" })).toBeNull();
-  expect(waitingTargets(onePc, { machineId: "local", paneId: null })).toBe(1);
+  expect(pressedThrough(onePc, { machineId: "local", paneId: null })).toEqual(["local:c"]);
 
   const fixtures: MachineRoster<HerdrPane>[][] = [
     onePc,
@@ -114,16 +99,7 @@ it("counts for a count on the jump exactly the panes its presses open, never one
     [{ machineId: "local", panes: [pane("a", "idle"), pane("b", "working")], status: raw }],
     [],
   ];
-  expect(fixtures.map((rosters) => waitingTargets(rosters, { machineId: "elsewhere", paneId: null }))).toEqual([1, 0, 4, 2, 0, 0]);
-  for (const rosters of fixtures) {
-    const starts: At[] = [{ machineId: "elsewhere", paneId: null }, { machineId: "elsewhere", paneId: "b" },
-      ...rosters.flatMap((roster) => [null, ...roster.panes.map((each) => each.pane_id)].map((paneId) => ({ machineId: roster.machineId, paneId })))];
-    for (const from of starts) {
-      const count = waitingTargets(rosters, from);
-      expect([key(from), count > 0]).toEqual([key(from), nextWaitingTarget(rosters, from) !== null]);
-      expect([key(from), pressedThrough(rosters, from).length]).toEqual([key(from), count]);
-    }
-  }
+  expect(fixtures.map((rosters) => pressedThrough(rosters, { machineId: "elsewhere", paneId: null }).length)).toEqual([1, 0, 4, 2, 0, 0]);
 });
 
 it("counts the selected PC's waiting panes, and jumps to them, while the sidebar hides that PC", async () => {

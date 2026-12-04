@@ -17,10 +17,6 @@ export interface DiffFindMatch extends DiffFindLine {
 
 export const DIFF_FIND_MAX_QUERY = 1024;
 
-export function matchKey(match: Pick<DiffFindMatch, "side" | "line" | "start">): string {
-  return `${match.side}:${match.line}:${match.start}`;
-}
-
 /**
  * File headers, hunk headers, the lines between hunks and git's
  * `\ No newline at end of file` marker are left out; a hunk ends when its counts are used up.

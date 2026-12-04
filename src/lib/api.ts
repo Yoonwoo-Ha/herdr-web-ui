@@ -44,7 +44,6 @@ import type {
   TabMoved,
   TabMovedToWorkspace,
   OmoActivity,
-  PaneSummaries,
   ClaudeArtifact,
   OmpBtwHistory,
   SideQuestionAnswer,
@@ -1540,22 +1539,6 @@ export async function fetchPanePromptState(paneId: string, machineId = "local", 
     restored: typeof body.restored === "string" && body.restored !== "" ? body.restored : null,
     outcomes: Array.isArray(body.outcomes) ? body.outcomes : [],
   };
-}
-
-/** How long a summary request may take: the PC answers within PANE_SUMMARY_DEADLINE_MS, the rest is the way there and back. */
-export const SUMMARY_REQUEST_MS = 8_000;
-
-export async function fetchPaneSummaries(machineId: string, paneIds: readonly string[]): Promise<PaneSummaries | null> {
-  const query = new URLSearchParams(paneIds.map((paneId) => ["pane_id", paneId]));
-  const bounded = new AbortController();
-  const timer = setTimeout(() => bounded.abort(), SUMMARY_REQUEST_MS);
-  try { return await getJson<PaneSummaries>(machinePath(machineId, `pane/summary?${query.toString()}`), { signal: bounded.signal }); }
-  catch (error) {
-    if (!routeMissing(error)) throw error;
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 /** The one way a card is answered: the server reads the prompt again and presses for it. Never type a guessed digit key instead. */

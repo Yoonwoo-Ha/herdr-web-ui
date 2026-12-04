@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { trimPatchContext } from "@pierre/diffs";
 
-import { DIFF_FIND_MAX_QUERY, diffFindLines, findInDiff, matchKey, stepMatch } from "./repoDiffFind.ts";
+import { DIFF_FIND_MAX_QUERY, diffFindLines, findInDiff, stepMatch } from "./repoDiffFind.ts";
 
 const MONEY = [
   "diff --git a/src/money.ts b/src/money.ts",
@@ -88,8 +88,6 @@ describe("find in a diff", () => {
     expect(where(renamed, "old.ts")).toEqual([]);
     const matches = findInDiff(diffFindLines(renamed), "same");
     expect(matches.map((match) => `${match.kind} ${match.side}:${match.line}`)).toEqual(["context new:3", "deletion old:4", "addition new:4", "context new:5"]);
-    expect(new Set(matches.map(matchKey)).size).toBe(4);
-    expect(matchKey(matches[1]!)).not.toBe(matchKey(matches[2]!));
     // a line starting with `--` inside a hunk is a deletion, not a header
     expect(where(["@@ -1 +0,0 @@", "--- not a header", ""].join("\n"), "not")).toEqual(["deletion old:1 3-6"]);
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { evaluateKeyboardEvent } from "./terminalInput/keyboard.ts";
-import { altOtherKeySequence, altSequence, clipboardKey, physicalKey, controlCode, ctrlEnterSequence, mirroredCtrlEnterKey, isPrintable, keySequence, modifyOtherKeysLevel, sanitizeKeyBarExtras, navigationSequence, terminalChord, keyFromData, NO_MODIFIER_LATCH, releaseLatched, stepModifier } from "./keys.ts";
+import { altOtherKeySequence, clipboardKey, physicalKey, controlCode, ctrlEnterSequence, mirroredCtrlEnterKey, keySequence, modifyOtherKeysLevel, sanitizeKeyBarExtras, navigationSequence, terminalChord, keyFromData, NO_MODIFIER_LATCH, releaseLatched, stepModifier } from "./keys.ts";
 
 describe("clipboardKey", () => {
   it("recognizes native Ctrl+C/V on Korean and Russian layouts without replacing Latin layout letters", () => {
@@ -59,15 +59,14 @@ describe("terminalChord", () => {
     expect(terminalChord("ctrl-d", alt)).toBe("ctrl+alt+d");
     expect(terminalChord("ctrl-z", { ...alt, shift: true })).toBe("ctrl+alt+shift+z");
     expect(terminalChord("ctrl-c", { ctrl: false, alt: false, shift: false })).toBe("ctrl+c");
-    expect(altSequence(keySequence("ctrl-d", false))).toBe("\x1b\x04");
-    expect(altSequence(keySequence("ctrl-z", false))).toBe("\x1b\x1a");
   });
   it("keeps the existing Alt editing sequences and supports combined attach navigation", () => {
     const alt = { ctrl: false, alt: true, shift: false };
     for (const key of ["Delete", "Insert"] as const) {
       expect(terminalChord(key, alt)).toBeNull();
-      expect(navigationSequence(key, alt)).toBe(altSequence(keySequence(key, false)));
     }
+    expect(navigationSequence("Delete", alt)).toBe("\x1b[3;3~");
+    expect(navigationSequence("Insert", alt)).toBe("\x1b[2;3~");
     expect(navigationSequence("Delete", { ctrl: true, alt: true, shift: true })).toBe("\x1b[3;8~");
     expect(navigationSequence("Insert", { ctrl: true, alt: false, shift: false })).toBe("\x1b[2;5~");
   });
@@ -106,18 +105,6 @@ describe("controlCode", () => {
   });
 });
 
-describe("isPrintable", () => {
-  it("accepts one printable character and rejects control characters, DEL and multi-character input", () => {
-    expect(isPrintable("a")).toBe(true);
-    expect(isPrintable(" ")).toBe(true);
-    expect(isPrintable("ㄱ")).toBe(true);
-    expect(isPrintable("\u001b")).toBe(false);
-    expect(isPrintable("\u007f")).toBe(false);
-    expect(isPrintable("ab")).toBe(false);
-    expect(isPrintable("")).toBe(false);
-  });
-});
-
 describe("keySequence", () => {
   it("sends the fixed bytes for Escape, Tab and Ctrl+C", () => {
     expect(keySequence("Escape", false)).toBe("\u001b");
@@ -145,28 +132,6 @@ describe("keySequence", () => {
     expect(keySequence("ctrl-d", false)).toBe("\u0004");
     expect(keySequence("ctrl-z", false)).toBe("\u001a");
     expect([keySequence("pipe", false), keySequence("tilde", false), keySequence("slash", false)]).toEqual(["|", "~", "/"]);
-  });
-});
-
-describe("altSequence", () => {
-  it("puts ESC before one character, control characters and IME syllables included", () => {
-    expect(altSequence("b")).toBe("\u001bb");
-    expect(altSequence("\u007f")).toBe("\u001b\u007f");
-    expect(altSequence("\r")).toBe("\u001b\r");
-    expect(altSequence("\u0003")).toBe("\u001b\u0003");
-    expect(altSequence("한")).toBe("\u001b한");
-    expect(altSequence("😀")).toBe("\u001b😀");
-  });
-
-  it("adds the Alt modifier to cursor and editing keys in either cursor mode", () => {
-    expect(altSequence("\u001b[D")).toBe("\u001b[1;3D");
-    expect(altSequence("\u001bOA")).toBe("\u001b[1;3A");
-    expect(altSequence("\u001bOH")).toBe("\u001b[1;3H");
-    expect(altSequence("\u001b[5~")).toBe("\u001b[5;3~");
-  });
-
-  it("leaves pastes and terminal reports alone, so they do not use up the armed Alt", () => {
-    for (const data of ["ab", "", "\u001b[12;5R", "\u001b[I", "\u001b[<0;3;4M", "\u001b[200~x\u001b[201~", "\u001b[Z"]) expect(altSequence(data)).toBeNull();
   });
 });
 

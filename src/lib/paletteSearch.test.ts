@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import type { HerdrPane, PluginActions, TabInfo, WorkspaceInfo } from "../../shared/protocol.ts";
 import { translate } from "./i18n.ts";
-import { filterPanesByStatus, groupByWorkspace, offeredPluginActions, parseQuery, rankPanes, recentPanes, statusCounts } from "./paletteSearch.ts";
+import { filterPanesByStatus, offeredPluginActions, parseQuery, rankPanes, statusCounts } from "./paletteSearch.ts";
 
 function pane(paneId: string, fields: Partial<HerdrPane> = {}): HerdrPane {
   return {
@@ -139,56 +139,6 @@ describe("filterPanesByStatus", () => {
   it("counts the whole roster for the chips, an unknown status only under All", () => {
     expect(statusCounts(roster)).toEqual({ all: 7, blocked: 1, working: 1, idle: 1, done: 1, waiting: 2 });
     expect(statusCounts([])).toEqual({ all: 0, blocked: 0, working: 0, idle: 0, done: 0, waiting: 0 });
-  });
-});
-
-describe("groupByWorkspace", () => {
-  const roster = [
-    pane("a1", { label: "alpha one" }),
-    pane("b1", { label: "one", workspace_id: "w2", tab_id: "t2" }),
-    pane("a2", { label: "alpha two one" }),
-    pane("orphan", { label: "nine", workspace_id: "w9", tab_id: "t9" }),
-  ];
-
-  it("makes one section per workspace in session order, rows in their order inside it", () => {
-    const sections = groupByWorkspace(roster, workspaces);
-    expect(sections.map((section) => [section.workspaceId, section.workspace?.label, ids(section.panes)])).toEqual([
-      ["w1", "Frontend", ["a1", "a2"]],
-      ["w2", "Backend", ["b1"]],
-      ["w9", undefined, ["orphan"]],
-    ]);
-  });
-
-  it("follows the workspaces' order for an unsearched list, as a move in the roster leaves it", () => {
-    // workspace.move reorders the workspaces alone; the panes keep the order they came in
-    const moved = [workspaces[1]!, workspaces[0]!];
-    expect(groupByWorkspace(roster, moved).map((section) => [section.workspaceId, ids(section.panes)])).toEqual([
-      ["w2", ["b1"]],
-      ["w1", ["a1", "a2"]],
-      ["w9", ["orphan"]],
-    ]);
-  });
-
-  it("puts the best match's workspace first for a ranked list and keeps the rank inside a section", () => {
-    const ranked = rankPanes("one", roster, workspaces);
-    expect(ids(ranked)).toEqual(["b1", "a1", "a2"]);
-    expect(groupByWorkspace(ranked, workspaces, true).map((section) => [section.workspaceId, ids(section.panes)])).toEqual([
-      ["w2", ["b1"]],
-      ["w1", ["a1", "a2"]],
-    ]);
-    expect(groupByWorkspace(ranked, [workspaces[0]!, workspaces[1]!], true).map((section) => section.workspaceId)).toEqual(["w2", "w1"]);
-  });
-
-  it("has no sections without panes", () => {
-    expect(groupByWorkspace([], workspaces)).toEqual([]);
-  });
-});
-
-describe("recentPanes", () => {
-  it("lists the remembered panes newest first, without the open one or a closed one, up to the limit", () => {
-    expect(ids(recentPanes(panes, ["gamma", "closed", "alpha", "beta"], "alpha", 3))).toEqual(["gamma", "beta"]);
-    expect(ids(recentPanes(panes, ["gamma", "beta", "alpha"], null, 2))).toEqual(["gamma", "beta"]);
-    expect(recentPanes(panes, [], null, 3)).toEqual([]);
   });
 });
 
