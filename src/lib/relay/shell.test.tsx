@@ -57,14 +57,17 @@ export function createShellTestPage() {
   const page = new EventTarget();
   // a tab past its launch: a front page stays on screen instead of opening the PC saved last (shell.tsx, launchPc)
   const sessionStore = new Map<string, string>([["ovis-launched", "1"]]);
-    for (const key of ["window", "document", "navigator", "localStorage", "sessionStorage", "matchMedia"]) descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    for (const key of ["window", "document", "navigator", "localStorage", "sessionStorage", "matchMedia", "addEventListener", "removeEventListener", "dispatchEvent"]) descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     const storage = (store: Map<string, string>) => ({ getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value); }, removeItem: (key: string) => { store.delete(key); }, key: () => null, length: 0, clear: () => store.clear() });
     const matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
     Object.defineProperty(globalThis, "navigator", { configurable: true, value: { languages: ["en"], userAgent: "Mozilla/5.0 (X11; Linux x86_64)", maxTouchPoints: 0 } });
     Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage(new Map()) });
     Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: storage(sessionStore) });
     Object.defineProperty(globalThis, "matchMedia", { configurable: true, value: matchMedia });
+    // the page's window is its global, as in a browser: what the app listens for on globalThis (a sweep's pagehide, a
+    // transport's online) goes with the page at dispose, instead of hearing a later test file's events
     const events = new EventTarget();
+    for (const key of ["addEventListener", "removeEventListener", "dispatchEvent"] as const) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: events[key].bind(events) });
     Object.defineProperty(globalThis, "window", { configurable: true, value: {
       location: { href: "https://app.ovis.sh/", search: "", hash: "", origin: "https://app.ovis.sh", pathname: "/" },
       history: { state: null, replaceState() {} },
