@@ -96,21 +96,24 @@ function ToolFile({ path, suffix }: { path: string; suffix?: string }) {
 }
 
 function EditDiff({ before, after }: { before: string; after: string }) {
-  const lines = lineDiff(before, after);
+  const lines = useMemo(() => lineDiff(before, after), [before, after]);
   return <pre className="chat-diff">{lines.map((line, index) =>
     <span key={index} className={line.kind === "add" ? "chat-diff-add" : line.kind === "del" ? "chat-diff-del" : undefined}>{line.kind === "add" ? "+ " : line.kind === "del" ? "- " : "  "}{line.text}{"\n"}</span>)}</pre>;
 }
 
 function PatchView({ patch }: { patch: string }) {
-  const sections: Array<{ file: string | null; action: string; lines: string[] }> = [];
-  for (const line of patch.split("\n")) {
-    const file = /^\*\*\* (Update|Add|Delete) File: (.+)$/.exec(line);
-    if (file !== null) { sections.push({ file: file[2]!.trim(), action: file[1]!, lines: [] }); continue; }
-    if (/^\*\*\* (Begin|End) Patch/.test(line)) continue;
-    if (sections.length === 0) sections.push({ file: null, action: "", lines: [] });
-    sections.at(-1)!.lines.push(line);
-  }
-  for (const section of sections) while (section.lines.at(-1)?.trim() === "") section.lines.pop();
+  const sections = useMemo(() => {
+    const out: Array<{ file: string | null; action: string; lines: string[] }> = [];
+    for (const line of patch.split("\n")) {
+      const file = /^\*\*\* (Update|Add|Delete) File: (.+)$/.exec(line);
+      if (file !== null) { out.push({ file: file[2]!.trim(), action: file[1]!, lines: [] }); continue; }
+      if (/^\*\*\* (Begin|End) Patch/.test(line)) continue;
+      if (out.length === 0) out.push({ file: null, action: "", lines: [] });
+      out.at(-1)!.lines.push(line);
+    }
+    for (const section of out) while (section.lines.at(-1)?.trim() === "") section.lines.pop();
+    return out;
+  }, [patch]);
   const lineClass = (line: string): string | undefined =>
     line.startsWith("@@") || line.startsWith("*** Move to:") ? "chat-diff-head" : line.startsWith("+") ? "chat-diff-add" : line.startsWith("-") ? "chat-diff-del" : undefined;
   return <div className="chat-tool-io">{sections.map((section, index) => <div key={index}>
@@ -482,7 +485,7 @@ export function turnWork(parts: ConversationPart[], rowKey: string): TurnWork {
   };
 }
 
-function useElapsed(startTs: string | null): string | null {
+function ElapsedBadge({ startTs }: { startTs: string | null }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (startTs === null) return;
@@ -490,13 +493,13 @@ function useElapsed(startTs: string | null): string | null {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [startTs]);
-  return startTs === null ? null : formatWorkDuration(startTs, new Date(now).toISOString());
+  const elapsed = startTs === null ? null : formatWorkDuration(startTs, new Date(now).toISOString());
+  return elapsed !== null ? <span className="work-block-elapsed">· {elapsed}</span> : null;
 }
 
 export function WorkBlockView({ paneId, parts, work, memoryKey, duration, startedAt = null, live, waiting, defaultOpen, showThinking, expandThinking, pendingHead }: { paneId: string; parts: ConversationPart[]; work: TurnWork; memoryKey: string; duration: string | null; startedAt?: string | null; live: boolean; waiting: boolean; defaultOpen: boolean; showThinking: boolean; expandThinking: boolean; pendingHead: boolean }) {
   const t = useT();
   const [chosenOpen, setOpen] = useChatRowToggle(memoryKey, null);
-  const elapsed = useElapsed(live && !waiting ? startedAt : null);
   const open = chosenOpen ?? defaultOpen;
   // reading or working inside the block is a choice to keep it: the fold at the end of the turn
   // must not take the rows from under the reader's focus or close the row they opened
@@ -514,7 +517,7 @@ export function WorkBlockView({ paneId, parts, work, memoryKey, duration, starte
       <button type="button" className="work-block-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="work-row-caret" aria-hidden="true">{open ? <ChevronDown /> : <ChevronRight />}</span>
         <span className="work-block-title">{title}</span>
-        {elapsed !== null && <span className="work-block-elapsed">· {elapsed}</span>}
+        <ElapsedBadge startTs={live && !waiting ? startedAt : null} />
         {summary.length > 0 && <span className="work-block-summary">· {summary}</span>}
         {/* its own span: the counts before it are cut on a narrow screen, a failure never is */}
         {failed > 0 && <span className="work-block-failed">· {t("{n} failed", { n: failed })}</span>}

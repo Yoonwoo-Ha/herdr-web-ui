@@ -1088,6 +1088,7 @@ interface SettingsContextValue {
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
+const SettingsRefContext = createContext<Readonly<{ current: Settings }> | null>(null);
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(loadSettings);
@@ -1135,8 +1136,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const resolvedTheme: ResolvedTheme = settings.theme === "system" ? (systemDark ? "dark" : "light") : settings.theme;
 
   const resolvedEntry = drawnTheme(settings, resolvedTheme);
-  const customKey = JSON.stringify(settings.customThemes);
-  useEffect(() => saveBootRows(sanitizeCustomThemes(JSON.parse(customKey))), [customKey]);
+  const customKey = useMemo(() => JSON.stringify(settings.customThemes), [settings.customThemes]);
+  useEffect(() => saveBootRows(sanitizeCustomThemes(settings.customThemes)), [customKey]);
 
   const [browserLanguages, setBrowserLanguages] = useState<readonly string[]>(() => (typeof navigator !== "undefined" ? navigator.languages : []));
   useEffect(() => {
@@ -1190,13 +1191,20 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(() => ({ settings, resolvedTheme, resolvedEntry, resolvedLanguage, own, watch, update }), [settings, resolvedTheme, resolvedEntry, resolvedLanguage, own, watch, update]);
-  return createElement(SettingsContext.Provider, { value }, children);
+  return createElement(SettingsRefContext.Provider, { value: held }, createElement(SettingsContext.Provider, { value }, children));
 }
 
 export function useSettings(): SettingsContextValue {
   const value = useContext(SettingsContext);
   if (value === null) throw new Error("useSettings needs a SettingsProvider above it");
   return value;
+}
+
+const DEFAULT_SETTINGS_REF: Readonly<{ current: Settings }> = { current: DEFAULT_SETTINGS };
+
+/** Stable ref to the latest Settings (for event handlers that do not need to re-render when unrelated settings change). */
+export function useSettingsRef(): Readonly<{ current: Settings }> {
+  return useContext(SettingsRefContext) ?? DEFAULT_SETTINGS_REF;
 }
 
 export const PANE_VIEW_KEY_PREFIX = "ovis:view:";

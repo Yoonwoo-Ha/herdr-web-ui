@@ -155,6 +155,31 @@ function codexFileCitation(token: string): { path: string; label: string } | nul
   return label ? { path, label } : null;
 }
 
+// Hoisted stateless/reset-on-use RegExps for inlineMarks (re-entrant safe: every /g or /y regex sets lastIndex synchronously before exec, never across yield).
+const RE_MARKER = /(`[^`\n]+`|:codex-file-citation\{(?:[ \t]*[a-z_]+="[^"\\\n]*(?:\\(?:["\\/bfnrt]|u[0-9A-Fa-f]{4})[^"\\\n]*)*")+[ \t]*\}|\\\(.+?\\\)|\$(?:[^\s$\\`]|[^\s$`][^\n\r\u2028\u2029$`]*[^\s$\\`])\$(?![A-Za-z0-9_${#@*(`])|\[[^\]\n]+\]\((?:<(?:[^<>\n\\]|\\[^\n])+>|[^\s)<][^\s)]*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\)|<https?:\/\/[^\s<>]+>|file:\/\/\/[!#-;=?-_a-~]+|https?:\/\/[!-;=?-~]+|www\.[!-;=?-~]+|\*\*[^*\n]+\*\*|__(?=\S)[^\n]*?\S__(?![\p{L}\p{N}\p{M}_])|~~[^~\n]+~~|\*[^*\n]+\*(?!\*)|_(?=\S)[^\n]*?\S_(?![\p{L}\p{N}\p{M}_]))/yu;
+const RE_EMPHASIS = /_(?=\S)[^\n]*?\S_(?![\p{L}\p{N}\p{M}_])/yu;
+const RE_STRONG = /\*\*[^*\n]+\*\*/y;
+const RE_WORD = /^[\p{L}\p{N}\p{M}_]$/u;
+const RE_OPENER = /[`[<*_~$]|:codex-file-citation\{|\\\(|file:\/\/\/|https?:\/\/|www\./g;
+const RE_NON_SPACE = /\S/;
+const RE_LINE_END = /\n/g;
+const RE_CITATION_END = /}/g;
+const RE_MATH_BREAK = /[\n\r\u2028\u2029]/g;
+const RE_MATH_CLOSE = /\\\)/g;
+const RE_DOLLAR_CLOSE = /\$/g;
+const RE_LABEL_END = /[\]\n]/g;
+const RE_TARGET_END = /[\s)]/g;
+const RE_ANGLE_END = /[<>\n]/g;
+const RE_TITLE_START = /[^ \t]/g;
+const RE_DQUOTE_END = /["\n]/g;
+const RE_SQUOTE_END = /['\n]/g;
+const RE_PAREN_END = /[()\n]/g;
+const RE_EMPHASIS_CLOSE = /_(?![\p{L}\p{N}\p{M}_])/gu;
+const RE_STRONG_CLOSE = /__(?![\p{L}\p{N}\p{M}_])/gu;
+const RE_DOLLAR_BEFORE = /[A-Za-z0-9\\$]/;
+const RE_WWW_BEFORE = /[\w.@/-]/;
+const RE_CURRENCY = /^\$\d[\d.,]*\s+\p{L}/u;
+
 /**
  * The marks in a line, left to right, as one search of the line for the pattern found them. That
  * search looks from every `[`, `\(` and `_` to the end of the line for what closes it, so a long
@@ -163,12 +188,12 @@ function codexFileCitation(token: string): { path: string; label: string } | nul
  * once, for every opener before it.
  */
 export function* inlineMarks(source: string): Generator<RegExpExecArray> {
-  const marker = /(`[^`\n]+`|:codex-file-citation\{(?:[ \t]*[a-z_]+="[^"\\\n]*(?:\\(?:["\\/bfnrt]|u[0-9A-Fa-f]{4})[^"\\\n]*)*")+[ \t]*\}|\\\(.+?\\\)|\$(?:[^\s$\\`]|[^\s$`][^\n\r\u2028\u2029$`]*[^\s$\\`])\$(?![A-Za-z0-9_${#@*(`])|\[[^\]\n]+\]\((?:<(?:[^<>\n\\]|\\[^\n])+>|[^\s)<][^\s)]*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\)|<https?:\/\/[^\s<>]+>|file:\/\/\/[!#-;=?-_a-~]+|https?:\/\/[!-;=?-~]+|www\.[!-;=?-~]+|\*\*[^*\n]+\*\*|__(?=\S)[^\n]*?\S__(?![\p{L}\p{N}\p{M}_])|~~[^~\n]+~~|\*[^*\n]+\*(?!\*)|_(?=\S)[^\n]*?\S_(?![\p{L}\p{N}\p{M}_]))/yu;
-  const emphasis = /_(?=\S)[^\n]*?\S_(?![\p{L}\p{N}\p{M}_])/yu;
-  const strong = /\*\*[^*\n]+\*\*/y;
-  const word = /^[\p{L}\p{N}\p{M}_]$/u;
-  const opener = /[`[<*_~$]|:codex-file-citation\{|\\\(|file:\/\/\/|https?:\/\/|www\./g;
-  const next = (pattern: RegExp, startsAt: (index: number) => boolean = () => true): ((from: number) => number) => {
+  // Fast exit for plain text with no markdown openers (avoids allocating ~15 closures per plain line).
+  RE_OPENER.lastIndex = 0;
+  let firstMatch = RE_OPENER.exec(source);
+  if (firstMatch === null) return;
+
+  const next = (pattern: RegExp, startsAt?: (index: number) => boolean): ((from: number) => number) => {
     let found = -1;
     return (from) => {
       if (found < from) {
@@ -176,22 +201,22 @@ export function* inlineMarks(source: string): Generator<RegExpExecArray> {
         for (;;) {
           const index = pattern.exec(source)?.index;
           if (index === undefined) { found = Infinity; break; }
-          if (startsAt(index)) { found = index; break; }
+          if (startsAt === undefined || startsAt(index)) { found = index; break; }
           pattern.lastIndex = index + 1;
         }
       }
       return found;
     };
   };
-  const afterNonSpace = (index: number): boolean => /\S/.test(source[index - 1] ?? "");
-  const lineEnd = next(/\n/g);
-  const citationEnd = next(/}/g);
+  const afterNonSpace = (index: number): boolean => RE_NON_SPACE.test(source[index - 1] ?? "");
+  const lineEnd = next(RE_LINE_END);
+  const citationEnd = next(RE_CITATION_END);
   // `.` stops at these, and a formula is `.+?`
-  const mathBreak = next(/[\n\r\u2028\u2029]/g);
-  const mathClose = next(/\\\)/g);
-  const dollarClose = next(/\$/g);
-  const labelEnd = next(/[\]\n]/g);
-  const targetEnd = next(/[\s)]/g);
+  const mathBreak = next(RE_MATH_BREAK);
+  const mathClose = next(RE_MATH_CLOSE);
+  const dollarClose = next(RE_DOLLAR_CLOSE);
+  const labelEnd = next(RE_LABEL_END);
+  const targetEnd = next(RE_TARGET_END);
   // `[x](<a b.md>)`, CommonMark's other form of a destination: it may hold spaces and parentheses,
   // and ends at the first `<` or `>` no backslash escapes, or at the line's end
   const escaped = (index: number): boolean => {
@@ -199,14 +224,14 @@ export function* inlineMarks(source: string): Generator<RegExpExecArray> {
     while (source[before - 1] === "\\") before -= 1;
     return (index - before) % 2 === 1;
   };
-  const angleEnd = next(/[<>\n]/g, (index) => source[index] === "\n" || !escaped(index));
+  const angleEnd = next(RE_ANGLE_END, (index) => source[index] === "\n" || !escaped(index));
   // what may follow a destination: `)`, or a title and then `)`. Each closer is asked from a
   // position that only grows, and the two forms end apart, so each reads its title with its own
   const titled = (): ((end: number) => boolean) => {
-    const titleStart = next(/[^ \t]/g);
-    const doubleQuoteEnd = next(/["\n]/g);
-    const singleQuoteEnd = next(/['\n]/g);
-    const parenthesisEnd = next(/[()\n]/g);
+    const titleStart = next(RE_TITLE_START);
+    const doubleQuoteEnd = next(RE_DQUOTE_END);
+    const singleQuoteEnd = next(RE_SQUOTE_END);
+    const parenthesisEnd = next(RE_PAREN_END);
     return (end) => {
       if (source[end] === ")") return true;
       if (source[end] !== " " && source[end] !== "\t") return false;
@@ -218,8 +243,8 @@ export function* inlineMarks(source: string): Generator<RegExpExecArray> {
   };
   const closesTarget = titled();
   const closesAngle = titled();
-  const emphasisClose = next(/_(?![\p{L}\p{N}\p{M}_])/gu, afterNonSpace);
-  const strongClose = next(/__(?![\p{L}\p{N}\p{M}_])/gu, afterNonSpace);
+  const emphasisClose = next(RE_EMPHASIS_CLOSE, afterNonSpace);
+  const strongClose = next(RE_STRONG_CLOSE, afterNonSpace);
   const closesLink = (target: number): boolean => {
     if (source[target] === "<") {
       const close = angleEnd(target + 1);
@@ -230,35 +255,41 @@ export function* inlineMarks(source: string): Generator<RegExpExecArray> {
   };
   let from = 0;
   for (;;) {
-    opener.lastIndex = from;
-    const start = opener.exec(source)?.index;
+    let start: number | undefined;
+    if (firstMatch !== null) {
+      start = firstMatch.index;
+      firstMatch = null;
+    } else {
+      RE_OPENER.lastIndex = from;
+      start = RE_OPENER.exec(source)?.index;
+    }
     if (start === undefined) return;
     from = start + 1;
-    let pattern: RegExp | null = marker;
+    let pattern: RegExp | null = RE_MARKER;
     const char = source[start];
     if (char === ":") {
       if (!(citationEnd(start + 21) < lineEnd(start + 21))) pattern = null;
     } else if (char === "\\") {
       if (!(mathClose(start + 3) < mathBreak(start + 2))) pattern = null;
     } else if (char === "$") {
-      if (/[A-Za-z0-9\\$]/.test(source[start - 1] ?? "") || !(dollarClose(start + 2) < mathBreak(start + 1))) pattern = null;
+      if (RE_DOLLAR_BEFORE.test(source[start - 1] ?? "") || !(dollarClose(start + 2) < mathBreak(start + 1))) pattern = null;
     } else if (char === "[") {
       const label = labelEnd(start + 1);
       if (!(label > start + 1 && source[label] === "]" && source[label + 1] === "(" && closesLink(label + 2))) pattern = null;
     } else if (char === "w") {
-      if (/[\w.@/-]/.test(source[start - 1] ?? "")) pattern = null;
+      if (RE_WWW_BEFORE.test(source[start - 1] ?? "")) pattern = null;
     } else if (char === "*") {
-      if (source[start - 1] === "*") pattern = strong;
+      if (source[start - 1] === "*") pattern = RE_STRONG;
     } else if (char === "_") {
       const end = lineEnd(start + 1);
-      if (word.test(charBefore(source, start))) continue;
-      if (!(source[start + 1] === "_" && strongClose(start + 3) < end)) pattern = emphasisClose(start + 2) < end ? emphasis : null;
+      if (RE_WORD.test(charBefore(source, start))) continue;
+      if (!(source[start + 1] === "_" && strongClose(start + 3) < end)) pattern = emphasisClose(start + 2) < end ? RE_EMPHASIS : null;
     }
     if (pattern === null) continue;
     pattern.lastIndex = start;
     const match = pattern.exec(source);
     if (match === null) continue;
-    if (char === "$" && /^\$\d[\d.,]*\s+\p{L}/u.test(match[0])) continue;
+    if (char === "$" && RE_CURRENCY.test(match[0])) continue;
     from = start + match[0].length;
     yield match;
   }

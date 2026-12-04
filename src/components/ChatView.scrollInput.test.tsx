@@ -3,6 +3,8 @@ import { act, createElement, type ComponentProps } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 
 import * as i18n from "../lib/i18n.ts";
+import { paneStorageId } from "../../shared/machines.ts";
+import { readChatPosition } from "../lib/chatScrollMemory.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { ChatView } from "./ChatView.tsx";
 import { loadChatTimeline } from "./chatTimelineLoader.ts";
@@ -331,3 +333,22 @@ test.each(["from the bottom", "clamped at the history start"] as const)(
     expect(jumps()).toHaveLength(1);
   },
 );
+
+test("scrolling away captures reading position synchronously before immediate unmount", async () => {
+  scroller.scrollTop = scroller.scrollHeight;
+  await mountVirtualChat("sync-remember-unmount");
+  Object.defineProperty(box(), "getBoundingClientRect", { configurable: true, value: () => new DOMRect(0, 0, 600, 758) });
+  const rows = [...box().querySelectorAll<HTMLElement>("[data-chat-row]")];
+  rows.forEach((row, idx) => { Object.defineProperty(row, "getBoundingClientRect", { configurable: true, value: () => new DOMRect(0, idx * 120 - 26, 600, 100) }); });
+  await act(async () => { scroll(); });
+  await act(async () => {
+    box().dispatchEvent(new page.window.WheelEvent("wheel", { deltaY: -200, bubbles: true }) as unknown as Event);
+    scroller.scrollTop = 200;
+    scroll();
+  });
+  await page.render(null);
+  const saved = readChatPosition(paneStorageId("local", "sync-remember-unmount"));
+  expect(saved).toBeDefined();
+  expect(saved?.atEnd).toBe(false);
+  expect(saved?.offset).toBe(-26);
+});
