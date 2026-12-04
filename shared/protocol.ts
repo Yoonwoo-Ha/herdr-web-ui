@@ -30,7 +30,6 @@ export type {
   PaneScrollInfo,
   ReadFormat,
   ReadSource,
-  Subscription as HerdrSubscriptionSpec,
   TabInfo,
   WorkspaceInfo,
 } from "./herdr-api.generated.ts";
