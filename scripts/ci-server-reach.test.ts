@@ -19,7 +19,6 @@ describe("a pull request's reach into the server-side jobs", () => {
   it.each([
     ["the server", ["server/index.ts"]],
     ["the wire contract", ["shared/protocol.ts"]],
-    ["the terminal client", ["tui/core/pane.ts"]],
     ["the PTY host and the ACP keeper", ["crates/pty-sidecar/src/main.rs"], ["crates/acp-keeper/src/main.rs"]],
     ["a script", ["scripts/install-herdr-core.ts"]],
     ["a dependency", ["bun.lock"], ["package.json"]],
@@ -65,7 +64,7 @@ describe("a pull request's reach into the server-side jobs", () => {
         for (const line of (step.run ?? "").split("\n")) {
           for (const word of line.split(/[\s"()]+/)) {
             const path = normalize(word.replace(/^\.\//, ""));
-            if (/^(server|shared|scripts|tui|src)\//.test(path) && existsSync(join(root, path))) for (const test of tests(path)) add(test, `ci.yml ${id}`);
+            if (/^(server|shared|scripts|src)\//.test(path) && existsSync(join(root, path))) for (const test of tests(path)) add(test, `ci.yml ${id}`);
           }
         }
       }
@@ -109,7 +108,7 @@ describe("ci.yml and the server-side jobs a change cannot reach", () => {
   it("gives bun test only paths from the repository's root, which match no file of the client's", () => {
     // bun test's bare filter (server/acp) also selects src/lib/server/acp-view.test.ts: ./server/acp does not
     const bare = SERVER_JOBS.flatMap((id) => (ci.jobs[id]!.steps ?? []).flatMap((step) => (step.run ?? "").split("\n")))
-      .flatMap((line) => line.split(/[\s"()]+/)).filter((word) => /^(server|shared|scripts|tui|src)\//.test(word));
+      .flatMap((line) => line.split(/[\s"()]+/)).filter((word) => /^(server|shared|scripts|src)\//.test(word));
     expect(bare).toEqual([]);
   });
 

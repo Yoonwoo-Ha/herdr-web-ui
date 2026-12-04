@@ -7,7 +7,7 @@ import { demoLaunchCounts, demoLaunches, directContextCounts, directContexts } f
 import { fixedSleepCounts, fixedSleeps, markedWaitCounts, markedWaits, turnWaitCounts, turnWaitFiles, turnWaits } from "./fixed-sleeps.ts";
 import { fail, files, importClosure, lineOf, read, repo, stripComments } from "./source-scan.ts";
 
-const SOURCES = [...files("{src,server,shared,scripts,site,telemetry,integrations,tui}/**/*.{ts,tsx,mjs,js}"), "vite.config.ts"];
+const SOURCES = [...files("{src,server,shared,scripts,site,telemetry,integrations}/**/*.{ts,tsx,mjs,js}"), "vite.config.ts"];
 
 // A declaration never runs on into the next `import`: one that no semicolon ends would otherwise take the import
 // after it for its own `from`, and that import's specifier would go unread.
@@ -242,7 +242,7 @@ function killsByName(file: string, text: string): string[] {
 }
 
 describe("killing by name", () => {
-  const KILL_FILES = files("{server,src,shared,scripts,site,telemetry,integrations,tui,app}/**/*.{ts,tsx,mjs,js,sh}")
+  const KILL_FILES = files("{server,src,shared,scripts,site,telemetry,integrations,app}/**/*.{ts,tsx,mjs,js,sh}")
     .filter((file) => file !== "scripts/conventions.test.ts");
 
   it("names only what the run made", () => {
@@ -558,9 +558,6 @@ describe("names from before Ovis", () => {
     "server/pty/host.test.ts": "tests that the PTY host keeps the token from the command under either name",
     "server/remote-host.ts": "a remote bundle published before the rename reads the old name",
     "install.sh": "reads the old settings of an earlier install",
-    "scripts/plugin-tui.ts": "withholds the old token name from ovis tui too, as a shell set up for an earlier install may export it",
-    "scripts/plugin-tui.test.ts": "tests that ovis tui gets the old token name no more than the new one",
-    "crates/ovis-tui/src/main.rs": "removes the old token name from its environment too, as plugin-tui.ts withholds it",
     "scripts/install-herdr-core.test.ts": "tests that install.sh replaces an earlier install's runtime under its old name",
     "scripts/install-ovis-command.test.ts": "tests that the ovis command reads an earlier install's state dir setting under its old name",
     "install.ps1": "reads the old settings of an earlier install",

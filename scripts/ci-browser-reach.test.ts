@@ -66,9 +66,9 @@ describe("a pull request's reach into the browser jobs", () => {
     ["a folder the list does not name", [["plugins/new/index.ts"]]],
     ["a test file in a folder a browser script takes in whole", [["scripts/skill-menu-cases/codex-helper.test.ts"], ["public/render.html/example.test.ts"], ["public/demo-transport.js/smoke.test.ts"]]],
     ["a test file outside the folders unit tests live in", [[".env-cache.test.ts"], ["shared/copy.test.tsx"], ["app/electron/src/tabs.test.ts"], ["site/demo/transport.test.ts"]]],
-    ["a folder's own name, which is no path inside it", [["tui"]]],
+    ["a folder's own name, which is no path inside it", [["push-relay"]]],
     ["a name git quotes", [["\"docs/\\303\\251.md\""]]],
-    ["one reaching path among others that do not", [["tui/src/main.zig", "changelog.d/fix.md", "src/lib/api.ts"]]],
+    ["one reaching path among others that do not", [["push-relay/src/index.ts", "changelog.d/fix.md", "src/lib/api.ts"]]],
     ["no path at all", [[]]],
   ];
   it.each(KEPT)("keeps them for %s", (_, lists) => {
@@ -77,7 +77,6 @@ describe("a pull request's reach into the browser jobs", () => {
 
   it.each([
     ["unit tests", ["server/relay/service.test.ts", "src/components/Sidebar.test.tsx", "scripts/ci-runner-route.test.ts", "integrations/gjc.test.ts"]],
-    ["the terminal client", ["tui/src/main.zig", "crates/ovis-tui/src/main.rs"]],
     ["the push worker and the site", ["push-relay/src/index.ts", "ovis-site/index.html"]],
     ["the phone and native apps' own folders", ["app/android/app/build.gradle", "app/ios/App/Info.plist", "app/windows/Program.cs", "app/mac/Ovis.swift", "app/store/listing.json"]],
     ["the installers", ["install.sh", "install.ps1"]],
@@ -91,13 +90,13 @@ describe("a pull request's reach into the browser jobs", () => {
   it.each([
     ["the server", ["server/index.ts"]],
     ["a helper of tests a live script may load", ["server/relay/test-helpers.ts"]],
-    ["the server beside paths that cannot reach the jobs", ["tui/src/main.zig", "server/http.ts", "changelog.d/fix.md", "server/http.test.ts"]],
+    ["the server beside paths that cannot reach the jobs", ["push-relay/src/index.ts", "server/http.ts", "changelog.d/fix.md", "server/http.test.ts"]],
   ])("runs only the scripts that can load the server for %s", (_, paths) => {
     expect(reach(...paths)).toBe("browser=live\n");
   });
 
   it("reads a last line that has no newline", () => {
-    const result = spawnSync("bash", [join(root, "scripts/ci-browser-reach.sh")], { input: "tui/src/main.zig\nsrc/App.tsx", encoding: "utf8" });
+    const result = spawnSync("bash", [join(root, "scripts/ci-browser-reach.sh")], { input: "push-relay/src/index.ts\nsrc/App.tsx", encoding: "utf8" });
     expect(result.stdout).toBe("browser=true\n");
   });
 

@@ -10,8 +10,7 @@ beforeEach(() => {
   cwd = mkdtempSync(join(tmpdir(), "ovis-typecheck-"));
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ scripts: { tsc: "bun compiler.ts" } }));
   writeFileSync(join(cwd, "compiler.ts"), `
-    const config = process.argv[process.argv.indexOf("-p") + 1];
-    const project = !process.argv.includes("-p") ? "main" : config === "tui/tsconfig.json" ? "tui" : "tools";
+    const project = !process.argv.includes("-p") ? "main" : "tools";
     console.log(JSON.stringify({ project, args: process.argv.slice(2),
       GOGC: process.env["GOGC"], GOMAXPROCS: process.env["GOMAXPROCS"],
       GOMEMLIMIT: process.env["GOMEMLIMIT"],
@@ -51,12 +50,11 @@ it.each([
     expect(result.records).toEqual([
       { project: "main", args: ["--noEmit"], GOGC, GOMAXPROCS, GOMEMLIMIT, marker: "inherited" },
       { project: "tools", args: ["--noEmit", "-p", "tsconfig.tools.json"], GOGC, GOMAXPROCS, GOMEMLIMIT, marker: "inherited" },
-      { project: "tui", args: ["--noEmit", "-p", "tui/tsconfig.json"], GOGC, GOMAXPROCS, GOMEMLIMIT, marker: "inherited" },
     ].map((record) => JSON.parse(JSON.stringify(record))));
   },
 );
 
-const PROJECTS = ["main", "tools", "tui"];
+const PROJECTS = ["main", "tools"];
 
 it.each(PROJECTS)("preserves a failing %s compiler's exit code and stops", (project) => {
   const result = run({ FAIL_PROJECT: project });

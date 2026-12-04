@@ -45,7 +45,6 @@ import type { RemoteAccess } from "../shared/protocol.ts";
 import { canServe, FALLBACK_PORTS, freePort, originOf, savedPort, settledPort } from "./plugin-port.ts";
 import type { OwnJoin, WaitingDevice } from "./plugin-link.ts";
 import { activePluginScript, releaseCheckout } from "./plugin-runtime.ts";
-import { isBareTui, runBareTui, runTui } from "./plugin-tui.ts";
 import { parseCommand, shortAccount, unknownCommand, type CliContext } from "./plugin-cli.ts";
 import { discardTyped } from "./libc.ts";
 import { desktopCommandRecord, ENV_FILES, LEGACY_PLUGIN_ID, ownDir, PLUGIN_ID, pluginConfigDir, readEnvFile } from "./plugin-settings.ts";
@@ -54,21 +53,11 @@ import { herdrStateDir } from "./plugin-state.ts";
 import { HTTPS_PORT_VARIABLE, HTTPS_PORTS, httpsPorts, parseTailscale, parseTailscaleIp, parseTailscaleOwner, readTailscale, tailscaleBinary } from "../server/tailscale.ts";
 import { descendantProcesses, terminateWindowsTree, windowsArgv, windowsProcessTable } from "../server/windows-processes.ts";
 
-// `ovis tui` comes first: the screen needs nothing of this install's state, so it starts before the work below reads the
-// state dirs or copies an old install's settings (adoptLegacyConfig).
+// Agent and browser helpers start before the work below reads state dirs or copies an old install's settings.
 const words = process.argv.slice(2);
-const early = parseCommand(words, { account: false, tui: true });
-if (early.kind === "help" && (words[0] === "tui" || words[1] === "tui")) {
-  process.stdout.write(early.text);
-  process.exit(0);
-}
+const early = parseCommand(words, { account: false });
 if (early.kind === "run" && early.command === "agent") process.exit(await (await import("./plugin-agent.ts")).runAgent(early.args));
 if (early.kind === "run" && early.command === "browser") process.exit(await (await import("./plugin-browser.ts")).runBrowser(early.args));
-if (early.kind === "run" && early.command === "tui") process.exit(await runTui(early.args));
-if (import.meta.main || COMPILED) {
-  const opened = await runBareTui(words);
-  if (opened !== null) process.exit(opened);
-}
 
 let desktopPort: number | null = null;
 let desktopListenerIsCurrent: (() => Promise<boolean>) | undefined;
@@ -1699,17 +1688,17 @@ async function confirm(): Promise<number> {
   });
 }
 
-const cliContext = (): CliContext => ({ account: accountOpensAll(), tui: platform() !== "win32" });
+const cliContext = (): CliContext => ({ account: accountOpensAll() });
 
-/** Plain `ovis`: the help where a person sits at a terminal. A script or a pipe gets `status`, as every release gave it. */
+/** Plain `ovis`: `status`, as every release gave it. */
 
-// install.sh's launcher greps this file for COMMAND_ALIASES (scripts/plugin-runtime.ts), "link" and "tui" to tell a
+// install.sh's launcher greps this file for COMMAND_ALIASES (scripts/plugin-runtime.ts) and "link" to tell a
 // checkout that knows a command from one that predates it: keep each of them named here
 export async function runPlugin(): Promise<void> {
   const words = process.argv.slice(2);
   // internal (server/supervisor.ts), so it is no command of the CLI's
   if (words[0] === "launcher-handover") process.exit(await launcherHandover(words.slice(1)));
-  if (isBareTui(words)) process.exit(await status());
+  if (words.length === 0) process.exit(await status());
   const parsed = parseCommand(words, cliContext());
   if (parsed.kind === "help") {
     process.stdout.write(parsed.text);
@@ -1749,7 +1738,6 @@ export async function runPlugin(): Promise<void> {
     case "confirm": process.exit(await confirm());
     case "phone": process.exit(await phone());
     case "phone-setup": process.exit(await phoneSetup());
-    case "tui": process.exit(await runTui(args));
   }
 }
 

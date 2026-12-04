@@ -8,7 +8,7 @@
 
 import { BROWSER_SKILL, HARNESS_SKILL } from "../shared/harness-skill.ts";
 
-export type Command = "start" | "stop" | "status" | "pair" | "link" | "join" | "logout" | "recover" | "confirm" | "phone" | "phone-setup" | "tui" | "agent" | "browser";
+export type Command = "start" | "stop" | "status" | "pair" | "link" | "join" | "logout" | "recover" | "confirm" | "phone" | "phone-setup" | "agent" | "browser";
 
 export type Parsed =
   | { readonly kind: "help"; readonly text: string }
@@ -21,8 +21,6 @@ export type Parsed =
 export interface CliContext {
   /** OVIS_ACCOUNT_OPENS_ALL is not "0": logout, recover and confirm are commands */
   readonly account: boolean;
-  /** the terminal screen runs here (Linux and macOS): tui is shown in the help */
-  readonly tui: boolean;
 }
 
 interface Spec {
@@ -32,7 +30,7 @@ interface Spec {
   readonly usage: string;
   readonly flags?: readonly (readonly [string, string])[];
   readonly hidden?: readonly string[];
-  /** its arguments go on as they are, to a parser of its own (recover) or to the program it runs (tui) */
+  /** its arguments go on as they are, to a parser of its own (recover) */
   readonly passThrough?: true;
   readonly gated?: true;
   readonly more?: string;
@@ -121,13 +119,6 @@ const SPECS: Readonly<Record<string, Spec>> = {
   start: { command: "start", summary: "Start Ovis on this PC", usage: "ovis start" },
   // --if-down: Ovis for Windows' Start, which leaves alone a server that answers once the stop has its turn
   stop: { command: "stop", summary: "Stop Ovis on this PC", usage: "ovis stop", hidden: ["--if-down"] },
-  tui: {
-    command: "tui", passThrough: true,
-    summary: "Show herdr-core's terminals in this terminal",
-    usage: "ovis tui [--session <name>]",
-    flags: [["--session <name>", "Another herdr-core session"]],
-    more: "Ovis's own screen, with herdr's keys from your herdr config. With no herdr-core running it asks before it\nstarts one.",
-  },
   recover: {
     command: "recover", gated: true, passThrough: true,
     summary: "List the devices this PC holds back; release, admit or remove them",
@@ -144,7 +135,7 @@ const SPECS: Readonly<Record<string, Spec>> = {
 
 const GROUPS: readonly (readonly [string, readonly string[]])[] = [
   ["Connect", ["login", "join", "logout", "pair", "approve", "phone"]],
-  ["Run", ["status", "start", "stop", "tui", "agent", "browser"]],
+  ["Run", ["status", "start", "stop", "agent", "browser"]],
   ["Recovery (at this PC only)", ["recover", "confirm"]],
 ];
 
@@ -158,10 +149,10 @@ export function mainHelp(context: CliContext): string {
     "Ovis - herdr in your browser and on your phone",
     "",
     "Usage: ovis <command> [flags]",
-    context.tui ? "       ovis              Open the terminal screen when a core is running; otherwise show status" : "       ovis              Show status",
+    "       ovis              Show status",
   ];
   for (const [title, names] of GROUPS) {
-    const shown = names.filter((name) => offered(name, context) && (name !== "tui" || context.tui));
+    const shown = names.filter((name) => offered(name, context));
     if (shown.length === 0) continue;
     lines.push("", title, ...shown.map((name) => `  ${name.padEnd(9)}  ${SPECS[name]!.summary}`));
   }

@@ -391,15 +391,6 @@ jobs:
             ./server/herdr-core/socket-transport.live.test.ts
             ./server/herdr-core/core.fake.live.test.ts
             ./server/herdr-core/resume-report.live.test.ts
-            ./tui/testing/with-core.contract.test.ts
-            ./tui/core/link.live.test.ts
-            ./tui/core/pane.live.test.ts
-            ./tui/core/layout.live.test.ts
-            ./tui/display.live.test.ts
-            ./tui/loop.live.test.ts
-            ./tui/fidelity.live.test.ts
-            ./tui/coexist.live.test.ts
-            ./tui/view/mouse.live.test.ts
           )
           while read -r version sha256; do
             [ -n "$version" ] || continue

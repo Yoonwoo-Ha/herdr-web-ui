@@ -751,7 +751,6 @@ the rules.
 | mac-dmg.yml | gate | `ubuntu-24.04` | yes | secrets MAC_DEVELOPER_ID_P12, MAC_DEVELOPER_ID_P12_PASSWORD, MAC_NOTARY_KEY_P8, MAC_NOTARY_KEY_ID, MAC_NOTARY_ISSUER | none |
 | mac-dmg.yml | dmg | `macos-latest` | yes | contents write; secrets MAC_DEVELOPER_ID_P12, MAC_DEVELOPER_ID_P12_PASSWORD, MAC_NOTARY_KEY_P8, MAC_NOTARY_KEY_ID, MAC_NOTARY_ISSUER | none |
 | omp-question-compat.yml | native-questions | `ubuntu-24.04` | yes | - | setup-ci restore |
-| ovis-tui.yml | check | `ubuntu-24.04` | yes | - | none |
 | pages.yml | validate | calls `ci.yml` with hosted_only: true | (its jobs) | - | (its jobs) |
 | pages.yml | build | `ubuntu-24.04` | yes | - | none |
 | pages.yml | current | `ubuntu-24.04` | yes | - | none |

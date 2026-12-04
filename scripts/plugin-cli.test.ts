@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test";
 
 import { mainHelp, parseCommand, type CliContext } from "./plugin-cli.ts";
 
-const ON: CliContext = { account: true, tui: true };
-const OFF: CliContext = { account: false, tui: false };
+const ON: CliContext = { account: true };
+const OFF: CliContext = { account: false };
 
 describe("the public names", () => {
   it.each([
@@ -19,7 +19,6 @@ describe("the public names", () => {
     [["logout"], "logout", []],
     [["phone-setup"], "phone-setup", []],
     [["recover", "--lift", "f:abc"], "recover", ["--lift", "f:abc"]],
-    [["tui", "--session", "work"], "tui", ["--session", "work"]],
     [["status", "--json"], "status", ["--json"]],
     // join reads its own words: the invite may be one of them, or standard input (-)
     [["join", "--invite-file", "/x", "--json"], "join", ["--invite-file", "/x", "--json"]],
@@ -43,7 +42,7 @@ describe("help and version", () => {
     expect(parseCommand([word], ON)).toEqual({ kind: "version" });
   });
 
-  it.each(["stop", "start", "pair", "phone", "login", "join", "logout", "recover", "tui"])("%s --help comes before it runs", (word) => {
+  it.each(["stop", "start", "pair", "phone", "login", "join", "logout", "recover"])("%s --help comes before it runs", (word) => {
     const parsed = parseCommand([word, "--help"], ON);
     expect(parsed.kind).toBe("help");
     expect(parseCommand([word, "-h"], ON)).toEqual(parsed);
@@ -51,10 +50,9 @@ describe("help and version", () => {
     expect(parsed.kind === "help" && parsed.text.startsWith(`Usage: ovis ${word}`)).toBe(true);
   });
 
-  it("hides the old spellings, and tui where it cannot run", () => {
+  it("hides the old spellings", () => {
     const help = mainHelp(OFF);
-    for (const hidden of ["  link ", "phone-setup", "--approve", "--code", "  tui ", "logout", "recover", "confirm"]) expect(help).not.toContain(hidden);
-    expect(mainHelp(ON)).toContain("  tui ");
+    for (const hidden of ["  link ", "phone-setup", "--approve", "--code", "logout", "recover", "confirm"]) expect(help).not.toContain(hidden);
     expect(mainHelp(ON)).toContain("  login      Add this PC to your Ovis account (also: add)\n  join       Add this PC to an Ovis account with an invite line you already have\n");
     expect(mainHelp(OFF)).toContain("  join ");
   });
