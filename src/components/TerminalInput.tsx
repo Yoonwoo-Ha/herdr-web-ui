@@ -14,6 +14,9 @@ export interface TerminalInputProps {
   owner: string;
   active?: boolean;
   onComposing?: (active: boolean) => void;
+  /** a masked prompt is on screen now, read at once: what the keyboard commits, a paste or a dictation then is not
+   * written to the draft, though React has not swapped the row for the masked field yet (src/AGENTS.md) */
+  secretUp?: () => boolean;
   connected: boolean;
   onSend: (text: string) => false | Promise<true | string>;
   onEnter: () => boolean | string;
@@ -53,7 +56,7 @@ interface SendAttempt {
  * keyboard's own editing and goes to the pane whole, then Enter. Autocorrect and spell-check stay
  * off, as in the composer: they would swap a flag, path or branch name for a dictionary word.
  */
-export function TerminalInput({ owner, active = true, connected, onSend, onEnter, onInsert, pasteTarget, onPasting, uploadFile, attach = false, onComposing, onFocus, keyboardHeld = false, keyControls, ref }: TerminalInputProps) {
+export function TerminalInput({ owner, active = true, connected, onSend, onEnter, onInsert, pasteTarget, onPasting, uploadFile, attach = false, onComposing, secretUp, onFocus, keyboardHeld = false, keyControls, ref }: TerminalInputProps) {
   const t = useT();
   const text = useSyncExternalStore(subscribeTerminalDraft, () => readTerminalDraft(owner));
   const setText = useCallback((value: string | ((previous: string) => string)) => {
@@ -87,6 +90,7 @@ export function TerminalInput({ owner, active = true, connected, onSend, onEnter
     box,
     read: () => textRef.current,
     write: (value, caret) => {
+      if (secretUp?.()) return;
       textRef.current = value;
       setText(value);
       requestAnimationFrame(() => {
@@ -272,6 +276,7 @@ export function TerminalInput({ owner, active = true, connected, onSend, onEnter
       place(clip: string, whole = false): void {
         if (!shown()) return;
         if (stale()) { setNote(changed); return; }
+        if (secretUp?.()) return;
         const text = clip.replace(/\r\n?/g, "\n");
         const current = readTerminalDraft(owner);
         const next = current.slice(0, start) + text + current.slice(end);
@@ -296,7 +301,7 @@ export function TerminalInput({ owner, active = true, connected, onSend, onEnter
         setPending(null);
       },
     };
-  }, [onPasting, owner, pasteTarget, t]);
+  }, [onPasting, owner, pasteTarget, secretUp, t]);
 
   const uploadPaths = useCallback(async (files: Blob[]): Promise<string> => {
     const paths: string[] = [];
@@ -426,6 +431,8 @@ export function TerminalInput({ owner, active = true, connected, onSend, onEnter
   const syncTextarea = (element: HTMLTextAreaElement): void => {
     const { value } = element;
     if (value === readTerminalDraft(owner)) return;
+    // the row still shows while its masked field is not drawn: what was typed or committed there goes nowhere
+    if (secretUp?.()) { element.value = readTerminalDraft(owner); return; }
     setText(value);
     setNote(null);
     if (value.length === 0) clearPendingSend();

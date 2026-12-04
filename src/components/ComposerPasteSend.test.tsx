@@ -192,3 +192,30 @@ it("clears a sent paste with CRLF line breaks when an IME that changed nothing e
   expect(composerDrafts.read(draftKey).text).toBe("");
   expect(note()).toBeNull();
 });
+
+// #5285: the prompt's frame is parsed before React takes the composer away for the masked field
+it("keeps out of the draft what the keyboard commits once a masked prompt is on screen", async () => {
+  let masked = false;
+  await page.render(<Composer {...props([])} secretUp={() => masked} />);
+  const box = page.one<HTMLTextAreaElement>('textarea[aria-label="Message"]');
+  await page.type(box, "sudo ");
+  expect(composerDrafts.read(draftKey).text).toBe("sudo ");
+  masked = true;
+  await act(async () => {
+    box.dispatchEvent(new page.window.CompositionEvent("compositionstart", { bubbles: true }) as unknown as Event);
+    box.value = "sudo 비밀번호";
+    box.dispatchEvent(new page.window.CompositionEvent("compositionend", { bubbles: true }) as unknown as Event);
+  });
+  expect(composerDrafts.read(draftKey).text).toBe("sudo ");
+  expect(box.value).toBe("sudo ");
+});
+
+it("puts no clipboard in the draft when a masked prompt came up while it was read", async () => {
+  let masked = false;
+  const sent: unknown[][] = [];
+  readText = async () => { masked = true; return "hunter2"; };
+  await page.render(<Composer {...props(sent)} secretUp={() => masked} />);
+  await press();
+  expect(composerDrafts.read(draftKey).text).toBe("");
+  expect(sent).toEqual([]);
+});
