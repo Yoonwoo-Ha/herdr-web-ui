@@ -113,15 +113,17 @@ export function listDirectories(path: string, hidden = false, withFiles = false,
   return directoryListing(target, home, directories, withFiles ? files : null);
 }
 
+const DIR_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+const compareDirNames = (left: string, right: string): number => DIR_COLLATOR.compare(left, right);
+
 /**
  * The answer for the folder `target`: its folders and, when asked for, its files (`files`, null when not), sorted
  * and cut at `MAX_DIRECTORY_ENTRIES` each; `cut` when they were read only in part. `parentOf`: this system's dirname,
  * or another machine's (herdr-core/machine-files.ts).
  */
 export function directoryListing(target: string, home: string, directories: string[], files: { name: string; size: number }[] | null, cut = false, parentOf: (path: string) => string = dirname): DirectoryListing {
-  const byName = (left: string, right: string) => left.localeCompare(right, undefined, { sensitivity: "base", numeric: true });
-  directories.sort(byName);
-  files?.sort((left, right) => byName(left.name, right.name));
+  directories.sort(compareDirNames);
+  files?.sort((left, right) => compareDirNames(left.name, right.name));
   const parent = parentOf(target);
   return {
     path: target,

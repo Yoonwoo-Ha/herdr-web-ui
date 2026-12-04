@@ -127,16 +127,23 @@ export async function runGit(context: Context, cwd: string, args: string[], maxB
   }
 }
 
-export async function repositoryOf(context: Context, cwd: string): Promise<RepoDiffRepository> {
+const TRAILING_EOL = process.platform === "win32" ? /\r?\n$/ : /\n$/;
+
+async function resolveRoot(context: Context, cwd: string): Promise<string> {
   const top = await runGit(context, cwd, ["rev-parse", "--show-toplevel"], 16 * 1024);
-  const root = top.stdout.replace(/\r?\n$/, "");
+  const root = top.stdout.replace(TRAILING_EOL, "");
   if (top.code !== 0 || root === "") throw new RepoDiffError("not_a_repository", "that folder is not inside a git working tree", 409);
+  return root;
+}
+
+export async function repositoryOf(context: Context, cwd: string): Promise<RepoDiffRepository> {
+  const root = await resolveRoot(context, cwd);
   const [branch, head] = await Promise.all([
     runGit(context, root, ["symbolic-ref", "--quiet", "--short", "HEAD"], 16 * 1024),
     runGit(context, root, ["rev-parse", "--quiet", "--verify", "HEAD^{commit}"], 1024),
   ]);
   const oid = head.code === 0 ? head.stdout.trim() : "";
-  const name = branch.code === 0 ? branch.stdout.replace(/\r?\n$/, "") : "";
+  const name = branch.code === 0 ? branch.stdout.replace(TRAILING_EOL, "") : "";
   return { root, branch: name === "" ? null : name, head: oid === "" ? null : oid, detached: name === "" && oid !== "", unborn: oid === "" };
 }
 
@@ -414,8 +421,16 @@ export async function repoDiffFile(cwd: string, params: URLSearchParams, options
   const pinned = comparison.comparison;
   const confirmPinned = async (): Promise<void> => {
     if (pinned === null) return;
-    const after = await repositoryOf(context, cwd);
-    if (after.root !== pinned.repository_root || after.head !== pinned.head_oid) throw new RepoDiffError("comparison_changed", "the repository or its HEAD is no longer the one this comparison was made on; refresh the list", 409);
+    const afterRoot = await resolveRoot(context, cwd);
+    if (afterRoot !== pinned.repository_root) {
+      throw new RepoDiffError("comparison_changed", "the repository or its HEAD is no longer the one this comparison was made on; refresh the list", 409);
+    }
+    const head = await runGit(context, afterRoot, ["rev-parse", "--quiet", "--verify", "HEAD^{commit}"], 1024);
+    const afterOid = head.code === 0 ? head.stdout.trim() : "";
+    const afterHead = afterOid === "" ? null : afterOid;
+    if (afterHead !== pinned.head_oid) {
+      throw new RepoDiffError("comparison_changed", "the repository or its HEAD is no longer the one this comparison was made on; refresh the list", 409);
+    }
   };
   let result: RepoDiffFilePatch;
   try {

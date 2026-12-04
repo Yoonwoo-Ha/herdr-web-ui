@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -492,5 +492,221 @@ describe("git inventories", () => {
     expect(await within(old, 5_000, "the old lookup")).toEqual(["old-name"]);
     expect(await filesNamed(root, "old-name")).toEqual([]);
     expect(await filesNamed(root, "new-name")).toEqual(["new-name"]);
+  });
+
+  it("releases inventoryPending when git closes stdout but proc.exited never settles", async () => {
+    const root = fixture();
+    const { git } = fakeGit(() => `printf 'fresh\\0'`);
+    setGitListOptions({ git, deadlineMs: 80 });
+    const stuckExit = Promise.withResolvers<number>();
+    const realSpawn = Bun.spawn;
+    let call = 0;
+    const spawn = spyOn(Bun, "spawn").mockImplementation(((...args: Parameters<typeof Bun.spawn>) => {
+      call += 1;
+      if (call === 1) {
+        return {
+          stdout: new ReadableStream<Uint8Array>({ start(controller) { controller.close(); } }),
+          exited: stuckExit.promise,
+          kill: () => undefined,
+        } as unknown as ReturnType<typeof Bun.spawn>;
+      }
+      return realSpawn(...args);
+    }) as unknown as typeof Bun.spawn);
+    try {
+      const first = await within(paneFiles(root, "", 20), 1_000, "first lookup past stuck exit");
+      expect(first).toEqual(["README.md", "src/api.ts", "src/components/PromptCard.tsx"]);
+      clearFileCache();
+      const second = await within(paneFiles(root, "", 20), 1_000, "second lookup after stuck exit");
+      expect(second).toEqual(["fresh"]);
+      expect(call).toBe(2);
+    } finally {
+      spawn.mockRestore();
+      stuckExit.resolve(0);
+    }
+  });
+
+  it("normalizes trailing slashes, follows retargeted symlinks, and invalidates on setGitListOptions", async () => {
+    const waitCondition = async (ready: () => boolean, what: string): Promise<void> => {
+      const deadline = Date.now() + 5_000;
+      while (!ready()) {
+        if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+        await Bun.sleep(5);
+      }
+    };
+
+    const dirA = fixture();
+    const dirB = fixture();
+    const slowA = fakeGit((dir) => `read _ < "${dir}/go"\nprintf 'from-a\\0'`);
+    expect(Bun.spawnSync(["mkfifo", join(slowA.folder, "go")]).exitCode).toBe(0);
+    const fastB = fakeGit(() => `printf 'from-b\\0'`);
+
+    // Trailing slash shares one in-flight scan and cache slot.
+    setGitListOptions({ git: slowA.git });
+    const spawn = spyOn(Bun, "spawn");
+    try {
+      const p1 = paneFiles(dirA, "", 20);
+      await waitCondition(() => spawn.mock.calls.length >= 1, "slowA spawn");
+      const p2 = paneFiles(`${dirA}/`, "", 20);
+      await within(writeFile(join(slowA.folder, "go"), "\n"), 5_000, "release slowA");
+      expect(await within(p1, 5_000, "dirA")).toEqual(["from-a"]);
+      expect(await within(p2, 5_000, "dirA/")).toEqual(["from-a"]);
+      expect(spawn).toHaveBeenCalledTimes(1);
+    } finally {
+      spawn.mockRestore();
+    }
+
+    // Retargeted symlink during an in-flight scan targets the new directory instead of joining the old scan.
+    clearFileCache();
+    const slowSym = fakeGit((dir) => `case "$*" in *"${dirA}"*) read _ < "${dir}/go"; printf 'sym-a\\0' ;; *) printf 'sym-b\\0' ;; esac`);
+    expect(Bun.spawnSync(["mkfifo", join(slowSym.folder, "go")]).exitCode).toBe(0);
+    const linkRoot = mkdtempSync(join(tmpdir(), "files-symlink-"));
+    roots.push(linkRoot);
+    const link = join(linkRoot, "current");
+    symlinkSync(dirA, link);
+    setGitListOptions({ git: slowSym.git });
+    const symSpawn = spyOn(Bun, "spawn");
+    try {
+      const first = paneFiles(link, "", 20);
+      await waitCondition(() => symSpawn.mock.calls.length >= 1, "slowSym spawn");
+      unlinkSync(link);
+      symlinkSync(dirB, link);
+      expect(await within(paneFiles(link, "", 20), 5_000, "retargeted symlink")).toEqual(["sym-b"]);
+      await within(writeFile(join(slowSym.folder, "go"), "\n"), 5_000, "release slowSym");
+      expect(await within(first, 5_000, "first symlink scan")).toEqual(["sym-a"]);
+    } finally {
+      symSpawn.mockRestore();
+    }
+
+    // setGitListOptions alone invalidates held pending scan so the next lookup uses the new git binary.
+    clearFileCache();
+    const heldA = fakeGit((dir) => `read _ < "${dir}/go"\nprintf 'git-a\\0'`);
+    expect(Bun.spawnSync(["mkfifo", join(heldA.folder, "go")]).exitCode).toBe(0);
+    setGitListOptions({ git: heldA.git });
+    const optSpawn = spyOn(Bun, "spawn");
+    try {
+      const reqA = paneFiles(dirA, "", 20);
+      await waitCondition(() => optSpawn.mock.calls.length >= 1, "heldA spawn");
+      setGitListOptions({ git: fastB.git });
+      const reqB = paneFiles(dirA, "", 20);
+      expect(await within(reqB, 5_000, "git B lookup")).toEqual(["from-b"]);
+      await within(writeFile(join(heldA.folder, "go"), "\n"), 5_000, "release heldA");
+      expect(await within(reqA, 5_000, "git A lookup")).toEqual(["git-a"]);
+    } finally {
+      optSpawn.mockRestore();
+    }
+  });
+
+  it("evicts expired inventories before fresh ones at cache capacity", async () => {
+    const base = mkdtempSync(join(tmpdir(), "files-evict-"));
+    roots.push(base);
+    const dirs = Array.from({ length: 65 }, (_, i) => {
+      const dir = join(base, `d${i}`);
+      mkdirSync(dir);
+      return dir;
+    });
+    const { git } = fakeGit(() => `printf 'only.txt\\0'`);
+    setGitListOptions({ git });
+    let now = 1_000_000;
+    const nowSpy = spyOn(Date, "now").mockImplementation(() => now);
+    const spawnSpy = spyOn(Bun, "spawn");
+    try {
+      await paneFiles(dirs[0]!, "", 10); // expires at 1_005_000
+      now = 1_002_000;
+      for (let i = 1; i < 64; i += 1) await paneFiles(dirs[i]!, "", 10); // expire at 1_007_000
+      now = 1_004_900;
+      await paneFiles(dirs[0]!, "", 10); // promotes dirs[0] to MRU without extending expiry
+      now = 1_005_100; // dirs[0] is now expired, dirs[1..63] are still fresh
+      await paneFiles(dirs[64]!, "", 10);
+      const scansBefore = spawnSpy.mock.calls.length;
+      expect(await paneFiles(dirs[1]!, "", 10)).toEqual(["only.txt"]);
+      expect(spawnSpy.mock.calls.length).toBe(scansBefore);
+    } finally {
+      nowSpy.mockRestore();
+      spawnSpy.mockRestore();
+    }
+  });
+
+  it("defers lowercase index construction until the first nonempty query and shares it across queries", async () => {
+    const root = fixture();
+    const { git } = fakeGit(() => `printf 'Alpha.ts\\0Beta.ts\\0Gamma.ts\\0Delta.ts\\0'`);
+    setGitListOptions({ git });
+    const toLowerSpy = spyOn(String.prototype, "toLowerCase");
+    try {
+      expect(await paneFiles(root, "", 2)).toEqual(["Alpha.ts", "Beta.ts"]);
+      // Only query.trim().toLowerCase() runs for an empty query — zero file paths are lowercased.
+      expect(toLowerSpy.mock.calls.length).toBe(1);
+
+      toLowerSpy.mockClear();
+      expect(await paneFiles(root, "alpha", 10)).toEqual(["Alpha.ts"]);
+      const afterFirstQuery = toLowerSpy.mock.calls.length;
+      expect(afterFirstQuery).toBeGreaterThanOrEqual(5); // 1 query + 4 paths
+
+      toLowerSpy.mockClear();
+      expect(await paneFiles(root, "beta", 10)).toEqual(["Beta.ts"]);
+      // Cached search index reused: only the query itself is lowercased.
+      expect(toLowerSpy.mock.calls.length).toBe(1);
+    } finally {
+      toLowerSpy.mockRestore();
+    }
+  });
+
+  it("keeps a paneFiles scan begun before clearFileCache out of the cleared cache and preserves top-K order", async () => {
+    const root = fixture();
+    const slow = fakeGit((dir) => `read _ < "${dir}/go"\nprintf 'stale-a\\0'`);
+    expect(Bun.spawnSync(["mkfifo", join(slow.folder, "go")]).exitCode).toBe(0);
+    const fast = fakeGit((dir) => `read _ < "${dir}/go"\nprintf 'fresh-b\\0'`);
+    expect(Bun.spawnSync(["mkfifo", join(fast.folder, "go")]).exitCode).toBe(0);
+
+    const waitSpawnCount = async (target: number): Promise<void> => {
+      const deadline = Date.now() + 5_000;
+      while (spawnSpy.mock.calls.length < target) {
+        if (Date.now() > deadline) throw new Error(`Timed out waiting for ${target} spawns`);
+        await Bun.sleep(5);
+      }
+    };
+    const spawnSpy = spyOn(Bun, "spawn");
+    try {
+      setGitListOptions({ git: slow.git });
+      const scanA = paneFiles(root, "", 10);
+      await waitSpawnCount(1);
+      clearFileCache();
+      setGitListOptions({ git: fast.git });
+      const scanB = paneFiles(root, "", 10);
+      await waitSpawnCount(2);
+      await within(writeFile(join(slow.folder, "go"), "\n"), 5_000, "release scanA");
+      expect(await within(scanA, 5_000, "scanA")).toEqual(["stale-a"]);
+      const third = paneFiles(root, "", 10);
+      await within(writeFile(join(fast.folder, "go"), "\n"), 5_000, "release scanB");
+      expect(await within(scanB, 5_000, "scanB")).toEqual(["fresh-b"]);
+      expect(await within(third, 5_000, "third")).toEqual(["fresh-b"]);
+      expect(await paneFiles(root, "", 10)).toEqual(["fresh-b"]);
+      expect(spawnSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      spawnSpy.mockRestore();
+    }
+
+    // Top-K prefix equivalence against full ranking across ties, Unicode, and astral characters.
+    clearFileCache();
+    const corpus = [
+      "a/item.ts",
+      "b/item.ts",
+      "c/item.ts",
+      "d/item.ts",
+      "item.ts",
+      "src/item-extra.ts",
+      "café.txt".normalize("NFD"),
+      "Straße.txt",
+      "😀XXb.txt",
+      "문서/item.ts".normalize("NFD"),
+    ];
+    const { git: corpusGit } = fakeGit(() => `printf '${corpus.join("\\0")}\\0'`);
+    setGitListOptions({ git: corpusGit });
+    for (const q of ["", "item", "it", "😀b", "cafe"]) {
+      const full = await paneFiles(root, q, 100);
+      for (const limit of [1, 2, 3, 5]) {
+        expect(await paneFiles(root, q, limit)).toEqual(full.slice(0, limit));
+      }
+    }
+    expect(await paneFiles(root, "😀b", 10)).toEqual(["😀XXb.txt"]);
   });
 });

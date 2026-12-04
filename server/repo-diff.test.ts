@@ -465,6 +465,177 @@ describe("a branch against a base", () => {
     }
   });
 
+  it("refuses a patch when a retargetable symlink swaps checkouts during final confirmation", async () => {
+    const repoA = repository("symlink-race-a");
+    writeFileSync(join(repoA, "a.txt"), "base\n");
+    git(repoA, "add", ".");
+    git(repoA, "commit", "-q", "-m", "base");
+    git(repoA, "checkout", "-q", "-b", "feature");
+    writeFileSync(join(repoA, "a.txt"), "h1\n");
+    git(repoA, "commit", "-q", "-a", "-m", "h1");
+    const h1 = git(repoA, "rev-parse", "HEAD").trim();
+
+    const repoB = join(scratch, "symlink-race-b");
+    expect(Bun.spawnSync(["git", "clone", "-q", repoA, repoB]).exitCode).toBe(0);
+    expect(git(repoB, "rev-parse", "HEAD").trim()).toBe(h1);
+
+    const link = join(scratch, "symlink-race-link");
+    symlinkSync(repoA, link);
+    const list = await repoDiffFiles(link, query({ scope: "branch", base: "main" }));
+    expect(list.comparison?.repository_root).toBe(repoA);
+    expect(list.comparison?.head_oid).toBe(h1);
+
+    // During patch read, move repoA from H1 -> H2. On final --show-toplevel, retarget link -> repoB (still at H1).
+    // Final confirmation must check HEAD against the resolved root (repoA), catching H2 and refusing with 409.
+    const moved = join(scratch, "symlink-race-moved");
+    const swapped = join(scratch, "symlink-race-swapped");
+    const racer = join(scratch, "symlink-racing-git");
+    writeFileSync(racer, `#!/bin/sh
+case "$*" in
+  *" diff "*-U3*)
+    if [ ! -f '${moved}' ]; then
+      touch '${moved}'
+      printf 'h2\\n' > '${repoA}/a.txt'
+      git -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false -C '${repoA}' commit -q -a -m h2
+    fi
+    ;;
+  *"--show-toplevel"*)
+    if [ -f '${moved}' ] && [ ! -f '${swapped}' ]; then
+      touch '${swapped}'
+      out=$(git "$@")
+      ln -sfn '${repoB}' '${link}'
+      printf '%s\\n' "$out"
+      exit 0
+    fi
+    ;;
+esac
+exec git "$@"
+`);
+    chmodSync(racer, 0o755);
+
+    await expect(repoDiffFile(link, pinned(list, { path: "a.txt" }), { git: racer })).rejects.toMatchObject({
+      code: "comparison_changed",
+      status: 409,
+    });
+    expect(existsSync(moved)).toBeTrue();
+    expect(existsSync(swapped)).toBeTrue();
+  });
+
+  it("retains branch and HEAD metadata when a nested directory is renamed after root resolution", async () => {
+    const repo = repository("nested-rename");
+    const sub = join(repo, "nested");
+    const moved = join(repo, "nested-moved");
+    mkdirSync(sub);
+    writeFileSync(join(sub, "a.txt"), "one\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "initial");
+    const expectedHead = git(repo, "rev-parse", "HEAD").trim();
+
+    const racer = join(scratch, "nested-rename-git");
+    writeFileSync(racer, `#!/bin/sh
+case "$*" in
+  *"--show-toplevel"*)
+    out=$(git "$@")
+    status=$?
+    mv '${sub}' '${moved}'
+    printf '%s\\n' "$out"
+    exit $status
+    ;;
+esac
+exec git "$@"
+`);
+    chmodSync(racer, 0o755);
+
+    const list = await repoDiffFiles(sub, query(), { git: racer });
+    expect(list.repository).toEqual({ root: repo, branch: "main", head: expectedHead, detached: false, unborn: false });
+    expect(existsSync(moved)).toBeTrue();
+  });
+
+  it("returns 409 not_a_repository without running secondary git lookups on non-worktree paths", async () => {
+    const repo = repository("dot-git-check");
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "initial");
+
+    const secondaryRan = join(scratch, "secondary-git-ran");
+    const guarded = join(scratch, "guarded-git");
+    writeFileSync(guarded, `#!/bin/sh
+case "$*" in
+  *"HEAD^{commit}"*|*"symbolic-ref"*)
+    touch '${secondaryRan}'
+    sleep 5
+    ;;
+esac
+exec git "$@"
+`);
+    chmodSync(guarded, 0o755);
+
+    await expect(repoDiffFiles(join(repo, ".git"), query(), { git: guarded, deadlineMs: 500 })).rejects.toMatchObject({
+      code: "not_a_repository",
+      status: 409,
+    });
+    expect(existsSync(secondaryRan)).toBeFalse();
+
+    // Also verify disappearing directory before confirmPinned reports 409 not_a_repository without spawning HEAD lookup.
+    const sub = join(repo, "ephemeral");
+    mkdirSync(sub);
+    git(repo, "checkout", "-q", "-b", "branch-gone");
+    writeFileSync(join(repo, "a.txt"), "two\n");
+    git(repo, "commit", "-q", "-a", "-m", "two");
+    const list = await repoDiffFiles(sub, query({ scope: "branch", base: "main" }));
+
+    const removedMarker = join(scratch, "ephemeral-removed");
+    const headAfterRemove = join(scratch, "head-after-remove");
+    const removeRacer = join(scratch, "remove-before-confirm-git");
+    writeFileSync(removeRacer, `#!/bin/sh
+case "$*" in
+  *" diff "*-U3*)
+    if [ ! -f '${removedMarker}' ]; then
+      touch '${removedMarker}'
+      rmdir '${sub}'
+    fi
+    ;;
+  *"HEAD^{commit}"*)
+    if [ -f '${removedMarker}' ]; then
+      touch '${headAfterRemove}'
+      sleep 5
+    fi
+    ;;
+esac
+exec git "$@"
+`);
+    chmodSync(removeRacer, 0o755);
+
+    await expect(repoDiffFile(sub, pinned(list, { path: "a.txt" }), { git: removeRacer, deadlineMs: 500 })).rejects.toMatchObject({
+      code: "not_a_repository",
+      status: 409,
+    });
+    expect(existsSync(removedMarker)).toBeTrue();
+    expect(existsSync(headAfterRemove)).toBeFalse();
+  });
+
+  if (process.platform !== "win32") {
+    it("preserves a trailing CR in a POSIX repository root", async () => {
+      const sibling = repository("cr-sibling");
+      writeFileSync(join(sibling, "a.txt"), "sibling\n");
+      git(sibling, "add", ".");
+      git(sibling, "commit", "-q", "-m", "sibling");
+
+      const withCr = join(scratch, "cr-sibling\r");
+      mkdirSync(withCr);
+      git(withCr, "init", "-q", "-b", "cr-branch");
+      writeFileSync(join(withCr, "a.txt"), "cr-content\n");
+      git(withCr, "add", ".");
+      git(withCr, "commit", "-q", "-m", "cr");
+      const crHead = git(withCr, "rev-parse", "HEAD").trim();
+
+      const list = await repoDiffFiles(withCr, query());
+      expect(list.repository.root).toBe(withCr);
+      expect(list.repository.branch).toBe("cr-branch");
+      expect(list.repository.head).toBe(crHead);
+    });
+  }
+
   it("never fetches, checks out or writes while comparing a branch", async () => {
     const log = join(scratch, "git-calls.log");
     const logging = join(scratch, "logging-git");
