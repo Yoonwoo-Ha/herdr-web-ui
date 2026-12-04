@@ -1338,16 +1338,39 @@ them; the list is `REGIONAL_RELAYS` in [`shared/relay-regions.ts`](../shared/rel
   is the global link's. Signed-in sessions share one limit across both links (and the
   [direct carriers](#direct-on-the-same-network)): eight at once and four per device key.
 - **It tells phones paired before.** A phone that offers `relay-hints` is told in `AUTH_OK` the
-  relay new offers name, then `relay.ovis.sh`, and saves the first for that PC; the app uses it from
-  the next time it opens that PC. This comes inside the encrypted channel from the PC the phone authenticated,
+  relay new offers name, then `relay.ovis.sh`, and saves that list for the PC (and, when it did not
+  race, the first as the relay it opens first). This comes inside the encrypted channel from the PC the phone authenticated,
   so the relay cannot change it, and a phone only ever moves between Ovis's own relays: one saved
   with any other relay, and a named relay that is not Ovis's, are left as they are (`hintedRelay`
-  in [`shared/relay-regions.ts`](../shared/relay-regions.ts)). An older phone or PC offers or takes
+  and `hintedRelays` in [`shared/relay-regions.ts`](../shared/relay-regions.ts)). An older phone or PC offers or takes
   no hints, and nothing changes for it.
-- **The phone falls back.** A phone (or a PC that added this PC through the relay) whose saved relay
-  is one of the regional ones and that cannot get through it (the relay does not answer, or the PC
-  does not answer there) tries `relay.ovis.sh` at once, and keeps using the one that worked. A phone never falls back from any other relay, so a
-  self-hosted one is never traded for Ovis's.
+- **The client races.** A client (the app in a browser or in the desktop and phone apps, or a PC
+  that added this PC through the relay) that knows more than one of Ovis's relays for a PC (the ones
+  the PC named last, and only those once it named any; before that, a regional relay with
+  `relay.ovis.sh` beside it) opens a socket to each at once,
+  and sends each relay's own `{"type":"ping"}` as soon as that relay assigns its socket. It goes on
+  through the first relay whose `{"type":"pong"}` comes back, on that same socket, and closes every
+  other socket at once, before the Noise handshake begins: the PC is reached through one relay only,
+  and a pairing code goes to one relay only. Each closed socket made the PC open a data socket to
+  that relay (or take its warm one), which closes with it having carried nothing. The relay that won
+  is saved for the PC and raced first next time, and every reconnect races again (`raceRelays` and
+  `openRelayChannelWithFallback` in [`shared/relay-channel.ts`](../shared/relay-channel.ts)). So a
+  phone in Korea opens a PC that has `relay-ap.ovis.sh` there, and one far from Seoul stays on
+  `relay.ovis.sh`. A pairing races once it has the PC's offer; looking a typed code up still goes
+  to `relay.ovis.sh`, which then names the relay the PC prefers. With one relay to go to (a PC on
+  `relay.ovis.sh` alone, one that named no other, a self-hosted relay) nothing is raced and no ping
+  is sent.
+- **It races again while connected.** The app pings the PC's relays again when it is shown or the
+  network comes back (at most once a minute), and at once when the PC names a relay its connection
+  did not race (a PC saved before it named any). When another relay answers in at most half the
+  time of the relay it is on (which must answer too) and at least 20 ms sooner, it closes the
+  connection once no request is under way and nothing was typed for 3 s, and reconnects racing from
+  that relay, which gets 300 ms before the others are opened. A measurement sends nothing to the PC.
+- **The client falls back.** When the relay a client went through does not get through to the PC
+  (the relay does not answer, or the PC does not answer there), it tries the next relay it raced at
+  once (with none raced, `relay.ovis.sh` after a regional relay), and does not race back to the
+  first while that connection lasts. A race in which no relay answered is not tried again elsewhere.
+  A client never falls back from any other relay, so a self-hosted one is never traded for Ovis's.
 
 - **The app comes from nearby too.** Beside each regional relay a copy of the hosted app is served
   (`app-ap.ovis.sh` beside `relay-ap.ovis.sh`, `REGIONAL_APPS` in the same file). A browser that

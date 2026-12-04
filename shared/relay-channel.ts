@@ -8,7 +8,7 @@ import { channelBinding, openClientSecureChannel } from "./relay-e2ee.ts";
 import { fromBase64Url, PAIR_APPROVAL_MS, pairCommitment, pairDigits, randomPairNonce, toBase64Url } from "./relay-pair-sas.ts";
 import type { SecureChannel, Transport } from "./relay-e2ee.ts";
 import { ACCOUNT_FEATURE, ACCOUNT_LISTING_ERRORS, ACCOUNT_OPENS_ALL_FEATURE, decodeFrame, DIRECT_CARRIER, DIRECT_TAILNET, FrameType, isDirectCarrier, isTailnetCarrier, KEY_PROOF_FEATURE, LARGE_WS_MESSAGES, LIMITS_V1, MuxProtocolError, PAIR_INTENT_ACCOUNT, PAIR_INTENT_PC, PAIR_INTENT_VOUCHED, PAIR_PC_PROOF, PAIR_SAS_FEATURE, PC_CODE_ACCOUNT_ONLY, RELAY_HINTS, RELAY_PROTOCOL, SERVER_TIME_HEADER } from "./relay-mux.ts";
-import { hintedRelay } from "./relay-regions.ts";
+import { hintedRelay, hintedRelays, relayCandidates } from "./relay-regions.ts";
 import { MuxEngine, MUX_SETUP_MS } from "./relay-mux-engine.ts";
 import type { MuxOptions, SessionFrame } from "./relay-mux-engine.ts";
 import type { PairApprover } from "./relay-mux.ts";
@@ -172,6 +172,19 @@ export interface RelayChannelOptions {
   readonly offerDirect?: boolean;
   /** With offerDirect, also offer DIRECT_TAILNET: only a client that can open a carrier on a Tailscale address. */
   readonly offerTailnet?: boolean;
+  /**
+   * Race the relays this PC can be reached on (`relayCandidates` of the carrier, the offer's relay and the relays the PC
+   * last named): through the first whose answer to the relay's own ping comes back (`raceRelays`), every other socket
+   * closed before any Noise message. With one candidate nothing is raced.
+   */
+  readonly race?: boolean;
+  /** With `race`: the first candidate's head start, the others opened only if its pong is not back by then. */
+  readonly raceHeadStartMs?: number;
+  /**
+   * Told, before any Noise message, the relays this attempt could use and the one it goes through: null when a race
+   * found none of them answering.
+   */
+  readonly onRelay?: (relay: string | null, candidates: readonly string[]) => void;
 }
 export interface RelayChannel {
   readonly mux: MuxEngine;
@@ -226,13 +239,6 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
   if (typeof offer.server_id !== "string" || !SERVER_ID_PATTERN.test(offer.server_id)) throw new UnsafeRelayDestinationError("server_id");
   const direct = options.direct;
   if (direct !== undefined && (!isDirectCarrier(direct) || offer.code !== undefined)) throw new DirectCarrierUnusableError();
-  const url = new URL("/v1/ws", direct ?? options.carrier ?? offer.relay);
-  // the PC behind a direct carrier is the one it is: nothing to route, and nothing for the network to read
-  if (direct === undefined) {
-    url.searchParams.set("server_id", offer.server_id);
-    url.searchParams.set("role", "client");
-  }
-  url.searchParams.set("v", "1");
   options.signal?.throwIfAborted();
   const store = options.store;
   const stored = await beforeSocket(getDevice(offer, store, options.label, options.accountKey), options.signal);
@@ -240,7 +246,21 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
   const device = signAuth ? { ...stored, device_id: accountDeviceId(offer.server_id, stored.public_spki) } : stored;
   if (direct !== undefined && device.device_id === null) throw new DirectCarrierUnusableError();
   options.signal?.throwIfAborted();
-  const socket = (options.socket ?? ((address) => new WebSocket(address)))(url.href);
+  const socketFor = options.socket ?? ((address: string) => new WebSocket(address));
+  const first = options.carrier ?? offer.relay;
+  const candidates = direct === undefined && options.race === true ? relayCandidates([first, offer.relay], stored.relays) : [first];
+  let raced: RacedRelay | undefined;
+  if (candidates.length > 1) {
+    try { raced = await raceRelays(offer.server_id, candidates, socketFor, ASSIGNMENT_MS, options.signal, options.raceHeadStartMs); }
+    catch (error) { options.onRelay?.(null, candidates); throw error; }
+  }
+  // one relay left to go to is that one, though it is not the one asked for first (the PC no longer names that one)
+  const relay = raced?.relay ?? candidates[0] ?? first;
+  if (direct === undefined) options.onRelay?.(relay, candidates);
+  // an abort between the race and the channel below would find no one listening: the socket that won closes with it
+  if (options.signal?.aborted) { raced?.socket.close(4000, "relay race done"); options.signal.throwIfAborted(); }
+  // the PC behind a direct carrier is the one it is: nothing to route, and nothing for the network to read
+  const socket = raced?.socket ?? socketFor(direct === undefined ? clientUrl(relay, offer.server_id) : new URL("/v1/ws?v=1", direct).href);
   socket.binaryType = "arraybuffer";
   return new Promise<RelayChannel>((resolve, reject) => {
     let phase: "assigned" | "handshake" | "welcome" | "pair" | "auth" | "ready" | "closed" = "assigned";
@@ -427,9 +447,12 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
           throw new MuxProtocolError("auth_changed", "Stored relay identity changed during authentication");
         }
         // the PC's answer to the relay-hints this phone offered in HELLO, inside the Noise channel the
-        // PC authenticated: the relay cannot have written these
-        return { ...kept, device_id: frame.payload.device_id, relay: hintedRelay(kept.relay, frame.payload.relays),
-          ...(options.offerDirect ? { direct: frame.payload.direct ?? [] } : {}) };
+        // PC authenticated: the relay cannot have written these. A race's winner, which the PC just answered on, is kept
+        // in place of the PC's own preference: the next start opens there first
+        const { relays: _named, ...rest } = kept;
+        const relays = hintedRelays(kept.relay, frame.payload.relays);
+        return { ...rest, device_id: frame.payload.device_id, relay: hintedRelay(kept.relay, raced ? [raced.relay] : frame.payload.relays),
+          ...(relays ? { relays } : {}), ...(options.offerDirect ? { direct: frame.payload.direct ?? [] } : {}) };
       });
       if (options.signal?.aborted || !secure?.isOpen() || !mux || !welcome) return;
       if (passed) mux.receive(passed);
@@ -524,6 +547,133 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
           payload: { protocol: "ovis-mux", versions: [1], features: [...hinted, LARGE_WS_MESSAGES, SERVER_TIME_HEADER, ...offered], required_features: options.accountOpensAll ? [ACCOUNT_OPENS_ALL_FEATURE] : [] } });
       }).catch(failed);
     };
+    // the race read the relay's assignment on this socket already: the channel reads it as its first frame
+    if (raced) socket.onmessage(new MessageEvent("message", { data: raced.assigned }));
+  });
+}
+
+function clientUrl(relay: string, serverId: string): string {
+  const url = new URL("/v1/ws", relay);
+  url.searchParams.set("server_id", serverId);
+  url.searchParams.set("role", "client");
+  url.searchParams.set("v", "1");
+  return url.href;
+}
+
+/** The relay's own keepalive (relay/README.md): the relay answers it itself and passes nothing on to the PC. */
+const RELAY_PING = '{"type":"ping"}';
+const RELAY_PONG = '{"type":"pong"}';
+
+/** A client socket the relay assigned, still open, with nothing sent on it but the relay's own ping. */
+export interface RacedRelay {
+  readonly relay: string;
+  readonly socket: RelaySocket;
+  /** the relay's `assigned` frame, which the channel on this socket reads as its first */
+  readonly assigned: string;
+  /** from the ping to its pong */
+  readonly ms: number;
+}
+
+/**
+ * Opens a client socket to the PC on `relay` and, once the relay assigned it, sends the relay's ping: `answer` settles
+ * with the socket still open when the pong is back, and fails as opening a channel there would (a refusal before the
+ * assignment, a close, an error). Nothing else is sent, so the PC behind the relay never hears a Noise message on it.
+ */
+function pingRelay(serverId: string, relay: string, socketFor: (url: string) => RelaySocket, now: () => number = () => performance.now()): { readonly answer: Promise<RacedRelay>; close(): void } {
+  let socket: RelaySocket;
+  try { socket = socketFor(clientUrl(relay, serverId)); }
+  catch { return { answer: Promise.reject(new RelayUnreachableError(null)), close: () => {} }; }
+  socket.binaryType = "arraybuffer";
+  const answer = new Promise<RacedRelay>((resolve, reject) => {
+    let assigned: string | undefined;
+    let pinged = 0;
+    socket.onmessage = (event) => {
+      if (assigned === undefined) {
+        let value: unknown;
+        try { value = typeof event.data === "string" ? JSON.parse(event.data) : null; } catch { value = null; }
+        if (typeof value !== "object" || value === null || !("type" in value) || value.type !== "assigned"
+          || !("connection_id" in value) || typeof value.connection_id !== "string" || !/^[0-9a-f]{32}$/.test(value.connection_id)) {
+          reject(new MuxProtocolError("protocol_error", "Invalid relay assignment"));
+          return;
+        }
+        assigned = event.data as string;
+        pinged = now();
+        try { socket.send(RELAY_PING); } catch { reject(new RelayUnreachableError(null)); }
+        return;
+      }
+      if (event.data === RELAY_PONG) resolve({ relay, socket, assigned, ms: now() - pinged });
+      else reject(new MuxProtocolError("protocol_error", "Unexpected relay frame before the PC answered"));
+    };
+    socket.onclose = (event) => reject(assigned === undefined && RELAY_REFUSALS.has(event.code) ? new RelayRefusedError(event.code) : new RelayUnreachableError(event.code));
+    socket.onerror = () => reject(new RelayUnreachableError(null));
+  });
+  return { answer, close: () => socket.close(4000, "relay race done") };
+}
+
+/**
+ * Opens a client socket for the PC on every one of `relays` at once (`pingRelay`) and keeps the first whose pong comes
+ * back: every other socket is closed at once, so the Noise handshake that follows reaches that relay only. With
+ * `headStartMs`, the others are opened only once `relays[0]` has had that long, or failed. Fails with `relays[0]`'s
+ * failure when every one failed, as silent when none answered within `ms`, and as aborted with `signal`.
+ */
+export function raceRelays(serverId: string, relays: readonly string[], socketFor: (url: string) => RelaySocket, ms: number, signal?: AbortSignal, headStartMs = 0): Promise<RacedRelay> {
+  if (signal?.aborted) return Promise.reject(new DOMException("Relay connection aborted", "AbortError"));
+  const pings: ({ readonly answer: Promise<RacedRelay>; close(): void } | undefined)[] = relays.map(() => undefined);
+  return new Promise<RacedRelay>((resolve, reject) => {
+    let settled = false;
+    const failures = new Map<number, unknown>();
+    const finish = (winner: RacedRelay | undefined, error?: unknown): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(headStart);
+      signal?.removeEventListener("abort", aborted);
+      pings.forEach((ping, index) => { if (winner === undefined || relays[index] !== winner.relay) ping?.close(); });
+      if (winner) resolve(winner); else reject(error);
+    };
+    const start = (index: number): void => {
+      if (settled || pings[index] !== undefined) return;
+      const ping = pingRelay(serverId, relays[index]!, socketFor);
+      pings[index] = ping;
+      ping.answer.then((raced) => finish(raced), (error: unknown) => {
+        failures.set(index, error);
+        if (failures.size === relays.length) finish(undefined, failures.get(0));
+        else if (index === 0) rest();
+      });
+    };
+    const rest = (): void => { for (let index = 1; index < relays.length; index++) start(index); };
+    const timer = setTimeout(() => finish(undefined, new RelayUnreachableError(null, true)), ms);
+    const headStart = headStartMs > 0 ? setTimeout(rest, headStartMs) : undefined;
+    const aborted = (): void => finish(undefined, new DOMException("Relay connection aborted", "AbortError"));
+    signal?.addEventListener("abort", aborted, { once: true });
+    start(0);
+    if (headStart === undefined) rest();
+  });
+}
+
+/**
+ * The round trip to each of `relays` that answered its ping within `ms` (`pingRelay`), every socket closed as soon as
+ * its pong is back or it failed: a measurement only, nothing sent to the PC. `now` reads the clock the times are in.
+ */
+export function pingRelays(serverId: string, relays: readonly string[], socketFor: (url: string) => RelaySocket, ms: number, signal?: AbortSignal,
+  now: () => number = () => performance.now()): Promise<ReadonlyMap<string, number>> {
+  const answered = new Map<string, number>();
+  if (signal?.aborted) return Promise.resolve(answered);
+  const pings = relays.map((relay) => pingRelay(serverId, relay, socketFor, now));
+  return new Promise((resolve) => {
+    let left = pings.length;
+    const finish = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
+      for (const ping of pings) ping.close();
+      resolve(answered);
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener("abort", finish, { once: true });
+    pings.forEach((ping, index) => ping.answer.then((raced) => { answered.set(relays[index]!, raced.ms); }, () => {}).finally(() => {
+      ping.close();
+      if (--left === 0) finish();
+    }));
   });
 }
 
@@ -620,20 +770,34 @@ export function orderDirectRoutes(carriers: readonly string[], worked?: string):
 }
 
 /**
- * Opens through `first` (the offer's own relay by default) and, when the offer names one of Ovis's
- * regional relays and that attempt failed before the PC answered (so no pairing code was spent),
- * through the other of the offer's relay and the global one, which such a PC is always linked to. `mayFallBack` says,
- * once the first attempt failed, whether that failure may speak for the relay (one frozen with the page does not).
+ * Opens through `first` (the offer's own relay by default), raced against the PC's other relays (RelayChannelOptions
+ * `race`), and, when that attempt failed before the PC answered (so no pairing code was spent), once more through the
+ * next relay it could have used: the next one it raced, none when a race found no relay answering, or, for an `open`
+ * that tells none (`onRelay`), the other of the offer's relay and the global one when the offer names one of Ovis's
+ * regional relays, which such a PC is always linked to. `mayFallBack` says, once the first attempt failed, whether that
+ * failure may speak for the relay (one frozen with the page does not). `candidates`: the relays the first attempt could
+ * have used; `missed`: the one it went through where the PC did not answer, when the second attempt opened.
  */
-export async function openRelayChannelWithFallback<O extends { readonly carrier?: string }>(
+export async function openRelayChannelWithFallback<O extends Pick<RelayChannelOptions, "carrier" | "race" | "onRelay">>(
   offer: RelayOffer, options: O, open: (offer: RelayOffer, options: O) => Promise<RelayChannel>, first = offer.relay,
   mayFallBack: () => boolean = () => true,
-): Promise<{ channel: RelayChannel; relay: string }> {
-  const attempt = async (relay: string) => ({ channel: await open(offer, relay === offer.relay ? options : { ...options, carrier: relay }), relay });
-  try { return await attempt(first); }
-  catch (error) {
+): Promise<{ channel: RelayChannel; relay: string; candidates: readonly string[]; missed?: string }> {
+  let told: { readonly relay: string | null; readonly candidates: readonly string[] } | undefined;
+  const attempt = (relay: string, at: O) => open(offer, relay === offer.relay ? at : { ...at, carrier: relay });
+  try {
+    const channel = await attempt(first, { ...options, race: true, onRelay: (chosen: string | null, candidates: readonly string[]) => {
+      told = { relay: chosen, candidates };
+      options.onRelay?.(chosen, candidates);
+    } });
+    return told?.relay ? { channel, relay: told.relay, candidates: told.candidates } : { channel, relay: first, candidates: [first] };
+  } catch (error) {
+    if (!(error instanceof RelayUnreachableError || error instanceof RelayPcOfflineError) || !mayFallBack()) throw error;
     const fallback = relayFallback(offer.relay);
-    if (!fallback || !(error instanceof RelayUnreachableError || error instanceof RelayPcOfflineError) || !mayFallBack()) throw error;
-    return attempt(first === fallback ? offer.relay : fallback);
+    const tried = told;
+    const next = tried === undefined ? fallback && (first === fallback ? offer.relay : fallback)
+      : tried.relay === null ? null : tried.candidates.find((relay) => relay !== tried.relay);
+    if (!next) throw error;
+    const missed = tried?.relay ?? first;
+    return { channel: await attempt(next, { ...options, race: false }), relay: next, candidates: tried?.candidates ?? [first, next], missed };
   }
 }

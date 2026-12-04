@@ -28,6 +28,8 @@ export interface RelayDevice {
   readonly account?: string;
   readonly introduced_at?: number;
   readonly direct?: readonly string[];
+  /** Ovis's relays the PC named in its last AUTH_OK (shared/relay-regions.ts hintedRelays): the ones a connection races */
+  readonly relays?: readonly string[];
 }
 
 export interface RelayDeviceStore {

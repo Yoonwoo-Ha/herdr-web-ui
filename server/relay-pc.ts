@@ -22,6 +22,7 @@ import type { HttpRequest, WsStream } from "../shared/relay-mux-engine.ts";
 import { isDirectCarrier, isTailnetCarrier, MAX_DIRECT_CARRIERS, MAX_LARGE_WS_MESSAGE_BYTES, MuxProtocolError, PAIR_INTENT_VOUCHED, PAIR_PC_PROOF, REQUEST_HEADERS } from "../shared/relay-mux.ts";
 import type { RelayOffer } from "../shared/relay-offer.ts";
 import { validateOffer } from "../shared/relay-offer.ts";
+import { hintedRelays } from "../shared/relay-regions.ts";
 import { OUTPUT_STALLED_CLOSE_CODE } from "../shared/terminal-flow.ts";
 import { OUTPUT_HARD_BYTES } from "./output-window.ts";
 import { writePrivateState } from "./private-state.ts";
@@ -78,6 +79,8 @@ interface SavedKey {
   /** P-256 private key, PKCS#8, base64url: this server's only secret for that PC */
   private_pkcs8: string;
   direct?: string[];
+  /** Ovis's relays the PC named in its last AUTH_OK (RelayDevice `relays`) */
+  relays?: string[];
 }
 
 /**
@@ -107,10 +110,13 @@ export class RelayPcKey implements RelayDeviceStore {
     const offer = validateOffer(saved.offer);
     // only carriers this server dials (serverDialable): anything else in the file is not an address to dial
     const direct = Array.isArray(saved.direct) ? saved.direct.filter((carrier) => typeof carrier === "string" && serverDialable(carrier)).slice(0, MAX_DIRECT_CARRIERS) : [];
+    // only Ovis's own relays, as a sign-in keeps them
+    const relays = Array.isArray(saved.relays) ? hintedRelays(offer.relay, saved.relays.filter((relay) => typeof relay === "string")) : undefined;
     return new RelayPcKey(path, {
       server_id: offer.server_id, server_public_key: offer.server_public_key, relay: offer.relay,
       ...(offer.name === undefined ? {} : { name: offer.name }),
       ...(direct.length === 0 ? {} : { direct }),
+      ...(relays === undefined ? {} : { relays }),
       device_id: saved.device_id, label: saved.label, public_spki: saved.public_spki,
       private_key: await signingKey(saved.private_pkcs8),
     }, saved.private_pkcs8, wanted);
@@ -142,7 +148,7 @@ export class RelayPcKey implements RelayDeviceStore {
     const direct = next.direct?.filter(serverDialable) ?? [];
     writePrivateState(this.path, {
       v: 1, offer, device_id: next.device_id, label: next.label, public_spki: next.public_spki, private_pkcs8: this.pkcs8,
-      ...(direct.length ? { direct } : {}),
+      ...(direct.length ? { direct } : {}), ...(next.relays?.length ? { relays: [...next.relays] } : {}),
     } satisfies SavedKey);
     this.device = { ...next, direct };
     return this.device;

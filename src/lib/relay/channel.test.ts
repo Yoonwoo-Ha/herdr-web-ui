@@ -28,6 +28,7 @@ import { failureOf, pairsAgainWithoutKey } from "./shellState.ts";
 import { base64url, getDevice } from "./device.ts";
 import { MemoryDeviceStore } from "./device.test.ts";
 import { GLOBAL_RELAY } from "../../../shared/relay-regions.ts";
+import { PING, relayStubs } from "./relayRace.fixture.ts";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); jest.useRealTimers(); });
@@ -68,7 +69,9 @@ class FakeSocket implements RelaySocket {
 }
 
 async function fixture(pairing: boolean, attack?: "welcome" | "nonce" | "ping" | "auth-ok" | "features" | "assigned" | "receipt" | "silence" | "protocol" | "early-welcome" | "account" | "key-proof" | "key-proof-twice", onClose?: (error: Error) => void,
-  pc: { relay?: string; hints?: readonly string[]; features?: readonly string[]; provisional?: boolean; omitKeyPending?: boolean; wrap?: (store: MemoryDeviceStore, device: RelayDevice) => RelayDeviceStore } = {}, channel: Partial<RelayChannelOptions> = {}) {
+  pc: { relay?: string; hints?: readonly string[]; features?: readonly string[]; provisional?: boolean; omitKeyPending?: boolean; wrap?: (store: MemoryDeviceStore, device: RelayDevice) => RelayDeviceStore;
+    /** the relays this device saved the PC with; `others`: a socket to a relay other than the offer's, which no PC is behind; `log`: each frame the PC's relay is sent */
+    named?: readonly string[]; others?: (url: string) => RelaySocket; log?: string[] } = {}, channel: Partial<RelayChannelOptions> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-channel-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const registry = new DeviceStore(dir);
@@ -80,7 +83,7 @@ async function fixture(pairing: boolean, attack?: "welcome" | "nonce" | "ping" |
     const device = await getDevice(offer, store);
     const paired = registry.pairRelay(registry.startPairing().code, device.label, device.public_spki);
     if (!paired) throw new Error("Fixture pairing failed");
-    await store.update(offer.server_id, (current) => ({ ...(current ?? device), device_id: paired.device.id }));
+    await store.update(offer.server_id, (current) => ({ ...(current ?? device), device_id: paired.device.id, ...(pc.named ? { relays: pc.named } : {}) }));
   }
   const nonce = new Uint8Array(32).fill(9);
   const trace: string[] = [];
@@ -99,6 +102,8 @@ async function fixture(pairing: boolean, attack?: "welcome" | "nonce" | "ping" |
     close: (code, reason) => socket.close(code, reason),
   };
   socket = new FakeSocket(daemon);
+  const log = pc.log;
+  if (log) socket.clock = () => { log.push(`${offer.relay} sent`); return 0; };
   cleanups.push(() => { server?.carrierLost(); socket.close(); });
   const fail = (error: unknown): void => {
     authSeen.reject(error);
@@ -213,6 +218,7 @@ async function fixture(pairing: boolean, attack?: "welcome" | "nonce" | "ping" |
   };
   const signingIn = !pairing && pc.wrap ? (await store.get(offer.server_id))! : undefined;
   const opening = openRelayChannel(offer, { ...channel, store: signingIn ? pc.wrap!(store, signingIn) : store, ...(onClose ? { onClose } : {}), socket: (url) => {
+    if (pc.others && !url.startsWith(`${offer.relay}/`)) return pc.others(url);
     expect(url).toBe(`${offer.relay}/v1/ws?server_id=${offer.server_id}&role=client&v=1`);
     queueMicrotask(() => socket.deliver(JSON.stringify(attack === "assigned" ? { type: "wrong" } : { type: "assigned", connection_id: "ef".repeat(16) })));
     return socket;
@@ -576,6 +582,62 @@ it("keeps Ovis's relay when the PC names one that is not Ovis's", async () => {
   const channel = await f.opening;
   expect((await f.store.get(f.offer.server_id))?.relay).toBe(GLOBAL_RELAY);
   channel.close();
+});
+
+it("races the PC's relays and signs in through the first one's pong, the other closed with nothing but a ping before any Noise", async () => {
+  const log: string[] = [];
+  const others = relayStubs(log);
+  const told: [string | null, readonly string[]][] = [];
+  const f = await fixture(false, undefined, undefined, { relay: REGIONAL, hints: [REGIONAL, GLOBAL_RELAY], others: others.socket, log },
+    { race: true, onRelay: (relay, candidates) => told.push([relay, candidates]) });
+  f.allowAuth.resolve();
+  const channel = await f.opening;
+  expect(told).toEqual([[REGIONAL, [REGIONAL, GLOBAL_RELAY]]]);
+  const global = others.at(GLOBAL_RELAY);
+  expect([global.sent, global.closed]).toEqual([[PING], 4000]);
+  // the PC's relay was sent its ping, then Noise only once the other socket was closed
+  expect(log.filter((entry) => entry.startsWith(REGIONAL)).slice(0, 2)).toEqual([`${REGIONAL} sent`, `${REGIONAL} sent`]);
+  expect(log.indexOf(`${GLOBAL_RELAY} closed`)).toBeLessThan(log.lastIndexOf(`${REGIONAL} sent`));
+  expect(log.indexOf(`${GLOBAL_RELAY} closed`)).toBeGreaterThan(log.indexOf(`${REGIONAL} sent`));
+  expect(f.socket.pings).toBe(1);
+  expect(f.trace.slice(0, 4)).toEqual(["client:HELLO", "server:WELCOME", "client:AUTH", "server:AUTH_OK"]);
+  expect(await f.store.get(f.offer.server_id)).toMatchObject({ relay: REGIONAL, relays: [REGIONAL, GLOBAL_RELAY] });
+  channel.close();
+});
+
+it("keeps the relay that won where the PC names another first, so a device far from the regional relay stays on the global one", async () => {
+  const others = relayStubs();
+  const f = await fixture(false, undefined, undefined, { relay: GLOBAL_RELAY, named: [REGIONAL, GLOBAL_RELAY], hints: [REGIONAL, GLOBAL_RELAY], others: others.socket },
+    { race: true });
+  f.allowAuth.resolve();
+  const channel = await f.opening;
+  expect(others.at(REGIONAL).sent).toEqual([PING]);
+  expect(await f.store.get(f.offer.server_id)).toMatchObject({ relay: GLOBAL_RELAY, relays: [REGIONAL, GLOBAL_RELAY] });
+  channel.close();
+});
+
+it("goes to the one relay the PC still names, not to the one asked for first that it no longer names", async () => {
+  const others = relayStubs();
+  const told: [string | null, readonly string[]][] = [];
+  const f = await fixture(false, undefined, undefined, { relay: GLOBAL_RELAY, named: [GLOBAL_RELAY], hints: [GLOBAL_RELAY], others: others.socket },
+    { race: true, carrier: REGIONAL, onRelay: (relay, candidates) => told.push([relay, candidates]) });
+  f.allowAuth.resolve();
+  const channel = await f.opening;
+  expect([told, others.made.size, f.socket.pings]).toEqual([[[GLOBAL_RELAY, [GLOBAL_RELAY]]], 0, 0]);
+  channel.close();
+});
+
+it("races nothing, and sends no ping, with one relay to go to: the global one alone, or a relay of its own", async () => {
+  for (const pc of [{ relay: GLOBAL_RELAY }, { relay: "wss://relay.example", named: [REGIONAL, GLOBAL_RELAY] }]) {
+    const others = relayStubs();
+    const told: [string | null, readonly string[]][] = [];
+    const f = await fixture(false, undefined, undefined, { ...pc, hints: [REGIONAL, GLOBAL_RELAY], others: others.socket },
+      { race: true, onRelay: (relay, candidates) => told.push([relay, candidates]) });
+    f.allowAuth.resolve();
+    const channel = await f.opening;
+    expect([told, others.made.size, f.socket.pings]).toEqual([[[pc.relay, [pc.relay]]], 0, 0]);
+    channel.close();
+  }
 });
 
 function connectReal(f: ReturnType<typeof relayFixture>, keys: ReturnType<typeof generateKeyPair>, offer: RelayOffer, store: MemoryDeviceStore,
