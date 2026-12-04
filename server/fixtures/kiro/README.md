@@ -18,16 +18,10 @@ Kiro V2 keeps each session in `~/.kiro/sessions/cli/` (`$KIRO_HOME/sessions/cli/
   a missing file (`status: "error"`, `results.<id>.result.Error.Custom`, `tool: null`). The
   resume appended to the same file.
 - `interactive-2.35.1.jsonl` / `.json`: the interactive TUI, one prompt and its answer.
-- `chat-new-2.35.1.jsonl` / `.json`: the session `/chat new` opened in that TUI (written empty),
-  then one prompt and answer.
 - `clear-cancel-compact-2.35.2.jsonl`: Kiro CLI 2.35.2's interactive TUI under herdr 0.9.5 (recorded
   2026-11-06 the same way): a prompt and answer, `/clear`, a prompt whose `shell` call was cancelled with Esc
   while it ran (Kiro then writes its own "Tool uses were interrupted" reply), and `/compact` (the
   `Compaction` record's `summary` is the mock's reply).
-- `lock-2.35.1.json`: the `<id>.lock` Kiro keeps beside the session its process has open:
-  `{"pid": <the kiro-cli-chat acp process>, "started_at": <when that session was opened>}`.
-  It is written when a session opens (the first prompt in the TUI), moves to the new session on
-  `/chat new` and to the loaded one on `/chat <id>`, and is deleted on `/quit`.
 
 Kiro 2.35.2 writes the lock and an empty `<id>.jsonl` as soon as the TUI has opened its session, before the
 first prompt; `/rewind` forks into a new session and moves the lock there. Esc before any reply writes the
