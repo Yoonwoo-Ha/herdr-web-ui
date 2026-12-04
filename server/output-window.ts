@@ -16,7 +16,9 @@ export const OUTPUT_PAUSE_MAX_MS = 10_000;
 /**
  * The same bound for a client that is the pane's only viewer: holding the pty paused then slows
  * no one but itself, and a slow phone parsing a burst of wide text (Korean, emoji) still ACKs
- * well past 10 s. It stays a fixed bound, so a client acknowledging a byte at a time still ends.
+ * well past 10 s. Such a client is not stopped when its ACKs stand still either (a link that froze
+ * for a few seconds, a phone that went to the background): it is held until they move again. It
+ * stays a fixed bound, so a client acknowledging a byte at a time, or never again, still ends.
  */
 export const OUTPUT_PAUSE_ALONE_MAX_MS = 60_000;
 
@@ -88,7 +90,10 @@ export class OutputWindow {
    * nothing to acknowledge can make no ACK progress, so another pane's backlog must not pause
    * or stop it (that pane's own window answers for it). The deadline is OUTPUT_STALL_MS plus
    * the time the oldest unacknowledged frame needs to cross a slow link: its ACK cannot come
-   * before then. `alone`: no other client shares the pty, so a pause holds back no peer.
+   * before then. `alone`: no other client shares the pty, so a pause holds back no peer, and a
+   * stall is held rather than stopped, up to OUTPUT_PAUSE_ALONE_MAX_MS. The caller says alone only
+   * for a herdr-core attach: hc keeps the screen, drops what it queued past its own bound while the
+   * credit is held back, and paints the screen again, so nothing is lost to the held client's view.
    */
   check(buffered: number, now = Date.now(), large = 0, alone = false): OutputVerdict {
     const pauseMax = alone ? OUTPUT_PAUSE_ALONE_MAX_MS : OUTPUT_PAUSE_MAX_MS;
@@ -110,7 +115,7 @@ export class OutputWindow {
     }
     const oldest = this.inFlight[this.head];
     const deadline = OUTPUT_STALL_MS + (oldest ? Math.min(OUTPUT_JOIN_MAX_MS - OUTPUT_STALL_MS, crossingMs(oldest.wire)) : 0);
-    return now - this.stalledSince >= deadline || now - this.pausingSince >= pauseMax ? "stop" : "pause";
+    return (!alone && now - this.stalledSince >= deadline) || now - this.pausingSince >= pauseMax ? "stop" : "pause";
   }
 }
 

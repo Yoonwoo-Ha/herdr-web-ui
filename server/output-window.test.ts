@@ -128,10 +128,34 @@ describe("terminal output credit", () => {
     }
     expect(at).toBeGreaterThan(OUTPUT_PAUSE_MAX_MS);
     expect(window.check(0, OUTPUT_PAUSE_ALONE_MAX_MS, 0, true)).toBe("stop");
+  });
+
+  it("holds the pane's only viewer through a stall of its ACKs, up to the same bound, and stops it once a peer shares the pty", () => {
     const silent = new OutputWindow();
     silent.write(OUTPUT_HIGH_BYTES);
     expect(silent.check(0, 0, 0, true)).toBe("pause");
-    expect(silent.check(0, OUTPUT_STALL_MS, 0, true)).toBe("stop");
+    expect(silent.check(0, OUTPUT_STALL_MS, 0, true)).toBe("pause");
+    expect(silent.check(0, OUTPUT_PAUSE_ALONE_MAX_MS - 1, 0, true)).toBe("pause");
+    expect(silent.check(0, OUTPUT_PAUSE_ALONE_MAX_MS, 0, true)).toBe("stop");
+
+    const back = new OutputWindow();
+    back.write(OUTPUT_HIGH_BYTES);
+    expect(back.check(0, 0, 0, true)).toBe("pause");
+    expect(back.check(0, 5 * OUTPUT_STALL_MS, 0, true)).toBe("pause");
+    back.acknowledge(back.id, OUTPUT_HIGH_BYTES);
+    expect(back.check(0, 5 * OUTPUT_STALL_MS, 0, true)).toBe("flow");
+
+    const joined = new OutputWindow();
+    joined.write(OUTPUT_HIGH_BYTES);
+    expect(joined.check(0, 0, 0, true)).toBe("pause");
+    expect(joined.check(0, 5 * OUTPUT_STALL_MS, 0, true)).toBe("pause");
+    expect(joined.check(0, 5 * OUTPUT_STALL_MS, 0, false)).toBe("stop");
+  });
+
+  it("still stops the pane's only viewer whose socket queue passes the transport budget", () => {
+    const window = new OutputWindow();
+    window.write(OUTPUT_HIGH_BYTES);
+    expect(window.check(OUTPUT_HARD_BYTES, 0, 0, true)).toBe("stop");
   });
 
   it("sizes a joiner's budget by its serialized frame, where an ESC costs six bytes", () => {

@@ -91,7 +91,8 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
       const buffered = backlog(client);
       if (window) {
         // A PTY host gives up an exited attach's unread output 15 s into a pause (crates/pty-sidecar EXIT_PAUSED_LIMIT):
-        // only a herdr-core attach, paused by withholding hc's credit, may be held for the longer bound.
+        // only a herdr-core attach, paused by withholding hc's credit, may be held for the longer bound, and through a
+        // stall: hc keeps the screen, drops its own backlog past its bound and paints the screen again when credit returns.
         const alone = attachment.clients.size === 1 && attachment.process instanceof CoreAttachSession;
         const verdict = window.check(buffered, Date.now(), client.getBufferedAmount() - buffered, alone);
         if (verdict === "stop") end(client, "stalled");
