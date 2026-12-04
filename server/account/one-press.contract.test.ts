@@ -9,7 +9,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { accountDeviceId, exportAccountKey, newRecordId, signAccountRecord, signSafetyRecord } from "../../shared/account-records.ts";
+import { accountDeviceId, exportAccountKey, newRecordId, signAccountRecord } from "../../shared/account-records.ts";
 import { channelBinding, importPublicKey } from "../../shared/relay-e2ee.ts";
 import { fromBase64Url, pairCommitment, pairDigits, randomPairNonce, toBase64Url } from "../../shared/relay-pair-sas.ts";
 import { handleRequest, type ServerContext } from "../dispatch.ts";
@@ -920,23 +920,17 @@ test("listing confirmation: a join a member approves from afar makes no device w
   expect(await remoteJoin(f, serverId, await reopen(), tablet)).toBe("admitted");
 });
 
-test("a snapshot whose listing cannot be confirmed still applies its blocks, and releases nothing", async () => {
+test("a snapshot whose listing cannot be confirmed releases nothing", async () => {
   let offline = false;
   const f = await pc({ accountFetch: async (req, svc) => offline && pathOf(req) === "/v1/pc/complete" ? new Response(null, { status: 503 }) : svc.fetch(req) });
-  const { device, serverId, token } = await firstPcWithPhone(f);
+  const { serverId } = await firstPcWithPhone(f);
   const target = await phone();
   f.account.registerDevice("acct_1", target.spki, "Target");
   expect(await f.app.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
   const late = await phone();
   f.account.registerDevice("acct_1", late.spki, "Late");
-  const block = await signSafetyRecord({ v: 1, kind: "block", account: "acct_1", target: target.spki, target_no: 2,
-    signer: device.publicKey, signer_no: 1, signed_at: new Date().toISOString(), nonce: newRecordId() }, device.keys.privateKey);
-  // sent by the sign-in that registered the phone's key, as the account service wants it
-  const filed = await f.account.fetch(new Request("https://account.test/v1/safety-records", { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ record: block }) }));
-  expect(filed.status).toBeLessThan(300);
   offline = true;
-  expect(await f.app.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: false, denials: 1 });
-  expect(f.app.context.services.safetyLog?.inForce.blocks.map(entry => entry.record.id)).toContain(block.id);
+  expect(await f.app.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: false });
   expect(f.devices.has(accountDeviceId(serverId, late.spki))).toBe(false);
 });
 

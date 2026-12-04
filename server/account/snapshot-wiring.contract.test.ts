@@ -1,16 +1,13 @@
 import { AccountMailbox } from "./mailbox.ts";
-import { HandedLifts } from "./handed-lift.ts";
-import { SafetyLog } from "./safety-log.ts";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { applyAccountRecords } from "./records.ts";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import type { BlockReceipt } from "../../shared/account-devices-api.ts";
-import { accountDeviceId, exportAccountKey, newRecordId, signAccountRecord, signSafetyRecord } from "../../shared/account-records.ts";
+import { accountDeviceId, exportAccountKey, newRecordId, signAccountRecord } from "../../shared/account-records.ts";
 import { FakeAccountService } from "../../shared/account-service-fake.ts";
 import { importPublicKey } from "../../shared/relay-e2ee.ts";
 import { ACCOUNT_OPENS_ALL_FEATURE, FrameType } from "../../shared/relay-mux.ts";
 import { rotateRelayIdentity } from "../relay/identity.ts";
-import { bounded, deferred, relayAccountFixture, relayConnection, relayDevice, relayFixture } from "../relay/test-helpers.ts";
+import { bounded, deferred, relayAccountFixture, relayConnection, relayFixture } from "../relay/test-helpers.ts";
 import { ask, phone } from "./pairing.test-helpers.ts";
 
 const ACCOUNT = "acct_1";
@@ -159,92 +156,17 @@ describe("S2-24 the server wires the whole read only under the release flag (G1,
     });
   }
 
-  test("T60: the mailbox acknowledges a block only after the PC has its numbered receipt", async () => {
-    const { services, service, identity, member, fixture } = await server(true);
-    const target = await relayDevice(fixture);
-    const record = await signSafetyRecord({ v: 1, kind: "block", account: ACCOUNT, target: target.publicKey, target_no: 2,
-      signer: member.publicKey, signer_no: 1, signed_at: "2026-11-01T00:00:00.000Z", nonce: newRecordId() }, member.keys.privateKey);
-    const acknowledged: unknown[] = [];
-    const mailbox = new AccountMailbox({ devices: services.devices, identity: () => identity, service: "https://account.test",
-      fetch: async (request) => {
-        if (new URL(request.url).pathname !== "/v1/pc/mailbox") return service.fetch(request);
-        const { ack } = await request.json();
-        if (ack === 2) acknowledged.push(services.safetyLog?.receipt(record.id));
-        return Response.json({ records: ack === null ? [{ seq: 1, record: { kind: "block" } }, { seq: 2, record }] : [] });
-      },
-    });
-    await mailbox.pull();
-    expect(acknowledged).toEqual([{ outcome: "applied", id: record.id, n: 1 }]);
-    expect(services.devices.has(target.id)).toBe(false);
-  });
-
-  test("T52, P14: a handed lift requests a read but a snapshot without it keeps the freeze", async () => {
-    const { services, service, identity, member, token, fixture } = await server(true);
-    const target = await relayDevice(fixture);
-    const signerNo = service.registerDevice(ACCOUNT, member.publicKey, "Signer");
-    const targetNo = service.registerDevice(ACCOUNT, target.publicKey, "Target");
-    const at = "2026-11-01T00:00:00.000Z";
-    const block = await signSafetyRecord({ v: 1, kind: "block", account: ACCOUNT, target: target.publicKey, target_no: targetNo,
-      signer: member.publicKey, signer_no: signerNo, signed_at: at, nonce: newRecordId() }, member.keys.privateKey);
-    const lift = await signSafetyRecord({ v: 1, kind: "lift", account: ACCOUNT, target: block.id,
-      signer: member.publicKey, signer_no: signerNo, signed_at: at }, member.keys.privateKey);
-    expect((await services.devices.applyBlock(block, "handed")).outcome).toBe("applied");
-    const link = await relayConnection(fixture, { serverId: identity.server_id });
-    await link.auth(member);
-    const requests = () => service.requests.filter((path) => path.includes("/v1/pc/snapshot")).length;
-    const before = requests();
-    service.opensAll = false;
-    const answer = await ask(link, "/api/account/records", { method: "POST", body: { records: [lift] } });
-    await services.accountMailbox.settle();
-    expect(requests()).toBe(before + 1);
-    expect(answer.body.results).toEqual([{ id: lift.id, outcome: "refused", code: "read_pending" }]);
-    const waiting = () => new HandedLifts(fixture.stateDir).pending();
-    expect(waiting()).toEqual([lift]);
-    service.opensAll = true;
-    expect(await services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
-    expect(waiting()).toEqual([lift]);
-    expect(services.safetyLog?.state().blocks.map(({ record }) => record.id)).toEqual([block.id]);
-    for (const record of [block, lift]) {
-      expect((await service.fetch("https://account.test/v1/safety-records", { method: "POST",
-        headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ record }) })).ok).toBe(true);
-    }
-    expect(await services.accountMailbox.readSnapshot()).toMatchObject({ committed: true, liftsRefused: 0 });
-    expect(waiting()).toEqual([]);
-    expect(SafetyLog.open(fixture.stateDir).receipt(lift.id)).toMatchObject({ outcome: "applied" });
-  });
-
   test.each([
-    ["a proved signer's refusal carries its PC receipts", "proved"],
-    ["a proved signer's refusal excludes blocks signed under an earlier account binding", "earlier"],
     ["an unproved signer's refusal carries no receipts", "unproved"],
     ["a refusal without negotiation carries no receipts", "legacy"],
     ["an unknown key's refusal carries no receipts", "unknown"],
     ["an ordered key's refusal carries no receipts when its log is empty", "empty"],
   ] as const)("T60: %s", async (_name, scenario) => {
     const { services, service, member, identity, fixture } = await server(true);
-    if (scenario === "earlier") {
-      const prior = await signSafetyRecord({ v: 1, kind: "block", account: "acct_previous", target: (await phone()).spki, target_no: 2,
-        signer: member.publicKey, signer_no: 1, signed_at: "2026-10-01T00:00:00.000Z", nonce: newRecordId() }, member.keys.privateKey);
-      expect(services.safetyLog?.append({ record: prior, got: "handed",
-        asof: { signer_no: 1, target_no: 2, after: 0, joined: 0, signer_removed: false } }).outcome).toBe("applied");
-      expect(services.safetyLog?.appendLift(prior.id, { account: prior.account }, { cause: "screen" }).outcome).toBe("applied");
-    }
     service.registerDevice(ACCOUNT, member.publicKey, "Signer");
     expect(await services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
-    const stranger = await phone();
-    const plain = { code: "auth_failed", message: "auth_failed" };
-    let expected: typeof plain & { readonly receipts?: readonly BlockReceipt[] } = plain;
-    if (scenario !== "empty") {
-      const target = await relayDevice(fixture);
-      const block = await signSafetyRecord({ v: 1, kind: "block", account: ACCOUNT, target: target.publicKey, target_no: 2,
-        signer: member.publicKey, signer_no: 1, signed_at: "2026-11-01T00:00:00.000Z", nonce: newRecordId() }, member.keys.privateKey);
-      const receipt = await services.devices.applyBlock(block, "handed");
-      expect(receipt.outcome).toBe("applied");
-      if (scenario === "proved" || scenario === "earlier") {
-        expected = { ...plain, receipts: [receipt] };
-      }
-    }
     expect(services.devices.revoke(member.id)).toBe(true);
+    const stranger = await phone();
     const publicKey = scenario === "unknown" ? stranger.spki : member.publicKey;
     const keys = scenario === "unknown" || scenario === "unproved" ? stranger.keys : member.keys;
     const id = accountDeviceId(identity.server_id, publicKey);
@@ -253,7 +175,7 @@ describe("S2-24 the server wires the whole read only under the release flag (G1,
     link.onFrame = (frame) => { if (frame.type === FrameType.SESSION_ERROR) reply.resolve(frame.payload); };
     const before = service.requests.length;
     void link.auth({ publicKey, keys, id }, scenario === "legacy" ? [] : [ACCOUNT_OPENS_ALL_FEATURE]).catch(() => {});
-    expect(await bounded(reply.promise)).toEqual(expected);
+    expect(await bounded(reply.promise)).toEqual({ code: "auth_failed", message: "auth_failed" });
     expect(service.requests.slice(before).filter((request) => request === "POST /v1/pc/snapshot")).toEqual(["POST /v1/pc/snapshot"]);
   });
 

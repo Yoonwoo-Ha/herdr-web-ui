@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accountDeviceId, newRecordId, signSafetyRecord } from "../../shared/account-records.ts";
+import { accountDeviceId } from "../../shared/account-records.ts";
 import { FakeAccountService } from "../../shared/account-service-fake.ts";
 import { parseAccountDevicesFile } from "../../shared/account-snapshot.ts";
 import { createServer } from "../index.ts";
@@ -20,7 +20,7 @@ const available = hasReleaseFixtures();
 beforeAll(async () => { if (available) release = await v057Fixture(join(root, "release")); }, 30_000);
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-test.skipIf(!available).each(["first-page-denial", "owner-revoke-during-read"] as const)("upgraded snapshot interruption=%s", async interruption => {
+test.skipIf(!available)("upgraded snapshot interruption=owner-revoke-during-read", async () => {
   const stateDir = mkdtempSync(join(root, "pc-"));
   const service = new FakeAccountService();
   service.opensAll = true;
@@ -55,7 +55,6 @@ test.skipIf(!available).each(["first-page-denial", "owner-revoke-during-read"] a
   const resume = deferred<void>();
   let serving = false;
   let interrupt = false;
-  let pageOneBlock: Awaited<ReturnType<typeof signSafetyRecord>> | null = null;
   const candidateId = accountDeviceId(serverId, candidate.spki);
   const path = join(stateDir, ACCOUNT_DEVICES_FILE);
   const candidateOnDisk = () => existsSync(path) && parseAccountDevicesFile(JSON.parse(readFileSync(path, "utf8")))
@@ -70,11 +69,8 @@ test.skipIf(!available).each(["first-page-denial", "owner-revoke-during-read"] a
       const page = await service.fetch(request);
       if (!page.ok) return page;
       pageReady.resolve();
-      if (interruption === "owner-revoke-during-read") {
-        await resume.promise;
-        return page;
-      }
-      return Response.json({ ...await page.json(), last: false, blocks: pageOneBlock ? [pageOneBlock] : [] });
+      await resume.promise;
+      return page;
     } },
   });
   const app = start();
@@ -87,19 +83,12 @@ test.skipIf(!available).each(["first-page-denial", "owner-revoke-during-read"] a
     expect(candidateOnDisk()).toBe(false);
     service.registerDevice(ACCOUNT, candidate.spki, "Eligible newcomer");
     interrupt = true;
-    if (interruption === "first-page-denial") {
-      pageOneBlock = await signSafetyRecord({ v: 1, kind: "block", account: ACCOUNT, target: victim.spki,
-        target_no: 2, signer: owner.spki, signer_no: 1, signed_at: new Date().toISOString(), nonce: newRecordId() }, owner.keys.privateKey);
-      service.removeDevice(ACCOUNT, victim.spki);
-    }
     const read = accountMailbox.readSnapshot();
     await bounded(pageReady.promise);
-    if (interruption === "owner-revoke-during-read") {
-      const base = `http://127.0.0.1:${app.port}`;
-      expect((await fetch(`${base}/api/devices/${victimId}`, { method: "DELETE",
-        headers: { origin: base, authorization: "Bearer matrix-owner", "x-herdr-machine": "1" } })).status).toBe(204);
-      resume.resolve();
-    }
+    const base = `http://127.0.0.1:${app.port}`;
+    expect((await fetch(`${base}/api/devices/${victimId}`, { method: "DELETE",
+      headers: { origin: base, authorization: "Bearer matrix-owner", "x-herdr-machine": "1" } })).status).toBe(204);
+    resume.resolve();
     expect(await read).toMatchObject({ committed: false });
     expect(devices.sessionRow(victimId)).toBeNull();
     expect(devices.isTombstoned(victim.spki)).toBe(true);
@@ -120,11 +109,10 @@ test.skipIf(!available).each(["first-page-denial", "owner-revoke-during-read"] a
     expect(candidateOnDisk()).toBe(false);
     serving = true;
     expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
-    // A page-one ordered block can intentionally put later account numbers behind a freeze.
-    expect(candidateOnDisk()).toBe(interruption !== "first-page-denial");
+    expect(candidateOnDisk()).toBe(true);
     const wall = spyOn(Date, "now").mockReturnValue(Date.now() + JOIN_HOLD_MS + 1);
     try {
-      expect(devices.sessionRow(candidateId)?.key ?? null).toBe(interruption === "first-page-denial" ? null : candidate.spki);
+      expect(devices.sessionRow(candidateId)?.key ?? null).toBe(candidate.spki);
     } finally { wall.mockRestore(); }
     expect(devices.sessionRow(victimId)).toBeNull();
     expect(await credentialStatus(restored.port, survivor)).toBe(200);

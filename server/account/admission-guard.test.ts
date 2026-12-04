@@ -96,21 +96,29 @@ describe("one final admission guard (G3, rule R1)", () => {
     }
   });
 
-  test("G3: a key newer than a block target cannot become an approver through a same-key link", async () => {
+  test("a block or a freeze on the log keeps nobody out: its target, an older key and a key that never signed in here", async () => {
     const { devices, log } = pc();
-    const [signer, target, named] = await Promise.all([accountKey(), accountKey(), accountKey()]);
+    const [signer, target, fresh] = await Promise.all([accountKey(), accountKey(), accountKey()]);
     for (const k of [signer, target]) {
       if (devices.pairRelay(devices.startPairing().code, "Older device", k.spki) === null) throw new Error("Older key did not pair");
     }
-    const paired = devices.pairRelay(devices.startPairing().code, "Phone", named.spki);
-    if (paired === null) throw new Error("Initial pairing failed");
     await block(log, target.spki, signer, 2);
-    expect(devices.admits(signer.spki)).toBe(true);
-    expect(devices.admits(named.spki)).toBe(false);
+    expect(log.append({ record: { v: 1, id: `f:${"a".repeat(64)}`, kind: "freeze", account: ACCOUNT, target: target.spki, after: 2, signer: "service", signed_at: new Date().toISOString(), signature: "" }, got: "snapshot" }).outcome).toBe("applied");
+    expect([signer, target, fresh].map(k => [devices.admits(k.spki), devices.keptOut(k.spki)])).toEqual([[true, null], [true, null], [true, null]]);
+    expect(devices.pairRelay(devices.startPairing().code, "New laptop", fresh.spki)).not.toBeNull();
+  });
 
-    const id = paired.device.id;
-    expect(await linkSameKey(devices, id, named)).toHaveProperty("refused");
-    expect(devices.isAccountApprover(id)).toBe(false);
+  test("a new block is refused and changes nothing, from an app, the mailbox or a snapshot", async () => {
+    const { devices, log } = pc();
+    const older = await member(devices);
+    const target = await member(devices);
+    const record = await signSafetyRecord({ v: 1, kind: "block", account: ACCOUNT, target: target.key.spki, target_no: 2, signer: older.key.spki, signer_no: 1, signed_at: new Date().toISOString(), nonce: newRecordId() }, older.key.keys.privateKey);
+    for (const got of ["session", "mailbox", "snapshot"] as const) {
+      expect(await devices.applyBlock(record, got)).toEqual({ outcome: "refused", id: record.id, reason: "record_invalid" });
+    }
+    expect(log.entries()).toEqual([]);
+    expect(devices.has(target.id)).toBe(true);
+    expect(devices.admits(target.key.spki)).toBe(true);
   });
 
   test("keptOut names what keeps a key out where admits refuses it, and nothing where admits lets it in", async () => {
@@ -136,15 +144,11 @@ describe("one final admission guard (G3, rule R1)", () => {
     // a Revoke here keeps the key out of an approval from afar, never out of a pairing on this PC
     expect([devices.keptOut(revoked.spki), devices.keptOut(revoked.spki, { pairingHere: true })]).toEqual(["revoked", null]);
     await block(log, target.spki, signer, 99);
-    expect([older, target, newer].map(k => [devices.admits(k.spki), devices.keptOut(k.spki)])).toEqual([[true, null], [false, "block"], [false, "block"]]);
+    expect([older, target, newer].map(k => [devices.admits(k.spki), devices.keptOut(k.spki)])).toEqual([[true, null], [true, null], [true, null]]);
   });
 
-  test("keptOut names the account's freeze apart from a block, a PC that cannot trust its account state, and a row whose time it cannot trust", async () => {
-    const { devices, log } = pc();
-    const [target, newer] = await Promise.all([accountKey(), accountKey()]);
-    expect(log.append({ record: { v: 1, id: `f:${"a".repeat(64)}`, kind: "freeze", account: ACCOUNT, target: target.spki, after: 2, signer: "service", signed_at: new Date().toISOString(), signature: "" }, got: "snapshot" }).outcome).toBe("applied");
-    expect([devices.admits(newer.spki), devices.keptOut(newer.spki)]).toEqual([false, "freeze"]);
-
+  test("keptOut names a PC that cannot trust its account state, and a row whose time it cannot trust", async () => {
+    const newer = await accountKey();
     const strict = mkdtempSync(join(tmpdir(), "ovis-admission-guard-"));
     dirs.push(strict);
     writeFileSync(join(strict, SAFETY_LOG_FILE), "not json", { mode: 0o600 });
@@ -190,15 +194,10 @@ describe("one final admission guard (G3, rule R1)", () => {
     expect(devices.hasKey(spki)).toBe(true);
   });
 
-  test("T10: digits approval rechecks member authority and the freeze for this key at commit", async () => {
-    const { devices, log } = pc();
+  test("T10: digits approval rechecks member authority at commit", async () => {
+    const { devices } = pc();
     const approver = await member(devices);
-    // no freeze: the approval of a new key commits
     expect(devices.pairRelayApproved("Phone", (await accountKey()).spki, { path: "account", addedBy: approver.id })).not.toBeNull();
-    // a freeze stands: a new key is newer than its target, and the same approval admits nobody
-    const target = await member(devices);
-    await block(log, target.key.spki, approver.key, 99);
-    expect(devices.pairRelayApproved("Tablet", (await accountKey()).spki, { path: "account", addedBy: approver.id })).toBeNull();
     // an approver gone by commit approves nothing
     const fresh = pc();
     const gone = await member(fresh.devices);
@@ -206,7 +205,7 @@ describe("one final admission guard (G3, rule R1)", () => {
     expect(fresh.devices.pairRelayApproved("Phone", (await accountKey()).spki, { path: "account", addedBy: gone.id })).toBeNull();
   });
 
-  test("T15: a handed or mailed add cannot widen under a freeze or after generation changes", async () => {
+  test("T15: a handed or mailed add cannot widen after generation changes, and a block does not stop it", async () => {
     const { devices, log } = pc();
     const signer = await member(devices);
     const other = await member(devices);
@@ -216,29 +215,13 @@ describe("one final admission guard (G3, rule R1)", () => {
     expect((await pending).map((r) => r.outcome)).toEqual(["refused"]);
     // unchanged generation: it commits
     expect((await applyAccountRecords(devices, [await add(signer.key, (await accountKey()).spki)], SERVER_ID)).map((r) => r.outcome)).toEqual(["applied"]);
-    // a freeze stands: refused, and not kept for later
     await block(log, (await accountKey()).spki, signer.key, 99);
     const newKey = (await accountKey()).spki;
-    expect((await applyAccountRecords(devices, [await add(signer.key, newKey)], SERVER_ID)).map((r) => r.outcome)).toEqual(["refused"]);
-    expect(devices.hasKey(newKey)).toBe(false);
+    expect((await applyAccountRecords(devices, [await add(signer.key, newKey)], SERVER_ID)).map((r) => r.outcome)).toEqual(["applied"]);
+    expect(devices.hasKey(newKey)).toBe(true);
   });
 
-  test("G3: admission, release and merge import share the same final guard", async () => {
-    const { devices, log } = pc();
-    const older = await member(devices);
-    const target = await member(devices);
-    // the block's target joined this PC as admission 2: keys admitted before it stay admissible, every new key is newer
-    await block(log, target.key.spki, older.key, 2);
-    expect(devices.admits(older.key.spki)).toBe(true);
-    const newKey = (await accountKey()).spki;
-    expect(devices.admits(newKey)).toBe(false);
-    // every admission path asks it at commit
-    expect(devices.pair(devices.startPairing().code, "Laptop", "drive")).toBeNull();
-    expect(devices.pairRelay(devices.startPairing().code, "Phone", newKey)).toBeNull();
-    expect(devices.pairRelayApproved("Phone", newKey, { path: "account", addedBy: older.id })).toBeNull();
-    expect((await applyAccountRecords(devices, [await add(older.key, newKey)], SERVER_ID))[0]!.outcome).toBe("refused");
-    expect(devices.hasKey(newKey)).toBe(false);
-
+  test("G3: a lock admits nobody remote", async () => {
     // a lock admits nobody remote, a key no freeze names included
     const locked = pc();
     const keep = await member(locked.devices);

@@ -58,6 +58,33 @@ function pairHere(devices: DeviceStore, publicKey: string): string {
 }
 
 describe("account removals and local Revokes kept apart (account-removed.json)", () => {
+  test("a removal blocks alone made keeps nobody out; one that also carries a signed remove, or was cut off, still does", async () => {
+    const dir = stateDir();
+    const [blocked, truncated, removed] = await Promise.all([key(), key(), key()]);
+    const at = new Date().toISOString();
+    const block = (id: string) => ({ id, kind: "block" });
+    const kept = RemovalEvidence.open(dir, SafetyLog.open(dir));
+    kept.importDenials([
+      { key: blocked, account: ACCOUNT, record_id: "b1", removed_at: at, records: [block("b1")] },
+      // an older Ovis kept the first eight bodies only: the record cut off may have been a remove
+      { key: truncated, account: ACCOUNT, record_id: "b9", removed_at: at, records: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => block(`b${n}`)) },
+      { key: removed, account: ACCOUNT, record_id: "b2", removed_at: at, records: [block("b2"), { id: "r1", kind: "remove" }] },
+    ]);
+    expect([blocked, truncated, removed].map((k) => kept.covers({ relay_public_key: k, account: ACCOUNT }, ACCOUNT))).toEqual([false, true, true]);
+  });
+
+  test("with Step 2 off, a tombstone blocks alone made keeps nobody out; an account removal's still does", async () => {
+    const dir = stateDir();
+    const [blocked, removed] = await Promise.all([key(), key()]);
+    const at = new Date().toISOString();
+    writeFileSync(join(dir, "account-tombstones.json"), JSON.stringify({ v: 1, tombstones: [
+      { key: blocked, account: ACCOUNT, record_id: "b1", removed_at: at, records: [{ id: "b1", kind: "block" }] },
+      { key: removed, account: ACCOUNT, record_id: "r1", removed_at: at, records: [{ id: "r1", kind: "remove" }] },
+    ] }), { mode: 0o600 });
+    const devices = new DeviceStore(dir);
+    expect([devices.isTombstoned(blocked), devices.isTombstoned(removed)]).toEqual([false, true]);
+  });
+
   test("T16: a valid remove with no local row still records account-scoped evidence", async () => {
     const dir = stateDir();
     const devices = store(dir);

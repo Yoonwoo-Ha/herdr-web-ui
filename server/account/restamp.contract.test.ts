@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accountDeviceId, newRecordId, signSafetyRecord } from "../../shared/account-records.ts";
+import { accountDeviceId } from "../../shared/account-records.ts";
 import { createServer } from "../index.ts";
 import { isJsonObject } from "../http.ts";
 import { privateStateFs } from "../private-state.ts";
@@ -354,20 +354,6 @@ posix("r1 HIGH 4: an otherwise unoccupied ID named by a sibling Unrevoke is rese
   expect(start(active, sibling).devices.failsClosed).toBe(true);
   expect(await askRecovery(active, { act: "restamp" })).toMatchObject({ error: expect.stringMatching(/collide|reserved/) });
   expect(pending(active)).toBe(false);
-});
-
-posix("r1 MEDIUM: a waiting signed block contributes to the comparison floor", async () => {
-  const active = dir();
-  registry(active, row());
-  const closed = start(active);
-  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-  const signer = Buffer.from(await crypto.subtle.exportKey("spki", pair.publicKey)).toString("base64url");
-  const block = await signSafetyRecord({ v: 1, kind: "block", account, target: key(), signer, target_no: 2, signer_no: 1, signed_at: stamp(HOUR), nonce: newRecordId() }, pair.privateKey);
-  if (block.kind !== "block") throw new Error("Expected a signed block fixture");
-  expect(SafetyLog.open(active).wait({ record: block, got: "mailbox", signer_removed: false })).toBe(true);
-  await queue(active);
-  expect(JSON.parse(bytes(active, "restamp.json"))).toMatchObject({ base: stamp(HOUR) });
-  closed.stop();
 });
 
 posix("r1 MEDIUM: confirmation refuses a newly conflicting sibling binding", async () => {

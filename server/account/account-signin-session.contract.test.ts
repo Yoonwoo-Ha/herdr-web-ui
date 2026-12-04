@@ -6,7 +6,7 @@ import { privateStateFs } from "../private-state.ts";
 import { ACCOUNT_DEVICES_FILE } from "./account-devices.ts";
 import { keyOf } from "./account-devices.test-helpers.ts";
 import { parseAccountDevicesFile } from "../../shared/account-snapshot.ts";
-import { accountDeviceId, newRecordId, signAccountRecord, signSafetyRecord } from "../../shared/account-records.ts";
+import { accountDeviceId, newRecordId, signAccountRecord } from "../../shared/account-records.ts";
 import { applyAccountRecords } from "./records.ts";
 import { ACCOUNT, createListedPc, registerSnapshotPc } from "./listed-pc.test-helpers.ts";
 import { FakeAccountService } from "../../shared/account-service-fake.ts";
@@ -81,7 +81,7 @@ describe("S2-25 an account-joined sign-in over the relay (S25)", () => {
   });
   test.each([
     ["revoke", JOURNAL_FILE], ["remove", JOURNAL_FILE], ["remove", ACCOUNT_DEVICES_FILE],
-    ["block", JOURNAL_FILE], ["block", ACCOUNT_DEVICES_FILE], ["revoke_all", ACCOUNT_DEVICES_FILE],
+    ["revoke_all", ACCOUNT_DEVICES_FILE],
   ] as const)("P8, T41: offline restart records %s once after replacement of %s failed", async (act, file) => {
     const { fixture, device, member, serverId } = await listedPc();
     const { devices } = fixture.app.context.services;
@@ -99,12 +99,6 @@ describe("S2-25 an account-joined sign-in over the relay (S25)", () => {
           const record = await signAccountRecord({ v: 1, kind: "remove", account: ACCOUNT, signer: device.publicKey,
             key: device.publicKey, id: newRecordId(), issued_at: new Date().toISOString() }, device.keys.privateKey);
           await expect(applyAccountRecords(devices, [record], serverId)).rejects.toThrow("replacement failed");
-          break;
-        }
-        case "block": {
-          const record = await signSafetyRecord({ v: 1, kind: "block", account: ACCOUNT, target: device.publicKey,
-            signer: member.publicKey, target_no: 2, signer_no: 1, signed_at: new Date().toISOString(), nonce: newRecordId() }, member.keys.privateKey);
-          expect(await devices.applyBlock(record, "handed")).toMatchObject({ outcome: "applied" });
           break;
         }
       }

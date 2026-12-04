@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportAccountKey, newRecordId, signAccountRecord, signSafetyRecord, type BlockRecord } from "../../shared/account-records.ts";
+import { exportAccountKey, newRecordId, signAccountRecord } from "../../shared/account-records.ts";
 import { DeviceStore, readDeviceRegistry } from "../devices.ts";
 import { caughtUp, relayConnection, relayDevice, relayFixture } from "../relay/test-helpers.ts";
 import { loadRelayIdentity, savedServerId } from "../relay/identity.ts";
 import { DeviceJournal } from "./device-journal.ts";
 import { PcAccountState } from "./pc-binding.ts";
 import { RemovalEvidence } from "./removal-evidence.ts";
-import { pcRecordId, SafetyLog } from "./safety-log.ts";
+import { SafetyLog } from "./safety-log.ts";
 
 const ACCOUNT = "acct_1";
 const SERVER_ID = "0123456789abcdef0123456789abcdef";
@@ -44,8 +44,6 @@ async function member(devices: DeviceStore): Promise<Key & { id: string }> {
   return { ...k, id };
 }
 
-const block = (target: string, by: Key): Promise<BlockRecord> =>
-  signSafetyRecord({ v: 1, kind: "block", account: ACCOUNT, target, target_no: 9, signer: by.spki, signer_no: 1, signed_at: new Date().toISOString(), nonce: newRecordId() }, by.keys.privateKey) as Promise<BlockRecord>;
 
 async function signIn(devices: DeviceStore, row: Key & { id: string }) {
   const nonce = crypto.getRandomValues(new Uint8Array(32));
@@ -64,8 +62,7 @@ describe("a safe PC state before any listener (T41, T48)", () => {
   test("T41: reconcile persistent denies before HTTP, WS, relay, mailbox or recovery can serve", async () => {
     const dir = stateDir();
     const devices = store(dir);
-    const [signer, kept, target, revoked] = [await member(devices), await member(devices), await member(devices), await member(devices)];
-    await devices.applyBlock(await block(target.spki, signer), "handed");
+    const [kept, revoked] = [await member(devices), await member(devices)];
     const before = readFileSync(join(dir, "devices.json"), "utf8");
     devices.revoke(revoked.id);
     // a stop between the Revoke's deny and its registry write: the old registry is back on disk
@@ -75,18 +72,7 @@ describe("a safe PC state before any listener (T41, T48)", () => {
     dirs.splice(dirs.indexOf(dir), 1);
     const served = f.app.context.services.devices;
     // by the time the server answers anything, every durable deny holds
-    expect(served.has(target.id)).toBe(false);
     expect(served.has(revoked.id)).toBe(false);
-    expect(served.admits((await key()).spki)).toBe(false);
-    const log = f.app.context.services.safetyLog!;
-    expect(log.receipts(target.spki).map((receipt) => receipt.outcome)).toEqual(["applied"]);
-    expect(log.blockIds()).toHaveLength(1);
-    expect(log.receiptsBySigner(signer.spki, ACCOUNT).map((receipt) => receipt.outcome)).toEqual(["applied"]);
-    expect(log.receiptsBySigner(target.spki, ACCOUNT)).toEqual([]);
-    // a block signed under another binding of this PC is no receipt of the account it is in now
-    expect(log.receiptsBySigner(signer.spki, "acct_other")).toEqual([]);
-    // the registry on disk says so too, before any listener answered
-    expect(rowIds(dir)).not.toContain(target.id);
     expect(rowIds(dir)).not.toContain(revoked.id);
     // a row nothing denies is untouched
     expect(await signIn(served, kept)).not.toBeNull();
@@ -110,11 +96,10 @@ describe("a safe PC state before any listener (T41, T48)", () => {
     expect(rowIds(dir)).not.toContain(waiting.device.id);
   });
 
-  test("T48: merged barrier, holds and clears survive and no sibling row crosses an active closure", async () => {
+  test("T48: merged barrier, holds and clears survive", async () => {
     const [active, sibling] = [stateDir(), stateDir()];
     const own = store(active);
-    const [signer, target] = [await member(own), await member(own)];
-    await own.applyBlock(await block(target.spki, signer), "handed");
+    await member(own);
     // the sibling holds a row this dir does not, an enrollment barrier, a held key and a clear of an old binding
     const other = store(sibling);
     const onlyThere = await member(other);
@@ -132,8 +117,6 @@ describe("a safe PC state before any listener (T41, T48)", () => {
     const pcFile = JSON.parse(readFileSync(join(active, "account-pc.json"), "utf8")) as { binding: { account: string } | null; clears: unknown[] };
     expect(pcFile.binding?.account).toBe(ACCOUNT);
     expect(pcFile.clears).toHaveLength(1);
-    // a block stands in the merged log: the sibling's row is no import now, and it stays in the sibling's file
-    expect(served.devices.has(onlyThere.id)).toBe(false);
     expect(rowIds(sibling)).toContain(onlyThere.id);
     expect(existsSync(join(active, "account-log.json"))).toBe(true);
   });
@@ -339,36 +322,4 @@ describe("a safe PC state before any listener (T41, T48)", () => {
     expect(f.app.context.services.devices.has(foreign.id)).toBe(false);
   });
 
-  test("T48: a foreign sibling cannot lift this PC's block and stays byte-identical", async () => {
-    const [dir, sibling] = [stateDir(), stateDir()];
-    expect(loadRelayIdentity(dir).server_id).not.toBe(loadRelayIdentity(sibling).server_id);
-    const own = store(dir);
-    const [signer, target] = [await member(own), await member(own)];
-    const registry = readFileSync(join(dir, "devices.json"));
-    const deny = await block(target.spki, signer);
-    expect(await own.applyBlock(deny, "handed")).toMatchObject({ outcome: "applied" });
-    // Replay must deny the target even if the registry write did not survive.
-    writeFileSync(join(dir, "devices.json"), registry, { mode: 0o600 });
-    const other = SafetyLog.open(sibling);
-    expect(other.append({
-      record: { v: 1, id: pcRecordId(), kind: "lift", account: ACCOUNT, target: deny.id, signer: "pc", signed_at: new Date().toISOString(), forget: false, signature: "" },
-      got: "pc", cause: "screen",
-    })).toMatchObject({ outcome: "applied" });
-    other.close();
-    const snapshot = () => new Map(readdirSync(sibling, { encoding: "utf8", recursive: true })
-      .filter((path) => statSync(join(sibling, path)).isFile())
-      .map((path) => [path, readFileSync(join(sibling, path))]));
-    const before = snapshot();
-
-    const f = relayFixture(false, { stateDir: dir, siblingStateDir: sibling, accountOpensAll: true });
-    fixtures.push(f);
-    dirs.splice(dirs.indexOf(dir), 1);
-    const { devices, safetyLog } = f.app.context.services;
-
-    expect(safetyLog?.state().blocks.map(({ record }) => record.id)).toEqual([deny.id]);
-    expect(await signIn(devices, target)).toBeNull();
-    const after = snapshot();
-    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
-    expect([...before].filter(([path, bytes]) => !after.get(path)?.equals(bytes)).map(([path]) => path)).toEqual([]);
-  });
 });

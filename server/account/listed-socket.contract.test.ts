@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { accountDeviceId, newRecordId, signSafetyRecord } from "../../shared/account-records.ts";
+import { accountDeviceId } from "../../shared/account-records.ts";
 import { parseAccountDevicesFile } from "../../shared/account-snapshot.ts";
 import { ACCOUNT_OPENS_ALL_FEATURE } from "../../shared/relay-mux.ts";
 import * as herdr from "../herdr/client.ts";
@@ -15,8 +15,7 @@ const closes: (() => void)[] = [];
 afterEach(() => { for (const close of closes.splice(0).reverse()) close(); });
 
 async function listedSocketPc() {
-  const initial = await createListedPc(close => closes.push(close));
-  const { fixture, service, serverId, member } = initial;
+  const { fixture, service, serverId, member } = await createListedPc(close => closes.push(close));
   const newer = await phone();
   service.registerDevice(ACCOUNT, newer.spki, "Tablet");
   expect(await fixture.app.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
@@ -35,12 +34,12 @@ async function listedSocketPc() {
   const services = pc.app.context.services;
   expect(await services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
   const device = { id: accountDeviceId(serverId, newer.spki), keys: newer.keys, publicKey: newer.spki };
-  return { pc, services, device, older: initial.device, service, member, serverId };
+  return { pc, services, device, service, member, serverId };
 }
 
-test.each(["block", "freeze", "lock", "removal", "failed deny"] as const)(
+test.each(["lock", "removal", "failed deny"] as const)(
   "a live listed drive row receives machine events; %s closes its socket with 1008", async change => {
-    const { pc, services, device, older, service, member, serverId } = await listedSocketPc();
+    const { pc, services, device, service, member, serverId } = await listedSocketPc();
     const { core, devices, safetyLog, accountMailbox } = services;
     const link = await relayConnection(pc, { serverId, websocket: core.socketHandlers });
     expect((await link.auth(device, [ACCOUNT_OPENS_ALL_FEATURE])).role).toBe("drive");
@@ -50,14 +49,6 @@ test.each(["block", "freeze", "lock", "removal", "failed deny"] as const)(
     socket.send({ type: "machine-events", enabled: true });
     expect((await socket.until(message => message.type === "machine-event")).type).toBe("machine-event");
     switch (change) {
-      case "block":
-      case "freeze": {
-        const target = change === "block" ? device.publicKey : older.publicKey;
-        const record = await signSafetyRecord({ v: 1, kind: "block", account: ACCOUNT, target, target_no: change === "block" ? 3 : 2,
-          signer: member.publicKey, signer_no: 1, signed_at: new Date().toISOString(), nonce: newRecordId() }, member.keys.privateKey);
-        expect(await devices.applyBlock(record, "handed")).toMatchObject({ outcome: "applied" });
-        break;
-      }
       case "lock":
         expect(safetyLog?.appendLock({ account: ACCOUNT })).toMatchObject({ outcome: "applied" });
         devices.endUnlockedRows();

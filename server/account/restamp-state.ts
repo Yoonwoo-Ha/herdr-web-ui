@@ -14,7 +14,7 @@ import { ADMISSION_FILE } from "./admission-order.ts";
 import { endedJournalRows, isJournalDoc, restampJournalProblem } from "./device-journal.ts";
 import { mergePcBinding, parsePcAccount, restampMemberProblem, rowNumberProblem } from "./pc-binding.ts";
 import { localRevokeId, parseEvidence, REMOVAL_FILE, RemovalEvidence, type Unrevoke } from "./removal-evidence.ts";
-import { DEVICE_JOURNAL_FILE, parseLog, SAFETY_LOG_FILE, SAFETY_OVERFLOW_FILE, SafetyLog } from "./safety-log.ts";
+import { DEVICE_JOURNAL_FILE, parseLog, SAFETY_LOG_FILE, SafetyLog } from "./safety-log.ts";
 
 export type RestampField = "created_at" | "confirmed_at" | "removed_at" | "at";
 export type RestampAddress = { readonly store: string; readonly ref: string; readonly field: RestampField };
@@ -191,7 +191,7 @@ export function readRestampState(folders: RestampFolders, serverId: string | nul
     const log = read(dir, prefix + SAFETY_LOG_FILE, SAFETY_LOG_FILE);
     if (log === undefined && hasJournal) throw new Error(`${prefix}${SAFETY_LOG_FILE} is missing`);
     const parsedLog = log === undefined ? undefined : parseLog(log);
-    if (typeof parsedLog === "string" || parsedLog?.overflowed || lstatSync(join(dir, SAFETY_OVERFLOW_FILE), { throwIfNoEntry: false })) {
+    if (typeof parsedLog === "string") {
       throw new Error(`Cannot trust ${prefix}${SAFETY_LOG_FILE}`);
     }
     if (parsedLog !== undefined) {

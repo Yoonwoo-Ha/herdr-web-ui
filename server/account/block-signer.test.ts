@@ -1,30 +1,23 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accountDeviceId, exportAccountKey, newRecordId, signAccountRecord, signSafetyRecord, type BlockRecord, type SafetyRecord } from "../../shared/account-records.ts";
-import { signPairProof } from "../../shared/pair-fingerprint.ts";
-import { FrameType, KEY_PROOF_FEATURE } from "../../shared/relay-mux.ts";
+import { exportAccountKey, newRecordId, signAccountRecord, signSafetyRecord, type BlockRecord, type SafetyRecord } from "../../shared/account-records.ts";
 import { DeviceStore } from "../devices.ts";
-import { privateStateFs } from "../private-state.ts";
 import { loadRelayIdentity } from "../relay/identity.ts";
-import { bounded, deferred, relayConnection, relayDevice, relayFixture } from "../relay/test-helpers.ts";
 import { DeviceJournal } from "./device-journal.ts";
-import { memberSnapshotPc } from "./listed-pc.test-helpers.ts";
 import { AccountHolds } from "./holds.ts";
 import { AccountMailbox } from "./mailbox.ts";
 import { PcAccountState } from "./pc-binding.ts";
 import { ADMISSION_FILE } from "./admission-order.ts";
 import { applyAccountRecords, applyEnrollment } from "./records.ts";
 import { RemovalEvidence } from "./removal-evidence.ts";
-import { pcRecordId, SAFETY_LOG_FILE, SAFETY_OVERFLOW_FILE, SafetyLog, WAITING_MAX } from "./safety-log.ts";
+import { pcRecordId, SAFETY_LOG_FILE, SafetyLog } from "./safety-log.ts";
 
 const ACCOUNT = "acct_1";
 const SERVER = "0123456789abcdef0123456789abcdef";
 const dirs: string[] = [];
-const fixtures: ReturnType<typeof relayFixture>[] = [];
 afterEach(() => {
-  for (const fixture of fixtures.splice(0)) fixture.close();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -65,7 +58,6 @@ const lift = (blockId: string, by: Key): Promise<SafetyRecord> =>
 const remove = (target: string, by: Key) =>
   signAccountRecord({ v: 1, kind: "remove", account: ACCOUNT, key: target, issued_at: new Date().toISOString(), id: newRecordId(), signer: by.spki }, by.keys.privateKey);
 
-const blocksInForce = (log: SafetyLog) => log.state().blocks.map((entry) => entry.record.id);
 
 describe("a block holds only while its signer is a member here (P16, P19, T73)", () => {
   test("T17: only an authorized waiting remove can hold a key and a full queue cannot gate the list", async () => {
@@ -179,263 +171,28 @@ describe("a block holds only while its signer is a member here (P16, P19, T73)",
     expect(existsSync(pendingPath)).toBe(false);
   });
 
-  test("P19: a waiting block write failure makes the safety log strict", async () => {
-    const { dir, log } = pc();
-    log.ensureFile();
-    const record = await block((await key()).spki, await key());
-    const rename = privateStateFs.renameSync;
-    const eio = new Error("simulated EIO");
-    privateStateFs.renameSync = (from, to) => {
-      if (to === join(dir, SAFETY_LOG_FILE)) throw eio;
-      return rename(from, to);
-    };
-    try {
-      log.wait({ record, got: "mailbox", signer_removed: false });
-    } catch (error) {
-      if (error !== eio) throw error;
-    } finally {
-      privateStateFs.renameSync = rename;
-    }
-    expect(log.strict).not.toBeNull();
-  });
-
-  test("P19, S19: a full waiting queue fails the PC closed across a restart", async () => {
-    const { dir, devices, log } = pc();
-    const signer = await member(devices);
-    const absent = await key();
-    for (let i = 0; i < WAITING_MAX; i += 1) {
-      const record = await block(absent.spki, signer);
-      expect(log.wait({ record, got: "mailbox", signer_removed: false })).toBe(true);
-    }
-    expect(log.waitingBlocks()).toHaveLength(WAITING_MAX);
-    expect(devices.failsClosed).toBe(false);
-
-    const overflow = await block((await key()).spki, signer);
-    expect(await devices.applyBlock(overflow, "mailbox")).toEqual({ outcome: "refused", id: overflow.id, reason: "record_invalid" });
-    expect(devices.failsClosed).toBe(true);
-
-    log.close();
-    const reopened = open(dir);
-    try {
-      expect(reopened.devices.failsClosed).toBe(true);
-      expect(reopened.log.strict).not.toBeNull();
-    } finally {
-      reopened.log.close();
-    }
-  });
-
-  test("T51: a pairing whose row a waiting block removes still spends its code", async () => {
+  test("T73: local signer removal preserves existing local Revokes and locks", async () => {
     const { devices, log } = pc();
-    const signer = await member(devices);
-    const target = await key();
-    const record = await block(target.spki, signer);
-    expect(log.wait({ record, got: "mailbox", signer_removed: false })).toBe(true);
-    const { code } = devices.startPairing();
-
-    expect(devices.pairRelay(code, "Joining", target.spki)).toBeNull();
-    expect(log.receipt(record.id)).toMatchObject({ outcome: "applied" });
-    expect(devices.pairingId()).toBeNull();
-  });
-
-  test("T51: a queued block rechecks the signer at apply and writes nothing if it was removed", async () => {
-    const { devices, log } = pc();
-    const signer = await member(devices);
-    const later = await key();
-    // the target is not here yet: the block waits and ends nobody
-    const record = await block(later.spki, signer);
-    expect(await devices.applyBlock(record, "mailbox")).toMatchObject({ outcome: "refused", reason: "unknown_target" });
-    expect(log.waitingBlocks().map((waiting) => waiting.record.id)).toEqual([record.id]);
-    expect(log.entries()).toHaveLength(0);
-    // its signer is removed here before the target appears: applying the queue writes nothing and empties it
-    devices.revoke(signer.id);
-    const target = devices.pairRelayApproved("Later", later.spki, { path: "code" });
-    expect(log.state().blocks).toHaveLength(0);
-    expect(log.waitingBlocks()).toHaveLength(0);
-    expect(target).not.toBeNull();
-    expect(devices.hasKey(later.spki)).toBe(true);
-  });
-
-  test.each(["relay pairing", "account add", "startup"] as const)("T51: %s applies a waiting block before relay sign-in", async (path) => {
-    const stateDir = mkdtempSync(join(tmpdir(), "ovis-waiting-relay-"));
-    dirs.push(stateDir);
-    const target = await key();
-    const id = accountDeviceId(SERVER, target.spki);
-    let queued: BlockRecord | undefined;
-    if (path === "startup") {
-      const { devices, log } = open(stateDir);
-      const signer = await member(devices);
-      expect(devices.pairRelayApproved("Joining", target.spki, { path: "code", id })).not.toBeNull();
-      queued = await block(target.spki, signer);
-      // P19: startup can find the row and the waiting block together after a merge.
-      expect(log.wait({ record: queued, got: "mailbox", signer_removed: false })).toBe(true);
-    }
-    const screen = new TransformStream<Uint8Array>();
-    const { fixture, firstRead } = memberSnapshotPc({
-      stateDir,
-      ...(path === "relay pairing" ? { platform: "linux", desktopOwner: { input: screen.readable, write() {} } } : {}),
-    });
-    fixtures.push(fixture);
-    const { devices, safetyLog } = fixture.app.context.services;
-    if (path !== "startup") {
-      const signer = await relayDevice(fixture);
-      devices.linkAccountKey(signer.id, signer.publicKey, signer.publicKey, ACCOUNT);
-      await firstRead();
-      queued = await block(target.spki, { keys: signer.keys, spki: signer.publicKey });
-      expect(await devices.applyBlock(queued, "mailbox")).toMatchObject({ outcome: "refused", reason: "unknown_target" });
-      if (path === "account add") {
-        const add = await signAccountRecord({ v: 1, kind: "add", account: ACCOUNT, key: target.spki, label: "Joining", role: "drive", id: newRecordId(), issued_at: new Date().toISOString(), signer: signer.publicKey }, signer.keys.privateKey);
-        await applyAccountRecords(devices, [add], SERVER);
-      }
-    }
-    const link = await relayConnection(fixture);
-    let signIn: Promise<"auth_ok">;
-    if (path === "relay pairing") {
-      const challenge = deferred<string>();
-      const pending = deferred<void>();
-      const authenticated = deferred<"auth_ok">();
-      link.onFrame = (frame) => {
-        if (frame.type === FrameType.KEY_CHALLENGE) challenge.resolve(frame.payload.challenge);
-        if (frame.type === FrameType.KEY_PENDING) pending.resolve();
-        if (frame.type === FrameType.AUTH_OK) authenticated.resolve("auth_ok");
-      };
-      await link.hello([KEY_PROOF_FEATURE]);
-      link.mux.sendSession({ type: FrameType.PAIR, flags: 0, stream_id: 0, payload: {
-        code: devices.startPairing().code, label: "Joining", public_key: target.spki,
-      } });
-      const signature = await signPairProof(SERVER, await bounded(challenge.promise), target.spki, target.keys.privateKey);
-      link.mux.sendSession({ type: FrameType.KEY_PROVE, flags: 0, stream_id: 0, payload: { signature } });
-      await bounded(pending.promise);
-      // The waiting block needs the target's row; approve the proved key so enrollment reaches it.
-      const prompt = fixture.app.context.services.localConfirms?.pending().find(({ action }) => action.kind === "approve_key");
-      if (!prompt) throw new Error("The proved key did not reach the PC screen");
-      const writer = screen.writable.getWriter();
-      await writer.write(new TextEncoder().encode(`${JSON.stringify({ approve: prompt.id })}\n`));
-      writer.releaseLock();
-      signIn = authenticated.promise;
-    } else {
-      signIn = link.auth({ id, keys: target.keys, publicKey: target.spki }).then(() => "auth_ok");
-    }
-    expect(await bounded(Promise.race([link.serverError, signIn]))).toBe("auth_failed");
-    if (!queued || !safetyLog) throw new Error("Waiting block fixture did not initialize");
-    expect(safetyLog.receipt(queued.id)).toMatchObject({ outcome: "applied" });
-    expect(safetyLog.waitingBlocks()).toEqual([]);
-  });
-
-  test("T73, S29: a blocked start lifts nothing at load, though a block's signer is no member here", async () => {
-    const { dir, devices, log } = pc();
-    const [signer, target] = [await member(devices), await member(devices)];
-    const record = await block(target.spki, signer);
-    await devices.applyBlock(record, "handed");
-    // the signer's row goes without the store, as a merge from another folder would take it
-    const registry = JSON.parse(readFileSync(join(dir, "devices.json"), "utf8")) as { devices: { id: string }[] };
-    writeFileSync(join(dir, "devices.json"), JSON.stringify({ ...registry, devices: registry.devices.filter((d) => d.id !== signer.id) }), { mode: 0o600 });
-    const before = readFileSync(join(dir, "account-log.json"), "utf8");
-    const reopened = SafetyLog.open(dir);
-    new DeviceStore(dir, "the order is damaged", null, { safety: reopened, pc: PcAccountState.open(dir), removals: RemovalEvidence.open(dir, reopened), journal: DeviceJournal.open(dir, () => reopened.ensureFile()) });
-    expect(readFileSync(join(dir, "account-log.json"), "utf8")).toBe(before);
-    expect(blocksInForce(log)).toEqual([record.id]);
-  });
-
-  test("T73: local signer removal appends durable lifts while markers, local Revokes and locks survive", async () => {
-    const { dir, devices, log } = pc();
-    const [signer, target, revoked] = [await member(devices), await member(devices), await member(devices)];
+    const [signer, revoked] = [await member(devices), await member(devices)];
     devices.revoke(revoked.id);
     const lock = { v: 1, id: pcRecordId(), kind: "lock", account: ACCOUNT, target: null, signer: "pc", signed_at: new Date().toISOString(), signature: "" } as SafetyRecord;
     log.append({ record: lock, got: "pc" });
-    const record = await block(target.spki, signer);
-    expect(await devices.applyBlock(record, "handed")).toMatchObject({ outcome: "applied" });
-    expect(blocksInForce(log)).toEqual([record.id]);
     devices.revoke(signer.id);
-    // the block and its freeze end by a lift the PC wrote; the target stays removed, the Revoke and the lock stand
-    expect(blocksInForce(log)).toEqual([]);
-    expect(log.entries().some((entry) => entry.record.kind === "lift" && entry.record.target === record.id && entry.record.signer === "pc")).toBe(true);
-    expect(devices.removedByAccount(target.spki)).toBe(true);
     expect(devices.isTombstoned(revoked.spki)).toBe(true);
     expect(log.state().locked).toBe(true);
-    // durable: a restart keeps it lifted
-    expect(blocksInForce(open(dir).log)).toEqual([]);
   });
 
-  test("T73, seam for S2-27: every lift is heard with its target key and its cause, once it is on disk", async () => {
-    const { devices, log } = pc();
-    const heard: [string, string][] = [];
-    devices.onLifted((target, cause) => heard.push([target, cause]));
-    const [signer, target] = [await member(devices), await member(devices)];
-    const record = await block(target.spki, signer);
-    await devices.applyBlock(record, "handed");
-    devices.revoke(signer.id);
-    expect(heard).toEqual([[target.spki, "orphan"]]);
-    expect(log.entries().some((entry) => entry.record.kind === "lift" && entry.record.target === record.id)).toBe(true);
-  });
-
-  test("T73: later signer reentry never changes those local endings", async () => {
-    const { dir, devices, log } = pc();
-    const [signer, target] = [await member(devices), await member(devices)];
-    const record = await block(target.spki, signer);
-    await devices.applyBlock(record, "handed");
-    devices.revoke(signer.id);
-    // the signer pairs here again: what was lifted stays lifted, and the target stays out
-    devices.pairRelay(devices.startPairing().code, "Back", signer.spki);
-    expect(blocksInForce(log)).toEqual([]);
-    expect(devices.removedByAccount(target.spki)).toBe(true);
-    // a start re-reads the same endings; nothing of the service takes part
-    const reopened = open(dir);
-    expect(blocksInForce(reopened.log)).toEqual([]);
-    expect(reopened.devices.removedByAccount(target.spki)).toBe(true);
-  });
-
-  test("T73: startup preserves a block when its signer row is missing without a removal", async () => {
-    const { dir, devices, log } = pc();
-    const [signer, target] = [await member(devices), await member(devices)];
-    const record = await block(target.spki, signer);
-    await devices.applyBlock(record, "handed");
-    const rows = JSON.parse(readFileSync(join(dir, "devices.json"), "utf8")) as { devices: { id: string }[] };
-    writeFileSync(join(dir, "devices.json"), JSON.stringify({ ...rows, devices: rows.devices.filter((row) => row.id !== signer.id) }), { mode: 0o600 });
-    const reopened = open(dir);
-    expect(blocksInForce(reopened.log)).toEqual([record.id]);
-    expect(reopened.log.state().freezes.map((entry) => entry.record.id)).toEqual([record.id]);
-    expect(reopened.log.entries()).toEqual(log.entries());
-  });
-
-  test("T73: a signed account removal lifts only blocks of the key removed here", async () => {
-    const { devices, log } = pc();
-    const [signer, target] = [await member(devices), await member(devices)];
-    const local = await block(target.spki, signer);
-    expect(await devices.applyBlock(local, "handed")).toMatchObject({ outcome: "applied" });
-    const service = await block((await key()).spki, await key());
-    // the service block freezes nobody here: every row joined before its cutoff (S2-09 refuses a freeze of unknown age)
-    expect(log.append({ record: service, got: "snapshot", asof: { signer_no: null, target_no: 1000, after: 1000, joined: 1000, signer_removed: false } }).outcome).toBe("applied");
+  test("T73: a signed account removal applies to the named key", async () => {
+    const { devices } = pc();
+    const signer = await member(devices);
     const removal = await signAccountRecord({ v: 1, kind: "remove", account: ACCOUNT, key: signer.spki, id: newRecordId(), issued_at: new Date().toISOString(), signer: signer.spki }, signer.keys.privateKey);
     expect(await applyAccountRecords(devices, [removal], SERVER)).toEqual([{ id: removal.id, outcome: "applied" }]);
-    expect(blocksInForce(log)).toEqual([service.id]);
   });
 
-  test("P23: Revoke all ends no standing block or freeze and emits no lift", async () => {
-    const { devices, log } = pc();
-    const [signer, target] = [await member(devices), await member(devices)];
-    const record = await block(target.spki, signer);
-    expect(await devices.applyBlock(record, "handed")).toMatchObject({ outcome: "applied" });
-    const heard: string[] = [];
-    devices.onLifted((key) => heard.push(key));
-    expect(devices.revokeAll()).toContain(signer.id);
-    expect([blocksInForce(log), log.state().freezes.map((entry) => entry.record.id), heard]).toEqual([[record.id], [record.id], []]);
-  });
-
-  test("P23: a device lift counts only from a signer older here than the blocked key", async () => {
+  test("P23: Revoke all ends the local signer row", async () => {
     const { devices } = pc();
-    const [older, target, newer] = [await member(devices), await member(devices), await member(devices)];
-    const record = await block(target.spki, older);
-    await devices.applyBlock(record, "handed");
-    expect(await devices.liftAuthority(await lift(record.id, older))).toBe(true);
-    expect(await devices.liftAuthority(await lift(record.id, newer))).toBe(false);
-    expect(await devices.liftAuthority(await lift(record.id, await key()))).toBe(false);
-    const forged = { ...(await lift(record.id, older)), signature: (await lift(record.id, newer)).signature };
-    expect(await devices.liftAuthority(forged)).toBe(false);
-    // a signer admitted after the block came is late (T52): its row is newer than the blocked key, so it lifts nothing
-    const late = await key();
-    const lateRow = devices.pairRelay(devices.startPairing().code, "Late", late.spki, Date.now(), () => true);
-    expect(lateRow).toBeNull();
-    expect(await devices.liftAuthority(await lift(record.id, late))).toBe(false);
+    const signer = await member(devices);
+    expect(devices.revokeAll()).toContain(signer.id);
   });
 
   test("P23: a lift gives no authority when this PC has no admission number for its signer or its target", async () => {
@@ -462,84 +219,20 @@ describe("a block holds only while its signer is a member here (P16, P19, T73)",
     expect(await devices.liftAuthority(await lift(record.id, stranger))).toBe(false);
   });
 
-  test("T51, seam for S2-25: rows a list commit writes stand only if no waiting block takes them", async () => {
-    const { devices, log } = pc();
-    const signer = await member(devices);
-    const target = await key();
-    const other = await key();
-    const queued = await block(target.spki, signer);
-    expect(log.wait({ record: queued, got: "mailbox", signer_removed: false })).toBe(true);
-    const ids = [accountDeviceId(SERVER, target.spki), accountDeviceId(SERVER, other.spki)];
-    const standing = devices.admitListedRows(() => {
-      // the other row joins first: a block freezes the rows newer than its target
-      devices.pairRelayApproved("Other", other.spki, { path: "code", id: ids[1] });
-      devices.pairRelayApproved("Listed", target.spki, { path: "code", id: ids[0] });
-      return ids;
-    });
-    expect(standing).toEqual([ids[1]!]);
-    expect(devices.has(ids[0]!)).toBe(false);
-    // a write that throws publishes nothing
+  test("T51, seam for S2-25: a failed list write propagates", () => {
+    const { devices } = pc();
     expect(() => devices.admitListedRows(() => { throw new Error("list write failed"); })).toThrow("list write failed");
   });
 
-  /** A PC with WAITING_MAX blocks waiting on a target it has no row of. */
-  async function fullQueue() {
-    const made = pc();
-    const signer = await member(made.devices);
-    const absent = await key();
-    for (let i = 0; i < WAITING_MAX; i += 1) made.log.wait({ record: await block(absent.spki, signer), got: "mailbox", signer_removed: false });
-    return { ...made, signer };
-  }
-  const failing = (names: readonly string[]) => {
-    const rename = privateStateFs.renameSync;
-    privateStateFs.renameSync = (from, to) => { if (names.some((name) => String(to).endsWith(name))) throw new Error("simulated EIO"); return rename(from, to); };
-    return () => { privateStateFs.renameSync = rename; };
-  };
-
-  test("S10-2: a queue of exactly WAITING_MAX drops nothing and opens after a restart; one judged leaves it open", async () => {
-    const { dir, devices, log } = await fullQueue();
-    expect(devices.failsClosed).toBe(false);
-    log.unwait(log.waitingBlocks()[0]!.record.id);
-    expect({ waiting: log.waitingBlocks().length, closed: devices.failsClosed }).toEqual({ waiting: WAITING_MAX - 1, closed: false });
+  test("an overflow mark an older Ovis left beside the log, or in it, no longer closes the PC", async () => {
+    const { dir, log } = pc();
+    log.ensureFile();
     log.close();
+    writeFileSync(join(dir, "account-log-overflowed.json"), "{}", { mode: 0o600 });
+    const marked = JSON.parse(readFileSync(join(dir, SAFETY_LOG_FILE), "utf8"));
+    writeFileSync(join(dir, SAFETY_LOG_FILE), JSON.stringify({ ...marked, overflowed: true }), { mode: 0o600 });
     const reopened = open(dir);
-    try { expect(reopened.devices.failsClosed).toBe(false); } finally { reopened.log.close(); }
+    try { expect([reopened.log.strict, reopened.devices.failsClosed]).toEqual([null, false]); } finally { reopened.log.close(); }
   });
 
-  test("S10-2: when neither the log nor the side file takes the mark, the block is kept, nothing is dropped, and the PC is closed for this run", async () => {
-    const { devices, log, signer } = await fullQueue();
-    const extra = await block((await key()).spki, signer);
-    const restore = failing(["account-log.json", SAFETY_OVERFLOW_FILE]);
-    try { await devices.applyBlock(extra, "session"); } finally { restore(); }
-    expect(devices.failsClosed).toBe(true);
-    expect(log.waitingBlocks().map((kept) => kept.record.id)).toContain(extra.id);
-    expect(log.waitingBlocks()).toHaveLength(WAITING_MAX + 1);
-  });
-
-  test("S10-2: a marker that is a dangling link, or a log missing beside a marker, fails closed", async () => {
-    for (const shape of ["dangling", "missing log"] as const) {
-      const { dir, log } = pc();
-      log.close();
-      if (shape === "dangling") symlinkSync(join(dir, "nowhere"), join(dir, SAFETY_OVERFLOW_FILE));
-      else { writeFileSync(join(dir, SAFETY_OVERFLOW_FILE), "{}", { mode: 0o600 }); rmSync(join(dir, SAFETY_LOG_FILE), { force: true }); }
-      const reopened = open(dir);
-      try { expect({ shape, strict: reopened.devices.failsClosed }).toEqual({ shape, strict: true }); } finally { reopened.log.close(); }
-    }
-  });
-
-  test("S10-2, P19, S19: a full queue whose overflow mark cannot be written in the log still fails closed after a restart", async () => {
-    const { dir, devices, log } = pc();
-    const signer = await member(devices);
-    const absent = await key();
-    for (let i = 0; i < WAITING_MAX; i += 1) log.wait({ record: await block(absent.spki, signer), got: "mailbox", signer_removed: false });
-    const overflow = await block((await key()).spki, signer);
-    const rename = privateStateFs.renameSync;
-    privateStateFs.renameSync = (from, to) => { if (String(to).endsWith("account-log.json")) throw new Error("simulated EIO"); return rename(from, to); };
-    try { await devices.applyBlock(overflow, "mailbox"); } finally { privateStateFs.renameSync = rename; }
-    expect(devices.failsClosed).toBe(true);
-    expect(existsSync(join(dir, SAFETY_OVERFLOW_FILE))).toBe(true);
-    log.close();
-    const reopened = open(dir);
-    try { expect(reopened.devices.failsClosed).toBe(true); } finally { reopened.log.close(); }
-  });
 });

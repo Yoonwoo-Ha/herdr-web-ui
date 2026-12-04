@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HealthAuth } from "../shared/protocol.ts";
 import type { TailnetNodesAnswer } from "../shared/tailnet-nodes.ts";
-import { exportAccountKey, newRecordId, signSafetyRecord, type BlockRecord } from "../shared/account-records.ts";
+import { exportAccountKey, newRecordId } from "../shared/account-records.ts";
 import { DeviceJournal } from "./account/device-journal.ts";
 import { PcAccountState } from "./account/pc-binding.ts";
 import { RemovalEvidence } from "./account/removal-evidence.ts";
@@ -224,6 +224,21 @@ describe("the tailnet node list", () => {
     expect(nodes.prompt()?.id).toBe("nPhone1CNTRL");
   });
 
+  it("lets back a node only a block (\"Not me\") kept out; one blocked again later stays out", () => {
+    const dir = stateDir("block-lift");
+    let at = Date.parse("2026-11-01T00:00:00Z");
+    const removedAt = new Date(at).toISOString();
+    const nodes = new TailnetNodes(dir, null, () => at);
+    at += 50;
+    nodes.block([{ id: "nPhone1CNTRL" }, { id: "nTablet2CNTRL" }]);
+    // the owner blocks the tablet himself half a minute later: that block stays
+    at += 30_000;
+    nodes.block([{ id: "nTablet2CNTRL" }]);
+    nodes.liftBlockDenials([{ id: "nPhone1CNTRL", at: removedAt }, { id: "nTablet2CNTRL", at: removedAt }]);
+    expect([nodes.isBlocked("nPhone1CNTRL"), nodes.isBlocked("nTablet2CNTRL")]).toEqual([false, true]);
+    expect(view(new TailnetNodes(dir)).sort()).toEqual([["nPhone1CNTRL", false], ["nTablet2CNTRL", true]]);
+  });
+
   it("merges a sibling folder like a tombstone: a block in either stands, unless an Allow came after it", () => {
     const [a, b] = [stateDir("merge-a"), stateDir("merge-b")];
     let at = Date.parse("2026-11-01T00:00:00Z");
@@ -252,43 +267,37 @@ describe("the tailnet node list", () => {
     expect(parseWhois(null)).toBeNull();
   });
 
-  it("an account record's drop keeps the row's node out: Not me, and a member's remove", async () => {
+  it("a member's account remove keeps the row's tailnet node out", async () => {
     const key = async () => { const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]); return { keys, spki: await exportAccountKey(keys.publicKey) }; };
-    for (const how of ["not_me", "remove"] as const) {
-      const dir = stateDir(`record-${how}`);
-      const log = SafetyLog.open(dir);
-      const journal = DeviceJournal.open(dir, () => log.ensureFile());
-      const store = new DeviceStore(dir, null, null, { safety: log, pc: PcAccountState.open(dir), removals: RemovalEvidence.open(dir, log), journal });
-      const nodes = new TailnetNodes(dir);
-      store.attachTailnetNodes(nodes);
-      const member = async () => {
-        const k = await key();
-        const id = store.pairRelay(store.startPairing().code, "Phone", k.spki)!.device.id;
-        store.linkAccountKey(id, k.spki, k.spki, "acct_1");
-        return { ...k, id };
-      };
-      const signer = await member();
-      const target = await member();
-      store.noteTailnetNode(target.id, "nPhone1CNTRL");
-      const ended: string[] = [];
-      nodes.onBlocked("nPhone1CNTRL", () => ended.push(how));
-      if (how === "not_me") {
-        const record = await signSafetyRecord({ v: 1, kind: "block", account: "acct_1", target: target.spki, target_no: 9, signer_no: 1, signer: signer.spki, signed_at: new Date().toISOString(), nonce: newRecordId() }, signer.keys.privateKey) as BlockRecord;
-        expect(await store.applyBlock(record, "session")).toMatchObject({ outcome: "applied" });
-      } else {
-        expect(store.removeAccountKey(target.spki, "acct_1", { id: newRecordId(), issuedAt: new Date().toISOString(), by: { device_id: signer.id, label: "Phone" } })).toBe(true);
-      }
-      expect(store.has(target.id)).toBe(false);
-      // the same node, by the owner's login, is refused next
-      const next = await tailnetNodeGate({ level: "full", via: "tailscale", role: "drive", login: OWNER }, {
-        address: "100.64.0.9", owner: OWNER, nodes, rows: store, whois: async (address) => parseWhois(whoisJson(address)),
-      });
-      expect([next.access, ended]).toEqual([{ level: "none", reason: "tailnet_blocked" }, [how]]);
-      expect(journal.entries().filter((entry) => entry.kind === "tailnet").map(({ how: what, row }) => [what, row])).toEqual([["block", target.id]]);
-    }
+    const how = "remove";
+    const dir = stateDir(`record-${how}`);
+    const log = SafetyLog.open(dir);
+    const journal = DeviceJournal.open(dir, () => log.ensureFile());
+    const store = new DeviceStore(dir, null, null, { safety: log, pc: PcAccountState.open(dir), removals: RemovalEvidence.open(dir, log), journal });
+    const nodes = new TailnetNodes(dir);
+    store.attachTailnetNodes(nodes);
+    const member = async () => {
+      const k = await key();
+      const id = store.pairRelay(store.startPairing().code, "Phone", k.spki)!.device.id;
+      store.linkAccountKey(id, k.spki, k.spki, "acct_1");
+      return { ...k, id };
+    };
+    const signer = await member();
+    const target = await member();
+    store.noteTailnetNode(target.id, "nPhone1CNTRL");
+    const ended: string[] = [];
+    nodes.onBlocked("nPhone1CNTRL", () => ended.push(how));
+    expect(store.removeAccountKey(target.spki, "acct_1", { id: newRecordId(), issuedAt: new Date().toISOString(), by: { device_id: signer.id, label: "Phone" } })).toBe(true);
+    expect(store.has(target.id)).toBe(false);
+    // the same node, by the owner's login, is refused next
+    const next = await tailnetNodeGate({ level: "full", via: "tailscale", role: "drive", login: OWNER }, {
+      address: "100.64.0.9", owner: OWNER, nodes, rows: store, whois: async (address) => parseWhois(whoisJson(address)),
+    });
+    expect([next.access, ended]).toEqual([{ level: "none", reason: "tailnet_blocked" }, [how]]);
+    expect(journal.entries().filter((entry) => entry.kind === "tailnet").map(({ how: what, row }) => [what, row])).toEqual([["block", target.id]]);
   });
 
-  it("Not me with the node-list write failing still keeps the node out after a restart; a later Allow stands", async () => {
+  it("account remove with the node-list write failing still keeps the node out after a restart; a later Allow stands", async () => {
     const dir = stateDir("record-restart");
     const open = () => {
       const log = SafetyLog.open(dir);
@@ -311,13 +320,12 @@ describe("the tailnet node list", () => {
     const signer = await member();
     const target = await member();
     first.store.noteTailnetNode(target.id, "nPhone1CNTRL");
-    const record = await signSafetyRecord({ v: 1, kind: "block", account: "acct_1", target: target.spki, target_no: 9, signer_no: 1, signer: signer.spki, signed_at: new Date().toISOString(), nonce: newRecordId() }, signer.keys.privateKey) as BlockRecord;
     const rename = privateStateFs.renameSync;
     const failing = spyOn(privateStateFs, "renameSync").mockImplementation(((from: string, to: string) => {
       if (String(to).endsWith(TAILNET_NODES_FILE)) throw new Error("simulated EIO");
       return rename(from, to);
     }) as typeof rename);
-    try { expect(await first.store.applyBlock(record, "session")).toMatchObject({ outcome: "applied" }); }
+    try { expect(first.store.removeAccountKey(target.spki, "acct_1", { id: newRecordId(), issuedAt: new Date().toISOString(), by: { device_id: signer.id, label: "Phone" } })).toBe(true); }
     finally { failing.mockRestore(); }
     expect([first.store.has(target.id), first.nodes.problem !== null, await gate(first.nodes, first.store, "100.64.0.9")]).toEqual([false, true, { level: "none", reason: "tailnet_blocked" }]);
 

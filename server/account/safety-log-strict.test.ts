@@ -25,19 +25,13 @@ const pc = (kind: "lock" | "unlock" | "lift", account: string, target: string | 
   ({ v: 1, id: pcRecordId(), kind, account, target, signer: "pc", signed_at: AT, signature: "", ...(kind === "lift" ? { forget: false } : {}) }) as SafetyRecord;
 
 describe("the safety log's endings and its failed writes (P24, S19)", () => {
-  test("P24: an ending ends only a record of its own account", async () => {
+  test("P24: an unlock ends only a lock of its own account", () => {
     const log = SafetyLog.open(dir());
-    const by = await signer();
-    const block = await signSafetyRecord({ v: 1, kind: "block", account: "acct_1", target: (await signer()).spki, target_no: 3, signer: by.spki, signer_no: 1, signed_at: AT, nonce: newRecordId() }, by.keys.privateKey);
     const lock = pc("lock", "acct_1", null);
-    for (const record of [block, lock]) log.append({ record, got: "pc", ...(record.kind === "block" ? { asof: { signer_no: 1, target_no: 3, after: 3, joined: 3, signer_removed: false } } : {}) });
-    log.append({ record: pc("lift", "acct_2", block.id), got: "pc", cause: "screen" });
+    log.append({ record: lock, got: "pc" });
     log.append({ record: pc("unlock", "acct_2", lock.id), got: "pc" });
-    expect(log.state().blocks.map((entry) => entry.record.id)).toEqual([block.id]);
     expect(log.state().locked).toBe(true);
-    log.append({ record: pc("lift", "acct_1", block.id), got: "pc", cause: "screen" });
     log.append({ record: pc("unlock", "acct_1", lock.id), got: "pc" });
-    expect(log.state().blocks).toEqual([]);
     expect(log.state().locked).toBe(false);
   });
 

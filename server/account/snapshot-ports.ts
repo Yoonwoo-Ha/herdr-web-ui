@@ -95,32 +95,14 @@ export function snapshotPorts(deps: SnapshotDeps): SnapshotPorts {
         if (error instanceof OrderConflict) journal.append({ kind: "account", how: "order_conflict", key: error.key, no: null, row: null, label: error.message, by: null, account: binding.account });
         throw error;
       }
-      const blocks = new Map(stage.snapshot.blocks.map((block) => [block.id, block]));
-      let installedFreeze = false;
+      // a snapshot's freeze lines keep nobody out any more: none is recorded
       fenceFreezes();
-      for (const line of stage.snapshot.freezes) {
-        const block = blocks.get(line.block);
-        if (!block || devices.isTombstoned(block.signer)) continue;
-        // An exact-key decision supplies no local cutoff for numbered rows; retain its service cutoff too.
-        if (safetyLog.receipt(line.block) && !safetyLog.inForce.blocks.some(entry =>
-          entry.record.id === line.block && entry.asof?.target_only === true)) continue;
-        const id = `f:${line.block}`;
-        if (safetyLog.receipt(id)) continue;
-        const receipt = safetyLog.append({ got: "snapshot", record: { v: 1, kind: "freeze", id, account: block.account,
-          target: line.target, after: line.after, signer: "service", signed_at: block.signed_at, signature: "" } });
-        if (receipt.outcome !== "applied") throw new Error("Cannot record the snapshot freeze line");
-        installedFreeze = true;
-        devices.recheckListedSessions();
-        fenceFreezes();
-      }
       let restoreOrder: () => void;
       try { restoreOrder = recordOrder(); } catch (error) {
         if (error instanceof Error) throw new SnapshotWriteRefused(error.message, { cause: error });
         throw error;
       }
-      // Signatures and order were checked against this snapshot; a line installed in this turn invalidates the
-      // standing check, even though there was no intervening read or generation change from another writer.
-      const lifts = installedFreeze ? stage.lifts.filter(lift => devices.liftStanding(lift, deps.order)) : stage.lifts;
+      const lifts = stage.lifts;
       // P14: the generation is raised on disk before any lift counts, so no decision taken at the old generation stands
       // beside a lift; if it cannot be written, nothing is lifted and the previous watermark still applies
       if (lifts.length > 0) {
@@ -139,7 +121,7 @@ export function snapshotPorts(deps: SnapshotDeps): SnapshotPorts {
       journal.recordSnapshotLifts(safetyLog);
       devices.handedLifts.decide(stage.snapshot.lifts);
       // Take away access using the now-reconciled order before the mailbox or account list can grant new access.
-      devices.applyWaitingBlocks(true);
+      devices.applyWaitingBlocks();
       return lifts.length;
     },
     commitList(snapshot) {

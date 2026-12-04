@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { accountDeviceId, exportAccountKey, newRecordId, signAccountRecord, signSafetyRecord } from "../../shared/account-records.ts";
+import { accountDeviceId, exportAccountKey, newRecordId, signAccountRecord } from "../../shared/account-records.ts";
 import { parseAccountDevicesFile, type AccountDevicesFile } from "../../shared/account-snapshot.ts";
 import { writePrivateState } from "../private-state.ts";
 import { rotateRelayIdentity } from "../relay/identity.ts";
@@ -76,13 +76,5 @@ test("T36, P8: signed removal closes the account session before persistence and 
     const record = await signAccountRecord({ v: 1, kind: "remove", account, key, signer: member.publicKey,
       id: newRecordId(), issued_at: at }, member.keys.privateKey);
     expect(await applyAccountRecords(fixture.app.context.services.devices, [record], serverId)).toMatchObject([{ outcome: "applied" }]);
-  });
-});
-
-test("T51, T64, P8: a block revokes the target session before persistence and survives restart", async () => {
-  await expectRemoval(async ({ fixture, member }, target) => {
-    const record = await signSafetyRecord({ v: 1, kind: "block", account, target, target_no: 2,
-      signer: member.publicKey, signer_no: 1, signed_at: at, nonce: newRecordId() }, member.keys.privateKey);
-    expect(await fixture.app.context.services.devices.applyBlock(record, "handed")).toMatchObject({ outcome: "applied" });
   });
 });

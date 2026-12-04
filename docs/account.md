@@ -1652,13 +1652,10 @@ this PC, as the user who runs Ovis. On Windows the command is not available.
 
 These limits apply while Step 2 is on, which is the default.
 
-- **Lifting a block needs a two-step sign-in.** Only a device that is older than the block, and
-  whose own sign-in has two-step sign-in set on the account, can lift a block from the app. A
-  Google sign-in whose two-step state the account cannot see (its notices say only "Google
-  sign-in") can block a device but cannot lift a block. If every device you still have is like that, lift
-  the block on the PC itself: run `ovis recover` to list what stands there, then
-  `ovis recover --lift <block id>` for the one to lift. `ovis recover` asks you to confirm in
-  that terminal.
+- **A block keeps nobody out.** A PC no longer applies a **Not me** (a `block` record) or a freeze,
+  from an app, its mailbox or a snapshot, and one it applied before no longer counts: a device the
+  account lists gets in, a new sign-in included. To keep a device out, remove it in
+  **Manage account → My devices**, or **Revoke** it on the PC.
 - **Strict mode and key confirmations are Linux only for now.** Turning strict mode on or off,
   and approving a new key on the PC's screen, need the PC's own screen, which this release has
   only on Linux. On macOS and Windows neither is available yet; pairing works as before.

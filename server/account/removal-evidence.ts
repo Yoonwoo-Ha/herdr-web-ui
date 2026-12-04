@@ -61,6 +61,16 @@ function parseDoc(value: unknown): Doc | null {
   return doc as Doc;
 }
 
+/**
+ * Whether a removal or tombstone was made by blocks ("Not me") alone: every record it carries is a block. One that also
+ * carries a signed `remove`, none at all, or as many as an older Ovis kept before cutting the rest off (one cut off may
+ * have been a remove), is an account removal and still stands.
+ */
+export function blockMade(records: readonly unknown[] | undefined): boolean {
+  return records !== undefined && records.length > 0 && records.length < MARKER_REMOVALS_MAX
+    && records.every(record => typeof record === "object" && record !== null && "kind" in record && record.kind === "block");
+}
+
 /** The forgettings the safety log holds for a key and account (server/account/safety-log.ts). */
 export interface Forgettings { forgets(key: string, account: string): readonly string[] }
 
@@ -123,6 +133,8 @@ export class RemovalEvidence {
   private forgets(key: string, account: string): readonly string[] { return this.log?.forgets(key, account) ?? []; }
 
   private removalStands(marker: Marker, removal: Removal): boolean {
+    // a block ("Not me") kept a key out before; it no longer does, so a device blocked by one gets back in
+    if (blockMade(removal.records)) return false;
     return this.forgets(marker.key, marker.account).every((forget) => removal.over.includes(forget));
   }
 
@@ -163,18 +175,20 @@ export class RemovalEvidence {
   /** What first denied this listed row. Later records for an already absent key don't drop it again. */
   accountRowDrop(key: string, account: string): "revoke" | "remove" | "block" | null {
     if (this.standingRevokes(key).length) return "revoke";
-    const removal = this.standingMarkers(key).find(({ marker }) => marker.account === account)?.standing[0];
-    if (!removal) return null;
-    // Imported tombstones can carry several records; only this removal's record identifies its act.
-    const blocked = removal.records?.some(record => typeof record === "object" && record !== null &&
-      "id" in record && record.id === removal.id && "kind" in record && record.kind === "block");
-    return blocked ? "block" : "remove";
+    return this.standingMarkers(key).some(({ marker }) => marker.account === account) ? "remove" : null;
   }
 
   /** The tailnet nodes each standing removal dropped, with its time: the node list is rebuilt from them at start. */
   tailnetDenials(): { id: string; at: string }[] {
     return this.doc.markers.flatMap((marker) => marker.removals.filter((removal) => this.removalStands(marker, removal))
       .flatMap((removal) => (removal.tailnet_nodes ?? []).map((id) => ({ id, at: removal.at }))));
+  }
+
+  /** The tailnet nodes blocks dropped, with their time, that no standing removal keeps out: what a block's node block undoes. */
+  blockTailnetNodes(): { id: string; at: string }[] {
+    const standing = new Set(this.tailnetDenials().map(({ id }) => id));
+    return this.doc.markers.flatMap((marker) => marker.removals.filter((removal) => blockMade(removal.records))
+      .flatMap((removal) => (removal.tailnet_nodes ?? []).filter((id) => !standing.has(id)).map((id) => ({ id, at: removal.at }))));
   }
 
   /** The removal ids a pairing of `key` on this PC knew: it stands over every one of them (`paired_over`). */

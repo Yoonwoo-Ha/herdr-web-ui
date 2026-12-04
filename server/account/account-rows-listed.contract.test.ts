@@ -1,5 +1,4 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { newRecordId, signSafetyRecord } from "../../shared/account-records.ts";
 import type { DeviceConnection, DevicePairedEvent, PairedDevice } from "../../shared/protocol.ts";
 import type { Access } from "../access.ts";
 import { handleDeviceRequest } from "../devices.ts";
@@ -84,14 +83,12 @@ test("an expired account-joined row is not listed, by the clock or by its state"
   expect((await ownList(fixture.app.port)).some(row => row.id === device.id)).toBe(false);
 });
 
-test.each(["lock", "freeze"] as const)("an account-joined row that cannot sign in here (%s) is not listed as a usable device", async change => {
+test("an account-joined row that cannot sign in here (lock) is not listed as a usable device", async () => {
   const pc = await listedPc();
   const { device } = pc;
   const { safetyLog, accountRows } = pc.fixture.app.context.services;
   expect((await handlerList(pc)).some(row => row.id === device.id)).toBe(true);
-  if (change === "lock") expect(safetyLog?.appendLock({ account: ACCOUNT })).toMatchObject({ outcome: "applied" });
-  else expect(safetyLog?.append({ got: "snapshot", record: { v: 1, kind: "freeze", id: `f:${"c".repeat(64)}`, account: ACCOUNT,
-    target: device.publicKey, after: 1, signer: "service", signed_at: new Date().toISOString(), signature: "" } }).outcome).toBe("applied");
+  expect(safetyLog?.appendLock({ account: ACCOUNT })).toMatchObject({ outcome: "applied" });
   // still in account-devices.json, but stale here: the list leaves it out rather than show it as one that gets in
   expect(accountRows?.row(device.id)).not.toBeNull();
   expect((await handlerList(pc)).some(row => row.id === device.id)).toBe(false);
@@ -172,20 +169,6 @@ test("one whole read's admissions are one notice, told to this PC's own window a
   expect((await mark(who.joined)).status).toBe(404);
   expect((await mark(who.own)).status).toBe(200);
   expect(joins.waiting().map(join => join.event.label)).toEqual(["Laptop"]);
-});
-
-test("Not me takes the notice back from this PC's own window once its row is dropped", async () => {
-  const pc = await listedPc();
-  const { joins, devices } = pc.fixture.app.context.services;
-  const [notice] = joins.waiting();
-  expect(notice?.event.label).toBe("Laptop");
-  const own = listen(pc.fixture, viewers(pc).own);
-  const record = await signSafetyRecord({ v: 1, kind: "block", account: ACCOUNT, target: pc.device.publicKey, signer: pc.member.publicKey,
-    target_no: 2, signer_no: 1, signed_at: new Date().toISOString(), nonce: newRecordId() }, pc.member.keys.privateKey);
-  expect(await devices.applyBlock(record, "handed")).toMatchObject({ outcome: "applied" });
-  expect(devices.has(pc.device.id)).toBe(false);
-  expect(own.taken).toEqual([notice!.event.event_id]);
-  expect(joins.waiting()).toEqual([]);
 });
 
 test("a notice is told once a whole read: not again on a re-read, a sign-in or a restart", async () => {
