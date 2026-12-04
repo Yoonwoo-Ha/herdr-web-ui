@@ -56,7 +56,7 @@ import { notePaneFolders } from "../windows-share.ts";
 import type { Telemetry, VisitPane } from "../telemetry.ts";
 import type { UsageLoginService } from "../usage-login.ts";
 import type { UsageService } from "../usage.ts";
-import { type Client, send } from "./connections.ts";
+import { broadcastMessage, type Client } from "./connections.ts";
 import { SidebarTurns } from "./sidebar-turns.ts";
 import type { TelemetryIngress, TelemetrySurface } from "../../shared/telemetry.ts";
 
@@ -743,7 +743,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     if (message.type === "pane-status") message = sidebarTurns.frame(message);
     if (message.type === "pane-status" || message.type === "pane-exited" || message.type === "session-changed") desktopActivity?.changed();
     machines?.localMessage(message);
-    for (const client of clients) send(client, message);
+    broadcastMessage(clients, message);
   }
   /** A broken state file must cost the alert, never the server (an unhandled rejection would). */
   const logPushError = (error: unknown): void => {

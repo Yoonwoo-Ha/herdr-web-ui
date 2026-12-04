@@ -274,4 +274,14 @@ describe("the PC safety log (account-log.json)", () => {
       else process.env["OVIS_ACCOUNT_OPENS_ALL"] = previous;
     }
   });
+
+  test("cached state() projection and arrays are frozen against caller mutation", () => {
+    const log = SafetyLog.open(stateDir());
+    const state = log.state();
+    expect(log.state()).toBe(state);
+    expect(() => { (state.blocks as unknown[]).push({}); }).toThrow(TypeError);
+    expect(() => { (state as { locked: boolean }).locked = true; }).toThrow(TypeError);
+    expect(log.state().blocks).toHaveLength(0);
+    expect(log.state().locked).toBe(false);
+  });
 });

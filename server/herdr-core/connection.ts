@@ -53,13 +53,23 @@ export class HcError extends Error {
 /** An error answer from the core, rather than a local failure to receive the answer. */
 export class HcReplyError extends HcError {}
 
+const ENCODER = new TextEncoder();
+const DECODER = new TextDecoder();
+const EMPTY_BYTES = new Uint8Array(0);
+
 export function encodeFrame(channel: number, kind: number, payload: Uint8Array | string): Uint8Array {
-  const body = typeof payload === "string" ? new TextEncoder().encode(payload) : payload;
-  const frame = new Uint8Array(HEADER_BYTES + body.length);
-  const view = new DataView(frame.buffer);
-  view.setUint32(0, channel, true);
+  const body = typeof payload === "string" ? ENCODER.encode(payload) : payload;
+  const len = body.length;
+  const frame = new Uint8Array(HEADER_BYTES + len);
+  frame[0] = channel & 0xff;
+  frame[1] = (channel >>> 8) & 0xff;
+  frame[2] = (channel >>> 16) & 0xff;
+  frame[3] = (channel >>> 24) & 0xff;
   frame[4] = kind;
-  view.setUint32(5, body.length, true);
+  frame[5] = len & 0xff;
+  frame[6] = (len >>> 8) & 0xff;
+  frame[7] = (len >>> 16) & 0xff;
+  frame[8] = (len >>> 24) & 0xff;
   frame.set(body, HEADER_BYTES);
   return frame;
 }
@@ -71,33 +81,112 @@ export interface Frame { channel: number; kind: number; payload: Uint8Array }
  * hc's ceiling cannot be a frame of this protocol: `onInvalid` hears it once and the reader stops.
  */
 export function makeFrameReader(onFrame: (frame: Frame) => void, onInvalid: (reason: string) => void): (chunk: Uint8Array) => void {
-  let pending = new Uint8Array(0);
+  let pending: Uint8Array = EMPTY_BYTES;
+  let pendingOffset = 0;
+  let pendingEnd = 0;
   let failed = false;
-  return (chunk) => {
-    if (failed) return;
+  let feeding = false;
+  const queued: Uint8Array[] = [];
+  const processChunk = (chunk: Uint8Array): void => {
+    if (failed || chunk.length === 0) return;
     let buffer: Uint8Array;
-    if (pending.length === 0) buffer = chunk;
-    else {
-      buffer = new Uint8Array(pending.length + chunk.length);
-      buffer.set(pending);
-      buffer.set(chunk, pending.length);
+    let offset: number;
+    let end: number;
+    const held = pendingEnd - pendingOffset;
+    if (held === 0) {
+      buffer = chunk;
+      offset = 0;
+      end = chunk.length;
+    } else {
+      const needed = held + chunk.length;
+      if (pending.length - pendingEnd >= chunk.length) {
+        pending.set(chunk, pendingEnd);
+        pendingEnd += chunk.length;
+      } else if (pending.length >= needed) {
+        pending.copyWithin(0, pendingOffset, pendingEnd);
+        pending.set(chunk, held);
+        pendingOffset = 0;
+        pendingEnd = needed;
+      } else {
+        let cap = Math.max(4096, pending.length * 2);
+        while (cap < needed) cap *= 2;
+        const grown = new Uint8Array(cap);
+        grown.set(pending.subarray(pendingOffset, pendingEnd), 0);
+        grown.set(chunk, held);
+        pending = grown;
+        pendingOffset = 0;
+        pendingEnd = needed;
+      }
+      buffer = pending;
+      offset = pendingOffset;
+      end = pendingEnd;
     }
-    let offset = 0;
-    while (buffer.length - offset >= HEADER_BYTES) {
-      const view = new DataView(buffer.buffer, buffer.byteOffset + offset, HEADER_BYTES);
-      const length = view.getUint32(5, true);
+    const frames: Frame[] = [];
+    while (end - offset >= HEADER_BYTES) {
+      const length = (buffer[offset + 5]! | (buffer[offset + 6]! << 8) | (buffer[offset + 7]! << 16) | (buffer[offset + 8]! << 24)) >>> 0;
       if (length > MAX_PAYLOAD_BYTES) {
         failed = true;
+        pending = EMPTY_BYTES;
+        pendingOffset = 0;
+        pendingEnd = 0;
+        for (const frame of frames) onFrame(frame);
         onInvalid(`a ${length}-byte frame is over hc's ${MAX_PAYLOAD_BYTES}-byte limit`);
         return;
       }
-      if (buffer.length - offset < HEADER_BYTES + length) break;
-      const payload = buffer.slice(offset + HEADER_BYTES, offset + HEADER_BYTES + length);
-      onFrame({ channel: view.getUint32(0, true), kind: buffer[offset + 4]!, payload });
+      if (end - offset < HEADER_BYTES + length) break;
+      const channel = (buffer[offset]! | (buffer[offset + 1]! << 8) | (buffer[offset + 2]! << 16) | (buffer[offset + 3]! << 24)) >>> 0;
+      // Always copy into a standalone Uint8Array (Node Buffer.slice returns a shared view).
+      const payload = new Uint8Array(buffer.subarray(offset + HEADER_BYTES, offset + HEADER_BYTES + length));
+      frames.push({ channel, kind: buffer[offset + 4]!, payload });
       offset += HEADER_BYTES + length;
     }
-    // the stdout pipe may reuse its buffer: keep a copy of the partial tail
-    pending = buffer.slice(offset);
+    // Commit consumed parser state before invoking callbacks so reentrant reads see exact tail bytes.
+    const remaining = end - offset;
+    if (remaining === 0) {
+      pendingOffset = 0;
+      pendingEnd = 0;
+      if (pending.length > 65536) pending = EMPTY_BYTES;
+    } else if (buffer === pending) {
+      if (pending.length > 65536 && remaining <= 4096) {
+        const shrunk = new Uint8Array(4096);
+        shrunk.set(buffer.subarray(offset, end), 0);
+        pending = shrunk;
+        pendingOffset = 0;
+        pendingEnd = remaining;
+      } else {
+        pendingOffset = offset;
+        pendingEnd = end;
+      }
+    } else {
+      // the stdout pipe may reuse its buffer: keep a copy of the partial tail
+      if (pending.length < remaining || (pending.length > 65536 && remaining <= 4096)) {
+        let cap = 4096;
+        while (cap < remaining) cap *= 2;
+        pending = new Uint8Array(cap);
+      }
+      pending.set(buffer.subarray(offset, end), 0);
+      pendingOffset = 0;
+      pendingEnd = remaining;
+    }
+    for (const frame of frames) {
+      if (failed) return;
+      onFrame(frame);
+    }
+  };
+  return (chunk) => {
+    if (failed || chunk.length === 0) return;
+    if (feeding) {
+      queued.push(new Uint8Array(chunk));
+      return;
+    }
+    feeding = true;
+    try {
+      processChunk(chunk);
+      while (!failed && queued.length > 0) processChunk(queued.shift()!);
+    } finally {
+      feeding = false;
+      if (failed) queued.length = 0;
+    }
   };
 }
 
@@ -374,7 +463,7 @@ export class HcConnection {
       fail("closed", "hc connect ended");
     })();
     void transport.exited.then(() => fail("closed", "hc connect ended"), () => {});
-    transport.write(new TextEncoder().encode(`${JSON.stringify({ jsonrpc: "2.0", id: 0, method: "hello", params: { generation: HC_GENERATION, framed: true } })}\n`));
+    transport.write(ENCODER.encode(`${JSON.stringify({ jsonrpc: "2.0", id: 0, method: "hello", params: { generation: HC_GENERATION, framed: true } })}\n`));
     return line;
   }
 
@@ -410,7 +499,7 @@ export class HcConnection {
   private onMessage(line: Line, payload: Uint8Array): void {
     let message: unknown;
     try {
-      message = JSON.parse(new TextDecoder().decode(payload));
+      message = JSON.parse(DECODER.decode(payload));
     } catch {
       this.end(line, "bad_frame", "hc sent a message that is not JSON");
       return;

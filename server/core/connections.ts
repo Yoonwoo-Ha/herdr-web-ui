@@ -170,6 +170,22 @@ export function send(client: Client, message: ServerMessage, overflow?: () => vo
   return sendEncoded(client, encoded, overflow);
 }
 
+/** Serialize once and send to all open recipients (falls back to per-client send for compact-aware machine-events). */
+export function broadcastMessage(recipients: Iterable<Client>, message: ServerMessage): void {
+  if (message.type === "machine-event") {
+    for (const client of recipients) send(client, message);
+    return;
+  }
+  let encoded: string | undefined;
+  for (const client of recipients) {
+    if (stateOf(client).closing) continue;
+    if (encoded === undefined) {
+      try { encoded = JSON.stringify(message); } catch { return; }
+    }
+    sendEncoded(client, encoded);
+  }
+}
+
 export function relayClient(client: Client): { send(raw: string): number; getBufferedAmount(): number; large(): number; close(code?: number, reason?: string): void } {
   return { send: (raw) => sendEncoded(client, raw), getBufferedAmount: () => backlog(client), large: () => excusedBytes(client), close: (code, reason) => client.close(code, reason) };
 }

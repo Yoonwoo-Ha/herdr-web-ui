@@ -188,6 +188,7 @@ const HANDLES = new Map<string, SafetyLog>();
 
 export class SafetyLog {
   private file: LogFile = { v: 1, next: 1, base: [], entries: [], waiting: [] };
+  private cachedState: SafetyState | null = null;
   private readError: string | null = null;
   private writeError: string | null = null;
 
@@ -239,6 +240,7 @@ export class SafetyLog {
     if (typeof parsed === "string") { this.readError = `${this.path} cannot be trusted: ${parsed}`; return false; }
     // an `overflowed` mark (or its side file) an older Ovis left when its block queue filled no longer closes the PC
     this.file = parsed;
+    this.cachedState = null;
     this.inForce = this.state();
     return true;
   }
@@ -396,7 +398,15 @@ export class SafetyLog {
 
   /** What is in force, worked out from the log alone. Each ending ends only the record it names, and only of its kind. */
   state(): SafetyState {
-    return SafetyLog.stateOf(this.file);
+    if (this.cachedState === null) {
+      const s = SafetyLog.stateOf(this.file);
+      Object.freeze(s.locks);
+      Object.freeze(s.blocks);
+      Object.freeze(s.freezes);
+      Object.freeze(s.markers);
+      this.cachedState = Object.freeze(s);
+    }
+    return this.cachedState;
   }
 
   /** Whether merging the parsed logs holds back sibling registry imports, without opening either writer. */
@@ -475,6 +485,7 @@ export class SafetyLog {
     const next: LogFile = { ...this.file, base, entries: this.file.entries.filter((entry) => !folded(entry.record)) };
     writePrivateState(this.path, next);
     this.file = next;
+    this.cachedState = null;
     return folds.size;
   }
 
@@ -495,6 +506,7 @@ export class SafetyLog {
       return false;
     }
     this.file = next;
+    this.cachedState = null;
     this.inForce = this.state();
     return true;
   }

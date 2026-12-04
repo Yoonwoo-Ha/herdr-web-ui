@@ -123,3 +123,30 @@ it("never sends a call cancelled before hc answered hello, and refuses it as its
   expect((refusal as HcError).kind).toBe("cancelled");
   expect(written.filter((frame) => frame.includes("terminal.send") || frame.includes("$/cancelRequest"))).toEqual([]);
 });
+
+it("makeFrameReader handles reentrant feeds in order and isolates Buffer payloads from caller mutation", async () => {
+  const { makeFrameReader, encodeFrame } = await import("./connection.ts");
+  const frameA = encodeFrame(1, 1, new TextEncoder().encode("AAAA"));
+  const frameB = encodeFrame(1, 1, new TextEncoder().encode("BBBB"));
+  const received: string[] = [];
+  let fedB = false;
+  const reader = makeFrameReader((frame) => {
+    received.push(new TextDecoder().decode(frame.payload));
+    if (!fedB) {
+      fedB = true;
+      reader(frameB);
+    }
+  }, () => { throw new Error("unexpected invalid"); });
+  // Feed frameA fragmented across two chunks so it completes on the compaction path.
+  reader(frameA.subarray(0, 5));
+  reader(frameA.subarray(5));
+  expect(received).toEqual(["AAAA", "BBBB"]);
+
+  // Direct Buffer path must copy payloads so mutating the source Buffer does not alter delivered data.
+  const bufFrame = Buffer.from(encodeFrame(2, 1, new TextEncoder().encode("HELLO")));
+  let captured: Uint8Array | null = null;
+  const reader2 = makeFrameReader((frame) => { captured = frame.payload; }, () => { throw new Error("unexpected invalid"); });
+  reader2(bufFrame);
+  bufFrame.fill(0);
+  expect(new TextDecoder().decode(captured!)).toBe("HELLO");
+});
