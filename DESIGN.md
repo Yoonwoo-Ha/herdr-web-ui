@@ -12,8 +12,8 @@ chrome color, amber: focus, the chosen lens, the terminal cursor and the user's 
 buttons). Agent states carry the remaining saturated colors and none of them is amber. The user's
 chat turns are softly accent-tinted raised cards (`--bubble-bg`, `--bubble-edge`), so sent messages
 stand out from long assistant prose and neutral tool/code cards without turning a long thread into a
-wall of saturated color. Dark is the
-default, light follows the same hierarchy, and comfortable or compact density changes scale without
+wall of saturated color. The mode follows the system's
+by default, dark and light draw the same hierarchy, and comfortable or compact density changes scale without
 changing information architecture. A new browser starts on the Codex theme (dark and light), which
 draws this hierarchy in Codex's neutral surfaces and blue accent; amber, charcoal, Catppuccin and
 herdr's built-in themes are picked in Settings → Appearance → Dark theme and Light theme. Amber
@@ -285,191 +285,16 @@ charcoal and Codex, `var(--border)` elsewhere) only for the frozen palette parit
 
 ### Herdr theme pair notes
 
-Theme colors remain authored only in `src/styles.css`; the notes here describe deviations, not
-another color table. Catppuccin Latte is a second selector on the existing legacy light block.
+Theme colors remain authored only in `src/styles.css`; each role that deviates from herdr's
+mapping is listed with its dE and reason in `scripts/herdr-theme-overrides.ts`, not here.
+Catppuccin Latte is a second selector on the existing legacy light block.
 Its proposal is deliberately not applied: the permanent legacy oracle takes precedence over the
 herdr mapping, including existing surface, accent, cursor, status and syntax choices.
-
-- **tokyo-night**: `--border` moves dE 12.89; herdr surface1 replaces surface0, which equals `--bg-elevated` and `--bg-input`, so control edges stay visible.
-- **tokyo-night**: `--border-strong` moves dE 8.72; herdr overlay0 replaces surface1, so it stays one step above the moved `--border`.
-- **tokyo-night-day**: `--text` moves dE 6.18; its lightness changes to keep serialized text readable at the 4.6 target.
-- **tokyo-night-day**: `--text-dim` moves dE 11.81; its lightness changes to keep serialized text readable at the 4.6 target.
-- **tokyo-night-day**: `--text-strong` moves dE 6.18; it follows the repaired foreground so its derived color stays consistent.
-- **tokyo-night-day**: `--status-working` moves dE 18.99; its lightness changes to keep serialized text readable at the 4.6 target.
-- **tokyo-night-day**: `--status-blocked` moves dE 23.41; its lightness changes to keep serialized text readable at the 4.6 target.
-- **tokyo-night-day**: `--status-done` moves dE 12.85; its lightness changes to keep serialized text readable at the 4.6 target.
-- **tokyo-night-day**: `--status-working-tint` moves dE 18.99; it follows the repaired foreground so its derived color stays consistent.
-- **tokyo-night-day**: `--status-blocked-tint` moves dE 23.41; it follows the repaired foreground so its derived color stays consistent.
-- **tokyo-night-day**: `--status-done-tint` moves dE 12.85; it follows the repaired foreground so its derived color stays consistent.
-- **tokyo-night-day**: `--danger-tint` moves dE 23.41; it follows the repaired foreground so its derived color stays consistent.
-- **tokyo-night-day**: `--danger-text` moves dE 23.41; it follows the repaired foreground so its derived color stays consistent.
-- **tokyo-night-day**: `--scrim` moves dE 6.18; it follows the repaired foreground so its derived color stays consistent.
-- **tokyo-night-day**: `--line-number` moves dE 11.81; it follows the repaired foreground so its derived color stays consistent.
-- **tokyo-night-day**: `--syntax-function` moves dE 14.94; its lightness changes to keep serialized text readable at the 4.6 target.
-- **tokyo-night-day**: `--syntax-keyword` moves dE 5.15; its lightness changes to keep serialized text readable at the 4.6 target.
-- **tokyo-night-day**: `--syntax-string` moves dE 8.95; its lightness changes to keep serialized text readable at the 4.6 target.
-- **tokyo-night-day**: `--syntax-number` moves dE 11.25; its lightness changes to keep serialized text readable at the 4.6 target.
-- **tokyo-night-day**: `--syntax-type` moves dE 10.85; its lightness changes to keep serialized text readable at the 4.6 target.
-- **tokyo-night-day**: `--syntax-variable` moves dE 6.18; its lightness changes to keep serialized text readable at the 4.6 target.
-- **tokyo-night-day**: `--syntax-meta` moves dE 14.24; its lightness changes to keep serialized text readable at the 4.6 target.
-- **tokyo-night-day**: `--shadow-drawer` moves dE 6.18; it follows the repaired foreground so its derived color stays consistent.
-- **tokyo-night-day**: `--shadow-pop` moves dE 6.18; it follows the repaired foreground so its derived color stays consistent.
-- **tokyo-night-day**: `--shadow-card` moves dE 6.18; it follows the repaired foreground so its derived color stays consistent.
-- **tokyo-night-day**: `--border` moves dE 8.13; herdr surface1 replaces surface0, which equals `--bg-elevated` and `--bg-input`, so control edges stay visible.
-- **tokyo-night-day**: `--border-strong` moves dE 9.61; herdr overlay0 replaces surface1, so it stays one step above the moved `--border`.
-
-- **gruvbox**: `--status-working` moves dE 9.80; its lightness changes to keep serialized text readable at the 4.6 target.
-- **gruvbox**: `--status-blocked` moves dE 18.18; its lightness changes to keep serialized text readable at the 4.6 target.
-- **gruvbox**: `--status-working-tint` moves dE 9.80; it follows the repaired foreground so its derived color stays consistent.
-- **gruvbox**: `--status-blocked-tint` moves dE 18.18; it follows the repaired foreground so its derived color stays consistent.
-- **gruvbox**: `--danger-tint` moves dE 18.18; it follows the repaired foreground so its derived color stays consistent.
-- **gruvbox**: `--danger-text` moves dE 18.18; it follows the repaired foreground so its derived color stays consistent.
-- **gruvbox**: `--border` moves dE 6.71; herdr surface1 replaces surface0, which equals `--bg-elevated` and `--bg-input`, so control edges stay visible.
-- **gruvbox**: `--border-strong` moves dE 20.90; herdr overlay0 replaces surface1, so it stays one step above the moved `--border`.
-- **gruvbox-light**: `--status-done` moves dE 9.96; its lightness changes to keep serialized text readable at the 4.6 target.
-- **gruvbox-light**: `--status-done-tint` moves dE 9.96; it follows the repaired foreground so its derived color stays consistent.
-- **gruvbox-light**: `--syntax-string` moves dE 6.17; its lightness changes to keep serialized text readable at the 4.6 target.
-- **gruvbox-light**: `--syntax-type` moves dE 12.38; its lightness changes to keep serialized text readable at the 4.6 target.
-- **gruvbox-light**: `--syntax-meta` moves dE 5.51; its lightness changes to keep serialized text readable at the 4.6 target.
-- **gruvbox-light**: `--border` moves dE 6.90; herdr surface1 replaces surface0, which equals `--bg-elevated` and `--bg-input`, so control edges stay visible.
-- **gruvbox-light**: `--border-strong` moves dE 20.78; herdr overlay0 replaces surface1, so it stays one step above the moved `--border`.
-
-- **one-dark**: `--status-blocked` moves dE 12.35; its lightness changes to keep serialized text readable at the 4.6 target.
-- **one-dark**: `--status-blocked-tint` moves dE 12.35; it follows the repaired foreground so its derived color stays consistent.
-- **one-dark**: `--danger-tint` moves dE 12.35; it follows the repaired foreground so its derived color stays consistent.
-- **one-dark**: `--danger-text` moves dE 12.35; it follows the repaired foreground so its derived color stays consistent.
-- **one-dark**: `--border` moves dE 7.45; herdr surface1 replaces surface0, which equals `--bg-elevated` and `--bg-input`, so control edges stay visible.
-- **one-dark**: `--border-strong` moves dE 11.20; herdr overlay0 replaces surface1, so it stays one step above the moved `--border`.
-- **one-light**: `--status-working` moves dE 14.64; its lightness changes to keep serialized text readable at the 4.6 target.
-- **one-light**: `--status-blocked` moves dE 17.89; its lightness changes to keep serialized text readable at the 4.6 target.
-- **one-light**: `--status-done` moves dE 20.75; its lightness changes to keep serialized text readable at the 4.6 target.
-- **one-light**: `--status-working-tint` moves dE 14.64; it follows the repaired foreground so its derived color stays consistent.
-- **one-light**: `--status-blocked-tint` moves dE 17.89; it follows the repaired foreground so its derived color stays consistent.
-- **one-light**: `--status-done-tint` moves dE 20.75; it follows the repaired foreground so its derived color stays consistent.
-- **one-light**: `--danger-tint` moves dE 17.89; it follows the repaired foreground so its derived color stays consistent.
-- **one-light**: `--danger-text` moves dE 17.89; it follows the repaired foreground so its derived color stays consistent.
-- **one-light**: `--syntax-function` moves dE 6.19; its lightness changes to keep serialized text readable at the 4.6 target.
-- **one-light**: `--syntax-string` moves dE 12.04; its lightness changes to keep serialized text readable at the 4.6 target.
-- **one-light**: `--syntax-type` moves dE 12.40; its lightness changes to keep serialized text readable at the 4.6 target.
-- **one-light**: `--syntax-meta` moves dE 5.55; its lightness changes to keep serialized text readable at the 4.6 target.
-- **one-light**: `--border-strong` moves dE 21.23; herdr overlay0 replaces surface1, so it stays one step above the moved `--border`.
-
-- **solarized**: `--text` moves dE 6.75; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized**: `--text-dim` moves dE 11.25; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized**: `--text-strong` moves dE 6.75; it follows the repaired foreground so its derived color stays consistent.
-- **solarized**: `--status-working` moves dE 24.14; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized**: `--status-blocked` moves dE 29.43; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized**: `--status-done` moves dE 19.69; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized**: `--status-working-tint` moves dE 24.14; it follows the repaired foreground so its derived color stays consistent.
-- **solarized**: `--status-blocked-tint` moves dE 29.43; it follows the repaired foreground so its derived color stays consistent.
-- **solarized**: `--status-done-tint` moves dE 19.69; it follows the repaired foreground so its derived color stays consistent.
-- **solarized**: `--danger-tint` moves dE 29.43; it follows the repaired foreground so its derived color stays consistent.
-- **solarized**: `--danger-text` moves dE 29.43; it follows the repaired foreground so its derived color stays consistent.
-- **solarized**: `--line-number` moves dE 11.25; it follows the repaired foreground so its derived color stays consistent.
-- **solarized**: `--syntax-function` moves dE 6.94; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized**: `--syntax-keyword` moves dE 11.95; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized**: `--syntax-number` moves dE 12.29; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized**: `--border` moves dE 7.51; herdr active_row_bg replaces surface0, which equals `--bg-elevated` and `--bg-input`, so control edges stay visible; surface1 is already `--border-strong`.
-- **solarized-light**: `--text` moves dE 5.80; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized-light**: `--text-dim` moves dE 14.20; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized-light**: `--text-strong` moves dE 26.00; herdr solarized surface0 (base02) replaces the repaired `--text`, which sits 1.01:1 from `--text-dim` while `--bg-hover` equals `--bg-elevated`, so strong text and the chosen segment part from quiet text.
-- **solarized-light**: `--status-working` moves dE 14.20; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized-light**: `--status-blocked` moves dE 9.89; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized-light**: `--status-done` moves dE 17.94; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized-light**: `--status-working-tint` moves dE 14.20; it follows the repaired foreground so its derived color stays consistent.
-- **solarized-light**: `--status-blocked-tint` moves dE 9.89; it follows the repaired foreground so its derived color stays consistent.
-- **solarized-light**: `--status-done-tint` moves dE 17.94; it follows the repaired foreground so its derived color stays consistent.
-- **solarized-light**: `--danger-tint` moves dE 9.89; it follows the repaired foreground so its derived color stays consistent.
-- **solarized-light**: `--danger-text` moves dE 9.89; it follows the repaired foreground so its derived color stays consistent.
-- **solarized-light**: `--scrim` moves dE 5.80; it follows the repaired foreground so its derived color stays consistent.
-- **solarized-light**: `--line-number` moves dE 14.20; it follows the repaired foreground so its derived color stays consistent.
-- **solarized-light**: `--syntax-function` moves dE 10.19; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized-light**: `--syntax-keyword` moves dE 5.11; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized-light**: `--syntax-string` moves dE 14.18; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized-light**: `--syntax-type` moves dE 13.99; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized-light**: `--syntax-variable` moves dE 5.80; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized-light**: `--syntax-meta` moves dE 14.09; its lightness changes to keep serialized text readable at the 4.6 target.
-- **solarized-light**: `--shadow-drawer` moves dE 5.80; it follows the repaired foreground so its derived color stays consistent.
-- **solarized-light**: `--shadow-pop` moves dE 5.80; it follows the repaired foreground so its derived color stays consistent.
-- **solarized-light**: `--shadow-card` moves dE 5.80; it follows the repaired foreground so its derived color stays consistent.
-- **solarized-light**: `--border` moves dE 6.34; herdr selection_bg replaces surface0, which equals `--bg-elevated` and `--bg-input`, so control edges stay visible; surface1 is already `--border-strong`.
-
-- **kanagawa**: `--status-working` moves dE 9.73; its lightness changes to keep serialized text readable at the 4.6 target.
-- **kanagawa**: `--status-blocked` moves dE 24.67; its lightness changes to keep serialized text readable at the 4.6 target.
-- **kanagawa**: `--status-done` moves dE 14.97; its lightness changes to keep serialized text readable at the 4.6 target.
-- **kanagawa**: `--status-working-tint` moves dE 9.73; it follows the repaired foreground so its derived color stays consistent.
-- **kanagawa**: `--status-blocked-tint` moves dE 24.67; it follows the repaired foreground so its derived color stays consistent.
-- **kanagawa**: `--status-done-tint` moves dE 14.97; it follows the repaired foreground so its derived color stays consistent.
-- **kanagawa**: `--danger-tint` moves dE 24.67; it follows the repaired foreground so its derived color stays consistent.
-- **kanagawa**: `--danger-text` moves dE 24.67; it follows the repaired foreground so its derived color stays consistent.
-- **kanagawa**: `--border-strong` moves dE 21.13; herdr overlay0 replaces surface1, so it stays one step above the moved `--border`.
-- **kanagawa-lotus**: `--status-working` moves dE 10.49; its lightness changes to keep serialized text readable at the 4.6 target.
-- **kanagawa-lotus**: `--status-blocked` moves dE 14.57; its lightness changes to keep serialized text readable at the 4.6 target.
-- **kanagawa-lotus**: `--status-done` moves dE 18.90; its lightness changes to keep serialized text readable at the 4.6 target.
-- **kanagawa-lotus**: `--status-working-tint` moves dE 10.49; it follows the repaired foreground so its derived color stays consistent.
-- **kanagawa-lotus**: `--status-blocked-tint` moves dE 14.57; it follows the repaired foreground so its derived color stays consistent.
-- **kanagawa-lotus**: `--status-done-tint` moves dE 18.90; it follows the repaired foreground so its derived color stays consistent.
-- **kanagawa-lotus**: `--danger-tint` moves dE 14.57; it follows the repaired foreground so its derived color stays consistent.
-- **kanagawa-lotus**: `--danger-text` moves dE 14.57; it follows the repaired foreground so its derived color stays consistent.
-- **kanagawa-lotus**: `--syntax-function` moves dE 5.18; its lightness changes to keep serialized text readable at the 4.6 target.
-- **kanagawa-lotus**: `--syntax-string` moves dE 13.23; its lightness changes to keep serialized text readable at the 4.6 target.
-- **kanagawa-lotus**: `--syntax-number` moves dE 15.26; its lightness changes to keep serialized text readable at the 4.6 target.
-- **kanagawa-lotus**: `--syntax-type` moves dE 7.57; its lightness changes to keep serialized text readable at the 4.6 target.
-- **kanagawa-lotus**: `--syntax-meta` moves dE 14.27; its lightness changes to keep serialized text readable at the 4.6 target.
-- **kanagawa-lotus**: `--border` moves dE 6.84; herdr surface1 replaces surface0, which equals `--bg-elevated` and `--bg-input`, so control edges stay visible.
-- **kanagawa-lotus**: `--border-strong` moves dE 14.20; herdr overlay0 replaces surface1, so it stays one step above the moved `--border`.
-
-- **rose-pine**: `--status-working` moves dE 17.40; its lightness changes to keep serialized text readable at the 4.6 target.
-- **rose-pine**: `--status-done` moves dE 17.40; its lightness changes to keep serialized text readable at the 4.6 target.
-- **rose-pine**: `--status-working-tint` moves dE 17.40; it follows the repaired foreground so its derived color stays consistent.
-- **rose-pine**: `--status-done-tint` moves dE 17.40; it follows the repaired foreground so its derived color stays consistent.
-- **rose-pine**: `--syntax-function` moves dE 9.27; its lightness changes to keep serialized text readable at the 4.6 target.
-- **rose-pine**: `--syntax-string` moves dE 9.27; its lightness changes to keep serialized text readable at the 4.6 target.
-- **rose-pine**: `--border` moves dE 10.15; herdr selection_bg replaces surface0, which equals `--bg-elevated` and `--bg-input`, so control edges stay visible; surface1 would be 1.09:1 against the elevated card.
-- **rose-pine**: `--border-strong` moves dE 26.75; herdr overlay0 replaces surface1, so it stays one step above the moved `--border`.
-- **rose-pine-dawn**: `--text-dim` moves dE 8.98; its lightness changes to keep serialized text readable at the 4.6 target.
-- **rose-pine-dawn**: `--status-working` moves dE 5.18; its lightness changes to keep serialized text readable at the 4.6 target.
-- **rose-pine-dawn**: `--status-blocked` moves dE 14.03; its lightness changes to keep serialized text readable at the 4.6 target.
-- **rose-pine-dawn**: `--status-done` moves dE 5.18; its lightness changes to keep serialized text readable at the 4.6 target.
-- **rose-pine-dawn**: `--status-working-tint` moves dE 5.18; it follows the repaired foreground so its derived color stays consistent.
-- **rose-pine-dawn**: `--status-blocked-tint` moves dE 14.03; it follows the repaired foreground so its derived color stays consistent.
-- **rose-pine-dawn**: `--status-done-tint` moves dE 5.18; it follows the repaired foreground so its derived color stays consistent.
-- **rose-pine-dawn**: `--danger-tint` moves dE 14.03; it follows the repaired foreground so its derived color stays consistent.
-- **rose-pine-dawn**: `--danger-text` moves dE 14.03; it follows the repaired foreground so its derived color stays consistent.
-- **rose-pine-dawn**: `--line-number` moves dE 8.98; it follows the repaired foreground so its derived color stays consistent.
-- **rose-pine-dawn**: `--syntax-keyword` moves dE 9.20; its lightness changes to keep serialized text readable at the 4.6 target.
-- **rose-pine-dawn**: `--syntax-number` moves dE 16.36; its lightness changes to keep serialized text readable at the 4.6 target.
-- **rose-pine-dawn**: `--syntax-type` moves dE 23.03; its lightness changes to keep serialized text readable at the 4.6 target.
-- **rose-pine-dawn**: `--syntax-meta` moves dE 11.64; its lightness changes to keep serialized text readable at the 4.6 target.
-- **rose-pine-dawn**: `--border-strong` moves dE 31.57; herdr overlay0 replaces surface1, which is lighter than the panel, so it stays one step above the moved `--border`.
 
 ### Herdr dark-only theme notes
 
 Dracula, Nord and Vesper keep their single dark row on either settings side, with no sibling
 pre-fill. The CSS blocks remain the color source; explicit repairs are recorded in the override list.
-
-- **dracula**: `--border` moves dE 16.44; reviewed herdr overlay/surface border keeps outlines distinct from elevated and input surfaces.
-- **dracula**: `--border-strong` moves dE 8.91; herdr overlay1 keeps it one step above `--border`, since surface1 and overlay0 are the same color as `--border`.
-- **dracula**: `--status-blocked` moves dE 24.57; reviewed explicit lightening and chroma relaxation beyond the proposal bound; serialized foreground reaches 4.6 and dependent defaults follow.
-- **dracula**: `--syntax-keyword` moves dE 6.69; reviewed explicit lightening and chroma relaxation beyond the proposal bound; serialized foreground reaches 4.6 and dependent defaults follow.
-- **dracula**: `--danger-text` moves dE 24.57; reviewed explicit lightening and chroma relaxation beyond the proposal bound; serialized foreground reaches 4.6 and dependent defaults follow.
-- **dracula**: `--status-blocked-tint` moves dE 24.57; reviewed explicit lightening and chroma relaxation beyond the proposal bound; serialized foreground reaches 4.6 and dependent defaults follow.
-- **dracula**: `--danger-tint` moves dE 24.57; reviewed explicit lightening and chroma relaxation beyond the proposal bound; serialized foreground reaches 4.6 and dependent defaults follow.
-- **nord**: `--border` moves dE 7.34; reviewed herdr overlay/surface border keeps outlines distinct from elevated and input surfaces.
-- **nord**: `--border-strong` moves dE 12.14; herdr overlay1 keeps it one step above `--border`, since overlay0 is already `--border`.
-- **nord**: `--status-working` moves dE 19.85; AA lightness repair on serialized hex (target 4.6); dependent defaults follow repaired foreground.
-- **nord**: `--status-blocked` moves dE 30.16; AA lightness repair on serialized hex (target 4.6); dependent defaults follow repaired foreground.
-- **nord**: `--status-done` moves dE 11.92; AA lightness repair on serialized hex (target 4.6); dependent defaults follow repaired foreground.
-- **nord**: `--syntax-keyword` moves dE 7.04; AA lightness repair on serialized hex (target 4.6); dependent defaults follow repaired foreground.
-- **nord**: `--syntax-number` moves dE 7.32; AA lightness repair on serialized hex (target 4.6); dependent defaults follow repaired foreground.
-- **nord**: `--syntax-function` moves dE 5.70; AA lightness repair on serialized hex (target 4.6); dependent defaults follow repaired foreground.
-- **nord**: `--danger-text` moves dE 30.16; AA lightness repair on serialized hex (target 4.6); dependent defaults follow repaired foreground.
-- **nord**: `--status-working-tint` moves dE 19.85; AA lightness repair on serialized hex (target 4.6); dependent defaults follow repaired foreground.
-- **nord**: `--status-blocked-tint` moves dE 30.16; AA lightness repair on serialized hex (target 4.6); dependent defaults follow repaired foreground.
-- **nord**: `--status-done-tint` moves dE 11.92; AA lightness repair on serialized hex (target 4.6); dependent defaults follow repaired foreground.
-- **nord**: `--danger-tint` moves dE 30.16; AA lightness repair on serialized hex (target 4.6); dependent defaults follow repaired foreground.
-- **vesper**: `--border` moves dE 21.86; reviewed herdr overlay/surface border keeps outlines distinct from elevated and input surfaces.
-- **vesper**: `--border-strong` moves dE 31.63; herdr overlay1 keeps it one step above `--border`, since overlay0 is already `--border`.
 
 ### Terminal theme
 
@@ -505,7 +330,7 @@ blocks of `src/styles.css`.
 
 ### File viewer
 
-- Edit text files (off by default, Settings → File viewer): a pencil **Edit file** button in the header
+- Edit text files (off by default, Settings → Chat → Files): a pencil **Edit file** button in the header
   turns the body into a text box (`.file-editor-text`, the source's mono size, never under
   `--fs-input` on a touch screen so iOS does not zoom) under one bar: what is going on on the left
   in `--text-dim` (`--notice` for a conflict or a refusal, with `role="alert"`), the buttons on the right.
@@ -610,21 +435,7 @@ It is a CSS-only role of the relay app, not one of the runtime roles in `src/lib
 |------|-------|------|-------|
 | Notice tint (Amber, the base blocks) | `--notice-tint` | `#312b1c` | `#f2efe4` |
 
-| Theme | Dark | Light |
-|-------|------|-------|
-| Charcoal | `#2e2a21` | `#f3f0ea` |
-| Codex | `#353128` | `#f2efea` |
-| Catppuccin / Catppuccin Latte | `#333036` | `#e0e0e2` |
-| Tokyo Night / Tokyo Night Day | `#322d2e` | `#dad9dc` |
-| Black | `#1b150c` | none |
-| Gruvbox / Gruvbox Light | `#413a29` | `#f4e8bc` |
-| One Dark / One Light | `#3f3e3d` | `#f4f1eb` |
-| Solarized / Solarized Light | `#173730` | `#f6edd5` |
-| Kanagawa / Kanagawa Lotus | `#322f30` | `#e9e3b4` |
-| Rose Pine / Rose Pine Dawn | `#342b2e` | `#f4ebe0` |
-| Dracula | `#404340` | none |
-| Nord | `#454649` | none |
-| Vesper | `#352f29` | none |
+Every other theme sets its own `--notice-tint` in its block of `src/styles.css`.
 
 ### Rules
 - Amber is the one chrome color. Accent (selected, focused, informational) and primary (the user's
@@ -833,61 +644,19 @@ floor of `--fs-meta` holds at scale 1 and only grows with it.
   note and a page's More settings line start where the rows' content does. On a phone a stacked
   stepper ends on that edge and a row's drawing stays at the end of its name's line
   (`SettingsControls.css`).
-- `theme`: `dark`, `light`, or `system`; default `dark`.
-- `palette`: the legacy mirror of the drawn side's theme for older app versions; default `codex`.
-  A record with no palette (saved before palettes) or a removed one (`report`, `lilac`, `forest`)
-  loads as `amber`.
-- `markdownStyle`: `editorial`, `tinted`, `colorful`, or `plain`; default `editorial`, shared across
-  devices (`SHARED_SETTING_KEYS`) and stored in its own key (`ovis:markdown-style`, applied at cold
-  boot via `data-markdown-style` on `<html>`). Picked from a row of four miniature preview cards
+- `markdownStyle` is picked from a row of four miniature preview cards
   under Settings → Appearance → Chat Markdown (following the Theme picker's card strip rather than a
-  binary toggle). Scoped to assistant chat turns only (`.chat-turn-agent .markdown`); user bubbles,
-  file previews, fenced code blocks, and clickable file/link chips (`.markdown-file`,
-  `.markdown-code-link`, `a > code`) keep their own affordances. `editorial` follows Claude and
+  binary toggle). `editorial` follows Claude and
   Linear's restrained typography (neutral headings with a hairline rule under `h2`, single-accent
   tints on bullets while ordered numbers keep the text color, one blockquote rail/wash however deep
   the quote, and non-file inline code pills in `--text-strong`, never a mix of two text colors, so an
   imported theme keeps it readable); `tinted` adds soft
   two-tone theme heading and inline-code tints; `colorful` uses the active theme's `--syntax-*`
   roles across headings, emphasis, and inline code (following the syntax-colored Markdown direction
-  proposed in #4262); `plain` keeps the original monochrome Markdown. Every preset's foreground and
-  surface mixes meet WCAG AA (4.5:1) across all built-in dark and light themes (`themes.contrast.test.ts`).
-- `density`: `comfortable` or `compact`; default `comfortable`.
-- `sidebarRows`: `one` or `two`; default `one`.
-- Terminal font size is independent: default `13px`, clamped to `10–22px`.
-  During a two-finger pinch the font follows the fingers live and a badge above the grid shows the
-  size in pixels; the grid refits locally and the shared pty resizes once when a finger lifts.
-  Cancellation restores the starting size. The badge is hidden from assistive tech; a polite live
-  region says "Terminal text size {px} px" once, when a pinch ends at a new size, and says nothing
-  for a cancelled pinch.
-- A phone's terminal grid follows Termux in using a stationary long press to start selecting
-  text instead of scrolling. Drag to include more visible cells and lift to copy if herdr's
-  `copy_on_select` is on; otherwise the selection offers **Copy**, with no new setting.
-  A swipe without the hold and a two-finger pinch keep their usual actions.
-- A split pane that would have fewer than 80 columns at that size draws in the largest smaller
-  whole-pixel size that gives it 80, never below `10px`. A pane alone in its tab or zoomed, a pane that `10px` cannot bring
-  to 80 columns, and a pane this browser only watches or mirrors keep the user's size. The saved
-  size never changes for this; in such a pane a pinch still saves the size it shows, and the pane
-  draws it once it has the room.
-- Interface font size (`uiFontSize`): the body size (`--fs-md`) in px, `11–20px`, `null` follows the
-  density (`14px` comfortable, `13px` compact); it reaches CSS as `--ui-scale` (above). The chat follows
-  it until it has a size of its own; the terminal keeps its own size.
-- Interface font (`uiFontFamily`, kept in its own `ovis:ui-font` key so an older tab's save of
-  `ovis:settings` cannot erase it): Default (the built-in `--font-ui`), System, Noto Sans or Custom.
-  It is written as `--font-ui` on `<html>`, so everything set in it follows, the chat's prose too
-  until the chat has a font of its own. A preset is a whole stack with no Pretendard behind it, since
-  a browser takes each character from the first family that has it and Pretendard has kana but few
-  kanji: System is `system-ui, sans-serif`, so kana and kanji come from the device's own fonts;
-  Noto Sans is followed by its CJK families, the UI language's first. A typed list goes in front of
-  the built-in stack. As Zed's `ui_font_family`, it is apart from the code and terminal fonts, which
-  keep `--font-mono` and the terminal's own stack.
+  proposed in #4262); `plain` keeps the original monochrome Markdown.
 - Terminal and chat font families are comma-separated lists, default empty. They go in front of the
   built-in fonts, never in place of them: the terminal's (after the bundled Symbols Nerd Font Mono,
-  which only draws icons) and `--font-ui` in the chat's prose (as `--font-chat`). Code keeps
-  `--font-mono`. A file
-  viewer's Markdown preview takes the chat font size and family too.
-  At most 200 characters, with `;`, `{`, `}`, `<`,
-  `>`, `\` and control characters stripped and names with spaces quoted.
+  which only draws icons) and `--font-ui` in the chat's prose (as `--font-chat`).
 - Composer Enter behavior and folded thinking visibility are preferences, not typography tokens.
 - File viewer: `wrapCode` (wrap long lines instead of scrolling sideways; default off),
   `diffStyle`: `unified` (default) or `split` for a repository diff, set by the diff viewer's own
@@ -932,35 +701,6 @@ floor of `--fs-meta` holds at scale 1 and only grows with it.
   effort the reader picked in the dialog stays when the next agent has none set. Codex and the
   Claude Code app keep a default model and effort per agent the same way; Ovis never writes the
   agent's own config file for it.
-  The viewer loads a Markdown file's first 256 KB through one bounded streaming reader, with abort
-  on close or navigation and a 5 s deadline; any other text that fits 256 KB reads whole under the
-  same budget, and a larger one reads up to 8 MB and 200 000 lines with a 30 s deadline
-  (`readBudget`, src/lib/sourcePreview.ts). Partial text ends at the last whole line when one
-  exists; the response's Content-Range supplies the total, and an empty 416 opens empty. A cut is
-  told in the header: by size (`8 MB of 9 MB`) when the bytes ended it, by lines when the cap did.
-  A cut prefix is shown to its last complete line (the reader's line count): the row after its
-  final newline is not drawn, and a reference to the line just past the cap is explained as unseen,
-  never marked. A complete file keeps the empty row after its final newline, its last line.
-  A Markdown file its Preview cannot be parsed for within 2 s, or whose Preview would draw over
-  60 000 elements, opens as its source with a notice. A source of up to 2 000 lines is an element
-  per line, colored on the page or in the app's worker (code a worker cannot highlight within 2 s
-  stays plain with a notice). A longer source is a window of rows from `@pierre/diffs`
-  (`VirtualSource`): the DOM holds a few hundred rows whatever the length, every row is numbered,
-  and the rows take the viewer's tokens inside the package's shadow root (`--bg`, `--text`,
-  `--line-number`, `--accent-tint` and `--accent` for the marked line, `--font-mono` at `--fs-xs` /
-  `--lh-base`), never the package's own code background. Up to 256 KB and 5 000 lines it is
-  colored in the package's worker by a CSS-variable theme mapped to the same `--syntax-*`
-  tokens as small sources and chat; palette changes reach the tokens inside the shadow root.
-  Past that the rows are plain with the
-  "Too long to highlight" notice, since the whole-file highlight measured 55 s and 192 MB for
-  8 MB of JavaScript. The wrap setting applies to the rows; a wrap toggle or a width change keeps
-  the marked line in place when it is in view, else the top line.
-  File links keep `:line[:column]` and `#Lline[-Lline]` references. A reference opens the source,
-  marks and centers its first line with `--accent-tint` and an `--accent` gutter number; columns
-  and range ends do not move the caret. A line past the loaded part or past the end gets an
-  explicit header notice, never a misleading jump. Markdown reader tabs retain the requested line.
-  Copy file copies the loaded text; when the clipboard is out of reach it selects the source
-  `<pre>`, or shows a virtualized source as one readonly text box, selected.
 - Mod+Shift+E focuses the selected pane's existing composer, terminal input line or xterm input,
   preferring a mounted secret-input field. The callback is synchronous with the hardware key
   event, scoped to the active, presented pane and its PC; a modal or observe mode blocks it.
@@ -1020,7 +760,7 @@ Comfortable values are `:root`; the final column is the complete compact overrid
 | `--pane-bar-h` | `30px` | — | Split pane header bar height |
 | `--split-hit-w` | `8px` | — | Split divider hit band |
 | `--segmented-inset` | `6px` | — | What the segmented track takes from `--control-h` above and below an option (its `2px` padding and the hairline, both sides): an option is `--control-h` less this, and on a coarse pointer so is the pill inside its `--touch-target` hit box |
-| `--touch-target` | `44px` | — | Coarse-pointer minimum: every control a finger can reach is at least this in both dimensions (one exception: the inbox mode's top row in a list too narrow for its three controls, under The list's top row) |
+| `--touch-target` | `44px` | — | Coarse-pointer minimum: every control a finger can reach is at least this in both dimensions |
 | `--pointer-target` | `24px` | — | Fine-pointer minimum hit area: a glyph button under `--control-h` (the chat's copy and format buttons, an attachment tile's X) keeps its look and reaches it through an invisible `::before` expander |
 | `--touch-target-header` | `44px` | — | The phone header's controls (`<=768px`) |
 | `--keybar-h` | `48px` | — | Terminal key bar |
@@ -1116,8 +856,8 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   not live, the offline pill and the More menu (`⋯`). From `769px` with one pane in view the row is
   a browser's tab strip (Chrome's, sized after the Herdr app's tab bar, THIRD_PARTY_NOTICES.md):
   the sidebar's head (`.header-side`: the Ovis wordmark, `src/assets/brand/logo-light.png`
-  or `logo-dark.png` by the resolved theme, a button into the inbox mode (Inbox mode, below) wherever
-  the mode is offered, then the palette and the sidebar toggle, as the Herdr
+  or `logo-dark.png` by the resolved theme, the New workspace `+` while the rows are one line,
+  then the palette and the sidebar toggle, as the Herdr
   app orders them), then the workspace's tabs (`.header-tabs`), `+` right after the last tab,
   flexible space, and at the far end the Chat/Terminal switch, Files (`.header-files-button`, its
   glyph alone) and More as compact pills. The row is tinted with the accent (16% of `--accent`
@@ -1155,8 +895,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
 - From `769px` with a fine pointer (a touch screen keeps the room for its key bar) the pane column ends in a 28px status bar (`.status-bar`, after the Herdr app's
   workspace status line) on `--bg-panel` under a `--divider` rule: the PC › workspace (› folder)
   and the branch at its start, the session's worked time; at its end View only on a watching
-  device, a tinted "N waiting for you" button that opens the next session waiting (not drawn while
-  the sidebar's foot shows its Inbox count), and the connection (Connected, or the word while it
+  device, a tinted "N waiting for you" button that opens the next session waiting, and the connection (Connected, or the word while it
   is not live). The header draws no session counts and no connection route; More's first item
   still jumps to the next waiting session, with a waiting dot on its button on a phone. More's
   header keeps only the path where no status bar shows it, and an omo goal's line.
@@ -1249,9 +988,8 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
 - A phone's open drawer has no X: the drawer toggle's place holds the Ovis mark (`.drawer-toggle.is-mark`, `OvisMark`),
   still the toggle, named **Close workspace list**, as the app's mark at the head of the Codex and Claude apps'
   sidebars. Beside it the header names the PC and the workspace the list is on (`.drawer-head-title`: the PC, then
-  the workspace under it, or **Reconnecting…** there, after **View only ·** on a PC this device only watches), never the pane's agent mark and name: the owner read those
-  over the open list as the inbox mode (0.5.10 owner test). The way into the inbox is **Inbox** beside the gear at
-  the drawer's foot. It closes by a tap on the mark, on the dimmed pane beside
+  the workspace under it, or **Reconnecting…** there, after **View only ·** on a PC this device only watches), never the pane's agent mark and name, which the
+  owner's 0.5.10 test found misleading over the open list. It closes by a tap on the mark, on the dimmed pane beside
   it, a swipe, Back, Escape, or **Close workspace list** (`.drawer-close`), the modal drawer's first control: read
   by a screen reader, drawn as a button only while the keyboard is on it. The mark stands where the menu button
   was, so a tap on it within `400ms` of the tap that opened the drawer is that double tap's second half and does
@@ -1262,52 +1000,24 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   palette's button gives its room to the title (the More menu's first item and a hardware
   keyboard still open it).
   Icons and selected context remain.
-- In the inbox mode (Inbox mode, below) the shell draws no header's zones over the list: on a
-  phone the list is the screen and a thread keeps the app's header with its own controls; from
-  `769px` no header is drawn at all, the mode's rail and its list take the sidebar's column at
-  the sidebar's width and a zone of its own floats over the pane.
-- Layout: inbox mode list (phone, and any window under 769px) - two floating control rows stay
-  put while the rows scroll -> scroll-body-shell
-  (https://github.com/changeroa/StyleGallery/blob/main/patterns/viewport-shell/scroll-body-shell.md);
-  scroll owner: `.inbox-scroll` (a pane once opened stays mounted under the list, hidden and
-  inert, and its transcript's scroller with it: no part of this screen); anti-patterns: a second
-  scroller inside the list, the page itself scrolling, a foot that scrolls away with the rows,
-  controls that stay put only because the list is short.
-- Layout: inbox mode from 769px - a list to browse beside the thread it opens -> list-detail
-  (https://github.com/changeroa/StyleGallery/blob/main/patterns/split-sidebar/list-detail.md);
-  scroll owner: `.inbox-scroll` for the column and the chat's transcript for the pane, each for
-  its own region; anti-patterns: the window scrolling, the two regions scrolling as one, a drawn
-  order the keyboard does not follow (the rail comes first in the document, then the list, then
-  the pane), a pane that changes width when the mode is entered.
-- Layout: inbox mode from 769px, the rail - the mode's own controls stay put at the far left
-  while the list and the thread scroll, and take no width from the pane -> fixed-sidenav-shell
-  (https://github.com/changeroa/StyleGallery/blob/main/patterns/viewport-shell/fixed-sidenav-shell.md)
-  around the list-detail above; scroll owner: none of its own (`.inbox-scroll` for the column
-  and the chat's transcript for the pane, as above; in a window too short for its buttons the
-  rail scrolls by itself, apart from both); anti-patterns: a rail that scrolls away with the
-  list or the thread, a rail that narrows the pane, a control drawn both in the rail and in the list, a drawn order the
-  keyboard does not follow (the rail is first in the document, then the list, then the pane).
 
 ## 5. Components
 
 ### Button (`.btn`, `.icon-button`)
-- `.btn` is a medium text control. Variants: neutral, `.btn-primary`, `.btn-danger`, `.btn-ghost`.
-  Primary uses `--primary`; danger uses danger tint plus blocked border; ghost removes fill/edge.
-  A destructive action that asks twice (Settings → PCs & devices, Revoke) is a neutral
+- A destructive action that asks twice (Settings → PCs & devices, Revoke) is a neutral
   `.icon-button` (the trash glyph, named "Revoke {name}") at rest and becomes `.btn-danger` with
   its "Revoke?" label only while it asks to confirm; the same element through both steps, so focus
   stays on it. A trust decision (the SSH host key) shows the fingerprint to compare
   (`.machine-fingerprint`: `--font-mono`, `--fs-md`, `--text-strong`, under a dim "Fingerprint of
   {host}" label) over one sentence, "Trust it only if it matches the fingerprint shown on the PC.";
   ssh's own words wait behind a Show SSH output fold, and no status box sits above the question.
-- `.icon-button` is a square unlabeled visual control with mandatory `aria-label`; `.is-outlined`
-  adds the border. Both families use `--control-h`, `--radius-md`, focus ring, hover and disabled.
-- Coarse pointers grow controls to `--touch-target`.
 
 ### Segmented control (`.segmented`)
 - One `aria-pressed="true"` option receives hover fill and strong text; the group itself is an
   elevated, bordered `--radius-md` track.
-- Used for Chat/Terminal, theme and density. It is not a generic tab list.
+- Used for Settings' short choices (density among them), the file viewer's and the diff's modes,
+  the Files and connection tabs and the composer's effort levels. It is not a generic tab list. The
+  header's Chat/Terminal switch is not one: it is `.view-switch` (below, and Shell).
 - An option's glyph is `--relay-control-icon-size` (`16px`), the size of a `.btn`'s glyph.
 - An option is `--control-h` less `--segmented-inset` tall, so the track is `--control-h`. On a coarse
   pointer the track keeps its height; each option's own box is its hit box, `--touch-target` tall and
@@ -1320,20 +1030,17 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   shadow or a fill on the option itself: under a finger that is drawn around the hit box, `5px` out
   of the track above and below. Settings did so from 0.5.2, and every chosen option on a phone wore a
   second outline.
-- The header's Chat/Terminal switch from `769px` drops the track and the glyphs: two words, the
-  chosen one on the hover fill. At `<=768px` it keeps the track; at `<=560px` it is glyphs only.
-  On a phone (`<=768px`) its options draw at the density's option height (`--control-h` less
-  `--segmented-inset`: `28px` in a `34px` track, `26px` in a `32px` track when compact), so the
-  track stands at least `6px` clear of the bar above and below in either density (the compact bar
-  is `46px`), and reach `--touch-target-header` through the same invisible `::before` expander; a
-  glyph sits in the middle of its `--touch-target-header`-wide option. This follows iOS's segmented control in a navigation bar (UIKit draws it about `32pt`
+- The header's Chat/Terminal switch (`.view-switch`, from `641px`) is a `--switch-track-bg` track
+  whose open lens sits on a raised `.lens-thumb` that slides to it; each lens is its glyph and its
+  word, the chosen one in `--text-strong`. From `641px` to `768px` the words go and the track is
+  `--control-h` tall with a `--divider` ring; its options draw at `--control-h` less `--space-1`
+  (`30px` in a `34px` track, `28px` in a `32px` track when compact), so the track stands at least
+  `6px` clear of the bar above and below in either density (the compact bar is `46px`), and reach
+  `--touch-target-header` through an invisible `::before` layer; a glyph sits in the middle of its
+  `--touch-target-header`-wide option. At `<=640px` a single lens button (`.lens-toggle`) takes its
+  place (Shell). This follows iOS's segmented control in a navigation bar (UIKit draws it about `32pt`
   in a `44pt` bar and takes taps beyond its drawn edge); the Codex and Claude phone apps have no
   view switch in their bar to follow.
-
-### Keyboard hint (`.kbd`)
-- An inline mono keycap: `18px` high (`--kbd-h`), strong bottom edge, `--radius-sm`, `--fs-meta`
-  (the 12px information floor holds for the palette's and the shortcut rows' caps too).
-- `Mod` resolves to `⌘` on Apple platforms and `Ctrl` elsewhere.
 
 ### Modal (`.modal*`)
 - `.modal-scrim` centers an `aria-modal` dialog at `--z-modal`; `.modal` is a capped scrollable
@@ -1407,22 +1114,6 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   device-management surface to follow.
 
 ### Field (`.field`, `.input`, `.select`)
-- Stacked uppercase label, optional hint and `--bg-input` field. Desktop fields use `--fs-sm`;
-  small-screen fields retain `--fs-input` to avoid focus zoom.
-- A focused field draws one line. On `:focus-visible` that is the shared offset ring (`--ring`,
-  `--ring-offset`) and the field's own border stays as it was: its resting colour, the ink of
-  `prefers-contrast: more`, or an invalid access-gate field's `--status-blocked`. It never turns
-  `--accent` under the ring: two accent lines, one inside the other, read as a drawing error. A
-  browser counts a text field as `:focus-visible` however it took the focus (a click, a tap, a
-  dialog's autofocus), and Chrome a select too, so the ring is what a field shows; the `--accent`
-  border is left for a focus the browser draws no ring for (`:focus:not(:focus-visible)`). The
-  terminal's input line, a reply comment's field and the prompt card's custom answer keep the same
-  rule, as Settings' fields and the access gate's already did (this app's own fields, not another
-  app's, are what it follows). A rename field in the sidebar (a workspace's, a PC's) draws the ring
-  inside its edge, over its border (`--ring-inset-offset`): the list clips what a row draws outside
-  it, and the first row's ring would lose its top. The composer and a queued message being edited
-  draw no ring: their own border names the focus. In forced colours the browser itself paints a
-  focused field's border and the ring in the system's highlight.
 - Errors use blocked/danger tokens and `role="alert"`. A failure
   leads with a plain sentence (`lib/userError.ts`); what the PC or the browser said follows on a
   second line in the interface face, selectable, never in the mono stack (which has no Hangul and
@@ -1624,31 +1315,6 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   sessions stay. `AppLayoutContext` (lib/machineContext.tsx) carries it per PC: the selected PC,
   each half of the split view and each PC's sidebar roster.
 
-### Badge (`.badge`)
-- Agent states read **READY**, **RUN**, **INPUT**, **DONE**; unknown reads **—**. **BG** is a pane
-  whose turn ended while work it started still runs in the background (`background_wait`): it
-  stands in for DONE or READY until that work's turn ends.
-- Idle is elevated/dim; working, blocked and done use their own tint and text. RUN carries a small
-  breathing dot before the word; the word itself never fades. BG takes the working tint and text,
-  holding still; a tab's dot for it is a working-coloured ring.
-- The written label and unknown dashed edge keep color from being the only signal.
-- The sidebar's compact variant weights each state by how much it asks of the user. Waiting for
-  an answer is the one filled glyph, a filled message circle in `--status-blocked`; finished and
-  not yet looked at is an 8px dot in `--status-done`, as an unread mark is; working is the same
-  dot in `--status-working` that breathes (`--dur-breathe`); BG is an 8px ring in
-  `--status-working` held still, since nothing about it moves until its work ends; ready and
-  unknown draw nothing. A pane herdr could not restore
-  draws a warning triangle in `--status-blocked`. The element, its label and its tooltip are there
-  for every state, and each drawn state has its own glyph as well as its color. Background tasks
-  are a quiet count beside it (`.background-count`), not a badge.
-- Settings → Status indicators can trade that default (Classic) for herdr's TUI marks, as its
-  `[ui] status_indicators` draws them, for every state in mono text. Dots: `●` for working,
-  blocked and done, `○` for ready, `·` for unknown. Symbols: `◐` working, `×` blocked, `✓` done,
-  `○` ready, `·` unknown. Their colors are herdr's default theme's, the `--indicator-*` tokens
-  (Catppuccin Mocha, Latte in light): working yellow, blocked red, done teal, ready green, unknown
-  grey. Working breathes as the dot does; BG, which herdr does not have, holds working's glyph still.
-  A tab's mark follows the same choice, held still.
-
 ### Pill (`.pill`)
 - Mono metadata at `--chip-h`. Offline is the one header pill that stays, and uses danger tokens. A deep link waiting for its PC's roster says **Opening link…** in the same `.header-note` pill (`role="status"`) until it lands or its failure note replaces it. That status stays in the document while there is no note, clipped and empty (`.visually-hidden`, never `display: none`, as `.conn-live`), and the words of a page that opens with a link land a frame after it: a live region that appears together with its content is not announced. The `.header-note` pill carries a sentence, so it is set in the interface face (`--font-ui`), not the mono one. A deep link that could not open what it named, and Copy link, say so in a plain `.header-note` pill for a moment (8 s, 1.6 s for Link copied). The note takes the flexible context's place and ellipsizes when narrow, keeping the lens and More controls in view.
 - This PC's herdr status follows its health reads, and one failed read is no outage: it says **Status unknown** in a
@@ -1716,7 +1382,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   a `--control-h` leading cell, the title, and a `--control-h` trailing status cell, the same two
   columns as the header zone's buttons above the list. One-line rows and section heads are
   `--control-h` tall, two-line agent rows `--control-h` + `--space-3`; fills use `--radius-md`.
-  Hover is `color-mix(in srgb, var(--bg-hover) 50%, var(--bg-panel))`, only where a pointer hovers;
+  Hover is `color-mix(in srgb, var(--bg-hover) 50%, var(--bg-nav))`, only where a pointer hovers;
   selection is the `--bg-hover` fill alone, as the Codex and Claude apps mark the open
   conversation in their sidebars. A leading stroke in `--text-dim` (#1618) was dropped: on a
   `--radius-md` row it curved around the corners and read as a bracket. The fill is 1.04-1.56:1 on
@@ -2348,575 +2014,11 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   so a footer row kept showing in every browser tab and in browsers that never prompt. Settings →
   PCs & devices → More settings → This device → Install app offers it when the browser can install, and the steps otherwise,
   as the Claude web app keeps getting its apps in the account menu rather than a sidebar row.
-- **Inbox** sits beside the gear in the footer's row (`.sidebar-footer-inbox`, the gear's own
-  `--side-box` square with lucide `Inbox`, titled **Inbox**): the way into the inbox mode (Inbox mode,
-  below) on a phone's drawer, the sidebar from `769px` and a collapsed sidebar's peek alike, so the
-  sidebar's head keeps only the Ovis wordmark (a phone's, the mark and the PC's name). While sessions wait
-  for you it carries More's red count badge (`.header-more-dot.is-waiting[data-count]`) and says the count
-  in its name ("Inbox · 2 waiting for you"). Under a coarse pointer its target grows to `44px` on both
-  sides, with room kept beside it so it never covers the gear's own target. The setup guide's shell
-  does not draw it.
 - No foot row and no Settings page switches PCs: every PC's sidebar lists the account's PCs itself
   (SidebarAccountPcs.tsx adds the ones missing), and the hosted shell and phone app open an online
   PC by themselves (lib/relay/pcPick.ts), so there is nothing to switch to. The phone app keeps one
-  way back to its own connect screen, Settings → This app, and an access refusal's card keeps its
+  way back to its own connect screen, Settings → PCs & devices → This app, and an access refusal's card keeps its
   button.
-
-### Inbox mode (`.mode-inbox`, `.inbox-rail`, `.thread-title`, `.thread-top`)
-- The agent inbox is a mode of the app: the list of agents and the thread a row opens, in the
-  shell's place, on a phone and on a desktop (lib/inboxMode.ts, InboxList.tsx, InboxRail.tsx,
-  InboxMode.tsx, lib/agentInbox.ts, lib/useInbox.ts). Its address says so (`?app=inbox`, a parameter
-  lib/deepLink.ts leaves in place while the app moves between panes, carried in the hosted
-  shell's fragment with the rest of the page's query), so a reload, a link, Back and Forward
-  agree on the mode. Every build offers it, its entries drawn and its address read, except while
-  the setup guide has the classic shell to itself: then no entry is drawn and the mode is not shown.
-- The first paint. A page that opens on the mode's address draws the mode's own shell before
-  it has connected (`InboxConnecting`): the list's surface with one `--text-dim` line where
-  its rows will be (**Connecting to Ovis…**, a status line), the screen on a phone and the
-  column beside an empty pane from 769px, at the width the column will have, with no control,
-  since nothing answers yet. From 769px the column begins with the rail's empty surface at the
-  rail's width (a plain box with no control in it, so no landmark), and nothing shifts when
-  the list and the rail's buttons arrive. It never draws the classic header or sidebar, not for
-  a frame.
-- **Inbox** beside the sidebar's gear enters it, wherever the sidebar is drawn (Sidebar footer); where
-  the sidebar is not on screen (a phone, a collapsed sidebar) More's last group in the classic header
-  says **Open agent inbox** too; and a row of the command palette at every width. The Ovis wordmark at
-  the sidebar's head is no button: an entry there read as a mode of the header. The design follows the
-  Codex and Claude apps, whose sidebar head is the app's mark alone and whose places sit in the
-  sidebar's own rows. **Back to Ovis** leaves it: first in a phone's More and in the palette, the
-  app's own mark (`OvisMark`) standing for it; on a wide window **Back to main view**, the
-  monitor right above Settings at the rail's foot (the rail, below; no More there says it a
-  second time: one fact, one place). Entering leaves a file open over the pane behind,
-  as a move to another pane does: its viewer closes, its own entry stays under the mode's, and
-  Back shows the pane with its file again. The setup guide has the classic shell to itself
-  and shows no entry. A watching device may use the mode and is offered no New workspace.
-- The classic app and the mode are two views of one place: the conversation the classic app
-  shows is the thread the mode opens, and a thread opened in the mode is the pane the classic
-  app shows when the mode is left. Opening a row is selecting its pane; browsing the list (its
-  filter, search, scroll) selects nothing. A draft and a chat's scroll are the pane's own
-  (lib/composerDraft.ts, lib/chatScrollMemory.ts), so each view shows the other's; nothing
-  typed is sent, a draft waits in the composer. From `769px` every way in opens on the
-  conversation the classic app shows when the pane it is on has a row in the list and the app
-  draws it alone (no split of the app's own shown, and its tab draws that one pane: a one-pane
-  tab or one zoomed onto it), on its chat with no terminal peek over it (lib/useInbox.ts
-  `wayInOpensThread`): its thread opens beside the list, as a row opens it (the list's entry,
-  then the thread's, so the thread's Back is the list). Every other pane (on its terminal,
-  under a peek, beside another pane, with no row, or none chosen) enters on the list with
-  nothing chosen, as before: its thread alone would hide or unmount what else is drawn, end the
-  peek or change the lens, each of which gives up or asks a pty's size. So the way in, and an
-  untouched Back to Ovis, send no attach, detach, size or release to any pane. On a phone,
-  whose list is the mode's screen, a way in opens the list, unless the mode was left on the
-  thread of that same pane: then that thread. The list's filter, search text and scroll are
-  kept in the tab's session storage, beside the chat positions and the split: leaving, entering
-  again and a reload find them as left, and a duplicated tab starts from a copy. The wordmark
-  under a coarse pointer is as tall as the header's touch targets there. The design follows
-  this app's own model, not another app's: one selection, one draft store and one chat-scroll memory that
-  both views read, so neither view keeps a copy to save and restore.
-- Settings → Appearance → More settings → Sidebar → **Start in the agent inbox on a phone** (this device's
-  choice, off by default, its stored key unchanged) is where a phone starts: a window at most
-  640px wide (`SHEET_QUERY`) whose address is the app's own start opens the mode's list, and
-  one whose address names a pane (a tapped alert, a link) opens that pane's thread, with the
-  list behind its Back; the address takes the mode's mark by a replace. An address that names
-  only a workspace or a file, and every wider window, open as they always did. The setting
-  says where the device starts, not where it stays: leaving the mode does not turn it off, and
-  only a fresh navigation starts it (lib/inboxMode.ts `freshNavigation`): a load the browser
-  does not call a reload or a step through the history, on an entry that carries no state. An
-  entry the app has stood on carries one: every entry it adds has a state of its own, and it
-  marks the entry a page loaded on (`SEEN_KEY`; the address bar writes on that entry with the
-  state it finds there) and any entry left without a state as the page is hidden. So a reload, a
-  tab the browser restores or loads again after discarding it (which some call a navigation) and
-  a step back onto the app's entries open where their address says, and a phone that went Back
-  to Ovis is still in the classic app afterwards. Its
-  row says: "On this device, a phone-width window starts in the agent inbox: the list of
-  agents, or the chat of the pane its address names. More has Back to Ovis."
-- Brief, the list on a phone. Primary action: opening a row; no control is drawn as primary.
-  Priorities: the agents that need the user, first and one step stronger; then each agent's
-  name and words; then search. Left out on purpose: a title, filter pills, state chips, counts,
-  a place line, rules between rows, a labelled floating button, the brand. Required content:
-  every agent's row with its name, state and words; search; the four state filters; New
-  workspace; More with Back to Ovis; the three empty lines; the rows of a PC that is away.
-- Brief, the wide layout. Primary action: opening a row, and in the thread the composer's Send
-  as in the classic shell; no button of the rail is drawn as primary. Priorities: the open
-  thread; the list, with who needs the user; the rail, the mode's ways out and around and the
-  quietest thing in the window. Left out on purpose: a bar across the window, the tab strip, the
-  status bar, the Chat and Terminal switch, a time on rows, a foot under the list; in the rail,
-  labels under the icons, a wordmark, an accent colour, a stripe or an outline for the current
-  place, a raised disc per button, counts of working or finished agents, a PC's dot drawn all
-  the time. Required content: the phone list's, each control by name and in one place (what a
-  phone's More holds is the rail's: Back to Ovis, Search panes and actions, Alerts, Settings),
-  plus the open row's selection, the chip with the state's word, the line that stands in an
-  empty pane, the count of the agents that wait and the PCs with their states.
-- The mode's shell has no drawer, no workspace tree, no tab row or tab sheet, no Chat and
-  Terminal switch, no Files button, no status bar and no split: a thread is one pane
-  (`PaneCanvas` `solo`), whatever split the classic shell left. A shortcut or a palette row
-  that needs one of them does nothing there (a new tab, renaming a tab, a split, a zoom,
-  closing the pane, the sidebar and its filter); the classic shell has them again once the
-  mode is left.
-- The list (InboxList.tsx) is every agent pane of every PC the device shows. It has no title,
-  no heading and no brand: its section is named for a screen reader (`aria-label`, "Agent
-  inbox") and nothing drawn says what the list is, but for the wide list's search field, whose
-  placeholder says its scope (**Search agents**, below).
-- On a phone, and in any window under 769px, the list is the screen: one flat `--bg` surface
-  from the top safe area down, with no header bar and no rule. Two round controls float at its
-  top, `--space-2` under the top safe area (`--inbox-top-gap`: they touch no edge, under a
-  status bar or with none over them, as in a browser tab or a narrow desktop window) and
-  `calc(var(--space-4) + var(--space-1) / 2)` (18px) from the side edges: **More** at the
-  start, **New workspace** (a plus; with several connected PCs it opens the sheet of PCs, a
-  `RowMenu`) at the end; the header's note (Link copied, Opening link…) stands between them.
-  The first row starts `--space-4` under them. At its foot, `--space-3` above the bottom safe
-  area, float the state filter's round button and the search pill, `--space-3` apart. The rows
-  scroll under both rows of controls and end clear of them; a row the keyboard brings into
-  view stops clear of them too (`scroll-padding`). A watching device, or one with no connected
-  PC, has no New workspace.
-- A round control (`.icon-button.inbox-round`) is the icon button as a raised disc:
-  `--bg-elevated`, a hairline `--border`, `--radius-pill`, a `--text-strong` glyph, and
-  `--shadow-card` where it floats over the rows. `--touch-target` (44px) at a phone's width and
-  under a coarse pointer at any width, `--control-h` under a fine pointer on the wide layout,
-  where it rests on its surface with no shadow and a `--icon-size-md` glyph. Hover fills it
-  with `--bg-hover`; a press, and its open menu, fill it so and give its edge
-  `--border-strong`. Under a pointer that hovers a press goes one step past hover: the disc is
-  filled with `--border-strong`, so a click is answered by more than the pointer's resting
-  look. It never takes the icon button's accent edge. The filter's button is filled
-  (`--text-strong` behind a `--bg` glyph, `--text` under a hovering pointer and its resting
-  fill again under a press)
-  while a filter other than All is on, and its name says which. On the phone's screen its
-  focus ring is drawn inside it (`--ring-inset-offset`), as a row's is: the top controls stand
-  `--space-2` under the top safe area (`--inbox-top-gap`), close to the screen's own edge where
-  there is none, and a ring drawn round them would all but touch it.
-- A row (`.inbox-item` > `.inbox-row`, one button, nothing else pressable inside it) is the
-  whole width and `--touch-target` plus twice the gutter tall (80px), with no rule and no gap
-  between two rows; `--bg-hover` under a press and under a hovering pointer, the focus ring
-  drawn inside it. It holds, 22px in from each side:
-  - The agent's own mark in a round face (`.inbox-avatar`, `--touch-target`): a mark drawn as a
-    full tile (Claude, OMP, omo) fills the face, any other sits on `--bg-elevated` inside a
-    hairline at three fifths of it; a pane with no agent draws the shell's glyph. Nothing hangs
-    on the mark.
-  - `--space-4` after it, two lines. The name (`.inbox-name`): the Agents list's own row title,
-    one line with an ellipsis, `--fs-lg`, `--fw-medium`, `--text-strong`, `--lh-heading`. At the
-    end of its line, on its middle, how long the agent has been in its state (`time.inbox-time`,
-    `--fs-meta`, `--text-dim`, tabular figures; **<1m**, **6m**, **2h**, **3d**; the full local
-    time is its title): a waiting agent since this device saw it begin to wait, read from the
-    stamps the Agents list reads (lib/agentStateSince.ts): the app stamps every state change it
-    sees for as long as a page lives, in the classic app as in the mode, and keeps the stamps on
-    the device, so a wait that began before the mode was entered has its time, and one kept
-    from before a reload has it again where herdr's counters prove the state held. Where no page
-    of this device saw the wait begin (herdr tells no time of a state change), the row draws the
-    time of the agent's last message instead, the summary's time of its last words that a done
-    or ready row draws too, so the row that needs the user is never the one row without a time.
-    There the row differs from the Agents list, which keeps its own rule and says no time rather
-    than one that is not the wait's. A working agent since the user last asked it; any other since
-    its last words. It ticks every
-    30 seconds while a row shows one; a row with no last words, and no wait seen to begin, has
-    none. Under the name, `--space-half` lower, exactly one line of words (`.inbox-words`,
-    `--fs-row-sub`, `--lh-base`, an ellipsis; a line break in the words reads as a space;
-    `dir="auto"`).
-  - The words are the agent's own for its state: what a waiting agent asks (the note its row in
-    the Agents list shows, else the question its prompt card asks), a working agent's current
-    plan step, and otherwise what it last said, as plain text without Markdown's marks (**You:
-    …** when the last words are the user's own message). Where it has none the line says its
-    state's word (**Needs you**, **Working**, **Done**), and for an agent at rest the place it
-    runs in (the workspace, a worktree by its short name, then the tab), or **Ready** when its
-    name already says the place. With more than one PC shown each PC's rows stand under its own
-    header, the sidebar's one-line PC header (MachineHeader.tsx: the monitor mark, the name, the
-    host tag or the way it is reached, the away dot and the agent count), in the PCs' order and
-    folded with the same stored fold as that PC in the sidebar; the line names no PC. A filter or
-    a search draws only the groups it leaves a row in. The words are `--text-dim`; a row that asks for a
-    look (needs you, done and not looked at) draws them in `--text`, one step stronger, as a
-    messenger darkens an unread line.
-  - The state's mark at the end of the words' line (`.inbox-state`): the sidebar's compact
-    status mark (Badge, above), so each state keeps the shape and colour it has in the Agents
-    list (a waiting agent's question mark, a working agent's breathing dot, the ring of one
-    waiting on background work, an unread finish's check), and Settings → Status indicators
-    changes it here as there. Its name, its tooltip and the text it holds are the row's own
-    state word, the one the thread's chip and the filters say (**Needs you**, **Working**,
-    **Done**, **Ready**): the mode has one vocabulary for a state, and the sidebar's badge keeps
-    its own label in the classic app. The ring of a turn that waits on background work, which
-    the eye tells from the working dot, is named **Working, waiting on background work**, so a
-    screen reader tells the two apart too; the chip, the filters and the row's own name say
-    Working. It
-    is only as wide as what it draws: an agent at rest draws
-    nothing and its words take the whole line. A finished turn whose last words are a request
-    the agent recorded as failed draws the warning triangle a pane herdr could not restore has
-    (`--status-blocked`) in the mark's place and is named **Turn failed**, never Done. The row's
-    accessible name says the agent's kind, its name, its state's word, its words, then the
-    time.
-  A PC that is away draws its rows disabled and faded to 0.55, with no mark, saying **Offline**;
-  its header is faded with its dot, as in the sidebar.
-- Order: needs you first, then working, done and ready, by the same displayed state the Agents
-  list draws (a finish that was read is ready), and inside a state in the order the Agents list
-  grouped by state uses: this device's Settings → Within a state (the longest in the state
-  first by default, each PC's rows apart; Name by the one-line title the Agents list's row
-  draws). While a finger went down in the list in the last second, or the keyboard's focus is
-  on a row (a focus drawn with its ring: the one a thread's Back gives a row on a touch screen
-  holds nothing), the rows keep the order last drawn: a row never moves under a finger.
-- The state filter is one choice among **All**, **Needs you**, **Working** and **Done**, the
-  Agents list's group headings for the same states, opened from its round button (lucide
-  `ListFilter`) as a `RowMenu` of radio items, in a sheet at 640px and below too, which opens on
-  the chosen one: the arrows walk the four, a press chooses, and Tab takes them as one stop;
-  each state's own mark is its item's glyph, and a ready agent shows only under All. Search is
-  one pill (`.inbox-search-input`: `--touch-target` tall, `--radius-pill`, the field's
-  `--border-input` edge, `--shadow-card`, a `--text-dim` glass at `--icon-size`, the
-  placeholder **Search** at `--fs-input`), with its own clear button while it holds words. It
-  narrows the list to the words a row shows: the labels the sidebar's filter matches with the
-  command palette's fuzzy match (lib/sidebarFilter.ts), and the agent's own words on the row
-  when they hold the query as typed, in any letter case; never a working directory or a
-  transcript. Loading, nothing running and no match are centred `--text-dim` lines where
-  the rows would be, each saying what happened and, where there is something to do, what, on a
-  line of its own under it at every width (two blocks; one too long for a narrow window breaks
-  into even lines, between words): **Loading…**; **Nothing is running yet**, then **Use + to
-  start a workspace**, left out where the plus is not drawn (a watching device, no connected
-  PC); **No results**. A load that failed with no row to show is said there instead, never as
-  Loading…: **Couldn't load the list.** (`--danger-text`), the read's own message under it where
-  it has one, smaller and dim (`--fs-sm`, `--text-dim`: it is often the browser's English, the
-  detail rather than the sentence), and **Retry** under them (`.btn`, `--touch-target` under a
-  coarse pointer), one `role="alert"`,
-  on both layouts; Retry loads the roster again. While that read is on its way the words give way
-  to **Loading…** (`role="status"`; the read's message keeps its room unseen, so Retry does not
-  move) and Retry says **Retrying…** in the box it had (both words share one cell), `aria-disabled`
-  and `aria-busy`, so a press keeps the focus and asks for nothing more; it is dimmed by its
-  colour, not faded, as Settings' Retry on its way. A read that fails again is a new alert. Rows
-  already drawn stay over a refresh that failed.
-  None says what the rows are, as nothing else in the mode's chrome does but the wide list's
-  search field; the classic Agents list keeps its own lines. The filter, the query and the scroll offset are kept while a thread
-  is open.
-- A phone's thread is the agent's existing chat under the app's glass header (`--header-h`),
-  with its prompt card docked above the composer and nothing restyled. The header holds
-  **Back** (`#inbox-back`, a chevron), the thread's title (`.thread-title`), the monitor button
-  and More, each button `--touch-target-header` and the three one family: plain icon buttons
-  with no box of their own (the classic header's lens button is outlined; a thread's is not).
-  The title is the agent's round mark at `--avatar-size`, then the name (`--fs-md`,
-  `--fw-semibold`) over one line (`--fs-xs`,
-  `--text-dim`) that says the state in the filters' words (**Needs you**, **Working**, **Done**,
-  **Ready**; **Terminal** for a pane that runs no agent; **Offline**), after **View only** on a
-  watching device and, with more than one PC shown, after the PC's name ("mac-mini ·
-  Working"). While the connection has something to say the line says that instead
-  (**Reconnecting…**, **Connected**; lib/headerConnection.ts), in its own colour.
-- The list says the same word, so its rows are never shown as they last were with no sign:
-  one quiet line (`.inbox-connection`, `role="status"`, `--fs-xs`, `--text-dim`). On a phone it
-  floats over the rows as the two round controls do, so it is drawn as they are: a small fully
-  round pill on the raised surface (`--bg-elevated`, the hairline `--border`,
-  `--shadow-card`), centred between the two controls on their centre line. Nothing is
-  drawn while the connection has nothing to say, and on a phone the header's note, which
-  stands in the same place, goes first. The word is the one of the stream that feeds the list's
-  rows (the roster's event stream, lib/useMachineRoster.ts `rosterConnection`), whether or not a
-  pane is mounted under the list, a cold load of the mode's own address included: Reconnecting…
-  while it is lost after the page had it, Connected for a moment when it is back. A thread says
-  its own pane's word under its name. On a wide window the list draws no line: the rail's
-  monitor says the word (the rail, below), in its name and its tooltip and with a dot, which is drawn
-  only while the open thread's chip does not say the same word: one fact, one place.
-- The monitor button (`LensToggle` `thread`; lucide `Monitor`, **Show the terminal**, then
-  **Show the chat**) runs the lens switch for the thread's pane: the terminal already mounted
-  under the chat is shown in the thread's place and no second connection is made. Everything
-  the terminal view owns stays: the key bar on touch, "· soon" for a Windows PC whose live
-  terminal is not there yet, no take-over, no change of herdr's focus.
-- From 769px the mode has the sidebar's column beside the thread (`.sidebar.inbox-column`), on
-  `--bg-nav`, at the sidebar's own width (`--sidebar-shown-w`, with the sidebar's resizer, which
-  lets a mouse on the list's drawn scrollbar under it through to that scrollbar as it does in
-  the sidebar): the rail first, then the list (`.mode-inbox.is-wide`). The rail is cut out of
-  that width, never added to it, at every width the sidebar can have: the list is the
-  sidebar's width less the rail (262px at the default 320; 182px at the sidebar's least width
-  of 240px, 172px there under a coarse pointer), and the pane has the x and the width it has
-  in the classic shell beside its sidebar. A thread that shows its terminal has the box the
-  classic shell gives that pane, at every width of the sidebar, and leaving the mode from it
-  sends its pty no size (the cases where a thread's box is not classic's, a collapsed classic
-  sidebar among them, are under "A thread opens on its chat" below). No
-  bar crosses the window: the column's top row and the zone over the pane are one band,
-  `--control-h` plus twice `--space-3` tall, and the seam between the panes (`--divider`) runs
-  from the window's top.
-  - The rail (`nav.inbox-rail`, named **Inbox mode**; InboxRail.tsx) is one column of icon
-    buttons at the column's start. It is drawn only from 769px: a phone, and any window under
-    769px, never has one and keeps its list's own controls. It is as wide as the band is tall
-    (`--inbox-rail-w: var(--inbox-zone-h)`: 58px with a mouse, 68px under a coarse pointer,
-    where its buttons are `--touch-target`), so its first button stands in a square cell on the
-    band's centre line, with the list's top controls and the thread's chip. Its surface is the
-    column's (`--bg-nav`) with a hairline `--border` at its end: the rail and the list are one
-    region. Its buttons stand `--space-3` from its top, its foot and both sides (the end inset
-    counts the hairline) and `--space-2` apart. At its top: **Agent inbox** (lucide `Inbox`: the mode's one
-    place, always the current one, `aria-current="page"`; a press takes the list to its top and
-    gives it the keyboard's focus). It draws no magnifier: the list's search field is the
-    screen's one, and the command palette is under its shortcut and in the thread's More
-    (below), where a touch screen with no keyboard reaches it. Pushed to the foot, so that
-    the last one stands where the list's foot stood: the count of the agents that wait (below),
-    **Alerts** (lucide `Bell`, `BellOff` while they are off, `aria-pressed`, the bell's own
-    sentence as its tooltip: this device's alerts), the main view (below) and **Settings**
-    (lucide `Settings`, its shortcut in the tooltip), always the rail's last button, as the
-    gear ends the sidebar's foot. Each of them is in the rail and nowhere else
-    on a wide window. The list's own search says its scope: **Search agents**, in its field and
-    in its button's name and tooltip.
-  - A rail button is the icon button at `--inbox-control`, `--radius-md`, with an `--icon-size`
-    glyph, and no box at rest (a `--text-dim` glyph on the rail's surface): five raised discs
-    would be the loudest thing in the window. Under a hovering pointer it fills with
-    `--side-hover` and its glyph takes `--text`; a press fills it half way from
-    `--side-selected` to `--border-strong` under a `--text-strong` glyph, the list row's own
-    press; a button whose menu is open keeps the hover's fill, never the press's. It never takes
-    the icon button's accent edge, and keeps one box in every state. The current place is the
-    sidebar's selection carried to a glyph: the `--side-selected` fill, a `--text-strong` glyph
-    and a heavier stroke (2.5 against 2), with no hue, border, stripe or outline; hover adds
-    nothing to it. The keyboard's focus draws the app's ring, which fits inside the rail's
-    insets. A button answers from the window's start edge to the rail's end and half the gap
-    above and below it, through an expander that draws nothing; the first reaches the window's
-    top and the last its foot. Its tooltip is the native `title`. In a window too short for its
-    buttons (a phone on its side) the rail scrolls by itself, with no scrollbar drawn, so its
-    last button is still reached; nothing in it is squeezed.
-  - The count is a button of its own: lucide `CircleHelp` under the app's waiting pill
-    (`.header-more-dot.is-waiting[data-count]`), which hangs on the glyph's top end corner and
-    is ringed with the fill it stands on, so its digits never touch the glyph. It counts the
-    agents its press can open: those that wait other than the open thread's, every one that
-    waits while no thread is open, and never one in a pane its tab's zoom hides, which no jump
-    reaches (`waitingTargets` beside `nextWaitingTarget`, lib/headerSessions.ts, both from one
-    starting pane). An agent that waits behind a zoom keeps its row in the list, which says
-    that it waits; a press on that row opens the pane its tab is zoomed onto, the one herdr
-    shows, as every pick of a pane a zoom hides does (lib/useSelection.ts). The button is
-    named **N waiting for you**, its tooltip says **Open the next session waiting
-    for you**, and a press opens the next of them as its row would. The pill is hidden from a
-    screen reader. With none to open the button is not drawn; it is the first of the lower
-    group, so nothing under it moves when it comes or goes.
-  - The main view is the button right above Settings (lucide `Monitor`, **Back to main view**):
-    the one way out of the mode on a wide window, by one history entry, on the pane of the open
-    thread. It opens no menu: the list's PC headers say which PCs there are, and a row opens its
-    own PC. While the page has lost the stream its rows come from its name and tooltip add the
-    word (**Back to main view · Reconnecting…**). Its dot (`.inbox-rail-dot`, `--dot-size`, on the glyph's lower
-    end corner, ringed as the count is) is drawn only while the connection has something to
-    say, as the list's line was: `--status-reconnecting`, pulsing, while it is lost after the
-    page had it, `--status-done` for the moment after it is back, and not at all while the open
-    thread's chip says the same word. The word is also announced from a status line that is in
-    the document before it.
-  - The design follows the strip of icon-only controls that Claude's web app (claude.ai) draws
-    down the left edge of a wide window: its controls near the top, the account at its foot,
-    the current place on a pale rounded fill. The mode's rail holds its one place at the top,
-    and its foot the agents that wait, this device's alerts, the way back to the main view and,
-    last, Settings (owner test #18: a mark at the top as the way back, and a PC button under
-    Settings, read as "switch PC"). Zed opens its panels from buttons in its status bar, Warp's vertical tabs are a
-    sidebar, and T3 Code lists its threads in a sidebar: the mode's list is already
-    that sidebar, and its shell draws no status bar. No icon, colour or markup of any of them
-    is used.
-  - The list's top row holds its search field, always shown, then two round controls at its end,
-    `--space-2-5` apart and `--space-4` from the column's edge: the state filter and **New
-    workspace** (where New workspace is not drawn, the field takes its room). The field has no
-    button of its own while the list has the room for it: 256px and more, the default sidebar
-    with a mouse, where it shows about 94px of words (138px without New workspace); under a
-    coarse pointer a list just over 256px clips the field's placeholder. A narrower
-    list, in which the field could not hold its own placeholder (at the sidebar's least width it
-    would show one character), folds it into a round **Search** button at the row's start, and
-    the row is three round controls. In a
-    list too narrow for the row at those insets (a sidebar near its least width under a coarse
-    pointer, whose controls are 44px) the row gives way, in this order: its side insets, down
-    to the rows' own `--space-3`; its gaps, down to none; then its controls, which shrink
-    together and stay round, their glyphs at their size, never under `--pointer-target`
-    (24px). The last step is the one place a control under a finger is smaller than
-    `--touch-target`: a phone on its side, whose side safe area the rail takes out of the
-    column, with the sidebar at its least width leaves a list of about 112px to 124px, and
-    the other way to fit three controls there is to draw one over the rail. Down to that
-    least size the controls are inside the list and none stands over another; an open search
-    field gives up its room before its button shrinks, down to its own insets (its start
-    padding and its clear button's room), under which it could not be drawn beside the
-    button. The rows truncate their words as they always do, and nothing scrolls sideways. In
-    such a list the search field opens when asked for and takes the row: the filter and New
-    workspace give way until it is put away, so a query has the room to be read (the field is
-    then the whole row but its Search button). It takes the focus, stays while it holds words
-    (a query never narrows the list unseen), and Escape first clears it, then puts it away.
-    Where the field is always shown, Escape clears it and it stays, with the focus.
-    Nothing in the row is filled but the filter's button while a filter other than All is on,
-    the round control's own rule (above).
-  - Rows are `--row-h` tall, `--space-1` apart and `--space-3` in from the list's two edges (the
-    rail's end and the column's own edge), with
-    `--radius-lg`: the mark at `--avatar-size`, `--space-2-5` before the name (`--fs-md`) over
-    the words (`--fs-sm`), the state's mark at the row's end on its middle, `--space-2` inside
-    the row's box. A wide row draws its time at the end of the name's line, as a narrow row
-    does (the Agents list and the Codex app's sidebar draw each row's age on the row too), so a
-    glance down the list says which agent has waited longest; its tooltip says the name and
-    the words whole and the time, with the full local time. The open thread's row has the
-    sidebar's selection
-    (`--side-selected`, the name at `--fw-selected`, `aria-current="true"`), with no border,
-    stripe or outline; no row is open while no agent is chosen. A row fills with the sidebar's
-    `--side-hover` under a hovering pointer and, under a press, half way from `--side-selected`
-    (the fill it is about to have) to `--border-strong`, a step that reads as a press in light
-    as in dark. The open row, which hover does not change, takes the same press (a press on it
-    shows its chat again where its terminal was shown).
-  - A row is as wide as the list, never as wide as what a scrollbar leaves of it
-    (`.inbox-rows` reads the list's width in `cqi`): under a scrollbar that takes room
-    (Chrome's own on Windows and Linux) the rows keep their `--space-3` insets and their place,
-    nothing moves when the list begins to scroll, and the scrollbar, thin and in the theme's
-    colours as the transcript's is, stands in the end inset beside them. The classic sidebar's
-    lists give a scrollbar its width out of their rows; the mode's does not. In a window
-    narrower than 769px the same rule keeps a row's time and mark where they are.
-  - The column has no foot: the rows run to the window's edge, `--space-3` and the bottom safe
-    area under the last one. What the foot held is in the list's top row (the state filter) and
-    in the rail (Back to main view, and More's items as buttons of their own).
-  - Over the pane (`.thread-top`) a name chip (`.thread-chip`) stands on the pane's middle: an
-    opaque pill, `--control-h` tall, `--bg-elevated` inside a hairline `--border`, holding the
-    agent's round mark at `--mark-size`, the name (`--fs-md`, `--fw-medium`) and, after it, the
-    state's line of a phone's title (`--fs-xs`, `--text-dim`). It is not a control. At the
-    pane's end, `--space-3` from its top and its edge, the monitor button and the thread's More
-    are round controls. The header's note stands in the chip's place while it shows.
-  - Over the chat the zone floats, as a phone's glass header does: the transcript reaches up
-    under it and fades into `--bg` behind the chip, with no rule. Under the terminal the zone is
-    a band of the terminal's own surface above it, and the terminal's box is the one it has in
-    the classic shell, so showing it sizes its pty as classic does: where classic closes the
-    pane column with a status bar (a mouse), the pane column keeps the rest of the classic
-    header's and status bar's height below the terminal; where classic has none (a finger, a
-    pointer that cannot hover), the band is the classic header's own height (`--header-h`), its
-    controls on its middle; under a finger they are the header's own touch size there
-    (`--touch-target-header`, as classic's header controls are in that band), centred on it. Over
-    the chat and in the column a coarse pointer grows the round controls to `--touch-target` and
-    the band with them.
-  - A pane with no agent chosen says so in one centred `--text-dim` line (`.inbox-unchosen`,
-    `role="status"`): "Choose one from the list to open its chat here." It names no agent: in the
-    mode's own chrome the word is drawn only in the wide list's search field, which says its scope.
-- The focus. The list takes the keyboard focus, on its own section, each time it opens: the
-  page's start on it, a way in, a Back onto it. Opened by Back from a thread it gives the focus
-  to that thread's row while the list still draws it (a filter or a search may leave it out:
-  then the section), so a keyboard or a screen reader keeps its place. A change of width that
-  only draws it again takes none: a window widened past a phone's with a thread open leaves the
-  focus in the thread's composer. The column's search field, put away by Escape in a list too
-  narrow to show it always, gives the focus to the round Search button that opened it. On a wide window the keyboard's order is the drawn
-  one, which is the document's: the rail's buttons from Agent inbox down to Settings, each a
-  plain Tab stop that Enter and Space press, then the list's top row, its rows, the column's
-  resize grip, and the thread. The rail's Agent inbox gives the focus to the list's section,
-  as an opening does. Back to main view takes the control that was pressed away with the mode's
-  shell: a focus left nowhere goes to the classic header's workspace-list toggle (the drawer's
-  on a phone, the sidebar's from 769px), as it does whenever the control that held it is gone
-  (lib/focus.ts). Where something took it meanwhile it stays there: the pane's composer on a
-  desktop when the list uncovers the pane, More's button when a phone's thread is left.
-- More in the mode holds what still means something in its shell. On the list: **Back to
-  Ovis**, **Search panes and actions** (the command palette: the mode's shell has no button for
-  it, and a touch screen no shortcut), **Alerts**, **Settings**. In a phone's thread also,
-  between the first two and the last two, the next waiting agent, Find, **Browse files**,
-  **Copy link** and what the pane's menu adds for what it shows (Search conversation, the
-  mirror's width, unsent text), under More's header of the pane's path (and an omo goal), whose fixed lines never scroll there:
-  only a path longer than six lines scrolls, in its own lines (`.header-more-crumb.is-inbox`; the
-  classic app's header scrolls as a whole). On a
-  wide window the column has no More: Back to Ovis, Alerts and Settings are buttons of the rail,
-  each in that one place, and the one More, over the pane, holds **Search panes and actions**
-  (the rail draws no magnifier, and a touch screen has no shortcut) and then the thread's items.
-  With the list alone, that More holds **Search panes and actions** alone: the palette's one way
-  there for a pointer or a finger. A More whose button leaves the screen closes with it: the system Back
-  from a wide thread takes the pane's More away, and its open menu goes too (lib/moreMenu.ts).
-- What More counts in the mode. Over a phone's thread its dot and its name count the sessions
-  that wait other than the thread's own, whose question is on the screen in its prompt card,
-  and the next waiting agent is offered only when there is another. From 769px no More carries
-  a count and the pane's More has no next waiting agent: the rail's count says both, in that
-  one place (the rail, above), and it stays true while the list is scrolled or filtered to
-  Working or Done. A phone's More counts an agent that waits behind a tab's zoom, which the
-  rail's count, of what its press opens, leaves out. The list's More never counted.
-- The history. A change of mode is one entry in either direction, and Back undoes it: entered
-  from a pane, the pane stays mounted under the list and Back on the list returns to it; left
-  from a thread, the classic shell opens on that thread's pane. On a phone More's item runs
-  while its sheet's own entry is current, so the push takes that entry over and none is left
-  between (lib/sheetHistory.ts). Inside the mode the list is the floor and a thread one entry
-  above it: a row opened from the list pushes one entry, another agent opened from a thread (a
-  row beside it on a wide window, the next waiting agent) takes the thread's entry, and Back
-  from a thread shows the list, on a wide window the list with no agent chosen. A page that
-  opened in the mode has nothing of the app under it: Back on its list leaves the app. A thread
-  opened by its own address stands on the page's first entry: the header's Back opens the list
-  in its place, and the system Back leaves as it would without the list. The list's address
-  names no pane, so a reload keeps it; a reload in a thread keeps the thread. A Back or a
-  Forward that lands reads the mode from the address it lands on. An address or a tapped alert
-  whose pane is no longer there opens the list, under the header's note that says why (**That
-  link's chat is closed**; a closed workspace and a PC not set up here in the classic app's
-  words): the pane the classic app selects in its place is another agent's, and the mode opens
-  no thread that was not asked for.
-- **New workspace** opens the existing New workspace dialog on the PC chosen. The system Back
-  closes that dialog over the list, and leaves it open, its address kept, while its creation
-  is in flight.
-- What the list never does: send input, answer a prompt, press a key for the agent, move
-  herdr's focus, take a pane over, resize a pane, mark a finish as seen, or silence an alert
-  for a pane it covers (on a phone it counts as covering the pane, as the open drawer does).
-  Until a pane is opened nothing is attached or read for one; only a waiting agent's question
-  is read, and each row's last words and their time. A waiting row's question (GET
-  /api/pane/prompt, two at a time) is read once for each wait, and once more each time the list
-  is shown, as a wait's counter does not tell one question from the next; the row keeps the
-  words it had until that answer lands, and an answer with no question, asked twice, takes
-  them away. A second prompt asked under an unchanged counter while the list stays shown is
-  not seen then: it is read when the list is next shown. The last words and their time are read
-  with one read-only request (GET /api/pane/summary) per PC for up to 24 rows, for the first 60
-  rows of connected PCs in the list's order. A row is read again when its PC's herdr is
-  replaced, or its finish, its activity or its shown state changes, and once more two seconds
-  after the first answer under that change, whatever it says (its agent may not have written
-  the new turn yet, or the answer came from a read started before the change); the words of a
-  replaced herdr's pane leave the row at once. The server gives each pane's read at most 400 ms
-  of the request's 1.5 s and leaves a slower pane out, reading on; a later request for that
-  pane waits on the read still running while it is younger than 1.5 s, and starts a new one in
-  place of an older one. A pane with nothing said or no conversation to read answers null,
-  which the row keeps for its state; a pane whose read failed for now (a read still pending, a
-  busy disk, herdr not answering) is left out like a slow one. A pane the answer left out, or a
-  request that failed, is asked again up to three times, the first pane an answer left out
-  behind the others, and an answer whose fields have the wrong type counts as none. A PC whose
-  server has no such route shows its rows without them until it goes away and comes back. A
-  pane once opened stays mounted under the list, hidden (`visibility: hidden`, inert), so a
-  message on its way is not cut.
-- Entering the mode, and leaving it from the list, size no terminal; showing the terminal in a
-  thread sizes it to the thread's box. Under the list every pane is where classic left it: a
-  classic split keeps each of its halves and a tab herdr split keeps its panes, all mounted, so
-  the mode detaches no terminal and attaches none again. The list takes the shell's bars away,
-  and from 769px it draws its column whether or not the classic sidebar was open, so a pane laid
-  out again under the list would have another box than the one its pty was sized to. A covered
-  pane therefore keeps the box it was shown in (lib/coveredPane.ts reads each pane's box as the
-  list is about to cover it, and at no other time, so the classic app reads and watches nothing
-  for it; it writes the box on the slot's own style, over the rectangle a split's half carries
-  there, `.pane-slot[data-kept-box]`, with the room a header over the pane took of it
-  (`--header-over`: a phone's glass header, a wide thread's zone; the list gives it none), as the
-  commit that covers it is made, before anything lays the page out again: laid out for a moment
-  at the area's new size, or losing that room at its top while hidden, a transcript at its end
-  would be cut short and stand short of it, under the list and in the thread its row opens, with
-  Jump to latest) and sizes nothing (`PaneCoveredContext`, as a split pane a
-  phone keeps behind another sizes nothing), keeping its hold on the pty's size, or the lack of
-  one, as it does under a phone's open drawer. Shown again it fits the box it is shown in, and a
-  pane that held the size as the list covered it asks for that grid only where it differs: back
-  in the box it had, it sends nothing. One that held none (its chat shown, a split half that let
-  the size go or follows the other half's grid) takes none on its way out. A pane that becomes a
-  slot's pane while the list covers it (the selection's fallback when its pane exits, herdr
-  zooming another pane of the tab) takes no size there, and its terminal, mounted or shown under
-  the list, held none as the list covered the slot, so it asks for none on its way out either:
-  back in the classic app it takes its size at its next fit (the window resized, the page back
-  in use, the keyboard, its lens changed), where classic would have sized it at once. A thread
-  is one pane:
-  once a row's thread is drawn the split's other halves leave the page, and a tab herdr split
-  shows that pane alone; Back onto the list mounts them again under it, a second attach that
-  keeps the size the pty has (keep_size) and so sizes nothing, each held at the box the list
-  found it in (the hold remembers a slot's box by its id too), and the mode left from there
-  shows each half with its own pane in its own box and sends no size and no release. Two things
-  are not as the mode found them, both the reader's own doing in it: the pane whose thread was
-  opened comes back on its chat unless the monitor button put its terminal back (a thread opens
-  on its chat, and a pane's lens is its own wherever it is shown), and with the app's own split
-  the active half is the opened row's half (below). The tab's other pane under a herdr
-  split is hidden by the thread rather than taken off the page, and lets the size go meanwhile:
-  the list keeps what it held as the list first covered it, so leaving from the list it asks once
-  for the grid it held, as leaving straight from the thread does, and each pane leaves the mode
-  holding what it held before it. A row whose pane a half of the
-  app's own split shows makes that half the active one, as a click in it does, so the pick never
-  moves that pane into the other half, and each half shows its own pane once the mode is left.
-  The classic shell's tab row is part of that box wherever it is a row of the pane's own (under
-  a phone's header by default,
-  Settings → Tabs on a phone; each half of a split): the mode draws no tab row, so a pane under
-  the list keeps the row it had, hidden with it, and a phone thread that shows its terminal
-  keeps that row's room free above it, on the terminal's surface (`.app.is-inbox-tab-room`:
-  `--touch-target` and the row's hairline), where classic would draw the row. A thread opens
-  on its chat (a row, the next waiting agent), which sizes nothing: as the chat does in the
-  classic app, it lets go of the pty's size. Showing the terminal there (the monitor button)
-  sizes the pty to the thread's box, as showing it after the chat, zooming a pane or hiding the
-  sidebar does in the classic app, and Back to Ovis from that thread sizes it to classic's box.
-  Where the thread's box is classic's, both ask for the grid the pty already had. It is not
-  classic's in three cases, where the terminal has the thread's own grid once it is shown and
-  takes classic's again as the mode is left: the classic sidebar was collapsed (the column
-  stands beside the thread, so its pane is narrower); the pane was one half of a classic split
-  (a thread is one pane); the tab is split by herdr on a wide window (the mode shows one pane
-  at the full canvas).
-- It follows a messenger app's conversation list, the reference the maintainer chose, on a
-  phone and on a desktop: two-line rows with a round mark, one muted line of last words and a
-  single dot, round controls in place of a header bar, a search pill at the foot of a phone,
-  an inset rounded fill for the open row of a desktop's column, a floating name chip and round
-  controls over the conversation. It differs where Ovis has more to say or a rule of its own:
-  the dot's slot holds the agent's state by shape and colour, not "unread" alone; the muted
-  line, the time and the placeholder take `--text-dim` (the reference's fall under 4.5:1) and a
-  field's edge `--border-input`; the time says how long the agent has been in its state, which
-  is what orders the list; which PC leads the line; the state filter stands where the
-  reference has a shortcut button and More where it has an account; the column is the
-  sidebar's width, not the reference's narrower one; the chat is not redrawn as bubbles (work
-  blocks, code, diffs and prompt cards do not fit one); and no mark or artwork of the reference
-  is used, each agent keeps its own. The idea that the first screen lists the agents, the ones
-  that need the user first, is the herdr phone app's Inbox's and T3 Code's phone session
-  list's.
 
 ### Plan meters (`.usage*`)
 - Right of the Settings gear, one button holding as many chips as the row has room for (judged
@@ -2954,7 +2056,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   left, and when the soonest expires). Reference: Claude Code's `/usage` (its "Usage credits" row) and
   Codex's `/status` (its "Credits" row), whose own readings these are; no code is borrowed.
 
-### PC load (`.machine-stats`)
+### PC load (`.status-bar-load`)
 - Shown while Settings → PCs & devices → **PC load in the status bar** is on, for this device
   only. It is on until it is turned off: the reading is one small ask every 5 s for the selected PC
   while the page is visible, read from counters the kernel keeps anyway.
@@ -2971,7 +2073,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   open, and a reading no ask has renewed for a minute is dropped rather than shown as now. A
   herdr-core machine shows none: its server runs on the PC that reaches it, which cannot read
   that machine's load.
-- Reference: no app listed in `src/AGENTS.md` shows a machine's load that I know of (they assume
+- Reference: no comparable app shows a machine's load that I know of (they assume
   one machine); this follows the app's own status bar text. No code is borrowed.
 
 ### New workspace dialog
@@ -3113,7 +2215,9 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   (the pane it opens on, else its first agent) before its name, hidden from assistive tech so the
   tab is named by its words; a working tab's dot is a ring with a gap that turns in 8 steps per
   `--dur-spin`, the plain dot under reduced motion. A right-click opens tab actions at the pointer, including Move tab left/right
-  when a neighbouring position exists. Tabs have no close buttons or chevrons. Touch and narrow layouts show a `⋯` beside
+  when a neighbouring position exists. Below `769px` tabs have no close buttons or chevrons; from
+  `769px` the open tab of a browser-style row draws its close (×) and the overflow More its chevron
+  (Shell, above). Touch and narrow layouts show a `⋯` beside
   the selected tab for a trimmed menu, and there a tab is at least `--touch-target` tall and wide, so a one- or
   two-character name (탭 1) is still a finger's target with the `⋯` a target of its own beside it; a desktop with a mouse draws the same `⋯` on the selected tab, hidden in its place
   until the strip is hovered or the tab has keyboard focus (Menu / popover). Shift+F10 or the menu key opens the full tab menu from a focused tab.
@@ -3783,10 +2887,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   at every width, is **Search panes and actions**, which opens the command palette (its shortcut
   as the item's hint where the pointer is fine); then **Find in terminal**, **Browse files** (at
   `<=768px` only: from `769px` Files is the header's own button), **Copy link** and **Alerts**,
-  each under the condition its own button had. New tab stays on the tab strip's `+`. Its last group,
-  under a hairline, is **Open agent inbox** (lucide `Inbox`), which enters the inbox mode (Inbox
-  mode, below), wherever the sidebar is not on screen: a phone and a collapsed sidebar. With the
-  sidebar shown from `769px` its foot's **Inbox** is the way in and More does not repeat it. The Alerts item says
+  each under the condition its own button had. New tab stays on the tab strip's `+`. The Alerts item says
   this device's state in words after its label ("On in the app", "On in this tab", "On, pushed to
   this device", "Off on this device") and switches it: it is a `menuitemcheckbox` with
   `aria-checked` in the popover and a button with `aria-pressed` in the sheet. While alerts are off on this device the
@@ -3823,8 +2924,8 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   is not said once another is shown, and a pane's first connection is not a reconnect. A stalled
   output, which retries nothing, gets no line: the chip says disconnected. The return sends nothing: a draft stays a draft.
 - The header draws no session counts: the sidebar and each tab's mark say every session's state, and
-  one place per screen says how many wait: the sidebar foot's Inbox badge while the sidebar (or a phone's drawer) shows,
-  else the status bar (from `769px` with a fine pointer) or More's dot. The folded Agents section
+  one place per screen says how many wait: the status bar (from `769px` with a fine pointer), else More's
+  dot, which a phone's open drawer leaves out. The folded Agents section
   adds no "N need you" of its own. The status bar's "N waiting for you" button
   (`lib/headerSessions.ts` `nextWaitingTarget`) opens the next waiting session after the selected one in
   the roster's order, wrapping, never the selected one and never one a zoomed tab hides; with none
@@ -4315,7 +3416,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   Settings has them and hold an agent, stand in for the state groups, as they do in By state); PC rows and their
   states show in All and Workspaces, while Agents alone keeps what only those rows said in sight: a PC waiting
   for its first Connect stands above the agents with its notice, and a lost connection's error and Retry take
-  the list's top, as with the inbox shown. Each tab is a finger's width on a coarse pointer (#5131).
+  the list's top. Each tab is a finger's width on a coarse pointer (#5131).
 - While the tree is on, a workspace row with agents under it is a fold (#3771), as a project row is in
   the Codex app and T3 Code: a click, Enter or Space folds or unfolds what hangs under it and opens
   nothing (the agent rows open panes), so a phone's drawer stays open while one folds a way to the
@@ -4882,30 +3983,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   typed again (#2421). `held` is kept only once the connection that queued the message is gone
   (while it lives, it alone sends the copy), travels in the frame's own `held` field (clients that
   predate it remove a copy for any resumed removal), and applies once, to the copy saved when it
-  comes: a later send of that copy, from any tab, is never offered again. Each held ID carries how long
-  the bridge still keeps its receipt (`held_ms`, 0 < ms <= ten minutes, else it proves nothing) and when
-  that ends on the PC's clock (`held_until`); the connection's `features` frame carries the PC's clock
-  (`server_time`). The ten minutes run from when the bridge held the copy as its connection closed, not
-  from the reconnect: a browser that returns after nine has one left. The page holds the copy until the
-  sooner of its arrival plus `held_ms` and `held_until`
-  on its own clock, on this page only (saved, the copy stays uncertain), then shows it uncertain again;
-  every read checks that time too, so a tab that slept or a Send now press past it sends nothing. What
-  is left of the proof runs on a clock that steps forward by the larger of what the device's clock and
-  `performance.now()` moved since it was last read (`proofNow`): a device clock set back does not
-  stretch a proof past the bridge's receipt, and a sleep the forward-only clock did not count still
-  ends it. The
-  proof also ends with the connection that brought it, and only with that one: a page that shows several
-  PCs keeps one PC's held copies when another PC's connection drops. A resend checks and claims the
-  receipt in the pane's serialized turn, by its original ID and for its own pane and browser only, so two
-  resends of one copy type it once. The claim is made before anything is typed and is itself among the
-  receipts (`sending`, told to no browser): while it stands, every resend of that ID, under any pane
-  ID, is answered `pending_busy` and types nothing. A turn is its pane ID's, so a pane herdr moves
-  while the text is on its way would otherwise let the other tab's copy, under the new ID, be typed
-  beside it. The move carries the claim, and the send's end is recorded under the ID the pane has
-  then: `sent`, the "not confirmed" note, or the held receipt back in place when nothing was typed.
-  A connection that may no longer resume when it closes (read-only, a
-  revoked device) leaves no held receipt; a send of its that ends after the close still leaves its `sent`
-  receipt for that browser's next connection.
+  comes: a later send of that copy, from any tab, is never offered again.
 - Not connected, the one word `Reconnecting…` (`Connecting…` before this page's first connection to
   the PC's socket) is the placeholder while the box is empty and moves into the status content once
   there is a draft (`composerStatusHint`), on a phone too; it says no more (nothing is queued, and
@@ -5247,7 +4325,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
 - Choosing On asks for the microphone at once, except in an iPhone home-screen app, where that request
   closed or reloaded the app (#2343): there the first tap of the mic asks.
 - The recording pill shows Cancel, a **Recording** label, the level bars, a mono timer and Done.
-  Amber only; `--danger` stays for errors.
+  Amber only; the danger tokens (`--danger-tint`, `--danger-text`) stay for errors.
 - On a coarse pointer the composer's mic (a `--control-h` circle) and the pill's Cancel and Done keep
   their drawn size and take a `--touch-target` square through an invisible `::before` expander,
   sized from the button's own box, so the terminal line's mic, already a `--touch-target` circle,
@@ -5457,8 +4535,8 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   smallest or largest value the minus or plus stays a button, `aria-disabled` and faded as a
   disabled `.icon-button` is, and a press does nothing and shows no pressed look, so a keyboard's
   focus is not dropped to the page, as the header's waiting button and the account's Check again
-  keep it. Each page but About opens with one dim line saying what it holds
-  (`.settings-page-note`, G-173, after Codex's settings panes); About stays sentence-free. On a phone a control that needs the line
+  keep it. A page opens on its title and its rows, with no intro line under the title (#4989, after
+  the Codex and Claude apps' settings: name and control, detail on demand). On a phone a control that needs the line
   (three or more segments, a text field, or a long sentence above it) goes under its label at
   the card's width, its segments sharing it equally; the rest stay on the label's line. Where the
   widest label does not fit its share with `--space-1` on each side (Agents order's four phrases on
@@ -5931,9 +5009,9 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   watch guard precedes the owner guard in `server/dispatch.ts:223-243`). The hosted shell (a page
   carrying `<meta name="ovis-shell" content="relay">`) offers no relay at all, since every relay
   mutation requires a direct connection (`403 local_required` over the relay).
-  In Devices, a device paired through the relay wears
-  the **via relay** pill, the `this device` pill in neutral tones (`.devices-via-relay`: a
-  category, not this device's own mark). The precedent is Paseo's relay pairing (the daemon's
+  In Devices, a device paired with a relay key says how it reaches this PC now, not how it paired
+  (`components/ConnectionLine.tsx`: Same Wi-Fi, direct; Tailscale, direct; Through the relay; or
+  Offline with when it was last seen). The precedent is Paseo's relay pairing (the daemon's
   key and relay in a QR `#offer=` fragment the phone confirms, shown while the relay is up); this
   differs in keeping the state a sentence in the switch's row rather than a status badge, and in
   sharing one pending code with the pairing code route instead of a code of its own.
@@ -6697,9 +5775,13 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   the row nor the Install buttons.
 
 ### Token gate
-- A centered password card replaces the entire shell while authentication is required. It has a real
-  label, autofocused field, primary Unlock button and linked alert text.
-- Success mounts the shell; Lock unsubscribes push, deletes auth and returns to the gate.
+- A centered card (`.access-gate`, `components/AccessGate.tsx`) replaces the entire shell while the
+  server does not know this browser. Pairing is the usual way in: a labelled, autofocused six-digit
+  code field and the primary **Pair this device** (a code carried by the QR code's address is sent
+  once, by itself); the access token waits behind **Have an access token instead?** with its own
+  field and **Unlock**. Errors are `role="alert"` text, linked to the code field. A PC in strict mode pairs
+  nobody: its gate is one line, and in the PC's own window the ask to turn strict mode off.
+- Success mounts the shell; a later refusal of this browser (a 401) returns to the gate.
 
 ### Relay shell (`.relay-shell*`)
 - The hosted shell's screens before the app (components/RelayShell.tsx, lib/relay/shell.tsx): the
@@ -6893,12 +5975,6 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   followed in structure only: no code or pixels are copied, so nothing is added to
   THIRD_PARTY_NOTICES.md.
 
-### Role (no control surface)
-- `interact` types and resizes; `observe` does neither. The server enforces both and the WS protocol
-  carries `role` / `role-ack`.
-- The app connects as `interact` and exposes no role switch. An observe acknowledgement still gates
-  local input, adopts server geometry and displays the view-only banner.
-
 ## 6. Motion & Interaction
 
 ### Timing
@@ -6911,7 +5987,7 @@ The values are the ones in `src/styles.css`.
 | Standard | `--dur-base` | `180ms` | Drawer slide; reserved dialog timing token |
 | Pulse | `--dur-pulse` | `1600ms` | Working and reconnecting dots (trough opacity 0.35; text never pulses) |
 | Spin | `--dur-spin` | `1600ms` | One turn of a stepped spinner (the command palette's busy arc); the step count sets the frame rate |
-| Breathe | `--dur-breathe` | `2000ms` | The sidebar's working dot, and the status badge's RUN dot with it (`badge-breathe`, down to `--breathe-min-opacity`): full for 40% of the cycle, six steps down to opacity 0.5, held, six steps back; every dot shares the document clock's phase, so several runs breathe together. It replaced a spinning arc that read as flicker beside the rows |
+| Breathe | `--dur-breathe` | `2000ms` | The sidebar's working dot, and the status badge's RUN dot with it (`badge-breathe`, down to `--breathe-min-opacity`): full for 40% of the cycle, six steps down to that opacity (`0.68`), held, six steps back; every dot shares the document clock's phase, so several runs breathe together. It replaced a spinning arc that read as flicker beside the rows |
 | Easing | `--ease-out` | `cubic-bezier(0.2, 0, 0, 1)` | Finite transitions |
 | Pulse easing | `--ease-pulse` | `steps(2, jump-none)` | Endless working and reconnecting dots; avoids drawing every display refresh |
 | Spring easing | `--ease-spring` | `cubic-bezier(0.32, 0.72, 0, 1)` | Voice recording pill enter (180ms, scale 0.96->1 + opacity, from the mic button) and exit (120ms); a phone's sheet rising and springing back |
@@ -7040,8 +6116,8 @@ until then the card's hairline is its edge in light.
   prefix+& and the Codex app's and T3 Code's close keys, again with no default key (⌘W and Ctrl+W
   are the browser's): it runs the open tab's own Close from its row's menu, or from the pane's menu
   where a lone tab on a cramped screen draws no row, so a busy tab or a workspace's last one asks
-  first, a tab holding a locked pane has none, and a watching device, the setup guide and the inbox
-  mode have no Close tab. One close per press, and none under a dialog, sheet, menu or open
+  first, a tab holding a locked pane has none, and a watching device and the setup guide have no
+  Close tab. One close per press, and none under a dialog, sheet, menu or open
   suggestions, as Close pane.
 - Text-field selection and IME composition keep their keys. Focus-local list/tab navigation and
   reordering are separate from global bindings; they must not intercept terminal input.
@@ -7077,8 +6153,6 @@ headless choice; sign-in waits continue reconnecting automatically.
 | Item | Location | Why accepted | Exit |
 |------|----------|--------------|------|
 | Terminal content accessibility relies on xterm defaults | `PaneTerminal.tsx` | Screen-reader mode changes terminal DOM and input behavior | Decide with herdr TUI owners |
-| Drawer has no focus trap | `.sidebar.is-open` | Closed state leaves the tab order, but open-state trapping is not implemented | Add a shared focus utility |
-| Modal focus is initialized, not fully trapped | Dialog components | Escape/scrim/close work; tab containment is not shared | Add the same focus utility |
 
 ## Local Markdown images in Chat
 

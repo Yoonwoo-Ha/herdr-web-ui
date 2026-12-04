@@ -1,5 +1,5 @@
 /**
- * Isolated multi-viewport and multi-theme browser probe for independent UI verification (`.claude/skills/verify-ui/SKILL.md`).
+ * Isolated multi-viewport and multi-theme browser probe for independent UI verification.
  *
  *   bun scripts/verify-ui.ts [--evidence <dir>] [--label <name>] [--path <suffix>] [--matrix <ids>] [--json]
  *   bun scripts/verify-ui.ts --url <http://127.0.0.1:PORT/app/> [--evidence <dir>] [--label <name>]

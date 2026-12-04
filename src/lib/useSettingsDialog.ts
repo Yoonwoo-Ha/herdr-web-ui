@@ -28,7 +28,7 @@ export function useSettingsDialog(initialLink: AppLink | null) {
   }), [closeSettings]);
   useEffect(() => { if (!settingsOpen) recordSettings([]); }, [settingsOpen]);
   // The fields typed into while Settings is open are its own, or those of a dialog over it: nothing under a
-  // modal takes typing. The fields are asked, not React: a secret's text is in its field alone (src/AGENTS.md).
+  // modal takes typing. The fields are asked, not React: a secret's text is in its field alone.
   const typedFields = useRef(new Set<TextField>());
   useEffect(() => {
     if (!settingsOpen) return;

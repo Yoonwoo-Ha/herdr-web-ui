@@ -2167,6 +2167,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           const screen = term.element?.querySelector(".xterm-screen");
           if (!fold.active && event.target instanceof Node && screen?.contains(event.target)) {
             const viewport = terminalScreen(term).viewportY;
+            // a stationary long press starts a selection instead of a scroll, as in Termux
             selectionHold = window.setTimeout(() => {
               stopSelectionHold();
               if (!tracking || !selectionCurrent() || terminalScreen(term).viewportY !== viewport) return;

@@ -105,7 +105,7 @@ A preview deploy serves it too, so a pull request can check `/demo/` on its prev
   Play icon is the Android robot, not Google Play's own logo, which Google's brand rules keep out
   of marketing.
 - The support page names app labels (**Scan QR code**, **Forget**, **Change PC**) and Ovis server
-  settings (**Settings → Phone & devices**, **Settings → About**); keep them matching the app.
+  settings (**Settings → PCs & devices**, **Settings → About**); keep them matching the app.
 - The screenshots in `assets/demo/` come from the demo build (`bun scripts/demo-build.ts <dir>`),
   never from a real session: English, light and dark theme, desktop at 1440×900 and phone at
   390×844, both at 2× (`chat`: the checkout-api chat, `approve`: the Codex approval, `terminal`:

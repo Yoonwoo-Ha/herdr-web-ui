@@ -1,7 +1,7 @@
 /**
  * Targeted AST pin for `.claude/skills/verify-pending-lease`: hashes only the covered lease,
- * attachment, connection, transport-guard and first-message declarations/call sites across all 13
- * covered files, with comments stripped and control-flow guards recorded. Unrelated edits in shared
+ * attachment, connection, transport-guard and first-message declarations/call sites across the 14
+ * covered files (`computePendingLeasePins`), with comments stripped and control-flow guards recorded. Unrelated edits in shared
  * files (`server-core.ts`, `workspace-routes.ts`, `herdr/client.ts`, `composer.ts`, `socket.ts`,
  * `pending.ts`) leave the pin unchanged, while an unverified pending-lease change fails
  * `scripts/verify-pending-lease.test.ts` in `check fast`.

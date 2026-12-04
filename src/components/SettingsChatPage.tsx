@@ -178,7 +178,7 @@ function VoiceMore() {
   const { settings, update } = useSettings();
   const t = useT();
   // the server only says whether it holds a key; the key typed here lives in its field alone, read at
-  // Save and cleared once saved, never in state (src/AGENTS.md, G-108).
+  // Save and cleared once saved, never in state (G-108).
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
   const voiceKeyRef = useRef<HTMLInputElement>(null);
   const [voiceKeyTyped, setVoiceKeyTyped] = useState(false);

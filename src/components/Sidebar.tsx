@@ -112,7 +112,9 @@ export function StatusBadge({ status, compact = false, detail = null, label: sai
   const label = t(STATUS_WORD[value]);
   const stateWords = value === "waiting" ? t("Agent waiting on background work") : value === "unknown" ? t("Agent state unknown") : t("Agent {status}", { status: label });
   const description = said ?? (detail ? `${stateWords} — ${detail}` : stateWords);
-  // Dots or Symbols: herdr's TUI glyph for every state, in herdr's color (lib/status.ts, Sidebar.css)
+  // Dots or Symbols: herdr's TUI glyph for every state, in herdr's color (lib/status.ts, Sidebar.css).
+  // Classic weighs each state by how much it asks of the user; BG's ring holds still, since nothing about it moves
+  // until its work ends
   const indicators = settings.statusIndicators;
   const dot = value === "working" || value === "done" || value === "waiting";
   return (

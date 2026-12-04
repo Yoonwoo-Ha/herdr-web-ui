@@ -28,11 +28,11 @@ type Ports = {
 };
 
 /**
- * A move of this PC from its account to another (docs/account.md, "Moving a PC"), on the account service's existing
- * routes. The journal is on disk before the destination lists the PC; from then on the server finishes the move by
- * itself, forward only: it takes the destination's admission whenever one waits, switches the binding in one write,
- * and leaves the old account until that answers 204. It gives up only before the switch, and never removes the
- * destination's listing.
+ * A move of this PC from its account to another (`/api/account/move`, docs/account.md#pc-api), on the account
+ * service's existing routes. The journal is on disk before the destination lists the PC; from then on the server
+ * finishes the move by itself, forward only: it takes the destination's admission whenever one waits, switches the
+ * binding in one write, and leaves the old account until that answers 204. It gives up only before the switch, and
+ * never removes the destination's listing.
  */
 export class AccountMove {
   private readonly journal: MoveJournalFile;

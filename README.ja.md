@@ -51,7 +51,7 @@ Windows では PowerShell で：
 irm https://ovis.sh/install.ps1 | iex
 ```
 
-**スマートフォンで：** iPhone アプリは [App Store](https://apps.apple.com/app/id6824664162)、Android アプリは [Google Play](https://play.google.com/store/apps/details?id=sh.ovis.app) にあります。アプリはサインイン画面から始まります。[スマートフォンの設定 →](docs/guide.md#on-your-phone)
+**スマートフォンで：** iPhone アプリは [App Store](https://apps.apple.com/app/id6824664162)、Android アプリは [Google Play](https://play.google.com/store/apps/details?id=sh.ovis.app) にあります。アプリは **PC を接続** 画面から始まります。[スマートフォンの設定 →](docs/guide.md#on-your-phone)
 
 <a href="https://apps.apple.com/app/id6824664162"><img src="ovis-site/assets/app-store/badge-ja.svg" alt="App Store からダウンロード" height="48"></a> <a href="https://play.google.com/store/apps/details?id=sh.ovis.app"><img src="ovis-site/assets/google-play/badge-ja.svg" alt="Google Play で手に入れよう" height="48"></a>
 
@@ -59,9 +59,9 @@ irm https://ovis.sh/install.ps1 | iex
 
 GitHub、Google、Apple のいずれかで Ovis アカウントにサインインすると（最初のサインインでアカウントができます）、アカウントに入っているコンピューターがほかのデバイスに表示されます。Mac・Windows・Linux のデスクトップアプリ、iPhone と Android のアプリ、そして [app.ovis.sh](https://app.ovis.sh) を開いた任意のブラウザです。アプリはコンピューターと同じ Wi-Fi や Tailscale にあれば直接つながり、そうでないときとブラウザではエンドツーエンドで暗号化された Ovis リレーを通ります。ネットワーク側の設定はいりません。[アカウントのしくみ →](docs/guide.md#through-an-account)
 
-- **コンピューターを追加。** そのコンピューターで **設定 → デバイスと PC → アカウント** を開き、サインインしてこの PC を追加します。新しいアカウントの最初のコンピューターや、2 段階サインインの直後に追加するコンピューターは、その一回で入れることがあります。そうでなければ、同じアカウントにサインインしたスマートフォンで仕上げます。コンピューターで **接続を追加 → スマホ・デバイス** を開いてリレーをオンにし、**QR コードを表示する** を押して読み取ります。
+- **コンピューターを追加。** そのコンピューターで **設定 → PCとデバイス → 接続を追加 → Ovis リレー** を開き、サインインして **このPCをアカウントに追加** を選びます（リレーも一緒にオンになります）。新しいアカウントの最初のコンピューターや、2 段階サインインの直後に追加するコンピューターは、その一回で入れることがあります。そうでなければ、同じアカウントにサインインしたスマートフォンで仕上げます。コンピューターで **接続を追加 → Ovis リレー** を開き、**スマホ接続 QR** を選んで読み取ります。
 - **スマートフォンやほかのデバイスを追加。** そのデバイスで同じアカウントにサインインし、コンピューターを開きます。承認を求められたら、そのコンピューター、またはすでにそのコンピューターを使っているデバイスで承認します。
-- **アカウントなしで。** Tailscale、同じ Wi-Fi、SSH でも使えます。スマートフォンでは **サインインせずに始める**、デスクトップでは **接続を追加 → Tailscale** または **直接接続** を選びます。Android アプリは SSH でコンピューターに直接つなぎ、そこに Ovis をインストールすることもできます。[リモート PC →](docs/remote-pcs.md)
+- **アカウントなしで。** Tailscale、同じ Wi-Fi、SSH でも使えます。スマートフォンでは **PC を接続** の **Tailscale** または **SSH** タブ、デスクトップでは **接続を追加 → Tailscale** または **直接接続** を選びます。Android アプリは SSH でコンピューターに直接つなぎ、そこに Ovis をインストールすることもできます。[リモート PC →](docs/remote-pcs.md)
 
 ## 機能
 
@@ -71,7 +71,7 @@ GitHub、Google、Apple のいずれかで Ovis アカウントにサインイ�
 - **本物のターミナルをワンクリックで。** スマートフォンにはキーバー付き。
 - **どこからでも新しいエージェントを開始。** 選んだフォルダーで、デスクトップからでもスマートフォンからでも。
 - **すべてのワークスペースをひとつのリストに。** リレーや SSH でつないだ自分の別の PC も。
-- **好きなブラウザで。** **設定 → エージェント** で Claude Code、Codex、GitHub Copilot にブラウザツール（Chrome DevTools MCP または Playwright MCP）を持たせ、デスクトップアプリでは選んだブラウザでリンクを開けます。
+- **好きなブラウザで。** **設定 → ブラウザー** で Claude Code、Codex、GitHub Copilot にブラウザツール（Chrome DevTools MCP または Playwright MCP）を持たせ、デスクトップアプリでは選んだブラウザでリンクを開けます。
 
 [すべての機能 →](docs/guide.md#features)
 
@@ -84,7 +84,7 @@ GitHub、Google、Apple のいずれかで Ovis アカウントにサインイ�
 </p>
 </details>
 
-**制約：** 自分のコンピューターが起動していて、接続できる状態である必要があります（Ovis リレー、Tailscale、VPN、SSH トンネルのいずれか）。チャットの機能は Claude Code ではすべてそろっていて、ほかのエージェントではそれより少なくなります。本物のターミナルはいつでも使えます。Windows で 1 行のインストールを使うと最初は herdr で動き、**設定 → 情報 → ターミナル** で Herdr アプリのターミナルに切り替えられます。
+**制約：** 自分のコンピューターが起動していて、接続できる状態である必要があります（Ovis リレー、Tailscale、VPN、SSH トンネルのいずれか）。チャットの機能は Claude Code ではすべてそろっていて、ほかのエージェントではそれより少なくなります。本物のターミナルはいつでも使えます。Windows で 1 行のインストールを使うと最初は herdr で動き、**設定 → ランタイム** で Herdr アプリのターミナルに切り替えられます。
 
 **プライバシー：** セッションは自分のコンピューターに残り、アカウントは不要です。リレーはエンドツーエンドで暗号化されます（[信頼モデル](docs/relay.md#trust-model)）。匿名の使用状況の集計はデフォルトで有効で、**設定 → 情報** か `OVIS_TELEMETRY=0` でオフにできます（[送信される内容](docs/guide.md#anonymous-usage-counts)）。
 

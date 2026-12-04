@@ -62,7 +62,8 @@ verbs.
   | `result` | `read` with `what: result` and optional `turn` |
   | `stop` | `close` (the `/0` answer keeps kind `stopped`) |
 
-  The MCP tools are `agent_<call>`; the `/0` tool names stay callable for one release.
+  Their MCP tools were `agent_<call>`. The MCP server now lists the FAP calls ([FAP in Ovis](fap.md)); the
+  `agent_<call>` and `/0` tool names stay callable for one release (`server/agent-tools/mcp.ts`).
 - **`interrupt`** stops a running turn and keeps the session (stage 2). ACP: `session/cancel`
   through the keeper, then a 10 s watch; refused while a request waits on a person, since the keeper
   cancels pending requests with the turn. Terminal wire: hc's `terminal.interrupt` (Esc for a TUI
@@ -159,10 +160,10 @@ The owner decided the four questions H0 waited on (2026-11-24, in the Dori sessi
 
 | # | Question | Decision | Where it lands |
 |---|---|---|---|
-| D18 | Does Ovis own a common harness-layer interface? | (c), as far as H2: this contract, the read-only commands for people (H1) and the harness tool handed to agents on this PC (H2). Another machine (H3) is not part of it yet. Ovis still never decides or hands out work (D22): it runs the one ask the calling agent made. | [Commands](#commands-and-the-code-they-use), the ACP drive path, [the safety rules](#safety-rules-g1g12) |
-| D19 | What may an agent do through the harness tool? | View, start and send on this PC by default, subject to the launch checks. A child starts over ACP with its harness's ordinary mode and the person's settings. The person may narrow the list of harnesses, switch to view only or turn the tool off. Starting on another machine requires a person's approval: each time, unless the owner chose Always allow for that agent and machine (G3). Only a person can answer a child's approval. Machine commands (`exec`, `file`) stay hc's and Ovis does not open them. | The `Scope` values in [the schema](#schema-draft); rules G2, G3 and G8; [child defaults](harness-tool.md#child-defaults-and-approvals) |
-| D21 | What shape is the contract? | (a): one schema generates the types, and the commands' `--json` output is the stable surface. It survives a Rust port of the inside unchanged (plan 11.3). | [Schema](#schema-draft) |
-| D23 | Default limits of the harness tool | Depth 1, settable up to 3. No limit on running children per parent (owner decision 2026-11-24). 60 minutes per child. 30 calls per minute per run. Cost is shown wherever the harness reports it. No further limit. | `Limits`; rules G4, G5 and G7 |
+| D18 | Does Ovis own a common harness-layer interface? | (c), as far as H2: this contract, the read-only commands for people (H1) and the harness tool handed to agents on this PC (H2). Another machine (H3) was not part of it then; starts there (G3) were built since. Ovis still never decides or hands out work (D22): it runs the one ask the calling agent made. | [Commands](#commands-and-the-code-they-use), the ACP drive path, [the safety rules](#safety-rules-g1g12) |
+| D19 | What may an agent do through the harness tool? | View, start and send on this PC by default, subject to the launch checks. A child starts over ACP with its harness's ordinary mode and the person's settings. The person may narrow the list of harnesses, switch to view only or turn the tool off. Starting on another machine requires a person's approval: each time, unless the owner chose Always allow for that agent and machine (G3). Only a person can answer a child's approval. Machine commands (`exec`, `file`) stay hc's and Ovis does not open them. | The `Scope` values in [the schema](#schema); rules G2, G3 and G8; [child defaults](harness-tool.md#child-defaults-and-approvals) |
+| D21 | What shape is the contract? | (a): one schema generates the types, and the commands' `--json` output is the stable surface. It survives a Rust port of the inside unchanged (plan 11.3). | [Schema](#schema) |
+| D23 | Default limits of the harness tool | Depth 1, settable up to 3. No limit on running children per parent (owner decision 2026-11-24). 60 minutes per child. 30 calls per minute per run. Cost is shown wherever the harness reports it. No further limit. | `HARNESS_LIMITS` and `HarnessToolSetting.depth` (`shared/harness-tool.ts`); rules G4, G5 and G7 |
 
 **D19 clarification (2026-11-25):** An agent may answer its own child's structured question, never
 its permission request. `agent_send` with an `answer` (`/0`: `agent_answer`) takes a session and question ID, not a card's permission
@@ -201,8 +202,8 @@ orchestrator (dori, omo, a skill) or by the agent itself. Ovis has three roles (
    and answer their approvals. An agent a person opens is a real TUI in a herdr-core terminal that
    people can step into. An agent Ovis drives over ACP is drawn in Ovis's chat view, under its
    parent; F4 in its keeper's terminal opens it as the real TUI.
-2. **The place agents get tools.** Ovis puts tools into an agent when it starts it (today the browser
-   tool; next the harness tool and the memory tool).
+2. **The place agents get tools.** Ovis puts tools into an agent when it starts it (the browser
+   tool and the harness tool; next the memory tool).
 3. **The safety rails.** Limits, human approval and a record for every agent an agent starts.
 
 The harness tool therefore offers one start, one send and one result at a time, done safely. It has
@@ -249,157 +250,17 @@ What ACP drive costs (plan 10.3): while driven over ACP, the child has no TUI to
 menus, sign-in screens and other TUI-only features are out of reach. F4 hands the session to the
 real TUI; whether each harness opens an ACP-made session there is **(unverified)** (M14).
 
-## Schema draft
+## Schema
 
-Per D21 (a), the source of truth would be one JSON Schema file, `shared/harness-contract.schema.json`
-**(proposal)**, from which `bun run generate:types` writes `shared/harness-contract.generated.ts`,
-the way it already writes `server/herdr-core/hc-api.generated.ts` from `scripts/hc-schema.json`
-(read, `scripts/generate-protocol-types.ts`). Two generator rules carry over: an enum becomes a
-union widened with `(string & {})`, so a value from a newer side still flows; and a caller that meets
-a value it does not know falls back to the terminal level instead of failing (plan 11.4).
-
-The draft is written below as TypeScript for reading.
-
-```ts
-// Every --json line and every MCP tool answer is one of these, one JSON object per line.
-type Envelope<K extends string, B> = { contract: "fap/1" | "ovis-harness/0"; kind: K } & B;   // fields fap/1 added: see "fap/1" above
-
-// ---- identity --------------------------------------------------------------
-interface Machine {
-  id: string;                 // stable id; names may repeat
-  name: string;
-  reach: "local" | "hc-ssh" | "hc-via" | "relay";   // "relay" only after H6
-  online: boolean;
-  versions: { ovis?: string; hc?: string; herdr?: string };
-}
-
-interface Harness {
-  kind: string;               // catalog kind: "claude", "codex", "opencode", ...
-  version: string | null;
-  installed: boolean;
-  signed_in: boolean | null;  // null: the harness gives no way to tell
-  capabilities: Capabilities;
-}
-
-interface SessionRef {
-  address: string;            // terminal address "machine/t7"; for an ACP child, its keeper's terminal
-  drive: "terminal" | "acp";  // how this child is driven
-  machine: string;            // Machine.id
-  harness: string;            // Harness.kind
-  version?: string;           // harness executable version read at launch, absent when unknown
-  agent_session_id: string | null;  // only when a reader proved it, never guessed by folder or time
-  parent: string | null;      // address of the terminal that started it
-  started_by: "human" | "agent";
-}
-
-// ---- capabilities: read flags, never harness names (rule 4 of plan 11.1) ----
-interface Capabilities {
-  level: "terminal" | "structured";             // what this harness gets here, now
-  drive: ("terminal" | "acp")[];                // "acp": Ovis can be its ACP client on this machine,
-                                                // directly or through an adapter the user installed
-  acp_protocol: 1 | 2 | null;                   // the version it answered `initialize` with
-  transcript: "none" | "file" | "acp";
-  approvals: ("keys" | "hook" | "acp")[];       // every path that answers some approval
-  turn_end: "strong" | "weak" | "none";          // how far "the turn ended" can be trusted
-  turn_end_from: ("acp" | "hook" | "reader" | "terminal")[];
-  model_switch: "none" | "launch" | "session";
-  resume: boolean;
-  images: boolean;
-  slash_commands: boolean;
-  subagents: boolean;
-  tool_delivery: ("mcp" | "shell")[];           // how the harness and browser tools reach it
-  browser_tool: boolean;
-  memory_tool: boolean;                         // false until U2
-}
-
-// ---- state, turns and results ---------------------------------------------
-type SessionState =
-  | { state: "idle" | "working" | "done" | "gone"; turn: number | null }
-  | { state: "waiting_parent"; turn: number | null; on: "question"; question?: ChildQuestion }
-  | { state: "waiting_human"; turn: number | null; on: "approval" | "question" };
-  // A parent learns only that the child waits for a person, never the card itself (G8).
-
-interface ChildQuestion {
-  id: string;                 // opaque, for this request and field only
-  prompt: Untrusted;
-  choices: Untrusted[];       // zero-based indices for answer
-  multiple: boolean;
-  accepts_text: boolean;
-}
-
-interface SendAccepted {           // `send` answers "received", never the result (rule 1)
-  accepted: true;
-  turn_id: string;
-  key: string | null;              // the caller's key; the same key again types nothing (rule 2, G7)
-  duplicate: boolean;              // true when this key was already sent
-}
-
-interface TurnResult {
-  turn_id: string;
-  stop_reason: "end_turn" | "cancelled" | "refusal" | "max_tokens" | "max_turn_requests"
-             | "gone" | "unknown";           // ACP's reasons, plus Ovis's own two
-  end_from: "acp" | "hook" | "reader" | "terminal";     // what said the turn ended
-  answer_from: "acp" | "reader" | "terminal" | null;    // what supplied final_message
-  final_message: Untrusted | null;
-  usage: { tokens?: number; cost?: { amount: number; currency: string } } | null;
-                                             // shown only where the harness reports it (ACP usage_update)
-}
-
-interface Untrusted {               // G11: another agent's words are data, never instructions
-  untrusted: true;
-  from: string;                     // SessionRef.address
-  text: string;
-}
-
-interface TranscriptPage {
-  items: SessionUpdate[];
-  next: string | null;              // cursor; resume with (session, turn, cursor) after a drop
-}
-
-type SessionUpdate =                // ACP's names
-  | { type: "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk"; text: Untrusted }
-  | { type: "tool_call" | "tool_call_update"; id: string; title: string; status: "pending" | "in_progress" | "completed" | "failed" }
-  | { type: "plan"; entries: { content: Untrusted; status: string }[] }
-  | { type: "native"; harness: string; value: unknown };   // passed through, meaning not promised
-
-interface Screen { cols: number; rows: number; text: Untrusted }
-
-// ---- safety ---------------------------------------------------------------
-type Scope = "view" | "start" | "send" | "start_elsewhere";   // never "approve" (D19)
-
-interface Grant {                    // what the policy allows, and where
-  scope: Scope;
-  where: { session: string } | { project: string } | { machine: string };
-}
-
-interface Limits {                   // D23, decided 2026-11-24; no other limit
-  depth: 1 | 2 | 3;                  // default 1
-  child_minutes: number;             // default 60
-  calls_per_minute: number;          // per run; default 30
-}
-
-interface AuditRecord {              // G6: one per start, send and stop
-  at: string;                        // ISO time
-  run: string;                       // the calling run's id (its token names it)
-  parent: string;                    // SessionRef.address
-  child: string;
-  machine: string;
-  harness: string;
-  verb: "start" | "send" | "stop";
-  turn_id: string | null;
-  stop_reason: TurnResult["stop_reason"] | null;
-}
-
-interface Refusal {
-  error: {
-    code: "tools_off" | "not_granted" | "approval_required" | "waiting_human"
-        | "depth_exceeded" | "time_limit" | "rate_limited"
-        | "ancestor_target" | "self_target" | "not_owner" | "taken_over"
-        | "unknown_session" | "unknown_contract";
-    message: string;
-  };
-}
-```
+Per D21 (a), the source of truth is one JSON Schema file, `shared/harness-contract.schema.json`: the envelope's
+`contract` and `kind`, the `$defs` every answer is built from (`SessionRef`, `Capabilities`, `SessionState`,
+`TurnResult`, `Untrusted`, `Scope`, `AuditRecord`, `RefusalCode`, the agent descriptions, …) and the tool lists
+(`tools`, `legacy_tools`, `fap_calls`). `bun run generate:types` writes `shared/harness-contract.generated.ts` from it
+(`scripts/generate-protocol-types.ts`), the way it writes `server/herdr-core/hc-api.generated.ts` from
+`scripts/hc-schema.json`. Two generator rules carry over: an enum becomes a union widened with `(string & {})`, so a
+value from a newer side still flows; and a caller that meets a value it does not know falls back to the terminal level
+instead of failing (plan 11.4). Two rules the types do not say: `Scope` has no `approve` (D19, G8), and
+`agent_session_id` is set only when a reader proved it, never guessed by folder or time.
 
 The four rules the schema serves (plan 11.1; Ovis and hc already keep them):
 
@@ -442,7 +303,8 @@ What `agent_harnesses` reports today, and from what:
 | `transcript` | `acp` with ACP drive, `file` with a terminal wire that has a reader, else `none` | the file |
 | `turn_end`, `turn_end_from` | `strong` with ACP drive; else `weak` from the terminal wire's sources (`sdk` where the version runs on its server, `hook` only where the hub has the hook), `none` without any. `turn_end` is the end a path always gives, never the best it sometimes gives: a Codex or Claude terminal result is mostly `strong`, but a task typed before Codex's server knows the thread, or a server that is down, ends `weak` | the file and the approval hub |
 | `tool_delivery`, `browser_tool` | `mcp` and `shell` for a browser-tool harness (Claude Code, Codex, Copilot) or with ACP drive; `browser_tool` for the first three. OmO and pi report none, though their launch extension adds the server (`server/agent-tools/launch.ts`) | `BROWSER_TOOL_AGENTS` (read, `shared/browser-tools.ts`) |
-| `model_switch`, `resume`, `images`, `slash_commands`, `subagents`, `memory_tool` | the safe value (`none`, `false`) | not gathered per harness yet (H4) |
+| `resume` | `true` when the terminal wire Ovis can open here has `resume_args` (Claude Code, Codex, OmO, omp) | the file |
+| `model_switch`, `images`, `slash_commands`, `subagents`, `memory_tool` | the safe value (`none`, `false`) | not gathered per harness yet (H4) |
 
 What a caller can read from these without a flag of its own:
 
@@ -522,7 +384,8 @@ script over every recorded ACP adapter. The rules below were first built for Cla
   ended by its hook with hc at rest, its answer the agent's words written after it began; with no
   hook end (a restart lost the hook), hc's rest for 15 s ends it, weak, as `unknown`.
 - Not built yet: answering the child's questions (`unsupported`; a person answers in Ovis),
-  multi-line tasks, handing a child back after a person took it over, reading the mode Codex's
+  multi-line tasks for an agent whose description has no `input.multiline` (OmO's has: "Several lines" in
+  [fap/1](#fap1)), handing a child back after a person took it over, reading the mode Codex's
   server tells (`thread/settings/updated`) or OmO's extension can read, and a terminal wire for
   agents without a description file.
 
@@ -536,11 +399,11 @@ paths the other two do not. The plan offered agy or OpenCode for the third.
 |---|---|---|---|
 | Transcript (`transcript`) | `file`: `claude-transcript` (read, `server/claude-transcript.ts`, `server/claude-store.ts`) | `file`: `codex-transcript` (read, `server/codex.ts`) | `file`: `opencode-transcript` (read, `server/opencode.ts`); `acp` also possible after M13 (plan 10.1: `opencode acp`, v1, loadSession, list) |
 | Approvals (`approvals`) | `keys` for every dialog (`server/dialogs/`); `hook` for Bash requests through the PermissionRequest hook, via the approval hub that any agent's adapter can join (read, `server/approvals/claude.ts`, `server/approvals/hub.ts`) | `keys` (read, `server/dialogs/`) | `keys`; a pending OpenCode v2 form is answered natively (read, `docs/agent-commands.md`, `server/opencode-native.ts`) |
-| Turn end (`turn_end`, `turn_end_from`) | `strong` once the `Stop` hook is in (plan 12.4, H5); today `weak`, from the reader and hc's turn count | `weak`: reader and hc's turn count. Codex documents a `Stop` hook (plan 13.4, unverified in use) | `strong` for a v2 pane: its own service's turn-completion events (read, `server/opencode-native.ts`); `weak` otherwise |
+| Turn end (`turn_end`, `turn_end_from`) | `strong` over ACP. In a terminal the flag says `weak`, the end that path always gives; a turn there ends `strong` when the `Stop` hook and hc agree, else `weak` ([the terminal wire](#capability-flags)) | `strong` over ACP. In a terminal the flag says `weak`; on its own app server a task Codex took ends `strong` at its `turn/completed` (`sdk`), one typed before the server named a thread ends from hc (`weak`) | `strong` for a v2 pane: its own service's turn-completion events (read, `server/opencode-native.ts`); `weak` otherwise |
 | Tools at launch (`tool_delivery`) | `mcp` (`--mcp-config <file>`) and `shell` | `mcp` (`-c mcp_servers.…`) and `shell` | `shell` only: its `mcp` commands write its own settings, which Ovis does not touch (read, `shared/browser-tools.ts`) |
 | Browser tool (`browser_tool`) | yes | yes | no (same reason) |
 | Drive (`drive`) | `acp` only through the `claude-agent-acp` adapter, which the user installs (plan 10.1); else `terminal` | `acp` only through the `codex-acp` adapter, which the user installs (plan 10.1); else `terminal` | `acp` direct, `opencode acp`, which answered `initialize` with protocol 1 on this PC (plan 10.1); `terminal` too |
-| Resume (`resume`) | yes, `POST /api/sessions/resume`, bound to the pane's store (read, `server/session-history-routes.ts`) | unverified for this draft | unverified for this draft |
+| Resume (`resume`) | yes, `POST /api/sessions/resume`, bound to the pane's store (read, `server/session-history-routes.ts`); `true` for a terminal child | `true` for a terminal child: it resumes through its CLI (`resume_args`), not its app server ([FAP in Ovis](fap.md#where-ovis-differs), Resume) | `false`: its description has no `resume_args` |
 | Model switch, images, slash commands, subagents | Not filled in. H4 gathers them per harness; until then they report the safe value (`none` / `false`). | same | same |
 | Level when the reader fails | `terminal`: `screen` and `send` keep working | same | same |
 
@@ -548,37 +411,23 @@ The two harnesses the goal names first:
 
 | | Gemini CLI | agy (Antigravity) |
 |---|---|---|
-| In Ovis today | Catalog entry (`shared/agent-catalog.ts`); no transcript reader, so a person's Gemini pane stays a terminal. | Catalog entry (read, `shared/agent-catalog.ts`); transcript reader `agy-transcript` (read, `server/agy.ts`); installed on this PC. |
-| ACP | `gemini --acp` answered `initialize` and opened sessions in mode `default` (0.71.1, recorded in `server/agent-tools/fixtures/gemini-0.71.1-*`); without a sign-in `session/new` answers `-32000`, reported as `signed_in: false`. | **(unverified)**. Only others' lists say it attaches over ACP (`agy acp` on the ACP site's client list; T3 Code's docs); nobody has run it. |
-| Drive | `acp` for a child an agent starts; `terminal` for a person's pane | `terminal`, with its reader for results, until `agy acp` answers `initialize` |
+| In Ovis | Catalog entry (`shared/agent-catalog.ts`); no transcript reader, so a person's Gemini pane stays a terminal. | Catalog entry (read, `shared/agent-catalog.ts`); transcript reader `agy-transcript` (read, `server/agy.ts`). |
+| ACP | `gemini --acp` answered `initialize` and opened sessions in mode `default` (0.71.1, recorded in `server/agent-tools/fixtures/gemini-0.71.1-*`); without a sign-in `session/new` answers `-32000`, reported as `signed_in: false`. | `agy --mode=default acp`, measured on 1.5.16 (its ACP wire in `shared/agents/agy.json`; the run is in [the per-harness defaults](harness-tool.md#child-defaults-and-approvals)). |
+| Drive | `acp` for a child an agent starts; `terminal` for a person's pane | `acp` for a child an agent starts; `terminal`, with its reader, for a person's pane |
 
 ## Commands and the code they use
 
 Two faces (plan 11.3). People and scripts get read-only commands (H1). Agents Ovis starts get
-`ovis agent` and MCP tools of the same names (H2, H3). Both answer with the schema above. The first
-build is thin: each command calls a route this PC's Ovis server already has. Today `ovis` has 11
-subcommands (read, `scripts/plugin.ts`: start, stop, status, pair, link, logout, recover, confirm,
-phone, phone-setup, tui); these join them.
+`ovis agent` and MCP tools of the same names (H2, H3). Both answer with the schema above.
 
-| Command | Answers | Existing path | New work |
-|---|---|---|---|
-| `ovis machines` | `Machine[]` | `GET /api/machines` (`server/machine-api.ts`, `server/machines.ts`); hc `machine.list` | Map each PC's way in to `reach` |
-| `ovis harnesses [--on m]` | `Harness[]` | `GET /api/agent-catalog` (`server/agent-catalog-routes.ts`, `shared/agent-catalog.ts`), `GET /api/agents` (`server/agents-routes.ts`); another PC through the `/api/machines/<id>/` proxy (`server/dispatch.ts`) | `capabilities`, built today from scattered facts: `BROWSER_TOOL_AGENTS` (`shared/browser-tools.ts`), which `source` a reader yields (`shared/protocol.ts`), the hook (`server/approvals/hub.ts`) |
-| `ovis ls [--on m]` | `SessionRef[]` with `SessionState` | `GET /api/session`, whose herdr-core snapshot carries `parent_pane_id` and the turn count (`server/herdr-core/snapshot.ts`, `shared/agent-roster.ts`); `GET /api/pane/summary` (`server/pane-routes.ts`) | `started_by` |
-| `ovis read <s> --state` | `SessionState` | the snapshot's agent status; `GET /api/pane/prompt` for a waiting approval or question (`server/prompt.ts`) | Collapse to the five states |
-| `ovis read <s> --transcript` | `TranscriptPage` | `GET /api/pane/conversation` (`server/pane-routes.ts` → `server/conversation.ts`) | Map Ovis turns to ACP update kinds; mark text `Untrusted` |
-| `ovis read <s> --result` | `TurnResult` | the conversation's last turn | Bind it to a `turn_id`; take the end from the hook where there is one |
-| `ovis read <s> --screen` | `Screen` | `GET /api/pane/read` (`server/pane-routes.ts`) | none |
-| `ovis agent machines` / `harnesses` / `ls` / `read` | as above | as above | Run token checks (G2). While the child waits on an approval, `read --screen` and `--transcript` answer `waiting_human` with no text (G8) |
-| `ovis agent start --harness h [--on m] [--cwd d] ["task"]` | `SessionRef` | this PC: `POST /api/tab/create` or `/api/workspace/create` with `agent` (`server/workspace-routes.ts` → `agentLaunch` in `server/agent-launch.ts`), first message checked by `firstMessageFault` (`shared/launch-rules.ts`); another machine: hc `terminal.run` with `on` (`server/herdr-core/machine-scope.ts`) | Terminal drive: pass hc's `parent` (Ovis reads it today but never sets it), with `labels` for the run. ACP drive on this PC, which has no code in Ovis today: run the keeper in a new herdr-core terminal (hc `terminal.run` with `parent`), which starts `<agent> acp` (or the user's adapter) on a pipe; then `initialize` with no `fs`/`terminal` client capabilities and with `subagents`, then `session/new`. Both drives: G2 to G5 and G10 checks, and an approval card for `--on` (G3). |
-| `ovis agent send <s> "task" [--key k]` | `SendAccepted` | `POST /api/pane/input` (`server/pane-routes.ts`; keeps the Claude rewind-dialog refusal); hc `terminal.send` takes `caller` and waits for a person (plan 11.1) | `turn_id` and the caller key (the one route the plan says must be new); G7 and G9 checks; refused with `waiting_human` before any text is typed while the child waits on an approval (G8). ACP drive: `session/prompt`, sent once per key |
-| `ovis agent wait <s> [--turn id]` | `SessionState` when the turn ends, needs its parent (`waiting_parent`), needs a person (`waiting_human`), or the wait times out | `server/agent-tools/turns.ts` | Only the parent gets the question ID, prompt and choices. A permission request never returns a parent question. |
-| `ovis agent answer <s> --question-id <id> [--choice n]` | `answered` for a field, or `waiting_human` after a pass | The run's private harness tool; `server/acp/questions.ts` | While `waiting_parent`, use the zero-based choice, `--choices 0,2`, or `--text` when offered. Omit all three to pass. The child's mode must still match its launch. |
-| `ovis agent result <s> [--turn id]` | `TurnResult` | as `ovis read --result` | as above. ACP drive: the stop reason and the turn's `agent_message_chunk`s, converted in the one place plan A1 names (today that code sits inside `server/grok.ts`, which reads Grok's `session/update` file) |
-| `ovis agent ask --harness h [--cwd d] "task" [--key k]` | `TurnResult` | none: it is `start`, `send`, `wait` and `result` above in one call | The one tool the goal names **(proposal)**. One harness, one task, one answer; no retry, queue or fan-out (it is not orchestration). It leaves the child running for a follow-up `send` until `stop` or the G5 time limit. |
-| `ovis agent stop <s>` | `{ stopped: true }` | `POST /api/pane/close` (`server/pane-routes.ts`) | Refuse any session this run did not start (`not_owner`). ACP drive: `session/cancel` for a running turn, then `session/close` and end the keeper |
-| *(no verb)* approve | Only a person, in Ovis's screens | `POST /api/pane/prompt/answer` (`server/prompt.ts`); the Claude hook card | none; the tool never gets it (G8). ACP drive: Ovis answers `session/request_permission` with the `optionId` the person picked on the card, which needs an ACP source for the card (plan A5) |
-| *(no verb)* `exec`, `file` | hc's own commands | `hc exec --on`, `hc file … --on` | none; Ovis does not reopen them (plan 11.4) |
+What was built is the agents' face: `ovis agent <verb>` and `ovis agent call <FAP call>` (the `agent` command in
+`scripts/plugin-cli.ts`, `scripts/plugin-agent.ts`) and the MCP tools, all answered by the hub
+(`server/agent-tools/hub.ts`; the `/0` and `fap/1` verbs in `server/agent-tools/verbs.ts`). The read-only commands
+for people (H1: `ovis machines`, `ovis harnesses`, `ovis ls`, `ovis read`) were not built; the `ovis` commands are
+the `Command` list in `scripts/plugin-cli.ts`. The plan's table of commands, the routes they would reuse and the work
+each needed is in this file's history; two of its rows stand as rules: no verb approves (only a person, on Ovis's
+card through `POST /api/pane/prompt/answer`, G8), and none runs hc's machine commands (`hc exec --on`,
+`hc file … --on`), which Ovis does not reopen (plan 11.4).
 
 Removed in revision 2 and not coming back in this contract: `ovis run`, `turn`, `wait`, `events`,
 `approve`, `cancel` and `stop` as human commands (they read as Ovis handing out work), and a TS SDK
@@ -589,7 +438,8 @@ face (orchestrators wrap the command or the MCP tool themselves).
 - **ACP drive:** the `session/prompt` response ends the turn with its stop reason (`end_from: "acp"`, `answer_from: "acp"`).
   The answer is the turn's `agent_message_chunk`s. Both are data, with no screen reading.
 - **Terminal drive:** "hook plus reader" (plan 12.4). The hook says early that the turn ended and
-  the reader takes out the answer. A harness with neither falls back to the terminal level, hc's
+  the reader takes out the answer; a Codex child on its own app server ends from that server's
+  `turn/completed` instead (`end_from: "sdk"`). A harness with none of these falls back to the terminal level, hc's
   status and turn count, and `turn_end` says so.
 
 ### How the tool reaches an agent

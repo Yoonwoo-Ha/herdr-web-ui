@@ -1,8 +1,3 @@
----
-name: verify-pending-lease
-description: Check a change to pending chat messages (queued, held, a create request's first message) against the rule that nothing the user typed is sent after its page left the pane, closed or lost the terminal. Use when a change touches server/core/pending.ts, server/pending-input.ts or server/input-guard.ts, the create routes' first message in server/workspace-routes.ts, or how server/core/terminals.ts, terminal-process.ts, connections.ts or socket.ts end an attachment, a connection or the right to type.
----
-
 # Verify the pending-message lease
 
 A chat message that waits for the agent (queued for its next turn, held for Send now, or the first
@@ -28,15 +23,6 @@ checker.
 | `LostLeaseStaysHeld` | A queued message whose sender left is held: its row never says it still waits for the agent's turn. | The row looks armed when it is not. |
 | `QueueWaitsForToldTurnEnd` | While the queue waits for a turn's end the agent itself tells (a Codex on the server Ovis started: `turn/completed` for the turn `turn/start` answered with, or for one that server says the thread runs), it types nothing on its own: no queued message, and none sent to the queue and typed at once. A Send now is the user's own. | The next message is typed into the turn the one before it started. |
 
-## Does your change touch it
-
-Run `.claude/skills/verify-pending-lease/covered.sh`. It lists the covered files that differ from
-the state the model was last confirmed against, committed or not, and exits 1 when any does. Then
-look your change up in the
-[coverage record](#coverage-record): a change inside a listed function, or one that adds a new way
-to type a pending message, to end an attachment or connection, or to take the right to type away,
-is covered. A change elsewhere in those files (Pi receipts, the turn gate, agent screens) is not.
-
 ## Run the check
 
 The model is `PendingLease.tla` in this folder. Read every result with the pstack `/statechart`
@@ -59,20 +45,6 @@ Each rule has at least one config that breaks the code it guards, to show that t
 same way, each with its own output folder, after every change to the model. One that stops
 breaking means the model no longer checks that rule.
 
-| Config | The break | Rule that must break |
-| --- | --- | --- |
-| `broken-keep-authority.cfg` | `holdPending` does not delete the authority | `NoTypingAfterLeaseLoss` |
-| `broken-retry-after-typing.cfg` | a send that failed after its paste is queued again | `TypedAtMostOnce` |
-| `broken-keep-requester.cfg` | `holdRequested` keeps the page as the first message's typist | `FirstMessageOnlyByItsPage` |
-| `broken-no-hold-on-leave.cfg` | `holdRequested` does not hold the first message | `FirstMessageHeldOncePageLeft` |
-| `broken-requeue-lost-lease.cfg` | `dispatchPending` queues again a message that `hold` marked on its way | `LostLeaseStaysHeld` |
-| `broken-list-after-leave.cfg` | `queueFirstMessage` lists a first message as queued though its page left since the request | `FirstMessageOnlyByItsPage` |
-| `broken-type-unanswered-data.cfg` | a message that went as data and got no answer is typed instead, as one that reached nothing is | `TypedAtMostOnce` |
-| `broken-drain-before-turn-end.cfg` | `next` gives out a message though a turn's end the agent tells is still awaited | `QueueWaitsForToldTurnEnd` |
-| `broken-no-wait-for-turn.cfg` | the queue does not go behind the turn its message became (no `pending.awaitTurn`) | `QueueWaitsForToldTurnEnd` |
-| `broken-stale-write-guard.cfg` | the sender is authorized before `await confirm()`, detaches during the lookup, and the socket writes on the old authorization | `NoTypingAfterLeaseLoss` |
-| `broken-ignore-confirmation.cfg` | the lease is valid but `confirm()` returns false and the socket writes anyway | `ConfirmationHonored` |
-
 Each of these configs names its rule alone, because `/statechart` checks the other rules after a
 break only up to a bound.
 
@@ -80,7 +52,7 @@ break only up to a bound.
 
 When a rule breaks, go through the path `/statechart` reports, step by step:
 
-1. Find the step's action in the [coverage record](#coverage-record) and open the code it names.
+1. Find the step's action in `PendingLease.tla` and open the code its comment names.
    Can the code take that step in that state? A step the code cannot take is a wrong model.
 2. Is the step one stretch of code with no `await` on I/O in it? The model lets any event land
    between two steps. If the code runs both steps with no herdr call, timer or file read between
@@ -106,12 +78,10 @@ and every `broken-*` config again.
 2. Run `PendingLease.cfg`. A break here is your change, or your edit of the model: see above.
 3. Run all eleven `broken-*` configs. Each must break its rule. A new rule gets a `Break…` constant
    and a config of its own.
-4. Update the coverage record, then run `.claude/skills/verify-pending-lease/covered.sh --record`
-   and `bun scripts/verify-pending-lease.ts --record`, and commit `covered.blobs` and `pins.json`
-   with your change: that moves the sync commit and updates the targeted AST pin checked by
-   `scripts/verify-pending-lease.test.ts` in `bun run check fast`. Do it only after you have read
-   the covered functions as they are now and confirmed that the model describes them, never to make
-   `covered.sh` or `verify-pending-lease.test.ts` quiet.
+4. Run `bun scripts/verify-pending-lease.ts --record` and commit `pins.json` with your change: that
+   updates the targeted AST pin checked by `scripts/verify-pending-lease.test.ts` in `bun run check
+   fast`. Do it only after you have read the covered functions as they are now and confirmed that the
+   model describes them, never to make `verify-pending-lease.test.ts` quiet.
 
 Never weaken a rule or delete an event to make a run pass. When the product should behave
 differently, say so to the maintainer first.
@@ -189,33 +159,5 @@ tests (`server/core/pending-left-lease.test.ts`, and one at the create route in
   request counts from when the route has read it. Pi receipts and Codex transcript reconciliation
   (`reconcileCodexDeliveries` / `confirmRecorded`, which only consumes an already-uncertain row).
   Several panes, several queued messages of one connection, a remote PC's relay connection. What
-  herdr or the agent do with the bytes. Whether the model matches code that changed since the sync
-  commit.
-
-## Coverage record
-
-Sync commit: the commit that last changed `covered.blobs` in this folder (`covered.sh` prints it).
-That file holds the git blob id of each covered file as it was when the model was last confirmed
-against it. A squash merge keeps blob ids, so the record stays right on `main`.
-
-| Model | Code |
-| --- | --- |
-| `Init`, `FirstListed`, `askLeft`, `askFault` | `server/workspace-routes.ts`, the create routes (`/api/workspace/create`, `/api/tab/create`: `firstMessages.ask` before the pane is made, `at`, `queue`, `end`); `server/core/pending.ts` `askFirstMessage`, `queueFirstMessage` (`ended()` after the last `await`, including `pinPiSession`) |
-| `Authorized`, `CanLease`, `FactsNow` | `pending.ts` `authorizePending`, `pendingLease`; `server/input-guard.ts` `typingGuards.pendingLease`, `sightingFacts`; `server/core/terminals.ts` `sight`; `server/core/connections.ts` `authorizeSocket` |
-| `HoldPending`, `Age`, `Unauthorize` | `pending.ts` `holdPending`, `holdRequested` (also called by `terminals.ts` `retireFit`, `fitHeld` and `fitPane` when a native Windows terminal's control passes to another viewer or is retired); `server/pending-input.ts` `hold`, `holdItem` |
-| `Attach` | `terminals.ts` `terminalFrames.attach`; `server/core/terminal-process.ts` `spawnAttachment` |
-| `Detach`, `Leave` | `terminals.ts` `terminalFrames.detach`, `detach` (including `drainingAttachments` on a graceful leave, after `holdPending` and `attachments.delete`) |
-| `CloseAttachment` | `terminals.ts` `closeAttachment`, `closeAttachments` and their callers |
-| `Took`, `Ended`, `Restart` | `terminal-process.ts` `took`, `ended`, `again`, `relookup`; `pending.ts` `holdPendingPane` (and `server-core.ts` when an ACP child's status turns `unknown`); `pending-input.ts` `holdPane` |
-| `Observe`, `Interact` | `server/core/socket.ts` `role` |
-| `Close`, `Revoke` | `socket.ts` `close`; `connections.ts` `end` (including `untilLock`); `pending.ts` `closeConnection`; `pending-input.ts` `close`; `terminals.ts` `detachClaimed`, `dropClaims` |
-| `Submit`, `RequestRuns`, `AcceptRefused`, `AcceptEnqueue`, `AcceptHeld`, `AcceptTypeNow`, `TypeNowWaits` | `pending.ts` `pendingFrames.submit`, its `waits` (and ACP child) branch, with the `authorizePending` right after `pending.enqueue` and the `pending.hold` when it refuses; `pending-input.ts` `enqueue` |
-| `SendNow`, `SteerRefused`, `SteerClaim` | `pending.ts` `pendingFrames["pending-action"]`, action `steer` |
-| `DrainPick`, `DrainSkips`, `DrainClaim`, `DrainClaimNoLease`, `Typist`, `NextUp`, `CanClaim` | `pending.ts` `drainPending`, `typists`, `dispatchPending`; `pending-input.ts` `next` (with `turns`, the model's `turnWait`), `claim` |
-| `RefusedForNow`, `RefusedForGood`, `RefusedHoldPane`, `LeaseFailed`, `FailedAfterPaste` | `pending.ts` `pendingContext`, `dispatchPendingText` (including `refusedFirstWrite`, Codex `unannounced` own-screen `holdPane`, and Codex app-server `"changed"` `holdPane`) and its `catch` |
-| `Paste`, `SubmitAsData`, `Enter`, `LaterKey` | `dispatchPendingText`: `paneSendText` and `paneSendKeys` with the guard `allowed`, ACP `child.client.submit`, Codex `steerTarget.send` `writing` and `sendCodexTextAsData` `mayWrite` (turn/start for a Codex at rest) after `authorizePending`; the guarded writes of `server/core/composer.ts` `freeClaudeBox` and `server/opencode-skill-attach.ts` `typeWithSkills`; `server/herdr/client.ts` `herdrRpc` `writeRequest` |
-| `BeginConfirmation`, `CancelConfirmation`, `SocketWrite` | `herdrRpc.writeRequest`: single in-flight check on connect/drain; await optional `confirm`, reject a settled attempt, then require confirmation and the synchronous `guard` before `socket.write`. The direct branch has no confirmation await. |
-| `DataUnsent`, `DataBusy`, `DataUnanswered`, `SentAsTurn`, `TurnOver` | the answers of `server/approvals/codex.ts` `Connection.startTurn` (`unsent`, a `running` turn, `unknown`, a `started` turn) and `steer` (`unsent`, `unknown`), as `server/command-data-send.ts` `sendCodexTextAsData` and `dispatchPendingText` take them: typed as before, `pending_wait` behind the turn for an automatic or queued send, `submit_changed`, sent; `pending.ts` `behindCodexTurn` (`pending.awaitTurn`, and `pending.turnOver` then `drainPending` once the turn's `over` settles); `pending-input.ts` `awaitTurn`, `turnOver`, `waiting` |
-| `Settle`, `Unattended`, `LeaseFailRetries`, `Sent`, `SentUnconfirmed` | `pending.ts` `dispatchPending`, `FIRST_MESSAGE_RETRY_CODES`, `keepTurnGate` (a Codex Send now on the terminal that `interruptCodexSteering` calls `"unconfirmed"`); `pending-input.ts` `settle` (with `"preserve-turn"`: the state `review`, `reviewOnly`, which `blocksQueue` lets the queue pass) |
-| the lane (`lane`, `req`) | `server/core/input.ts` `serialize` |
-| who calls what | `server/core/server-core.ts`, where `createTerminalRegistry`, `createPendingDelivery` and `createConnections` are given each other's functions |
+  herdr or the agent do with the bytes. Whether the model matches code that changed since `pins.json`
+  was last recorded.

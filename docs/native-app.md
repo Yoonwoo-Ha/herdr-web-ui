@@ -7,8 +7,9 @@ Status: Phase 1 step 2 built for iOS (checked in a simulator) and Android (check
 (FCM), and deployed at `push.ovis.sh` on 2026-10-24, where its APNs and FCM credentials passed
 their authentication tests. Steps 4 and 5, the client's push through the app and the iOS
 Notification Service Extension, are built, 2026-10-24 (see [Push in the app](#push-in-the-app));
-a push received on a real device is still to be checked. iOS 1.0 (build 8) is on the App Store
-since 2026-11-15 (<https://apps.apple.com/app/id6824664162>), and Android 1.0.1 (8) on Google Play.
+a push received on a real device is still to be checked. Both apps are in their stores since November 2026
+(iOS: <https://apps.apple.com/app/id6824664162>); the version live in each is in
+[app/store/ios.md](../app/store/ios.md) and [app/store/android.md](../app/store/android.md).
 
 Ovis ships as a store app for iOS first, Android later. The goal is reach: the app is
 found in the App Store and installs in one tap, where the web app needs "Add to Home Screen". It
@@ -20,10 +21,10 @@ also opens the door to features a home-screen web app cannot have.
 |---|---|---|
 | Stack | Capacitor | The UI stays the one React client. iOS terminal apps built in Swift or React Native (Blink, Hermit, PocketTunnel, Fressh) still draw the terminal in a WebView, so a rewrite would not change the core. React Native would rewrite every screen. |
 | Where the code lives | `app/` in this repo | The app and the web client change together. App builds are not a required check. |
-| Who serves the UI | The PC, as today | The UI and the server ship together, so they never disagree on the wire contract. The app holds only the native shell, the connect screen and the demo. |
+| Who serves the UI | The PC, as today (superseded on 2026-11-24: the store apps carry the whole client, [The app carries its client](#the-app-carries-its-client)) | The UI and the server ship together, so they never disagree on the wire contract. The app holds only the native shell, the connect screen and the demo. |
 | Notifications | In the first release, through an APNs relay | A WKWebView app gets no Web Push, so the app needs Apple's push service, and only a key held by the project can sign for it. |
 | Notification privacy | End-to-end encrypted | The relay only forwards what it cannot read, as the telemetry Worker never reads what it does not need. |
-| Builds | Xcode on the macbook | See the iOS QA notes; Capacitor needs a Mac for iOS. |
+| Builds | Xcode on a Mac: `ssh eamac`, in a fresh clone, never the maintainer's MacBook Pro (AGENTS.md, "Tests and QA") | Capacitor needs a Mac for iOS. |
 
 ## How it fits
 
@@ -34,8 +35,9 @@ PC: server/push.ts ──encrypted push──▶ relay (Cloudflare Worker) ─�
 
 ### The app
 
-- A native connect screen: scan the pairing QR or type the address, then load the PC's UI in the
-  WebView. Pairing works as in a browser: the device keeps its HttpOnly cookie in the WebView's
+- A first screen, then the PC's UI in the WebView: the hosted app's Connect a PC screen where the build has it
+  ([The first screen](#the-first-screen)), with the native connect page (scan the pairing QR or type the address)
+  standing in when it does not load. Pairing works as in a browser: the device keeps its HttpOnly cookie in the WebView's
   persistent store.
 - A demo mode built from `site/demo`, for someone with no PC set up yet and for App Review,
   whose reviewers have no herdr PC.
@@ -384,11 +386,9 @@ The simulator had no touch input from a script: the Mac's Accessibility access i
 to ssh, and Homebrew refuses idb's tap. The checks drove the pages through Web Inspector
 instead: `ios_webkit_debug_proxy` on the simulator's `webinspectord_sim.socket`, then
 `Runtime.evaluate` through WebKit's `Target.sendMessageToTarget`. Buttons were clicked and forms
-submitted from JavaScript. A QA server must be pointed at a test herdr session on purpose.
-`bun run check run … bun run server` is not enough: check.ts drops `HERDR_SOCKET` for its
-tests, and the server then falls back to the default session, the user's. Preloading
-`scripts/test-herdr.ts` (`bun --preload <file that imports it> server/index.ts`, with
-`HERDR_TEST_SESSION` and `OVIS_STATE_DIR` set) gives the server the test session.
+submitted from JavaScript. A QA server must be pointed at a test herdr session on purpose:
+`bun run check run … bun run server` does it, since check.ts sets `HERDR_SOCKET` to the run's own
+test session, so a server started inside it never falls back to the user's (`scripts/check.ts`).
 
 Still open:
 
@@ -400,10 +400,9 @@ Still open:
   wait (it starts after it), which is why an earlier note had Safari at 100 ms. It is WebKit's
   plain-http path, not the app: it is not App Transport Security, not the https-first upgrade
   (no TLS attempt reached the port, and serving 443 changed nothing), and not Safe Browsing
-  (`isFraudulentWebsiteWarningEnabled = false` changed nothing). The connect screen suggests
-  https, on iOS only: Android has no such delay.
-- Not tried: QR scanning (needs a camera), keyboard and IME in the app, a physical iPhone,
-  Release signing.
+  (`isFraudulentWebsiteWarningEnabled = false` changed nothing). Android has no such delay.
+- Not tried in these checks: QR scanning (needs a camera), keyboard and IME in the app, a physical
+  iPhone. Release signing has since shipped with the App Store build.
 
 ### The first screen
 
@@ -662,7 +661,8 @@ that origin as every build did before.
 
 ### Push in the app
 
-The app's web view has no service worker, so a PC's alerts reach it through the app, as
+The app's web view gets no Web Push (iOS's WKWebView has no service worker at all, and on Android the app's own
+copy of the client registers none, `src/pwa.ts`), so a PC's alerts reach it through the app, as
 [Notifications](#notifications) plans. Where a browser has `Notification.permission` and
 `pushManager.subscribe`, the client asks the app's `OvisPush` plugin, and hands the PC what the
 plugin returns, shaped like a browser's `PushSubscription.toJSON()`: `server/push.ts` takes it as
@@ -696,7 +696,7 @@ one more browser's and is unchanged.
   scanner) a tap only brings the app forward, leaving the sheet as it was. An alert whose endpoint
   the app kept under the hosted origin before the shell moved inside the app (`PCStore.settleShell`)
   is not the current pairing's, and its tap just opens the app.
-- The account's doorbell ([account.md](account.md), "Push (the doorbell)"): signed in to an Ovis account, with
+- The account's doorbell ([account.md, Push (the doorbell)](account.md#push-the-doorbell)): signed in to an Ovis account, with
   notifications already allowed, the shell's pages subscribe the phone for the account service's key
   (`subscribeAccount({ applicationServerKey })`, which never asks for the permission and answers `permission`
   without it) and put the endpoint with the sign-in (`src/lib/account/doorbell.ts`); a sign-out removes it at the
@@ -801,14 +801,12 @@ pieces are the Java twins of the iOS ones, in `app/android/app/src/main/java/sh/
   swiped away was lost: the next start asked for pairing again.
 - Back goes to the page first. The page keeps a history entry for everything open over it (a
   sheet, a dialog, a menu, the workspace list: `src/lib/sheetHistory.ts`) and for each pane it
-  moved to, so `MainActivity` keeps an `OnBackPressedCallback` on while the WebView's history has
-  an entry of the same place behind the page shown (the PC's pages, or the app's own before a PC
-  is chosen: `PCStore.pageTakesBack`, told again on every `doUpdateVisitedHistory`), and its Back
-  is `goBack()`: the page closes what is open, or shows the pane before, and the demo goes back to
-  the connect screen. With no such entry (the first page with nothing open, a sign-in in front of
-  the PC, `error.html`) the callback is off and Back is the system's: it leaves the app, with
-  Android's own predictive-back animation, and no second press is asked for. Before this every
-  Back left the app, whatever was open. The iOS app has no Back: the edge swipe is the page's (it
+  moved to. `MainActivity`'s `OnBackPressedCallback` is always on, since Android 15 and 16 left the app when an
+  enabled state lagged a new document. With an entry behind the page, its Back is `goBack()`: the page closes what
+  is open, or shows the pane before. With none, it goes where `Home.back` says (the PC the hosted screen was opened
+  from, the hosted screen, or out of the demo), else it hands that one press to the system's Back, which leaves the
+  app. A press while an earlier step back is still landing is that same press (`BackRacesTest`, `BackToPageTest`).
+  Before this every Back left the app, whatever was open. The iOS app has no Back: the edge swipe is the page's (it
   opens the workspace list), and WKWebView's back-forward swipe stays off.
 - `HerdrShellPlugin` and `PCStore` (SharedPreferences) mirror the iOS plugin and store. As on
   iOS, a pairing link stays in memory until a PC page loads.
@@ -841,8 +839,10 @@ pieces are the Java twins of the iOS ones, in `app/android/app/src/main/java/sh/
   same way. A link handed back when the app is restored or started from Recents is not opened again. Until the link is verified, Android opens such links in the
   browser as before. The hosted shell also serves `apple-app-site-association` for the iOS app,
   which still needs the Associated Domains capability (`applinks:app.ovis.sh`) and a handler.
-  `minSdkVersion` is 26 (Android 8), which the QR scanner's library needs. The merged manifest
-  asks for INTERNET, ACCESS_NETWORK_STATE, CAMERA (the QR scanner) and androidx's own
+  `minSdkVersion` is 26 (Android 8), which the QR scanner's library needs. The app's own
+  manifests ask for INTERNET, RECORD_AUDIO and MODIFY_AUDIO_SETTINGS (voice input), the push module's
+  for POST_NOTIFICATIONS, and the preview flavor's for REQUEST_INSTALL_PACKAGES; the merged manifest
+  adds the libraries' ACCESS_NETWORK_STATE, CAMERA (the QR scanner) and androidx's own
   `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
 - Backups are off (`allowBackup="false"`, and `data_extraction_rules.xml` for a move to a new
   phone on Android 12 and later): the WebView's store holds each PC's device cookie, so a restored
@@ -1275,10 +1275,12 @@ pasted into the connect screen, that link opens the hosted app's pairing screen 
 offer on any other origin is refused there. Each relay PC is saved by its scope URL, older entries
 saved by origin keep working, and a page counts as that PC's only inside its scope ([The app
 (app/)](#the-app-app) has the details). Scanned with the phone's camera instead, the code opens the
-hosted app in the phone's browser.
+app on Android once Android verified its app link ([The Android app](#the-android-app)), and the hosted app in
+the phone's browser on iOS, which has no app link yet.
 
-Files load as in a browser without a service worker ([relay files](relay.md#files)), since the
-app's web view has none ([Spike results](#spike-results-2026-10-19)): each picture, PDF or video
+Files load as in a browser without a service worker ([relay files](relay.md#files)): iOS's web view
+has none ([Spike results](#spike-results-2026-10-19)), and on Android the app's own copy of the client registers
+none (`src/pwa.ts`). Each picture, PDF or video
 loads whole, up to 64 MiB, before it shows, so a video can't skip ahead while it loads.
 
 ### Direct on the same network
@@ -1353,17 +1355,16 @@ What a PC supports, and when the floor may rise: [The phone app's client](develo
 ## Risks and open questions
 
 - App Review guideline 4.2 (a web wrapper): the native connect flow, push and the demo mode are
-  the answer. Expect at least one round trip.
+  the answer. The app passed review and is on sale ([app/store/ios.md](../app/store/ios.md)).
 - Capacitor documents `server.url` as meant for live reload, not production. The spike found
   that a loader page costs about 1.5 s per launch, so the app sets the same `serverURL` at
   runtime through a `CAPBridgeViewController` subclass instead (`app/`).
 - WKWebView keyboard and IME behaviour can differ from Safari's; the iOS keyboard regressions
   need a run inside the app.
 - A plain `http://` PC address (LAN or a Tailscale IP without `tailscale serve`) needs an App
-  Transport Security exception that review must accept. `https` through `tailscale serve` needs
-  none.
-- Several PCs: the app should list them, as the remote PCs feature does in the browser.
+  Transport Security exception (`NSAllowsArbitraryLoadsInWebContent` in `Info.plist`), which review accepted.
+  `https` through `tailscale serve` needs none.
 - The relay's domain is `push.ovis.sh` (decided 2026-10-23). The app is Ovis, with the ID
   `sh.ovis.app`.
-- The macbook is shared with other sessions (a ChatGPT CUA was running on 2026-10-18): check it
-  is free before booting a simulator there.
+- Mac and iOS Simulator checks run on `ssh eamac` only, in a fresh clone in `/tmp` that is deleted afterwards;
+  never drive the maintainer's MacBook Pro (AGENTS.md, "Tests and QA").

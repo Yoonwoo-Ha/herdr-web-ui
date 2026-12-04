@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fail, lineOf, files as scan, read, repo, stripComments } from "../scripts/source-scan.ts";
 
@@ -145,6 +145,43 @@ function tokens(css: string, selector: string): Map<string, string> {
   return found;
 }
 
+interface DesignReference { kind: "class" | "token" | "path"; name: string; prefix: boolean; line: number }
+
+/**
+ * What DESIGN.md's code spans name in this repository: a class (`.a.is-b`, `:is(.a, .b)`, a prefix
+ * `.modal*`), a custom property (`--accent`, `var(--x)`, a prefix `--syntax-*`) and a file (`lib/x.ts`
+ * is `src/lib/x.ts`). A class is lower-case kebab, so a member access (`window.focus()`), a font
+ * (`.ZedMono`) or a file name (`logo-dark.png`) is none; a flag after its command (`claude --resume`)
+ * is no custom property.
+ */
+function designReferences(markdown: string): DesignReference[] {
+  const found: DesignReference[] = [];
+  for (const [index, text] of markdown.split("\n").entries()) {
+    for (const [, span] of text.matchAll(/\x60([^\x60\n]+)\x60/g)) {
+      const line = index + 1;
+      for (const [, path] of span!.matchAll(/(?<![\w./-])((?:src|lib|components|server|shared|scripts)\/[\w./-]*\w\.[a-z]+)(?![\w/-])/g)) {
+        found.push({ kind: "path", name: /^(?:lib|components)[/]/.test(path!) ? `src/${path}` : path!, prefix: false, line });
+      }
+      for (const [, name, star] of span!.matchAll(/(?<![\w-]\s*)(?<![\w-])(--[a-zA-Z][\w-]*)(\*?)/g)) found.push({ kind: "token", name: name!, prefix: star === "*", line });
+      for (const [, compound] of span!.matchAll(/(?:^|[\s(,>+~])((?:\.[a-z][a-z0-9-]*\*?(?:\[[^\]]*\]|::?[\w-]+(?:\([^)]*\))?)*)+)(?=$|[\s,;)>+~{])/g)) {
+        for (const [, name, star] of compound!.replace(/\[[^\]]*\]/g, "").matchAll(/\.([a-z][a-z0-9-]*)(\*?)/g)) found.push({ kind: "class", name: name!, prefix: star === "*", line });
+      }
+    }
+  }
+  return found;
+}
+
+// Named in DESIGN.md on purpose and not a class, custom property or file of src/: each says why.
+const DESIGN_NAMES_ELSEWHERE: Readonly<Record<string, string>> = {
+  "--check": "generate:themes' command-line flag",
+  "--group": "herdr's flag for closing a worktree group",
+  "--focus": "herdr's tab create flag",
+  "--help": "each agent CLI's help flag, read for its permission flags",
+  "--match-head-commit": "the gh pr merge flag the Pull request merge passes",
+  "src/metrics.ts": "an example of a work row's words (Work block), not a file of this repository",
+  "src/pages/Reports.tsx": "an example of a work row's words (Work block), not a file of this repository",
+};
+
 describe("DESIGN.md", () => {
   it("lists the same token values as src/styles.css", () => {
     const css = read("src/styles.css");
@@ -179,6 +216,43 @@ describe("DESIGN.md", () => {
     fail(offenders, "DESIGN.md's token tables and src/styles.css disagree. Change both together: the token's value in src/styles.css (`:root`, `[data-theme=\"light\"]` or `[data-density=\"compact\"]`) and its row in DESIGN.md.");
     // a reformatted table must not quietly turn this test off
     expect(compared).toBeGreaterThan(150);
+  });
+
+  // The client changes under DESIGN.md (#5271 removed the inbox mode and left 49 KB describing it):
+  // a name the code no longer has marks a statement that no longer holds.
+  it("names only classes, custom properties and files that exist", () => {
+    const classes = new Set<string>();
+    const properties = new Set<string>();
+    for (const file of scan("src/**/*.{css,ts,tsx}").filter((name) => !/\.test\./.test(name))) {
+      const text = read(file);
+      const code = file.endsWith(".css") ? [text.replace(/\/\*[\s\S]*?\*\//g, "")] : stripComments(text).match(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\x60(?:[^\x60\\]|\\.)*\x60/g) ?? [];
+      for (const piece of code) {
+        for (const [word] of piece.matchAll(/(?<![\w-])[a-z][a-z0-9-]*/g)) classes.add(word);
+        for (const [word] of piece.matchAll(/(?<![\w-])--[a-zA-Z][\w-]*/g)) properties.add(word);
+      }
+    }
+    const has = (names: ReadonlySet<string>, { name, prefix }: DesignReference): boolean => prefix ? [...names].some((known) => known.startsWith(name)) : names.has(name);
+    const exists = (reference: DesignReference): boolean => reference.kind === "path" ? existsSync(join(repo, reference.name)) : has(reference.kind === "class" ? classes : properties, reference);
+    const references = designReferences(read("DESIGN.md"));
+    const written = (reference: DesignReference): string => reference.kind === "class" ? `.${reference.name}${reference.prefix ? "*" : ""}` : `${reference.name}${reference.prefix ? "*" : ""}`;
+    fail(references.filter((reference) => !exists(reference) && !(reference.name in DESIGN_NAMES_ELSEWHERE)).map((reference) => `DESIGN.md:${reference.line} ${written(reference)}`),
+      "DESIGN.md names a class, a custom property or a file that src/ no longer has. Fix the statement to what the code does now, or delete it when the thing is gone; never add the name back to the code to satisfy this test. A name that is not this repository's (a flag, an example) goes in DESIGN_NAMES_ELSEWHERE with its reason.");
+    fail(Object.keys(DESIGN_NAMES_ELSEWHERE).filter((name) => !references.some((reference) => reference.name === name && !exists(reference))),
+      "DESIGN_NAMES_ELSEWHERE lists only names DESIGN.md still uses and src/ does not have: take the others out.");
+    // a changed span pattern must not quietly turn this test off
+    expect(references.length).toBeGreaterThan(1000);
+  });
+
+  it("tells a class, a custom property and a file from a member access, a flag or a file name", () => {
+    const span = (code: string): string => `\x60${code}\x60`;
+    const named = (markdown: string): string[] => designReferences(markdown).map(({ kind, name, prefix }) => `${kind} ${name}${prefix ? "*" : ""}`);
+    expect(named([".drawer-toggle.is-mark[data-x=\"a.b\"]", ":is(.header-tabs, .browser-tabs)", ".modal*", "window.focus()", ".ZedMono", "logo-dark.png", ".corrupt-<time>"].map(span).join(" ")))
+      .toEqual(["class drawer-toggle", "class is-mark", "class header-tabs", "class browser-tabs", "class modal*"]);
+    expect(named(["--accent", "color-mix(in srgb, var(--accent) 9%, var(--bg))", "--syntax-*", "claude --resume"].map(span).join(" ")))
+      .toEqual(["token --accent", "token --accent", "token --bg", "token --syntax-*"]);
+    expect(named(["lib/sheets.ts", "server/dispatch.ts:223-243", "bun scripts/check.ts", "app/electron/src/browsers.ts", "scripts/"].map(span).join(" ")))
+      .toEqual(["path src/lib/sheets.ts", "path server/dispatch.ts", "path scripts/check.ts"]);
+    expect(named("lib/sheets.ts outside a span")).toEqual([]);
   });
 });
 

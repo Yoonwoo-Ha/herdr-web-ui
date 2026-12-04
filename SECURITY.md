@@ -11,7 +11,7 @@ Do not open a public issue, pull request or discussion about it.
 
 Include what you can of:
 
-- the version (Settings, under Updates, opens with `Running vX.Y.Z (commit)`) and, for a remote PC, its OS;
+- the version (**Settings → About** shows it as `Running vX.Y.Z (commit)`) and, for a remote PC, its OS;
 - how the server was reached (localhost, SSH tunnel, `tailscale serve`, LAN, reverse proxy, the Ovis
   relay) and how the client signed in (this PC, Tailscale login, paired device, a device key through
   the relay, token, Portal's own sign-in);
@@ -41,7 +41,7 @@ In scope, for example:
   subscribing to push alerts, controlling the relay or issuing a link. Relay mutations answer
   403 `read_only` for default watch visitors, then 403 `owner_only` for Portal visitors with
   a saved drive role: the watch guard precedes the owner guard
-  ([`server/dispatch.ts:223-243`](server/dispatch.ts#L223-L243)).
+  (`handleRequest` in [`server/dispatch.ts`](server/dispatch.ts), its `watch-refusal` before its `owner-refusal`).
   A watch-only Portal visitor that can type, send
   keys, resize, read files or perform a write action is also in scope;
 - pairing codes, device cookies and revocation (`server/devices.ts`); a revoked or observe-only

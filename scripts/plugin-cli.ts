@@ -1,5 +1,5 @@
 /**
- * The words of the `ovis` command line (docs/guide.md, "Commands"): its help, which flags each command takes, and the
+ * The words of the `ovis` command line (docs/guide.md#in-a-terminal): its help, which flags each command takes, and the
  * public names it is typed with, each rewritten to the one every release speaks before anything runs. A release from
  * before `login`, `approve` and `pair --relay` knows them as `link`, `pair --approve` and `link --code`, and a launcher
  * or checkout hands `link` on by that name (scripts/plugin-runtime.ts, install.sh's launcher), so those stay the

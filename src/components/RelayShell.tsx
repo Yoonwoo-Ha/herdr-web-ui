@@ -75,7 +75,7 @@ export interface RelayShellProps {
   addEntry?: boolean;
 }
 
-/** The field a code is typed in, kept in the input itself (src/AGENTS.md: secret input stays in the DOM). */
+/** The field a code is typed in, kept in the input itself: secret input stays in the DOM, never in React state, a draft, a queue or a retry. */
 export function CodeEntry({ failure, looking = false, onSubmit, back, titleTag: Title = "h1", titleId, formId, omitHeading = false }: { readonly failure: TypedCodeFailure | null; readonly looking?: boolean | undefined; readonly onSubmit: (code: string) => void; readonly back?: ReactNode; readonly titleTag?: "h1" | "h2" | undefined; readonly titleId?: string | undefined; readonly formId?: string | undefined; readonly omitHeading?: boolean | undefined }) {
   const t = useT(), id = useId(), label = t("Code from the PC");
   const submit = (event: FormEvent<HTMLFormElement>): void => {

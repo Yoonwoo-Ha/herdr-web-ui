@@ -41,6 +41,22 @@ describe("web push", () => {
   });
 });
 
+describe("usage", () => {
+  // Claude, Codex, Cursor and Grok rotate refresh tokens: a refresh this server made would sign
+  // the user's CLI out. An expired sign-in is reported as `expired` and left to the CLI (server/usage.ts).
+  const GRANT = /\brefresh_token\b|\bgrant_type\b|\brefreshToken\b/;
+
+  it("reads a sign-in and never refreshes it", () => {
+    fail(matches(files("server/usage*.ts").filter((file) => !file.endsWith(".test.ts")), GRANT).map((match) => match.at),
+      "Usage is read with the token the CLI already holds. Never send a refresh grant: the CLIs rotate refresh tokens, so ours signs the user's CLI out. Report `expired` and let the CLI refresh its own file.");
+  });
+
+  it("knows a refresh grant from the word refresh", () => {
+    expect(GRANT.test("body: new URLSearchParams({ grant_type: \"refresh_token\", refresh_token: token })")).toBe(true);
+    expect(GRANT.test("if (!refresh || this.pendingRefresh) return this.pending;")).toBe(false);
+  });
+});
+
 describe("account service fake", () => {
   it("is imported by tests and their helpers only", () => {
     const shipped = files("{server,src,shared,app}/**/*.{ts,tsx,mjs,js}").filter((file) => !/\.test\.tsx?$|\.test-helpers\.ts$/.test(file) && file !== "shared/account-service-fake.ts" && !file.includes("/node_modules/"));
@@ -185,7 +201,7 @@ describe("herdr-core's socket transport", () => {
 describe("herdr socket", () => {
   // herdr closes the socket after each answer, so every RPC opens its own connection in
   // server/herdr/client.ts (no pooling), and only server/collector.ts holds a status
-  // subscription (see AGENTS.md).
+  // subscription: a second subscribe on an open one is ignored, so it reopens with the full set.
   const UNIX_CONNECT_ALLOWED: Record<string, string> = {
     "server/herdr/client.ts": "the one herdr RPC client: one connection per call, plus subscribeEvents",
     "server/herdr-marker.ts": "a liveness probe: connects and ends at once, sends no request",

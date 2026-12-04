@@ -713,6 +713,8 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   padding: 0 var(--space-2) 0 calc(var(--space-1) - var(--hairline));
 }
 
+/* the ring goes inside the field's edge, as a PC's rename field's does (Machines.css): the list clips what a row
+   draws outside it, and the first row's ring would lose its top */
 .workspace-rename-input:focus-visible {
   outline-offset: var(--ring-inset-offset);
 }

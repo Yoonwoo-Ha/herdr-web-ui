@@ -5,7 +5,7 @@
 (* message of a create request ("F").                                       *)
 (*                                                                          *)
 (* Every action is one stretch of code that runs without an `await` on      *)
-(* I/O. Each names the code it stands for. SKILL.md beside this file lists  *)
+(* I/O. Each names the code it stands for. README.md beside this file lists *)
 (* what is covered, what is left out and how to read a result.              *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences
@@ -104,7 +104,7 @@ LeaseFailRetries(c, l) ==
   ELSE IF held THEN FALSE                    \* attach_held
   ELSE TRUE                                  \* input_not_ready
 
-\* pending-input.ts next(pane), without the agent's status and the turn gate of statuses (see SKILL.md): of what holds
+\* pending-input.ts next(pane), without the agent's status and the turn gate of statuses (see README.md): of what holds
 \* the queue for a turn, only the wait for an end the agent itself tells is here (turnWait)
 Queued == SelectSeq(order, LAMBDA m : st[m] = "queued")
 \* "review": uncertain, kept for review alone (pending-input.ts reviewOnly): it does not stop the queue (blocksQueue)
@@ -137,7 +137,8 @@ Age(closed, restarted, S) ==
      /\ reqLease' = IF req.kind # "none" THEN aged(reqLease, req.c) ELSE reqLease
 Unauthorize(S) == IF BreakKeepAuthority THEN {} ELSE S
 
-\* pending.ts holdPending(owner, pane) for each connection in S, with its holdRequested
+\* pending.ts holdPending(owner, pane) for each connection in S, with its holdRequested (also from terminals.ts
+\* retireFit, fitHeld and fitPane when a native Windows terminal's control passes to another viewer or is retired)
 HoldPending(S) ==
   /\ LET s1 == Hold(st, OwnedBy(S))
          leaves == requester \in S
@@ -169,7 +170,7 @@ Init ==
 (* The terminal: terminals.ts terminalFrames.attach, detach, closeAttachment; *)
 (* terminal-process.ts took, ended, again                                      *)
 
-\* attach: the connection joins the pane's attachment, made first when there is none
+\* attach: the connection joins the pane's attachment, made first when there is none (terminal-process.ts spawnAttachment)
 Attach(c) ==
   /\ conn[c] = "open" /\ c \notin members
   /\ IF ~att
@@ -262,7 +263,7 @@ Close(c) ==
   /\ UNCHANGED <<fl, order, page, askFault, lane, req, counts, turnWait, toldTurn>>
   /\ Lose({c}, TRUE)
 
-\* end(client, "revoked" or "gated"): no closeConnection, only detachClaimed; its close event comes later (Close)
+\* end(client, "revoked" or "gated"), also from untilLock: no closeConnection, only detachClaimed; its close event comes later (Close)
 Revoke(c) ==
   /\ conn[c] = "open"
   /\ conn' = [conn EXCEPT ![c] = "revoked"]

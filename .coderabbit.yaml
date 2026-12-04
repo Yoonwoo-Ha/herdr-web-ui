@@ -25,23 +25,20 @@ reviews:
   path_instructions:
     - path: 'server/**'
       instructions: >-
-        Follow .github/REVIEW.md and the AGENTS.md files. Never load node-pty in Bun. Pass
+        Follow .github/REVIEW.md. Pass
         --takeover to herdr terminal attach only on a user's explicit request for
         that pane, never on an automatic attach or retry. Verify attach cancellation, shared
         pending attaches and last-client cleanup. Observe clients must never send
-        input or resize a pane. Each RPC uses a fresh socket; subscriptions alone
-        stay open. Tests mutate only owned panes and use temporary state directories.
+        input or resize a pane. Tests mutate only owned panes and use temporary state directories.
         Malformed VAPID state must fail without rotating the key.
     - path: 'src/**'
       instructions: >-
-        Follow .github/REVIEW.md and the AGENTS.md files. Never queue terminal input while
-        disconnected. Render the append-only PTY stream with term.write, with
-        xterm scrollback zero. Keep observe and ended panes read-only. Preserve
-        IME input and native clipboard behavior. Use the existing theme tokens.
+        Follow .github/REVIEW.md. Never queue terminal input while
+        disconnected. Render the append-only PTY stream with term.write. Keep
+        observe and ended panes read-only. Preserve IME input and native clipboard behavior.
     - path: '{shared,scripts}/**'
       instructions: >-
-        Generated herdr wire types must come from the schema and generator,
-        never manual edits. Keep HTTP and WebSocket contracts consistent on
+        Keep HTTP and WebSocket contracts consistent on
         both sides. Release tags are visible to installed updaters immediately;
         publish them only after the exact commit passes validation.
     - path: '.github/workflows/**'

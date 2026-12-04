@@ -221,7 +221,7 @@ export interface DirectoryPc {
   readonly public_key: string | null;
   readonly relay: string | null;
   /**
-   * Until when a PC added in one press is new to the account (docs/account.md, "One press"): this device opens it only by
+   * Until when a PC added in one press is new to the account (docs/account.md#adding-a-pc): this device opens it only by
    * hand meanwhile. Null for any other PC, and once that time has passed.
    */
   readonly new_until: string | null;

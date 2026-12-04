@@ -535,7 +535,7 @@ function ScanWay({ open, failed, disabled = false }: { readonly open: AddressOpe
  * The code a PC shows: one small line that opens its field in place. Its Pair looks the code up right here (`code.submit`):
  * while it looks the field is read-only, and after a failure the person can correct it, the same field keeping what was
  * typed, with Cancel; a code that found its PC goes on to the comparison, and that, Cancel or folding the field away ends
- * the lookup and closes the field, so dropping the code. The code stays in its input alone (src/AGENTS.md).
+ * the lookup and closes the field, so dropping the code. The code stays in its input alone, never in React state.
  */
 function CodeLine({ code, disabled }: { readonly code: CodeWays; readonly disabled: boolean }) {
   const t = useT(), id = useId();

@@ -57,7 +57,7 @@ function PairingGate({ reason, initialCode, consumePairCode, pairingUnconfirmed,
   const codeRef = useRef<HTMLInputElement | null>(null);
   const tokenRef = useRef<HTMLInputElement | null>(null);
   const [code, setCode] = useState(initialCode);
-  // the token lives in its field alone, read at submit and cleared once it unlocked (src/AGENTS.md, G-108)
+  // the token lives in its field alone, read at submit and cleared once it unlocked (G-108)
   const [submitting, setSubmitting] = useState<"code" | "token" | null>(null);
   const [error, setError] = useState<UserError | null>(null);
   const [codeShort, setCodeShort] = useState(false);

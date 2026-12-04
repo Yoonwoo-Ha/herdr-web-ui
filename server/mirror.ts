@@ -1,5 +1,6 @@
 /**
  * A terminal for a herdr that cannot `terminal attach` (Windows, herdrdev/herdr#4821).
+ * Only such a pane is drawn from `pane.read`: an attached terminal's stream is the truth and is never rebuilt from reads.
  * There is no byte stream to forward, so the pane's visible screen is read a few times a
  * second (`pane.read`, ansi) and each changed screen goes out in the same `pty-data` frames a
  * real attach sends: the rows that changed, each drawn in its place, and the whole screen at

@@ -153,7 +153,7 @@ A record travels as JSON, with every field required and no other field allowed:
 | `kind` | `add` | `remove` | `link` | |
 | `account` | ✓ | ✓ | ✓ | the account's id: 1-64 of `A-Z a-z 0-9 _ -` |
 | `key` | ✓ | ✓ | ✓ | the device's account key: P-256 SPKI, base64url without padding (91 bytes) |
-| `label` | ✓ | | | the device's name, 1-48 characters, no control characters |
+| `label` | ✓ | | | the device's name, 1-48 UTF-16 units, no control characters or lone surrogates, its whitespace already folded to single spaces and trimmed (`checks.label` in `shared/account-records.ts`) |
 | `role` | ✓ | | | `drive` or `watch` |
 | `server_id` | | | ✓ | the PC this link is for (32 lowercase hex) |
 | `device_id` | | | ✓ | the row on that PC being linked (16 lowercase hex) |
@@ -509,7 +509,9 @@ While the account service is away no device joins this way; `ovis add --approve`
 ## Negotiation
 
 A client offers features in `HELLO`; a PC that supports them selects them in `WELCOME`, as with
-`pair-sas`. An older PC selects none and the client says to update Ovis on that PC.
+`pair-sas`. An older PC selects none and the client says to update Ovis on that PC. The account's features are
+constants in `shared/relay-mux.ts`, and the PC selects them in `server/relay/session.ts`; this table changes with
+them.
 
 | feature | meaning |
 |---|---|
@@ -518,6 +520,11 @@ A client offers features in `HELLO`; a PC that supports them selects them in `WE
 | `pair-intent-account` | this comparison adds the device to the account |
 | `pair-intent-pc-vouched` | another PC of the account pairs with this PC only, vouched for by an admission ([Adding a PC of your account](#adding-a-pc-of-your-account)) |
 | `pair-pc-proof` | required with the vouched intent for a member tap; B can journal the join and verify A’s server identity in this SAS session. B selects the vouched intent only when this is offered too, so an older A that offers the intent alone reads B as a PC to update, and its `PAIR_REQUEST` is still refused |
+| `account-opens-all-1` | the client reads Step 2's refusals of an account sign-in (`held`, `not_listed`, `admission`); a PC selects it while its account policy is on, or to tell a device of an account that stopped listing it why. A client without it hears `auth_failed` for the same refusal |
+| `account-approval-1` | offered and selected with `account-opens-all-1`: a `held` refusal may carry the approval request it waits on |
+| `account-listing-errors-1` | the client reads `account_unreachable` and `account_readd_required`; one without it would take either as a protocol error |
+| `key-proof-1` | a device pairing with a code proves the key it named, over a challenge the PC makes after (`KEY_CHALLENGE`, `KEY_PROVE`, `KEY_PENDING`) |
+| `pc-code-account-only-1` | a PC adding another by its code asks before it sends `PAIR`; only a target whose account policy is on selects it |
 
 A client offering `pair-sas` offers at most one intent; a PC selects an intent only together with
 `pair-sas`, and only the one offered. A `HELLO` with more than one intent ends with `protocol_error`. A
@@ -796,9 +803,9 @@ typed and nothing is approved on the PC. Because the code admits whoever holds i
   shows no QR code either: the refusal makes it look at the PC at once, and the notice below
   takes the QR code's place.
 - It is for a PC that an account was named for. On a PC with none named the tab has no button and
-  no QR code either, and asks the PC for no code: where the button would be it says **Sign in
-  above first; then this PC can show its QR code.** to a browser that is signed out, and **Add
-  this PC to your account first; then it can show its QR code.** to one that is signed in. The PC
+  no QR code either, and asks the PC for no code: the sign-in or **Add this PC** above names one. A
+  signed-out browser whose relay is refused for want of a pass reads **Sign in above first; then this
+  PC can show its QR code.** instead of the relay's state (`ConnectPhoneDialog.tsx`). The PC
   says whether an account is named in its relay state (`account_named` of `GET /api/relay`, which
   the page reads again every 15 seconds while the relay is online), and it refuses the code
   itself (`409 no_account_named`). A press made on a relay state that said one was named when
@@ -823,14 +830,13 @@ typed and nothing is approved on the PC. Because the code admits whoever holds i
   without a camera pairs with the code under the relay tab's Pair with a code, or the PC is added by signing in on it (below).
 - While the QR code is up, and while a notice is, the page reads `GET /api/account/status` and the
   device list every 3 seconds. When the PC goes from no account to one, by a scan or any other
-  way (the PC then also takes the code back), the QR code gives way to which account, by its
-  id's first 12 characters, in one of three forms: **This PC is in your account** when it is the
-  account this browser is signed in to, with **Done** first; **This PC joined another Ovis
-  account (…), not the one this browser is signed in to (…)** when it is not; and, on a page that
-  is not signed in, **This PC joined an Ovis account**, with a line that this browser cannot tell
-  whether that account is yours until it signs in above, and a question the owner can answer
-  without an account id: whether their own device just said that it added this PC. In the last
-  two **Not me: revoke every device** comes first and the other button is **Keep it**: whoever
+  way (the PC then also takes the code back), the QR code gives way to whose account it is, with no
+  account id, in one of three forms: **This PC is in your account.** when it is the account this
+  browser is signed in to, with **Done** first; **This PC joined a different account.** when it is
+  not, with a line to revoke every device if that was not you; and, on a page that is not signed in,
+  **Sign in to this PC's account.**, with a question the owner can answer without an account id:
+  whether their own device just said that it added this PC. In the last two **Not me: revoke every
+  device** comes first and the other button is **Keep it**: whoever
   scanned may be a stranger, and the name shown is the scanner's own. Revoking is, after a
   confirmation, `POST /api/devices/revoke-all`, which leaves the PC with no member and so in no
   account. Once the notice is answered the tab is the one of a PC in an account (first point).
@@ -1178,15 +1184,16 @@ outside an account. Try again in a moment. If the refusal persists, run `ovis re
 terminal on this PC to inspect its local state. Do not delete its account files to retry:
 they also record which devices must stay out.
 
-The target-bound refusal is part of the **PC-add protocol**, not proof that every
-client with a pairing code is a PC. On a bound non-Linux target, older clients and
-clients that do not identify a PC add can still use legacy code pairing. Full
-PC-to-PC key proof remains a follow-up. This limitation does not change the source
+The target-bound refusal (`pc-code-account-only-1`, [Negotiation](#negotiation)) is part of the **PC-add protocol**,
+not proof that every client with a pairing code is a PC. On a bound non-Linux target, older clients and
+clients that do not identify a PC add can still use legacy code pairing. A PC-to-PC key proof for a code
+add remains a follow-up; the vouched add below has one. This limitation does not change the source
 PC's refusal or the Tailscale tab's SSH connection.
 
 The sidebar of a PC (A) whose page is signed in, with A in that account, lists the account's other
 PCs that A has not added yet, and adds one that would pair on its own ("Update Ovis on that PC" or
-"Offline" for one that would not); the **Ovis relay** tab of **Add a connection** lists no PCs. Only a member of
+"Offline" for one that would not); the **Ovis relay** tab of **Add a connection** lists the PCs this PC can reach over
+SSH instead ([Adding a PC over SSH](#adding-a-pc-over-ssh)). Only a member of
 B approves such an add: a device of the account paired at B, not one that only opens B through the
 account. A B with none refuses it before asking anyone, and A's row says that only a device of the
 account paired with B can let another PC in there. An add
@@ -1372,9 +1379,9 @@ added** before.
   never that it was not added.
 - **List and admit.** The window lists B (`PUT /v1/pcs/:id`) unless already listed, then admits it
   (`POST /v1/pcs/:id/admit`) with the same stored sign-in. The service applies its usual rules:
-  an own sign-in, fresh or proved with its key ([In one press](#adding-a-pc)), and two-step unless the
-  account was never used. On `two_step_required` the window says to add B with the number on its Ovis
-  page. On `session_not_fresh` (this PC's own window registers no key, so an old sign-in is refused) or
+  an own sign-in, fresh or proved with its key ([In one press](#adding-a-pc)); it no longer asks for
+  two-step. On `two_step_required`, from a service older than that, the window says to add B with the
+  number on its Ovis page. On `session_not_fresh` (this PC's own window registers no key, so an old sign-in is refused) or
   `own_sign_in_required` it offers **Sign in again** in place, the page's own sign-in as the Settings
   account section starts it; once signed in, the add goes on with exactly that sign-in over the same
   connection, or, when that connection ended meanwhile, over a new one to the same PC; a new connection
@@ -1521,7 +1528,7 @@ is what authenticates the PC.
   what the row says, which for an account's first member on a PC is that device's own claim
   ([What this does not protect against](#what-this-does-not-protect-against)).
 
-### Turning Step 2 off
+### Require approval for new devices
 
 **Settings → PCs & devices → Require approval for new devices** is a separate, per-PC
 switch, off by default. Off keeps the existing ten-second join hold and first-device
@@ -1559,17 +1566,7 @@ other devices: approve on this PC's own screen or update the waiting app. A clie
 account hold codes gets `internal_error`, not a revoked-key refusal.
 This switch neither replaces strict mode nor enables Step 2 when it is off.
 
-Phones paired before Step 2 keep their existing connection across upgrades and offline restarts,
-subject to the PC's local denials. The old credential does not confer Step 2 authority before a
-whole snapshot. If the account service disables Step 2, a listed PC gets `step2_off` on its snapshot
-read. Account-joined phones wait until a whole snapshot succeeds again; a named recovery release
-cannot override that wait.
-
-A PC that was offline cannot know about a new account block until it contacts the service.
-It reads its mailbox before reconciling the account list. If a **Not me** targets a legacy
-device whose local pairing time cannot be trusted, the PC keeps the request until a reconciled
-read can establish the order of both keys. On that PC, **Settings → PCs & devices** shows
-the pending request beside the device. Choose **Revoke** there to stop its access immediately.
+### Turning Step 2 off
 
 Step 2 is on by default. Only the exact value `0` turns it off. An unset or empty value, `1`,
 `false`, and all other values leave it on.
@@ -1587,6 +1584,18 @@ Four places say whether Step 2 is on. Both the service and the PC can turn it of
   `~/.config/herdr/plugins/config/devswha.ovis/.env`, then restart only the Ovis plugin.
 - **Desktop app:** There is no in-app switch yet. If you launch Ovis yourself, set
   `OVIS_ACCOUNT_OPENS_ALL=0` in the launch environment and restart Ovis from that environment.
+
+Phones paired before Step 2 keep their existing connection across upgrades and offline restarts,
+subject to the PC's local denials. The old credential does not confer Step 2 authority before a
+whole snapshot. If the account service disables Step 2, a listed PC gets `step2_off` on its snapshot
+read. Account-joined phones wait until a whole snapshot succeeds again; a named recovery release
+cannot override that wait.
+
+A PC that was offline cannot know about a new account block until it contacts the service.
+It reads its mailbox before reconciling the account list. If a **Not me** targets a legacy
+device whose local pairing time cannot be trusted, the PC keeps the request until a reconciled
+read can establish the order of both keys. On that PC, **Settings → PCs & devices** shows
+the pending request beside the device. Choose **Revoke** there to stop its access immediately.
 
 ### The account's signed list on a PC
 
@@ -1839,6 +1848,8 @@ same account; a browser on the hosted shell is told to sign out and in again. A 
 stored only in the place of the sign-in being deleted, while that delete is still on: a sign-out or
 another sign-in made meanwhile ends it.
 
+#### Redirects and tokens
+
 The client makes `state` (at least 128 bits) and `code_verifier` (32 random bytes, base64url) fresh
 for each sign-in, keeps them with that sign-in only, and drops a callback whose `state` is missing or
 not the one it sent.
@@ -1862,7 +1873,7 @@ the sign-in. The hosted shell keeps its redirect sign-in, and the desktop app it
 token or identity token) and 400 `unsupported_grant_type`; an access token that expired or was
 signed out answers 401 `unauthorized` on every other request.
 
-Clients:
+### Clients
 
 | request | body | answer |
 |---|---|---|
@@ -1870,7 +1881,7 @@ Clients:
 | `POST /v1/approval-requests` | `{ "server_id", "key", "request", "os"? }` | `{ "ok": true }`: the waiting sign-in announces its own registered key and the PC-issued request ID; retries within ten minutes do not ring again |
 | `GET /v1/approval-requests` | | `{ "requests": [{ "request", "server_id", "key", "pc", "label", "os", "city", "country", "at" }] }`: unanswered requests for the current listing seen by an older registered key; `at` is ISO UTC. Only the target PC checks that the signer was already let in there. |
 | `POST /v1/approval-requests/allow` | signed `allow`: `{ "kind", "account", "server_id", "key", "request", "signer", "issued_at", "signature" }` | `{ "queued": 1 }`: queue the reply for this PC and mark this ID answered. Only the PC releases the hold. A signed reply for the current request from an older eligible account key renews the request if it expires in transit or fails local access checks. A bad signature does not change the card. |
-| `PUT /v1/pcs/{server_id}` | `{ "label", "public_key", "relay", "challenge_id"?, "proof"? }` | `{ "pc": … }`: adds or renames a PC in the directory. 400 `server_key_mismatch` unless `public_key` (X25519, 64 hex) gives `server_id` (`deriveServerId`), 400 `invalid_relay` unless `relay` is a `wss:` origin. For 30 days after the PC left the account (`POST /v1/pcs/{server_id}/leave`, sent by `ovis logout` with the PC's proof), 409 `pc_left` with `left_at` unless the body carries the PC's own fresh proof (`/api/account/pc-proof`; 401 `proof_invalid` when it fails), which lists it again and ends the mark. The app then says **Sign in on this PC to add it again** |
+| `PUT /v1/pcs/{server_id}` | `{ "label", "public_key", "relay", "os"?, "challenge_id"?, "proof"?, "key_proof"?, "confirm"?, "listing_id"? }` (`putPc` and `confirmPc` in `src/lib/account/service.ts`) | `{ "pc": … }`: adds or renames a PC in the directory; `confirm: true` with the `listing_id` the card showed confirms an unconfirmed listing, and `key_proof` proves the key of an add by an old sign-in (both above). 400 `server_key_mismatch` unless `public_key` (X25519, 64 hex) gives `server_id` (`deriveServerId`), 400 `invalid_relay` unless `relay` is a `wss:` origin. For 30 days after the PC left the account (`POST /v1/pcs/{server_id}/leave`, sent by `ovis logout` with the PC's proof), 409 `pc_left` with `left_at` unless the body carries the PC's own fresh proof (`/api/account/pc-proof`; 401 `proof_invalid` when it fails), which lists it again and ends the mark. The app then says **Sign in on this PC to add it again** |
 | `DELETE /v1/pcs/{server_id}` | | `204` |
 | `POST /v1/records` | `{ "server_ids": [...], "record" }` | `{ "queued": n }`: puts a signed record of the caller's account in that account's mailbox for each listed PC; the service checks only its shape and signature. 429 `mailbox_full` past 1000 records waiting for one PC |
 | `GET /v1/admissions` | | `{ "admissions": [{ "key", "label", "server_id", "at", "os", "country", "city" }] }`: this account's admissions of the last 10 minutes, with who is asking (below). Before it signs an `add` for a device a PC showed it, the approving client checks that PC and key are listed here |
@@ -1923,7 +1934,9 @@ PCs & devices → Manage account, as **Remove**, only for a PC the directory has
 on any page that has the sheet: a PC's own page, the hosted app and the phone apps. A confirm says
 the PC leaves the account once it is online again and is added again at the PC.
 
-Push (the doorbell), per signed-in device:
+### Push (the doorbell)
+
+Per signed-in device:
 
 | request | body | answer |
 |---|---|---|
@@ -1971,7 +1984,7 @@ Limits: an account lists at most 100 PCs (409 `directory_full`), rings for admis
 and makes 600 requests in 10 minutes (429 `too_many_admissions`, 429 `rate_limited`), and holds at
 most 1000 records waiting for one PC (429 `mailbox_full`). A 429 carries `Retry-After`.
 
-The PC, by server proof:
+### The PC, by server proof
 
 | request | body | answer |
 |---|---|---|
@@ -2073,23 +2086,33 @@ Seoul, South Korea", leaving out what is unknown ([Adding a PC](#adding-a-pc), "
 
 ## Errors
 
+A record's and a link's codes are `RecordRefusal` and `LinkRefusal` in `server/account/records.ts`, and a link's
+status is `LINK_STATUS` in `server/account/routes.ts`; this table changes with them. In a batch of records a
+refusal is that record's outcome, not the answer's status.
+
 | code | status | meaning |
 |---|---|---|
 | `account_required` | 403 | this needs a drive account member |
 | `account_mismatch` | 409 | the record is for another account than this PC's; or, on a PC in no account, a first link names another account than the one its owner set it up for (`relay-account`), or comes from a device that waits to link while no account is named |
 | `record_invalid` | 400 | a record that does not parse, or a field out of range |
 | `signature_invalid` | 400 | the signature does not hold over the signing bytes |
-| `signer_not_member` | — | the signer is not a drive account member on this PC (a record outcome) |
-| `tombstoned` | — | the key was removed through the account; only this PC can let it back in (a record outcome) |
+| `signer_not_member` | 403 | the signer is not a drive account member on this PC |
+| `tombstoned` | 409 | the key was removed through the account; only this PC can let it back in |
 | `link_not_owner` | 403 | a link for another device, another PC, or a key that is not the row's |
 | `link_required` | 403 | the device paired with a code made for a PC in no account and has not linked itself into an account: it reads its own account status and sends its link, and gets nothing else |
 | `key_in_use` | 409 | a link to a key another row already has; not the first link of a device that paired again with a code made for a PC in no account and kept its key, which replaces the row it had |
 | `introduction_unknown_key` | 404 | an introduction for a key no account member added on this PC |
 | `introduction_invalid` | 400 | an introduction's PC list does not parse, or a `server_id` does not derive from its key |
 | `introduction_none` | 404 | no introduction waits for this device |
-| `account_unavailable` | 503 | the tombstone file cannot be read; no account record applies |
-| `enrolling` | — | the PC waits for its first member's enrollment; an add waits too (a record outcome) |
-| `removal_pending` | — | the key is held: a waiting remove or an enrollment named it, or the waiting queue cannot be trusted (a record outcome) |
+| `account_unavailable` | 503 | the PC cannot read or keep the state the call needs (the tombstone file, a waiting queue that is full or cannot be read), or the account service it had to ask did not answer; nothing applies |
+| `enrolling` | 409 | the PC waits for its first member's enrollment; an add waits too |
+| `removal_pending` | 409 | the key is held: a waiting remove or an enrollment named it, or the waiting queue cannot be trusted |
+| `closed` | 409 | an `add` for a key this PC does not admit now (a lock, a block, a freeze, a hold or an account removal stands) |
+| `older_device` | 403 | with Step 2 on, a `remove` of a device older than its signer: that is done on that PC or from an older device |
+| `read_pending` | 409 | a lift handed to the PC is kept as a hint: the PC reads the account's own record before anything thaws |
+| `unverified_device` | 403 | the account service did not confirm this device for this PC at its first link |
+| `pairing_ended` | 409 | this PC's pairing code ended or changed while the device was linking; send the link again |
+| `replacement_needs_app` | 409 | replacing a key approved on this PC's screen needs an app that shows the replacement's fingerprint |
 | `list_add` | 409 | `POST /api/account/one-press`, an add over SSH: the account service takes no PC of an account that kept a signed list in one press |
 | `in_account` | 409 | `POST /api/relay/offer` with `x-ovis-no-account-only`: this PC is in an account, so it makes no QR code that would put it in one |
 | `listing_expired` | 409 | `POST /api/account/one-press`: the listing a plain invite made is past its card's 10 minutes, so no Add can come for it; a new invite opens it again |
@@ -2162,12 +2185,10 @@ something else decides by it.
   one that only reached the relay, writes nothing.
 - **`how`**: what this device did itself for that PC that the account service could not have
   faked. `paired`: it paired with it at the PC (a code typed on this device, the digits, a code
-  for this device alone). `added`: a QR code of that PC was scanned for the account, or the
-  person pressed Add for it where a number was compared on both screens (the card's Add with the
-  number, on an account with a signed list). `ssh`: this device added it over SSH. `window`: the
-  page is that PC's own window. `invited`: the PC joined with an invite of the account, which the
-  invite's own line proved for that PC's card, and the person pressed Add; it is written before
-  the card goes. `none`: everything else, also one press of **Add** on the card of a PC that
+  for this device alone). `added`: a QR code of that PC was scanned for the account. `ssh`: this
+  device added it over SSH. `window`: the page is that PC's own window. `invited` (a PC that joined
+  with an invite of the account, and the person pressed Add) is still read, but this build writes it
+  nowhere. `none`: everything else, also one press of **Add** on the card of a PC that
   asked, where no number is compared: the service could have listed a PC of its own at that
   moment. It moves from `none` to one of the others, never back and never between them. The act
   is written for the account the pairing was confirmed for, whoever signed in since. A value this

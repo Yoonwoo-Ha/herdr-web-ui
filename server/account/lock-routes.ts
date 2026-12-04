@@ -1,8 +1,9 @@
 /**
- * /api/account/lock and /api/account/unlock (docs/account.md, "Strict mode"): a window on this PC asks, the act goes on
- * this PC's screen (server/account/local-confirm.ts), and only the screen's approval writes the lock or unlock record.
- * Nothing from afar asks: a request through the relay or from a paired device is refused local_required. A PC in no
- * account offers no lock, and neither does one with no screen proof (macOS and Windows this release).
+ * /api/account/lock and /api/account/unlock (strict mode, docs/account.md#confirmed-on-this-pc): a window on this PC
+ * asks, the act goes on this PC's screen (server/account/local-confirm.ts), and only the screen's approval writes the
+ * lock or unlock record. Nothing from afar asks: a request through the relay or from a paired device is refused
+ * local_required. A PC in no account offers no lock, and neither does one with no screen proof (macOS and Windows this
+ * release).
  */
 import type { Access } from "../access.ts";
 import { jsonResponse, readJsonObject, setRequestRoute } from "../http.ts";

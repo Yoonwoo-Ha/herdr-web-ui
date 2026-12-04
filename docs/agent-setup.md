@@ -6,7 +6,7 @@ running and add the PC to your Ovis account, with nothing for you to type on tha
 
 ## What to give it
 
-Your account's id: **Settings → Manage account → Account ID** in the Ovis app, or `ovis status` on a PC
+Your account's id: **Settings → PCs & devices → Manage account → Account ID** in the Ovis app, or `ovis status` on a PC
 already in your account. Paste this to the agent on the new PC, with your id in place of the brackets:
 
 > Set up Ovis on this PC and add it to my Ovis account, following

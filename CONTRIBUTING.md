@@ -15,8 +15,7 @@ and tested on every release.
 
 Everything a PR is checked against is in this repository: this file, the
 [review rules](.github/REVIEW.md), the [development guide](docs/development.md),
-[DESIGN.md](DESIGN.md) and the `AGENTS.md` files ([root](AGENTS.md), [server](server/AGENTS.md),
-[src](src/AGENTS.md)), which hold the invariants that people and coding agents both follow.
+[DESIGN.md](DESIGN.md) and [AGENTS.md](AGENTS.md), which holds how work is done on the maintainer's PC.
 Contributions are accepted under the repository's [MIT license](LICENSE): opening a PR licenses
 your changes under it, and there is nothing else to sign. Say in the PR when code is adapted from
 another project, with its license.
@@ -79,7 +78,6 @@ bun run test:ui            # builds, then browser regression on `ovis-test`; sto
 bun scripts/browser-checks.ts   # lists the CI browser scripts covering your changed files
                                 # (`--surfaces` lists every feature surface; `--run` runs them)
 bun scripts/verify-ui.ts        # probes desktop/phone x dark/light on the disposable demo
-                                # (`.claude/skills/verify-ui/SKILL.md` covers independent UI QA)
 ```
 
 `bun test` runs the unit and integration suites together. Remote-PC changes also have

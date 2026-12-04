@@ -1,5 +1,5 @@
 /**
- * One press (docs/account.md, "One press"): this PC, in no account, takes the account service's word that `account` admitted
+ * One press (docs/account.md#adding-a-pc): this PC, in no account, takes the account service's word that `account` admitted
  * it, and binds itself to that account. Shared by the PC's own window (POST /api/account/one-press) and by another PC of
  * its owner that adds it over SSH, through this PC's recovery socket (docs/account.md, "Adding a PC over SSH").
  */

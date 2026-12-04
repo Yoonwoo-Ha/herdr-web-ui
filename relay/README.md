@@ -103,10 +103,12 @@ signed-in account lists. Phones and browsers never need one, and the frames stay
 whatever the pass says. The setting is off unless the relay's operator turns it on; a relay you run
 yourself stays open.
 
-**Keep it off on Ovis's relays for now.** Nothing issues passes yet and no PC sends one: turning on
-`grace` would only add a notice, but `enforce` would refuse every PC. It stays `off` until the
-account service issues passes, and PCs fetch and renew them, and send them with their typed-code
-pairing hosts, in a release most PCs run.
+**Ovis's own relays run with passes off** (`wrangler.toml` sets no `RELAY_PASS_MODE`; its staging copy
+enforces). An Ovis PC asks the account service for a pass, keeps and renews it (`server/relay/pass.ts`, since
+0.5.1), and sends it on every PC socket (`server/relay/link.ts`) and, since 0.5.2, with its typed-code pairing hosts
+(`server/relay/pair-code.ts`). Only a PC in an account gets one (`no_account` otherwise), so
+`enforce` would refuse every PC outside an account and every PC on an older release; `grace` only adds a notice.
+Turning passes on for Ovis's relays is the maintainer's call.
 
 - **The pass.** `ovp1.<payload>.<signature>`, base64url. The payload is JSON with exactly `v` (1),
   `kid`, `aud` (`ovis-relay`), `sid` (the PC's `server_id`), `iat` and `exp` (seconds; 48 hours
@@ -200,6 +202,10 @@ pairing hosts, in a release most PCs run.
   storage.
 
 ## Limits and close codes
+
+These two tables are for operators and clients; the values live in `relay/core.ts` (`CLOSE`, `MAX_CLIENTS`,
+`MAX_PENDING`, `MAX_PROVING`, the timeouts), `relay/pair-room.ts` and `relay/bun-limits.ts`, and `relay/bun.test.ts`
+and `relay/worker.test.ts` exercise them. Change a table with its constant.
 
 | Limit | Value | Past it |
 |---|---|---|
@@ -300,7 +306,7 @@ curl -s "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/an
 ## Deploy
 
 `relay.ovis.sh` is deployed from CI only, never from a laptop: the Relay deploy workflow
-(`.github/workflows/relay-deploy.yml`) runs on a push to main that touches `relay/` (or `shared/relay-server-proof.ts`, which the Worker imports) once CI passes,
+(`.github/workflows/relay-deploy.yml`) runs on a push to main that touches `relay/` (or `shared/relay-server-proof.ts` or `shared/relay-pass.ts`, which the Worker imports) once CI passes,
 and by hand from main. It runs `bun test ./relay`, then `bunx wrangler@4.156.0 deploy` in `relay/` with
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, then asks `https://relay.ovis.sh/health` up to
 5 times, 5 s apart (20 s each), and fails only when none of the answers is a 2xx.

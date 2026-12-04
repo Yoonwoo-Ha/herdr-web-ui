@@ -1558,6 +1558,7 @@ export async function fetchPaneSummaries(machineId: string, paneIds: readonly st
   }
 }
 
+/** The one way a card is answered: the server reads the prompt again and presses for it. Never type a guessed digit key instead. */
 export async function answerPanePrompt(answer: PromptAnswer, machineId = "local"): Promise<void> {
   await sendJson(machinePath(machineId, "pane/prompt/answer"), "POST", answer);
 }

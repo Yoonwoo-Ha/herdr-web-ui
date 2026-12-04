@@ -1818,6 +1818,8 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
               if (replay === "same") return { ok: true };
               if (replay === "different") return { ok: false, code: "invalid_submit_id", message: "This resend id already belongs to another message" };
             }
+            // a claim answers every resend of its ID under any pane ID: a turn is its pane ID's, so a pane herdr moves
+            // while the text is on its way would otherwise let another tab's copy, under the new ID, be typed beside it
             if (completed.some((entry) => entry.id === id && entry.outcome === "sending")) return { ok: false, code: "pending_busy", message: "This message is already being sent" };
             if (completed.some((entry) => entry.id === id && (entry.outcome === "sent" || entry.outcome === "consumed") && entry.paneId === pane && (entry.hash === undefined || entry.hash === hash))) return { ok: true };
             if (completed.some((entry) => entry.id === id && entry.outcome === "uncertain" && entry.paneId === pane)) return { ok: false, code: "pending_uncertain", message: "Check the terminal before sending this message again" };

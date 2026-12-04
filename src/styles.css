@@ -1871,7 +1871,7 @@ button {
   background: var(--bg-panel);
   border-bottom: var(--hairline) solid var(--border);
   /* Keep the header's painted background at the top of the app. The home-screen
-     status-bar layout is controlled by index.html; see docs/ios-home-screen-testing.md. */
+     status-bar layout is controlled by index.html, which leaves the status-bar style unset (#164). */
   position: sticky;
   top: 0;
 }
