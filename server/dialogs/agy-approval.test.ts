@@ -26,6 +26,19 @@ const stepsOf = (rows: { idx: number; payload: string }[]): AgyPendingStep[] =>
   rows.map(({ idx, payload }) => ({ idx, payload: Buffer.from(payload, "base64") }));
 
 describe("Antigravity CLI (agy) approval dialog reader", () => {
+  test("keeps an approval live while background tasks append their marker to the status row", () => {
+    const turn = turns.find((item) => item.turn !== "multi-a1")!;
+    const lines = turn.screen.replace(/\s+$/u, "").split("\n");
+    const last = lines.length - 1;
+    const footer = lines[last]!;
+    // the recorded dialog's own status row, with the marker agy 1.5.24 draws while a background task runs
+    lines[last] = footer.replace(/\s+$/u, "") + " · 1 task(s) · /tasks";
+    const withTasks = lines.join("\n");
+    expect(agyApprovalWaits(withTasks)).toBe(agyApprovalWaits(turn.screen));
+    expect(agyApprovalWaits(withTasks)).toBe(true);
+    expect(parseInteractivePrompt("agy", withTasks)?.kind).toBe("approval");
+  });
+
   const readableTurns = turns.filter((turn) => turn.turn !== "multi-a1");
 
   test.each(readableTurns.map((turn) => [turn.turn, turn] as const))(
