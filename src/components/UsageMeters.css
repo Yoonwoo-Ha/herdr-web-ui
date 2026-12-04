@@ -214,10 +214,10 @@
 }
 
 .usage-row-label {
-  overflow: hidden;
+  /* a model's own limit carries its name (Session · GPT-5.3-Codex-Spark): it wraps rather than lose which model */
+  min-width: 0;
   color: var(--text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: break-word;
 }
 
 .usage-row-reset {
@@ -258,6 +258,8 @@
   background: var(--status-blocked);
 }
 
+.usage-chip.is-over .usage-chip-value,
+.usage-row.is-over .usage-row-value,
 .usage-provider.is-stale .usage-row-label,
 .usage-provider.is-stale .usage-row-value {
   color: var(--text-dim);

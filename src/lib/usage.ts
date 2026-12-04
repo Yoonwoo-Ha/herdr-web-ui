@@ -172,6 +172,20 @@ export function meterText(window: UsageWindow, count: UsageCount): string {
   return count === "left" ? t("{percent} left", { percent: value }) : value;
 }
 
+/**
+ * A window whose reset time has passed: it has started over since it was read (a reading kept through a failed or
+ * expired sign-in, another PC's), so the number read no longer describes it.
+ */
+export function startedOver(window: UsageWindow, now: number): boolean {
+  return window.resets_at !== null && Date.parse(window.resets_at) <= now;
+}
+
+/** the reset as a date and time on this device's clock and in its language */
+export function formatResetAt(resetsAt: string | null): string | null {
+  const at = resetsAt === null ? NaN : Date.parse(resetsAt);
+  return Number.isFinite(at) ? new Intl.DateTimeFormat(currentLocale(), { dateStyle: "medium", timeStyle: "short" }).format(at) : null;
+}
+
 export function formatResetIn(resetsAt: string | null, now: number): string | null {
   if (resetsAt === null) return null;
   const minutes = Math.ceil((Date.parse(resetsAt) - now) / 60_000);

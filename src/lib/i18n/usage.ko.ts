@@ -106,4 +106,5 @@ export const USAGE_KO: Record<string, string> = {
   "Read on {pc}, {when}": "{pc}에서 읽음, {when}",
   "It may have changed since.": "그 뒤로 달라졌을 수 있어요.",
   "Open terminal": "터미널 열기",
+  "Reset since last read": "마지막 확인 뒤 초기화됨",
 };

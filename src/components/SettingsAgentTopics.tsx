@@ -13,7 +13,7 @@ import { AgentMark } from "./AgentMark.tsx";
 import { ClaudePermissionRow, CodexPermissionRow, LaunchDefaultRow, permissionOptions, PiApprovalsRow, PlanLimits } from "./AgentsSettings.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { PROVIDER_MARK, useUsage, type ShownUsage } from "../lib/usage.ts";
-import { UsageWindowRows } from "./UsageMeters.tsx";
+import { UsageProblemNote, UsageWindowRows } from "./UsageMeters.tsx";
 import { PROVIDER_NAME } from "../lib/usage-provider-names.ts";
 import { SettingsBare, SettingsGroup, SettingsRow, SettingsSelect, Toggle } from "./SettingsControls.tsx";
 
@@ -180,6 +180,7 @@ export function UsagePage({ watching }: { watching: boolean }) {
                 {entry.account && <span className="usage-account" title={entry.account}>{entry.account}</span>}
                 <span className="usage-read-on" title={entry.readOn?.pc}>{entry.readOn === undefined ? t("this PC") : entry.readOn.pc}</span>
               </header>
+              <UsageProblemNote usage={entry} />
               {entry.windows.length === 0 && !entry.credits && !entry.resets ? <p className="usage-note">{t("No limits read")}</p> : <UsageWindowRows usage={entry} now={now} count={settings.usageCount} />}
             </section>
           ))}

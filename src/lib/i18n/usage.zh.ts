@@ -106,4 +106,5 @@ export const USAGE_ZH: Record<string, string> = {
   "Read on {pc}, {when}": "在 {pc} 读取，{when}",
   "It may have changed since.": "之后可能已有变化。",
   "Open terminal": "打开终端",
+  "Reset since last read": "上次读取后已重置",
 };
