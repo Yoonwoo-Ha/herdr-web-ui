@@ -157,7 +157,7 @@ const PART_FILES: Record<string, string[]> = {
   palette: ["components/CommandPalette.tsx"],
   setup: ["components/AddAgentPanel.tsx", "components/AgentTile.tsx", "components/AgentsSettings.tsx", "components/SettingsAgentTopics.tsx", "components/AgentCallsRows.tsx"],
   relay: ["components/RelayShell.tsx", "components/RelayShellScreens.tsx", "components/NoPcOnline.tsx", "components/RelayAddPc.tsx", "components/ConnectStart.tsx", "components/AccountPcs.tsx", "lib/relay/shell.tsx", "lib/relay/accountController.ts", "components/relayFailureText.ts"],
-  guide: ["components/SetupGuide.tsx", "components/RelayOnlyWarning.tsx"],
+  guide: ["components/SetupGuide.tsx", "components/SetupGuideResume.tsx", "components/RelayOnlyWarning.tsx"],
   dashboard: ["components/AddPcSheet.tsx", "components/relayPcState.tsx"],
   "runtime-move": ["components/RuntimeMove.tsx", "components/RuntimeMoveViews.tsx", "lib/runtimeMove.ts"],
   memory: ["components/MemorySettings.tsx"],

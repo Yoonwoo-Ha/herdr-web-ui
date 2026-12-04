@@ -60,18 +60,24 @@ export function matchFolders(paths: readonly string[], query: string, home: stri
   return paths.filter((path) => forms(path).some((form) => form !== typed && form.startsWith(typed))).slice(0, limit);
 }
 
-let requestedFolder: string | null = null;
+let requestedFolder: { path: string; machineId?: string } | null = null;
 const folderListeners = new Set<() => void>();
 
-export function requestFilesFolder(path: string): void {
-  requestedFolder = path;
+export function requestFilesFolder(path: string, machineId?: string): void {
+  requestedFolder = machineId === undefined ? { path } : { path, machineId };
   for (const listener of [...folderListeners]) listener();
 }
 
-export function takeFilesFolder(): string | null {
-  const path = requestedFolder;
+export function takeFilesFolder(machineId?: string): string | null {
+  if (requestedFolder === null) return null;
+  if (machineId !== undefined && requestedFolder.machineId !== undefined && requestedFolder.machineId !== machineId) return null;
+  const path = requestedFolder.path;
   requestedFolder = null;
   return path;
+}
+
+export function clearFilesFolder(): void {
+  requestedFolder = null;
 }
 
 export function subscribeFilesFolder(listener: () => void): () => void {

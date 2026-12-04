@@ -1001,15 +1001,7 @@ function PhoneQr({ auth, onOpenSettings, onPaired, onPhonePaired, given, large =
   );
 }
 
-export function SetupGuideResume({ onResume }: { onResume: () => void }) {
-  const t = useT();
-  return (
-    <p className="setup-resume" role="status">
-      <span>{t("Setup isn't finished.")}</span>
-      <button type="button" className="btn btn-ghost" onClick={onResume}>{t("Back to setup")}</button>
-    </p>
-  );
-}
+export { SetupGuideResume } from "./SetupGuideResume.tsx";
 
 
 const STORES = {

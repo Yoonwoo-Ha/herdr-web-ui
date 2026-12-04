@@ -412,6 +412,7 @@ describe("surfaces over the app", () => {
   };
   const LEFT_ALONE: Readonly<Record<string, string>> = {
     "src/components/Composer.tsx#Composer": "the / and @ lists follow what is typed and come and go with every key; the keyboard takes the first Back",
+    "src/components/LazySurface.tsx#ModalFallback": "it stands in for a dialog that claims Back itself (LazyFilesHost in the opening commit, the loaded dialog on mount); an entry of its own would be left over once that dialog mounts",
   };
   const surfaces = scan("src/**/*.tsx").filter((name) => !/\.test\./.test(name))
     .flatMap((file) => declarations(read(file)).filter(({ code }) => SURFACE.test(code)).map(({ name, code }) => ({ id: `${file}#${name}`, takesPart: TAKES_PART.test(code) })));

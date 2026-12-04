@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo
 import { createPortal } from "react-dom";
 import { Check, Copy, RefreshCw, Smartphone, X } from "lucide-react";
 
+import "./PendingKeys.css";
 import "./ConnectPhoneDialog.css";
 import "./DevicesPanel.css";
 

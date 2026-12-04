@@ -43,18 +43,43 @@ export function rosterLinkAfter(link: RosterLink, update: RosterStreamUpdate): R
   return link.open ? { open: false, before: link.before } : link;
 }
 
-const sortedKeys = (_key: string, value: unknown): unknown => value !== null && typeof value === "object" && !Array.isArray(value)
-  ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, (value as Record<string, unknown>)[key]]))
-  : value;
-
+/**
+ * Structural equality for JSON-shaped roster/health records (plain objects, arrays, primitives,
+ * treating omitted and `undefined` object fields as equal without allocating `JSON.stringify`).
+ */
 export function sameData(a: unknown, b: unknown): boolean {
   if (a === b) return true;
-  // Sorting every object's keys costs about ten times as much, and runs for any two
-  // encodings of the same length: equal data in another key order (a row restored from a compact one beside
-  // a full read), and a change that keeps the length (working to blocked, idle to done, a counter's digits).
-  const plain = JSON.stringify(a);
-  const other = JSON.stringify(b);
-  return plain === other || (plain?.length === other?.length && JSON.stringify(a, sortedKeys) === JSON.stringify(b, sortedKeys));
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") {
+    return typeof a === "number" && typeof b === "number" && Number.isNaN(a) && Number.isNaN(b);
+  }
+  const aIsArray = Array.isArray(a);
+  if (aIsArray !== Array.isArray(b)) return false;
+  if (aIsArray) {
+    const arrA = a as readonly unknown[];
+    const arrB = b as readonly unknown[];
+    if (arrA.length !== arrB.length) return false;
+    for (let i = 0; i < arrA.length; i += 1) {
+      if (!sameData(arrA[i], arrB[i])) return false;
+    }
+    return true;
+  }
+  const objA = a as Record<string, unknown>;
+  const objB = b as Record<string, unknown>;
+  let countA = 0;
+  for (const key in objA) {
+    if (!Object.prototype.hasOwnProperty.call(objA, key)) continue;
+    const valA = objA[key];
+    if (valA === undefined) continue;
+    countA += 1;
+    if (!Object.prototype.hasOwnProperty.call(objB, key) || !Object.prototype.propertyIsEnumerable.call(objB, key)) return false;
+    if (!sameData(valA, objB[key])) return false;
+  }
+  let countB = 0;
+  for (const key in objB) {
+    if (!Object.prototype.hasOwnProperty.call(objB, key)) continue;
+    if (objB[key] !== undefined) countB += 1;
+  }
+  return countA === countB;
 }
 type PaneStatus = Extract<ServerMessage, { type: "pane-status" }>;
 

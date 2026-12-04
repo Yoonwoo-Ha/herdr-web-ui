@@ -33,6 +33,8 @@ export async function openSettingsPage(page: Page, name: string, backName = "Bac
 }
 
 export async function openSettingsFolds(page: Page): Promise<void> {
+  // Settings arrives in its own chunk: a page opened by the address (?settings=) is drawn after the app is live
+  await page.locator(".settings-body:not([hidden])").first().waitFor();
   const closed = page.locator(".settings-body:not([hidden]) details.settings-fold:not([open]) > summary");
   while (await closed.count() > 0) await closed.first().click();
 }
