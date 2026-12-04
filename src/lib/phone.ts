@@ -1,7 +1,8 @@
 export { deviceOs } from "../../shared/account-asker.ts";
 import type { RemoteAccess } from "../../shared/protocol.ts";
 import { isTailnetAddress } from "../../shared/relay-mux.ts";
-import { LOCALE_TAGS, t, translate, type Language } from "./i18n.ts";
+import { t } from "./i18n.ts";
+import { APP_NAMES_JA, APP_NAMES_KO, APP_NAMES_ZH } from "./i18n/app-names.ts";
 import { inNativeApp } from "./nativeApp.ts";
 
 export interface PageLocation {
@@ -67,8 +68,8 @@ const DEVICES = ["iPhone", "iPad", "Android", "Mac", "Windows", "Chromebook", "L
 type NamedDevice = (typeof DEVICES)[number];
 const BROWSERS = ["Edge", "Firefox", "Chrome", "Safari"];
 /** "Ovis app" and "Ovis Desktop" in each language a device may have paired in */
-const APP_NAMES = (Object.keys(LOCALE_TAGS) as Language[]).flatMap((language) => ["Ovis app ({device})", "Ovis Desktop ({device})"]
-  .map((name) => translate(language, name, { device: "" }).replace(/ \(\)$/, "")));
+const APP_NAMES = ["Ovis app ({device})", "Ovis Desktop ({device})", ...[APP_NAMES_KO, APP_NAMES_JA, APP_NAMES_ZH].flatMap((names) => Object.values(names))]
+  .map((name) => name.replace(/ \(\{device\}\)$/, ""));
 
 /**
  * The device in a name {@link deviceLabel} made, whatever language it was made in, the older "Android · Chrome" form

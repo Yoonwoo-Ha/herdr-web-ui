@@ -9,7 +9,7 @@ import { browserBlockedSites } from "../../shared/browser-policy.ts";
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DEFAULT_THEME, terminalColors, themeColor as themeTableColor, type DrawnTheme, type ThemeId } from "./themes.ts";
 import { bootRows, drawnTheme, NO_CUSTOM_THEMES, sanitizeCustomThemes, type CustomThemes } from "./customThemes.ts";
-import { LANGUAGE_SETTINGS, LOCALE_TAGS, resolveLanguage, setCurrentLanguage, type Language, type LanguageSetting } from "./i18n.ts";
+import { LANGUAGE_SETTINGS, languageLoaded, loadLanguage, LOCALE_TAGS, resolveLanguage, setCurrentLanguage, type Language, type LanguageSetting } from "./i18n.ts";
 import type { AlertPrefs, DoneAlerts } from "../../shared/notify-policy.ts";
 import { AGENT_GROUP_SORTS, type AgentGroupSort } from "../../shared/attention.ts";
 import { chatFontStack, sanitizeFontFamily } from "./fontFamily.ts";
@@ -1143,7 +1143,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     window.addEventListener("languagechange", onChange);
     return () => window.removeEventListener("languagechange", onChange);
   }, []);
-  const resolvedLanguage = resolveLanguage(settings.language, browserLanguages);
+  const wantedLanguage = resolveLanguage(settings.language, browserLanguages);
+  // another language shows once its dictionary is in, never as a frame of English first; one that cannot be fetched
+  // leaves the page in the language it shows (choosing it again tries again)
+  const [resolvedLanguage, setResolvedLanguage] = useState<Language>(() => languageLoaded(wantedLanguage) ? wantedLanguage : "en");
+  useEffect(() => {
+    if (wantedLanguage === resolvedLanguage) return;
+    let current = true;
+    loadLanguage(wantedLanguage).then(() => { if (current) setResolvedLanguage(wantedLanguage); }, () => undefined);
+    return () => { current = false; };
+  }, [wantedLanguage, resolvedLanguage]);
   // helpers outside React read this during the same render, so it is set before the children render
   setCurrentLanguage(resolvedLanguage);
 

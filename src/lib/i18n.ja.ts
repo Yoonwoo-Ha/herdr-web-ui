@@ -21,6 +21,7 @@ import { RELAY_JA } from "./i18n/relay.ja.ts";
 import { DASHBOARD_JA } from "./i18n/dashboard.ja.ts";
 import { RUNTIME_MOVE_JA } from "./i18n/runtime-move.ja.ts";
 import { MEMORY_JA } from "./i18n/memory.ja.ts";
+import { APP_NAMES_JA } from "./i18n/app-names.ts";
 
 /**
  * Japanese for every `t("…")` in src/ that no part in lib/i18n/ holds: keys more than one feature
@@ -143,8 +144,7 @@ const BASE: Record<string, string> = {
   "The name and system are what the device says. The place is where its network connects from.": "名前とシステムはデバイスの自己申告です。場所はそのネットワークの接続元です。",
   "This device asked again with other details. Check them, then pick the number again.": "デバイスが別の情報で再度リクエストしました。内容を確認してから、もう一度番号を選んでください。",
   "Device": "デバイス",
-  "Ovis app ({device})": "Ovis アプリ ({device})",
-  "Ovis Desktop ({device})": "Ovis デスクトップ ({device})",
+  ...APP_NAMES_JA,
   "The sign-in was refused.": "サインインが拒否されました。",
   "This sign-in already belongs to another Ovis account. Nothing was changed.": "このサインインはすでに別の Ovis アカウントで使われています。何も変更されていません。",
   "Deny": "拒否",

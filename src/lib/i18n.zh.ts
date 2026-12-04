@@ -21,6 +21,7 @@ import { RELAY_ZH } from "./i18n/relay.zh.ts";
 import { DASHBOARD_ZH } from "./i18n/dashboard.zh.ts";
 import { RUNTIME_MOVE_ZH } from "./i18n/runtime-move.zh.ts";
 import { MEMORY_ZH } from "./i18n/memory.zh.ts";
+import { APP_NAMES_ZH } from "./i18n/app-names.ts";
 
 /**
  * Simplified Chinese for every `t("…")` in src/ that no part in lib/i18n/ holds: keys more than
@@ -145,8 +146,7 @@ const BASE: Record<string, string> = {
   "The name and system are what the device says. The place is where its network connects from.": "名称和系统是设备自己报告的；位置是其网络的接入地点。",
   "This device asked again with other details. Check them, then pick the number again.": "该设备用不同的信息再次发起请求。请先核对，再重新选择数字。",
   "Device": "设备",
-  "Ovis app ({device})": "Ovis 应用 ({device})",
-  "Ovis Desktop ({device})": "Ovis 桌面版 ({device})",
+  ...APP_NAMES_ZH,
   "The sign-in was refused.": "登录被拒绝。",
   "This sign-in already belongs to another Ovis account. Nothing was changed.": "此登录已属于另一个 Ovis 账户，未做任何更改。",
   "Deny": "拒绝",
