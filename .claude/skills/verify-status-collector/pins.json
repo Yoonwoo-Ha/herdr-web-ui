@@ -1,0 +1,7 @@
+{
+  "server/collector.ts#parseStatusFrame": "2f63bfe840f203f71213781b2ee547244d9935c370515b7f797c903ea9a2a29a",
+  "server/collector.ts#parseStructureFrame": "af0e0079f3460aa8c3f310ce2c496f9e05418761208bbf4481dc51893af9f7e0",
+  "server/collector.ts#resilientSubscription": "ff8896f210f392334f4606505e23c03a8812b46f63c38fe48d47e3f86fe15e3d",
+  "server/collector.ts#startStatusCollector": "715cc3573d0fc635484f35bbfa97f3d27ff071563daf8bd204e908d11c583992",
+  "server/herdr/client.ts#subscribeEvents": "a29fc4ac69f274e4812fe1b37287cd356330b83f7a5800007ff14b2da78566e7"
+}
