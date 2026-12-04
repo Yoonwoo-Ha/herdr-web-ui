@@ -1,16 +1,15 @@
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import { AccountMailbox } from "../../../server/account/mailbox.ts";
 import { rotateRelayIdentity } from "../../../server/relay/identity.ts";
 import type { RelayIdentity } from "../../../server/relay/identity.ts";
 import { relayConnection, relayDevice, relayFixture } from "../../../server/relay/test-helpers.ts";
 import { accountDeviceId, exportAccountKey } from "../../../shared/account-records.ts";
 import { FakeAccountService } from "../../../shared/account-service-fake.ts";
-import { generateKeyPair, importPublicKey } from "../../../shared/relay-e2ee.ts";
-import { deriveServerId } from "../../../shared/relay-server-proof.ts";
+import { importPublicKey } from "../../../shared/relay-e2ee.ts";
 import type { RelayDevice } from "../relay/device.ts";
 import { MemoryDeviceStore } from "../relay/device.test.ts";
-import { newRecordId, readAccountRecord, signAccountRecord } from "../../../shared/account-records.ts";
-import { AdmissionChangedError, admitToAccount, approveJoin, enrollOnPc, vouchedAdmission, enrollPc, keepRemovals, linkThisDevice, rememberDevice, needsLink, pcAccountStatus, planEnroll, takeIntroduction, UnverifiedJoinError, sendQueuedAdds } from "./join.ts";
+import { newRecordId, signAccountRecord } from "../../../shared/account-records.ts";
+import { enrollOnPc, enrollPc, keepRemovals, linkThisDevice, rememberDevice, needsLink, pcAccountStatus, planEnroll, takeIntroduction } from "./join.ts";
 import { leaveAccount, removeFromAccount } from "./leave.ts";
 import { myPcs } from "./myPcs.ts";
 import { AccountService } from "./service.ts";
@@ -84,65 +83,6 @@ it("leaves a pairing with a PC of another account as it is", () => {
   expect(needsLink({ account: "acct_other", unlinked: ["ab".repeat(8)], removals: [], adds: [], blocked: [] }, device, ACCOUNT)).toBe(false);
 });
 
-it("brings an approved device into every PC of the account: the add waits in an offline PC's mailbox, and the introduction signs it in there", async () => {
-  const [x, y] = [pc(), pc()];
-  const approverKey = await accountKey();
-  const phone = new MemoryDeviceStore();
-  const onX = await linkThisDevice({ fetch: pcFetch(await connect(x, await qrPairing(x, phone, "p620"))), device: (await phone.get(x.identity.server_id))!, key: approverKey, account: ACCOUNT, store: phone });
-  await linkThisDevice({ fetch: pcFetch(await connect(y, await qrPairing(y, phone, "nuc"))), device: (await phone.get(y.identity.server_id))!, key: approverKey, account: ACCOUNT, store: phone });
-  const service = new FakeAccountService();
-  const accountStore = memoryAccountStore();
-  await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider: "github", access_token: service.issueToken(ACCOUNT), refresh_token: "r", expires_at: Date.now() + 3600_000 });
-  const account = new AccountService({ store: accountStore, fetch: service.fetch });
-  for (const [at, label] of [[x, "p620"], [y, "nuc"]] as const) await account.putPc(at.identity.server_id, { label, public_key: Array.from(importPublicKey(at.identity.public_key), (byte) => byte.toString(16).padStart(2, "0")).join(""), relay: "wss://relay.example" });
-  const mac = await accountKey();
-  const admitted = x.f.app.context.services.devices.addAccountDevice({ id: accountDeviceId(x.identity.server_id, mac.public_spki), key: mac.public_spki, label: "Mac app", role: "drive", account: ACCOUNT, addedBy: onX.device_id! });
-  await admitToAccount({
-    fetch: pcFetch(await connect(x, onX)), service: account, key: approverKey, account: ACCOUNT, joining: { key: mac.public_spki, label: "Mac app" },
-    through: x.identity.server_id, paired: await phone.list(), directory: (await account.listPcs()).map((entry) => entry.server_id),
-  });
-  expect(y.f.app.context.services.devices.hasKey(mac.public_spki)).toBe(false);
-  await new AccountMailbox({ devices: y.f.app.context.services.devices, identity: () => y.identity, service: SERVICE, fetch: service.fetch }).pull();
-  expect(y.f.app.context.services.devices.hasKey(mac.public_spki)).toBe(true);
-  // the Mac learns PC Y from X and signs in there with the account key alone
-  const macStore = new MemoryDeviceStore();
-  const onXForMac = await macStore.update(x.identity.server_id, () => ({ server_id: x.identity.server_id, server_public_key: x.identity.public_key, relay: "wss://relay.example", device_id: admitted.id, private_key: mac.private_key, public_spki: mac.public_spki, label: "Mac app" }));
-  const introduced = await takeIntroduction({ fetch: pcFetch(await connect(x, onXForMac)), key: mac, label: "Mac app", store: macStore, relay: onXForMac.relay });
-  expect(introduced.map((device) => [device.server_id, device.device_id])).toEqual([[y.identity.server_id, accountDeviceId(y.identity.server_id, mac.public_spki)]]);
-  const onY = await macStore.get(y.identity.server_id);
-  if (!onY) throw new Error("no introduction for Y");
-  await connect(y, onY);
-});
-
-it("keeps an add the account service refused and sends it on the next try, so a PC that missed it still lets the device in", async () => {
-  const [x, y] = [pc(), pc()];
-  const approverKey = await accountKey();
-  const phone = new MemoryDeviceStore();
-  const onX = await linkThisDevice({ fetch: pcFetch(await connect(x, await qrPairing(x, phone, "p620"))), device: (await phone.get(x.identity.server_id))!, key: approverKey, account: ACCOUNT, store: phone });
-  await linkThisDevice({ fetch: pcFetch(await connect(y, await qrPairing(y, phone, "nuc"))), device: (await phone.get(y.identity.server_id))!, key: approverKey, account: ACCOUNT, store: phone });
-  const service = new FakeAccountService();
-  const accountStore = memoryAccountStore();
-  await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider: "github", access_token: service.issueToken(ACCOUNT), refresh_token: "r", expires_at: Date.now() + 3600_000 });
-  let refuse = true;
-  const fetchOnce = (async (input: RequestInfo | URL, init?: RequestInit) => refuse && new URL(input instanceof Request ? input.url : String(input)).pathname === "/v1/records"
-    ? Response.json({ error: "mailbox_full" }, { status: 429 }) : service.fetch(input, init)) as typeof fetch;
-  const account = new AccountService({ store: accountStore, fetch: fetchOnce });
-  for (const [at, label] of [[x, "p620"], [y, "nuc"]] as const) await account.putPc(at.identity.server_id, { label, public_key: Array.from(importPublicKey(at.identity.public_key), (byte) => byte.toString(16).padStart(2, "0")).join(""), relay: "wss://relay.example" });
-  const mac = await accountKey();
-  x.f.app.context.services.devices.addAccountDevice({ id: accountDeviceId(x.identity.server_id, mac.public_spki), key: mac.public_spki, label: "Mac app", role: "drive", account: ACCOUNT, addedBy: onX.device_id! });
-  await admitToAccount({
-    fetch: pcFetch(await connect(x, onX)), service: account, key: approverKey, account: ACCOUNT, joining: { key: mac.public_spki, label: "Mac app" },
-    through: x.identity.server_id, paired: await phone.list(), directory: (await account.listPcs()).map((entry) => entry.server_id), store: accountStore,
-  });
-  await new AccountMailbox({ devices: y.f.app.context.services.devices, identity: () => y.identity, service: SERVICE, fetch: service.fetch }).pull();
-  expect(y.f.app.context.services.devices.hasKey(mac.public_spki)).toBe(false);
-  refuse = false;
-  await sendQueuedAdds({ service: account, store: accountStore, account: ACCOUNT });
-  await sendQueuedAdds({ service: account, store: accountStore, account: ACCOUNT });
-  expect(await accountStore.get("adds")).toBeUndefined();
-  await new AccountMailbox({ devices: y.f.app.context.services.devices, identity: () => y.identity, service: SERVICE, fetch: service.fetch }).pull();
-  expect(y.f.app.context.services.devices.hasKey(mac.public_spki)).toBe(true);
-});
 
 describe("enrolling a PC this device brings into the account", () => {
   async function setUp() {
@@ -160,8 +100,11 @@ describe("enrolling a PC this device brings into the account", () => {
     const approve = async (label: string): Promise<AccountKey> => {
       const joining = await accountKey();
       x.f.app.context.services.devices.addAccountDevice({ id: accountDeviceId(x.identity.server_id, joining.public_spki), key: joining.public_spki, label, role: "drive", account: ACCOUNT, addedBy: onX.device_id! });
-      await admitToAccount({ fetch: pcFetch(await connect(x, onX)), service: account, key, account: ACCOUNT, joining: { key: joining.public_spki, label },
-        through: x.identity.server_id, paired: await phone.list(), directory: [x.identity.server_id], store: accountStore });
+      const record = await signAccountRecord({ v: 1, kind: "add", account: ACCOUNT, key: joining.public_spki, label, role: "drive",
+        issued_at: new Date().toISOString(), id: newRecordId(), signer: key.public_spki }, key.private_key);
+      const stored = await pcFetch(await connect(x, onX))("/api/account/records", { method: "POST", body: JSON.stringify({ records: [record] }) });
+      expect(stored.ok).toBe(true);
+      await rememberDevice(accountStore, record);
       return joining;
     };
     const disconnect = async (device: AccountKey) => removeFromAccount({ service: account, accountStore, relayStore: phone, key: device.public_spki, account: ACCOUNT, hereId: x.identity.server_id, here: pcFetch(await connect(x, onX)) });
@@ -574,201 +517,6 @@ describe("enrolling a PC this device brings into the account", () => {
   });
 });
 
-describe("approving a device that asks to join the account", () => {
-  let clock = Date.now();
-  async function setUp() {
-    clock = Date.now();
-    const fake = new FakeAccountService(() => clock);
-    const store = memoryAccountStore();
-    await store.set("session", { service: SERVICE, account: ACCOUNT, provider: "github", access_token: fake.issueToken(ACCOUNT), refresh_token: "r", expires_at: Date.now() + 3600_000 });
-    const service = new AccountService({ store, fetch: fake.fetch });
-    const pcKey = generateKeyPair().publicKey;
-    const X = deriveServerId(pcKey);
-    await service.putPc(X, { label: "p620", public_key: Array.from(pcKey, (byte) => byte.toString(16).padStart(2, "0")).join(""), relay: "wss://relay.example" });
-    const mac = await accountKey();
-    await service.postAdmission(X, "Mac app", mac.public_spki);
-    return { fake, store, service, mac, X };
-  }
-
-  it("reads who is asking from the account service: the system the device sent and the place it rang from", async () => {
-    const { fake, service, X } = await setUp();
-    fake.requestPlace = { country: "KR", city: "Seoul" };
-    const phone = await accountKey();
-    await service.postAdmission(X, "iPhone", phone.public_spki, "ios");
-    expect((await service.recentAdmissions()).map(({ label, os, country, city }) => ({ label, os, country, city }))).toEqual([
-      { label: "Mac app", os: null, country: null, city: null },
-      { label: "iPhone", os: "ios", country: "KR", city: "Seoul" },
-    ]);
-  });
-
-  it("refuses when the PC shows a key the account service never saw join at that PC", async () => {
-    const { fake, service, X } = await setUp();
-    const swapped = await accountKey();
-    const decisions: string[] = [];
-    let admitted = false;
-    const outcome = approveJoin({
-      request: { id: "r1", label: "Mac app", intent: "account", choices: ["111111", "222222", "333333"], expires_at: "", key: swapped.public_spki },
-      digits: "111111", through: X, service,
-      decide: async (decision) => { decisions.push(decision); }, admit: async () => { admitted = true; },
-    });
-    await expect(outcome).rejects.toBeInstanceOf(UnverifiedJoinError);
-    expect(decisions).toEqual(["decline"]);
-    expect(admitted).toBe(false);
-    expect(fake.admissions().length).toBeGreaterThan(0);
-  });
-
-  it("approves and adds the device the account service saw join at that PC", async () => {
-    const { service, mac, X } = await setUp();
-    const decisions: string[] = [];
-    let admitted = false;
-    await approveJoin({
-      request: { id: "r1", label: "Mac app", intent: "account", choices: ["111111", "222222", "333333"], expires_at: "", key: mac.public_spki },
-      digits: "222222", through: X, service,
-      decide: async (decision, digits) => { decisions.push(`${decision}:${digits}`); }, admit: async () => { admitted = true; },
-    });
-    expect(decisions).toEqual(["approve:222222"]);
-    expect(admitted).toBe(true);
-  });
-
-  it("adds the device under the name it gave the account service, not the one the PC shows", async () => {
-    const { service, mac, X } = await setUp();
-    let joining = "";
-    await approveJoin({
-      request: { id: "r1", label: "Hako's Mac", intent: "account", choices: ["111111", "222222", "333333"], expires_at: "", key: mac.public_spki },
-      digits: "111111", through: X, service, decide: async () => {}, admit: async (admission) => { joining = admission.label; },
-    });
-    expect(joining).toBe("Mac app");
-  });
-
-  it("refuses to approve when the device asked again with other details after the card was shown", async () => {
-    const { service, mac, X } = await setUp();
-    const shown = vouchedAdmission(await service.recentAdmissions(), X, mac.public_spki, Date.now())!;
-    clock += 1_000;
-    await service.postAdmission(X, "Other name", mac.public_spki, "windows");
-    const decisions: string[] = [];
-    const outcome = approveJoin({
-      request: { id: "r1", label: "Mac app", intent: "account", choices: ["111111", "222222", "333333"], expires_at: "", key: mac.public_spki },
-      digits: "111111", through: X, service, shown, decide: async (decision) => { decisions.push(decision); }, admit: async () => {},
-    });
-    await expect(outcome).rejects.toBeInstanceOf(AdmissionChangedError);
-    expect(decisions).toEqual([]);
-  });
-
-  it("refuses to approve when the card showed no admission but one turned up since", async () => {
-    const { service, mac, X } = await setUp();
-    const decisions: string[] = [];
-    const outcome = approveJoin({
-      request: { id: "r1", label: "Mac app", intent: "account", choices: ["111111", "222222", "333333"], expires_at: "", key: mac.public_spki },
-      digits: "111111", through: X, service, shown: null, decide: async (decision) => { decisions.push(decision); }, admit: async () => {},
-    });
-    await expect(outcome).rejects.toBeInstanceOf(AdmissionChangedError);
-    expect(decisions).toEqual([]);
-  });
-
-  it("refuses an admission shown for another key or PC, even with the same details", async () => {
-    const { service, mac, X } = await setUp();
-    const vouched = vouchedAdmission(await service.recentAdmissions(), X, mac.public_spki, Date.now())!;
-    for (const shown of [{ ...vouched, key: "other-key" }, { ...vouched, server_id: "f".repeat(32) }]) {
-      const outcome = approveJoin({
-        request: { id: "r1", label: "Mac app", intent: "account", choices: ["111111", "222222", "333333"], expires_at: "", key: mac.public_spki },
-        digits: "111111", through: X, service, shown, decide: async () => {}, admit: async () => {},
-      });
-      await expect(outcome).rejects.toBeInstanceOf(AdmissionChangedError);
-    }
-  });
-
-  it("keeps the newest admission even when its name has nothing left once made plain", async () => {
-    const { service, mac, X } = await setUp();
-    clock += 1_000;
-    await service.postAdmission(X, "\u202E\u2066", mac.public_spki, "windows");
-    const newest = vouchedAdmission(await service.recentAdmissions(), X, mac.public_spki, clock);
-    expect(newest?.os).toBe("windows");
-    expect(newest?.label).toBe("Device");
-  });
-
-  it("reads a device's name as one plain line a signed add takes: no bidi or control characters, single spaces", async () => {
-    const { service, X } = await setUp();
-    const phone = await accountKey();
-    await service.postAdmission(X, "  Hako\u202E's   iPhone\u2066 ", phone.public_spki);
-    const label = (await service.recentAdmissions()).find((admission) => admission.key === phone.public_spki)!.label;
-    expect(label).toBe("Hako's iPhone");
-    const member = await accountKey();
-    expect(await readAccountRecord(await signAccountRecord({
-      v: 1, kind: "add", account: ACCOUNT, key: phone.public_spki, label, role: "drive", issued_at: new Date().toISOString(), id: newRecordId(), signer: member.public_spki,
-    }, member.private_key))).not.toBeNull();
-  });
-
-  it("vouches with the newest fresh admission of that key at that PC, whatever order the service lists them in", () => {
-    const now = Date.parse("2026-11-07T00:10:00.000Z");
-    const at = (minutesAgo: number) => new Date(now - minutesAgo * 60_000).toISOString();
-    const admission = (label: string, minutesAgo: number, server_id = "pc-x", key = "k") => ({ key, label, server_id, at: at(minutesAgo), os: null, country: null, city: null });
-    const listed = [admission("newest", 1), admission("older", 5), admission("stale", 11), admission("other pc", 0, "pc-y"), admission("other key", 0, "pc-x", "k2")];
-    expect(vouchedAdmission(listed, "pc-x", "k", now)?.label).toBe("newest");
-    expect(vouchedAdmission([...listed].reverse(), "pc-x", "k", now)?.label).toBe("newest");
-    expect(vouchedAdmission([admission("stale", 11)], "pc-x", "k", now)).toBeUndefined();
-    const tied = [admission("first", 2), admission("second", 2)];
-    expect(vouchedAdmission(tied, "pc-x", "k", now)?.label).toBe(vouchedAdmission([...tied].reverse(), "pc-x", "k", now)?.label);
-  });
-
-  it("declines another PC of the account vouched for when the account service never saw its key ask at that PC", async () => {
-    const { service, X } = await setUp();
-    const decisions: string[] = [];
-    let admitted = false;
-    const outcome = approveJoin({
-      request: { id: "r1", label: "Ovis on Desk", intent: "pc", vouched: true, choices: ["111111", "222222", "333333"], expires_at: "", key: (await accountKey()).public_spki },
-      digits: "111111", through: X, service, decide: async (decision) => { decisions.push(decision); }, admit: async () => { admitted = true; },
-    });
-    await expect(outcome).rejects.toBeInstanceOf(UnverifiedJoinError);
-    expect(decisions).toEqual(["decline"]);
-    expect(admitted).toBe(false);
-  });
-
-  it.each(["listed", "different ID", "unlisted", "unconfirmed", "incomplete pairing", "new", "unreadable new window", "introduction", "directory unavailable"] as const)("vouched tap checks the member's own completed PC: %s", async scenario => {
-    const { fake, store, service, X, mac } = await setUp();
-    const a = pc();
-    const paired = new MemoryDeviceStore();
-    const key = await accountKey();
-    const saved = { server_id: a.identity.server_id, server_public_key: a.identity.public_key, relay: "wss://relay.example", device_id: "checked", label: "local", ...key, account: ACCOUNT };
-    await paired.update(X, () => ({ ...saved, server_id: X }));
-    await paired.update(saved.server_id, () => ({ ...saved, ...(scenario === "introduction" ? { introduced_at: Date.now() } : {}),
-      account_enrollment: { account: ACCOUNT, state: scenario === "incomplete pairing" ? "pending" : "complete" } }));
-    if (scenario !== "unlisted") await service.putPc(saved.server_id, { label: "Directory PC", relay: saved.relay, public_key: Buffer.from(importPublicKey(saved.server_public_key)).toString("hex") });
-    const listed = await service.listPcs();
-    const directory = spyOn(service, "listPcs");
-    // the directory as the service sends it, a new window that is no time included: the PC stays listed, the tap refuses it
-    const unreadable = new AccountService({ store, fetch: async (input, init) => {
-      const answer = await fake.fetch(input, init);
-      if (new URL(String(input instanceof Request ? input.url : input)).pathname !== "/v1/pcs" || (init?.method ?? "GET") !== "GET") return answer;
-      const { pcs } = await answer.json() as { pcs: Record<string, unknown>[] };
-      return Response.json({ pcs: pcs.map(pc => ({ ...pc, last_seen_at: new Date().toISOString(), new_until: "soon" })) });
-    } });
-    if (scenario === "directory unavailable") directory.mockRejectedValue(new Error("offline"));
-    else if (scenario === "unreadable new window") directory.mockImplementation(() => unreadable.listPcs());
-    else directory.mockResolvedValue(listed.map(pc => ({ ...pc, last_seen_at: scenario === "unconfirmed" ? null : new Date().toISOString(),
-      new_until: scenario === "new" ? new Date(Date.now() + 60_000).toISOString() : null })));
-    const decisions: string[] = [];
-    try {
-      const outcome = approveJoin({
-        request: { id: "r1", label: "Asker label", intent: "pc", vouched: true, choices: [], expires_at: "", key: mac.public_spki, proven_server_id: scenario === "different ID" ? deriveServerId(generateKeyPair().publicKey) : saved.server_id },
-        through: X, service, pc: { account: ACCOUNT, accountKey: key.public_spki, paired }, shownPc: "Directory PC",
-        shown: vouchedAdmission(await service.recentAdmissions(), X, mac.public_spki, Date.now()) ?? null,
-        decide: async (decision, digits) => { decisions.push(decision + ":" + String(digits)); }, admit: async () => { throw new Error("vouched joins never sign an add"); },
-      });
-      if (scenario === "listed") { await outcome; expect(decisions).toEqual(["approve:undefined"]); }
-      else { await expect(outcome).rejects.toThrow(); expect(decisions).not.toContain("approve:undefined"); }
-    } finally { directory.mockRestore(); }
-  });
-
-  it("approves a request for this PC only without adding the device to the account", async () => {
-    const { service, X } = await setUp();
-    let admitted = false;
-    await approveJoin({
-      request: { id: "r1", label: "Phone", intent: "pc", choices: ["111111", "222222", "333333"], expires_at: "", key: (await accountKey()).public_spki },
-      digits: "333333", through: X, service, decide: async () => {}, admit: async () => { admitted = true; },
-    });
-    expect(admitted).toBe(false);
-  });
-});
 
 it("links a device that just paired over a connection of its own, as the session that paired cannot yet", async () => {
   const x = pc();
@@ -928,26 +676,6 @@ it("keeps the account key it linked to when the PC's answer is lost, so the next
   await connect(x, { ...after!, private_key: after!.pending_key!.private_key, public_spki: after!.pending_key!.public_spki });
 });
 
-it("introduces only the PCs the approver is in the account on, not a pairing it has not linked yet", async () => {
-  const [x, y, z] = [pc(), pc(), pc()];
-  const phone = new MemoryDeviceStore();
-  const key = await accountKey();
-  const onX = await linkThisDevice({ fetch: pcFetch(await connect(x, await qrPairing(x, phone, "p620"))), device: (await phone.get(x.identity.server_id))!, key, account: ACCOUNT, store: phone });
-  await linkThisDevice({ fetch: pcFetch(await connect(y, await qrPairing(y, phone, "nuc"))), device: (await phone.get(y.identity.server_id))!, key, account: ACCOUNT, store: phone });
-  await qrPairing(z, phone, "old-desktop");
-  const mac = await accountKey();
-  x.f.app.context.services.devices.addAccountDevice({ id: accountDeviceId(x.identity.server_id, mac.public_spki), key: mac.public_spki, label: "Mac app", role: "drive", account: ACCOUNT, addedBy: onX.device_id! });
-  const service = new FakeAccountService();
-  const accountStore = memoryAccountStore();
-  await accountStore.set("session", { service: SERVICE, account: ACCOUNT, provider: "github", access_token: service.issueToken(ACCOUNT), refresh_token: "r", expires_at: Date.now() + 3600_000 });
-  await admitToAccount({ fetch: pcFetch(await connect(x, onX)), service: new AccountService({ store: accountStore, fetch: service.fetch }), key, account: ACCOUNT,
-    joining: { key: mac.public_spki, label: "Mac app" }, through: x.identity.server_id, paired: await phone.list(), directory: [] });
-  const macStore = new MemoryDeviceStore();
-  const macOnX = await macStore.update(x.identity.server_id, () => ({ server_id: x.identity.server_id, server_public_key: x.identity.public_key, relay: "wss://relay.example", device_id: accountDeviceId(x.identity.server_id, mac.public_spki), private_key: mac.private_key, public_spki: mac.public_spki, label: "Mac app" }));
-  const introduced = await takeIntroduction({ fetch: pcFetch(await connect(x, macOnX)), key: mac, label: "Mac app", store: macStore, relay: "wss://relay.example" });
-  expect(introduced.map((device) => device.server_id)).toEqual([y.identity.server_id]);
-  expect(introduced[0]?.introduced_at).toBeGreaterThan(0);
-});
 
 it("does not count a PC as reached when this device holds the account key there but the PC never confirmed it a member", async () => {
   const [x, y] = [pc(), pc()];

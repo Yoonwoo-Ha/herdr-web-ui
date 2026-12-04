@@ -9,7 +9,6 @@ import { RelayShell, type RelayShellProps } from "../../components/RelayShell.ts
 import { keepKnownPcs } from "../account/knownPcs.ts";
 import { indexedAccountStore, memoryAccountStore } from "../account/store.ts";
 import { useHostedSignIn, type HostedSignIn } from "../account/hostedSignIn.ts";
-import type { BlockRecord } from "../../../shared/account-records.ts";
 import type { RelayDevice, ShellDeviceStore } from "./device.ts";
 import { mountRelayShell, type RelayShellMount } from "./shell.tsx";
 import { shellAccountActions } from "../account/hostedSignIn.ts";
@@ -532,11 +531,10 @@ describe("the hosted shell's front page", () => {
     expect(account().pcs!.map((pc) => pc.name)).toEqual(["Desk PC"]);
   });
 
-  it("S32-1: a PC page's Sign out is the overview's: it ends the hosted sign-in and keeps every unsent block", async () => {
+  it("a PC page's Sign out ends the hosted sign-in on the overview", async () => {
     const accountStore = memoryAccountStore();
     const session = { service: SERVICE, account: "acct-test", provider: "github", sign_in_id: "s1", access_token: "access", refresh_token: "refresh", expires_at: Date.now() + 3_600_000 } as const;
     await accountStore.set("session", session);
-    await accountStore.set("unsent_blocks", { r1: { account: session.account, sign_in_id: session.sign_in_id, records: [{ id: "r1" } as unknown as BlockRecord] } });
     spyOn(indexedAccountStore, "get").mockImplementation((name) => accountStore.get(name));
     const signedOut = Promise.withResolvers<void>();
     await mountRelayShell(mountFor({
@@ -557,7 +555,6 @@ describe("the hosted shell's front page", () => {
     await act(async () => { hosted!.signOut(); await signedOut.promise; });
     await drain();
     expect(await accountStore.get("session")).toBeUndefined();
-    expect(Object.keys(await accountStore.get("unsent_blocks") ?? {})).toEqual(["r1"]);
     expect(last().state).toMatchObject({ account: { kind: "signed-out" } });
   });
 

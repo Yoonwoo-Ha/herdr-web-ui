@@ -31,9 +31,10 @@ afterEach(async () => {
   setTransport(nativeTransport);
 });
 
-async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "wss://relay.example", unreachable = 0, named, socket }: {
+async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "wss://relay.example", unreachable = 0, named, socket, handOffSavedRefusals = false, carrierCloseError = new TypeError("Carrier dropped") }: {
   /** `named`: the relays the PC names on admission; `socket`: what a re-race opens its pings with */
-  relay?: string; unreachable?: number; named?: readonly string[]; socket?: RelayChannelOptions["socket"];
+  relay?: string; unreachable?: number; named?: readonly string[]; socket?: RelayChannelOptions["socket"]; handOffSavedRefusals?: boolean;
+  carrierCloseError?: Error;
 } = {}) {
   const app = relayFixture();
   cleanups.push(() => app.close());
@@ -52,7 +53,7 @@ async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "ws
   const offer = { v: 1 as const, server_id: "0123456789abcdef0123456789abcdef",
     server_public_key: "", relay };
   const transport = await openRelayTransport(offer, {
-    clock, ...(socket ? { socket } : {}),
+    clock, handOffSavedRefusals, ...(socket ? { socket } : {}),
     onFatal: (error) => fatal.push(error),
     onPcAway: () => { attempts.away++; },
     openChannel: async (channelOffer, config = {}) => {
@@ -79,7 +80,7 @@ async function fixture(options: Partial<RelaySessionOptions> = {}, { relay = "ws
       await connection.auth(device);
       const notify = config.onClose ?? (() => {});
       callbacks.push(notify);
-      void connection.closed.then(() => notify(new TypeError("Carrier dropped")));
+      void connection.closed.then(() => notify(carrierCloseError));
       const carrier = { open: true };
       carriers.push(carrier);
       return {
@@ -690,15 +691,19 @@ it("keeps the growing pause after such waits while the page is hidden", async ()
   expect([...f.clock.tasks.values()].map((task) => task.at - f.clock.now())).toEqual([4000]);
 });
 
-it("stops reconnecting once the PC refuses the device for good, and tells the shell", async () => {
-  const f = await fixture({ dispatch: async () => Response.json({ ok: true }) });
-  const revoked = new MuxProtocolError("auth_revoked", "Device revoked");
-  f.attempts.refusal = revoked;
+it.each(["auth_revoked", "auth_failed"] as const)("stops a saved reconnect and tells the shell when the PC answers %s", async (code) => {
+  const f = await fixture({ dispatch: async () => Response.json({ ok: true }) }, {
+    handOffSavedRefusals: true,
+    carrierCloseError: new MuxProtocolError("internal_error", "Relay socket closed"),
+  });
+  const refusal = new MuxProtocolError(code, code);
+  f.attempts.refusal = refusal;
   await f.drop();
+  expect(f.fatal).toEqual([]);
   expect([...f.clock.tasks.values()].map((task) => task.at - f.clock.now())).toEqual([RETRY_FIRST_MS]);
   f.clock.advance(RETRY_FIRST_MS);
-  await expect(f.transport.connect()).rejects.toBe(revoked);
-  expect(f.fatal).toEqual([revoked]);
+  await expect(f.transport.connect()).rejects.toBe(refusal);
+  expect(f.fatal).toEqual([refusal]);
   expect(f.clock.tasks.size).toBe(0);
   expect(f.attempts.count).toBe(2);
   await expect(f.transport.fetch("/api/after")).rejects.toBeInstanceOf(TypeError);
@@ -706,11 +711,29 @@ it("stops reconnecting once the PC refuses the device for good, and tells the sh
   expect(f.attempts.count).toBe(2);
 });
 
-it("tells a refusal that cannot change from a carrier that may come back", () => {
+it("hands a temporary refusal on saved-key reconnect to the shell, without a competing transport retry", async () => {
+  const f = await fixture({ dispatch: async () => Response.json({ ok: true }) }, {
+    handOffSavedRefusals: true,
+    carrierCloseError: new MuxProtocolError("internal_error", "Relay socket closed"),
+  });
+  const refused = new MuxProtocolError("internal_error", "PC could not sign in this device yet");
+  f.attempts.refusal = refused;
+  await f.drop();
+  expect(f.fatal).toEqual([]);
+  expect([...f.clock.tasks.values()].map((task) => task.at - f.clock.now())).toEqual([RETRY_FIRST_MS]);
+  f.clock.advance(RETRY_FIRST_MS);
+  await expect(f.transport.connect()).rejects.toBe(refused);
+  expect(f.fatal).toEqual([refused]);
+  expect(f.clock.tasks.size).toBe(0);
+  f.clock.advance(60_000);
+  expect(f.attempts.count).toBe(2);
+});
+
+it("tells a refusal handled by the shell from one the transport retries", () => {
   for (const code of ["auth_revoked", "auth_failed", "unsupported_version", "unsupported_extension", "unsupported_transport"] as const) {
     expect(isFatalRelayError(new MuxProtocolError(code, code))).toBe(true);
   }
-  // the PC answered and refused: asking again by itself would only ask the account service again
+  // These were already handed back to the shell; it now owns their legacy retry.
   for (const code of ["account_unreachable", "account_readd_required"]) {
     expect(isFatalRelayError(Object.assign(new MuxProtocolError("protocol_error", code), { code }))).toBe(true);
   }

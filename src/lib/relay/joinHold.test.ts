@@ -1,18 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import type { DeviceNotice } from "../../../shared/account-devices-api.ts";
-import { noticeSeen, withNoticeReplay } from "../deviceNotices.ts";
-import { approvalAskDue, holdWaitMs, itsMeAnswer } from "./joinHold.ts";
+import { holdWaitMs } from "./joinHold.ts";
 
 const NOW = Date.parse("2026-11-20T04:00:00.000Z");
-const ID = "c".repeat(32);
-
-it("a replacement approval rings immediately; the same request waits a full minute", () => {
-  const last = { request: ID, asked: NOW };
-  expect(approvalAskDue(undefined, ID, NOW)).toBe(true);
-  expect(approvalAskDue(last, ID, NOW + 59_999)).toBe(false);
-  expect(approvalAskDue(last, ID, NOW + 60_000)).toBe(true);
-  expect(approvalAskDue(last, "d".repeat(32), NOW)).toBe(true);
-});
 
 describe("the ten-second wait", () => {
   it("T53: follows the PC's own deadline, never a timer the app starts", () => {
@@ -32,15 +21,4 @@ describe("the ten-second wait", () => {
   it("T67: a PC that sends no hold has no wait", () => {
     expect(holdWaitMs(undefined, NOW)).toBe(0);
   });
-});
-
-describe("It's me", () => {
-  const admit: DeviceNotice = { seq: 3, id: ID, at: "2026-11-20T04:00:00.000Z", kind: "admit", how: "list", key: "k".repeat(43), no: 5, row: "r1", label: "New phone", by: null, account: "acct", open: true, method: "github", two_step: "set" };
-
-  it("T57: answering is its own message and leaves the seen acknowledgment as it was", () => {
-    const shown = withNoticeReplay(undefined, { notices: [admit], cut: 0 });
-    expect(itsMeAnswer(admit)).toEqual({ type: "notice-answer", id: ID, answer: "its_me" });
-    expect(noticeSeen(shown, 3)).toEqual({ type: "notice-seen", seq: 3 });
-  });
-
 });

@@ -7,7 +7,6 @@ import { endPairCodeComposition, typePairCode } from "../lib/pairCodeInput.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { signInLink } from "./ConnectPhoneDialog.tsx";
 import { keyIdGroups } from "./KeyId.tsx";
-import * as AccountJoinRequestsModule from "./AccountJoinRequests.tsx";
 import { ADD_PC_FROM_KEY } from "./MachineSidebar.tsx";
 import { leaveAddEntry, RelayShell, type RelayShellProps } from "./RelayShell.tsx";
 import * as UnconfirmedPcNoticesModule from "./UnconfirmedPcNotices.tsx";
@@ -587,20 +586,17 @@ describe("the hosted front page", () => {
       expect(view()).toBe("my-pcs");
     });
 
-    it("tells of the account's news on My PCs (a join request, a PC to confirm), and not on Add PC's tabs", async () => {
-      // These components can mount without any current notice to draw. Mark their real output for this test.
-      const { AccountJoinRequests } = AccountJoinRequestsModule;
+    it("shows the notice for a PC to confirm on My PCs, and not on Add PC's tabs", async () => {
+      // The component can mount without a current notice to draw. Mark its output for this test.
       const { UnconfirmedPcNotices } = UnconfirmedPcNoticesModule;
-      await mock.module("./AccountJoinRequests.tsx", () => ({ AccountJoinRequests: () => <><span data-notice-probe="join-requests" /><AccountJoinRequests /></> }));
       await mock.module("./UnconfirmedPcNotices.tsx", () => ({ UnconfirmedPcNotices: (props: Parameters<typeof UnconfirmedPcNotices>[0]) => <><span data-notice-probe="unconfirmed-pc" /><UnconfirmedPcNotices {...props} /></> }));
       try {
         await mount(signedIn(four()));
-        const notices = () => ["join-requests", "unconfirmed-pc"].map((name) => all(`[data-notice-probe="${name}"]`).filter(shown).length);
-        expect(notices()).toEqual([1, 1]);
+        const notices = () => all('[data-notice-probe="unconfirmed-pc"]').filter(shown);
+        expect(notices()).toHaveLength(1);
         await openAdd();
-        expect(notices()).toEqual([0, 0]);
+        expect(notices()).toHaveLength(0);
       } finally {
-        await mock.module("./AccountJoinRequests.tsx", () => ({ AccountJoinRequests }));
         await mock.module("./UnconfirmedPcNotices.tsx", () => ({ UnconfirmedPcNotices }));
       }
     });

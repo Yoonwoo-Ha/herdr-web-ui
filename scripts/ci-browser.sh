@@ -130,6 +130,7 @@ run_script scripts/relay-qa-teardown-regression.ts
 run_script scripts/relay-device-indexeddb-regression.ts
 run_script scripts/install-hint-demo-regression.ts
 run_script scripts/device-security-demo-regression.ts
+run_script scripts/account-device-list-regression.ts
 run_script scripts/cliproxy-settings-regression.ts
 run_script scripts/usage-account-management-regression.ts
 run_script scripts/pane-input-focus-demo-regression.ts
@@ -271,7 +272,6 @@ run_script scripts/machine-conflict-regression.ts
 run_script scripts/relay-pairing-prompt-regression.ts
 run_script scripts/relay-account-pcs-regression.ts
 run_script scripts/unconfirmed-pc-notice-regression.ts
-run_script scripts/device-signin-notice-regression.ts
 run_script scripts/relay-first-link-regression.ts
 run_script scripts/relay-second-device-join-regression.ts
 run_script scripts/relay-new-pc-press-regression.ts

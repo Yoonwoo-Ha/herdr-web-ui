@@ -216,28 +216,26 @@ describe("the Add-a-PC sheet", () => {
     expect(calls).toMatchObject({ closes: 1, cancels: 0 });
   });
 
-  it("walks an account join: who approves it and what to open first, approval on a device connected to the PC, 90-second wait, and refusal", async () => {
-    // a PC this device paired by QR knows nothing of desk2's requests: it is never named as the approver
+  it("walks a local pairing with digits, PC approval, and refusal", async () => {
     const unrelated = pcOf({ server_id: "a".repeat(32), name: "Work MacBook", state: "paired", paired: true });
     const pc = pcOf({ added_at: new Date(Date.now() - 15 * 60_000).toISOString() });
     const stateWithPcs: RelayShellState = { kind: "list", devices: [], account: { kind: "signed-in", provider: "github", error: null, pcs: [unrelated, pc] } };
     await mount(props("join", pc, stateWithPcs));
     const sub = () => text(one('[class="add-pc-sub"]'));
-    // the start says what must be open before the press: only a device with the PC open hears the request
-    expect(text(one('[class="modal-title"]'))).toBe(translate("en", "Get approved on a device you already use"));
-    expect(sub()).toBe(translate("en", "Open {name} in Ovis on a device you already use and approve there, or on {name} itself: Settings → PCs & devices, then type the number this device shows.", { name: "desk2" }));
+    expect(text(one('[class="modal-title"]'))).toBe(translate("en", "Add this device to {name}", { name: "desk2" }));
+    expect(sub()).toBe("Compare with the number on desk2, then approve on that PC.");
     expect(all()).not.toContain("Add window closed");
-    expect(all()).toContain("Check the number on a device connected to desk2");
+    expect(all()).toContain("Compare with the number on desk2");
     expect(all()).not.toContain("Work MacBook");
     expect(steps()).toEqual(["current", "todo", "todo", "todo"]);
     await click("Ask to join");
     expect(calls.joins).toEqual([[pc]]);
     await update(props("join", pc, { kind: "compare", name: "desk2", digits: "123456", confirmed: false }));
-    // the approvers it names are a device connected to desk2 and desk2 itself, never the unrelated paired PC
     expect(text(one('[class="modal-title"]'))).toBe(translate("en", "Add this device to {name}", { name: "desk2" }));
-    expect(sub()).toBe(translate("en", "Approve this device on a device of your account connected to {name}, or on {name} itself: Settings → PCs & devices, then type the number this device shows.", { name: "desk2" }));
+    expect(sub()).toBe("Compare with the number on desk2, then approve on that PC.");
     expect(sub()).not.toContain("Work MacBook");
     expect(all()).toContain("Check that this number matches where you approve, then approve.");
+    expect(all()).not.toContain("Type the number");
     const digits = one('[class="relay-shell-digits"]');
     expect(text(digits)).toBe("123 456");
     expect(digits.getAttribute("aria-label")).toBe("1 2 3 4 5 6");
@@ -247,14 +245,13 @@ describe("the Add-a-PC sheet", () => {
     expect(calls.matches).toEqual([[]]);
     await update(props("join", pc, { kind: "compare", name: "desk2", digits: "123456", confirmed: true }));
     expect(steps()).toEqual(["done", "done", "running", "todo"]);
-    expect(all()).toContain("Waiting up to 90 seconds for approval…");
-    expect(all()).toContain("On a device of your account that is connected to desk2, or on desk2 itself");
+    expect(all()).toContain("Approve this device on desk2 within 90 seconds to finish.");
+    expect(all()).toContain("The PC decides who gets in, not the account");
     await update(props("join", pc, { kind: "failed", failure: "pair-declined", name: "desk2", detail: null }));
     expect(steps()).toEqual(["done", "done", "failed", "todo"]);
     expect(all()).not.toContain("Work MacBook");
-    // a join has no link to open again: the refusal names both that may approve it, the PC itself among them when its own Add screen waits
-    expect(text(one('[class="add-pc-problem"]'))).toBe("Nobody approved this device for desk2");
-    expect(all()).toContain("Nobody approved it within 90 seconds, or it was denied. Try again, and approve it on a device of your account that is connected to desk2 (keep desk2 open in Ovis there), or on desk2 itself if it shows this request. If it keeps failing, pair this device with a QR or code from desk2.");
+    expect(text(one('[class="add-pc-problem"]'))).toBe("desk2 did not approve this device");
+    expect(all()).toContain("Try again and press Approve on desk2.");
     expect(all()).not.toContain("Open the link again");
     expect(elements("button").map(text)).toEqual(["Close", "Try again"]);
     await click("Try again");
@@ -280,17 +277,17 @@ describe("the Add-a-PC sheet", () => {
     // a new PC that declined, or was not approved in time, is approved on the PC itself
     await update(props("new", pcOf(), { kind: "failed", failure: "pair-declined", name: "desk2", detail: null, server_id: SERVER_ID }));
     expect(problem()).toBe("desk2 did not approve this device");
-    expect(all()).toContain("It was declined on desk2, or not approved within 90 seconds. Try again and press Approve on desk2. If desk2 showed no number, ask to join instead.");
+    expect(all()).toContain("It was declined on desk2, or not approved within 90 seconds. Try again and press Approve on desk2.");
     expect(all()).not.toContain("Open the link again");
     expect(buttons()).toEqual(["Close", "Try again"]);
     // a join the PC refused before any digits: it has not learned this device yet, or it is paused (nobody connected is a timeout, not this)
     await update(props("join", expired, { kind: "failed", failure: "pair-unavailable", name: "desk2", detail: null, server_id: SERVER_ID }));
     expect(problem()).toBe("desk2 cannot take this device yet");
-    expect(all()).toContain("desk2 did not take this request. It may not know this device yet (it learns your account's devices within a few minutes), or it is paused after too many tries. Wait a moment, then try again. If no device of your account uses desk2 yet, pair this device with a QR or code from desk2 instead.");
+    expect(all()).toContain("Show a new QR code on desk2 and scan it.");
     expect(all()).not.toContain("Copy a new link");
     expect(buttons()).toEqual(["Close", "Try again"]);
     await update(props("join", expired, { kind: "failed", failure: "pair-declined", name: "desk2", detail: null, server_id: SERVER_ID }));
-    expect(problem()).toBe("Nobody approved this device for desk2");
+    expect(problem()).toBe("desk2 did not approve this device");
     expect(buttons()).toEqual(["Close", "Try again"]);
     const { onRetry: _onRetry, ...noRetry } = props("new", pcOf(), { kind: "failed", failure: "pair-unavailable", name: "desk2", detail: null, server_id: SERVER_ID });
     await update(noRetry);
@@ -404,17 +401,8 @@ describe("the Add-a-PC sheet", () => {
     expect(document.activeElement).toBe(opener);
   });
 
-  it("keeps a second way on a new PC's sheet and on the join sheet based on whether the PC waits to be added, not a number before Add starts", async () => {
-    let asked = 0;
-    await mount({ ...props("new", pcOf(), LIST), onAskToJoin: () => { asked += 1; } });
-    expect(text(one('[class="add-pc-sub"]'))).toBe("Type the number desk2 shows on its own screen after you start Add, then approve there. If desk2 is already in your account, ask to join instead.");
-    expect([...one("footer").querySelectorAll("button")].map(text)).toEqual(["Cancel", "Ask to join", "Add this PC"]);
-    await click("Ask to join");
-    expect(asked).toBe(1);
-    expect(calls.joins).toEqual([]);
-  });
 
-  it("makes approval on a device already in use a join's one way at the start, with no QR choice: a PC in an account shows no QR code", async () => {
+  it("offers pairing on the PC as the only primary action at the start", async () => {
     const pc = pcOf();
     const primary = () => elements('button[data-sheet-primary="true"]');
     await mount(props("join", pc, LIST));
@@ -428,20 +416,6 @@ describe("the Add-a-PC sheet", () => {
     expect(footer.parentElement?.lastChild).toBe(footer);
   });
 
-  it("offers Ask to join under a typed comparison, for a PC that shows no number, and only where the shell can turn the request into a join", async () => {
-    const typing: RelayShellState = { kind: "compare", name: "desk2", digits: "", confirmed: false, typed: true, challenge: 1 };
-    const footer = () => [...one("footer").querySelectorAll("button")].map(text);
-    let asked = 0;
-    await mount({ ...props("new", pcOf(), typing), onAskToJoin: () => { asked += 1; } });
-    expect(all()).toContain("desk2 shows no number? Ask to join instead.");
-    expect(footer()).toEqual(["Cancel", "Ask to join", "Add this PC"]);
-    await click("Ask to join");
-    expect(asked).toBe(1);
-    expect(calls).toMatchObject({ cancels: 0, closes: 0 });
-    await update(props("new", pcOf(), typing));
-    expect(all()).not.toContain("desk2 shows no number? Ask to join instead.");
-    expect(footer()).toEqual(["Cancel", "Add this PC"]);
-  });
 
   it("places the primary action first in DOM order on phone sheets and second on desktop across sheet phases", async () => {
     const pc = pcOf();

@@ -1292,7 +1292,7 @@ describe("the hosted shell's front page", () => {
       expect([went, (last().state as { failure?: string }).failure, browser.sessionStore.has("ovis-launch-account")]).toEqual([[], "pc-unresponsive", false]);
     });
 
-    it.each(["auth_changed", "internal_error", "timeout"])("keeps the card of a launched PC that answered and refused (%s): it is on", async (code) => {
+    it.each(["auth_changed", "timeout"])("keeps the card of a launched PC that answered and refused (%s): it is on", async (code) => {
       const { server_id, server_public_key } = keyFor();
       const [saved] = await pcs(server_id);
       const went: string[] = [];
@@ -1303,21 +1303,45 @@ describe("the hosted shell's front page", () => {
       expect([went, browser.sessionStore.has("ovis-launch-account")]).toEqual([[], false]);
     });
 
-    // the PC left its account, and this device was the account's there: the PC says so, and the key is kept for the day it is added again
-    it.each([["a reload of its page", false], ["a cold start's launch", true]] as const)("keeps the saved key and says to add the PC again when it answers account_readd_required to %s", async (_when, launched) => {
+    it.each([
+      ["account_readd_required", "a reload", false],
+      ["account_readd_required", "a cold launch", true],
+      ["account_unreachable", "a reload", false],
+      ["internal_error", "a cold launch", true],
+    ] as const)("waits and retries the same saved key after %s on %s", async (code, _when, launched) => {
+      jest.useFakeTimers();
       const { server_id, server_public_key } = keyFor();
       const [saved] = await pcs(server_id);
       const store = deviceStore([{ ...saved!, server_public_key, name: "Desk" }]);
       const went: string[] = [];
+      const keys: (CryptoKey | undefined)[] = [];
       if (launched) browser.sessionStore.set("ovis-launched-pc", server_id);
       await mountRelayShell(mountFor({ entryUrl: `https://app.ovis.sh/s/${server_id}/`, store, navigate: (path) => { went.push(path); },
-        open: async () => { throw new MuxProtocolError("account_readd_required", "the PC left its account"); } }));
-      await until(() => rendered.length > 0 && last().state.kind === "failed", "the PC's failure card");
-      expect(last().state).toMatchObject({ kind: "failed", failure: "account-readd", name: "Desk" });
+        open: async (_offer, options) => {
+          expect(options?.accountOpensAll).not.toBe(true);
+          keys.push((await options?.store?.get(server_id))?.private_key);
+          throw new MuxProtocolError(code, "the PC refused the saved pairing for now");
+        } }));
+      await drain();
+      expect(last().state).toMatchObject({ kind: "connecting", waiting: true, name: "Desk" });
+      jest.advanceTimersByTime(999);
+      expect(keys).toHaveLength(1);
+      jest.advanceTimersByTime(1);
+      await drain();
+      expect(keys).toHaveLength(2);
+      expect(last().state).toMatchObject({ kind: "connecting", waiting: true });
+      jest.advanceTimersByTime(1_999);
+      expect(keys).toHaveLength(2);
+      jest.advanceTimersByTime(1);
+      await drain();
+      expect(keys).toHaveLength(3);
+      for (const key of keys) expect(key).toBe(saved!.private_key);
       expect([went, (await store.get(server_id))?.device_id]).toEqual([[], "paired"]);
+      last().onCancel();
     });
 
-    it("keeps the saved key and says to add the PC again when the sign-in of a page that was open is refused account_readd_required", async () => {
+    it("waits and reconnects automatically when the sign-in of an open saved PC is refused account_readd_required", async () => {
+      jest.useFakeTimers();
       const { server_id, server_public_key } = keyFor();
       const [saved] = await pcs(server_id);
       const store = deviceStore([{ ...saved!, server_public_key, name: "Desk" }]);
@@ -1332,10 +1356,37 @@ describe("the hosted shell's front page", () => {
       await until(() => apps === 1, "the app");
       // the transport signed in again after the PC ended the session, and that sign-in was refused
       fatal!(new MuxProtocolError("account_readd_required", "the PC left its account"));
-      await until(() => last().state.kind === "failed", "the reason");
-      expect(last().state).toMatchObject({ kind: "failed", failure: "account-readd" });
-      expect((await store.get(server_id))?.device_id).toBe("paired");
+      expect(last().state).toMatchObject({ kind: "connecting", waiting: true, name: "Desk" });
+      jest.advanceTimersByTime(999);
+      expect(opened).toHaveLength(1);
+      jest.advanceTimersByTime(1);
+      await until(() => apps === 2, "the reopened app");
+      expect(opened).toHaveLength(2);
+      expect(await store.get(server_id)).toMatchObject({ device_id: "paired", private_key: saved!.private_key });
       for (const transport of opened) transport.close();
+    });
+
+    it("cancels the retry when the user leaves a saved PC that is held", async () => {
+      jest.useFakeTimers();
+      const { server_id, server_public_key } = keyFor();
+      const [saved] = await pcs(server_id);
+      const store = deviceStore([{ ...saved!, server_public_key, name: "Desk" }]);
+      const went: string[] = [];
+      let opens = 0;
+      await mountRelayShell(mountFor({ entryUrl: `https://app.ovis.sh/s/${server_id}/`, store, navigate: (path) => { went.push(path); },
+        open: async () => {
+          opens++;
+          throw Object.assign(new MuxProtocolError("held", "the PC is catching up"), { hold: { reason: "catching_up" } });
+        } }));
+      await drain();
+      expect(last().state).toMatchObject({ kind: "connecting", waiting: true, hold: { reason: "catching_up" } });
+      expect(opens).toBe(1);
+      last().onCancel();
+      jest.advanceTimersByTime(30_000);
+      await drain();
+      expect(went).toEqual(["/"]);
+      expect(opens).toBe(1);
+      expect(await store.get(server_id)).toMatchObject({ device_id: "paired", private_key: saved!.private_key });
     });
 
     it("drops a launch's mark on a front page that comes back first, so a PC opened by a person later keeps its card", async () => {

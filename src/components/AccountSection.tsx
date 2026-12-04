@@ -21,7 +21,6 @@ import { AccountService, AccountServiceError, DEVICE_PROVIDERS, indexedAccountSe
 import { SignInError, type SignInPurpose } from "../lib/account/signin.ts";
 import { trySignInKey } from "../lib/account/signInKey.ts";
 import { indexedAccountStore, type AccountProvider, type AccountSession, type AccountStore } from "../lib/account/store.ts";
-import { postKept, refusalShown, unsentBlocks, type UnsentBlocks } from "../lib/account/unsentBlocks.ts";
 import { currentLocale, useT, type Translate } from "../lib/i18n.ts";
 import { pairThisBrowser, UnconfirmedPairing } from "../lib/pairing.ts";
 import { deviceOs, thisDeviceLabel } from "../lib/phone.ts";
@@ -1321,18 +1320,6 @@ export function AccountSection({ onAccount, recheck = 0, opensAll, withdrawn, si
     });
   };
 
-  /** Not me on a way in the service added by its email; once its 24 hours are over (409 `settled`), the ordinary removal. */
-  const notMe = (provider: AccountProvider): void => {
-    if (view.kind !== "signed-in") return;
-    const session = view.session;
-    indexedAccountService.forSignIn(session).notMe(provider).then(() => load(), (error: unknown) => {
-      if (error instanceof AccountServiceError && error.code === "settled") { removeMethod(provider, session); return; }
-      console.warn("Ovis: the sign-in method was not taken back", error instanceof AccountServiceError ? error.code : error instanceof Error ? error.name : error);
-      if (error instanceof SignedOutError) { void load(); return; }
-      const message = methodRefusalText(t, { action: "not_me", provider, code: error instanceof AccountServiceError ? error.code : "failed", until: error instanceof AccountServiceError ? error.until ?? undefined : undefined }, currentLocale());
-      setView((current) => current.kind === "signed-in" && sameSignIn(current.session, session) ? { ...current, error: message } : current);
-    });
-  };
 
   /**
    * The service wants a sign-in from the last ten minutes to change the ways in: sign in again
@@ -1435,72 +1422,11 @@ export function AccountSection({ onAccount, recheck = 0, opensAll, withdrawn, si
     });
   };
 
-  // S32-1: a block that has not reached the account is sent only by a later sign-in to it, so a sign-out asks first while
-  // any waits, or while that cannot be read (the queue itself stays either way).
-  // The question belongs to the sign-in that asked: a switch to another one voids it.
-  // A final refusal (`refused`, by record id) is said before the sign-out, and leaves the store once said.
-  const [unsentAsked, setUnsentAsked] = useState<{ readonly session: AccountSession; readonly state: "waiting" | "unknown" | "retry" | "refused"; readonly refused?: readonly string[] } | null>(null);
-  /** Says the final refusals `entries` hold, if any; whether there were. */
-  const sayRefused = (session: AccountSession, entries: readonly UnsentBlocks[]): boolean => {
-    const refused = entries.filter((entry) => entry.refused === true).flatMap((entry) => entry.records.map((record) => record.id));
-    if (refused.length > 0) setUnsentAsked({ session, state: "refused", refused });
-    return refused.length > 0;
-  };
   const signOut = (): void => {
-    void indexedAccountStore.get("session").then(async (session) => {
-      if (session === undefined) { endSignIn(); return; }
-      let entries: UnsentBlocks[];
-      try { entries = await unsentBlocks(indexedAccountStore, session); }
-      catch (error) {
-        console.warn("Ovis: the unsent blocks could not be read", error instanceof Error ? error.name : error);
-        setUnsentAsked({ session, state: "unknown" });
-        return;
-      }
-      if (entries.some((entry) => entry.refused !== true)) setUnsentAsked({ session, state: "waiting" });
-      else if (!sayRefused(session, entries)) endSignIn(session);
-    }, () => endSignIn());
-  };
-  /** The asking sign-in, while it is still the stored one; otherwise the question goes and nothing happens. */
-  const stillAsking = async (): Promise<AccountSession | null> => {
-    const asking = unsentAsked?.session;
-    const stored = await indexedAccountStore.get("session");
-    if (asking === undefined || stored === undefined || !sameSignIn(asking, stored)) { setUnsentAsked(null); return null; }
-    return asking;
-  };
-  const sendUnsentThenSignOut = async (): Promise<void> => {
-    const session = await stillAsking();
-    if (session === null) return;
-    const service = indexedAccountService.forSignIn(session);
-    // asked right before each send, after any token refresh, as Not me's Try again asks
-    const ready = () => { if (withdrawn?.() === true) throw new RangeError("This PC does not offer account block delivery"); };
-    let entries: UnsentBlocks[];
-    try {
-      for (const entry of await unsentBlocks(indexedAccountStore, session)) {
-        if (entry.refused !== true) await postKept(indexedAccountStore, session, entry.records, (record) => service.postSafetyRecord(record, ready));
-      }
-      entries = await unsentBlocks(indexedAccountStore, session);
-    } catch (error) {
-      console.warn("Ovis: the account service did not confirm the block", error instanceof Error ? error.name : error);
-      if (await stillAsking() !== null) setUnsentAsked({ session, state: "retry" });
-      return;
-    }
-    // signed out or switched while it went: its answer is said at that account's next sign-in, not here
-    if (await stillAsking() === null) return;
-    // a final refusal, this send's or an earlier one's, is said; the person decides whether to sign out anyway
-    if (!sayRefused(session, entries)) endSignIn(session);
-  };
-  const checkAgain = async (): Promise<void> => {
-    if (await stillAsking() === null) return;
-    setUnsentAsked(null);
-    signOut();
-  };
-  const signOutAnyway = async (): Promise<void> => {
-    const session = await stillAsking();
-    if (session !== null) endSignIn(session);
+    void indexedAccountStore.get("session").then(endSignIn, () => endSignIn());
   };
   /** Ends `asked`'s sign-in (the stored one when none is named): another sign-in that took its place stays. */
   const endSignIn = (asked?: AccountSession): void => {
-    setUnsentAsked(null);
     deletion.current = null;
     setDeleteAsked(null);
     setDeleteFailed(null);
@@ -1632,9 +1558,7 @@ export function AccountSection({ onAccount, recheck = 0, opensAll, withdrawn, si
   const methodsPart = view.kind === "signed-in" && view.methods !== null && (
     <AccountMethods methods={view.methods.identities} history={view.methods.history} current={view.provider}
       offered={bridge === null ? [] : providers} hint={bridge === null ? t("Add another way to sign in from the Ovis desktop app.") : undefined}
-      onAdd={(provider) => addMethod(provider)} onRemove={(provider) => removeMethod(provider)}
-      // a PC's own page in a browser signs in with a code there, whose Not me the service refuses (web_sign_in_required)
-      onNotMe={bridge !== null || ownRedirect ? notMe : undefined}>
+      onAdd={(provider) => addMethod(provider)} onRemove={(provider) => removeMethod(provider)}>
       {reauthShown !== null && reauthShown.action !== "delete" && (
         <div className="account-reauth" role="alert">
           <p className="settings-description">{bridge === null
@@ -1660,25 +1584,6 @@ export function AccountSection({ onAccount, recheck = 0, opensAll, withdrawn, si
         <>
           {/* who is signed in, on one line: the account's id is shown nowhere (G-106) */}
           <AccountHead provider={view.provider} plan={searching ? plan : null} onSignOut={signOut} {...(searching ? {} : { onManage: () => setManagedAccount(view.account) })} />
-          {/* the question is its own sign-in's: under another account's view it is not drawn */}
-          {unsentAsked !== null && unsentAsked.session.account === view.account && (
-            <div className="settings-item" role="status">
-              <p className="settings-hint">{unsentAsked.state === "unknown" ? t("Could not check whether a block still waits to reach the account.")
-                : unsentAsked.state === "waiting" ? t("A block has not reached the account yet.")
-                : unsentAsked.state === "refused" ? t("The account service did not take this block, so a PC that was off may still let that device in. Block it from an older device, or use Sign out every device.") : t("The block did not go through yet.")}</p>
-              {unsentAsked.state === "unknown" && <button type="button" className="btn" onClick={() => { void checkAgain(); }}>{t("Check again")}</button>}
-              {unsentAsked.state === "waiting" && <button type="button" className="btn" onClick={() => { void sendUnsentThenSignOut(); }}>{t("Send it now")}</button>}
-              {unsentAsked.state === "retry" && <button type="button" className="btn" onClick={() => { void sendUnsentThenSignOut(); }}>{t("Try again")}</button>}
-              <button type="button" className="btn" onClick={() => { void signOutAnyway(); }}>{t("Sign out anyway")}</button>
-              {/* the refused block leaves the queue only on its owner's OK (S32-1) */}
-              {unsentAsked.state === "refused" && unsentAsked.refused !== undefined && <button type="button" className="btn" onClick={() => {
-                const asked = unsentAsked;
-                void refusalShown(indexedAccountStore, asked.session.account, asked.refused ?? [])
-                  .then(() => setUnsentAsked((now) => now === asked ? null : now))
-                  .catch((error: unknown) => console.warn("Ovis: a shown refusal could not be cleared", error instanceof Error ? error.name : error));
-              }}>{t("OK")}</button>}
-            </div>
-          )}
           {/* while a search runs the account's rows are the group's own; otherwise they wait in Manage account's sheet */}
           {searching && <>{methodsPart}{deleteParts}</>}
           {managing && (

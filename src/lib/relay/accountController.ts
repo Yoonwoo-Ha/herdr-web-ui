@@ -32,8 +32,6 @@ import { openRelayTransport, type RelayTransport } from "./transport.ts";
 import { sendAgainWhenBack } from "./networkRetry.ts";
 import { accountMethods } from "./accountMethods.ts";
 
-const INTRODUCTION_WAIT_MS = 60_000;
-const INTRODUCTION_POLL_MS = 3_000;
 const DIRECTORY_REFRESH_MS = 60_000;
 /** How long a pairing waits for the account service to answer its admission: one that never answers must not hold it. */
 export const ADMISSION_WAIT_MS = 8_000;
@@ -602,7 +600,6 @@ export function createAccountController(mount: RelayShellMount, view: {
     if (consent != null && (session === undefined || !sameSignIn(consent, session))) throw new ConsentChangedError();
     const key = session !== undefined ? await accountStore.key() : undefined;
     signal.throwIfAborted();
-    let intent: "pc" | "account" = "pc";
     vouched.delete(offer.server_id);
     // a code that carries the mark: its PC takes the device only once the account service holds its admission, so the
     // admission is posted, and answered, before the pairing; a failure stops here, where nothing has reached the PC and
@@ -651,25 +648,14 @@ export function createAccountController(mount: RelayShellMount, view: {
       signal.throwIfAborted();
       if (now === undefined || !sameSignIn(now, session)) throw new ConsentChangedError();
       vouched.set(offer.server_id, key.public_spki);
-    } else if (key && session !== undefined && offer.code === undefined && (await store.get(offer.server_id))?.device_id == null) {
-      // any other offer pairs as it does without the mark: a code's posts nothing, a join without one posts as before
-      // (an ordinary admission, never a quiet one) and is paired with the PC alone when the post fails
-      signal.throwIfAborted();
-      // announced by the sign-in read above: one stored meanwhile is refused, and this PC is paired alone
-      try { await account.forSignIn(session).postAdmission(offer.server_id, label.slice(0, 48), key.public_spki, deviceOs(navigator.userAgent, navigator.maxTouchPoints ?? 0)); intent = "account"; }
-      catch (error) { console.warn("Ovis: the account service did not take the join; pairing this PC only", error instanceof Error ? error.name : error); }
     }
     signal.throwIfAborted();
     // `account`: the sign-in's the pairing is prepared under, which the confirm named when it named one
-    const prepared: { accountKey?: AccountKey; intent?: "pc" | "account"; account?: string } =
-      key ? { accountKey: key, intent, ...(session === undefined ? {} : { account: session.account }) } : {};
+    const prepared: { accountKey?: AccountKey; account?: string } =
+      key ? { accountKey: key, ...(session === undefined ? {} : { account: session.account }) } : {};
     return prepared;
   };
-  /**
-   * `introducible`: the pairing was just made without a code, so a member of the account may have approved it and
-   * hands an introduction over a moment later. A QR or code pairing gets none, and is not kept waiting for one.
-   */
-  const enroll = (opened: RelayTransport, serverId: string, fresh: boolean, introducible = false, options: EnrollOptions = {}): Promise<"local" | EnrollmentCompletion> => {
+  const enroll = (opened: RelayTransport, serverId: string, fresh: boolean, options: EnrollOptions = {}): Promise<"local" | EnrollmentCompletion> => {
     let told = false;
     const settled = (): void => { if (told) return; told = true; options.settled?.(); };
     const stop = new AbortController();
@@ -677,7 +663,7 @@ export function createAccountController(mount: RelayShellMount, view: {
     mine.add(stop);
     stops.set(serverId, mine);
     const signal = options.signal === undefined ? stop.signal : AbortSignal.any([options.signal, stop.signal]);
-    const done = enrollOwned(opened, serverId, fresh, introducible, { ...options, settled, signal });
+    const done = enrollOwned(opened, serverId, fresh, { ...options, settled, signal });
     void done.finally(() => { mine.delete(stop); if (mine.size === 0 && stops.get(serverId) === mine) stops.delete(serverId); }).catch(() => {});
     // a link the PC refused leaves the session to whoever says why (shell.tsx), rather than opening the app over it
     void done.then(settled, (error: unknown) => { if (refusalOf(error) === null) settled(); });
@@ -685,7 +671,7 @@ export function createAccountController(mount: RelayShellMount, view: {
     void done.then(() => running.delete(done), () => running.delete(done));
     return done;
   };
-  const enrollOwned = async (opened: RelayTransport, serverId: string, fresh: boolean, introducible: boolean, { consent, settled, signal }: EnrollOptions): Promise<"local" | EnrollmentCompletion> => {
+  const enrollOwned = async (opened: RelayTransport, serverId: string, fresh: boolean, { consent, settled, signal }: EnrollOptions): Promise<"local" | EnrollmentCompletion> => {
     signal?.throwIfAborted();
     const epoch = forgotten.get(serverId);
     if (leaving || accountService === null || consent === null || !opened.server?.features?.includes(ACCOUNT_FEATURE)) return "local";
@@ -909,12 +895,7 @@ export function createAccountController(mount: RelayShellMount, view: {
           for (const peer of peers) peer.close();
         }
       }
-      const deadline = Date.now() + (introducible ? INTRODUCTION_WAIT_MS : 0);
-      for (;;) {
-        const saved = await takeIntroduction({ fetch, key, label, store: enrollmentStore, relay: device.relay });
-        if (saved.length > 0 || Date.now() >= deadline) break;
-        await wait(INTRODUCTION_POLL_MS, signal);
-      }
+      await takeIntroduction({ fetch, key, label, store: enrollmentStore, relay: device.relay });
       await record("complete");
       return { state: "complete", ...(admitted === undefined ? {} : { admitted }) };
     } catch (error) {
@@ -942,13 +923,8 @@ export function createAccountController(mount: RelayShellMount, view: {
   /** The providers the service named, an empty list included; the build's only when it gave no answer to read. */
   const listedNow = (): Promise<readonly AccountProvider[]> => answered().then((said) => said.listed);
   return { dispose, get state() { return accountView; }, get directory() { return directory; },
-    async askListedApproval(serverId: string, request: string, key: SignInKey) {
-      const session = shownFor;
-      if (!session || session.account !== key.account || session.sign_in_id !== key.sign_in_id) return;
-      await account.forSignIn(session).askListedApproval(serverId, request, key.key.public_spki, deviceOs(navigator.userAgent, navigator.maxTouchPoints ?? 0));
-    },
     get openKey() { return accountView?.kind === "signed-in" && listedFor?.epoch === generation ? listedFor.openKey : null; },
      get signedInAs() { return accountView?.kind === "signed-in" ? shownFor : undefined; }, /** a tapped ring of the account is answered on this page (account/doorbell.ts) */ get ringing() { return ringing; }, enabled: accountService !== null, providers, offered: offeredNow, listed: listedNow, load, refresh, refreshNow, reread, stored, storedAccount, signIn, signInAgain, signOut, leave, deleteAccount, signOutEverywhere, freshSignIn, prepare, enroll, cancelEnrollment, armRefresh,
-    methods: methods.methods, addMethod: (provider: AccountProvider, shown: AccountSession, pc?: string) => methods.addMethod(provider, shown, pc === undefined ? undefined : { pc }), removeMethod: methods.removeMethod, notMe: methods.notMe, signInAgainForMethod: methods.signInAgain,
+    methods: methods.methods, addMethod: (provider: AccountProvider, shown: AccountSession, pc?: string) => methods.addMethod(provider, shown, pc === undefined ? undefined : { pc }), removeMethod: methods.removeMethod, signInAgainForMethod: methods.signInAgain,
     get methodsChange() { return methods.last; } };
 }

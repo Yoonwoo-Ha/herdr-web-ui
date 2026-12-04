@@ -6,7 +6,6 @@
  * opens this one.
  */
 import { exportAccountKey } from "../../../shared/account-records.ts";
-import type { UnsentBlocks } from "./unsentBlocks.ts";
 import type { AddRecord, RemoveRecord } from "../../../shared/account-records.ts";
 import type { RelayOffer } from "../../../shared/relay-offer.ts";
 
@@ -104,8 +103,6 @@ interface Records {
   linking: Readonly<Record<string, string>>;
   /** the key this sign-in registered with the account service (account/signInKey.ts) and its place in the account's order */
   signin_key: SignInKey;
-  /** by the ids of the records: Not me's signed blocks the account service has not confirmed (account/unsentBlocks.ts) */
-  unsent_blocks: Readonly<Record<string, UnsentBlocks>>;
   /** what this phone put as the doorbell of its sign-in (account/doorbell.ts), which its sign-out takes away (service.ts) */
   doorbell: Doorbell;
 }
@@ -156,15 +153,9 @@ export interface AccountStore {
    * Forgets the key, the sign-in and every record but `leaving`, in one transaction: a new key is made
    * on next use, which no PC knows. A sign-in `keep` accepts stays with its generation. With `only`,
    * nothing is cleared unless it accepts the sign-in and the key stored then (read in the same transaction); the records
-   * `spare` names stay as `leaving` does, and so do the unsent blocks `unsent` accepts (another sign-in's, S32-1).
+   * `spare` names stay as `leaving` does.
    */
-  clear(keep?: (session: AccountSession) => boolean, options?: { readonly only?: (session: AccountSession | undefined, key: AccountKey | undefined) => boolean; readonly spare?: readonly Exclude<Name, "key" | "session">[]; readonly unsent?: (entry: UnsentBlocks) => boolean }): Promise<void>;
-}
-
-function keptUnsent(current: Records["unsent_blocks"] | undefined, accept: ((entry: UnsentBlocks) => boolean) | undefined): Records["unsent_blocks"] | undefined {
-  if (current === undefined || accept === undefined) return undefined;
-  const kept = Object.fromEntries(Object.entries(current).filter(([, entry]) => accept(entry)));
-  return Object.keys(kept).length === 0 ? undefined : kept;
+  clear(keep?: (session: AccountSession) => boolean, options?: { readonly only?: (session: AccountSession | undefined, key: AccountKey | undefined) => boolean; readonly spare?: readonly Exclude<Name, "key" | "session">[] }): Promise<void>;
 }
 
 export async function newKey(): Promise<AccountKey> {
@@ -199,10 +190,8 @@ export function memoryAccountStore(): AccountStore {
       if (options?.only !== undefined && !options.only(session, records.get("key") as AccountKey | undefined)) return;
       const kept = (["leaving", ...options?.spare ?? []] as const).map((name) => [name, records.get(name)] as const);
       const generation = records.get("generation");
-      const unsent = keptUnsent(records.get("unsent_blocks") as Records["unsent_blocks"] | undefined, options?.unsent);
       records.clear();
       for (const [name, value] of kept) if (value !== undefined) records.set(name, value);
-      if (unsent !== undefined) records.set("unsent_blocks", unsent);
       if (session !== undefined && keep?.(session) === true) {
         records.set("session", session);
         if (generation !== undefined) records.set("generation", generation);
@@ -330,7 +319,6 @@ export const indexedAccountStore: AccountStore = {
   clear(keep, options) {
     return sessionWritten(transact("readwrite", (store) => {
       const kept = (["leaving", ...options?.spare ?? []] as const).map((name) => [name, store.get(name)] as const);
-      const unsent: IDBRequest<Records["unsent_blocks"] | undefined> = store.get("unsent_blocks");
       const key: IDBRequest<AccountKey | undefined> = store.get("key");
       const generation: IDBRequest<string | undefined> = store.get("generation");
       const session: IDBRequest<AccountSession | undefined> = store.get("session");
@@ -339,8 +327,6 @@ export const indexedAccountStore: AccountStore = {
         if (options?.only !== undefined && !options.only(session.result, key.result)) return;
         store.clear();
         for (const [name, read] of kept) if (read.result !== undefined) store.put(read.result, name);
-        const others = keptUnsent(unsent.result, options?.unsent);
-        if (others !== undefined) store.put(others, "unsent_blocks");
         if (session.result !== undefined && keep?.(session.result) === true) {
           store.put(session.result, "session");
           if (generation.result !== undefined) store.put(generation.result, "generation");

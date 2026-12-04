@@ -51,49 +51,11 @@ import { relayBrowserSocket, relayServerTree } from "./relay-browser-bridge.ts";
 import { closeMarked, whileOpen } from "./relay-qa-teardown.ts";
 import type { RelayServerTree } from "./relay-browser-bridge.ts";
 import { relayShellQaVersions } from "./relay-shell-qa-versions.ts";
-import { openSettingsFolds, openSettingsPage } from "./settings-page.ts";
+import { openSettingsPage } from "./settings-page.ts";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { answerServerChallenge, deriveServerId } from "../shared/relay-server-proof.ts";
 
-export async function defaultStep2BrowserQa({ createServer }: RelayServerTree): Promise<void> {
-  const stateDir = mkdtempSync(join(tmpdir(), "ovis-default-step2-qa-"));
-  const prior = process.env["OVIS_ACCOUNT_OPENS_ALL"];
-  delete process.env["OVIS_ACCOUNT_OPENS_ALL"];
-  try {
-    const app = createServer({ port: 0, hostname: "127.0.0.1", stateDir, token: "", tailscaleOwner: null,
-      sidecar: false, accountService: { url: "off" } });
-    try {
-      const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
-      try {
-        const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-        await page.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" })));
-        await page.goto(`http://127.0.0.1:${app.port}`);
-        await page.locator(".sidebar-footer").getByRole("button", { name: "Settings", exact: true }).click();
-        const lockState = () => page.waitForResponse(response => new URL(response.url()).pathname === "/api/account/lock" && response.request().method() === "GET");
-        const unbound = lockState();
-        await openSettingsPage(page, "PCs & devices");
-        assert.ok((await unbound).status() >= 400);
-        assert.equal(await page.locator(".strict-mode").count(), 0);
-        assert.equal(await page.getByText("Strict mode needs this PC signed in to an Ovis account.", { exact: true }).count(), 0);
-        app.context.services.devices.bindByService("acct_browser_qa");
-        await page.reload();
-        await page.locator(".sidebar-footer").getByRole("button", { name: "Settings", exact: true }).click();
-        await openSettingsPage(page, "PCs & devices");
-        // one row of More settings, its switch; what it ends is named once it is turned on
-        await openSettingsFolds(page);
-        await page.getByRole("switch", { name: "Strict mode (Linux)", exact: true }).waitFor();
-        console.log("default Step 2: only the bound PC offers to turn on strict mode");
-      } finally { await closeMarked(browser); }
-    } finally { await app.stop(); }
-  } finally {
-    if (prior === undefined) delete process.env["OVIS_ACCOUNT_OPENS_ALL"];
-    else process.env["OVIS_ACCOUNT_OPENS_ALL"] = prior;
-    rmSync(stateDir, { recursive: true, force: true });
-  }
-}
-
 export async function relayShellQa(tree: RelayServerTree): Promise<void> {
-  if (resolve(tree.dir) === resolve(import.meta.dir, "..")) await defaultStep2BrowserQa(tree);
   // The remaining cross-version paths require direct pairing, without PC fingerprint confirmation.
   const prior = process.env["OVIS_ACCOUNT_OPENS_ALL"];
   process.env["OVIS_ACCOUNT_OPENS_ALL"] = "0";
@@ -773,37 +735,25 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
 
       await a.goto(`${APP}/s/${pc1.id}/`);
       await inApp(a);
-      const desk = fake.pcs(ACCT).find((entry) => entry.server_id === pc1.id)!;
-      desk.added_at = new Date(Date.now() - 11 * 60_000).toISOString();
       const B = await hosted({ width: 390, height: 844, theme: "dark" });
       const b = B.page;
-      await b.goto(`${APP}/`);
-      await signInScreen(b);
-      // #16: the sign-in's launch goes to Desk PC (on, this device not in it yet) and asks to join at once, with no press:
-      // one plain screen names the PC and shows the number, with no tabs, no list and no sheet
-      // the launch asks the PC this browser opened last first: Desk PC, which the first device has open as a member
-      await b.evaluate((id) => localStorage.setItem("ovis-last-pc", id), pc1.id);
-      await b.getByRole("button", { name: "Continue with GitHub" }).click();
-      const wait = b.locator('[data-approval-wait="pc"]');
-      await wait.waitFor({ timeout: 45_000 });
-      assert.equal(new URL(b.url()).pathname, `/s/${pc1.id}/`, "the plain wait is on Desk PC's own page");
-      await wait.getByRole("heading", { name: "Desk PC" }).waitFor();
-      const digits = wait.locator(".relay-shell-digits");
-      await digits.waitFor();
-      assert.equal(await b.locator(".connect-start-tabs, [data-add-pc-phase], .relay-add-saved-pc").count(), 0, "no tabs, sheet or list while it waits");
-      await wait.getByText("Type this number on Desk PC").waitFor();
-      await capture(b, "approval-wait-390-dark");
-      const shown = (await digits.getAttribute("aria-label"))!.replace(/ /g, "");
-      const prompt = a.getByTestId("account-approval");
-      await prompt.waitFor();
-      assert.deepEqual(await pc1.pairings(), [], "the PC's own windows are shown no prompt for an account join");
-      await capture(a, "member-approval-1440-dark");
-      await prompt.getByRole("radio", { name: shown.split("").join(" ") }).click();
-      await prompt.getByRole("button", { name: "Approve" }).click();
+      // Give the phone its own Desk PC pairing before testing its signed-in My PCs menu and Forget controls.
+      const phoneOffer = await pc1.local("/api/relay/offer", { headers: { "x-ovis-pairing": "new" } });
+      assert.equal(phoneOffer.status, 200, `Desk PC's phone offer: ${await phoneOffer.clone().text()}`);
+      const { url } = await phoneOffer.json() as { url: string };
+      const phoneLink = decodeOffer(url);
+      assert.ok(phoneLink, "Desk PC made a local pairing offer");
+      await b.goto(encodeOffer({ ...phoneLink, name: "Desk PC" }, APP));
+      await state(b, "confirm").waitFor();
+      await b.getByRole("button", { name: "Pair", exact: true }).click();
       await pairedStraightIn(b);
       await inApp(b);
-      await until(async () => (await pc1.pairings()).length === 0 && pc1.joined() && (await saved(b, pc1.id))?.enrollment === "complete", "Desk PC settled and this device recorded completion after the member's approval", 75_000);
-      log9(`account join: Desk PC added 11 min ago, its window closed -> second device (390) signed in -> its launch went to Desk PC and asked to join by itself (plain wait, no tabs, sheet or list) -> showed ${shown.length} digits; the first device (another member, in Desk PC's app) got the prompt with 3 choices and picked them; Desk PC's own GET /api/relay/pairings = []; -> app`);
+      await b.goto(`${APP}/`);
+      await b.locator('[data-action="add-pc"]').click();
+      await b.getByRole("button", { name: "Continue with GitHub" }).click();
+      await inApp(b);
+      await until(async () => (await saved(b, pc1.id))?.enrollment === "complete", "the phone recorded Desk PC enrollment", 75_000);
+      log9("phone: paired Desk PC locally and signed in, then launched the paired PC");
 
       // the signed-in front page (My PCs) at both widths and themes, and the pairing dialog a code typed in its Add a PC's
       // relay tab opens (a code that does not read: no lookup goes out), whose Escape closes it and leaves no sheet entry

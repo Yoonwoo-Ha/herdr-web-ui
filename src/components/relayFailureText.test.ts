@@ -38,23 +38,18 @@ describe.each(["en", "ko", "ja", "zh"] as const)("a PC that could not be opened 
   });
 });
 
-describe("a join a PC keeps out by a block or a freeze there", () => {
+describe("a join temporarily refused by an older PC", () => {
   const t = (key: string, vars?: Record<string, string | number>) => translate("en", key, vars);
-  it("says a PC keeps this device out by a block there, whatever the list holds, and where that is lifted: never that it was not added", () => {
-    const text = relayFailureText(t, "list-pc-held", "pc-a");
-    expect([text.title, text.copy, text.retry]).toEqual([
-      "pc-a keeps this device out for now",
-      "A device was blocked on pc-a, and until that block is lifted pc-a keeps out every device that came after it, even one your account's list holds. Lift the block on an older device of your account, or run ovis recover on pc-a. This device opens pc-a after that.",
-      true,
-    ]);
-    expect(`${text.title} ${text.copy}`).not.toContain("not added");
+  it("gives one neutral line and the retry action, not the old block or recovery advice", () => {
+    const text = relayFailureText(t, "list-pc-held", "pc-a", "list_held_here");
+    expect(text).toEqual({ title: "pc-a is not ready to connect", copy: "", detail: null, retry: true });
   });
 
   it("says it in every language the app keeps", () => {
     for (const language of ["ko", "ja", "zh"] as const) {
       const local = (key: string, vars?: Record<string, string | number>) => translate(language, key, vars);
       const text = relayFailureText(local, "list-pc-held", "pc-a");
-      expect([language, text.copy === relayFailureText(t, "list-pc-held", "pc-a").copy, text.copy.includes("pc-a")]).toEqual([language, false, true]);
+      expect([language, text.title === relayFailureText(t, "list-pc-held", "pc-a").title, text.title.includes("pc-a")]).toEqual([language, false, true]);
     }
   });
 });
