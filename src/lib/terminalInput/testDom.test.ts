@@ -64,8 +64,9 @@ export function fixture(options: {
   };
   const term = new TerminalInput(host);
   const view = children.find((el) => el.className === "composition-view");
-  if (!view) throw new Error("Missing composition view");
+  const echo = children.find((el) => el.className === "composition-echo");
+  if (!view || !echo) throw new Error("Missing composition view");
   const sent: string[] = [];
   term.onData((text) => sent.push(text));
-  return { host, page, view, term, modes, sent, platform: detectInputPlatform(options.platform) };
+  return { host, page, view, echo, term, modes, sent, platform: detectInputPlatform(options.platform) };
 }

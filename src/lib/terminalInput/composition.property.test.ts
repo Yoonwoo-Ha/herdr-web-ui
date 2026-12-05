@@ -54,10 +54,10 @@ test("a caret moved inside an insertion emits one left arrow per crossed code po
 
 test("an Android suggestion replacing an already-sent word does not send a fragment of the replacement (#5111)", () => {
   fc.assert(fc.property(word, word, (alreadySent, extra) => {
-    const { term, host, platform, sent, view } = fixture();
+    const { term, host, platform, sent, view, echo } = fixture();
     try {
       const textarea = host.screen.ownerDocument.createElement("textarea");
-      const helper = new CompositionHelper(textarea, view, host, platform, (data) => sent.push(data), () => false);
+      const helper = new CompositionHelper(textarea, view, echo, host, platform, (data) => sent.push(data), () => false);
       textarea.addEventListener("beforeinput", (event) => helper.beforeinput(event));
       textarea.value = alreadySent;
       textarea.selectionStart = 0;

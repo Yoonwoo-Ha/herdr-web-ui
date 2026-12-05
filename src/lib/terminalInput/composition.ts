@@ -4,6 +4,7 @@
  * Adapted for Ovis.
  */
 
+import { displayWidth } from "../../../shared/secret-prompt.ts";
 import { C0 } from "./controls.ts";
 import type { TerminalInputHost, TextAreaViewportBounds } from "./input.ts";
 import type { InputPlatform } from "./platform.ts";
@@ -18,6 +19,10 @@ const MODIFIER_KEYS = [16, 17, 18, 20, 91, 93];
  * keyup must not keep it armed: dictation's hypotheses would then reach the PTY one by one.
  */
 const DELAYED_229_MS = 1000;
+/** How long sent text stays drawn waiting for the pty's echo of it (see _echo): an echo that never comes lets it go. */
+const ECHO_HOLD_MS = 400;
+/** A control character (Backspace, Enter, an arrow, a report) moves the pty's cursor where held text cannot follow. */
+const CONTROL = /[\x00-\x1f\x7f-\x9f]/;
 
 interface IPosition {
   start: number;
@@ -55,6 +60,11 @@ export class CompositionHelper {
   /** The preedit is dictation's hypothesis, replaced in place with no key of its own. */
   private _dictation = false;
   private _inputViewportBounds: TextAreaViewportBounds | undefined;
+  /**
+   * Text sent that the pty has yet to echo, drawn from the cell its cursor is on (x, y) until a drawn frame shows it
+   * there. A committed syllable was otherwise on no layer for a round trip, and the next one was composed in its cell.
+   */
+  private _echo: { text: string; x: number; y: number; width: number; timer: ReturnType<typeof setTimeout> } | undefined;
 
   /**
    * Data already sent due to keydown event.
@@ -103,9 +113,10 @@ export class CompositionHelper {
   constructor(
     private readonly _textarea: HTMLTextAreaElement,
     private readonly _compositionView: HTMLElement,
+    private readonly _echoView: HTMLElement,
     private readonly host: TerminalInputHost,
     private readonly platform: InputPlatform,
-    private readonly send: (data: string) => void,
+    private readonly send: (data: string, committed?: boolean) => void,
     private readonly stdinDisabled: () => boolean,
   ) {
     this._isComposing = false;
@@ -138,16 +149,19 @@ export class CompositionHelper {
     this._compositionView.textContent = '';
     this._compositionView.classList.remove('active');
     this._compositionView.style.display = 'none';
+    this._dropEcho();
   }
 
   public setInputViewport(bounds: TextAreaViewportBounds | undefined): void {
     this._inputViewportBounds = bounds;
+    // the mount sets the bounds again after every drawn frame: a hold is drawn where they put it, not dropped
+    this._drawEcho();
     this.updateTextareaPosition();
     this.updateCompositionElements(true);
   }
 
   public updateTextareaPosition(): void {
-    const position = this.host.cursor();
+    const position = this._inputCell();
     if (this._isComposing || !position) return;
     const cell = this.host.cell();
     const x = Math.min(position.x, this.host.cols() - 1);
@@ -567,6 +581,7 @@ export class CompositionHelper {
     this._dictation = false;
     this._compositionView.classList.remove('active');
     this._compositionView.style.display = 'none';
+    const shown = this._compositionView.textContent ?? '';
     // what was composed is sent: the hidden view keeps none of it (a password typed at a prompt included)
     this._compositionView.textContent = '';
     this._isComposing = false;
@@ -583,20 +598,23 @@ export class CompositionHelper {
       const end = Math.max(this._compositionPosition.end, this._textarea.selectionEnd ?? 0);
       const start = this._compositionPosition.start;
       const input = this._sliceComposed(start, end, recomposed, this._textarea.value.substring(start, end));
-      if (input) this.send(input);
+      if (input) this.send(input, true);
     } else {
       const start = this._compositionPosition.start;
       // what the composition ended with, before a key after it (a space) adds to the textarea
       const composed = this._textarea.value.substring(start, this._compositionEnd(tail));
       // Read the textarea after DOM edits propagate. compositionend.data can still contain
       // the previous final consonant when Korean moves it to the following syllable.
+      // Until then what the view showed is drawn in its place, so no frame shows neither.
+      this.noteSent(shown, true);
       const send = (): void => {
+        this._takeBackEcho(shown);
         const from = start + this._dataAlreadySent.length;
         // a composition begun since owns the text from its start, even one begun where this one did
         const end = this._compositions !== composition
           ? this._compositionPosition.start : this._compositionEnd(tail);
         const input = this._sliceComposed(from, end, from === start ? recomposed : '', composed);
-        if (input) this.send(input);
+        if (input) this.send(input, true);
       };
       this._pendingSends.push(send);
       setTimeout(() => {
@@ -684,6 +702,116 @@ export class CompositionHelper {
   }
 
   /**
+   * Something the user sent to the pty (`committed`: a composition's commit). A commit is drawn where it was composed
+   * until its echo is (echoDrawn), and a space sent while one waits is drawn after it, where the pty echoes it.
+   * Nothing is held at a masked prompt, which echoes nothing and whose text the page keeps none of (#4918). Other
+   * typed text, which no composition view showed, is never drawn: a masked prompt the screen does not tell may be up.
+   */
+  public noteSent(data: string, committed = false): void {
+    const echo = this._echo;
+    if (!data || (!echo && !committed)) return;
+    if (CONTROL.test(data) || (!committed && data.trim() !== '') || (committed && this.host.secretUp?.())) {
+      this._dropEcho();
+      return;
+    }
+    const at = echo ?? this.host.cursor();
+    if (!at) return;
+    const text = (echo?.text ?? '') + data;
+    const width = displayWidth(text);
+    const cell = this.host.cell();
+    // a row's end wraps the text where this layer does not follow it, and a cell out of view is not drawn
+    if (at.x + width >= this.host.cols() || this._cursorPosition(at.x, at.y, cell).offscreen
+      || this._cursorPosition(at.x + width, at.y, cell).offscreen) {
+      this._dropEcho();
+      return;
+    }
+    if (echo) {
+      echo.text = text;
+      echo.width = width;
+    } else this._echo = { text, x: at.x, y: at.y, width, timer: setTimeout(() => this._dropEcho(), ECHO_HOLD_MS) };
+    this._drawEcho();
+    this.updateCompositionElements(true);
+  }
+
+  /**
+   * A frame was drawn: the held characters the screen now shows in the cells they were typed in are let go, in order,
+   * and the rest stays held. The cursor tells nothing here: herdr's redraw of a pane can come in parts, the cursor
+   * already past the text or parked elsewhere before the part that draws its row.
+   */
+  public echoDrawn(): void {
+    const echo = this._echo;
+    if (!echo) return;
+    // a view scrolled back has no cursor, and the held text would be drawn over history
+    const cursor = this.host.cursor();
+    if (!cursor) {
+      this._dropEcho();
+      return;
+    }
+    const rest = Array.from(echo.text);
+    let x = echo.x;
+    // a held space is shown by a blank cell as by its own
+    while (rest.length > 0 && (rest[0]!.trim() === '' || this.host.cellText?.(x, echo.y) === rest[0])) x += displayWidth(rest.shift()!);
+    if (rest.length === 0) {
+      this._dropEcho();
+      return;
+    }
+    if (x === echo.x) return;
+    clearTimeout(echo.timer);
+    this._echo = { text: rest.join(''), x, y: echo.y, width: echo.width - (x - echo.x), timer: setTimeout(() => this._dropEcho(), ECHO_HOLD_MS) };
+    this._drawEcho();
+  }
+
+  /** Text drawn at the end of the held text for a commit not yet read: what the commit sends replaces it. */
+  private _takeBackEcho(text: string): void {
+    const echo = this._echo;
+    if (!echo || !text || !echo.text.endsWith(text)) return;
+    if (echo.text === text) {
+      this._dropEcho();
+      return;
+    }
+    echo.text = echo.text.slice(0, -text.length);
+    echo.width = displayWidth(echo.text);
+    this._drawEcho();
+  }
+
+  private _dropEcho(): void {
+    if (!this._echo) return;
+    clearTimeout(this._echo.timer);
+    this._echo = undefined;
+    this._drawEcho();
+    this.updateCompositionElements(true);
+  }
+
+  private _drawEcho(): void {
+    const echo = this._echo;
+    const view = this._echoView;
+    if (!echo) {
+      view.textContent = '';
+      view.classList.remove('active');
+      view.style.display = 'none';
+      return;
+    }
+    const cell = this.host.cell();
+    const at = this._cursorPosition(echo.x, echo.y, cell);
+    const font = this.host.font();
+    view.style.left = at.left + 'px';
+    view.style.top = at.top + 'px';
+    view.style.height = cell.height + 'px';
+    view.style.lineHeight = cell.height + 'px';
+    view.style.fontFamily = font.family;
+    view.style.fontSize = font.size + 'px';
+    view.textContent = echo.text;
+    view.classList.add('active');
+    view.style.display = 'flex';
+  }
+
+  /** Where input goes next: after the text still waiting for its echo, where the pty's cursor will be once it is drawn. */
+  private _inputCell(): { readonly x: number; readonly y: number } | null {
+    const echo = this._echo;
+    return echo ? { x: echo.x + echo.width, y: echo.y } : this.host.cursor();
+  }
+
+  /**
    * Positions the composition view on top of the cursor and the textarea just below it (so the
    * IME helper dialog is positioned correctly).
    * @param dontRecurse Whether to use setTimeout to recursively trigger another update, this is
@@ -694,7 +822,7 @@ export class CompositionHelper {
       return;
     }
 
-    const position = this.host.cursor();
+    const position = this._inputCell();
     if (position) {
       const cell = this.host.cell();
       const cursor = this._cursorPosition(Math.min(position.x, this.host.cols() - 1), position.y, cell);

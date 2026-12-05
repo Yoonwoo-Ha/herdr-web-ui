@@ -148,6 +148,11 @@
   justify-content: flex-end;
 }
 
+.pane-terminal .xterm .composition-echo {
+  background: var(--term-bg);
+  color: var(--term-fg);
+}
+
 .pane-terminal .xterm .xterm-screen { position: relative; }
 .pane-terminal .xterm.enable-mouse-events { cursor: default; }
 .pane-terminal .xterm .xterm-cursor-pointer { cursor: pointer; }

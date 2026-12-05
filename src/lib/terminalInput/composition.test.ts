@@ -14,7 +14,8 @@ function editor(useTerminal = false) {
   const { host, term, sent } = e;
   const textarea = useTerminal ? term.textarea : host.screen.ownerDocument.createElement("textarea");
   const view = host.screen.ownerDocument.createElement("div");
-  const helper = new CompositionHelper(textarea, view, host, e.platform, (text) => sent.push(text), () => false);
+  const echo = host.screen.ownerDocument.createElement("div");
+  const helper = new CompositionHelper(textarea, view, echo, host, e.platform, (text) => sent.push(text), () => false);
   if (!useTerminal) {
     textarea.addEventListener("compositionstart", () => helper.compositionstart());
     textarea.addEventListener("compositionupdate", (ev) => helper.compositionupdate(ev));
@@ -809,5 +810,162 @@ describe("a composition an Android keyboard starts on the word it already let ou
     recompose("", ["x", "y"], "region");
     jest.runAllTimers();
     expect(e.sent).toEqual(["y"]);
+  });
+});
+
+// A committed syllable reaches the screen only when the pty echoes it. Until a drawn frame shows it, it stays drawn
+// where it was composed and the next syllable is composed after it: at an 80 ms round trip each one vanished for
+// a frame or more, and the next jamo sat in its cell.
+describe("a commit waiting for its echo", () => {
+  function korean() {
+    const start = { x: 4, y: 2 };
+    const e = fixture({ cursor: start, cell: { width: 10, height: 14 } });
+    editors.push(e);
+    let cursor = start;
+    e.host.cursor = () => cursor;
+    // the cells the program has drawn on the row typed into
+    const shown: string[] = [];
+    e.host.cellText = (x, y) => y === start.y ? shown[x] ?? "" : "";
+    const { textarea } = e.term;
+    const compose = (preedit: string) => {
+      const prefix = textarea.value;
+      dispatch(textarea, "compositionstart");
+      textarea.value = prefix + preedit;
+      textarea.selectionStart = textarea.selectionEnd = textarea.value.length;
+      dispatch(textarea, "compositionupdate", { data: preedit });
+    };
+    const commit = (syllable: string) => {
+      dispatch(textarea, "compositionend", { data: syllable });
+      jest.advanceTimersByTime(1);
+    };
+    // the program's echo of what was sent, up to column x, parsed (the cursor moved), then drawn
+    const parsed = (x: number) => { cursor = { x, y: start.y }; e.term.cursorMoved(); };
+    const drawn = (x: number) => {
+      let column = start.x;
+      for (const character of e.sent.join("")) {
+        if (column >= x) break;
+        shown[column] = character;
+        column += /[\uac00-\ud7a3]/.test(character) ? 2 : 1;
+      }
+      parsed(x);
+      e.term.drawn();
+    };
+    const held = () => e.echo.style.display === "none" ? "" : e.echo.textContent;
+    return { e, compose, commit, parsed, drawn, held };
+  }
+
+  it("keeps the syllable drawn and composes the next jamo after it until a drawn frame shows the echo", () => {
+    const { e, compose, commit, parsed, drawn, held } = korean();
+    compose("\uc548");
+    commit("\uc548");
+    compose("\u3134");
+    expect(e.sent).toEqual(["\uc548"]);
+    expect(held()).toBe("\uc548");
+    expect([e.echo.style.left, e.echo.style.top]).toEqual(["40px", "28px"]);
+    expect(e.view.style.left).toBe("60px");
+    // parsed but not drawn yet: nothing moves
+    parsed(6);
+    expect([held(), e.view.style.left]).toEqual(["\uc548", "60px"]);
+    drawn(6);
+    expect([held(), e.view.style.left]).toEqual(["", "60px"]);
+  });
+
+  it("draws the syllable from compositionend on, and then what its commit read from the textarea", () => {
+    const { e, compose, held } = korean();
+    compose("\uc548");
+    dispatch(e.term.textarea, "compositionend", { data: "\uc548" });
+    expect([e.sent, held()]).toEqual([[], "\uc548"]);
+    // the final consonant moved on to the next syllable before the commit was read
+    e.term.textarea.value = "\uc544";
+    jest.advanceTimersByTime(1);
+    expect([e.sent, held()]).toEqual([["\uc544"], "\uc544"]);
+  });
+
+  it("keeps what the echo has not reached yet when syllables commit faster than it comes", () => {
+    const { e, compose, commit, drawn, held } = korean();
+    compose("\uc548");
+    commit("\uc548");
+    compose("\ub155");
+    commit("\ub155");
+    expect(held()).toBe("\uc548\ub155");
+    drawn(6);
+    expect([held(), e.echo.style.left]).toEqual(["\ub155", "60px"]);
+    drawn(8);
+    expect(held()).toBe("");
+  });
+
+  it("stops drawing a commit whose echo has not come in 400 ms", () => {
+    const { compose, commit, held } = korean();
+    compose("\uc548");
+    commit("\uc548");
+    jest.advanceTimersByTime(390);
+    expect(held()).toBe("\uc548");
+    jest.advanceTimersByTime(20);
+    expect(held()).toBe("");
+  });
+
+  it("draws nothing it sent at a masked prompt", () => {
+    const { e, compose, commit, held } = korean();
+    e.host.secretUp = () => true;
+    compose("\ube44");
+    commit("\ube44");
+    expect(e.sent).toEqual(["\ube44"]);
+    expect([held(), e.echo.textContent]).toEqual(["", ""]);
+  });
+
+  it("draws a space typed after it, and drops it for other typed text, which no composition showed", () => {
+    const { e, compose, commit, held } = korean();
+    const type = (key: string, keyCode: number) => {
+      if (!dispatch(e.term.textarea, "keydown", { key, keyCode }).defaultPrevented) dispatch(e.term.textarea, "keypress", { key, charCode: key.charCodeAt(0) });
+    };
+    compose("\uc548");
+    commit("\uc548");
+    type(" ", 32);
+    expect([e.sent, held()]).toEqual([["\uc548", " "], "\uc548 "]);
+    type("a", 65);
+    expect([e.sent, held()]).toEqual([["\uc548", " ", "a"], ""]);
+  });
+
+  it("keeps it until a drawn frame shows it, wherever the cursor is, as herdr's redraw of a pane in parts leaves it", () => {
+    const { e, compose, commit, parsed, drawn, held } = korean();
+    compose("\uc548");
+    commit("\uc548");
+    // the cursor past the syllable, its row not drawn yet
+    parsed(6);
+    e.term.drawn();
+    expect(held()).toBe("\uc548");
+    drawn(6);
+    expect(held()).toBe("");
+  });
+
+  it("keeps it when the input viewport is set again, as the mount does after every drawn frame", () => {
+    const { e, compose, commit, held } = korean();
+    compose("\uc548");
+    commit("\uc548");
+    e.term.setTextAreaViewportBounds({ left: 0, top: 0, right: 800, bottom: 336 });
+    expect([held(), e.echo.style.left]).toEqual(["\uc548", "40px"]);
+  });
+
+  it("drops it once the view is scrolled back off the cursor", () => {
+    const { e, compose, commit, held } = korean();
+    compose("\uc548");
+    commit("\uc548");
+    e.host.cursor = () => null;
+    e.term.drawn();
+    expect(held()).toBe("");
+  });
+
+  it("drops it for a key that moves the cursor elsewhere, and on a reset", () => {
+    const { e, compose, commit, held } = korean();
+    compose("\uc548");
+    commit("\uc548");
+    dispatch(e.term.textarea, "keydown", { key: "Backspace", keyCode: 8 });
+    expect(e.sent).toEqual(["\uc548", "\x7f"]);
+    expect(held()).toBe("");
+    compose("\ub155");
+    commit("\ub155");
+    expect(held()).toBe("\ub155");
+    e.term.reset();
+    expect(held()).toBe("");
   });
 });

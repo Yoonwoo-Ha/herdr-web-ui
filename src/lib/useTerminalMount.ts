@@ -256,6 +256,8 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         minimumContrastRatio: 4.5,
         // Option+drag selects on macOS, as Shift+drag does elsewhere; a plain drag is forced below
         macOptionClickForcesSelection: true,
+        // a commit at a masked prompt is not drawn while it waits for an echo that never comes
+        secretUp: () => secretNowRef.current() !== null,
       };
       const term = new GhosttyTerminal(termOptions);
       fitLineHeight(term);
