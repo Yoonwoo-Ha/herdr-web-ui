@@ -46,16 +46,20 @@ describe("the hosted shell's front page", () => {
     async removeRow(serverId, row) { const at = devices.findIndex((device) => device.server_id === serverId && device.device_id === row); if (at < 0) return false; devices.splice(at, 1); return true; },
     async update(serverId, change) { const next = change(devices.find((device) => device.server_id === serverId)); const at = devices.findIndex((device) => device.server_id === serverId); if (at >= 0) devices[at] = next; else devices.push(next); return next; },
   });
-  const mountFor = (over: Partial<RelayShellMount>): RelayShellMount => ({
-    container: {} as HTMLElement, entryUrl: "https://app.ovis.sh/", shellVersion: "0.0.0-test", label: "Test phone",
-    renderApp: () => { throw new Error("the app is not expected here"); },
-    createRoot: () => ({ render(element: ReactElement) { rendered.push(element); }, unmount() {} }),
-    open: () => Promise.reject(new Error("no connection is expected here")),
-    checkPc: async () => ({ kind: "offline", reason: "relay" }),
-    reload: async () => {},
-    accountService: null,
-    ...over,
-  });
+  const mountFor = (over: Partial<RelayShellMount>): RelayShellMount => {
+    // A late redraw belongs to the shell that mounted, not the next page's render history.
+    const renders = rendered;
+    return {
+      container: {} as HTMLElement, entryUrl: "https://app.ovis.sh/", shellVersion: "0.0.0-test", label: "Test phone",
+      renderApp: () => { throw new Error("the app is not expected here"); },
+      createRoot: () => ({ render(element: ReactElement) { renders.push(element); }, unmount() {} }),
+      open: () => Promise.reject(new Error("no connection is expected here")),
+      checkPc: async () => ({ kind: "offline", reason: "relay" }),
+      reload: async () => {},
+      accountService: null,
+      ...over,
+    };
+  };
   const shellProps = (element: ReactElement): RelayShellProps => {
     let node = element;
     while (node.type !== RelayShell) node = (node.props as { children: ReactElement }).children;
