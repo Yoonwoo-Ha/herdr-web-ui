@@ -218,10 +218,30 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
+      # Check out the beta tag (not the bare SHA) so `git tag --points-at HEAD` sees it during staging
+      # and vite.config.ts stamps the beta version into __APP_VERSION__ and dist/build.json while
+      # package.json stays at the base release (clean tree, and pty-sidecar.ts fetches that release's helpers).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.pick.outputs.sha }}
+          ref: refs/tags/${{ needs.pick.outputs.tag }}
           persist-credentials: false
+      - name: Require the beta tag's commit
+        env:
+          BETA_TAG: ${{ needs.pick.outputs.tag }}
+          BETA_VERSION: ${{ needs.pick.outputs.version }}
+          BETA_SHA: ${{ needs.pick.outputs.sha }}
+        run: |
+          if [[ ! "$BETA_TAG" =~ ^beta/v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
+            echo "::error::'$BETA_TAG' is not a beta tag (beta/vX.Y.Z-beta.N)." >&2
+            exit 1
+          fi
+          if [ "$BETA_TAG" != "beta/v$BETA_VERSION" ]; then
+            echo "::error::'$BETA_TAG' does not match beta version '$BETA_VERSION'." >&2
+            exit 1
+          fi
+          tagged=$(git rev-parse --verify --quiet "refs/tags/$BETA_TAG^{commit}") || { echo "::error::$BETA_TAG is not a tag in this checkout." >&2; exit 1; }
+          test "$tagged" = "$BETA_SHA" || { echo "::error::$BETA_TAG points at $tagged, not the commit pick chose ($BETA_SHA)." >&2; exit 1; }
+          test "$(git rev-parse HEAD)" = "$BETA_SHA" || { echo "::error::The checkout is not the commit pick chose ($BETA_SHA)." >&2; exit 1; }
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
@@ -235,9 +255,31 @@ jobs:
       - name: Install the app's packages
         working-directory: app/electron
         run: bun install --frozen-lockfile
+      # Stage before editing package.json so the checkout stays clean (dirty: false in dist/build.json)
+      # and pty-sidecar.ts install fetches helpers for the base release package.json names.
       - name: Stage hc, Bun and the server
         working-directory: app/electron
         run: bun scripts/build.ts stage
+      - name: Require the staged beta stamp
+        env:
+          VERSION: ${{ needs.pick.outputs.version }}
+          SHA: ${{ needs.pick.outputs.sha }}
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
+            echo "::error::'$VERSION' is not a beta version (X.Y.Z-beta.N)." >&2
+            exit 1
+          fi
+          if [[ ! "$SHA" =~ ^[0-9a-f]{40,64}$ ]]; then
+            echo "::error::'$SHA' is not a commit SHA." >&2
+            exit 1
+          fi
+          build=app/electron/stage/server/dist/build.json
+          test -s "$build" || { echo "::error::Staging left no $build." >&2; exit 1; }
+          if ! jq -e --arg version "$VERSION" --arg sha "$SHA" \
+            'type == "object" and .version == $version and .revision == $sha and .dirty == false' "$build" >/dev/null; then
+            echo "::error::$build did not stamp version $VERSION at clean commit $SHA (got: $(tr '\n' ' ' < "$build"))." >&2
+            exit 1
+          fi
       # electron-builder names the feed files after the version's channel (beta-mac.yml, beta-linux.yml,
       # beta-linux-arm64.yml)
       - name: Set the app's beta version
