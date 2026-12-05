@@ -1,6 +1,6 @@
 /**
  * Japanese for the keys only the files files use:
- * components/Visualization.tsx, components/FileViewer.tsx, components/FilesDialog.tsx, components/FileReader.tsx,
+ * components/Visualization.tsx, components/FileViewer.tsx, components/PdfView.tsx, components/FilesDialog.tsx, components/FileReader.tsx,
  * components/TextFileView.tsx, components/TextFileEditor.tsx, components/FilePathLink.tsx, components/FilePanelResizer.tsx,
  * components/HighlightedCode.tsx, components/RepoDiffViewer.tsx, components/RepoChanges.tsx,
  * components/RepoDiff.tsx, lib/repoDiff.ts, lib/diffLineNotes.ts, components/WebPanel.tsx,
@@ -285,4 +285,6 @@ export const FILES_JA: Record<string, string> = {
   "Closing a tab": "タブを閉じています",
   "Show in {browser}": "{browser} で表示",
   "Could not show it": "表示できませんでした",
+  "Page {page} of {pages}": "{page}/{pages} ページ",
+  "Go to page {page}": "{page} ページへ移動",
 };

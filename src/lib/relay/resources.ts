@@ -81,15 +81,35 @@ export function resourceWorker(serverId: string): Promise<boolean> {
   return ready;
 }
 
+/**
+ * The file behind each blob URL relayResourceUrl gave out and revokeResourceUrl has not taken back. The app's
+ * CSP (connect-src) lets no page fetch a blob: URL, so a view that reads the bytes (components/PdfView.tsx)
+ * takes them from here rather than reading the file across the relay a second time.
+ */
+const blobs = new Map<string, Blob>();
+
+export function relayResourceBlobAt(url: string): Blob | undefined {
+  return blobs.get(url);
+}
+
+/** Revokes a URL relayResourceUrl gave out, letting go of its file. */
+export function revokeResourceUrl(url: string): void {
+  blobs.delete(url);
+  URL.revokeObjectURL(url);
+}
+
 export async function relayResourceUrl(transport: Transport, serverId: string, path: string, signal?: AbortSignal): Promise<string> {
   const scoped = relayResourcePath(serverId, path);
   signal?.throwIfAborted();
   if (await resourceWorker(serverId)) return scoped;
   signal?.throwIfAborted();
-  const blob = await relayResourceBlob(await transport.fetch(path, { signal }));
+  const fetched = await relayResourceBlob(await transport.fetch(path, { signal }));
   // Downloads may be opened in place by a WebView. They must never execute active file content.
-  return URL.createObjectURL(new URL(path, "https://resource.invalid").searchParams.get("download") === "1"
-    ? new Blob([blob], { type: "application/octet-stream" }) : blob);
+  const blob = new URL(path, "https://resource.invalid").searchParams.get("download") === "1"
+    ? new Blob([fetched], { type: "application/octet-stream" }) : fetched;
+  const url = URL.createObjectURL(blob);
+  blobs.set(url, blob);
+  return url;
 }
 
 /** Only our controlling worker can ask this window to use its channel. */

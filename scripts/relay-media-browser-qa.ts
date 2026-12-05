@@ -167,10 +167,10 @@ export async function relayMediaQa(tree: RelayServerTree): Promise<void> {
       return { name, dir, stateDir, app, service, offer: { ...offer, name }, id, pane };
     }
 
-    async function context(blob = false): Promise<BrowserContext> {
+    async function context(blob = false, phone = false): Promise<BrowserContext> {
       // Native WebViews expose no navigator.serviceWorker. Do not use Playwright's blocking init
       // script: it reads that property in opaque sandbox frames and throws there before our code.
-      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const ctx = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 } });
       contexts.push(ctx);
       await ctx.routeWebSocket(/^wss:\/\/relay\.test\//, (ws) => relayBrowserSocket(ws, () => relayAddress(ws.url())));
       await ctx.addInitScript(({ blob }) => {
@@ -299,6 +299,36 @@ export async function relayMediaQa(tree: RelayServerTree): Promise<void> {
       assert.equal(loaded, name === "spoof.pdf" ? "failed" : "success", "Chrome reports the PDF parser state, not just iframe navigation");
       await shot(page, `${p.name}-${blob ? "blob" : machine === "local" ? "local" : "remote"}-${name}`);
       note(`PDF ${p.name}/${blob ? "blob" : machine}/${name}: Chrome documentLoaded=${loaded}`);
+    }
+    /** A phone's PDF, drawn by the viewer itself (PdfView): drawn, not merely sized, and read from the PC once. */
+    async function pdfPages(page: Page, p: typeof pcs[number], blob: boolean): Promise<void> {
+      const before = requests.length;
+      await read(page, p, "document.pdf");
+      assert.equal(await page.locator("iframe.file-viewer-pdf").count(), 0, "a touch screen does not frame the browser's viewer");
+      // the fixture's heading (the PC's name) is in the text layer, and the canvas has ink
+      await page.locator(".file-viewer-pdf-page .textLayer").first().getByText(p.name, { exact: true }).waitFor();
+      // pdf.js paints a page in animation frames, which the frozen clock holds: step them, one at a time
+      const inked = (): Promise<boolean> => page.evaluate(() => {
+        const canvas = document.querySelector<HTMLCanvasElement>(".file-viewer-pdf-page canvas");
+        const pixels = canvas && canvas.width > 0 ? canvas.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height).data : null;
+        if (!pixels) return false;
+        for (let at = 0; at < pixels.length; at += 4) if (pixels[at]! < 128) return true;
+        return false;
+      });
+      for (let frame = 0; !(await inked()); frame++) {
+        assert.ok(frame < 600, "the page's canvas has ink within 600 frames");
+        await page.clock.runFor(17);
+      }
+      // the pages and the Download link share one read: the relay carries the file once
+      const reads = requests.slice(before).filter((entry) => entry.pc === p.name && entry.target.startsWith("/api/fs/file?")
+        && entry.target.includes(encodeURIComponent("document.pdf")));
+      assert.equal(reads.length, 1, `one read of the PDF, not ${reads.length}`);
+      if (blob) assert.equal((await page.evaluate(() => (window as Window & { blobSizes: number[] }).blobSizes)).length, 1, "one blob, for the pages and Download");
+      await shot(page, `${p.name}-phone-${blob ? "blob" : "sw"}-document.pdf`);
+      await read(page, p, "spoof.pdf");
+      await page.getByRole("alert").filter({ hasText: "The file could not be opened." }).waitFor();
+      assert.equal(await page.locator(".file-viewer-pdf-page").count(), 0);
+      note(`PDF ${p.name}/phone ${blob ? "blob" : "SW"}: every page drawn by pdf.js from one read; spoof.pdf refused`);
     }
     async function isolation(page: Page): Promise<Record<string, string>> {
       return bounded(page.evaluate(async () => {
@@ -537,6 +567,17 @@ export async function relayMediaQa(tree: RelayServerTree): Promise<void> {
           });
           await closeContext(ctx);
         }
+      }
+
+      // A phone draws a PDF's pages itself: Chrome on Android shows nothing in a frame, iOS only the first page.
+      for (const blob of [false, true]) {
+        const ctx = await context(blob, true);
+        const paired = await pair(ctx, first);
+        if (!blob) await controlled(paired);
+        else await closePage(paired);
+        const page = blob ? await mediaPage(ctx) : paired;
+        await pdfPages(page, first, blob);
+        await closeContext(ctx);
       }
 
       {

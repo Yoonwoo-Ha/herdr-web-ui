@@ -14,7 +14,7 @@ const SERVER_BROWSER_CHROME = "/api/browser/chrome";
 /** how often a download of Chrome for Testing in progress is read again */
 export const CHROME_DOWNLOAD_POLL_MS = 1000;
 import { getTransport, serverResourceUrl } from "./transport.ts";
-import { RelayResourceTooLargeError } from "./relay/resources.ts";
+import { RelayResourceTooLargeError, revokeResourceUrl } from "./relay/resources.ts";
 import type { WebSocketLike } from "./transport.ts";
 
 /** how often the tabs and each card's picture are read again while they show */
@@ -173,7 +173,7 @@ export async function downloadServerBrowserResult(machineId: string, result: Ser
     document.body.append(link);
     link.click();
     link.remove();
-    if (url.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    if (url.startsWith("blob:")) setTimeout(() => revokeResourceUrl(url), 60_000);
     return "saved";
   } catch (error) {
     return error instanceof RelayResourceTooLargeError ? "too-large" : "failed";

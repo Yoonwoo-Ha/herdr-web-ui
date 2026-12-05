@@ -46,6 +46,8 @@ import { useResourceUrl, useResourceUrlState } from "../lib/useResourceUrl.ts";
 import { RelayResourceTooLargeError } from "../lib/relay/resources.ts";
 import { fileFailure, fileFailureText, type FileFailure } from "../lib/fileFailure.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
+import { useMediaQuery } from "../lib/useMediaQuery.ts";
+import PdfView from "./PdfView.tsx";
 
 type Preview = { status: "none" | "pending" | "failed" } | { status: "ready"; blocks: MarkdownBlock[] };
 
@@ -346,6 +348,13 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
   // The same inert media body can be saved through the download attribute. In blob mode this
   // avoids fetching and retaining a second complete video/PDF merely to draw its download link.
   const mediaDownload = relay && (info?.kind === "video" || info?.kind === "audio" || info?.kind === "pdf");
+  // A PDF is shown by the browser's own viewer (zoom, find, print) where that draws every page in a frame: a
+  // desktop browser. Elsewhere PdfView draws the pages itself: Chrome on Android and Android's WebView have no
+  // built-in viewer (pdfViewerEnabled false) and draw nothing in a frame, and iOS Safari and the app's WebKit
+  // views (a touch screen) draw only the first page there. The desktop app's window says for itself
+  // whether it has the viewer (pdfViewerEnabled).
+  const touch = useMediaQuery("(pointer: coarse)");
+  const builtInPdf = navigator.pdfViewerEnabled === true && !touch;
   const download = useResourceUrlState(savedHere || info === null || mediaDownload ? null : fileUrl(info.path, paneId, true));
   const downloadHref = mediaDownload ? resource.url : download.url;
   // Where a download link saves nothing (the Android app's WebView drops it) or would load the file
@@ -516,7 +525,9 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
       case "audio":
         return <audio ref={(node) => { mediaRef.current = node; }} className="file-viewer-audio" src={urlSrc ?? undefined} controls preload="metadata" />;
       case "pdf":
-        return <iframe className="file-viewer-pdf" src={urlSrc ?? undefined} title={info.name} />;
+        if (builtInPdf) return <iframe className="file-viewer-pdf" src={urlSrc ?? undefined} title={info.name} />;
+        return urlSrc === null ? <p className="file-viewer-note">{t("Opening…")}</p>
+          : <PdfView key={`${info.path}:${info.modified}:${info.size}`} src={urlSrc} title={info.name} />;
       case "text":
         if (editing && paneId !== null) return <TextFileEditor path={info.path} paneId={paneId} name={info.name} onChanged={setEditChanged}
           onDone={(saved) => { setEditing(false); setEditChanged(false); if (saved) setSaves((count) => count + 1); }} />;

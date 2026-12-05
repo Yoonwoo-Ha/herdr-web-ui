@@ -1,6 +1,6 @@
 /**
  * Korean for the keys only the files files use:
- * components/Visualization.tsx, components/FileViewer.tsx, components/FilesDialog.tsx, components/FileReader.tsx,
+ * components/Visualization.tsx, components/FileViewer.tsx, components/PdfView.tsx, components/FilesDialog.tsx, components/FileReader.tsx,
  * components/TextFileView.tsx, components/TextFileEditor.tsx, components/FilePathLink.tsx, components/FilePanelResizer.tsx,
  * components/HighlightedCode.tsx, components/RepoDiffViewer.tsx, components/RepoChanges.tsx,
  * components/RepoDiff.tsx, lib/repoDiff.ts, lib/diffLineNotes.ts, components/WebPanel.tsx,
@@ -285,4 +285,6 @@ export const FILES_KO: Record<string, string> = {
   "Closing a tab": "탭 닫는 중",
   "Show in {browser}": "{browser}에서 보기",
   "Could not show it": "보여 주지 못함",
+  "Page {page} of {pages}": "{page}/{pages}쪽",
+  "Go to page {page}": "{page}쪽으로 이동",
 };

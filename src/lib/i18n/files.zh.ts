@@ -1,6 +1,6 @@
 /**
  * Simplified Chinese for the keys only the files files use:
- * components/Visualization.tsx, components/FileViewer.tsx, components/FilesDialog.tsx, components/FileReader.tsx,
+ * components/Visualization.tsx, components/FileViewer.tsx, components/PdfView.tsx, components/FilesDialog.tsx, components/FileReader.tsx,
  * components/TextFileView.tsx, components/TextFileEditor.tsx, components/FilePathLink.tsx, components/FilePanelResizer.tsx,
  * components/HighlightedCode.tsx, components/RepoDiffViewer.tsx, components/RepoChanges.tsx,
  * components/RepoDiff.tsx, lib/repoDiff.ts, lib/diffLineNotes.ts, components/WebPanel.tsx,
@@ -285,4 +285,6 @@ export const FILES_ZH: Record<string, string> = {
   "Closing a tab": "正在关闭标签页",
   "Show in {browser}": "在 {browser} 中显示",
   "Could not show it": "无法显示",
+  "Page {page} of {pages}": "第 {page}/{pages} 页",
+  "Go to page {page}": "转到第 {page} 页",
 };

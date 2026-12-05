@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { revokeResourceUrl } from "./relay/resources.ts";
 import { getTransport, serverResourceUrl } from "./transport.ts";
 
 export interface ResourceUrlState {
@@ -25,7 +26,7 @@ export function useResourceUrlState(path: string | null, retry = 0): ResourceUrl
       try {
         const url = await serverResourceUrl(path, target.transport, abort.signal);
         if (url.startsWith("blob:")) {
-          if (!live) { URL.revokeObjectURL(url); return; }
+          if (!live) { revokeResourceUrl(url); return; }
           owned = url;
         }
         if (live) setResolved({ target, state: { url, error: null } });
@@ -35,7 +36,7 @@ export function useResourceUrlState(path: string | null, retry = 0): ResourceUrl
     };
     // Start effects, not render-time requests: StrictMode may discard a render or replay an effect.
     void load();
-    return () => { live = false; abort.abort(); if (owned) URL.revokeObjectURL(owned); };
+    return () => { live = false; abort.abort(); if (owned) revokeResourceUrl(owned); };
   }, [target, direct]);
   if (direct) return { url: path, error: null };
   return resolved?.target === target ? resolved.state : { url: null, error: null };

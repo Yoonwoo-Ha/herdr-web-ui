@@ -14,7 +14,7 @@ import { nativeTransport, setTransport, type Transport } from "../lib/transport.
 // Download in the file viewer inside the Android app, whose WebView drops a download link without a
 // word: the viewer reads the file through the transport and hands it to the app, which saves it to
 // Downloads (app/android/.../SaveImagePlugin.java saveFile).
-const globals = ["Capacitor", "isSecureContext"];
+const globals = ["Capacitor", "isSecureContext", "Worker"];
 const saved = new Map(globals.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
 let page: Page;
 
@@ -177,6 +177,22 @@ test("a home-screen relay download does not read the same file as a download-lin
   } });
   expect(reads.filter((path) => path.includes("download=1"))).toEqual([]);
   expect(reads.filter((path) => path.startsWith("/api/fs/file"))).toHaveLength(1); // one read for preview and share
+});
+
+test("a relay PDF the viewer draws itself is read once, for its pages and its Download link", async () => {
+  // a phone browser with no PDF viewer of its own, on a relay PC without the resource service worker (blob mode)
+  Object.defineProperty(page.window.navigator, "pdfViewerEnabled", { configurable: true, value: false });
+  // whose pdf.js worker cannot start here: the view says so, it does not stay on "Opening…"
+  Object.defineProperty(globalThis, "Worker", { configurable: true, writable: true, value: class extends EventTarget {
+    constructor() { super(); queueMicrotask(() => this.dispatchEvent(new Event("error"))); }
+    terminate(): void {}
+  } });
+  const pdf: FileInfo = { path: "/w/doc.pdf", name: "doc.pdf", size: 9, modified: "2026-11-17T00:00:00Z", mime: "application/pdf", kind: "pdf" };
+  const reads = await open(pdf, { kind: "relay", resourceUrl(this: Transport, path, signal) {
+    return relayResourceUrl(this, "0123456789abcdef0123456789abcdef", path, signal);
+  } }, () => new Response("%PDF-1.4\n", { headers: { "content-type": "application/pdf" } }));
+  expect(reads.filter((path) => path.startsWith("/api/fs/file"))).toHaveLength(1);
+  expect(shown()).toContain("The file could not be opened.");
 });
 
 test("a home-screen share can recover from a failed prefetch without reopening the viewer", async () => {
