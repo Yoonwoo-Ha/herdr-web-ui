@@ -177,11 +177,18 @@ const LOCK_WAIT_MS = 500;
 /** The wall clock, whatever a test set `Date.now` to: a lock's age is real time. */
 const wallNow = (): number => performance.timeOrigin + performance.now();
 
-/** A lock as one look at it found it: which file it is (its inode and change time, to the nanosecond) and how old. */
+/**
+ * A lock as one look at it found it: which file it is (its inode, its change time to the nanosecond, and the process it
+ * names) and how old. The process counts too: where change times only move with the kernel's clock tick, a lock deleted
+ * and made again by another writer within one tick can have the inode and change time of the one before.
+ */
 function lockSeen(lock: string): { readonly id: string; readonly age: number } | null {
   try {
-    const stat = statSync(lock, { bigint: true });
-    return { id: `${stat.ino}-${stat.ctimeNs}`, age: wallNow() - Number(stat.mtimeMs) };
+    const stat = bindingFs.statSync(lock, { bigint: true });
+    // a lock that cannot be read names no process, and waits out its age
+    let holder = "";
+    try { holder = /^\d+$/.exec(readFileSync(lock, "utf8").trim())?.[0] ?? ""; } catch { /* named by inode and change time alone */ }
+    return { id: `${stat.ino}-${stat.ctimeNs}-${holder}`, age: wallNow() - Number(stat.mtimeMs) };
   } catch { return null; }
 }
 
@@ -254,8 +261,11 @@ export function withFileLock<T>(path: string, work: () => T): T {
   try { return work(); } finally { if (held) { try { bindingFs.unlinkSync(lock); } catch { /* already gone */ } } }
 }
 
-/** What the lock is made and deleted with and the file read with: one place, so a test can make a lock that will not go and a read that fails. */
-export const bindingFs = { openSync, unlinkSync, readFileSync };
+/**
+ * What the lock is made, looked at and deleted with and the file read with: one place, so a test can make a lock that
+ * will not go, a lock made again that looks like the one before, and a read that fails.
+ */
+export const bindingFs = { openSync, statSync, unlinkSync, readFileSync };
 
 /**
  * The document a file holds now; null only when there is no file. A file that is there and cannot be read, or does

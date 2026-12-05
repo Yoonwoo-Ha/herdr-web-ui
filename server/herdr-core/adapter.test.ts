@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, jest, setSystemTime } from "bun:test";
+import { afterEach, describe, expect, it, jest, setSystemTime, spyOn } from "bun:test";
 import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -2942,19 +2942,35 @@ describe("reads of the core at once", () => {
     let lists = 0;
     let hold: ReturnType<typeof Promise.withResolvers<void>> | null = null;
     const held = Promise.withResolvers<void>();
-    const { socket } = await setup([], {
-      "terminal.list": async () => {
-        lists++;
-        const seen = terminals;
-        if (hold !== null) {
-          const release = hold;
-          hold = null;
-          held.resolve();
-          await release.promise;
-        }
-        return { terminals: seen, hidden_finished: 0 };
+    // what the adapter's socket has read: a snapshot call joins the reads at once as its one line is read there
+    const listen = Bun.listen;
+    const lines = new WeakMap<object, string>();
+    let snapshots = 0;
+    const third = Promise.withResolvers<void>();
+    const watching = spyOn(Bun, "listen").mockImplementation(((options: Parameters<typeof listen>[0]) => listen({ ...options, socket: { ...options.socket,
+      data(connection, chunk) {
+        options.socket.data?.(connection, chunk);
+        const line = (lines.get(connection) ?? "") + new TextDecoder().decode(chunk);
+        lines.set(connection, line);
+        if (line.endsWith("\n") && line.includes('"session.snapshot"') && ++snapshots === 3) third.resolve();
       },
-    });
+    } })) as typeof listen);
+    let socket: string;
+    try {
+      ({ socket } = await setup([], {
+        "terminal.list": async () => {
+          lists++;
+          const seen = terminals;
+          if (hold !== null) {
+            const release = hold;
+            hold = null;
+            held.resolve();
+            await release.promise;
+          }
+          return { terminals: seen, hidden_finished: 0 };
+        },
+      }));
+    } finally { watching.mockRestore(); }
     const release = Promise.withResolvers<void>();
     hold = release;
     const before = lists;
@@ -2963,6 +2979,8 @@ describe("reads of the core at once", () => {
     // a pane opens while that read is under way: calls made now must see it
     terminals = [terminal("t1"), terminal("t2")];
     const later = [sessionSnapshot(socket), sessionSnapshot(socket)];
+    // the read ends only once the adapter has read both calls: each then waits for the next read
+    await third.promise;
     release.resolve();
     expect((await first).panes.map((pane) => pane.pane_id)).toEqual(["t1"]);
     for (const shown of await Promise.all(later)) expect(shown.panes.map((pane) => pane.pane_id)).toEqual(["t1", "t2"]);

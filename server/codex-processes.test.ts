@@ -1273,7 +1273,9 @@ async function holding(ids: string[], kind: "readable" | "unreadable"): Promise<
 /**
  * A Codex TUI on `--remote unix://<socket>` beside the app server its launcher started (server/approvals/codex.ts):
  * the listener can be its child or sibling. Its command line names `listen`, it binds `bound`, has `held`
- * open, and write-flocks `locked`. The fixture is ready only after it accepts the TUI's connection.
+ * open, and write-flocks `locked`. The fixture is ready only after it accepts the TUI's connection. Until the test ends,
+ * the `ss` first on the PATH names the TUI as that connection's peer, as `ss` does on a kernel that answers unix_diag:
+ * one built without it (CONFIG_UNIX_DIAG unset) names no peer, so the real one only proves the pair there.
  */
 async function besideOwnServer(socket: string, listen: string, held: string[], locked: string[], options: {
   readonly bound?: string;
@@ -1285,6 +1287,7 @@ async function besideOwnServer(socket: string, listen: string, held: string[], l
     "codex, listen, held, locked, path, child = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]), json.loads(sys.argv[4]), sys.argv[5][len('unix://'):], sys.argv[6] == 'child'",
     "up, listening = os.pipe()",
     "ready, accepted = os.pipe()",
+    "inodes, told = os.pipe()",
     "def start_server():",
     "  if os.fork() != 0: return",
     "  for path in held:",
@@ -1298,6 +1301,7 @@ async function besideOwnServer(socket: string, listen: string, held: string[], l
     "  server_socket.listen()",
     "  os.write(listening, b'x')",
     "  client, _ = server_socket.accept()",
+    "  os.write(told, b's %d\\n' % os.fstat(client.fileno()).st_ino)",
     "  os.set_inheritable(server_socket.fileno(), True)",
     "  os.set_inheritable(client.fileno(), True)",
     "  os.set_inheritable(accepted, True)",
@@ -1309,19 +1313,25 @@ async function besideOwnServer(socket: string, listen: string, held: string[], l
     "  os.read(up, 1)",
     "  connection = socket.socket(socket.AF_UNIX)",
     "  connection.connect(path)",
+    "  os.write(told, b'c %d\\n' % os.fstat(connection.fileno()).st_ino)",
     "  signal.pause()",
     "  os._exit(0)",
     "server = int(os.read(ready, 32))",
+    "said = b''",
+    "while said.count(b'\\n') < 2: said += os.read(inodes, 64)",
+    "ends = dict(line.split(b' ') for line in said.split(b'\\n') if line)",
     "def stop(*_):",
     "  for pid in (tui, server): os.kill(pid, signal.SIGKILL)",
     "  os._exit(0)",
     "signal.signal(signal.SIGTERM, stop)",
-    "print(tui, flush=True)",
+    "print(tui, int(ends[b's']), int(ends[b'c']), flush=True)",
     "sys.stdin.read()",
     "stop()",
   ].join("\n"), join(bin, "codex"), listen, JSON.stringify(held), JSON.stringify(locked), options.bound ?? listen, options.child ? "child" : "sibling"], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   children.push(child);
-  const tui = Number((await firstLine(child.stdout)).trim());
+  const [tui = 0, accepted, peer] = (await firstLine(child.stdout)).trim().split(" ").map(Number);
+  writeFileSync(join(bin, "ss"), `#!/bin/sh\n'${Bun.which("ss")}' "$@" | awk '$1 == "u_str" && $(NF-2) == ${accepted} && $NF == 0 { $NF = ${peer} } { print }'\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${process.env.PATH}`;
   foreground = [{ pid: tui, name: "codex", argv: [join(bin, "codex"), "--remote", `unix://${socket}`] }];
   return tui;
 }
@@ -1334,8 +1344,12 @@ describe("a Codex TUI on the app server its own launcher started (codex --remote
   let socket: string;
   let rollout: string;
   let lock: (id: string) => string;
+  let pathBefore: string | undefined;
+
+  afterEach(() => { process.env.PATH = pathBefore; });
 
   beforeEach(() => {
+    pathBefore = process.env.PATH;
     socket = join(root, "s", "codex.sock");
     rollout = join(home, "sessions", `rollout-2026-11-27T03-38-34-${served}.jsonl`);
     writeFileSync(rollout, [
@@ -1378,8 +1392,8 @@ describe("a Codex TUI on the app server its own launcher started (codex --remote
     await besideOwnServer(socket, `unix://${socket}`, [rollout, lock(served)], [lock(served)]);
     // what iproute2 6.1's ss prints once the kernel's socket inodes pass 2^31: each inode less 2^32
     const bin = mkdtempSync(join(root, "ss-"));
-    writeFileSync(join(bin, "ss"), `#!/bin/sh\n${Bun.which("ss")} "$@" | awk '$1 == "u_str" { $(NF-2) -= 4294967296; $NF -= 4294967296 } { print }'\n`, { mode: 0o755 });
     const path = process.env.PATH;
+    writeFileSync(join(bin, "ss"), `#!/bin/sh\n'${Bun.which("ss", { PATH: path })}' "$@" | awk '$1 == "u_str" { $(NF-2) -= 4294967296; $NF -= 4294967296 } { print }'\n`, { mode: 0o755 });
     process.env.PATH = `${bin}:${path}`;
     try { expect(await resolve()).toBe(rollout); }
     finally { process.env.PATH = path; }
