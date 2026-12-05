@@ -620,12 +620,12 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
         const processPid = settled ? pid : (await pick(after)).pid;
         const processHeld = settled && held?.pid === pid && held.started !== null && held.started === processBirth ? held : null;
         const entry = after?.foreground_processes?.find((candidate) => candidate.pid === processPid);
-        // Windows names only the pane's shell in front, whatever runs in it, and has no foreground process group
-        // (windows-processes.ts): which program takes the pane's input cannot be told there, so no agent is recognized
-        // and a message for an agent alone is refused (#511, a known limit)
+        // Windows has no foreground process group (windows-processes.ts): the pane's shell itself, whatever it names,
+        // is no proof of what takes the input there. herdr does name the agent it found under that shell, as its own
+        // agent.prompt checks before an immediate send: that program is the agent, as on the other systems (#511)
         // only positive evidence of the agent's own program counts: a session holder record outlives an exec at its PID,
         // so an argv-silent OmO known by that record alone is refused (fail closed)
-        const recognized = process.platform !== "win32" && entry !== undefined && runsAgentProgram(entry, base.agent);
+        const recognized = entry !== undefined && runsAgentProgram(entry, base.agent) && (process.platform !== "win32" || entry.pid !== after?.shell_pid);
         return { pane, shellPid: after?.shell_pid ?? null, processes: after, held: processHeld, recognized, identity: {
           ...base, processPid, processBirth: settled ? processBirth : null,
           omoSession: omo.sessionOf(paneId)?.sessionId ?? null,
