@@ -11,6 +11,12 @@ export const DEFAULT_RELAY_LIMITS = {
   maxAddresses: 4096,
   /** open sockets (waiting, connected or still upgrading) one address may hold at once */
   maxSocketsPerAddress: 64,
+  /** per-socket WebSocket outbound backpressure ceiling (passed to Bun's backpressureLimit) */
+  maxBackpressureBytes: 256 * 1024,
+  /** total buffered outbound bytes across all open sockets before slow receivers are closed */
+  maxQueuedBytes: 64 * 1024 * 1024,
+  /** buffered outbound bytes one address may hold across its open sockets */
+  maxQueuedPerAddressBytes: 8 * 1024 * 1024,
 } as const;
 
 export type BunRelayLimits = { readonly [K in keyof typeof DEFAULT_RELAY_LIMITS]: number };
@@ -39,6 +45,9 @@ export function relayLimitsFromArgs(args: readonly string[], env: Readonly<Recor
     maxPairRooms: value("max-pair-rooms", "RELAY_MAX_PAIR_ROOMS", DEFAULT_RELAY_LIMITS.maxPairRooms),
     maxAddresses: value("max-addresses", "RELAY_MAX_ADDRESSES", DEFAULT_RELAY_LIMITS.maxAddresses),
     maxSocketsPerAddress: value("max-sockets-per-address", "RELAY_MAX_SOCKETS_PER_ADDRESS", DEFAULT_RELAY_LIMITS.maxSocketsPerAddress),
+    maxBackpressureBytes: value("max-backpressure-bytes", "RELAY_MAX_BACKPRESSURE_BYTES", DEFAULT_RELAY_LIMITS.maxBackpressureBytes),
+    maxQueuedBytes: value("max-queued-bytes", "RELAY_MAX_QUEUED_BYTES", DEFAULT_RELAY_LIMITS.maxQueuedBytes),
+    maxQueuedPerAddressBytes: value("max-queued-per-address-bytes", "RELAY_MAX_QUEUED_PER_ADDRESS_BYTES", DEFAULT_RELAY_LIMITS.maxQueuedPerAddressBytes),
   });
 }
 

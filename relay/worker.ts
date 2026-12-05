@@ -119,6 +119,7 @@ function isInfo(value: unknown): value is SocketInfo {
     && (info["pass_kid"] === undefined || typeof info["pass_kid"] === "string")
     && (info["pass_no_new"] === undefined || info["pass_no_new"] === true)
     && (info["pass_state"] === undefined || ["ok", "missing", "invalid", "expired"].includes(info["pass_state"] as string))
+    && (info["channel"] === undefined || info["channel"] === "control")
     && (info["ended"] === undefined || info["ended"] === true);
 }
 

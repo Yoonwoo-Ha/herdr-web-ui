@@ -7,7 +7,8 @@
  * RelaySession a relay data socket gets. No TLS: Noise against the PC key the phone pinned at pairing
  * proves this PC and protects the records, so an address is only ever a hint where to try.
  *
- * Narrower than the relay: devices sign in here, nothing pairs (RelaySession signInOnly). Clients
+ * Narrower than the relay: paired devices sign in here and six-digit QR codes may pair directly
+ * over the protected Noise channel (no codeless SAS prompts: RelaySession noSasPairing). Clients
  * that have not signed in are bounded per source address and in total, apart from the relay's, so
  * nobody on the network can crowd out relay service; signed-in sessions keep the relay's limits.
  */
@@ -21,11 +22,13 @@ import { importPublicKey, importSecretKey, MAX_CARRIER_TEXT_BYTES, openDaemonSec
 import type { Transport } from "../../shared/relay-e2ee.ts";
 import type { MuxClock } from "../../shared/relay-mux-engine.ts";
 import { isDirectCarrier, isTailnetCarrier, MAX_DIRECT_CARRIERS } from "../../shared/relay-mux.ts";
+import { PAIR_APPROVAL_MS } from "../../shared/relay-pair-sas.ts";
 import { inTailnet } from "../access.ts";
 import type { RequestServices } from "../dispatch.ts";
 import { privateLanPeer } from "../lan-https.ts";
 import { SignedInSessions } from "./admissions.ts";
 import type { RelayIdentity } from "./identity.ts";
+import { DirectMdnsAdvertiser } from "./mdns.ts";
 import { RelaySession, relayClock } from "./session.ts";
 import type { RelaySocketHandlers } from "./virtual-socket.ts";
 import { appBuild } from "../app-revision.ts";
@@ -128,6 +131,8 @@ export interface DirectCarrierOptions {
   readonly tailnetAddresses?: () => readonly string[];
   /** What this PC's firewall does to `port` (firewall.ts); read on this PC by default, never where tests name `addresses`. */
   readonly firewall?: (port: number, lan: readonly string[]) => Promise<DirectFirewall | null>;
+  /** Whether to advertise LAN addresses over mDNS (`_ovis._tcp.local.`); enabled by default on real networks, off when tests name `addresses`. */
+  readonly mdns?: boolean;
 }
 
 interface SocketData {
@@ -200,6 +205,7 @@ export class DirectCarrier {
   private firewallReads = 0;
   /** a port a device came in on directly from the home network: no firewall stops it there */
   private provenPort: number | null = null;
+  private mdns: DirectMdnsAdvertiser | undefined;
 
   constructor(private readonly options: DirectCarrierOptions) {
     this.clock = options.clock ?? relayClock;
@@ -270,7 +276,10 @@ export class DirectCarrier {
     this.bound = null;
     // released before the new ones bind: an address that stayed may hold the port
     for (const listener of previous) listener.stop(false);
-    if (addresses.length === 0) return;
+    if (addresses.length === 0) {
+      this.mdns?.update(0, []);
+      return;
+    }
     for (const port of wanted === 0 ? [0] : [wanted, 0]) {
       const made: TCPSocketListener<unknown>[] = [];
       try {
@@ -282,6 +291,10 @@ export class DirectCarrier {
         }
         this.listeners = made;
         this.bound = { addresses, port: chosen };
+        if (this.options.mdns ?? !this.options.addresses) {
+          this.mdns ??= new DirectMdnsAdvertiser(this.options.identity.server_id);
+          this.mdns.update(chosen, addresses);
+        }
         return;
       } catch (error) {
         for (const listener of made) listener.stop(true);
@@ -372,15 +385,17 @@ export class DirectCarrier {
     }).then((channel) => {
       if (this.stopped || this.carriers.get(id) !== carrier || !channel.isOpen()) { channel.close(); return; }
       carrier.cancelTimeout();
-      carrier.cancelTimeout = this.clock.setTimeout(() => {
+      const deadline = (): void => {
         if (carrier.session?.verifying) carrier.cancelTimeout = this.clock.setTimeout(() => socket.close(), 5_000);
+        else if (carrier.session?.pairing) carrier.cancelTimeout = this.clock.setTimeout(deadline, PAIR_APPROVAL_MS);
         else socket.close();
-      }, SIGN_IN_MS);
+      };
+      carrier.cancelTimeout = this.clock.setTimeout(deadline, SIGN_IN_MS);
       const handlers = services.core.socketHandlers;
       carrier.session = new RelaySession({
         channel, services, port: this.options.port, serverId: identity.server_id,
         serverVersion: this.options.serverVersion ?? appBuild.version(), minSupportedClient: this.options.minSupportedClient ?? MIN_SUPPORTED_CLIENT_VERSION,
-        routingOverhead: 0, maxWireMessageBytes: 64 * 1024, signInOnly: true,
+        routingOverhead: 0, maxWireMessageBytes: 64 * 1024, noSasPairing: true,
         directCarriers: (tailnet) => this.advertised(tailnet),
         onAuthenticated: (deviceId) => this.authenticated(id, carrier, deviceId),
         onChosen: () => carrier.chosen?.(),
@@ -424,6 +439,8 @@ export class DirectCarrier {
     if (this.stopped) return;
     this.stopped = true;
     this.cancelRefresh?.();
+    this.mdns?.stop();
+    this.mdns = undefined;
     const listeners = this.listeners.splice(0);
     for (const listener of listeners) listener.stop(false);
     this.bound = null;

@@ -109,10 +109,12 @@ To take `app.ovis.sh` out of the picture, [host the app yourself](guide.md#runni
 
 ### Who gets in
 
-**Pairing.** While the relay is online, **Settings → PCs & devices** on the PC shows a QR code
+**Pairing.** While the relay is online (or while a direct carrier is listening on the LAN/Tailscale),
+**Settings → PCs & devices** on the PC shows a QR code
 holding a link of the form `https://app.ovis.sh/s/<server_id>/#offer=<data>`. The data names the PC
-(`server_id`), its public key, the relay's address, a pairing code and the PC's host name (at most 64
-characters), which the phone lists the PC under
+(`server_id`), its public key, the relay's address, a pairing code, the PC's host name (at most 64
+characters), which the phone lists the PC under, and optionally ranked `direct` carrier hints
+(Tailscale first, then private RFC 1918 LAN addresses; never `169.254.*` link-local addresses)
 ([`shared/relay-offer.ts`](../shared/relay-offer.ts)). It sits in the link's fragment, which
 browsers never send to a server, and the app takes it off the address bar before anything else runs
 ([`src/lib/relay/boot.ts`](../src/lib/relay/boot.ts)). Since a PC's `server_id` is worked out from
@@ -282,7 +284,9 @@ no reset. Open Ovis on the PC or at its direct address, using the owner's access
 paired device with drive access instead.
 The hosted shell hides the group because mutations
 over the relay answer 403 `local_required`. While the relay is off an offer answers 409
-`relay_off`; while it is in error it answers 409 `relay_offline`, so wait for **Online** before pairing.
+`relay_off`; while it is in error and no direct carrier is listening it answers 409 `relay_offline`
+(with a direct carrier bound, the offer still mints with `direct` hints so pairing works on the local
+network or Tailscale even when the relay is unreachable).
 An offer asked for with the header `x-ovis-no-account-only: 1` (the QR code of the Ovis relay tab
 of Add a connection, which puts the PC in the account named for it) is made only while the PC is in no
 account and an account is named for it: a PC in an account answers 409 `in_account`, one that no
@@ -834,7 +838,10 @@ it, and the identity reset is refused.
    socket only ends that phone's connection: the status stays online and gives no reason (`shared/relay-server-proof.ts`,
    [the relay's side](../relay/README.md#what-it-answers)). The PC then sends a keepalive every 10 seconds
    and counts the relay gone after 30 seconds without an answer. It reconnects after 1 second, then
-   1 second longer each time up to 30 seconds, each wait varied by up to 20%
+   1 second longer each time up to 30 seconds, each wait varied by up to 20%. A wall-clock vs
+   monotonic-clock wake detector ([`shared/relay-wake.ts`](../shared/relay-wake.ts)) watches for OS
+   sleep/wake jumps and drops half-open control/warm sockets to redial immediately without waiting
+   for the 30-second keepalive timeout or a pending backoff timer
    ([`server/relay/link.ts`](../server/relay/link.ts)). Control messages are limited to 4096
    characters before parsing, with no control-message rate limit: arrivals and departures drive them.
    The challenge is `{"type":"server_challenge","public_key":"<ephemeral X25519 hex>","nonce":"<32 random bytes hex>"}`;
@@ -869,7 +876,10 @@ it, and the identity reset is refused.
    after a step twice as long after each failed attempt, up to 30 seconds; from the
    2-second step on, each wait is drawn between half and one and a half times the step (so at most
    45 seconds), so phones that one relay restart dropped do not come back in step. A retry armed
-   while the page is hidden waits at least 1 second, and showing the page connects at once. After an
+   while the page is hidden waits at least 1 second, and showing the page connects at once. A
+   sleep/wake clock-jump detector ([`shared/relay-wake.ts`](../shared/relay-wake.ts)) also closes
+   half-open channels and cancels backoff on OS resume so reconnects start immediately without
+   waiting for a keepalive timeout. After an
    attempt the relay held for a PC that is away, a page on screen asks again after 1 second; a hidden
    one keeps its growing wait ([`src/lib/relay/transport.ts`](../src/lib/relay/transport.ts)).
 3. **Handshake.** The phone and the PC run the Noise NK handshake over those sockets, with the PC's
@@ -1294,15 +1304,20 @@ is always up.
   deployed by hand to `preview.ovis-app.pages.dev` to try before a release; it never changes `app.ovis.sh`.
 - To report abuse that goes through `relay.ovis.sh`, see [SECURITY.md](../SECURITY.md#the-ovis-relay).
 
-A relay you run with Bun limits connections by default: 120 a minute from one address, 600 a minute
-in all, 1024 sockets, 256 PCs, 256 typed-code pairing rooms (apart from the PCs', since anyone may
-open one), 4096 addresses tracked at once and 64 open sockets per address (waiting, connected or
-still upgrading). A new socket past the per-address cap gets `429` with
-`Retry-After: 60`; sockets already open keep their place. Raise the limits with
+A relay you run with Bun limits connections and outbound queues by default: 120 a minute from one
+address, 600 a minute in all, 1024 sockets, 256 PCs, 256 typed-code pairing rooms (apart from the
+PCs', since anyone may open one), 4096 addresses tracked at once, 64 open sockets per address
+(waiting, connected or still upgrading), 256 KiB per-socket outbound backpressure, 64 MiB total
+queued outbound bytes and 8 MiB queued outbound bytes per address. A new socket past the per-address
+cap gets `429` with `Retry-After: 60`; sockets already open keep their place, while a stalled peer
+past its outbound queue budget closes with `1013`. Tune the limits with
 `--per-address-per-minute`, `--global-per-minute`, `--max-sockets`, `--max-rooms`, `--max-pair-rooms`,
-`--max-addresses` and `--max-sockets-per-address`, or `RELAY_PER_ADDRESS_PER_MINUTE`,
-`RELAY_GLOBAL_PER_MINUTE`, `RELAY_MAX_SOCKETS`, `RELAY_MAX_ROOMS`, `RELAY_MAX_PAIR_ROOMS`, `RELAY_MAX_ADDRESSES` and
-`RELAY_MAX_SOCKETS_PER_ADDRESS`. Behind a TLS proxy on the same machine every
+`--max-addresses`, `--max-sockets-per-address`, `--max-backpressure-bytes`, `--max-queued-bytes` and
+`--max-queued-per-address-bytes` (or their `RELAY_*` environment variables). Self-hosted Bun relays
+also support optional per-PC monthly byte caps (`--max-bytes-per-pc`, `--meter-state`,
+`--control-burst-bytes`, `--control-rate-bytes-per-sec`), closing metered clients with `4430` at the
+cap while keeping PC control and `?channel=control` sockets alive within their free control bucket
+([relay/README.md](../relay/README.md#running-your-own)). Behind a TLS proxy on the same machine every
 connection comes from the proxy's address, so size the per-address limit for the whole deployment
 and limit addresses at the proxy instead.
 
@@ -1396,8 +1411,12 @@ own adapter (`tailscale0`, Windows' `Tailscale`), or on a macOS `utun` only when
 shared address space) or another VPN's tunnel. It keeps one of the four
 places. A phone that can reach one of them opens
 it there instead of through `relay.ovis.sh`. A phone's app tries its direct carriers at once and opens
-the relay beside them when none is up within 300 ms; a PC added through the relay tries the same
-network, then Tailscale, within 1.5 s, then the relay (below). The iOS and Android apps open it through their OvisDirect
+the relay beside them when none is up within 100 ms (or immediately at 0 ms after the relay won the
+previous open for that PC, resetting on direct win, direct probe success, `online` or OS wake); a PC
+added through the relay tries the same network, then Tailscale, within 1.5 s, then the relay (below).
+While listening on private LAN interfaces, the PC also advertises `_ovis._tcp.local.` over LAN mDNS
+([`server/relay/mdns.ts`](../server/relay/mdns.ts)) so other Ovis PCs on the same network can
+rediscover its current address when DHCP changes it. The iOS and Android apps open it through their OvisDirect
 plugin ([native-app.md](native-app.md#direct-on-the-same-network)); a browser stays on the relay.
 
 - **Same channel, same trust.** The listener speaks to a phone what the relay does (`/v1/ws`, an
@@ -1406,8 +1425,11 @@ plugin ([native-app.md](native-app.md#direct-on-the-same-network)); a browser st
   with its device key, as over the relay; a host at that address that is not the PC cannot finish
   the handshake, so an address is only a hint where to try. There is no TLS: Noise already proves
   the PC and protects the records. Someone on the network sees the records' sizes and timing.
-- **Signing in only.** Nothing pairs there: a code or a comparison of digits sent on a direct
-  carrier is refused with `auth_failed`, and the code stays unspent. Pairing stays on the relay.
+- **Direct code pairing, no codeless SAS.** A direct carrier accepts both device-key sign-in and
+  six-digit code pairing (`PAIR`, with `key-proof-1`) using the `direct` hints carried in the QR
+  offer, so pairing on the same Wi-Fi or Tailscale works even if the relay is unreachable. Codeless
+  pairing by comparing digits (`pair-sas` / `PAIR_REQUEST`) stays relay-only and is refused on a
+  direct carrier (`unsupported_extension` / `auth_failed`).
 - **Told inside the channel.** A phone that offers `direct-carrier` in `HELLO` is told in
   `AUTH_OK` `direct`: up to four `ws://<private IPv4>:<port>` addresses, checked on both ends. It
   comes from the PC the phone authenticated, so the relay cannot add an address. An older phone or
@@ -1435,7 +1457,10 @@ plugin ([native-app.md](native-app.md#direct-on-the-same-network)); a browser st
 - **The app moves on its own.** An app with a socket for it (`RelayTransport` `directSocket`)
   tries the PC's direct carriers first, two at a time (the plugins open no more), its first LAN and its
   Tailscale one first, all within 1.5 s, whenever it connects or
-  reconnects. When none is up within 300 ms it opens the relay too and keeps whichever channel is
+  reconnects (including during initial code pairing when the QR offer carries `direct` hints). When
+  none is up within 100 ms it opens the relay too (or at 0 ms simultaneously if the relay won the
+  previous open for that PC, cleared once direct wins, a direct probe succeeds, the network comes back
+  `online` or the OS wakes) and keeps whichever channel is
   admitted first; the other attempt is ended, and a channel it still admits is closed without
   being reported as a lost carrier. The reconnect of a planned switch (below) does not open the
   relay early: the carrier the probe just proved gets its whole 1.5 s first. While the relay carries it, it probes them (a socket, `assigned` and
@@ -1487,7 +1512,8 @@ plugin ([native-app.md](native-app.md#direct-on-the-same-network)); a browser st
 | Path | What it does |
 | --- | --- |
 | [`relay/`](../relay/README.md) | the relay service: routing core, Cloudflare Worker, Bun server |
-| [`server/relay/`](../server/relay) | the PC's side: identity, link to the relay, sessions, WebSockets over the mux, the switch and its routes |
+| [`server/relay/`](../server/relay) | the PC's side: identity, link to the relay, direct carrier and LAN mDNS (`mdns.ts`), sessions, WebSockets over the mux, the switch and its routes |
+| [`shared/relay-wake.ts`](../shared/relay-wake.ts) | OS sleep/wake clock-jump detection for immediate PC and client redial |
 | [`shared/relay-e2ee.ts`](../shared/relay-e2ee.ts) | the encryption, from paseo's code vendored in `shared/vendor/paseo-e2ee/` (never edited; `bun scripts/vendor-paseo.ts <commit>` updates it) |
 | [`shared/relay-mux.ts`](../shared/relay-mux.ts), [`shared/relay-mux-engine.ts`](../shared/relay-mux-engine.ts) | Ovis Mux v1 |
 | [`shared/relay-offer.ts`](../shared/relay-offer.ts) | the pairing link |

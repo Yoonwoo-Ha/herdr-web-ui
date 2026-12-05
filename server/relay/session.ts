@@ -118,6 +118,8 @@ export interface RelaySessionOptions {
    * nothing pairs (a code or a comparison), so pairing and its guesses stay on the relay.
    */
   readonly signInOnly?: boolean;
+  /** Refuse codeless SAS digit-comparison pairing while still allowing six-digit code pairing (direct carriers). */
+  readonly noSasPairing?: boolean;
   /**
    * Asked once a pairing on this carrier would make a device new to this PC (a code that holds, or a comparison both
    * people confirmed), before the device is made: true when its relay refuses new client sessions to this PC now
@@ -386,7 +388,7 @@ export class RelaySession {
         if (this.state !== "hello") { this.close("protocol_error"); return; }
         if (!frame.payload.versions.includes(1)) { this.close("unsupported_version"); return; }
         // selected only where it can finish: a protected channel to bind the digits to
-        if (frame.payload.features.includes(PAIR_SAS_FEATURE) && !this.options.signInOnly) this.sasBinding = channelBinding(this.options.channel);
+        if (frame.payload.features.includes(PAIR_SAS_FEATURE) && !this.options.signInOnly && !this.options.noSasPairing) this.sasBinding = channelBinding(this.options.channel);
         this.hinting = this.options.relayHints !== undefined && frame.payload.features.includes(RELAY_HINTS);
         this.directing = this.options.directCarriers !== undefined && frame.payload.features.includes(DIRECT_CARRIER);
         this.tailnet = this.directing && frame.payload.features.includes(DIRECT_TAILNET);
@@ -471,8 +473,8 @@ export class RelaySession {
         return;
       }
       case FrameType.PAIR_REQUEST: {
-        // a direct carrier pairs nothing, whatever was offered: refused as a sign-in failure, before the binding is looked at
-        if (this.options.signInOnly) { this.close("auth_failed"); return; }
+        // a direct carrier refuses codeless digit-comparison pairing, whatever was offered: refused as a sign-in failure, before the binding is looked at
+        if (this.options.signInOnly || this.options.noSasPairing) { this.close("auth_failed"); return; }
         if (this.state !== "auth" || !this.sasBinding) { this.close("protocol_error"); return; }
         if (this.options.services.serveOnly) { this.close("auth_failed"); return; }
         // nobody asked for a link lately: refused before any prompt, and not counted, since no person was asked,

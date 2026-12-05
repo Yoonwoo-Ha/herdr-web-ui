@@ -4,7 +4,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import type { DeviceConnection } from "../../shared/access.ts";
 import { isSignInMethod, type SignInMethod } from "../../shared/account-devices-api.ts";
-import { encodeOffer, relayEndpoint } from "../../shared/relay-offer.ts";
+import { encodeOffer, rankOfferDirectCarriers, relayEndpoint } from "../../shared/relay-offer.ts";
 import type { RelayOffer } from "../../shared/relay-offer.ts";
 import { parseRelayPass, relayPassAdmitsNewSessions } from "../../shared/relay-pass.ts";
 import { GLOBAL_APP, GLOBAL_RELAY, REGIONAL_APPS, REGIONAL_RELAYS } from "../../shared/relay-regions.ts";
@@ -608,10 +608,16 @@ export class RelayService {
     return this.disconnect();
   }
 
+  /** Direct carrier hints included in pairing offers (Tailscale first, then LAN; never link-local). */
+  private offerDirectHints(): { direct?: readonly string[] } {
+    const direct = rankOfferDirectCarriers(this.directCarrier?.advertised(true) ?? []);
+    return direct.length > 0 ? { direct } : {};
+  }
+
   private offerFor(code: string): RelayOffer {
     const name = hostname().slice(0, 64);
     return { v: 1, server_id: this.identity!.server_id, server_public_key: this.identity!.public_key,
-      relay: this.advertised, code, ...(name ? { name } : {}), ...this.admissionMark(code) };
+      relay: this.advertised, code, ...(name ? { name } : {}), ...this.admissionMark(code), ...this.offerDirectHints() };
   }
 
   /** The mark of an offer whose code lets a device in only on its account's word (shared/relay-offer.ts `admission`). */
@@ -678,7 +684,7 @@ export class RelayService {
     if (by !== null) devices.holdPairing(by);
     return {
       url: encodeOffer({ v: 1, server_id: this.identity.server_id, server_public_key: this.identity.public_key,
-        relay: this.advertised, code, ...offerName(), ...this.admissionMark(code) }, this.app),
+        relay: this.advertised, code, ...offerName(), ...this.admissionMark(code), ...this.offerDirectHints() }, this.app),
       expires_at, pairing: { id }, ...named,
       ...(options.noAccountOnly ? { account: saved } : {}),
     };

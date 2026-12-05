@@ -13,6 +13,7 @@ import { answerServerChallenge, PERMANENT_SERVER_PROOF_REFUSALS, SERVER_PROOF_CL
 import { RELAY_PASS_CLOSE, RELAY_PASS_HEADER, parseRelayPass, relayPassAdmitsNewSessions } from "../../shared/relay-pass.ts";
 import { SignedInSessions } from "./admissions.ts";
 import type { RelayErrorCode } from "../../shared/protocol.ts";
+import { startWakeDetector, type WakeDetector } from "../../shared/relay-wake.ts";
 
 export type LinkErrorCode = Extract<RelayErrorCode, "relay_unreachable" | "server_key_refused" | "pass_required">;
 
@@ -121,6 +122,7 @@ export class RelayLink {
   private notice: RelayPassNotice | null = null;
   private renewed: { socket: WebSocket; at: number } | undefined;
   private cancelRenewal: (() => void) | undefined;
+  private wakeDetector: WakeDetector | undefined;
 
   constructor(private readonly options: RelayLinkOptions) {
     this.clock = options.clock ?? relayClock;
@@ -129,7 +131,38 @@ export class RelayLink {
 
   get sessions(): number { return [...this.data.values()].filter((entry) => entry.deviceId && entry.session?.mux.active).length; }
 
-  start(): void { if (!this.stopped && !this.control) this.openControl(); }
+  start(): void { if (!this.stopped && !this.control) { this.armWake(); this.openControl(); } }
+
+  private armWake(): void {
+    if (this.stopped || this.wakeDetector) return;
+    this.wakeDetector = startWakeDetector({
+      clock: this.clock, wallNow: this.options.now ?? Date.now, onWake: () => this.redialOnWake(),
+    });
+  }
+
+  private stopWake(): void {
+    this.wakeDetector?.stop();
+    this.wakeDetector = undefined;
+  }
+
+  /** Drops any half-open control/warm socket or retry wait immediately after an OS sleep/wake jump. */
+  private redialOnWake(): void {
+    if (this.stopped || this.passRefused) return;
+    if (!this.control && !this.cancelRetry) return;
+    this.cancelRetry?.();
+    this.cancelRetry = undefined;
+    this.cancelKeepalive?.();
+    this.cancelKeepalive = undefined;
+    this.cancelRenewal?.();
+    this.cancelRenewal = undefined;
+    this.endWarm();
+    const stale = this.control;
+    this.control = undefined;
+    if (this.proven === stale) this.proven = undefined;
+    stale?.close();
+    this.attempts = 0;
+    this.openControl();
+  }
 
   private socket(connectionId?: string, warm?: string): WebSocket {
     const url = new URL("/v1/ws", this.options.relay);
@@ -157,7 +190,7 @@ export class RelayLink {
     if (this.stopped) return;
     if (this.passRefused) {
       this.passRefused = false;
-      if (!this.control) this.openControl();
+      if (!this.control) { this.armWake(); this.openControl(); }
       return;
     }
     const control = this.proven;
@@ -242,6 +275,7 @@ export class RelayLink {
       this.endWarm();
       // The relay also uses 4401 for late answers. Only an explicit key mismatch is permanent.
       if (event.code === SERVER_PROOF_CLOSE && PERMANENT_SERVER_PROOF_REFUSALS.includes(event.reason)) {
+        this.stopWake();
         console.error(JSON.stringify({ event: "relay.server_proof.failed", code: event.code, reason: event.reason }));
         this.options.onState("error", `Relay refused the server proof (${event.code}): ${event.reason}`, "server_key_refused");
         return;
@@ -251,9 +285,10 @@ export class RelayLink {
         const held = this.options.pass?.() ?? null;
         if (held !== null && held !== this.controlPass) { if (!this.stopped) this.retry(); return; }
         this.passRefused = true;
+        this.stopWake();
         this.options.onPassRefused?.();
         // a relay moved back to grace or off lets the PC in without a pass: look again now and then
-        this.cancelRetry = this.clock.setTimeout(() => { if (this.passRefused && !this.control) { this.passRefused = false; this.openControl(); } }, PASS_REFUSED_RETRY_MS);
+        this.cancelRetry = this.clock.setTimeout(() => { if (this.passRefused && !this.control) { this.passRefused = false; this.armWake(); this.openControl(); } }, PASS_REFUSED_RETRY_MS);
         this.options.onState("error", `The Ovis relay needs a signed-in account (${event.reason || "relay pass required"}).`, "pass_required");
         return;
       }
@@ -476,6 +511,7 @@ export class RelayLink {
   async stop(): Promise<void> {
     if (this.stopped) return;
     this.stopped = true;
+    this.stopWake();
     this.cancelRetry?.();
     this.cancelKeepalive?.();
     this.cancelRenewal?.();

@@ -12,7 +12,7 @@ import { RelayPcOfflineError, RelayUnreachableError } from "./channel.ts";
 import { GLOBAL_RELAY, REGIONAL_RELAYS } from "../../../shared/relay-regions.ts";
 import type { RelayChannelOptions, RelaySocket } from "./channel.ts";
 import type { RelayDevice, RelayDeviceStore } from "./device.ts";
-import { DIRECT_BUDGET_MS, isFatalRelayError, openRelayTransport, RECONNECT_PC_ANSWER_MS, RelayWebSocket, RERACE_EVERY_MS, RETRY_AT_ONCE_AFTER_MS, RETRY_FIRST_MS, SSE_BUFFER_LIMIT } from "./transport.ts";
+import { DIRECT_BUDGET_MS, isFatalRelayError, openRelayTransport, RECONNECT_PC_ANSWER_MS, RelayWebSocket, RERACE_EVERY_MS, RETRY_AT_ONCE_AFTER_MS, RETRY_FIRST_MS, RETRY_HIDDEN_FIRST_MS, SSE_BUFFER_LIMIT } from "./transport.ts";
 import { PING, relayStubs } from "./relayRace.fixture.ts";
 import { LIMITS_V1, MuxProtocolError } from "../../../shared/relay-mux.ts";
 import { RelayResourceTooLargeError } from "./resources.ts";
@@ -1258,4 +1258,107 @@ it("moves nothing when the relay it is on did not answer its ping, though anothe
   await Promise.all([first.global.shut.promise, first.regional.shut.promise]);
   await turns();
   expect([f.attempts.relays, f.carriers[0]!.open]).toEqual([[GLOBAL_RELAY], true]);
+});
+
+it("drops a potentially half-open carrier and reconnects immediately on an OS sleep/wake jump", async () => {
+  const app = relayFixture();
+  cleanups.push(() => app.close());
+  const device = await relayDevice(app);
+  const clock = new TestClock();
+  let wall = 5_000_000;
+  const offer = { v: 1 as const, server_id: "0123456789abcdef0123456789abcdef", server_public_key: "", relay: "wss://relay.example" };
+  let opens = 0;
+  const reconnected = deferred<void>();
+  const connections: Awaited<ReturnType<typeof relayConnection>>[] = [];
+  const transport = await openRelayTransport(offer, {
+    clock, now: () => wall,
+    openChannel: async (_offer, config = {}) => {
+      opens++;
+      const connection = await relayConnection(app, {});
+      connections.push(connection);
+      await connection.auth(device);
+      const notify = config.onClose ?? (() => {});
+      void connection.closed.then(() => notify(new TypeError("Carrier dropped")));
+      if (opens === 2) reconnected.resolve();
+      return {
+        carrierOpen: true,
+        mux: connection.mux, role: "drive", connectionId: "ef".repeat(16), sessionId: "ab".repeat(16),
+        server: { version: "0.4.20", relayProtocol: 1 },
+        device: { server_id: offer.server_id, device_id: device.id, private_key: device.keys.privateKey,
+          public_spki: device.publicKey, label: "Test", server_public_key: "", relay: offer.relay },
+        close: () => connection.stop(),
+      };
+    },
+  });
+  cleanups.push(() => transport.close());
+  expect(opens).toBe(1);
+
+  // Wall clock jumps 45 s during sleep while monotonic advances one 5 s check tick: carrier drops and reconnects at 0 ms.
+  wall += 45_000;
+  clock.advance(5_000);
+  await bounded(connections[0]!.closed);
+  clock.advance(0);
+  await bounded(reconnected.promise);
+  expect(opens).toBe(2);
+  transport.close();
+  expect(clock.tasks.size).toBe(0);
+});
+
+it("keeps a hidden page's live channel when its throttled timers run a minute late, and still reconnects on a wall-clock jump", async () => {
+  page("hidden");
+  const app = relayFixture();
+  cleanups.push(() => app.close());
+  const device = await relayDevice(app);
+  // the detector's own clock, whose one timer fires when the test says: the channel's pings keep theirs, as a throttled
+  // tab's socket messages still arrive
+  const clock = new TestClock();
+  let mono = 0;
+  let check: (() => void) | undefined;
+  const wakeClock = { now: () => mono, setTimeout: (callback: () => void) => { check = callback; return () => { check = undefined; }; } };
+  let wall = 5_000_000;
+  const offer = { v: 1 as const, server_id: "0123456789abcdef0123456789abcdef", server_public_key: "", relay: "wss://relay.example" };
+  let opens = 0;
+  let closes = 0;
+  const reconnected = deferred<void>();
+  const connections: Awaited<ReturnType<typeof relayConnection>>[] = [];
+  const transport = await openRelayTransport(offer, {
+    clock, wakeClock, now: () => wall,
+    openChannel: async (_offer, config = {}) => {
+      opens++;
+      const connection = await relayConnection(app, {});
+      connections.push(connection);
+      await connection.auth(device);
+      const notify = config.onClose ?? (() => {});
+      void connection.closed.then(() => notify(new TypeError("Carrier dropped")));
+      if (opens === 2) reconnected.resolve();
+      return {
+        carrierOpen: true,
+        mux: connection.mux, role: "drive", connectionId: "ef".repeat(16), sessionId: "ab".repeat(16),
+        server: { version: "0.4.20", relayProtocol: 1 },
+        device: { server_id: offer.server_id, device_id: device.id, private_key: device.keys.privateKey,
+          public_spki: device.publicKey, label: "Test", server_public_key: "", relay: offer.relay },
+        close: () => { closes++; connection.stop(); },
+      };
+    },
+  });
+  cleanups.push(() => transport.close());
+
+  // Chrome runs a tab's chained timers once a minute after it has been hidden a while: both clocks move 60 s per tick.
+  for (let tick = 0; tick < 3; tick++) {
+    mono += 60_000;
+    wall += 60_000;
+    check?.();
+  }
+  expect([opens, closes]).toEqual([1, 0]);
+
+  // A real sleep moves the wall clock past the monotonic one: that is still a wake, hidden or not.
+  mono += 5_000;
+  wall += 45_000;
+  check?.();
+  expect(closes).toBe(1);
+  await bounded(connections[0]!.closed);
+  clock.advance(RETRY_HIDDEN_FIRST_MS);
+  await bounded(reconnected.promise);
+  expect(opens).toBe(2);
+  transport.close();
 });

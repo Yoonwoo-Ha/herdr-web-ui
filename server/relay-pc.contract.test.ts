@@ -365,6 +365,8 @@ it("keeps a relay PC on the relay while its same-network address does not answer
   expect(JSON.parse(await terminalAnswers(a.base, machine.id)).type).toBeString();
 }, 60_000);
 
+const withoutDirect = ({ direct: _direct, ...rest }: RelayOffer): RelayOffer => rest;
+
 it("lets a request that starts while a move signs in finish, and still moves", async () => {
   const release = deferred<void>();
   const holding = deferred<void>();
@@ -373,7 +375,7 @@ it("lets a request that starts while a move signs in finish, and still moves", a
     holding.resolve();
     return release.promise;
   } } });
-  const offer = decodeOffer(link)!;
+  const offer = withoutDirect(decodeOffer(link)!);
   const key = await RelayPcKey.create(join(stateDir(), "key.json"), offer, () => true);
   const lost: Error[] = [];
   const moved = deferred<void>();
@@ -396,7 +398,7 @@ it("keeps the old session when input is sent while a move signs in, and moves on
     holding.resolve();
     return release.promise;
   } } });
-  const offer = decodeOffer(link)!;
+  const offer = withoutDirect(decodeOffer(link)!);
   const key = await RelayPcKey.create(join(stateDir(), "key.json"), offer, () => true);
   const lost: Error[] = [];
   const moved = deferred<void>();
@@ -442,7 +444,7 @@ it("checks the direct route again when this PC's addresses change, and moves the
 it("dials none of the carriers a PC names off its listener's port family or on link-local, and uses the one it may", async () => {
   const { link, local, onLan, lan } = await twoPcs({ direct: { reachable: () => true,
     named: (port) => ["ws://169.254.169.254:7319", `ws://${LAN}:80`, `ws://${LAN}:${port === 7319 ? 7320 : port}`, `ws://${LAN}:7319`] } });
-  const offer = decodeOffer(link)!;
+  const offer = withoutDirect(decodeOffer(link)!);
   const key = await RelayPcKey.create(join(stateDir(), "key.json"), offer, () => true);
   const moved = deferred<void>();
   const tunnel = await openRelayPcTunnel(offer, key, { socket: local as never, directSocket: onLan as never, onLost: () => {}, onMoved: () => moved.resolve() });
@@ -495,7 +497,7 @@ it("tries a PC's routes again on reconnect when this PC changed networks while a
 it("still signs in on a working Tailscale route after a check of its same-network route found that silent", async () => {
   const { link, local, onLan, lan } = await twoPcs({ direct: { reachable: (_dial, host) => host === TAILNET,
     named: () => [`ws://${LAN}:7319`, `ws://${TAILNET}:7319`] } });
-  const offer = decodeOffer(link)!;
+  const offer = withoutDirect(decodeOffer(link)!);
   const key = await RelayPcKey.create(join(stateDir(), "key.json"), offer, () => true);
   const probes = newRouteProbes();
   const network = { now: "192.168.1.5" };
@@ -539,7 +541,7 @@ it("records nothing for a PC when its tunnel closes in the middle of a check", a
     holding.resolve();
     return new Promise<void>(() => {});
   } } });
-  const offer = decodeOffer(link)!;
+  const offer = withoutDirect(decodeOffer(link)!);
   const key = await RelayPcKey.create(join(stateDir(), "key.json"), offer, () => true);
   const probes = newRouteProbes();
   const tunnel = await openRelayPcTunnel(offer, key, { socket: local as never, directSocket: onLan as never, onLost: () => {}, probes });
@@ -547,6 +549,62 @@ it("records nothing for a PC when its tunnel closes in the middle of a check", a
   tunnel.close();
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(probes.failed).toBe(false);
+}, 60_000);
+
+it("pairs directly on the first tunnel when the offer carries direct hints, without reaching the relay, and signs in on a LAN route mDNS names when the relay fails", async () => {
+  const { link, onLan } = await twoPcs({ direct: { reachable: () => true } });
+  const offer = decodeOffer(link)!;
+  expect(offer.direct?.length).toBeGreaterThan(0);
+  const key = await RelayPcKey.create(join(stateDir(), "key.json"), offer, () => true);
+  let relayDials = 0;
+  const failingRelay = (): WebSocket => { relayDials++; return new WebSocket("ws://127.0.0.1:1/v1/ws?v=1"); };
+  const first = await openRelayPcTunnel(offer, key, { socket: failingRelay as never, directSocket: onLan as never, onLost: () => {} });
+  cleanup.push(() => first.close());
+  expect(first.route).toBe("direct");
+  expect(relayDials).toBe(0);
+  first.close();
+
+  // Next sign-in with stale/cleared direct hints races the relay with the LAN look: the relay fails, the LAN route opens.
+  const { code: _code, ...signIn } = withoutDirect(offer);
+  await key.update(offer.server_id, (current) => ({ ...current!, direct: [] }));
+  expect(key.direct).toEqual([]);
+  const discovered: string[] = [];
+  const second = await openRelayPcTunnel(signIn, key, {
+    socket: failingRelay as never, directSocket: onLan as never, onLost: () => {},
+    discoverLan: async (serverId) => {
+      expect(serverId).toBe(offer.server_id);
+      const found = offer.direct ?? [];
+      discovered.push(...found);
+      return found;
+    },
+  });
+  cleanup.push(() => second.close());
+  expect(discovered).toEqual([...offer.direct!]);
+  expect(second.route).toBe("direct");
+}, 60_000);
+
+it("signs in through the relay without waiting on a LAN look nobody answers, and does not ask the LAN again on a reconnect", async () => {
+  const { link, local, onLan } = await twoPcs();
+  const offer = decodeOffer(link)!;
+  const key = await RelayPcKey.create(join(stateDir(), "key.json"), offer, () => true);
+  const paired = await openRelayPcTunnel(offer, key, { socket: local as never, directSocket: onLan as never, onLost: () => {} });
+  paired.close();
+  const { code: _code, ...signIn } = offer;
+  // a PC on another network: the look stays silent until the tunnel ends it
+  const silent = (_serverId: string, signal: AbortSignal) => new Promise<readonly string[]>((resolve) => signal.addEventListener("abort", () => resolve([]), { once: true }));
+  const waited = await bounded(openRelayPcTunnel(signIn, key, { socket: local as never, directSocket: onLan as never, onLost: () => {}, discoverLan: silent }));
+  expect(waited.route).toBe("relay");
+  waited.close();
+
+  let looks = 0;
+  const missed = async () => { looks++; return []; };
+  const probes = newRouteProbes();
+  for (let open = 0; open < 2; open++) {
+    const tunnel = await openRelayPcTunnel(signIn, key, { socket: local as never, directSocket: onLan as never, onLost: () => {}, discoverLan: missed, probes });
+    expect(tunnel.route).toBe("relay");
+    tunnel.close();
+  }
+  expect(looks).toBe(1);
 }, 60_000);
 
 function updater(status: UpdateStatus, after: Partial<UpdateStatus>[]) {

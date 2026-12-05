@@ -44,16 +44,23 @@ test("address bookkeeping fails closed at its cap and reclaims only idle buckets
 });
 
 test("flags override environment values and invalid budgets fail startup", () => {
-  const limits = relayLimitsFromArgs(["--max-sockets", "9", "--per-address-per-minute", "7", "--max-sockets-per-address", "5"], {
+  const limits = relayLimitsFromArgs(["--max-sockets", "9", "--per-address-per-minute", "7", "--max-sockets-per-address", "5", "--max-backpressure-bytes", "65536"], {
     RELAY_MAX_SOCKETS: "8", RELAY_PER_ADDRESS_PER_MINUTE: "6", RELAY_MAX_ROOMS: "3",
     RELAY_GLOBAL_PER_MINUTE: "17", RELAY_MAX_ADDRESSES: "11", RELAY_MAX_SOCKETS_PER_ADDRESS: "4",
+    RELAY_MAX_QUEUED_BYTES: "2097152", RELAY_MAX_QUEUED_PER_ADDRESS_BYTES: "524288",
   });
-  expect(limits).toEqual({ maxSockets: 9, perAddressPerMinute: 7, maxRooms: 3, maxPairRooms: 256, globalPerMinute: 17, maxAddresses: 11, maxSocketsPerAddress: 5 });
+  expect(limits).toEqual({
+    maxSockets: 9, perAddressPerMinute: 7, maxRooms: 3, maxPairRooms: 256, globalPerMinute: 17, maxAddresses: 11, maxSocketsPerAddress: 5,
+    maxBackpressureBytes: 65536, maxQueuedBytes: 2097152, maxQueuedPerAddressBytes: 524288,
+  });
   expect(relayLimitsFromArgs([], { RELAY_MAX_SOCKETS_PER_ADDRESS: "4" }).maxSocketsPerAddress).toBe(4);
   for (const value of ["0", "-1", "NaN", "1.5", "Infinity", "", "9007199254740992"]) {
     expect(() => relayLimitsFromArgs(["--max-sockets", value], {})).toThrow();
     expect(() => relayLimitsFromArgs([], { RELAY_MAX_ROOMS: value })).toThrow();
     expect(() => relayLimitsFromArgs(["--max-sockets-per-address", value], {})).toThrow();
+    expect(() => relayLimitsFromArgs(["--max-backpressure-bytes", value], {})).toThrow();
+    expect(() => relayLimitsFromArgs([], { RELAY_MAX_QUEUED_BYTES: value })).toThrow();
+    expect(() => relayLimitsFromArgs(["--max-queued-per-address-bytes", value], {})).toThrow();
   }
   expect(() => relayLimitsFromArgs(["--max-rooms"], {})).toThrow();
 });

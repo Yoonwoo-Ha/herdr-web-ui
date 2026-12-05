@@ -6,6 +6,7 @@ import { openRelayChannel, probePc } from "../../shared/relay-channel.ts";
 import type { RelayChannel } from "../../shared/relay-channel.ts";
 import type { RelayDevice, RelayDeviceStore } from "../../shared/relay-device.ts";
 import { DIRECT_CARRIER, DIRECT_TAILNET, FrameType, MuxProtocolError } from "../../shared/relay-mux.ts";
+import { decodeOffer } from "../../shared/relay-offer.ts";
 import type { RelayOffer } from "../../shared/relay-offer.ts";
 import { CHECK_GAP_MS, SignedInSessions } from "./admissions.ts";
 import type { Access } from "../access.ts";
@@ -124,19 +125,50 @@ describe("direct carrier", () => {
     expect((again as MuxProtocolError).code).toBe("auth_failed");
   });
 
-  it("pairs nothing: a code sent there is refused and stays unspent", async () => {
+  it("pairs a new device with a six-digit code directly over Noise without any relay, while still refusing codeless SAS pairing", async () => {
     const { fixture, offer, url } = await directFixture();
     const store = fixture.app.context.services.devices;
     const code = store.startPairing().code;
-    const phone = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
     const empty: RelayDeviceStore = { get: async () => undefined, update: async (_id, change) => change(undefined), list: async () => [], remove: async () => {} };
-    // When a phone sends it over the direct carrier
-    const error = await bounded(openRelayChannel({ ...offer, code }, { store: empty, socket: () => new WebSocket(url()) })).catch((caught: unknown) => caught);
-    // Then it is refused, and the code still pairs through the relay's path
-    expect(error).toBeInstanceOf(MuxProtocolError);
-    expect((error as MuxProtocolError).code).toBe("auth_failed");
-    const publicKey = Buffer.from(await crypto.subtle.exportKey("spki", phone.publicKey)).toString("base64url");
-    expect(store.pairRelay(code, "Phone", publicKey)).toBeTruthy();
+    // When a phone pairs with the six-digit code directly over the PC's Noise channel
+    const channel = await bounded(openRelayChannel({ ...offer, code }, { store: empty, socket: () => new WebSocket(url()) }));
+    cleanup.push(() => channel.close());
+    expect(channel.device.device_id).toBeTruthy();
+    expect(channel.role).toBe("drive");
+    // The one-time code was spent and cannot be reused
+    const reuse = await bounded(openRelayChannel({ ...offer, code }, { store: empty, socket: () => new WebSocket(url()) })).catch((caught: unknown) => caught);
+    expect(reuse).toBeInstanceOf(MuxProtocolError);
+    expect((reuse as MuxProtocolError).code).toBe("auth_failed");
+    // Codeless SAS pairing stays refused on a direct carrier (PAIR_SAS_FEATURE is never selected)
+    const sasEmpty: RelayDeviceStore = { get: async () => undefined, update: async (_id, change) => change(undefined), list: async () => [], remove: async () => {} };
+    const sasError = await bounded(openRelayChannel(offer, { store: sasEmpty, socket: () => new WebSocket(url()), compare: async () => {} })).catch((caught: unknown) => caught);
+    expect(sasError).toBeInstanceOf(MuxProtocolError);
+    expect((sasError as MuxProtocolError).code).toBe("unsupported_extension");
+  });
+
+  it("still mints a pairing offer with direct hints when the relay is unreachable if direct connections are on", async () => {
+    const holder = relayFixture();
+    holder.close();
+    const service = new RelayService({
+      stateDir: holder.stateDir, relay: "wss://unreachable.relay.test",
+      connect: () => { throw new Error("relay blocked"); },
+      direct: { addresses: () => ["127.0.0.1"], peerAllowed: () => true, preferredPort: 0, advertise: (port) => [`ws://10.0.0.7:${port}`] },
+    });
+    const fixture = relayFixture(false, { stateDir: holder.stateDir, relay: service });
+    cleanup.push(() => fixture.close(), () => service.shutdown());
+    service.start();
+    // With direct off and relay in error, offer is still refused as relay_offline
+    const base = `http://127.0.0.1:${fixture.app.port}`;
+    const offlineResp = await fetch(`${base}/api/relay/offer`, { method: "POST", headers: { origin: base, "x-herdr-update": "1" } });
+    expect(offlineResp.status).toBe(409);
+    // Once direct is on and listening, offer succeeds and embeds the direct hint even while the relay stays unreachable
+    await service.setDirect(true);
+    const directResp = await fetch(`${base}/api/relay/offer`, { method: "POST", headers: { origin: base, "x-herdr-update": "1" } });
+    expect(directResp.status).toBe(200);
+    const body = await directResp.json() as { url: string };
+    const parsed = decodeOffer(body.url)!;
+    expect(parsed.code).toMatch(/^\d{6}$/);
+    expect(parsed.direct).toEqual([`ws://10.0.0.7:${service.status().direct!.carriers[0]!.split(":").at(-1)}`]);
   });
 
   it("lets a paired phone in once silent clients from its address are past their grace", async () => {

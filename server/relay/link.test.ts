@@ -466,3 +466,70 @@ it("holds a renewal that follows another within the relay's minute, then sends t
   relay.link.renewPass(pass);
   expect(renewals()).toEqual(["pass-1", "pass-3", "pass-4"]);
 });
+
+it("redials immediately with reset backoff when wall time jumps ahead of monotonic time on OS wake", async () => {
+  const fixture = relayFixture();
+  fixtures.push(fixture);
+  const clock = new TestClock();
+  const identity = loadRelayIdentity(fixture.stateDir);
+  let wall = 10_000_000;
+  let controls = 0;
+  let online = deferred<void>();
+  const server = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    fetch(request, server) { return server.upgrade(request) ? undefined : new Response(null, { status: 400 }); },
+    websocket: {
+      open(socket) {
+        socket.send(serverChallenge(importPublicKey(identity.public_key), { server_id: identity.server_id, role: "control", connection_id: null }).frame);
+      },
+      message(socket, message) {
+        if (message === '{"type":"ping"}') socket.send('{"type":"pong"}');
+        else socket.send(JSON.stringify({ type: "sync", connection_ids: [] }));
+      },
+    },
+  });
+  let failConnect = false;
+  const link = new RelayLink({
+    relay: `ws://127.0.0.1:${server.port}`, identity, services: fixture.app.context.services, port: fixture.app.port,
+    clock, now: () => wall, random: () => 0.5,
+    connect: (url) => {
+      controls++;
+      if (failConnect) throw new Error("offline");
+      return new WebSocket(url);
+    },
+    onState: (phase) => { if (phase === "online") online.resolve(); },
+  });
+  try {
+    link.start();
+    await bounded(online.promise);
+    expect(controls).toBe(1);
+
+    // 1. Online control socket: OS sleep jump redials immediately without waiting 30 s for heartbeat timeout.
+    online = deferred<void>();
+    wall += 60_000;
+    clock.advance(5_000);
+    await bounded(online.promise);
+    expect(controls).toBe(2);
+
+    // 2. Sitting in a long retry backoff: OS sleep jump cancels backoff and reconnects at once with reset attempts.
+    failConnect = true;
+    wall += 60_000;
+    clock.advance(5_000);
+    expect(controls).toBe(3); // failed immediately, armed 1 s retry
+    clock.advance(1_000);
+    expect(controls).toBe(4); // failed again, armed 2 s retry
+    clock.advance(2_000);
+    expect(controls).toBe(5); // failed again, armed 3 s retry
+
+    failConnect = false;
+    online = deferred<void>();
+    wall += 60_000;
+    clock.advance(5_000);
+    await bounded(online.promise);
+    expect(controls).toBe(6);
+  } finally {
+    await link.stop();
+    await server.stop(true);
+    expect(clock.tasks.size).toBe(0);
+  }
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { exportPublicKey, generateKeyPair } from "./relay-e2ee.ts";
-import { decodeOffer, encodeOffer, validateOffer, type RelayOffer } from "./relay-offer.ts";
+import { decodeOffer, encodeOffer, isOfferDirectCarrier, rankOfferDirectCarriers, validateOffer, type RelayOffer } from "./relay-offer.ts";
 
 const SERVER_ID = "0123456789abcdef0123456789abcdef";
 const OTHER_ID = "fedcba9876543210fedcba9876543210";
@@ -74,5 +74,28 @@ describe("relay offer", () => {
     for (const admission of [0, 2, "1", true]) expect(() => decodeOffer(urlWith(b64url({ ...offer(), admission })))).toThrow("Invalid offer admission");
     const plain = offer({ code: "012345" });
     expect(decodeOffer(urlWith(b64url({ ...plain, later: "x" })))).toEqual(plain);
+  });
+
+  it("round-trips optional direct carrier hints and rejects link-local, duplicates or invalid entries", () => {
+    const direct = ["ws://100.64.0.7:7319", "ws://192.168.1.10:7319"];
+    const withDirect = offer({ code: "012345", direct });
+    expect(decodeOffer(encodeOffer(withDirect, APP))).toEqual(withDirect);
+    expect(isOfferDirectCarrier("ws://100.64.0.7:7319")).toBe(true);
+    expect(isOfferDirectCarrier("ws://192.168.1.10:7319")).toBe(true);
+    expect(isOfferDirectCarrier("ws://169.254.169.254:7319")).toBe(false);
+    expect(rankOfferDirectCarriers(["ws://192.168.1.10:7319", "ws://169.254.169.254:7319", "ws://100.64.0.7:7319", "ws://10.0.0.5:7319"]))
+      .toEqual(["ws://100.64.0.7:7319", "ws://192.168.1.10:7319", "ws://10.0.0.5:7319"]);
+
+    for (const badDirect of [
+      [],
+      "ws://192.168.1.10:7319",
+      ["ws://169.254.169.254:7319"],
+      ["wss://192.168.1.10:7319"],
+      ["ws://8.8.8.8:7319"],
+      ["ws://192.168.1.10:7319", "ws://192.168.1.10:7319"],
+      ["ws://10.0.0.1:7319", "ws://10.0.0.2:7319", "ws://10.0.0.3:7319", "ws://10.0.0.4:7319", "ws://10.0.0.5:7319"],
+    ]) {
+      expect(() => validateOffer({ ...offer(), direct: badDirect })).toThrow("Invalid offer direct");
+    }
   });
 });

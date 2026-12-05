@@ -17,7 +17,7 @@ import type { RelayOffer } from "./relay-offer.ts";
 import { relayFallback } from "./relay-regions.ts";
 import { getDevice, sign } from "./relay-device.ts";
 import { accountDeviceId } from "./account-records.ts";
-import { RELAY_NEW_SESSIONS_CLOSE } from "./relay-pass.ts";
+import { RELAY_NEW_SESSIONS_CLOSE, RELAY_OVER_CAP_CLOSE } from "./relay-pass.ts";
 import type { RelayDevice, RelayDeviceStore } from "./relay-device.ts";
 
 export class AccountOpenUnsupportedError extends Error {
@@ -74,6 +74,18 @@ export class RelayNewSessionsRefusedError extends Error {
   constructor() {
     super("The relay takes no new devices for this PC");
     this.name = "RelayNewSessionsRefusedError";
+  }
+}
+
+/**
+ * The relay closed this metered client session RELAY_OVER_CAP_CLOSE (4430) because the PC reached
+ * the relay's monthly byte cap; control-channel sessions (`?channel=control`) remain open.
+ */
+export class RelayOverCapError extends Error {
+  readonly code = "relay_over_cap";
+  constructor() {
+    super("The relay reached its data limit for this PC");
+    this.name = "RelayOverCapError";
   }
 }
 
@@ -152,7 +164,8 @@ export interface RelayChannelOptions {
   readonly beforeRequest?: (server: RelayServerInfo) => void;
   /**
    * Open the channel on one of the PC's direct carriers (`ws://<private IPv4>:<port>`, docs/relay.md
-   * "Direct on the same network") instead of through the relay: signing in only, never a pairing.
+   * "Direct on the same network") instead of through the relay: signed-in sessions and six-digit code
+   * pairing are allowed; codeless digit-comparison pairing stays on the relay.
    */
   readonly direct?: string;
   /**
@@ -180,6 +193,8 @@ export interface RelayChannelOptions {
   readonly race?: boolean;
   /** With `race`: the first candidate's head start, the others opened only if its pong is not back by then. */
   readonly raceHeadStartMs?: number;
+  /** Optional client channel (`control` stays open past a metered relay byte cap within its control bucket). */
+  readonly channel?: "control";
   /**
    * Told, before any Noise message, the relays this attempt could use and the one it goes through: null when a race
    * found none of them answering.
@@ -238,20 +253,20 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
   if (options.carrier !== undefined && !isWssOrigin(options.carrier)) throw new UnsafeRelayDestinationError("relay");
   if (typeof offer.server_id !== "string" || !SERVER_ID_PATTERN.test(offer.server_id)) throw new UnsafeRelayDestinationError("server_id");
   const direct = options.direct;
-  if (direct !== undefined && (!isDirectCarrier(direct) || offer.code !== undefined)) throw new DirectCarrierUnusableError();
+  if (direct !== undefined && !isDirectCarrier(direct)) throw new DirectCarrierUnusableError();
   options.signal?.throwIfAborted();
   const store = options.store;
   const stored = await beforeSocket(getDevice(offer, store, options.label, options.accountKey), options.signal);
   const signAuth = offer.code === undefined ? options.signAuth : undefined;
   const device = signAuth ? { ...stored, device_id: accountDeviceId(offer.server_id, stored.public_spki) } : stored;
-  if (direct !== undefined && device.device_id === null) throw new DirectCarrierUnusableError();
+  if (direct !== undefined && device.device_id === null && offer.code === undefined) throw new DirectCarrierUnusableError();
   options.signal?.throwIfAborted();
   const socketFor = options.socket ?? ((address: string) => new WebSocket(address));
   const first = options.carrier ?? offer.relay;
   const candidates = direct === undefined && options.race === true ? relayCandidates([first, offer.relay], stored.relays) : [first];
   let raced: RacedRelay | undefined;
   if (candidates.length > 1) {
-    try { raced = await raceRelays(offer.server_id, candidates, socketFor, ASSIGNMENT_MS, options.signal, options.raceHeadStartMs); }
+    try { raced = await raceRelays(offer.server_id, candidates, socketFor, ASSIGNMENT_MS, options.signal, options.raceHeadStartMs, options.channel); }
     catch (error) { options.onRelay?.(null, candidates); throw error; }
   }
   // one relay left to go to is that one, though it is not the one asked for first (the PC no longer names that one)
@@ -260,7 +275,7 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
   // an abort between the race and the channel below would find no one listening: the socket that won closes with it
   if (options.signal?.aborted) { raced?.socket.close(4000, "relay race done"); options.signal.throwIfAborted(); }
   // the PC behind a direct carrier is the one it is: nothing to route, and nothing for the network to read
-  const socket = raced?.socket ?? socketFor(direct === undefined ? clientUrl(relay, offer.server_id) : new URL("/v1/ws?v=1", direct).href);
+  const socket = raced?.socket ?? socketFor(direct === undefined ? clientUrl(relay, offer.server_id, options.channel) : new URL("/v1/ws?v=1", direct).href);
   socket.binaryType = "arraybuffer";
   return new Promise<RelayChannel>((resolve, reject) => {
     let phase: "assigned" | "handshake" | "welcome" | "pair" | "auth" | "ready" | "closed" = "assigned";
@@ -477,6 +492,7 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
       // 4403 often means "forbidden") or to a sign-in is a lost socket like any other, so the race goes on to the relay
       const pairing = offer.code !== undefined || device.device_id === null;
       if (event.code === RELAY_NEW_SESSIONS_CLOSE && direct === undefined && pairing) stop(new RelayNewSessionsRefusedError());
+      if (event.code === RELAY_OVER_CAP_CLOSE && direct === undefined) stop(new RelayOverCapError());
       transport.onclose?.(event.code, event.reason);
       stop(phase !== "assigned" ? new MuxProtocolError("internal_error", "Relay socket closed")
         : direct === undefined && RELAY_REFUSALS.has(event.code) ? new RelayRefusedError(event.code) : new RelayUnreachableError(event.code));
@@ -553,11 +569,12 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
   });
 }
 
-function clientUrl(relay: string, serverId: string): string {
+function clientUrl(relay: string, serverId: string, channel?: "control"): string {
   const url = new URL("/v1/ws", relay);
   url.searchParams.set("server_id", serverId);
   url.searchParams.set("role", "client");
   url.searchParams.set("v", "1");
+  if (channel === "control") url.searchParams.set("channel", "control");
   return url.href;
 }
 
@@ -580,9 +597,9 @@ export interface RacedRelay {
  * with the socket still open when the pong is back, and fails as opening a channel there would (a refusal before the
  * assignment, a close, an error). Nothing else is sent, so the PC behind the relay never hears a Noise message on it.
  */
-function pingRelay(serverId: string, relay: string, socketFor: (url: string) => RelaySocket, now: () => number = () => performance.now()): { readonly answer: Promise<RacedRelay>; close(): void } {
+function pingRelay(serverId: string, relay: string, socketFor: (url: string) => RelaySocket, now: () => number = () => performance.now(), channel?: "control"): { readonly answer: Promise<RacedRelay>; close(): void } {
   let socket: RelaySocket;
-  try { socket = socketFor(clientUrl(relay, serverId)); }
+  try { socket = socketFor(clientUrl(relay, serverId, channel)); }
   catch { return { answer: Promise.reject(new RelayUnreachableError(null)), close: () => {} }; }
   socket.binaryType = "arraybuffer";
   const answer = new Promise<RacedRelay>((resolve, reject) => {
@@ -617,7 +634,8 @@ function pingRelay(serverId: string, relay: string, socketFor: (url: string) => 
  * `headStartMs`, the others are opened only once `relays[0]` has had that long, or failed. Fails with `relays[0]`'s
  * failure when every one failed, as silent when none answered within `ms`, and as aborted with `signal`.
  */
-export function raceRelays(serverId: string, relays: readonly string[], socketFor: (url: string) => RelaySocket, ms: number, signal?: AbortSignal, headStartMs = 0): Promise<RacedRelay> {
+/** `channel`: the channel the winning socket goes on as the channel itself (it is not opened again). */
+export function raceRelays(serverId: string, relays: readonly string[], socketFor: (url: string) => RelaySocket, ms: number, signal?: AbortSignal, headStartMs = 0, channel?: "control"): Promise<RacedRelay> {
   if (signal?.aborted) return Promise.reject(new DOMException("Relay connection aborted", "AbortError"));
   const pings: ({ readonly answer: Promise<RacedRelay>; close(): void } | undefined)[] = relays.map(() => undefined);
   return new Promise<RacedRelay>((resolve, reject) => {
@@ -634,7 +652,7 @@ export function raceRelays(serverId: string, relays: readonly string[], socketFo
     };
     const start = (index: number): void => {
       if (settled || pings[index] !== undefined) return;
-      const ping = pingRelay(serverId, relays[index]!, socketFor);
+      const ping = pingRelay(serverId, relays[index]!, socketFor, undefined, channel);
       pings[index] = ping;
       ping.answer.then((raced) => finish(raced), (error: unknown) => {
         failures.set(index, error);

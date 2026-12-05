@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { startBunRelay, type BunRelay } from "./bun.ts";
+import { RelayMeter } from "./meter.ts";
 import { passPolicy } from "./pass.ts";
 import { RELAY_PASS_HEADER, signRelayPass } from "../shared/relay-pass.ts";
 import { relayPassFromArgs } from "./bun-limits.ts";
@@ -395,5 +396,158 @@ describe("relay pass on the Bun relay", () => {
     await expect(passPolicy(relayPassFromArgs(["--pass-mode", "enforce"], {}))).rejects.toThrow();
     await expect(passPolicy(relayPassFromArgs([], { RELAY_PASS_MODE: "grace", RELAY_PASS_KEYS: "0badc0de:00", RELAY_PASS_ENFORCE_AT: "soon" }))).rejects.toThrow();
     expect((await passPolicy(relayPassFromArgs([], {}))).mode).toBe("off");
+  });
+});
+
+describe("Bun relay backpressure budgets and channel metering", () => {
+  test("closes a stalled peer with 1013 when outbound buffered bytes exceed the configured per-socket or address budget", async () => {
+    let fakeBuffered = 0;
+    const boundedRelay = startBunRelay({
+      port: 0,
+      limits: { perAddressPerMinute: 10_000, globalPerMinute: 10_000, maxBackpressureBytes: 4096, maxQueuedPerAddressBytes: 8192, maxQueuedBytes: 16384 },
+      bufferedAmount: () => fakeBuffered,
+    });
+    try {
+      const { client, data } = await openPair(`ws://127.0.0.1:${boundedRelay.port}`, newServer());
+      data.socket.send("ok");
+      expect(await client.next("before backpressure")).toBe("ok");
+
+      // Simulate a stalled receiver holding 4090 buffered bytes; a 100-byte frame trips the 4096-byte budget.
+      fakeBuffered = 4090;
+      data.socket.send("x".repeat(100));
+      expect(await client.closeCode("backpressure close")).toBe(CLOSE.TRY_AGAIN);
+    } finally {
+      await boundedRelay.stop();
+    }
+  });
+
+  test("takes a full address budget back from the stalled socket holding it, not from a recipient with nothing queued", async () => {
+    let stalledId: string | null = null;
+    const boundedRelay = startBunRelay({
+      port: 0,
+      limits: { perAddressPerMinute: 10_000, globalPerMinute: 10_000, maxBackpressureBytes: 16384, maxQueuedPerAddressBytes: 8192, maxQueuedBytes: 65536 },
+      // only the stalled pair's client holds bytes; every test socket shares the address 127.0.0.1
+      bufferedAmount: (socket) => {
+        const info = socket.data.info as { role?: string; connection_id?: string | null } | null;
+        return stalledId !== null && info?.role === "client" && info.connection_id === stalledId ? 8100 : 0;
+      },
+    });
+    try {
+      const server = newServer();
+      const stalledPair = await openPair(`ws://127.0.0.1:${boundedRelay.port}`, server);
+      const healthy = await openPair(`ws://127.0.0.1:${boundedRelay.port}`, server, stalledPair.control);
+      for (const pair of [stalledPair, healthy]) {
+        pair.data.socket.send("ok");
+        expect(await pair.client.next("before backpressure")).toBe("ok");
+      }
+      stalledId = stalledPair.connectionId;
+      healthy.data.socket.send("x".repeat(200));
+      expect(await healthy.client.next("healthy frame")).toBe("x".repeat(200));
+      expect(await stalledPair.client.closeCode("stalled close")).toBe(CLOSE.TRY_AGAIN);
+    } finally {
+      await boundedRelay.stop();
+    }
+  });
+
+  test("charges a client's frames before the PC answers, held or forwarded, against the PC byte cap", async () => {
+    const meteredRelay = startBunRelay({ port: 0, limits: { perAddressPerMinute: 10_000, globalPerMinute: 10_000 }, meter: new RelayMeter({ maxBytesPerPc: 500 }) });
+    try {
+      const server = newServer();
+      const urls = relayUrls(`ws://127.0.0.1:${meteredRelay.port}`, server);
+      const control = await openServer(urls.control, server);
+      await control.json("sync");
+      // held: the PC has not attached a data socket for this client yet
+      const early = await Peer.open(urls.client);
+      await early.json("assigned");
+      await control.json("connected");
+      early.socket.send(new Uint8Array(300));
+      // forwarded: the data socket is there, but the PC has not answered
+      const { client } = await openPair(`ws://127.0.0.1:${meteredRelay.port}`, server, control);
+      client.socket.send(new Uint8Array(300));
+      expect(await client.closeCode("over the cap before an answer")).toBe(CLOSE.OVER_CAP);
+      expect(await early.closeCode("every metered client")).toBe(CLOSE.OVER_CAP);
+      control.socket.close();
+    } finally {
+      await meteredRelay.stop();
+    }
+  });
+
+  test("forwards an empty frame without reading it as a dropped one", async () => {
+    const { client, data } = await openPair(`ws://127.0.0.1:${relay.port}`, newServer());
+    data.socket.send("ok");
+    expect(await client.next("before")).toBe("ok");
+    data.socket.send("");
+    expect(await client.next("empty frame")).toBe("");
+    data.socket.send("after");
+    expect(await client.next("after the empty frame")).toBe("after");
+  });
+
+  test("closes metered clients with 4430 at the PC byte cap while keeping PC control and ?channel=control clients alive", async () => {
+    const meter = new RelayMeter({ maxBytesPerPc: 500, controlBurstBytes: 200, controlRateBytesPerSec: 10 });
+    const meteredRelay = startBunRelay({
+      port: 0,
+      limits: { perAddressPerMinute: 10_000, globalPerMinute: 10_000 },
+      meter,
+    });
+    try {
+      const server = newServer();
+      const wsBase = `ws://127.0.0.1:${meteredRelay.port}`;
+      const httpBase = `http://127.0.0.1:${meteredRelay.port}`;
+      const urls = relayUrls(wsBase, server);
+
+      // Invalid channel query is rejected 400 before upgrade.
+      expect((await fetch(`${httpBase}/v1/ws?server_id=${server.serverId}&role=client&v=1&channel=invalid`, {
+        headers: { upgrade: "websocket", connection: "Upgrade", "sec-websocket-version": "13", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==" },
+      })).status).toBe(400);
+
+      const control = await openServer(urls.control, server);
+      await control.json("sync");
+
+      // Open one metered client and one control-channel client on the same PC.
+      const meteredClient = await Peer.open(urls.client);
+      const meteredId = (await meteredClient.json("metered assigned"))["connection_id"] as string;
+      await control.json("metered connected");
+      const meteredData = await openServer(urls.data(meteredId), server, meteredId);
+
+      const ctrlClient = await Peer.open(`${urls.client}&channel=control`);
+      const ctrlId = (await ctrlClient.json("control assigned"))["connection_id"] as string;
+      await control.json("control connected");
+      const ctrlData = await openServer(urls.data(ctrlId), server, ctrlId);
+
+      // Answer both clients (first data->client frame marks answered).
+      meteredData.socket.send("hi");
+      expect(await meteredClient.next("metered hi")).toBe("hi");
+      ctrlData.socket.send("ready");
+      expect(await ctrlClient.next("control ready")).toBe("ready");
+
+      // Push metered traffic past the 500-byte cap: metered client closes 4430.
+      meteredData.socket.send(new Uint8Array(600));
+      expect(await meteredClient.closeCode("metered over cap")).toBe(CLOSE.OVER_CAP);
+      expect(await meteredData.closeCode("metered data gone")).toBe(CLOSE.GOING_AWAY);
+
+      // New metered clients are immediately refused 4430.
+      const refusedMetered = await Peer.open(urls.client);
+      expect(await refusedMetered.closeCode("new metered refused")).toBe(CLOSE.OVER_CAP);
+
+      // Control socket receives the metered client's disconnect notice and stays alive!
+      expect(await control.json("metered disconnected")).toEqual({ type: "disconnected", connection_id: meteredId });
+      control.socket.send(KEEPALIVE_PING);
+      expect(await control.next("control pong")).toBe(KEEPALIVE_PONG);
+      ctrlClient.socket.send("approve");
+      expect(await ctrlData.next("control approve")).toBe("approve");
+
+      // A new control-channel client is still admitted even while over cap!
+      const ctrlClient2 = await Peer.open(`${urls.client}&channel=control`);
+      expect((await ctrlClient2.json("new control assigned"))["type"]).toBe("assigned");
+
+      // If a control client abuses past its 200-byte control burst while over cap, it overflows and closes 4430.
+      ctrlClient.socket.send(new Uint8Array(300));
+      expect(await ctrlClient.closeCode("control abuse over cap")).toBe(CLOSE.OVER_CAP);
+
+      ctrlClient2.socket.close();
+      control.socket.close();
+    } finally {
+      await meteredRelay.stop();
+    }
   });
 });

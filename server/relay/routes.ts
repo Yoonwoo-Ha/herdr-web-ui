@@ -95,10 +95,14 @@ export async function handleRelayRequest(request: Request, pathname: string, con
       case RELAY_CONTROLS.stop:
         setRequestRoute("/api/relay/stop");
         return reply(await service.stop());
-      case RELAY_CONTROLS.offer:
+      case RELAY_CONTROLS.offer: {
         setRequestRoute("/api/relay/offer");
-        if (service.status().phase === "off" || service.status().blocked) return fail("relay_off", "Start the relay before pairing.", 409);
-        if (service.status().phase === "error") return fail("relay_offline", "The relay is not reachable; wait until it is online before pairing.", 409);
+        const relayStatus = service.status();
+        if (relayStatus.phase === "off" || relayStatus.blocked) return fail("relay_off", "Start the relay before pairing.", 409);
+        // When the relay is unreachable but a direct LAN/Tailscale listener is up, still mint an offer carrying direct hints.
+        if (relayStatus.phase === "error" && (relayStatus.direct?.carriers.length ?? 0) === 0) {
+          return fail("relay_offline", "The relay is not reachable; wait until it is online before pairing.", 409);
+        }
         // the relay tab's QR code says what it is for (a header, as x-ovis-local-only below): it puts a PC in no
         // account into the account named for it, so a PC that is in one makes none (409 in_account), and neither
         // does one that no account was named for (409 no_account_named)
@@ -109,6 +113,7 @@ export async function handleRelayRequest(request: Request, pathname: string, con
         if (want !== null && !/^(new|[0-9a-f]{32})$/.test(want)) return fail("invalid_pairing", "x-ovis-pairing names no pairing.", 400);
         const carry = want === null ? {} : { pairing: want };
         return reply(service.offer(caller, account !== null ? { account, ...carry } : { noAccountOnly: request.headers.get("x-ovis-no-account-only") === "1", ...carry }));
+      }
       case RELAY_CONTROLS.keep: {
         setRequestRoute("/api/relay/offer/keep");
         // whatever the relay's state: a code made for an account is read by the id its answer gave

@@ -11,6 +11,7 @@ import { hostname, networkInterfaces } from "node:os";
 import { importPublicKey, importSecretKey } from "../shared/relay-e2ee.ts";
 import { answerServerChallenge } from "../shared/relay-server-proof.ts";
 import type { RelayIdentity } from "./relay/identity.ts";
+import { discoverDirectMdns } from "./relay/mdns.ts";
 import { DirectCarrierUnusableError, openRelayChannel, openRelayChannelWithFallback, orderDirectRoutes, probeDirect, RelayPcOfflineError, UnsafeRelayDestinationError } from "../shared/relay-channel.ts";
 import type { RelayChannelOptions } from "../shared/relay-channel.ts";
 import type { RelayChannel, RelaySocket } from "../shared/relay-channel.ts";
@@ -60,8 +61,9 @@ export function serverDialable(carrier: string): boolean {
   return !hostname.startsWith("169.254.") && Number(port) === DIRECT_LISTENER_PORT;
 }
 
-export interface RouteProbes { at: number; backoff: number; failed: boolean; network?: string; wallAt?: number }
-export function newRouteProbes(): RouteProbes { return { at: -Infinity, backoff: 1, failed: false }; }
+/** `lanMissedAt`: when a LAN look last found no new route, so a PC on another network is not asked again on each reconnect */
+export interface RouteProbes { at: number; backoff: number; failed: boolean; lanMissedAt: number; network?: string; wallAt?: number }
+export function newRouteProbes(): RouteProbes { return { at: -Infinity, backoff: 1, failed: false, lanMissedAt: -Infinity }; }
 /** Notes a try now, on both clocks: the monotonic one may stand still while the PC sleeps. */
 function tried(probes: RouteProbes): void { probes.at = performance.now(); probes.wallAt = Date.now(); }
 function sleptSince(probes: RouteProbes): boolean {
@@ -257,6 +259,8 @@ export async function openRelayPcTunnel(offer: RelayOffer, key: RelayPcKey | Win
   network?: () => string;
   networkCheckMs?: number;
   probes?: RouteProbes;
+  /** LAN mDNS discovery hook; queries `_ovis._tcp.local.` on real networks when no custom sockets are injected. */
+  discoverLan?: (serverId: string, signal: AbortSignal) => Promise<readonly string[]>;
   windowAuth?: {
     readonly signal: AbortSignal;
     sign(nonce: Uint8Array, serverId: string, signal: AbortSignal): Promise<string>;
@@ -297,7 +301,7 @@ export async function openRelayPcTunnel(offer: RelayOffer, key: RelayPcKey | Win
    * The deadline is the admission's only:
    * an aborted signal ends an admitted channel too, so it is never handed to the channel itself.
    */
-  const openOn = async (direct: string | undefined, ms = 0): Promise<RelayChannel> => {
+  const openOn = async (direct: string | undefined, ms = 0, useOffer = false): Promise<RelayChannel> => {
     let channel: RelayChannel | undefined;
     const settings: RelayChannelOptions = { ...base(), onClose: (error) => {
       if (channel === undefined || channel !== current) return;
@@ -328,7 +332,7 @@ export async function openRelayPcTunnel(offer: RelayOffer, key: RelayPcKey | Win
     ending.signal.addEventListener("abort", stop, { once: true });
     try {
       const signal = windowAuth ? AbortSignal.any([attempt.signal, windowAuth.signal]) : attempt.signal;
-      channel = await openRelayChannel(signIn, { ...settings, direct, socket: directSocket, signal,
+      channel = await openRelayChannel(useOffer ? offer : signIn, { ...settings, direct, socket: directSocket, signal,
         ...(windowAuth ? { accountOpensAll: true, signAuth: (nonce, serverId) => windowAuth.sign(nonce, serverId, signal) } : {}),
       });
     } finally {
@@ -338,32 +342,79 @@ export async function openRelayPcTunnel(offer: RelayOffer, key: RelayPcKey | Win
     return channel;
   };
   let paired = false;
-  let learned: readonly string[] = key.direct;
+  let learned: readonly string[] = [...new Set([...key.direct, ...(offer.direct ?? []).filter(serverDialable)])];
   let worked: string | undefined;
   const routes = (): string[] => orderDirectRoutes(learned, worked);
-  const openDirect = async (): Promise<RelayChannel | undefined> => {
-    const carriers = routes();
-    if (carriers.length === 0 || !due()) return undefined;
-    const ends = performance.now() + DIRECT_BUDGET_MS;
+  const discoverLan = options.discoverLan ?? (!options.socket && !options.directSocket
+    ? (serverId: string, signal: AbortSignal) => discoverDirectMdns(serverId, { timeoutMs: 300, signal }) : undefined);
+  const tryCarriers = async (carriers: readonly string[], ends: number, useOffer = false): Promise<RelayChannel | undefined> => {
     for (const [index, direct] of carriers.entries()) {
       const left = ends - performance.now();
       if (left <= 0) break;
       try {
-        const channel = await openOn(direct, Math.max(1, left / (carriers.length - index)));
+        const channel = await openOn(direct, Math.max(1, left / (carriers.length - index)), useOffer);
         probes.failed = false;
         return channel;
       } catch (error) {
-        // the PC itself refused after Noise proved it: final here as through the relay
-        if (fatal(error) && !(error instanceof DirectCarrierUnusableError)) throw error;
+        // On a code pairing, auth_failed over direct may mean an older PC still refuses direct pairing: fall back to the relay.
+        if (fatal(error) && !(error instanceof DirectCarrierUnusableError) && !(useOffer && error instanceof MuxProtocolError && error.code === "auth_failed")) throw error;
       }
     }
+    return undefined;
+  };
+  const openDirect = async (useOffer = false): Promise<RelayChannel | undefined> => {
+    const known = routes();
+    if (known.length === 0 || !due()) return undefined;
+    const channel = await tryCarriers(known, performance.now() + DIRECT_BUDGET_MS, useOffer);
+    if (channel) return channel;
     tried(probes);
     probes.failed = true;
     return undefined;
   };
+  // Vouched SAS pairings go through the relay; sign-ins and offers carrying direct hints try direct carriers first.
+  const tryDirectFirst = options.pairing === undefined && (offer.code === undefined || (offer.direct !== undefined && offer.direct.length > 0));
+  // The LAN is asked alongside the other routes and never waited on: a PC on another network answers nothing, and
+  // waiting out that silence would put the whole look in front of the relay on every sign-in and reconnect.
+  let ready = false;
+  const lanFound = tryDirectFirst && discoverLan && due() && performance.now() - probes.lanMissedAt >= PROBE_EVERY_MS
+    ? discoverLan(offer.server_id, ending.signal).catch(() => []).then((found) => {
+      const fresh = found.filter((carrier) => serverDialable(carrier) && !routes().includes(carrier));
+      if (fresh.length === 0) {
+        if (!ending.signal.aborted) probes.lanMissedAt = performance.now();
+        return fresh;
+      }
+      learned = [...new Set([...learned, ...fresh])].slice(0, MAX_DIRECT_CARRIERS);
+      // found after the tunnel opened on the relay: the routine check moves it once the route answers
+      if (ready) check();
+      return fresh;
+    })
+    : undefined;
+  /** The relay, raced with what the LAN look names; a code pairing spends its code once, so only the relay carries it. */
+  const openRaced = async (): Promise<RelayChannel> => {
+    if (lanFound === undefined || offer.code !== undefined) return openOn(undefined);
+    let won = false;
+    const relay = openOn(undefined).then((channel) => ({ channel }), (error: Error) => ({ error }));
+    const lan = lanFound.then((fresh) => won || fresh.length === 0 ? undefined : tryCarriers(fresh, performance.now() + DIRECT_BUDGET_MS)).catch(() => undefined);
+    const dropLan = (): void => { won = true; void lan.then((channel) => channel?.close()); };
+    const first = await Promise.race([relay, lan.then((direct) => ({ direct }))]);
+    if ("channel" in first) { dropLan(); return first.channel; }
+    if ("error" in first) {
+      if (fatal(first.error)) { dropLan(); throw first.error; }
+      const direct = await lan;
+      if (direct) return direct;
+      throw first.error;
+    }
+    if (first.direct) {
+      won = true;
+      void relay.then((late) => { if ("channel" in late) late.channel.close(); });
+      return first.direct;
+    }
+    const late = await relay;
+    if ("error" in late) throw late.error;
+    return late.channel;
+  };
   try {
-    // a pairing goes through the relay only; a sign-in tries the PC's own network first
-    current = (offer.code === undefined && options.pairing === undefined ? await openDirect() : undefined) ?? await openOn(undefined);
+    current = (tryDirectFirst ? await openDirect(offer.code !== undefined) : undefined) ?? await openRaced();
   } catch (error) {
     throw fatal(error) ? new RelayPcRefused(refusal(error, offer.code !== undefined || options.pairing !== undefined), { cause: error }) : error;
   }
@@ -608,6 +659,7 @@ export async function openRelayPcTunnel(offer: RelayOffer, key: RelayPcKey | Win
     options.onLost(fatal(error) ? new RelayPcRefused(refusal(error, false), { cause: error }) : new Error("Relay connection to this PC was lost", { cause: error }));
   };
   if (!current.mux.active) { close(); throw new Error("Relay carrier lost during admission"); }
+  ready = true;
   check();
   return {
     endpoint: { url: `http://127.0.0.1:${server.port}`, token },

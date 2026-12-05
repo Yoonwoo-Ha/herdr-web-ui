@@ -219,7 +219,7 @@ async function fixture(pairing: boolean, attack?: "welcome" | "nonce" | "ping" |
   const signingIn = !pairing && pc.wrap ? (await store.get(offer.server_id))! : undefined;
   const opening = openRelayChannel(offer, { ...channel, store: signingIn ? pc.wrap!(store, signingIn) : store, ...(onClose ? { onClose } : {}), socket: (url) => {
     if (pc.others && !url.startsWith(`${offer.relay}/`)) return pc.others(url);
-    expect(url).toBe(`${offer.relay}/v1/ws?server_id=${offer.server_id}&role=client&v=1`);
+    expect(url).toBe(`${offer.relay}/v1/ws?server_id=${offer.server_id}&role=client&v=1${channel.channel === "control" ? "&channel=control" : ""}`);
     queueMicrotask(() => socket.deliver(JSON.stringify(attack === "assigned" ? { type: "wrong" } : { type: "assigned", connection_id: "ef".repeat(16) })));
     return socket;
   } });
@@ -602,6 +602,15 @@ it("races the PC's relays and signs in through the first one's pong, the other c
   expect(f.socket.pings).toBe(1);
   expect(f.trace.slice(0, 4)).toEqual(["client:HELLO", "server:WELCOME", "client:AUTH", "server:AUTH_OK"]);
   expect(await f.store.get(f.offer.server_id)).toMatchObject({ relay: REGIONAL, relays: [REGIONAL, GLOBAL_RELAY] });
+  channel.close();
+});
+
+it("keeps the control channel on the socket a relay race opened, so the relay does not meter it", async () => {
+  const others = relayStubs();
+  const f = await fixture(false, undefined, undefined, { relay: REGIONAL, hints: [REGIONAL, GLOBAL_RELAY], others: others.socket }, { race: true, channel: "control" });
+  f.allowAuth.resolve();
+  const channel = await f.opening;
+  expect(f.socket.pings).toBe(1);
   channel.close();
 });
 
