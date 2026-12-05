@@ -65,11 +65,3 @@ test("T71: a decline from another page is refused", async () => {
   const tried = await made.local("/api/devices/pending/decline", { method: "POST", headers: { origin: "http://evil.example", "x-herdr-machine": "1" }, body: { id: first.id } });
   expect(tried.status).toBe(403);
 });
-
-test("T71: with the release flag off there is no pending list", async () => {
-  const made = await pc(false);
-  expect(made.app.context.services.pendingRedemptions).toBeUndefined();
-  const tried = await made.local("/api/devices/pending");
-  expect(tried.status).not.toBe(200);
-  expect(tried.body.pending).toBeUndefined();
-});

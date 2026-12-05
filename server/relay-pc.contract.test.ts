@@ -117,7 +117,7 @@ it("unreadable account evidence refuses a PC add without claiming the unbound so
   expect(a.app.context.services.devices.account()).toBeNull();
   expect(a.app.context.services.devices.accountError).not.toBeNull();
   const publicRequest = await addRelayPc(a.base, link);
-  expect([publicRequest.status, await errorCode(publicRequest)]).toEqual([403, "strict"]);
+  expect([publicRequest.status, await errorCode(publicRequest)]).toEqual([409, "pc_add_account_unavailable"]);
   // Exercise the already-authorized handler separately. Dispatch must not reveal account details to a blocked caller.
   const response = await handleRequest(new Request(`${a.base}/api/machines/relay`, { method: "POST",
     headers: { host: new URL(a.base).host, origin: a.base, "content-type": "application/json", "x-herdr-machine": "1", "x-herdr-update": "1" },

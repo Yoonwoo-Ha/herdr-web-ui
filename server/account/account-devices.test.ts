@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, symlinkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DeviceStore } from "../devices.ts";
 import { privateStateFs } from "../private-state.ts";
+import { accountDeviceId } from "../../shared/account-records.ts";
+import { PcAccountState } from "./pc-binding.ts";
+import { migrateAccountState } from "./legacy-state.ts";
 import { JOIN_HOLD_MS } from "./join-hold.ts";
-import { ACCOUNT_DEVICES_FILE, ACCOUNT_DEVICES_MAX, AccountDeviceStore, EXPIRY_DAYS, type AccountRowPorts, accountRowsFor } from "./account-devices.ts";
+import { ACCOUNT_DEVICES_FILE, AccountDeviceStore, type AccountRowPorts, accountRowsFor } from "./account-devices.ts";
 import { keyOf, listOrigins, snapshotList as list, nameOf, SERVER } from "./account-devices.test-helpers.ts";
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -43,36 +46,93 @@ function ports(dir: string, over: Partial<AccountRowPorts> = {}) {
 }
 
 describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () => {
-  test("T34: guarded whole read journals before writing a capped account row and makes it non-live until the hold is satisfied", () => {
+  test("a whole read immediately admits eligible keys only after a successful write", () => {
     const dir = stateDir();
     const { events, ports: p } = ports(dir, { admits: (key) => key !== keyOf("k-guarded"), heldByDevicesJson: (key) => key === keyOf("k-paired") });
     const store = new AccountDeviceStore(dir, SERVER, p);
     const result = store.commitList(list(["k-1", "k-guarded", "k-paired"]));
     expect(result).toEqual({ admitted: [keyOf("k-1")], dropped: [] });
-    // the journal entry is on disk before the row is: the file did not hold the key when it was journalled
     expect(events).toEqual(["journal admit k-1 file=[]"]);
     expect(fileKeys(dir)).toEqual(["k-1"]);
     const [row] = store.rows();
-    expect(row).toMatchObject({ key: keyOf("k-1"), no: 1, label: "k-1", origin: { from: "remote", how: "list", by: null }, state: "hold" });
-    expect(store.live(row!.id)).toBe(false);
-    clock.now += JOIN_HOLD_MS;
+    expect(row).toMatchObject({ key: keyOf("k-1"), no: 1, label: "k-1", state: "live" });
     expect(store.access(row!.id)).toEqual({ ok: true });
-    expect(store.live(row!.id)).toBe(true);
     expect(new AccountDeviceStore(dir, SERVER, p).live(row!.id)).toBe(true);
 
-    // a failed journal write admits nobody: no row in memory, none on disk
+    // A failed registry write cannot grant a new key in memory.
     const failing = stateDir();
-    const broken = new AccountDeviceStore(failing, SERVER, ports(failing, { journal: () => { throw new Error("disk full"); } }).ports);
-    expect(() => broken.commitList(list(["k-1"]))).toThrow("disk full");
+    const broken = new AccountDeviceStore(failing, SERVER, ports(failing).ports);
+    const fault = spyOn(privateStateFs, "renameSync").mockImplementation(() => { throw new Error("disk full"); });
+    try { expect(() => broken.commitList(list(["k-1"]))).toThrow("disk full"); }
+    finally { fault.mockRestore(); }
     expect(broken.rows()).toEqual([]);
     expect(fileKeys(failing)).toEqual([]);
 
-    // capped: past the cap the list admits nobody more
+    // Every eligible key survives the old 100-device cutoff.
     const capped = stateDir();
-    const many = Array.from({ length: ACCOUNT_DEVICES_MAX + 3 }, (_, index) => `k-${index}`);
+    const many = Array.from({ length: 103 }, (_, index) => `k-${index}`);
     const full = new AccountDeviceStore(capped, SERVER, ports(capped).ports);
-    expect(full.commitList(list(many)).admitted).toHaveLength(ACCOUNT_DEVICES_MAX);
-    expect(fileKeys(capped)).toHaveLength(ACCOUNT_DEVICES_MAX);
+    expect(full.commitList(list(many)).admitted).toHaveLength(many.length);
+    expect(fileKeys(capped)).toHaveLength(many.length);
+    const reloaded = new AccountDeviceStore(capped, SERVER, ports(capped).ports);
+    expect(reloaded.access(full.rows()[102]!.id)).toEqual({ ok: true });
+  });
+
+  test("older and partial reads retain the highest removal per key across restart", () => {
+    const dir = stateDir(), p = ports(dir).ports;
+    const store = new AccountDeviceStore(dir, SERVER, p);
+    const key = keyOf("removed"), other = keyOf("also-removed");
+    store.commitList({ ...list([]), removed: [{ key, no: 12 }, { key: other, no: 3 }] });
+    store.rememberRemoved({ ...list([]), removed: [{ key, no: 9 }] });
+    store.commitList({ ...list([], [], 2), removed: [{ key, no: 9 }] });
+    const reopened = new AccountDeviceStore(dir, SERVER, p);
+    expect([reopened.observedRemoval(key), reopened.observedRemoval(other)]).toEqual(["acct_1:12", "acct_1:3"]);
+  });
+
+  test("a complete same-version read fills an all-live legacy cache even after an interim write and restart", () => {
+    const dir = stateDir(), p = ports(dir).ports, file = join(dir, ACCOUNT_DEVICES_FILE);
+    const original = new AccountDeviceStore(dir, SERVER, p);
+    original.commitList(list(["present"]));
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), v: 1, devices: original.rows() }), { mode: 0o600 });
+    expect(migrateAccountState(dir)).toBeNull();
+    const migrated = new AccountDeviceStore(dir, SERVER, p);
+    migrated.seen(original.rows()[0]!.id);
+    const restarted = new AccountDeviceStore(dir, SERVER, p);
+    expect(restarted.commitList(list(["present", "eligible"])).admitted).toEqual([keyOf("eligible")]);
+    expect(JSON.parse(readFileSync(file, "utf8")).v).toBe(2);
+  });
+
+  test("remove replay preserves a listed twin of a later local pairing, but a newer remove drops both", () => {
+    const dir = stateDir(), key = keyOf("repaired"), account = "acct_1";
+    const devices = new DeviceStore(dir, null, null, { pc: PcAccountState.open(dir) });
+    devices.bindByService(account);
+    const id = accountDeviceId(SERVER, key), now = Date.now();
+    expect(devices.pairRelayApproved("Phone", key, { path: "code", id }, now)?.device.id).toBe(id);
+    const listed = new AccountDeviceStore(dir, SERVER, ports(dir).ports);
+    listed.commitList(list(["repaired"]));
+    devices.attachAccountRows(listed);
+    const remove = (time: number) => devices.removeAccountKey(key, account, { id: "a".repeat(32), issuedAt: new Date(time).toISOString() });
+    expect(remove(now - 1000)).toBe(false);
+    expect(listed.row(id)?.key).toBe(key);
+    expect(devices.sessionRow(id)?.key).toBe(key);
+    expect(remove(now + 1000)).toBe(true);
+    expect(listed.row(id)).toBeNull();
+    expect(devices.sessionRow(id)).toBeNull();
+  });
+
+  test("failure to replace the cache cannot restore a removed credential on restart", () => {
+    const dir = stateDir();
+    const closed: string[] = [];
+    const p = ports(dir, { closeSessions: id => closed.push(id) }).ports;
+    const store = new AccountDeviceStore(dir, SERVER, p);
+    store.commitList(list(["old"]));
+    const id = store.rows()[0]!.id;
+    const fault = spyOn(privateStateFs, "renameSync").mockImplementation(() => { throw new Error("disk full"); });
+    try { expect(() => store.commitList(list(["new"], ["old"], 2))).toThrow("disk full"); }
+    finally { fault.mockRestore(); }
+    expect(closed).toEqual([id]);
+    expect(store.live(id)).toBe(false);
+    expect(new AccountDeviceStore(dir, SERVER, p).live(id)).toBe(false);
   });
 
   test("T35: a well-formed list drop closes only account-joined rows with no new marker and cannot give authority by account order", () => {
@@ -90,7 +150,6 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
     // sessions first, then the journal, then the file
     expect(events).toEqual([
       `close ${two!.id} list`, `close ${three!.id} list`,
-      "journal drop k-2 file=[k-1,k-2,k-3]", "journal drop k-3 file=[k-1,k-2,k-3]",
     ]);
     expect(fileKeys(dir)).toEqual(["k-1"]);
     expect(store.live(one!.id)).toBe(true);
@@ -100,7 +159,7 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
     events.length = 0;
     expect(store.commitList(list(["k-1", "k-2"], [], 3)).admitted).toEqual([keyOf("k-2")]);
     expect(events).toEqual(["journal admit k-2 file=[k-1]"]);
-    expect(store.live(two!.id)).toBe(false);
+    expect(store.live(two!.id)).toBe(true);
   });
 
   test("T35: a failed drop journal cannot keep omitted rows or their sessions", () => {
@@ -113,7 +172,7 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
     store.commitList(list(["k-1", "k-2", "k-3"]));
     const omitted = store.rows().filter(row => row.key !== keyOf("k-2")).map(row => row.id);
 
-    expect(() => store.commitList(list(["k-2"], [], 2))).toThrow("journal unavailable");
+    store.commitList(list(["k-2"], [], 2));
     expect({ closed, memory: store.rows().map(row => nameOf(row.key)), disk: fileKeys(dir) })
       .toEqual({ closed: omitted, memory: ["k-2"], disk: ["k-2"] });
   });
@@ -127,7 +186,7 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
       events.length = 0;
       const ids = store.rows().map((row) => row.id);
       store.clear(reason);
-      expect({ reason, events }).toEqual({ reason, events: [`close ${ids[0]} ${reason}`, `close ${ids[1]} ${reason}`, "journal drop k-1 file=[k-1,k-2]", "journal drop k-2 file=[k-1,k-2]"] });
+      expect({ reason, events }).toEqual({ reason, events: [...(reason === "identity_reset" ? [] : ["journal drop k-1 file=[k-1,k-2]", "journal drop k-2 file=[k-1,k-2]"]), `close ${ids[0]} ${reason}`, `close ${ids[1]} ${reason}`] });
       expect(fileKeys(dir)).toEqual([]);
       expect(new AccountDeviceStore(dir, SERVER, p).rows()).toEqual([]);
     }
@@ -149,6 +208,17 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
     const devices = new DeviceStore(dir);
     expect(devices.list(null, true)).toEqual([]);
     expect(devices.hasKey(keyOf("k-1"))).toBe(false);
+  });
+
+  test.if(process.platform !== "win32")("a link to a valid cache is refused rather than loaded or replaced", () => {
+    const dir = stateDir(), other = stateDir();
+    new AccountDeviceStore(other, SERVER, ports(other).ports).commitList(list(["linked"]));
+    symlinkSync(join(other, ACCOUNT_DEVICES_FILE), join(dir, ACCOUNT_DEVICES_FILE));
+    const store = new AccountDeviceStore(dir, SERVER, ports(dir).ports);
+    expect(store.blocked()).not.toBeNull();
+    expect(store.rows()).toEqual([]);
+    expect(() => store.commitList(list([]))).toThrow();
+    expect(fileKeys(other)).toEqual(["linked"]);
   });
 
   test("T34: a file for another relay identity or one that will not parse admits and serves nobody", () => {
@@ -203,7 +273,7 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
     let rowId: string | null = null;
     // what DeviceStore.listsAccountRow does when a write settles a waiting list notice (JoinNotices.settleListed)
     let read: () => void = () => {};
-    const { ports: p } = ports(dir, { settleNotices: () => { read(); } });
+    const { ports: p } = ports(dir, { closeSessions: () => { read(); } });
     const source = accountRowsFor(dir, () => serverId, p);
     source.store()!.commitList(list(["k-1"]));
     rowId = source.rows()[0]!.id;
@@ -223,100 +293,6 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
     expect(fileKeys(dir)).toEqual([]);
   });
 
-  test("the rows one whole read admits are told once, together: not on a re-read, a republish, a sign-in or a start; a readmission is a new one", () => {
-    const dir = stateDir();
-    const told: string[][] = [];
-    const down = new Set<string>();
-    const { ports: p } = ports(dir, {
-      admitted: (rows) => { told.push(rows.map((row) => nameOf(row.key))); },
-      publish: (entry) => { if (down.has(nameOf(entry.key))) throw new Error("relay down"); },
-    });
-    const store = new AccountDeviceStore(dir, SERVER, p);
-    store.commitList(list(["k-1", "k-2", "k-3"]));
-    expect(told).toEqual([["k-1", "k-2", "k-3"]]);
-    store.commitList(list(["k-1", "k-2", "k-3"]));
-    clock.now += JOIN_HOLD_MS;
-    const [one] = store.rows();
-    expect(store.access(one!.id)).toEqual({ ok: true });
-    expect(told).toEqual([["k-1", "k-2", "k-3"]]);
-
-    // a notice that could not go out is published again later; the admission was told when its row was written
-    down.add("k-4");
-    store.commitList(list(["k-1", "k-2", "k-3", "k-4"]));
-    expect(told).toEqual([["k-1", "k-2", "k-3"], ["k-4"]]);
-    down.clear();
-    store.commitList(list(["k-1", "k-2", "k-3", "k-4"]));
-    expect(store.rows().find((row) => nameOf(row.key) === "k-4")?.hold_until).not.toBeNull();
-    expect(told).toHaveLength(2);
-
-    // a start reads the rows it had: none of them is news
-    const reopened = new AccountDeviceStore(dir, SERVER, p);
-    reopened.commitList(list(["k-1", "k-2", "k-3", "k-4"]));
-    expect(told).toHaveLength(2);
-
-    // an expired row the device itself brings back is a new admission
-    clock.now += (EXPIRY_DAYS + 1) * 86_400_000;
-    reopened.expire();
-    expect(reopened.readmit(keyOf("k-1"), list(["k-1", "k-2", "k-3", "k-4"]))).toBe(true);
-    expect(told.at(-1)).toEqual(["k-1"]);
-  });
-
-  test("a row on disk is told even when the write of its hold fails after it", () => {
-    const dir = stateDir();
-    const told: string[] = [];
-    const { ports: p } = ports(dir, { admitted: (rows) => { told.push(...rows.map((row) => nameOf(row.key))); } });
-    const store = new AccountDeviceStore(dir, SERVER, p);
-    const rename = privateStateFs.renameSync;
-    // the second write of an admission, the one that starts its ten seconds, cannot be made
-    const fault = spyOn(privateStateFs, "renameSync").mockImplementation((from, to) => {
-      if (String(to).endsWith(ACCOUNT_DEVICES_FILE) && /"hold_until":\s*"/.test(readFileSync(from, "utf8"))) throw new Error("disk full");
-      rename(from, to);
-    });
-    try { expect(() => store.commitList(list(["k-1"]))).toThrow("disk full"); }
-    finally { fault.mockRestore(); }
-    expect(fileKeys(dir)).toEqual(["k-1"]);
-    expect(told).toEqual(["k-1"]);
-    // the next read publishes its notice again (republish) and tells nothing new
-    store.commitList(list(["k-1"]));
-    expect(store.rows()[0]?.hold_until).not.toBeNull();
-    expect(told).toEqual(["k-1"]);
-  });
-
-  test("an announcement that fails is only logged: the admission stands", () => {
-    const dir = stateDir();
-    const asked: string[] = [];
-    const { ports: p } = ports(dir, { admitted: (rows) => { asked.push(...rows.map((row) => nameOf(row.key))); throw new Error("no window"); } });
-    const store = new AccountDeviceStore(dir, SERVER, p);
-    expect(store.commitList(list(["k-1"])).admitted).toEqual([keyOf("k-1")]);
-    expect(asked).toEqual(["k-1"]);
-    expect(fileKeys(dir)).toEqual(["k-1"]);
-  });
-
-  test("a row stands while it is admitted: in its hold, then out of it only through the admission guard, and never once expired", () => {
-    const dir = stateDir();
-    const guard = { admits: true };
-    let settled = 0;
-    const { ports: p } = ports(dir, { admits: () => guard.admits, settleNotices: () => { settled++; } });
-    const store = new AccountDeviceStore(dir, SERVER, p);
-    store.commitList(list(["k-1"]));
-    const [row] = store.rows();
-    expect(store.standing(row!.id)).toBe(true);
-    guard.admits = false;
-    // in its ten seconds the guard is not asked yet
-    expect(store.standing(row!.id)).toBe(true);
-    clock.now += JOIN_HOLD_MS;
-    expect(store.standing(row!.id)).toBe(false);
-    // the refusal settles what was said of its admission (DeviceStore.onListedChange takes the notice back)
-    const before = settled;
-    expect(store.access(row!.id)).toEqual({ refused: "admission" });
-    expect(settled).toBe(before + 1);
-    guard.admits = true;
-    expect(store.standing(row!.id)).toBe(true);
-    expect(store.access(row!.id)).toEqual({ ok: true });
-    clock.now += (EXPIRY_DAYS + 1) * 86_400_000;
-    expect(store.standing(row!.id)).toBe(false);
-    expect(store.standing("0000000000000000")).toBe(false);
-  });
 });
 
 describe("the names of the rows", () => {

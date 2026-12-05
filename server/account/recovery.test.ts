@@ -1,15 +1,11 @@
-/**
- * `ovis recover` (device-row-states rows R11, T70, P7, P23, S22, E41, E46): the recovery socket only this PC's user
- * reaches, and the temporary release of rows this PC already held from the wait for a whole read.
- */
+/** The local socket used by the PC owner: directory, peer access and request boundaries. */
 import { afterEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bounded } from "../relay/test-helpers.ts";
 import {
-  RECOVER_DIR, RECOVER_SOCKET, RecoveryReleases, ReleaseJournalError, askRecovery, openRecoverySocket, releaseRefusal,
-  type RecoveryCandidate, type RecoveryJournalEntry,
+  RECOVER_DIR, RECOVER_SOCKET, askRecovery, openRecoverySocket,
 } from "./recovery.ts";
 
 const ends: (() => void)[] = [];
@@ -166,95 +162,4 @@ test("R11: no recovery socket opens on Windows", () => {
   const dir = stateDir();
   expect(openRecoverySocket({ stateDir: dir, handle: echo, platform: "win32" })).toEqual({ refused: "windows" });
   expect(existsSync(join(dir, RECOVER_DIR))).toBe(false);
-});
-
-const waiting = (id: string, extra: Partial<RecoveryCandidate> = {}): RecoveryCandidate => ({
-  id, key: `key-${id}`, label: id, origin: { from: "remote", how: "list" }, waiting: "catching_up",
-  joinHold: false, held: false, openNotice: false, expired: false, covered: false, frozen: false, lastSeenAt: null, ...extra,
-});
-
-test("T70: only a row that waits for a whole read, with an origin written here and nothing else against it, is releasable", () => {
-  expect(releaseRefusal(waiting("a"), { logReadable: true })).toBeNull();
-  expect(releaseRefusal(waiting("a", { waiting: "held_by_age" }), { logReadable: true })).toBeNull();
-  expect(releaseRefusal(waiting("a", { origin: { from: "legacy", how: "legacy" } }), { logReadable: true })).toBeNull();
-  expect(releaseRefusal(waiting("a", { waiting: null }), { logReadable: true })).toBe("not_waiting");
-  expect(releaseRefusal(waiting("a", { origin: null }), { logReadable: true })).toBe("no_origin");
-  expect(releaseRefusal(waiting("a", { joinHold: true }), { logReadable: true })).toBe("join_hold");
-  expect(releaseRefusal(waiting("a", { held: true }), { logReadable: true })).toBe("held");
-  expect(releaseRefusal(waiting("a", { openNotice: true }), { logReadable: true })).toBe("notice_open");
-  expect(releaseRefusal(waiting("a", { expired: true }), { logReadable: true })).toBe("expired");
-  expect(releaseRefusal(waiting("a", { covered: true }), { logReadable: true })).toBe("removed");
-  expect(releaseRefusal(waiting("a", { frozen: true }), { logReadable: true })).toBe("frozen");
-  expect(releaseRefusal(waiting("a"), { logReadable: false })).toBe("log_unreadable");
-});
-
-function releases(options: { failJournal?: () => boolean } = {}) {
-  const journal: RecoveryJournalEntry[] = [];
-  const closed: string[] = [];
-  const store = new RecoveryReleases({
-    journal: (entry) => { if (options.failJournal?.()) throw new Error("disk full"); journal.push(entry); },
-  });
-  const session = (row: string) => { const release = store.releaseOf(row)!; store.watch(release, () => closed.push(`${row}@${release}`)); };
-  return { store, journal, closed, session };
-}
-
-test("T70: a release is journalled before it takes effect, and a failed write releases nobody", () => {
-  let fail = true;
-  const { store, journal } = releases({ failJournal: () => fail });
-  expect(() => store.release([waiting("a")], "owner")).toThrow(ReleaseJournalError);
-  expect(store.releaseOf("a")).toBeNull();
-  fail = false;
-  const id = store.release([waiting("a"), waiting("b")], "owner");
-  expect(journal).toEqual([{ kind: "release", release: id, rows: [{ id: "a", key: "key-a" }, { id: "b", key: "key-b" }], by: "owner" }]);
-  expect(store.releaseOf("a")).toBe(id);
-  expect(store.releaseOf("b")).toBe(id);
-  expect(store.releaseOf("c")).toBeNull();
-});
-
-test("T70: a release ends at the first whole read and at a restart", () => {
-  const { store } = releases();
-  store.release([waiting("a")], "owner");
-  store.endAll();
-  expect(store.releaseOf("a")).toBeNull();
-  const before = releases();
-  before.store.release([waiting("a")], "owner");
-  expect(releases().store.releaseOf("a")).toBeNull();
-});
-
-test("T70: undo closes each session opened under the named release, also when its journal write fails", () => {
-  let fail = false;
-  const { store, journal, closed, session } = releases({ failJournal: () => fail });
-  const first = store.release([waiting("a")], "owner");
-  const second = store.release([waiting("b")], "owner");
-  session("a");
-  session("a");
-  session("b");
-  fail = true;
-  const undone = store.undo(["a"], "owner");
-  expect(undone.journalError).toBeInstanceOf(Error);
-  expect(closed).toEqual([`a@${first}`, `a@${first}`]);
-  expect(store.releaseOf("a")).toBeNull();
-  expect(store.releaseOf("b")).toBe(second);
-  fail = false;
-  store.undo(undefined, "owner");
-  expect(closed).toEqual([`a@${first}`, `a@${first}`, `b@${second}`]);
-  expect(journal.at(-1)).toEqual({ kind: "undo", releases: [second], rows: ["b"], by: "owner" });
-});
-
-test("T70: the rows a source registers are the candidates, across every source, and a source can be removed", () => {
-  const { store } = releases();
-  const unregister = store.registerRecoverySource(() => [waiting("a")]);
-  store.registerRecoverySource(() => [waiting("b", { waiting: null })]);
-  expect(store.candidates().map((row) => row.id)).toEqual(["a", "b"]);
-  unregister();
-  expect(store.candidates().map((row) => row.id)).toEqual(["b"]);
-});
-
-test("T70: undo of one row ends that row's whole release, its other rows included", () => {
-  const { store } = releases();
-  const release = store.release([waiting("a"), waiting("b")], "owner");
-  const undone = store.undo(["a"], "owner");
-  expect(undone.releases).toEqual([release]);
-  expect(store.releaseOf("a")).toBeNull();
-  expect(store.releaseOf("b")).toBeNull();
 });

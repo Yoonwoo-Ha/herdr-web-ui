@@ -7,7 +7,7 @@ import { parseAccountDevicesFile } from "../../shared/account-snapshot.ts";
 import { FakeAccountService } from "../../shared/account-service-fake.ts";
 import { openRelayChannel } from "../../shared/relay-channel.ts";
 import type { RelayDevice } from "../../shared/relay-device.ts";
-import { ACCOUNT_OPENS_ALL_FEATURE } from "../../shared/relay-mux.ts";
+import { ACCOUNT_LISTING_ERRORS, ACCOUNT_OPENS_ALL_FEATURE } from "../../shared/relay-mux.ts";
 import { createServer } from "../index.ts";
 import { handleRequest } from "../dispatch.ts";
 import { readDeviceRegistry } from "../devices.ts";
@@ -162,14 +162,10 @@ test.skipIf(!available).each(cells)("boot=%s folders=%s clock=%s history=%s", as
   }
 
   if (history === "saved-step2-off") {
-    service.opensAll = true;
-    const optedOut = start(true);
-    try {
-      if (clock === "normal") expect(await optedOut.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
-      service.opensAll = false;
-      service.reportsStep2Off = true;
-      await optedOut.context.services.accountMailbox.readSnapshot();
-    } finally { await optedOut.stop(); }
+    // Persist the bit the previous version wrote, not a feature toggle on the server under test.
+    const upgradedState = start(false);
+    await upgradedState.stop();
+    PcAccountState.open(active).setServiceStep2Off(true);
     expect(PcAccountState.open(active).serviceStep2Off()).toBe(true);
   } else if (history === "rollback-pair") {
     const activating = start(false);
@@ -186,12 +182,12 @@ test.skipIf(!available).each(cells)("boot=%s folders=%s clock=%s history=%s", as
     await first.stop();
   }
   service.registerDevice(ACCOUNT, newcomer.spki, "Eligible newcomer");
-  service.opensAll = history !== "saved-step2-off";
+  service.opensAll = true;
   const upgraded = start(boot === "online");
   const closes: (() => void)[] = [];
   try {
     const { accountMailbox, devices } = upgraded.context.services;
-    const shouldAdmit = boot === "online" && history !== "saved-step2-off";
+    const shouldAdmit = boot === "online";
     const reconciled = boot === "online" ? await accountMailbox.readSnapshot() : null;
     const credentials = Object.fromEntries(await Promise.all(Object.entries(cookies).map(async ([label, token]) =>
       [label, await credentialStatus(upgraded.port, token)])));
@@ -226,8 +222,8 @@ test.skipIf(!available).each(cells)("boot=%s folders=%s clock=%s history=%s", as
     }, devices.accountError ?? undefined).toEqual({
       credentials: Object.fromEntries(Object.keys(cookies).map(label => [label, 200])),
       relayStatus: 200, unknownCookie: 401, reconciliation: shouldAdmit,
-      newcomerBeforeExpiry: shouldAdmit ? "hold" : null, hadHoldDeadline: shouldAdmit,
-      joinedBeforeExpiry: null, joinedAfterExpiry: shouldAdmit ? newcomer.spki : null,
+      newcomerBeforeExpiry: shouldAdmit ? "live" : null, hadHoldDeadline: false,
+      joinedBeforeExpiry: shouldAdmit ? newcomer.spki : null, joinedAfterExpiry: shouldAdmit ? newcomer.spki : null,
       newcomerAfterExpiry: shouldAdmit ? "live" : null,
       revokedSession: null, tombstone: true,
     });
@@ -368,7 +364,7 @@ test.skipIf(!available).each(["several-boots", "fresh-then-stale", "configured-o
       available = false;
       expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: false });
       clock.advance(STALE_READ_MS);
-      expect(devices.sessionRow(newcomerId)).toBeNull();
+      expect(devices.sessionRow(newcomerId)?.key).toBe(newcomer.spki);
       expect(await credentialStatus(app.port, cookie)).toBe(200);
       available = true;
       expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
@@ -433,7 +429,7 @@ test.skipIf(!available).each(["release-default", "release-opt-in", "head-off-on"
         if (history === "head-off-on") setFlag("0");
         const off = history === "head-off-on" ? start() : startRelease(stateDir, { accountOpensAll: undefined });
         try {
-          expect(off.context.services.devices.opensAll()).toBe(false);
+          expect(off.context.services.devices.opensAll()).toBe(history === "head-off-on");
           expect(await credentialStatus(off.port, surviving)).toBe(200);
           offOrRollback = localPhone(off, "Paired while Step 2 is off", Date.now());
           expect(await credentialStatus(off.port, offOrRollback)).toBe(200);
@@ -529,7 +525,7 @@ test.skipIf(!available).each(bindingCells)("PC binding history=%s snapshot=%s", 
     expect(devices.account()).toBe(expected);
     expect(await credentialStatus(restarted.port, credential)).toBe(200);
     expect(devices.sessionRow(newcomerId)).toBeNull();
-    expect(existsSync(join(stateDir, ACCOUNT_DEVICES_FILE))).toBe(false);
+    expect(restarted.context.services.accountRows?.rows()).toEqual([]);
   } finally {
     await restarted.stop();
     rmSync(stateDir, { recursive: true, force: true });
@@ -610,13 +606,30 @@ test.skipIf(!available).each(provenanceCells)("credential provenance=%s carrier=
       await check(release, id, true);
       expect(devices.isMemberOf(id, ACCOUNT)).toBe(member);
     } finally { await release.stop(); }
+    const service = new FakeAccountService();
+    service.opensAll = true;
+    await registerSnapshotPc(service, { stateDir }, identity);
+    service.registerDevice(ACCOUNT, current.spki, "Test phone");
+    let online = false;
     const upgraded = createServer({ stateDir, port: 0, hostname: "127.0.0.1", token: "matrix-owner",
-      accountOpensAll: true, tailscaleOwner: null, sidecar: false, accountService: { url: "off" } });
+      accountOpensAll: true, tailscaleOwner: null, sidecar: false, accountService: { url: "https://account.test",
+        fetch: req => online ? service.fetch(req) : Promise.reject(new TypeError("PC offline")) } });
     try {
-      await check(upgraded, id, false);
-      const { devices } = upgraded.context.services;
+      const { devices, accountMailbox } = upgraded.context.services;
       expect(devices.isMemberOf(id, ACCOUNT)).toBe(member);
       expect(devices.isAccountApproverSession(id, current.spki)).toBe(false);
+      if (provenance === "signed-add" || provenance === "moved-key") {
+        // Neither is a credential for this key independently paired on this PC. A prior release's row alone cannot
+        // establish current PC membership. After confirmation the same legacy ID and wire negotiation still work.
+        const closes: (() => void)[] = [];
+        try {
+          const link = await relayConnection({ stateDir, app: upgraded, closes, close: () => {} }, { serverId: identity.server_id });
+          expect(await bounded(Promise.race([link.auth(credentials(id), [ACCOUNT_LISTING_ERRORS]), link.serverError]))).toBe("account_unreachable");
+        } finally { for (const close of closes) close(); }
+        online = true;
+        expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
+      }
+      await check(upgraded, id, false);
     } finally { await upgraded.stop(); }
   } finally { rmSync(stateDir, { recursive: true, force: true }); }
 }, 15_000);

@@ -15,15 +15,14 @@ import { RelayReceiptIds } from "./machine-relay.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import { OrderSequence } from "./order-sequence.ts";
 import { readHerdrProfiles, type HerdrMachineProfile } from "./herdr-profiles.ts";
-import { accessSync, chmodSync, constants, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { recordDesktopListener } from "./desktop-listener.ts";
 import { appBuild } from "./app-revision.ts";
 import { dirname, join } from "node:path";
 import type { PendingMessage, SessionSnapshot } from "../shared/protocol.ts";
 import { DEFAULT_PORT } from "../shared/protocol.ts";
 import { isLoopbackBind, lanExposed } from "./access.ts";
-import { DeviceStore, folderTombstones, markBeforeMove, mergeAccountTombstones, readDeviceRegistry, type StoredDevice } from "./devices.ts";
-import { syncDirectory } from "./private-state.ts";
+import { DeviceStore, readDeviceRegistry, markBeforeMove, type StoredDevice } from "./devices.ts";
 import { PreferenceStore } from "./preferences.ts";
 import { readOmpHeldFilesSetting } from "./omp.ts";
 import { browserCallsRefusal, browserGrantForPane, builtInBrowserFor, dropBuiltInBrowserLaunch, readAgentAliases, readBrowserToolSetting, useApprovalHub } from "./agent-launch.ts";
@@ -77,28 +76,18 @@ import { HerdrUpdater } from "./herdr-update.ts";
 import { PortalService } from "./portal.ts";
 import { RelayService } from "./relay/service.ts";
 import { AccountMailbox, accountServiceUrl, passAccountService } from "./account/mailbox.ts";
-import { accountOpensAll } from "../shared/account-devices-api.ts";
-import { mergeSafetyLogs, SafetyLog } from "./account/safety-log.ts";
-import { PcAccountState, signedListOnDisk } from "./account/pc-binding.ts";
+import { PcAccountState } from "./account/pc-binding.ts";
 import { savedServerId } from "./relay/identity.ts";
 import { snapshotPorts } from "./account/snapshot-ports.ts";
-import type { Readmission } from "./account/readmission.ts";
-import { AccountOrder } from "./account/account-order.ts";
+import { mergeLocalRevokes, migrateAccountState, realStateDirectory } from "./account/legacy-state.ts";
 import { deviceStoreRows } from "./account/device-store-rows.ts";
-import { AccountCatchUp } from "./account/account-catch-up.ts";
-import { RemovalEvidence } from "./account/removal-evidence.ts";
-import { DeviceJournal } from "./account/device-journal.ts";
 import { mergeAccountState } from "./account/account-merge.ts";
 import { AccountMove } from "./account/account-move.ts";
-import { AccountHolds } from "./account/holds.ts";
 import { AccountIntroductions } from "./account/introductions.ts";
-import { RecoveryReleases } from "./account/recovery.ts";
-import { openPcRecovery } from "./account/recovery-server.ts";
+import { openPcAccountSocket } from "./account/recovery-server.ts";
 import { PendingRedemptions, type PendingRedemption } from "./account/pending.ts";
 import { JoinNotices } from "./join-notices.ts";
 import { askScreenForKey, KeyProofPairings } from "./account/key-proof.ts";
-import { lockRoutes } from "./account/lock-routes.ts";
-import { LockSignal } from "./lock-boundary.ts";
 import { desktopOwnerChannel, desktopOwnerFdChannel, LOCAL_CONFIRM_FILE, LocalConfirms, openConfirmListener, openOnDesktop, takeDesktopOwnerFd } from "./account/local-confirm.ts";
 import { Telemetry } from "./telemetry.ts";
 import { UsageService } from "./usage.ts";
@@ -319,58 +308,34 @@ export function createServer(
   // A folder of another relay identity is another PC, not a source of rows, account state or pairings, Step 2 on or
   // off (P12, T48): asked before its pin counts for anything, so another PC's folder changes nothing for a PC that
   // follows no list
+  // The local pairing registry and owner socket both need the private folder even on a first, accountless run.
+  mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   const sameIdentity = (other: string) => { const [mine, theirs] = [savedServerId(stateDir), savedServerId(other)]; return mine === undefined || theirs === undefined || mine === theirs; };
-  const askedOpensAll = provided.accountOpensAll ?? accountOpensAll();
   const candidate = options.siblingStateDir;
-  // Obsolete PC state is ignored even if cleanup fails. Never follow paths named by a plan.
-  for (const name of ["account-approval.json", "restamp.json", "restamp-rollback.json", "restamp-participant.json", "restamp-folder-id.json", "restamp-done.json", "restamp-refused.json"]) {
-    try { rmSync(join(stateDir, name), { force: true }); } catch { /* an undeletable plan is still ignored */ }
-  }
-  const ownSibling = typeof provided.siblingStateDir === "string" && sameIdentity(provided.siblingStateDir) ? provided.siblingStateDir : null;
-  // An Ovis from 0.5.10 to 0.5.13 that followed its account's signed list left an account file this Ovis cannot trust
-  // (pc-binding.ts PcDoc.v): it is read whatever this start is told of Step 2, so the PC fails closed rather than go by
-  // the account service's word with Step 2's parts left out. Its own folder's file, or its sibling folder's, turns them on
-  const listedHere = signedListOnDisk(stateDir) || (ownSibling !== null && signedListOnDisk(ownSibling));
-  if (listedHere && !askedOpensAll) console.warn("[account] this PC followed its account's signed list, which this Ovis no longer does, so it lets nobody of its account in although Step 2 is turned off here");
-  const opensAll = askedOpensAll || listedHere;
-  const foreignSibling = !!candidate && !sameIdentity(candidate);
-  const sibling = foreignSibling ? null : candidate;
+  if (!realStateDirectory(stateDir)) throw new Error(`Not a real state directory: ${stateDir}`);
+  const sibling = candidate && realStateDirectory(candidate) && sameIdentity(candidate) ? candidate : null;
+  const opensAll = true;
   /** paired devices (server/devices.ts) and the PC's Tailscale login: the two ways in besides the token and this PC itself */
   const ovisRelay = (typeof options.relay === "function" ? options.relay() : options.relay)
     ?? new RelayService({ stateDir, accountService: passAccountService(options.accountService?.url), ...(options.accountService?.fetch ? { accountFetch: options.accountService.fetch } : {}) });
   const serverIdNow = () => ovisRelay.currentIdentity()?.server_id ?? null;
-  // the order is checked against this folder's own rows before the sibling merge, which may remove some (P21, S29)
-  const checkedOrder = (dir: string) => {
-    const state = PcAccountState.open(dir);
-    const own = readDeviceRegistry(join(dir, "devices.json"), opensAll);
-    if (own.kind === "ok") state.checkRows(own.devices);
-    return state;
-  };
-  const pcAccount = opensAll ? checkedOrder(stateDir) : null;
-  // one rule, whatever the flag and with or without a sibling: when this folder's or its sibling's order is missing or
-  // behind the rows it numbered, the start is blocked as a merge that could not be made blocks it, and writes nothing
-  // to either folder (no merge, fold, repair or legacy pass) until the damage is repaired (S19, S29)
-  const damage = (dir: string) => checkedOrder(dir).strict;
-  const damaged = pcAccount?.strict ?? damage(stateDir) ?? (sibling ? damage(sibling) : null);
-  // a binding is trusted only once the sibling folder's clears are read: a cleared bind_id never stands again (P12, T59)
-  if (pcAccount !== null && sibling && damaged === null) pcAccount.takeSibling(sibling);
-  // A folder whose other folder holds a pin it does not hold itself is closed by that look (takeSibling), before
-  // anything is merged: as with damage, this start then writes nothing to either folder
-  const blocked = damaged ?? pcAccount?.strict ?? null;
-  if (blocked !== null) console.error(blocked);
+  const activeMigration = migrateAccountState(stateDir);
+  const siblingMigration = sibling ? migrateAccountState(sibling) : null;
+  const sharedRevokes = sibling && !activeMigration ? mergeLocalRevokes(stateDir, sibling) : null;
+  const migrationError = activeMigration ?? sharedRevokes ?? siblingMigration;
+  const pcAccount = PcAccountState.open(stateDir);
+  // A locally numbered account member proves this is not a first installation. A missing PC binding must not be replaced by a sibling's.
+  if (!existsSync(join(stateDir, "account-pc.json"))) {
+    const registry = readDeviceRegistry(join(stateDir, "devices.json"), false);
+    if (registry.kind === "ok" && registry.devices.some(row => row.account && !row.imported && (row.origin?.admit_no ?? 0) > 0)) {
+      pcAccount.unwritten(new Error("The PC's account binding is missing beside its account members"));
+    }
+  }
+  if (sibling && migrationError === null && pcAccount.strict === null) pcAccount.takeSibling(sibling);
+  const blocked = migrationError ?? pcAccount.strict;
   const untouched = blocked !== null;
-  // every tombstone of both folders is evidence before the merge below coalesces them one per key (T48, P13)
-  const carried = opensAll && sibling && !untouched ? [...folderTombstones(stateDir), ...folderTombstones(sibling)] : [];
-  // the account safety log is replayed before any listener: what it holds in force decides who may get in (P24, T41)
-  // a sibling folder's log is merged into both before this one is read: nothing in force is lost, nothing ended comes back (T48)
-  const logMerge = opensAll && sibling && !untouched ? mergeSafetyLogs(stateDir, sibling) : null;
-  // a sibling dir's account state is merged too; one that cannot be fails this PC closed like a damaged log (S19)
-  const accountMerge = opensAll && sibling && !untouched ? mergeAccountState(stateDir, sibling) : null;
-  const safetyLog = opensAll ? SafetyLog.open(stateDir, logMerge ?? accountMerge) : null;
-  // then its rows: none is imported while the merged log holds a lock, a block or a freeze in force, and a row whose
-  // key differs between the two copies is dropped (T48, T27)
-  const conflicts: StoredDevice[] = [];
-  const closure = safetyLog !== null && (safetyLog.strict !== null || safetyLog.state().locked || safetyLog.state().freezes.length > 0);
+  if (blocked) console.error(blocked);
+  const accountMerge = sibling && !untouched ? mergeAccountState(stateDir, sibling) : null;
   // A browser-only folder never saved a relay identity: the twin rows and the merge record are the evidence, scoped to
   // the one identity this PC has; two different identities are two PCs and witness nothing.
   const ownIdentity = opensAll && sibling ? savedServerId(stateDir) : undefined;
@@ -387,34 +352,11 @@ export function createServer(
     moved && moved.from !== bindingRule.boundAccount ? [{ account: moved.from, at: moved.at }] : []);
   // the twins, in the sibling folder, of this folder's closed copies that were approved on this PC's screen (#4418)
   const screenApprovedTwins: StoredDevice[] = [];
-  const merge = sibling && !untouched ? mergeSiblingState(stateDir, sibling, undefined, opensAll ? { ...bindingRule, holdImports: closure,
-    dropConflictingKeys: true, sharedLegacyIdentity, onDropped: (device) => conflicts.push(device), onScreenApprovedTwin: (twin) => screenApprovedTwins.push(twin),
+  const merge = sibling && !untouched ? mergeSiblingState(stateDir, sibling, undefined, opensAll ? { ...bindingRule, holdImports: false,
+    dropConflictingKeys: true, sharedLegacyIdentity, onScreenApprovedTwin: (twin) => screenApprovedTwins.push(twin),
     ...(moved.length ? { moved: (row: StoredDevice) => moved.reduce(markBeforeMove, row) } : {}) } : {}) : null;
-  // With no merge this start (a sibling now of another identity, or none given), only credentials an earlier merge
-  // witnessed stay Step 1 credentials; a merge that ran decides alone, so its deletions still veto.
-  const siblingLegacyCredential = merge ? merge.legacyCredential : opensAll && !untouched ? recordedLegacyCredential(stateDir) : undefined;
-  let accountBlocked: string | null = accountMerge;
-  const removals = opensAll ? RemovalEvidence.open(stateDir, safetyLog) : null;
-  if (sibling && !untouched && accountBlocked === null) {
-    try {
-      if (removals !== null && carried.length > 0) {
-        if (safetyLog?.strict) throw new Error(safetyLog.strict);
-        const siblingEvidence = RemovalEvidence.open(sibling, safetyLog);
-        if (pcAccount?.evidenceWritten()) removals.missingAfterWritten();
-        if (PcAccountState.open(sibling).evidenceWritten()) siblingEvidence.missingAfterWritten();
-        const refusal = removals.strict ?? siblingEvidence.strict;
-        if (refusal !== null) throw new Error(refusal);
-        removals.importDenials(carried);
-        siblingEvidence.importDenials(carried);
-        if (process.platform !== "win32") for (const dir of [stateDir, sibling]) {
-          if (!syncDirectory(dir, process.platform).directorySynced) throw new Error(`Cannot make the imported denials durable in ${dir}`);
-        }
-      }
-      if (!carried.some(t => t.record_id === "local" && Date.parse(t.removed_at) > Date.now() + 86_400_000)) accountBlocked = mergeAccountTombstones(stateDir, sibling, opensAll);
-    }
-    catch (error) { accountBlocked = `cannot merge the account tombstones of ${sibling}: ${error instanceof Error ? error.message : String(error)}`; }
-    if (accountBlocked !== null) console.error(accountBlocked);
-  }
+  const siblingLegacyCredential = merge ? merge.legacyCredential : !untouched ? recordedLegacyCredential(stateDir) : undefined;
+  const accountBlocked = migrationError ?? accountMerge;
   // the tailnet nodes the owner removed stay removed in both folders, as their tombstones do (tailnet-nodes.ts)
   let tailnetMerge: string | null = null;
   if (sibling && !untouched) {
@@ -422,51 +364,29 @@ export function createServer(
     catch (error) { tailnetMerge = `cannot merge the tailnet nodes of ${sibling}: ${error instanceof Error ? error.message : String(error)}`; }
   }
   const tailnetNodes = new TailnetNodes(stateDir, tailnetMerge, Date.now, sibling && !untouched ? sibling : null);
-  // the journal's first entry makes the safety log too, so a journal never stands without its log (P24)
-  const journal = opensAll ? DeviceJournal.open(stateDir, () => safetyLog?.ensureFile()) : null;
-  // Step 2 (S2-24): with the release flag on, each pull is followed by a whole read applied to this PC's log and rows
-  // Step 2 (S2-25): the rows the account's list admits, kept apart from devices.json and judged by the device store
   const opened: { rows: ReturnType<typeof deviceStoreRows> | null } = { rows: null };
-  // Recovery can use row ports inside the DeviceStore constructor, before its caller has a reference.
-  const rowsForDevices = (devices: DeviceStore) => opened.rows = safetyLog !== null && pcAccount !== null && journal !== null && removals !== null ? deviceStoreRows({ stateDir, serverId: serverIdNow, pc: pcAccount, journal, removals }, devices, {
-    checkFreshness: () => accountCatchUp.checkFreshness(),
-    releaseOf: id => recoveryReleases?.releaseOf(id) ?? null,
-    admits: (key, account) => devices.admitsFromList(key, account) && !accountMailbox.listHeld(key),
-  }) : null;
-  const devices: DeviceStore = new DeviceStore(stateDir, merge?.devicesBlocked ?? blocked, accountBlocked, {
-    safety: safetyLog, pc: pcAccount, removals, journal, carried, joinedRows: rowsForDevices, held: (key) => accountMailbox.gates().held(key),
-    ...(siblingLegacyCredential ? { siblingLegacyCredential } : {}),
+  const rowsForDevices = (devices: DeviceStore) => opened.rows = deviceStoreRows({ stateDir, serverId: serverIdNow, pc: pcAccount }, devices,
+    key => accountMailbox.listHeld(key));
+  const devices: DeviceStore = new DeviceStore(stateDir, merge?.devicesBlocked ?? pcAccount.strict, accountBlocked, {
+    pc: pcAccount, joinedRows: rowsForDevices, siblingLegacyCredential,
+    foreignSibling: !!candidate && realStateDirectory(candidate) && !sibling,
     ...(merge?.devicesBlocked === null && screenApprovedTwins.length > 0 ? { twinScreenOrigin: (row: StoredDevice) => screenApprovedTwins.find(twin =>
       twin.id === row.id && twin.relay_public_key === row.relay_public_key && twin.token_hash === row.token_hash)?.origin } : {}),
   });
   devices.attachTailnetNodes(tailnetNodes);
   // a join is told to every window of this PC that opens until one of them sees it (server/join-notices.ts)
-  const joins = new JoinNotices(join(stateDir, "join-notices.json"), (id) => devices.has(id), (id) => devices.listsAccountRow(id));
+  const joins = new JoinNotices(join(stateDir, "join-notices.json"), (id) => devices.has(id));
   devices.onPaired((event, origin) => joins.add(event, origin));
-  // the devices the account's list let in: one notice a whole read, for this PC's own window, taken back as they go
-  devices.onListAdmissions((rows) => joins.addListed(rows.map(({ id, label }) => ({ id, label })), rows[0]!.confirmed_at));
-  devices.onListedChange(() => joins.settleListed());
   const accountRows = opened.rows;
-  const accountHolds = new AccountHolds({ enrollingPath: join(stateDir, "account-enrolling.json"), heldPath: join(stateDir, "account-held.json") });
+  const accountHolds = { enrolling: () => pcAccount?.binding()?.pending === true };
   const accountMailbox = new AccountMailbox({
-    pendingPath: join(stateDir, "account-pending.json"), completionPath: join(stateDir, "account-completion.json"), holds: accountHolds,
-    ...(opensAll ? { snapshot: { account: () => devices.account(), ports: (readmission?: Readmission) => readPorts?.(readmission) ?? null, used: () => accountRows?.store()?.usedReport() ?? [] } } : {}),
+    pendingPath: join(stateDir, "account-pending.json"), completionPath: join(stateDir, "account-completion.json"),
+    ...(opensAll ? { snapshot: { account: () => devices.account(), ports: () => readPorts?.() ?? null, used: () => accountRows?.store()?.usedReport() ?? [] } } : {}),
     devices, identity: () => ovisRelay.currentIdentity(),
     service: (() => { try { return accountServiceUrl(options.accountService?.url); } catch (error) { return error instanceof Error ? error : new Error(String(error)); } })(), ...(options.accountService?.fetch ? { fetch: options.accountService.fetch } : {}),
   });
   const accountMove = pcAccount === null ? null : AccountMove.open({ stateDir, sibling: sibling ?? null, devices, relay: ovisRelay,
-    mailbox: accountMailbox, holds: accountHolds, safety: safetyLog });
-  // a row dropped because its copies held different keys is gone from both folders; the journal says so (T27, T48)
-  if (merge?.devicesBlocked === null) for (const device of conflicts) devices.journalEvent({ kind: "drop", how: "merge_conflict", key: device.relay_public_key ?? null, no: null, row: device.id, label: device.label, by: null, account: device.account ?? null });
-  // Device migration creates the journal's companions. Recover interrupted notices before their whole records fold.
-  if (devices.error === null && devices.accountError === null && safetyLog && journal) {
-    journal.recordSnapshotLifts(safetyLog);
-    try { journal.closeUnanswerable(); } catch (error) {
-      console.warn(`[devices] notices nobody can answer stay open this run: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    try { safetyLog.fold(); } catch (error) { console.error(`[account] the safety log could not be folded: ${error instanceof Error ? error.message : String(error)}`); }
-  }
-  for (const strict of [safetyLog?.strict, pcAccount?.strict, removals?.strict, journal?.strict]) if (strict) console.error(strict);
+    mailbox: accountMailbox, safety: null });
   // the machine profile has no open install: from its first answer only the caller on its owner's socket and a device through the relay with its proof get in
   if (options.profile === "machine") devices.closeGate();
   const preferences = new PreferenceStore(stateDir);
@@ -813,7 +733,7 @@ export function createServer(
   const pendingRedemptions = localConfirms ? new PendingRedemptions({
     serverId: () => ovisRelay.currentIdentity()?.server_id ?? null,
     // every drop is journalled (P24), with the key and the name it gave, so the device history names it
-    journalDrop: (entry) => { journal?.append({ kind: "drop", how: entry.reason, key: entry.key, no: null, row: null, label: entry.label, by: "pc", account: null }); },
+    journalDrop: () => {},
     release: (codeId, key) => devices.releaseRedemption(codeId, key),
   }) : undefined;
   // a code that ends takes what waits on it, however it ends
@@ -831,59 +751,15 @@ export function createServer(
     syncConfirmListener();
   });
   const stopRelayAccountWatch = pcAccount?.onBindingChange(() => ovisRelay.accountChanged());
-  // `ovis recover` (server/account/recovery.ts): this PC's user, at its terminal or over SSH, on a socket no route reaches.
-  // Each release and undo is journalled per row before it takes effect; whether the log can be read is asked live
-  const recoveryReleases = opensAll && journal ? new RecoveryReleases({
-    journal: (entry) => {
-      if (entry.kind === "release") {
-        for (const row of entry.rows) journal.append({ kind: "release", how: "recover", key: row.key, no: null, row: row.id, label: row.id, by: entry.by, account: null });
-      } else {
-        for (const row of entry.rows) journal.append({ kind: "release", how: "recover", key: null, no: null, row, label: row, by: entry.by, account: null, undo: entry.releases.join(",") });
-      }
+  const recoverySocket = openPcAccountSocket({ stateDir, devices, relay: ovisRelay, accountMailbox, addedRelayOnlineMs: options.accountAddRelayMs });
+  const readPorts = () => snapshotPorts({ devices, pc: pcAccount, serverId: serverIdNow,
+    lastVersion: () => accountRows?.store()?.lastVersion(pcAccount.account()) ?? null,
+    commitList: snapshot => {
+      devices.reconcileSnapshotMembers(snapshot);
+      accountRows?.store()?.commitList(snapshot);
     },
-  }) : undefined;
-  const recoverySocket = recoveryReleases && journal && safetyLog ? openPcRecovery({
-    stateDir, devices, pcAccount, journal, safetyLog, releases: recoveryReleases, pending: pendingRedemptions, pairings: keyProofPairings,
-    relay: ovisRelay, accountMailbox, addedRelayOnlineMs: options.accountAddRelayMs,
-  }) : null;
-  // the lock is written only after this PC's screen approves it, then the rows it does not let in end (T46)
-  const lockSignal = safetyLog ? new LockSignal() : undefined;
-  const lockHandler = localConfirms && safetyLog && pcAccount ? lockRoutes({ confirms: localConfirms, store: {
-    bound: () => pcAccount.binding() !== null,
-    state: () => ({ lock: safetyLog.state().locks.at(-1)?.record.id ?? null, strict: devices.failsClosed }),
-    preview: () => ({ rows: devices.list(null).filter((row) => devices.lockOrigin(row.id)?.from !== "pc").map((row) => ({ id: row.id, label: row.label, origin: devices.originOf(row.id), file: "devices" as const })), grants: ["token", "portal", "tailscale", "open_lan", "loopback"] }),
-    lock: () => {
-      if (safetyLog.appendLock(pcAccount.binding()).outcome !== "applied") return;
-      // a code started before the lock pairs nobody after it: it ends in the same turn (T46)
-      devices.endPairing();
-      devices.endUnlockedRows();
-      lockSignal?.fire();
-    },
-    // the unlock names the lock's own account: a lock stays until an unlock names it, whatever the binding did since (P11)
-    unlock: (lockId) => {
-      const lock = safetyLog.state().locks.find((entry) => entry.record.id === lockId);
-      safetyLog.appendUnlock(lockId, lock === undefined ? null : { account: lock.record.account });
-      syncConfirmListener();
-    },
-    removalsPending: () => devices.pendingLockRemovals().length > 0,
-  } }) : undefined;
-  const accountCatchUp = new AccountCatchUp(devices, accountRows, { pc: pcAccount, releases: recoveryReleases });
-  const catchUp = accountCatchUp.gate;
-  const accountOrder = safetyLog !== null ? AccountOrder.open(stateDir) : null;
-  devices.attachAccountOrder(accountOrder);
-  const readPorts = safetyLog !== null && pcAccount !== null && journal !== null && accountOrder !== null
-    ? (readmission?: Readmission) => snapshotPorts({ devices, safetyLog, pc: pcAccount, journal, order: accountOrder, serverId: serverIdNow, requestRead: () => { void accountMailbox.pull(); },
-      // the read's commit turn: the account rows take its list, idle rows expire (T54), and the wait after a start ends
-      commitList: (snapshot) => {
-        // an admission by the account: what another Ovis server on this folder wrote to the PC's place in its account
-        // (a clear) is taken in first, so a snapshot adds nobody to a PC that server took out of it a moment ago
-        pcAccount.refresh();
-        accountCatchUp.commitList(snapshot, readmission);
-      },
-      step2Off: () => accountCatchUp.step2Off() })
-    : null;
+  });
   const services: RequestServices = {
-    checkAccountFreshness: () => accountCatchUp.checkFreshness(),
     runtimeMove: options.runtimeService ? moveService({
       stateDir, port: server.port ?? DEFAULT_PORT, serving: runtime, facts: () => options.runtimeService?.facts(),
       lock: { path: moveLockPath(herdrSocketPath()) },
@@ -897,7 +773,7 @@ export function createServer(
       switchRuntime: () => { const answer = options.runtimeService!.request("herdr-core"); return answer.ok ? null : answer.message; },
       ...(options.herdrCoreInstaller ? { installer: options.herdrCoreInstaller } : {}),
     }) : null,
-    options, relay: ovisRelay, relayReceiptIds: new RelayReceiptIds(), hostname, token, windowSecret, bridgeToken, bootId, devices, joins, accountMailbox, accountIntroductions: new AccountIntroductions(Date.now, join(stateDir, "account-introductions.json")), accountHolds, safetyLog, catchUp, accountRows, preferences, herdrSidebar, identityOf, serveOnly, tailnetNodes, whoisNode: (address: string) => tailnet.node(address), portalGuards, shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, acp, cliProxyRoutes, usageLogin, usage, usageAccounts, systemSampler, fontsDir: join(stateDir, "fonts"), voice, memory, browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, portalStartup, recoveryReleases, lockSignal,
+    options, relay: ovisRelay, relayReceiptIds: new RelayReceiptIds(), hostname, token, windowSecret, bridgeToken, bootId, devices, joins, accountMailbox, accountIntroductions: new AccountIntroductions(Date.now, join(stateDir, "account-introductions.json")), accountHolds, accountRows, preferences, herdrSidebar, identityOf, serveOnly, tailnetNodes, whoisNode: (address: string) => tailnet.node(address), portalGuards, shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, acp, cliProxyRoutes, usageLogin, usage, usageAccounts, systemSampler, fontsDir: join(stateDir, "fonts"), voice, memory, browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, portalStartup,
     accountMove,
     serverBrowser,
     ownBrowsers: () => ownBrowsersStatus(ownBrowsers(process.platform, process.env), agentBrowserChoice(preferences.get().settings.agentBrowser), serverBrowser.attached?.id ?? null),
@@ -916,7 +792,6 @@ export function createServer(
       if (!devices.screenApprovalActive()) return undefined;
       return async () => confirmListener !== null && await (options.openBrowser ?? openOnDesktop)(`http://127.0.0.1:${confirmListener.port}/`);
     },
-    get lockRoutes() { return devices.screenApprovalActive() ? lockHandler : undefined; },
     get portalStartupResult() { return portalStartupResult; },
   };
   ovisRelay.resume(services, server.port ?? DEFAULT_PORT);
@@ -1040,7 +915,6 @@ export function createServer(
       accountMove?.stop();
       accountMailbox.stop();
       accountRows?.stop();
-      accountCatchUp.stop();
       void ovisRelay.shutdown();
       settlePortalStartup({ ok: false, error: new Error("Server stopped before Portal startup cleanup completed") });
       const stoppingMachines = core.stop(() => {
@@ -1054,7 +928,6 @@ export function createServer(
       });
       piReader.close();
       stopPinBridge?.stop();
-      safetyLog?.close();
       void usageLogin.stopAll();
       void shellAgents.stop();
       useApprovalHub(null);

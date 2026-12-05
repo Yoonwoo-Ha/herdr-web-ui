@@ -4,8 +4,7 @@ import { join } from "node:path";
 import { WINDOW_SECRET_HEADER, type Machine, type MachineEvent } from "../shared/machines.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import { MUX_SETUP_MS } from "../shared/relay-mux-engine.ts";
-import { exportAccountKey, newRecordId, signAccountRecord } from "../shared/account-records.ts";
-import { applyAccountRecords } from "./account/records.ts";
+import { exportAccountKey } from "../shared/account-records.ts";
 import { openRelayChannel, WINDOW_SIGN_MS } from "../shared/relay-channel.ts";
 import { sign, type RelayDevice } from "../shared/relay-device.ts";
 import { JOIN_HOLD_MS } from "./account/join-hold.ts";
@@ -26,7 +25,7 @@ async function listedTarget() {
   const epoch = Date.now();
   const time = spyOn(Date, "now").mockImplementation(() => epoch + clock.now());
   cleanup.push(() => time.mockRestore());
-  const { fixture, device, member, serverId } = await createListedPc(close => cleanup.push(close), clock);
+  const { fixture, device, member, serverId, service } = await createListedPc(close => cleanup.push(close), clock);
   clock.advance(JOIN_HOLD_MS);
   const identity = loadRelayIdentity(fixture.stateDir);
   const direct = new DirectCarrier({
@@ -37,7 +36,7 @@ async function listedTarget() {
   cleanup.push(() => direct.stop());
   const offer = { v: 1 as const, server_id: identity.server_id, server_public_key: identity.public_key, relay: "wss://relay.example.test" };
   const signingDevice: RelayDevice = { ...offer, device_id: device.id, private_key: device.keys.privateKey, public_spki: device.publicKey, label: "Laptop" };
-  return { offer, signingDevice, device, member, serverId, fixture, clock, direct, dial: () => new WebSocket(`ws://127.0.0.1:${direct.port}/v1/ws?v=1`) };
+  return { offer, signingDevice, device, member, serverId, service, fixture, clock, direct, dial: () => new WebSocket(`ws://127.0.0.1:${direct.port}/v1/ws?v=1`) };
 }
 
 test("relay AUTH delegated to the window admits a listed account key as a driving device", async () => {
@@ -308,11 +307,11 @@ test("a window challenge ends before the PC's own setup deadline: a later answer
 test("a PC that admits the window's key only to watch is not driven by the window either", async () => {
   const { target, opened } = await sourceWindow();
   const { devices } = target.fixture.app.context.services;
-  const notice = devices.openNotices().find(entry => entry.key === target.device.publicKey);
-  if (!notice?.row) throw new Error("The window's key was not admitted");
-  target.clock.advance(2 * 60 * 60_000);
-  const record = await signAccountRecord({ v: 1, kind: "add", account: "acct_1", key: target.device.publicKey, signer: target.member.publicKey, label: "Laptop", role: "watch", issued_at: new Date().toISOString(), id: newRecordId() }, target.member.keys.privateKey);
-  expect(await applyAccountRecords(devices, [record], target.serverId, Date.now())).toMatchObject([{ outcome: "applied" }]);
+  target.service.removeDevice("acct_1", target.device.publicKey);
+  expect(await target.fixture.app.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
+  const row = devices.pairRelayApproved("Window", target.device.publicKey, { path: "code", id: target.device.id });
+  expect(row?.device.id).toBe(target.device.id);
+  expect(devices.update(target.device.id, { role: "watch" })).toMatchObject({ role: "watch" });
   const { machine } = await opened();
   expect(machine).toMatchObject({ state: "connected", view_only: true });
   expect(machine.own_window_drives).toBeUndefined();

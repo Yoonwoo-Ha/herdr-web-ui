@@ -5,7 +5,7 @@ import { commitmentHolds, fromBase64Url, PAIR_APPROVAL_MS, pairDigits, randomPai
 import { deriveServerId, proofKey, serverChallenge, verifyServerProof } from "../../shared/relay-server-proof.ts";
 import { MuxEngine, MuxStreamError } from "../../shared/relay-mux-engine.ts";
 import type { HttpStream, MuxClock, SessionFrame, WsStream } from "../../shared/relay-mux-engine.ts";
-import { ACCOUNT_FEATURE, ACCOUNT_LISTING_ERRORS, ACCOUNT_OPENS_ALL_FEATURE, AUTH_RECEIPTS_MAX, DIRECT_CARRIER, DIRECT_TAILNET, FrameType, KEY_PROOF_FEATURE, LARGE_WS_MESSAGES, LIMITS_V1, MuxProtocolError, PAIR_INTENT_ACCOUNT, PAIR_INTENT_PC, PAIR_INTENT_VOUCHED, PAIR_PC_PROOF, PAIR_SAS_FEATURE, RELAY_HINTS, RELAY_PROTOCOL, REQUEST_HEADERS, RESPONSE_HEADERS, SERVER_TIME_HEADER, WS_CONTINUATION_CAPACITY } from "../../shared/relay-mux.ts";
+import { ACCOUNT_FEATURE, ACCOUNT_LISTING_ERRORS, ACCOUNT_OPENS_ALL_FEATURE, DIRECT_CARRIER, DIRECT_TAILNET, FrameType, KEY_PROOF_FEATURE, LARGE_WS_MESSAGES, LIMITS_V1, MuxProtocolError, PAIR_INTENT_ACCOUNT, PAIR_INTENT_PC, PAIR_INTENT_VOUCHED, PAIR_PC_PROOF, PAIR_SAS_FEATURE, RELAY_HINTS, RELAY_PROTOCOL, REQUEST_HEADERS, RESPONSE_HEADERS, SERVER_TIME_HEADER, WS_CONTINUATION_CAPACITY } from "../../shared/relay-mux.ts";
 import type { HeaderList, PairApprover, SessionError } from "../../shared/relay-mux.ts";
 import { PC_CODE_ACCOUNT_ONLY } from "../../shared/relay-mux.ts";
 import type { BlockReceipt } from "../../shared/account-devices-api.ts";
@@ -149,7 +149,7 @@ export class RelaySession {
   private welcomed = false;
   private sas: {
     label: string; publicKey: string; commitment: Uint8Array; pcNonce: Uint8Array; expiresAt: number;
-    phoneConfirmed: boolean; approved: boolean; approvedBy?: string; ended: boolean; membersOnly: boolean; localOnly: boolean; firstJoin: boolean; closes: number; withdraw?: () => void; cancelDeadline?: () => void; stopRevokeAll?: () => void; stopApprover?: () => void;
+    phoneConfirmed: boolean; approved: boolean; approvedBy?: string; ended: boolean; membersOnly: boolean; localOnly: boolean; firstJoin: boolean; closes: number; withdraw?: () => void; cancelDeadline?: () => void; stopRevokeAll?: () => void; stopKey?: () => void; stopApprover?: () => void;
   } | undefined;
   private device: DeviceMatch | undefined;
   private closingReason: SessionError | undefined;
@@ -162,7 +162,6 @@ export class RelaySession {
   private pcCodeAdd = false;
   /** this session's pairing that waits for the proof, then for this PC's screen */
   private keyProofSession: string | undefined;
-  private authReceipts = false;
   private hinting = false;
   /** The app offered the account-opens-all mux feature on a PC with Step 2 on: it reads the account refusal codes. */
   private accountCodes = false;
@@ -195,7 +194,6 @@ export class RelaySession {
     this.mux = new MuxEngine({
       role: "server", clock: this.clock,
       send: (bytes) => {
-        if (this.state === "ready") options.services.checkAccountFreshness();
         // Revocation can start here, after the mux selected a frame. Only teardown may still go on the wire.
         if (options.services.devices.opensAll() && this.state === "closed" && bytes[1] !== FrameType.SESSION_ERROR && bytes[1] !== FrameType.WS_CLOSE
           && bytes[1] !== FrameType.RESET && bytes[1] !== FrameType.RECEIVED && bytes[1] !== FrameType.CREDIT) {
@@ -301,7 +299,6 @@ export class RelaySession {
 
   receive(data: string | ArrayBuffer): void {
     if (typeof data === "string") { this.close("protocol_error"); return; }
-    if (this.state === "ready") this.options.services.checkAccountFreshness();
     const bytes = new Uint8Array(data);
     this.mux.receive(bytes);
     for (const socket of this.sockets.values()) socket?.drain();
@@ -410,10 +407,9 @@ export class RelaySession {
         this.proofNegotiated = !!this.sasBinding && intents[0] === PAIR_INTENT_VOUCHED && this.options.services.devices.opensAll() && frame.payload.features.includes(PAIR_PC_PROOF);
         if (this.proofNegotiated) selected.push(PAIR_PC_PROOF);
         if (this.pcCodeAdd && this.options.services.devices.accountPolicyActive()) selected.push(PC_CODE_ACCOUNT_ONLY);
-        this.authReceipts = this.options.services.devices.accountPolicyActive() && frame.payload.features.includes(ACCOUNT_OPENS_ALL_FEATURE);
+        this.accountCodes = this.options.services.devices.accountPolicyActive() && frame.payload.features.includes(ACCOUNT_OPENS_ALL_FEATURE);
         // out of the account that stopped listing it: the account sign-in is taken, so the key it names can be proved and told why
-        if (this.authReceipts || (this.listingErrors && frame.payload.features.includes(ACCOUNT_OPENS_ALL_FEATURE) && this.options.services.devices.readdRequired())) selected.push(ACCOUNT_OPENS_ALL_FEATURE);
-        this.accountCodes = this.authReceipts;
+        if (this.accountCodes || (this.listingErrors && frame.payload.features.includes(ACCOUNT_OPENS_ALL_FEATURE) && this.options.services.devices.readdRequired())) selected.push(ACCOUNT_OPENS_ALL_FEATURE);
         // an app from 0.5.10 to 0.5.13 offers the signed list's features (account-list-1, account-list-allow-1): they are
         // never selected, as by a PC that follows no list, and one that requires them is refused here
         if (frame.payload.required_features.some((feature) => !selected.includes(feature) && !(feature === RELAY_HINTS && this.hinting) && !(feature === DIRECT_CARRIER && this.directing) && !(feature === DIRECT_TAILNET && this.tailnet) && !(feature === LARGE_WS_MESSAGES && large))) { this.close("unsupported_extension"); return; }
@@ -440,20 +436,13 @@ export class RelaySession {
           : devices.pairRelay(frame.payload.code, frame.payload.label, frame.payload.public_key, undefined, this.admitNewDevice)?.device;
         // no auth_failed: the code held and was not spent, and the relay closes this client for the pass
         if (this.refused) return;
-        if (frame.type === FrameType.AUTH && device && devices.catchingUp(device.id)) {
-          // Step 2 (S2-27): a row not paired at this PC waits for the first whole read after a start (T41)
-          if (!await this.readComing(device.id) || !this.mux.active) return;
-          this.refuseWaiting();
-          return;
-        }
         if (frame.type === FrameType.AUTH && device === null && devices.opensAll()) {
           // Step 2 (S2-25): an account-joined row signs in with its registered key; its refusal is told only after the proof
           const joined = await devices.matchAccountRelay(frame.payload.device_id, this.nonce, frame.payload.signature, this.options.serverId);
           if (joined !== null && "refused" in joined) {
-            if (joined.refused.refused === "catching_up" && !await this.readComing(frame.payload.device_id)) return;
             if (!this.mux.active) return;
-            const refusal = accountSignInRefusal(joined.refused, joined.holdUntil, this.accountCodes);
-            this.mux.fail(refusal.code, refusal.message, undefined, refusal.hold);
+            const refusal = accountSignInRefusal(joined.refused, this.accountCodes);
+            this.mux.fail(refusal.code, refusal.message);
             return;
           }
           if (joined !== null) { await this.enterProved(joined.match); return; }
@@ -462,23 +451,6 @@ export class RelaySession {
         if (!device && this.listingErrors && frame.type === FrameType.AUTH && devices.readdRequired()
           && await devices.provedFormerAccountKey(frame.payload.device_id, { nonce: this.nonce, signature: frame.payload.signature, serverId: this.options.serverId })) {
           if (this.mux.active) this.refuseListing("readd");
-          return;
-        }
-        if (!device && this.authReceipts && frame.type === FrameType.AUTH) {
-          const receipts = await devices.refusedRelayReceipts(frame.payload.device_id, { nonce: this.nonce, signature: frame.payload.signature, serverId: this.options.serverId });
-          if (!this.mux.active) return;
-          // A sign-in this PC refuses with no receipt, on a PC that does not fail closed, while no read
-          // of the account that began after its id first asked here has finished (the read its sign-in started was slow,
-          // failed, or could not start yet): it may be a device the account let in that this PC has not read. A client that
-          // knows the account codes is told to wait, and asks again; it gets in only by the row a read brings. An id with a
-          // row and a proof that does not hold is answered the same, so the answer tells nobody which ids have a row here
-          if (receipts.length === 0 && !devices.failsClosed && devices.accountError === null
-            && this.options.services.accountMailbox.unreadKey(frame.payload.device_id)) {
-            const refusal = accountSignInRefusal({ refused: "catching_up" }, null, true);
-            this.mux.fail(refusal.code, refusal.message, undefined, refusal.hold);
-            return;
-          }
-          this.close("auth_failed", receipts.slice(-AUTH_RECEIPTS_MAX));
           return;
         }
         if (device && frame.type === FrameType.AUTH) await this.enterProved(device);
@@ -539,6 +511,9 @@ export class RelaySession {
         this.sas.cancelDeadline = this.clock.setTimeout(() => { if (this.pairing) this.close("timeout"); }, PAIR_APPROVAL_MS);
         // revoking every device also ends a comparison under way, even one the owner already approved
         this.sas.stopRevokeAll = this.options.services.devices.onRevokeAll(() => { if (this.pairing) this.close("auth_failed"); });
+        this.sas.stopKey = this.options.services.devices.onKeyRemoved(key => {
+          if (this.pairing && this.sas?.publicKey === key) this.close("auth_revoked");
+        });
         this.mux.extendSetup(PAIR_APPROVAL_MS + 1_000);
         // a first join waits on this PC's own screen: the phone is told which PC to press Allow on
         this.mux.sendSession({ type: FrameType.PAIR_CHALLENGE, flags: 0, stream_id: 0,
@@ -665,6 +640,7 @@ export class RelaySession {
     sas.ended = true;
     sas.cancelDeadline?.();
     sas.stopRevokeAll?.();
+    sas.stopKey?.();
     sas.stopApprover?.();
     sas.withdraw?.();
     if (!counted && (this.intent !== "vouched" || sas.withdraw)) this.options.services.devices.noteRelayFailure(this.path);
@@ -732,38 +708,15 @@ export class RelaySession {
 
   private async enterProved(device: DeviceMatch): Promise<void> {
     const { devices } = this.options.services;
-    const binding = devices.serviceBinding();
+    const binding = devices.serviceBinding() ?? devices.linkBinding();
     if (binding !== null && devices.accountOnly(device.id)) {
       const key = devices.sessionRow(device.id)?.key;
       const verdict = key ? await this.listingVerdict(binding) : "refused";
       if (!this.mux.active) return;
-      // the hour since the last whole read may have ended while the service was asked: the row waits, its key stands
-      if (verdict === "confirmed" && devices.serviceBinding() === binding && devices.waitsForRead(device.id)) { this.refuseWaiting(); return; }
-      if (verdict !== "confirmed" || devices.serviceBinding() !== binding || devices.sessionRow(device.id)?.key !== key) { this.refuseListing(verdict); return; }
+      if (verdict !== "confirmed" || (devices.serviceBinding() ?? devices.linkBinding()) !== binding || devices.sessionRow(device.id)?.key !== key) { this.refuseListing(verdict); return; }
       this.listedFor = binding;
     }
     this.enter(device);
-  }
-
-  /** A proved row that only waits for this PC's next whole read. */
-  private refuseWaiting(): void {
-    const refusal = accountSignInRefusal({ refused: "catching_up" }, null, this.accountCodes);
-    this.mux.fail(refusal.code, refusal.message, undefined, refusal.hold);
-  }
-
-  /**
-   * Before an account device is told to wait for this PC's first read: with the account service not answering, or the
-   * PC out of its account, that read is not coming, and the device hears which.
-   */
-  private async readComing(id: string): Promise<boolean> {
-    const { devices } = this.options.services;
-    const binding = devices.serviceBinding();
-    // a device that knows the hold but not the two codes keeps its wait; one that knows neither would read the refusal as its removal
-    if ((!this.listingErrors && this.accountCodes) || binding === null || !devices.accountOnly(id)) return true;
-    const verdict = await this.listingVerdict(binding);
-    if (verdict === "confirmed") return true;
-    if (this.mux.active) this.refuseListing(verdict);
-    return false;
   }
 
   /** An account service that does not answer in time is an outage to this sign-in; its answer, when it comes, serves the next. */
@@ -800,7 +753,6 @@ export class RelaySession {
     const row = devices.sessionRow(device.id);
     if (!row || !this.mux.active) {
       // a row that began to wait for a read meanwhile (the hour ended, or it was made after it) keeps its key
-      if (!row && this.mux.active && devices.opensAll() && devices.waitsForRead(device.id)) { this.unwatch(); this.refuseWaiting(); return; }
       // a row that stopped standing while its proof was checked (an account row that expired) ends the session; with
       // the flag off nothing changes
       if (!row && this.mux.active && devices.opensAll()) { this.close("auth_failed"); return; }

@@ -5,12 +5,11 @@
  */
 import { randomBytes } from "node:crypto";
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { accountDeviceId, newRecordId, signAccountRecord } from "../../shared/account-records.ts";
 import { decodeOffer } from "../../shared/relay-offer.ts";
 import { DeviceStore } from "../devices.ts";
 import * as herdr from "../herdr/client.ts";
 import { TestClock } from "../relay/test-helpers.ts";
-import { ask, linkRecord, memberRow, pairingPc, phone, sendLink, SERVER_ID, setUpFor, signedInWith, signIn, vouchFor, type Pc, type Phone } from "./pairing.test-helpers.ts";
+import { ask, linkRecord, memberRow, pairingPc, phone, sendLink, setUpFor, signedInWith, signIn, vouchFor, type Pc, type Phone } from "./pairing.test-helpers.ts";
 
 const pcs: Pc[] = [];
 afterEach(async () => {
@@ -104,60 +103,6 @@ test("a device that already drives links while a code made for that account is p
   expect(marks(f)).toEqual({ [device.id]: "service" });
   expect(await f.status()).toMatchObject({ account: "acct_1", own_word: [] });
   expect(f.devices.activePairing()).toBeNull();
-});
-
-test("a member on its own word stays listed whatever it links again, with the same key, another key or another account, until it is removed", async () => {
-  const f = await pc();
-  const device = await driving(f);
-  await linked(device.session, device.id, "acct_1", device.key);
-  const listed = async () => [marks(f)[device.id], (await f.status()).own_word];
-  expect(await listed()).toEqual(["word", [device.id]]);
-  await linked(device.session, device.id, "acct_1", device.key);
-  expect(await listed()).toEqual(["word", [device.id]]);
-  expect((await sendLink(device.session, await linkRecord(device.id, "acct_9", device.key))).status).toBe(409);
-  expect(await listed()).toEqual(["word", [device.id]]);
-  const moved = await phone();
-  await linked(device.session, device.id, "acct_1", device.key, moved);
-  expect(f.stored()).toEqual([expect.objectContaining({ id: device.id, relay_public_key: moved.spki, account: "acct_1", joined_by: "word" })]);
-  expect(await listed()).toEqual(["word", [device.id]]);
-  expect((await f.local(`/api/devices/${device.id}`, { method: "DELETE", headers: { "x-herdr-machine": "1" } })).status).toBe(204);
-  expect(await f.status()).toMatchObject({ account: null, members: 0, unlinked: [], own_word: [] });
-});
-
-test("a member from before the mark, a row a member's add made and a row a member approved have none and are not listed; a device approved by its digits on this PC links on its own word", async () => {
-  const before = await memberRow("acct_1");
-  const f = await pc({ rows: [before.row] });
-  const session = await signIn(f, before.row.id, before.key);
-  if ("error" in session) throw new Error(`The member was refused: ${session.error}`);
-  // a row a member's add makes: the member's signature stands behind it
-  const added = await phone();
-  const add = await signAccountRecord({ v: 1, kind: "add", account: "acct_1", key: added.spki, label: "Mac app", role: "drive", issued_at: new Date().toISOString(), id: newRecordId(), signer: before.key.spki }, before.key.keys.privateKey);
-  expect((await ask(session.link, "/api/account/records", { method: "POST", body: { records: [add] } })).body.results).toEqual([{ id: add.id, outcome: "applied" }]);
-  const byAdd = f.stored().find((device) => device.relay_public_key === added.spki);
-  expect(byAdd).toMatchObject({ account: "acct_1", added_by: before.row.id });
-  // a row a member approved through the relay, which then links itself in
-  const vouched = await phone();
-  const approved = f.devices.pairRelayApproved("Approved by a member", vouched.spki, { path: "account", addedBy: before.row.id, id: accountDeviceId(SERVER_ID, vouched.spki) })?.device;
-  if (!approved) throw new Error("The member's approval made no device");
-  const its = await signIn(f, approved.id, vouched);
-  if ("error" in its) throw new Error(`The approved device was refused: ${its.error}`);
-  await linked(its.link, approved.id, "acct_1", vouched);
-  // a later link of the member from before moves its key and adds no mark
-  const moved = await phone();
-  await linked(session.link, before.row.id, "acct_1", before.key, moved);
-  expect(f.stored().find((device) => device.id === before.row.id)).toMatchObject({ relay_public_key: moved.spki, account: "acct_1" });
-  expect(marks(f)).toEqual({ [before.row.id]: undefined, [byAdd?.id ?? ""]: undefined, [approved.id]: undefined });
-  expect(await f.status()).toMatchObject({ account: "acct_1", members: 3, unlinked: [], own_word: [] });
-  // a comparison of digits approved on this PC makes a row in no account, as a plain code does
-  const digits = await phone();
-  const row = f.devices.pairRelayApproved("Approved here", digits.spki, { path: "code", id: accountDeviceId(SERVER_ID, digits.spki) })?.device;
-  if (!row) throw new Error("The approved pairing made no device");
-  expect(await f.status()).toMatchObject({ members: 3, unlinked: [row.id], own_word: [] });
-  const signedIn = await signIn(f, row.id, digits);
-  if ("error" in signedIn) throw new Error(`The device approved here was refused: ${signedIn.error}`);
-  await linked(signedIn.link, row.id, "acct_1", digits);
-  expect(marks(f)[row.id]).toBe("word");
-  expect(await f.status()).toMatchObject({ account: "acct_1", members: 4, unlinked: [], own_word: [row.id] });
 });
 
 test("a mark this PC does not know refuses no file, is kept by a write and is listed as the device's own word", async () => {

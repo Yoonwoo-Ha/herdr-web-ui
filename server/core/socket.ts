@@ -82,7 +82,7 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
   /** that browser's setting is off: devices read none of its tabs (`server-browser-off`) */
   serverBrowserOff?: () => boolean;
   /** the device journal's notices for a paired device (server/devices.ts), with OVIS_ACCOUNT_OPENS_ALL on */
-  notices?: { replay(deviceId: string): NoticeReplay | null; seen(deviceId: string, seq: number): void; itsMe(deviceId: string, id: string, provedKey: string): boolean };
+  notices?: { replay(deviceId: string): NoticeReplay | null; seen(deviceId: string, seq: number): void;  };
 }): SocketHandler {
   const notices = accountEnabled ? noticeHandlers : undefined;
   const websocketDiagnostics = new ConnectionDiagnostics("websocket");
@@ -225,17 +225,7 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
         return;
       }
       if (message.type === "notice-answer") {
-        // "It's me" is the join hold's to judge (T53), only for the session's proved key, never a bare device id; the
-        // confirmation it publishes is the answer. A PC without notices (flag off) ignores it as before.
-        if (message.answer === "its_me") {
-          if (notices === undefined || typeof message.id !== "string" || client.data.deviceId === undefined || !client.data.provedKey) return;
-          try { notices.itsMe(client.data.deviceId, message.id, client.data.provedKey); }
-          catch (error) {
-            console.error(`[devices] It's me could not be recorded: ${error instanceof Error ? error.message : String(error)}`);
-            send(client, { type: "error", code: "notice_decision_failed", message: "The notice could not be closed and remains open." });
-          }
-          return;
-        }
+        // An older app may acknowledge a retired notification. Only Not me needs a final named receipt.
         if (typeof message.id !== "string" || message.answer !== "not_me" || !Array.isArray(message.blocks) || message.blocks.length > 2) return;
         send(client, { type: "notice-answer-result", id: message.id, receipts: message.blocks.map(refuseBlock) });
         return;

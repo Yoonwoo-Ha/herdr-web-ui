@@ -408,6 +408,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
     const ACCT = "acct_github";
     const { FakeAccountService } = await import("../shared/account-service-fake.ts");
     const fake = new FakeAccountService();
+    fake.opensAll = true;
     const lines: string[] = [];
     const log9 = (line: string): void => { lines.push(line); note(`account: ${line}`); };
     const shot9 = async (page: Page, name: string): Promise<void> => { if (evidence) await page.screenshot({ path: join(evidence, `task-9-${name}.png`) }); };
@@ -451,9 +452,11 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       } });
       const pcHerdrConfig = join(dir, "config.toml");
       writeFileSync(pcHerdrConfig, "[ui]\ncopy_on_select = true\n");
+      const screen = new TransformStream<Uint8Array, Uint8Array>();
+      const owner = screen.writable.getWriter();
       const pc = createServer({ port: 0, hostname: "127.0.0.1", stateDir: dir, token: "", tailscaleOwner: null, sidecar: false, relay: pcRelay, herdrConfigPath: pcHerdrConfig,
-        accountService: { url: ACCOUNT_SERVICE, fetch: (request) => fake.fetch(request) } });
-      const stop = async (): Promise<void> => { await pcRelay.shutdown(); pc.stop(); rmSync(dir, { recursive: true, force: true }); };
+        platform: "linux", desktopOwner: { input: screen.readable, write() {} }, accountService: { url: ACCOUNT_SERVICE, fetch: (request) => fake.fetch(request) } });
+      const stop = async (): Promise<void> => { await pcRelay.shutdown(); pc.stop(); owner.releaseLock(); rmSync(dir, { recursive: true, force: true }); };
       pcs9.push({ stop });
       const at = `http://127.0.0.1:${pc.port}`;
       const local = (path: string, options: { body?: unknown; headers?: Record<string, string> } = {}) => fetch(`${at}${path}`, {
@@ -469,6 +472,14 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       const services = pc.context.services;
       return {
         offer, id: offer.server_id, local, mailbox: services.accountMailbox,
+        approveFingerprint: async (page: Page) => {
+          const fingerprint = await page.locator(".pending-key-fingerprint").innerText();
+          await until(() => services.localConfirms?.pending().some(({ action }) => action.kind === "approve_key" && action.fingerprint === fingerprint) === true, "matching key on PC screen");
+          const entry = services.localConfirms!.pending().find(({ action }) => action.kind === "approve_key" && action.fingerprint === fingerprint)!;
+          const answer = services.localConfirms!.answer(entry.id);
+          await owner.write(new TextEncoder().encode(`${JSON.stringify({ approve: entry.id })}\n`));
+          assert.equal(await answer, "approved");
+        },
         joined: (): boolean => services.devices.account() === ACCT && !services.accountHolds.enrolling(),
         pairings: async () => (await (await fetch(`${at}/api/relay/pairings`, { headers: { origin: at } })).json() as { pairings: { id: string; digits: string }[] }).pairings,
         resync: (): Promise<void> => { ready = deferred<void>(); return ready.promise; },
@@ -529,6 +540,16 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
         const request = route.request();
         const cors = { "access-control-allow-origin": APP, "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, PUT, DELETE" };
         if (request.method() === "OPTIONS") { await route.fulfill({ status: 204, headers: cors }); return; }
+        const path = new URL(request.url()).pathname;
+        if (request.method() === "POST" && path === "/v1/devices/challenge") {
+          return route.fulfill({ status: 200, headers: cors, json: { challenge_id: "12".repeat(16), challenge: "register-this-sign-in" } });
+        }
+        if (request.method() === "POST" && path === "/v1/devices") {
+          const { key, label } = request.postDataJSON() as { key: string; label?: string };
+          const token = (await request.headerValue("authorization"))?.replace(/^Bearer /, "");
+          assert.ok(token, "device registration belongs to a sign-in");
+          return route.fulfill({ status: 200, headers: cors, json: { key, no: fake.registerSessionKey(token, key, label ?? "Phone") } });
+        }
         const body = request.postDataBuffer();
         const answer = await fake.fetch(new Request(request.url(), { method: request.method(), headers: request.headers(), ...(body === null ? {} : { body }) }));
         // a redirect fulfilled here is followed on the network, past these routes (to the real app.ovis.sh): the sign-in's
@@ -639,7 +660,11 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       assert.equal(new URL(a.url()).pathname, `/s/${pc1.id}/`, "the sign-in's return opened Desk PC");
       await listed;
       log9(`account: GitHub sign-in at the fake service -> back on / -> straight into Desk PC (/s/${pc1.id}/), no list first -> PUT /v1/pcs/${pc1.id}`);
-      await until(async () => pc1.joined() && (await saved(a, pc1.id))?.enrollment === "complete", "Desk PC joined the account and this device recorded completion", 75_000);
+      await until(async () => {
+        const row = await saved(a, pc1.id);
+        if (row?.enrollment === "failed") throw new Error(`Desk PC enrollment failed (bound=${pc1.joined()}): ${consoleLines.slice(-4).join("; ")}`);
+        return pc1.joined() && row?.enrollment === "complete";
+      }, "Desk PC joined the account and this device recorded completion", 75_000);
       await pc1.mailbox.pull();
       const seenDesk = fake.pcs(ACCT).find((entry) => entry.server_id === pc1.id);
       assert.ok(seenDesk, "Desk PC is listed in the account");
@@ -746,13 +771,19 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       await b.goto(encodeOffer({ ...phoneLink, name: "Desk PC" }, APP));
       await state(b, "confirm").waitFor();
       await b.getByRole("button", { name: "Pair", exact: true }).click();
+      await pc1.approveFingerprint(b);
       await pairedStraightIn(b);
       await inApp(b);
+      const provedPhone = await saved(b, pc1.id);
+      assert.ok(provedPhone?.device_id, "the signed-out phone saved its screen-confirmed pairing");
       await b.goto(`${APP}/`);
       await b.locator('[data-action="add-pc"]').click();
       await b.getByRole("button", { name: "Continue with GitHub" }).click();
       await inApp(b);
-      await until(async () => (await saved(b, pc1.id))?.enrollment === "complete", "the phone recorded Desk PC enrollment", 75_000);
+      // Signing in is not permission to replace the key already confirmed on the PC. Renew on the saved local key.
+      await b.reload();
+      await inApp(b);
+      assert.equal((await saved(b, pc1.id))?.device_id, provedPhone.device_id, "account sign-in preserved the independent local pairing");
       log9("phone: paired Desk PC locally and signed in, then launched the paired PC");
 
       // the signed-in front page (My PCs) at both widths and themes, and the pairing dialog a code typed in its Add a PC's

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ACCOUNT_DEVICES_FILE, AccountDeviceStore, EXPIRY_DAYS, type AccountRowPorts } from "./account-devices.ts";
+import { ACCOUNT_DEVICES_FILE, AccountDeviceStore, type AccountRowPorts } from "./account-devices.ts";
 import { keyOf, listOrigins, nameOf, SERVER, snapshotList } from "./account-devices.test-helpers.ts";
 import { JOIN_HOLD_MS } from "./join-hold.ts";
 
@@ -41,7 +41,7 @@ function machine() {
 }
 
 describe("S2-28 expiry by use this PC saw (T54, T55)", () => {
-  test("T54: only authenticated PC use moves the day and 60 idle days end the local account row", () => {
+  test("T54: only authenticated PC use moves the day, and elapsed days do not end a listed row", () => {
     const pc = machine();
     pc.live(["k-used", "k-idle"]);
     const [used, idle] = pc.store.rows();
@@ -55,45 +55,9 @@ describe("S2-28 expiry by use this PC saw (T54, T55)", () => {
     expect(pc.day(used!.id)?.last_signin_day).toBe("2026-01-31");
     expect(pc.day(idle!.id)?.last_signin_day).toBeNull();
 
-    // day 59 of idleness: still live; day 60: closed, journalled, kept as expired
-    pc.clock.now = Date.UTC(2026, 0, 1, 12) + (EXPIRY_DAYS - 1) * DAY;
-    expect(pc.store.expire()).toEqual([]);
-    pc.clock.now += DAY;
-    expect(pc.store.expire()).toEqual([keyOf("k-idle")]);
-    expect(pc.events).toEqual([`close ${idle!.id} expired`, "journal drop k-idle expired"]);
-    expect(pc.day(idle!.id)?.state).toBe("expired");
-    expect(pc.store.access(idle!.id)).toEqual({ refused: "expired" });
+    pc.clock.now += 61 * DAY;
+    expect(pc.store.access(idle!.id)).toEqual({ ok: true });
     expect(pc.store.access(used!.id)).toEqual({ ok: true });
-
-    // a session's use is written at most once a day
-    pc.events.length = 0;
-    pc.store.seen(used!.id);
-    pc.store.seen(used!.id);
-    expect(pc.store.expire()).toEqual([]);
-  });
-
-  test("T55: list alone cannot revive an expired row; its own proved attempt readmits through all guards with a new hold", () => {
-    const pc = machine();
-    pc.live(["k-1"]);
-    const [row] = pc.store.rows();
-    pc.clock.now += EXPIRY_DAYS * DAY;
-    pc.store.expire();
-    pc.events.length = 0;
-
-    expect(pc.store.commitList(pc.list(["k-1"])).admitted).toEqual([]);
-    expect(pc.store.access(row!.id)).toEqual({ refused: "expired" });
-    expect(pc.events).toEqual([]);
-
-    // the device's own attempt: refused while the guard says no, then a new admission with a new notice and hold
-    pc.guard.admits = false;
-    expect(pc.store.readmit(keyOf("k-1"), pc.list(["k-1"]))).toBe(false);
-    expect(pc.store.access(row!.id)).toEqual({ refused: "expired" });
-    pc.guard.admits = true;
-    expect(pc.store.readmit(keyOf("k-1"), pc.list([]))).toBe(false);
-    expect(pc.store.readmit(keyOf("k-1"), pc.list(["k-1"]))).toBe(true);
-    expect(pc.events).toEqual(["journal admit k-1", "publish k-1"]);
-    expect(pc.store.access(row!.id)).toEqual({ refused: "join_hold", seconds: 10 });
-    expect(pc.day(row!.id)?.last_signin_day).toBeNull();
   });
 
   test("P9: only a use this PC saw is reported, as a UTC day per key; an admission alone reports nothing", () => {

@@ -202,10 +202,6 @@ test.skipIf(!available).each([[ACCOUNT, "shared"], ["acct_other", "shared"], [AC
     expect(savedServerId(pc.folders.b)).toBe(sibling === "browser-only" ? undefined : pc.identity.server_id);
     if (pc.deleted) expect(await credentialStatus(app.port, pc.deleted.token)).toBe(200);
     expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
-    pc.service.opensAll = false;
-    pc.service.reportsStep2Off = true;
-    await accountMailbox.readSnapshot();
-    expect(PcAccountState.open(pc.folders.a).serviceStep2Off()).toBe(true);
     const oldBinding = PcAccountState.open(pc.folders.a).binding()?.bind_id;
     await relay.resetIdentity();
     identity = relay.currentIdentity();
@@ -213,8 +209,6 @@ test.skipIf(!available).each([[ACCOUNT, "shared"], ["acct_other", "shared"], [AC
     expect(devices.account()).toBeNull();
     expect(devices.sessionRow(pc.memberId)).toBeNull();
     for (const cookie of pc.cookies) expect(await credentialStatus(app.port, cookie)).toBe(200);
-    pc.service.opensAll = true;
-    pc.service.reportsStep2Off = false;
     const call = await listPc(pc.service, next, identity);
     const base = `http://127.0.0.1:${app.port}`;
     const post = (path: string, body: object) => fetch(base + path, { method: "POST",
@@ -225,7 +219,6 @@ test.skipIf(!available).each([[ACCOUNT, "shared"], ["acct_other", "shared"], [AC
     expect([pressed.status, await pressed.json()]).toEqual([200, { account: next }]);
     const state = PcAccountState.open(pc.folders.a);
     expect(state.binding()?.bind_id).not.toBe(oldBinding);
-    expect(state.serviceStep2Off()).toBe(false);
     expect(devices.account()).toBe(next);
     expect(await memberStatus(pc, app, identity.server_id)).toBe(401);
     for (const cookie of pc.cookies) expect(await credentialStatus(app.port, cookie)).toBe(200);
@@ -241,7 +234,6 @@ test.skipIf(!available).each([[ACCOUNT, "shared"], ["acct_other", "shared"], [AC
   const restarted = pc.start();
   try {
     expect(restarted.context.services.devices.account()).toBe(next);
-    expect(PcAccountState.open(pc.folders.b).serviceStep2Off()).toBe(false);
     if (pc.deleted) {
       expect(await credentialStatus(restarted.port, pc.deleted.token)).toBe(401);
       expect(restarted.context.services.devices.list(null).some(row => row.id === pc.deleted?.id)).toBe(false);

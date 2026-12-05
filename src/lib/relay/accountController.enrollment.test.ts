@@ -230,8 +230,9 @@ describe("account enrollment ownership", () => {
     run.accountRelease.resolve();
   });
 
-  it("does not list a pairing after Forget releases a held renewal", async () => {
+  it.each([false, true])("does not list a pairing after Forget releases a held renewal (key replacement: %s)", async replacement => {
     const run = await fixture("unused", { linking: true, holdRenewal: true });
+    if (replacement) await unlinked(run);
     const pending = run.controller.enroll(await run.open(), run.original.server_id, false).catch((error: unknown) => error);
     await run.renewalRequested.promise;
     await forgetSavedPc(run.original.server_id, run.store);

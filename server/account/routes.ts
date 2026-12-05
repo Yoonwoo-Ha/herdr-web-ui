@@ -11,12 +11,12 @@ import { parseIntroducedPcs } from "./introductions.ts";
 import { ACCOUNT_HELD_MAX } from "./holds.ts";
 import { AccountAddError } from "../machines.ts";
 import { notePressAsk, pressOnce, waitingForAdd } from "./one-press.ts";
-import { applyAccountRecords, applyEnrollment, applyLink, type LinkRefusal } from "./records.ts";
+import { applyAccountRecords, applyLink, type LinkRefusal, type RecordOutcome } from "./records.ts";
 
 const LINK_STATUS: Record<LinkRefusal, number> = {
   record_invalid: 400, signature_invalid: 400, account_mismatch: 409, signer_not_member: 403,
   tombstoned: 409, link_not_owner: 403, key_in_use: 409, account_unavailable: 503, enrolling: 409, removal_pending: 409,
-  link_required: 403, unverified_device: 403, pairing_ended: 409, older_device: 403, closed: 409, read_pending: 409,
+  link_required: 403, unverified_device: 403, pairing_ended: 409, older_device: 403, closed: 409,
   replacement_needs_app: 409,
 };
 
@@ -58,7 +58,7 @@ export async function handleAccountRequest(request: Request, pathname: string, c
     const mailbox = context.services.accountMailbox;
     // a client about to enroll another PC reads this one's removals after its mailbox, so one waiting there counts too
     const fresh = new URL(request.url).searchParams.get("fresh") === "1" ? await mailbox.freshen() : undefined;
-    const blocked = [...new Set([...devices.tombstoneKeys(), ...mailbox.waitingRemoveKeys(), ...context.services.accountHolds.list()])];
+    const blocked = [...new Set([...devices.tombstoneKeys(), ...mailbox.waitingRemoveKeys()])];
     // how the owner who named this PC's account signed in to it: a page signed in to another account says which way leads here
     const naming = context.services.relay.savedRelayNaming();
     const named = devices.account() !== null && devices.account() === naming?.account ? naming.provider : null;
@@ -69,7 +69,7 @@ export async function handleAccountRequest(request: Request, pathname: string, c
       // its account no longer exists (deleted, or folded into another): its own window signed in to an account moves it there
       ...(mailbox.accountGone() ? { account_gone: true } : {}),
       ...devices.accountRows(), removals: devices.accountRemovals(), adds: devices.accountAdds(), blocked,
-      enrolling: context.services.accountHolds.enrolling(), blocked_all: mailbox.holdsEveryAdd(), ...(fresh === undefined ? {} : { fresh }), mailbox: { last_pull_at: mailbox.lastPullAt, error: mailbox.error },
+      enrolling: false, blocked_all: mailbox.holdsEveryAdd(), ...(fresh === undefined ? {} : { fresh }), mailbox: { last_pull_at: mailbox.lastPullAt, error: mailbox.error },
       // a yes or no only, never the account asked for: the account is named here once this PC is in it
       waiting_for_add: waitingForAdd(devices),
     });
@@ -172,19 +172,8 @@ export async function handleAccountRequest(request: Request, pathname: string, c
       // waits to link sends five links, whatever each is answered; the next turned it away
       const arrival = devices.linkArrived(peer.device.id, peer.device.provisional === true);
       if (arrival === null) return fail("link_required", "The link was refused: link_required", LINK_STATUS.link_required);
-      // a link that may bring this PC into an account: account adds wait until its member enrolls it. On disk
-      // first, so a stop keeps them waiting; never lifted by a refused link, as another may be on its way
-      // (with no account here no add applies anyway, and the next first member takes the barrier over)
-      if (context.services.accountHolds.error !== null) return fail("account_unavailable", context.services.accountHolds.error, 503);
-      const first = devices.account() === null;
-      // a barrier confirmed by a member who has since left (the PC has no account again) is this link's to take over.
-      // Nothing of a device that waits to link is written before its link has passed every check: its barrier goes to
-      // disk in the turn that writes its row, before it (applyLink). So one whose link is refused, or outlives its
-      // time, leaves none
-      if (first && !arrival.provisional) context.services.accountHolds.startEnrolling(peer.device.id, { stale: true });
       const linked = await applyLink(devices, body.record, { deviceId: peer.device.id, serverId: peer.serverId, sessionKey: peer.key, sessionId: peer.sessionId }, arrival, {
         gates: context.services.accountMailbox.gates(),
-        barrier: () => context.services.accountHolds.startEnrollingBeforeRow(peer.device.id),
         setUpFor: () => context.services.relay.savedRelayAccount(),
         vouch: (account, key, firstLink) => context.services.accountMailbox.vouch(account, key, firstLink),
       });
@@ -194,8 +183,6 @@ export async function handleAccountRequest(request: Request, pathname: string, c
         if (linked.retryAfter !== undefined) refused.headers.set("retry-after", String(linked.retryAfter));
         return refused;
       }
-      // the wait is this device's to end: a link refused meanwhile may have named another; the first link that succeeds keeps it
-      if (first) context.services.accountHolds.confirmEnrolling(peer.device.id);
       return reply({ device: linked.device });
     }
     case "/api/account/records": {
@@ -203,8 +190,7 @@ export async function handleAccountRequest(request: Request, pathname: string, c
       const records = body.records;
       if (!Array.isArray(records) || records.length > ACCOUNT_RECORDS_MAX) return fail("record_invalid", `Send at most ${ACCOUNT_RECORDS_MAX} records`, 400);
       const mailbox = context.services.accountMailbox;
-      const gates = { ...mailbox.gates(), safetyLog: context.services.safetyLog, deferAdd: devices.opensAll() ? (record: unknown) => mailbox.wait(record) : undefined,
-        requestRead: devices.opensAll() ? () => { void mailbox.readSnapshot(); } : undefined };
+      const gates = mailbox.gates();
       const remaining: unknown[] = [];
       const receipts = [];
       for (const record of records) {
@@ -221,30 +207,17 @@ export async function handleAccountRequest(request: Request, pathname: string, c
       if (!Array.isArray(records) || records.length > ACCOUNT_ENROLL_MAX) return fail("record_invalid", `Send at most ${ACCOUNT_ENROLL_MAX} records`, 400);
       if ((last !== undefined && typeof last !== "boolean") || (heldFull !== undefined && typeof heldFull !== "boolean")) return fail("record_invalid", "last and held_full are true or false", 400);
       if (held !== undefined && (!Array.isArray(held) || held.length > ACCOUNT_HELD_MAX || !held.every(isAccountKeyEncoding))) return fail("record_invalid", `Hold at most ${ACCOUNT_HELD_MAX} account keys`, 400);
-      // what a member hands a PC it brought into the account: the caller is a member of that account here already
-      if (peer.kind !== "relay" || !devices.isAccountApproverSession(peer.device.id, peer.key) || typeof body.account !== "string" || devices.account() !== body.account) {
+      if (peer.kind !== "relay" || !peer.key || typeof body.account !== "string" || devices.account() !== body.account
+        || devices.relayKeyOf(peer.device.id) !== peer.key || !devices.isMemberOf(peer.device.id, body.account)) {
         return fail("account_required", "Link this device to the account on this PC first", 403);
       }
-      const holds = context.services.accountHolds;
       const mailbox = context.services.accountMailbox;
-      if (holds.error !== null) return fail("account_unavailable", holds.error, 503);
-      // before any add, and before the barrier lifts: the keys the member found removed elsewhere stay out of every path
-      holds.hold(held ?? []);
-      // more keys than one enrollment carries: every add is held back from now on, rather than one let in by the cut
-      if (heldFull === true) holds.overflow();
-      const gates = mailbox.gates();
-      // only the member whose link brought this PC in hands over its adds during the wait; another member's wait with the mailbox's
-      // the member whose link brought this PC in, or any member once that one is no longer a drive member here (revoked, say)
-      const named = holds.enrollingMember();
-      const linker = named === peer.device.id || (named !== null && !devices.isAccountApprover(named));
-      const results = await applyEnrollment(devices, records, serverId, { gates: { enrolling: () => !linker && holds.enrolling(), held: gates.held, ...(gates.removing ? { removing: gates.removing } : {}) }, wait: (record) => mailbox.wait(record), settle: () => mailbox.settle() });
-      // only the member that linked this PC ends its wait, with the last part of its enrollment, once every remove was decided
-      const undecided = results.some((result) => result.outcome === "refused" && result.code === "account_unavailable");
-      if (last !== false && !undecided && linker) {
-        // the hand-over is journalled before the barrier ends: a journal that cannot be written keeps it (T14)
-        devices.journalEvent({ kind: "account", how: "enrolled", key: peer.key, no: null, row: peer.device.id, label: peer.device.label, by: null, account: body.account });
-        holds.endEnrolling();
-        await mailbox.settle();
+      // The shell lists a newly linked PC before this request. Its initial snapshot can now commit.
+      if (!devices.isAccountApproverSession(peer.device.id, peer.key) && !context.services.accountRows?.account?.()) await mailbox.readSnapshot();
+      if (!devices.isAccountApproverSession(peer.device.id, peer.key)) return fail("account_required", "Link this device to the account on this PC first", 403);
+      const results: RecordOutcome[] = [];
+      for (let offset = 0; offset < records.length; offset += ACCOUNT_RECORDS_MAX) {
+        results.push(...await applyAccountRecords(devices, records.slice(offset, offset + ACCOUNT_RECORDS_MAX), serverId, Date.now(), mailbox.gates(), record => mailbox.wait(record)));
       }
       return reply({ results });
     }

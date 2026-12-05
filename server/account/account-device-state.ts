@@ -1,9 +1,7 @@
-import { readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
 import { AccountSnapshotError, parseAccountDevicesFile, type AccountJoinedRow, type AccountSnapshot, type AdmissionOrigin, type SnapshotDevice } from "../../shared/account-snapshot.ts";
 import type { RemovalEvidence } from "./removal-evidence.ts";
 import type { RowDrop } from "./row-drop-evidence.ts";
-import type { Sayer } from "./join-hold.ts";
-import type { Readmission } from "./readmission.ts";
 import { isJsonObject } from "../http.ts";
 
 export type DropReason = "list" | "revoke_all" | "identity_reset" | "remove" | "block" | "revoke" | "expired" | "catching_up" | "promoted";
@@ -20,7 +18,11 @@ export interface AccountRowSource {
   missing(): boolean;
   /** The account of the rows on disk, which can be the previous binding during a move. */
   account?(): string | null;
+  observedRemoval?(key: string): string | undefined;
+  rememberRemoved?(list: ListCommit): void;
   rows(): readonly AccountRow[];
+  /** Reset the cursor when the PC leaves its binding; a later add starts a new snapshot history. */
+  forgetBinding?(): void;
   row(id: string): AccountRow | null;
   rename(id: string, label: string): AccountRow | null;
   rowsByKey(key: string): readonly AccountRow[];
@@ -28,13 +30,9 @@ export interface AccountRowSource {
   standing(id: string): boolean;
   access(id: string): AccessAnswer;
   pruneDenied(evidence: RemovalEvidence, legacyRevoke?: "revoke_all"): void;
-  removeRows(ids: readonly string[], reason: Exclude<DropReason, "list">, close?: (id: string) => void): void;
-  /** An eligible "It's me" answers the notice, ending the hold if one remains. */
-  itsMe(id: string, sayer: Sayer): boolean;
+  removeRows(ids: readonly string[], reason: DropReason, close?: (id: string) => void, durableDeny?: true): void;
   /** Authenticated use of the row on this PC (P9): a proved sign-in, or a request of its session. */
   seen(id: string): void;
-  /** Called only after relay proof: scopes readmission to the refused sign-in's read. */
-  readmission(id: string): Readmission | undefined;
 }
 
 export type AccountRow = AccountJoinedRow;
@@ -57,27 +55,22 @@ export interface JournalEntry extends Pick<SnapshotDevice, "provider" | "two_ste
 export type AccessAnswer = { readonly ok: true } | { readonly refused: "join_hold"; readonly seconds: number | null } | { readonly refused: "admission" | "not_listed" | "expired" | "catching_up" };
 
 export interface AccountRowPorts {
-  admitListedRows(write: () => readonly string[]): string[];
+  admitListedRows?(write: () => readonly string[]): string[];
   checkFreshness?(): void;
   releaseOf?(id: string): string | null;
   serviceStep2Off?(): boolean;
   readonly evidence?: RemovalEvidence;
   /** On disk when it returns; a drop already recorded for this admission is not repeated. */
-  journal(entry: JournalEntry): void;
+  journal?(entry: JournalEntry): void;
   closeSessions(rowId: string, reason: DropReason): void;
   /** P2: a key a devices.json row holds stays there. */
   heldByDevicesJson(key: string): boolean;
-  hasNoticeSlot(): boolean;
+  hasNoticeSlot?(): boolean;
   settleNotices?(rows: readonly AccountRow[]): void;
   /** Standing guards apply both to a new row and to release of an existing hold. */
   admits(key: string, account: string): boolean;
   /** Puts the admission's notice in the unseen set of every older row, on disk; throws when it could not. */
-  publish(entry: JournalEntry & { readonly accountNo: number }): void;
-  /**
-   * The rows one whole read newly admitted, on disk: told once per read that admits any, never for a row read at a
-   * start, a republish or a sign-in.
-   */
-  admitted?(rows: readonly AccountRow[]): void;
+  publish?(entry: JournalEntry & { readonly accountNo: number }): void;
   now(): number;
   /**
    * Numbers one admission on this PC and returns its origin (PcAccountState.admit in pc-binding.ts, P12, P22): its
@@ -85,7 +78,7 @@ export interface AccountRowPorts {
    */
   admitOrigin(at: number): AdmissionOrigin;
   /** The first-device facts this PC keeps with its binding (account-pc.json, T67). */
-  firstDevice: {
+  firstDevice?: {
     othersEver(): boolean;
     /** Set before the first row of the account that is not the binding row is written; nothing unsets it. */
     setOthersEver(): void;
@@ -101,6 +94,7 @@ export interface DevicesFile {
   snapshot: string | null;
   version: number;
   devices: AccountRow[];
+  removed?: ListCommit["removed"];
 }
 
 export const CLEARED: DevicesFile = { account: null, snapshot: null, version: 1, devices: [] };
@@ -111,9 +105,16 @@ export function parseAccountDevicesForIdentity(value: unknown, serverId: string)
   return { file: parseAccountDevicesFile(value), foreign };
 }
 
-export function loadAccountDevices(path: string, serverId: string): { file: DevicesFile; error: string | null; foreign?: true } {
+export function loadAccountDevices(path: string, serverId: string): { file: DevicesFile; error: string | null; foreign?: true; legacy?: true } {
   let value: unknown;
-  try { value = JSON.parse(readFileSync(path, "utf8")); } catch (error) {
+  try {
+    if (!lstatSync(path).isFile()) throw new Error("Not a regular cache file");
+    const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    try {
+      if (!fstatSync(fd).isFile()) throw new Error("Not a regular cache file");
+      value = JSON.parse(readFileSync(fd, "utf8"));
+    } finally { closeSync(fd); }
+  } catch (error) {
     if (!(error instanceof Error)) throw error;
     if ("code" in error && error.code === "ENOENT") return { file: CLEARED, error: null };
     return { file: CLEARED, error: `Cannot read ${path}: account-joined devices are refused until it is restored or fixed.` };
@@ -121,8 +122,8 @@ export function loadAccountDevices(path: string, serverId: string): { file: Devi
   try {
     const { file, foreign } = parseAccountDevicesForIdentity(value, serverId);
     // rows admitted under another relay identity name another PC: none of them is a row here
-    return { file: { account: file.account, snapshot: file.snapshot, version: file.version, devices: [...file.devices] }, error: null,
-      ...(foreign ? { foreign: true } : {}) };
+    return { file: { account: file.account, snapshot: file.snapshot, version: file.version, removed: file.removed, devices: [...file.devices] }, error: null,
+      ...(foreign ? { foreign: true } : {}), ...(file.v === 1 ? { legacy: true } : {}) };
   } catch (error) {
     if (!(error instanceof AccountSnapshotError)) throw error;
     return { file: CLEARED, error: `${path} is not an account devices file (${error.message}): account-joined devices are refused until it is fixed.` };

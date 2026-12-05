@@ -4,7 +4,7 @@
  * confirm listener; no request the server's routes take answers it. With the flag off neither exists.
  */
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { bounded } from "../relay/test-helpers.ts";
 import { LOCAL_CONFIRM_FILE, type LocalConfirms, type ScreenAction } from "./local-confirm.ts";
@@ -100,12 +100,4 @@ test("R8: this PC's own window has the confirm page opened on its desktop, never
   expect([none.status, none.body.error?.code]).toEqual([409, "confirm_page_unavailable"]);
   // a key's approval stays on the page: no route of the server answers it
   expect((await made.local("/api/devices/pending/approve", { method: "POST", headers: { "x-herdr-machine": "1" }, body: { id: "a".repeat(32) } })).status).not.toBe(200);
-});
-
-test("T47: with the release flag off there is no confirm listener, no channel and no confirm route", async () => {
-  const made = await pc(false);
-  expect(made.app.context.services.localConfirms).toBeUndefined();
-  expect(existsSync(join(made.stateDir, LOCAL_CONFIRM_FILE))).toBe(false);
-  const tried = await made.local("/api/account/local-confirm/x", { method: "POST", headers: { "x-herdr-machine": "1" }, body: { answer: "approve" } });
-  expect(tried.body.error?.code).not.toBe("local_required");
 });

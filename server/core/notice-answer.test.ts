@@ -9,7 +9,7 @@ import { PcAccountState } from "../account/pc-binding.ts";
 import { RemovalEvidence } from "../account/removal-evidence.ts";
 import { SafetyLog } from "../account/safety-log.ts";
 import { DeviceStore } from "../devices.ts";
-import { caughtUp, relayConnection, relayFixture } from "../relay/test-helpers.ts";
+import { relayConnection, relayFixture } from "../relay/test-helpers.ts";
 import { connectionData, type Client } from "./connections.ts";
 import { createSocket } from "./socket.ts";
 
@@ -49,7 +49,7 @@ function noticeSocket(devices: DeviceStore, deviceId: string) {
     end() {}, holdPending() {}, attachments: new Map(), clientSnapshot: async () => { throw new Error("Snapshot not used"); },
     herdrLifetime: () => undefined, browserSnapshot: (snapshot) => snapshot, countVisit() {}, drainOutput() {}, frames: {} as never,
     accountEnabled: true,
-    notices: { replay: (id) => devices.noticeReplay(id), seen: (id, seq) => devices.noticeSeen(id, seq), itsMe: () => false },
+    notices: { replay: (id) => devices.noticeReplay(id), seen: (id, seq) => devices.noticeSeen(id, seq) },
   });
   const replies: ServerMessage[] = [];
   const client: Client = {
@@ -107,7 +107,6 @@ describe("blocks and freezes on the PC (P16, P21, T51)", () => {
     const devices = f.app.context.services.devices;
     const older = await member(devices);
     const link = await relayConnection(f);
-    caughtUp(f);
     await link.auth({ keys: older.keys, publicKey: older.spki, id: older.id });
     const post = async (body: unknown) => {
       const request = link.open("/api/account/records", { method: "POST", headers: [["content-type", "application/json"], ["x-herdr-machine", "1"]], body: "stream" });

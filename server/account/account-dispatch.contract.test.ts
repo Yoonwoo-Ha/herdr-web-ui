@@ -259,11 +259,3 @@ test("R7: every machine selector must name this PC before HTTP or WS dispatch", 
     }
   } finally { clock.mockRestore(); }
 });
-
-test.each(["join_hold", "catching_up"] as const)("S25, T36-T40: a request at dispatch while %s cannot drive", async reason => {
-  const { rows, request } = await listedDispatcher();
-  if (reason === "catching_up") rows.waitForRead();
-  const response = await request("GET", "/api/preferences");
-  expect(response?.status).toBe(403);
-  expect(await response?.json()).toMatchObject({ error: { code: reason } });
-});

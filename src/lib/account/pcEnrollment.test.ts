@@ -1,8 +1,12 @@
-import { afterEach, describe, expect, it } from "bun:test";
-import { AccountMailbox } from "../../../server/account/mailbox.ts";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { v057Fixture } from "../../../server/account/step2-upgrade-v057.test-helpers.ts";
+import type { AccountMailbox as CurrentMailbox } from "../../../server/account/mailbox.ts";
 import { rotateRelayIdentity } from "../../../server/relay/identity.ts";
 import type { RelayIdentity } from "../../../server/relay/identity.ts";
-import { relayConnection, relayDevice, relayFixture } from "../../../server/relay/test-helpers.ts";
+import type * as CurrentRelayHelpers from "../../../server/relay/test-helpers.ts";
 import { accountDeviceId, exportAccountKey } from "../../../shared/account-records.ts";
 import { FakeAccountService } from "../../../shared/account-service-fake.ts";
 import { importPublicKey } from "../../../shared/relay-e2ee.ts";
@@ -19,6 +23,22 @@ import type { AccountKey } from "./store.ts";
 const ACCOUNT = "acct_1";
 const SERVICE = "https://account.test";
 const guard = [["content-type", "application/json"], ["x-herdr-machine", "1"]] as const;
+
+// The app must still enroll against an older PC. Run that PC's real writers and relay, not the new PC with a deprecated flag.
+const releaseRoot = mkdtempSync(join(tmpdir(), "legacy-pc-enrollment-"));
+type OldFixture = ReturnType<typeof CurrentRelayHelpers.relayFixture>;
+type LegacyServices = OldFixture["app"]["context"]["services"] & { accountHolds: { full(): boolean } };
+type LegacyFixture = OldFixture & { app: { context: { services: LegacyServices } } };
+let relayFixture: (serveOnly?: boolean, options?: Parameters<typeof CurrentRelayHelpers.relayFixture>[1]) => LegacyFixture;
+let relayDevice: typeof CurrentRelayHelpers.relayDevice;
+let relayConnection: typeof CurrentRelayHelpers.relayConnection;
+let AccountMailbox: typeof CurrentMailbox;
+beforeAll(async () => {
+  await v057Fixture(releaseRoot);
+  ({ relayFixture, relayDevice, relayConnection } = await import(join(releaseRoot, "server/relay/test-helpers.ts")));
+  ({ AccountMailbox } = await import(join(releaseRoot, "server/account/mailbox.ts")));
+}, 30_000);
+afterAll(() => rmSync(releaseRoot, { recursive: true, force: true }));
 
 type Fixture = ReturnType<typeof relayFixture>;
 type Link = Awaited<ReturnType<typeof relayConnection>>;

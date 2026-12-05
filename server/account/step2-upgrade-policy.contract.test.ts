@@ -7,7 +7,7 @@ import { FakeAccountService } from "../../shared/account-service-fake.ts";
 import { createServer } from "../index.ts";
 import { rotateRelayIdentity } from "../relay/identity.ts";
 import { bounded, relayConnection } from "../relay/test-helpers.ts";
-import { JOIN_HOLD_MS } from "./join-hold.ts";
+import { SafetyLog } from "./safety-log.ts";
 import { ACCOUNT, registerSnapshotPc } from "./listed-pc.test-helpers.ts";
 import { ask, phone } from "./pairing.test-helpers.ts";
 import { credentialStatus, hasReleaseFixtures, v057Fixture } from "./step2-upgrade-v057.test-helpers.ts";
@@ -19,7 +19,7 @@ beforeAll(async () => { if (available) release = await v057Fixture(join(root, "r
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 test.skipIf(!available).each(["lock", "held-key"] as const)(
-  "release standing policy survives upgrade, ending, and offline restart: %s", async policy => {
+  "a real release’s %s no longer refuses an eligible phone after upgrade and restart", async policy => {
     const stateDir = mkdtempSync(join(root, "pc-"));
     const service = new FakeAccountService();
     service.opensAll = true;
@@ -31,8 +31,7 @@ test.skipIf(!available).each(["lock", "held-key"] as const)(
     service.registerDevice(ACCOUNT, target.spki, "Target");
     service.registerDevice(ACCOUNT, listed.spki, "Listed phone");
     const epoch = Date.now();
-    let time = epoch;
-    const wall = spyOn(Date, "now").mockImplementation(() => time);
+    const wall = spyOn(Date, "now").mockReturnValue(epoch);
     let online = true;
     const accountService = { url: "https://account.test", fetch: (request: Request) =>
       online ? service.fetch(request) : Promise.reject(new TypeError("fixture offline")) };
@@ -56,38 +55,22 @@ test.skipIf(!available).each(["lock", "held-key"] as const)(
       expect(await credentialStatus(old.port, cookie)).toBe(200);
       expect(await credentialStatus(old.port, olderCookie)).toBe(200);
     } finally { await old.stop(); }
-    const screen = () => {
-      const stream = new TransformStream<Uint8Array, Uint8Array>();
-      const writer = stream.writable.getWriter();
-      return { desktopOwner: { input: stream.readable, write: () => {} }, writer };
-    };
-    const initialScreen = screen();
-    const released = release(stateDir, { accountOpensAll: true, accountService, desktopOwner: initialScreen.desktopOwner });
-    const post = (app: ReturnType<typeof createServer>, path: string, body: object) => {
-      const origin = `http://127.0.0.1:${app.port}`;
-      return fetch(origin + path, { method: "POST", headers: {
-        origin, "x-herdr-machine": "1", authorization: "Bearer matrix-owner",
-      }, body: JSON.stringify(body) });
-    };
-    const confirm = async (app: ReturnType<typeof createServer>, writer: WritableStreamDefaultWriter<Uint8Array>, response: Response) => {
-      expect(response.status).toBe(202);
-      const body: unknown = await response.json();
-      if (typeof body !== "object" || body === null || !("confirm" in body) || typeof body.confirm !== "string") throw new Error("Missing screen confirmation");
-      const answer = app.context.services.localConfirms?.answer(body.confirm);
-      await writer.write(new TextEncoder().encode(`${JSON.stringify({ approve: body.confirm })}\n`));
-      expect(await answer).toBe("approved");
-    };
+    const startRelease = () => release(stateDir, { accountOpensAll: true, accountService });
+    let released = startRelease();
     const listedId = accountDeviceId(serverId, listed.spki);
     let baseline: number[] = [];
-    let lock: string | undefined;
     try {
       expect(await released.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
       switch (policy) {
-        case "lock":
-          await confirm(released, initialScreen.writer, await post(released, "/api/account/lock", {}));
-          lock = released.context.services.safetyLog?.state().locks[0]?.record.id;
-          expect(lock).toBeDefined();
+        case "lock": {
+          await released.stop();
+          const log = SafetyLog.open(stateDir);
+          try { expect(log.appendLock({ account: ACCOUNT }).outcome).toBe("applied"); }
+          finally { log.close(); }
+          // The released server enforces its standing lock, including the old registry teardown.
+          released = startRelease();
           break;
+        }
         case "held-key":
           expect(released.context.services.devices.sessionRow(listedId)).toBeNull();
           break;
@@ -97,21 +80,17 @@ test.skipIf(!available).each(["lock", "held-key"] as const)(
       if (policy === "lock") expect(baseline[1]).toBe(401);
     } finally {
       await released.stop();
-      initialScreen.writer.releaseLock();
     }
-    const nextScreen = screen();
     const expected = baseline;
     const start = () => createServer({ stateDir, port: 0, hostname: "127.0.0.1", token: "matrix-owner",
-      tailscaleOwner: null, sidecar: false, accountOpensAll: true, accountService, desktopOwner: nextScreen.desktopOwner });
+      tailscaleOwner: null, sidecar: false, accountOpensAll: true, accountService });
     online = false;
     const upgraded = start();
     try {
       expect([await credentialStatus(upgraded.port, cookie), await credentialStatus(upgraded.port, olderCookie)]).toEqual(expected);
       if (policy === "held-key") expect(upgraded.context.services.devices.sessionRow(listedId)).toBeNull();
-      else if (policy === "lock") await confirm(upgraded, nextScreen.writer, await post(upgraded, "/api/account/unlock", { lock }));
     } finally {
       await upgraded.stop();
-      nextScreen.writer.releaseLock();
     }
     const restarted = createServer({ stateDir, port: 0, hostname: "127.0.0.1", token: "matrix-owner",
       tailscaleOwner: null, sidecar: false, accountOpensAll: true, accountService });
@@ -122,16 +101,13 @@ test.skipIf(!available).each(["lock", "held-key"] as const)(
       expect(await restarted.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
       expect(await statuses()).toEqual(expected);
       if (policy === "lock" && targetId) expect(restarted.context.services.devices.sessionRow(targetId)).toBeNull();
-      if (policy === "held-key") {
-        expect(restarted.context.services.devices.sessionRow(listedId)).toBeNull();
-        time += JOIN_HOLD_MS + 1;
-        const closes: (() => void)[] = [];
-        try {
-          const link = await relayConnection({ stateDir, app: restarted, closes, close: () => {} }, { serverId });
-          await bounded(link.auth({ id: listedId, publicKey: listed.spki, keys: listed.keys }));
-          expect((await ask(link, "/api/devices")).status).toBe(200);
-        } finally { for (const close of closes) close(); }
-      }
+      expect(restarted.context.services.devices.sessionRow(listedId)?.key).toBe(listed.spki);
+      const closes: (() => void)[] = [];
+      try {
+        const link = await relayConnection({ stateDir, app: restarted, closes, close: () => {} }, { serverId });
+        await bounded(link.auth({ id: listedId, publicKey: listed.spki, keys: listed.keys }));
+        expect((await ask(link, "/api/devices")).status).toBe(200);
+      } finally { for (const close of closes) close(); }
     } finally {
       await restarted.stop();
       wall.mockRestore();

@@ -2,7 +2,7 @@ import type { MuxEngine } from "../../shared/relay-mux-engine.ts";
 import { SIGN_IN_WAIT_MS } from "../account/mailbox.ts";
 import type { RelaySessionOptions } from "./session.ts";
 
-/** Unknown IDs and invalid proofs still take the limited pull path; only proved expired rows can rejoin. */
+/** A refused proof or unknown ID can trigger a bounded refresh, but the refresh does not prove a key. */
 export async function pullForRefusedSignIn(
   options: Pick<RelaySessionOptions, "services" | "serverId">,
   proof: { readonly deviceId: string; readonly nonce: Uint8Array; readonly signature: string },
@@ -11,13 +11,10 @@ export async function pullForRefusedSignIn(
   const { devices, accountMailbox } = options.services;
   if (devices.account() === null) return true;
   const { deviceId, nonce, signature } = proof;
-  // a devices.json row still waiting for the first whole read (S22) takes the pull too, so its sign-in starts the read
-  if (await devices.matchRelay(deviceId, nonce, signature, options.serverId) !== null && !devices.catchingUp(deviceId)) return mux.active;
+  if (await devices.matchRelay(deviceId, nonce, signature, options.serverId) !== null) return mux.active;
   const joined = devices.opensAll() ? await devices.matchAccountRelay(deviceId, nonce, signature, options.serverId) : null;
   if ((devices.opensAll() && !mux.active) || (joined !== null && "match" in joined)) return mux.active;
   mux.extendSetup(SIGN_IN_WAIT_MS + 10_000);
-  // an id with no row here: when it first asked is noted before the read it starts, which then counts for it (unreadKey)
-  if (joined === null) accountMailbox.askedFirst(deviceId);
-  await accountMailbox.pullForRefusedSignIn(SIGN_IN_WAIT_MS, Date.now(), joined?.readmission);
+  await accountMailbox.pullForRefusedSignIn(SIGN_IN_WAIT_MS);
   return mux.active;
 }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DeviceStore, readDeviceRegistry, type StoredDevice } from "../devices.ts";
@@ -8,8 +8,7 @@ import { mergeRegistries } from "../state-merge.ts";
 import { relayFixture } from "../relay/test-helpers.ts";
 import { ADMISSION_FILE, compareAdmission, isRowOrigin, remoteReach } from "./admission-order.ts";
 import { PcAccountState } from "./pc-binding.ts";
-import { CatchUpGate } from "./catch-up-gate.ts";
-import { DEVICE_JOURNAL_FILE, SafetyLog } from "./safety-log.ts";
+import { SafetyLog } from "./safety-log.ts";
 
 const dirs: string[] = [];
 const fixtures: ReturnType<typeof relayFixture>[] = [];
@@ -49,7 +48,7 @@ function legacyRow(created_at: string, extra: Partial<StoredDevice> = {}): Store
 }
 
 describe("one admission order per PC (origin and admit_no)", () => {
-  test.each(["order", "catch-up"] as const)("a new cookie issued during service opt-out retains its real %s", async check => {
+  test("a new cookie issued during service opt-out retains its actual order", async () => {
     const dir = stateDir();
     const pc = PcAccountState.open(dir);
     pc.migrate("acct_1", true);
@@ -62,17 +61,10 @@ describe("one admission order per PC (origin and admit_no)", () => {
     expect(devices.match(browser.token)?.id).toBe(id);
     expect(pc.setServiceStep2Off(false)).toBe(true);
     const reopened = new DeviceStore(dir, null, null, { pc: PcAccountState.open(dir), safety: SafetyLog.open(dir) });
-    if (check === "order") {
-      expect({ olderMemberReachesNewRow: remoteReach(row(dir, older), row(dir, id)),
-        cookieMayRevokeOlderMember: reopened.remoteRevoke(id, older) === "allowed" })
-        .toEqual({ olderMemberReachesNewRow: true, cookieMayRevokeOlderMember: false });
-    } else {
-      const gate = new CatchUpGate(() => pc.binding()?.bind_id ?? null);
-      reopened.attachCatchUp(gate);
-      expect(reopened.catchingUp(id)).toBe(true);
-      gate.wholeRead();
-      expect(reopened.match(browser.token)?.id).toBe(id);
-    }
+    expect({ olderMemberReachesNewRow: remoteReach(row(dir, older), row(dir, id)),
+      cookieMayRevokeOlderMember: reopened.remoteRevoke(id, older) === "allowed" })
+      .toEqual({ olderMemberReachesNewRow: true, cookieMayRevokeOlderMember: false });
+    expect(reopened.match(browser.token)?.id).toBe(id);
   });
 
   test("P21: PC admission order wins when service or journal order disagrees", async () => {
@@ -124,16 +116,7 @@ describe("one admission order per PC (origin and admit_no)", () => {
     expect(row(dir, older.id).origin).toBeUndefined();
     expect(compareAdmission(row(dir, older.id), row(dir, tiedA.id))).toBeNull();
 
-    // a missing order file beside a journal is damage, never a second run: the PC fails closed
-    const journalled = stateDir();
-    writeFileSync(join(journalled, "devices.json"), JSON.stringify({ gate_closed_at: older.created_at, devices: [older] }), { mode: 0o600 });
-    writeFileSync(join(journalled, DEVICE_JOURNAL_FILE), JSON.stringify({ v: 1, entries: [] }), { mode: 0o600 });
-    const admissions = PcAccountState.open(journalled);
-    expect(admissions.strict).toContain(ADMISSION_FILE);
-    const closed = new DeviceStore(journalled, null, null, { pc: admissions });
-    expect(closed.pair(closed.startPairing().code, "New", "drive")).toBeNull();
-    expect(row(journalled, older.id).origin).toBeUndefined();
-    expect(existsSync(join(journalled, ADMISSION_FILE))).toBe(false);
+
   });
 
   test("T19: tied or unorderable rows grant no cross-key remote authority", async () => {
@@ -174,20 +157,6 @@ describe("one admission order per PC (origin and admit_no)", () => {
     expect(taken.origin).toBeUndefined();
   });
 
-  test("P22: with the release flag off no row gets an origin and no order file is written", async () => {
-    const fixture = relayFixture(false, { accountOpensAll: false });
-    fixtures.push(fixture);
-    const devices = fixture.app.context.services.devices;
-    const id = devices.pairRelay(devices.startPairing().code, "Phone", await key())!.device.id;
-    expect(row(fixture.stateDir, id).origin).toBeUndefined();
-    expect(existsSync(join(fixture.stateDir, ADMISSION_FILE))).toBe(false);
-
-    const on = relayFixture(false, { accountOpensAll: true });
-    fixtures.push(on);
-    const onDevices = on.app.context.services.devices;
-    const onId = onDevices.pairRelay(onDevices.startPairing().code, "Phone", await key())!.device.id;
-    expect(row(on.stateDir, onId).origin).toMatchObject({ from: "remote", how: "code", admit_no: 1 });
-  });
 
   test("T50: only this PC's one-time upgrade pass stamps a row legacy", async () => {
     // (a) the stamp is admit_no 0 with from legacy, and only that

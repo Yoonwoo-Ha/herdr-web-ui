@@ -7,11 +7,11 @@ import { accountDeviceId, newRecordId, signAccountRecord } from "../../shared/ac
 import { ACCOUNT_OPENS_ALL_FEATURE } from "../../shared/relay-mux.ts";
 import { FakeAccountService } from "../../shared/account-service-fake.ts";
 import { DEVICE_COOKIE } from "../auth.ts";
+import { DeviceStore } from "../devices.ts";
 import { relayIdentityPath, rotateRelayIdentity } from "../relay/identity.ts";
 import { mergeSiblingState } from "../state-merge.ts";
 import { relayConnection, relayFixture } from "../relay/test-helpers.ts";
 import { legacyOrigin } from "./admission-order.ts";
-import { JOIN_HOLD_MS } from "./join-hold.ts";
 import { ACCOUNT, registerSnapshotPc } from "./listed-pc.test-helpers.ts";
 import { ask, memberRow, phone } from "./pairing.test-helpers.ts";
 import { PcAccountState } from "./pc-binding.ts";
@@ -81,7 +81,6 @@ test.each(["damaged", "missing"] as const)("a %s obsolete activation marker chan
   const reopened = pc.start();
 
   expect([before?.id, reopened.devices.match(pc.token)?.id]).toEqual([pc.device.id, pc.device.id]);
-  expect(reopened.devices.catchingUp(pc.device.id, false)).toBe(true);
 });
 
 test("legacy credential access stays independent of whether the PC already ran Step 2", async () => {
@@ -91,24 +90,21 @@ test("legacy credential access stays independent of whether the PC already ran S
   expect([existing.start(offline).devices.match(existing.token)?.id, fresh.start(offline).devices.match(fresh.token)?.id]).toEqual([existing.device.id, fresh.device.id]);
 });
 
-test("a snapshot ends the authority wait for this boot without ending existing credentials on the next boot", async () => {
+test("local credentials survive restart before and after a snapshot", async () => {
   const pc = await upgrade();
   const first = pc.start();
   const before = first.devices.match(pc.token);
   first.fixture.app.stop();
   const pending = pc.start(offline);
   const recoveredBeforeRead = pending.devices.match(pc.token);
-  expect(pending.devices.catchingUp(pc.device.id, false)).toBe(true);
   pending.fixture.app.stop();
   const reading = pc.start();
   expect(await reading.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
-  expect(reading.devices.catchingUp(pc.device.id, false)).toBe(false);
   reading.fixture.app.stop();
 
   const after = pc.start(offline);
 
   expect([before?.id, recoveredBeforeRead?.id, after.devices.match(pc.token)?.id]).toEqual([pc.device.id, pc.device.id, pc.device.id]);
-  expect(after.devices.catchingUp(pc.device.id, false)).toBe(true);
 });
 
 test.each([false, true])("a future legacy timestamp keeps credential access on a bound=%s PC, not Step 2 grants", async bound => {
@@ -144,24 +140,6 @@ test("a future legacy timestamp cannot infer a re-pair over a subsequent local R
   expect(devices.match(pc.token)).toBeNull();
 });
 
-test.each([false, true])("an otherwise eligible legacy member answers It's me only without quarantine (quarantined=%s)", async quarantined => {
-  const now = Date.now();
-  const pc = await upgrade({ created: now + 2 * DAY });
-  const pending = await phone();
-  if (quarantined) await pc.start(offline).fixture.app.stop();
-  const wall = spyOn(Date, "now").mockReturnValue(now + 3 * DAY);
-  closes.push(() => wall.mockRestore());
-  pc.service.registerDevice(ACCOUNT, pc.device.publicKey, "Existing phone");
-  pc.service.registerDevice(ACCOUNT, pending.spki, "New phone");
-  const { devices, accountMailbox } = pc.start();
-  expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
-  const notice = devices.openNotices().find(entry => entry.key === pending.spki);
-  if (!notice?.row) throw new Error("Expected an open admission notice for the new phone");
-  expect(devices.sessionRow(pc.device.id)?.key).toBe(pc.device.publicKey);
-  expect(devices.itsMe(pc.device.id, notice.id, pc.device.publicKey)).toBe(!quarantined);
-  expect(devices.openNotices().some(entry => entry.id === notice.id)).toBe(quarantined);
-  expect(devices.failsClosed).toBe(false);
-});
 
 test("a real Step-1 sibling merge does not cost the PC its own offline legacy cookie", async () => {
   const local = await upgrade();
@@ -182,9 +160,8 @@ test("first offline activation keeps the local cookie when only the Step 1 sibli
   const local = await upgrade({ bound: false });
   const sibling = await upgrade();
   rmSync(relayIdentityPath(sibling.stateDir));
-  const before = local.start(offline, { accountOpensAll: false });
-  expect(before.devices.match(local.token)?.id).toBe(local.device.id);
-  await before.fixture.app.stop();
+  // Read the pre-upgrade registry without starting the new server: the retired opt-out no longer simulates an old binary.
+  expect(new DeviceStore(local.stateDir).match(local.token)?.id).toBe(local.device.id);
 
   const { devices } = local.start(offline, { siblingStateDir: sibling.stateDir });
 
@@ -231,11 +208,10 @@ test("identity reset and rebind preserve a local cookie without carrying over St
   state.bind(ACCOUNT, next.spki).commit();
 
   expect(state.binding()?.bind_id).not.toBe(oldBinding);
-  expect(unbound.devices.catchingUp(browser.device.id, false)).toBe(true);
   expect(unbound.devices.match(browser.token)?.id).toBe(browser.device.id);
 });
 
-test("later binding preserves an existing cookie while its Step 2 authority waits", async () => {
+test("later binding preserves an existing cookie offline", async () => {
   const pc = await upgrade({ bound: false });
   const first = pc.start();
   expect(first.devices.match(pc.token)?.id).toBe(pc.device.id);
@@ -244,7 +220,6 @@ test("later binding preserves an existing cookie while its Step 2 authority wait
 
   const { devices } = pc.start(async () => { throw new TypeError("offline"); });
 
-  expect(devices.catchingUp(pc.device.id, false)).toBe(true);
   expect(devices.match(pc.token)?.id).toBe(pc.device.id);
 });
 
@@ -307,7 +282,7 @@ test("install opt-out still lets a local code pair after a Step 2 legacy clock f
   process.env["OVIS_ACCOUNT_OPENS_ALL"] = "0";
   try {
     const { devices } = pc.start(offline, { accountOpensAll: undefined });
-    expect(devices.opensAll()).toBe(false);
+    expect(devices.opensAll()).toBe(true);
     expect(devices.match(pc.token)?.id).toBe(pc.device.id);
 
     const paired = devices.pair(devices.startPairing().code, "Second local phone", "drive");
@@ -326,7 +301,7 @@ test("service opt-out keeps local pairing available while the clock-ahead row ha
   pc.service.reportsStep2Off = true;
   const { devices, accountMailbox, fixture } = pc.start();
   await accountMailbox.readSnapshot();
-  expect(PcAccountState.open(pc.stateDir).serviceStep2Off()).toBe(true);
+  expect(devices.opensAll()).toBe(true);
 
   const base = `http://127.0.0.1:${fixture.app.port}`;
   const guard = { origin: base, "x-herdr-machine": "1", "content-type": "application/json" };
@@ -344,7 +319,6 @@ test("service opt-out keeps local pairing available while the clock-ahead row ha
   const browser = devices.list(null).find(row => row.label === "Local browser");
   if (!browser) throw new Error("Expected a local pairing");
   expect(devices.sessionRow(browser.id)?.key).toBeUndefined();
-  expect(devices.catchingUp(browser.id, false)).toBe(true);
 });
 
 test("a clock-ahead legacy row does not prevent reconciliation, account-joined access or a signed removal", async () => {
@@ -354,14 +328,11 @@ test("a clock-ahead legacy row does not prevent reconciliation, account-joined a
   pc.service.registerDevice(ACCOUNT, listed.spki, "Listed phone");
   const { fixture, devices, accountMailbox, serverId } = pc.start();
   const id = accountDeviceId(serverId, listed.spki);
-  expect(devices.catchingUp(pc.device.id, false)).toBe(true);
 
   expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
   expect(devices.accountError).toBeNull();
   expect(devices.isAccountApproverSession(pc.device.id, pc.device.publicKey)).toBe(false);
   expect(devices.match(pc.token)?.id).toBe(pc.device.id);
-  const wall = spyOn(Date, "now").mockReturnValue(Date.now() + JOIN_HOLD_MS + 1);
-  closes.push(() => wall.mockRestore());
   const link = await relayConnection(fixture, { serverId });
   await link.auth({ id, keys: listed.keys, publicKey: listed.spki }, [ACCOUNT_OPENS_ALL_FEATURE]);
   expect((await ask(link, "/api/devices")).status).toBe(200);

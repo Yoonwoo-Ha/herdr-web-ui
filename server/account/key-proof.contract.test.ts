@@ -7,9 +7,6 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { FrameType, KEY_PROOF_FEATURE } from "../../shared/relay-mux.ts";
 import { MuxEngine } from "../../shared/relay-mux-engine.ts";
 import { bounded, deferred, relayConnection, TestClock } from "../relay/test-helpers.ts";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { JOURNAL_FILE } from "./device-journal.ts";
 import { memberRow, pair, pairingPc, phone, setUpFor, vouchFor, type Pc } from "./pairing.test-helpers.ts";
 import { keyProofPc, provingDevice } from "./key-proof.test-helpers.ts";
 
@@ -56,16 +53,6 @@ test("T71: an app that does not offer the proof is refused with a code an app fr
   expect(await bounded(link.serverError)).toBe("unsupported_version");
 });
 
-test("T71: with the release flag off, pairing is today's: no challenge, the device is let in", async () => {
-  const made = await pc(false);
-  const device = await phone();
-  const link = await relayConnection(made);
-  const types: number[] = [];
-  link.onFrame = (frame) => { types.push(frame.type); };
-  const admitted = await link.pair(await made.offerCode(), device.spki);
-  expect(admitted.device_id).toMatch(/^[0-9a-f]{16}$/);
-  expect(types).not.toContain(FrameType.KEY_CHALLENGE);
-});
 
 test("T71: on Linux, a pairing waits for the screen even when no screen path answers, and is never let in by its code alone", async () => {
   const made = await pairingPc({ rows: [(await memberRow("acct_1")).row], server: { accountOpensAll: true, platform: "linux" } });
@@ -112,15 +99,6 @@ test("T72/S31: a proved device waiting for the screen counts as pairing, and onc
   expect((await made.local("/api/devices/pending")).body.pending).toEqual([]);
 });
 
-test("T71/T72: a decline is journalled as a drop that names the device's key and name", async () => {
-  const made = await pc(true, "linux");
-  const paired = await provingDevice(made, await made.offerCode());
-  await paired.pending;
-  made.screen.decline(made.screen.keyConfirm()!.id);
-  await bounded(paired.link.serverError);
-  const entries = (JSON.parse(readFileSync(join(made.stateDir, JOURNAL_FILE), "utf8")) as { entries: { kind: string; key: string | null; label: string }[] }).entries;
-  expect(entries.filter((entry) => entry.kind === "drop")).toEqual([expect.objectContaining({ key: paired.device.spki, label: "New phone" })]);
-});
 
 test("S31/T71: while one proved device waits for the screen, a second device with the same code gets its own challenge", async () => {
   const made = await pc(true, "linux");

@@ -1,13 +1,9 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { accountDeviceId } from "../../shared/account-records.ts";
-import { parseAccountDevicesFile } from "../../shared/account-snapshot.ts";
 import { ACCOUNT_OPENS_ALL_FEATURE } from "../../shared/relay-mux.ts";
 import * as herdr from "../herdr/client.ts";
-import { privateStateFs, writePrivateState } from "../private-state.ts";
-import { bounded, relayConnection, relayFixture } from "../relay/test-helpers.ts";
-import { ACCOUNT_DEVICES_FILE } from "./account-devices.ts";
+import { privateStateFs } from "../private-state.ts";
+import { bounded, relayConnection } from "../relay/test-helpers.ts";
 import { ACCOUNT, createListedPc } from "./listed-pc.test-helpers.ts";
 import { phone } from "./pairing.test-helpers.ts";
 
@@ -15,18 +11,9 @@ const closes: (() => void)[] = [];
 afterEach(() => { for (const close of closes.splice(0).reverse()) close(); });
 
 async function listedSocketPc() {
-  const { fixture, service, serverId, member } = await createListedPc(close => closes.push(close));
+  const { fixture: pc, service, serverId, member } = await createListedPc(close => closes.push(close));
   const newer = await phone();
   service.registerDevice(ACCOUNT, newer.spki, "Tablet");
-  expect(await fixture.app.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
-  fixture.app.stop();
-  // S2-25 can restore a live registry. S2-29 owns the transition that makes a held row live.
-  const path = join(fixture.stateDir, ACCOUNT_DEVICES_FILE);
-  const file = parseAccountDevicesFile(JSON.parse(readFileSync(path, "utf8")));
-  writePrivateState(path, { ...file, devices: file.devices.map(row => ({ ...row, state: "live", hold_until: null })) });
-  const pc = relayFixture(false, { stateDir: fixture.stateDir, accountOpensAll: true,
-    accountService: { url: "https://account.test", fetch: service.fetch } });
-  closes.push(() => pc.close());
   const snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({
     panes: [], agents: [], workspaces: [], tabs: [], layouts: [], version: "fixture", protocol: 22,
   });
@@ -37,10 +24,10 @@ async function listedSocketPc() {
   return { pc, services, device, service, member, serverId };
 }
 
-test.each(["lock", "removal", "failed deny"] as const)(
+test.each(["removal", "failed deny"] as const)(
   "a live listed drive row receives machine events; %s closes its socket with 1008", async change => {
     const { pc, services, device, service, member, serverId } = await listedSocketPc();
-    const { core, devices, safetyLog, accountMailbox } = services;
+    const { core, devices, accountMailbox } = services;
     const link = await relayConnection(pc, { serverId, websocket: core.socketHandlers });
     expect((await link.auth(device, [ACCOUNT_OPENS_ALL_FEATURE])).role).toBe("drive");
     const socket = link.openSocket();
@@ -49,10 +36,6 @@ test.each(["lock", "removal", "failed deny"] as const)(
     socket.send({ type: "machine-events", enabled: true });
     expect((await socket.until(message => message.type === "machine-event")).type).toBe("machine-event");
     switch (change) {
-      case "lock":
-        expect(safetyLog?.appendLock({ account: ACCOUNT })).toMatchObject({ outcome: "applied" });
-        devices.endUnlockedRows();
-        break;
       case "removal":
         service.removeDevice(ACCOUNT, device.publicKey);
         expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
@@ -60,7 +43,7 @@ test.each(["lock", "removal", "failed deny"] as const)(
       case "failed deny": {
         const rename = privateStateFs.renameSync;
         const fault = spyOn(privateStateFs, "renameSync").mockImplementation((from, to) => {
-          if (String(to).endsWith("/account-removed.json")) throw new Error("evidence unavailable");
+          if (String(to).endsWith("/account-tombstones.json")) throw new Error("evidence unavailable");
           rename(from, to);
         });
         try { expect(() => devices.revoke(member.id)).toThrow("evidence unavailable"); }
@@ -77,12 +60,3 @@ test.each(["lock", "removal", "failed deny"] as const)(
     expect(await bounded(Promise.race([retry.auth(device, [ACCOUNT_OPENS_ALL_FEATURE]), retry.serverError]))).toBe("auth_failed");
   },
 );
-
-test("a held listed device cannot open a drive event stream", async () => {
-  const { fixture, device, serverId } = await createListedPc(close => closes.push(close));
-  const { devices, core } = fixture.app.context.services;
-  expect(devices.has(device.id)).toBe(true);
-  expect(devices.canDrive(device.id)).toBe(false);
-  const link = await relayConnection(fixture, { serverId, websocket: core.socketHandlers });
-  expect(await bounded(Promise.race([link.auth(device, [ACCOUNT_OPENS_ALL_FEATURE]), link.serverError]))).toBe("held");
-});

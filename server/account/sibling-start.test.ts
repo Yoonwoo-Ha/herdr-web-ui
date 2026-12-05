@@ -4,7 +4,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../index.ts";
-import { SafetyLog } from "./safety-log.ts";
 
 const roots: string[] = [];
 const servers = new Set<ReturnType<typeof createServer>>();
@@ -26,14 +25,6 @@ afterEach(() => {
   for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-posix("ordinary boot keeps an independently readable sibling Lock on a later standalone start", () => {
-  const active = folder(), sibling = folder();
-  expect(SafetyLog.open(sibling).appendLock({ account: "test" }).outcome).toBe("applied");
-  put(sibling, "devices.json", false);
-  start(active, sibling).stop();
-  start(active);
-  expect(SafetyLog.open(active).state().locked).toBe(true);
-});
 
 posix("ordinary boot keeps an independently readable sibling Revoke on a later standalone start", () => {
   const active = folder(), sibling = folder(), row = phone();
@@ -50,8 +41,8 @@ posix("ordinary boot leaves a damaged sibling pending tombstone file to the sibl
   put(sibling, "devices.json", { gate_closed_at: past, devices: [row] });
   put(sibling, "account-tombstones.pending.json", false);
   const { devices } = start(active, sibling);
-  expect(devices.accountError).toBeNull();
-  expect(devices.hasKey(row.relay_public_key)).toBe(true);
+  expect(devices.accountError).toContain("account-tombstones.pending.json");
+  expect(devices.sessionRow(row.id)).toBeNull();
 });
 
 posix("ordinary boot uses the surviving pairing time when twin rows disagree", () => {
@@ -72,11 +63,14 @@ posix("ordinary boot publishes readable tombstones independently of registry mer
   expect(JSON.parse(readFileSync(join(active, "account-tombstones.json"), "utf8")).tombstones).toContainEqual(removal);
 });
 
-posix("ordinary boot checks the active folder's pending tombstones, not the sibling's", () => {
+posix("an unreadable local Revoke file prevents account admission in either folder", () => {
   const active = folder(), sibling = folder();
   put(sibling, "account-tombstones.pending.json", false);
   const ordinary = start(active, sibling);
-  expect(ordinary.devices.accountError).toBeNull();
+  expect(ordinary.devices.failsClosed).toBe(true);
+  expect(ordinary.devices.accountError).toContain("account-tombstones.pending.json");
   ordinary.stop();
-  expect(start(sibling).devices.accountError).toContain("account-tombstones.pending.json");
+  const damaged = start(sibling).devices;
+  expect(damaged.failsClosed).toBe(true);
+  expect(damaged.error ?? damaged.accountError).toContain("account-tombstones.pending.json");
 });

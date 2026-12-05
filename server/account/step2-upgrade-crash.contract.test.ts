@@ -7,7 +7,6 @@ import { relayIdentityPath, rotateRelayIdentity } from "../relay/identity.ts";
 import { bounded } from "../relay/test-helpers.ts";
 import { ACCOUNT } from "./listed-pc.test-helpers.ts";
 import { phone } from "./pairing.test-helpers.ts";
-import { REMOVAL_FILE } from "./removal-evidence.ts";
 import { credentialStatus, hasReleaseFixtures, v057Fixture } from "./step2-upgrade-v057.test-helpers.ts";
 
 const root = mkdtempSync(join(tmpdir(), "ovis-upgrade-crash-"));
@@ -53,7 +52,7 @@ test.skipIf(!available || process.platform === "win32").each(crashCells)("SIGKIL
     } finally { await other.stop(); }
   }
   const childCode = `
-    const config = ${JSON.stringify({ a, b, id, boundary, removalPath: join(a, REMOVAL_FILE), registryPath: join(a, "devices.json") })};
+    const config = ${JSON.stringify({ a, b, id, boundary, removalPath: join(a, "account-tombstones.json"), registryPath: join(a, "devices.json") })};
     const { createServer } = await import(${JSON.stringify(join(import.meta.dir, "../index.ts"))});
     const { privateStateFs } = await import(${JSON.stringify(join(import.meta.dir, "../private-state.ts"))});
     const rename = privateStateFs.renameSync;

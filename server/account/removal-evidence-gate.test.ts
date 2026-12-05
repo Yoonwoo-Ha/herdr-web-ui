@@ -62,10 +62,9 @@ describe("removal evidence holds through crashes, siblings and damaged files (P1
     for (const dir of [active, sibling]) expect(existsSync(join(dir, "restamp.json"))).toBe(false);
 
     const devices = start(active, sibling);
-    expect({ closed: devices.failsClosed, reason: devices.accountError }).toEqual({
-      closed: true,
-      reason: `Cannot read ${damaged}: account records are refused until it is restored or fixed.`,
-    });
+    expect(devices.failsClosed).toBe(true);
+    expect(devices.accountError).not.toBeNull();
+    expect(readFileSync(damaged, "utf8")).toBe("{broken");
   });
 
   test("P13, T48: a local Revoke stands beside a sibling's account tombstone of the same key; the revoked row stays out", async () => {
@@ -77,7 +76,8 @@ describe("removal evidence holds through crashes, siblings and damaged files (P1
     put(sibling, "account-tombstones.json", tombstones([{ key: k, account: "acct", record_id: "r".repeat(32), removed_at: LATER }]));
     const devices = start(active, sibling);
     expect(devices.has("aaaaaaaaaaaaaaaa")).toBe(false);
-    expect((JSON.parse(readFileSync(join(active, REMOVAL_FILE), "utf8")) as { revokes: unknown[] }).revokes).toHaveLength(1);
+    expect(devices.isTombstoned(k)).toBe(true);
+    expect(existsSync(join(active, REMOVAL_FILE))).toBe(false);
   });
 
   test("T26: a stop between a re-pair's row and its unrevoke keeps the row; a stop before the row keeps the Revoke", async () => {
@@ -246,20 +246,22 @@ describe("removal evidence holds through crashes, siblings and damaged files (P1
       ["0666, chmod 0600", (path) => chmodSync(path, 0o666), (path) => chmodSync(path, 0o600)],
       ["v 9, restored", (path) => writeFileSync(path, JSON.stringify({ v: 9 }), { mode: 0o600 }), (path, before) => writeFileSync(path, before, { mode: 0o600 })],
     ];
-    for (const [, damage, repair] of repairs) {
+    for (const [fault, damage, repair] of repairs) {
       const dir = stateDir();
       const first = startAt(dir, true);
       const device = await relayDevice(first);
       stopAt(first);
-      const path = join(dir, REMOVAL_FILE);
+      const path = join(dir, "account-tombstones.json");
+      if (!existsSync(path)) put(dir, "account-tombstones.json", { v: 2, tombstones: [] });
       const before = readFileSync(path);
       damage(path, before);
       const damaged = startAt(dir, true);
       damaged.app.context.services.devices.revoke(device.id);
+      expect({ fault, pending: existsSync(join(dir, "account-tombstones.pending.json")) }).toEqual({ fault, pending: true });
       stopAt(damaged);
       repair(path, before);
       const repaired = startAt(dir, true);
-      expect(repaired.app.context.services.devices.isTombstoned(device.publicKey)).toBe(true);
+      expect({ fault, revoked: repaired.app.context.services.devices.isTombstoned(device.publicKey) }).toEqual({ fault, revoked: true });
       expect(await signsIn(repaired, device)).toBe(false);
     }
   });
@@ -303,12 +305,14 @@ describe("removal evidence holds through crashes, siblings and damaged files (P1
     const device = await relayDevice(first);
     const kept = readFileSync(join(dir, "devices.json"));
     stopAt(first);
-    chmodSync(join(dir, REMOVAL_FILE), 0o666);
+    const denied = join(dir, "account-tombstones.json");
+    if (!existsSync(denied)) put(dir, "account-tombstones.json", { v: 2, tombstones: [] });
+    chmodSync(denied, 0o666);
     const damaged = startAt(dir, true);
     damaged.app.context.services.devices.revoke(device.id);
     stopAt(damaged);
     writeFileSync(join(dir, "devices.json"), kept, { mode: 0o600 });
-    chmodSync(join(dir, REMOVAL_FILE), 0o600);
+    chmodSync(denied, 0o600);
     const sibling = stateDir();
     writeFileSync(join(sibling, "devices.json"), "not json", { mode: 0o600 });
     const fixture = relayFixture(false, { stateDir: dir, siblingStateDir: sibling, accountOpensAll: true });
@@ -347,25 +351,28 @@ describe("removal evidence holds through crashes, siblings and damaged files (P1
     } finally { setSystemTime(); }
   });
 
-  test("S19, P13: a time past year 9999 in a sibling's tombstone fails the PC closed; the revoked row stays out and the re-paired row is kept", async () => {
+  test("S19, P13: a malformed sibling Revoke date keeps both revoked keys out without closing the PC", async () => {
     const dir = stateDir();
     const first = startAt(dir, true);
     const device = await relayDevice(first);
     const store = first.app.context.services.devices;
     store.revoke(device.id);
-    const revoked = readFileSync(join(dir, REMOVAL_FILE));
-    const again = rePair(store, dir, device.publicKey);
+    const revoked = readFileSync(join(dir, "account-tombstones.json"));
+    const again = store.pairRelay(store.startPairing().code, "Again", device.publicKey)!.device.id;
     stopAt(first);
     // the stop came before the re-pair's unrevoke
-    writeFileSync(join(dir, REMOVAL_FILE), revoked, { mode: 0o600 });
+    writeFileSync(join(dir, "account-tombstones.json"), revoked, { mode: 0o600 });
     const sibling = stateDir();
-    put(sibling, "account-tombstones.json", tombstones([{ key: await key(), account: "", record_id: "local", removed_at: "+010000-01-01T00:00:00.000Z" }]));
+    const siblingKey = await key();
+    put(sibling, "account-tombstones.json", tombstones([{ key: siblingKey, account: "", record_id: "local", removed_at: "+010000-01-01T00:00:00.000Z" }]));
     const fixture = relayFixture(false, { stateDir: dir, siblingStateDir: sibling, accountOpensAll: true });
     fixtures.push(fixture);
     dirs.splice(dirs.indexOf(dir), 1);
     const devices = fixture.app.context.services.devices;
-    expect(devices.failsClosed).toBe(true);
-    expect(devices.has(again)).toBe(true);
+    expect(devices.failsClosed).toBe(false);
+    expect(devices.isTombstoned(siblingKey)).toBe(true);
+    expect(devices.isTombstoned(device.publicKey)).toBe(true);
+    expect(devices.sessionRow(again)).toBeNull();
     expect(await signsIn(fixture, device)).toBe(false);
   });
 

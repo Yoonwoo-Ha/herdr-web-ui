@@ -9,9 +9,7 @@ import { accountDeviceId, signAccountRecord } from "../../shared/account-records
 import { ACCOUNT_DEVICES_FILE } from "./account-devices.ts";
 import { readFileSync } from "node:fs";
 import { AccountDeviceStore } from "./account-devices.ts";
-import { CatchUpGate } from "./catch-up-gate.ts";
 import { DeviceJournal } from "./device-journal.ts";
-import { AccountOrder } from "./account-order.ts";
 import { listNotices } from "./list-notices.ts";
 import { JOIN_HOLD_MS } from "./join-hold.ts";
 import { PcAccountState } from "./pc-binding.ts";
@@ -83,67 +81,15 @@ test("T34: a list admission durably records its registering sign-in claims", asy
 });
 
 describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", () => {
-  test("T38/T53: an established signer ends the hold during promotion, a recent signer cannot", async () => {
-    for (const recent of [false, true]) {
-      const { devices, rows, clock, journal } = pc();
-      const elder = await member(devices);
-      clock.now += 2 * 60 * 60_000;
-      const junior = await key();
-      const paired = devices.pairRelay(devices.startPairing(clock.now).code, "Junior", junior.spki, clock.now);
-      if (!paired) throw new Error("Junior was not paired");
-      devices.linkAccountKey(paired.device.id, junior.spki, junior.spki, ACCOUNT);
-      const phone = await key();
-      rows.commitList(listed(phone));
-      const [row] = rows.rows();
-      if (!row) throw new Error("Phone was not listed");
-      const signer = recent ? junior : elder;
-      const add = await signAccountRecord({ v: 1, kind: "add", account: ACCOUNT, key: phone.spki, label: "Phone", role: "watch", issued_at: new Date(clock.now).toISOString(), id: newRecordId(), signer: signer.spki }, signer.keys.privateKey);
-      const [result] = await applyAccountRecords(devices, [add], SERVER, clock.now);
-      expect(result).toMatchObject({ outcome: "applied" });
-      expect(rows.row(row.id)).toBeNull();
-      expect(journal.entries().at(-1)).toMatchObject({ kind: "promote", row: row.id, by: signer.spki });
-      expect(devices.sessionRow(row.id)?.role ?? null).toBe(recent ? null : "watch");
-    }
-  });
-  test("T53/H1: a proved local elder with a late or higher account number cannot decide", async () => {
-    for (const mode of ["late", "higher", "lower"] as const) {
-      const { devices, rows, clock, journal, dir } = pc();
-      const owner = await member(devices);
-      const phone = await key();
-      clock.now += 2 * 60 * 60_000;
-      const order = AccountOrder.open(dir);
-      const list = listed(phone);
-      if (mode === "late") order.record({ ...list, server_id: SERVER }, "binding");
-      order.record({ ...list, server_id: SERVER, devices: [...list.devices, { key: owner.spki, no: mode === "higher" ? 11 : 1 }] }, "binding");
-      devices.attachAccountOrder(order);
-      rows.commitList(list);
-      const notice = journal.openNotices().find((n) => n.key === phone.spki);
-      if (!notice) throw new Error("Missing current admission");
-      expect({ mode, ended: devices.itsMe(owner.id, notice.id, owner.spki) }).toEqual({ mode, ended: mode === "lower" });
-    }
-  });
-  test("T53: a live account-joined sayer can end a hold", async () => {
-    const { devices, rows, clock, journal } = pc(undefined, () => true);
-    const sayer = await key();
-    rows.commitList(listed(sayer));
-    clock.now += 2 * 60 * 60_000;
-    const [sayerRow] = rows.rows();
-    expect(rows.access(sayerRow!.id)).toEqual({ ok: true });
-    const phone = await key();
-    rows.commitList({ ...listed(sayer, phone), snapshot: "2".padStart(32, "0"), version: 2 });
-    const held = rows.rows().find((row) => row.key === phone.spki)!;
-    const notice = journal.entries().find((entry) => entry.kind === "admit" && entry.row === held.id)!;
-    expect(devices.itsMe(sayerRow!.id, notice.id, sayer.spki)).toBe(true);
-  });
-  test("S25: a proved sign-in of a held row is refused with its reason, and a wrong key learns nothing", async () => {
+  test("a proved listed key signs in immediately, and a wrong key learns nothing", async () => {
     const { devices, rows } = pc();
     await member(devices);
     const phone = await key();
     rows.commitList(listed(phone));
     const [row] = rows.rows();
-    expect(await signIn(devices, row!.id, phone)).toMatchObject({ refused: { refused: "join_hold", seconds: 10 } });
+    expect(await signIn(devices, row!.id, phone)).toMatchObject({ match: { id: row!.id } });
     expect(await signIn(devices, row!.id, await key())).toBeNull();
-    expect(devices.sessionRow(row!.id)).toBeNull();
+    expect(devices.sessionRow(row!.id)?.key).toBe(phone.spki);
     expect(devices.has(row!.id)).toBe(true);
   });
 
@@ -172,7 +118,7 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
     expect(await signIn(devices, row!.id, phone)).toBeNull();
   });
 
-  test("S25: a join hold ends and the listed signer still needs a read after restart", async () => {
+  test("a previously admitted listed signer keeps its own credential after restart", async () => {
     const { devices, rows, clock, dir } = pc();
     await member(devices);
     const [signer, target] = [await key(), await key()];
@@ -181,7 +127,7 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
     clock.now += JOIN_HOLD_MS;
     expect(rows.access(accountDeviceId(SERVER, signer.spki))).toEqual({ ok: true });
     const restarted = pc(dir);
-    expect(restarted.devices.accountSigner(signer.spki, ACCOUNT, true)).toBeNull();
+    expect(restarted.devices.accountSigner(signer.spki, ACCOUNT, true)?.id).toBe(accountDeviceId(SERVER, signer.spki));
   });
 
   test("T36, P5: an account-joined key signs no remove of another key, newer or not; a devices.json member still may", async () => {
@@ -213,13 +159,13 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
     });
   }
 
-  test("P5, S25, T36: a key on its join hold can apply its own signed leave", async () => {
+  test("a listed key can apply its own signed leave", async () => {
     const { devices, rows, dir } = pc();
     await member(devices);
     const phone = await key();
     rows.commitList(listed(phone));
     const [row] = rows.rows();
-    expect(rows.access(row!.id)).toMatchObject({ refused: "join_hold" });
+    expect(rows.access(row!.id)).toEqual({ ok: true });
     const leave = await signAccountRecord({ v: 1, kind: "remove", account: ACCOUNT, key: phone.spki, issued_at: new Date().toISOString(), id: newRecordId(), signer: phone.spki }, phone.keys.privateKey);
     const [outcome] = await applyAccountRecords(devices, [leave], SERVER);
     expect(outcome).toMatchObject({ outcome: "applied" });
@@ -233,7 +179,7 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
     const caller = await member(devices);
     const target = await member(devices);
     // a second row of the caller's key that joined after the target
-    const later = devices.pairRelayApproved("Later", caller.spki, { path: "account", addedBy: caller.id });
+    const later = devices.pairRelay(devices.startPairing().code, "Later", caller.spki);
     expect(later).not.toBeNull();
     expect(devices.remoteRevoke(caller.id, target.id)).toBe("older");
     expect(devices.removeAuthority(caller.spki, target.spki, ACCOUNT)).toBe(false);
@@ -250,37 +196,7 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
     expect(devices.sessionRow(row!.id)).toEqual({ role: "drive", key: phone.spki, provisional: false });
   });
 
-  test("T53: It's me from a member admitted here over an hour ago ends the hold and decides the notice; a newer sayer cannot", async () => {
-    const { devices, rows, clock, journal } = pc();
-    const older = await member(devices);
-    const phone = await key();
-    clock.now += 2 * 60 * 60_000;
-    rows.commitList(listed(phone));
-    const [row] = rows.rows();
-    const notice = journal.entries().find((entry) => entry.kind === "admit" && entry.row === row!.id)!;
-    const newer = await member(devices);
-    expect(devices.itsMe(newer.id, notice.id, newer.spki)).toBe(false);
-    expect(devices.itsMe(older.id, notice.id, newer.spki)).toBe(false);
-    expect(rows.access(row!.id)).toMatchObject({ refused: "join_hold" });
-    expect(devices.itsMe(older.id, notice.id, older.spki)).toBe(true);
-    expect(rows.access(row!.id)).toEqual({ ok: true });
-    expect(journal.openNotices().some((entry) => entry.id === notice.id)).toBe(false);
-    expect(journal.openNotices().filter((entry) => entry.row === row!.id)).toEqual([]);
-    expect(journal.entries().at(-1)).toMatchObject({ kind: "confirm", how: "its_me", by: older.spki, row: row!.id });
-  });
 
-  test("T53/P15: a notice for an earlier admission cannot decide a readmitted row", async () => {
-    const { devices, rows, clock, journal } = pc();
-    const owner = await member(devices);
-    const phone = await key();
-    clock.now += 2 * 60 * 60_000;
-    rows.commitList(listed(phone));
-    const old = journal.openNotices().find((entry) => entry.key === phone.spki);
-    if (!old) throw new Error("Missing first admission");
-    rows.commitList(listed());
-    rows.commitList(listed(phone));
-    expect(devices.itsMe(owner.id, old.id, owner.spki)).toBe(false);
-  });
 
   test("T54: a proved sign-in and each request of the row's session are the use this PC sees, written once a day", async () => {
     const { devices, rows, clock } = pc();
@@ -297,20 +213,6 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
     expect(rows.usedReport()).toEqual([{ key: phone.spki, day: new Date(clock.now).toISOString().slice(0, 10) }]);
   });
 
-  test("T41, T53: a sayer whose own row still waits for the first whole read cannot end a hold", async () => {
-    const { devices, rows, clock, journal, binding } = pc();
-    const older = await member(devices);
-    const gate = new CatchUpGate(() => binding.binding()?.bind_id ?? null);
-    devices.attachCatchUp(gate);
-    const phone = await key();
-    clock.now += 2 * 60 * 60_000;
-    rows.commitList(listed(phone));
-    const [row] = rows.rows();
-    const notice = journal.entries().find((entry) => entry.kind === "admit" && entry.row === row!.id)!;
-    expect(devices.itsMe(older.id, notice.id, older.spki)).toBe(false);
-    gate.wholeRead();
-    expect(devices.itsMe(older.id, notice.id, older.spki)).toBe(true);
-  });
 
   test("T39: a screen-approved admission of the same key replaces its account row, with no second row", async () => {
     const { devices, rows } = pc();
@@ -329,7 +231,7 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
     expect(devices.sessionRow(admitted!.id)).toMatchObject({ key: phone.spki });
   });
 
-  test("T38: a promotion that is not a screen approval keeps the account row's hold, and the row leaves its store", async () => {
+  test("pairing a listed key replaces its account row without changing the key", async () => {
     const { devices, rows } = pc();
     await member(devices);
     const phone = await key();
@@ -339,7 +241,6 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
     expect(promoted).not.toBeNull();
     expect(rows.rowsByKey(phone.spki)).toEqual([]);
     expect(devices.has(row!.id)).toBe(false);
-    // held: no stream until the hold the account row had ends
-    expect(devices.sessionRow(promoted!.device.id)).toBeNull();
+    expect(devices.sessionRow(promoted!.device.id)?.key).toBe(phone.spki);
   });
 });

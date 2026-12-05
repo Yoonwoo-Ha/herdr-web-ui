@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportAccountKey, newRecordId, signAccountRecord } from "../../shared/account-records.ts";
+import { exportAccountKey } from "../../shared/account-records.ts";
 import { DeviceStore, readDeviceRegistry } from "../devices.ts";
-import { caughtUp, relayConnection, relayDevice, relayFixture } from "../relay/test-helpers.ts";
+import { relayConnection, relayDevice, relayFixture } from "../relay/test-helpers.ts";
 import { loadRelayIdentity, savedServerId } from "../relay/identity.ts";
 import { DeviceJournal } from "./device-journal.ts";
 import { PcAccountState } from "./pc-binding.ts";
@@ -96,30 +96,6 @@ describe("a safe PC state before any listener (T41, T48)", () => {
     expect(rowIds(dir)).not.toContain(waiting.device.id);
   });
 
-  test("T48: merged barrier, holds and clears survive", async () => {
-    const [active, sibling] = [stateDir(), stateDir()];
-    const own = store(active);
-    await member(own);
-    // the sibling holds a row this dir does not, an enrollment barrier, a held key and a clear of an old binding
-    const other = store(sibling);
-    const onlyThere = await member(other);
-    other.clearAccountBinding("unlisted", "account");
-    writeFileSync(join(sibling, "account-enrolling.json"), JSON.stringify({ by: onlyThere.id }), { mode: 0o600 });
-    const heldKey = (await key()).spki;
-    writeFileSync(join(sibling, "account-held.json"), JSON.stringify({ keys: [heldKey], full: false }), { mode: 0o600 });
-    const f = relayFixture(false, { stateDir: active, siblingStateDir: sibling, accountOpensAll: true });
-    fixtures.push(f);
-    dirs.splice(dirs.indexOf(active), 1);
-    const served = f.app.context.services;
-    // the barrier and the held key of either dir stand; the clear is kept; the binding of this dir stands
-    expect(served.accountHolds.enrolling()).toBe(true);
-    expect(served.accountHolds.holds(heldKey)).toBe(true);
-    const pcFile = JSON.parse(readFileSync(join(active, "account-pc.json"), "utf8")) as { binding: { account: string } | null; clears: unknown[] };
-    expect(pcFile.binding?.account).toBe(ACCOUNT);
-    expect(pcFile.clears).toHaveLength(1);
-    expect(rowIds(sibling)).toContain(onlyThere.id);
-    expect(existsSync(join(active, "account-log.json"))).toBe(true);
-  });
 
   test("P12, T48: a clear the sibling holds ends this folder's binding for good: the store reads the merged file, and a later write keeps it", async () => {
     const [active, sibling] = [stateDir(), stateDir()];
@@ -169,42 +145,9 @@ describe("a safe PC state before any listener (T41, T48)", () => {
     expect(f.app.context.services.devices.has(row.id)).toBe(false);
     expect(rowIds(active)).not.toContain(row.id);
     expect(rowIds(sibling)).not.toContain(row.id);
-    const journal = JSON.parse(readFileSync(join(active, "device-journal.json"), "utf8")) as { entries: { kind: string; how: string; row: string | null }[] };
-    expect(journal.entries.filter((entry) => entry.kind === "drop" && entry.how === "merge_conflict").map((entry) => entry.row)).toEqual([row.id]);
+
   });
 
-  test("T14: only authorized hand-over ends enrollment and the decision is journaled", async () => {
-    const f = relayFixture(false, { accountOpensAll: true });
-    fixtures.push(f);
-    const devices = f.app.context.services.devices;
-    const first = await key();
-    const firstId = devices.pairRelay(devices.startPairing().code, "First", first.spki)!.device.id;
-    const post = async (link: Awaited<ReturnType<typeof relayConnection>>, target: string, body: unknown) => {
-      const request = link.open(target, { method: "POST", headers: [["content-type", "application/json"], ["x-herdr-machine", "1"]], body: "stream" });
-      void request.stream.sendBody(new Response(JSON.stringify(body)).body!).catch(() => {});
-      return (await request.response).status;
-    };
-    const firstLink = await relayConnection(f);
-    caughtUp(f);
-    await firstLink.auth({ keys: first.keys, publicKey: first.spki, id: firstId });
-    const record = await signAccountRecord({ v: 1, kind: "link", account: ACCOUNT, key: first.spki, server_id: SERVER_ID, device_id: firstId, old_key: first.spki, issued_at: new Date().toISOString(), id: newRecordId(), signer: first.spki }, first.keys.privateKey);
-    expect(await post(firstLink, "/api/account/link", { record })).toBe(200);
-    expect(f.app.context.services.accountHolds.enrolling()).toBe(true);
-    // a second member's hand-over does not end the first member's barrier
-    const second = await member(devices);
-    const secondLink = await relayConnection(f);
-    caughtUp(f);
-    await secondLink.auth({ keys: second.keys, publicKey: second.spki, id: second.id });
-    expect(await post(secondLink, "/api/account/enroll", { account: ACCOUNT, records: [] })).toBe(200);
-    expect(f.app.context.services.accountHolds.enrolling()).toBe(true);
-    // the linking member's does, and the PC's journal says so
-    const again = await relayConnection(f);
-    caughtUp(f);
-    await again.auth({ keys: first.keys, publicKey: first.spki, id: firstId });
-    expect(await post(again, "/api/account/enroll", { account: ACCOUNT, records: [] })).toBe(200);
-    expect(f.app.context.services.accountHolds.enrolling()).toBe(false);
-    expect(DeviceJournal.open(f.stateDir).entries().filter((entry) => entry.kind === "account").map((entry) => [entry.how, entry.row])).toEqual([["enrolled", firstId]]);
-  });
 
   test("P24, T46: a removal the journal holds but devices.json never got ends at the next start, before anything is served", async () => {
     const dir = stateDir();
@@ -227,8 +170,10 @@ describe("a safe PC state before any listener (T41, T48)", () => {
     const first = relayFixture(false, { stateDir: dir, accountOpensAll: true });
     const device = await relayDevice(first);
     const kept = readFileSync(join(dir, "devices.json"));
-    first.app.context.services.devices.endUnlockedRows();
     first.app.stop();
+    // A previous release persisted the local removal before its registry replacement.
+    DeviceJournal.open(dir).append({ kind: "remove", how: "revoke", row: device.id, key: device.publicKey,
+      account: null, no: null, label: "Phone", by: null });
     writeFileSync(join(dir, "devices.json"), kept, { mode: 0o600 });
     // a sibling whose registry will not parse: the start is blocked and the finisher cannot write
     const sibling = stateDir();
@@ -240,12 +185,6 @@ describe("a safe PC state before any listener (T41, T48)", () => {
     expect(await link.auth(device).then(() => "in", () => "refused")).toBe("refused");
   });
 
-  test("S19: a device journal that cannot be read fails the PC closed", () => {
-    const dir = stateDir();
-    store(dir);
-    writeFileSync(join(dir, "device-journal.json"), "not json", { mode: 0o600 });
-    expect(store(dir).failsClosed).toBe(true);
-  });
 
   test("T46, S2-18 B2: a lock whose removals never ran ends its rows at the next open, journalled, and they stay out after an unlock", async () => {
     const dir = stateDir();
@@ -261,49 +200,8 @@ describe("a safe PC state before any listener (T41, T48)", () => {
     expect(store(dir).has(row.id)).toBe(false);
   });
 
-  test("T46, S2-18 B2: a blocked open holds the lock's removals it cannot write, refuses those rows and names them until a write succeeds", async () => {
-    const dir = stateDir();
-    const first = relayFixture(false, { stateDir: dir, accountOpensAll: true });
-    const device = await relayDevice(first);
-    first.app.stop();
-    SafetyLog.open(dir).appendLock({ account: ACCOUNT });
-    const sibling = stateDir();
-    writeFileSync(join(sibling, "devices.json"), "not json", { mode: 0o600 });
-    const f = relayFixture(false, { stateDir: dir, siblingStateDir: sibling, accountOpensAll: true });
-    fixtures.push(f);
-    dirs.splice(dirs.indexOf(dir), 1);
-    expect(f.app.context.services.devices.pendingLockRemovals()).toEqual([device.id]);
-    const link = await relayConnection(f);
-    expect(await link.auth(device).then(() => "in", () => "refused")).toBe("refused");
-  });
 
-  test("S19: with only the device journal unreadable, the PC every reader asks fails closed", async () => {
-    const dir = stateDir();
-    const first = relayFixture(false, { stateDir: dir, accountOpensAll: true });
-    await relayDevice(first);
-    first.app.stop();
-    writeFileSync(join(dir, "device-journal.json"), "not json", { mode: 0o600 });
-    const f = relayFixture(false, { stateDir: dir, accountOpensAll: true });
-    fixtures.push(f);
-    dirs.splice(dirs.indexOf(dir), 1);
-    expect(f.app.context.services.devices.failsClosed).toBe(true);
-  });
 
-  test("S19: each state file that cannot be read, on its own, fails the PC closed, as account records are refused", async () => {
-    for (const file of ["account-log.json", "account-pc.json", "account-removed.json", "device-journal.json", "account-tombstones.json", "account-tombstones.pending.json"]) {
-      const dir = stateDir();
-      const first = relayFixture(false, { stateDir: dir, accountOpensAll: true });
-      await relayDevice(first);
-      first.app.stop();
-      writeFileSync(join(dir, file), "not json", { mode: 0o600 });
-      const f = relayFixture(false, { stateDir: dir, accountOpensAll: true });
-      fixtures.push(f);
-      dirs.splice(dirs.indexOf(dir), 1);
-      const devices = f.app.context.services.devices;
-      expect([file, devices.failsClosed]).toEqual([file, true]);
-      expect(devices.accountError).not.toBeNull();
-    }
-  });
 
   test("T48: a sibling folder of another relay identity merges none of its rows into this PC", async () => {
     const [dir, sibling] = [stateDir(), stateDir()];

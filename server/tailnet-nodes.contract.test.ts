@@ -155,7 +155,7 @@ describe("owner decision #13: a device removed on the PC stays out over Tailscal
     }
   });
 
-  it.each([["by the owner's login", over], ["tagged", tagged]] as const)("pairing a removed device again with a code lets its node (%s) back in, journalled as an Allow (#5022)", async (_, via) => {
+  it.each([["by the owner's login", over], ["tagged", tagged]] as const)("pairing a removed device again with a code lets its node (%s) back in after restart (#5022)", async (_, via) => {
     const dir = stateDir("repair");
     const pc = start(dir);
     const address = via === over ? "100.64.0.9" : "100.64.0.12";
@@ -182,8 +182,8 @@ describe("owner decision #13: a device removed on the PC stays out over Tailscal
     const view = (await (await pc.nodes()).json()) as TailnetNodesAnswer;
     expect([view.pending, view.nodes.find((node) => node.id === id)?.blocked]).toEqual([null, false]);
     expect(await pc.auth(via(address, earlier.credential))).toMatchObject({ authenticated: true, via: "device" });
-    const journal = DeviceJournal.open(dir).entries().filter((entry) => entry.kind === "tailnet").map(({ how, row }) => [how, row]);
-    expect(journal).toEqual([["block", removed.id], ["allow", null]]);
+    pc.server.stop();
+    expect(await start(dir).auth(via(address, again.credential))).toMatchObject({ authenticated: true, via: "device" });
   });
 
   it("the removal dialog blocks a node that never had a row, and only a node this PC has seen", async () => {

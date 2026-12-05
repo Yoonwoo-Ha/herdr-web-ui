@@ -178,23 +178,20 @@ test("a drive device cannot start a move through the relay", async () => {
   expect(f.journal()).toBe(false);
 });
 
-test("a listed device still on its join hold keeps its pairing through the move", async () => {
+test("a newly listed device keeps its pairing through the move without a wait", async () => {
   const f = await fixture();
   const { accountMailbox, accountRows } = f.pc.app.context.services;
   const listed = await phone();
   const id = accountDeviceId(f.identity.server_id, listed.spki);
   f.pc.account.registerDevice(FROM, listed.spki, "Listed");
   expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
-  expect(accountRows?.row(id)?.state).toBe("hold");
+  expect(accountRows?.row(id)?.state).toBe("live");
   await f.ready();
   expect((await f.move()).status).toBe(200);
   expect(f.pc.stored().find((row) => row.id === id)?.relay_public_key).toBe(listed.spki);
-  const later = spyOn(Date, "now").mockReturnValue(Date.now() + JOIN_HOLD_MS + 1_000);
-  try {
-    const link = await relayConnection(f.pc, { serverId: f.identity.server_id });
-    await link.auth({ id, keys: listed.keys, publicKey: listed.spki });
-    expect((await ask(link, "/api/devices")).status).toBe(200);
-  } finally { later.mockRestore(); }
+  const link = await relayConnection(f.pc, { serverId: f.identity.server_id });
+  await link.auth({ id, keys: listed.keys, publicKey: listed.spki });
+  expect((await ask(link, "/api/devices")).status).toBe(200);
 });
 
 test("a paired account key still authenticates after a restart during the local row write", async () => {

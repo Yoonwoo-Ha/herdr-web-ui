@@ -49,10 +49,10 @@ export function memberSnapshotPc(options: Parameters<typeof relayFixture>[1] = {
 }
 
 /** A bound PC whose whole read has admitted one account row. */
-export async function createListedPc(onClose: (close: () => void) => void, clock?: TestClock) {
+export async function createListedPc(onClose: (close: () => void) => void, clock?: TestClock, intercept?: (request: Request) => Response | undefined) {
   const service = new FakeAccountService();
   service.opensAll = true;
-  const { fixture, member } = await relayAccountFixture("drive", ACCOUNT, { accountOpensAll: true, accountService: { url: "https://account.test", fetch: service.fetch } });
+  const { fixture, member } = await relayAccountFixture("drive", ACCOUNT, { accountOpensAll: true, accountService: { url: "https://account.test", fetch: async req => intercept?.(req) ?? service.fetch(req) } });
   onClose(() => fixture.close());
   const serverId = await registerSnapshotPc(service, fixture);
   const { services } = fixture.app.context;
