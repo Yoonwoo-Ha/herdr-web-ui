@@ -51,7 +51,7 @@ Windows에서는 PowerShell에서:
 irm https://ovis.sh/install.ps1 | iex
 ```
 
-**휴대폰에서:** iPhone 앱은 [App Store](https://apps.apple.com/app/id6824664162)에, Android 앱은 [Google Play](https://play.google.com/store/apps/details?id=sh.ovis.app)에 있습니다. 앱을 열면 **PC 연결** 화면이 나옵니다. [휴대폰 설정 →](docs/guide.md#on-your-phone)
+**휴대폰에서:** iPhone 앱은 [App Store](https://apps.apple.com/app/id6824664162)에, Android 앱은 [Google Play](https://play.google.com/store/apps/details?id=sh.ovis.app)에 있습니다(또는 서명된 [GitHub APK / Obtainium](docs/guide.md#android-apk-without-google-play)). 앱을 열면 **PC 연결** 화면이 나옵니다. [휴대폰 설정 →](docs/guide.md#on-your-phone)
 
 <a href="https://apps.apple.com/app/id6824664162"><img src="ovis-site/assets/app-store/badge-ko.svg" alt="App Store에서 다운로드하기" height="48"></a> <a href="https://play.google.com/store/apps/details?id=sh.ovis.app"><img src="ovis-site/assets/google-play/badge-ko.svg" alt="Google Play에서 다운로드" height="48"></a>
 

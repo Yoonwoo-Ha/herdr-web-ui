@@ -49,7 +49,7 @@ On Windows, in PowerShell:
 irm https://ovis.sh/install.ps1 | iex
 ```
 
-**On your phone:** the iPhone app is on the [App Store](https://apps.apple.com/app/id6824664162) and the Android app is on [Google Play](https://play.google.com/store/apps/details?id=sh.ovis.app). It opens on **Connect a PC**. [Phone setup →](docs/guide.md#on-your-phone)
+**On your phone:** the iPhone app is on the [App Store](https://apps.apple.com/app/id6824664162) and the Android app is on [Google Play](https://play.google.com/store/apps/details?id=sh.ovis.app) (or as a signed [GitHub APK / Obtainium](docs/guide.md#android-apk-without-google-play)). It opens on **Connect a PC**. [Phone setup →](docs/guide.md#on-your-phone)
 
 <a href="https://apps.apple.com/app/id6824664162"><img src="ovis-site/assets/app-store/badge-en.svg" alt="Download on the App Store" height="48"></a> <a href="https://play.google.com/store/apps/details?id=sh.ovis.app"><img src="ovis-site/assets/google-play/badge-en.svg" alt="Get it on Google Play" height="48"></a>
 

@@ -29,3 +29,7 @@ Native push notifications route through `push-relay/` and `server/push.ts`, deli
 ## Push in the app
 
 The native wrappers lack Web Push service workers, so `src/lib/push.ts` and `src/lib/notifications.ts` ask the Capacitor `OvisPush` plugin for a `PushSubscription.toJSON()`-shaped registration and hand it to `server/push.ts` unchanged.
+
+## Nightly Android APK (GitHub)
+
+Daily signed Android APKs of `main` (`sh.ovis.app.nightly`, **Ovis Nightly**) are built and signed by `.github/workflows/beta.yml` (using the `nightly-signing` environment, separate from Google Play's upload key) and published on the `android-nightly` GitHub prerelease. Direct download and Obtainium tracking instructions live in [guide.md](guide.md#android-apk-without-google-play).

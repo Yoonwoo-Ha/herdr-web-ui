@@ -590,6 +590,20 @@ On an iPhone or iPad the app needs iOS 16 or later (Safari 16 or later on a Mac)
 
 **The iPhone and Android apps open on three tabs: Ovis relay, Tailscale and Direct.** **Ovis relay** holds the sign-in, one button for each sign-in the account service offers (GitHub, Google, Apple). There is nothing to create first: the first sign-in makes your account ([Through an account](#through-an-account)). **Tailscale** takes the PC's Tailscale address and **Direct** its Wi-Fi address or, in the Android app, SSH's `user@host`; both offer **Scan a QR code** (the one on the PC's screen) where the app can scan.
 
+### Android APK without Google Play
+
+Signed Android APKs built from `main` are published on the [android-nightly](https://github.com/ovis-sh/ovis/releases/tag/android-nightly) GitHub prerelease (`Ovis-android-nightly-<YYYYMMDD>-<commit>.apk` with its `.sha256` checksum):
+
+- **Installs beside the store app.** The APK uses package ID `sh.ovis.app.nightly` (**Ovis Nightly**), signed with a dedicated Nightly-only certificate (`SHA-256: 8c785c533cc4fd1593330726d19e9197542363edc9857858400b057a4eb62bdb`), so newer builds install over the previous signed Nightly without losing your paired PCs or app data.
+- **Obtainium.** To track updates in [Obtainium](https://obtainium.imranr.dev/) without depending on GitHub's recent-releases page limit, add the app with:
+  - **App Source URL:** `https://github.com/ovis-sh/ovis/releases/expanded_assets/android-nightly`
+  - **Override Source:** `HTML`
+  - **Custom APK link filter by regular expression:** `Ovis-android-nightly-\d{8}-[0-9a-f]{9}\.apk$`
+  - **Version string extraction regular expression:** `Ovis-android-nightly-(\d{8}-[0-9a-f]{9})\.apk$`, with **Match group to use** set to `1`
+
+  The app reports the same version name in every Nightly, so Obtainium turns off its version detection after the first install and tracks the version taken from the APK's name.
+- **Without Google Play Services.** Connecting over the Ovis relay, Tailscale, Wi-Fi and SSH works without Google Play Services. Push alerts don't: the app's alerts go through Firebase Cloud Messaging, which needs Google Play Services.
+
 ### Through the Ovis relay
 
 The Ovis relay lets your phone reach this PC from anywhere, with no Tailscale and nothing to set up on your network. It's off until you turn it on. While it's on, the PC and the phone each connect out to a relay that Ovis runs at `relay.ovis.sh`, which passes their traffic between them. Everything they send is end-to-end encrypted between the phone and the PC, so the relay can't read it. To turn it on, open **Settings → PCs & devices** on the PC. Where the tab asks you to sign in first, sign in and choose **Add this PC to my account**, which turns the relay on too, then **Phone QR code**, then point the phone's camera at it, with the phone signed in to the same account. Where this PC uses no account service, switch the relay on there and the tab shows its QR code at once and the phone signs in to nothing: point its camera at the QR code. On a fresh install, the setup guide's **Connect your phone** offers it first: choose **Turn on the Ovis relay** and its QR code shows right there. **Use Tailscale or Wi-Fi instead**, under it, shows this page's own address and pairing QR code, or sends you to **Settings → PCs & devices** when the page is open on the PC itself.
