@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import { join } from "node:path";
 import * as conversation from "../conversation.ts";
 import { claudeApprovals } from "../approvals/claude.ts";
+import * as served from "../approvals/codex.ts";
 import { claude, handlers, hub, line, root, workingClaude } from "./status.fake.ts";
 
 // Claude Code 2.1.321 at an API rate limit, as recorded: the turn's answer entry is the error (isApiErrorMessage)
@@ -239,6 +240,23 @@ describe("a Claude pane whose turn ended on an API error", () => {
     expect(h.last().status).toBe("done");
     expect(h.alerts.at(-1)).toBe("done");
     expect(h.failures).toEqual([h.pane.pane_id]);
+  });
+
+  it("says a Claude turn's failure in a pane whose earlier Codex turn failed, with no rest read between Claude's work and its failure", async () => {
+    const h = await claudeHub("");
+    const told = spyOn(served, "servedTurnEnd").mockReturnValue("failed");
+    try {
+      handlers.onStatus(h.pane.pane_id, "working", "codex");
+      handlers.onStatus(h.pane.pane_id, "idle", "codex");
+      await h.status.codexLooks();
+      expect(h.lastFailed()).toBe(true);
+    } finally { told.mockRestore(); }
+    handlers.onStatus(h.pane.pane_id, "working", "claude");
+    expect(h.lastFailed()).toBe(false);
+    writeFileSync(h.path, failed);
+    handlers.onStatus(h.pane.pane_id, "idle", "claude");
+    expect(h.last().status).toBe("idle");
+    expect(h.lastFailed()).toBe(true);
   });
 
   it("tells a failure once, however often the pane works and rests after it without writing to its transcript", async () => {

@@ -3224,7 +3224,8 @@ button {
   100% { opacity: 1; }
 }
 
-.badge-blocked {
+.badge-blocked,
+.badge-failed {
   color: var(--status-blocked);
   background: var(--status-blocked-tint);
 }

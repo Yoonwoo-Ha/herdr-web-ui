@@ -39,6 +39,8 @@ export class CompletionTracker {
   private readonly worked = new Map<string, string | null>();
   private readonly finished = new Map<string, string | null>();
   private readonly failedRest = new Set<string>();
+  /** how many of each pane's failed rests ended in work, a question or a finish: a failure after one is another rest */
+  private readonly failedRestEnds = new Map<string, number>();
   private readonly reported = new Map<string, AgentStatus>();
   private readonly pending = new Map<number, Map<string, AgentStatus | null>>();
   private order = 0;
@@ -75,6 +77,16 @@ export class CompletionTracker {
     this.record(paneId, reported, ++this.order);
     this.save();
     return reported;
+  }
+
+  /** Whether the pane rests on a turn that ended in a failure: until it works, asks, answers or goes. */
+  failed(paneId: string): boolean {
+    return this.failedRest.has(paneId);
+  }
+
+  /** Which failed rest the pane is in (another number once one ended in work, a question or a finish), or `undefined`. */
+  failure(paneId: string): number | undefined {
+    return this.failedRest.has(paneId) ? this.failedRestEnds.get(paneId) ?? 0 : undefined;
   }
 
   seen(paneId: string): boolean {
@@ -221,6 +233,10 @@ export class CompletionTracker {
     }
   }
 
+  private endFailedRest(paneId: string): void {
+    if (this.failedRest.delete(paneId)) this.failedRestEnds.set(paneId, (this.failedRestEnds.get(paneId) ?? 0) + 1);
+  }
+
   private settle(paneId: string, status: AgentStatus, agent: string | null): AgentStatus {
     if (this.finished.has(paneId)) {
       const finishedAgent = this.finished.get(paneId);
@@ -232,10 +248,10 @@ export class CompletionTracker {
         if (status === "blocked" && this.reportedOnly()) this.worked.delete(paneId);
         else this.worked.set(paneId, agent);
         this.finished.delete(paneId);
-        this.failedRest.delete(paneId);
+        this.endFailedRest(paneId);
         return status;
       case "done":
-        this.failedRest.delete(paneId);
+        this.endFailedRest(paneId);
         this.worked.delete(paneId);
         this.finished.delete(paneId);
         return status;

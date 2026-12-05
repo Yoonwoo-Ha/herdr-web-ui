@@ -13,6 +13,13 @@
   line-height: 1;
 }
 
+/* a turn that failed: the triangle a pane herdr could not restore draws, a size down, in the parent's colour */
+[data-status="failed"] > .sidebar-status-alert {
+  flex: 0 0 auto;
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+
 .sidebar-status-dot {
   width: var(--space-2);
   height: var(--space-2);
@@ -37,6 +44,7 @@
 [data-status="waiting"] > .sidebar-status-glyph { color: var(--indicator-working); }
 [data-status="blocked"] > .sidebar-status-glyph { color: var(--indicator-blocked); }
 [data-status="done"] > .sidebar-status-glyph { color: var(--indicator-done); }
+[data-status="failed"] > .sidebar-status-glyph { color: var(--indicator-blocked); }
 
 [data-status="working"] > .sidebar-status-glyph {
   animation: sidebar-breathe var(--dur-breathe) steps(6) infinite;

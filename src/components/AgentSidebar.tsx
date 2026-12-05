@@ -342,7 +342,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
   const holding = (pointerIn || focusIn || touchHeld) && held.current?.readerKey === readerKey;
   const rowKey = (row: AgentRow) => sidebarPinKey(row.machine.id, row.entry.pane.pane_id);
   // a finish nobody read yet stands with them: the row is what says it, and reading it is what folds it
-  const busy = (row: AgentRow) => { const status = rowStatus(row); return status === "blocked" || status === "working" || status === "waiting" || status === "done"; };
+  const busy = (row: AgentRow) => { const status = rowStatus(row); return status === "blocked" || status === "working" || status === "waiting" || status === "done" || status === "failed"; };
   useEffect(() => {
     if (holding) return;
     // what stands above the resting line is held by family: a helper leaving or ending keeps its agent in place

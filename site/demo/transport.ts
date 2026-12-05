@@ -345,9 +345,10 @@ function paneOf(paneId: string): Pane | undefined {
   return snapshot().panes.find((pane) => pane.pane_id === paneId);
 }
 
-function setStatus(paneId: string, status: AgentStatus): void {
+function setStatus(paneId: string, status: AgentStatus, failed = false): void {
   const pane = paneOf(paneId);
   if (!pane) return;
+  if (failed) pane.turn_failed = true; else delete pane.turn_failed;
   if (status === "done" && pane.agent_status !== "done") pane.finish_id = (pane.finish_id ?? 0) + 1;
   pane.agent_status = status;
   // as herdr does, every state change bumps the session's counter on the pane's agent
@@ -355,7 +356,7 @@ function setStatus(paneId: string, status: AgentStatus): void {
   if (agent) Object.assign(agent, { agent_status: status, state_change_seq: nextStateSeq() });
   for (const workspace of snapshot().workspaces) if (workspace.workspace_id === pane.workspace_id) workspace.agent_status = status;
   for (const tab of snapshot().tabs) if (tab.tab_id === pane.tab_id) tab.agent_status = status;
-  const message: ServerMessage = { type: "pane-status", pane_id: paneId, agent_status: status, finish_id: pane.finish_id, finish_epoch: snapshot().finish_epoch };
+  const message: ServerMessage = { type: "pane-status", pane_id: paneId, agent_status: status, finish_id: pane.finish_id, finish_epoch: snapshot().finish_epoch, ...(failed ? { turn_failed: true as const } : {}) };
   emitSse({ type: "machine-message", machine_id: local.id, message });
   for (const socket of sockets) socket.push(message);
 }
@@ -485,6 +486,7 @@ async function verifySourceBoot(machineId: string): Promise<Response> {
     return "laptop";
   },
   status: (paneId: string, status: AgentStatus) => setStatus(paneId, status),
+  failed: (paneId: string) => setStatus(paneId, "idle", true),
   epoch: (machineId = local.id) => orderOf(machineId).epoch,
   seq: (machineId = local.id) => orderOf(machineId).seq,
   log: () => orderControl.log,

@@ -5,7 +5,7 @@ export { activityOrder, liveSeqs, newSeqMemory, stateSeqs, type SeqMemory } from
 
 export type SeenRecord = Readonly<Record<string, number>>;
 
-type FinishPane = Pick<HerdrPane, "pane_id" | "agent_status" | "finish_id" | "background_wait" | "copilot_processing" | "fap_working">;
+type FinishPane = Pick<HerdrPane, "pane_id" | "agent_status" | "finish_id" | "background_wait" | "copilot_processing" | "fap_working" | "turn_failed">;
 export function isSeenDone(pane: FinishPane, seen: SeenRecord): boolean {
   return knownStatus(pane.agent_status) === "done" && pane.finish_id !== undefined
     && pane.finish_id > 0 && (seen[pane.pane_id] ?? 0) >= pane.finish_id;
@@ -21,6 +21,7 @@ export function copilotBadge(pane: FinishPane): "working" | "idle" | undefined {
 export function shownStatus(pane: FinishPane, seen: SeenRecord | null): AgentStatus | undefined {
   if (pane.background_wait) return paneStatus(pane);
   if (pane.fap_working && (pane.agent_status === "idle" || pane.agent_status === "done" || pane.agent_status === "unknown")) return "working";
+  if (pane.turn_failed && pane.agent_status === "idle") return "failed";
   if (pane.agent_status === "done") return seen && isSeenDone(pane, seen) ? copilotBadge(pane) ?? "idle" : "done";
   return copilotBadge(pane) ?? pane.agent_status;
 }

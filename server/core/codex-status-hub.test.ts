@@ -179,6 +179,94 @@ describe("a Codex pane whose turn ended in an error", () => {
     } finally { h.restore(); }
   });
 
+  it("says a failed turn's rest is one, in the frame and the snapshot, until the agent works again", async () => {
+    const h = codexHub(failed);
+    try {
+      h.herdrSays(pane("working"));
+      handlers.onStatus("w1:p1", "working", "codex");
+      expect(h.lastFailed()).toBe(false);
+      h.herdrSays(pane("idle"));
+      handlers.onStatus("w1:p1", "idle", "codex");
+      await h.looked();
+      expect(h.last().status).toBe("idle");
+      expect(h.lastFailed()).toBe(true);
+      expect((await h.snapshot()).panes[0]).toMatchObject({ agent_status: "idle", turn_failed: true });
+      h.herdrSays(pane("working"));
+      handlers.onStatus("w1:p1", "working", "codex");
+      expect(h.last().status).toBe("working");
+      expect(h.lastFailed()).toBe(false);
+      expect((await h.snapshot()).panes[0]!.turn_failed).toBeUndefined();
+    } finally { h.restore(); }
+  });
+
+  it("drops a failed turn's word when another program takes the pane", async () => {
+    const h = codexHub(failed);
+    try {
+      h.herdrSays(pane("working"));
+      handlers.onStatus("w1:p1", "working", "codex");
+      h.herdrSays(pane("idle"));
+      handlers.onStatus("w1:p1", "idle", "codex");
+      await h.looked();
+      expect(h.lastFailed()).toBe(true);
+      handlers.onStatus("w1:p1", "unknown", null);
+      handlers.onStatus("w1:p1", "idle", "claude");
+      expect(h.last().status).toBe("idle");
+      expect(h.lastFailed()).toBe(false);
+    } finally { h.restore(); }
+  });
+
+  it("does not bring a failed turn's word back when the agent that failed takes the pane again with no new work", async () => {
+    const h = codexHub(failed);
+    try {
+      h.herdrSays(pane("working"));
+      handlers.onStatus("w1:p1", "working", "codex");
+      h.herdrSays(pane("idle"));
+      handlers.onStatus("w1:p1", "idle", "codex");
+      await h.looked();
+      expect(h.lastFailed()).toBe(true);
+      handlers.onStatus("w1:p1", "idle", "claude");
+      expect(h.lastFailed()).toBe(false);
+      handlers.onStatus("w1:p1", "idle", "codex");
+      await h.settled();
+      expect(h.lastFailed()).toBe(false);
+      expect((await h.snapshot()).panes[0]!.turn_failed).toBeUndefined();
+    } finally { h.restore(); }
+  });
+
+  it("drops a told failure once the agent asks again, so the rest after its question is not a failed one", async () => {
+    const h = codexHub(running);
+    try {
+      h.herdrSays(pane("working"));
+      handlers.onStatus("w1:p1", "working", "codex");
+      h.status.hookTurn("w1:p1", "codex", { turn: "ended", prompt: "u1", failed: true });
+      h.herdrSays(pane("idle"));
+      handlers.onStatus("w1:p1", "idle", "codex");
+      await h.looked();
+      expect(h.lastFailed()).toBe(true);
+      h.herdrSays(pane("blocked"));
+      handlers.onStatus("w1:p1", "blocked", "codex");
+      expect(h.last().status).toBe("blocked");
+      h.herdrSays(pane("idle"));
+      handlers.onStatus("w1:p1", "idle", "codex");
+      await h.settled();
+      expect(h.lastFailed()).toBe(false);
+      expect((await h.snapshot()).panes[0]!.turn_failed).toBeUndefined();
+    } finally { h.restore(); }
+  });
+
+  it("says nothing of a failure for a turn that ended well", async () => {
+    const h = codexHub(running);
+    try {
+      h.herdrSays(pane("working"));
+      handlers.onStatus("w1:p1", "working", "codex");
+      h.herdrSays(pane("idle"));
+      handlers.onStatus("w1:p1", "idle", "codex");
+      await h.looked();
+      expect(h.lastFailed()).toBe(false);
+      expect((await h.snapshot()).panes[0]!.turn_failed).toBeUndefined();
+    } finally { h.restore(); }
+  });
+
   it.each(["idle", "unknown"])("finds a late failure when the next snapshot still says %s (#3760)", async (rest) => {
     const h = codexHub(running);
     try {

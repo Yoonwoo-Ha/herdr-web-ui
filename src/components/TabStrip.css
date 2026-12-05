@@ -105,7 +105,8 @@
 
 .tab-strip-dot[data-status="working"],
 .tab-strip-dot[data-status="waiting"] { color: var(--status-working); }
-.tab-strip-dot[data-status="blocked"] { color: var(--status-blocked); }
+.tab-strip-dot[data-status="blocked"],
+.tab-strip-dot[data-status="failed"] { color: var(--status-blocked); }
 .tab-strip-dot[data-status="done"] { color: var(--status-done); }
 
 .tab-strip-agent {

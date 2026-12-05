@@ -476,7 +476,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, onNe
   const statusMark = (status: KnownStatus): ReactNode => <span className={`tab-strip-dot${settings.statusIndicators === "classic" ? "" : " tab-strip-glyph"}`} data-status={status} aria-hidden="true">
     <StatusMark status={status} indicators={settings.statusIndicators} />
   </span>;
-  const busyStatus = (status: KnownStatus): boolean => status === "working" || status === "blocked" || status === "waiting" || status === "done";
+  const busyStatus = (status: KnownStatus): boolean => status === "working" || status === "blocked" || status === "waiting" || status === "done" || status === "failed";
   const newTerminal = (): void => {
     setError(null);
     void onNewTerminal().catch((reason: unknown) => setError(t("New terminal failed: {reason}", { reason: said(reason) })));

@@ -169,6 +169,7 @@ const BASE: Record<string, string> = {
   "INPUT": "応答待ち",
   "DONE": "完了",
   "BG": "BG待ち",
+  "FAILED": "エラー",
   "—": "—",
 
   "Opening link…": "リンクを開いています…",

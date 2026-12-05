@@ -171,6 +171,7 @@ const BASE: Record<string, string> = {
   "INPUT": "需回应",
   "DONE": "完成",
   "BG": "后台",
+  "FAILED": "出错",
   "—": "—",
 
   "Opening link…": "正在打开链接…",

@@ -10,7 +10,7 @@ import { StatusBadge } from "./Sidebar.tsx";
 import { TabStrip } from "./TabStrip.tsx";
 
 const STATES = [["t1", { agent_status: "blocked" }, "blocked"], ["t2", { agent_status: "done", finish_id: 1 }, "done"], ["t3", { agent_status: "working" }, "working"],
-  ["t4", { agent_status: "idle", background_wait: true }, "waiting"]] as const satisfies readonly (readonly [string, Partial<HerdrPane>, KnownStatus])[];
+  ["t4", { agent_status: "idle", background_wait: true }, "waiting"], ["t5", { agent_status: "idle", turn_failed: true }, "failed"]] as const satisfies readonly (readonly [string, Partial<HerdrPane>, KnownStatus])[];
 const workspace: WorkspaceInfo = { workspace_id: "w1", label: "w1", active_tab_id: "t0", number: 1, tab_count: 5, pane_count: 5, focused: false, agent_status: "idle", worktree: null };
 const pane = (tabId: string, fields: Partial<HerdrPane> = {}): HerdrPane =>
   ({ pane_id: `${tabId}:p`, workspace_id: "w1", tab_id: tabId, terminal_id: `${tabId}:term`, revision: 1, focused: false, agent_status: "idle", agent: "claude", ...fields });

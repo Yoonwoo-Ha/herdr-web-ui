@@ -3,7 +3,10 @@ import { t as moduleT, type Translate } from "./i18n.ts";
 import { paneStatus, type KnownStatus } from "./status.ts";
 import { tabLabel } from "./tabName.ts";
 
-export type PaletteStatusFilter = "all" | Exclude<KnownStatus, "unknown">;
+export type PaletteStatusFilter = "all" | Exclude<KnownStatus, "unknown" | "failed">;
+
+/** The chip a pane answers to: a failed turn needs the reader, as the Agents list's groups file it (shared/attention.ts agentGroup). */
+const chipOf = (status: KnownStatus): KnownStatus => status === "failed" ? "blocked" : status;
 
 export const STATUS_FILTERS: readonly PaletteStatusFilter[] = ["all", "blocked", "working", "idle", "done", "waiting"];
 
@@ -34,14 +37,14 @@ export type PaneStatusOf = (pane: HerdrPane) => KnownStatus;
 
 export function filterPanesByStatus(panes: readonly HerdrPane[], filter: PaletteStatusFilter, statusOf: PaneStatusOf = paneStatus): HerdrPane[] {
   if (filter === "all") return [...panes];
-  return panes.filter((pane) => statusOf(pane) === filter);
+  return panes.filter((pane) => chipOf(statusOf(pane)) === filter);
 }
 
 export function statusCounts(panes: readonly HerdrPane[], statusOf: PaneStatusOf = paneStatus): Record<PaletteStatusFilter, number> {
   const counts: Record<PaletteStatusFilter, number> = { all: panes.length, blocked: 0, working: 0, idle: 0, done: 0, waiting: 0 };
   for (const pane of panes) {
-    const status = statusOf(pane);
-    if (status !== "unknown") counts[status] += 1;
+    const status = chipOf(statusOf(pane));
+    if (status !== "unknown" && status !== "failed") counts[status] += 1;
   }
   return counts;
 }

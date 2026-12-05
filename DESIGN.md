@@ -2218,7 +2218,16 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   tab is named by its words. The tab's state mark is the sidebar row's own (`StatusMark`, one
   component for every list that marks an agent's state, and the alert's toast): a "?" that asks, a
   check for a finish nobody read, a dot that breathes while the agent works, a still ring while it
-  waits on background work, nothing when ready. A working tab breathes as its row does, in step
+  waits on background work, nothing when ready. A turn that failed draws a warning triangle in
+  `--status-blocked` (`TriangleAlert`, `--icon-size-sm`; FAILED in words, 오류 in Korean): the server
+  keeps such a pane's status `idle`, as herdr reports it, and says it rests on a failed turn in an
+  added field (`turn_failed`, shared/protocol.ts) for the agents whose own records name a failure
+  (Claude Code, Codex, OmO, GJC, Letta), until the agent works, asks or answers again. It stands
+  right after an agent that asks where several panes share a mark, files with the agents that need
+  the reader in the state groups and under the palette's INPUT chip, and stays above the resting
+  line. Before, such a row read as ready and only the alert said otherwise; the Claude app shows a
+  failed turn's error with a retry in the chat, and T3 Code a banner, where Ovis has many agents
+  in one list and marks the row. A working tab breathes as its row does, in step
   with it, where it turned a ring with a gap before: the owner chose the dot for both on
   2026-12-05, as T3 Code pulses a working thread and as #860 took the turning arc out of the
   sidebar, where several at once read as flicker. A right-click opens tab actions at the pointer, including Move tab left/right

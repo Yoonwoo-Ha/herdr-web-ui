@@ -9,6 +9,7 @@ export const STATUS_WORD: Readonly<Record<KnownStatus, string>> = {
   blocked: "INPUT",
   done: "DONE",
   waiting: "BG",
+  failed: "FAILED",
   unknown: "—",
 };
 
@@ -21,17 +22,18 @@ export type StatusIndicators = "classic" | HerdrIndicators;
  * state: it takes RUN's glyph, held still.
  */
 const INDICATOR_GLYPH: Readonly<Record<HerdrIndicators, Readonly<Record<KnownStatus, string>>>> = {
-  dots: { idle: "\u25CB", working: "\u25CF", blocked: "\u25CF", done: "\u25CF", waiting: "\u25CF", unknown: "\u00B7" },
-  symbols: { idle: "\u25CB", working: "\u25D0", blocked: "\u00D7", done: "\u2713", waiting: "\u25D0", unknown: "\u00B7" },
+  dots: { idle: "\u25CB", working: "\u25CF", blocked: "\u25CF", done: "\u25CF", waiting: "\u25CF", failed: "!", unknown: "\u00B7" },
+  symbols: { idle: "\u25CB", working: "\u25D0", blocked: "\u00D7", done: "\u2713", waiting: "\u25D0", failed: "!", unknown: "\u00B7" },
 };
 
 export function indicatorGlyph(status: KnownStatus, style: HerdrIndicators): string {
   return INDICATOR_GLYPH[style][status];
 }
 
-export function paneStatus(pane: { agent_status?: AgentStatus; background_wait?: true }): KnownStatus {
+export function paneStatus(pane: { agent_status?: AgentStatus; background_wait?: true; turn_failed?: true }): KnownStatus {
   const known = knownStatus(pane.agent_status);
-  return pane.background_wait && known !== "working" && known !== "blocked" ? "waiting" : known;
+  if (pane.background_wait && known !== "working" && known !== "blocked") return "waiting";
+  return pane.turn_failed && known === "idle" ? "failed" : known;
 }
 
 /**

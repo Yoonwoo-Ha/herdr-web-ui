@@ -85,7 +85,7 @@ export function hub<Owner = unknown, Lease = unknown>(path = transcript, queued?
     spyOn(conversation, "claudePanePid").mockResolvedValue(null as never),
     spyOn(conversation, "stoppedAgentJob").mockResolvedValue(false),
   );
-  const frames: { type: string; agent_status?: string; background_tasks?: number; background_wait?: boolean }[] = [];
+  const frames: { type: string; agent_status?: string; background_tasks?: number; background_wait?: boolean; turn_failed?: boolean }[] = [];
   const client: Client = { data: connectionData({ deviceId: undefined, readOnly: false }), readyState: WebSocket.OPEN, getBufferedAmount: () => 0, send: (encoded: string) => { frames.push(JSON.parse(encoded)); return 1; }, close: () => {} };
   /** the connections whose page is in use (visible and focused): none until a test adds the client */
   const present = new Set<Client>();
@@ -131,6 +131,7 @@ export function hub<Owner = unknown, Lease = unknown>(path = transcript, queued?
       const frame = frames.filter((seen) => seen.type === "pane-status").at(-1);
       return { status: frame?.agent_status, tasks: frame?.background_tasks ?? 0, bg: frame?.background_wait === true };
     },
+    lastFailed: () => frames.filter((seen) => seen.type === "pane-status").at(-1)?.turn_failed === true,
     poll: () => status.claudeAgents.poll(),
     settle: async () => { await Promise.all(lookups); await Promise.all(polls); },
   };
