@@ -1346,12 +1346,6 @@ export class DeviceStore {
     return this.screenOrigin(row)?.from === "pc";
   }
 
-  /** The origin the lock reads for row `id` (lock-boundary.ts): screenOrigin of a devices.json row, else null. */
-  lockOrigin(id: string): RowOrigin | null {
-    const row = this.devices.find((d) => d.id === id);
-    return row === undefined ? null : this.screenOrigin(row) ?? null;
-  }
-
 
   /** Whether the account-opens-all release flag is on for this store. */
   opensAll(): boolean { return this.pc !== null || this.safety !== null; }

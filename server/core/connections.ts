@@ -36,7 +36,7 @@ export interface SocketData {
   ingress?: TelemetryIngress;
   /** a visitor Portal signed in: the socket is closed after this many ms, and the page's reconnect meets Portal's sign-in again (server/portal.ts `recheckMs`) */
   recheckMs?: number;
-  /** let in on a grant a lock refuses: it ends when the screen's approval writes a lock (server/lock-boundary.ts LockSignal) */
+  /** let in on a grant that can later be refused: it ends when that refusal fires */
   untilLock?: (close: () => void) => () => void;
   connectionId: string;
   /** A fresh claim per attach lifetime; deleting it invalidates queued terminal keys. */

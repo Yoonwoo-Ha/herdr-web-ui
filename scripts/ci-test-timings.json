@@ -941,7 +941,6 @@
   "server/launched-agents.test.ts": 0,
   "server/launcher.test.ts": 0,
   "server/letta-status.test.ts": 0,
-  "server/lock-boundary.test.ts": 0,
   "server/machine-diagnostics.test.ts": 0,
   "server/machine-events.test.ts": 0,
   "server/machine-forward.test.ts": 0,

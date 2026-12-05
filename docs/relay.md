@@ -168,16 +168,12 @@ two screens instead, as in Bluetooth's numeric comparison:
    `-t`) answers nothing: the command says so and fails, and no request is declined, so each keeps
    waiting for a run at a terminal. The PC's terminal is the PC itself, so it also asks about each
    account join a member could approve, and each first join, which only the PC may let in
-   ([Who may admit a device](account.md#who-may-admit-a-device)): no digits are shown for either, all
+   ([How it works](account.md#how-it-works)): no digits are shown for either, all
    six the new device shows are typed, and one wrong entry ends it.
    On a machine several people log in to, set an access token: without one, any local OS account
    counts as this PC's own window and could approve a join (it would still need the six digits the
    asking device shows).
 
-The approval may also come from a phone already linked to the owner's account, connected through
-the relay: it is shown three sets of digits and must pick the new device's
-([Who may admit a device](account.md#who-may-admit-a-device)). Every device connected to the PC
-hears of each admission, and of the account device that approved it.
    Neither the phone nor the PC can finish alone.
 
 Why it holds: the phone is bound to `Np` before it sees `Nc`, and the PC chooses `Nc` before it sees
@@ -291,7 +287,7 @@ An offer asked for with the header `x-ovis-no-account-only: 1` (the QR code of t
 of Add a connection, which puts the PC in the account named for it) is made only while the PC is in no
 account and an account is named for it: a PC in an account answers 409 `in_account`, one that no
 account was named for 409 `no_account_named`, and the code of such an offer ends when the PC joins
-an account ([account.md](account.md#who-may-admit-a-device)). That code pairs through the relay
+an account ([account.md](account.md#how-it-works)). That code pairs through the relay
 only: `POST /api/devices/pair` at the PC's own address answers it 401 `invalid_code`. A device that
 pairs with that code through the relay is no device of the PC until it has linked itself into an
 account: until then it reads its own account status and sends its link, and nothing else (403
@@ -302,7 +298,7 @@ An offer or a typed code (`POST /api/relay/code`) asked for with the header
 `x-ovis-expect-account: <account id>` is such a code made for that one account: a device that
 pairs with it is taken into that account alone, the answer repeats the account and names the
 code, and `POST /api/relay/offer/keep` reads by that name whether the code is still pending and how
-it ended ([account.md](account.md#a-code-made-for-an-account)).
+it ended ([account.md](account.md#adding-a-pc)).
 
 **A start that fails.** If a start fails before the PC's relay link exists, the switch stays
 off and the panel shows **The relay did not start: …** with the reason and **Try again**. Nothing
@@ -452,10 +448,9 @@ for it before they show or ask anything.
   **Then the phone opens the PC.** The sign-in ends as the PC is added; what follows reads this PC
   only. Adding the PC read the account's list of devices, so the phone that pressed **Add** usually
   opens it at once with the account's key, with nothing to type. If the phone shows six digits instead,
-  only this PC may let it in: it does when this PC does not list that phone from the account yet (for
-  example the phone whose sign-in created the account, during that sign-in's first day), and a PC added
+  only this PC may let it in: it does when this PC does not list that phone from the account yet, and a PC added
   this way has no other device of the account to approve it, so its request is a first join
-  ([Who may admit a device](account.md#who-may-admit-a-device)). At a terminal the command goes on
+  ([How it works](account.md#how-it-works)). At a terminal the command goes on
   after **Added.** for that case:
 
   ```
@@ -493,13 +488,13 @@ for it before they show or ask anything.
   account that scans it (or types the code at app.ovis.sh, **Pair with a code**) is paired, puts
   this PC in the account and brings in the account's other devices: there is no **Add** to press,
   no digits to compare and nothing to answer in the terminal. The code is made for that account
-  (`x-ovis-expect-account` on both calls, [A code made for an account](account.md#a-code-made-for-an-account)):
+  (`x-ovis-expect-account` on both calls, [Adding a PC](account.md#adding-a-pc)):
   a device signed in to another account, or to none, pairs with it but gets nothing of this PC.
   Its link into another account is refused and it goes at once, one that does not link goes after
   30 seconds, and the code stays usable for your own device while it has time and pairings left. The command takes the code only when this
   PC's answer repeats the account that signed in; an answer that names another account makes it
   fail, after it asked this PC to take the code back and said what came of that (see below). Whoever holds the code can still pair with this PC
-  ([Who may admit a device](account.md#who-may-admit-a-device)), so the command guards it:
+  ([How it works](account.md#how-it-works)), so the command guards it:
   - It is made only by running the command, after the sign-in, and drawn only on a terminal.
     Where the output is not one (a pipe, a file, a CI log) the command stops before the sign-in
     with **The QR code is a key to this PC**; `--print` writes it anyway, as plain lines that stay.
@@ -691,7 +686,7 @@ for it before they show or ask anything.
   link as a QR code drawn in the terminal, and this PC's ID for the other device to compare. Both
   renew when they run out. When the relay mints no typed code (a relay of its own beside Ovis's app
   or its regional copy, or one that refuses it), it says why and shows a QR code of its own alone. Its QR code carries its own code to type, else a fresh code (`x-ovis-pairing`,
-  [A code made for an account](account.md#a-code-made-for-an-account)). Ctrl+C, SIGTERM, SIGHUP
+  [Adding a PC](account.md#adding-a-pc)). Ctrl+C, SIGTERM, SIGHUP
   (the terminal closing), or any error, takes back what it made (`POST /api/devices/pair/cancel`
   with `{ "code", "id" }`, the six-digit code it showed and its id, or the id of a code to type whose
   QR code never came, which ends that code and the typed code bound to it; a pairing started
@@ -1114,9 +1109,9 @@ app whose `HELLO` offered `account-opens-all-1`: an older one hears `auth_failed
 | `resource_exhausted` | too many new streams or frames a second, or a queue over its limit |
 | `timeout` | admission or a keepalive took too long, or a comparison of digits was not finished in 90 seconds |
 | `internal_error` | something failed on the other side |
-| `held` | Step 2 on an account-joined sign-in: the device waits for an approval on this PC or an older device, for its join hold, or for this PC to read the account's list; it carries the hold's state and keeps its key (`accountSignInRefusal` in `server/account/account-signin.ts`) |
-| `not_listed` | Step 2: this device is not on this PC's account list (or its listing expired) |
-| `admission` | Step 2: this PC no longer admits this device |
+| `held`, `catching_up` | the PC keeps this device waiting (older PCs); the app shows a neutral waiting line and retries |
+| `not_listed` | this device is not on the account's list this PC read (removed, or signed out) |
+| `admission` | this PC no longer admits this device |
 | `account_unreachable` | the PC could not ask the account service whether its account still lists it, so it lets no device of the account in; or, at a join of the account (`pair-intent-account`) whose client offered `account-listing-errors-1`, it could not learn within 8 seconds whether the account asked for this device, so it refuses the join (a join that did not offer it waits as before and hears `auth_failed`); only to a client that offered `account-listing-errors-1`, which a join of the account now offers too ([account.md](account.md#adding-a-pc)) |
 | `account_readd_required` | the PC left its account (the account stopped listing it, or its binding named no listing) and waits to be added again at the PC; only to a client that offered `account-listing-errors-1`, after it proved a key the PC knew for that account. The client keeps its key |
 

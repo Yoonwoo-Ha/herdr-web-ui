@@ -191,8 +191,6 @@ export interface RequestServices {
   readonly tailscaleBinary?: string | null | undefined;
   /** puts a waiting key on this PC's screen */
   readonly askScreenForKey?: (entry: PendingRedemption) => void;
-  /** /api/account/lock and /unlock (server/account/lock-routes.ts); only with the release flag */
-  /** fired when the screen's approval writes a lock: what it no longer lets in ends (T46) */
   readonly portalStartupResult: PortalStartup | undefined;
   readonly portalStartup: Promise<PortalStartup>;
 }
