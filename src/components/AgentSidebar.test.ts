@@ -223,7 +223,7 @@ describe("AgentSidebar one-line row titles", () => {
     expect(order(render([machine(rows)]))).toEqual(["w1:p1", "w1:p2"]);
   });
 
-  test("on one line, Waiting first (the default) folds a resting agent under the \"+N resting\" line after the busy ones; a saved Workspaces order lists it in place", () => {
+  test("on one line, Waiting first (the default) folds a resting agent under the \"+N ready\" line after the busy ones; a saved Workspaces order lists it in place", () => {
     const rows = [pane("w1:p1"), pane("w1:p2", { agent_status: "blocked" })];
     const entries = (html: string) => [...html.matchAll(/<li class="(agent-item|agent-background-label agent-resting-label)[^"]*"([^>]*)>/g)]
       .map((item) => item[1] === "agent-item" ? `${/data-pane="([^"]+)"/.exec(item[2]!)![1]}${/ hidden=""/.test(item[2]!) ? " hidden" : ""}` : "RESTING");
@@ -233,7 +233,7 @@ describe("AgentSidebar one-line row titles", () => {
     store({ "ovis:settings": waiting });
     const html = render([machine(rows)]);
     expect(entries(html)).toEqual(["w1:p2", "RESTING", "w1:p1 hidden"]);
-    expect(html).toMatch(/<button type="button" class="agent-background-toggle" aria-expanded="false">[\s\S]*?<span>\+1 resting<\/span><\/button>/);
+    expect(html).toMatch(/<button type="button" class="agent-background-toggle" aria-expanded="false">[\s\S]*?<span>\+1 ready<\/span><\/button>/);
     store({ "ovis:settings": waiting, "ovis:agents-resting-open": "1" });
     const open = render([machine(rows)]);
     expect(entries(open)).toEqual(["w1:p2", "RESTING", "w1:p1"]);
@@ -243,12 +243,12 @@ describe("AgentSidebar one-line row titles", () => {
   test("on one line, Waiting first keeps a finish nobody read yet and a turn that failed above the resting line, and folds a finish once it was read", () => {
     const rows = [pane("w1:p1"), pane("w1:p2", { agent_status: "done", finish_id: 4 }), pane("w1:p3", { agent_status: "done", finish_id: 2 }), pane("w1:p4", { agent_status: "working" }), pane("w1:p5", { turn_failed: true })];
     const entries = (html: string) => [...html.matchAll(/<li class="(agent-item|agent-background-label agent-resting-label)[^"]*"([^>]*)>([\s\S]*?<\/button>)?/g)]
-      .map((item) => item[1] === "agent-item" ? `${/data-pane="([^"]+)"/.exec(item[2]!)![1]}${/ hidden=""/.test(item[2]!) ? " hidden" : ""}` : /<span>(\+\d+ resting)<\/span>/.exec(item[3]!)![1]);
+      .map((item) => item[1] === "agent-item" ? `${/data-pane="([^"]+)"/.exec(item[2]!)![1]}${/ hidden=""/.test(item[2]!) ? " hidden" : ""}` : /<span>(\+\d+ ready)<\/span>/.exec(item[3]!)![1]);
     store({ "ovis:settings": JSON.stringify({ agentOrder: "waiting" }) });
     const read: SeenRecord = { "w1:p3": 2 };
     const html = renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(SidebarActivityProvider, { value: { seqs: () => new Map(), status: (_machineId, shown) => shownStatus(shown, read) } },
       createElement(AgentSidebar, { machines: [machine(rows)], selectedMachineId: "local", selectedPaneId: null, stateWord: () => "disconnected", onSelect: () => {} })) }));
-    expect(entries(html)).toEqual(["w1:p2", "w1:p4", "w1:p5", "+2 resting", "w1:p1 hidden", "w1:p3 hidden"]);
+    expect(entries(html)).toEqual(["w1:p2", "w1:p4", "w1:p5", "+2 ready", "w1:p1 hidden", "w1:p3 hidden"]);
   });
 });
 
@@ -310,12 +310,12 @@ describe("AgentSidebar folded helpers (#772)", () => {
     [...html.matchAll(/<li class="(agent-item|agent-helpers|agent-background-label agent-resting-label)[^"]*"([^>]*)>([\s\S]*?<\/button>)?/g)].map((item) => item[1] === "agent-helpers"
       ? `+${/data-helpers-of="local:([^"]+)"/.exec(item[2]!)![1]} ${/agent-section-count">(\d+)</.exec(item[3]!)![1]} ${/aria-expanded="(true|false)"/.exec(item[3]!)![1]}`
       : item[1] === "agent-item" ? `${/data-pane="([^"]+)"/.exec(item[2]!)![1]}${/ hidden=""/.test(item[2]!) ? " hidden" : ""}`
-        : `${/<span>(\+\d+ resting)<\/span>/.exec(item[3]!)![1]} ${/aria-expanded="(true|false)"/.exec(item[3]!)![1]}`);
+        : `${/<span>(\+\d+ ready)<\/span>/.exec(item[3]!)![1]} ${/aria-expanded="(true|false)"/.exec(item[3]!)![1]}`);
 
   test("off by default: every helper is listed under its agent, with no helpers line, a resting helper of a busy agent too; a resting agent folds under the list's resting line", () => {
     const html = draw();
-    expect(entries(html)).toEqual(["t1", "t2", "t5", "t3", "t6", "t4", "+1 resting false", "t7 hidden"]);
-    expect(entries(draw("t7"))).toEqual(["t1", "t2", "t5", "t3", "t6", "t4", "+1 resting false", "t7"]);
+    expect(entries(html)).toEqual(["t1", "t2", "t5", "t3", "t6", "t4", "+1 ready false", "t7 hidden"]);
+    expect(entries(draw("t7"))).toEqual(["t1", "t2", "t5", "t3", "t6", "t4", "+1 ready false", "t7"]);
   });
 
   test("in a saved Workspaces order the resting helper stays under its agent, with no resting line", () => {
@@ -326,7 +326,7 @@ describe("AgentSidebar folded helpers (#772)", () => {
   test("on: an agent's helpers fold under one line that says how many, and a helper that needs you stays in sight", () => {
     set("ovis:fold-helpers", "true");
     const html = draw();
-    expect(entries(html)).toEqual(["t1", "+t1 4 false", "t2 hidden", "t5 hidden", "t3", "t6 hidden", "t4", "+1 resting false", "t7 hidden"]);
+    expect(entries(html)).toEqual(["t1", "+t1 4 false", "t2 hidden", "t5 hidden", "t3", "t6 hidden", "t4", "+1 ready false", "t7 hidden"]);
     expect(html).toMatch(/data-helpers-of="local:t1"[\s\S]*?<span class="agent-helpers-name" aria-hidden="true">Helpers<\/span><span class="visually-hidden">Helpers of t1<\/span>/);
     expect(html).toMatch(/data-helpers-of="local:t1"[\s\S]*?data-state="blocked"[\s\S]*?1 need you[\s\S]*?data-state="working"[\s\S]*?2 working/);
     expect(html).toMatch(/<li [^>]*data-pane="t3"[^>]*data-depth="1"(?![^>]*data-more)[^>]*>/);
@@ -334,15 +334,15 @@ describe("AgentSidebar folded helpers (#772)", () => {
 
   test("on: the selected helper stays in sight", () => {
     set("ovis:fold-helpers", "true");
-    expect(entries(draw("t5"))).toEqual(["t1", "+t1 4 false", "t2 hidden", "t5", "t3", "t6 hidden", "t4", "+1 resting false", "t7 hidden"]);
+    expect(entries(draw("t5"))).toEqual(["t1", "+t1 4 false", "t2 hidden", "t5", "t3", "t6 hidden", "t4", "+1 ready false", "t7 hidden"]);
   });
 
   test("on: an agent this device opened lists every helper, its line open, its resting helper too; a resting agent still waits under the resting line", () => {
     set("ovis:fold-helpers", "true");
     set("ovis:agents-helpers-open", JSON.stringify(["local:t1"]));
-    expect(entries(draw())).toEqual(["t1", "+t1 4 true", "t2", "t5", "t3", "t6", "t4", "+1 resting false", "t7 hidden"]);
+    expect(entries(draw())).toEqual(["t1", "+t1 4 true", "t2", "t5", "t3", "t6", "t4", "+1 ready false", "t7 hidden"]);
     set("ovis:agents-resting-open", "1");
-    expect(entries(draw())).toEqual(["t1", "+t1 4 true", "t2", "t5", "t3", "t6", "t4", "+1 resting true", "t7"]);
+    expect(entries(draw())).toEqual(["t1", "+t1 4 true", "t2", "t5", "t3", "t6", "t4", "+1 ready true", "t7"]);
   });
 });
 
@@ -361,7 +361,7 @@ describe("AgentSidebar background agents", () => {
       pane("w1:p4", { agent_status: "working", tokens: { role: "background" } }),
     ])]);
     expect(lists(html)).toEqual([["w1:p3", "RESTING", "w1:p1 hidden", "BG", "w1:p2 hidden", "w1:p4 hidden"]]);
-    expect(html).toMatch(/<li class="agent-background-label agent-resting-label"><button type="button" class="agent-background-toggle" aria-expanded="false">[\s\S]*?<span>\+1 resting<\/span><\/button>/);
+    expect(html).toMatch(/<li class="agent-background-label agent-resting-label"><button type="button" class="agent-background-toggle" aria-expanded="false">[\s\S]*?<span>\+1 ready<\/span><\/button>/);
     expect(html).toMatch(/<li class="agent-background-label"><button type="button" class="agent-background-toggle" aria-expanded="false">[\s\S]*?<span>\+2 background<\/span><\/button>/);
   });
 

@@ -50,7 +50,7 @@ export async function checkDroplet(browser: Browser, origin: string): Promise<vo
 
     await block(otherPane);
     await card.waitFor({ state: "visible" });
-    assert.match((await card.getAttribute("aria-label")) ?? "", /\bINPUT\b/);
+    assert.match((await card.getAttribute("aria-label")) ?? "", /\bNeeds you\b/);
     assert.equal(await droplet.getAttribute("data-kind"), "blocked");
     await Bun.sleep(1_000);
     const box = (await card.boundingBox())!;

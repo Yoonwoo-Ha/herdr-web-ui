@@ -368,7 +368,7 @@ try {
     await agentRow(paneA).locator('.badge[data-status="blocked"]').waitFor();
     assert.equal(await agentRow(paneA).locator('.agent-select[aria-current="true"]').count(), 1,
       "Agents independently marks its selected pane");
-    assert.equal(await agentRow(paneA).getByRole("img", { name: /Agent INPUT/ }).count(), 1,
+    assert.equal(await agentRow(paneA).getByRole("img", { name: /Agent Needs you/ }).count(), 1,
       "Agents uses a named, non-live status badge");
     assert.ok((await agentRow(paneA).locator(".agent-title").textContent())?.trim(), "an agent has a task title");
     let releasePoll!: () => void;
@@ -545,13 +545,13 @@ try {
     await readBackground(null);
     const waitingBadge = agentRow(paneA).locator(".badge[data-status=waiting]");
     await waitingBadge.waitFor();
-    assert.equal((await waitingBadge.textContent())?.trim(), "BG");
+    assert.equal((await waitingBadge.textContent())?.trim(), "Background");
     assert.equal(await waitingBadge.getAttribute("title"), "Agent waiting on background work");
     assert.equal(await waitingBadge.locator("svg").count(), 0, "BG draws no arc any more");
     const ring = waitingBadge.locator(".sidebar-status-dot");
     assert.equal(await ring.count(), 1, "BG draws a ring");
     assert.deepEqual(await ring.evaluate((dot) => { const style = getComputedStyle(dot); return { hollow: style.backgroundColor === "rgba(0, 0, 0, 0)", bordered: parseFloat(style.borderTopWidth) > 0, animation: style.animationName }; }), { hollow: true, bordered: true, animation: "none" }, "the ring is hollow, bordered and still");
-    await page.locator('.composer-status[data-status="waiting"] strong.visually-hidden', { hasText: "BG" }).waitFor();
+    await page.locator('.composer-status[data-status="waiting"] strong.visually-hidden', { hasText: "Background" }).waitFor();
     for (const peer of ["working", "done", "blocked", "idle"] as const) {
       await readBackground(peer);
       const expected = peer === "idle" ? "waiting" : peer;

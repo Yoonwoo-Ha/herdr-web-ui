@@ -1606,7 +1606,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   A raw counter rollback clears synthetic recency even on older bridges without an epoch.
   This ordering correction never changes finish identities or read records.
 - **Waiting first** on One line rows folds the families that rest (idle, or a finish already read)
-  under a **+N resting** line, after the ones that wait, work or finished unread, with the selected
+  under a **+N ready** line, after the ones that wait, work or finished unread, with the selected
   agent in sight through it. A finish nobody read stays above the line, as the state groups keep
   Done open and the Codex app keeps its unread dot in the list: its workspace row already draws
   the check, and a row folded away is a finish nobody is told about. Reading it folds it. While
@@ -1627,20 +1627,22 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   rows does not announce their contents; the composer's own open-pane status stays in place.
 - Appearance's **Group agents by state** (off by default, kept on this device, as the sidebar
   filter is) moves the Agents list above the workspaces and splits its unpinned rows into
-  groups: **Needs you** (blocked), **Working** (BG included), **Done** (a finish not read yet)
-  and **Idle** (ready, a finish already read, an unknown state, or a PC that is away). A
-  translation says a state in one word wherever it is named: the badge, the group heading, a
-  count, the chat's live line and the resting fold (`src/lib/i18n.test.ts` holds it), so Korean
+  groups: **Needs you** (blocked), **Working** (Background included), **Done** (a finish not read yet)
+  and **Ready** (a finish already read, an unknown state, or a PC that is away, too). Every
+  language says a state in one word wherever it is named: the badge, the group heading, a
+  count, the chat's live line and the resting fold. English says Needs you, Working, Done, Ready
+  and Background (`STATUS_WORD`), where the badges said INPUT, RUN, DONE, READY and BG, the
+  heading Idle and the fold "resting"; `src/lib/i18n.test.ts` holds the translations to it, so Korean
   reads 작업 중 and 준비됨 in each, the owner's choice of 2026-12-04 over the earlier 실행, 대기 and
   쉬는 중. Each
   group has a quiet heading that says its state once (`.agent-group-toggle`): the fold's caret in
   the leading cell, the state's word in sentence case, `--fs-meta` `--fw-medium`, in the state's
-  own colour (`--status-blocked`, `--status-working`, `--status-done`; Idle in `--text-dim`), and
+  own colour (`--status-blocked`, `--status-working`, `--status-done`; Ready in `--text-dim`), and
   its count beside the word in `--text-dim`. A row under a heading that says its state draws no
   state mark of its own, a working row's breathing dot included (the mark stays in the row for a
   screen reader); a row whose state differs from
-  its group's (an agent kept with a helper that needs the reader, a BG ring under Working, a state
-  nobody knows under Idle) keeps its mark, drawn
+  its group's (an agent kept with a helper that needs the reader, a Background ring under Working, a state
+  nobody knows under Ready) keeps its mark, drawn
   before its time so that the times of a group still end on one edge. An
   empty group is left out, and
   the pinned card stays first. **Within a state** orders each group: **Longest wait** (the
@@ -1660,10 +1662,10 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   and the focus ring, drawn inside the button, clears the words. Under the pointer
   its caret, its count and a dim word take `--text`, as the list's other fold lines brighten, and
   a state's colour stays its own; it takes no fill. The list's fold lines that stand in for rows
-  (**+N background**, **+N resting**) keep a row's height and take the headings' type. A folded
+  (**+N background**, **+N ready**) keep a row's height and take the headings' type. A folded
   heading keeps its count and turns its caret. The folds are kept on
   this device (`ovis:agent-state-folds`), as a named group's are, and read anew at each press, so
-  a fold another tab made is kept. With none kept, **Idle** starts
+  a fold another tab made is kept. With none kept, **Ready** starts
   folded: the agents that need the reader, work or just finished stand first, and the resting ones
   are a press away. A folded group keeps the selected agent in sight, as the list's other folds
   that start folded do (the resting line, the background workspaces), so reading a finished agent
@@ -1811,7 +1813,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   on desktop too. Retained hidden/inert pane siblings and their invisible popups do not
   cover the shown pane. A docked file/web panel does not cover the pane. A zoom redirect never
   acknowledges the hidden target; neither does the inactive half of a browser split. A background
-  wait still shows BG, and working or blocked never draws ready.
+  wait still shows Background, and working or blocked never draws ready.
   The pane's content must also report readiness for its rendered lifetime. A terminal needs
   parsed output for its current pane/terminal and an active, unheld connection. An attachment
   loss (`input-ready: false`) revokes that proof even while the socket stays open, including
@@ -2219,7 +2221,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   component for every list that marks an agent's state, and the alert's toast): a "?" that asks, a
   check for a finish nobody read, a dot that breathes while the agent works, a still ring while it
   waits on background work, nothing when ready. A turn that failed draws a warning triangle in
-  `--status-blocked` (`TriangleAlert`, `--icon-size-sm`; FAILED in words, 오류 in Korean): the server
+  `--status-blocked` (`TriangleAlert`, `--icon-size-sm`; Failed in words (`STATUS_WORD`'s `Failed|agent state`), 오류 in Korean): the server
   keeps such a pane's status `idle`, as herdr reports it, and says it rests on a failed turn in an
   added field (`turn_failed`, shared/protocol.ts) for the agents whose own records name a failure
   (Claude Code, Codex, OmO, GJC, Letta), until the agent works, asks or answers again. It stands
@@ -3427,7 +3429,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   `.is-agents-only`). The PCs list alone lists each workspace's agents under it whatever Agents under
   workspaces says, as Better Sidebar's Spaces tab does: it would show no agent otherwise. The Agents
   list alone has no heading of its own, since the switch names it, so it never folds, and it lists
-  its agents in their state groups (Needs you, Working, Done, Idle, their headings in the state
+  its agents in their state groups (Needs you, Working, Done, Ready, their headings in the state
   colors) whatever Settings → Agents order says, as T3 Code's thread list does (named groups, when
   Settings has them and hold an agent, stand in for the state groups, as they do in By state); PC rows and their
   states show in All and Workspaces, while Agents alone keeps what only those rows said in sight: a PC waiting
@@ -3700,7 +3702,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   pushed to the button's side. It draws, at `--fs-xs`: the model pill and the uploading
   or reconnecting sentence in `--text-dim`. The background-task chip is a button in the left controls;
   its count is repeated here as `.visually-hidden` text, so a change is still announced. The agent's written name, its separator, the state words
-  `READY` / `RUN` / `INPUT` / `DONE` / `BG` and the sentence `Reasoning high` stay in it for assistive tech only
+  `Ready` / `Working` / `Needs you` / `Done` / `Background` and the sentence `Reasoning high` stay in it for assistive tech only
   (`.visually-hidden`): the header names the pane, and the state is told by Stop, the live row
   and the prompt card. No state word is drawn in the chat composer.
 - The model pill (`.composer-pill`) holds the agent mark, the model, the reasoning level and the
@@ -4394,11 +4396,15 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   New workspace, pane operations and plugin actions keep the selected PC's context and are not
   retargeted by hovering or searching another PC's panes.
 - Status chips (`.palette-filter`, a `radiogroup`) sit between the search and the list: All, then
-  INPUT, RUN, READY, DONE, BG in `STATUS_WORD`'s words with counts over all connected PCs. The
-  checked chip takes its badge's tint and text (All and READY the neutral hover fill); a chip no
+  Needs you, Working, Ready, Done, Background in `STATUS_WORD`'s words with counts over all connected PCs. The
+  checked chip takes its badge's tint and text (All and Ready the neutral hover fill); a chip no
   pane answers to keeps a dashed edge. A chip is `--control-h` minus `--space-2` tall, and on a
-  coarse pointer `--control-h` minus 2px with a `--touch-target` hit area. The row scrolls sideways
-  without a scrollbar where it does not fit. A status filter leaves the actions out; `>` at the
+  coarse pointer `--control-h` minus 2px with a `--touch-target` hit area. The chips stay one row,
+  so a short phone screen keeps the list's height (a second row left a 390x420 list 46px under a
+  plugin's traceback): where the row does not fit (a phone, in every language) it scrolls sideways
+  without a scrollbar, and the edge with chips past it fades by `--space-6` (`lib/useEdgeFades.ts`
+  marks it, as the Agents list's edges; the hairline under the row stays whole), so a chip past the
+  edge is never a filter nobody sees. A status filter leaves the actions out; `>` at the
   start of the query shows the actions alone and hides the chips.
 - The footer (`.palette-footer`) names the picked row's place (PC › workspace › tab, omitting
   the PC for a single-PC roster) and its path in
@@ -6003,7 +6009,7 @@ The values are the ones in `src/styles.css`.
 | Standard | `--dur-base` | `180ms` | Drawer slide; reserved dialog timing token |
 | Pulse | `--dur-pulse` | `1600ms` | Working and reconnecting dots (trough opacity 0.35; text never pulses) |
 | Spin | `--dur-spin` | `1600ms` | One turn of a stepped spinner (the command palette's busy arc); the step count sets the frame rate |
-| Breathe | `--dur-breathe` | `2000ms` | The working dot of a sidebar row and of its tab, and the status badge's RUN dot with it (`badge-breathe`, down to `--breathe-min-opacity`): full for 40% of the cycle, six steps down to that opacity (`0.68`), held, six steps back; every dot shares the document clock's phase, so several runs breathe together. It replaced a spinning arc that read as flicker beside the rows |
+| Breathe | `--dur-breathe` | `2000ms` | The working dot of a sidebar row and of its tab, and the status badge's Working dot with it (`badge-breathe`, down to `--breathe-min-opacity`): full for 40% of the cycle, six steps down to that opacity (`0.68`), held, six steps back; every dot shares the document clock's phase, so several runs breathe together. It replaced a spinning arc that read as flicker beside the rows |
 | Easing | `--ease-out` | `cubic-bezier(0.2, 0, 0, 1)` | Finite transitions |
 | Pulse easing | `--ease-pulse` | `steps(2, jump-none)` | Endless working and reconnecting dots; avoids drawing every display refresh |
 | Spring easing | `--ease-spring` | `cubic-bezier(0.32, 0.72, 0, 1)` | Voice recording pill enter (180ms, scale 0.96->1 + opacity, from the mic button) and exit (120ms); a phone's sheet rising and springing back |
@@ -6021,7 +6027,7 @@ The values are the ones in `src/styles.css`.
   a state change, not a dialog, so the snap rule above does not apply to it.
 - `prefers-reduced-motion: reduce` removes pulses, drawer/control transitions, sheet rise and drop,
   smooth chat scrolling and settings toggle motion; a drag still follows the finger. State remains legible without animation.
-  One exception: the sidebar's RUN dot keeps its stepped breath, opacity only and nothing moving,
+  One exception: the sidebar's working dot keeps its stepped breath, opacity only and nothing moving,
   so a running agent does not look frozen.
 - Under reduced motion the voice pill swaps its bars for one level bar updated at 4 Hz and drops
   the ring and the morph; the **Recording** label and the timer stay.

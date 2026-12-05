@@ -162,12 +162,9 @@ const BASE: Record<string, string> = {
   "Previous workspace": "이전 워크스페이스",
   "Next workspace": "다음 워크스페이스",
 
-  "READY": "준비됨",
-  "RUN": "작업 중",
-  "INPUT": "응답 필요",
-  "DONE": "완료",
-  "BG": "백그라운드",
-  "FAILED": "오류",
+  "Working": "작업 중",
+  "Background": "백그라운드",
+  "Failed|agent state": "오류",
   "—": "—",
 
   "Opening link…": "링크 여는 중…",

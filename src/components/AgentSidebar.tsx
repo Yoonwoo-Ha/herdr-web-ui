@@ -176,7 +176,7 @@ function groupLabel(group: AgentGroup, t: (key: string) => string): string {
     case "blocked": return t("Needs you");
     case "working": return t("Working");
     case "done": return t("Done");
-    case "idle": return t("Idle");
+    case "idle": return t("Ready");
   }
 }
 
@@ -483,14 +483,14 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     return { restDepths, restLines, helpersOf, foldedHelpers };
   }, [parts, shownPeople, groups, named, foldHelpers, openHelpers, selectedMachineId, selectedPaneId, rowStatus]);
   // one line, Waiting first: the families above the resting line and the rows under it. A helper stays with the agent
-  // that started it (a family is above the line while any of it is). A row under the line that starts to wait while the
-  // list is held keeps its place and shows through the closed fold, as the selected row does: the line counts the rows
-  // under it that do not wait, and goes when none is left
+  // that started it (a family is above the line while any of it is). A row under the line that starts to wait, work or
+  // finish while the list is held keeps its place and shows through the closed fold, as the selected row does: the line
+  // counts the rows under it that are still ready, and goes when none is left
   const underLine = !restingFold || named !== null || groups !== null ? null : (() => {
     const inActive = (row: AgentRow) => holding ? held.current?.active.has(rowKey(row)) === true : busy(row);
     const above = new Set(agentFamilies(shownPeople).filter((family) => family.some(inActive)).flat());
     const resting = shownPeople.filter((row) => !above.has(row));
-    return { active: shownPeople.filter((row) => above.has(row)), resting, count: resting.filter((row) => !waits(row)).length };
+    return { active: shownPeople.filter((row) => above.has(row)), resting, count: resting.filter((row) => !busy(row)).length };
   })();
   const restingLine = underLine !== null && underLine.count > 0;
   useLayoutEffect(() => {
@@ -646,10 +646,10 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
             toggleResting();
           }}>
             {restingShown ? <ChevronDown className="agent-section-caret" aria-hidden="true" /> : <ChevronRight className="agent-section-caret" aria-hidden="true" />}
-            <span>{t("+{n} resting", { n: underLine.count })}</span>
+            <span>{t("+{n} ready", { n: underLine.count })}</span>
           </button>
         </li>],
-        ...underLine.resting.flatMap((row) => listItems([row], !restingShown && !isSelected(row) && !waits(row)))]
+        ...underLine.resting.flatMap((row) => listItems([row], !restingShown && !isSelected(row) && !busy(row)))]
       : listItems(shownPeople);
   const pinnedItems = split.pinned.map((row) => agentItem(row));
   const backgroundItems = listItems(parts.background, backgroundFolded);

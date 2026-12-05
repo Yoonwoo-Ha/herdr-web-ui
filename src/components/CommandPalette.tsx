@@ -2,7 +2,7 @@ import { tally } from "../lib/usageCounters.ts";
 import type { TelemetryAction } from "../../shared/telemetry.ts";
 import { moveDestinations } from "../lib/layoutTargets.ts";
 import { useAppLayout, MachineContext, useMachineApi, useMachineId } from "../lib/machineContext.tsx";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { Bell, Columns2, CornerLeftUp, Folder, FolderInput, FolderOpen, FolderSearch, GitBranch, Globe, History, ListFilter, LoaderCircle, Maximize2, MessageSquarePlus, Minimize2, Monitor, PanelLeft, Pencil, Pin, Plus, Puzzle, RefreshCw, Rows2, Settings, SunMoon, SwitchCamera, TextSearch, X } from "lucide-react";
 
 import "./CommandPalette.css";
@@ -27,6 +27,7 @@ import { agentTabName } from "../lib/sidebarAgents.ts";
 import { autoTabLabel, customTabLabel, tabLabel } from "../lib/tabName.ts";
 import { shownTabLabels, subscribeTabLabels } from "../lib/tabLabels.ts";
 import { useT } from "../lib/i18n.ts";
+import { useEdgeFades } from "../lib/useEdgeFades.ts";
 import { useFocusTrap } from "../lib/useFocusTrap.ts";
 import { localPageAddress, panelUrl } from "../lib/webPanel.ts";
 import { paneCovered } from "../lib/panePresentation.ts";
@@ -135,6 +136,14 @@ function panePath(pane: HerdrPane): string {
 function branchBeside(label: string, branch: string | null | undefined): string | null {
   if (!branch || branch === label || worktreeLabel(branch) === label) return null;
   return branch;
+}
+
+// the status chips stay one row that scrolls sideways and fades the edge chips lie past; its own component so the
+// fades follow each mount of the row (`>` drops it)
+function PaletteFilters({ label, onKeyDown, children }: { label: string; onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void; children: ReactNode }) {
+  const row = useRef<HTMLDivElement>(null);
+  useEdgeFades(row, "inline");
+  return <div ref={row} className="palette-filters" role="radiogroup" aria-label={label} onKeyDown={onKeyDown}>{children}</div>;
 }
 
 function ShortcutHint({ shortcutId }: { shortcutId?: ShortcutId }) {
@@ -668,7 +677,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines, onS
           <button type="button" className="icon-button" aria-label={t("Close command palette")} title={t("Close command palette")} onClick={onClose}><X /></button>
         </div>
         {!actionsOnly && folder === null && (
-          <div className="palette-filters" role="radiogroup" aria-label={t("Filter panes by status")} onKeyDown={onChipsKeyDown}>
+          <PaletteFilters label={t("Filter panes by status")} onKeyDown={onChipsKeyDown}>
             {STATUS_FILTERS.map((status) => {
               const word = status === "all" ? t("All") : t(STATUS_WORD[status]);
               const key = filterKeyOf(status);
@@ -680,7 +689,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines, onS
                 </button>
               );
             })}
-          </div>
+          </PaletteFilters>
         )}
         {pluginError !== null && <p className="palette-error" role="alert">{pluginError}</p>}
         <div ref={resultsRef} className="palette-results" id="palette-results" role="listbox">

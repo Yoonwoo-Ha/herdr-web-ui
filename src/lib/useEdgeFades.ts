@@ -2,7 +2,8 @@ import { useLayoutEffect, type RefObject } from "react";
 
 import { requestShownFrame } from "./shownFrame.ts";
 
-export function useEdgeFades(ref: RefObject<HTMLElement | null>): void {
+/** Marks the edges content lies past: `data-fade-top`/`-bottom` for a list, `data-fade-start`/`-end` for a row that scrolls sideways. */
+export function useEdgeFades(ref: RefObject<HTMLElement | null>, axis: "block" | "inline" = "block"): void {
   useLayoutEffect(() => {
     const list = ref.current;
     if (list === null || typeof list.toggleAttribute !== "function" || typeof list.addEventListener !== "function") return;
@@ -10,6 +11,11 @@ export function useEdgeFades(ref: RefObject<HTMLElement | null>): void {
     const read = (): void => {
       cancel = null;
       // a pixel of slack: a fractional scroll position never quite reaches the end
+      if (axis === "inline") {
+        list.toggleAttribute("data-fade-start", list.scrollLeft > 1);
+        list.toggleAttribute("data-fade-end", list.scrollLeft + list.clientWidth < list.scrollWidth - 1);
+        return;
+      }
       list.toggleAttribute("data-fade-top", list.scrollTop > 1);
       list.toggleAttribute("data-fade-bottom", list.scrollTop + list.clientHeight < list.scrollHeight - 1);
     };
@@ -32,5 +38,5 @@ export function useEdgeFades(ref: RefObject<HTMLElement | null>): void {
       changed?.disconnect();
       cancel?.();
     };
-  }, [ref]);
+  }, [ref, axis]);
 }

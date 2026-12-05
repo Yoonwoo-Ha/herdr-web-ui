@@ -485,12 +485,12 @@ describe("composer presentation helpers", () => {
     expect(QUEUE_READY_STATUS.idle).toBe(true);
   });
   it("maps agent states to compact status words", () => {
-    expect(composerStatusWord("idle")).toBe("READY");
-    expect(composerStatusWord("working")).toBe("RUN");
-    expect(composerStatusWord("blocked")).toBe("INPUT");
-    expect(composerStatusWord("done")).toBe("DONE");
-    expect(composerStatusWord("waiting")).toBe("BG");
-    expect(composerStatusWord("paused")).toBe("READY");
+    expect(composerStatusWord("idle")).toBe("Ready");
+    expect(composerStatusWord("working")).toBe("Working");
+    expect(composerStatusWord("blocked")).toBe("Needs you");
+    expect(composerStatusWord("done")).toBe("Done");
+    expect(composerStatusWord("waiting")).toBe("Background");
+    expect(composerStatusWord("paused")).toBe("Ready");
   });
 
   it("makes the status row compact by the card's width, not the window's", () => {
