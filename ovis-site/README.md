@@ -1,9 +1,9 @@
 # ovis.sh
 
-The website of Ovis, the phone, desktop and browser client for herdr: the home page, the privacy
-policy (`/privacy/`) and the support page (`/support/`) the App Store and Google Play ask for, and
-the beta page (`/beta/`) that links the iPhone app on the App Store and the Android app on Google
-Play, and offers the iPhone TestFlight test for upcoming builds.
+The website of Ovis, which puts your coding agents on desktop, phone and browser: the home page, the
+privacy policy (`/privacy/`) and the support page (`/support/`) the App Store and Google Play ask
+for, and the beta page (`/beta/`) that links the iPhone app on the App Store and the Android app on
+Google Play, and offers the iPhone TestFlight test for upcoming builds.
 It is plain HTML with no build, so edit the files and the next deploy serves them.
 
 - The home page (`index.html`) carries its own styles and scripts. It is English as written;
