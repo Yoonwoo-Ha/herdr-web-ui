@@ -1,6 +1,6 @@
 name: Release validation
-# The verdict job names which of the two validated the commit, and release.yml's publish job refuses
-# to tag without that name: a skipped, failed or cancelled job here can stop a release, never pass one.
+# The verdict job names which CI validated the commit, and release.yml's publish job refuses
+# to tag without that name. The render check can veto a release, but cannot validate one.
 on:
   workflow_call:
     inputs:
@@ -132,9 +132,74 @@ jobs:
     permissions:
       contents: read
       actions: read
+  render:
+    name: Demo render performance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Setup and measurement trouble are diagnostic. Only an explicit slowdown can veto CI's verdict.
+    continue-on-error: true
+    permissions:
+      contents: read
+    outputs:
+      regressed: ${{ steps.measure.outputs.regressed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.4'
+          no-cache: true
+      # its own step: only finding the release needs the token, not the old release's install, build and run
+      - id: baseline
+        name: Find the last published Ovis release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Ignore sidecars, remote bundles, nightlies, and bare git tags that were never published.
+          # Don't use releases/latest: Ovis may publish before making the release latest.
+          # every page: the list is not ordered by publication, and betas and bundles fill more than one
+          baseline=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            | jq -rs '[.[][] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")))] | max_by(.published_at) | .tag_name // empty')
+          [[ "$baseline" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$baseline" >> "$GITHUB_OUTPUT"
+      - id: measure
+        name: Compare with the last published Ovis release
+        env:
+          BASELINE: ${{ steps.baseline.outputs.tag }}
+        run: |
+          baseline="$BASELINE"
+          [[ "$baseline" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          scratch=$(mktemp -d "$RUNNER_TEMP/render-bench.XXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          git fetch --no-tags --depth=1 origin "refs/tags/$baseline"
+          mkdir "$scratch/src"
+          git archive FETCH_HEAD | tar -x -C "$scratch/src"
+          (
+            cd "$scratch/src"
+            bun install --frozen-lockfile
+            bun scripts/demo-build.ts "$scratch/demo"
+          )
+          bun install --frozen-lockfile
+          chrome=$(bash scripts/ci-chromium.sh)
+          code=0
+          CHROME_PATH="$chrome" DEBUG=pw:browser bun scripts/render-bench.ts "$scratch/demo" "$baseline" || code=$?
+          if [ "$code" = 3 ]; then
+            echo 'regressed=true' >> "$GITHUB_OUTPUT"
+          fi
+          exit "$code"
+      - name: Report when no measurement was possible
+        if: ${{ always() && steps.measure.outcome != 'success' && steps.measure.outputs.regressed != 'true' }}
+        run: |
+          printf '%s\n' '## Demo rendering' '' \
+            '| Scene | Metric | Baseline median | Candidate median | Ratio |' \
+            '| --- | --- | ---: | ---: | ---: |' \
+            '| Inconclusive | No comparison | — | — | — |' \
+            '' 'Render benchmark could not run; see the job log.' | tee -a "$GITHUB_STEP_SUMMARY"
   verdict:
     name: Verdict
-    needs: [reuse, fast, ci]
+    needs: [reuse, fast, ci, render]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -151,7 +216,12 @@ jobs:
           REUSE_GREEN: ${{ needs.reuse.outputs.green }}
           REUSE_RUN: ${{ needs.reuse.outputs.run }}
           REVALIDATE: ${{ inputs.revalidate }}
+          RENDER_REGRESSED: ${{ needs.render.outputs.regressed }}
         run: |
+          if [ "$RENDER_REGRESSED" = true ]; then
+            echo '::error::Demo rendering regressed against the previous published release; see the render performance summary.' >&2
+            exit 1
+          fi
           if [ "$CI_RESULT" = success ]; then
             validated_by=ci
           elif [ "$CI_RESULT" = skipped ] && [ "$REVALIDATE" = false ] && [ "$REUSE_RESULT" = success ] && [ "$REUSE_GREEN" = true ] && [[ "$REUSE_RUN" =~ ^[1-9][0-9]*$ ]] && [ "$FAST_PASSED" = true ]; then

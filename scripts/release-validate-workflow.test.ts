@@ -15,6 +15,7 @@ const step = (from: Job, predicate: (candidate: Step) => boolean): Step => from.
 const reuse = job(wrapper, "reuse");
 const fast = job(wrapper, "fast");
 const ci = job(wrapper, "ci");
+const render = job(wrapper, "render");
 const verdict = job(wrapper, "verdict");
 const publish = job(release, "publish");
 const REVALIDATE: Input = { required: false, default: false, type: "boolean" };
@@ -47,22 +48,23 @@ describe("release-validate.yml", () => {
     expect(call.outputs["validated_by"]!.value).toBe("${{ jobs.verdict.outputs.validated_by }}");
   });
 
-  test("has four jobs, and gives a token only what reading main's run and running ci.yml need", () => {
-    expect(Object.keys(wrapper.jobs)).toEqual(["reuse", "fast", "ci", "verdict"]);
+  test("gives each validation job only the permissions its work needs", () => {
+    expect(Object.keys(wrapper.jobs)).toEqual(["reuse", "fast", "ci", "render", "verdict"]);
     expect(wrapper.permissions).toEqual({ contents: "read" });
     expect(reuse.permissions).toEqual(READS);
     expect(fast.permissions).toBeUndefined();
     expect(ci.permissions).toEqual(READS);
+    expect(render.permissions).toEqual({ contents: "read" });
     expect(verdict.permissions).toEqual({});
     expect(JSON.stringify(wrapper)).not.toContain("secrets.");
   });
 
-  test("lets only the two jobs whose answer the verdict reads as an output fail without failing the run", () => {
-    // on any other job or step, a failure there would no longer fail validate or publish; these two
-    // report success when they fail, so the verdict reads what their last step wrote, never their result
-    expect(carrying(wrapper)).toEqual(["reuse", "fast"]);
+  test("lets only jobs whose answer the verdict reads as an output fail without failing the run", () => {
+    // The verdict reads their explicit answers, not a success result that could hide a failure.
+    expect(carrying(wrapper)).toEqual(["reuse", "fast", "render"]);
     expect(reuse["continue-on-error"]).toBe(true);
     expect(fast["continue-on-error"]).toBe(true);
+    expect(render.outputs).toEqual({ regressed: "${{ steps.measure.outputs.regressed }}" });
     expect(JSON.stringify(verdict)).not.toContain("needs.fast.result");
     expect(carrying(release)).toEqual([]);
   });
@@ -150,7 +152,7 @@ describe("release-validate.yml", () => {
   });
 
   test("ends in a verdict that runs whatever happened before it", () => {
-    expect(verdict.needs).toEqual(["reuse", "fast", "ci"]);
+    expect(verdict.needs).toEqual(["reuse", "fast", "ci", "render"]);
     expect(verdict.if).toBe("${{ always() }}");
     expect(verdict["runs-on"]).toBe("ubuntu-24.04");
     expect(verdict["timeout-minutes"]).toBeGreaterThan(0);
@@ -161,6 +163,7 @@ describe("release-validate.yml", () => {
     expect(verdict.steps![0]!.env).toEqual({
       CI_RESULT: "${{ needs.ci.result }}", FAST_PASSED: "${{ needs.fast.outputs.passed }}", REUSE_RESULT: "${{ needs.reuse.result }}",
       REUSE_GREEN: "${{ needs.reuse.outputs.green }}", REUSE_RUN: "${{ needs.reuse.outputs.run }}", REVALIDATE: "${{ inputs.revalidate }}",
+      RENDER_REGRESSED: "${{ needs.render.outputs.regressed }}",
     });
   });
 
@@ -328,8 +331,8 @@ describe.skipIf(process.platform === "win32")("the verdict", () => {
   const script = verdict.steps![0]!.run!;
   const guard = publish.steps![0]!.run!;
   const RESULTS = ["success", "failure", "cancelled", "skipped", ""];
-  interface Case { ci: string; fast: string; reuse: string; green: string; run: string; revalidate: string }
-  const decide = (c: Case) => runStep(script, { CI_RESULT: c.ci, FAST_PASSED: c.fast, REUSE_RESULT: c.reuse, REUSE_GREEN: c.green, REUSE_RUN: c.run, REVALIDATE: c.revalidate });
+  interface Case { ci: string; fast: string; reuse: string; green: string; run: string; revalidate: string; renderRegressed?: string }
+  const decide = (c: Case) => runStep(script, { CI_RESULT: c.ci, FAST_PASSED: c.fast, REUSE_RESULT: c.reuse, REUSE_GREEN: c.green, REUSE_RUN: c.run, REVALIDATE: c.revalidate, RENDER_REGRESSED: c.renderRegressed ?? "" });
   const PASSED = ["true", "", "false", "TRUE", "success"];
   const publishes = async (validatedBy: string): Promise<boolean> => (await runStep(guard, { VALIDATED_BY: validatedBy })).code === 0;
   const handed = (result: { code: number; output: string }): string => (result.code === 0 ? /^validated_by=(.*)\n$/.exec(result.output)?.[1] ?? "" : "");
@@ -352,6 +355,13 @@ describe.skipIf(process.platform === "win32")("the verdict", () => {
     const result = await decide(yes);
     expect([result.code, result.output]).toEqual([0, "validated_by=main-run-42426987381\n"]);
     expect(result.log).toContain("Validated by main-run-42426987381");
+  });
+
+  test("withholds validation on a measured render regression even if either CI path passed", async () => {
+    for (const passed of [yes, { ...no, ci: "success" }]) {
+      const verdict = await decide({ ...passed, renderRegressed: "true" });
+      expect([verdict.code, verdict.output]).toEqual([1, ""]);
+    }
   });
 
   test("says what was missing when it refuses", async () => {

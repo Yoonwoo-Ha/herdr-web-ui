@@ -40,6 +40,11 @@ export interface DemoBrowserSession {
   openPage<T>(options: BrowserPageOptions, run: (session: BrowserPageSession) => Promise<T>): Promise<T>;
 }
 
+export function demoIndexWithTransport(html: string, { beforeTransport = "", afterTransport = "" }: Pick<DemoBrowserOptions, "beforeTransport" | "afterTransport">): string {
+  assert.match(html, /<script type="module"/);
+  return html.replace(/<script type="module"/, () => `${beforeTransport}<script src="./demo-transport.js"></script>${afterTransport}\n    <script type="module"`);
+}
+
 /**
  * Builds the disposable demo app, injects `./demo-transport.js`, serves it over loopback via
  * `serveDemo` (or the script's own `serve`), launches headless Chromium with `chromePath()`, and tears everything down in
@@ -55,9 +60,7 @@ export async function withDemoBrowser<T>(
   try {
     await buildDemoApp(app);
     const index = join(app, "index.html");
-    const html = readFileSync(index, "utf8");
-    assert.match(html, /<script type="module"/);
-    writeFileSync(index, html.replace(/<script type="module"/, () => `${beforeTransport}<script src="./demo-transport.js"></script>${afterTransport}\n    <script type="module"`));
+    writeFileSync(index, demoIndexWithTransport(readFileSync(index, "utf8"), { beforeTransport, afterTransport }));
     const server = serve(app);
     try {
       const evidence = ensureEvidenceDir();
