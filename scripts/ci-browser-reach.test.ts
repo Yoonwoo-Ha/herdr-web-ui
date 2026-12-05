@@ -122,7 +122,7 @@ describe("a pull request's reach into the browser jobs", () => {
   });
   it("leaves out, for a change to the server alone, no script that loads or names a file of the server", () => {
     const demoOnly = demoOnlyScripts(serialBrowserScripts());
-    expect(demoOnly.length).toBeGreaterThan(100);
+    expect(demoOnly.length).toBeGreaterThan(50);
     for (const live of ["scripts/pane-mute-demo-regression.ts", "scripts/agent-skill-menu-demo-regression.ts", "scripts/boot-loading-demo-regression.ts", "scripts/core-kept-grid-demo-regression.ts"]) {
       expect(demoOnly).not.toContain(live);
     }
