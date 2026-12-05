@@ -52,3 +52,45 @@ export function mergeFeeds(feeds: { name: string; text: string }[]): string {
   const releaseDate = parsed.map((feed) => feed.releaseDate).filter((date): date is string => typeof date === "string").sort().at(-1);
   return `${JSON.stringify({ ...first, files: [...files.values()], ...(releaseDate ? { releaseDate } : {}) }, null, 2)}\n`;
 }
+
+/**
+ * A release reaches installed apps in stages: electron-updater compares a feed's stagingPercentage
+ * with a number each install draws for itself and keeps on its own disk (`.updaterId`), and offers
+ * the version only below it. A new release goes to ROLLOUT_START percent of installs, then to every
+ * install ROLLOUT_FULL_AFTER_MS after its feeds were first staged (desktop-rollout.yml); the feed
+ * keeps that time as rolloutStartedAt, which electron-updater does not read. 0 pauses it: no further
+ * install takes the version, while the ones that took it wait for the next release (downgrades stay off).
+ */
+export const ROLLOUT_START = 25;
+export const ROLLOUT_FULL_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/** The share of installs a feed offers its version to; a feed without one offers it to every install */
+export function feedShare(text: string, name: string): number {
+  const share = read(text, name)["stagingPercentage"];
+  return share === undefined ? 100 : Number(share);
+}
+
+/** When the feed's rollout began, if it was staged by stageFeed with `startedAt` */
+export function rolloutStartedAt(text: string, name: string): Date | null {
+  const started = read(text, name)["rolloutStartedAt"];
+  const date = typeof started === "string" ? new Date(started) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
+}
+
+/**
+ * The feed with its version offered to `percent` of installs, and its rollout timed from `startedAt`
+ * when given (else the time it already holds). Written as JSON, as mergeFeeds does.
+ */
+export function stageFeed(text: string, name: string, percent: number, startedAt?: Date): string {
+  if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new Error(`A rollout share is a whole percent from 0 to 100, not ${percent}`);
+  return `${JSON.stringify({ ...read(text, name), stagingPercentage: percent, ...(startedAt ? { rolloutStartedAt: startedAt.toISOString() } : {}) }, null, 2)}\n`;
+}
+
+/**
+ * The share a release's feed moves to on schedule: every install once its rollout is old enough.
+ * Never lower, never out of a pause (only a person changes those), and nothing without a start time.
+ */
+export function scheduledShare(share: number, startedAt: Date | null, now: Date): number {
+  if (share === 0 || share >= 100 || startedAt === null) return share;
+  return now.getTime() - startedAt.getTime() >= ROLLOUT_FULL_AFTER_MS ? 100 : share;
+}

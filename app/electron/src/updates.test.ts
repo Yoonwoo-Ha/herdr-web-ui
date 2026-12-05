@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 // not the package itself: it sets up an updater for this platform as its exports are read, which needs Electron
 import { DebUpdater } from "electron-updater/out/DebUpdater";
+import { stageFeed } from "../scripts/feed.ts";
 import { appUpdateState, BETA_FEED, checkFeeds, checkForUpdates, STABLE_FEED, debInstallCommand, downloadsUpdate, nextOffer, NO_OFFER, readUpdateNotices, stillHeld, UPDATE_CHECK_INTERVAL_MS, updateChannel, updateNotice, updatePlan, writeUpdateNotices, type AppCheck, type UpdateOffer } from "./updates.ts";
 
 const packaged = { packaged: true, platform: "darwin", builtWithFeed: true, env: {} };
@@ -187,6 +188,39 @@ describe("checkForUpdates", () => {
     }
   });
 
+  it("offers a staged release only to the share of installs its feed names, and tells the others it is rolling out unless it is paused", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ovis-desktop-rollout-"));
+    try {
+      mkdirSync(join(root, "resources"));
+      const config = join(root, "resources", "app-update.yml");
+      writeFileSync(config, "provider: generic\nurl: https://updates.example/desktop\nupdaterCacheDirName: ovis-desktop-updater\n");
+      const released = "version: 0.5.4\nfiles:\n  - url: Ovis-linux-x64.deb\n    sha512: c2hhNTEy\n    size: 12\npath: Ovis-linux-x64.deb\nsha512: c2hhNTEy\n";
+      // electron-updater reads an install's place in the rollout from the last 4 bytes of the id it keeps in .updaterId
+      const outcome = async (place: string, feed: string, running = "0.5.3") => {
+        const userDataPath = join(root, place);
+        mkdirSync(userDataPath, { recursive: true });
+        writeFileSync(join(userDataPath, ".updaterId"), `00000000-0000-4000-8000-0000${place}`);
+        const app = { version: running, name: "Ovis", isPackaged: true, appUpdateConfigPath: config, userDataPath, baseCachePath: join(root, "cache"),
+          whenReady: () => Promise.resolve(), quit() {}, relaunch() {}, onQuit() {} };
+        const httpExecutor = { request: async () => feed, download: async () => { throw new Error("not downloaded here"); } };
+        const updater = Object.assign(new DebUpdater(null, app), { httpExecutor, logger: null, autoInstallOnAppQuit: false, autoDownload: false });
+        return checkForUpdates(updater, () => {}, () => false);
+      };
+      const early = "10000000"; // 6 % of the way
+      const late = "c0000000"; // 75 %
+      const quarter = stageFeed(released, "latest-linux.yml", 25);
+      expect(await outcome(early, quarter)).toEqual({ is: "skipped" });
+      expect(await outcome(late, quarter)).toEqual({ is: "rolling", version: "0.5.4" });
+      // an install already on the version is up to date, whatever its place
+      expect(await outcome(late, quarter, "0.5.4")).toEqual({ is: "latest" });
+      // paused: no install takes it, and none is told it comes later
+      expect(await outcome(early, stageFeed(released, "latest-linux.yml", 0))).toEqual({ is: "latest" });
+      expect(await outcome(late, stageFeed(released, "latest-linux.yml", 100))).toEqual({ is: "skipped" });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   const feed = (version: string | null) => {
     const asked = { checks: 0, downloads: 0 };
     const updater: Parameters<typeof checkForUpdates>[0] = {
@@ -196,6 +230,7 @@ describe("checkForUpdates", () => {
         return { isUpdateAvailable: version !== null, updateInfo, versionInfo: updateInfo };
       },
       downloadUpdate: async () => { asked.downloads += 1; return []; },
+      currentVersion: { compare: () => 0 },
     };
     return { updater, asked };
   };
@@ -203,7 +238,7 @@ describe("checkForUpdates", () => {
   it("logs a check that fails, and downloads nothing", async () => {
     const lines: string[] = [];
     let downloads = 0;
-    const outcome = await checkForUpdates({ checkForUpdates: () => Promise.reject(new Error("feed is down")), downloadUpdate: async () => { downloads += 1; return []; } }, (line) => lines.push(line));
+    const outcome = await checkForUpdates({ checkForUpdates: () => Promise.reject(new Error("feed is down")), downloadUpdate: async () => { downloads += 1; return []; }, currentVersion: { compare: () => 0 } }, (line) => lines.push(line));
     expect(outcome).toEqual({ is: "failed", error: "feed is down" });
     expect(lines).toEqual(["Update check failed: feed is down"]);
     expect(downloads).toBe(0);
@@ -272,6 +307,7 @@ describe("appUpdateState", () => {
     expect(phase(true, { is: "failed", error: "feed is down" }, { staging: null, ready: v4 }).phase).toBe("ready");
     expect(phase(true, { is: "failed", error: "feed is down" }, NO_OFFER)).toMatchObject({ phase: "failed", error: "feed is down" });
     expect(phase(true, { is: "latest" }, NO_OFFER).phase).toBe("latest");
+    expect(phase(true, { is: "rolling", version: "0.5.4" }, NO_OFFER)).toMatchObject({ phase: "latest", update: "0.5.4" });
     expect(phase(true, { is: "idle" }, NO_OFFER).phase).toBe("idle");
   });
 });

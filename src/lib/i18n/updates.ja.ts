@@ -45,6 +45,7 @@ export const UPDATES_JA: Record<string, string> = {
   "Ovis v{version} is available.": "Ovis v{version} が利用可能です。",
   "An Ovis update is available.": "Ovis の更新が利用可能です。",
   "Ovis {version} is ready.": "Ovis {version} のアップデートの準備ができました。",
+  "Up to date. Ovis {version} goes to some installs first and reaches this one later.": "最新の状態です。Ovis {version} は一部の環境から順に配信されており、このPCには後で届きます。",
   "Restart to Update": "再起動してアップデート",
   "Starting the update…": "更新を開始しています…",
   "The update could not be installed.": "更新をインストールできませんでした。",

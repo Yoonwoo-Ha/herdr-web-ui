@@ -886,7 +886,7 @@ async function startUpdates(): Promise<void> {
         if (outcome.is !== "latest") break;
       }
       // a downloaded or held update is the offer's to show (updates.ts appUpdateState)
-      setAppCheck(outcome.is === "failed" ? { is: "failed", error: outcome.error } : outcome.is === "latest" ? { is: "latest" } : { is: "idle" });
+      setAppCheck(outcome.is === "failed" ? { is: "failed", error: outcome.error } : outcome.is === "latest" || outcome.is === "rolling" ? outcome : { is: "idle" });
     })().finally(() => { checking = null; });
     return checking;
   };

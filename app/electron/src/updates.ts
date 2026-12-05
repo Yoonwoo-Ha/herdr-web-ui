@@ -156,8 +156,12 @@ export function downloadsUpdate(check: { found: string; held: HeldUpdate | null;
   return check.failed || stillHeld(check.held, check.exists)?.version !== check.found;
 }
 
-/** How a check ended: nothing newer, a version not downloaded (held already, or the app quitting), downloaded, or failed. */
-export type CheckOutcome = { is: "latest" } | { is: "skipped" } | { is: "downloaded" } | { is: "failed"; error: string };
+/**
+ * How a check ended: nothing newer, a newer version still rolling out to other installs first
+ * (scripts/feed.ts ROLLOUT_START), a version not downloaded (held already, or the app quitting),
+ * downloaded, or failed.
+ */
+export type CheckOutcome = { is: "latest" } | { is: "rolling"; version: string } | { is: "skipped" } | { is: "downloaded" } | { is: "failed"; error: string };
 
 /**
  * The updater's error event already reports a failed download (a cancelled one is no error): the
@@ -165,7 +169,7 @@ export type CheckOutcome = { is: "latest" } | { is: "skipped" } | { is: "downloa
  * unhandled rejection (#2831). A download that fails before it begins (a feed that names a version
  * with no file for this app) throws instead, with no event, and is logged here.
  */
-export async function checkForUpdates(updater: Pick<AppUpdater, "checkForUpdates" | "downloadUpdate">, log: (line: string) => void, wanted: (version: string) => boolean = () => true): Promise<CheckOutcome> {
+export async function checkForUpdates(updater: Pick<AppUpdater, "checkForUpdates" | "downloadUpdate"> & { currentVersion: { compare(other: string): number } }, log: (line: string) => void, wanted: (version: string) => boolean = () => true): Promise<CheckOutcome> {
   const told = (error: unknown) => error instanceof Error ? error.message : String(error);
   let failure: string | null = null;
   const result = await updater.checkForUpdates().catch((error: unknown) => {
@@ -174,7 +178,13 @@ export async function checkForUpdates(updater: Pick<AppUpdater, "checkForUpdates
     return null;
   });
   if (failure !== null) return { is: "failed", error: failure };
-  if (!result?.isUpdateAvailable) return { is: "latest" };
+  if (!result) return { is: "latest" };
+  if (!result.isUpdateAvailable) {
+    // electron-updater says no to a newer version this install's number keeps out of the rollout; a
+    // paused one (0) may never come, so that is plain up to date
+    const { version, stagingPercentage } = result.updateInfo;
+    return stagingPercentage !== undefined && stagingPercentage > 0 && stagingPercentage < 100 && updater.currentVersion.compare(version) < 0 ? { is: "rolling", version } : { is: "latest" };
+  }
   if (!wanted(result.updateInfo.version)) return { is: "skipped" };
   let download: Promise<unknown>;
   try {
@@ -187,12 +197,13 @@ export async function checkForUpdates(updater: Pick<AppUpdater, "checkForUpdates
 }
 
 /** Where the app's own check stands, as main keeps it between checks */
-export type AppCheck = { is: "idle" } | { is: "checking" } | { is: "latest" } | { is: "downloading"; version: string; percent: number | null } | { is: "failed"; error: string };
+export type AppCheck = { is: "idle" } | { is: "checking" } | { is: "latest" } | { is: "rolling"; version: string } | { is: "downloading"; version: string; percent: number | null } | { is: "failed"; error: string };
 
 /**
  * What Settings → About shows of the app's own update (preload `ovisUpdate.state`): the running
  * version and one phase. A check or a download under way comes first; then an update the app holds
- * (a Mac's still staging in Squirrel counts as downloading); then how the last check ended.
+ * (a Mac's still staging in Squirrel counts as downloading); then how the last check ended. Up to
+ * date names the newer version that is still rolling out to other installs first, if there is one.
  */
 export interface AppUpdateState {
   version: string;
@@ -210,6 +221,7 @@ export function appUpdateState(version: string, enabled: boolean, check: AppChec
   if (offer.staging) return { ...state, phase: "downloading", update: offer.staging.version };
   if (offer.ready) return { ...state, phase: "ready", update: offer.ready.version };
   if (check.is === "failed") return { ...state, phase: "failed", error: check.error };
+  if (check.is === "rolling") return { ...state, phase: "latest", update: check.version };
   return { ...state, phase: check.is };
 }
 

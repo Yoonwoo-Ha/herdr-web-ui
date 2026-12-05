@@ -233,6 +233,8 @@ jobs:
             Ovis-win-x64.exe Ovis-win-x64.exe.blockmap; do
             test -s "$out/$name" || { echo "::error::No $name among the builds." >&2; exit 1; }
           done
+          # installed apps take the release in stages: a share of them first, every one a day later (desktop-rollout.yml)
+          bun app/electron/scripts/build.ts stage-feed start "$out"/latest-linux.yml "$out"/latest-linux-arm64.yml "$out"/latest-mac.yml "$out"/latest.yml
           ls -l "$out"
       # not ovis-desktop-*: a rerun's download would take an earlier attempt's gathered files with the builds
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

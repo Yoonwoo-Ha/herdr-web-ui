@@ -1,0 +1,103 @@
+name: Desktop rollout
+# A release reaches installed desktop apps in stages (app/electron/scripts/feed.ts): desktop.yml
+# publishes its update feeds offered to a share of installs, and this offers them to every install
+# a day later. Run it by hand with a percent to set a release's share now (the latest release, or
+# the tag named): 0 pauses a bad release (installs that took it wait for the next one), 100 ends the
+# rollout. The schedule never lowers a share and never ends a pause. To change a share again,
+# dispatch a new run: re-running an old one is refused once the feeds changed since it planned.
+on:
+  schedule:
+    - cron: '41 * * * *'
+  workflow_dispatch:
+    inputs:
+      percent:
+        description: 'Share of installs offered the release, 0 to 100 (0 pauses it); leave empty to follow the schedule'
+        required: false
+        type: string
+        default: ''
+      tag:
+        description: 'Release to change (vX.Y.Z); leave empty for the latest release'
+        required: false
+        type: string
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: desktop-rollout
+  cancel-in-progress: false
+jobs:
+  # read-only: it works out the new feeds; the write token below runs no repository code
+  plan:
+    if: github.repository == 'devswha/ovis' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.share.outputs.tag }}
+      before: ${{ steps.share.outputs.before }}
+      changed: ${{ steps.share.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+      - id: share
+        name: Work out the release's share
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PERCENT: ${{ inputs.percent }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          tag="$TAG"
+          if [ -z "$tag" ]; then tag=$(gh release view --json tagName --jq .tagName); fi
+          feeds=$(gh release view "$tag" --json assets --jq '[.assets[].name | select(test("^latest.*\\.yml$"))] | length')
+          if [ "$feeds" = 0 ]; then
+            if [ -n "$PERCENT" ]; then echo "::error::$tag has no desktop update feeds to change." >&2; exit 1; fi
+            echo "::notice::$tag has no desktop update feeds."
+            printf 'tag=%s\nchanged=false\n' "$tag" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          dir="$RUNNER_TEMP/feeds"
+          mkdir "$dir"
+          gh release download "$tag" --pattern 'latest*.yml' --dir "$dir"
+          # latest.yml first: the upload compares its share before with the release's at that moment
+          answer=$(bun app/electron/scripts/build.ts stage-feed "${PERCENT:-due}" "$dir/latest.yml" "$dir"/latest-*.yml 2> "$RUNNER_TEMP/shares.txt")
+          { echo "### $tag"; echo; sed 's/^/- /' "$RUNNER_TEMP/shares.txt"; } >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/shares.txt"
+          printf 'tag=%s\n%s\n' "$tag" "$answer" >> "$GITHUB_OUTPUT"
+      - if: steps.share.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-rollout-feeds
+          path: ${{ runner.temp }}/feeds
+          if-no-files-found: error
+  attach:
+    needs: plan
+    if: needs.plan.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-rollout-feeds
+          path: ${{ runner.temp }}/feeds
+      - name: Replace the release's update feeds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+          BEFORE: ${{ needs.plan.outputs.before }}
+        run: |
+          # a feed without a share offers its version to every install
+          now=$(gh release download "$RELEASE_TAG" --pattern latest.yml --output - | sed -nE 's/^[[:space:]]*"?stagingPercentage"?:[[:space:]]*([0-9]+).*/\1/p')
+          if [ "${now:-100}" != "$BEFORE" ]; then
+            echo "::error::$RELEASE_TAG's share is ${now:-100}% now, not the $BEFORE% this run planned from: dispatch a new run." >&2
+            exit 1
+          fi
+          cd "$RUNNER_TEMP/feeds"
+          gh release upload "$RELEASE_TAG" latest*.yml --clobber

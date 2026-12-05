@@ -45,6 +45,7 @@ export const UPDATES_ZH: Record<string, string> = {
   "Ovis v{version} is available.": "Ovis v{version} 已发布。",
   "An Ovis update is available.": "Ovis 有可用更新。",
   "Ovis {version} is ready.": "Ovis {version} 更新已就绪。",
+  "Up to date. Ovis {version} goes to some installs first and reaches this one later.": "已是最新版本。Ovis {version} 正在分批推送，稍后会推送到这台电脑。",
   "Restart to Update": "重启以更新",
   "Starting the update…": "正在开始更新…",
   "The update could not be installed.": "无法安装更新。",

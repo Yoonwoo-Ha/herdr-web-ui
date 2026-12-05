@@ -92,7 +92,7 @@ function AppUpdateRow({ app }: { app: DesktopAppUpdate }) {
       case "off": return t("This build of the app does not update itself.");
       case "idle": case "failed": return null;
       case "checking": return t("Checking for updates…");
-      case "latest": return t("Up to date.");
+      case "latest": return state.update === null ? t("Up to date.") : t("Up to date. Ovis {version} goes to some installs first and reaches this one later.", { version: state.update });
       case "downloading": return state.percent === null ? t("Downloading Ovis {version}…", { version: update }) : t("Downloading Ovis {version}… {percent}%", { version: update, percent: state.percent });
       case "ready": return t("Ovis {version} is ready.", { version: update });
     }

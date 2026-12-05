@@ -23,6 +23,12 @@
   overflow-wrap: normal;
 }
 
+/* the app's update line ("Up to date. Ovis 0.5.4 goes to some installs first…") wraps inside a phone's row */
+.settings-updates .settings-row > .settings-hint {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
 /* the desktop app's failed check (UpdateControls AppUpdateRow): one line of its own under the row, the whole error in its title */
 .settings-updates .settings-row > .update-app-error {
   flex: 1 0 100%;

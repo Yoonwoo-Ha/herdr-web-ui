@@ -45,6 +45,7 @@ export const UPDATES_KO: Record<string, string> = {
   "Ovis v{version} is available.": "Ovis v{version}이 나왔습니다.",
   "An Ovis update is available.": "Ovis 업데이트가 있습니다.",
   "Ovis {version} is ready.": "Ovis {version} 업데이트가 준비되었습니다.",
+  "Up to date. Ovis {version} goes to some installs first and reaches this one later.": "최신 상태입니다. Ovis {version}은(는) 일부 설치부터 먼저 배포되며, 이 PC에는 나중에 도착합니다.",
   "Restart to Update": "다시 시작해서 업데이트",
   "Starting the update…": "업데이트를 시작하는 중…",
   "The update could not be installed.": "업데이트를 설치하지 못했습니다.",
