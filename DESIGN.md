@@ -1036,6 +1036,9 @@ Component-level implementation details live in `src/components/` and Git history
   Ready and Background, and Korean 작업 중 and 준비됨 (owner, 2026-12-04, over 실행, 대기 and 쉬는 중).
 - On a phone, Add PC's sidebar lists every PC of the account, so a phone is never sent to a list of PCs to pick
   from (owner, 2026-12-03, as the Codex app and T3 Code keep every project in the sidebar).
+- Each visible PC after the first, and the folded **n PCs off** row, opens with a `--border` hairline that takes
+  no space of its own, so a PC's row reads as the head of its workspaces: a folded PC still meets the next with no
+  gap, and an open PC's workspaces end with a `--space-2` gap (issue 2617, #5345).
 
 ### The list switch atop the sidebar
 
