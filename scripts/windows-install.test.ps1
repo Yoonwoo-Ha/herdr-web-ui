@@ -1541,16 +1541,55 @@ public static class HcStandIn {
     $launcherFile = Join-Path $ovisHome 'start-ovis.ps1'
     Assert ((Test-Path (Join-Path $ovisHome 'bin\ovis-server.exe')) -and -not $state.linkedRoot -and -not (Test-Path (Join-Path $ovisHome 'plugin'))) "On herdr-core the release must be installed with no herdr plugin: $said"
     Assert (([IO.File]::ReadAllText($settings)) -ceq "OVIS_RUNTIME=herdr-core`nOVIS_HC_BIN=$hcExe`n" -and (Get-Content -Raw (Join-Path $ovisHome 'runtime')).Trim() -eq 'herdr-core') "The runtime and its hc must be written to Ovis's settings: $([IO.File]::ReadAllText($settings))"
-    Assert ($state.coreRunValue -eq "`"$powershellExe`" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$launcherFile`"" -and $null -eq $state.runValue) "Ovis, not herdr, must start at sign-in: $($state.coreRunValue) / $($state.runValue)"
+    $oldCoreRunValue = "`"$powershellExe`" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$launcherFile`""
+    Assert ($state.coreRunValue -eq "$oldCoreRunValue -AtSignIn" -and $null -eq $state.runValue) "Ovis, not herdr, must start with retries at sign-in: $($state.coreRunValue) / $($state.runValue)"
     $launcherText = Get-Content -Raw $launcherFile
     Assert ($launcherText.Contains("HERDR_PLUGIN_CONFIG_DIR = '$(Join-Path $env:USERPROFILE '.config\ovis')'") -and $launcherText.Contains("HERDR_PLUGIN_STATE_DIR = '$(Join-Path $env:USERPROFILE '.local\state\ovis')'")) "The sign-in start must name Ovis's own settings and state: $launcherText"
     Assert ((Get-Content -Raw (Join-Path $ovisHome 'cmd\ovis.cmd')).Contains('set "HERDR_PLUGIN_CONFIG_DIR=%USERPROFILE%\.config\ovis"')) 'The ovis command must name the same settings'
     Assert (($state.herdrStarts -join ',') -eq 'desktop') "Ovis must be started in the desktop: $($state.herdrStarts -join ',') $said"
     Assert ($said -match 'starts at your sign-in' -and $said -notmatch 'herdr was started') "The closing lines must say Ovis starts at sign-in: $said"
+    # Exercise the generated script with stand-ins: no real Ovis process and no backoff sleeps.
+    & {
+        $givenConfig = $env:HERDR_PLUGIN_CONFIG_DIR; $givenState = $env:HERDR_PLUGIN_STATE_DIR
+        function Start-Process {
+            param($FilePath, $ArgumentList, $WindowStyle, [switch]$PassThru, $ErrorAction)
+            Assert ($FilePath -eq (Join-Path $ovisHome 'bin\ovis-server.exe') -and ($ArgumentList -join ' ') -eq 'plugin start') "Unexpected launcher command: $FilePath $ArgumentList"
+            $calls.Add('start')
+            # a negative code stands for a launch that fails, as Start-Process -ErrorAction Stop throws
+            $code = $codes.Dequeue()
+            if ($code -lt 0) { throw 'The launch failed' }
+            [pscustomobject]@{ Handle = 0; ExitCode = $code } |
+                Add-Member -MemberType ScriptMethod -Name WaitForExit -Value {} -PassThru |
+                Add-Member -MemberType ScriptMethod -Name Dispose -Value {} -PassThru
+        }
+        function Start-Sleep([int]$Seconds) { $calls.Add("wait $Seconds") }
+        try {
+            foreach ($case in @(
+                @{ Codes = @(1, 0); SignIn = $true; Calls = 'start,wait 10,start'; Exit = 0 },
+                @{ Codes = @(0); SignIn = $true; Calls = 'start'; Exit = 0 },
+                @{ Codes = @(1, 2, 3); SignIn = $true; Calls = 'start,wait 10,start,wait 20,start'; Exit = 3 },
+                @{ Codes = @(1); SignIn = $false; Calls = 'start'; Exit = 1 },
+                @{ Codes = @(-1, 0); SignIn = $true; Calls = 'start,wait 10,start'; Exit = 0 },
+                @{ Codes = @(-1); SignIn = $false; Calls = 'start'; Exit = 1 }
+            )) {
+                $calls = [Collections.Generic.List[string]]::new()
+                $codes = [Collections.Generic.Queue[int]]::new([int[]]$case.Codes)
+                $options = if ($case.SignIn) { @{ AtSignIn = $true } } else { @{} }
+                & $launcherFile @options
+                Assert (($calls -join ',') -eq $case.Calls -and $LASTEXITCODE -eq $case.Exit) "Ovis start (sign-in=$($case.SignIn)): expected $($case.Calls) / exit $($case.Exit), got $($calls -join ',') / exit $LASTEXITCODE"
+            }
+        } finally {
+            $env:HERDR_PLUGIN_CONFIG_DIR = $givenConfig; $env:HERDR_PLUGIN_STATE_DIR = $givenState
+        }
+    }
     Remove-Item Env:\OVIS_RUNTIME
     $state.coreDown = $false; $state.herdrStarts = @()
+    $state.coreRunValue = $oldCoreRunValue
     $again = & $copy -Ref 'v1.2.3' 6>&1 | Out-String
     Assert ($again -match 'nothing to do' -and -not $state.herdrStarts -and ([IO.File]::ReadAllText($settings)) -ceq "OVIS_RUNTIME=herdr-core`nOVIS_HC_BIN=$hcExe`n") "A rerun must stay on herdr-core and start nothing that runs: $again"
+    Assert ($state.coreRunValue -eq "$oldCoreRunValue -AtSignIn") 'A rerun must upgrade the previous Ovis sign-in start in place'
+    $null = & $copy -Ref 'v1.2.3' -NoService
+    Assert ($null -eq $state.coreRunValue -and -not $state.herdrStarts) '-NoService must remove the new Ovis sign-in start without starting Ovis again'
     $message = ''
     try { & $copy -Ref 'feat/windows-install' } catch { $message = $_.Exception.Message }
     Assert ($message -match 'OVIS_RUNTIME=herdr') "A branch must be refused on herdr-core: $message"

@@ -1069,14 +1069,26 @@ function Write-CoreLauncher {
 # Ovis on herdr-core, written by install.ps1 (and again on every run): run at this account's sign-in by the value
 # 'Ovis on herdr-core' under HKCU\Software\Microsoft\Windows\CurrentVersion\Run, and by the installer to start it now.
 # The start does nothing where Ovis answers already, and the server it starts runs on after this script ends.
+param([switch]$AtSignIn)
 $env:HERDR_PLUGIN_CONFIG_DIR = '__CONFIG__'
 $env:HERDR_PLUGIN_STATE_DIR = '__STATE__'
 $exe = Join-Path $PSScriptRoot 'bin\ovis-server.exe'
 if (-not (Test-Path -LiteralPath $exe)) { exit 0 }
-$child = Start-Process -FilePath $exe -ArgumentList 'plugin', 'start' -WindowStyle Hidden -PassThru
-$null = $child.Handle
-$child.WaitForExit()
-exit $child.ExitCode
+# At sign-in the first health check can time out on a cold desktop. Let each start do its own health and locking checks.
+$delays = if ($AtSignIn) { 0, 10, 20 } else { 0 }
+foreach ($delay in $delays) {
+    if ($delay) { Start-Sleep -Seconds $delay }
+    $code = 1
+    $child = $null
+    try {
+        $child = Start-Process -FilePath $exe -ArgumentList 'plugin', 'start' -WindowStyle Hidden -PassThru -ErrorAction Stop
+        $null = $child.Handle
+        $child.WaitForExit()
+        $code = $child.ExitCode
+    } catch {} finally { if ($child) { $child.Dispose() } }
+    if ($code -eq 0) { exit 0 }
+}
+exit $code
 '@.Replace('__CONFIG__', [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($coreSettings)).Replace('__STATE__', [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($coreState))
     $staged = "$coreLauncher.new"
     [IO.File]::WriteAllText($staged, $text.Replace("`r`n", "`n").Replace("`n", "`r`n"), (New-Object Text.UTF8Encoding $true))
@@ -1087,7 +1099,7 @@ exit $child.ExitCode
 function Get-CoreSignInStart {
     $value = (Get-ItemProperty -Path $runKey -Name $coreSignInName -ErrorAction SilentlyContinue).$coreSignInName
     if ($null -eq $value) { 'none' }
-    elseif ("$value" -match '(?i)[\\/]powershell\.exe" .*-File "[^"]*[\\/]ovis[\\/]start-ovis\.ps1"$') { 'ours' }
+    elseif ("$value" -match '(?i)[\\/]powershell\.exe" .*-File "[^"]*[\\/]ovis[\\/]start-ovis\.ps1"(?: -AtSignIn)?$') { 'ours' }
     else { 'other' }
 }
 # Ovis's start at this account's sign-in, install.sh's user service on Windows: per user, with no administrator, once per
@@ -1107,7 +1119,7 @@ function Set-CoreSignInStart {
     if ($kind -eq 'other') { return $kind }
     try {
         if (-not (Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey -Force | Out-Null }
-        Set-ItemProperty -Path $runKey -Name $coreSignInName -Value "`"$windowsPowerShell`" $(Get-LauncherArguments $coreLauncher)" -ErrorAction Stop
+        Set-ItemProperty -Path $runKey -Name $coreSignInName -Value "`"$windowsPowerShell`" $(Get-LauncherArguments $coreLauncher) -AtSignIn" -ErrorAction Stop
         'ours'
     } catch {
         Write-Host "Ovis: could not set Ovis to start at your sign-in: $($_.Exception.Message)"
