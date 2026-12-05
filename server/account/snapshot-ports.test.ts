@@ -33,8 +33,7 @@ function pc(dir = mkdtempSync(join(tmpdir(), "s2-24-ports-")), serverId = SERVER
   const devices = new DeviceStore(dir, null, null, { safety: safetyLog, pc: pcAccount, removals: RemovalEvidence.open(dir, safetyLog), journal });
   const rows = new AccountDeviceStore(dir, serverId, {
     now: Date.now, admitOrigin: listOrigins(), heldByDevicesJson: () => false, admits: () => true,
-    admitListedRows: write => [...write()], journal: () => {}, closeSessions: () => {}, publish: () => {}, hasNoticeSlot: () => true,
-    firstDevice: { othersEver: () => true, setOthersEver: () => {}, listKey: () => null, otherRows: () => false },
+    journal: () => {}, closeSessions: () => {},
   });
   const ports = snapshotPorts({ devices, pc: pcAccount, serverId: () => serverId,
     lastVersion: () => rows.lastVersion(pcAccount.account()), commitList: snapshot => { rows.commitList(snapshot); } });

@@ -91,9 +91,8 @@ function trimmed(nodes: readonly StoredTailnetNode[]): StoredTailnetNode[] {
 }
 
 /**
- * The blocked nodes of two state dirs that share one device registry (state-merge.ts), written to both, as their
- * tombstones are (devices.ts mergeAccountTombstones): a node blocked in either stays blocked in both, unless an Allow
- * came after. A sibling file that cannot be read is returned as the problem that keeps every tailnet grant shut.
+ * The blocked nodes of two state dirs that share one device registry (state-merge.ts), written to both: a node
+ * blocked in either stays blocked in both, unless an Allow came after. A sibling file that cannot be read is returned as the problem that keeps every tailnet grant shut.
  */
 export function mergeTailnetNodes(active: string, sibling: string): string | null {
   const paths = [join(active, TAILNET_NODES_FILE), join(sibling, TAILNET_NODES_FILE)];

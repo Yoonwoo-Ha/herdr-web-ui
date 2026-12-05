@@ -9,12 +9,14 @@ import { join } from "node:path";
 import { bounded, relayConnection, relayFixture } from "../relay/test-helpers.ts";
 import { ADMISSION_FILE } from "./admission-order.ts";
 import { ACCOUNT, createListedPc } from "./listed-pc.test-helpers.ts";
-import { PcAccountState, signedListOnDisk } from "./pc-binding.ts";
+import { PcAccountState } from "./pc-binding.ts";
 
 const closes: (() => void)[] = [];
 afterEach(() => { for (const close of closes.splice(0).reverse()) close(); });
 
 const LIST = "ab".repeat(32);
+/** The version of the account file an Ovis wrote in `dir`: 2 for one that followed its account's signed list. */
+const fileVersion = (dir: string): unknown => (JSON.parse(readFileSync(join(dir, ADMISSION_FILE), "utf8")) as { v?: unknown }).v;
 
 type PcFile = { gen: number; next_admit: number; binding: { bind_id: string } | null; clears: unknown[] };
 
@@ -38,7 +40,7 @@ async function signInFails(fixture: ReturnType<typeof relayFixture>, serverId: s
 test("a PC pinned to its account's list by an older Ovis fails closed: it says why, and lets no device of the account in", async () => {
   const pc = await leftByAnOlderOvis(pinned);
   const dir = pc.fixture.stateDir;
-  expect(signedListOnDisk(dir)).toBe(true);
+  expect(fileVersion(dir)).toBe(2);
   expect(PcAccountState.open(dir).strict).toContain("signed list");
   const again = relayFixture(false, { stateDir: dir, accountOpensAll: true, accountService: { url: "https://account.test", fetch: pc.service.fetch } });
   closes.push(() => again.app.stop());
@@ -71,7 +73,7 @@ test("a running server whose account file an older Ovis on this PC rewrites to v
   expect(devices.failsClosed).toBe(true);
   expect(devices.accountError).toContain("signed list");
   // nothing of this server's is written over what the older Ovis wrote
-  expect(signedListOnDisk(pc.fixture.stateDir)).toBe(true);
+  expect(fileVersion(pc.fixture.stateDir)).toBe(2);
 });
 
 test("a PC its account's list removed (no binding left, a removal kept) fails closed too", async () => {

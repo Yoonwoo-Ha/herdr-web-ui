@@ -2,7 +2,7 @@
  * What an app and a PC say to each other about the account's devices: notices, block receipts, holds
  * and the recovery acts. Shapes and validators only, and nothing here is sent while the release flag is off.
  */
-import { AccountRecordError, isAccountKeyEncoding, parseSafetyRecord, type BlockRecord, type SafetyRecord } from "./account-records.ts";
+import { isAccountKeyEncoding, type BlockRecord } from "./account-records.ts";
 import { PAIR_FINGERPRINT_PATTERN } from "./pair-fingerprint.ts";
 
 /**
@@ -100,19 +100,6 @@ export type BlockReceipt =
   | { readonly outcome: "refused"; readonly id: string; readonly reason: BlockRefusal };
 
 /**
- * Device table T60, T64, T65: what the app shows for one PC after a block. `applied`, `already_applied` and
- * `refused` come from the PC's receipt; only the first two are done, and the rest are never shown as done.
- */
-export type PcBlockOutcome =
-  | { readonly [S in BlockReceipt["outcome"]]: { readonly server_id: string; readonly state: S; readonly receipt: Extract<BlockReceipt, { outcome: S }> } }[BlockReceipt["outcome"]]
-  | { readonly server_id: string; readonly state: "waiting" | "unreachable" | "unsupported" };
-
-/** Device table T60: the outcome for one PC that answered, taken from its receipt and from nothing else. */
-export function blockOutcome(serverId: string, receipt: BlockReceipt): PcBlockOutcome {
-  return { server_id: serverId, state: receipt.outcome, receipt } as PcBlockOutcome;
-}
-
-/**
  * Device table S22, S25, T53, T56: why a row may not sign in yet. `join_hold` ends at `until`, which is null
  * while its notice is not yet durably published and the 10 seconds have not started (P17);
  * `catching_up` waits for a whole read (P7); `frozen` names the block whose freeze holds it (P16).
@@ -181,29 +168,6 @@ function shape(value: unknown, fields: readonly string[]): Record<string, unknow
   const object = value as Record<string, unknown>;
   for (const name of Object.keys(object)) if (!fields.includes(name)) fail(`Unexpected field ${name}`);
   return object;
-}
-
-/** Device table T51, T57: an app's answer to a notice; throws AccountDevicesApiError. A "Not me" block must parse as one. */
-export function parseNoticeAnswer(value: unknown): NoticeAnswer {
-  const answer = shape(value, ["type", "id", "answer", "blocks"]);
-  if (answer.type !== "notice-answer" || typeof answer.id !== "string" || !HEX32.test(answer.id)) fail("Invalid notice answer");
-  if (answer.answer === "its_me" && !("blocks" in answer)) return answer as unknown as NoticeAnswer;
-  if (answer.answer !== "not_me" || !Array.isArray(answer.blocks) || answer.blocks.length < 1 || answer.blocks.length > 2) fail("Invalid notice answer");
-  const blocks = answer.blocks.map((entry): SafetyRecord => {
-    try {
-      return parseSafetyRecord(entry);
-    } catch (error) {
-      if (error instanceof AccountRecordError) fail(`Invalid block: ${error.message}`);
-      throw error;
-    }
-  });
-  const first = blocks[0]!;
-  if (first.kind !== "block") fail("Not me carries blocks only");
-  for (const block of blocks) {
-    if (block.kind !== "block" || block.target !== first.target || block.account !== first.account) fail("Not me carries blocks of one target");
-  }
-  if (blocks.length === 2 && blocks[0]!.signer === blocks[1]!.signer) fail("A second block is signed by the app's other key");
-  return answer as unknown as NoticeAnswer;
 }
 
 /** Device table T51, T60: a PC's receipt as the app reads it; throws AccountDevicesApiError. */

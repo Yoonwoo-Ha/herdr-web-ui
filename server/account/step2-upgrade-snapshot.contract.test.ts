@@ -9,10 +9,9 @@ import { createServer } from "../index.ts";
 import { rotateRelayIdentity } from "../relay/identity.ts";
 import { bounded, deferred } from "../relay/test-helpers.ts";
 import { ACCOUNT_DEVICES_FILE } from "./account-devices.ts";
-import { JOIN_HOLD_MS } from "./join-hold.ts";
 import { ACCOUNT, registerSnapshotPc } from "./listed-pc.test-helpers.ts";
 import { phone } from "./pairing.test-helpers.ts";
-import { credentialStatus, hasReleaseFixtures, v057Fixture } from "./step2-upgrade-v057.test-helpers.ts";
+import { credentialStatus, hasReleaseFixtures, OLD_JOIN_HOLD_MS, v057Fixture } from "./step2-upgrade-v057.test-helpers.ts";
 
 const root = mkdtempSync(join(tmpdir(), "ovis-upgrade-snapshot-"));
 let release: Awaited<ReturnType<typeof v057Fixture>>;
@@ -110,7 +109,7 @@ test.skipIf(!available)("upgraded snapshot interruption=owner-revoke-during-read
     serving = true;
     expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
     expect(candidateOnDisk()).toBe(true);
-    const wall = spyOn(Date, "now").mockReturnValue(Date.now() + JOIN_HOLD_MS + 1);
+    const wall = spyOn(Date, "now").mockReturnValue(Date.now() + OLD_JOIN_HOLD_MS + 1);
     try {
       expect(devices.sessionRow(candidateId)?.key ?? null).toBe(candidate.spki);
     } finally { wall.mockRestore(); }

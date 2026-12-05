@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { SEEN_PCS_MAX, clearTried, didFor, forgetSeenPc, howOf, noteAct, noteSession, noteTried, readSeenPcs, seenInSession, withoutPc, type SeenPcs } from "./seenPcs.ts";
+import { SEEN_PCS_MAX, didFor, forgetSeenPc, howOf, noteAct, noteSession, readSeenPcs, seenInSession, withoutPc, type SeenPcs } from "./seenPcs.ts";
 import { generateKeyPair } from "../../../shared/relay-e2ee.ts";
 import { deriveServerId } from "../../../shared/relay-server-proof.ts";
 
@@ -99,16 +99,6 @@ describe("the record in this browser's storage", () => {
     await noteSession("acct", A, "none", 1_000, storage);
     await forgetSeenPc("acct", deriveServerId(key), storage);
     expect(Object.keys(readSeenPcs("acct", storage).pcs)).toEqual([A]);
-  });
-
-  it("keeps when this device first tried to start or to join the account's list: written once, gone when the try ends, the PCs untouched", async () => {
-    const storage = memory();
-    await noteSession("acct", A, "none", 1_000_000, storage);
-    await noteTried("acct", 2_000_000, storage);
-    await noteTried("acct", 9_000_000, storage);
-    expect(readSeenPcs("acct", storage)).toEqual({ v: 1, account: "acct", pcs: { [A]: { since: 1_000, last: 1_000, how: "none" } }, tried: 2_000 });
-    await clearTried("acct", storage);
-    expect(readSeenPcs("acct", storage)).toEqual({ v: 1, account: "acct", pcs: { [A]: { since: 1_000, last: 1_000, how: "none" } } });
   });
 
   it("writes nothing where the browser gives no storage, and throws nothing", async () => {

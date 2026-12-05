@@ -8,7 +8,7 @@
  * online, so the command alone is told it is (GET /api/relay); every other call reaches the server. No test sleeps:
  * the command's waits between looks are released one at a time, each bounded.
  */
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { accountDeviceId, exportAccountKey } from "../shared/account-records.ts";
 import { decodeOffer } from "../shared/relay-offer.ts";
@@ -16,7 +16,6 @@ import { channelBinding, importPublicKey } from "../shared/relay-e2ee.ts";
 import { FrameType, PAIR_INTENT_ACCOUNT, PAIR_SAS_FEATURE, type MuxFrame } from "../shared/relay-mux.ts";
 import { fromBase64Url, pairCommitment, pairDigits, randomPairNonce, toBase64Url } from "../shared/relay-pair-sas.ts";
 import { PAIRING_LINK_MS } from "../server/devices.ts";
-import { JOIN_HOLD_MS } from "../server/account/join-hold.ts";
 import { ask, ended, linkRecord, pairingPc, phone, sendLink, signedInWith, vouchFor, type Pc, type Phone } from "../server/account/pairing.test-helpers.ts";
 import { bounded, deferred, relayConnection, TestClock } from "../server/relay/test-helpers.ts";
 import { approveJoins, link, type OwnJoin } from "./plugin-link.ts";
@@ -367,14 +366,10 @@ test("ovis add at a terminal ends its watch when the phone, a row of the account
   const id = accountDeviceId(add.serverId, publicKey);
   const listed = (await made.listed()).find((row) => row.id === id);
   expect(listed).toMatchObject({ through_account: true, last_seen_at: null });
-  // it opens the PC with its account key once its row's join hold is over: no join, nothing to type
-  const realNow = Date.now.bind(Date);
-  const clock = spyOn(Date, "now").mockImplementation(() => realNow() + JOIN_HOLD_MS);
-  try {
-    const session = await relayConnection(made, { serverId: add.serverId });
-    await session.auth({ keys, publicKey, id });
-    expect(await bounded(add.run)).toBe(0);
-  } finally { clock.mockRestore(); }
+  // it opens the PC with its account key: no join, nothing to type
+  const session = await relayConnection(made, { serverId: add.serverId });
+  await session.auth({ keys, publicKey, id });
+  expect(await bounded(add.run)).toBe(0);
   expect(add.text()).toContain("Pixel can open this PC now: it got in through your account. If your phone asks for six digits when you open ");
   expect(add.text()).not.toContain("asks to open this PC");
 });

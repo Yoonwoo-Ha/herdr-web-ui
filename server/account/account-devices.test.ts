@@ -7,7 +7,6 @@ import { privateStateFs } from "../private-state.ts";
 import { accountDeviceId } from "../../shared/account-records.ts";
 import { PcAccountState } from "./pc-binding.ts";
 import { migrateAccountState } from "./legacy-state.ts";
-import { JOIN_HOLD_MS } from "./join-hold.ts";
 import { ACCOUNT_DEVICES_FILE, AccountDeviceStore, type AccountRowPorts, accountRowsFor } from "./account-devices.ts";
 import { keyOf, listOrigins, snapshotList as list, nameOf, SERVER } from "./account-devices.test-helpers.ts";
 const dirs: string[] = [];
@@ -31,16 +30,12 @@ const clock = { now: Date.UTC(2026, 0, 1) };
 function ports(dir: string, over: Partial<AccountRowPorts> = {}) {
   const events: string[] = [];
   const base: AccountRowPorts = {
-    admitListedRows: write => [...write()],
     journal: (entry) => { events.push(`journal ${entry.kind} ${nameOf(entry.key)} file=[${fileKeys(dir).join(",")}]`); },
     closeSessions: (rowId, reason) => { events.push(`close ${rowId} ${reason}`); },
     heldByDevicesJson: () => false,
-    hasNoticeSlot: () => true,
     admits: () => true,
-    publish: () => {},
     now: () => clock.now,
     admitOrigin: listOrigins(),
-    firstDevice: { othersEver: () => true, setOthersEver: () => {}, listKey: () => null, otherRows: () => false },
   };
   return { events, ports: { ...base, ...over } };
 }
@@ -140,7 +135,6 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
     const { events, ports: p } = ports(dir);
     const store = new AccountDeviceStore(dir, SERVER, p);
     store.commitList(list(["k-1", "k-2", "k-3"]));
-    clock.now += JOIN_HOLD_MS;
     for (const row of store.rows()) store.access(row.id);
     events.length = 0;
 

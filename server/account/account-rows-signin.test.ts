@@ -10,8 +10,6 @@ import { ACCOUNT_DEVICES_FILE } from "./account-devices.ts";
 import { readFileSync } from "node:fs";
 import { AccountDeviceStore } from "./account-devices.ts";
 import { DeviceJournal } from "./device-journal.ts";
-import { listNotices } from "./list-notices.ts";
-import { JOIN_HOLD_MS } from "./join-hold.ts";
 import { PcAccountState } from "./pc-binding.ts";
 import { RemovalEvidence } from "./removal-evidence.ts";
 import { SafetyLog } from "./safety-log.ts";
@@ -38,15 +36,11 @@ function pc(dir = mkdtempSync(join(tmpdir(), "s2-25-signin-")), admits?: (key: s
   const clock = { now: Date.now() };
   const rows = new AccountDeviceStore(dir, SERVER, {
     evidence,
-    ...listNotices(journal, evidence, (entry) => devices.publish(entry)),
     closeSessions: (id) => { devices.closeAccountSessions(id); },
     heldByDevicesJson: (candidate) => devices.hasKey(candidate),
     admits: admits ?? ((key, account) => devices.admitsFromList(key, account)),
     now: () => clock.now,
     admitOrigin: (at) => binding.admit("remote", "list", null, at),
-    publish: entry => journal.openListedRows([entry.row]),
-    firstDevice: { othersEver: () => binding.othersEver(), setOthersEver: () => binding.setOthersEver(), listKey: () => binding.first()?.list_key ?? null, otherRows: () => devices.list(null).length > 1 },
-    admitListedRows: write => devices.admitListedRows(write),
   });
   devices.attachAccountRows(rows);
   return { devices, rows, clock, dir, evidence, journal, binding };
@@ -69,16 +63,6 @@ async function signIn(devices: DeviceStore, id: string, signer: Key, serverId = 
   const signature = Buffer.from(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, signer.keys.privateKey, message)).toString("base64url");
   return devices.matchAccountRelay(id, nonce, signature, serverId);
 }
-
-test("T34: a list admission durably records its registering sign-in claims", async () => {
-  const { devices, rows, dir } = pc();
-  await member(devices);
-  const phone = await key();
-  const list = listed(phone);
-  rows.commitList({ ...list, devices: list.devices.map((device) => ({ ...device, provider: "google", two_step: "set" } as const)) });
-  const entry = DeviceJournal.open(dir).entries().find((record) => record.kind === "admit" && record.key === phone.spki);
-  expect(entry).toMatchObject({ how: "list", provider: "google", two_step: "set" });
-});
 
 describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", () => {
   test("a proved listed key signs in immediately, and a wrong key learns nothing", async () => {
@@ -119,12 +103,11 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
   });
 
   test("a previously admitted listed signer keeps its own credential after restart", async () => {
-    const { devices, rows, clock, dir } = pc();
+    const { devices, rows, dir } = pc();
     await member(devices);
     const [signer, target] = [await key(), await key()];
     rows.commitList(listed(signer, target));
     expect(rows.rowsByKey(target.spki)).toHaveLength(1);
-    clock.now += JOIN_HOLD_MS;
     expect(rows.access(accountDeviceId(SERVER, signer.spki))).toEqual({ ok: true });
     const restarted = pc(dir);
     expect(restarted.devices.accountSigner(signer.spki, ACCOUNT, true)?.id).toBe(accountDeviceId(SERVER, signer.spki));
@@ -186,12 +169,11 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
   });
 
   test("T53: once its hold is over, the row signs in as a drive principal", async () => {
-    const { devices, rows, clock } = pc();
+    const { devices, rows } = pc();
     await member(devices);
     const phone = await key();
     rows.commitList(listed(phone));
     const [row] = rows.rows();
-    clock.now += JOIN_HOLD_MS;
     expect(await signIn(devices, row!.id, phone)).toEqual({ match: { id: row!.id, label: "Device 0", role: "drive" } });
     expect(devices.sessionRow(row!.id)).toEqual({ role: "drive", key: phone.spki, provisional: false });
   });
@@ -203,7 +185,6 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
     await member(devices);
     const phone = await key();
     rows.commitList(listed(phone));
-    clock.now += JOIN_HOLD_MS;
     const [row] = rows.rows();
     expect(rows.usedReport()).toEqual([]);
     expect(await signIn(devices, row!.id, phone)).toMatchObject({ match: { id: row!.id } });

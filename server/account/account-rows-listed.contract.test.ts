@@ -2,7 +2,6 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import type { DeviceConnection, PairedDevice } from "../../shared/protocol.ts";
 import { handleDeviceRequest } from "../devices.ts";
 import { relayConnection } from "../relay/test-helpers.ts";
-import { JOIN_HOLD_MS } from "./join-hold.ts";
 import { createListedPc } from "./listed-pc.test-helpers.ts";
 import { ask } from "./pairing.test-helpers.ts";
 
@@ -43,18 +42,15 @@ test("GET /api/devices lists an account-joined row once, marked through_account,
 
 test("the account-joined row's own session sees itself as this device, and the PC's window sees its connection", async () => {
   const { fixture, device, member, serverId } = await listedPc();
-  const clock = spyOn(Date, "now").mockReturnValue(Date.now() + JOIN_HOLD_MS);
-  try {
-    const link = await relayConnection(fixture, { serverId });
-    await link.auth(device);
-    const answer = await ask(link, "/api/devices");
-    expect(answer.status).toBe(200);
-    const seen = (answer.body as unknown as { devices: PairedDevice[] }).devices;
-    expect(seen.find(row => row.id === device.id)).toMatchObject({ current: true, through_account: true, remote_revoke: "allowed" });
-    expect(seen.find(row => row.id === member.id)).toMatchObject({ current: false, remote_revoke: "older" });
-    expect(seen.filter(row => row.current)).toHaveLength(1);
-    expect((await ownList(fixture.app.port)).some(row => row.current)).toBe(false);
-  } finally { clock.mockRestore(); }
+  const link = await relayConnection(fixture, { serverId });
+  await link.auth(device);
+  const answer = await ask(link, "/api/devices");
+  expect(answer.status).toBe(200);
+  const seen = (answer.body as unknown as { devices: PairedDevice[] }).devices;
+  expect(seen.find(row => row.id === device.id)).toMatchObject({ current: true, through_account: true, remote_revoke: "allowed" });
+  expect(seen.find(row => row.id === member.id)).toMatchObject({ current: false, remote_revoke: "older" });
+  expect(seen.filter(row => row.current)).toHaveLength(1);
+  expect((await ownList(fixture.app.port)).some(row => row.current)).toBe(false);
 });
 
 test("the PC's own window sees how an account-joined row's session reaches it, by the row's id", async () => {

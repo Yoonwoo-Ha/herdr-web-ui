@@ -55,37 +55,20 @@ export interface JournalEntry extends Pick<SnapshotDevice, "provider" | "two_ste
 export type AccessAnswer = { readonly ok: true } | { readonly refused: "join_hold"; readonly seconds: number | null } | { readonly refused: "admission" | "not_listed" | "expired" | "catching_up" };
 
 export interface AccountRowPorts {
-  admitListedRows?(write: () => readonly string[]): string[];
-  checkFreshness?(): void;
-  releaseOf?(id: string): string | null;
-  serviceStep2Off?(): boolean;
   readonly evidence?: RemovalEvidence;
   /** On disk when it returns; a drop already recorded for this admission is not repeated. */
   journal?(entry: JournalEntry): void;
   closeSessions(rowId: string, reason: DropReason): void;
   /** P2: a key a devices.json row holds stays there. */
   heldByDevicesJson(key: string): boolean;
-  hasNoticeSlot?(): boolean;
-  settleNotices?(rows: readonly AccountRow[]): void;
   /** Standing guards apply both to a new row and to release of an existing hold. */
   admits(key: string, account: string): boolean;
-  /** Puts the admission's notice in the unseen set of every older row, on disk; throws when it could not. */
-  publish?(entry: JournalEntry & { readonly accountNo: number }): void;
   now(): number;
   /**
    * Numbers one admission on this PC and returns its origin (PcAccountState.admit in pc-binding.ts, P12, P22): its
    * `admit_no` is the age every PC decision compares.
    */
   admitOrigin(at: number): AdmissionOrigin;
-  /** The first-device facts this PC keeps with its binding (account-pc.json, T67). */
-  firstDevice?: {
-    othersEver(): boolean;
-    /** Set before the first row of the account that is not the binding row is written; nothing unsets it. */
-    setOthersEver(): void;
-    listKey(): string | null;
-    /** A row in devices.json other than the one that bound the PC. */
-    otherRows(): boolean;
-  };
 }
 
 /** The file in memory: `account` and `snapshot` are null only in the cleared state, which holds no rows. */

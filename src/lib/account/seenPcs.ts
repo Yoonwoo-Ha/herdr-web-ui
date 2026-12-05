@@ -31,7 +31,7 @@ export type OtherHow = string & { readonly other?: never };
 /** `since`, `last`: seconds since 1970 by this device's clock, of the first and the latest session in which the PC let this device in; absent until there was one. */
 export interface SeenPc { readonly since?: number; readonly last?: number; readonly how: SeenHow | OtherHow }
 
-/** `tried`: when this device first tried to start or to join the account's list, in seconds; written once and cleared when that try ends. */
+/** `tried`: when an older app on this device first tried to start or to join the account's list, in seconds; kept as it wrote it. */
 export interface SeenPcs { readonly v: 1; readonly account: string; readonly pcs: Readonly<Record<string, SeenPc>>; readonly tried?: number }
 
 /** The most PCs kept for one account: the ones with the latest sessions. */
@@ -131,19 +131,5 @@ export function forgetSeenPc(account: string, serverId: string, storage: Storage
   return change(account, storage, (record) => {
     const gone = Object.keys(record.pcs).filter((endpoint) => deriveServerId(hexToBytes(endpoint)) === serverId);
     return gone.reduce(withoutPc, record);
-  });
-}
-
-/** This device's first try to start or to join the account's list began now: written once. */
-export function noteTried(account: string, now = Date.now(), storage: Storage | null = storageHere()): Promise<void> {
-  return change(account, storage, (record) => record.tried === undefined ? { ...record, tried: Math.floor(now / 1000) } : record);
-}
-
-/** That try ended: in a start, in a place in the list, or in a refusal. */
-export function clearTried(account: string, storage: Storage | null = storageHere()): Promise<void> {
-  return change(account, storage, (record) => {
-    if (record.tried === undefined) return record;
-    const { tried: _ended, ...rest } = record;
-    return rest;
   });
 }

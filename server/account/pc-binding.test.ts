@@ -7,7 +7,7 @@ import { exportAccountKey, newRecordId, signAccountRecord } from "../../shared/a
 import { DeviceStore, type StoredDevice } from "../devices.ts";
 import { relayConnection, relayDevice, relayFixture } from "../relay/test-helpers.ts";
 import { ADMISSION_FILE } from "./admission-order.ts";
-import { bindingFs, PcAccountState, signedListOnDisk, withFileLock } from "./pc-binding.ts";
+import { bindingFs, PcAccountState, withFileLock } from "./pc-binding.ts";
 import { PendingRedemptions } from "./pending.ts";
 import { signPairProof } from "../../shared/pair-fingerprint.ts";
 
@@ -418,11 +418,10 @@ describe("the binding's file, shared by the Ovis servers of one folder", () => {
   test("a file an Ovis that followed its account's signed list wrote (v 2) is not trusted: the PC fails closed, and so does the folder beside it", async () => {
     const [dir, sibling] = [stateDir(), stateDir()];
     await linked(store(dir));
-    expect(signedListOnDisk(dir)).toBe(false);
     const path = join(dir, ADMISSION_FILE);
-    const disk = JSON.parse(readFileSync(path, "utf8")) as { gen: number; binding: object };
+    const disk = JSON.parse(readFileSync(path, "utf8")) as { v: number; gen: number; binding: object };
+    expect(disk.v).toBe(1);
     writeFileSync(path, JSON.stringify({ ...disk, v: 2, gen: disk.gen + 1, binding: { ...disk.binding, list: "ab".repeat(32) } }));
-    expect(signedListOnDisk(dir)).toBe(true);
     expect(PcAccountState.open(dir).strict).toContain("signed list");
     expect(store(dir).failsClosed).toBe(true);
     const other = PcAccountState.open(sibling);

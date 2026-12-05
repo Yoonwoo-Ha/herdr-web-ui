@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ACCOUNT_DEVICES_FILE, AccountDeviceStore, type AccountRowPorts } from "./account-devices.ts";
 import { keyOf, listOrigins, nameOf, SERVER, snapshotList } from "./account-devices.test-helpers.ts";
-import { JOIN_HOLD_MS } from "./join-hold.ts";
 
 const DAY = 24 * 60 * 60_000;
 const dirs: string[] = [];
@@ -17,22 +16,17 @@ function machine() {
   const events: string[] = [];
   const guard = { admits: true };
   const ports: AccountRowPorts = {
-    admitListedRows: write => [...write()],
     journal: (entry) => { events.push(`journal ${entry.kind} ${nameOf(entry.key)}${entry.reason ? ` ${entry.reason}` : ""}`); },
     closeSessions: (rowId, reason) => { events.push(`close ${rowId} ${reason}`); },
     heldByDevicesJson: () => false,
     admits: () => guard.admits,
-    hasNoticeSlot: () => true,
-    publish: (entry) => { events.push(`publish ${nameOf(entry.key)}`); },
     now: () => clock.now,
     admitOrigin: listOrigins(),
-    firstDevice: { othersEver: () => true, setOthersEver: () => {}, listKey: () => null, otherRows: () => false },
   };
   const store = new AccountDeviceStore(dir, SERVER, ports);
   const list = (names: readonly string[]) => snapshotList(names);
   const live = (keys: readonly string[]) => {
     store.commitList(list(keys));
-    clock.now += JOIN_HOLD_MS;
     for (const row of store.rows()) store.access(row.id);
     events.length = 0;
   };

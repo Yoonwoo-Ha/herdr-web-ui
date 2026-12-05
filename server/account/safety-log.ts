@@ -200,16 +200,15 @@ export class SafetyLog {
   /**
    * The one handle of `stateDir`'s log in this process, read and replayed again from disk: a second open is the same
    * handle, so no two handles of one folder ever give numbers. Never throws: a log that cannot be trusted makes
-   * `strict` say why, and so does `mergeProblem`, a merge with a sibling folder that could not be made (mergeSafetyLogs).
+   * `strict` say why.
    */
-  static open(stateDir: string, mergeProblem: string | null = null): SafetyLog {
+  static open(stateDir: string): SafetyLog {
     const path = resolve(stateDir, SAFETY_LOG_FILE);
     const log = HANDLES.get(path) ?? new SafetyLog(path, stateDir);
     HANDLES.set(path, log);
-    log.readError = mergeProblem;
+    log.readError = null;
     log.writeError = null;
-    if (mergeProblem === null) log.load();
-    else log.inForce = STRICT_STATE;
+    log.load();
     return log;
   }
 
@@ -567,28 +566,4 @@ function mergeSafetyLogFiles(a: ReturnType<SafetyLog["snapshot"]>, b: ReturnType
       ...(mine.overflowed || theirs.overflowed ? { overflowed: true } : {}) };
   };
   return { files: [merged(a, b), merged(b, a)] } as const;
-}
-
-/** Merges both logs before startup serves anything; a conflict writes neither, and a write failure fails closed. */
-export function mergeSafetyLogs(active: string, sibling: string): string | null {
-  const [own, other] = [SafetyLog.open(active), SafetyLog.open(sibling)];
-  // the sibling folder is no server's: its handle goes once the merge is made
-  try {
-    for (const [log, dir] of [[own, active], [other, sibling]] as const) {
-      if (!log.readable) return `Cannot merge the account safety log of ${dir}: ${log.reason}`;
-    }
-    const [a, b] = [own.snapshot(), other.snapshot()];
-    const merge = mergeSafetyLogFiles(a, b);
-    if ("conflict" in merge) return `The account safety logs of ${active} and ${sibling} hold two different records under the id ${merge.conflict}`;
-    const [forOwn, forOther] = merge.files;
-    const written: string[] = [];
-    for (const [dir, file, before] of [[active, forOwn, a], [sibling, forOther, b]] as const) {
-      if (JSON.stringify(file) === JSON.stringify({ v: 1, ...before })) continue;
-      try { writePrivateState(join(dir, SAFETY_LOG_FILE), file); written.push(dir); } catch (error) {
-        // a merge half written fails this PC closed rather than its start: what each dir holds stays a whole log
-        return `Cannot write the merged account safety log into ${dir}${written.length ? ` (already written into ${written.join(", ")})` : ""}: ${error instanceof Error ? error.message : String(error)}`;
-      }
-    }
-    return null;
-  } finally { other.close(); }
 }

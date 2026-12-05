@@ -15,11 +15,10 @@ import { DirectCarrier } from "../relay/direct.ts";
 import { relayIdentityPath, rotateRelayIdentity, savedServerId } from "../relay/identity.ts";
 import { bounded, deferred, relayConnection, TestClock } from "../relay/test-helpers.ts";
 import { ACCOUNT_DEVICES_FILE, STALE_READ_MS } from "./account-devices.ts";
-import { JOIN_HOLD_MS } from "./join-hold.ts";
 import { ACCOUNT, registerSnapshotPc } from "./listed-pc.test-helpers.ts";
 import { ask, phone } from "./pairing.test-helpers.ts";
 import { PcAccountState } from "./pc-binding.ts";
-import { credentialStatus, hasReleaseFixtures, v057Fixture } from "./step2-upgrade-v057.test-helpers.ts";
+import { credentialStatus, hasReleaseFixtures, OLD_JOIN_HOLD_MS, v057Fixture } from "./step2-upgrade-v057.test-helpers.ts";
 
 const boots = ["online", "offline-first", "offline-second"] as const;
 const folders = ["one", "two"] as const;
@@ -204,7 +203,7 @@ test.skipIf(!available).each(cells)("boot=%s folders=%s clock=%s history=%s", as
       : undefined;
     const beforeHold = savedNewcomer();
     const joinedBeforeExpiry = devices.sessionRow(newcomerId);
-    const wall = spyOn(Date, "now").mockReturnValue(Date.now() + JOIN_HOLD_MS + 1);
+    const wall = spyOn(Date, "now").mockReturnValue(Date.now() + OLD_JOIN_HOLD_MS + 1);
     let joinedAfterExpiry;
     try { joinedAfterExpiry = devices.sessionRow(newcomerId); } finally { wall.mockRestore(); }
     // Absence and a temporary hold are different. An eligible key is admitted only by a successful read.
@@ -358,7 +357,7 @@ test.skipIf(!available).each(["several-boots", "fresh-then-stale", "configured-o
     if (history === "configured-off") return;
     available = true;
     expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
-    clock.advance(JOIN_HOLD_MS + 1);
+    clock.advance(OLD_JOIN_HOLD_MS + 1);
     expect(devices.sessionRow(newcomerId)?.key).toBe(newcomer.spki);
     if (history === "fresh-then-stale") {
       available = false;

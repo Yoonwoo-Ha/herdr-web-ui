@@ -11,10 +11,9 @@ import { readDeviceRegistry } from "../devices.ts";
 import { bounded, relayConnection, TestClock } from "../relay/test-helpers.ts";
 import { provingDevice } from "./key-proof.test-helpers.ts";
 import { askRecovery } from "./recovery.ts";
-import { JOIN_HOLD_MS } from "./join-hold.ts";
 import { ACCOUNT, registerSnapshotPc } from "./listed-pc.test-helpers.ts";
 import { ask, phone } from "./pairing.test-helpers.ts";
-import { credentialStatus, hasReleaseFixtures, v057Fixture } from "./step2-upgrade-v057.test-helpers.ts";
+import { credentialStatus, hasReleaseFixtures, OLD_JOIN_HOLD_MS, v057Fixture } from "./step2-upgrade-v057.test-helpers.ts";
 
 const root = mkdtempSync(join(tmpdir(), "upgrade-denial-"));
 const available = hasReleaseFixtures();
@@ -199,7 +198,7 @@ test.skipIf(!available).each(["hold", "expired", "service-off", "live"] as const
       devices.useClock(clock);
       pc.connect();
       expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
-      if (standing !== "hold") clock.advance(JOIN_HOLD_MS + 1);
+      if (standing !== "hold") clock.advance(OLD_JOIN_HOLD_MS + 1);
       if (standing === "expired") {
         clock.advance(61 * day);
         expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });

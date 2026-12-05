@@ -470,12 +470,6 @@ function withRecords(records: readonly unknown[] | undefined, more: readonly unk
   return kept.length ? kept : undefined;
 }
 
-/** Every tombstone a folder holds, its pending file's included, as read before any merge coalesces them (T48). */
-export function folderTombstones(dir: string): AccountTombstone[] {
-  // An unreadable file is refused where it is read for real: by mergeAccountTombstones or by its own folder's store.
-  return ["account-tombstones.json", "account-tombstones.pending.json"].flatMap((file) => readTombstones(join(dir, file)) ?? []);
-}
-
 /** The same file shape for startup recovery, without opening a DeviceStore. */
 export function parseTombstones(value: unknown): AccountTombstone[] | null {
   if (!isJsonObject(value) || (value.v !== 1 && value.v !== 2) || !Array.isArray(value.tombstones)
@@ -492,41 +486,6 @@ function readTombstones(path: string): AccountTombstone[] | null {
   }
   // a tombstone blocks alone made ("Not me") keeps nobody out any more: it is read as gone
   return parseTombstones(parsed)?.filter((tombstone) => !blockMade(tombstone.records)) ?? null;
-}
-
-/**
- * The tombstones of two state dirs that share one device registry (state-merge.ts), written to both:
- * a key removed in either stays removed in both. Per key the later removal is kept. A file that will
- * not parse is left as it is, and the store then refuses account records there.
- */
-export function mergeAccountTombstones(active: string, sibling: string, opensAll = false): string | null {
-  // with the flag on every local time met isIsoTime; with it off, main's own string order
-  const after = (a: string, b: string) => opensAll ? Date.parse(a) > Date.parse(b) : a > b;
-  const paths = [join(active, "account-tombstones.json"), join(sibling, "account-tombstones.json")];
-  const read = paths.map(readTombstones);
-  // the active dir's own unreadable file stops its store anyway; a sibling's must too, or its removals are lost
-  if (read[1] === null) return `Cannot read ${paths[1]}: account records are refused until it is restored or fixed.`;
-  if (read[0] === null) return null;
-  const pending = [active, sibling].flatMap((dir) => readTombstones(join(dir, "account-tombstones.pending.json")) ?? []);
-  const merged = new Map<string, AccountTombstone>();
-  for (const tombstone of [...read.flatMap((list) => list ?? []), ...pending]) {
-    const kept = merged.get(tombstone.key);
-    if (!kept) { merged.set(tombstone.key, tombstone); continue; }
-    // the account's removal outranks a revoke on the PC (only it keeps a relay code out), with the later of the two times
-    const local = (t: AccountTombstone) => t.record_id === "local";
-    const winner = local(kept) && !local(tombstone) ? tombstone : !local(kept) && local(tombstone) ? kept : after(tombstone.removed_at, kept.removed_at) ? tombstone : kept;
-    const removedAt = after(tombstone.removed_at, kept.removed_at) ? tombstone.removed_at : kept.removed_at;
-    const records = local(winner) ? undefined : withRecords(winner.records, [...kept.records ?? [], ...tombstone.records ?? []]);
-    const { records: _records, ...rest } = winner;
-    merged.set(tombstone.key, { ...rest, removed_at: removedAt, ...(records ? { records } : {}) });
-  }
-  const tombstones = [...merged.values()];
-  for (const [index, path] of paths.entries()) {
-    if ((read[index] ?? []).length !== tombstones.length || tombstones.some((t) => !read[index]?.some((own) => own.key === t.key && own.removed_at === t.removed_at && own.record_id === t.record_id && JSON.stringify(own.records ?? []) === JSON.stringify(t.records ?? [])))) {
-      writePrivateState(path, { v: 1, tombstones });
-    }
-  }
-  return null;
 }
 
 /**

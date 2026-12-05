@@ -7,7 +7,6 @@ import { MUX_SETUP_MS } from "../shared/relay-mux-engine.ts";
 import { exportAccountKey } from "../shared/account-records.ts";
 import { openRelayChannel, WINDOW_SIGN_MS } from "../shared/relay-channel.ts";
 import { sign, type RelayDevice } from "../shared/relay-device.ts";
-import { JOIN_HOLD_MS } from "./account/join-hold.ts";
 import { createListedPc } from "./account/listed-pc.test-helpers.ts";
 import { ask } from "./account/pairing.test-helpers.ts";
 import { sessionSnapshot, workspaceClose, workspaceCreate } from "./herdr/client.ts";
@@ -26,7 +25,6 @@ async function listedTarget() {
   const time = spyOn(Date, "now").mockImplementation(() => epoch + clock.now());
   cleanup.push(() => time.mockRestore());
   const { fixture, device, member, serverId, service } = await createListedPc(close => cleanup.push(close), clock);
-  clock.advance(JOIN_HOLD_MS);
   const identity = loadRelayIdentity(fixture.stateDir);
   const direct = new DirectCarrier({
     identity, services: fixture.app.context.services, port: fixture.app.port,

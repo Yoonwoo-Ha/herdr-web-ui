@@ -8,7 +8,6 @@ import { importPublicKey } from "../../shared/relay-e2ee.ts";
 import { createServer } from "../index.ts";
 import { privateStateFs } from "../private-state.ts";
 import { bounded, relayConnection } from "../relay/test-helpers.ts";
-import { JOIN_HOLD_MS } from "./join-hold.ts";
 import { ask, firstPairingRead, memberRow, pairingPc, phone, setUpFor } from "./pairing.test-helpers.ts";
 import { PcAccountState } from "./pc-binding.ts";
 
@@ -199,11 +198,8 @@ test("a paired account key still authenticates after a restart during the local 
   const { accountMailbox } = f.pc.app.context.services;
   const listed = await phone();
   const id = accountDeviceId(f.identity.server_id, listed.spki);
-  const clock = spyOn(Date, "now").mockReturnValue(Date.now() - JOIN_HOLD_MS - 1_000);
-  try {
-    f.pc.account.registerDevice(FROM, listed.spki, "Listed");
-    expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
-  } finally { clock.mockRestore(); }
+  f.pc.account.registerDevice(FROM, listed.spki, "Listed");
+  expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
   expect(f.pc.devices.sessionRow(id)?.key).toBe(listed.spki);
   await f.ready();
   const rename = privateStateFs.renameSync;

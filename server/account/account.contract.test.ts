@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { accountDeviceId, exportAccountKey, newRecordId, signAccountRecord, type AccountRecord, type UnsignedAccountRecord } from "../../shared/account-records.ts";
 import { FakeAccountService } from "../../shared/account-service-fake.ts";
 import { ACCOUNT_FEATURE, FrameType } from "../../shared/relay-mux.ts";
-import { DeviceStore, mergeAccountTombstones, readDeviceRegistry } from "../devices.ts";
+import { DeviceStore, readDeviceRegistry } from "../devices.ts";
 import { mergeRegistries } from "../state-merge.ts";
 import { rotateRelayIdentity } from "../relay/identity.ts";
 import { bounded, deferred, relayAccountFixture, relayConnection, relayDevice, relayFixture } from "../relay/test-helpers.ts";
@@ -590,18 +590,6 @@ test("an unreadable tombstone file refuses every account way in, and the mailbox
   expect(service.requests).toEqual([]);
 });
 
-test("two state dirs end with every tombstone of both", () => {
-  const [a, b] = [mkdtempSync(join(tmpdir(), "ovis-account-a-")), mkdtempSync(join(tmpdir(), "ovis-account-b-"))];
-  try {
-    const key = "a-removed-key";
-    writeFileSync(join(a, "account-tombstones.json"), JSON.stringify({ v: 1, tombstones: [{ key, account: ACCOUNT, record_id: "r", removed_at: "2026-11-02T00:00:00.000Z" }] }));
-    writeFileSync(join(b, "account-tombstones.pending.json"), JSON.stringify({ v: 1, tombstones: [{ key: "a-pending-key", account: "", record_id: "local", removed_at: "2026-11-03T00:00:00.000Z" }] }));
-    expect(mergeAccountTombstones(a, b)).toBeNull();
-    expect(new DeviceStore(b).isTombstoned(key)).toBe(true);
-    expect(new DeviceStore(a).isTombstoned("a-pending-key")).toBe(true);
-  } finally { for (const dir of [a, b]) rmSync(dir, { recursive: true, force: true }); }
-});
-
 test("a bad account service address shows as the mailbox's error instead of stopping the PC", async () => {
   const f = fixture();
   await member(f);
@@ -1045,16 +1033,6 @@ test("merging two state dirs keeps the later of two links of one row", () => {
   expect(mergeRegistries({ gate_closed_at: null, devices: [later] }, { gate_closed_at: null, devices: [earlier] }, { own: ids, other: ids }).devices[0]?.relay_public_key).toBe("K2");
 });
 
-test("a sibling dir's unreadable tombstones keep account records out of the active dir", () => {
-  const [a, b] = [mkdtempSync(join(tmpdir(), "ovis-account-a-")), mkdtempSync(join(tmpdir(), "ovis-account-b-"))];
-  try {
-    writeFileSync(join(b, "account-tombstones.json"), "{broken");
-    const blocked = mergeAccountTombstones(a, b);
-    expect(blocked).not.toBeNull();
-    expect(new DeviceStore(a, null, blocked).accountError).not.toBeNull();
-  } finally { for (const dir of [a, b]) rmSync(dir, { recursive: true, force: true }); }
-});
-
 test("a row a member added goes with its key's tombstone on start, however late it was made", async () => {
   const state = await interrupted("2026-11-03T00:00:00.000Z", "2026-11-02T00:00:00.000Z");
   try {
@@ -1249,50 +1227,6 @@ test("a key revoked on this PC stays out when a sibling dir that missed the revo
       expect(app.context.services.devices.sessionRow(id)).toBeNull();
     } finally { app.stop(); }
   } finally { rmSync(sibling, { recursive: true, force: true }); }
-});
-
-test("merging two dirs keeps the account's removal of a key over a revoke on the PC, with the later time", () => {
-  const [a, b] = [mkdtempSync(join(tmpdir(), "ovis-account-a-")), mkdtempSync(join(tmpdir(), "ovis-account-b-"))];
-  try {
-    const key = "a-removed-key";
-    writeFileSync(join(a, "account-tombstones.json"), JSON.stringify({ v: 1, tombstones: [{ key, account: ACCOUNT, record_id: "r1", removed_at: "2026-11-01T00:00:00.000Z" }] }));
-    writeFileSync(join(b, "account-tombstones.json"), JSON.stringify({ v: 1, tombstones: [{ key, account: "", record_id: "local", removed_at: "2026-11-02T00:00:00.000Z" }] }));
-    expect(mergeAccountTombstones(a, b)).toBeNull();
-    for (const dir of [a, b]) {
-      const kept = JSON.parse(readFileSync(join(dir, "account-tombstones.json"), "utf8")) as { tombstones: { record_id: string; removed_at: string }[] };
-      expect(kept.tombstones.map((t) => [t.record_id, t.removed_at])).toEqual([["r1", "2026-11-02T00:00:00.000Z"]]);
-    }
-  } finally { for (const dir of [a, b]) rmSync(dir, { recursive: true, force: true }); }
-});
-
-test("merging two dirs keeps the signed removals of both, one per signer", () => {
-  const [a, b] = [mkdtempSync(join(tmpdir(), "ovis-account-a-")), mkdtempSync(join(tmpdir(), "ovis-account-b-"))];
-  try {
-    const key = "a-removed-key";
-    const [first, second] = [{ id: "r1", signer: "member-1" }, { id: "r2", signer: "member-2" }];
-    writeFileSync(join(a, "account-tombstones.json"), JSON.stringify({ v: 1, tombstones: [{ key, account: ACCOUNT, record_id: "r1", removed_at: "2026-11-01T00:00:00.000Z", records: [first] }] }));
-    writeFileSync(join(b, "account-tombstones.json"), JSON.stringify({ v: 1, tombstones: [{ key, account: ACCOUNT, record_id: "r1", removed_at: "2026-11-01T00:00:00.000Z", records: [first, second] }] }));
-    expect(mergeAccountTombstones(a, b)).toBeNull();
-    for (const dir of [a, b]) {
-      const kept = JSON.parse(readFileSync(join(dir, "account-tombstones.json"), "utf8")) as { tombstones: { records?: unknown[] }[] };
-      expect(kept.tombstones.map((t) => t.records)).toEqual([[first, second]]);
-    }
-  } finally { for (const dir of [a, b]) rmSync(dir, { recursive: true, force: true }); }
-});
-
-test("merging two dirs rewrites a dir whose tombstone for the key is the PC's revoke at the same time as the account's removal", () => {
-  const [a, b] = [mkdtempSync(join(tmpdir(), "ovis-account-a-")), mkdtempSync(join(tmpdir(), "ovis-account-b-"))];
-  try {
-    const key = "a-removed-key";
-    const at = "2026-11-02T00:00:00.000Z";
-    writeFileSync(join(a, "account-tombstones.json"), JSON.stringify({ v: 1, tombstones: [{ key, account: "", record_id: "local", removed_at: at }] }));
-    writeFileSync(join(b, "account-tombstones.json"), JSON.stringify({ v: 1, tombstones: [{ key, account: ACCOUNT, record_id: "r1", removed_at: at }] }));
-    expect(mergeAccountTombstones(a, b)).toBeNull();
-    for (const dir of [a, b]) {
-      const kept = JSON.parse(readFileSync(join(dir, "account-tombstones.json"), "utf8")) as { tombstones: { record_id: string }[] };
-      expect(kept.tombstones.map((t) => t.record_id)).toEqual(["r1"]);
-    }
-  } finally { for (const dir of [a, b]) rmSync(dir, { recursive: true, force: true }); }
 });
 
 

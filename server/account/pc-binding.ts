@@ -16,19 +16,6 @@ import { writePrivateState } from "../private-state.ts";
 import { logAccess } from "../connection-diagnostics.ts";
 import { ADMISSION_FILE, type OriginFrom, type OriginHow, type RowOrigin } from "./admission-order.ts";
 
-/**
- * Whether the account file of `stateDir` was written by an Ovis that followed its account's signed list (PcDoc.v 2).
- * Read before anything else at a start, with no handle taken: such a PC reads that file whatever this start was told
- * of Step 2, so it fails closed (parsePcAccount) instead of going by the account service's word. A file that is not
- * there, or does not read, says no; what is wrong with it is said where it is opened.
- */
-export function signedListOnDisk(stateDir: string): boolean {
-  try {
-    const doc: unknown = JSON.parse(readFileSync(join(realFolder(stateDir), ADMISSION_FILE), "utf8"));
-    return typeof doc === "object" && doc !== null && (doc as { v?: unknown }).v === 2;
-  } catch { return false; }
-}
-
 /** `unlisted`: a PC bound on the account service's word that the account stopped listing (one press, docs/account.md) */
 export type ClearReason = "revoke_all" | "identity_reset" | "unlisted";
 /** How long a PC a device's link just brought into an account waits for that device to list it, before a missing listing counts as a removal. */
@@ -147,18 +134,6 @@ export function rowNumberProblem(path: string, next: number | null, rows: readon
   const highest = Math.max(0, ...rows.flatMap(row => !row.origin || row.origin.from === "legacy" ? [] : [row.origin.admit_no]));
   return highest === 0 ? null : next === null ? `${path} is missing beside rows this PC numbered`
     : highest >= next ? `${path} is behind the number ${highest} a row here carries` : null;
-}
-
-/** Project the binding merge without writing either folder. Pending links are not standing during a merge. */
-export function mergePcBinding(ownDoc: PcDoc | null, sibling: PcDoc) {
-  const clears = mergeClears(ownDoc?.clears ?? [], sibling.clears);
-  const kept = (binding: AccountBinding | null) => binding !== null && !clears.some(clear => clear.bind_id === binding.bind_id) ? binding : null;
-  const own = kept(ownDoc?.binding ?? null);
-  const other = kept(sibling.binding);
-  const standing = own?.pending ? null : own;
-  const inherited = other?.pending ? null : other;
-  return { clears, inherited, binding: standing ?? inherited, ownBinding: own, siblingBinding: other,
-    conflict: standing !== null && inherited !== null && standing.account !== inherited.account };
 }
 
 type Member = { readonly account?: string | undefined; readonly relay_public_key?: string | undefined };

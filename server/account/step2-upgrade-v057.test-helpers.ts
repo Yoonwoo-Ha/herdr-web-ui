@@ -7,6 +7,8 @@ import type { RelaySession } from "../relay/session.ts";
 import type { applyAccountRecords } from "./records.ts";
 
 export const V057 = "acab7685663bebc0ce2e93c75b4e3c4048d9f0bb";
+/** How long a release up to #5327 held a newly listed row before it could sign in; this PC holds none. */
+export const OLD_JOIN_HOLD_MS = 10_000;
 const RELEASE = { "v0.5.6": "c482ad601132ebb80c0013f9d9063d474eac96c1", "v0.5.7": V057 } as const;
 
 export function hasReleaseFixtures(...tags: (keyof typeof RELEASE)[]): boolean {
