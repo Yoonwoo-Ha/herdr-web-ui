@@ -62,8 +62,8 @@ export const VOICE_FORM = {
 } as const;
 
 export const VOICE_MAX_AUDIO_BYTES = 10 * 1024 * 1024;
-/** the recorder stops itself here; the server does not trust it and checks bytes only */
-export const VOICE_MAX_SECONDS = 120;
+/** the recorder stops itself here (10 minutes); the server does not trust it and checks bytes only */
+export const VOICE_MAX_SECONDS = 600;
 export const VOICE_KEYWORDS_MAX = 50;
 export const VOICE_KEYWORD_MAX_CHARS = 80;
 

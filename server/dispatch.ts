@@ -794,8 +794,8 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   // the browser's sign-in dialog: a followed login's prompt, the code its page showed, and stopping it (a watching device: none)
   if (pathname === "/api/usage/login/prompt" || pathname === "/api/usage/login/code" || pathname === "/api/usage/login/cancel") { setRequestRoute(pathname); return usageLogin.handlePrompt(request, readOnly, loginOwner); }
   if (pathname === "/api/cliproxy" || pathname.startsWith("/api/cliproxy/")) { ctx.timeout(request, 60); return cliProxyRoutes.handle(request); }
-  // a long clip can keep the provider silent past Bun's 10 s idle limit before the first line
-  if (pathname === "/api/voice" || pathname.startsWith("/api/voice/")) { ctx.timeout(request, 120); return handleVoiceRequest(request, pathname, voice); }
+  // a long clip can keep a non-streaming provider silent past Bun's 10 s idle limit before the first line
+  if (pathname === "/api/voice" || pathname.startsWith("/api/voice/")) { ctx.timeout(request, 180); return handleVoiceRequest(request, pathname, voice); }
   // the right panel's cards of this PC's own browser: a device that only watches sees them, an open install or Portal does not;
   if (pathname.startsWith("/api/browser/")) {
     setRequestRoute("/api/browser");

@@ -4,7 +4,8 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider, useSettings } from "../lib/settings.ts";
 import * as voiceLib from "../lib/voice.ts";
 import type { VoiceEngine, VoiceInput, VoiceState, VoiceText } from "../lib/voice.ts";
-import { MicButton, useDictation, type Dictation } from "./VoiceInput.tsx";
+import { VOICE_MAX_SECONDS } from "../../shared/voice.ts";
+import { MicButton, VoiceRecordingPill, useDictation, type Dictation } from "./VoiceInput.tsx";
 
 describe("MicButton", () => {
   let page: Page;
@@ -210,5 +211,41 @@ describe("useDictation", () => {
     await box.raise("compositionend");
     box.wait(0);
     expect(box.text()).toBe("first dictation Second part.");
+  });
+});
+
+describe("VoiceRecordingPill", () => {
+  let page: Page;
+
+  beforeEach(() => { page = openPage(); });
+  afterEach(async () => { await page.close(); });
+
+  async function renderPill(elapsedMs: number, state: VoiceState = "recording") {
+    const voice = {
+      available: true, unavailableReason: null, engine: "server", state, elapsedMs, silent: false, error: null,
+      press: () => {}, release: () => {}, finish: () => {}, cancel: () => {},
+      bindBars: () => {}, bindRing: () => {}, bindMeter: () => {},
+    } satisfies VoiceInput;
+    const dictation: Dictation = { shown: true, connected: true, voice, forget: () => {}, partial: "", press: () => {} };
+    await page.render(<SettingsProvider><VoiceRecordingPill dictation={dictation} align="start" /></SettingsProvider>);
+    return page.one<HTMLElement>(".voice-timer");
+  }
+
+  it("shows elapsed time past two minutes and switches to the countdown in the last ten seconds", async () => {
+    const pastTwoMin = await renderPill(125_000);
+    expect(pastTwoMin.textContent).toBe("2:05");
+    expect(pastTwoMin.classList.contains("is-ending")).toBe(false);
+
+    const beforeCountdown = await renderPill((VOICE_MAX_SECONDS - 11) * 1000);
+    expect(beforeCountdown.textContent).toBe("9:49");
+    expect(beforeCountdown.classList.contains("is-ending")).toBe(false);
+
+    const countdownStart = await renderPill((VOICE_MAX_SECONDS - 10) * 1000);
+    expect(countdownStart.textContent).toBe("0:10");
+    expect(countdownStart.classList.contains("is-ending")).toBe(true);
+
+    const countdownEnd = await renderPill((VOICE_MAX_SECONDS - 1) * 1000);
+    expect(countdownEnd.textContent).toBe("0:01");
+    expect(countdownEnd.classList.contains("is-ending")).toBe(true);
   });
 });

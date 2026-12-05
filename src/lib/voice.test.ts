@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import type { VoiceEvent } from "../../shared/voice.ts";
+import { VOICE_MAX_SECONDS, type VoiceEvent } from "../../shared/voice.ts";
 import type { InsertedSpan } from "./voice.ts";
 import {
   applyDictation,
@@ -19,6 +19,7 @@ import {
   speechErrorReason,
   SPEECH_HANG_MS,
   transcribeLanguage,
+  VOICE_STOP_AUDIO_BYTES,
   voiceErrorFromCode,
   voiceKeywords,
 } from "./voice.ts";
@@ -533,5 +534,61 @@ describe("createVoiceEngine", () => {
     await drain();
     expect(FakeRecorder.made).toHaveLength(2);
     voice.cancel();
+  });
+
+  it("keeps recording past two minutes and finishes automatically at VOICE_MAX_SECONDS", async () => {
+    const { voice, states, texts, reached } = engine();
+    try {
+      voice.press();
+      micRequests[0]!(new FakeStream());
+      await drain();
+      const startedAt = performance.now() + 1000;
+      frames.pop()!(startedAt);
+      expect(states.at(-1)).toBe("recording");
+
+      frames.pop()!(startedAt + 125_000);
+      expect(states.at(-1)).toBe("recording");
+      expect(uploads).toHaveLength(0);
+
+      frames.pop()!(startedAt + (VOICE_MAX_SECONDS - 1) * 1000);
+      expect(states.at(-1)).toBe("recording");
+      expect(uploads).toHaveLength(0);
+
+      frames.pop()!(startedAt + VOICE_MAX_SECONDS * 1000);
+      expect(states.at(-1)).toBe("transcribing");
+      await drain();
+      expect(uploads).toHaveLength(1);
+
+      const idle = reached("idle");
+      uploads[0]!(new Response('{"type":"done","text":"long brief"}\n'));
+      await idle;
+      expect(texts).toEqual(["long brief"]);
+    } finally { voice.cancel(); }
+  });
+
+  it("finishes automatically before accumulated audio chunks exceed the upload cap", async () => {
+    const { voice, states, texts, reached } = engine();
+    try {
+      voice.press();
+      micRequests[0]!(new FakeStream());
+      await drain();
+      frames.pop()!(performance.now() + 1000);
+      expect(states.at(-1)).toBe("recording");
+
+      const recorder = FakeRecorder.made[0]!;
+      recorder.ondataavailable?.({ data: new Blob([new Uint8Array(VOICE_STOP_AUDIO_BYTES - 1)]) });
+      expect(states.at(-1)).toBe("recording");
+      expect(uploads).toHaveLength(0);
+
+      recorder.ondataavailable?.({ data: new Blob([new Uint8Array(1)]) });
+      expect(states.at(-1)).toBe("transcribing");
+      await drain();
+      expect(uploads).toHaveLength(1);
+
+      const idle = reached("idle");
+      uploads[0]!(new Response('{"type":"done","text":"capped brief"}\n'));
+      await idle;
+      expect(texts).toEqual(["capped brief"]);
+    } finally { voice.cancel(); }
   });
 });

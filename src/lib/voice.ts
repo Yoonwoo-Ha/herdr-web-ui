@@ -38,6 +38,8 @@ const SILENT_RMS = 0.003;
 const METER_INTERVAL_MS = 250;
 /** a muted track can deliver exact zeros forever: the recorder running this long counts as ready */
 const READY_FALLBACK_MS = 400;
+/** Stop slightly under the server's byte cap so the final flush chunk still fits. */
+export const VOICE_STOP_AUDIO_BYTES = VOICE_MAX_AUDIO_BYTES - 256 * 1024;
 const BAR_MIN = 0.12;
 const BAR_WEIGHTS = [0.45, 0.65, 0.85, 1, 0.85, 0.65, 0.45];
 export const VOICE_CONFIG_EVENT = "herdr:voice-config";
@@ -375,6 +377,7 @@ interface Take {
   recorderAt: number | null;
   gate: SpeechGate | null;
   chunks: Blob[];
+  bytes: number;
   heard: boolean;
   startedAt: number | null;
   recognition: SpeechRecognitionLike | null;
@@ -560,7 +563,12 @@ export function createVoiceEngine(io: EngineIO) {
         recorder = new MediaRecorder(stream, { mimeType: mime.mimeType });
       }
       current.recorder = recorder;
-      recorder.ondataavailable = (event) => { if (event.data.size > 0) current.chunks.push(event.data); };
+      recorder.ondataavailable = (event) => {
+        if (event.data.size === 0) return;
+        current.chunks.push(event.data);
+        current.bytes += event.data.size;
+        if (take === current && phase === "recording" && current.bytes >= VOICE_STOP_AUDIO_BYTES) finishTake(false);
+      };
       recorder.onstart = () => { current.recorderAt = performance.now(); };
       recorder.start(1000);
       if (current.gate) recorder.pause();
@@ -735,7 +743,7 @@ export function createVoiceEngine(io: EngineIO) {
     io.setElapsed(0);
     io.setSilent(false);
     meter.silent = false;
-    const current: Take = { id: ++lastTakeId, engine, discard: false, releaseMic: false, closing: null, recorder: null, recorderAt: null, gate: null, chunks: [], heard: false, startedAt: null, recognition: null, finalText: "" };
+    const current: Take = { id: ++lastTakeId, engine, discard: false, releaseMic: false, closing: null, recorder: null, recorderAt: null, gate: null, chunks: [], bytes: 0, heard: false, startedAt: null, recognition: null, finalText: "" };
     take = current;
     pressedAt = performance.now();
     setPhase("starting");
