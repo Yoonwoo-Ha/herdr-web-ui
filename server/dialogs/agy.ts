@@ -350,7 +350,36 @@ function findAgyApprovalHeader(lines: string[], hintIndex: number): number {
   return -1;
 }
 
-function readAgyApproval(screen: string): ParsedAgyApproval | null {
+/**
+ * A file approval taller than the pane (a phone-sized pane, a long diff) loses its title and rule off the
+ * top, and the title is what the dialog is found by. Its hint (`f full diff`) and its question still name it: the title
+ * they imply is put back over the screen, so the same reader finds the dialog and its rows. Only while the file's path,
+ * the first row under the rule, still tops the screen: the card then holds what the terminal shows. A dialog cut below
+ * its path is one to answer in the terminal (agyApprovalLeftToTerminal).
+ */
+const AGY_FILE_QUESTIONS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^Allow creation of this file\?$/u, "Create file"],
+  [/^Accept this file edit\?$/u, "Pending edit"],
+];
+const AGY_FILE_PATH_RE = /^(?:\/|~\/|[A-Za-z]:[\\/])\S/u;
+function agyCutFileDialog(lines: string[]): { title: string; whole: boolean } | null {
+  const hintIndex = agyApprovalHintIndex(lines);
+  if (hintIndex < 0 || findAgyApprovalHeader(lines, hintIndex) >= 0 || !/\bf\s+full\s+diff\b/i.test(wrapped(lines, hintIndex))) return null;
+  for (let index = hintIndex - 1; index >= 0; index -= 1) {
+    const title = AGY_FILE_QUESTIONS.find(([question]) => question.test(cleanLine(lines[index]!)))?.[1];
+    if (title === undefined) continue;
+    const top = lines.slice(0, index).map(cleanLine).find((line) => line !== "") ?? "";
+    return { title, whole: AGY_FILE_PATH_RE.test(top) };
+  }
+  return null;
+}
+function restoreAgyFileHeader(screen: string): string {
+  const cut = agyCutFileDialog(screen.replace(ANSI_RE, "").split(/\r?\n/));
+  return cut?.whole ? `${cut.title}\n${"─".repeat(40)}\n${screen}` : screen;
+}
+
+function readAgyApproval(shown: string): ParsedAgyApproval | null {
+  const screen = restoreAgyFileHeader(shown);
   const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
   const hintIndex = agyApprovalHintIndex(lines);
   if (hintIndex < 0) return null;
@@ -432,11 +461,11 @@ function readAgyApproval(screen: string): ParsedAgyApproval | null {
  * Whether an Antigravity approval dialog is live at the end of the screen: queued chat messages must hold rather than
  * pressing Enter into the approval menu.
  */
-export function agyApprovalWaits(screen: string): boolean {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+export function agyApprovalWaits(shown: string): boolean {
+  const lines = restoreAgyFileHeader(shown).replace(ANSI_RE, "").split(/\r?\n/);
   const hintIndex = agyApprovalHintIndex(lines);
   if (hintIndex < 0) return false;
-  return findAgyApprovalHeader(lines, hintIndex) >= 0 || AGY_APPROVAL_COMMAND_HINT_RE.test(wrapped(lines, hintIndex));
+  return findAgyApprovalHeader(lines, hintIndex) >= 0 || AGY_APPROVAL_COMMAND_HINT_RE.test(wrapped(lines, hintIndex)) || agyCutFileDialog(lines) !== null;
 }
 
 /**
@@ -448,6 +477,7 @@ export function agyApprovalLeftToTerminal(screen: string): boolean {
   const parsed = readAgyApproval(screen);
   if (parsed !== null) return parsed.truncated;
   const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  if (agyCutFileDialog(lines) !== null) return true;
   const hintIndex = agyApprovalHintIndex(lines);
   if (hintIndex < 0) return false;
   const headerIndex = findAgyApprovalHeader(lines, hintIndex);
