@@ -3,7 +3,6 @@ import type { SshCandidatesOptions } from "../ssh-candidates.ts";
 import { createAlertWebhook } from "../alert-webhook.ts";
 import { forgetBuiltInBrowserToken, keepBuiltInBrowserTokens, moveBuiltInBrowserToken } from "../agent-launch.ts";
 import { closeSync, openSync, readSync } from "node:fs";
-import { stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { RelaySocket } from "../../shared/relay-channel.ts";
 import type { AgentStatus, CoreStatusTime, HerdrPane, PaneContext, PlanSummary, ServerMessage, SessionSnapshot, TabInfo } from "../../shared/protocol.ts";
@@ -17,6 +16,7 @@ import { busyPanes, DESKTOP_ACTIVITY_FILE, trackDesktopActivity } from "../deskt
 import { ClaudeSubagentStatus, plain } from "../claude-subagents.ts";
 import { claudeLastTurnEnd, claudeTranscriptStart, type ClaudeTurnEnd } from "../claude-transcript.ts";
 import { codexLastTurnEnd, codexOpenRollout, paneCodexHome } from "../codex.ts";
+import { CodexTurnEnds } from "../codex-turn-ends.ts";
 import { onServedStatus, servedStatus, servedTurnEnd } from "../approvals/codex.ts";
 import { startStatusCollector } from "../collector.ts";
 import type { TurnEvent } from "../approvals/hub.ts";
@@ -466,31 +466,13 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     plans.servedChanged(paneId);
   });
   const CODEX_LOOK_MS = 1000;
-  const CODEX_RETRY_MS = 2000;
-  const codexFailed = new Set<string>();
-  const codexLooked = new Map<string, { path: string; size: number; pending: boolean } | null>();
-  const codexLooking = new Map<string, { turn: number; done: Promise<void> }>();
-  const codexRetryAt = new Map<string, number>();
-  const codexTurns = new Map<string, number>();
-  const codexSessions = new Map<string, string>();
-  let codexTurn = 0;
-  let codexReads = 0;
-  const codexFailedAt = new Map<string, number>();
-  const codexWorking = (paneId: string, began: boolean): void => {
-    codexFailed.delete(paneId);
-    codexFailedAt.delete(paneId);
-    codexLooked.delete(paneId);
-    codexRetryAt.delete(paneId);
-    codexSessions.delete(paneId);
-    if (began) codexTurns.set(paneId, ++codexTurn); else codexTurns.delete(paneId);
-  };
-  function noteCodexSession(pane: HerdrPane): void {
-    const session = pane.agent_session;
-    if (session?.agent !== "codex" || !codexTurns.has(pane.pane_id)) return;
-    const before = codexSessions.get(pane.pane_id);
-    if (before !== undefined && before !== session.value) codexWorking(pane.pane_id, false);
-    else codexSessions.set(pane.pane_id, session.value);
-  }
+  const codex = new CodexTurnEnds({
+    served: (paneId) => servedTurnEnd(paneId),
+    snapshot: () => sessionSnapshot(),
+    transcript: (paneId, seen) => paneTranscript(paneId, options.codexHome, seen),
+    lastTurnEnd: (path) => codexLastTurnEnd(path),
+    ended: (paneId, end) => codexEnded(paneId, end),
+  });
   /** herdr calls a Codex at rest DONE, idle or `unknown` (codex/unknown at rest, server/completion.ts) */
   const atRest = (status: AgentStatus): boolean => status === "done" || status === "idle" || status === "unknown";
   const claudeFailed = new Set<string>();
@@ -567,14 +549,14 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   }
   /** herdr calls such a pane's rest DONE as it calls any finish it did not see, or `unknown`: it is at rest, and READY */
   const failedRests = (snapshot: SessionSnapshot): SessionSnapshot => {
-    if (codexFailed.size === 0 && claudeFailed.size === 0) return snapshot;
-    const failed = (pane: { pane_id: string; agent?: string | null }) => (pane.agent === "codex" && codexFailed.has(pane.pane_id)) || (pane.agent === "claude" && claudeFailed.has(pane.pane_id));
+    if (!codex.anyFailed && claudeFailed.size === 0) return snapshot;
+    const failed = (pane: { pane_id: string; agent?: string | null }) => (pane.agent === "codex" && codex.failed(pane.pane_id)) || (pane.agent === "claude" && claudeFailed.has(pane.pane_id));
     const rest = (pane: { pane_id: string; agent?: string | null; agent_status: AgentStatus }) => failed(pane) && (pane.agent_status === "done" || pane.agent_status === "unknown");
     return { ...snapshot, panes: snapshot.panes.map((pane) => rest(pane) ? { ...pane, agent_status: "idle" } : pane), agents: snapshot.agents.map((agent) => rest(agent) ? { ...agent, agent_status: "idle" } : agent) };
   };
   const rawSnapshot = async (): Promise<SessionSnapshot> => {
     const titleRead = ++titleReads;
-    const codexRead = ++codexReads;
+    const codexRead = codex.beginRead();
     const promptCheckpoint = options.openCodeState?.checkpoint();
     const read = opencodeAgents.beginRead();
     const before = sidebarTurns.checkpoint();
@@ -591,14 +573,14 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       for (const pane of snapshot.panes) {
         if ((agentRead.get(pane.pane_id) ?? 0) > read || (paneClosed.get(pane.pane_id) ?? 0) >= read) continue;
         if (pane.agent !== "codex") {
-          if (codexTurns.has(pane.pane_id)) codexWorking(pane.pane_id, false);
+          if (codex.turnOf(pane.pane_id) !== undefined) codex.working(pane.pane_id, false);
           continue;
         }
-        if (pane.agent_status === "working" && (codexFailedAt.get(pane.pane_id) ?? -1) < codexRead) codexWorking(pane.pane_id, true);
-        noteCodexSession(pane);
-        if (atRest(pane.agent_status) && (pane.agent_status === "done" || codexFailed.has(pane.pane_id)
-          || ((codexLooked.get(pane.pane_id)?.pending || codexRetryAt.has(pane.pane_id)) && completions.current(pane.pane_id) === "done"))
-          && !ownStatus.wraps(pane.pane_id)) void codexRest(pane.pane_id, snapshot);
+        if (pane.agent_status === "working" && codex.failedBefore(pane.pane_id, codexRead)) codex.working(pane.pane_id, true);
+        codex.noteSession(pane);
+        if (atRest(pane.agent_status) && (pane.agent_status === "done" || codex.failed(pane.pane_id)
+          || (codex.unsettled(pane.pane_id) && completions.current(pane.pane_id) === "done"))
+          && !ownStatus.wraps(pane.pane_id)) void codex.rest(pane.pane_id, snapshot);
       }
       for (const pane of snapshot.panes) if (pane.agent === "claude" && atRest(pane.agent_status) && claudeLooked.has(pane.pane_id)) claudeLate(pane.pane_id);
     }
@@ -631,7 +613,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     for (const paneId of [...agentNow.keys()]) {
       if (ids.has(paneId) || (agentRead.get(paneId) ?? 0) > read) continue;
       sidebarTurns.vacated(paneId);
-      if (codexTurns.has(paneId)) codexWorking(paneId, false);
+      if (codex.turnOf(paneId) !== undefined) codex.working(paneId, false);
       agentNow.delete(paneId);
       agentRead.delete(paneId);
       agentExited.delete(paneId);
@@ -1010,14 +992,14 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     // its screen after this is another asking, which an answer to the old card must not take.
     if (raw === "working") promptWaitEnded(paneId);
     options.telemetry?.paneStatus(paneId, raw);
-    if (raw === "working" || agent !== "codex") codexWorking(paneId, raw === "working" && agent === "codex");
+    if (raw === "working" || agent !== "codex") codex.working(paneId, raw === "working" && agent === "codex");
     if (raw === "working" || agent !== "claude") claudeWorking(paneId, raw === "working" && agent === "claude");
     const claudeEnd = agent === "claude" && raw !== "blocked" && raw !== "working" ? claudeRest(paneId) : null;
     if (agent === "claude" && raw !== "blocked" && raw !== "working") claudeRested.set(paneId, statusNow());
     const claudeFailedNow = claudeEnd === "failed" && !claudeFailed.has(paneId);
     if (claudeFailedNow) claudeFailed.add(paneId);
     const claudeAnswered = claudeEnd === "answered" && claudeFailed.delete(paneId);
-    const failedRest = (codexFailed.has(paneId) || (agent === "claude" && claudeFailed.has(paneId))) && raw !== "blocked";
+    const failedRest = (codex.failed(paneId) || (agent === "claude" && claudeFailed.has(paneId))) && raw !== "blocked";
     const status = completions.observe(paneId, failedRest || claudeAnswered ? "idle" : raw, ownStatus.wrapper(paneId)?.agent ?? agent, failedRest ? "failed" : claudeAnswered ? "answered" : undefined);
     if (askedAt === undefined) pending.status(paneId, queueStatus(paneId, status)); else pending.baseline(paneId, queueStatus(paneId, status), askedAt);
     drainPending(paneId);
@@ -1034,11 +1016,11 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       alert(paneId, alertStatus(status, waitingOn(paneId)));
       notifyToldFailure(paneId);
     };
-    if (agent === "codex" && status === "done" && !ownStatus.wraps(paneId) && (codexTurns.get(paneId) ?? 0) > 0) {
-      const turn = codexTurns.get(paneId);
+    if (agent === "codex" && status === "done" && !ownStatus.wraps(paneId) && codex.turnOf(paneId) !== undefined) {
+      const turn = codex.turnOf(paneId);
       let timer: ReturnType<typeof setTimeout> | undefined;
-      void Promise.race([codexRest(paneId), new Promise<void>((resolve) => { timer = setTimeout(resolve, CODEX_LOOK_MS); })])
-        .then(() => { clearTimeout(timer); if (codexTurns.get(paneId) === turn && completions.current(paneId) === status) tell(); });
+      void Promise.race([codex.rest(paneId), new Promise<void>((resolve) => { timer = setTimeout(resolve, CODEX_LOOK_MS); })])
+        .then(() => { clearTimeout(timer); if (codex.turnOf(paneId) === turn && completions.current(paneId) === status) tell(); });
     } else tell();
     if (claudeFailedNow && status === "idle" && !toldFailures.has(paneId)) claudeFailedAlert(paneId);
     if (claudeEnd === "answered") claudeLooked.delete(paneId);
@@ -1069,7 +1051,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       const previous = codexAlertTurn.get(paneId);
       const thread = servedStatus(paneId)?.threadId;
       if (turn === "began") {
-        const afterFailure = codexFailed.has(paneId);
+        const afterFailure = codex.failed(paneId);
         codexAlertTurn.set(paneId, { prompt, thread, failed: false, afterFailure });
         if (toldFailures.delete(paneId)) {
           const next = completions.current(paneId) === "blocked" ? "blocked" : "working";
@@ -1080,7 +1062,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       }
       if (!event.failed || (previous?.prompt != null && prompt !== previous.prompt) || previous?.failed) return;
       codexAlertTurn.set(paneId, { prompt, thread, failed: true, afterFailure: false });
-      if (!codexFailed.has(paneId) || previous?.afterFailure) tellFailure(paneId, "codex");
+      if (!codex.failed(paneId) || previous?.afterFailure) tellFailure(paneId, "codex");
       return;
     }
     if (kind === "copilot") return copilotHookTurn(paneId, event);
@@ -1187,73 +1169,10 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     }
   }
 
-  function codexRest(paneId: string, snapshot?: SessionSnapshot): Promise<void> {
-    const known = codexLooked.get(paneId);
-    const turn = codexTurns.get(paneId) ?? 0;
-    // a Codex Ovis started on its own app server says how its turn ended (server/approvals/codex.ts): no transcript is read
-    const served = turn === 0 ? null : servedTurnEnd(paneId);
-    if (served === "answered" || served === "failed") {
-      codexEnded(paneId, served);
-      return Promise.resolve();
-    }
-    if (turn === 0 || known === null || (codexRetryAt.get(paneId) ?? 0) > Date.now()) return Promise.resolve();
-    const looking = codexLooking.get(paneId);
-    if (looking?.turn === turn) return looking.done;
-    const current = (): boolean => codexTurns.get(paneId) === turn;
-    const unavailable = (): null => {
-      if (!current()) return null;
-      // Give a first lookup one more chance, but don't switch rollouts mid-check.
-      if (known !== undefined || codexRetryAt.has(paneId)) {
-        codexLooked.set(paneId, null);
-        codexRetryAt.delete(paneId);
-      } else codexRetryAt.set(paneId, Date.now() + CODEX_RETRY_MS);
-      return null;
-    };
-    const done = (async () => {
-      let path = known?.path;
-      let size = path === undefined ? -1 : await stat(path).then((file) => file.size, () => -1);
-      if (path !== undefined && size < 0) return unavailable();
-      if (path === undefined) {
-        const seen = snapshot ?? await sessionSnapshot().catch(() => undefined);
-        if (!current()) return null;
-        if (seen === undefined) return unavailable();
-        const pane = seen.panes.find((pane) => pane.pane_id === paneId);
-        if (pane?.agent === "codex") noteCodexSession(pane);
-        if (!current()) return null;
-        const transcript = await paneTranscript(paneId, options.codexHome, seen).catch(() => undefined);
-        if (transcript === undefined) return unavailable();
-        if (transcript.source !== "codex-transcript") {
-          if (current()) { codexLooked.set(paneId, null); codexRetryAt.delete(paneId); }
-          return null;
-        }
-        path = transcript.path;
-        size = await stat(path).then((file) => file.size, () => -1);
-        if (size < 0) return unavailable();
-      } else if (known?.size === size) return null;
-      if (!current()) return null;
-      codexRetryAt.delete(paneId);
-      const end = await codexLastTurnEnd(path);
-      // A bounded tail can lose the start marker before the end reaches disk.
-      if (current()) codexLooked.set(paneId, { path, size, pending: end === "running" || (end === null && (known?.pending ?? true)) });
-      return end;
-    })().then((end) => {
-      // the server's word on this turn stands over a rollout read begun before it came
-      if (end !== null && end !== "running" && current() && servedTurnEnd(paneId) !== "failed") codexEnded(paneId, end);
-    }, () => undefined).finally(() => {
-      if (codexLooking.get(paneId)?.turn === turn) codexLooking.delete(paneId);
-    });
-    codexLooking.set(paneId, { turn, done });
-    return done;
-  }
-
-  /** Settles once every rollout look begun so far has ended and told what it found: what a test awaits, not a turn of the event loop. */
-  const codexLooks = (): Promise<void> => Promise.all([...codexLooking.values()].map((look) => look.done)).then(() => undefined);
-
   /** What a Codex turn's end tells: a failure alerts once, and an answer after one clears it. */
   function codexEnded(paneId: string, end: "answered" | "failed"): void {
     if (end === "answered") {
-      if (!codexFailed.has(paneId)) return;
-      codexFailed.delete(paneId); codexFailedAt.delete(paneId);
+      if (!codex.answer(paneId)) return;
       const status = completions.observe(paneId, "idle", "codex", "answered");
       pending.status(paneId, queueStatus(paneId, status)); drainPending(paneId);
       waits.status(paneId, status);
@@ -1262,9 +1181,8 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       return;
     }
     const now = completions.current(paneId);
-    if (now === "working" || now === "blocked" || codexFailed.has(paneId)) return;
-    codexFailed.add(paneId);
-    codexFailedAt.set(paneId, codexReads);
+    if (now === "working" || now === "blocked" || codex.failed(paneId)) return;
+    codex.fail(paneId);
     const told = codexAlertTurn.get(paneId);
     if (told !== undefined) told.afterFailure = false;
     const status = completions.observe(paneId, "idle", "codex", "failed");
@@ -1284,7 +1202,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     cards.forget(paneId);
     lastPanes?.delete(paneId);
     paneClosed.set(paneId, opencodeAgents.beginRead());
-    codexWorking(paneId, false);
+    codex.working(paneId, false);
     claudeWorking(paneId, false);
     ownStatus.ended(paneId);
     lettaRests.delete(paneId);
@@ -1438,8 +1356,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       sidebarTurns.vacated(from);
       options.paneVacated?.(from);
       const renumber = finishes.moved(from, to);
-      for (const state of [codexFailedAt, codexTurns, codexLooked, codexSessions, codexRetryAt] as Map<string, unknown>[]) if (state.has(from)) { state.set(to, state.get(from)); state.delete(from); }
-      if (codexFailed.delete(from)) codexFailed.add(to);
+      codex.moved(from, to);
       if (codexAlertTurn.has(from)) { codexAlertTurn.set(to, codexAlertTurn.get(from)!); codexAlertTurn.delete(from); }
       if (toldFailures.has(from)) { toldFailures.set(to, toldFailures.get(from)!); toldFailures.delete(from); }
       if (toldClaudePrompts.has(from)) { toldClaudePrompts.set(to, toldClaudePrompts.get(from)!); toldClaudePrompts.delete(from); }
@@ -1552,5 +1469,5 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     const identity = finishes.herdrIdentity();
     return identity === null || identity !== liveHerdr ? undefined : herdrLifetime(identity);
   };
-  return { push, alertWebhook, omo, gjc, letta, claudeAgents, opencodeAgents, taskAgents, plans, cards, cardTick, clientSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector: tracked, waitTimer, hookTurn, contextChanged, codexLooks, sidebarTurns };
+  return { push, alertWebhook, omo, gjc, letta, claudeAgents, opencodeAgents, taskAgents, plans, cards, cardTick, clientSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector: tracked, waitTimer, hookTurn, contextChanged, codexLooks: () => codex.looks(), sidebarTurns };
 }
