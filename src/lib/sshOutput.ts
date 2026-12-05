@@ -7,6 +7,9 @@ import { trimUrl } from "../../shared/markdown.ts";
  */
 export type SshOutputPart = { type: "text"; value: string } | { type: "link"; href: string; value: string };
 
+// terminal text has no Markdown emphasis, so a trailing `_`, `*` or `~` belongs to the address
+const SENTENCE_PUNCTUATION = ".,:;!?'\"";
+
 export function sshOutputParts(text: string): SshOutputPart[] {
   const parts: SshOutputPart[] = [];
   let offset = 0;
@@ -15,7 +18,7 @@ export function sshOutputParts(text: string): SshOutputPart[] {
   // (the character before it is matched, not looked behind at: shared/lookbehind.ts)
   for (const match of text.matchAll(/(?:^|[\s(<["'])(https:\/\/[^\s<>"']+)/gi)) {
     const index = match.index! + match[0].length - match[1]!.length;
-    const url = trimUrl(match[1]!);
+    const url = trimUrl(match[1]!, SENTENCE_PUNCTUATION);
     if (url.length <= "https://".length) continue;
     if (index > offset) parts.push({ type: "text", value: text.slice(offset, index) });
     parts.push({ type: "link", href: url, value: url });

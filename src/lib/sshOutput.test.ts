@@ -23,6 +23,16 @@ describe("sshOutputParts", () => {
     expect(parts.map((part) => part.value).join("")).toBe("https://a.example/x and (https://b.example/y) then https://");
   });
 
+  it("keeps a trailing underscore, asterisk or tilde that is part of the address", () => {
+    expect(sshOutputParts("Open https://ssh.example.test/confirm/_ now")).toEqual([
+      { type: "text", value: "Open " },
+      { type: "link", href: "https://ssh.example.test/confirm/_", value: "https://ssh.example.test/confirm/_" },
+      { type: "text", value: " now" },
+    ]);
+    const parts = sshOutputParts("(https://ssh.example.test/a~).");
+    expect(parts.filter((part) => part.type === "link").map((part) => part.value)).toEqual(["https://ssh.example.test/a~"]);
+  });
+
   it("returns nothing for empty output", () => {
     expect(sshOutputParts("")).toEqual([]);
   });

@@ -116,7 +116,7 @@ export function markdownFileNode(href: string, children: InlineNode[]): InlineNo
 }
 
 /** A bare URL without the punctuation that closes the sentence around it (GFM's autolink rule). */
-export function trimUrl(url: string): string {
+export function trimUrl(url: string, trailing = ".,:;!?'\"*_~"): string {
   let end = url.length;
   let opened = 0;
   let closed = 0;
@@ -126,7 +126,7 @@ export function trimUrl(url: string): string {
   }
   for (;;) {
     const last = url[end - 1];
-    if (last !== undefined && ".,:;!?'\"*_~".includes(last)) { end -= 1; continue; }
+    if (last !== undefined && trailing.includes(last)) { end -= 1; continue; }
     if (last === ")" && closed > opened) { end -= 1; closed -= 1; continue; }
     break;
   }
