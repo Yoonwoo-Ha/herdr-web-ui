@@ -1096,6 +1096,8 @@ Component-level implementation details live in `src/components/` and Git history
   image component; images above 20 MiB offer a download, and external URLs stay links.
 - Web links open in a new tab by default; **In the app** opens only pages this PC serves, in the web panel, and
   other hosts keep the new tab, as T3 Code keeps external page links in the browser.
+- Copying a selection with rendered math in a Markdown file's preview uses the chat's TeX extraction and Markdown
+  delimiters, so the clipboard gets the LaTeX and not KaTeX's glyphs (#5328).
 
 ### Terminal key bar
 

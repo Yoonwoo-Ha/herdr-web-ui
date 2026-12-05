@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useLayoutEffect, useRef, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 import { OpenFileContext } from "../lib/filePaths.ts";
 import { resolveFromDocument } from "../lib/fileReader.ts";
@@ -6,6 +6,7 @@ import type { Lines } from "../lib/highlight.ts";
 import { useT } from "../lib/i18n.ts";
 import type { MarkdownBlock } from "../../shared/markdown.ts";
 import { useSettings } from "../lib/settings.ts";
+import { markdownMathSelectionClipboardPayload } from "../lib/markdownClipboard.ts";
 import { CodeLines } from "./HighlightedCode.tsx";
 import { ProgressiveMarkdown } from "./Markdown.tsx";
 
@@ -26,6 +27,25 @@ export function TextFileView({ path, blocks, lines, virtual, selectable, onOpen,
   const t = useT();
   const { settings, resolvedEntry } = useSettings();
   const onOpenRef = useRef(onOpen);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const preview = blocks !== null;
+  useEffect(() => {
+    if (!preview) return;
+    const root = contentRef.current;
+    if (!root) return;
+    const copy = (event: ClipboardEvent) => {
+      const selection = window.getSelection();
+      if (event.defaultPrevented || !event.clipboardData || !selection) return;
+      if (event.target instanceof window.Element && event.target.closest("input, textarea, [contenteditable]")) return;
+      const payload = markdownMathSelectionClipboardPayload(selection, root);
+      if (!payload) return;
+      event.clipboardData.setData("text/plain", payload.text);
+      if (payload.html !== null) event.clipboardData.setData("text/html", payload.html);
+      event.preventDefault();
+    };
+    document.addEventListener("copy", copy, true);
+    return () => document.removeEventListener("copy", copy, true);
+  }, [preview]);
   useLayoutEffect(() => { onOpenRef.current = onOpen; });
   const openLink = useCallback((href: string) => onOpenRef.current(resolveFromDocument(path, href)), [path]);
   useLayoutEffect(() => {
@@ -38,7 +58,7 @@ export function TextFileView({ path, blocks, lines, virtual, selectable, onOpen,
       <VirtualSource name={path} text={virtual.text} colored={virtual.colored} wrap={settings.wrapCode} theme={resolvedEntry.mode} markedLine={markedLine} />
     </Suspense>;
   })();
-  return <div className={virtual !== null && blocks === null ? "file-viewer-content file-viewer-content-virtual" : "file-viewer-content"}>
+  return <div ref={contentRef} className={virtual !== null && blocks === null ? "file-viewer-content file-viewer-content-virtual" : "file-viewer-content"}>
     {blocks !== null
       ? <OpenFileContext.Provider value={openLink}><ProgressiveMarkdown className="file-viewer-markdown file-viewer-markdown-readable" blocks={blocks} /></OpenFileContext.Provider>
       : code}
