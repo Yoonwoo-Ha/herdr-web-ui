@@ -40,6 +40,7 @@ export const RELAY_KO: Record<string, string> = {
   "The PC's relay key is not the one this device paired with, so the saved pairing cannot be trusted. Forget it, then pair again from a new QR code on the PC.": "PC의 릴레이 키가 이 기기가 페어링했던 키와 다르므로 저장된 페어링을 신뢰할 수 없습니다. 이 PC를 잊은 뒤 PC의 새 QR 코드로 다시 페어링하세요.",
   "The code was wrong, used up or expired. Scan a new QR code on the PC.": "코드가 틀렸거나 이미 쓰였거나 만료되었습니다. PC에서 새 QR 코드를 스캔하세요.",
   "Part of the link is missing or changed. Scan the QR code on the PC again, or copy its link whole.": "링크의 일부가 빠졌거나 바뀌었습니다. PC에서 QR 코드를 다시 스캔하거나 링크 전체를 복사하세요.",
+  "This browser no longer has your Ovis sign-in or pairings: browsers sometimes clear a site's data. Your PCs and their sessions are untouched, so sign in or pair again.": "이 브라우저에 Ovis 로그인과 페어링이 더 이상 없어요. 브라우저가 사이트 데이터를 지우기도 해요. PC와 세션은 그대로이니 다시 로그인하거나 페어링하세요.",
   "Add to Home Screen to stay paired: Safari may clear this page's storage after a week without a visit.": "페어링을 유지하려면 홈 화면에 추가하세요. Safari는 일주일 동안 방문하지 않은 페이지의 저장 데이터를 지울 수 있습니다.",
   "Update Ovis on {name}": "{name} PC의 Ovis를 업데이트하세요",
   "{name} runs Ovis {version}; this app needs {min} or newer.": "{name}의 Ovis는 {version} 버전입니다. 이 앱에는 {min} 이상이 필요합니다.",

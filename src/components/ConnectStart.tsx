@@ -713,12 +713,14 @@ function SshPanel({ status }: { readonly status: ReactNode }) {
  * SSH, so Tailscale and SSH each take a PC's address (RelayAddPc's AddressForm, which opens that PC's own Ovis); the
  * phone app adds what it knows.
  */
-export function AddPcTabs({ title, relay, way, onWay, away, onBack, layout = "page", focus = 0, hidden = false }: {
+export function AddPcTabs({ title, relay, way, onWay, away, notice, onBack, layout = "page", focus = 0, hidden = false }: {
   readonly title: string; readonly relay: ReactNode; readonly onBack?: (() => void) | undefined;
   /** the chosen tab, which the connect screen keeps (leaving the relay tab ends a code it looks up) */
   readonly way: ConnectWay; readonly onWay: (way: ConnectWay) => void;
   /** what the relay tab says that stays in view on the other tabs: a sign-in that ended */
   readonly away?: ReactNode;
+  /** what the front page says under its title on every tab: a browser that cleared what was saved here */
+  readonly notice?: ReactNode;
   /** `front`: the front page itself (a centred card on a wide screen); `side`: the panel beside My PCs on a wide screen */
   readonly layout?: "page" | "front" | "side";
   /** counts the times My PCs' Add PC opened this: each moves the focus to its title (ConnectHead) */
@@ -733,6 +735,7 @@ export function AddPcTabs({ title, relay, way, onWay, away, onBack, layout = "pa
   return (
     <div className={layout === "page" ? "connect-add" : `connect-add connect-add-${layout}`} data-view="add-pc" hidden={hidden || undefined}>
       <ConnectHead title={title} onBack={onBack} side={layout === "side"} focus={focus} />
+      {notice}
       <div className="segmented connect-start-tabs" role="group" aria-label={t("How to connect")}>
         {CONNECT_WAYS.map((each) => <button key={each} type="button" aria-pressed={way === each} data-tab={each} onClick={() => onWay(each)}>{label[each]}</button>)}
       </div>

@@ -4,8 +4,10 @@ import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { AppCrash, AppLoadFailed } from "../../components/AppCrash.tsx";
+import { inNativeApp } from "../nativeApp.ts";
 import { moveQueryToFragment, queryWithoutSignIn } from "../pageQuery.ts";
 import { loadRelayShell } from "../relay.ts";
+import { browserKeptMark } from "./keptStorage.ts";
 import { SHEEP_FOR } from "./sheepBadges.ts";
 
 interface Page {
@@ -136,7 +138,8 @@ export function bootRelayShell(container: HTMLElement, renderApp: () => Root, lo
   void load().then(
     ({ mountRelayShell }) => {
       shellLoaded(memory);
-      return mountRelayShell({ container, entryUrl, renderApp, navigatedSinceEntry }).then(() => { container.dataset["relayShell"] = "mounted"; });
+      // the phone app's storage is its own, which no browser clears: it keeps no mark of it
+      return mountRelayShell({ container, entryUrl, renderApp, navigatedSinceEntry, kept: inNativeApp() ? null : browserKeptMark() }).then(() => { container.dataset["relayShell"] = "mounted"; });
     },
     (error: unknown) => {
       console.error("Ovis: the relay shell did not load", error);

@@ -40,6 +40,7 @@ export const RELAY_JA: Record<string, string> = {
   "The PC's relay key is not the one this device paired with, so the saved pairing cannot be trusted. Forget it, then pair again from a new QR code on the PC.": "PCのリレーキーがこのデバイスがペアリングしたものと異なるため、保存されたペアリングは信頼できません。このPCを削除してから、PCの新しいQRコードで再度ペアリングしてください。",
   "The code was wrong, used up or expired. Scan a new QR code on the PC.": "コードが間違っているか、使用済みか、期限切れです。PCで新しいQRコードをスキャンしてください。",
   "Part of the link is missing or changed. Scan the QR code on the PC again, or copy its link whole.": "リンクの一部が欠けているか変わっています。PCのQRコードをもう一度スキャンするか、リンク全体をコピーしてください。",
+  "This browser no longer has your Ovis sign-in or pairings: browsers sometimes clear a site's data. Your PCs and their sessions are untouched, so sign in or pair again.": "このブラウザにはOvisのログインとペアリングが残っていません。ブラウザはサイトのデータを消すことがあります。PCとセッションはそのままなので、もう一度ログインするかペアリングしてください。",
   "Add to Home Screen to stay paired: Safari may clear this page's storage after a week without a visit.": "ペアリングを保つにはホーム画面に追加してください。Safariは1週間アクセスのないページの保存データを消すことがあります。",
   "Update Ovis on {name}": "{name}のOvisを更新してください",
   "{name} runs Ovis {version}; this app needs {min} or newer.": "{name}はOvis {version}を実行しています。このアプリには{min}以降が必要です。",

@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pagePolicy } from "../shared/web-policy.ts";
+import { KEPT_PATH, pagePolicy } from "../shared/web-policy.ts";
 import { loadPagesSite, pagesResponse } from "./pages-static.ts";
 
 const repo = join(import.meta.dir, "..");
@@ -61,15 +61,16 @@ try {
     "/", "/index.html", "/build.json", "/sw.js", "/manifest.webmanifest", "/render", "/render.html", "/%2Frender.html", "/%2Frender.html?x=1",
     "/%2F%2Frender.html", "/%5Crender.html", index, "/assets/index-gone0000.js",
     "/.well-known/assetlinks.json", `/s/${ID}`, `/s/${ID}/`, `/s/${ID}/deep/path`, `/s/${ID}/sw.js`,
-    `/s/${ID}/manifest.webmanifest`, `/s/${ID}/~render`,
+    `/s/${ID}/manifest.webmanifest`, `/s/${ID}/~render`, KEPT_PATH,
   ];
   const loopback = loadPagesSite(dist);
-  // what decides a route: where it leads, its policy, its caching (Pages' own default where no rule sets one) and its
-  // bytes. Content types differ in spelling only (application/ and text/javascript)
+  // what decides a route: where it leads, its policy, its caching (Pages' own default where no rule sets one), the cookie
+  // it sets and its bytes. Content types differ in spelling only (application/ and text/javascript)
   const shape = async (response: Response) => ({
     status: response.status,
     location: response.headers.get("location"),
     policy: response.headers.get("content-security-policy"),
+    cookie: response.headers.get("set-cookie"),
     cache: response.headers.get("cache-control") ?? "public, max-age=0, must-revalidate",
     body: response.status === 200 ? Bun.hash(await response.arrayBuffer()).toString(16) : "",
   });

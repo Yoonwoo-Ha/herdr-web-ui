@@ -49,6 +49,8 @@ export interface RelayShellProps {
   /** forgets one of this phone's pairings from My PCs (ConnectStart MyPcs) */
   onForgetSaved?: (serverId: string) => void;
   scoped: boolean; iosTab: boolean;
+  /** this browser held a pairing or a sign-in here and holds neither now (keptStorage.ts): Connect a PC says its storage was cleared */
+  wiped?: boolean;
   onPair: () => void; onRetry: () => void; onCancel: () => void; onBack: () => void; onForget: () => void;
   onUpdate: () => void;
   /** pairing without a code: the digits on this screen are the ones the PC shows (`typed`: typed from the PC's screen) */
@@ -322,6 +324,7 @@ export function RelayShell(props: RelayShellProps) {
           empty={account?.kind === "signed-in" && account.pcs !== null ? <p className="relay-shell-copy">{t("Sign in with the same account on the PC where Ovis runs")}</p> : undefined} />
       )}
       <AddPcTabs key="add" title={listed ? t("Add PC") : t("Connect a PC")} relay={relayPanel} way={addTab} onWay={chooseTab} away={endedLine}
+        notice={props.wiped === true && !listed ? <p className="relay-shell-wiped" role="status">{t("This browser no longer has your Ovis sign-in or pairings: browsers sometimes clear a site's data. Your PCs and their sessions are untouched, so sign in or pair again.")}</p> : undefined}
         layout={!listed ? "front" : desk ? "side" : "page"} hidden={listed && !desk && !addView}
         focus={addFocus} onBack={addOver ? closeAdd : !listed && account === null && scoped ? onBack : undefined} />
     </div>

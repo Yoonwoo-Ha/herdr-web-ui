@@ -8,6 +8,14 @@ export const IMMUTABLE_CACHE = "public, max-age=31536000, immutable";
 export const REVALIDATE = "no-cache";
 
 /**
+ * The hosted shell's mark that this browser held a pairing or a sign-in (src/lib/relay/keptStorage.ts), set by the host
+ * on `KEPT_PATH`: a browser clearing the page's storage keeps the cookies a server set. 400 days, Chrome's longest.
+ */
+export const KEPT_PATH = "/kept";
+export const KEPT_COOKIE = "ovis-kept";
+export const KEPT_SET_COOKIE = `${KEPT_COOKIE}=1; Path=/; Max-Age=34560000; Secure; SameSite=Lax`;
+
+/**
  * The app's own Content-Security-Policy, sent with the shell and every static file. The file
  * viewer's own answers (`/api/fs/*`) do not pass through here: `fileResponse` (file-view.ts) sends
  * them its own, stricter `sandbox; default-src 'none'`, except a PDF, which gets no policy at all

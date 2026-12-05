@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { pagePolicy } from "../server/file-view.ts";
 import { shellContentSecurityPolicy } from "../server/static.ts";
 import { REGIONAL_APPS } from "../shared/relay-regions.ts";
+import { KEPT_PATH, KEPT_SET_COOKIE } from "../shared/web-policy.ts";
 import { RENDER_PATH } from "../shared/render-host.ts";
 import { applyHeaders, loadPagesSite, pagesResponse, parseHeaders, parseRedirects, pathPattern, redirectFor } from "./pages-static.ts";
 import { RENDER_DOCUMENT, shellFiles, shellHeaders, shellRedirects } from "./shell-build.ts";
@@ -101,6 +102,13 @@ describe("the loopback Pages server", () => {
     const site = loadPagesSite(dir);
     return (path: string) => pagesResponse(site, new Request(`https://app.ovis.sh${path}`));
   }
+
+  it("sets the mark that this browser held Ovis from its own file alone, never kept in a cache", async () => {
+    const get = shellSite();
+    const kept = await get(KEPT_PATH);
+    expect([kept.status, await kept.text(), kept.headers.get("set-cookie"), kept.headers.get("cache-control")]).toEqual([200, "1\n", KEPT_SET_COOKIE, "no-store"]);
+    for (const path of ["/", `/s/${ID}/`, "/sw.js"]) expect((await get(path)).headers.get("set-cookie")).toBeNull();
+  });
 
   it("answers a PC's render host with render.html at that address and the page policy alone", async () => {
     const get = shellSite();

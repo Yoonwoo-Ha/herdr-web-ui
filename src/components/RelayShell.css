@@ -623,6 +623,15 @@
   overflow-wrap: anywhere;
 }
 
+/* Connect a PC's line that this browser cleared what Ovis saved here, between its title and its tabs */
+.relay-shell-wiped {
+  margin: 0 0 var(--space-5);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-base);
+  color: var(--text-dim);
+  text-align: center;
+}
+
 .relay-shell-hint {
   margin: var(--space-5) 0 0;
   padding-top: var(--space-3);

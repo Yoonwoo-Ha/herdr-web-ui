@@ -186,6 +186,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   // once, may act on it; a front page that came back first (Back) drops it, so a later visit a person makes keeps its card
   const launchedPc = takeLaunchedPc();
   const store = mount.store ?? indexedDeviceStore;
+  const kept = mount.kept ?? null;
   await loadObservedVersions(store);
   const open = mount.open ?? openRelayTransport;
   const navigate = mount.navigate ?? ((path: string) => window.location.assign(path));
@@ -304,7 +305,13 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   let signingIn = false;
   // the load whose PC's own page asks for a sign-in before it joins that PC (openUnpaired): its screen until then
   let unpaired: number | null = null;
+  // the person removed the last pairing or sign-in here (Forget, Sign out): the browser keeps no mark of it (keptStorage.ts).
+  // A sign-out's own sign-in is not counted: it is still being removed from the store when the page hears of it
+  const settleKept = async (signInCounts = true): Promise<void> => { if (kept !== null && (await store.list()).length === 0 && (!signInCounts || await account.stored() === undefined)) kept.drop(); };
+  let signedInHere = false;
   const accountChanged = async (): Promise<void> => {
+    if (account.state?.kind === "signed-in") signedInHere = true;
+    else if (signedInHere && account.state?.kind === "signed-out") { signedInHere = false; void settleKept(false); }
     // a sign-in that finished on this page (the phone app's own sheet) goes on as the launch it interrupted, as a
     // browser's return to the page does
     const finished = signingIn && account.state?.kind === "signed-in";
@@ -351,6 +358,20 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   // a launch goes nowhere by itself once the tab moved, or once a tapped ring of the account is answered here: that
   // answer opens the PC where a join waits (account/doorbell.ts), or leaves the front page up
   const launchStays = (): boolean => navigatedSinceEntry() || account.ringing;
+  // a browser that held a pairing or a sign-in here and now holds neither had the page's storage cleared: the front page
+  // says so rather than greeting a new device (keptStorage.ts). Read as the page loads, before it saves anything itself
+  let wiped = false, savedHere = false;
+  // something is saved here now: the browser keeps it, and the front page no longer says it was cleared
+  const keepSaved = (): void => { savedHere = true; wiped = false; void kept?.keep(); };
+  // what this load finds saved is kept, whether or not its PC answers (a PC page whose PC is off never reaches the app)
+  if (kept !== null) {
+    void Promise.all([store.list(), account.stored()]).then(([devices, signIn]) => {
+      if (devices.length > 0 || signIn !== undefined) { keepSaved(); return; }
+      if (savedHere || !kept.before()) return;
+      wiped = true;
+      if (shell !== null && app === null && shown !== null) show(shown);
+    }, (error: unknown) => { console.warn("Ovis: this browser's saved pairings could not be read", error); });
+  }
   accountRead = !account.enabled;
   // the PC page this shell opens acts on the account through these: Settings → Devices and PCs → Manage account
   keepShellAccount(account.enabled ? {
@@ -438,7 +459,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     }
     shell ??= (mount.createRoot ?? createRoot)(mount.container);
     shell.render(createElement(StrictMode, null, createElement(SettingsProvider, null, createElement(RelayShell, {
-      state, scoped, iosTab, addEntry: !scoped && entryHash === "#add", pcStatus: new Map(sweep.status), onCheckPcs: () => void sweep.check(), onFindPc: () => void findPc(), onPair: confirmed, onRetry: retry, onCancel: cancel, onBack: toFront, onForget: forget, onForgetSaved: forgetSaved,
+      state, scoped, iosTab, wiped, addEntry: !scoped && entryHash === "#add", pcStatus: new Map(sweep.status), onCheckPcs: () => void sweep.check(), onFindPc: () => void findPc(), onPair: confirmed, onRetry: retry, onCancel: cancel, onBack: toFront, onForget: forget, onForgetSaved: forgetSaved,
       onUpdate: updates.update, onMatch: match, onCodeStart: codeStart, onCodeSubmit: codeSubmit, onCodeMatch: codeMatch, onOpenPc: openPc,
       sheetJoin, launchJoin: entry.serverId !== null && launchJoinFor(entry.serverId), onWaitAgain: () => void waitAgain(),
       signedIn: account.state?.kind === "signed-in", onAskAgain: askAgain,
@@ -451,6 +472,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     const before = shown;
     const devices = await store.list();
     if (shown !== before) return;
+    if (devices.length > 0 || account.state?.kind === "signed-in") keepSaved();
     // the app opens on a PC: the first front page of a launch goes straight into the PC this device opened last, by its
     // saved pairing (a page scoped to it connects with the key it holds; nothing is paired here), or, when that one does
     // not answer, the first other saved PC that does. None answering: the front page says no PC is online
@@ -1021,6 +1043,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     setTransport(routedTransport(opened, others));
     shell?.unmount(); shell = null;
     app = mount.renderApp(); account.armRefresh();
+    keepSaved();
     registerPending(attempt.offer.server_id);
     last = { ...attempt, fresh: false };
   };
@@ -1233,13 +1256,13 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     cancelAttempt(); entry = { ...entry, offer: null };
     if (serverId !== null && deviceOnlyPc() === serverId) keepDeviceOnlyPc(null);
     if (serverId !== null && confirmedSignIn()?.server_id === serverId) keepConfirmedSignIn(null);
-    void (async () => { if (serverId !== null) { account.cancelEnrollment(serverId); await forgetSavedPc(serverId, store); } show({ kind: "forgotten", name }); })();
+    void (async () => { if (serverId !== null) { account.cancelEnrollment(serverId); await forgetSavedPc(serverId, store); await settleKept(); } show({ kind: "forgotten", name }); })();
   };
   // one of this phone's pairings forgotten from the front page's list: as Forget this PC does, then the list again
   const forgetSaved = (serverId: string): void => {
     if (deviceOnlyPc() === serverId) keepDeviceOnlyPc(null);
     if (confirmedSignIn()?.server_id === serverId) keepConfirmedSignIn(null);
-    void (async () => { account.cancelEnrollment(serverId); await forgetSavedPc(serverId, store); await showFront(); })();
+    void (async () => { account.cancelEnrollment(serverId); await forgetSavedPc(serverId, store); await settleKept(); await showFront(); })();
   };
   const arrived = (): boolean => {
     const confirmedPc = takeConfirmedPc();

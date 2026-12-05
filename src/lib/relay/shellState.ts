@@ -4,6 +4,7 @@ import type { PendingPushStore } from "../push.ts";
 import type { AppPlatform } from "../appShell.ts";
 import type { AccountStore } from "../account/store.ts";
 import type { EnrollmentState, ShellDeviceStore } from "./device.ts";
+import type { KeptMark } from "./keptStorage.ts";
 import type { openRelayTransport } from "./transport.ts";
 import type { checkPc } from "./pcStatus.ts";
 import type { offerFromCode } from "./pairCode.ts";
@@ -246,6 +247,8 @@ export interface RelayShellMount {
   accountFetch?: (input: Request | string | URL, init?: RequestInit) => Promise<Response>;
   openSignIn?: (url: string) => void;
   checkPc?: typeof checkPc;
+  /** what this browser keeps of the shell past a clearing of its storage (keptStorage.ts): boot.ts gives the browser's, and none without it */
+  kept?: KeptMark | null;
 }
 
 

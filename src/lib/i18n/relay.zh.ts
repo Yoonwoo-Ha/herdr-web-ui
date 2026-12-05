@@ -40,6 +40,7 @@ export const RELAY_ZH: Record<string, string> = {
   "The PC's relay key is not the one this device paired with, so the saved pairing cannot be trusted. Forget it, then pair again from a new QR code on the PC.": "电脑的中继密钥与此设备配对时的不同，已保存的配对不再可信。请忘记这台电脑，然后用电脑上新的二维码重新配对。",
   "The code was wrong, used up or expired. Scan a new QR code on the PC.": "配对码错误、已使用或已过期。请在电脑上扫描新的二维码。",
   "Part of the link is missing or changed. Scan the QR code on the PC again, or copy its link whole.": "链接有部分缺失或被改动。请重新扫描电脑上的二维码，或完整复制链接。",
+  "This browser no longer has your Ovis sign-in or pairings: browsers sometimes clear a site's data. Your PCs and their sessions are untouched, so sign in or pair again.": "此浏览器中已没有你的 Ovis 登录和配对：浏览器有时会清除网站数据。你的电脑和会话都未受影响，请重新登录或配对。",
   "Add to Home Screen to stay paired: Safari may clear this page's storage after a week without a visit.": "添加到主屏幕以保持配对：Safari 可能会清除一周未访问页面的存储数据。",
   "Update Ovis on {name}": "请更新 {name} 上的 Ovis",
   "{name} runs Ovis {version}; this app needs {min} or newer.": "{name} 运行的是 Ovis {version}；此应用需要 {min} 或更新版本。",

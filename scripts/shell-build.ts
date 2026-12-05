@@ -16,7 +16,7 @@ import type { Plugin } from "vite";
 import { relayEndpoint } from "../shared/relay-offer.ts";
 import { RENDER_HOST_HTML, RENDER_PATH } from "../shared/render-host.ts";
 import { GLOBAL_RELAY, REGIONAL_APPS, REGIONAL_RELAYS } from "../shared/relay-regions.ts";
-import { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, pagePolicy, REVALIDATE, SHELL_POLICY_FILES, shellContentSecurityPolicy } from "../shared/web-policy.ts";
+import { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE, IMMUTABLE_CACHE, KEPT_PATH, KEPT_SET_COOKIE, pagePolicy, REVALIDATE, SHELL_POLICY_FILES, shellContentSecurityPolicy } from "../shared/web-policy.ts";
 
 export const SHELL_MODE = "shell";
 export const SHELL_OUT_DIR = "dist-shell";
@@ -171,6 +171,11 @@ export function shellHeaders(): string {
     "  Content-Type: application/json",
     "",
     ...["/", "/index.html", "/sw.js", "/manifest.webmanifest", "/s/*"].flatMap((path) => [path, `  Cache-Control: ${REVALIDATE}`, ""]),
+    // the mark that this browser held Ovis, from the host: a browser clearing the page's storage keeps it (src/lib/relay/keptStorage.ts)
+    KEPT_PATH,
+    `  Set-Cookie: ${KEPT_SET_COOKIE}`,
+    "  Cache-Control: no-store",
+    "",
   ].join("\n");
 }
 
@@ -221,6 +226,8 @@ export function shellCaddyfile(site: string, root = "/opt/ovis-shell/current"): 
     `\theader @asset Cache-Control "${IMMUTABLE_CACHE}"`,
     `\theader @missingasset Cache-Control "no-store"`,
     `\theader @revalidate Cache-Control "${REVALIDATE}"`,
+    `\theader ${KEPT_PATH} Set-Cookie "${KEPT_SET_COOKIE}"`,
+    `\theader ${KEPT_PATH} Cache-Control "no-store"`,
     // as Pages answers it: the first script on app.ovis.sh compares this copy's build with its own
     `\theader /build.json Access-Control-Allow-Origin "*"`,
     `\trespond @hidden 404`,
@@ -243,6 +250,7 @@ export function shellFiles(manifest: string): Record<string, string> {
     "render.html": RENDER_HOST_HTML,
     "manifest.webmanifest": shellManifest(manifest),
     [MISSING_ASSET_PAGE]: "<!doctype html><title>Not found</title><p>Not found</p>\n",
+    [KEPT_PATH.slice(1)]: "1\n",
     _redirects: shellRedirects(),
     _headers: shellHeaders(),
     ...appLinkFiles(),
