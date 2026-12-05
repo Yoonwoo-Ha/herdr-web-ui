@@ -147,7 +147,8 @@ async function startedStore(paneId: string, listedDir: string, options: StoreOpt
 const sameStore = (landed: { key: string; place: string; chosen: boolean }, listed: { key: string; place: string }) =>
   landed.key === listed.key || (!landed.chosen && landed.place === listed.place);
 
-const inStore = (stores: SessionHistoryOptions | undefined, dir: string): SessionHistoryOptions => ({ ...stores, env: { ...(stores?.env ?? process.env), CLAUDE_CONFIG_DIR: dir } });
+const inStore = (stores: SessionHistoryOptions | undefined, { dir, project }: { dir: string; project: string | null }): SessionHistoryOptions =>
+  ({ ...stores, env: { ...(stores?.env ?? process.env), CLAUDE_CONFIG_DIR: dir }, claudeProjectName: project });
 
 export async function handleSessionHistoryRequest(request: Request, url: URL, options: { readOnly: boolean } & StoreOptions): Promise<Response> {
   if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
@@ -180,7 +181,7 @@ export async function handleSessionHistoryRequest(request: Request, url: URL, op
     // a store whose choice cannot be repeated in a new tab is listed without a source: its Resume is withheld
     const repeatable = !found.wrapped && (store.env !== null || await launchKeepsAbsence(options));
     const source = repeatable ? { pane_id: paneId, store_key: store.key } : null;
-    sessions = listSessions("claude", cwd, inStore(options.stores, store.dir)).map((row) =>
+    sessions = listSessions("claude", cwd, inStore(options.stores, store)).map((row) =>
       found.wrapped ? { ...row, resume: null } : row.resume === null || source === null ? row : { ...row, resume: { ...row.resume, source } });
   } else {
     try { sessions = await listSessions(agent, cwd, options.stores); }
@@ -269,7 +270,7 @@ async function resumeIn(
   if (found === null) return storeUnknown();
   const { store } = found;
   if (store.key !== storeKey) return refuse(409, "stale_source", "the pane's Claude store changed since the list: list the sessions again");
-  if (!listSessions("claude", cwd, inStore(options.stores, store.dir)).some((row) => row.id === sessionId && row.resume !== null)) {
+  if (!listSessions("claude", cwd, inStore(options.stores, store)).some((row) => row.id === sessionId && row.resume !== null)) {
     return refuse(404, "session_not_found", "no such session in this folder's store");
   }
   if (await options.agentResume?.active("claude", sessionId)) return refuse(409, "session_in_use", "an agent's child is running this session");

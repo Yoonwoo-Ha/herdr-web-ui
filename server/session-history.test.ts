@@ -1359,6 +1359,89 @@ describe("GET /api/sessions/history", () => {
     } finally { await stop(child); }
   });
 
+  describe("CLAUDE_CODE_PROJECT_DIR_NAME", () => {
+    const NAME = "my-project";
+    const named = (store: string, id: string, prompt: string): void => {
+      const folder = join(store, "projects", NAME);
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, `${id}.jsonl`), `${JSON.stringify({ type: "user", cwd: CWD, sessionId: id, timestamp: "2026-10-02T09:00:00.000Z", message: { role: "user", content: prompt } })}\n`);
+    };
+    const listed = async (home: string, env: Record<string, string>) => {
+      const child = await claudeStandIn({ PATH: process.env["PATH"] ?? "", ...env });
+      try {
+        const response = await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { readOnly: false, stores: { home, env: {} }, snapshot: async () => snapshot(), paneProcesses: claudePane(child.pid), launchSource: launchAbsent });
+        expect(response.status).toBe(200);
+        // in the order of the ids: two files written together may share a modification time
+        return ((await response.json()) as ClaudeListing).sessions.map((row) => [row.id, row.firstMessage]).sort();
+      } finally { await stop(child); }
+    };
+
+    it.skipIf(process.platform !== "linux")("lists the folder the pane's Claude names beside its store's cwd folder (regression: fails on main)", async () => {
+      const home = newHome();
+      const store = join(home, "named-store");
+      claudeStore(store, ID(1), "cwd folder prompt");
+      named(store, ID(2), "named folder prompt");
+      expect(await listed(home, { CLAUDE_CONFIG_DIR: store, CLAUDE_CODE_PROJECT_DIR_NAME: NAME })).toEqual([[ID(1), "cwd folder prompt"], [ID(2), "named folder prompt"]]);
+    });
+
+    it.skipIf(process.platform !== "linux")("passes over a name Claude Code would not take, and one without a CLAUDE_CONFIG_DIR", async () => {
+      const home = newHome();
+      const store = join(home, "named-store");
+      claudeStore(store, ID(1), "cwd folder prompt");
+      named(store, ID(2), "named folder prompt");
+      for (const name of ["../x", "a b", "x".repeat(65), "con", "LPT1"]) {
+        expect(await listed(home, { CLAUDE_CONFIG_DIR: store, CLAUDE_CODE_PROJECT_DIR_NAME: name })).toEqual([[ID(1), "cwd folder prompt"]]);
+      }
+      // none exported: ~/.claude, and the name is Claude Code's no more
+      claudeStore(join(home, ".claude"), ID(3), "default cwd prompt");
+      named(join(home, ".claude"), ID(4), "default named prompt");
+      expect(await listed(home, { HOME: home, CLAUDE_CODE_PROJECT_DIR_NAME: NAME })).toEqual([[ID(3), "default cwd prompt"]]);
+    });
+
+    it("lists the named folder only when asked to", () => {
+      const home = newHome();
+      const store = join(home, ".claude");
+      claudeStore(store, ID(1), "cwd folder prompt");
+      named(store, ID(2), "named folder prompt");
+      expect(listSessions("claude", CWD, { home, env: {} }).map((row) => row.id)).toEqual([ID(1)]);
+      expect(listSessions("claude", CWD, { home, env: {}, claudeProjectName: NAME }).map((row) => row.id).sort()).toEqual([ID(1), ID(2)]);
+    });
+
+    describe("a first record larger than both read windows", () => {
+      const prompt = "z".repeat(200 * 1024);
+      const first = (id: string, cwd: string) => JSON.stringify({ type: "user", cwd, sessionId: id, timestamp: "2026-10-02T09:00:00.000Z", message: { role: "user", content: prompt } });
+      const write = (folder: string, id: string, lines: string[]) => {
+        mkdirSync(folder, { recursive: true });
+        writeFileSync(join(folder, `${id}.jsonl`), `${lines.join("\n")}\n`);
+      };
+      const list = (home: string) => listSessions("claude", CWD, { home, env: {}, claudeProjectName: NAME }).map((row) => row.id).sort();
+
+      it("passes over another workspace's session in the shared named folder (regression)", () => {
+        const home = newHome();
+        write(join(home, ".claude", "projects", NAME), ID(1), [first(ID(1), "/other/project")]);
+        expect(list(home)).toEqual([]);
+      });
+
+      it("lists a named-folder session whose tail records this cwd", () => {
+        const home = newHome();
+        write(join(home, ".claude", "projects", NAME), ID(1), [
+          first(ID(1), CWD),
+          JSON.stringify({ type: "assistant", cwd: CWD, sessionId: ID(1), message: { role: "assistant", content: "ok" } }),
+        ]);
+        expect(list(home)).toEqual([ID(1)]);
+      });
+
+      it("passes over a named-folder session that shows no cwd, and keeps one in the cwd's own folder", () => {
+        const home = newHome();
+        // the named folder holds other cwds' sessions too: with no cwd in either window nothing ties this one to the pane
+        write(join(home, ".claude", "projects", NAME), ID(1), [first(ID(1), CWD)]);
+        // the cwd-derived folder keeps its fallback: a session there with no visible cwd is listed
+        write(join(home, ".claude", "projects", claudeProjectDir(CWD)), ID(2), [first(ID(2), CWD)]);
+        expect(list(home)).toEqual([ID(2)]);
+      });
+    });
+  });
+
   describe("POST /api/sessions/resume", () => {
     const resume = (body: Record<string, unknown>, options: Omit<Parameters<typeof handleSessionResumeRequest>[1], "readOnly"> & { readOnly?: boolean }) =>
       handleSessionResumeRequest(new Request("http://localhost/api/sessions/resume", { method: "POST", body: JSON.stringify(body) }), { readOnly: false, ...options });

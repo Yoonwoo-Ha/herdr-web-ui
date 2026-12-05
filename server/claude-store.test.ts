@@ -4,6 +4,7 @@ import * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { AmbiguousClaudeStore, claudeAttachArgs, claudeAttachedJob, claudeAttachSession, claudeForegroundSession, claudeJobSession, claudeProcessSession, claudeRestoredPaste, claudeSessionTempDir, claudeStoreKey, claudeStoreOf, claudeProjectDir, claudeTranscriptFile, claudeRecordOnlyIn, configDirInPsLine, darwinProcess, forgetClaudeSessions, herdrLaunchSource, hintedClaudeConfigDir, isClaudeProcess, paneClaudeSource, processClaudeConfigDir, processClaudeSource, processLaunchSource, procArgsEnvironment, windowsShellClaude } from "./claude-store.ts";
+import * as claudeStore from "./claude-store.ts";
 import { procStartTime } from "./darwin-process.ts";
 import type { ProcessRow } from "./windows-processes.ts";
 
@@ -526,6 +527,25 @@ describe("claudeProjectDir", () => {
   });
 });
 
+describe("claudeProjectDirName", () => {
+  const CONFIG = "CLAUDE_CONFIG_DIR=/home/u/.claude";
+  it("takes the name Claude Code 2.1.336 takes: 1 to 64 of A-Z, a-z, 0-9, _ and -, no Windows device name", () => {
+    for (const name of ["my-project", "a", "A_b-9", "x".repeat(64), "console", "com", "lpt"]) {
+      expect(claudeStore.claudeProjectDirName([CONFIG, `CLAUDE_CODE_PROJECT_DIR_NAME=${name}`])).toBe(name);
+    }
+    for (const name of ["", "../x", "a b", "a/b", "a.b", " board", "board ", "x".repeat(65), "con", "PRN", "aux", "Nul", "com1", "LPT1", "lpt9", "문서"]) {
+      expect(claudeStore.claudeProjectDirName([CONFIG, `CLAUDE_CODE_PROJECT_DIR_NAME=${name}`])).toBeNull();
+    }
+  });
+
+  it("takes none without a CLAUDE_CONFIG_DIR of the process's own, or without the variable", () => {
+    expect(claudeStore.claudeProjectDirName(["CLAUDE_CODE_PROJECT_DIR_NAME=my-project"])).toBeNull();
+    expect(claudeStore.claudeProjectDirName(["CLAUDE_CONFIG_DIR=", "CLAUDE_CODE_PROJECT_DIR_NAME=my-project"])).toBeNull();
+    expect(claudeStore.claudeProjectDirName([CONFIG])).toBeNull();
+    expect(claudeStore.claudeProjectDirName([CONFIG, "NOTE=CLAUDE_CODE_PROJECT_DIR_NAME=my-project"])).toBeNull();
+  });
+});
+
 describe("claudeTranscriptFile", () => {
   const roots: string[] = [];
   afterEach(() => { forgetClaudeSessions(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -894,6 +914,20 @@ describe("claudeTranscriptFile", () => {
       expect(await claudeTranscriptFile(dir, CHILD, ["/w/project"], STORE(dir), OWN)).toBe(join(folder, `${CHILD}.jsonl`));
     });
 
+    it("reads the pane's own Claude from the folder CLAUDE_CODE_PROJECT_DIR_NAME named (regression: fails on main)", async () => {
+      const { home: dir, projects } = home();
+      const own = written(join(projects, "my-project"), OWN, "cli");
+      expect(await claudeTranscriptFile(dir, CHILD, ["/w/project"], STORE(dir), OWN, undefined, "my-project")).toBe(own);
+      // without the name the folder is another project's: never looked in
+      expect(await claudeTranscriptFile(dir, CHILD, ["/w/project"], STORE(dir), OWN)).toBeNull();
+    });
+
+    it("finds a reported session in a named folder by looking in every project, as before (control)", async () => {
+      const { home: dir, projects } = home();
+      const reported = written(join(projects, "my-project"), CHILD, "cli");
+      expect(await claudeTranscriptFile(dir, CHILD, ["/w/project"], STORE(dir))).toBe(reported);
+    });
+
     it("never takes the live session from another project", async () => {
       const { home: dir, projects } = home();
       written(join(projects, claudeProjectDir("/w/other")), OWN, "cli");
@@ -1115,6 +1149,18 @@ describe("a Claude process's store source", () => {
       if (saved === undefined) delete process.env["CLAUDE_CONFIG_DIR"];
       else process.env["CLAUDE_CONFIG_DIR"] = saved;
     }
+  });
+
+  it.skipIf(!NATIVE)("reads the project folder CLAUDE_CODE_PROJECT_DIR_NAME names beside an exported store", async () => {
+    const store = tempDir();
+    expect(await processClaudeSource(await standIn({ CLAUDE_CONFIG_DIR: store, CLAUDE_CODE_PROJECT_DIR_NAME: "my-project" })))
+      .toEqual({ state: "override", dir: store, project: "my-project" });
+    for (const name of ["../x", "a b", "x".repeat(65), "con", "LPT1"]) {
+      expect(await processClaudeSource(await standIn({ CLAUDE_CONFIG_DIR: store, CLAUDE_CODE_PROJECT_DIR_NAME: name }))).toEqual({ state: "override", dir: store });
+    }
+    // Claude Code reads the name only with a CLAUDE_CONFIG_DIR of its own
+    expect(await processClaudeSource(await standIn({ CLAUDE_CODE_PROJECT_DIR_NAME: "my-project" }))).toEqual({ state: "absent" });
+    expect(await processClaudeSource(await standIn({ CLAUDE_CONFIG_DIR: "", CLAUDE_CODE_PROJECT_DIR_NAME: "my-project" }))).toEqual({ state: "override", dir: "" });
   });
 
   it.skipIf(!NATIVE)("reads an exported store, an empty export and none exported as three sources", async () => {
