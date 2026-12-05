@@ -878,14 +878,17 @@ try {
     await focusButton.evaluate((button) => button.blur());
     await page.waitForFunction(() => document.querySelector(".chat-view")?.getAttribute("data-chat-pinned") === "0");
 
-    // Make the viewport need more containers than the spare pool, so this checks
-    // restoration after actual eviction rather than a cached offscreen DOM node.
-    await page.setViewportSize({ width, height: 5000 });
-    await page.evaluate(() => window.chatQa.resize(5000));
     await page.locator(".chat-view").evaluate((node) => {
       node.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -node.scrollTop }));
       node.scrollTop = 0;
     });
+    // Make the viewport need more containers than the spare pool, so this checks restoration
+    // after actual eviction rather than a cached offscreen DOM node. Grow it only after the top
+    // is drawn: growing it at the end first fills the pool with newer rows, and the top can then
+    // reuse those slots without evicting ROW-497.
+    await visibleMessage(page, "local E1 ROW--40");
+    await page.setViewportSize({ width, height: 5000 });
+    await page.evaluate(() => window.chatQa.resize(5000));
     await page.waitForFunction(() => ![...document.querySelectorAll("[data-chat-row]")].some((row) => row.textContent?.includes("local E1 ROW-497")));
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     await page.evaluate((height) => window.chatQa.resize(height), width === 390 ? 844 : 900);
