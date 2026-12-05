@@ -36,6 +36,9 @@ export const RELAY_NEW_SESSIONS_REFUSED = "no new sessions for this server";
 /** Close code for metered client traffic when a PC exceeded a relay's byte cap; control-channel sockets stay alive. */
 export const RELAY_OVER_CAP_CLOSE = 4430;
 export const RELAY_OVER_CAP_REFUSED = "relay data limit reached";
+/** Reasons of the relay's TRY_AGAIN (1013) closes that turn a client away because the PC's room is full; its other 1013 closes (the PC did not answer in time, or is not connected) say nothing of capacity. */
+export const RELAY_CLIENTS_FULL = "too many clients for this server";
+export const RELAY_PENDING_FULL = "too many clients waiting for this server";
 
 const PREFIX = "ovp1.";
 const SIGNING_PREFIX = "ovis-relay-pass/1.";

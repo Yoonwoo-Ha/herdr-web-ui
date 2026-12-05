@@ -773,8 +773,10 @@ export class RelayTransport implements Transport {
       // between such waits, so a PC back from a restart is reached within a second
       // (a hidden page keeps the growing pause: showing it again reconnects at once, through wake)
       if (error instanceof RelayPcOfflineError && globalThis.document?.visibilityState !== "hidden") this.delay = RETRY_PC_AWAY_MS;
+      const busy = error instanceof MuxProtocolError && error.code === "resource_exhausted";
+      if (busy) this.delay = Math.max(this.delay, RETRY_JITTER_FROM_MS);
       this.unreachedNow(error instanceof RelayPcOfflineError ? "pc" : "relay");
-      this.retry();
+      this.retry(busy);
       if (error instanceof RelayPcOfflineError) this.options.onPcAway?.();
       return;
     }
@@ -782,12 +784,14 @@ export class RelayTransport implements Transport {
     this.options.onFatal?.(error);
   }
 
-  private retry(): void {
+  private retry(noImmediate = false): void {
     if (this.stopped || this.cancelRetry) return;
     const timers = this.options.clock ?? clock;
     const woke = this.wakeReconnect;
     this.wakeReconnect = false;
-    const steady = woke || (this.upSince !== null && timers.now() - this.upSince >= RETRY_AT_ONCE_AFTER_MS);
+    // a session evicted for per-device / per-PC capacity must back off rather than retry at 0 ms and
+    // evict the next live tab in a continuous loop
+    const steady = !noImmediate && (woke || (this.upSince !== null && timers.now() - this.upSince >= RETRY_AT_ONCE_AFTER_MS));
     this.upSince = null;
     const step = globalThis.document?.visibilityState === "hidden" ? Math.max(RETRY_HIDDEN_FIRST_MS, this.delay) : steady ? 0 : this.delay;
     this.cancelRetry = timers.setTimeout(() => {

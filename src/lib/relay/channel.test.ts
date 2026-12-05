@@ -19,10 +19,10 @@ import { withAccountDevice } from "../account/accountDevice.ts";
 import type { RelayDevice, RelayDeviceStore } from "./device.ts";
 import { ACCOUNT_OPENS_ALL_FEATURE } from "../../../shared/relay-mux.ts";
 import { pairFingerprint, verifyPairProof } from "../../../shared/pair-fingerprint.ts";
-import { ADMISSION_MS, ASSIGNMENT_MS, openRelayChannel, PC_ANSWER_MS, RelayAdmissionTimeoutError, RelayNewSessionsRefusedError, RelayPcOfflineError, RelayUnreachableError } from "./channel.ts";
+import { ADMISSION_MS, ASSIGNMENT_MS, openRelayChannel, PC_ANSWER_MS, RelayAdmissionTimeoutError, RelayNewSessionsRefusedError, RelayPcOfflineError, RelayRefusedError, RelayUnreachableError } from "./channel.ts";
 import { probePc } from "../../../shared/relay-channel.ts";
 import { isFatalRelayError } from "./transport.ts";
-import { RELAY_NEW_SESSIONS_CLOSE, RELAY_NEW_SESSIONS_REFUSED } from "../../../shared/relay-pass.ts";
+import { RELAY_NEW_SESSIONS_CLOSE, RELAY_NEW_SESSIONS_REFUSED, RELAY_PENDING_FULL } from "../../../shared/relay-pass.ts";
 import type { RelaySocket } from "./channel.ts";
 import { failureOf, pairsAgainWithoutKey } from "./shellState.ts";
 import { base64url, getDevice } from "./device.ts";
@@ -377,7 +377,7 @@ it("calls the PC offline when the relay assigned the connection but nothing answ
 });
 
 it("names the relay's refusal of a new device (4403), on a code and on compared digits alike, and tries no further", async () => {
-  const run = async (code: number) => {
+  const run = async (code: number, reason = code === RELAY_NEW_SESSIONS_CLOSE ? RELAY_NEW_SESSIONS_REFUSED : "") => {
     const socket = new SilentSocket();
     const created = Promise.withResolvers<void>();
     const offer = { v: 1 as const, server_id: "12".repeat(16), server_public_key: exportPublicKey(generateKeyPair().publicKey), relay: "wss://relay.example", code: "ABCD-EFGH" };
@@ -385,7 +385,7 @@ it("names the relay's refusal of a new device (4403), on a code and on compared 
     await created.promise;
     socket.deliver(JSON.stringify({ type: "assigned", connection_id: "ef".repeat(16) }));
     await socket.sent.promise;
-    socket.onclose?.(new CloseEvent("close", { code, reason: code === RELAY_NEW_SESSIONS_CLOSE ? RELAY_NEW_SESSIONS_REFUSED : "" }));
+    socket.onclose?.(new CloseEvent("close", { code, reason }));
     await flush();
     return outcome.get()?.error;
   };
@@ -415,6 +415,16 @@ it("names the relay's refusal of a new device (4403), on a code and on compared 
   expect(lost).toBeInstanceOf(MuxProtocolError);
   expect(failureOf(lost, { code: true, paired: false })).toBe("pc-offline");
   expect(isFatalRelayError(lost)).toBe(false);
+  // A 1013 close after assigned, before the PC has ever answered (e.g. pending-queue eviction or MAX_CLIENTS on first reply),
+  // is still a relay refusal so multi-relay fallback tries the next relay rather than reporting pc-offline.
+  const evicted = await run(1013, RELAY_PENDING_FULL);
+  expect(evicted).toBeInstanceOf(RelayRefusedError);
+  expect(failureOf(evicted, { code: false, paired: true })).toBe("relay-refused");
+  expect(isFatalRelayError(evicted)).toBe(false);
+  // The relay's own wait for the PC ending (1013 too) is not a refusal: the PC did not answer, as when the app's wait ends.
+  const unanswered = await run(1013, "the server did not answer in time");
+  expect(unanswered).toBeInstanceOf(MuxProtocolError);
+  expect(failureOf(unanswered, { code: true, paired: false })).toBe("pc-offline");
 });
 
 it("waits for the PC as long as pcAnswerMs says, for a reconnect behind the app", async () => {

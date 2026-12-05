@@ -780,9 +780,11 @@ export class RelaySession {
       // the id the answer named, which the app stamps on every stream it opens
       this.mux.authenticate(device.id);
       this.state = "ready";
+      // admission limits (8/PC) may refuse synchronously here before MuxEngine sends AUTH_OK on the wire
+      this.options.onAuthenticated?.(device.id);
+      if (!this.mux.active) return;
       logAccess({ event: "relay.session.accepted", origin: devices.accountOnly(device.id) ? "account" : "local-pairing",
         role: device.role, device_no: devices.deviceNumber(device.id) });
-      this.options.onAuthenticated?.(device.id);
     });
   }
 

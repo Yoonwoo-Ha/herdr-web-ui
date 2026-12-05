@@ -17,7 +17,7 @@ import type { RelayOffer } from "./relay-offer.ts";
 import { relayFallback } from "./relay-regions.ts";
 import { getDevice, sign } from "./relay-device.ts";
 import { accountDeviceId } from "./account-records.ts";
-import { RELAY_NEW_SESSIONS_CLOSE, RELAY_OVER_CAP_CLOSE } from "./relay-pass.ts";
+import { RELAY_CLIENTS_FULL, RELAY_NEW_SESSIONS_CLOSE, RELAY_OVER_CAP_CLOSE, RELAY_PENDING_FULL } from "./relay-pass.ts";
 import type { RelayDevice, RelayDeviceStore } from "./relay-device.ts";
 
 export class AccountOpenUnsupportedError extends Error {
@@ -493,6 +493,12 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
       const pairing = offer.code !== undefined || device.device_id === null;
       if (event.code === RELAY_NEW_SESSIONS_CLOSE && direct === undefined && pairing) stop(new RelayNewSessionsRefusedError());
       if (event.code === RELAY_OVER_CAP_CLOSE && direct === undefined) stop(new RelayOverCapError());
+      // a 1013 close after assigned, before the PC has ever answered, for a full room (pending eviction or MAX_CLIENTS on
+      // the PC's first frame) is still the relay turning this device away: said before transport.onclose so the secure
+      // channel does not report a plain lost socket and suppress multi-relay fallback. The relay's other 1013 closes there
+      // (the PC did not answer in time, or is not connected) stay a lost socket: they come about as the app's own wait ends
+      const full = event.reason === RELAY_PENDING_FULL || event.reason === RELAY_CLIENTS_FULL;
+      if (event.code === 1013 && full && direct === undefined && phase !== "assigned" && !heardPc) stop(new RelayRefusedError(event.code));
       transport.onclose?.(event.code, event.reason);
       stop(phase !== "assigned" ? new MuxProtocolError("internal_error", "Relay socket closed")
         : direct === undefined && RELAY_REFUSALS.has(event.code) ? new RelayRefusedError(event.code) : new RelayUnreachableError(event.code));

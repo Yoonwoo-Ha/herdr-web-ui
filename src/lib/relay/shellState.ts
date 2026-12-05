@@ -197,6 +197,7 @@ export function failureOf(error: unknown, attempt: { code: boolean; paired: bool
     case "unsupported_version": case "unsupported_extension": case "unsupported_transport": return "needs-update";
     case "account_unreachable": return "account-unreachable";
     case "account_readd_required": return "account-readd";
+    case "resource_exhausted": return "relay-refused";
     default: return "relay-unreachable";
   }
 }

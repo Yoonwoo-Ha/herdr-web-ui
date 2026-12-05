@@ -1362,3 +1362,18 @@ it("keeps a hidden page's live channel when its throttled timers run a minute la
   expect(opens).toBe(2);
   transport.close();
 });
+
+it("backs off with jitter instead of retrying at 0 ms when a steady carrier is evicted with resource_exhausted", async () => {
+  const random = spyOn(Math, "random").mockReturnValue(0.5);
+  try {
+    const f = await fixture({}, { carrierCloseError: new MuxProtocolError("resource_exhausted", "Session limit reached") });
+    // Session stays steady past RETRY_AT_ONCE_AFTER_MS (10 s) before being evicted by another tab of the same device.
+    f.clock.advance(RETRY_AT_ONCE_AFTER_MS + 1_000);
+    await f.drop();
+    const scheduled = [...f.clock.tasks.values()].map((task) => task.at - f.clock.now());
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0]!).toBeGreaterThanOrEqual(2_000);
+  } finally {
+    random.mockRestore();
+  }
+});

@@ -117,6 +117,8 @@ describe("the screen a failure lands on", () => {
     expect(failureOf(mux("unsupported_extension"), pairing)).toBe("needs-update");
     expect(failureOf(new UnsafeRelayDestinationError("relay"), pairing)).toBe("bad-offer");
     expect(failureOf(mux("protocol_error"), paired)).toBe("relay-unreachable");
+    expect(failureOf(mux("resource_exhausted"), paired)).toBe("relay-refused");
+    expect(forgetsDevice(failureOf(mux("resource_exhausted"), paired))).toBe(false);
   });
 
   it("forgets the saved key only when the PC removed the phone", () => {
