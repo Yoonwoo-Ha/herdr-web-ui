@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { accountServiceUrl } from "./account/mailbox.ts";
 import { pagePolicy } from "../shared/web-policy.ts";
-import { accountServiceOrigin, accountShell, appName, CONTENT_SECURITY_POLICY, contentSecurityPolicy, manifestBody, relateManifest, renameManifest, renameShell, requestOrigin, serveStatic, shellContentSecurityPolicy } from "./static.ts";
+import { accountServiceOrigin, accountShell, appName, CONTENT_SECURITY_POLICY, contentSecurityPolicy, manifestBody, parseFrameAncestors, relateManifest, renameManifest, renameShell, requestOrigin, serveStatic, shellContentSecurityPolicy } from "./static.ts";
 
 // The sources Vite builds from: public/ is copied into dist/ as it is, and the meta survives the build.
 const root = join(import.meta.dir, "..");
@@ -164,5 +164,73 @@ describe("a PC's render host for the desktop app's window", () => {
     for (const path of [`/s/${id}/`, `/s/${id}/~render/x`, "/s/not-a-pc/~render", "/~render"]) {
       expect((await serveStatic(path)).headers.get("content-security-policy")).not.toBe(pagePolicy(null));
     }
+  });
+});
+
+describe("OVIS_FRAME_ANCESTORS", () => {
+  const frameAncestors = (origin?: string, options?: { allowFrameAncestors?: boolean }) =>
+    contentSecurityPolicy(origin, options).split("; ").find((directive) => directive.startsWith("frame-ancestors "));
+  const saved = process.env["OVIS_FRAME_ANCESTORS"];
+  afterEach(() => {
+    if (saved === undefined) delete process.env["OVIS_FRAME_ANCESTORS"];
+    else process.env["OVIS_FRAME_ANCESTORS"] = saved;
+  });
+
+  it("keeps frame-ancestors 'none' when unset or blank", () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      delete process.env["OVIS_FRAME_ANCESTORS"];
+      expect(frameAncestors()).toBe("frame-ancestors 'none'");
+      process.env["OVIS_FRAME_ANCESTORS"] = "   \t ";
+      expect(frameAncestors()).toBe("frame-ancestors 'none'");
+      expect(warn).not.toHaveBeenCalled();
+    } finally { warn.mockRestore(); }
+  });
+
+  it("allows listed https origins (hostnames, IPv4/IPv6 with ports) alongside 'self', normalized and deduplicated", () => {
+    process.env["OVIS_FRAME_ANCESTORS"] = "https://dashboard.example.ts.net https://192.168.1.10:8443 https://[::1]:8443 https://DASHBOARD.example.ts.net:443";
+    expect(frameAncestors()).toBe("frame-ancestors 'self' https://dashboard.example.ts.net https://192.168.1.10:8443 https://[::1]:8443");
+    // the hosted shell's static policy is unaffected by a PC's env var
+    expect(shellContentSecurityPolicy()).toContain("frame-ancestors 'none'");
+  });
+
+  it("rejects invalid values and fails closed to 'none', warning once per invalid value", () => {
+    const invalid = [
+      "*",
+      "https://*.example.ts.net",
+      "http://dashboard.example.ts.net",
+      "'self'",
+      "'none'",
+      "https://dashboard.example.ts.net/app",
+      "https://dashboard.example.ts.net/",
+      "https://dashboard.example.ts.net?a=1",
+      "https://dashboard.example.ts.net?",
+      "https://dashboard.example.ts.net#hash",
+      "https://user:pass@dashboard.example.ts.net",
+      "https://@dashboard.example.ts.net",
+      "https://dashboard.example.ts.net:0",
+      "https://dashboard.example.ts.net:",
+      "https://dashboard.example.ts.net; script-src 'unsafe-inline'",
+      "https://good.example.ts.net http://bad.example.ts.net",
+      Array.from({ length: 33 }, (_, i) => `https://h${i}.example.ts.net`).join(" "),
+    ];
+    for (const value of invalid) {
+      expect(parseFrameAncestors(value)).toEqual({ origins: [], invalid: true });
+    }
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      process.env["OVIS_FRAME_ANCESTORS"] = "https://good.ts.net http://bad.ts.net";
+      expect(frameAncestors()).toBe("frame-ancestors 'none'");
+      expect(frameAncestors("https://pc.ts.net")).toBe("frame-ancestors 'none'");
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally { warn.mockRestore(); }
+  });
+
+  it("keeps /callback and the render host out of OVIS_FRAME_ANCESTORS", async () => {
+    process.env["OVIS_FRAME_ANCESTORS"] = "https://dashboard.example.ts.net";
+    const id = "0123456789abcdef0123456789abcdef";
+    const render = await serveStatic(`/s/${id}/~render`);
+    expect(render.headers.get("content-security-policy")).toBe(pagePolicy(null));
+    expect(frameAncestors(undefined, { allowFrameAncestors: false })).toBe("frame-ancestors 'none'");
   });
 });

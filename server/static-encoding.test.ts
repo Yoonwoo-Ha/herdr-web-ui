@@ -164,3 +164,18 @@ test("reflects added/removed sidecars, removed base assets, and rejects non-regu
     expect(devRes.status).toBe(404);
   }
 }));
+
+test("applies OVIS_FRAME_ANCESTORS to the served shell while keeping /callback non-frameable", () => fixture(async serve => {
+  const saved = process.env["OVIS_FRAME_ANCESTORS"];
+  try {
+    delete process.env["OVIS_FRAME_ANCESTORS"];
+    expect((await serve("/")).headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+
+    process.env["OVIS_FRAME_ANCESTORS"] = "https://dashboard.example.ts.net https://192.168.1.10:8443";
+    expect((await serve("/")).headers.get("content-security-policy")).toContain("frame-ancestors 'self' https://dashboard.example.ts.net https://192.168.1.10:8443");
+    expect((await serve("/callback")).headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+  } finally {
+    if (saved === undefined) delete process.env["OVIS_FRAME_ANCESTORS"];
+    else process.env["OVIS_FRAME_ANCESTORS"] = saved;
+  }
+}));

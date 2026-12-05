@@ -64,7 +64,8 @@ export const KEPT_SET_COOKIE = `${KEPT_COOKIE}=1; Path=/; Max-Age=34560000; Secu
  *   in the page means.
  * - `form-action 'self'`: every form is submitted by script, but a form that ever grows
  *   an action must not post this PC's credentials somewhere else.
- * - `frame-ancestors 'none'`: nothing frames the app itself.
+ * - `frame-ancestors 'none'`: nothing frames the app itself (unless `OVIS_FRAME_ANCESTORS` opts
+ *   into trusted `https://` origins on the PC's own server).
  */
 export const CSP_DIRECTIVES = [
   "default-src 'self'",
@@ -121,6 +122,49 @@ export function accountServiceOrigin(value = process.env["OVIS_ACCOUNT_SERVICE_U
     const url = new URL(value);
     return url.protocol === "https:" && /^[a-z0-9.-]+(?::[0-9]+)?$/i.test(url.host) ? url.origin : null;
   } catch { return null; }
+}
+
+const MAX_FRAME_ANCESTORS = 32;
+const ANCESTOR_HOST = /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])$/i;
+const STRICT_HTTPS_ORIGIN = /^https:\/\/[^/?#@]+$/i;
+
+export interface FrameAncestorsResult {
+  readonly origins: readonly string[];
+  readonly invalid: boolean;
+}
+
+/**
+ * Parses `OVIS_FRAME_ANCESTORS`, a whitespace-separated list of trusted `https://` origins allowed
+ * to frame the app on a PC's own server. Unset or blank keeps the default `frame-ancestors 'none'`.
+ * Any invalid entry (non-HTTPS, wildcard, path, query, fragment, credentials, bad host/port, or
+ * more than 32 entries) rejects the whole value so the server fails closed to `'none'`.
+ */
+export function parseFrameAncestors(value = process.env["OVIS_FRAME_ANCESTORS"]): FrameAncestorsResult {
+  const trimmed = value?.trim() ?? "";
+  if (trimmed === "") return { origins: [], invalid: false };
+  const tokens = trimmed.split(/\s+/);
+  if (tokens.length > MAX_FRAME_ANCESTORS) return { origins: [], invalid: true };
+  const origins: string[] = [];
+  const seen = new Set<string>();
+  for (const token of tokens) {
+    if (!STRICT_HTTPS_ORIGIN.test(token) || token.includes("*") || token.endsWith(":")) {
+      return { origins: [], invalid: true };
+    }
+    let url: URL;
+    try { url = new URL(token); } catch { return { origins: [], invalid: true }; }
+    if (url.protocol !== "https:" || url.username !== "" || url.password !== "" || url.pathname !== "/" || url.search !== "" || url.hash !== "") {
+      return { origins: [], invalid: true };
+    }
+    if (url.port !== "" && (!/^[1-9][0-9]*$/.test(url.port) || Number(url.port) > 65535)) {
+      return { origins: [], invalid: true };
+    }
+    if (!ANCESTOR_HOST.test(url.hostname)) return { origins: [], invalid: true };
+    if (!seen.has(url.origin)) {
+      seen.add(url.origin);
+      origins.push(url.origin);
+    }
+  }
+  return { origins, invalid: false };
 }
 
 /**
