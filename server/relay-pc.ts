@@ -225,6 +225,8 @@ const STREAM_WAIT_MS = 30_000;
 const METHODS: readonly string[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 
 const DIRECT_BUDGET_MS = 1_500;
+const DIRECT_HEAD_START_MS = 100;
+const DIRECT_CONCURRENCY = 2;
 const PROBE_EVERY_MS = 5 * 60_000;
 const NETWORK_CHECK_MS = 30_000;
 const QUIET_MS = 3_000;
@@ -301,7 +303,7 @@ export async function openRelayPcTunnel(offer: RelayOffer, key: RelayPcKey | Win
    * The deadline is the admission's only:
    * an aborted signal ends an admitted channel too, so it is never handed to the channel itself.
    */
-  const openOn = async (direct: string | undefined, ms = 0, useOffer = false): Promise<RelayChannel> => {
+  const openOn = async (direct: string | undefined, ms = 0, useOffer = false, raceSignal?: AbortSignal): Promise<RelayChannel> => {
     let channel: RelayChannel | undefined;
     const settings: RelayChannelOptions = { ...base(), onClose: (error) => {
       if (channel === undefined || channel !== current) return;
@@ -314,22 +316,38 @@ export async function openRelayPcTunnel(offer: RelayOffer, key: RelayPcKey | Win
       const pairing = options.pairing !== undefined && !paired ? vouchedPairing(options.pairing) : {};
       paired = true;
       let signing: Promise<string> | undefined;
+      const attempt = raceSignal ? new AbortController() : undefined;
+      const stop = (): void => attempt?.abort();
+      if (attempt && raceSignal) {
+        if (raceSignal.aborted) attempt.abort();
+        else raceSignal.addEventListener("abort", stop, { once: true });
+      }
+      const signals = [attempt?.signal, windowAuth?.signal].filter((s): s is AbortSignal => s !== undefined);
+      const signal = signals.length === 0 ? undefined : signals.length === 1 ? signals[0] : AbortSignal.any(signals);
       try {
         return channel = (await openRelayChannelWithFallback<RelayChannelOptions>(offer, { ...settings, ...pairing, ...(options.socket ? { socket: options.socket } : {}),
-          ...(windowAuth ? { accountOpensAll: true, signal: windowAuth.signal,
-            signAuth: (nonce, serverId) => signing = windowAuth.sign(nonce, serverId, windowAuth.signal) } : {}),
+          ...(signal ? { signal } : {}),
+          ...(windowAuth ? { accountOpensAll: true,
+            signAuth: (nonce, serverId) => signing = windowAuth.sign(nonce, serverId, signal!) } : {}),
         }, openRelayChannel)).channel;
       } catch (error) {
         // An older PC can close setup before the window's deadline. Still settle the outstanding challenge
         // before classifying the failure, so an unanswered challenge follows the normal retry path.
-        if (signing !== undefined) await signing;
+        if (signing !== undefined) {
+          if (attempt?.signal.aborted) void signing.catch(() => {});
+          else await signing;
+        }
         throw error;
+      } finally {
+        raceSignal?.removeEventListener("abort", stop);
       }
     }
     const attempt = new AbortController();
     const stop = (): void => attempt.abort();
     const timer = setTimeout(stop, ms);
+    if (raceSignal?.aborted || ending.signal.aborted) attempt.abort();
     ending.signal.addEventListener("abort", stop, { once: true });
+    raceSignal?.addEventListener("abort", stop, { once: true });
     try {
       const signal = windowAuth ? AbortSignal.any([attempt.signal, windowAuth.signal]) : attempt.signal;
       channel = await openRelayChannel(useOffer ? offer : signIn, { ...settings, direct, socket: directSocket, signal,
@@ -338,6 +356,7 @@ export async function openRelayPcTunnel(offer: RelayOffer, key: RelayPcKey | Win
     } finally {
       clearTimeout(timer);
       ending.signal.removeEventListener("abort", stop);
+      raceSignal?.removeEventListener("abort", stop);
     }
     return channel;
   };
@@ -347,20 +366,66 @@ export async function openRelayPcTunnel(offer: RelayOffer, key: RelayPcKey | Win
   const routes = (): string[] => orderDirectRoutes(learned, worked);
   const discoverLan = options.discoverLan ?? (!options.socket && !options.directSocket
     ? (serverId: string, signal: AbortSignal) => discoverDirectMdns(serverId, { timeoutMs: 300, signal }) : undefined);
-  const tryCarriers = async (carriers: readonly string[], ends: number, useOffer = false): Promise<RelayChannel | undefined> => {
-    for (const [index, direct] of carriers.entries()) {
-      const left = ends - performance.now();
-      if (left <= 0) break;
-      try {
-        const channel = await openOn(direct, Math.max(1, left / (carriers.length - index)), useOffer);
-        probes.failed = false;
-        return channel;
-      } catch (error) {
-        // On a code pairing, auth_failed over direct may mean an older PC still refuses direct pairing: fall back to the relay.
-        if (fatal(error) && !(error instanceof DirectCarrierUnusableError) && !(useOffer && error instanceof MuxProtocolError && error.code === "auth_failed")) throw error;
+  const tryCarriers = async (carriers: readonly string[], ends: number, useOffer = false, raceSignal?: AbortSignal): Promise<RelayChannel | undefined> => {
+    if (useOffer || carriers.length <= 1) {
+      for (const [index, direct] of carriers.entries()) {
+        const left = ends - performance.now();
+        if (left <= 0 || raceSignal?.aborted) break;
+        try {
+          const channel = await openOn(direct, Math.max(1, left / (carriers.length - index)), useOffer, raceSignal);
+          probes.failed = false;
+          return channel;
+        } catch (error) {
+          // On a code pairing, auth_failed over direct may mean an older PC still refuses direct pairing: fall back to the relay.
+          if (fatal(error) && !(error instanceof DirectCarrierUnusableError) && !(useOffer && error instanceof MuxProtocolError && error.code === "auth_failed")) throw error;
+        }
       }
+      return undefined;
     }
-    return undefined;
+    // Sign-in: race at most DIRECT_CONCURRENCY carriers in two lanes (Tailscale and LAN), matching src/lib/relay/transport.ts,
+    // so a blackholed LAN subnet never stalls a reachable Tailscale address (or vice versa).
+    const lanes = [carriers.filter((carrier) => isTailnetCarrier(carrier)), carriers.filter((carrier) => !isTailnetCarrier(carrier))]
+      .map((queue) => ({ queue, running: 0 }));
+    const group = new AbortController();
+    const abortGroup = (): void => group.abort();
+    if (raceSignal?.aborted) return undefined;
+    raceSignal?.addEventListener("abort", abortGroup, { once: true });
+    let settled = false;
+    return new Promise<RelayChannel | undefined>((resolve, reject) => {
+      const done = (finish: () => void): void => {
+        if (settled) return;
+        settled = true;
+        raceSignal?.removeEventListener("abort", abortGroup);
+        group.abort();
+        finish();
+      };
+      const running = (): number => lanes.reduce((sum, lane) => sum + lane.running, 0);
+      const slots = (): number => lanes.every((other) => other.queue.length + other.running > 0) ? 1 : DIRECT_CONCURRENCY;
+      const next = (): void => {
+        for (;;) {
+          if (settled || group.signal.aborted || running() >= DIRECT_CONCURRENCY) return;
+          const lane = lanes.find((candidate) => candidate.queue.length > 0 && candidate.running < slots());
+          const left = ends - performance.now();
+          if (!lane || left <= 0) return;
+          const direct = lane.queue.shift()!;
+          const rounds = Math.ceil((lane.queue.length + lane.running + 1) / slots());
+          lane.running++;
+          openOn(direct, Math.max(1, left / rounds), false, group.signal).then((channel) => {
+            if (settled || raceSignal?.aborted) { channel.close(); return; }
+            probes.failed = false;
+            done(() => resolve(channel));
+          }, (error: unknown) => {
+            if (!settled && fatal(error) && !(error instanceof DirectCarrierUnusableError)) done(() => reject(error));
+          }).finally(() => {
+            lane.running--;
+            next();
+            if (!settled && running() === 0) done(() => resolve(undefined));
+          });
+        }
+      };
+      next();
+      if (!settled && running() === 0) done(() => resolve(undefined));
+    });
   };
   const openDirect = async (useOffer = false): Promise<RelayChannel | undefined> => {
     const known = routes();
@@ -390,31 +455,107 @@ export async function openRelayPcTunnel(offer: RelayOffer, key: RelayPcKey | Win
     })
     : undefined;
   /** The relay, raced with what the LAN look names; a code pairing spends its code once, so only the relay carries it. */
-  const openRaced = async (): Promise<RelayChannel> => {
-    if (lanFound === undefined || offer.code !== undefined) return openOn(undefined);
+  const openRaced = async (raceSignal?: AbortSignal): Promise<RelayChannel> => {
+    if (lanFound === undefined || offer.code !== undefined) return openOn(undefined, 0, false, raceSignal);
     let won = false;
-    const relay = openOn(undefined).then((channel) => ({ channel }), (error: Error) => ({ error }));
-    const lan = lanFound.then((fresh) => won || fresh.length === 0 ? undefined : tryCarriers(fresh, performance.now() + DIRECT_BUDGET_MS)).catch(() => undefined);
-    const dropLan = (): void => { won = true; void lan.then((channel) => channel?.close()); };
-    const first = await Promise.race([relay, lan.then((direct) => ({ direct }))]);
-    if ("channel" in first) { dropLan(); return first.channel; }
-    if ("error" in first) {
-      if (fatal(first.error)) { dropLan(); throw first.error; }
-      const direct = await lan;
-      if (direct) return direct;
-      throw first.error;
+    const relayRace = new AbortController();
+    const lanRace = new AbortController();
+    const abortAll = (): void => { won = true; relayRace.abort(); lanRace.abort(); };
+    if (raceSignal?.aborted) abortAll();
+    else raceSignal?.addEventListener("abort", abortAll, { once: true });
+    const relay = openOn(undefined, 0, false, relayRace.signal).then((channel) => ({ channel }), (error: Error) => ({ error }));
+    const lan = lanFound.then((fresh) => won || fresh.length === 0 ? undefined : tryCarriers(fresh, performance.now() + DIRECT_BUDGET_MS, false, lanRace.signal)).catch(() => undefined);
+    const dropLan = (): void => { won = true; lanRace.abort(); void lan.then((channel) => channel?.close()); };
+    try {
+      const first = await Promise.race([relay, lan.then((direct) => ({ direct }))]);
+      if ("channel" in first) { dropLan(); return first.channel; }
+      if ("error" in first) {
+        if (fatal(first.error)) { dropLan(); throw first.error; }
+        const direct = await lan;
+        if (direct) return direct;
+        throw first.error;
+      }
+      if (first.direct) {
+        won = true;
+        relayRace.abort();
+        void relay.then((late) => { if ("channel" in late) late.channel.close(); });
+        return first.direct;
+      }
+      const late = await relay;
+      if ("error" in late) throw late.error;
+      return late.channel;
+    } finally {
+      raceSignal?.removeEventListener("abort", abortAll);
     }
-    if (first.direct) {
-      won = true;
-      void relay.then((late) => { if ("channel" in late) late.channel.close(); });
-      return first.direct;
-    }
-    const late = await relay;
-    if ("error" in late) throw late.error;
-    return late.channel;
+  };
+  /** Sign-in: give direct carriers a short head start, then overlap them with the relay (and any mDNS LAN discovery). */
+  const openSignIn = async (): Promise<RelayChannel> => {
+    const known = due() ? routes() : [];
+    if (known.length === 0) return openRaced();
+    const directRace = new AbortController();
+    const relayRace = new AbortController();
+    let settled = false;
+    let headStart: ReturnType<typeof setTimeout> | undefined;
+    let relayAttempt: Promise<RelayChannel> | undefined;
+    let directOutcome: "pending" | "won" | "failed" = "pending";
+    let relayError: unknown = undefined;
+    let relayFailed = false;
+    return new Promise<RelayChannel>((resolve, reject) => {
+      const finish = (cb: () => void): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(headStart);
+        cb();
+      };
+      const startRelay = (): void => {
+        if (settled || relayAttempt !== undefined) return;
+        clearTimeout(headStart);
+        relayAttempt = openRaced(relayRace.signal);
+        relayAttempt.then((channel) => {
+          if (settled) { channel.close(); return; }
+          finish(() => {
+            directRace.abort();
+            if (channel.direct === undefined) { tried(probes); probes.failed = true; }
+            else probes.failed = false;
+            resolve(channel);
+          });
+        }, (error: unknown) => {
+          if (settled) return;
+          if (fatal(error)) {
+            finish(() => { directRace.abort(); reject(error); });
+            return;
+          }
+          relayFailed = true;
+          relayError = error;
+          if (directOutcome === "failed") finish(() => reject(error));
+        });
+      };
+      headStart = setTimeout(startRelay, DIRECT_HEAD_START_MS);
+      const directAttempt = tryCarriers(known, performance.now() + DIRECT_BUDGET_MS, false, directRace.signal);
+      directAttempt.then((channel) => {
+        if (channel) {
+          if (settled) { channel.close(); return; }
+          directOutcome = "won";
+          finish(() => { relayRace.abort(); resolve(channel); });
+          return;
+        }
+        directOutcome = "failed";
+        if (settled) return;
+        tried(probes);
+        probes.failed = true;
+        if (relayFailed) finish(() => reject(relayError));
+        else startRelay();
+      }, (error: unknown) => {
+        directOutcome = "failed";
+        if (settled) return;
+        finish(() => { relayRace.abort(); reject(error); });
+      });
+    });
   };
   try {
-    current = (tryDirectFirst ? await openDirect(offer.code !== undefined) : undefined) ?? await openRaced();
+    current = tryDirectFirst && offer.code === undefined
+      ? await openSignIn()
+      : (tryDirectFirst ? await openDirect(offer.code !== undefined) : undefined) ?? await openRaced();
   } catch (error) {
     throw fatal(error) ? new RelayPcRefused(refusal(error, offer.code !== undefined || options.pairing !== undefined), { cause: error }) : error;
   }

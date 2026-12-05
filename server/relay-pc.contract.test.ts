@@ -680,3 +680,87 @@ it("starts every relay PC's update with Update all, and reports a failure there 
   const failed = await machineWhen(a.base, (pc) => pc.id === machine.id && !pc.updating && typeof pc.update_error === "string");
   expect(failed.update_error).toBe("That PC's Ovis could not update itself: The build failed.");
 });
+
+it("races Tailscale alongside a blackholed LAN route and overlaps direct sign-in with the relay after a short head start", async () => {
+  const { link, local, onLan } = await twoPcs({
+    direct: { reachable: () => true, named: () => [`ws://${LAN}:7319`, `ws://${TAILNET}:7319`] },
+  });
+  const offer = withoutDirect(decodeOffer(link)!);
+  const key = await RelayPcKey.create(join(stateDir(), "key.json"), offer, () => true);
+  // Pair first over relay so the key learns both direct carriers ([LAN, TAILNET]).
+  const paired = await openRelayPcTunnel(offer, key, { socket: local as never, directSocket: onLan as never, onLost: () => {} });
+  paired.close();
+  expect(key.direct).toEqual([`ws://${LAN}:7319`, `ws://${TAILNET}:7319`]);
+  const { code: _code, ...signIn } = offer;
+
+  // A silent/blackholed socket that never answers until aborted (simulating a dropped-SYN subnet).
+  const blackhole = () => {
+    let closed = false;
+    const sock = {
+      binaryType: "arraybuffer",
+      get readyState() { return closed ? 3 : 0; },
+      send() {},
+      close(code = 1000, reason = "") {
+        if (closed) return;
+        closed = true;
+        sock.onclose?.({ code, reason });
+      },
+      onmessage: null as ((event: { data: unknown }) => void) | null,
+      onclose: null as ((event: { code: number; reason: string }) => void) | null,
+      onerror: null as (() => void) | null,
+    };
+    return sock;
+  };
+
+  // Case 1: LAN is blackholed, Tailscale answers right away -> connects via Tailscale without waiting 750 ms or dialing relay.
+  let relayDials = 0;
+  const countingRelay = (url: string) => { relayDials++; return local(url); };
+  const startedTailnet = performance.now();
+  const tailnetTunnel = await openRelayPcTunnel(signIn, key, {
+    socket: countingRelay as never,
+    directSocket: ((url: string) => new URL(url).hostname === LAN ? blackhole() : onLan(url)) as never,
+    onLost: () => {},
+  });
+  const tailnetMs = performance.now() - startedTailnet;
+  cleanup.push(() => tailnetTunnel.close());
+  expect(tailnetTunnel.route).toBe("direct");
+  expect(tailnetTunnel.directVia).toBe("tailscale");
+  expect(relayDials).toBe(0);
+  expect(tailnetMs).toBeLessThan(400);
+  tailnetTunnel.close();
+
+  // Case 2: Both LAN and Tailscale are blackholed -> relay wins after the head start instead of waiting out 1,500 ms.
+  const probes = newRouteProbes();
+  const startedRelay = performance.now();
+  const relayTunnel = await openRelayPcTunnel(signIn, key, {
+    socket: local as never,
+    directSocket: (() => blackhole()) as never,
+    onLost: () => {},
+    probes,
+  });
+  const relayMs = performance.now() - startedRelay;
+  cleanup.push(() => relayTunnel.close());
+  expect(relayTunnel.route).toBe("relay");
+  expect(relayMs).toBeLessThan(600);
+  expect(probes.failed).toBe(true);
+  relayTunnel.close();
+
+  // Case 3: Relay fails non-fatally while direct is still connecting -> direct still wins instead of being aborted.
+  const relayFailed = deferred<void>();
+  const slowDirect = await openRelayPcTunnel(signIn, key, {
+    socket: (() => { relayFailed.resolve(); return new WebSocket("ws://127.0.0.1:1/v1/ws?v=1"); }) as never,
+    directSocket: ((url: string) => {
+      if (new URL(url).hostname === LAN) return blackhole();
+      const socket = onLan(url);
+      const desc = Object.getOwnPropertyDescriptor(WebSocket.prototype, "onmessage")!;
+      let handler: ((event: MessageEvent) => void) | null = null;
+      desc.set!.call(socket, (event: MessageEvent) => { void relayFailed.promise.then(() => handler?.(event)); });
+      Object.defineProperty(socket, "onmessage", { get: () => handler, set: (next) => { handler = next; } });
+      return socket;
+    }) as never,
+    onLost: () => {},
+  });
+  cleanup.push(() => slowDirect.close());
+  expect(slowDirect.route).toBe("direct");
+  expect(slowDirect.directVia).toBe("tailscale");
+}, 60_000);
