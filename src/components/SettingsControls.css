@@ -781,6 +781,12 @@
   text-align: end;
 }
 
+/* the interface size like the number beside the other steppers; on iOS lib/viewport.ts arms it to --fs-input
+   for the focus, when Safari decides whether to zoom the page, as it does .input, and its unit grows with it */
+.settings-stepper-field:has(> .settings-stepper-value[data-armed]) {
+  font-size: max(var(--fs-input), var(--fs-sm));
+}
+
 .settings-stepper-value[aria-invalid="true"] {
   color: var(--status-blocked);
 }
@@ -794,11 +800,6 @@
 }
 
 @media (pointer: coarse) {
-  /* never under --fs-input, the smallest size iOS does not zoom the page for, as .input */
-  .settings-stepper-field {
-    font-size: max(var(--fs-input), var(--fs-sm));
-  }
-
   .settings-stepper-value {
     min-width: var(--touch-target);
     min-height: var(--touch-target);
