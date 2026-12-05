@@ -51,12 +51,24 @@ function spawned(command: string[], options: Parameters<typeof Bun.spawn>[1] = {
   return child;
 }
 
-beforeEach(() => {
+/**
+ * A stand-in Claude, once it runs: Bun.spawn returns before the child's exec, and until then its /proc environment and
+ * working folder are the test's own, which name no CLAUDE_CONFIG_DIR (#5372). `cat` echoes a line only once it runs.
+ */
+async function running(options: { cwd?: string; env: Record<string, string | undefined> }): Promise<ReturnType<typeof Bun.spawn>> {
+  const child = Bun.spawn(["cat"], { ...options, stdin: "pipe", stdout: "pipe" });
+  child.stdin.write("\n");
+  await child.stdin.flush();
+  await child.stdout.getReader().read();
+  return child;
+}
+
+beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), "ovis-claude-dialog-"));
   store = join(root, "claude-config");
   mkdirSync(join(store, "sessions"), { recursive: true });
   // a background session's own Claude: its argv can name `attach` behind options, and it is no attach client
-  claude = Bun.spawn(["sleep", "30"], { env: { ...process.env, CLAUDE_CONFIG_DIR: store, CLAUDE_CODE_SESSION_KIND: "bg" }, stdin: "ignore" });
+  claude = await running({ env: { ...process.env, CLAUDE_CONFIG_DIR: store, CLAUDE_CODE_SESSION_KIND: "bg" } });
   argv = ["/usr/bin/claude"];
   foreground = () => [{ pid: claude.pid, argv, cwd: root }];
   scroll = undefined;
@@ -158,18 +170,28 @@ it.skipIf(!linux)("reads the record when the only box is above the live screen, 
 
 it.skipIf(!linux)("reads the record of the Claude a herdr-core launcher runs below the process in front (#4846)", async () => {
   const serving = spyOn(served, "capabilities").mockReturnValue(served.HERDR_CORE);
+  let stdin: import("bun").FileSink | undefined;
   try {
     // herdr-core names only the job's first process: here a launcher, with Claude its child in the same job
-    const launcher = spawned(["bash", "-c", "(exec -a claude sleep 30) & echo $!; wait"], { env: { ...process.env, CLAUDE_CONFIG_DIR: store }, stdout: "pipe" });
-    const { value } = await (launcher.stdout as ReadableStream<Uint8Array>).getReader().read();
-    const child = Number(new TextDecoder().decode(value).trim());
+    // `$!` is out before the child's exec, while it is still a copy of bash: only the running `claude` echoes a line
+    const launcher = spawned(["bash", "-c", "(exec -a claude cat) <&0 & echo $!; wait"], { env: { ...process.env, CLAUDE_CONFIG_DIR: store }, stdin: "pipe", stdout: "pipe" });
+    const said = (launcher.stdout as ReadableStream<Uint8Array>).getReader();
+    const child = Number(new TextDecoder().decode((await said.read()).value).trim());
+    stdin = launcher.stdin as import("bun").FileSink;
+    stdin.write("\n");
+    await stdin.flush();
+    await said.read();
     foreground = () => [{ pid: launcher.pid, name: "bun", argv: ["bun", "launch.ts"], cwd: root }];
     screen = DIALOG;
     record("waiting", "dialog open", child);
     await refusedTyping();
     record("idle", undefined, child);
     await sends();
-  } finally { serving.mockRestore(); }
+  } finally {
+    // the launcher's end leaves its child running until its input ends
+    await stdin?.end();
+    serving.mockRestore();
+  }
 });
 
 it.skipIf(!linux)("reads the record of the background worker a `claude attach` client shows, which names the job it runs (#4846)", async () => {
@@ -187,7 +209,8 @@ it.skipIf(!linux)("reads the record of the background worker a `claude attach` c
 });
 
 it.skipIf(!linux)("reads the record in a relative CLAUDE_CONFIG_DIR, which Claude resolves from its working folder (#4846)", async () => {
-  const relative = spawned(["sleep", "30"], { cwd: root, env: { ...process.env, CLAUDE_CONFIG_DIR: "claude-config" } });
+  const relative = await running({ cwd: root, env: { ...process.env, CLAUDE_CONFIG_DIR: "claude-config" } });
+  others.push(relative);
   foreground = () => [{ pid: relative.pid, argv: ["claude"], cwd: root }];
   screen = DIALOG;
   record("waiting", "dialog open", relative.pid);
