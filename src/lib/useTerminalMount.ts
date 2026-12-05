@@ -2030,7 +2030,6 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       const touchVelocity = createVelocityTracker();
       const touchFling = createTouchFling();
       let touchTravel = 0;
-      let touchStoppedGlide = false;
       let touchPane: string | null = null;
       let touchGeneration = -1;
       let touchView = -1;
@@ -2122,7 +2121,10 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       };
       const onTouchStart = (event: TouchEvent): void => {
         if (chatViewRef.current) return;
-        touchStoppedGlide = touchFling.active;
+        // the touch that stops a glide only stops it, as on a native scroll view: no click, focus or mouse report.
+        // It is taken at its start, never at its end: Chrome on Android raises the keyboard of a focused field
+        // (the terminal's, left focused when Back put the keyboard away) for every touchend a page handles
+        if (touchFling.active) event.preventDefault();
         cancelTouchRef.current();
         if (event.touches.length === 1 && pinchStroke) {
           finishPinch(false);
@@ -2339,9 +2341,6 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           });
           return;
         }
-        // the tap that stops a glide only stops it, as on a native scroll view: no click, focus or mouse report
-        if (touchStoppedGlide && event.type === "touchend") event.preventDefault();
-        touchStoppedGlide = false;
         if (tracking && event.type === "touchend" && !pinchStroke && (!adopted() || scrollableMirror()) && touchMode === touchScrollMode()) {
           const velocity = touchVelocity.release(event.timeStamp);
           const pane = touchPane;
