@@ -301,6 +301,11 @@ describe("ovis-site/llms.txt", () => {
     fail(offenders, "Fix these links in ovis-site/llms.txt: an ovis.sh link names a file in ovis-site/ or a path ovis-site/_redirects hands on, a repository link names a file on main.");
   });
 
+  it("links every desktop installer the site offers", () => {
+    fail((INSTALLERS as string[]).filter((name) => !links.includes(`${ORIGIN}/${name}`)),
+      "ovis-site/llms.txt names the desktop app first, as the README does: link each installer in INSTALLERS (ovis-site/assets/platform.js) as https://ovis.sh/<file>. Missing:");
+  });
+
   it("names the herdr version the plugin requires", () => {
     const required = /^min_herdr_version = "([^"]+)"/m.exec(read("herdr-plugin.toml"))?.[1];
     fail(required ? [] : ["herdr-plugin.toml"], "This test reads the herdr version Ovis needs from a min_herdr_version = \"…\" line in herdr-plugin.toml; point it at where that version is now:");

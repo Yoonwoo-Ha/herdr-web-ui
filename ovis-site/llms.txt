@@ -1,14 +1,17 @@
 # Ovis
 
-> Ovis is herdr on your phone and in your browser: a free, open-source client for herdr, the terminal multiplexer, and for the Herdr desktop app's terminals. Chat with Claude Code, Codex and the other supported coding agents running on your computer, answer their supported prompts and approvals as cards, turn on push alerts for when one needs you, and open the live terminal, from your phone, your desktop or any browser.
+> Ovis puts your coding agents on your desktop, your phone and any browser. It is a free, open-source app that shows Claude Code, Codex and the other supported agents running on your computer as a chat, turns their approvals and questions into cards you answer with a tap, sends push alerts when one needs you, and keeps the live terminal one click away.
 
 Ovis was called herdr web UI until it took the name Ovis; older links and installs use the old name.
 
-Ovis runs on the computer where your agents run, as a herdr plugin, and serves the app to your browsers: on that computer, or on your phone. A phone reaches the computer through the optional Ovis relay (off until you turn it on, then paired by scanning a QR code; end-to-end encrypted, so the relay cannot read what passes), or over a route you control, such as Tailscale, an SSH tunnel, a VPN or your own HTTPS proxy. Ovis has no account service; the optional Portal integration gives the PC a public HTTPS address through a relay you choose. Every herdr pane is a live terminal; for the supported agents (Claude Code, Codex, OpenCode, pi, Hermes and the others in the guide) the pane also reads as a chat, with supported approvals and questions as cards you tap. On a phone it installs to the home screen as a web app and sends push alerts when an agent needs you.
+Ovis runs on the computer where your agents work, and your other devices connect to it: the Ovis desktop app on Mac, Windows or Linux, the iPhone and Android apps, and any browser at https://app.ovis.sh. Sign in to an Ovis account with GitHub, Google or Apple (the first sign-in makes it), and the computers in it show up on every device signed in to the same account. They connect through the Ovis relay, which is end-to-end encrypted, so it cannot read what passes; with **Direct connection** turned on on the computer (it is off by default), the iPhone and Android apps move to a direct connection when they share a Wi-Fi or Tailscale network with it, while a browser stays on the relay. The account is optional: Tailscale, the same Wi-Fi or SSH work without one. Sessions stay on your computer.
 
-Ovis needs [herdr](https://github.com/herdrdev/herdr) 0.9.0 or newer. herdr owns the panes and the agents; Ovis connects to them. On Linux and macOS it can show the Herdr desktop app's terminals (herdr-core) instead, with `OVIS_RUNTIME=herdr-core`.
+Install it on the computer where your agents run, one of two ways:
 
-Install it on the computer where your agents run. On Linux with glibc (x64, arm64) or macOS (Intel, Apple Silicon): `curl -fsSL https://ovis.sh/install.sh | sh`. On Windows x64, in PowerShell, with Git for Windows installed: `irm https://ovis.sh/install.ps1 | iex`. The installer adds what is missing for your user (herdr and Bun; Node is not needed, and is added only where the Rust terminal host cannot run), installs Ovis as a herdr plugin and gives the address to open, normally http://127.0.0.1:7317. An agent helping someone install Ovis should follow INSTALL.md, linked below.
+- The desktop app, with nothing else to install (it carries its own terminals): Mac [Apple silicon](https://ovis.sh/Ovis-mac-arm64.dmg) or [Intel](https://ovis.sh/Ovis-mac-x64.dmg); [Windows x64](https://ovis.sh/Ovis-win-x64.exe); Linux as a .deb for [x64](https://ovis.sh/Ovis-linux-x64.deb) or [arm64](https://ovis.sh/Ovis-linux-arm64.deb), or as an AppImage for [x64](https://ovis.sh/Ovis-linux-x64.AppImage) or [arm64](https://ovis.sh/Ovis-linux-arm64.AppImage). To reach it from other devices, open **Settings → PCs & devices → Add a connection → Ovis relay**, sign in and choose **Add this PC to my account**.
+- One command, to see the terminals you already have in [herdr](https://github.com/herdrdev/herdr) or the [Herdr app](https://herdr.dev/download/). On Linux (glibc, x64 or arm64) or macOS: `curl -fsSL https://ovis.sh/install.sh | sh`. On Windows x64, in PowerShell, with Git for Windows installed: `irm https://ovis.sh/install.ps1 | iex`. Ovis then needs [herdr](https://github.com/herdrdev/herdr) 0.9.0 or newer, or the Herdr app; the installer adds what is missing for your user and gives the address to open, normally http://127.0.0.1:7317. On Windows it starts on herdr even where the Herdr app is installed; **Settings → Runtime** switches to the Herdr app's terminals.
+
+Then, on the phone, get the [iPhone app](https://apps.apple.com/app/id6824664162) or the [Android app](https://play.google.com/store/apps/details?id=sh.ovis.app) and sign in to the same account, or connect over Tailscale or SSH. An agent installing Ovis for someone should follow INSTALL.md, and the ovis-setup skill to add the PC to an account (both linked below).
 
 Ovis is free and open source under the MIT license, made by devswha (https://github.com/devswha). The source is at https://github.com/devswha/ovis.
 
@@ -16,19 +19,22 @@ Not to be confused with the Ovis multimodal AI models from AIDC-AI (Alibaba); OV
 
 ## Docs
 
-- [README](https://github.com/devswha/ovis/blob/main/README.md): features, install and FAQ
-- [User guide](https://github.com/devswha/ovis/blob/main/docs/guide.md): quick start, supported agents, phone setup, remote PCs, access and safety, configuration, anonymous usage counts
+- [README](https://github.com/devswha/ovis/blob/main/README.md): features, install and limits
+- [User guide](https://github.com/devswha/ovis/blob/main/docs/guide.md): quick start, the desktop app, supported agents, phone setup, accounts and the relay, access and safety, configuration, anonymous usage counts
+- [Accounts](https://github.com/devswha/ovis/blob/main/docs/guide.md#through-an-account): signing in, adding a PC and a phone, what the account service sees
 - [Install guide](https://github.com/devswha/ovis/blob/main/INSTALL.md): the install step by step for a coding agent, and what to do when a step fails
+- [Set up a PC with a coding agent](https://github.com/devswha/ovis/blob/main/docs/agent-setup.md): one sentence to paste, and the [ovis-setup skill](https://github.com/devswha/ovis/blob/main/skills/ovis-setup/SKILL.md) the agent follows
 - [Remote PCs](https://github.com/devswha/ovis/blob/main/docs/remote-pcs.md): other computers over SSH, and Windows PCs
 - [Browser demo](https://ovis.sh/demo/): the app on a fictional session, nothing to install
 - [Support](https://ovis.sh/support/): reaching your PC from the phone app, pairing, reporting a problem
 - [iPhone app on the App Store](https://apps.apple.com/app/id6824664162): Ovis for iPhone
 - [Android app on Google Play](https://play.google.com/store/apps/details?id=sh.ovis.app): Ovis for Android
 - [Beta](https://ovis.sh/beta/): getting the phone apps, and trying upcoming iPhone builds early on TestFlight
-- [Privacy policy](https://ovis.sh/privacy/): what the phone app keeps and sends
+- [Privacy policy](https://ovis.sh/privacy/): what the apps and the account service keep and send
 
 ## Optional
 
 - [Changelog](https://github.com/devswha/ovis/blob/main/CHANGELOG.md)
+- [Relay trust model](https://github.com/devswha/ovis/blob/main/docs/relay.md#trust-model): what the relay can and cannot see
 - [Security policy](https://github.com/devswha/ovis/blob/main/SECURITY.md): reporting a security problem privately
 - [License](https://github.com/devswha/ovis/blob/main/LICENSE): MIT
