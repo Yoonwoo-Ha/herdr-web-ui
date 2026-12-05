@@ -4,6 +4,7 @@ import { openSettingsPage } from "./settings-page.ts";
 import { chromePath } from "./chrome-path.ts";
 import { shownRows } from "./shown-rows.ts";
 import { KEY_BAR_FULL_ITEMS } from "../src/lib/keyBar.ts";
+import { ptyFrameText } from "./pty-frame-text.ts";
 
 export async function checkTerminalInput(browser: Browser, origin: string, pane: string, otherPane: string): Promise<void> {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -791,11 +792,14 @@ async function checkCanonicalSubmit(browser: Browser): Promise<void> {
       let resultArrived = () => {};
       const resultSeen = new Promise<void>((resolve) => { resultArrived = resolve; });
       let drawn = "";
-      page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => {
-        const frame = JSON.parse(String(payload));
-        if (frame.type === "submit-result") { results.push(frame); resultArrived(); }
-        if (frame.type === "pty-data" && frame.pane_id === pane) drawn += frame.data;
-      }));
+      page.on("websocket", (socket) => {
+        const read = ptyFrameText();
+        socket.on("framereceived", ({ payload }) => {
+          const frame = JSON.parse(String(payload));
+          if (frame.type === "submit-result") { results.push(frame); resultArrived(); }
+          if (frame.type === "pty-data") { const text = read(frame); if (frame.pane_id === pane) drawn += text; }
+        });
+      });
       const browserMode = () => {
         const on = drawn.lastIndexOf("\u001b[?2004h");
         const off = drawn.lastIndexOf("\u001b[?2004l");

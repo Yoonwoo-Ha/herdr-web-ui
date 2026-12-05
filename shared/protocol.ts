@@ -30,7 +30,6 @@ export type {
   PaneScrollInfo,
   ReadFormat,
   ReadSource,
-  Subscription as HerdrSubscriptionSpec,
   TabInfo,
   WorkspaceInfo,
 } from "./herdr-api.generated.ts";
@@ -84,6 +83,7 @@ export type PaneContext = { used: number; window: number | null };
 /**
  * `background_tasks`: an OmO pane's `task` children, a Claude Code or OpenCode pane's subagents and background commands, or an agy or grok pane's background tasks, still running, counted by the server; absent when none.
  * `background_wait`: the pane is at rest while work its turn started still runs, and the turn goes on when it ends (server/background-wait.ts); absent when not.
+ * `turn_failed`: the pane is at rest (`idle`) because its last turn ended in a failure the agent's own records name (Claude Code, Codex, OmO, GJC, Letta), until it works, asks or answers again; absent when not, and for an agent that records none. The status stays `idle`, so a client that does not know the field draws what it drew.
  * `plan`: how far the pane's agent's task list or checklist has progressed; absent when it keeps none.
  * `context`: how much of its context a Claude Code or Codex pane's last request filled, read from its transcript as the chat's ring reads it; absent before one reports it.
  *
@@ -105,7 +105,7 @@ export type HerdrPane = PaneInfo & SidebarWorkHint & {
   core_status_time?: CoreStatusTime;
   /** Latest verified Copilot UI activity sample, for badges only. */
   copilot_processing?: boolean;
-  background_tasks?: number; background_wait?: true; plan?: PlanSummary; context?: PaneContext;
+  background_tasks?: number; background_wait?: true; turn_failed?: true; plan?: PlanSummary; context?: PaneContext;
   parent_pane_id?: string;
   /** Stop on this pane cancels a keeper session rather than interrupting a TUI. */
   acp_child?: true;
@@ -1315,6 +1315,8 @@ export interface PromptAnswer {
  *  attach {flow_control:"ack"} opts into per-subscription output credit.
  *  pty-data.flow carries a stream_id and cumulative UTF-8 payload offset;
  *  pty-ack is sent AFTER xterm's write callback, never on receipt or reconnect.
+ *  attach {flow_control:"ack", compress:"zstd"} lets that stream's pty-data come as `zstd`
+ *  (base64, empty `data`); the offset still counts the UTF-8 payload (shared/terminal-zstd.ts).
  *  Slow consumers close with code 4008; the UI requires an explicit pane reopen.
  *
  *  Roles: a connection starts as `interact`. `role {mode:"observe"}` demotes it server-side:
@@ -1374,7 +1376,7 @@ export type ClientMessage =
   /** Subscribe to this connection server's authorized machine document; requires machine-events. */
   | { type: "machine-events"; enabled: boolean; compact_agents?: boolean }
   /** keep_size: the grid is covered (the chat lens), so the attach leaves the shared pty's size as it is */
-  | { type: "attach"; pane_id: string; cols: number; rows: number; flow_control?: "ack"; keep_size?: boolean; /** Understands an explicit fixed:false geometry grant on a Windows mirror. Never grants authority by itself. */ windows_fit?: boolean; /** Opaque browser UUID for device-bound Pi presentation receipts only; never input authority. */ receipt_resume_id?: string }
+  | { type: "attach"; pane_id: string; cols: number; rows: number; flow_control?: "ack"; /** Output of this stream may come zstd-compressed (shared/terminal-zstd.ts); an older server ignores it. */ compress?: "zstd"; keep_size?: boolean; /** Understands an explicit fixed:false geometry grant on a Windows mirror. Never grants authority by itself. */ windows_fit?: boolean; /** Opaque browser UUID for device-bound Pi presentation receipts only; never input authority. */ receipt_resume_id?: string }
   | { type: "detach"; pane_id: string }
   /** Native invalidations require "conversation-watch" and an attachment; observers may subscribe.
    * Detaching clears interest, so reconnect/reattach must enable it again. REST remains authoritative.
@@ -1624,7 +1626,7 @@ export type ServerMessage =
    * attach), drawn but never asked again for side effects such as a clipboard write. Live output and
    * older bridges omit it.
    */
-  | { type: "pty-data"; pane_id: string; data: string; flow?: { stream_id: string; offset: number }; replay?: true }
+  | { type: "pty-data"; pane_id: string; data: string; /** Only to an attach that offered `compress`: this frame's output as the stream's next zstd bytes, base64, with `data` empty. */ zstd?: string; flow?: { stream_id: string; offset: number }; replay?: true }
   | { type: "pty-exit"; pane_id: string; code: number | null }
   /** a pane that waited for another web bridge to let go of its terminal (error `attach_held`) is attached again */
   | { type: "attach-resumed"; pane_id: string }
@@ -1673,7 +1675,7 @@ export type ServerMessage =
   /** this PC's clock (ms) as it sent a frame with held IDs: their ends are reckoned on the page's clock from it */ server_time?: number }
   | { type: "secret-result"; id: number; pane_id: string; ok: boolean; code?: string }
   /** agent-status push for ANY pane, attached or not (server-side status collector) */
-  | { type: "pane-status"; pane_id: string; agent_status: AgentStatus; finish_id?: number; finish_epoch?: string; /** a pane's running background tasks (OmO's, or a Claude Code pane's subagents and commands), when the frame is about them: it changes no status */ background_tasks?: number; /** every frame says it: absent, the pane does not wait on its turn's background work */ background_wait?: true; /** a pane's plan, when the frame is about it (null: it keeps none now); it changes no status */ plan?: PlanSummary | null; /** a pane's context, when the frame is about it (null: none reported now); it changes no status */ context?: PaneContext | null; /** the hub's time of this status change (HerdrPane.changed_at), when the frame changes the status */ changed_at?: number }
+  | { type: "pane-status"; pane_id: string; agent_status: AgentStatus; finish_id?: number; finish_epoch?: string; /** a pane's running background tasks (OmO's, or a Claude Code pane's subagents and commands), when the frame is about them: it changes no status */ background_tasks?: number; /** every frame says it: absent, the pane does not wait on its turn's background work */ background_wait?: true; /** every frame says it: absent, the pane does not rest on a failed turn (HerdrPane.turn_failed) */ turn_failed?: true; /** a pane's plan, when the frame is about it (null: it keeps none now); it changes no status */ plan?: PlanSummary | null; /** a pane's context, when the frame is about it (null: none reported now); it changes no status */ context?: PaneContext | null; /** the hub's time of this status change (HerdrPane.changed_at), when the frame changes the status */ changed_at?: number }
     & SidebarWorkHint & { core_status_time?: CoreStatusTime }
   /** Native transcript invalidation for an interested attached pane; signature is opaque, not a REST ETag. Refetch the existing conversation endpoint. */
   | { type: "conversation-changed"; pane_id: string; signature: string }

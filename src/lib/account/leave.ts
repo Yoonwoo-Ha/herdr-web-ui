@@ -78,7 +78,6 @@ export async function leaveAccount(options: {
   // unsent blocks stay: only the service's answer takes one away (S32-1)
   // and only while the store still holds the key that left: a key another tab made since, for a sign-in of its own, stays
   await options.accountStore.clear((current) => !sameSignIn(current, session), {
-    unsent: () => true,
     // one key may serve a sign-in another tab made since: its records stay whole, with the key
     only: (stored, held) => (stored === undefined || sameSignIn(stored, session)) && (held === undefined || held.public_spki === key.public_spki),
   });

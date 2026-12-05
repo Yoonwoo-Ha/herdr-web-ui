@@ -59,7 +59,7 @@ describe("the admission before a first link", () => {
     readonly member?: boolean;
     /** the PC's own page opens the saved pairing: no offer, no code, no confirm */
     readonly reopen?: boolean;
-    /** the offer carries no code: a join of a PC the account lists, by comparing digits */
+    /** the offer carries no code: a local pairing by comparing digits */
     readonly codeless?: boolean;
     /** the PC is in the account already, with this device's new row not linked yet */
     readonly pcIn?: boolean;
@@ -260,12 +260,17 @@ describe("the admission before a first link", () => {
       createRoot: () => ({ render, unmount() {} }), renderApp: () => { apps++; changed(); return { render() {}, unmount() {} }; },
       reload: async () => { reloads++; changed(); },
       pendingPush: { get: async () => undefined, clear: async () => {} }, navigate() {}, checkPc: async () => ({ kind: "offline", reason: "relay" }),
-      // a pairing (the offer carries the code) saves a new row's record for this device in place of any, as PAIR does;
+      // a pairing (by code or a local comparison with no saved row) saves the new row's record, as PAIR does;
       // a sign-in with what is saved is refused once the PC ended the row
       open: async (opening, transportOptions: RelayTransportOptions = {}) => {
         opens++;
         // as a transport does, an attempt that ended opens nothing
         transportOptions.signal?.throwIfAborted();
+        if (options.codeless && !devices.has(offer.server_id) && transportOptions.compare) {
+          await transportOptions.compare("123456");
+          events.push("pair");
+          devices.set(offer.server_id, { ...older, device_id: NEWER_ID });
+        }
         if (opening.code !== undefined) { events.push("pair"); devices.set(offer.server_id, { ...older, device_id: NEWER_ID }); if (options.switchAtPair) await accountStore.set("session", sessionOf("acct-other")); }
         else if (ended !== undefined && devices.get(offer.server_id)?.device_id === ended) throw new MuxProtocolError("auth_failed", "the PC ended this row");
         else devices.set(offer.server_id, devices.get(offer.server_id) ?? older);
@@ -390,12 +395,15 @@ describe("the admission before a first link", () => {
     });
   }
 
-  it("without a code, a join by comparing digits posts an ordinary admission as before, never a quiet one", async () => {
+  it("without a code, compares digits on the PC and links without asking other devices to approve", async () => {
     const run = await pairing({ codeless: true, listed: true });
-    await until(() => run.posted.length === 1);
-    run.admissionGate.resolve();
-    expect(run.quiet).toEqual([false]);
-    expect(run.events.filter((event) => event.startsWith("list"))).toEqual([]);
+    await until(() => run.current().state.kind === "compare");
+    expect(run.current().state).toMatchObject({ kind: "compare", digits: "123456", confirmed: false });
+    expect(run.pcEvents()).toEqual([]);
+    run.current().onMatch();
+    await until(() => run.apps() === 1 && run.sent.length === 1);
+    expect(run.posted).toEqual([]);
+    expect(run.pcEvents()).toEqual(["pair", "link"]);
   });
 
   it("with the mark, stops when the stored sign-in changed since the press: nothing is posted under the other", async () => {

@@ -8,7 +8,6 @@ import type { AccessRefusal } from "../../shared/protocol.ts";
 import { useT } from "../lib/i18n.ts";
 import { changePc, inNativeApp } from "../lib/nativeApp.ts";
 import { userErrorMessage, type UserError } from "../lib/userError.ts";
-import { StrictUnlockAsk } from "./StrictModePanel.tsx";
 
 
 export interface AccessGateProps {
@@ -23,8 +22,6 @@ export interface AccessGateProps {
   onPaired?: () => void;
   /** Fires once the server set a cookie: the shell can mount, and every later fetch and the WebSocket carry it. */
   onUnlocked: () => void;
-  /** the server says this request is this PC's own window (/api/health auth.own_window) */
-  ownWindow?: boolean;
 }
 
 /**
@@ -35,18 +32,17 @@ export interface AccessGateProps {
  * HttpOnly cookie either way.
  */
 export function AccessGate(props: AccessGateProps) {
-  // a locked PC pairs nobody: its own window may only ask to turn strict mode off; any other window sees one line.
-  // Chosen before the pairing form mounts, so a pairing QR's code is never claimed or sent (T47, N4)
-  return props.reason === "locked" ? <LockedGate ownWindow={props.ownWindow === true} /> : <PairingGate {...props} />;
+  // Older locked PCs refuse pairing. Do not mount the form or claim a QR code.
+  return props.reason === "locked" ? <LockedGate /> : <PairingGate {...props} />;
 }
 
-function LockedGate({ ownWindow }: { ownWindow: boolean }) {
+function LockedGate() {
   const t = useT();
   return (
     <main className="access-gate-screen">
-      <div className="access-gate" data-testid="strict-gate">
+      <div className="access-gate">
         <img src="/icons/icon-192.png?v=mono1" alt="" width="44" height="44" className="access-gate-mark" />
-        {ownWindow ? <StrictUnlockAsk /> : <p className="access-gate-copy">{t("This PC is in strict mode.")}</p>}
+        <p className="access-gate-copy" role="status">{t("This PC is not ready to connect.")}</p>
       </div>
     </main>
   );
@@ -57,7 +53,7 @@ function PairingGate({ reason, initialCode, consumePairCode, pairingUnconfirmed,
   const codeRef = useRef<HTMLInputElement | null>(null);
   const tokenRef = useRef<HTMLInputElement | null>(null);
   const [code, setCode] = useState(initialCode);
-  // the token lives in its field alone, read at submit and cleared once it unlocked (src/AGENTS.md, G-108)
+  // the token lives in its field alone, read at submit and cleared once it unlocked (G-108)
   const [submitting, setSubmitting] = useState<"code" | "token" | null>(null);
   const [error, setError] = useState<UserError | null>(null);
   const [codeShort, setCodeShort] = useState(false);

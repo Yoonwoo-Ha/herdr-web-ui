@@ -106,4 +106,5 @@ export const USAGE_JA: Record<string, string> = {
   "Read on {pc}, {when}": "{pc} で読み取り、{when}",
   "It may have changed since.": "その後変わった可能性があります。",
   "Open terminal": "ターミナルを開く",
+  "Reset since last read": "前回の読み取り後にリセット済み",
 };

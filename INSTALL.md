@@ -73,7 +73,7 @@ never stops herdr, and a herdr that runs is left as it is. It ends by saying wha
 it again, `ovis status` to see it and `ovis stop` to stop it.
 
 To add the PC to the user's Ovis account in the same line, with no terminal, pass the account's id
-(the user reads it from `ovis status` on a PC already in the account, or **Settings → Manage account**).
+(the user reads it from `ovis status` on a PC already in the account, or **Settings → PCs & devices → Manage account**).
 Never guess the id, and do not sign in for the user. The run takes the install plus up to 10 minutes
 of waiting for the user, and the sign-in address and code it prints are needed while it waits: a
 command run in the foreground of a tool call shows its output only when it ends, and may be cut off
@@ -146,7 +146,7 @@ On Windows x64, use `irm https://ovis.sh/install.ps1 | iex` in PowerShell.
 It requires Git for Windows and installs missing herdr and Bun for the user, without Node or WSL.
 It starts the plugin when herdr runs. Phone access stays optional: use the **Phone setup** action.
 Where herdr is installed, it installs the herdr plugin by default, even where herdr-core is installed;
-**Settings → About → Terminals** then switches to the Herdr app's terminals (herdr-core), and the next
+**Settings → Runtime** then switches to the Herdr app's terminals (herdr-core), and the next
 run moves that plugin to herdr-core as below.
 
 On a Windows PC that has herdr-core and no herdr, or with `OVIS_RUNTIME=herdr-core`, it installs neither
@@ -164,7 +164,7 @@ there already), the plugin uninstalled and herdr's sign-in start for it removed.
 the plugin's release: run the installer again.
 `OVIS_REF` selects a branch or tag for testing; otherwise it installs the latest stable release.
 A plain rerun leaves a beta install or a newer installed release in place rather than replacing it
-with stable. Use Settings → Updates on a source plugin to keep it current.
+with stable. Use Settings → About on a source plugin to keep it current.
 
 Where herdr is not running, the Windows installer starts herdr's server with no window, and the app
 with it, in the user's signed-in desktop: through a one-shot task of the user's own, with ordinary
@@ -187,7 +187,7 @@ runs is left as it is. `irm | iex` passes no arguments: give them as
 
 To add a Windows PC to the user's Ovis account in the same run, with no terminal, pass the account's
 id as for `install.sh` (the user reads it from `ovis status` on a PC already in the account, or
-**Settings → Manage account**; never guess it, and do not sign in for the user):
+**Settings → PCs & devices → Manage account**; never guess it, and do not sign in for the user):
 `& ([scriptblock]::Create((irm https://ovis.sh/install.ps1))) -Add -Account <id>`, or
 `$env:OVIS_ADD_ACCOUNT = '<id>'` before `irm https://ovis.sh/install.ps1 | iex`. It runs
 `ovis add --account <id>` with no input, on a release whose add checks that account (0.5.10 and
@@ -372,7 +372,7 @@ Or run the one-line installer (method C) again, which installs nothing when the 
 `bun scripts/plugin.ts phone` from a source checkout: it runs that command on the first
 free HTTPS port (only on `OVIS_TAILSCALE_HTTPS_PORT` when the user set one, for a user who
 keeps 443 for something else) when Tailscale runs and does not serve the app yet, says how to undo it, and prints the
-address as a QR code. **Settings → Phone & devices** in the app shows this step's state: the address that already works as a QR
+address as a QR code. **Settings → PCs & devices** in the app shows this step's state: the address that already works as a QR
 code, or the exact command still to run. Who gets in:
 
 - The user's own Tailscale devices get in as the user: `tailscale serve` states the login, and the
@@ -380,7 +380,7 @@ code, or the exact command still to run. Who gets in:
   tagged devices (no person's login) need pairing. If the user's own phone is asked to pair anyway,
   `OVIS_TAILSCALE_SERVE_ONLY=1` lets it in without a code on a tailnet one login owns
   ([Access and safety](docs/guide.md#access-and-safety)).
-- Any other device (someone else's, or a LAN or public address) is paired: **Settings → Phone & devices**
+- Any other device (someone else's, or a LAN or public address) is paired: **Settings → PCs & devices**
   on the PC shows a six-digit code and a QR code; the device enters it once. On a headless PC with
   no browser, find the plugin path with `herdr plugin list` (herdr 0.9.4 moved plugin checkouts),
   then run:
@@ -410,7 +410,7 @@ address is open to anyone who reaches it, as before; the server warns on startup
 plain `http://` is readable by anyone on the network path: prefer HTTPS (Tailscale or a
 TLS-terminating proxy) for any address others can reach.
 
-Other PCs over SSH are added in Ovis (Settings → Remote PCs → **Add PC**), not by an install step here.
+Other PCs over SSH are added in Ovis (Settings → PCs & devices → **Add a connection**), not by an install step here.
 
 ## Configuration
 

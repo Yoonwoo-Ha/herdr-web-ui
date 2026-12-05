@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { browseEntries, folderQuery, folderQueryFor, matchFolders, pinnedFolders, requestFilesFolder, subscribeFilesFolder, takeFilesFolder } from "./paletteFolders.ts";
+import { browseEntries, clearFilesFolder, folderQuery, folderQueryFor, matchFolders, pinnedFolders, requestFilesFolder, subscribeFilesFolder, takeFilesFolder } from "./paletteFolders.ts";
 
 describe("folderQuery", () => {
   test("a pane or action search is no folder", () => {
@@ -94,5 +94,14 @@ describe("Files folder request", () => {
     requestFilesFolder("/srv");
     expect(takeFilesFolder()).toBe("/srv");
     expect(takeFilesFolder()).toBeNull();
+  });
+
+  test("scopes requested folders to the requesting machine and clears on cancellation", () => {
+    requestFilesFolder("/srv/pc-a", "pc-a");
+    expect(takeFilesFolder("pc-b")).toBeNull();
+    expect(takeFilesFolder("pc-a")).toBe("/srv/pc-a");
+    requestFilesFolder("/srv/cancelled", "pc-a");
+    clearFilesFolder();
+    expect(takeFilesFolder("pc-a")).toBeNull();
   });
 });

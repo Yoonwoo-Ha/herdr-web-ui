@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AppLink } from "./deepLink.ts";
 import { keyboardTypingField } from "./keyboard.ts";
-import { onSettingsHistory, recordSettings } from "./settingsHistory.ts";
+import { requestSettingsPage } from "./paletteSettings.ts";
+import { onSettingsHistory, recordSettings, settingsEntry } from "./settingsHistory.ts";
 
 type TextField = HTMLInputElement | HTMLTextAreaElement;
 
@@ -15,7 +16,14 @@ export function useSettingsDialog(initialLink: AppLink | null) {
   const [settingsLinkSection, setSettingsLinkSection] = useState<string | null>(() => initialLink?.section ?? null);
   const [settingsPage, setSettingsPage] = useState<string | null>(null);
   const [settingsSection, setSettingsSection] = useState<"updates" | null>(null);
-  const closeSettings = useCallback(() => { setSettingsOpen(false); setSettingsSection(null); setSettingsLinkPage(null); setSettingsLinkSection(null); setSettingsPage(null); }, []);
+  const closeSettings = useCallback(() => {
+    requestSettingsPage(null);
+    setSettingsOpen(false);
+    setSettingsSection(null);
+    setSettingsLinkPage(null);
+    setSettingsLinkSection(null);
+    setSettingsPage(null);
+  }, []);
   const settingsLinkPageRef = useRef(settingsLinkPage); settingsLinkPageRef.current = settingsLinkPage;
   const onSettingsPage = useCallback((page: string | null) => {
     setSettingsPage(page);
@@ -26,9 +34,21 @@ export function useSettingsDialog(initialLink: AppLink | null) {
     if (entry === null) closeSettings();
     else setSettingsOpen(true);
   }), [closeSettings]);
-  useEffect(() => { if (!settingsOpen) recordSettings([]); }, [settingsOpen]);
+  useEffect(() => {
+    if (!settingsOpen) {
+      requestSettingsPage(null);
+      recordSettings([]);
+      return;
+    }
+    // Claim Settings's history entry synchronously on the opening commit (taking over any closing
+    // sheet such as CommandPalette before its leaveSheet timer runs) even while SettingsDialog's
+    // lazy chunk is still downloading.
+    if (settingsEntry(window.history.state) === null) {
+      recordSettings([{ page: null, keyBar: false }]);
+    }
+  }, [settingsOpen]);
   // The fields typed into while Settings is open are its own, or those of a dialog over it: nothing under a
-  // modal takes typing. The fields are asked, not React: a secret's text is in its field alone (src/AGENTS.md).
+  // modal takes typing. The fields are asked, not React: a secret's text is in its field alone.
   const typedFields = useRef(new Set<TextField>());
   useEffect(() => {
     if (!settingsOpen) return;

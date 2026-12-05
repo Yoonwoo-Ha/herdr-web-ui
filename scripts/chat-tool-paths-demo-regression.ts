@@ -344,8 +344,9 @@ async function copyChecks(page: Page, scope: Locator, form: string): Promise<voi
 async function viewerLoading(page: Page, pane: Locator, label: string, capture: string | null): Promise<void> {
   await pane.getByRole("button", { name: "app/src/c.ts", exact: true }).click();
   const opening = page.locator('.file-viewer-note[role="status"]').filter({ hasText: "Opening…" });
+  // the viewer arrives in a chunk of its own, whose loading note reads the same: the file's note is the one shown once its read is held
+  await page.waitForFunction(() => (window as unknown as { heldFiles: () => number }).heldFiles() === 1);
   await opening.waitFor();
-  assert.equal(await page.evaluate(() => (window as unknown as { heldFiles: () => number }).heldFiles()), 1, `${label}: the file's content is held`);
   await settled(page);
   const box = (await opening.boundingBox())!;
   const viewport = page.viewportSize()!;

@@ -8,6 +8,7 @@ import type { AccountProvider, AccountSession } from "../lib/account/store.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { useLocale, useT, type Translate } from "../lib/i18n.ts";
 import { PROVIDER_NAMES, ProviderMark } from "./AccountPcs.tsx";
+import "./AccountMethods.css";
 
 const IN_USE_HELP = "https://github.com/devswha/ovis/blob/main/docs/guide.md#a-sign-in-method-that-belongs-to-another-account";
 const RECENT_CHANGES = 3;
@@ -40,7 +41,7 @@ export function InUseSteps() {
  * While `current` itself was just added so, the service refuses every change to the ways in: none is offered, and
  * the row says from when.
  */
-export function AccountMethods({ methods, current, offered, history, hint, onAdd, onRemove, onNotMe, children }: {
+export function AccountMethods({ methods, current, offered, history, hint, onAdd, onRemove, children }: {
   readonly methods: readonly AccountIdentity[];
   readonly current: AccountProvider;
   /** the providers a way in can be added with here: the account service's, or none on a page that adds none */
@@ -51,7 +52,6 @@ export function AccountMethods({ methods, current, offered, history, hint, onAdd
   readonly hint?: string | undefined;
   readonly onAdd: (provider: AccountProvider) => void;
   readonly onRemove: (provider: AccountProvider) => void;
-  readonly onNotMe?: ((provider: AccountProvider) => void) | undefined;
   readonly children?: ReactNode;
 }) {
   const t = useT();
@@ -60,8 +60,6 @@ export function AccountMethods({ methods, current, offered, history, hint, onAdd
   const now = Date.now();
   const settling = settlingUntil(methods, current, now);
   const unlinked = settling !== null ? [] : offered.filter((provider) => !methods.some((method) => method.provider === provider));
-  const joined = settling !== null ? [] : methods.filter((method) => method.provider !== current && method.how !== undefined
-    && method.deniable_until !== undefined && Date.parse(method.deniable_until) > now);
   const recent = history.slice(0, RECENT_CHANGES);
   return (
     <div className="settings-item account-methods">
@@ -94,14 +92,6 @@ export function AccountMethods({ methods, current, offered, history, hint, onAdd
         </ul>
       </div>
       {settling !== null && <p className="settings-description" data-testid="account-method-settling">{availableFrom(t, locale, settling)}</p>}
-      {joined.map(({ provider }) => (
-        <div key={provider} className="account-reauth" data-testid="account-method-attached" data-provider={provider}>
-          <p className="settings-description">{t("{provider} was added to this account because it has the same email", { provider: PROVIDER_NAMES[provider] })}</p>
-          {onNotMe !== undefined
-            ? <button type="button" className="btn" data-action="not-me" onClick={() => onNotMe(provider)}>{t("Not me")}</button>
-            : <p className="settings-description">{t("Use Not me in the Ovis app or at app.ovis.sh.")}</p>}
-        </div>
-      ))}
       {children}
       {recent.length > 0 && (
         <div className="account-manage-part" data-testid="account-method-history">
@@ -115,8 +105,8 @@ export function AccountMethods({ methods, current, offered, history, hint, onAdd
   );
 }
 
-type MethodsShell = Pick<HostedSignIn, "provider" | "account" | "session" | "methods" | "offered" | "addMethod" | "removeMethod" | "notMe" | "methodsChange" | "signInAgainForMethod" | "freshSignIn">;
-type MethodAction = "add" | "remove" | "not_me";
+type MethodsShell = Pick<HostedSignIn, "provider" | "account" | "session" | "methods" | "offered" | "addMethod" | "removeMethod" | "methodsChange" | "signInAgainForMethod" | "freshSignIn">;
+type MethodAction = "add" | "remove";
 
 interface Refusal {
   readonly action: MethodAction;
@@ -211,7 +201,7 @@ export function HostedAccountMethods({ signIn, onSettling }: {
   }, []);
 
   const change = (action: MethodAction, provider: AccountProvider, shown: AccountSession = signIn.session): void => {
-    const run = action === "add" ? signIn.addMethod : action === "remove" ? signIn.removeMethod : signIn.notMe;
+    const run = action === "add" ? signIn.addMethod : signIn.removeMethod;
     if (run === undefined || changing.current) return;
     changing.current = true;
     setRefusal(null);
@@ -247,8 +237,7 @@ export function HostedAccountMethods({ signIn, onSettling }: {
     <AccountMethods methods={list?.identities ?? []} history={list?.history ?? []} current={signIn.provider}
       // before the account's own ways in are read, every provider would look like one it lacks
       offered={list === null ? [] : offered}
-      onAdd={(provider) => change("add", provider)} onRemove={(provider) => change("remove", provider)}
-      onNotMe={signIn.notMe === undefined ? undefined : (provider) => change("not_me", provider)}>
+      onAdd={(provider) => change("add", provider)} onRemove={(provider) => change("remove", provider)}>
       {refusal?.code === "reauth_required" ? (
         <div className="account-reauth" role="alert">
           <p className="settings-description">{t("To change how you sign in, sign in again with {provider} first.", { provider: PROVIDER_NAMES[signIn.provider] })}</p>

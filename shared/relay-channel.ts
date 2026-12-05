@@ -530,7 +530,8 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
         const carrier = secure;
         mux = new MuxEngine({
           role: "client", send: (bytes) => carrier.send(bytes.slice().buffer),
-          close: () => stop(new MuxProtocolError("internal_error", "Relay mux closed")),
+          // Mux shutdown calls close before onClose(error). The latter closes the carrier with the actual reason.
+          close: () => {},
           clock: { now: () => performance.now(), setTimeout: (callback, ms) => {
             const timer = setTimeout(() => {
               if (phase === "ready") callback();

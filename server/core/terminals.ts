@@ -5,7 +5,9 @@ import { ConversationMonitor } from "../conversation-monitor.ts";
 import { CoreAttachSession } from "../herdr-core/attach-session.ts";
 import { type SightingFacts, sightingFacts } from "../input-guard.ts";
 import { OUTPUT_HARD_BYTES, OUTPUT_HIGH_BYTES, OUTPUT_STALL_MS, OutputWindow, ReplayBuffer, wireBytes } from "../output-window.ts";
-import { backlog, type Client, connectionOf, send } from "./connections.ts";
+import { OutputZstd } from "../output-zstd.ts";
+import { offersZstd, TERMINAL_ZSTD_MIN_BYTES } from "../../shared/terminal-zstd.ts";
+import { backlog, broadcastMessage, type Client, connectionOf, send } from "./connections.ts";
 import { ATTACH_HELD_MESSAGE, ATTACH_READ_RACE_RE, ATTACH_RETRY_MAX_MS, ATTACH_RETRY_MS, createSpawnAttachment, type MirrorAttachment, type PaneAttachment, type PtyAttachment } from "./terminal-process.ts";
 import { WindowsControl } from "../windows-control.ts";
 
@@ -125,17 +127,23 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
       end(client, "stalled");
       return;
     }
+    const zstd = window?.zstd && bytes >= TERMINAL_ZSTD_MIN_BYTES ? window.zstd.compressBase64(data) : undefined;
     send(client, {
-      type: "pty-data", pane_id: paneId, data,
-      ...(window ? { flow: { stream_id: window.id, offset: window.write(bytes, wireBytes(data)) } } : {}),
+      type: "pty-data", pane_id: paneId, data: zstd === undefined ? data : "", ...(zstd === undefined ? {} : { zstd }),
+      ...(window ? { flow: { stream_id: window.id, offset: window.write(bytes, zstd === undefined ? wireBytes(data) : zstd.length) } } : {}),
       ...(replay ? { replay: true as const } : {}),
     });
+  }
+
+  function dropOutput(client: Client, paneId: string): void {
+    client.data.output.get(paneId)?.zstd?.close();
+    client.data.output.delete(paneId);
   }
 
   function broadcast(paneId: string, message: ServerMessage): void {
     const attachment = attachments.get(paneId);
     if (!attachment) return;
-    for (const client of attachment.clients) send(client, message);
+    broadcastMessage(attachment.clients, message);
   }
 
   const { spawnAttachment } = createSpawnAttachment({ herdrFailure: options.herdrFailure, attachments, retiringAttachments, terminalAttach, nativeControl, isStopped: stopped, closeAttachment, broadcast, sendOutput, reconcileOutput, holdPendingPane, inputReady, holdFor, heldRetry, retryFor, relookupFor });
@@ -362,7 +370,7 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
     // releaseUnclaimed and keep a later, empty pty on this pane running
     for (const member of attachment.clients) member.data.attached.delete(paneId);
     for (const member of attachment.clients) member.data.conversationInterests.delete(paneId);
-    for (const member of attachment.clients) member.data.output.delete(paneId);
+    for (const member of attachment.clients) dropOutput(member, paneId);
     releaseConversation(paneId);
     if (attachment.kind === "mirror") retireFit(paneId, attachment);
     // Only a ready attach this bridge holds took any typing.
@@ -475,7 +483,7 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
   function detach(paneId: string, client: Client, own = false): void {
     holdPending(client, paneId);
     client.data.conversationInterests.delete(paneId);
-    client.data.output.delete(paneId);
+    dropOutput(client, paneId);
     releaseConversation(paneId);
     const attachment = attachments.get(paneId);
     if (!attachment) return;
@@ -505,7 +513,7 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
     const followed = [...client.data.conversationWatches];
     client.data.conversationWatches.clear();
     for (const paneId of followed) releaseConversation(paneId);
-    client.data.output.clear();
+    for (const paneId of [...client.data.output.keys()]) dropOutput(client, paneId);
   }
 
   function releaseUnclaimed(paneId: string, attachment: PaneAttachment): void {
@@ -608,7 +616,10 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
         return;
       }
       attachment.clients.add(client);
-      if (!alreadyAttached && message.flow_control === "ack") client.data.output.set(message.pane_id, new OutputWindow());
+      if (!alreadyAttached && message.flow_control === "ack") {
+        dropOutput(client, message.pane_id);
+        client.data.output.set(message.pane_id, new OutputWindow(offersZstd(message.compress) ? new OutputZstd() : undefined));
+      }
       if (attachment.kind === "mirror" && attachment.fit) {
         if (!claim.fitGrid?.drives || claim.keepSize) retireFit(message.pane_id, attachment, client);
         else fitPane(message.pane_id, attachment, client);

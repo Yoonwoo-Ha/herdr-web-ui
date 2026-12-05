@@ -186,3 +186,20 @@ test("a string whose ESC ends a write goes on with that ESC, as xterm ends the s
   for (const chunk of ["\x1b]52;c;aGk=\x1b", "\\after"]) writer.write(chunk, (output) => { out.push(Buffer.from(output).toString()); });
   expect(out).toEqual(["\x1b]52;c;aGk=\x1b", "\\after"]);
 });
+
+test("reentrant plain-text writes from emit and done complete in FIFO order", () => {
+  const writer = itermPictureWriter(() => CAPS, () => GRID);
+  const events: string[] = [];
+  writer.write(
+    "A",
+    (data) => {
+      events.push(`emit:${data}`);
+      writer.write("B", (d) => { events.push(`emit:${d}`); }, () => { events.push("done:B"); });
+    },
+    () => {
+      events.push("done:A");
+      writer.write("C", (d) => { events.push(`emit:${d}`); }, () => { events.push("done:C"); });
+    },
+  );
+  expect(events).toEqual(["emit:A", "done:A", "emit:B", "done:B", "emit:C", "done:C"]);
+});

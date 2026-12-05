@@ -7,6 +7,7 @@ import { createServer } from "../server/index.ts";
 import { workspaceClose, workspaceCreate } from "../server/herdr/client.ts";
 import { UsageService } from "../server/usage.ts";
 import { ensureEvidenceDir, saveEvidence, withBrowserPage } from "./browser-page.ts";
+import { type ptyFrameText, ptyFrameTextInPage } from "./pty-frame-text.ts";
 
 export async function checkTakeOver(browser: Browser, origin: string): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), "ovis-take-over-"));
@@ -22,7 +23,9 @@ export async function checkTakeOver(browser: Browser, origin: string): Promise<v
       language: "en",
       preserveSettings: true,
     }, async ({ context }) => {
+      await context.addInitScript({ content: await ptyFrameTextInPage() });
       await context.addInitScript(() => {
+        const textOf = (window as unknown as { ptyFrameText: typeof ptyFrameText }).ptyFrameText;
         const frames: string[] = [];
         Object.assign(window, { takenText_: false });
         (window as unknown as { frames_: string[] }).frames_ = frames;
@@ -30,10 +33,11 @@ export async function checkTakeOver(browser: Browser, origin: string): Promise<v
         class Recording extends Native {
           constructor(url: string | URL, protocols?: string | string[]) {
             super(url, protocols);
+            const read = textOf();
             this.addEventListener("message", (event) => { try {
               const message = JSON.parse(String(event.data));
               frames.push(message.type);
-              if (message.type === "pty-data" && message.data.includes("terminal attach taken over")) Object.assign(window, { takenText_: true });
+              if (message.type === "pty-data" && read(message).includes("terminal attach taken over")) Object.assign(window, { takenText_: true });
             } catch {} });
           }
         }

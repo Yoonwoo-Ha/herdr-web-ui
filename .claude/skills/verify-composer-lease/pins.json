@@ -1,0 +1,5 @@
+{
+  "src/lib/composerDraft.ts": "17ffd830ed9c93f78c0fc2211885773fb353e1f1d070a133c0864ec38b989801",
+  "src/components/Composer.tsx": "c91ca6f82c3efbbdfa0bcebd237f406f8c3ab394e0af2b665d29057e1a7a123d",
+  "src/lib/paneMove.ts": "bc2621410062b31b4aa453eb66ec207eb06c6dd27f80a12740b24ae743d5c51c"
+}

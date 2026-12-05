@@ -20,7 +20,7 @@ import { DirectCarrier } from "../relay/direct.ts";
 import { loadRelayIdentity } from "../relay/identity.ts";
 import { bounded, relayConnection } from "../relay/test-helpers.ts";
 import { pressOnce } from "./one-press.ts";
-import { ask, linkRecord, pairingPc, phone, sendLink, SERVER_ID, setUpFor, vouchFor, type Pc, type Phone } from "./pairing.test-helpers.ts";
+import { linkRecord, pairingPc, phone, sendLink, SERVER_ID, setUpFor, vouchFor, type Pc, type Phone } from "./pairing.test-helpers.ts";
 
 const ACCOUNT = "acct_1";
 const ends: (() => Promise<void>)[] = [];
@@ -108,25 +108,21 @@ test.each([
   const reopen = async () => { const link = await relayConnection(f); await link.auth({ id: paired.id, keys: first.keys, publicKey: first.spki }); return link; };
   expect((await sendLink(await reopen(), await linkRecord(paired.id, ACCOUNT, first))).status).toBe(200);
 
-  // phone 2: let in by phone 1's approval alone; no row of the account's list carries its key to this PC
+  // This phone has only an account credential, not a local pairing.
   const second = await phone();
-  f.app.context.services.relay.approvals.openWindow();
-  const approver = await reopen();
-  expect(await compare(f, second, async (_served, key, digits) => {
-    const asked = Promise.withResolvers<string>();
-    const stop = f.app.context.services.relay.approvals.subscribeRemote(list => { const prompt = list.find(entry => entry.key === key.spki); if (prompt) asked.resolve(prompt.id); });
-    const id = await bounded(asked.promise).finally(stop);
-    expect((await ask(approver, "/api/relay/pairing", { method: "POST", body: { id, decision: "approve", digits } })).status).toBe(200);
-  })).toBe("admitted");
-  const id = accountDeviceId(SERVER_ID, second.spki);
-  expect(f.stored().find(row => row.id === id)).toMatchObject({ member_approved_in: ACCOUNT });
-  expect(await signIn(f, id, second)).toBe("admitted");
+  f.account.registerDevice(ACCOUNT, second.spki, "Phone 2");
+  expect(await f.app.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
+  const listedId = accountDeviceId(listed, second.spki);
+  const listedSession = await relayConnection(f, { serverId: listed });
+  expect(await listedSession.auth({ id: listedId, keys: second.keys, publicKey: second.spki })).toMatchObject({ device_id: listedId });
 
   // "I didn't add this": the account stops listing the PC, the PC leaves it, phone 2 is cut off and phone 1 stays
   expect((await f.account.fetch(new Request(`https://account.test/v1/pcs/${listed}`, { method: "DELETE", headers: { authorization: `Bearer ${f.account.issueToken(ACCOUNT)}` } }))).status).toBe(204);
   await f.app.context.services.accountMailbox.pull();
   expect(f.devices.account()).toBeNull();
-  expect(f.stored().some(row => row.id === id)).toBe(false);
+  expect(await bounded(listedSession.serverError)).toBe("auth_revoked");
+  expect(f.devices.sessionRow(listedId)).toBeNull();
+  f.account.removeDevice(ACCOUNT, second.spki);
   expect(await signIn(f, paired.id, first)).toBe("admitted");
 
   const served = restart ? await startedAgain(f, f) : f;
@@ -143,6 +139,7 @@ test.each([
   expect(posted.ok).toBe(true);
   relay.approvals.openWindow(undefined, { localOnly: true });
   expect(await compare(served, second, approvedAtPc)).toBe("admitted");
+  const id = accountDeviceId(SERVER_ID, second.spki);
   expect(await signIn(served, id, second)).toBe("admitted");
 
   // phone 3 is removed at the PC for good; phone 2's row stays
@@ -314,20 +311,11 @@ test("a device the account's removal of the PC cut off is told to add the PC aga
   const approver = await relayConnection(f);
   await approver.auth({ id: paired.id, keys: first.keys, publicKey: first.spki });
   expect((await sendLink(approver, await linkRecord(paired.id, ACCOUNT, first))).status).toBe(200);
-  const member = await relayConnection(f);
-  await member.auth({ id: paired.id, keys: first.keys, publicKey: first.spki });
-
-  // phone 2: in by phone 1's approval, with a record of its own for the row the PC wrote
   const second = await phone();
-  f.app.context.services.relay.approvals.openWindow();
-  expect(await compare(f, second, async (_served, key, digits) => {
-    const asked = Promise.withResolvers<string>();
-    const stop = f.app.context.services.relay.approvals.subscribeRemote(list => { const prompt = list.find(entry => entry.key === key.spki); if (prompt) asked.resolve(prompt.id); });
-    const prompt = await bounded(asked.promise).finally(stop);
-    expect((await ask(member, "/api/relay/pairing", { method: "POST", body: { id: prompt, decision: "approve", digits } })).status).toBe(200);
-  })).toBe("admitted");
-  const [row] = rowsOf(f, second);
-  if (!row) throw new Error("The PC wrote no row for phone 2");
+  f.account.registerDevice(ACCOUNT, second.spki, "Phone 2");
+  expect(await f.app.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
+  const row = { id: accountDeviceId(listed, second.spki) };
+  expect(f.devices.sessionRow(row.id)?.key).toBe(second.spki);
   // a device this PC's owner revoked here, before the account removed the PC
   const third = await phone();
   const revoked = f.devices.pairRelay(f.devices.startPairing().code, "Phone 3", third.spki)!.device;

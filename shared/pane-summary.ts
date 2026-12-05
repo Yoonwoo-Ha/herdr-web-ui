@@ -3,6 +3,7 @@
  * cut short, with when it was said and when the user last asked. Read from the conversation the chat
  * lens shows, so the row and the thread never disagree.
  */
+import { cutText } from "./cut-text.ts";
 import type { ConversationPart, ConversationTurn } from "./protocol.ts";
 
 /** Panes one summary request may name. */
@@ -71,24 +72,6 @@ function plain(text: string): string {
   return words.join(" ");
 }
 
-/** Made on first use, where the runtime has one: a browser this module is bundled for may not (Safari 14, Firefox before 125). */
-let graphemes: Intl.Segmenter | undefined;
-
-function characters(text: string): Iterable<string> {
-  if (typeof Intl.Segmenter === "function") graphemes ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
-  return graphemes ? Array.from(graphemes.segment(text), ({ segment }) => segment) : text;
-}
-
-function cut(text: string): string {
-  if (text.length <= PANE_SUMMARY_TEXT_MAX) return text;
-  let end = 0;
-  for (const character of characters(text)) {
-    if (end + character.length > PANE_SUMMARY_TEXT_MAX) break;
-    end += character.length;
-  }
-  return text.slice(0, end);
-}
-
 function wordsOf(turn: ConversationTurn): Words | undefined {
   const texts = turn.parts.flatMap((part): Words[] => {
     if (part.kind !== "text") return [];
@@ -112,7 +95,7 @@ export function summaryOf(turns: readonly ConversationTurn[]): PaneSummary | nul
     const words = wordsOf(turn);
     if (words === undefined) continue;
     return {
-      role: turn.role, text: cut(words.text), at: turn.end_ts ?? turn.ts, asked_at: asked,
+      role: turn.role, text: cutText(words.text, PANE_SUMMARY_TEXT_MAX), at: turn.end_ts ?? turn.ts, asked_at: asked,
       ...(words.part.failed ? { failed: true as const } : {}),
     };
   }

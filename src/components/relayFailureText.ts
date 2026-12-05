@@ -10,20 +10,18 @@ export type RelayFailureFlow = "new" | "join";
 
 /**
  * The sheet names its flow, since a refusal there has another cause and another fix than a pairing link's:
- * "new" adds a PC by the digits typed from its screen and approved on it, "join" asks a device of the
- * account that is connected to the PC, or the PC itself while its own Add screen waits (it decides the
- * request there, and no account device hears it).
+ * "new" adds a PC by the digits that its own screen shows; "join" pairs on the PC itself.
  */
 export function relayFailureText(t: Translate, failure: RelayFailure, name: string, detail?: string | null, flow?: RelayFailureFlow): { title: string; copy: string; detail: string | null; retry: boolean } {
   const filtered = relayFailureDetail(detail);
   if (flow === "new") {
     if (failure === "pair-unavailable") return { title: t("{name} is no longer waiting to be added", { name }), copy: t("On {name}, open Settings → PCs & devices and keep that screen open (choose Keep waiting or Add this PC to my account if it shows one), then try again here. If it still refuses, wait a few minutes: it pauses after too many tries.", { name }), detail: filtered, retry: true };
-    if (failure === "pair-declined") return { title: t("{name} did not approve this device", { name }), copy: t("It was declined on {name}, or not approved within 90 seconds. Try again and press Approve on {name}. If {name} showed no number, ask to join instead.", { name }), detail: filtered, retry: true };
+    if (failure === "pair-declined") return { title: t("{name} did not approve this device", { name }), copy: t("It was declined on {name}, or not approved within 90 seconds. Try again and press Approve on {name}.", { name }), detail: filtered, retry: true };
   } else if (flow === "join") {
-    if (failure === "pair-unavailable") return { title: t("{name} cannot take this device yet", { name }), copy: t("{name} did not take this request. It may not know this device yet (it learns your account's devices within a few minutes), or it is paused after too many tries. Wait a moment, then try again. If no device of your account uses {name} yet, pair this device with a QR or code from {name} instead.", { name }), detail: filtered, retry: true };
+    if (failure === "pair-unavailable") return { title: t("{name} cannot take this device yet", { name }), copy: t("Show a new QR code on {name} and scan it.", { name }), detail: filtered, retry: true };
     // the PC is on: it could not reach the account service, to check the join (QA E5) or its own listing after the digits
     if (failure === "account-unreachable") return { title: t("{name} could not reach your Ovis account", { name }), copy: t("{name} is on, but it could not reach your Ovis account, so it cannot take this device right now. Try again in a moment.", { name }), detail: filtered, retry: true };
-    if (failure === "pair-declined") return { title: t("Nobody approved this device for {name}", { name }), copy: t("Nobody approved it within 90 seconds, or it was denied. Try again, and approve it on a device of your account that is connected to {name} (keep {name} open in Ovis there), or on {name} itself if it shows this request. If it keeps failing, pair this device with a QR or code from {name}.", { name }), detail: filtered, retry: true };
+    if (failure === "pair-declined") return { title: t("{name} did not approve this device", { name }), copy: t("Try again and press Approve on {name}.", { name }), detail: filtered, retry: true };
   }
   switch (failure) {
     case "pair-unanswered": return { title: t("No answer from {name}", { name }), copy: t("Ask again, then press [Allow] on {name}.", { name }), detail: filtered, retry: true };
@@ -52,10 +50,9 @@ export function relayFailureText(t: Translate, failure: RelayFailure, name: stri
     case "link-required": return { title: t("{name} no longer takes this QR code", { name }), copy: t("Show a new QR code on {name} and scan it.", { name }), detail: filtered, retry: false };
     case "account-mismatch": return { title: t("{name} is not set up for your account", { name }), copy: t("On {name}, sign in to your account and show a new QR code, then scan it.", { name }), detail: filtered, retry: false };
     case "unverified-device": return { title: t("{name} could not check this device with your account", { name }), copy: t("Wait a few minutes, then show a new QR code on {name} and scan it.", { name }), detail: filtered, retry: false };
-    case "account-unreachable": return { title: t("{name} could not reach your Ovis account", { name }), copy: t("{name} lets your account's devices in only after the account service confirms it is still in your account, and the service did not answer. Try again in a moment. A device paired with {name} itself still connects.", { name }), detail: filtered, retry: true };
-    case "account-readd": return { title: t("Add {name} to your account again", { name }), copy: t("{name} is no longer in your Ovis account. On {name}, open Settings → PCs & devices and add it to your account again, then try again here.", { name }), detail: filtered, retry: true };
-    // the PC keeps this very device out (a block there): not "not added to your account"
-    case "list-pc-held": return { title: t("{name} keeps this device out for now", { name }), copy: t("A device was blocked on {name}, and until that block is lifted {name} keeps out every device that came after it, even one your account's list holds. Lift the block on an older device of your account, or run ovis recover on {name}. This device opens {name} after that.", { name }), detail: filtered, retry: true };
+    case "account-unreachable":
+    case "account-readd":
+    case "list-pc-held": return { title: t("{name} is not ready to connect", { name }), copy: "", detail: null, retry: true };
     case "scan-expired": return { title: t("The QR code ran out while you signed in"), copy: t("Show a new QR code on {name} and scan it.", { name }), detail: filtered, retry: false };
   }
 }

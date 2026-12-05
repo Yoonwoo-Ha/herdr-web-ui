@@ -1329,6 +1329,11 @@ describe("quick replies", () => {
     expect(sanitizeSettings({ quickReplies: [] }).quickReplies).toEqual([]);
     expect(sanitizeSettings({}).quickReplies).toEqual(DEFAULT_SETTINGS.quickReplies);
   });
+
+  it("cut a long reply between characters, never inside an emoji", () => {
+    const [cut] = sanitizeSettings({ quickReplies: [`${"a".repeat(QUICK_REPLY_MAX_CHARS - 1)}😀 done`] }).quickReplies;
+    expect(cut).toBe("a".repeat(QUICK_REPLY_MAX_CHARS - 1));
+  });
 });
 
 describe("microphone button", () => {

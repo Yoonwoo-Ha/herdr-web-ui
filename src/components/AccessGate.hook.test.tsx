@@ -47,6 +47,17 @@ describe("pairing link access gate", () => {
   }
   const view = () => <SettingsProvider><Probe /></SettingsProvider>;
 
+  it("shows a neutral status without submitting the link code when an older PC is locked", async () => {
+    let claimed = 0;
+    await page.render(<SettingsProvider><AccessGate reason="locked" initialCode="123456" consumePairCode={() => {
+      claimed++;
+      return "123456";
+    }} pairingUnconfirmed={false} onUnlocked={() => {}} /></SettingsProvider>);
+    expect(page.one('[role="status"]').textContent).toBe("This PC is not ready to connect.");
+    expect(page.container.querySelectorAll("form, button, input")).toHaveLength(0);
+    expect({ claimed, pairRequests }).toEqual({ claimed: 0, pairRequests: 0 });
+  });
+
   it("does not let the App effect submit a code already sent by the gate after unlock", async () => {
     await page.render(view());
     expect(access!.locked).toBe(false);

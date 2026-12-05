@@ -201,11 +201,17 @@ export type WrittenColor = number | Rgb;
 export type ColorForm = "hex" | "written";
 type RunColor<F extends ColorForm> = F extends "written" ? WrittenColor : string;
 
+/** One immutable cell inside a GhosttyRun. */
+export interface GhosttyRunCell {
+  readonly text: string;
+  readonly wide: boolean;
+}
+
 /** One run of cells in a row that share a style. */
 export interface GhosttyRun<Color = string> {
   x: number;
   /** each cell's grapheme, and whether it fills two columns (Hangul, CJK, most emoji) */
-  cells: { text: string; wide: boolean }[];
+  cells: readonly GhosttyRunCell[];
   fg: Color | null;
   bg: Color | null;
   flags: number;
@@ -217,7 +223,13 @@ export interface GhosttyCursor { visible: boolean; x: number; y: number; style: 
  * One cell of a kept row as a reader walks it. `width` 0 is the second column of a wide cell, and `text` is "" where
  * nothing was printed (a blank cell, or one an erase left only a background on). Colours are as the program wrote them.
  */
-export interface EngineCell { text: string; width: 0 | 1 | 2; flags: number; fg: WrittenColor | null; bg: WrittenColor | null }
+export interface EngineCell {
+  readonly text: string;
+  readonly width: 0 | 1 | 2;
+  readonly flags: number;
+  readonly fg: WrittenColor | null;
+  readonly bg: WrittenColor | null;
+}
 
 /** A kept row's text cell by cell (GhosttyEngine.rowText). */
 export interface EngineRowText { continues: boolean; codes: Uint32Array; widths: Uint8Array; graphemes: Map<number, string>; hyperlinks: Map<number, string> }
@@ -395,7 +407,7 @@ const layouts = new Map<string, TypeLayout>();
 export function readTypeLayout(exports: Pick<GhosttyExports, "memory" | "ghostty_type_json">): TypeLayout {
   const ptr = exports.ghostty_type_json();
   const bytes = new Uint8Array(exports.memory.buffer, ptr);
-  const text = new TextDecoder().decode(bytes.subarray(0, bytes.indexOf(0)));
+  const text = UTF8.decode(bytes.subarray(0, bytes.indexOf(0)));
   let layout = layouts.get(text);
   if (!layout) {
     layout = frozen(JSON.parse(text) as TypeLayout);
@@ -450,7 +462,7 @@ function callbackModuleBytes(): Uint8Array<ArrayBuffer> {
     } while (value);
     return out;
   };
-  const name = (text: string): number[] => [...leb(text.length), ...new TextEncoder().encode(text)];
+  const name = (text: string): number[] => [...leb(text.length), ...UTF8_ENC.encode(text)];
   const vector = (items: number[][]): number[] => [...leb(items.length), ...items.flat()];
   const section = (id: number, body: number[]): number[] => [id, ...leb(body.length), ...body];
   const count = CALLBACK_SIGNATURES.length;
@@ -548,7 +560,8 @@ export class GhosttyModule {
   }
 }
 
-const hex = (r: number, g: number, b: number): string => `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
+const HEX_BYTE = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
+const hex = (r: number, g: number, b: number): string => `#${HEX_BYTE[r]!}${HEX_BYTE[g]!}${HEX_BYTE[b]!}`;
 
 /**
  * Where the engine keeps its small structs in its scratch block (bytes from its start), each placed once
@@ -563,9 +576,20 @@ function bitField(lo: number, hi: number, b: Bits): number {
 }
 
 const UTF8 = new TextDecoder();
+const UTF8_ENC = new TextEncoder();
+/** WebAssembly linear memory is little-endian; only use Uint32Array word reads on little-endian hosts. */
+const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
+/** Pre-allocated immutable narrow ASCII cells for drawRows (avoids thousands of allocations per frame). */
+const ASCII_RUN_CELLS: readonly GhosttyRunCell[] = Array.from({ length: 128 }, (_, cp) =>
+  Object.freeze({ text: cp === 0 ? " " : String.fromCharCode(cp), wide: false }),
+);
 
 /** a blank cell in the default style, shared: rowCells hands out many */
 const BLANK_CELL: EngineCell = Object.freeze({ text: "", width: 1, flags: 0, fg: null, bg: null });
+const ASCII_ENGINE_CELLS: readonly EngineCell[] = Array.from({ length: 128 }, (_, cp) =>
+  cp === 0 ? BLANK_CELL : Object.freeze({ text: String.fromCharCode(cp), width: 1 as const, flags: 0, fg: null, bg: null }),
+);
 
 const AT = {
   frameIterator: 16, frameCells: 24, frameY: 32, frameView: 40, frameColor: 64, frameStyle: 96, palette: 128, graphemeOut: 240,
@@ -597,7 +621,15 @@ export class GhosttyEngine {
   private inputCap = 0;
   private placementsGeneration = -1;
   /** the cursor the last frame() saw: libghostty marks no row dirty when only the cursor moves */
-  private lastCursor = "";
+  private lastCursorSet = false;
+  private lastCursorVisible = false;
+  private lastCursorX = 0;
+  private lastCursorY = 0;
+  private lastCursorStyle = 0;
+  private dvBuf: ArrayBufferLike | null = null;
+  private dvCache!: DataView;
+  private u32Cache!: Uint32Array;
+  private readonly rowStyleCache = new Map<number, { fg: string | WrittenColor | null; bg: string | WrittenColor | null; flags: number }>();
   private size: { cols: number; rows: number; cellW: number; cellH: number };
   /** whether a synchronized-output hold is on: frames then come from the render state captured when it began */
   private held = false;
@@ -726,7 +758,23 @@ export class GhosttyEngine {
   }
 
   private view(): DataView {
-    return new DataView(this.x.memory.buffer);
+    const buf = this.x.memory.buffer;
+    if (this.dvBuf !== buf) {
+      this.dvBuf = buf;
+      this.dvCache = new DataView(buf);
+      this.u32Cache = new Uint32Array(buf);
+    }
+    return this.dvCache;
+  }
+
+  private u32(): Uint32Array {
+    const buf = this.x.memory.buffer;
+    if (this.dvBuf !== buf) {
+      this.dvBuf = buf;
+      this.dvCache = new DataView(buf);
+      this.u32Cache = new Uint32Array(buf);
+    }
+    return this.u32Cache;
   }
 
   /** runs one public call: refuses on a trapped module, records a screen engine's trap, and throws what a callback threw */
@@ -924,6 +972,22 @@ export class GhosttyEngine {
     return { cols: read(data.COLS) ?? this.size.cols, rows: read(data.ROWS) ?? this.size.rows };
   }
 
+  /** Fast single-mode query for synchronized output (DEC 2026) without polling all 17 modes. */
+  syncOutput(): boolean {
+    return this.guard(() => this.getMode(MODE.syncOutput));
+  }
+
+  /** Fast query for active mouse reporting mode without polling all 17 modes. */
+  mouseMode(): EngineModes["mouse"] {
+    return this.guard(() =>
+      this.getMode(MODE.anyMouse) ? "any"
+        : this.getMode(MODE.buttonMouse) ? "button"
+        : this.getMode(MODE.normalMouse) ? "normal"
+        : this.getMode(MODE.x10Mouse) ? "x10"
+        : "none",
+    );
+  }
+
   modes(): EngineModes {
     return this.guard(() => {
       const data = this.e.GhosttyTerminalData;
@@ -1088,7 +1152,14 @@ export class GhosttyEngine {
 
   /** frame() for every row, changed or not: a screen repaints a whole pane with it */
   frameAll<F extends ColorForm = "hex">(draw: (y: number, runs: GhosttyRun<RunColor<F>>[]) => void, colors?: F): void {
-    this.guard(() => this.drawRows(draw as (y: number, runs: GhosttyRun<string | WrittenColor>[]) => void, true, colors === "written"));
+    this.guard(() => this.drawRows(draw as (y: number, runs: GhosttyRun<string | WrittenColor>[]) => void, true, colors === "written", false));
+  }
+
+  /** Decodes only row 0 of the current render state (used by smooth-scroll rowAbove to avoid decoding the full viewport). */
+  frameFirstRow<F extends ColorForm = "hex">(colors?: F): GhosttyRun<RunColor<F>>[] | null {
+    let first: GhosttyRun<RunColor<F>>[] | null = null;
+    this.guard(() => this.drawRows((y, runs) => { if (y === 0) first = runs as GhosttyRun<RunColor<F>>[]; }, true, colors === "written", true));
+    return first;
   }
 
   /** Read after frame/frameAll: the screen those cells came from, not the terminal behind a held snapshot. */
@@ -1105,17 +1176,26 @@ export class GhosttyEngine {
     }
   }
 
-  private drawRows(draw: (y: number, runs: GhosttyRun<string | WrittenColor>[]) => void, all: boolean, written: boolean): boolean {
+  private drawRows(draw: (y: number, runs: GhosttyRun<string | WrittenColor>[]) => void, all: boolean, written: boolean, firstRowOnly = false): boolean {
     const x = this.x;
     const rs = this.e.GhosttyRenderStateData, rowData = this.e.GhosttyRenderStateRowData, cellsData = this.e.GhosttyRenderStateRowCellsData;
     const wides = this.e.GhosttyCellWide, tags = this.e.GhosttyCellContentTag;
     if (!this.held) this.updateRenderState();
-    const c = this.readCursor();
-    const cursor = `${c.visible} ${c.x} ${c.y} ${c.style}`;
-    const cursorMoved = cursor !== this.lastCursor;
-    this.lastCursor = cursor;
-    this.check(x.ghostty_render_state_get(this.state, rs.DIRTY, this.scratch), "dirty");
-    if (!all && this.view().getInt32(this.scratch, true) === 0) return cursorMoved;
+    if (!firstRowOnly) {
+      const c = this.readCursor();
+      const cursorMoved = !this.lastCursorSet
+        || c.visible !== this.lastCursorVisible
+        || c.x !== this.lastCursorX
+        || c.y !== this.lastCursorY
+        || c.style !== this.lastCursorStyle;
+      this.lastCursorSet = true;
+      this.lastCursorVisible = c.visible;
+      this.lastCursorX = c.x;
+      this.lastCursorY = c.y;
+      this.lastCursorStyle = c.style;
+      this.check(x.ghostty_render_state_get(this.state, rs.DIRTY, this.scratch), "dirty");
+      if (!all && this.view().getInt32(this.scratch, true) === 0) return cursorMoved;
+    }
 
     const iterSlot = this.scratch + AT.frameIterator;
     const cellsSlot = this.scratch + AT.frameCells;
@@ -1124,12 +1204,19 @@ export class GhosttyEngine {
     const colorOut = this.scratch + AT.frameColor;
     const styleOut = this.scratch + AT.frameStyle;
     const flagsOffset = this.f.GhosttyStyle.flags;
+    const fgOffset = this.f.GhosttyStyle.fg_color;
+    const bgOffset = this.f.GhosttyStyle.bg_color;
+    const ptrOffset = viewOut + this.f.GhosttyCellsView.ptr;
+    const lenOffset = viewOut + this.f.GhosttyCellsView.len;
     let dv = this.view();
     dv.setUint32(iterSlot, this.iterator, true);
     this.check(x.ghostty_render_state_get(this.state, rs.ROW_ITERATOR, iterSlot), "row iterator");
     dv.setUint32(cellsSlot, this.cells, true);
     const { codepoint: cpB, content_tag: tagB, wide: wideB, style_id: styleB } = this.bit;
+    const wideSpacerTail = wides.SPACER_TAIL, wideSpacerHead = wides.SPACER_HEAD, wideWide = wides.WIDE;
+    const tagBgPalette = tags.BG_COLOR_PALETTE, tagBgRgb = tags.BG_COLOR_RGB, tagGrapheme = tags.CODEPOINT_GRAPHEME;
     const field = bitField;
+    const styleCache = this.rowStyleCache;
     const next = all
       ? (): boolean => {
         if (!x.ghostty_render_state_row_iterator_next(this.iterator)) return false;
@@ -1141,42 +1228,76 @@ export class GhosttyEngine {
     while (next()) {
       dv = this.view();
       const y = dv.getUint16(outY, true);
+      if (firstRowOnly && y !== 0) continue;
       this.check(x.ghostty_render_state_row_get(this.iterator, rowData.CELLS_RAW, viewOut), "cells raw");
       this.check(x.ghostty_render_state_row_get(this.iterator, rowData.CELLS, cellsSlot), "cells");
       dv = this.view();
-      const ptr = dv.getUint32(viewOut + this.f.GhosttyCellsView.ptr, true);
-      const len = dv.getUint32(viewOut + this.f.GhosttyCellsView.len, true);
+      const ptr = dv.getUint32(ptrOffset, true);
+      const len = dv.getUint32(lenOffset, true);
+      const aligned = LITTLE_ENDIAN && (ptr & 3) === 0;
+      let u32 = aligned ? this.u32() : null;
+      const base32 = ptr >>> 2;
+      if (styleCache.size > 0) styleCache.clear();
       const runs: GhosttyRun<string | WrittenColor>[] = [];
       let run: GhosttyRun<string | WrittenColor> | null = null;
+      let runCells: GhosttyRunCell[] | null = null;
       let runKey = -1;
       for (let col = 0; col < len; col++) {
-        const lo = dv.getUint32(ptr + col * 8, true);
-        const hi = dv.getUint32(ptr + col * 8 + 4, true);
+        const lo = u32 !== null ? u32[base32 + col * 2]! : dv.getUint32(ptr + col * 8, true);
+        const hi = u32 !== null ? u32[base32 + col * 2 + 1]! : dv.getUint32(ptr + col * 8 + 4, true);
         const wide = field(lo, hi, wideB);
-        if (wide === wides.SPACER_TAIL || wide === wides.SPACER_HEAD) continue;
+        if (wide === wideSpacerTail || wide === wideSpacerHead) continue;
         const tag = field(lo, hi, tagB);
         const styleId = field(lo, hi, styleB);
-        const bgOnly = tag === tags.BG_COLOR_PALETTE || tag === tags.BG_COLOR_RGB;
+        const bgOnly = tag === tagBgPalette || tag === tagBgRgb;
         // the style id changes whenever the style does; bg-only cells carry their colour in the cell itself
         const key = bgOnly ? -2 - lo : styleId;
         if (!run || key !== runKey) {
-          run = { x: col, cells: [], fg: null, bg: null, flags: 0 };
+          runCells = [];
+          run = { x: col, cells: runCells, fg: null, bg: null, flags: 0 };
           runKey = key;
           runs.push(run);
           if (written && bgOnly) {
-            run.bg = tag === tags.BG_COLOR_PALETTE
+            run.bg = tag === tagBgPalette
               ? field(lo, hi, this.bit.bg_index)
               : [field(lo, hi, this.bit.bg_r), field(lo, hi, this.bit.bg_g), field(lo, hi, this.bit.bg_b)];
-          } else if (written && styleId !== 0) {
-            x.ghostty_render_state_row_cells_select(this.cells, col);
-            if (x.ghostty_render_state_row_cells_get(this.cells, cellsData.STYLE, styleOut) === 0) {
+          } else if (styleId !== 0 && !bgOnly) {
+            let cached = styleCache.get(styleId);
+            if (cached === undefined) {
+              let fg: string | WrittenColor | null = null;
+              let bg: string | WrittenColor | null = null;
+              let flags = 0;
+              x.ghostty_render_state_row_cells_select(this.cells, col);
+              if (written) {
+                if (x.ghostty_render_state_row_cells_get(this.cells, cellsData.STYLE, styleOut) === 0) {
+                  dv = this.view();
+                  flags = dv.getUint16(styleOut + flagsOffset, true);
+                  fg = this.writtenColor(dv, styleOut + fgOffset);
+                  bg = this.writtenColor(dv, styleOut + bgOffset);
+                }
+              } else {
+                if (x.ghostty_render_state_row_cells_get(this.cells, cellsData.FG_COLOR, colorOut) === 0) {
+                  dv = this.view();
+                  fg = hex(dv.getUint8(colorOut), dv.getUint8(colorOut + 1), dv.getUint8(colorOut + 2));
+                }
+                if (x.ghostty_render_state_row_cells_get(this.cells, cellsData.BG_COLOR, colorOut) === 0) {
+                  dv = this.view();
+                  bg = hex(dv.getUint8(colorOut), dv.getUint8(colorOut + 1), dv.getUint8(colorOut + 2));
+                }
+                if (x.ghostty_render_state_row_cells_get(this.cells, cellsData.STYLE, styleOut) === 0) {
+                  dv = this.view();
+                  flags = dv.getUint16(styleOut + flagsOffset, true);
+                }
+              }
               dv = this.view();
-              run.flags = dv.getUint16(styleOut + flagsOffset, true);
-              run.fg = this.writtenColor(dv, styleOut + this.f.GhosttyStyle.fg_color);
-              run.bg = this.writtenColor(dv, styleOut + this.f.GhosttyStyle.bg_color);
+              if (aligned) u32 = this.u32();
+              cached = { fg, bg, flags };
+              styleCache.set(styleId, cached);
             }
-            dv = this.view();
-          } else if (styleId !== 0 || bgOnly) {
+            run.fg = cached.fg;
+            run.bg = cached.bg;
+            run.flags = cached.flags;
+          } else if (bgOnly) {
             x.ghostty_render_state_row_cells_select(this.cells, col);
             if (x.ghostty_render_state_row_cells_get(this.cells, cellsData.FG_COLOR, colorOut) === 0) {
               dv = this.view();
@@ -1186,26 +1307,26 @@ export class GhosttyEngine {
               dv = this.view();
               run.bg = hex(dv.getUint8(colorOut), dv.getUint8(colorOut + 1), dv.getUint8(colorOut + 2));
             }
-            if (!bgOnly && x.ghostty_render_state_row_cells_get(this.cells, cellsData.STYLE, styleOut) === 0) {
-              dv = this.view();
-              run.flags = dv.getUint16(styleOut + flagsOffset, true);
-            }
             dv = this.view();
+            if (aligned) u32 = this.u32();
           }
         }
-        let text: string;
-        if (tag === tags.CODEPOINT_GRAPHEME) {
-          text = this.grapheme(col);
+        const isWide = wide === wideWide;
+        if (tag === tagGrapheme) {
+          const text = this.grapheme(col);
           dv = this.view();
+          if (aligned) u32 = this.u32();
+          runCells!.push({ text, wide: isWide });
         } else {
           const cp = bgOnly ? 0 : field(lo, hi, cpB);
-          text = cp === 0 ? " " : String.fromCodePoint(cp);
+          if (!isWide && cp < 128) runCells!.push(ASCII_RUN_CELLS[cp]!);
+          else runCells!.push({ text: cp === 0 ? " " : cp < 0x10000 ? String.fromCharCode(cp) : String.fromCodePoint(cp), wide: isWide });
         }
-        run.cells.push({ text, wide: wide === wides.WIDE });
       }
       draw(y, runs);
+      if (firstRowOnly) break;
     }
-    this.check(x.ghostty_render_state_clean(this.state), "clean");
+    if (!firstRowOnly) this.check(x.ghostty_render_state_clean(this.state), "clean");
     return true;
   }
 
@@ -1244,31 +1365,25 @@ export class GhosttyEngine {
         dv.setUint32(out + lenAt, 0, true);
         if (x.ghostty_render_state_row_cells_get(this.cells, graphemes, out) !== 0) return " ";
         const n = this.view().getUint32(out + lenAt, true);
-        return new TextDecoder().decode(new Uint8Array(this.x.memory.buffer, big, n).slice()) || " ";
+        return UTF8.decode(new Uint8Array(this.x.memory.buffer, big, n)) || " ";
       } finally {
         x.ghostty_wasm_free(big, need);
       }
     }
     dv = this.view();
     const n = dv.getUint32(out + lenAt, true);
-    return new TextDecoder().decode(new Uint8Array(this.x.memory.buffer, buf, n)) || " ";
-  }
-
-  private getU8(key: number): number {
-    this.check(this.x.ghostty_render_state_get(this.state, key, this.scratch), `render_state_get ${key}`);
-    return this.view().getUint8(this.scratch);
-  }
-
-  private getU16(key: number): number {
-    this.check(this.x.ghostty_render_state_get(this.state, key, this.scratch), `render_state_get ${key}`);
-    return this.view().getUint16(this.scratch, true);
+    return UTF8.decode(new Uint8Array(this.x.memory.buffer, buf, n)) || " ";
   }
 
   private readCursor(): GhosttyCursor {
-    const rs = this.e.GhosttyRenderStateData;
-    const visible = this.getU8(rs.CURSOR_VISIBLE) !== 0 && this.getU8(rs.CURSOR_VIEWPORT_HAS_VALUE) !== 0;
+    const out = this.scratch + AT.cursor;
+    const c = this.f.GhosttyRenderStateCursor;
+    this.view().setUint32(out + c.size, this.module.sizes.GhosttyRenderStateCursor, true);
+    this.check(this.x.ghostty_render_state_get(this.state, this.e.GhosttyRenderStateData.CURSOR, out), "cursor");
+    const dv = this.view();
+    const visible = dv.getUint8(out + c.visible) !== 0 && dv.getUint8(out + c.viewport_has_value) !== 0;
     if (!visible) return { visible: false, x: 0, y: 0, style: 1 };
-    return { visible, x: this.getU16(rs.CURSOR_VIEWPORT_X), y: this.getU16(rs.CURSOR_VIEWPORT_Y), style: this.getU8(rs.CURSOR_VISUAL_STYLE) };
+    return { visible, x: dv.getUint16(out + c.viewport_x, true), y: dv.getUint16(out + c.viewport_y, true), style: dv.getUint32(out + c.visual_style, true) };
   }
 
   /** the cursor of the last frame(), its style as the module's number */
@@ -1339,7 +1454,7 @@ export class GhosttyEngine {
       const event = this.keyEvent;
       // legacy encoding gives ctrl+shift+a its C0 byte only when the event's text is the unshifted letter
       const text = key.mods?.ctrl && key.unshifted ? key.unshifted : key.text ?? "";
-      const utf8 = new TextEncoder().encode(text);
+      const utf8 = UTF8_ENC.encode(text);
       if (utf8.length > KEY_TEXT_CAP) throw new Error(`ghostty-vt: key text of ${utf8.length} bytes`);
       new Uint8Array(x.memory.buffer, this.scratch + AT.keyText, utf8.length).set(utf8);
       x.ghostty_key_event_set_action(event, this.e.GhosttyKeyAction[KEY_ACTIONS[key.action ?? "press"]]);
@@ -1360,7 +1475,7 @@ export class GhosttyEngine {
    * keeps the encoder's own form.
    */
   private legacyControl(bytes: Uint8Array): Uint8Array {
-    const match = /^\x1b\[(\d+);5u$/.exec(new TextDecoder().decode(bytes));
+    const match = /^\x1b\[(\d+);5u$/.exec(UTF8.decode(bytes));
     if (!match) return bytes;
     const codepoint = Number(match[1]);
     if (codepoint < 0x40 || codepoint > 0x7e) return bytes;
@@ -1410,7 +1525,7 @@ export class GhosttyEngine {
     return this.guard(() => {
       const x = this.x;
       const bracketed = this.getMode(MODE.bracketedPaste) ? 1 : 0;
-      const data = new TextEncoder().encode(text);
+      const data = UTF8_ENC.encode(text);
       const input = this.allocate(Math.max(1, data.length), "a paste");
       try {
         new Uint8Array(x.memory.buffer, input, data.length).set(data);
@@ -1553,25 +1668,29 @@ export class GhosttyEngine {
         const styleId = bitField(lo, hi, styleB);
         if (wide === wides.NARROW && tag === tags.CODEPOINT && styleId === 0) {
           // the common cell: one code point, or none, in the default style
-          cells.push(codepoint === 0 ? BLANK_CELL : { text: codepoint < 0x10000 ? String.fromCharCode(codepoint) : String.fromCodePoint(codepoint), width: 1, flags: 0, fg: null, bg: null });
+          cells.push(codepoint < 128 ? ASCII_ENGINE_CELLS[codepoint]! : { text: codepoint < 0x10000 ? String.fromCharCode(codepoint) : String.fromCodePoint(codepoint), width: 1, flags: 0, fg: null, bg: null });
           continue;
         }
-        const cell: EngineCell = { text: "", width: wide === wides.WIDE ? 2 : wide === wides.SPACER_TAIL ? 0 : 1, flags: 0, fg: null, bg: null };
-        if (tag === tags.BG_COLOR_PALETTE) cell.bg = bitField(lo, hi, this.bit.bg_index);
-        else if (tag === tags.BG_COLOR_RGB) cell.bg = [bitField(lo, hi, this.bit.bg_r), bitField(lo, hi, this.bit.bg_g), bitField(lo, hi, this.bit.bg_b)];
+        let text = "";
+        const width: 0 | 1 | 2 = wide === wides.WIDE ? 2 : wide === wides.SPACER_TAIL ? 0 : 1;
+        let flags = 0;
+        let fg: WrittenColor | null = null;
+        let bg: WrittenColor | null = null;
+        if (tag === tags.BG_COLOR_PALETTE) bg = bitField(lo, hi, this.bit.bg_index);
+        else if (tag === tags.BG_COLOR_RGB) bg = [bitField(lo, hi, this.bit.bg_r), bitField(lo, hi, this.bit.bg_g), bitField(lo, hi, this.bit.bg_b)];
         else {
           if (tag === tags.CODEPOINT_GRAPHEME) {
-            cell.text = this.refGrapheme(ref);
+            text = this.refGrapheme(ref);
             dv = this.view();
-          } else if (codepoint !== 0 && wide !== wides.SPACER_HEAD) cell.text = String.fromCodePoint(codepoint);
+          } else if (codepoint !== 0 && wide !== wides.SPACER_HEAD) text = String.fromCodePoint(codepoint);
           if (styleId !== 0) {
             this.check(x.ghostty_grid_ref_style(ref, style), "grid_ref_style");
-            cell.flags = dv.getUint16(style + this.f.GhosttyStyle.flags, true);
-            cell.fg = this.writtenColor(dv, style + this.f.GhosttyStyle.fg_color);
-            cell.bg = this.writtenColor(dv, style + this.f.GhosttyStyle.bg_color);
+            flags = dv.getUint16(style + this.f.GhosttyStyle.flags, true);
+            fg = this.writtenColor(dv, style + this.f.GhosttyStyle.fg_color);
+            bg = this.writtenColor(dv, style + this.f.GhosttyStyle.bg_color);
           }
         }
-        cells.push(cell);
+        cells.push({ text, width, flags, fg, bg });
       }
       return cells;
     });
@@ -1646,7 +1765,7 @@ export class GhosttyEngine {
       dv.setUint32(outLen, 0, true);
       this.check(x.ghostty_terminal_selection_format_alloc(this.terminal, 0, options, outPtr, outLen), "selection format");
       const ptr = this.view().getUint32(outPtr, true), len = this.view().getUint32(outLen, true);
-      const text = new TextDecoder().decode(new Uint8Array(x.memory.buffer, ptr, len));
+      const text = UTF8.decode(new Uint8Array(x.memory.buffer, ptr, len));
       x.ghostty_free(0, ptr, len);
       return text;
     });
@@ -1696,7 +1815,7 @@ export class GhosttyEngine {
       const x = this.x;
       if (!this.searcher) this.searcher = this.handle((out) => x.ghostty_search_new(0, out, this.terminal), "search_new");
       const option = this.e.GhosttySearchOption;
-      const bytes = new TextEncoder().encode(needle);
+      const bytes = UTF8_ENC.encode(needle);
       if (bytes.length === 0) {
         this.check(x.ghostty_search_set(this.searcher, option.NEEDLE, 0), "search needle");
         return [];

@@ -3,32 +3,21 @@
  * `t("Worked for {duration}", { duration })`. A key a dictionary (i18n.ko.ts, i18n.ja.ts,
  * i18n.zh.ts) lacks comes back in English, so a new string is never blank, and
  * src/lib/i18n.test.ts scans the code for every `t("…")` and fails when one is missing from
- * any dictionary.
+ * any dictionary. A page loads only the dictionary it shows (loadLanguage): main.tsx waits for it
+ * before the first frame, and the settings show another language once its dictionary is in.
  */
 import { useMemo } from "react";
-import { JA } from "./i18n.ja.ts";
-import { KO } from "./i18n.ko.ts";
-import { ZH } from "./i18n.zh.ts";
+import { DICTIONARIES } from "./i18n/dictionaries.ts";
+import type { Language, LanguageSetting } from "./i18n/language.ts";
 import { useSettings } from "./settings.ts";
 
-export const LANGUAGE_SETTINGS = ["system", "en", "zh", "ja", "ko"] as const;
-export type LanguageSetting = (typeof LANGUAGE_SETTINGS)[number];
-export type Language = Exclude<LanguageSetting, "system">;
+export { languageLoaded, loadLanguage } from "./i18n/dictionaries.ts";
+export { LANGUAGE_SETTINGS, resolveLanguage, type Language, type LanguageSetting } from "./i18n/language.ts";
 
 export const LANGUAGE_NAMES: Record<LanguageSetting, string> = { system: "System", en: "English", ko: "한국어", ja: "日本語", zh: "简体中文" };
 
 export const LOCALE_TAGS: Record<Language, string> = { en: "en-US", ko: "ko-KR", ja: "ja-JP", zh: "zh-CN" };
 
-const DICTIONARIES: Record<Language, Record<string, string>> = { en: {}, ko: KO, ja: JA, zh: ZH };
-
-export function resolveLanguage(setting: LanguageSetting, languages: readonly string[] = typeof navigator !== "undefined" ? navigator.languages : []): Language {
-  if (setting !== "system") return setting;
-  for (const tag of languages) {
-    const match = /^(en|ko|ja|zh)\b/i.exec(tag);
-    if (match) return match[1]!.toLowerCase() as Language;
-  }
-  return "en";
-}
 
 let current: Language = "en";
 
@@ -43,7 +32,7 @@ export function currentLocale(): string {
 export type Vars = Record<string, string | number>;
 
 export function translate(language: Language, key: string, vars?: Vars): string {
-  const text = DICTIONARIES[language][key] ?? key.split("|", 1)[0]!;
+  const text = DICTIONARIES[language]?.[key] ?? key.split("|", 1)[0]!;
   return vars === undefined ? text : text.replace(/\{(\w+)\}/g, (match, name: string) => (name in vars ? String(vars[name]) : match));
 }
 

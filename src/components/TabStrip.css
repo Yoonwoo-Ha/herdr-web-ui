@@ -93,36 +93,21 @@
   font-size: var(--fs-sm);
 }
 
+/* the box of the tab's state mark, which StatusMark draws as the sidebar's rows draw theirs */
 .tab-strip-dot {
+  display: inline-flex;
   flex: 0 0 auto;
-  width: var(--dot-size);
-  height: var(--dot-size);
-  border-radius: var(--radius-pill);
-}
-
-.tab-strip-dot[data-status="working"] { background: var(--status-working); }
-.tab-strip-dot[data-status="blocked"] { background: var(--status-blocked); }
-.tab-strip-dot[data-status="done"] { background: var(--status-done); }
-.tab-strip-dot[data-status="waiting"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--status-working); }
-
-.tab-strip-dot:not(.tab-strip-glyph)[data-status="working"] {
-  width: calc(var(--dot-size) + 3px);
+  align-items: center;
+  justify-content: center;
+  min-width: calc(var(--dot-size) + 3px);
   height: calc(var(--dot-size) + 3px);
-  background: transparent;
-  border: 1.5px solid var(--status-working);
-  border-top-color: transparent;
-  animation: tab-strip-spin var(--dur-spin) steps(8) infinite;
 }
 
-@keyframes tab-strip-spin {
-  to { transform: rotate(360deg); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tab-strip-dot:not(.tab-strip-glyph)[data-status="working"] {
-    animation: none;
-  }
-}
+.tab-strip-dot[data-status="working"],
+.tab-strip-dot[data-status="waiting"] { color: var(--status-working); }
+.tab-strip-dot[data-status="blocked"],
+.tab-strip-dot[data-status="failed"] { color: var(--status-blocked); }
+.tab-strip-dot[data-status="done"] { color: var(--status-done); }
 
 .tab-strip-agent {
   display: inline-flex;
@@ -145,24 +130,12 @@
 }
 
 .tab-sheet-marks > .tab-strip-dot:not(.tab-strip-glyph):is([data-status="idle"], [data-status="unknown"]) {
+  width: var(--dot-size);
+  min-width: 0;
+  height: var(--dot-size);
+  border-radius: var(--radius-pill);
   box-shadow: inset 0 0 0 1.5px var(--status-marker-idle);
 }
-
-.tab-strip-glyph {
-  width: auto;
-  height: auto;
-  border-radius: 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  line-height: 1;
-}
-
-.tab-strip-glyph[data-status] { background: transparent; box-shadow: none; }
-.tab-strip-glyph[data-status="working"],
-.tab-strip-glyph[data-status="waiting"] { color: var(--indicator-working); }
-.tab-strip-glyph[data-status="blocked"] { color: var(--indicator-blocked); }
-.tab-strip-glyph[data-status="done"] { color: var(--indicator-done); }
 
 .tab-strip-menu,
 .tab-strip-add {

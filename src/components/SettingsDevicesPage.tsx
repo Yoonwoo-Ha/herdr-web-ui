@@ -12,8 +12,6 @@ import { inRelayShell, useRelay, type RelayState } from "../lib/useRelay.ts";
 import { serverIdOfPath, shellMode } from "../lib/shellMode.ts";
 import { useSettings } from "../lib/settings.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
-import { OwnJoins } from "./OwnJoins.tsx";
-import { ApprovalSetting } from "./PcDeviceApproval.tsx";
 import { ListReason } from "./ListReason.tsx";
 import { SettingsFold, SettingsGroup, SettingsQuery, SettingsRow, Toggle } from "./SettingsControls.tsx";
 import { PcLoadSetting } from "./MachineStats.tsx";
@@ -24,8 +22,6 @@ import { isLoopbackHost, labelDevice, phonePlan, tailnetHost, tailscalePlan } fr
 import type { HealthAuth, RemoteAccess } from "../../shared/protocol.ts";
 import type { SecurityFacts } from "../lib/useAccess.ts";
 import { DevicesPanel } from "./DevicesPanel.tsx";
-import { StrictModeSection } from "./StrictModePanel.tsx";
-import { useMachineSessions } from "../lib/machineSessionContext.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { SignOutRow } from "./SignOutRow.tsx";
 import { failureText, openOwnOffer, RelayDirectRow, statusText } from "./RelayPanel.tsx";
@@ -72,7 +68,6 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
   auth: HealthAuth | null; security: SecurityFacts; onSignOut: (() => Promise<void>) | null; onRevokedAll: () => void;
   machines: readonly Machine[]; pcSettings: MachineSettings | null; pcSettingsError: string | null; onPcSettings: (patch: Partial<MachineSettings>) => void; openAddPc: (preset?: AddPcPreset) => void; connectPc: (machine: Machine, update?: boolean) => void;
 }) {
-  const sessions = useMachineSessions();
   const { settings, update } = useSettings();
   const t = useT();
   const installPrompt = useInstallPrompt();
@@ -187,7 +182,6 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
 
       <SettingsGroup section="devices">
         <ListReason />
-        <OwnJoins />
         <div className="settings-item my-devices">
           <MyPcRows machines={machines} account={account.account} accountPcs={account.pcs} accountReachable={account.reachable} onAccountChanged={readAccountAgain} watching={watching}
             relayKey={`${relay.status?.phase ?? ""}:${identityResets}`} onSetup={connectPc}>
@@ -206,7 +200,6 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
           </div>
         )}
         <DamagedPcFiles pcSettings={pcSettings} />
-        {auth?.own_window === true && <ApprovalSetting />}
       </SettingsGroup>
 
       <SettingsFold kind="more" keys={["pcLoad", "keepScreenOn"]}>
@@ -239,7 +232,6 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
           {/* in the hosted shell too (a phone reaching this PC through the relay or directly), there without the switch */}
           {(relayOffered(relay) || inRelayShell()) && <RelayDirectRow relay={relay} readOnly={relayReadOnly || inRelayShell()} />}
           {/* strict mode: one row with its switch; what it ends is said when it is turned on */}
-          <StrictModeSection offered={sessions?.peek("local")?.socket.accountOpensAll() === true} auth={auth} />
           <div className="settings-item" ref={setDevicesMore} />
           {onSignOut && <SignOutRow viaPortal={auth?.via === "portal"} oidc={auth?.portal?.method === "oidc"} onSignOut={onSignOut} label={t("Sign out of this PC")} />}
         </SettingsGroup>

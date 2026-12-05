@@ -6,6 +6,8 @@
  * and Vite's loader skips a stylesheet it tried before, so a second try could only fail again or
  * draw without its styles.
  */
+import { createElement, lazy, useState, type ComponentType, type ReactElement } from "react";
+
 type Listener = () => void;
 const listeners = new Set<Listener>();
 let failed = false;
@@ -49,4 +51,22 @@ export function lazyChunk<T>(load: () => Promise<T>): () => Promise<T> {
     });
     return pending;
   };
+}
+
+export type LazyComponent<P> = ((props: P) => ReactElement) & { preload: () => Promise<unknown> };
+
+/**
+ * A component drawn from a chunk of its own: through Suspense until the chunk is in, and in the same commit as its
+ * parent once `preload()` has settled (Settings opened by the address takes its history entry before any other).
+ */
+export function lazyComponent<P extends object>(load: () => Promise<ComponentType<P>>): LazyComponent<P> {
+  let loaded: ComponentType<P> | null = null;
+  const chunk = lazyChunk(() => load().then((component) => { loaded = component; return component; }));
+  const Suspending = lazy(() => chunk().then((component) => ({ default: component })));
+  function Lazy(props: P): ReactElement {
+    // an instance keeps the component it first drew: taking the loaded one on a later render would remount it
+    const [Shown] = useState<ComponentType<P>>(() => loaded ?? Suspending);
+    return createElement(Shown, props);
+  }
+  return Object.assign(Lazy, { preload: chunk });
 }

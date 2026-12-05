@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
+import { DICTIONARY_META } from "../src/lib/i18n/language.ts";
 
 // import.meta.url, not import.meta.dir: Vite bundles its config elsewhere and rewrites only the URL to this file's own
 const ENTRY = fileURLToPath(new URL("../src/theme-bootstrap.ts", import.meta.url));
@@ -44,6 +45,21 @@ export function injectBootstrap(html: string, src: string): string {
   return `${html.slice(0, end)}\n    <script src="${src}"></script>${html.slice(end)}`;
 }
 
+/**
+ * The page with the build's dictionary chunks named in a <meta> before its <title>, where the boot script reads them to
+ * fetch the page's own language beside the app's bundle (src/lib/i18n/language.ts preloadDictionary). Data, not a
+ * script: the app's policy refuses inline scripts.
+ */
+export function injectDictionaries(html: string, urls: Record<string, string>): string {
+  if (Object.keys(urls).length === 0) return html;
+  const at = html.indexOf("<title>");
+  if (at === -1) return html;
+  const content = JSON.stringify(urls).replaceAll("&", "&amp;").replaceAll("'", "&#39;");
+  return `${html.slice(0, at)}<meta name="${DICTIONARY_META}" content='${content}' />\n    ${html.slice(at)}`;
+}
+
+const DICTIONARY_CHUNK = /[\\/]src[\\/]lib[\\/]i18n\.(ko|ja|zh)\.ts$/;
+
 export function themeBootstrapBuild(entry: string = ENTRY): Plugin {
   let base = "/";
   let command: "build" | "serve" = "build";
@@ -72,8 +88,13 @@ export function themeBootstrapBuild(entry: string = ENTRY): Plugin {
     transformIndexHtml: {
       // after Vite has written its own tags, which leaves a classic script it did not bundle as written
       order: "post",
-      handler(html) {
-        return injectBootstrap(html, command === "build" ? bootstrapUrl(base, fileName) : `${base}${DEV_PATH}`);
+      handler(html, context) {
+        const dictionaries: Record<string, string> = {};
+        for (const output of Object.values(context.bundle ?? {})) {
+          const language = output.type === "chunk" ? DICTIONARY_CHUNK.exec(output.facadeModuleId ?? "")?.[1] : undefined;
+          if (language !== undefined) dictionaries[language] = bootstrapUrl(base, output.fileName);
+        }
+        return injectBootstrap(injectDictionaries(html, dictionaries), command === "build" ? bootstrapUrl(base, fileName) : `${base}${DEV_PATH}`);
       },
     },
   };

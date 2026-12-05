@@ -24,7 +24,7 @@ import { setTransport } from "../transport.ts";
 import { takeEntryUrl, watchNavigation } from "./boot.ts";
 import { nativeDirectSocket, nativeDirectTailnet } from "./directSocket.ts";
 import { enrollmentOf, indexedDeviceStore, indexedPendingPush, ServerIdentityChangedError, type RelayDevice } from "./device.ts";
-import { approvalAskDue, holdWaitMs } from "./joinHold.ts";
+import { holdWaitMs } from "./joinHold.ts";
 import { signInEntry, failureOf, forgedOffer, forgetsDevice, iosBrowserTab, keyMismatch, offerOf, pairsAgainWithoutKey, shellEntry, sheetContext, keepSheetContext, typedJoin, keepTypedJoin, oldDashboardHash, keepConfirmedPc, takeConfirmedPc, keepDeviceOnlyPc, deviceOnlyPc, keepConfirmedSignIn, confirmedSignIn, markRemovedPc, keepPairingReturn, takePairingReturn, offerDigest, keepTypedCode, typedCode } from "./shellState.ts";
 import { setPcNewness, type PcNewness } from "./newPcHere.ts";
 import type { AccountView, Attempt, RelayShellMount, RelayShellState, SheetJoin } from "./shellState.ts";
@@ -363,7 +363,6 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     offered: account.listed,
     addMethod: async (provider, shown) => { await account.addMethod(provider, shown, entry.serverId ?? undefined); },
     removeMethod: account.removeMethod,
-    notMe: account.notMe,
     methodsChange: () => account.methodsChange,
     deleteAccount: async () => {
       await account.deleteAccount();
@@ -440,7 +439,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     shell ??= (mount.createRoot ?? createRoot)(mount.container);
     shell.render(createElement(StrictMode, null, createElement(SettingsProvider, null, createElement(RelayShell, {
       state, scoped, iosTab, addEntry: !scoped && entryHash === "#add", pcStatus: new Map(sweep.status), onCheckPcs: () => void sweep.check(), onFindPc: () => void findPc(), onPair: confirmed, onRetry: retry, onCancel: cancel, onBack: toFront, onForget: forget, onForgetSaved: forgetSaved,
-      onUpdate: updates.update, onMatch: match, onJoinInstead: joinInstead, onCodeStart: codeStart, onCodeSubmit: codeSubmit, onCodeMatch: codeMatch, onOpenPc: openPc,
+      onUpdate: updates.update, onMatch: match, onCodeStart: codeStart, onCodeSubmit: codeSubmit, onCodeMatch: codeMatch, onOpenPc: openPc,
       sheetJoin, launchJoin: entry.serverId !== null && launchJoinFor(entry.serverId), onWaitAgain: () => void waitAgain(),
       signedIn: account.state?.kind === "signed-in", onAskAgain: askAgain,
       ...(account.enabled ? { onSignIn: signInFirst ? signInToPair : unpaired !== null ? signInForPc : account.signIn,
@@ -750,11 +749,10 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       console.warn("Ovis: this session was not written to the device's record of its PCs", error instanceof Error ? error.name : error);
     }
   };
-  let lastApproval: { request: string; asked: number } | undefined;
   const failed = async (error: unknown, attempt: Attempt): Promise<void> => {
     if (last !== attempt) return;
     comparison = null;
-    const refusal = attempt.accountOpen === undefined ? null : openRefusalOf(error);
+    const refusal = attempt.paired ? openRefusalOf(error, attempt.accountOpen !== undefined) : null;
     // a PC answers a key it does not list with a bare auth_failed (server/relay/session.ts): after a press on a new PC's
     // sheet, that is the account's way refused too, and the join follows; this device was never in, so nothing is removed.
     // So is it from a PC that never let this device in under its account (a key the account service does not count as
@@ -779,16 +777,10 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
           joinPc({ ...attempt.offer, join: attempt.offer }, { sheet: attempt.freshPc ? "new" : "join", alone: true, ...(attempt.freshPc ? { typed: true } : {}) });
           return;
         case "wait": {
-          show({ kind: "connecting", name: attempt.offer.name ?? null, hold: step.hold });
-          if (step.hold.reason === "frozen") return;
-          if (step.hold.reason === "approval" && attempt.accountOpen && approvalAskDue(lastApproval, step.hold.request, Date.now())) {
-            lastApproval = { request: step.hold.request, asked: Date.now() };
-            void account.askListedApproval(attempt.offer.server_id, step.hold.request, attempt.accountOpen)
-              .catch((reason: unknown) => console.warn("Ovis: could not notify the other devices", reason instanceof Error ? reason.name : reason));
-          }
+          show({ kind: "connecting", name: attempt.offer.name ?? null, waiting: true, ...(step.hold === undefined ? {} : { hold: step.hold }) });
           const remainingMs = holdWaitMs(step.hold, Date.now()) ?? 0;
           const retryMs = attempt.holdRetryMs ?? HOLD_RETRY_MIN_MS;
-          // The refusal closes the channel, so retry to learn if It's me ended the hold early (OD3).
+          // The refusal closes the channel, so retry in case the PC starts accepting this device.
           // Back off from one second, capped by any remaining time on this PC's deadline.
           holdTimer = setTimeout(() => {
             if (last === attempt) void connect({ ...attempt, holdRetryMs: Math.min(HOLD_RETRY_MAX_MS, retryMs * 2) });
@@ -898,6 +890,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       opened = await open(attempt.offer, {
         store, label, signal: controller.signal,
         ...prepared,
+        handOffSavedRefusals: attempt.paired,
         ...(accountOpen === undefined ? {} : { store: withAccountDevice(store, accountDevice(attempt.offer, accountOpen.key)), accountOpensAll: true }),
         ...(directSocket ? { directSocket, ...(directTailnet ? { directTailnet } : {}) } : {}),
         ...(!attempt.paired && attempt.offer.code !== undefined ? {
@@ -959,7 +952,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     // the update screen included) signs with the saved device key instead of pairing again
     const { code, ...saved } = attempt.offer;
     const fresh = !attempt.paired || attempt.fresh === true;
-    const enrolled: Attempt = { offer: saved, code: false, paired: true, accountEnrollment: attempt.accountEnrollment === true, retryEnrollment: attempt.retryEnrollment === true, ...(attempt.row === undefined ? {} : { row: attempt.row }), ...(fresh ? { fresh: true, introducible: attempt.paired ? attempt.introducible === true : !attempt.code } : {}), ...(attempt.accountless ? { accountless: true } : {}), ...(attempt.signIn ? { signIn: attempt.signIn } : {}), ...(attempt.recordFor === undefined ? {} : { recordFor: attempt.recordFor }), ...(attempt.accountOpen ? { accountOpen: attempt.accountOpen } : {}), ...(attempt.retriedAccountOpen ? { retriedAccountOpen: true } : {}) };
+    const enrolled: Attempt = { offer: saved, code: false, paired: true, accountEnrollment: attempt.accountEnrollment === true, retryEnrollment: attempt.retryEnrollment === true, ...(attempt.row === undefined ? {} : { row: attempt.row }), ...(fresh ? { fresh: true } : {}), ...(attempt.accountless ? { accountless: true } : {}), ...(attempt.signIn ? { signIn: attempt.signIn } : {}), ...(attempt.recordFor === undefined ? {} : { recordFor: attempt.recordFor }), ...(attempt.accountOpen ? { accountOpen: attempt.accountOpen } : {}), ...(attempt.retriedAccountOpen ? { retriedAccountOpen: true } : {}) };
     last = enrolled;
     if (code !== undefined && entry.offer !== null) entry = { ...entry, offer: null };
     transport = opened;
@@ -1083,7 +1076,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     // a sign-in through the account by the registered key: no pairing of this device's to enroll
     if (attempt.accountless || attempt.accountOpen !== undefined) return;
     enrolling.add(opened);
-    const done = account.enroll(opened, attempt.offer.server_id, attempt.fresh === true, attempt.fresh === true && attempt.introducible === true, { consent: consentOf(attempt), ...(settled ? { settled } : {}), ...(signal ? { signal } : {}) }).then((enrollment) => {
+    const done = account.enroll(opened, attempt.offer.server_id, attempt.fresh === true, { consent: consentOf(attempt), ...(settled ? { settled } : {}), ...(signal ? { signal } : {}) }).then((enrollment) => {
       // the new row's link passed (or none was needed): the record it replaced is no longer kept
       markedPairings.delete(attempt.offer.server_id);
       if (app === null && last === attempt && shown?.kind === "ready") show({ ...shown, enrollment });
@@ -1213,20 +1206,6 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     show({ kind: "compare", name: current.name, digits: current.typed ? "" : current.digits, confirmed: true, typed: current.typed, challenge,
       ...(current.alone ? { alone: true as const } : {}), ...(current.approveOn === undefined ? {} : { approveOn: current.approveOn }) });
     current.matched();
-  };
-  /**
-   * A typed comparison whose PC shows no number (it is not waiting on its own screen): the request is a join's on the
-   * wire, so it goes on as one. This device shows its digits for a device of the account, or the PC, to pick, and the
-   * sheet becomes the join sheet; a Try again after it joins rather than types.
-   */
-  const joinInstead = (): void => {
-    const current = comparison;
-    if (current === null || !current.typed) return;
-    comparison = { ...current, typed: false };
-    if (last !== null) last.typed = false;
-    keepTypedJoin(null);
-    if (sheetJoin !== null) { sheetJoin = { ...sheetJoin, mode: "join" }; keepSheetContext(sheetJoin); }
-    show({ kind: "compare", name: current.name, digits: current.digits, confirmed: false, challenge });
   };
   const codeStart = (): void => { cancelAttempt(); codeOffer = null; show({ kind: "code-entry", failure: null }); };
   const codeSubmit = (input: string): void => {

@@ -36,3 +36,51 @@
   letter-spacing: var(--tracking-caps);
   color: var(--text-strong);
 }
+
+.connect-found-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connect-found-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row-h);
+}
+
+.connect-found-name {
+  color: var(--text-strong);
+  font-weight: var(--fw-medium);
+}
+
+.connect-found-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .connect-found-row {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-block: var(--space-1);
+  }
+
+  .connect-found-detail {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .connect-found-source,
+  .connect-found-row > :last-child:not(.connect-found-detail) {
+    margin-inline-start: auto;
+  }
+}

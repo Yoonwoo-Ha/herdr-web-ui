@@ -184,4 +184,36 @@ describe("hookedStream", () => {
     write("le\x07plain");
     expect(write.idle()).toBe(true);
   });
+
+  it("clears cancelled OSC ids on CAN and SUB even before a fast-skipped CSI", () => {
+    for (const cancel of ["\x18", "\x1a"]) {
+      const { write } = stream();
+      write(`\x1b]52;c;ab${cancel}\x1b[1H`);
+      expect(write.oscStringState()).toEqual({ open: false, idComplete: false, id: -1 });
+    }
+  });
+
+  it("fast-skips plain SGR when only a prefixed handler shares the final byte", () => {
+    const { hooks, write, sent } = stream();
+    const seen: HookParams[] = [];
+    hooks.registerCsiHandler({ prefix: ">", final: "m" }, (params) => { seen.push(params); return true; });
+    const sgr = "\x1b[38;2;123;234;125mhello\x1b[0m";
+    let reads = 0;
+    const origCharCodeAt = String.prototype.charCodeAt;
+    String.prototype.charCodeAt = function (index: number) {
+      if (this.valueOf() === sgr) reads++;
+      return origCharCodeAt.call(this, index);
+    };
+    try {
+      write(sgr);
+    } finally {
+      String.prototype.charCodeAt = origCharCodeAt;
+    }
+    expect(sent()).toBe(sgr);
+    expect(seen).toEqual([]);
+    // Single-pass scan over the 28-char string (a double scan of SGR params would exceed 45 charCodeAt calls)
+    expect(reads).toBeLessThanOrEqual(sgr.length + 2);
+    write("\x1b[>4;2m");
+    expect(seen).toEqual([[4, 2]]);
+  });
 });

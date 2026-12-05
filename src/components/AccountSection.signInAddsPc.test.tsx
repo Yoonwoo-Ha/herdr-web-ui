@@ -185,7 +185,7 @@ describe("signing in on a PC's own page", () => {
     expect(fake.deviceStartLinks).toEqual([offered]);
   });
 
-  it("offers no Not me to a sign-in made with a code, which the service refuses it", async () => {
+  it("lists sign-in methods without a Not me action after signing in with a code", async () => {
     fake.addedByEmail(ACCOUNT, "github");
     const token = fake.issueToken(ACCOUNT, { device: true, provider: "github" });
     await indexedAccountStore.set("session", { service: SERVICE, account: ACCOUNT, provider: "github", sign_in_id: "code", access_token: token, refresh_token: "r", expires_at: Date.now() + 3_600_000 });
@@ -194,9 +194,9 @@ describe("signing in on a PC's own page", () => {
     await mount();
     await until(() => buttons().includes("Manage account"));
     await press("Manage account");
-    await until(() => document.body.querySelector('[data-testid="account-method-attached"]') !== null);
-    expect(document.body.querySelector('[data-testid="account-method-attached"] button')).toBeNull();
-    expect(text(document.body.querySelector('[data-testid="account-method-attached"]')!)).toContain("Use Not me in the Ovis app or at app.ovis.sh.");
+    await until(() => chips().includes("google"));
+    expect(chips()).toEqual(["github", "google"]);
+    expect(buttons()).not.toContain("Not me");
   });
 
   const signedInWith = async (provider: "github" | "google"): Promise<void> => {

@@ -197,11 +197,3 @@ export function freshWindowsProcessTableEntry(
   }
   return entry;
 }
-
-export function freshWindowsProcessTable(
-  read: () => Promise<ProcessRow[] | null>,
-  after = -1,
-  shared = true,
-): Promise<ProcessRow[] | null> {
-  return freshWindowsProcessTableEntry(read, after, shared).rows;
-}

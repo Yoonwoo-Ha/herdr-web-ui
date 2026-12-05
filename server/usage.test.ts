@@ -627,6 +627,39 @@ describe("providers", () => {
     expect(usage!.problem).toBeNull();
   });
 
+  it("reads Claude's surface limits, and its plan-wide rows from `limits` when the flat fields are absent", async () => {
+    keychain.set("Claude Code-credentials|me", { status: "found", value: JSON.stringify({ claudeAiOauth: { accessToken: "k", expiresAt: NOW + HOUR } }) });
+    replies.set(CLAUDE_USAGE, { body: { limits: [
+      { kind: "session", group: "session", percent: 20, resets_at: "2026-09-29T14:00:00Z", scope: null },
+      { kind: "weekly_all", group: "weekly", percent: 35, resets_at: "2026-10-04T00:00:00Z", scope: null },
+      { kind: "weekly_scoped", group: "weekly", percent: 61, resets_at: "2026-10-04T00:00:00Z", scope: { model: null, surface: { display_name: "Claude Design" } } },
+      { kind: "weekly_scoped", group: "weekly", percent: 61, resets_at: null, scope: { surface: { display_name: "Claude Design" } } },
+      { kind: "overage", group: "overage", percent: 50, resets_at: null, scope: null },
+    ] } });
+    const [usage] = (await new UsageService(context("darwin"), only("claude")).report()).providers;
+    expect(usage!.windows).toEqual([
+      { kind: "session", scope: null, used_percent: 20, resets_at: "2026-09-29T14:00:00.000Z", starts_at: null },
+      { kind: "week", scope: null, used_percent: 35, resets_at: "2026-10-04T00:00:00.000Z", starts_at: null },
+      { kind: "week", scope: "Claude Design", used_percent: 61, resets_at: "2026-10-04T00:00:00.000Z", starts_at: null },
+    ]);
+  });
+
+  it("reads a Codex model's own limits from `additional_rate_limits`, named as Codex names them", async () => {
+    signInCodex();
+    replies.set(CODEX_USAGE, { body: { ...codexReply().body as object, additional_rate_limits: [
+      { limit_name: "GPT-5.3-Codex-Spark", metered_feature: "codex_bengalfox", rate_limit: { allowed: true, limit_reached: false,
+        primary_window: { used_percent: 40, limit_window_seconds: 18_000, reset_after_seconds: 1800, reset_at: NOW / 1000 + 1800 },
+        secondary_window: { used_percent: 8, limit_window_seconds: 604_800, reset_after_seconds: 86_400, reset_at: NOW / 1000 + 86_400 } } },
+      { limit_name: "GPT-5.5-Mini", metered_feature: "codex_other", rate_limit: null },
+    ] } });
+    const [usage] = (await new UsageService(context(), only("codex")).report()).providers;
+    expect(usage!.windows.slice(2)).toEqual([
+      { kind: "session", scope: "GPT-5.3-Codex-Spark", used_percent: 40, resets_at: new Date(NOW + 1800_000).toISOString(), starts_at: new Date(NOW + 1800_000 - 5 * HOUR).toISOString() },
+      { kind: "week", scope: "GPT-5.3-Codex-Spark", used_percent: 8, resets_at: new Date(NOW + 24 * HOUR).toISOString(), starts_at: new Date(NOW - 6 * 24 * HOUR).toISOString() },
+    ]);
+    expect(usage!.windows.slice(0, 2).map((window) => window.scope)).toEqual([null, null]);
+  });
+
   it("lists each Codex account once, from ~/.codex and a ~/.codex-* sibling", async () => {
     signInCodex(NOW / 1000 + 3600, ".codex", "user-1", "work@example.com");
     signInCodex(NOW / 1000 + 7200, ".codex-personal", "user-2", "me@example.com");
@@ -903,6 +936,22 @@ describe("providers", () => {
     commands.set(AGY_USAGE.join(" "), output);
     expect((await new UsageService(context(), only("antigravity")).report()).providers).toEqual([]);
     expect(requests).toEqual([]);
+  });
+
+  it("reads an Antigravity bucket of a model's own by the span its window or id names", async () => {
+    agyData();
+    commands.set(AGY_USAGE.join(" "), JSON.stringify({ status: "SUCCESS", command: { data: { groups: [{ displayName: "Claude models", buckets: [
+      { bucketId: "gemini-5h", remainingFraction: 0.9 },
+      { bucketId: "claude-opus-weekly", displayName: "Claude Opus", remainingFraction: 0.25, resetTime: "2026-10-04T00:00:00Z" },
+      { bucketId: "claude-sonnet", window: "5h", remainingFraction: 0.5 },
+      { bucketId: "claude-haiku", remainingFraction: 0.5 },
+    ] }] } } }));
+    const [usage] = (await new UsageService(context(), only("antigravity")).report()).providers;
+    expect(usage!.windows).toEqual([
+      { kind: "session", scope: null, used_percent: 10, resets_at: null, starts_at: null },
+      { kind: "week", scope: "Claude Opus", used_percent: 75, resets_at: "2026-10-04T00:00:00.000Z", starts_at: null },
+      { kind: "session", scope: "Claude models", used_percent: 50, resets_at: null, starts_at: null },
+    ]);
   });
 
   it("never runs Antigravity's CLI on a PC where it keeps no data", async () => {

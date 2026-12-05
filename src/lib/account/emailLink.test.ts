@@ -1,16 +1,14 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { FakeAccountService, METHOD_SETTLE_MS, WEB_REDIRECT } from "../../../shared/account-service-fake.ts";
 import { setup } from "../relay/accountController.methods.test-helpers.ts";
-import { accountMethods } from "../relay/accountMethods.ts";
 import { openPage } from "../page.fixture.ts";
 import { startDeviceSignIn } from "./deviceSignIn.ts";
 import { nativeSignIn } from "./native.ts";
-import { AccountService, offeredProviders, SignedOutError } from "./service.ts";
+import { AccountService, offeredProviders } from "./service.ts";
 import { beginSignIn, finishSignIn, signInReturn } from "./signin.ts";
-import { memoryAccountStore, memoryLock, type AccountProvider, type AccountSession, type AccountStore } from "./store.ts";
+import { memoryAccountStore, memoryLock, type AccountProvider, type AccountStore } from "./store.ts";
 
 const SERVICE = "https://account.example";
-const HOUR = 60 * 60_000;
 
 /** A service with email linking on: the GitHub-made account `acct_made` holds the verified email a new Google or Apple sign-in has. */
 function world({ emailLink = true as boolean | null } = {}) {
@@ -97,7 +95,6 @@ describe("a first sign-in is linked by its verified email", () => {
     expect(await made.service.joined()).toBeNull();
   });
 });
-
 describe("the device flow and the link page", () => {
   it("say whether the service links by email", async () => {
     expect((await offeredProviders(SERVICE, ["github"], { fetch: world().fake.fetch })).emailLink).toBe(true);
@@ -212,57 +209,6 @@ describe("a method that is still settling", () => {
   });
 });
 
-describe("Not me", () => {
-  it("takes a method added by email back out of the account, and it is not linked again", async () => {
-    const { signIn, fake } = world();
-    const made = await signIn("github");
-    const joined = await signIn("google");
-    await made.service.notMe("google");
-    const list = await made.service.identities();
-    expect(list.identities.map(({ provider }) => provider)).toEqual(["github"]);
-    expect(list.history[0]).toMatchObject({ kind: "remove", provider: "google", how: "not_me" });
-    await expect(joined.service.identities()).rejects.toBeInstanceOf(SignedOutError);
-    expect(fake.denied("acct_made", "google")).toBe(true);
-    expect((await signIn("google")).session.account).toBe("acct_new");
-  });
-
-  it("takes the method's sign-in code not yet redeemed with it, which brings it back no more", async () => {
-    const { signIn, redirect } = world();
-    const made = await signIn("github");
-    const pending = await redirect("google", memoryAccountStore());
-    await made.service.notMe("google");
-    await expect(pending.finish()).rejects.toThrow();
-    expect((await made.service.identities()).identities.map(({ provider }) => provider)).toEqual(["github"]);
-  });
-
-  it.each([
-    { case: "a method made by hand", target: "github", status: 409, code: "not_auto" },
-    { case: "a method past its 24 hours", target: "google", late: true, status: 409, code: "settled" },
-    { case: "a device code's sign-in", target: "google", device: true, status: 403, code: "web_sign_in_required" },
-  ] as const)("is refused for $case", async ({ target, status, code, ...rest }) => {
-    const { signIn, fake, advance, fetch } = world();
-    await signIn("github");
-    await signIn("google");
-    if ("late" in rest) advance(METHOD_SETTLE_MS + HOUR);
-    const caller = "device" in rest ? await deviceService(fake.issueToken("acct_made", { device: true }), fetch) : (await signIn("github")).service;
-    await expect(caller.notMe(target)).rejects.toMatchObject({ status, code });
-  });
-
-  it("falls back to the ordinary removal once the method has settled", async () => {
-    const { signIn, advance, fake } = world();
-    await signIn("github");
-    await signIn("google");
-    advance(METHOD_SETTLE_MS + HOUR);
-    const made = await signIn("github");
-    const methods = accountMethods(made.service, { store: made.store, service: SERVICE, open: () => {}, changed: async () => {}, refresh: async () => {}, register: async () => {} });
-    await methods.notMe("google", made.session);
-    expect(methods.last).toMatchObject({ account: "acct_made", provider: "google", error: null });
-    const list = await made.service.identities();
-    expect(list.identities.map(({ provider }) => provider)).toEqual(["github"]);
-    expect(list.history[0]).toEqual(expect.not.objectContaining({ how: expect.anything() }));
-    expect(fake.denied("acct_made", "google")).toBe(true);
-  });
-});
 
 describe("Sign in with Apple in the iOS app", () => {
   const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
@@ -301,11 +247,3 @@ describe("Sign in with Apple in the iOS app", () => {
     expect((await signIn("google")).session).toMatchObject({ account: "acct_apple", provider: "google" });
   });
 });
-
-/** The service as a device code's sign-in to `acct_made` (a PC's) calls it. */
-async function deviceService(token: string, fetch: (input: Request | string | URL, init?: RequestInit) => Promise<Response>): Promise<AccountService> {
-  const store = memoryAccountStore();
-  const session: AccountSession = { service: SERVICE, account: "acct_made", provider: "github", sign_in_id: "device", access_token: token, refresh_token: "r", expires_at: Date.now() + HOUR };
-  await store.set("session", session);
-  return new AccountService({ store, fetch, lock: memoryLock() });
-}

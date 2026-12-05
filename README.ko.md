@@ -51,7 +51,7 @@ Windows에서는 PowerShell에서:
 irm https://ovis.sh/install.ps1 | iex
 ```
 
-**휴대폰에서:** iPhone 앱은 [App Store](https://apps.apple.com/app/id6824664162)에, Android 앱은 [Google Play](https://play.google.com/store/apps/details?id=sh.ovis.app)에 있습니다. 앱을 열면 로그인 화면이 나옵니다. [휴대폰 설정 →](docs/guide.md#on-your-phone)
+**휴대폰에서:** iPhone 앱은 [App Store](https://apps.apple.com/app/id6824664162)에, Android 앱은 [Google Play](https://play.google.com/store/apps/details?id=sh.ovis.app)에 있습니다. 앱을 열면 **PC 연결** 화면이 나옵니다. [휴대폰 설정 →](docs/guide.md#on-your-phone)
 
 <a href="https://apps.apple.com/app/id6824664162"><img src="ovis-site/assets/app-store/badge-ko.svg" alt="App Store에서 다운로드하기" height="48"></a> <a href="https://play.google.com/store/apps/details?id=sh.ovis.app"><img src="ovis-site/assets/google-play/badge-ko.svg" alt="Google Play에서 다운로드" height="48"></a>
 
@@ -59,9 +59,9 @@ irm https://ovis.sh/install.ps1 | iex
 
 GitHub, Google, Apple 중 하나로 Ovis 계정에 로그인하세요(처음 로그인하면 계정이 만들어집니다). 그러면 계정에 든 컴퓨터가 내 다른 기기에 나타납니다. Mac, Windows, Linux의 데스크톱 앱, iPhone과 Android 앱, 그리고 [app.ovis.sh](https://app.ovis.sh)를 연 아무 브라우저에요. 앱은 컴퓨터와 같은 Wi-Fi나 Tailscale에 있으면 바로 연결되고, 그렇지 않을 때와 브라우저에서는 종단 간 암호화된 Ovis 릴레이를 거칩니다. 네트워크에는 따로 설정할 것이 없습니다. [계정이 하는 일 →](docs/guide.md#through-an-account)
 
-- **컴퓨터 추가.** 그 컴퓨터에서 **설정 → 기기와 PC → 계정**을 열어 로그인하고 이 PC를 추가하세요. 새 계정의 첫 컴퓨터나, 2단계 로그인을 막 마치고 추가하는 컴퓨터는 그 한 번으로 들어갈 수 있습니다. 아니라면 같은 계정으로 로그인한 휴대폰으로 마무리하세요. 컴퓨터에서 **연결 추가 → 폰·기기**를 열어 릴레이를 켜고, **QR 코드 표시**를 눌러 찍으면 됩니다.
-- **휴대폰이나 다른 기기 추가.** 그 기기에서 같은 계정으로 로그인하고 컴퓨터를 여세요. 컴퓨터가 승인을 요청하면 그 컴퓨터에서, 또는 이미 그 컴퓨터를 쓰는 기기에서 승인합니다.
-- **계정 없이.** Tailscale, 같은 Wi-Fi, SSH로도 됩니다. 휴대폰에서는 **로그인 없이 시작**, 데스크톱에서는 **연결 추가 → Tailscale** 또는 **직접 연결**을 고르세요. Android 앱은 SSH로 컴퓨터에 직접 접속하고, 그 컴퓨터에 Ovis를 설치할 수도 있습니다. [원격 PC →](docs/remote-pcs.md)
+- **컴퓨터 추가.** 그 컴퓨터에서 **설정 → PC와 기기 → 연결 추가 → Ovis 릴레이**를 열어 로그인하고 **이 PC를 내 계정에 추가**를 고르세요(릴레이도 함께 켜집니다).
+- **휴대폰이나 다른 기기 추가.** 그 기기에서 같은 계정으로 로그인하고 컴퓨터를 여세요. 승인할 것은 없습니다. 로그인이 곧 열쇠입니다. 잃어버린 기기는 **설정 → PC와 기기 → 계정 관리 → 기기 → 연결 끊기**로 모든 컴퓨터에서 빼냅니다.
+- **계정 없이.** Tailscale, 같은 Wi-Fi, SSH로도 됩니다. 휴대폰에서는 **PC 연결**의 **Tailscale** 또는 **SSH** 탭, 데스크톱에서는 **연결 추가 → Tailscale** 또는 **직접 연결**을 고르세요. Android 앱은 SSH로 컴퓨터에 직접 접속하고, 그 컴퓨터에 Ovis를 설치할 수도 있습니다. [원격 PC →](docs/remote-pcs.md)
 
 ## 기능
 
@@ -71,7 +71,7 @@ GitHub, Google, Apple 중 하나로 Ovis 계정에 로그인하세요(처음 로
 - **클릭 한 번이면 실제 터미널.** 휴대폰에는 키 바가 붙습니다.
 - **어디서든 새 에이전트 시작.** 데스크톱에서든 휴대폰에서든 폴더만 고르면 됩니다.
 - **모든 워크스페이스를 한 목록에.** 릴레이나 SSH로 연결한 내 다른 PC까지.
-- **원하는 브라우저로.** **설정 → 에이전트**에서 Claude Code, Codex, GitHub Copilot에 브라우저 도구(Chrome DevTools MCP 또는 Playwright MCP)를 붙이고, 데스크톱 앱이 링크를 내가 고른 브라우저로 열게 할 수 있습니다.
+- **원하는 브라우저로.** **설정 → 브라우저**에서 Claude Code, Codex, GitHub Copilot에 브라우저 도구(Chrome DevTools MCP 또는 Playwright MCP)를 붙이고, 데스크톱 앱이 링크를 내가 고른 브라우저로 열게 할 수 있습니다.
 
 [전체 기능 →](docs/guide.md#features)
 
@@ -84,7 +84,7 @@ GitHub, Google, Apple 중 하나로 Ovis 계정에 로그인하세요(처음 로
 </p>
 </details>
 
-**한계:** 내 컴퓨터가 켜져 있고 접속할 수 있는 상태여야 합니다(Ovis 릴레이, Tailscale, VPN, SSH 터널). 채팅 기능은 Claude Code에서 모두 갖춰져 있고, 다른 에이전트에서는 그보다 적습니다. 실제 터미널은 언제나 쓸 수 있습니다. Windows에서 한 줄 설치를 하면 처음에는 herdr로 실행되고, **설정 → 정보 → 터미널**에서 Herdr 앱의 터미널로 바꿀 수 있습니다.
+**한계:** 내 컴퓨터가 켜져 있고 접속할 수 있는 상태여야 합니다(Ovis 릴레이, Tailscale, VPN, SSH 터널). 채팅 기능은 Claude Code에서 모두 갖춰져 있고, 다른 에이전트에서는 그보다 적습니다. 실제 터미널은 언제나 쓸 수 있습니다. Windows에서 한 줄 설치를 하면 처음에는 herdr로 실행되고, **설정 → 런타임**에서 Herdr 앱의 터미널로 바꿀 수 있습니다.
 
 **개인정보:** 세션은 내 컴퓨터에 남고, 계정 없이 쓸 수 있습니다. 릴레이는 종단 간 암호화됩니다([신뢰 모델](docs/relay.md#trust-model)). 익명 사용 집계는 기본으로 켜져 있고, **설정 → 정보**나 `OVIS_TELEMETRY=0`으로 끕니다([보내는 내용](docs/guide.md#anonymous-usage-counts)).
 

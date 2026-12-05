@@ -37,16 +37,22 @@ type SequenceState = "ground" | "escape" | "csi" | "string" | "string-escape";
 
 /** Where `text` leaves output that stood at `state`: CAN and SUB cancel a sequence, BEL or ST ends a string. */
 function sequenceAfter(state: SequenceState, text: string): SequenceState {
-  for (let at = 0; at < text.length; at++) {
+  const len = text.length;
+  for (let at = 0; at < len; at++) {
+    if (state === "ground") {
+      // In ground state, CAN/SUB keep state at "ground"; only ESC (0x1b) can transition out.
+      const esc = text.indexOf("\x1b", at);
+      if (esc === -1) return "ground";
+      state = "escape";
+      at = esc;
+      continue;
+    }
     const code = text.charCodeAt(at);
     if (code === 0x18 || code === 0x1a) {
       state = "ground";
       continue;
     }
     switch (state) {
-      case "ground":
-        if (code === 0x1b) state = "escape";
-        break;
       case "escape":
         if (code === 0x5b) state = "csi";
         else if (code === 0x5d || code === 0x50 || code === 0x5f || code === 0x5e || code === 0x58) state = "string";
@@ -74,6 +80,10 @@ function sequenceAfter(state: SequenceState, text: string): SequenceState {
   return state;
 }
 
+const OSC_REPLY = /\x1b\](1[012]);([^\x07\x1b]*)(?:\x07|\x1b\\)/y;
+const CELL_REPLY = /\x1b\[6;(\d+);(\d+)t/y;
+const DA1_REPLY = /\x1b\[\?[\d;]*c/y;
+
 function rgb(body: string): string | undefined {
   const parts = /^rgb:([0-9a-f]+)\/([0-9a-f]+)\/([0-9a-f]+)$/i.exec(body);
   if (!parts) return undefined;
@@ -82,40 +92,55 @@ function rgb(body: string): string | undefined {
 
 /** Ported from `hc attach`'s take_replies. */
 export function takeReplies(input: string, display: Display): { rest: string; focus: boolean[] } {
-  let rest = "";
+  let at = input.indexOf("\x1b");
+  if (at === -1) return { rest: input, focus: [] };
   const focus: boolean[] = [];
-  let at = 0;
-  while (at < input.length) {
-    const tail = input.slice(at);
-    const osc = /^\x1b\](1[012]);([^\x07\x1b]*)(?:\x07|\x1b\\)/.exec(tail);
-    if (osc) {
-      const color = rgb(osc[2]!);
-      if (osc[1] === "10") display.fg = color;
-      else if (osc[1] === "11") display.bg = color;
-      else display.cursor = color;
-      at += osc[0].length;
-      continue;
+  let parts: string[] | null = null;
+  let plainFrom = 0;
+  while (at !== -1 && at < input.length) {
+    let matchedLen = 0;
+    const nextCode = input.charCodeAt(at + 1);
+    if (nextCode === 0x5d) { // ']'
+      OSC_REPLY.lastIndex = at;
+      const osc = OSC_REPLY.exec(input);
+      if (osc) {
+        const color = rgb(osc[2]!);
+        if (osc[1] === "10") display.fg = color;
+        else if (osc[1] === "11") display.bg = color;
+        else display.cursor = color;
+        matchedLen = osc[0].length;
+      }
+    } else if (nextCode === 0x5b) { // '['
+      const third = input.charCodeAt(at + 2);
+      if (third === 0x49 || third === 0x4f) { // 'I' or 'O'
+        focus.push(third === 0x49);
+        matchedLen = 3;
+      } else if (third === 0x36) { // '6'
+        CELL_REPLY.lastIndex = at;
+        const cell = CELL_REPLY.exec(input);
+        if (cell) {
+          display.cell = [Number(cell[2]), Number(cell[1])];
+          matchedLen = cell[0].length;
+        }
+      } else if (third === 0x3f) { // '?'
+        DA1_REPLY.lastIndex = at;
+        const da1 = DA1_REPLY.exec(input);
+        if (da1) matchedLen = da1[0].length;
+      }
     }
-    const cell = /^\x1b\[6;(\d+);(\d+)t/.exec(tail);
-    if (cell) {
-      display.cell = [Number(cell[2]), Number(cell[1])];
-      at += cell[0].length;
-      continue;
+    if (matchedLen > 0) {
+      if (parts === null) parts = [];
+      if (at > plainFrom) parts.push(input.slice(plainFrom, at));
+      at += matchedLen;
+      plainFrom = at;
+      at = input.indexOf("\x1b", at);
+    } else {
+      at = input.indexOf("\x1b", at + 1);
     }
-    const da1 = /^\x1b\[\?[\d;]*c/.exec(tail);
-    if (da1) {
-      at += da1[0].length;
-      continue;
-    }
-    if (tail.startsWith("\x1b[I") || tail.startsWith("\x1b[O")) {
-      focus.push(tail[2] === "I");
-      at += 3;
-      continue;
-    }
-    rest += input[at];
-    at++;
   }
-  return { rest, focus };
+  if (parts === null) return { rest: input, focus };
+  if (plainFrom < input.length) parts.push(input.slice(plainFrom));
+  return { rest: parts.join(""), focus };
 }
 
 export interface CoreAttachOptions {
@@ -286,16 +311,18 @@ export class CoreAttachSession {
             if (char === "p") this.applicationCursor = false;
             this.modeParse = "ground";
             break;
-          case "private":
-            if (/[\d;:]/.test(char)) {
+          case "private": {
+            const code = char.charCodeAt(0);
+            if ((code >= 0x30 && code <= 0x39) || code === 0x3b || code === 0x3a) {
               if (this.modeParams.length < 256) this.modeParams += char;
               break;
             }
-            if ((char === "h" || char === "l") && this.modeParams.split(";").some((param) => /^\d+$/.test(param) && Number(param) === 1)) {
+            if ((char === "h" || char === "l") && hasParamOne(this.modeParams)) {
               this.applicationCursor = char === "h";
             }
             this.modeParse = "ground";
             break;
+          }
         }
       }
       at = this.modeParse === "ground" ? text.indexOf("\x1b", at + 1) : at + 1;
@@ -363,4 +390,27 @@ export class CoreAttachSession {
     this.channel.credit(this.owed);
     this.owed = 0;
   }
+}
+
+/** True when a CSI private parameter list contains a top-level numeric parameter equal to 1 (e.g. "1", "01", "25;1"). */
+function hasParamOne(params: string): boolean {
+  let start = 0;
+  const len = params.length;
+  while (start < len) {
+    let end = params.indexOf(";", start);
+    if (end === -1) end = len;
+    if (end > start) {
+      let digitsOnly = true;
+      let val = 0;
+      for (let i = start; i < end; i++) {
+        const c = params.charCodeAt(i);
+        if (c < 0x30 || c > 0x39) { digitsOnly = false; break; }
+        val = val * 10 + (c - 0x30);
+        if (val > 1) { digitsOnly = false; break; }
+      }
+      if (digitsOnly && val === 1) return true;
+    }
+    start = end + 1;
+  }
+  return false;
 }

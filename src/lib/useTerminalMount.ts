@@ -36,7 +36,7 @@ import { createTouchWheelPacer } from "./touchWheelPacer.ts";
 import { layoutScroll } from "./layoutScroll.ts";
 import { terminalTouchSelections, TOUCH_STROKE_CLAIMED } from "./touchClaim.ts";
 import { attachTerminalWheel, canPanTerminalGrid } from "./terminalWheel.ts";
-import { createTerminalFold, dimmedColor, wideGridKey, wideGrids } from "./terminalFold.ts";
+import { createTerminalFold, wideGridKey, wideGrids } from "./terminalFold.ts";
 import { screenRows, terminalScreen, viewRows } from "./terminalScreen.ts";
 import { hyperlinkProvider } from "./ghostty/hyperlinks.ts";
 import { adoptPaneGrid, visibleTerminalInputBounds } from "./terminalViewport.ts";
@@ -141,6 +141,9 @@ export interface TerminalMountDeps {
   releasedRef: RefObject<boolean>;
   retireOutputRef: RefObject<() => void>;
   secretRef: RefObject<string | null>;
+  /** set here: the masked prompt on screen now, after the prompt read still waiting runs (promptReads.now); what writes
+   * a draft asks it first, as React may not have drawn the masked field for a prompt the screen already shows (#5285) */
+  secretNowRef: RefObject<() => string | null>;
   sessionRef: RefObject<MachineSession | null>;
   setChatInvalidation: Dispatch<SetStateAction<number>>;
   setChatRefresh: Dispatch<SetStateAction<number>>;
@@ -195,7 +198,7 @@ const USER_EVENTS = ["keydown", "beforeinput", "paste", "compositionstart", "com
 
 export function useTerminalMount(deps: TerminalMountDeps): void {
   const roster = useContext(MachineRosterContext);
-  const { setTerminalHistory, typeAheadRef, activeRef, agentRef, barKeyRef, baseFontRef, pinchingRef, cachedRef, watchedRef, cachedReleaseRef, cancelLeaveRef, cancelTouchRef, chatMountedRef, chatOutputRef, chatViewRef, clearModifiers, clipboardTimerRef, coarseRef, commitPendingText, composingRef, compositionCommitPendingRef, consumeModifiers, deferAttachRef, draftHeldForRef, draftPaneRef, endedRef, findOpenRef, fitRef, fittedRef, fixedGridRef, followCursorRef, followRef, frameGateRef, heldRef, hostRef, hyperlinksRef, keyboardHoldsRef, keyboardToggleFocusRef, leaveRef, lineScroll, machineId, machineSessions, mirroredRef, mirrorWrapRef, modifiersRef, modifyOtherKeysRef, noteClipboard, observeRef, onChatSuggestion, onInputRowFrameRef, onRoleAckRef, onServerMessageRef, openFileRef, openWebRef, reuseExternalLinkTabRef, osc52AllowedRef, codexDragRef, outputTargetRef, colors, paneRef, pendingEpochRef, pendingScopeRef, pendingSubmissionsRef, pinchBadgeRef, pinchStatusRef, presentationRef, presentedRef, reassertIfStaleRef, reattachRef, redrawGreeting, releaseAwayRef, idleReleaseRef, setIdleView, releaseRef, releasedRef, retireOutputRef, secretRef, sessionRef, setChatInvalidation, setChatRefresh, setChatSent, setComposing, setConnected, setConnectedBefore, setConversationPushes, setDraft, setEnded, setHeld, setInputError, setInputReady, setObserving, setOutputError, setOutputReady, setParsedTarget, setReleased, setSecret, setSelectionQuote, setTerminal, setUnsupported, setViewHeld, setWatching, sharedGridRef, shortcutSettings, shownRef, sizesPty, socketRef, stackRef, stalledRef, stopKeyRef, submitRetention, t, tRef, termRef, terminalFontSize, updateSettings, uploadFileRef, attachFilesRef, watchingRef, wheelStateRef } = deps;
+  const { setTerminalHistory, typeAheadRef, activeRef, agentRef, barKeyRef, baseFontRef, pinchingRef, cachedRef, watchedRef, cachedReleaseRef, cancelLeaveRef, cancelTouchRef, chatMountedRef, chatOutputRef, chatViewRef, clearModifiers, clipboardTimerRef, coarseRef, commitPendingText, composingRef, compositionCommitPendingRef, consumeModifiers, deferAttachRef, draftHeldForRef, draftPaneRef, endedRef, findOpenRef, fitRef, fittedRef, fixedGridRef, followCursorRef, followRef, frameGateRef, heldRef, hostRef, hyperlinksRef, keyboardHoldsRef, keyboardToggleFocusRef, leaveRef, lineScroll, machineId, machineSessions, mirroredRef, mirrorWrapRef, modifiersRef, modifyOtherKeysRef, noteClipboard, observeRef, onChatSuggestion, onInputRowFrameRef, onRoleAckRef, onServerMessageRef, openFileRef, openWebRef, reuseExternalLinkTabRef, osc52AllowedRef, codexDragRef, outputTargetRef, colors, paneRef, pendingEpochRef, pendingScopeRef, pendingSubmissionsRef, pinchBadgeRef, pinchStatusRef, presentationRef, presentedRef, reassertIfStaleRef, reattachRef, redrawGreeting, releaseAwayRef, idleReleaseRef, setIdleView, releaseRef, releasedRef, retireOutputRef, secretRef, secretNowRef, sessionRef, setChatInvalidation, setChatRefresh, setChatSent, setComposing, setConnected, setConnectedBefore, setConversationPushes, setDraft, setEnded, setHeld, setInputError, setInputReady, setObserving, setOutputError, setOutputReady, setParsedTarget, setReleased, setSecret, setSelectionQuote, setTerminal, setUnsupported, setViewHeld, setWatching, sharedGridRef, shortcutSettings, shownRef, sizesPty, socketRef, stackRef, stalledRef, stopKeyRef, submitRetention, t, tRef, termRef, terminalFontSize, updateSettings, uploadFileRef, attachFilesRef, watchingRef, wheelStateRef } = deps;
 
     // Where this terminal is: its pane, and whether it is active, presented, shown and not the chat view.
     // Counted on every commit that changes it: an explicit copy still waiting for herdr's text is
@@ -935,7 +938,8 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       // bridge marked `replay` (the screen from before this attach) is presentation history, and a
       // copy request in it was answered when it was new. The flag holds from the frame's write
       // until its callback; xterm's own parser state says whether a replayed OSC is still open.
-      const outputFrames: { data: string; replay: boolean; view?: boolean; done?: () => void; acknowledge?: () => void; mode?: { pane: string; generation: number; lifetime: number }; seq: number }[] = [];
+      const outputFrames: ({ data: string; replay: boolean; view?: boolean; done?: () => void; acknowledge?: () => void; mode?: { pane: string; generation: number; lifetime: number }; seq: number } | undefined)[] = [];
+      let outputHead = 0;
       let writingOutput = false;
       let parsingReplay = false;
       // a hidden tab's view parsed on its return (resume): what it drew is history, and a query in it
@@ -991,10 +995,19 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       // where each output frame goes into the terminal: the browser scripts' probe counts here, whichever engine parses it
       let writeFrame = (data: string | Uint8Array, callback: () => void): void => term.write(data, callback);
       const writeNextOutput = (): void => {
-        const frame = outputFrames.shift();
-        if (!frame || disposed) {
+        if (outputHead >= outputFrames.length || disposed) {
+          if (outputHead > 0) { outputFrames.length = 0; outputHead = 0; }
           writingOutput = false;
           return;
+        }
+        const frame = outputFrames[outputHead]!;
+        outputFrames[outputHead++] = undefined;
+        if (outputHead >= outputFrames.length) {
+          outputFrames.length = 0;
+          outputHead = 0;
+        } else if (outputHead > 64 && outputHead * 2 >= outputFrames.length) {
+          outputFrames.splice(0, outputHead);
+          outputHead = 0;
         }
         writingOutput = true;
         parsingReplay = frame.replay;
@@ -1049,6 +1062,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       // what judges a typed key against the prompt (onData, the keys caught before an attach, typing lost with a
       // connection) runs promptReads.now() first
       const promptReads = throttledReads(PROMPT_READ_GAP_MS);
+      secretNowRef.current = () => { promptReads.now(); return secretRef.current; };
       // What the field shows: the prompt, and whether its answer is typed unchecked (HerdrSocket.typesSecret). That
       // changes when the bridge says what it takes, which can come after the prompt was drawn
       const showSecret = (pane: string, prompt: string | null): void => {
@@ -1060,6 +1074,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         outputOwner++;
         invalidateArrowModes();
         outputFrames.length = 0;
+        outputHead = 0;
         cancelCopy();
         if (recoveringPane !== paneRef.current) endRecovery();
         else if (recoveringPane !== null) rejoin = true;
@@ -1086,7 +1101,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           write(data, () => { inFlight--; callback(); });
         };
         Object.assign(host, { failTerminal: () => term.failForTest() });
-        Object.assign(host, { outputProbe: () => ({ ...term.oscStringState(), parsingReplay, replayOscOpen, retired: writingOutput && parsingOwner !== outputOwner, queued: outputFrames.length, inFlight, peakInFlight, writes, written, frameSettled: frameGateRef.current.current,
+        Object.assign(host, { outputProbe: () => ({ ...term.oscStringState(), parsingReplay, replayOscOpen, retired: writingOutput && parsingOwner !== outputOwner, queued: outputFrames.length - outputHead, inFlight, peakInFlight, writes, written, frameSettled: frameGateRef.current.current,
           history: ((rows) => ({ scrollback: term.options.scrollback ?? 0, length: rows.length, viewportY: rows.viewportY, baseY: rows.baseY }))(screenRows(term)),
           grid: { cols: term.cols, rows: term.rows } }) });
       }
@@ -1166,31 +1181,6 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       pendingScopeRef.current = session.scope;
       pendingEpochRef.current = session.epoch;
       socketRef.current = socket;
-      let adjustingFaint = false;
-      const clampGhosttyFaint = (): void => {
-        if (adjustingFaint) return;
-        adjustingFaint = true;
-        try {
-          const currentTheme = term.options.theme ?? {};
-          const minContrast = term.options.minimumContrastRatio ?? 4.5;
-          for (const span of host.querySelectorAll<HTMLElement>('.ghostty-row [style*="50%, transparent"], .ghostty-row [data-faint-fg]')) {
-            let rawFg = span.dataset.faintFg;
-            if (rawFg === undefined) {
-              const match = /color-mix\(in srgb,\s*([^)]+?)\s+50%,\s*transparent\)/i.exec(span.getAttribute("style") ?? "");
-              rawFg = match?.[1]?.trim() ?? "currentColor";
-              span.dataset.faintFg = rawFg;
-            }
-            const fg = rawFg === "currentColor" ? (currentTheme.foreground ?? "#d8d0c3") : rawFg;
-            const bg = span.style.backgroundColor || currentTheme.background || "#181613";
-            const next = dimmedColor(fg, bg, minContrast);
-            if (span.style.color !== next) span.style.color = next;
-          }
-        } finally {
-          adjustingFaint = false;
-        }
-      };
-      const ghosttyFaintObserver = new MutationObserver(clampGhosttyFaint);
-      ghosttyFaintObserver.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] });
       setConnectedBefore(connectedSockets.has(socket));
       let outputGeneration = 0;
       // A raw arrow needs this attachment's output to have shown its DECCKM: only then has the server's attach
@@ -2163,6 +2153,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           const screen = term.element?.querySelector(".xterm-screen");
           if (!fold.active && event.target instanceof Node && screen?.contains(event.target)) {
             const viewport = terminalScreen(term).viewportY;
+            // a stationary long press starts a selection instead of a scroll, as in Termux
             selectionHold = window.setTimeout(() => {
               stopSelectionHold();
               if (!tracking || !selectionCurrent() || terminalScreen(term).viewportY !== viewport) return;
@@ -2885,10 +2876,12 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         offDisconnect();
         editor?.removeEventListener("input", noteRefusedText, true);
         outputFrames.length = 0;
+        outputHead = 0;
         parsingReplay = false;
         parsingCurrentPtyOutput = false;
         replayOscOpen = false;
         retireOutputRef.current = () => {};
+        secretNowRef.current = () => secretRef.current;
         osc52.dispose();
         cancelCopy();
         for (const handler of queryReplies) handler.dispose();
@@ -2906,7 +2899,6 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         host.removeEventListener("compositionend", compositionEnd);
         if (compositionEndTimer !== null) window.clearTimeout(compositionEndTimer);
         compositionCommitPendingRef.current = false;
-        ghosttyFaintObserver.disconnect();
         term.element?.remove();
         // xterm's renderer may still have a frame queued; the terminal without it lets go of its engine now
         term.dispose();

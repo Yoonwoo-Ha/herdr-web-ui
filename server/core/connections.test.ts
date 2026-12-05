@@ -11,7 +11,6 @@ import type { SharedPreferences } from "../../shared/preferences.ts";
 import type { AgentInfo, HerdrPane, SessionSnapshot } from "../../shared/protocol.ts";
 import { expandMachineEvent, type WireMachineEvent } from "../../shared/compact-agents.ts";
 import type { MachineEvent } from "../../shared/machines.ts";
-import { LockSignal, untilLockFrom } from "../lock-boundary.ts";
 import { backlog, type Client, connectionData, connectionOf, createConnections, send, setMachineEvents } from "./connections.ts";
 import { withTempDir } from "../../shared/fs-test-helpers.ts";
 
@@ -88,11 +87,14 @@ it("offers blocking hook cards only to a connected driver watching that pane's C
   expect(h.chatConnected("p")).toBe(false);
 });
 
-it("T46/S24: a lock fired between the upgrade and opening prevents admission", () => {
+it("a refusal fired between the upgrade and opening prevents admission", () => {
   const opened = harness();
-  const signal = new LockSignal();
-  opened.client.data.untilLock = untilLockFrom(signal);
-  signal.fire();
+  let refused = false;
+  opened.client.data.untilLock = (close) => {
+    if (refused) close();
+    return () => {};
+  };
+  refused = true;
   expect(opened.admit(opened.client)).toBe(false);
 });
 

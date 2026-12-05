@@ -99,6 +99,8 @@ export interface TerminalFailure { readonly error: unknown; readonly restarting:
 
 interface Pending { readonly data: string | Uint8Array; readonly callback: (() => void) | undefined }
 
+const REPLY_DECODER = new TextDecoder();
+
 export class GhosttyTerminal {
   element: HTMLElement | undefined;
   textarea: HTMLTextAreaElement | undefined;
@@ -157,7 +159,7 @@ export class GhosttyTerminal {
   private underline: HTMLElement | undefined;
   private viewport: HTMLElement | undefined;
   private selectionLayer: HTMLElement | undefined;
-  private drawnSelectionKey = "";
+  private drawnSelectionKey: string | null = "";
   private holdTimer: ReturnType<typeof setTimeout> | null = null;
   private restarts = 0;
   private broken = false;
@@ -170,8 +172,10 @@ export class GhosttyTerminal {
   private disposed = false;
   /** true until the engine is in: what is written waits in `writes` */
   private pending = true;
-  private readonly writes: Pending[] = [];
+  private readonly writes: (Pending | undefined)[] = [];
+  private writeHead = 0;
   private draining: ReturnType<typeof setTimeout> | null = null;
+  private inDrain = false;
   private decoder = new TextDecoder();
   private readonly stream = hookedStream(this.parser, (text) => this.vt?.write(text));
   private readonly pictures = itermPictureWriter(
@@ -355,7 +359,7 @@ export class GhosttyTerminal {
     // layer turns it into a report or arrow keys where the program reads the mouse or its screen keeps no history
     const onWheel = (event: WheelEvent): void => {
       // a wheel that pans a grid wider than the screen (terminalWheel.ts) moves only that
-      if (this.disposed || wheelPansGrid(event) || this.options.scrollback === 0 || this.vt?.alternate() !== false || this.modes.mouseTrackingMode !== "none") return;
+      if (this.disposed || wheelPansGrid(event) || this.options.scrollback === 0 || this.vt?.alternate() !== false || (this.vt?.mouseMode() ?? "none") !== "none") return;
       const cellH = this.dims?.cell.height ?? 0;
       this.scrollPixels(event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * cellH : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? event.deltaY * cellH * this.rows : event.deltaY);
     };
@@ -386,7 +390,7 @@ export class GhosttyTerminal {
     let vt: GhosttyVt;
     try {
       vt = await GhosttyVt.create(this.cols, this.rows, {
-        onReply: (bytes) => this.reply(new TextDecoder().decode(bytes)),
+        onReply: (bytes) => this.reply(REPLY_DECODER.decode(bytes)),
         onHold: (held) => this.held(held),
       });
     } catch (error) {
@@ -438,7 +442,7 @@ export class GhosttyTerminal {
     this.failed = error;
     console.warn("libghostty stopped drawing this terminal", error);
     this.pending = false;
-    if (this.draining === null && this.writes.length > 0) this.draining = setTimeout(() => this.drainWrites());
+    if (this.draining === null && !this.inDrain && this.writeHead < this.writes.length) this.draining = setTimeout(() => this.drainWrites());
     const restarting = this.restarts < MAX_RESTARTS;
     // the mount is told when there is something to do: attach again once the new engine is in (start), or say it gave up
     if (restarting) {
@@ -485,20 +489,37 @@ export class GhosttyTerminal {
   write(data: string | Uint8Array, callback?: () => void): void {
     if (this.disposed) return;
     this.writes.push({ data, callback });
-    if (this.pending || this.draining !== null) return;
+    if (this.pending || this.draining !== null || this.inDrain) return;
     this.draining = setTimeout(() => this.drainWrites());
   }
 
   private drainWrites(): void {
     this.draining = null;
+    this.inDrain = true;
     const start = performance.now();
-    while (!this.disposed && !this.pending && this.writes.length > 0) {
-      if (performance.now() - start > WRITE_BUDGET_MS) {
-        this.draining = setTimeout(() => this.drainWrites());
-        return;
+    try {
+      while (!this.disposed && !this.pending && this.writeHead < this.writes.length) {
+        if (performance.now() - start > WRITE_BUDGET_MS) {
+          this.draining = setTimeout(() => this.drainWrites());
+          return;
+        }
+        const entry = this.writes[this.writeHead]!;
+        this.writes[this.writeHead++] = undefined;
+        const { data, callback } = entry;
+        if (this.writeHead >= this.writes.length) {
+          this.writes.length = 0;
+          this.writeHead = 0;
+        } else if (this.writeHead > 64 && this.writeHead * 2 >= this.writes.length) {
+          this.writes.splice(0, this.writeHead);
+          this.writeHead = 0;
+        }
+        this.parseWrite(data, callback);
       }
-      const { data, callback } = this.writes.shift()!;
-      this.parseWrite(data, callback);
+    } finally {
+      this.inDrain = false;
+      if (!this.disposed && !this.pending && this.writeHead < this.writes.length && this.draining === null) {
+        this.draining = setTimeout(() => this.drainWrites());
+      }
     }
   }
 
@@ -545,7 +566,12 @@ export class GhosttyTerminal {
     // the program's mouse and cursor modes may have changed: the input layer follows them now, as xterm's does
     this.inputLayer?.cursorMoved();
     this.onWriteParsedEmitter.fire();
-    if (!this.modes.synchronizedOutputMode) this.schedule();
+    if (!this.syncOutputMode()) this.schedule();
+  }
+
+  private syncOutputMode(): boolean {
+    if (!this.vt) return false;
+    try { return this.vt.syncOutput(); } catch { return false; }
   }
 
   private parse(part: string | Uint8Array, picture: boolean): void {
@@ -639,7 +665,7 @@ export class GhosttyTerminal {
         break;
       case "theme":
         if (this.viewport) this.viewport.style.background = themeColors(this.options.theme).background;
-        this.drawnSelectionKey = "";
+        this.drawnSelectionKey = null;
         this.renderer?.restyle();
         this.schedule();
         break;
@@ -747,7 +773,7 @@ export class GhosttyTerminal {
    * wheel, so a glide or a strip under a row left from before stands on whole rows again
    */
   private pixelsScroll(): boolean {
-    return this.vt !== null && !this.vt.alternate() && this.modes.mouseTrackingMode === "none";
+    return this.vt !== null && !this.vt.alternate() && this.vt.mouseMode() === "none";
   }
 
   /** moves the view `pixels` toward the bottom at once, within the history; false when an end stopped it */
@@ -841,7 +867,7 @@ export class GhosttyTerminal {
       this.paced = false;
       this.cancelFrame = null;
       // a synchronized update opened meanwhile: its end asks for the frame (held), which then has what it drew to tell
-      if (!this.modes.synchronizedOutputMode) this.requestFrame();
+      if (!this.syncOutputMode()) this.requestFrame();
     }, wait);
     this.cancelFrame = () => clearTimeout(timer);
   }
@@ -857,7 +883,7 @@ export class GhosttyTerminal {
   noteTyping(): void {
     this.pace.typed();
     // inside a synchronized update the waiting frame stays: its end asks for the frame (held)
-    if (this.paced && !this.modes.synchronizedOutputMode) this.schedule();
+    if (this.paced && !this.syncOutputMode()) this.schedule();
   }
 
   private draw(): void {
@@ -875,7 +901,7 @@ export class GhosttyTerminal {
         this.edgeFor = this.fromBottom;
       } else if (this.subRow === 0) this.edgeFor = null;
       const drawn = this.selection?.drawnSelection() ?? null;
-      const viewportY = this.buffer.active.viewportY;
+      const viewportY = drawn ? this.buffer.active.viewportY : 0;
       const selected = (y: number): readonly [number, number] | null => {
         if (!drawn) return null;
         const line = viewportY + y;
@@ -891,7 +917,7 @@ export class GhosttyTerminal {
       const changed = renderer.draw(selected, this.fromBottom === 0, announce);
       renderer.shift(this.subRow, above);
       if (this.selectionLayer) this.selectionLayer.style.transform = this.subRow > 0 ? `translateY(${this.subRow}px)` : "";
-      this.drawSelection(selected);
+      this.drawSelection(selected, drawn !== null);
       if (changed) {
         // a row a link was read from may have been written over: the link under the pointer is read again, once a frame
         this.linkifier?.refresh();
@@ -905,18 +931,28 @@ export class GhosttyTerminal {
   }
 
   /** the selection's rectangles, one a row, in the selection's colour under the rows, as xterm's selection layer draws them */
-  private drawSelection(selected: (y: number) => readonly [number, number] | null): void {
+  private drawSelection(selected: (y: number) => readonly [number, number] | null, hasSelection: boolean): void {
     const layer = this.selectionLayer;
     const cell = this.dims?.cell;
     if (!layer || !cell) return;
+    if (!hasSelection) {
+      if (this.drawnSelectionKey === "") return;
+      this.drawnSelectionKey = "";
+      layer.replaceChildren();
+      return;
+    }
     const spans: [number, number, number][] = [];
     for (let y = 0; y < this.rows; y++) {
       const columns = selected(y);
       if (columns) spans.push([y, columns[0], columns[1]]);
     }
-    const key = JSON.stringify([spans, cell.width, cell.height]);
+    const key = spans.length === 0 ? "" : `${cell.width}:${cell.height}:${spans.map((s) => `${s[0]},${s[1]},${s[2]}`).join(";")}`;
     if (key === this.drawnSelectionKey) return;
     this.drawnSelectionKey = key;
+    if (spans.length === 0) {
+      layer.replaceChildren();
+      return;
+    }
     const colour = this.options.theme.selectionBackground ?? themeColors(this.options.theme).foreground;
     layer.replaceChildren(...spans.map(([y, from, to]) => {
       const box = document.createElement("div");
@@ -991,6 +1027,7 @@ export class GhosttyTerminal {
     this.stopGlide();
     if (this.holdTimer !== null) clearTimeout(this.holdTimer);
     this.writes.length = 0;
+    this.writeHead = 0;
     if (this.draining !== null) clearTimeout(this.draining);
     for (const cleanup of this.cleanups.splice(0)) cleanup();
     holdScreenRows(this, null);

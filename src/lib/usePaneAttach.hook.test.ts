@@ -96,7 +96,7 @@ describe("usePaneAttach", () => {
     layOut();
     const from = socket.sent.length;
     await draw({ paneId: AFTER });
-    expect(sizing(from)).toEqual([{ type: "attach", pane_id: AFTER, cols: 100, rows: 30, flow_control: "ack", receipt_resume_id: expect.any(String), windows_fit: true }]);
+    expect(sizing(from)).toEqual([{ type: "attach", pane_id: AFTER, cols: 100, rows: 30, flow_control: "ack", compress: "zstd", receipt_resume_id: expect.any(String), windows_fit: true }]);
   });
 
   describe("how the pane is presented", () => {

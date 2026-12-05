@@ -6,6 +6,8 @@ import type { Machine } from "../../shared/machines.ts";
 import type { AgentInfo, HerdrPane, SessionSnapshot } from "../../shared/protocol.ts";
 import { setAgentRowTokens } from "../lib/agentRowTokens.ts";
 import { SettingsProvider } from "../lib/settings.ts";
+import { SidebarActivityProvider } from "../lib/sidebarActivity.tsx";
+import { shownStatus, type SeenRecord } from "../lib/sidebarOrder.ts";
 import { memoryStorage, stubGlobals, stubProperties } from "../lib/test-helpers.ts";
 import { AgentSidebar } from "./AgentSidebar.tsx";
 
@@ -236,6 +238,17 @@ describe("AgentSidebar one-line row titles", () => {
     const open = render([machine(rows)]);
     expect(entries(open)).toEqual(["w1:p2", "RESTING", "w1:p1"]);
     expect(open).toMatch(/<button type="button" class="agent-background-toggle" aria-expanded="true">/);
+  });
+
+  test("on one line, Waiting first keeps a finish nobody read yet and a turn that failed above the resting line, and folds a finish once it was read", () => {
+    const rows = [pane("w1:p1"), pane("w1:p2", { agent_status: "done", finish_id: 4 }), pane("w1:p3", { agent_status: "done", finish_id: 2 }), pane("w1:p4", { agent_status: "working" }), pane("w1:p5", { turn_failed: true })];
+    const entries = (html: string) => [...html.matchAll(/<li class="(agent-item|agent-background-label agent-resting-label)[^"]*"([^>]*)>([\s\S]*?<\/button>)?/g)]
+      .map((item) => item[1] === "agent-item" ? `${/data-pane="([^"]+)"/.exec(item[2]!)![1]}${/ hidden=""/.test(item[2]!) ? " hidden" : ""}` : /<span>(\+\d+ resting)<\/span>/.exec(item[3]!)![1]);
+    store({ "ovis:settings": JSON.stringify({ agentOrder: "waiting" }) });
+    const read: SeenRecord = { "w1:p3": 2 };
+    const html = renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(SidebarActivityProvider, { value: { seqs: () => new Map(), status: (_machineId, shown) => shownStatus(shown, read) } },
+      createElement(AgentSidebar, { machines: [machine(rows)], selectedMachineId: "local", selectedPaneId: null, stateWord: () => "disconnected", onSelect: () => {} })) }));
+    expect(entries(html)).toEqual(["w1:p2", "w1:p4", "w1:p5", "+2 resting", "w1:p1 hidden", "w1:p3 hidden"]);
   });
 });
 

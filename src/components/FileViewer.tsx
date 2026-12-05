@@ -177,7 +177,7 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
   // scrolls the text, where on the first button (Show beside the pane) it would press it
   const bodyRef = useRef<HTMLDivElement>(null);
   const mediaRef = useRef<HTMLMediaElement>(null);
-  const surface = useFocusTrap<HTMLElement>(!page && !docked, { initialFocus: bodyRef });
+  const surface = useFocusTrap<HTMLElement>(!page && !docked, { initialFocus: bodyRef, paused: !keyboardActive });
   const appWindow = useAppWindow();
   useOpeningPaneLane(surface, paneId === null ? null : paneStorageId(machineId, paneId));
   const [error, setError] = useState<FileFailure | null>(null);

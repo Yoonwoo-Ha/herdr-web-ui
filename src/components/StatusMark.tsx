@@ -1,0 +1,25 @@
+import type { AnimationEvent, ReactNode } from "react";
+import { TriangleAlert } from "lucide-react";
+
+import { indicatorGlyph, type KnownStatus, type StatusIndicators } from "../lib/status.ts";
+import "./StatusMark.css";
+
+function alignBreath(event: AnimationEvent<HTMLSpanElement>) {
+  if (event.animationName !== "sidebar-breathe") return;
+  for (const animation of event.currentTarget.getAnimations()) animation.startTime = 0;
+}
+
+/**
+ * The one mark of an agent's state, for every list that draws it (the sidebar's rows, the tab strip): its parent
+ * carries `data-status` and the colour. Classic weighs each state by how much it asks of the user: a "?" asks, a
+ * warning triangle is a turn that failed, a check is a finish nobody read, a dot that breathes works, a ring that
+ * holds still waits on its turn's background work, and ready draws nothing. Dots and Symbols draw herdr's TUI glyph for every state (lib/status.ts).
+ */
+export function StatusMark({ status, indicators }: { status: KnownStatus; indicators: StatusIndicators }): ReactNode {
+  const breathes = status === "working" ? alignBreath : undefined;
+  if (indicators !== "classic") return <span className="sidebar-status-glyph" aria-hidden="true" onAnimationStart={breathes}>{indicatorGlyph(status, indicators)}</span>;
+  if (status === "blocked") return <span className="sidebar-status-mark" aria-hidden="true">?</span>;
+  if (status === "failed") return <TriangleAlert className="sidebar-status-alert" aria-hidden="true" />;
+  if (status === "working" || status === "done" || status === "waiting") return <span className="sidebar-status-dot" aria-hidden="true" onAnimationStart={breathes} />;
+  return null;
+}

@@ -145,7 +145,7 @@ async function start(base: string, pc: unknown) {
   return { status: response.status, body: await response.json() as { ticket: string; key: string; label: string; error?: { code: string } } };
 }
 
-it("adds a PC of the account with one member tap, journals and announces its watch row, and persists after restart", async () => {
+it("adds a PC of the account with one member tap, announces its watch row, and persists after restart", async () => {
   const accountOpensAll = true;
   const { a, aBase, aState, aRelayIdentity, b, bState, member, keys, service, pc, approver, admit } = await accountPcs({ accountOpensAll });
   const checked = await post(aBase, "check", { pcs: [pc] });
@@ -196,7 +196,6 @@ it("adds a PC of the account with one member tap, journals and announces its wat
   if (!row) throw new Error("Missing vouched WATCH row");
   const ring = await push.waitFor(({ payload }) => payload.body === "New device paired: Source PC", "member enrollment notification", 5_000);
   expect(ring.vapidValid).toBe(true);
-  expect(b.context.services.devices.noticeReplay(member.id)?.notices).toContainEqual(expect.objectContaining({ kind: "admit", key: started.body.key, row: row?.id, by: member.id }));
   expect(row).not.toHaveProperty("account");
   expect(row).not.toHaveProperty("account_add");
   // Nothing was signed for the account: B gets no add, and A’s existing mailbox state did not change.
@@ -214,12 +213,6 @@ it("adds a PC of the account with one member tap, journals and announces its wat
   const restarted = await (await fetch(`http://127.0.0.1:${again.port}/api/machines`, { headers: { origin: `http://127.0.0.1:${again.port}` } })).json() as { machines: Machine[] };
   expect(restarted.machines.some((m) => m.id === machine!.id && m.kind === "relay")).toBe(true);
 }, 60_000);
-
-it("a receiver without the device journal cannot offer a vouched tap", async () => {
-  const { aBase, b, pc } = await accountPcs({ accountOpensAll: false });
-  expect((await start(aBase, pc)).body.error?.code).toBe("account_pc_outdated");
-  expect(b.context.services.relay.approvals.remoteList()).toEqual([]);
-});
 
 it("admits the PC's server there as a device that only watches: reads pass through it, writes and adding PCs there are refused", async () => {
   const { aBase, b, bState, pc, approver, admit } = await accountPcs();

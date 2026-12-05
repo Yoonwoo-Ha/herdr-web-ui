@@ -10,8 +10,6 @@ import { writePrivateState } from "../private-state.ts";
 import { logAccess } from "../connection-diagnostics.ts";
 import { accountServiceOff, DEFAULT_ACCOUNT_SERVICE } from "../../shared/web-policy.ts";
 import { ACCOUNT_RECORDS_MAX, isAccountKeyEncoding, isIsoTime } from "../../shared/account-records.ts";
-import { readAllow, type AccountAllow } from "../../shared/account-allow.ts";
-import { accountLabel, accountOsOf, type AccountAsker } from "../../shared/account-asker.ts";
 import { importPublicKey, importSecretKey } from "../../shared/relay-e2ee.ts";
 import { parseRelayPass } from "../../shared/relay-pass.ts";
 import { answerServerChallenge } from "../../shared/relay-server-proof.ts";
@@ -19,10 +17,9 @@ import type { DeviceStore } from "../devices.ts";
 import type { RelayIdentity } from "../relay/identity.ts";
 import type { AccountHolds } from "./holds.ts";
 import { UNPINNED_CLEAR } from "./pc-binding.ts";
-import type { Readmission } from "./readmission.ts";
 import type { UsedReport } from "../../shared/account-snapshot.ts";
 import { readSnapshot, type PageAnswer, type ReadOutcome, type SnapshotPorts } from "./snapshot-read.ts";
-import { applyAccountRecords, stageMailboxAdds, type AddGates, type RecordOutcome } from "./records.ts";
+import { applyAccountRecords, type AddGates, type RecordOutcome } from "./records.ts";
 
 /** The account service refused a PC route: its status and error code, when it named one. */
 export class AccountServiceRefusal extends Error {
@@ -61,11 +58,6 @@ export const SIGN_IN_PULL_MS = 60_000;
 /** The same after such a pull could not read the mailbox (the service was down, or did not answer): it found nothing out. */
 export const SIGN_IN_PULL_RETRY_MS = ASKED_PULL_MS;
 export const SIGN_IN_WAIT_MS = 5_000;
-/** How long an id with no row here is remembered as first asking to sign in (AccountMailbox.unreadKey), and how many. */
-const UNREAD_KEY_MS = 10 * 60_000;
-const UNREAD_KEYS = 512;
-/** How long from its first ask such an id is told to wait for a read at most: past it, it is refused as before. */
-const UNREAD_WAIT_MS = 3 * 60_000;
 /** The least time between two reads of an account's admissions for links (vouch): a 429 may name a longer one. */
 export const VOUCH_READ_GAP_MS = ASKED_PULL_MS;
 /** How long one such read has for its two calls together. */
@@ -148,7 +140,7 @@ function readPending(path: string | undefined): unknown[] | null {
   try { value = JSON.parse(readFileSync(path, "utf8")); } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
   }
-  return Array.isArray(value) ? value : null;
+  return Array.isArray(value) ? value.filter(record => removedKey(record) !== null) : null;
 }
 
 function removedKey(record: unknown): string | null {
@@ -173,7 +165,7 @@ export const LISTING_CONFIRMED_MS = 60_000;
 export type ListingVerdict = "confirmed" | "unreachable" | "readd" | "refused";
 
 /** A mailbox answer's word on this PC's listing, with the binding and account it was asked for. */
-interface NamedListing { readonly binding: string; readonly account: string; readonly listing: string | null | undefined }
+interface NamedListing { readonly seq: number; readonly binding: string; readonly account: string; readonly listing: string | null | undefined }
 
 /** The listing a mailbox answer names for this PC: null for none the account confirms, undefined when it does not say. */
 function namedListing(mailbox: Record<string, unknown> | null): string | null | undefined {
@@ -222,7 +214,7 @@ export interface AccountMailboxOptions {
    * The account's whole snapshot read (Step 2, S2-24), run after each pull: the account it reads and the ports that
    * apply it, or null for none now. The server gives it only while OVIS_ACCOUNT_OPENS_ALL is on.
    */
-  readonly snapshot?: { account(): string | null; ports(readmission?: Readmission): SnapshotPorts | null; used?(): UsedReport };
+  readonly snapshot?: { account(): string | null; ports(): SnapshotPorts | null; used?(): UsedReport };
 }
 
 export class AccountMailbox {
@@ -291,7 +283,7 @@ export class AccountMailbox {
   /** A list candidate meets the same enrollment, held-key and counted-removal checks as a signed add. */
   listHeld(key: string): boolean {
     const gates = this.gates("list");
-    return gates.enrolling() || gates.held(key);
+    return gates.held(key);
   }
 
   private dropSignerRemovals(key: string): void {
@@ -310,17 +302,17 @@ export class AccountMailbox {
    * What holds an add back here (docs/account.md, "Enrolling a PC"): the enrollment barrier, a waiting
    * remove for its key (whatever its signer), a held key, and a queue that is full or cannot be read.
    */
-  gates(source: "add" | "list" = "add"): AddGates {
+  gates(_source: "add" | "list" = "add"): AddGates {
     const removing = (key: string) => this.pendingError !== null || this.waiting().some(record => removedKey(record) === key && this.authorized(record));
     return {
-      enrolling: () => this.options.holds?.enrolling() ?? false,
-      held: (key, includeWaiting = true) => this.pendingError !== null || (includeWaiting && removing(key)) || (this.options.holds?.holds(key, source) ?? false),
+      enrolling: () => false,
+      held: (key, includeWaiting = true) => this.pendingError !== null || (includeWaiting && removing(key)),
       removing,
     };
   }
 
   /** Every add is held back here, whatever its key: the waiting records cannot be read, or removes were lost to a full queue. */
-  holdsEveryAdd(): boolean { return this.pendingError !== null || (this.options.holds?.full() ?? false); }
+  holdsEveryAdd(): boolean { return this.pendingError !== null; }
 
   /** The keys of the removes waiting here: /api/account/status lists them as `blocked`. */
   waitingRemoveKeys(): string[] {
@@ -329,76 +321,25 @@ export class AccountMailbox {
 
   private waiting(): unknown[] { return [...this.draining, ...this.pending]; }
 
-  pull(readmission?: Readmission): Promise<number> {
+  pull(): Promise<number> {
     this.pulling ??= this.exclusively(async () => {
-      const began = Date.now();
       const applied = await this.drain();
       // the listing this pull's own mailbox named: a read rests on no other
-      const read = await this.readSnapshotNow(readmission, this.drainedListing);
+      const read = await this.readSnapshotNow(this.drainedListing);
       const adds = applied + read.adds;
-      // a pull that ended with no error and read the account's rows whole: what the account let in by then has its row
-      // here. A snapshot that did not commit (a page that failed, a stale answer) is no such read, unless the service
-      // reads no rows by its own word (step2_off); nothing to read counts as read. A read only refuses: it lets no key in
-      if (this.error === null && read.whole) this.readBegan = began;
       await this.sendCompletion();
       return adds;
     }).finally(() => { this.pulling = undefined; });
     return this.pulling;
   }
 
-  /** When the last pull that read the mailbox and the account's rows without an error began (Date.now()); null before one. */
-  private readBegan: number | null = null;
   /** The account the last snapshot read was told no longer exists (`account_gone`), until a read of it commits. */
   private goneAccount: string | null = null;
-  private approvalDetails = new Map<string, AccountAsker & { at: string }>();
-  private approvalDetailsUnsupported = false;
-
-  /** Display only: this map has no say in whether a request is waiting or can be answered. */
-  listedApprovals() {
-    const account = this.options.devices.account(), server = this.options.identity()?.server_id;
-    return this.options.devices.listedApprovals().map(row => ({ ...row, ...account && server ? this.approvalDetails.get(scope(account, server, row.request)) : {} }));
-  }
-
   /** Whether this PC's account no longer exists, as the service said on the last read of it: /api/account/status says so. */
   accountGone(): boolean { return this.goneAccount !== null && this.goneAccount === this.options.devices.account(); }
-  /** When each id this PC holds no row for first asked to sign in here (unreadKey): at most UNREAD_KEYS, in the order they asked. */
-  private readonly firstAsked = new Map<string, number>();
-
-  /**
-   * An id this PC holds no row for asks to sign in now (relay/refused-signin.ts, before the read that ask starts): when
-   * it first asked, now unless it asked within UNREAD_KEY_MS. Only ids the memory let go of make room: with UNREAD_KEYS
-   * ids remembered, a new one is not (null), so a flood of new ids never pushes a key's first ask out.
-   */
-  askedFirst(deviceId: string, now = Date.now()): number | null {
-    const live = (at: number): boolean => now - at >= 0 && now - at <= UNREAD_KEY_MS;
-    const first = this.firstAsked.get(deviceId);
-    if (first !== undefined && live(first)) return first;
-    this.firstAsked.delete(deviceId);
-    for (const [id, at] of this.firstAsked) {
-      if (live(at)) break;
-      this.firstAsked.delete(id);
-    }
-    if (this.firstAsked.size >= UNREAD_KEYS) return null;
-    this.firstAsked.set(deviceId, now);
-    return now;
-  }
-
-  /**
-   * A sign-in by an id this PC holds no row for: whether it is to wait for a read, as a key the account may have let in
-   * that this PC has not read yet (relay/session.ts answers it catching_up). Only while a read can come (the service is
-   * on and this PC's waiting records read: as readComing reasons), for UNREAD_WAIT_MS from the id's first ask at most,
-   * and while no pull that began after that ask ended with no error. Otherwise it is refused as any unknown key.
-   */
-  unreadKey(deviceId: string, now = Date.now()): boolean {
-    if (this.options.service instanceof Error || this.pendingError !== null) return false;
-    const first = this.askedFirst(deviceId, now);
-    if (first === null || now - first > UNREAD_WAIT_MS) return false;
-    return this.readBegan === null || this.readBegan < first;
-  }
-
   /** One whole snapshot read now, in turn with pulls; null when the server gave no snapshot ports or there is nothing to read for. */
   readSnapshot(): Promise<ReadOutcome | null> {
-    return this.exclusively(async () => (await this.readSnapshotNow(undefined, await this.askListingNamed())).outcome);
+    return this.exclusively(async () => (await this.readSnapshotNow(await this.askListingNamed())).outcome);
   }
 
   /**
@@ -413,7 +354,7 @@ export class AccountMailbox {
       const identity = this.options.identity();
       if (!identity) return undefined;
       // read as a pull reads it: an answer a pull would reject names nothing
-      return { binding, account, listing: (await this.page(identity, account, null)).listing };
+      return { binding, account, seq: ++this.listingChecks, listing: (await this.page(identity, account, null)).listing };
     } catch { return undefined; }
   }
 
@@ -476,7 +417,7 @@ export class AccountMailbox {
     const account = devices.account();
     let identity: RelayIdentity | undefined;
     try { identity = this.options.identity(); } catch { return null; }
-    if (this.stopped || !identity || account === null || devices.serviceBinding() !== binding) return null;
+    if (this.stopped || !identity || account === null || (devices.serviceBinding() ?? devices.linkBinding()) !== binding) return null;
     return [binding, account, identity.server_id, devices.serviceListing() ?? ""].join("\0");
   }
 
@@ -494,13 +435,25 @@ export class AccountMailbox {
     const account = devices.account();
     let identity: RelayIdentity | undefined;
     try { identity = this.options.identity(); } catch { return "refused"; }
-    if (!identity || account === null || devices.serviceBinding() !== binding || this.stopped) return "refused";
+    if (!identity || account === null || this.stopped) return "refused";
     const serverId = identity.server_id;
     const listing = devices.serviceListing();
-    const bound = () => !this.stopped && devices.serviceBinding() === binding && this.options.identity()?.server_id === serverId;
+    const linked = devices.linkBinding() === binding;
+    const bound = () => !this.stopped && devices.account() === account && (linked ? devices.linkBinding() : devices.serviceBinding()) === binding
+      && this.options.identity()?.server_id === serverId;
+    if (!bound()) return "refused";
     // every answer is for the listing it asked about: one that a pin or a clear replaced meanwhile decides nothing
     const current = () => bound() && devices.serviceListing() === listing;
     try {
+      if (linked) {
+        // This mailbox response names the listing of the PC proving its identity. It is not a device-list read.
+        const named = (await this.page(identity, account, null)).listing;
+        if (!current()) return "refused";
+        if (named === undefined) return "unreachable";
+        if (named === null || (listing !== undefined && named !== listing)) return "refused";
+        if (listing === undefined) devices.pinServiceListing(binding, named);
+        return bound() && devices.serviceListing() === named ? "confirmed" : "refused";
+      }
       if (listing !== undefined) {
         const answer = await this.listingCompleted(identity, { account, listing_id: listing });
         return answer === "changed" || !current() ? "refused" : answer;
@@ -554,15 +507,14 @@ export class AccountMailbox {
   /** `answer`: what this read's own mailbox call named as the PC's listing (a pull's drain, or askListingNamed). */
   /** `whole`: the account's rows were read whole, or there were none to read, or the service reads none (step2_off): what unreadKey may rest on. */
   /** `switching`: the read right before a move's switch, where a source that no longer exists has nothing left to apply. */
-  private async readSnapshotNow(readmission?: Readmission, answer?: NamedListing, switching = false): Promise<{ outcome: ReadOutcome | null; adds: number; whole: boolean }> {
+  private async readSnapshotNow(answer?: NamedListing, switching = false): Promise<{ outcome: ReadOutcome | null; adds: number; whole: boolean }> {
     const empty = { outcome: null, adds: 0, whole: true };
     if (this.options.devices.accountRowsMoving()) return { ...empty, whole: false };
     const snapshot = this.options.snapshot;
     if (!snapshot || this.stopped) return empty;
     const account = snapshot.account();
-    const ports = snapshot.ports(readmission);
+    const ports = snapshot.ports();
     if (account === null || ports === null) return empty;
-    let adds = 0;
     const used = snapshot.used?.();
     // the binding this read is for: a refusal answers for it alone, never for one made after it to the same account
     const binding = this.options.devices.serviceBinding();
@@ -572,6 +524,8 @@ export class AccountMailbox {
     // an answer is for the binding and account it was asked for: one that came back to another names nothing
     const named = answer !== undefined && answer.binding === linked && answer.account === account ? answer.listing : undefined;
     const pinned = linked === null ? undefined : this.options.devices.serviceListing();
+    const askedAt = this.options.devices.waitClock().now();
+    const wallAt = Date.now();
     if (pinned !== undefined && typeof named === "string" && named !== pinned) {
       logAccess({ event: "account.listing.replaced" });
       this.options.devices.clearAccountBinding("unlisted", "account");
@@ -581,14 +535,7 @@ export class AccountMailbox {
     let gone = false;
     let step2Off = false;
     try {
-      let staged: Awaited<ReturnType<typeof stageMailboxAdds>> = [];
-      const approvals = new Map<unknown, AccountAllow | null>();
       const outcome = await readSnapshot(async (cursor) => {
-        if (cursor.page === 0) {
-          staged = await stageMailboxAdds(this.pending);
-          approvals.clear();
-          for (const value of this.pending.filter(isAllow)) approvals.set(value, await readAllow(value));
-        }
         const page = await this.snapshotPage(account, cursor, used).catch((error: unknown) => {
           if (error instanceof AccountServiceRefusal && error.path === "/v1/pc/snapshot") {
             // A hidden 404 is ambiguous. Only the named refusal can excuse legacy catch-up.
@@ -601,38 +548,11 @@ export class AccountMailbox {
         });
         return page;
       }, { ...ports, scope: () => this.stopped ? null : ports.scope(),
-        commitList: snapshot => {
-          ports.commitList?.(snapshot);
-          if (approvals.size === 0) return;
-          for (const [value, record] of approvals) {
-            if (record && this.pending.includes(value) && this.options.devices.applyListedAllow(record, snapshot) === "retry") approvals.delete(value);
-          }
-          const pending = this.pending.filter(value => !approvals.has(value));
-          if (this.options.pendingPath) writePrivateState(this.options.pendingPath, pending);
-          this.pending = pending;
-        },
         // the snapshot is whole and checked, so the service answered this PC: the listing's answer is the newest thing the commit rests on
         // one a link bound lets more in only under the listing its rows were let in under, named by this read's own mailbox
-        widen: async () => binding !== null ? await this.checkListing(binding) === "confirmed" && this.listingFresh(binding) : pinned === undefined || named === pinned,
-        narrow: (snapshot) => { this.options.devices.dropListedRemoved(snapshot.removed.map((row) => row.key)); this.options.devices.narrowedRead(); },
-        commit: (stage) => {
-        // Validate pins and persist the safety decisions before applying staged adds.
-        const committedLifts = ports.commit(stage);
-        const removed = new Set(stage.snapshot.removed.map((row) => row.key));
-        const settled = new Set<unknown>();
-        for (const add of staged) {
-          if (removed.has(add.key) || !this.pending.includes(add.value)) continue;
-          const result = add.commit(this.options.devices, stage.snapshot.server_id, this.gates());
-          if (!waits(result)) settled.add(add.value);
-          if (result.outcome === "applied") adds++;
-        }
-        if (settled.size > 0) {
-          const pending = this.pending.filter((value) => !settled.has(value));
-          if (this.options.pendingPath) writePrivateState(this.options.pendingPath, pending);
-          this.pending = pending;
-        }
-        return committedLifts;
-      } });
+        widen: async () => this.pendingError === null && (binding !== null ? await this.checkListing(binding) === "confirmed" && this.listingFresh(binding) : (linked === null || (typeof named === "string" && (pinned === undefined || named === pinned)))),
+        narrow: (snapshot) => { this.options.devices.dropListedRemoved(snapshot); },
+      });
       if (step2Off && !this.stopped) ports.step2Off?.();
       const devices = this.options.devices;
       // A PC stands in its account on the account's listing of it: once the account stops listing it, it leaves. One a
@@ -642,8 +562,15 @@ export class AccountMailbox {
       if (gone) this.goneAccount = account;
       else if (outcome.committed) this.goneAccount = null;
       if (unlisted && !gone && ((binding !== null && devices.serviceBinding() === binding) || (linked !== null && devices.linkBinding() === linked && !devices.awaitsFirstListing()))) devices.clearAccountBinding("unlisted", "account");
-      else if (outcome.committed && linked !== null && devices.linkBinding() === linked && typeof named === "string") devices.pinServiceListing(linked, named);
-      return { outcome, adds, whole: outcome.committed || step2Off || (switching && gone) };
+      else if (outcome.committed && linked !== null && devices.linkBinding() === linked) {
+        if (typeof named === "string") devices.pinServiceListing(linked, named);
+        const key = this.listingKey(linked);
+        if (key !== null && answer && !(this.listingFailed?.key === key && this.listingFailed.seq > answer.seq)
+          && !(this.listingConfirmed?.key === key && this.listingConfirmed.seq > answer.seq)) {
+          this.listingConfirmed = { key, at: askedAt, wallAt, seq: answer.seq };
+        }
+      }
+      return { outcome, adds: 0, whole: outcome.committed || step2Off || (switching && gone) };
     } catch (error) {
       this.error = error instanceof Error ? error.message : String(error);
       return empty;
@@ -684,12 +611,9 @@ export class AccountMailbox {
       this.drainedAt = null;
       await this.drain();
       if (this.drainedAt === null || this.error !== null) return undefined;
-      const read = await this.readSnapshotNow(undefined, this.drainedListing, true);
+      const read = await this.readSnapshotNow(this.drainedListing, true);
       if (!read.whole || this.error !== null || this.stopped) return undefined;
-      try { return work(); }
-      finally {
-        if (this.options.devices.standingAccountBinding()?.bind_id !== binding) this.readBegan = null;
-      }
+      return work();
     });
   }
 
@@ -928,13 +852,13 @@ export class AccountMailbox {
    * nothing out, so after it the next may start 10 seconds after it began. What the pull finds is
    * checked and applied like any other record; the caller checks the sign-in again. Never throws.
    */
-  async pullForRefusedSignIn(waitMs = SIGN_IN_WAIT_MS, now = Date.now(), readmission?: Readmission): Promise<void> {
+  async pullForRefusedSignIn(waitMs = SIGN_IN_WAIT_MS, now = Date.now()): Promise<void> {
     if (this.options.devices.account() === null) return;
     let pull = this.pulling;
     if (!pull) {
       if (now < this.nextSignInPull) return;
       this.nextSignInPull = now + SIGN_IN_PULL_MS;
-      pull = this.pull(readmission);
+      pull = this.pull();
       void pull.then(() => {
         if (this.error !== null) this.nextSignInPull = Math.min(this.nextSignInPull, now + SIGN_IN_PULL_RETRY_MS);
       }, () => undefined);
@@ -987,11 +911,11 @@ export class AccountMailbox {
     let applied = 0;
     for (let progress = true; progress && early.length;) {
       // A removal listener can shrink `early` during apply. Walk a snapshot and never put its dropped entries back.
-      const pass = early.filter(value => !isAllow(value));
+      const pass = [...early];
       if (pass.length === 0) break;
       for (let start = 0; start < pass.length; start += ACCOUNT_RECORDS_MAX) {
         const batch = pass.slice(start, start + ACCOUNT_RECORDS_MAX).filter((record) => early.includes(record));
-        const outcomes = await applyAccountRecords(this.options.devices, batch, serverId, Date.now(), { ...this.gates(), deferAdd: this.options.devices.opensAll() ? () => true : undefined });
+        const outcomes = await applyAccountRecords(this.options.devices, batch, serverId, Date.now(), this.gates());
         applied += outcomes.filter(({ outcome }) => outcome === "applied").length;
         const done = new Set(batch.filter((_record, index) => !waits(outcomes[index])));
         for (let index = early.length - 1; index >= 0; index--) {
@@ -1011,6 +935,7 @@ export class AccountMailbox {
    * so the client hears the outcome is undecided and sends it again.
    */
   wait(record: unknown): boolean {
+    if (removedKey(record) === null) return false;
     const waiting = this.waiting();
     const text = JSON.stringify(record);
     if (waiting.some((kept) => JSON.stringify(kept) === text)) return true;
@@ -1018,18 +943,7 @@ export class AccountMailbox {
     // again once the state is repaired, as apply() answers it (records.ts)
     if (this.pendingError !== null || this.options.devices.accountError !== null) return false;
     const next = [...this.pending, record];
-    // full: a waiting add makes room (it can come again); with none, the remove is undecided and its sender tries again
-    if (waiting.length >= PENDING_MAX) {
-      if (this.options.devices.opensAll() && removedKey(record) === null) return false;
-      const add = next.findIndex((kept) => removedKey(kept) === null);
-      if (add === -1) {
-        // nowhere to keep it: its key stays out of every add until a pairing here settles it
-        const key = removedKey(record);
-        if (key !== null) this.options.holds?.hold([key]);
-        return false;
-      }
-      next.splice(add, 1);
-    }
+    if (waiting.length >= PENDING_MAX) return false;
     // on disk first, with the ones a pull is retrying, so a stop (or a failed write) loses none of them
     if (this.options.pendingPath) writePrivateState(this.options.pendingPath, [...this.draining, ...next]);
     this.pending = next;
@@ -1063,7 +977,7 @@ export class AccountMailbox {
     const retry = async () => { applied += await this.retry(early, identity.server_id); };
     /** On disk before any page that put a record here is acknowledged, so a stop never loses one. */
     const save = () => {
-      this.trim(early);
+      if (early.length + this.pending.length > PENDING_MAX) throw new Error("Too many pending removals to acknowledge the mailbox page");
       if (this.options.pendingPath) writePrivateState(this.options.pendingPath, [...early, ...this.pending]);
     };
     let complete = false;
@@ -1072,8 +986,9 @@ export class AccountMailbox {
       const admissions = new Map<string, number>();
       await retry();
       for (let page = 0; ; page++) {
+        const seq = page === 0 && linked !== null ? ++this.listingChecks : null;
         const { entries, waiting, listing } = await this.page(identity, account, ack);
-        if (page === 0 && linked !== null) this.drainedListing = { binding: linked, account, listing };
+        if (seq !== null && linked !== null) this.drainedListing = { binding: linked, account, listing, seq };
         for (const admission of waiting) admissions.set(scope(account, identity.server_id, admission.key), Date.parse(admission.at));
         if (entries.length === 0) { complete = true; break; }
         if (page === MAX_PAGES) break;
@@ -1082,12 +997,7 @@ export class AccountMailbox {
         for (let start = 0; start < entries.length; start += batchSize) {
           const batch = entries.slice(start, start + batchSize).map(({ record }) => record);
           const record = batch[0];
-          if (opensAll && isAllow(record)) {
-            const allow = await readAllow(record);
-            if (allow && allow.account === account && allow.server_id === identity.server_id &&
-              early.length + this.pending.length < PENDING_MAX && !early.some(value => isAllow(value) && JSON.stringify(value) === JSON.stringify(allow))) early.push(allow);
-            continue;
-          }
+          if (opensAll && isAllow(record)) continue;
           if (opensAll && typeof record === "object" && record !== null && "kind" in record && record.kind === "block") {
             // applyBlock owns parseSafetyRecord and signature verification. Never ack an unwritten deny.
             const receipt = await this.options.devices.applyBlock(record, "mailbox");
@@ -1112,7 +1022,7 @@ export class AccountMailbox {
             return true;
           };
           const gates = this.gates();
-          const outcomes = await applyAccountRecords(this.options.devices, batch, identity.server_id, Date.now(), opensAll ? { ...gates, deferAdd: () => true } : gates, keep);
+          const outcomes = await applyAccountRecords(this.options.devices, batch, identity.server_id, Date.now(), gates, keep);
           applied += outcomes.filter(({ outcome }) => outcome === "applied").length;
           outcomes.forEach((outcome, index) => { if (waits(outcome)) keep(batch[index]); });
         }
@@ -1140,16 +1050,7 @@ export class AccountMailbox {
     return applied;
   }
 
-  private trim(early: unknown[]): void {
-    let over = early.length + this.pending.length - PENDING_MAX;
-    for (let index = 0; over > 0 && index < early.length;) {
-      if (removedKey(early[index]) === null) { early.splice(index, 1); over--; } else index++;
-    }
-    if (over <= 0) return;
-    // the latch is on disk before any remove is dropped: a failed write drops none
-    this.options.holds?.overflow();
-    early.splice(0, over);
-  }
+
 
   private post(path: string, body: unknown): Promise<Response> {
     return (this.options.fetch ?? fetch)(new Request(String(this.options.service) + path, {
@@ -1208,24 +1109,7 @@ export class AccountMailbox {
   }
 
   private async page(identity: RelayIdentity, account: string, ack: number | null): Promise<{ entries: { seq: number; record: unknown }[]; waiting: { key: string; at: string }[]; listing: string | null | undefined; admitted: boolean | undefined }> {
-    const details = !this.approvalDetailsUnsupported && (this.options.devices.requiresListedApproval() || this.options.devices.listedApprovals().length > 0);
-    const path = "/v1/pc/mailbox", body = { account, ack, with_listing_id: true };
-    const mailbox = (await this.proved(identity, path, details ? { ...body, with_approval_requests: true } : body).catch(error => {
-      if (!details || !(error instanceof AccountServiceRefusal) || error.path !== path || error.status !== 400) throw error;
-      this.approvalDetailsUnsupported = true;
-      return this.proved(identity, path, body);
-    }))!;
-    if (details && Array.isArray(mailbox.approval_requests)) {
-      const next = new Map<string, AccountAsker & { at: string }>();
-      for (const row of mailbox.approval_requests.slice(0, 100)) {
-        if (!row || typeof row.request !== "string" || !LISTING_ID.test(row.request) ||
-          !Number.isSafeInteger(row.created_at) || Math.abs(row.created_at - Date.now()) > ADMISSION_TTL_MS) continue;
-        next.set(scope(account, identity.server_id, row.request), { os: accountOsOf(row.os),
-          country: typeof row.country === "string" && /^[A-Z]{2}$/.test(row.country) ? row.country : null,
-          city: typeof row.city === "string" ? accountLabel(row.city) : null, at: new Date(row.created_at).toISOString() });
-      }
-      this.approvalDetails = next;
-    }
+    const mailbox = (await this.proved(identity, "/v1/pc/mailbox", { account, ack, with_listing_id: true }))!;
     const records = mailbox.records;
     if (!Array.isArray(records) || !records.every((entry) => typeof entry === "object" && entry !== null && Number.isSafeInteger((entry as { seq?: unknown }).seq))) {
       throw new Error("The account service sent a malformed mailbox");

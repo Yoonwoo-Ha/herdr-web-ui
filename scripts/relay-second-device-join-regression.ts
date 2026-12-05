@@ -17,11 +17,14 @@ import { join } from "node:path";
 import { chromium, type Page } from "playwright-core";
 import { FakeAccountService } from "../shared/account-service-fake.ts";
 import { generateKeyPair } from "../shared/relay-e2ee.ts";
-import { translate } from "../src/lib/i18n.ts";
+import { loadLanguage, translate } from "../src/lib/i18n.ts";
 import { deriveServerId } from "../shared/relay-server-proof.ts";
 import { chromePath } from "./chrome-path.ts";
 import { servePagesSite } from "./pages-static.ts";
 import { closeMarked, whileOpen } from "./relay-qa-teardown.ts";
+
+// the page shows Korean in some runs: its dictionary loads on demand (src/lib/i18n.ts)
+await loadLanguage("ko");
 
 const APP = "https://app.ovis.sh";
 const evidence = process.env["UI_EVIDENCE_DIR"] || null;

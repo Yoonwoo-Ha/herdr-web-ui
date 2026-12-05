@@ -28,22 +28,23 @@ export interface FilesDialogProps {
   panelStart?: ReactNode;
   covered?: boolean;
   machineName?: string;
+  phoneBackOwned?: boolean;
 }
 
 type Tab = "browse" | "changes" | "pr" | "docs";
 
-export function FilesDialog({ start, paneId, viewing, onOpenFile, onOpenDiff, onBrowseFolders, onClose, docked = false, panelStart, covered = false, machineName }: FilesDialogProps) {
+export function FilesDialog({ start, paneId, viewing, onOpenFile, onOpenDiff, onBrowseFolders, onClose, docked = false, panelStart, covered = false, machineName, phoneBackOwned = false }: FilesDialogProps) {
   const t = useT();
   const machineId = useMachineId();
   const phone = useMediaQuery("(max-width: 480px)");
-  const surface = useFocusTrap<HTMLElement>(!docked);
+  const surface = useFocusTrap<HTMLElement>(!docked, { paused: viewing });
   const [chosenTab, setTab] = useState<Tab>("browse");
   const tab: Tab = chosenTab;
   const [changesVisited, setChangesVisited] = useState(false);
   const [prVisited, setPrVisited] = useState(false);
   const [docsVisited, setDocsVisited] = useState(false);
   useSheetSwipe(surface, docked ? null : onClose);
-  usePhoneSheetBack(onClose, !viewing && !docked, false, true);
+  usePhoneSheetBack(onClose, !phoneBackOwned && !viewing && !docked, false, true);
   // the listener stays put across renders: an earlier listener of the same key that re-renders the app (the split
   // guide Escape puts away) would otherwise swap it out mid-dispatch, and a listener removed then never runs (#2631)
   const onKey = useEffectEvent((event: KeyboardEvent): void => {

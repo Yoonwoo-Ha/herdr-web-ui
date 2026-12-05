@@ -13,7 +13,7 @@ you ask them in the chat. The guides for people are [INSTALL.md](../../INSTALL.m
 
 ## What you need from the person
 
-- **Their Ovis account's id.** In the Ovis app: **Settings → Manage account → Account ID**; or `ovis status
+- **Their Ovis account's id.** In the Ovis app: **Settings → PCs & devices → Manage account → Account ID**; or `ovis status
   --json` on a PC already in the account (`account`). The whole id, or its first 12 characters. Never guess
   it, and never take it from an invite.
 - **Nothing else.** The PC is added with a sign-in the person makes on any device, while you wait
@@ -134,7 +134,7 @@ of case.
 | --- | --- |
 | `this PC was not added to your Ovis account` | Quote the add's own line above it. A sign-in or **Add** that did not come in 10 minutes: run the line again, and give the person the new code. |
 | `the app is not running`, `the app stopped running`, `herdr did not start` | Read the installer's herdr lines above. On Windows, `nobody of this account is signed in at this PC`: ask the person to sign in at the PC, or ask before `-Headless`. Once `ovis status --json` says `"running": true`, run the `ovis add --account …` (or `ovis join --invite-file …`) the line names. |
-| `this Ovis release does not check the account`, `this Ovis release has no ovis join` | The Ovis that runs is older than 0.5.10: tell the person to update it (**Settings → Updates**), then run the command the line names. |
+| `this Ovis release does not check the account`, `this Ovis release has no ovis join` | The Ovis that runs is older than 0.5.10: tell the person to update it (**Settings → About**), then run the command the line names. |
 | `the relay or the account service is off on this PC` | Tell the person what Ovis said above it (a setting of theirs turns the account service off); do not change their settings. |
 | `… needs a terminal` (in `ovis add`'s or `ovis join`'s line) | The person runs that step at the PC, in a terminal (over SSH, `ssh -t`). |
 | `that is not an Ovis invite` (nothing installed) | The file does not hold one whole line: the copy lost a part, or broke it. Ask the person to give the line again, or add the PC with step 3. |

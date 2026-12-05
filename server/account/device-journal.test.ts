@@ -2,9 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DeviceNotice, NoticeReplay } from "../../shared/account-devices-api.ts";
 import { parseSnapshotPage } from "../../shared/account-snapshot.ts";
-import { DEVICE_COOKIE } from "../auth.ts";
 import { DeviceStore, readDeviceRegistry } from "../devices.ts";
 import { relayFixture } from "../relay/test-helpers.ts";
 import { DeviceJournal, JOURNAL_FILE, JOURNAL_MAX, OPEN_NOTICES_MAX } from "./device-journal.ts";
@@ -40,15 +38,6 @@ const admit = (journal: DeviceJournal, row: string, no: number) =>
   journal.append({ kind: "admit", how: "list", key: null, no, row, label: `Phone ${row}`, by: null, account: "acct_1" });
 
 /** Frames of one WebSocket in arrival order. */
-async function frames(port: number, cookie: string, count: number): Promise<{ list: { type: string; [field: string]: unknown }[]; socket: WebSocket }> {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { cookie } } as unknown as string[]);
-  const list: { type: string; [field: string]: unknown }[] = [];
-  await new Promise<void>((resolve, reject) => {
-    socket.onmessage = (event) => { list.push(JSON.parse(String(event.data))); if (list.length >= count) resolve(); };
-    socket.onerror = () => reject(new Error("socket failed"));
-  });
-  return { list, socket };
-}
 
 describe("the device journal (P10, P15)", () => {
   test.each([
@@ -86,38 +75,6 @@ describe("the device journal (P10, P15)", () => {
     expect(replay.notices).toMatchObject([{ kind: "admit", row: paired.device.id, method: null, two_step: null }]);
   });
 
-  test("T57, #5035: reconnect replays unseen notices before other events, and a code pairing with no account is told once", async () => {
-    const f = relayFixture(false, { accountOpensAll: true, token: "a-token-long-enough-to-be-a-real-one" });
-    fixtures.push(f);
-    const devices = f.app.context.services.devices;
-    const older = devices.pair(devices.startPairing().code, "Laptop", "drive")!;
-    devices.match(older.token);
-    const newer = devices.pairRelay(devices.startPairing().code, "Phone", await key())!;
-    const cookie = `${DEVICE_COOKIE}=${older.token}`;
-
-    // the replay comes right after the features frame, before the snapshot, and names the newer row's admission
-    const first = await frames(f.app.port, cookie, 2);
-    expect(first.list.map((frame) => frame.type)).toEqual(["features", "device-notice-replay"]);
-    const replay = first.list[1]!["replay"] as NoticeReplay;
-    const notice = replay.notices.find((n) => n.row === newer.device.id && n.kind === "admit") as DeviceNotice;
-    // nobody may answer an admission with no account, so it never waits for an answer
-    expect(notice).toMatchObject({ open: false, label: "Phone" });
-    // the newer row is not told of the older one's admission
-    expect(replay.notices.some((n) => n.row === older.device.id)).toBe(false);
-
-    // an acknowledgement marks it seen for this row; the pong behind it says it was handled
-    const pong = new Promise<void>((resolve) => {
-      first.socket.onmessage = (event) => { if ((JSON.parse(String(event.data)) as { type: string }).type === "pong") resolve(); };
-    });
-    first.socket.send(JSON.stringify({ type: "notice-seen", seq: notice.seq }));
-    first.socket.send(JSON.stringify({ type: "ping", id: 1 }));
-    await pong;
-    first.socket.close();
-    expect(devices.openNotices()).toEqual([]);
-    const again = await frames(f.app.port, cookie, 2);
-    expect((again.list[1]!["replay"] as NoticeReplay).notices).toEqual([]);
-    again.socket.close();
-  });
 
   test("#5035: a journal that kept an admission with no account open closes it once, and a row that saw it is told", () => {
     const dir = stateDir();

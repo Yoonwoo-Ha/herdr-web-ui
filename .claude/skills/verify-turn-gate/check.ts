@@ -1,9 +1,13 @@
-// The one command of this check. See SKILL.md.
-//   bun .claude/skills/verify-turn-gate/check.ts            every run, each against what it must say
+// The one command of this check. README.md says what it assumes; scripts/verify-turn-gate.test.ts, when its pin fails,
+// says how to run it.
+//   bun .claude/skills/verify-turn-gate/check.ts            every run, one after another, each against what it must say
 //   bun .claude/skills/verify-turn-gate/check.ts <name>     one run, with its path when a rule breaks
+//   bun .claude/skills/verify-turn-gate/check.ts --list     the names of the runs, one a line
+// A main run takes from ten minutes to over half an hour and holds millions of states in memory: start runs side by
+// side, one process each, but four at a time at most (all of them at once needed more than 48 GB).
 import { cleanup, type Config, explore, type Result, type Rule, RULES, VARIANTS } from "./explore.ts";
 
-// The agent and herdr as SKILL.md describes them ("What the check assumes"): each `false` below is a thing the real
+// The agent and herdr as README.md describes them ("What the check assumes"): each `false` below is a thing the real
 // system can do, left out because a rule breaks with it. The finding-* and limit-* runs put them back one at a time.
 // A Send now past a turn's end, a second Send now during a Codex restart, a reconcile's baseline and a queue send typed
 // at once behind an open wait were such findings (#4118): the gate meets them now, and every run asks with them.
@@ -41,9 +45,9 @@ export const CONFIGS: Config[] = [
   broken("lost-end-ends-wait", "QueueWaitsForTurnEvidence", { free: true, served: true }),
   broken("told-wait-not-counted", "QueueWaitsForTurnEvidence", { free: true, served: true }),
   broken("ready-without-working", "NoAutomaticEnterIntoQueuedTurn"),
-  // what the code does today: see SKILL.md, "What it has found"
+  // what the code does today: see README.md, "What it has found"
   { ...small, name: "finding-late-status-events", agent: "claude", overtake: true, lateEvents: true, rules: turn, expect: "NoAutomaticEnterIntoQueuedTurn" },
-  // what status evidence cannot tell: see SKILL.md, "What the check assumes"
+  // what status evidence cannot tell: see README.md, "What the check assumes"
   { ...small, name: "limit-slow-enter", agent: "claude", slowEnter: true, rules: turn, expect: "NoAutomaticEnterIntoQueuedTurn" },
   { ...small, name: "limit-own-queue", agent: "claude", ownQueue: true, rules: turn, expect: "NoAutomaticEnterIntoQueuedTurn" },
   // a turn something else starts broke the rule only through a Send now whose steering wait that turn's end completed:
@@ -60,6 +64,7 @@ function print(result: Result): void {
 }
 
 const only = process.argv[2];
+if (only === "--list") { console.log(CONFIGS.map((config) => config.name).join("\n")); process.exit(0); }
 const runs = only ? CONFIGS.filter((config) => config.name === only) : CONFIGS;
 if (runs.length === 0) { console.error(`no run named ${only}. Runs: ${CONFIGS.map((config) => config.name).join(", ")}`); process.exit(2); }
 let wrong = 0;

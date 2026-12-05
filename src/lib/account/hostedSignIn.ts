@@ -47,7 +47,6 @@ export interface ShellAccount {
   readonly addMethod?: (provider: AccountProvider, shown: AccountSession) => Promise<void>;
   readonly removeMethod?: (provider: AccountProvider, shown: AccountSession) => Promise<void>;
   /** Not me on a way in the service added by its email, while it may still be taken back */
-  readonly notMe?: (provider: AccountProvider, shown: AccountSession) => Promise<void>;
   readonly methodsChange?: () => { readonly account: string; readonly provider: AccountProvider; readonly error: string | null; readonly until?: string } | undefined;
 }
 

@@ -58,6 +58,21 @@ test("a static bundle's gzip is kept and served again by its content", async () 
   expect(gunzipSync(again).toString()).toBe("console.log(1);".repeat(500));
 });
 
+test("an /api answer is gzipped as tightly as a static file, small or past the off-loop size", async () => {
+  // relay and phone clients pay for every byte of /api JSON: it gets the same level as a bundle
+  let seed = 7;
+  const word = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 1e9).toString(36);
+  for (const files of [300, 3000]) {
+    const body = JSON.stringify({ files: Array.from({ length: files }, () => ({ path: `src/${word()}/${word()}.ts`, size: seed % 1e6, note: `${word()} ${word()}` })) });
+    const gzipped = async (path: string) => new Uint8Array(await (await compressResponse(asks(path), new Response(body, { headers: { "content-type": "application/json" } })))!.arrayBuffer());
+    const api = await gzipped("/api/files");
+    const plain = await gzipped(`/static/files-${files}.json`);
+    expect(api.byteLength).toBe(plain.byteLength);
+    expect(api).toEqual(plain);
+    expect(gunzipSync(api).toString()).toBe(body);
+  }
+});
+
 test("a body that fails to read answers in the error envelope, not with a rejection", async () => {
   const broken = new Response(new ReadableStream({ pull(controller) { controller.error(new Error("file went away")); } }), { headers: { "content-type": "text/javascript" } });
   const console_ = spyOn(console, "error").mockImplementation(() => {});
@@ -78,4 +93,27 @@ test("leaves alone what it must not touch", async () => {
   const file = new Response("y".repeat(50_000), { headers: { "content-type": "text/plain" } });
   expect(await compressResponse(asks("/api/fs/file"), file)).toBe(file);
   expect(await compressResponse(asks(), undefined)).toBeUndefined();
+});
+
+test("coalesces concurrent >=64 KiB static gzip requests and skips compression for aborted requests", async () => {
+  const payload = "const chunk = 'hello world';\n".repeat(3000); // > 64 KiB async threshold
+  const make = () => new Response(payload, { headers: { "content-type": "text/javascript" } });
+  const responses = await Promise.all([
+    compressResponse(asks("/assets/concurrent.js"), make()),
+    compressResponse(asks("/assets/concurrent.js"), make()),
+    compressResponse(asks("/assets/concurrent.js"), make()),
+  ]);
+  for (const res of responses) {
+    expect(res?.headers.get("content-encoding")).toBe("gzip");
+    expect(gunzipSync(new Uint8Array(await res!.arrayBuffer())).toString()).toBe(payload);
+  }
+
+  const abort = new AbortController();
+  abort.abort();
+  const abortedReq = new Request("http://127.0.0.1/api/conversations/test", {
+    headers: { "accept-encoding": "gzip" },
+    signal: abort.signal,
+  });
+  const skipped = await compressResponse(abortedReq, new Response(payload, { headers: { "content-type": "application/json" } }));
+  expect(skipped?.headers.get("content-encoding")).toBeNull();
 });

@@ -6,6 +6,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { relayConnection, relayDevice } from "../relay/test-helpers.ts";
 import { ask, ended, linkRecord, memberRow, pairingPc, sendLink, setUpFor, signedInWith, signIn, vouchFor, type Pc } from "./pairing.test-helpers.ts";
 
 const pcs: Pc[] = [];
@@ -107,10 +108,16 @@ test("once a PC is in an account, that account decides its links, whatever accou
   const member = await memberRow("acct_1");
   const f = await pc({ rows: [member.row] });
   await setUpFor(f, "acct_named");
-  const device = await signedInWith(f, await f.startedCode());
+  const locallyPaired = async () => {
+    const device = await relayDevice(f);
+    const session = await relayConnection(f);
+    await session.auth(device);
+    return { id: device.id, session, key: { keys: device.keys, spki: device.publicKey } };
+  };
+  const device = await locallyPaired();
   expect((await sendLink(device.session, await linkRecord(device.id, "acct_1", device.key))).status).toBe(200);
   expect(await f.status()).toMatchObject({ account: "acct_1", members: 2, unlinked: [] });
-  const second = await signedInWith(f, await f.startedCode());
+  const second = await locallyPaired();
   const refused = await sendLink(second.session, await linkRecord(second.id, "acct_named", second.key));
   expect([refused.status, refused.body.error?.code]).toEqual([409, "account_mismatch"]);
 });

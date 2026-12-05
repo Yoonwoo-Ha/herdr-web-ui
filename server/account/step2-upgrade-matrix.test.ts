@@ -2,12 +2,12 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accountDeviceId, newRecordId, signAccountRecord, signSafetyRecord } from "../../shared/account-records.ts";
+import { accountDeviceId, newRecordId, signAccountRecord } from "../../shared/account-records.ts";
 import { parseAccountDevicesFile } from "../../shared/account-snapshot.ts";
 import { FakeAccountService } from "../../shared/account-service-fake.ts";
 import { openRelayChannel } from "../../shared/relay-channel.ts";
 import type { RelayDevice } from "../../shared/relay-device.ts";
-import { ACCOUNT_OPENS_ALL_FEATURE } from "../../shared/relay-mux.ts";
+import { ACCOUNT_LISTING_ERRORS, ACCOUNT_OPENS_ALL_FEATURE } from "../../shared/relay-mux.ts";
 import { createServer } from "../index.ts";
 import { handleRequest } from "../dispatch.ts";
 import { readDeviceRegistry } from "../devices.ts";
@@ -25,10 +25,8 @@ const boots = ["online", "offline-first", "offline-second"] as const;
 const folders = ["one", "two"] as const;
 const clocks = ["normal", "ahead", "revoked-ahead-corrected", "corrected-between-upgrade-boots"] as const;
 const histories = ["none", "saved-step2-off", "rollback-pair"] as const;
-const denialRoutes = ["local-revoke", "token-revoke", "tailscale-revoke", "mailbox-not-me"] as const;
+const denialRoutes = ["local-revoke", "token-revoke", "tailscale-revoke"] as const;
 const denialCells = clocks.flatMap(clock => denialRoutes.map(route => [clock, route, "proof-present"] as const));
-const proofCells = ["proof-later", "target-not-listed", "signer-not-older"] as const;
-const clockOrderCells = ["behind", "equal", "plus-24h", "plus-24h-1ms", "ahead-signer", "ahead-unrelated"] as const;
 const cells = boots.flatMap(boot => folders.flatMap(folder => clocks.flatMap(clock => histories.map(history =>
   [boot, folder, clock, history] as const))));
 const day = 86_400_000;
@@ -164,14 +162,10 @@ test.skipIf(!available).each(cells)("boot=%s folders=%s clock=%s history=%s", as
   }
 
   if (history === "saved-step2-off") {
-    service.opensAll = true;
-    const optedOut = start(true);
-    try {
-      if (clock === "normal") expect(await optedOut.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
-      service.opensAll = false;
-      service.reportsStep2Off = true;
-      await optedOut.context.services.accountMailbox.readSnapshot();
-    } finally { await optedOut.stop(); }
+    // Persist the bit the previous version wrote, not a feature toggle on the server under test.
+    const upgradedState = start(false);
+    await upgradedState.stop();
+    PcAccountState.open(active).setServiceStep2Off(true);
     expect(PcAccountState.open(active).serviceStep2Off()).toBe(true);
   } else if (history === "rollback-pair") {
     const activating = start(false);
@@ -188,12 +182,12 @@ test.skipIf(!available).each(cells)("boot=%s folders=%s clock=%s history=%s", as
     await first.stop();
   }
   service.registerDevice(ACCOUNT, newcomer.spki, "Eligible newcomer");
-  service.opensAll = history !== "saved-step2-off";
+  service.opensAll = true;
   const upgraded = start(boot === "online");
   const closes: (() => void)[] = [];
   try {
     const { accountMailbox, devices } = upgraded.context.services;
-    const shouldAdmit = boot === "online" && history !== "saved-step2-off";
+    const shouldAdmit = boot === "online";
     const reconciled = boot === "online" ? await accountMailbox.readSnapshot() : null;
     const credentials = Object.fromEntries(await Promise.all(Object.entries(cookies).map(async ([label, token]) =>
       [label, await credentialStatus(upgraded.port, token)])));
@@ -228,8 +222,8 @@ test.skipIf(!available).each(cells)("boot=%s folders=%s clock=%s history=%s", as
     }, devices.accountError ?? undefined).toEqual({
       credentials: Object.fromEntries(Object.keys(cookies).map(label => [label, 200])),
       relayStatus: 200, unknownCookie: 401, reconciliation: shouldAdmit,
-      newcomerBeforeExpiry: shouldAdmit ? "hold" : null, hadHoldDeadline: shouldAdmit,
-      joinedBeforeExpiry: null, joinedAfterExpiry: shouldAdmit ? newcomer.spki : null,
+      newcomerBeforeExpiry: shouldAdmit ? "live" : null, hadHoldDeadline: false,
+      joinedBeforeExpiry: shouldAdmit ? newcomer.spki : null, joinedAfterExpiry: shouldAdmit ? newcomer.spki : null,
       newcomerAfterExpiry: shouldAdmit ? "live" : null,
       revokedSession: null, tombstone: true,
     });
@@ -370,7 +364,7 @@ test.skipIf(!available).each(["several-boots", "fresh-then-stale", "configured-o
       available = false;
       expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: false });
       clock.advance(STALE_READ_MS);
-      expect(devices.sessionRow(newcomerId)).toBeNull();
+      expect(devices.sessionRow(newcomerId)?.key).toBe(newcomer.spki);
       expect(await credentialStatus(app.port, cookie)).toBe(200);
       available = true;
       expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
@@ -435,7 +429,7 @@ test.skipIf(!available).each(["release-default", "release-opt-in", "head-off-on"
         if (history === "head-off-on") setFlag("0");
         const off = history === "head-off-on" ? start() : startRelease(stateDir, { accountOpensAll: undefined });
         try {
-          expect(off.context.services.devices.opensAll()).toBe(false);
+          expect(off.context.services.devices.opensAll()).toBe(history === "head-off-on");
           expect(await credentialStatus(off.port, surviving)).toBe(200);
           offOrRollback = localPhone(off, "Paired while Step 2 is off", Date.now());
           expect(await credentialStatus(off.port, offOrRollback)).toBe(200);
@@ -531,7 +525,7 @@ test.skipIf(!available).each(bindingCells)("PC binding history=%s snapshot=%s", 
     expect(devices.account()).toBe(expected);
     expect(await credentialStatus(restarted.port, credential)).toBe(200);
     expect(devices.sessionRow(newcomerId)).toBeNull();
-    expect(existsSync(join(stateDir, ACCOUNT_DEVICES_FILE))).toBe(false);
+    expect(restarted.context.services.accountRows?.rows()).toEqual([]);
   } finally {
     await restarted.stop();
     rmSync(stateDir, { recursive: true, force: true });
@@ -612,40 +606,45 @@ test.skipIf(!available).each(provenanceCells)("credential provenance=%s carrier=
       await check(release, id, true);
       expect(devices.isMemberOf(id, ACCOUNT)).toBe(member);
     } finally { await release.stop(); }
+    const service = new FakeAccountService();
+    service.opensAll = true;
+    await registerSnapshotPc(service, { stateDir }, identity);
+    service.registerDevice(ACCOUNT, current.spki, "Test phone");
+    let online = false;
     const upgraded = createServer({ stateDir, port: 0, hostname: "127.0.0.1", token: "matrix-owner",
-      accountOpensAll: true, tailscaleOwner: null, sidecar: false, accountService: { url: "off" } });
+      accountOpensAll: true, tailscaleOwner: null, sidecar: false, accountService: { url: "https://account.test",
+        fetch: req => online ? service.fetch(req) : Promise.reject(new TypeError("PC offline")) } });
     try {
-      await check(upgraded, id, false);
-      const { devices } = upgraded.context.services;
+      const { devices, accountMailbox } = upgraded.context.services;
       expect(devices.isMemberOf(id, ACCOUNT)).toBe(member);
       expect(devices.isAccountApproverSession(id, current.spki)).toBe(false);
+      if (provenance === "signed-add" || provenance === "moved-key") {
+        // Neither is a credential for this key independently paired on this PC. A prior release's row alone cannot
+        // establish current PC membership. After confirmation the same legacy ID and wire negotiation still work.
+        const closes: (() => void)[] = [];
+        try {
+          const link = await relayConnection({ stateDir, app: upgraded, closes, close: () => {} }, { serverId: identity.server_id });
+          expect(await bounded(Promise.race([link.auth(credentials(id), [ACCOUNT_LISTING_ERRORS]), link.serverError]))).toBe("account_unreachable");
+        } finally { for (const close of closes) close(); }
+        online = true;
+        expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
+      }
+      await check(upgraded, id, false);
     } finally { await upgraded.stop(); }
   } finally { rmSync(stateDir, { recursive: true, force: true }); }
 }, 15_000);
 
-test.skipIf(!available).each([
-  ...denialCells,
-  ...proofCells.map(proof => ["ahead", "mailbox-not-me", proof] as const),
-  ...clockOrderCells.map(clock => [clock, "mailbox-not-me", "proof-present"] as const),
-])(
-  "denial clock=%s route=%s service-order=%s", async (clock, route, proof) => {
+test.skipIf(!available).each(denialCells)(
+  "denial clock=%s route=%s service-order=%s", async (clock, route) => {
     const stateDir = mkdtempSync(join(root, "deny-"));
     const service = new FakeAccountService();
     service.opensAll = true;
     const serverId = await registerSnapshotPc(service, { stateDir }, rotateRelayIdentity(stateDir));
     const owner = await phone();
-    const victim = await phone();
     const now = Date.now();
     const ahead = now + 2 * day;
-    const signerAt = clock === "ahead-signer" ? ahead : now - 3_000;
-    const affectedAt = clock === "ahead" ? ahead
-      : clock === "behind" ? now - day
-        : clock === "equal" ? signerAt
-          : clock === "plus-24h" ? now + day
-            : clock === "plus-24h-1ms" ? now + day + 1 : now - 2_000;
-    const noDeny = proof === "signer-not-older" || proof === "target-not-listed"
-      || clock === "ahead-signer" || clock === "equal" || clock === "behind";
-    const mailbox = route === "mailbox-not-me";
+    const signerAt = now - 3_000;
+    const affectedAt = clock === "ahead" ? ahead : now - 2_000;
     const release = startRelease(stateDir);
     const oldDevices = release.context.services.devices;
     const pairMember = (label: string, key: string, at: number) => {
@@ -655,26 +654,16 @@ test.skipIf(!available).each([
     };
     let signerId: string;
     let targetId: string;
-    let targetCookie: string | undefined;
+    let targetCookie: string;
     let unrelated: string;
-    let newerUnrelated: string | undefined;
     try {
       signerId = pairMember("Drive signer", owner.spki, signerAt);
-      if (mailbox) {
-        targetId = pairMember("Not me target", victim.spki, affectedAt);
-        expect(oldDevices.sessionRow(targetId)?.key).toBe(victim.spki);
-      } else {
-        const paired = pairBrowser(release, "Revoke target", affectedAt);
-        targetId = paired.device.id;
-        targetCookie = paired.token;
-        expect(await credentialStatus(release.port, targetCookie)).toBe(200);
-      }
-      unrelated = localPhone(release, "Untouched legacy phone", clock === "ahead-unrelated" ? ahead : now - 4_000);
+      const paired = pairBrowser(release, "Revoke target", affectedAt);
+      targetId = paired.device.id;
+      targetCookie = paired.token;
+      expect(await credentialStatus(release.port, targetCookie)).toBe(200);
+      unrelated = localPhone(release, "Untouched legacy phone", now - 4_000);
       expect(await credentialStatus(release.port, unrelated)).toBe(200);
-      if (mailbox && (clock === "ahead" || clock === "plus-24h-1ms")) {
-        newerUnrelated = localPhone(release, "Untouched newer legacy phone", now - 1_000);
-        expect(await credentialStatus(release.port, newerUnrelated)).toBe(200);
-      }
       if (clock === "revoked-ahead-corrected" || clock === "corrected-between-upgrade-boots") {
         const gone = await phone();
         const id = pairMember("Previously revoked phone", gone.spki, now - 500);
@@ -684,127 +673,49 @@ test.skipIf(!available).each([
       }
     } finally { await release.stop(); }
 
-    const olderNo = proof === "signer-not-older" ? 2 : 1;
-    const targetNo = proof === "signer-not-older" ? 1 : 2;
-    if (olderNo === 2) service.registerDevice(ACCOUNT, victim.spki, "Not me target");
-    expect(service.registerDevice(ACCOUNT, owner.spki, "Older drive signer")).toBe(olderNo);
-    if (mailbox && olderNo === 1 && proof !== "target-not-listed") {
-      expect(service.registerDevice(ACCOUNT, victim.spki, "Not me target")).toBe(targetNo);
-    }
-    const record = mailbox ? await signSafetyRecord({
-      v: 1, kind: "block", account: ACCOUNT, signer: owner.spki, signer_no: olderNo,
-      target: victim.spki, target_no: targetNo, nonce: newRecordId(), signed_at: new Date(now).toISOString(),
-    }, owner.keys.privateKey) : null;
-    const stagedAdd = proof === "proof-later" ? await signAccountRecord({
-      v: 1, kind: "add", account: ACCOUNT, key: victim.spki, signer: owner.spki, label: "Same target add",
-      role: "drive", issued_at: new Date(now).toISOString(), id: newRecordId(),
-    }, owner.keys.privateKey) : null;
+    expect(service.registerDevice(ACCOUNT, owner.spki, "Older drive signer")).toBe(1);
     let reachable = false;
-    let offered = false;
-    let acknowledged = false;
-    let snapshotAvailable = proof !== "proof-later";
     const start = () => createServer({
       stateDir, port: 0, hostname: "127.0.0.1", token: route === "tailscale-revoke" ? "" : "matrix-owner",
       tailscaleOwner: null, sidecar: false, accountOpensAll: true,
       accountService: { url: "https://account.test", fetch: async request => {
         if (!reachable) throw new TypeError("matrix PC offline");
-        const pathname = new URL(request.url).pathname;
-        if (pathname === "/v1/pc/snapshot" && !snapshotAvailable) return new Response(null, { status: 503 });
-        if (pathname !== "/v1/pc/mailbox" || !offered) return service.fetch(request);
-        const requestBody = await request.clone().json() as { ack?: number | null };
-        const response = await service.fetch(request);
-        if (!response.ok) return response;
-        if ((requestBody.ack ?? 0) >= 1) acknowledged = true;
-        const payload: object = await response.json();
-        return Response.json({ ...payload, records: acknowledged ? [] : [
-          { seq: 1, record }, ...(stagedAdd ? [{ seq: 2, record: stagedAdd }] : []),
-        ] });
+        return service.fetch(request);
       } },
     });
     if (clock === "corrected-between-upgrade-boots") {
       const wall = spyOn(Date, "now").mockReturnValue(ahead);
       try { await start().stop(); } finally { wall.mockRestore(); }
     }
-    const boundary = clock === "plus-24h" || clock === "plus-24h-1ms"
-      ? spyOn(Date, "now").mockReturnValue(now)
-      : null;
-    let app;
-    try { app = start(); } finally { boundary?.mockRestore(); }
+    const app = start();
     const closes: (() => void)[] = [];
     const link = () => relayConnection({ stateDir, app, closes, close: () => {} }, { serverId });
-    const target = { id: targetId, publicKey: victim.spki, keys: victim.keys };
     try {
       expect(await credentialStatus(app.port, unrelated)).toBe(200);
-      if (newerUnrelated) expect(await credentialStatus(app.port, newerUnrelated)).toBe(200);
-      const { devices, accountMailbox, safetyLog } = app.context.services;
+      const { accountMailbox } = app.context.services;
       await accountMailbox.pull();
       reachable = true;
-      if (proof !== "proof-later") expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
+      expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
       const signerLink = await link();
       await signerLink.auth({ id: signerId, publicKey: owner.spki, keys: owner.keys });
       expect((await ask(signerLink, "/api/devices")).status).toBe(200);
-      if (mailbox && record) {
-        const live = await link();
-        await live.auth(target);
-        expect((await ask(live, "/api/devices")).status).toBe(200);
-        offered = true;
-        await accountMailbox.pull();
-        const pending = () => safetyLog?.waitingBlocks().map(item => item.record) ?? [];
-        if (proof === "proof-later") {
-          expect(pending()).toContainEqual(record);
-          expect(devices.isTombstoned(victim.spki)).toBe(false);
-          expect((await ask(live, "/api/devices")).status).toBe(200);
-          expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: false });
-          snapshotAvailable = true;
-          expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
-          expect(devices.sessionRow(accountDeviceId(serverId, victim.spki))).toBeNull();
-        }
-        if (noDeny) {
-          expect(devices.isTombstoned(victim.spki)).toBe(false);
-          expect((await ask(live, "/api/devices")).status).toBe(200);
-          if (proof === "target-not-listed") {
-            expect(pending()).toContainEqual(record);
-            const status = await fetch(`http://127.0.0.1:${app.port}/api/devices`, {
-              headers: { authorization: "Bearer matrix-owner" },
-            });
-            expect(status.status).toBe(200);
-            const { devices: shown } = await status.json() as { devices: { id: string; not_me_waiting?: true }[] };
-            expect(shown.filter(row => row.not_me_waiting).map(row => row.id)).toEqual([targetId]);
-          }
-          expect(await credentialStatus(app.port, unrelated)).toBe(200);
-          if (newerUnrelated) expect(await credentialStatus(app.port, newerUnrelated)).toBe(200);
-          return;
-        }
-        expect(safetyLog?.receipt(record.id)?.outcome).toBe("applied");
-        expect(devices.isTombstoned(victim.spki)).toBe(true);
-        expect(pending()).not.toContainEqual(record);
-        expect(acknowledged).toBe(true);
-        await live.closed;
-        const fresh = await link();
-        await expect(fresh.auth(target)).rejects.toThrow();
-      } else {
-        if (!targetCookie) throw new Error("Expected the release's browser credential");
-        expect(await credentialStatus(app.port, targetCookie)).toBe(200);
-        const base = `http://127.0.0.1:${app.port}`;
-        const headers: Record<string, string> = { origin: base, "x-herdr-machine": "1" };
-        if (route === "tailscale-revoke") headers["tailscale-user-login"] = "owner@example.test";
-        else headers["authorization"] = "Bearer matrix-owner";
-        if (route !== "local-revoke") headers["x-forwarded-for"] = "100.64.0.9";
-        const request = new Request(`${base}/api/devices/${targetId}`, { method: "DELETE", headers });
-        const result = await handleRequest(request, {
-          ...app.context, requestIP: () => ({ address: "127.0.0.1" }), timeout: () => {},
-          services: { ...app.context.services,
-            identityOf: async () => ({ owner: "owner@example.test", soleLogin: null, dnsName: null, tailnetIp: null, tagged: false }),
-          },
-        });
-        expect(result?.status).toBe(204);
-        expect(await credentialStatus(app.port, targetCookie)).toBe(401);
-      }
+      expect(await credentialStatus(app.port, targetCookie)).toBe(200);
+      const base = `http://127.0.0.1:${app.port}`;
+      const headers: Record<string, string> = { origin: base, "x-herdr-machine": "1" };
+      if (route === "tailscale-revoke") headers["tailscale-user-login"] = "owner@example.test";
+      else headers["authorization"] = "Bearer matrix-owner";
+      if (route !== "local-revoke") headers["x-forwarded-for"] = "100.64.0.9";
+      const request = new Request(`${base}/api/devices/${targetId}`, { method: "DELETE", headers });
+      const result = await handleRequest(request, {
+        ...app.context, requestIP: () => ({ address: "127.0.0.1" }), timeout: () => {},
+        services: { ...app.context.services,
+          identityOf: async () => ({ owner: "owner@example.test", soleLogin: null, dnsName: null, tailnetIp: null, tagged: false }),
+        },
+      });
+      expect(result?.status).toBe(204);
+      expect(await credentialStatus(app.port, targetCookie)).toBe(401);
       expect((await ask(signerLink, "/api/devices")).status).toBe(200);
-      // A normal ordered Not me still freezes unordered keys; this control is distinct
-      // from the target-only exception tested with a quarantined target.
-      expect(await credentialStatus(app.port, unrelated)).toBe(clock === "ahead-unrelated" ? 401 : 200);
-      if (newerUnrelated) expect(await credentialStatus(app.port, newerUnrelated)).toBe(200);
+      expect(await credentialStatus(app.port, unrelated)).toBe(200);
     } finally {
       for (const close of closes) close();
       await app.stop();
@@ -812,13 +723,8 @@ test.skipIf(!available).each([
     reachable = false;
     const reopened = start();
     try {
-      expect(await credentialStatus(reopened.port, unrelated)).toBe(clock === "ahead-unrelated" ? 401 : 200);
-      if (newerUnrelated) expect(await credentialStatus(reopened.port, newerUnrelated)).toBe(200);
-      if (targetCookie) expect(await credentialStatus(reopened.port, targetCookie)).toBe(401);
-      else {
-        expect(reopened.context.services.devices.isTombstoned(victim.spki)).toBe(true);
-        expect(reopened.context.services.devices.sessionRow(targetId)).toBeNull();
-      }
+      expect(await credentialStatus(reopened.port, unrelated)).toBe(200);
+      expect(await credentialStatus(reopened.port, targetCookie)).toBe(401);
       expect(reopened.context.services.devices.sessionRow(signerId)?.key).toBe(owner.spki);
     } finally {
       await reopened.stop();

@@ -15,7 +15,7 @@ const close = (): void => {};
 
 export function FileReader({ target }: { target: ReaderTarget }) {
   const t = useT();
-  const [path, setPath] = useState(target.path);
+  const [path, setPath] = useState(() => readerFromSearch(pageSearch())?.path ?? target.path);
   // the same gate as the app's: a tab opened from a bookmark or another browser signs in here, and
   // the document is read once the server has set its cookie
   const [locked, setLocked] = useState<boolean | null>(null);
@@ -40,6 +40,7 @@ export function FileReader({ target }: { target: ReaderTarget }) {
       if (next !== null) setPath(next.path);
     };
     window.addEventListener("popstate", onPop);
+    onPop();
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 

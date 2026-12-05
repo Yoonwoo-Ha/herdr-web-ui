@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ArrowLeft, Bell, Bot, Gauge, NotebookPen, ChevronRight, Cpu, FlaskConical, Globe, Info, Keyboard, Layers, MessageSquare, Network, Palette, Server, ShieldCheck, Search, SquareTerminal, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ChevronRight, Search, X, type LucideIcon } from "lucide-react";
 
 import "./SettingsDialog.css";
+import "./AccountMethods.css";
 
 import type { AppActions } from "../lib/actions.ts";
 import { useT } from "../lib/i18n.ts";
 import { focusInOtherModal, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { KeyBarSettings } from "./KeyBarSettings.tsx";
 import { onSettingsHistory, recordSettings, settingsEntry, settingsLevels, type SettingsLevel } from "../lib/settingsHistory.ts";
-import { SettingsQuery, settingsQueryWords, useTouchPhone } from "./SettingsControls.tsx";
-import { useSettings } from "../lib/settings.ts";
+import { SettingsQuery, settingsQueryWords } from "./SettingsControls.tsx";
 import type { UpdatesModel } from "../lib/updates.ts";
 import type { UserError } from "../lib/userError.ts";
 import { LOCAL_MACHINE, type HerdrCoreFacts, type HerdrRuntimeFacts, type Machine, type MachineSettings } from "../../shared/machines.ts";
@@ -34,14 +34,14 @@ import { BrowserPage } from "./SettingsBrowserPage.tsx";
 import { ModelsPage, PermissionsPage, UsagePage } from "./SettingsAgentTopics.tsx";
 import { AgentCallsPage } from "./AgentCallsRows.tsx";
 import { useMachineId } from "../lib/machineContext.tsx";
-import { useLocalPcOnWindows } from "../lib/localPlatform.ts";
+import { SETTINGS_PAGES as PAGES, useSettingsPages, type PageGroup, type SettingsPage } from "../lib/settingsPages.ts";
 import type { MemoryView } from "../../shared/memory.ts";
 import { waitingNotes } from "../lib/memory.ts";
 import { useSheetSwipe } from "../lib/sheets.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { CrashProbe, RegionCrash } from "./AppCrash.tsx";
 import { RenderBoundary } from "./RenderBoundary.tsx";
-import { requestedSettingsPage, requestSettingsPage, type SettingsPageId } from "../lib/paletteSettings.ts";
+import { requestedSettingsPage, requestSettingsPage } from "../lib/paletteSettings.ts";
 import { currentSettingsPage } from "../lib/deepLink.ts";
 import "./BrowserPanel.css";
 
@@ -89,41 +89,10 @@ export interface SettingsDialogProps {
  * the missing LAN warning.
  */
 
-type SettingsPage = SettingsPageId;
+export { useSettingsPages };
 
 function openFolds(group: HTMLElement): void {
   for (let fold = group.closest("details"); fold !== null; fold = fold.parentElement?.closest("details") ?? null) fold.open = true;
-}
-
-/** The menu's groups, in order (T3 Code's settings sidebar): the first and the last go without a heading */
-type PageGroup = "general" | "agents" | "connections" | "more";
-
-const PAGES: readonly { id: SettingsPage; icon: LucideIcon; group: PageGroup }[] = [
-  { id: "appearance", icon: Palette, group: "general" },
-  { id: "chat", icon: MessageSquare, group: "general" },
-  { id: "terminal", icon: SquareTerminal, group: "general" },
-  { id: "alerts", icon: Bell, group: "general" },
-  { id: "shortcuts", icon: Keyboard, group: "general" },
-  { id: "agents", icon: Bot, group: "agents" },
-  { id: "agent-calls", icon: Network, group: "agents" },
-  { id: "permissions", icon: ShieldCheck, group: "agents" },
-  { id: "models", icon: Cpu, group: "agents" },
-  { id: "usage", icon: Gauge, group: "agents" },
-  { id: "memory", icon: NotebookPen, group: "agents" },
-  { id: "browser", icon: Globe, group: "agents" },
-  { id: "runtime", icon: Layers, group: "connections" },
-  { id: "environments", icon: Server, group: "connections" },
-  { id: "experimental", icon: FlaskConical, group: "more" },
-  { id: "about", icon: Info, group: "more" },
-];
-
-/** The pages this device lists: Memory once its Experimental switch is on, no Shortcuts on a phone, Agent calls only where they work (this PC on herdr-core). */
-export function useSettingsPages(agentCalls = false): readonly { id: SettingsPage; icon: LucideIcon; group: PageGroup }[] {
-  const { settings } = useSettings();
-  const phone = useTouchPhone();
-  const windows = useLocalPcOnWindows();
-  const calls = agentCalls && !windows;
-  return useMemo(() => PAGES.filter(({ id }) => (id !== "memory" || settings.memoryNotes) && (id !== "shortcuts" || !phone) && (id !== "agent-calls" || calls)), [settings.memoryNotes, phone, calls]);
 }
 
 /** the listed pages in their groups, each page keeping its place in the whole list for the arrow keys */
@@ -217,7 +186,12 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
   // the request is read, not taken, so a remount in development finds it again
   const [asked] = useState(requestedSettingsPage);
   useEffect(() => requestSettingsPage(null), []);
-  const [chosen, setChosen] = useState<SettingsPage | null>(section === "updates" ? "about" : asked ? pageOf(asked.page, asked.section) : restored ? restored.page : pageOf(linked, linkSection));
+  const [chosen, setChosen] = useState<SettingsPage | null>(
+    section === "updates" ? "about"
+      : asked ? pageOf(asked.page, asked.section)
+      : restored !== null && restored.page !== null ? restored.page
+      : pageOf(linked, linkSection) ?? (restored ? restored.page : null),
+  );
   const local = useMachineId() === "local";
   const pages = useSettingsPages(herdrRuntime === "herdr-core" && local);
   const page = chosen !== null && pages.some(({ id }) => id === chosen) ? chosen : narrow ? null : pages[0]!.id;

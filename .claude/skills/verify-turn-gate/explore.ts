@@ -1,5 +1,5 @@
 // Explores the real PendingInputs class (server/pending-input.ts): every order of the steps its callers take and
-// of the events around them, up to the bounds of a Config. SKILL.md says what is real code here and what is a
+// of the events around them, up to the bounds of a Config. README.md says what is real code here and what is a
 // description of the callers and of herdr; the comments below name the code each step stands for.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -168,7 +168,7 @@ export async function loadClass(variant?: string): Promise<InstClass> {
   const edit = VARIANTS[variant];
   if (!edit) throw new Error(`no variant named ${variant}`);
   const source = readFileSync(SOURCE, "utf8");
-  if (source.split(edit.find).length !== 2) throw new Error(`variant ${variant}: its text is not in server/pending-input.ts exactly once. The code changed: bring the variant up to date (SKILL.md, "When you change the covered code on purpose")`);
+  if (source.split(edit.find).length !== 2) throw new Error(`variant ${variant}: its text is not in server/pending-input.ts exactly once. The code changed: bring the variant up to date (README.md beside this file, "When you change the covered code on purpose")`);
   if (scratch === null) { mkdirSync(tmpdir(), { recursive: true }); scratch = mkdtempSync(join(tmpdir(), "verify-turn-gate-")); }
   const file = join(scratch, `${variant}.ts`);
   writeFileSync(file, source.replace(edit.find, edit.put).replace(/from "\.\.\/shared\/([^"]*)"/g, (_all, rest: string) => `from ${JSON.stringify(join(ROOT, "shared", rest))}`));

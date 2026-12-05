@@ -115,7 +115,7 @@ test("the key asked about is the one the device holds once linked: an admission 
   const first = await signedInWith(f, code, paired);
   expect(refusal(await sendLink(first.session, await linkRecord(first.id, "acct_owner", paired, moved)))).toEqual([403, "unverified_device"]);
   await vouchFor(f, "acct_owner", moved);
-  const second = await signedInWith(f, code, await phone());
+  const second = await signedInWith(f, code, moved);
   const from = second.key;
   const joined = await linkAfterGap(f, second.session, await linkRecord(second.id, "acct_owner", from, moved));
   expect(joined.status).toBe(200);

@@ -3,15 +3,23 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "references": [{ "path": "./shared/vendor/paseo-e2ee" }],
-  "include": ["scripts", "integrations", "site", "app/scripts"],
+  "references": [
+    {
+      "path": "./shared/vendor/paseo-e2ee"
+    }
+  ],
+  "include": [
+    "scripts",
+    "integrations",
+    "site",
+    "app/scripts"
+  ],
   "exclude": [
     "scripts/*.tmp.ts",
     "scripts/agent-lock-demo-regression.ts",
     "scripts/agents-sign-in-demo-regression.ts",
     "scripts/agy-chat-browser-qa.ts",
     "scripts/alert-sound-regression.ts",
-    "scripts/browser-evidence.test.ts",
     "scripts/build-cache.test.ts",
     "scripts/chat-greeting-demo-regression.ts",
     "scripts/chat-history-browser-qa.ts",
@@ -28,9 +36,6 @@
     "scripts/csp-violations.ts",
     "scripts/deep-link-demo-regression.ts",
     "scripts/demo-file-preview.ts",
-    "scripts/demo-first-message-detach.test.ts",
-    "scripts/demo-first-message.test.ts",
-    "scripts/demo-submit.test.ts",
     "scripts/device-security-demo-regression.ts",
     "scripts/docked-file-link-demo-regression.ts",
     "scripts/droplet-demo-regression.ts",
@@ -99,7 +104,6 @@
     "scripts/sidebar-heads-demo-regression.ts",
     "scripts/skill-activity-browser-qa.ts",
     "scripts/sticky-modifiers-regression.ts",
-    "scripts/sw-navigation.test.ts",
     "scripts/tab-overflow-regression.ts",
     "scripts/tap-targets-demo-regression.ts",
     "scripts/terminal-bundled-mono-regression.ts",
@@ -121,7 +125,6 @@
     "scripts/ui-regression.ts",
     "scripts/ui-terminal-regression.ts",
     "scripts/usage-regression.ts",
-    "scripts/web-panel-mobile-regression.ts",
-    "scripts/with-bun.test.ts"
+    "scripts/web-panel-mobile-regression.ts"
   ]
 }

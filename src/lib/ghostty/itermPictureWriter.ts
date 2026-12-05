@@ -35,7 +35,40 @@ function pictureScanner(limits: () => PictureLimits | null) {
   const multipart = itermMultipart((args, base64) => ({ args, base64 }), () => limits() ?? { sizeLimit: 0, pixelLimit: 0 });
   const startHead = (): void => { head = "\x1b"; streamedHead = false; state = "head"; };
 
+  /** Fast check: when in "text" state, true if `data` contains no ESC that could start an OSC/DCS/APC/PM/SOS or split across writes. */
+  const isPlainTextChunk = (data: Chunk): boolean => {
+    if (state !== "text") return false;
+    if (typeof data === "string") {
+      let at = 0;
+      const len = data.length;
+      while (at < len) {
+        const esc = data.indexOf("\x1b", at);
+        if (esc < 0) return true;
+        if (esc + 1 >= len) return false;
+        const next = data.charCodeAt(esc + 1);
+        if (next === 0x5d || next === 0x50 || next === 0x5f || next === 0x5e || next === 0x58 || next === 0x1b) return false;
+        at = esc + 2;
+      }
+      return true;
+    }
+    let at = 0;
+    const len = data.length;
+    while (at < len) {
+      const esc = data.indexOf(0x1b, at);
+      if (esc < 0) return true;
+      if (esc + 1 >= len) return false;
+      const next = data[esc + 1]!;
+      if (next === 0x5d || next === 0x50 || next === 0x5f || next === 0x5e || next === 0x58 || next === 0x1b) return false;
+      at = esc + 2;
+    }
+    return true;
+  };
+
   function* scan(data: Chunk): Generator<LocatedSegment, void> {
+    if (isPlainTextChunk(data)) {
+      if (data.length > 0) yield { data, end: data.length };
+      return;
+    }
     const text = typeof data === "string" ? data : latin1.decode(data);
     const slice = (start: number, end: number): Chunk => typeof data === "string" ? text.slice(start, end) : data.subarray(start, end);
     const oscBoundary = /[\x07\x18\x1a\x1b]/g;
@@ -114,6 +147,13 @@ function pictureScanner(limits: () => PictureLimits | null) {
       if (state === "text") {
         const esc = text.indexOf("\x1b", at);
         if (esc < 0) { at = text.length; break; }
+        if (esc + 1 < text.length) {
+          const next = text.charCodeAt(esc + 1);
+          if (next !== 0x5d && next !== 0x50 && next !== 0x5f && next !== 0x5e && next !== 0x58 && next !== 0x1b) {
+            at = esc + 2;
+            continue;
+          }
+        }
         startHead();
         escapeAt = esc;
         byteHead = typeof data !== "string";
@@ -173,6 +213,7 @@ function pictureScanner(limits: () => PictureLimits | null) {
   }
   return {
     scan,
+    isPlainTextChunk,
     reset: () => {
       state = "text";
       stringEscape = pictureEscape = false;
@@ -263,6 +304,17 @@ export function itermPictureWriter(settings: () => PictureLimits | null, grid: (
   };
   return {
     write(data: Chunk, emit: Emit, done?: () => void): void {
+      if (pending === null && !draining && queue.length === 0 && scanner.isPlainTextChunk(data)) {
+        draining = true;
+        try {
+          if (data.length > 0) emit(data, false, data.length);
+          done?.();
+        } finally {
+          draining = false;
+        }
+        if (queue.length > 0) drain();
+        return;
+      }
       const size = data.length * (typeof data === "string" ? 2 : 1);
       queue.push({ input: scanner.scan(data), weight: size, emit, done });
       weight += size;

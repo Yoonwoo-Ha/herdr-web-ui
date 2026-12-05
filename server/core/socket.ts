@@ -1,6 +1,7 @@
 import type { WebSocketHandler } from "bun";
 import { ACCOUNT_OPENS_ALL_CAPABILITY, accountOpensAll } from "../../shared/account-devices-api.ts";
-import type { BlockReceipt, NoticeReplay } from "../../shared/account-devices-api.ts";
+import { refuseBlock } from "../account/block-receipt.ts";
+import type { NoticeReplay } from "../../shared/account-devices-api.ts";
 import type { ClientMessage, ClientRole, ServerBrowserFeature, ServerFeature, SessionSnapshot } from "../../shared/protocol.ts";
 import { ConnectionDiagnostics } from "../connection-diagnostics.ts";
 import { faultOf, HerdrError, type HerdrFailureView, LARGE_REPLY_BYTES } from "../herdr/client.ts";
@@ -81,7 +82,7 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
   /** that browser's setting is off: devices read none of its tabs (`server-browser-off`) */
   serverBrowserOff?: () => boolean;
   /** the device journal's notices for a paired device (server/devices.ts), with OVIS_ACCOUNT_OPENS_ALL on */
-  notices?: { replay(deviceId: string): NoticeReplay | null; seen(deviceId: string, seq: number): void; block(record: unknown, onApplied: () => void): Promise<BlockReceipt>; mayAnswer(caller: string | undefined, id: string): boolean; open(id: string): { readonly key: string | null; readonly account: string | null } | undefined; decide(id: string, replay: boolean): void; itsMe(deviceId: string, id: string, provedKey: string): boolean };
+  notices?: { replay(deviceId: string): NoticeReplay | null; seen(deviceId: string, seq: number): void;  };
 }): SocketHandler {
   const notices = accountEnabled ? noticeHandlers : undefined;
   const websocketDiagnostics = new ConnectionDiagnostics("websocket");
@@ -224,41 +225,9 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
         return;
       }
       if (message.type === "notice-answer") {
-        // "It's me" is the join hold's to judge (T53), only for the session's proved key, never a bare device id; the
-        // confirmation it publishes is the answer. A PC without notices (flag off) ignores it as before.
-        if (message.answer === "its_me") {
-          if (notices === undefined || typeof message.id !== "string" || client.data.deviceId === undefined || !client.data.provedKey) return;
-          try { notices.itsMe(client.data.deviceId, message.id, client.data.provedKey); }
-          catch (error) {
-            console.error(`[devices] It's me could not be recorded: ${error instanceof Error ? error.message : String(error)}`);
-            send(client, { type: "error", code: "notice_decision_failed", message: "The notice could not be closed and remains open." });
-          }
-          return;
-        }
-        // "Not me": each block applies at once and is answered with its receipt; one that applied decides the notice (T51).
-        if (notices === undefined || typeof message.id !== "string" || message.answer !== "not_me" || !Array.isArray(message.blocks) || message.blocks.length > 2) return;
-        const receipts: BlockReceipt[] = [];
-        let answered = false;
-        let newlyApplied = false;
-        for (const block of message.blocks) {
-          const notice = notices.open(message.id);
-          if (notice && !notices.mayAnswer(client.data.deviceId, message.id)) break;
-          let applied = false;
-          const receipt = await notices.block(block, () => { applied = true; });
-          receipts.push(receipt);
-          if (receipt.outcome !== "refused" && notice && notice.key === block.target && notice.account === block.account) {
-            answered = true;
-            newlyApplied ||= applied;
-          }
-        }
-        if (answered && notices.mayAnswer(client.data.deviceId, message.id)) {
-          try { notices.decide(message.id, !newlyApplied); }
-          catch (error) {
-            console.error(`[devices] the notice could not be decided: ${error instanceof Error ? error.message : String(error)}`);
-            send(client, { type: "error", code: "notice_decision_failed", message: "The notice could not be closed and remains open." });
-          }
-        }
-        send(client, { type: "notice-answer-result", id: message.id, receipts });
+        // An older app may acknowledge a retired notification. Only Not me needs a final named receipt.
+        if (typeof message.id !== "string" || message.answer !== "not_me" || !Array.isArray(message.blocks) || message.blocks.length > 2) return;
+        send(client, { type: "notice-answer-result", id: message.id, receipts: message.blocks.map(refuseBlock) });
         return;
       }
       try {

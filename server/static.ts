@@ -59,8 +59,14 @@ export const CONTENT_SECURITY_POLICY = CSP_DIRECTIVES.join("; ");
 /** A host name or bracketed IPv6 address, nothing that could end or add a directive. */
 const FRAMEABLE_HOST = /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])$/i;
 
+const cspCache = new Map<string, string>();
+
 /** The policy for a request from `origin` (requestOrigin): its host's other ports may be framed. */
 export function contentSecurityPolicy(origin?: string): string {
+  const account = accountServiceOrigin();
+  const key = `${origin ?? ""}\0${account ?? ""}`;
+  const cached = cspCache.get(key);
+  if (cached !== undefined) return cached;
   let host: string | null = null;
   try {
     host = origin === undefined ? null : new URL(origin).hostname;
@@ -68,12 +74,14 @@ export function contentSecurityPolicy(origin?: string): string {
     host = null;
   }
   const frameable = host !== null && FRAMEABLE_HOST.test(host);
-  const account = accountServiceOrigin();
-  return CSP_DIRECTIVES.map((directive) => {
+  const policy = CSP_DIRECTIVES.map((directive) => {
     if (directive === "frame-src 'self'" && frameable) return `frame-src 'self' http://${host}:* https://${host}:*`;
     if (directive === "connect-src 'self'" && account !== null) return `connect-src 'self' ${account}`;
     return directive;
   }).join("; ");
+  if (cspCache.size >= 64) cspCache.clear();
+  cspCache.set(key, policy);
+  return policy;
 }
 
 /**
@@ -116,7 +124,12 @@ export function relateManifest(text: string, origin: string): string {
 
 export function manifestBody(text: string, origin: string): string {
   const name = appName();
-  return relateManifest(name ? renameManifest(text, name) : text, origin);
+  const parsed = JSON.parse(text) as Record<string, unknown>;
+  return JSON.stringify({
+    ...parsed,
+    ...(name ? { name, short_name: name } : {}),
+    related_applications: [{ platform: "webapp", id: `${origin}/` }],
+  }, null, 2);
 }
 
 /**
@@ -168,6 +181,14 @@ function encodings(header: string | null | undefined): Array<"br" | "gzip" | "id
   return (["br", "gzip", "identity"] as const).filter(coding => weight(coding) > 0).sort((a, b) => weight(b) - weight(a));
 }
 
+async function isRegularFile(file: BunFile): Promise<boolean> {
+  try {
+    return (await file.stat()).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export async function serveStatic(pathname: string, acceptEncoding?: string | null, origin?: string): Promise<Response> {
   // the desktop app's window draws an agent's page from another PC of the account in this render host, under the page's
   // own sandboxed policy (always enforced: it is what keeps the page's scripts away from the app), as app.ovis.sh does
@@ -183,20 +204,26 @@ export async function serveStatic(pathname: string, acceptEncoding?: string | nu
   }
   const relative = normalize(pathname).replace(/^(\.\.[/\\])+/, "");
   const candidate = join(DIST_DIR, relative);
-  if (candidate.startsWith(DIST_DIR) && relative !== "/" && existsSync(candidate)) {
+  if (candidate.startsWith(DIST_DIR) && relative !== "/") {
     const file = Bun.file(candidate);
-    if ((await file.exists()) && !(await file.stat()).isDirectory()) {
-      // Only immutable JS/CSS/WebAssembly get build-time sidecars (scripts/compressed-assets.ts).
-      // Never compress user/API data, the service worker, or the shell on a request's hot path.
-      if (pathname.startsWith("/assets/") && /\.(?:js|css|wasm)$/.test(pathname)) {
+    const isImmutableAsset = pathname.startsWith("/assets/") && /\.(?:js|css|wasm)$/.test(pathname);
+    if (isImmutableAsset) {
+      const brCandidate = Bun.file(`${candidate}.br`);
+      const gzCandidate = Bun.file(`${candidate}.gz`);
+      const [hasIdentity, hasBr, hasGz] = await Promise.all([isRegularFile(file), isRegularFile(brCandidate), isRegularFile(gzCandidate)]);
+      if (hasIdentity) {
+        // Only immutable JS/CSS/WebAssembly get build-time sidecars (scripts/compressed-assets.ts).
+        // Never compress user/API data, the service worker, or the shell on a request's hot path.
+        const contentType = contentTypeFor(candidate);
         for (const encoding of encodings(acceptEncoding)) {
-          const body = encoding === "identity" ? file : Bun.file(`${candidate}.${encoding === "br" ? "br" : "gz"}`);
-          if (!await body.exists()) continue;
-          return new Response(body, { headers: { "content-type": contentTypeFor(candidate), "cache-control": IMMUTABLE_CACHE,
+          const bodyFile = encoding === "identity" ? file : encoding === "br" ? (hasBr ? brCandidate : null) : (hasGz ? gzCandidate : null);
+          if (bodyFile === null) continue;
+          return new Response(bodyFile, { headers: { "content-type": contentType, "cache-control": IMMUTABLE_CACHE,
             vary: "Accept-Encoding", ...cspHeader(), ...(encoding === "identity" ? {} : { "content-encoding": encoding }) } });
         }
         return new Response(null, { status: 406, headers: { vary: "Accept-Encoding", ...cspHeader() } });
       }
+    } else if (await isRegularFile(file)) {
       const kind = pathname === "/manifest.webmanifest" ? "manifest" : candidate === indexPath ? "shell" : null;
       return new Response(await body(file, kind, origin), {
         headers: { "content-type": contentTypeFor(candidate), "cache-control": cacheControlFor(pathname), ...cspHeader(origin) },

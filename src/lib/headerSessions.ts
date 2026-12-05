@@ -45,17 +45,6 @@ export function sessionCountsAcross<T extends PaneInfo>(rosters: readonly Machin
   return total;
 }
 
-export function waitingElsewhere<T extends PaneInfo>(rosters: readonly MachineRoster<T>[], selected: { machineId: string; paneId: string | null }): number {
-  let waiting = 0;
-  for (const roster of rosters) {
-    for (const pane of rosterPanes(roster.panes)) {
-      if (roster.machineId === selected.machineId && pane.pane_id === selected.paneId) continue;
-      if (knownStatus(roster.status(pane)) === "blocked") waiting += 1;
-    }
-  }
-  return waiting;
-}
-
 function hiddenByTabZoom<T extends PaneInfo>(panes: readonly T[], layouts: Layouts, pane: T): boolean {
   const layout = layouts?.find((candidate) => candidate.tab_id === pane.tab_id);
   return !!layout?.zoomed && layout.focused_pane_id !== pane.pane_id && panes.some((other) => other.pane_id === layout.focused_pane_id);
@@ -86,18 +75,6 @@ export function nextWaitingTarget<T extends PaneInfo>(rosters: readonly MachineR
     if (hit !== null) return hit;
   }
   return selectedIndex > 0 ? pickFrom(first, firstShown.slice(0, selectedIndex)) : null;
-}
-
-export function waitingTargets<T extends PaneInfo>(rosters: readonly MachineRoster<T>[], selected: { machineId: string; paneId: string | null }): number {
-  let targets = 0;
-  for (const roster of rosters) {
-    const own = roster.machineId === selected.machineId;
-    for (const pane of rosterPanes(roster.panes)) {
-      if (own && pane.pane_id === selected.paneId) continue;
-      if (knownStatus(roster.status(pane)) === "blocked" && !hiddenByTabZoom(roster.panes, roster.layouts, pane)) targets += 1;
-    }
-  }
-  return targets;
 }
 
 export function useWaitingRosters(shown: readonly Machine[], selected: Machine | undefined, status: (machineId: string, pane: HerdrPane) => AgentStatus | undefined): MachineRoster<HerdrPane>[] {

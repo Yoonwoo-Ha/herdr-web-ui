@@ -1021,4 +1021,55 @@ describe("a screen engine's size, slot and hold", () => {
     expect({ row: row(), holds }).toEqual({ row: "ABC", holds: [true, false, true, false] });
     engine.dispose();
   });
+
+  it("reports cursor-only moves across column 16,384 and back", () => {
+    const engine = new GhosttyEngine(new GhosttyModule(instantiate()), 16385, 2, { widths: "xterm", images: false });
+    try {
+      engine.frame(() => {});
+      engine.write(bytesOf("\x1b[16385G"));
+      expect(engine.frame(() => {})).toBe(true);
+      expect(engine.cursor().x).toBe(16384);
+      engine.write(bytesOf("\x1b[1G"));
+      expect(engine.frame(() => {})).toBe(true);
+      expect(engine.cursor().x).toBe(0);
+    } finally {
+      engine.dispose();
+    }
+  });
+
+  it("frameFirstRow peeks row 0 without consuming lower dirty rows or cursor-only moves", () => {
+    const engine = new GhosttyEngine(new GhosttyModule(instantiate()), 12, 3, { widths: "xterm", images: false });
+    try {
+      engine.write(bytesOf("top"));
+      engine.frame(() => {});
+      engine.write(bytesOf("\x1b[2;1Hsecond"));
+      const peek = engine.frameFirstRow();
+      expect(peek && rowText(peek)).toBe("top");
+      const dirty = new Map<number, string>();
+      expect(engine.frame((y, runs) => { dirty.set(y, rowText(runs)); })).toBe(true);
+      expect(dirty.get(1)).toBe("second");
+      // Cursor-only movement is also preserved across frameFirstRow
+      engine.write(bytesOf("\x1b[2;5H"));
+      engine.frameFirstRow();
+      expect(engine.frame(() => {})).toBe(true);
+      expect(engine.cursor()).toMatchObject({ x: 4, y: 1 });
+    } finally {
+      engine.dispose();
+    }
+  });
+
+  it("decodes ASCII, non-ASCII, and repeated cells consistently in frame() and rowCells()", () => {
+    const engine = new GhosttyEngine(new GhosttyModule(instantiate()), 8, 2, { widths: "xterm", images: false });
+    try {
+      engine.write(bytesOf("AAΩ한"));
+      let firstRow: GhosttyRun[] = [];
+      engine.frame((y, runs) => { if (y === 0) firstRow = runs; });
+      const texts = firstRow.flatMap((r) => r.cells.map((c) => c.text)).slice(0, 4);
+      expect(texts).toEqual(["A", "A", "Ω", "한"]);
+      const row = engine.rowCells(0)!;
+      expect(row.slice(0, 5).map((c) => [c.text, c.width])).toEqual([["A", 1], ["A", 1], ["Ω", 1], ["한", 2], ["", 0]]);
+    } finally {
+      engine.dispose();
+    }
+  });
 });

@@ -871,6 +871,9 @@ async function captureSet(browser: Browser, dir: string): Promise<Capture[]> {
       await socket(page, { type: "input-ready", pane_id: panes.shell });
       await ready(page);
       await page.clock.pauseAt(await page.evaluate(() => Date.now()) + FLUSH_MS);
+      // the server is away from the drop on: the reconnects find it away (the first one goes at once), so the loss lasts
+      // until it is back, and the header and its chip name it once it has lasted RECONNECTING_SHOWN_AFTER_MS
+      await page.evaluate(() => { (window as unknown as QaWindow).socketsRefused = true; });
       await page.evaluate(() => { (window as unknown as QaWindow).recordedSockets.at(-1)!.close(); });
       await page.waitForFunction(() => document.querySelector<HTMLButtonElement>('.pane-frame:not(.is-hidden) .key-bar [data-key="keyboard"]')?.disabled === true);
       const offlineNow = (): Promise<[boolean | null, boolean, boolean]> => page.evaluate(() => [
@@ -883,9 +886,6 @@ async function captureSet(browser: Browser, dir: string): Promise<Capture[]> {
       assert.deepEqual(await offlineNow(), [true, false, true], "still offline after the capture: the screenshot shows the offline state");
       await page.keyboard.press("Shift");
       await page.getByText("Reconnecting to Ovis…").waitFor();
-      // the header and its chip name a reconnect only once it has lasted RECONNECTING_SHOWN_AFTER_MS: the reconnects
-      // meanwhile find the server away, so this loss lasts that long
-      await page.evaluate(() => { (window as unknown as QaWindow).socketsRefused = true; });
       await page.clock.runFor(RECONNECTING_SHOWN_AFTER_MS);
       await page.waitForFunction(() => document.querySelector(".conn-reconnecting") !== null && document.querySelector(".conn-live") === null);
       await page.evaluate(() => { (window as unknown as QaWindow).socketsRefused = false; });

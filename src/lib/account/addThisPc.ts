@@ -282,7 +282,7 @@ export async function listThisPc(service: AccountService, options: { relistMs: n
 }
 
 /**
- * One press (docs/account.md, "One press"): the PC just listed under `account` joins it with no device typing digits,
+ * One press (docs/account.md#adding-a-pc): the PC just listed under `account` joins it with no device typing digits,
  * when the account service admits it (a fresh sign-in with two-step sign-in set, within the account's daily cap) and
  * the PC then takes the service's word for that account. The account is the stored sign-in's, never the one the PC
  * was named for: the PC is named it again first, and refuses a press for any other. "refused" on every refusal, an
@@ -339,7 +339,7 @@ export async function listedInAccount(service: AccountService, serverId: string,
 }
 
 /**
- * the admit refusals a fresh own sign-in may pass (docs/account.md, "One press"). A sign-in without two-step is not
+ * the admit refusals a fresh own sign-in may pass (docs/account.md#adding-a-pc). A sign-in without two-step is not
  * one: the same sign-in again is refused again, so it is told what works instead (`no-two-step`)
  */
 /**

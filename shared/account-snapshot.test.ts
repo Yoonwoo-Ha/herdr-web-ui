@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { accountDeviceId, exportAccountKey, newRecordId, signSafetyRecord } from "./account-records.ts";
-import { ACCOUNT_ROWS_MAX, AccountSnapshotError, SNAPSHOT_PAGE_MAX, assembleSnapshot, parseAccountDevicesFile, parseAdmissionOrigin, parseSnapshotPage, type AccountSnapshotPage, parseUsedReport } from "./account-snapshot.ts";
+import { AccountSnapshotError, SNAPSHOT_PAGE_MAX, assembleSnapshot, parseAccountDevicesFile, parseAdmissionOrigin, parseSnapshotPage, type AccountSnapshotPage, parseUsedReport } from "./account-snapshot.ts";
 
 async function key() {
   const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
@@ -170,7 +170,7 @@ describe("account-devices.json (device table S21, S25, P22)", () => {
       // P22: `pc` is only a key confirmed on this PC's screen, by a code, digits or a QR; `legacy` goes with `legacy`
       { ...file, devices: [{ ...row, origin: { ...row.origin, from: "pc", how: "list" } }] }, { ...file, devices: [{ ...row, origin: { ...row.origin, from: "pc", how: "link" } }] },
       { ...file, devices: [{ ...row, origin: { ...row.origin, from: "legacy", how: "list" } }] }, { ...file, devices: [{ ...row, origin: { ...row.origin, from: "remote", how: "legacy" } }] },
-      { ...file, devices: Array.from({ length: ACCOUNT_ROWS_MAX + 1 }, (_, i) => ({ ...row, id: i.toString(16).padStart(16, "0") })) },
+      { ...file, devices: Array.from({ length: 1001 }, (_, i) => ({ ...row, id: i.toString(16).padStart(16, "0") })) },
     ];
     for (const value of bad) expect(() => parseAccountDevicesFile(value)).toThrow(AccountSnapshotError);
   });

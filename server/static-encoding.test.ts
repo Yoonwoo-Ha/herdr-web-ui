@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliCompressSync, brotliDecompressSync, gzipSync, gunzipSync } from "node:zlib";
@@ -8,7 +8,7 @@ import { compressResponse } from "./compress.ts";
 /** a WebAssembly module's magic and version, then zeros: what the terminal's libghostty-vt module starts with */
 const WASM = Buffer.concat([Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]), Buffer.alloc(4096)]);
 
-async function fixture(check: (serve: (path: string, encoding?: string | null) => Promise<Response>) => Promise<void>) {
+async function fixture(check: (serve: (path: string, encoding?: string | null) => Promise<Response>, distDir: string) => Promise<void>) {
   const root = mkdtempSync(join(tmpdir(), "herdr-static-encoding-"));
   mkdirSync(join(root, "server")); mkdirSync(join(root, "shared")); mkdirSync(join(root, "dist", "assets"), { recursive: true });
   const body = 'console.log("synthetic static file");\n';
@@ -30,7 +30,7 @@ async function fixture(check: (serve: (path: string, encoding?: string | null) =
   writeFileSync(`${gzipOnly}.gz`, gzipSync(body));
   const exported = process.env["OVIS_ASSETS"];
   delete process.env["OVIS_ASSETS"];
-  try { await check((await import(join(root, "server", "static.ts"))).serveStatic); }
+  try { await check((await import(join(root, "server", "static.ts"))).serveStatic, join(root, "dist")); }
   finally {
     if (exported !== undefined) process.env["OVIS_ASSETS"] = exported;
     rmSync(root, { recursive: true, force: true });
@@ -127,5 +127,40 @@ test("answers a file the build does not have with a 404, and any other path with
     expect(shell.status).toBe(200);
     expect(shell.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(await shell.text()).toBe("<html>fixture shell</html>");
+  }
+}));
+
+test("reflects added/removed sidecars, removed base assets, and rejects non-regular files", () => fixture(async (serve, distDir) => {
+  const asset = join(distDir, "assets", "dynamic-hash.js");
+  const content = 'console.log("fresh");\n';
+  writeFileSync(asset, content);
+  // Warm identity first.
+  const plain = await serve("/assets/dynamic-hash.js", "br, identity;q=1");
+  expect(plain.status).toBe(200);
+  expect(plain.headers.get("content-encoding")).toBeNull();
+  expect(await plain.text()).toBe(content);
+
+  // Add .br sidecar later (as Vite writeBundle does): subsequent br-only request must serve it.
+  writeFileSync(`${asset}.br`, brotliCompressSync(content));
+  const br = await serve("/assets/dynamic-hash.js", "br, identity;q=0");
+  expect(br.status).toBe(200);
+  expect(br.headers.get("content-encoding")).toBe("br");
+  expect(brotliDecompressSync(await br.arrayBuffer()).toString()).toBe(content);
+
+  // Remove .br sidecar: br-only request must now return 406.
+  unlinkSync(`${asset}.br`);
+  expect((await serve("/assets/dynamic-hash.js", "br, identity;q=0")).status).toBe(406);
+
+  // Remove base asset: must return 404 with revalidating Cache-Control, never immutable 200.
+  unlinkSync(asset);
+  const gone = await serve("/assets/dynamic-hash.js", "gzip");
+  expect(gone.status).toBe(404);
+  expect(gone.headers.get("cache-control")).toBe("no-cache");
+
+  // Character device symlink must not be served as a regular build asset.
+  if (process.platform !== "win32") {
+    symlinkSync("/dev/null", join(distDir, "assets", "char-device.js"));
+    const devRes = await serve("/assets/char-device.js", "gzip");
+    expect(devRes.status).toBe(404);
   }
 }));

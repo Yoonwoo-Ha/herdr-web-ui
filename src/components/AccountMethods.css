@@ -1,0 +1,15 @@
+.settings-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--pointer-target);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .settings-link {
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
+  }
+}

@@ -60,20 +60,32 @@ let loadedModule: GhosttyModule | null = null;
 let widthProbe: GhosttyVt | null = null;
 let modulePromise: Promise<GhosttyModule> | null = null;
 
+const UTF8_LOG = new TextDecoder();
+
+/** Only an exact bare `application/wasm` MIME type is valid for `WebAssembly.instantiateStreaming`. */
+export function canStreamWasmResponse(response: Pick<Response, "headers">): boolean {
+  return (response.headers.get("content-type") ?? "").trim().toLowerCase() === "application/wasm";
+}
+
 function loadModule(): Promise<GhosttyModule> {
   modulePromise ??= (async () => {
     let memory: WebAssembly.Memory | null = null;
     const env = {
       log: (ptr: number, len: number) => {
-        if (memory) console.debug("[ghostty-vt]", new TextDecoder().decode(new Uint8Array(memory.buffer, ptr, len)));
+        if (memory) console.debug("[ghostty-vt]", UTF8_LOG.decode(new Uint8Array(memory.buffer, ptr, len)));
       },
     };
-    // compiled from the bytes, not streamed: that needs `application/wasm`, which neither this PC's server
-    // nor the relay's resource worker promises
     const wasmUrl = new URL("../../../shared/ghostty/ghostty-vt.wasm", import.meta.url);
     const response = await fetch(wasmUrl);
     if (!response.ok) throw new Error(`ghostty-vt: ${wasmUrl.href} answered ${response.status}`);
-    const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), { env });
+    // Stream-compile when served with bare application/wasm (overlaps download & compilation and avoids an extra 1.1 MB copy);
+    // fall back to arrayBuffer when a proxy or relay worker omits or parameterizes the wasm MIME type.
+    let instance: WebAssembly.Instance;
+    if (typeof WebAssembly.instantiateStreaming === "function" && canStreamWasmResponse(response)) {
+      ({ instance } = await WebAssembly.instantiateStreaming(response, { env }));
+    } else {
+      ({ instance } = await WebAssembly.instantiate(await response.arrayBuffer(), { env }));
+    }
     const module = new GhosttyModule(instance);
     memory = module.exports.memory;
     loadedModule = module;
@@ -142,6 +154,14 @@ export class GhosttyVt {
     return this.engine.modes();
   }
 
+  syncOutput(): boolean {
+    return this.engine.syncOutput();
+  }
+
+  mouseMode(): EngineModes["mouse"] {
+    return this.engine.mouseMode();
+  }
+
   /** ends a synchronized update the program left open: the next frame shows what it wrote since */
   releaseHold(): void {
     this.engine.releaseHold();
@@ -168,7 +188,18 @@ export class GhosttyVt {
       if (byte === 0x1b) { this.csi = CSI_ESC; this.broken = true; continue; }
       if (this.csi === CSI_GROUND) {
         if (byte < 0x20) continue;
-        if (byte >= 0x80 && byte < 0xc0) continue;
+        if (byte < 0x80) {
+          this.afterZwj = false;
+          this.broken = false;
+          // Fast-skip contiguous printable ASCII bytes without re-entering state dispatch.
+          while (at + 1 < bytes.length) {
+            const next = bytes[at + 1]!;
+            if (next < 0x20 || next >= 0x80) break;
+            at++;
+          }
+          continue;
+        }
+        if (byte < 0xc0) continue;
         if (byte < 0xe0 || byte >= 0xf8) { this.afterZwj = false; this.broken = false; continue; }
         const length = byte >= 0xf0 ? 4 : 3;
         if (at + length > bytes.length) continue;
@@ -267,9 +298,8 @@ export class GhosttyVt {
    * is left where it was, and the next frame() draws every row again
    */
   rowAbove(rowsAboveBottom: number): GhosttyRun[] | null {
-    let above: GhosttyRun[] | null = null;
     this.engine.scrollFromBottom(rowsAboveBottom + 1);
-    this.engine.frameAll((y, runs) => { if (y === 0) above = runs; });
+    const above = this.engine.frameFirstRow();
     this.engine.scrollFromBottom(rowsAboveBottom);
     return above;
   }

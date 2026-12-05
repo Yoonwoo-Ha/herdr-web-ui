@@ -1,3 +1,5 @@
+import type { OutputZstd } from "./output-zstd.ts";
+
 // A fresh subscription id keeps delayed callbacks from acknowledging a later attach.
 export const OUTPUT_HIGH_BYTES = 256 * 1024;
 export const OUTPUT_LOW_BYTES = 64 * 1024;
@@ -23,17 +25,59 @@ export const OUTPUT_PAUSE_MAX_MS = 10_000;
 export const OUTPUT_PAUSE_ALONE_MAX_MS = 60_000;
 
 /**
+ * Measured crossover (UTF-16 units): below 128 the hand count beats serializing on escape-heavy and
+ * non-ASCII output (0.7-0.9x its time); from about 256 native is faster, 1.3-2.2x at 1-64 KB.
+ */
+const WIRE_BYTES_LOOP_BELOW = 128;
+
+/**
  * What a frame carrying `text` costs on the wire: JSON escapes every control byte, so an ESC
  * becomes six. Flow credit still counts payload bytes; this only sizes time budgets.
+ * Equals `Buffer.byteLength(JSON.stringify(text))`; short text is counted by hand, without allocating
+ * a serialized string.
  */
 export function wireBytes(text: string): number {
-  return Buffer.byteLength(JSON.stringify(text));
+  if (text.length >= WIRE_BYTES_LOOP_BELOW) return Buffer.byteLength(JSON.stringify(text));
+  let bytes = 2; // opening and closing quotes
+  const len = text.length;
+  for (let i = 0; i < len; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) {
+      if (code >= 0x20) {
+        bytes += code === 0x22 || code === 0x5c ? 2 : 1;
+      } else if (code === 0x08 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d) {
+        bytes += 2;
+      } else {
+        bytes += 6; // \u00XX
+      }
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      if (i + 1 < len) {
+        const next = text.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          bytes += 4;
+          i += 1;
+          continue;
+        }
+      }
+      bytes += 6; // lone high surrogate -> \udXXX
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      bytes += 6; // lone low surrogate -> \udXXX
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
 }
 
 export type OutputVerdict = "flow" | "pause" | "stop";
 
 export class OutputWindow {
   readonly id = crypto.randomUUID();
+  /** `zstd`: this stream's compression context, when its attach offered it */
+  constructor(readonly zstd?: OutputZstd) {}
+
   sent = 0;
   acknowledged = 0;
   blocked = false;

@@ -18,6 +18,8 @@ export interface RelayTransportOptions extends RelayChannelOptions {
   readonly openChannel?: typeof openRelayChannel;
   readonly clock?: MuxClock;
   readonly onFatal?: (error: Error) => void;
+  /** Return temporary saved-key refusals through onFatal so the shell can show its wait and own the retry. */
+  readonly handOffSavedRefusals?: boolean;
   /**
    * A reconnect found the relay with nobody for this PC for its whole wait (RECONNECT_PC_ANSWER_MS): the PC is off or
    * gone from the relay. Reconnecting goes on; the hosted shell may move to another PC (shell.tsx).
@@ -73,12 +75,12 @@ function untilClosed(inner: RelaySocket, closed: () => void): RelaySocket {
   };
 }
 
-/** Whether another attempt could only fail the same way: the device was revoked or never paired, the PC's identity or protocol changed, or the offer is unsafe. */
-export function isFatalRelayError(error: unknown, accountOpensAll = false): error is Error {
+/** Whether to hand a refusal back to the shell rather than retry it on this transport. The shell retries account holds and temporary refusals with the same key. */
+export function isFatalRelayError(error: unknown, { accountOpensAll = false, handOffSavedRefusals = false }: Pick<RelayTransportOptions, "accountOpensAll" | "handOffSavedRefusals"> = {}): error is Error {
   if (error instanceof ServerIdentityChangedError || error instanceof UnsafeRelayDestinationError || error instanceof AccountOpenUnsupportedError) return true;
   // the relay takes no new device for this PC while its account is past its limits: only a later try can differ
   if (error instanceof RelayNewSessionsRefusedError) return true;
-  return error instanceof MuxProtocolError && ((accountOpensAll && openRefusalOf(error) !== null) || error.code === "auth_revoked" || error.code === "auth_failed"
+  return error instanceof MuxProtocolError && (((accountOpensAll || handOffSavedRefusals) && openRefusalOf(error, accountOpensAll) !== null) || error.code === "auth_revoked" || error.code === "auth_failed"
     || error.code === "account_unreachable" || error.code === "account_readd_required"
     || error.code === "unsupported_version" || error.code === "unsupported_extension" || error.code === "unsupported_transport");
 }
@@ -163,8 +165,10 @@ function eventProperties(target: EventTarget, names: readonly string[]): void {
 export const RECONNECT_PC_ANSWER_MS = 25_000;
 
 /**
- * The pause before the carrier is reconnected after it dropped: 0.25 s first, as for the browser's own WebSocket
- * (ws.ts backoffDelay), then twice as long after each failed attempt, up to 30 s. From the 2 s step on, each pause is
+ * The pause before the carrier is reconnected after it dropped: none when it had been up RETRY_AT_ONCE_AFTER_MS (with
+ * the network up that is one handshake), else 0.25 s first, as for the browser's own WebSocket (ws.ts backoffDelay),
+ * then twice as long after each failed attempt, up to 30 s. A carrier that keeps dropping right after it opens is never
+ * tried at once, so it cannot hammer the relay. From the 2 s step on, each pause is
  * `step * (0.5 + random)`, so the phones one relay restart dropped together do not try again in lockstep. In its first
  * minute down that is about eight attempts, each one socket per relay raced, well under the relay's per-address limit
  * (relay/bun-limits.ts, 120 a minute). A retry armed while the page is hidden waits 1 s at least: nobody is looking, and
@@ -172,6 +176,7 @@ export const RECONNECT_PC_ANSWER_MS = 25_000;
  */
 export const RETRY_FIRST_MS = 250;
 const RETRY_HIDDEN_FIRST_MS = 1_000;
+export const RETRY_AT_ONCE_AFTER_MS = 10_000;
 const RETRY_JITTER_FROM_MS = 2_000;
 const RETRY_MAX_MS = 30_000;
 /** the pause after an attempt the relay held for a PC that is away: that attempt was a wait, not a hammering */
@@ -199,6 +204,7 @@ export class RelayTransport implements Transport {
   private attempt: { readonly abort: AbortController; hidden: boolean } | undefined;
   private stopped = false;
   private delay = RETRY_FIRST_MS;
+  private upSince: number | null = null;
   private cancelRetry: (() => void) | undefined;
   private readonly abort = new AbortController();
   private readonly waitingHttp = new Set<{ run: () => boolean; fail: (error: unknown) => void }>();
@@ -278,6 +284,8 @@ export class RelayTransport implements Transport {
     if (this.stopped || this.channel) return Promise.resolve();
     const opening = deferred();
     this.opening = opening;
+    // a switch started on a carrier that was up says nothing of the one it opens: a failure waits its usual pause
+    this.upSince = null;
     this.begin(opening);
     return opening.promise;
   }
@@ -323,7 +331,7 @@ export class RelayTransport implements Transport {
           if (this.channel && this.channel.direct === undefined) this.probeBackoff = Math.min(this.probeBackoff * 2, 12);
           else if (this.channel) this.probeBackoff = 1;
         }).catch((failure: unknown) => this.failed(failure));
-        else this.failed(error);
+        else this.failed(error, true);
       },
     };
     let opened: { channel: RelayChannel; relay: string; candidates: readonly string[]; missed?: string };
@@ -351,6 +359,7 @@ export class RelayTransport implements Transport {
     this.cancelRetry?.();
     this.cancelRetry = undefined;
     this.delay = RETRY_FIRST_MS;
+    this.upSince = (this.options.clock ?? clock).now();
     for (const waiting of this.renewing) {
       if (generation > waiting.after) { this.renewing.delete(waiting); waiting.up(); }
     }
@@ -406,7 +415,7 @@ export class RelayTransport implements Transport {
         relayStarted = true;
         viaRelay(AbortSignal.any([options.signal, relayEnd.signal]), lost("relay")).then((result) => win("relay", result), (error: unknown) => {
           relayFailure = { error };
-          if (directDone || isFatalRelayError(error, this.options.accountOpensAll === true)) fail(error);
+          if (directDone || isFatalRelayError(error, this.options)) fail(error);
         });
       };
       if (headStartMs !== undefined) cancelHeadStart = (this.options.clock ?? clock).setTimeout(startRelay, headStartMs);
@@ -483,7 +492,7 @@ export class RelayTransport implements Transport {
           }, (error: unknown) => {
             // only a refusal by the PC itself, after Noise proved it is the PC, is final: the relay's own refusal of a
             // new device is no word of a direct carrier's
-            if (!settled && (this.stopped || (isFatalRelayError(error, this.options.accountOpensAll === true) && !(error instanceof DirectCarrierUnusableError) && !(error instanceof RelayNewSessionsRefusedError)))) { settled = true; endOthers(); reject(error); }
+            if (!settled && (this.stopped || (isFatalRelayError(error, this.options) && !(error instanceof DirectCarrierUnusableError) && !(error instanceof RelayNewSessionsRefusedError)))) { settled = true; endOthers(); reject(error); }
           }).finally(async () => {
             clearTimeout(timer);
             if (opened && !settled) await Promise.race([freed.promise, new Promise<void>((done) => setTimeout(done, Math.max(0, ends - performance.now())))]);
@@ -648,9 +657,12 @@ export class RelayTransport implements Transport {
     return up;
   }
 
-  private failed(error: unknown): void {
+  private failed(error: unknown, carrierClosed = false): void {
     if (this.stopped) return;
-    if (!isFatalRelayError(error, this.options.accountOpensAll === true)) {
+    // A lost, already-open carrier also reports internal_error. Keep the app mounted for that reconnect;
+    // only an internal_error from an attempt to open a carrier can be a refusal to sign in.
+    const lostCarrier = carrierClosed && error instanceof MuxProtocolError && error.code === "internal_error";
+    if (lostCarrier || !isFatalRelayError(error, this.options)) {
       // an attempt the relay held for an absent PC was a wait, not a hammering: no growing pause
       // between such waits, so a PC back from a restart is reached within a second
       // (a hidden page keeps the growing pause: showing it again reconnects at once, through wake)
@@ -666,12 +678,15 @@ export class RelayTransport implements Transport {
 
   private retry(): void {
     if (this.stopped || this.cancelRetry) return;
-    const step = globalThis.document?.visibilityState === "hidden" ? Math.max(RETRY_HIDDEN_FIRST_MS, this.delay) : this.delay;
-    this.cancelRetry = (this.options.clock ?? clock).setTimeout(() => {
+    const timers = this.options.clock ?? clock;
+    const steady = this.upSince !== null && timers.now() - this.upSince >= RETRY_AT_ONCE_AFTER_MS;
+    this.upSince = null;
+    const step = globalThis.document?.visibilityState === "hidden" ? Math.max(RETRY_HIDDEN_FIRST_MS, this.delay) : steady ? 0 : this.delay;
+    this.cancelRetry = timers.setTimeout(() => {
       this.cancelRetry = undefined;
       void this.connect().catch((error: unknown) => this.failed(error));
     }, step < RETRY_JITTER_FROM_MS ? step : step * (0.5 + Math.random()));
-    this.delay = Math.min(RETRY_MAX_MS, step * 2);
+    if (step > 0) this.delay = Math.min(RETRY_MAX_MS, step * 2);
   }
 
   /**

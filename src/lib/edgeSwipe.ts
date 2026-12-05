@@ -182,7 +182,7 @@ export function watchDrawerSwipe(isOpen: () => boolean, setOpen: (open: boolean)
     try {
       const touch = event.touches[0];
       if (start === null || !touch) return;
-      // The shell can disappear or enter inbox mode between touchstart and the claim.
+      // The shell can disappear between touchstart and the claim.
       if (!start.open && !canOpen()) { onEnd(undefined, false); return; }
       if (pageScrolled()) { onEnd(undefined, false); return; }
       // the screen turned wide mid-stroke: there is no drawer to swipe any more

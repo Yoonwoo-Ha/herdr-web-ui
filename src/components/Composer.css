@@ -572,6 +572,7 @@ button.composer-context:not(.is-low):is(:active, [aria-expanded="true"]) {
   border-radius: var(--radius-pill);
 }
 
+/* no ring: the card's own border (.composer-surface:focus-within) names the focus, also for a queued message being edited */
 .composer-text:focus-visible {
   outline: 0;
 }

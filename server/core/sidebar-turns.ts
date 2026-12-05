@@ -70,7 +70,7 @@ export class SidebarTurns implements SidebarObserver {
     if (last && (last.finish_epoch === undefined || last.finish_epoch === epoch)) { this.deps.publish(last); return; }
     const row = last === undefined && this.snapshot?.finish_epoch === epoch ? this.snapshot.panes.find(p => p.pane_id === pane) : undefined;
     this.deps.publish({ type: "pane-status", pane_id: pane, agent_status: row?.agent_status ?? "unknown", finish_epoch: epoch,
-      ...(row?.finish_id !== undefined && { finish_id: row.finish_id }), ...(row?.background_wait && { background_wait: true }) });
+      ...(row?.finish_id !== undefined && { finish_id: row.finish_id }), ...(row?.background_wait && { background_wait: true }), ...(row?.turn_failed && { turn_failed: true }) });
   }
 
   /** Only a read begun after this send can retire it. Events have no read checkpoint. */

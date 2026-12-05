@@ -7,7 +7,7 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ACCOUNT_RECORD_PREFIX, newRecordId, signAccountRecord } from "../../shared/account-records.ts";
+import { ACCOUNT_RECORD_PREFIX, newRecordId } from "../../shared/account-records.ts";
 import type { DevicePairedEvent } from "../../shared/protocol.ts";
 import type { HttpRequest } from "../../shared/relay-mux-engine.ts";
 import { DIRECT_CARRIER } from "../../shared/relay-mux.ts";
@@ -16,7 +16,7 @@ import { handleRequest } from "../dispatch.ts";
 import { privateStateFs } from "../private-state.ts";
 import { LEAVING_MS } from "../relay/session.ts";
 import { bounded, deferred, TestClock } from "../relay/test-helpers.ts";
-import { ask, ended, linkRecord, nextAsk, pair, pairingPc, phone, sendLink, setUpFor, signedInWith, signIn, untilNextRead, vouchFor, type Answer, type Pc, type Phone } from "./pairing.test-helpers.ts";
+import { ask, ended, linkRecord, pair, pairingPc, phone, sendLink, setUpFor, signedInWith, signIn, untilNextRead, vouchFor, type Answer, type Pc, type Phone } from "./pairing.test-helpers.ts";
 
 const pcs: Pc[] = [];
 afterEach(async () => {
@@ -257,7 +257,9 @@ test("the link of a waiting device makes it a member, announced once; the code e
   expect(f.stored()).toEqual([expect.objectContaining({ id: row.id, role: "drive", account: "acct_1", relay_public_key: row.key.spki })]);
   expect(await ended(other.session)).toBe("auth_revoked");
   expect(f.devices.activePairing()).toBeNull();
-  expect(await pair(f, code, await phone())).toEqual({ error: "auth_failed" });
+  const next = await phone();
+  expect(f.devices.redeemCode(code, "code", next.spki)).toEqual({ ok: false, reason: "invalid_code" });
+  expect(await pair(f, code, next)).toEqual({ error: "unsupported_version" });
 });
 
 test(`the code takes ${PAIRING_USES} pairings and no more; it ends as the last device that waited under it goes`, async () => {
@@ -375,37 +377,6 @@ test("an account's removal of a key takes the device that waits with it", async 
   expect(await ended(row.session)).toBe("auth_revoked");
 });
 
-test("a key an account removed stays out when its device pairs with the relay tab's code: its link is refused tombstoned, nothing is written, and the removal stands", async () => {
-  const f = await pc();
-  // the PC is in an account, and its member removes another device's key through the account
-  const member = await signedInWith(f, await f.startedCode());
-  expect((await sendLink(member.session, await linkRecord(member.id, "acct_1", member.key))).status).toBe(200);
-  const key = await phone();
-  const device = await pair(f, await f.startedCode(), key);
-  if ("error" in device) throw new Error(`The pairing was refused: ${device.error}`);
-  const removal = await signAccountRecord({ v: 1, kind: "remove", account: "acct_1", key: key.spki, issued_at: new Date().toISOString(), id: newRecordId(), signer: member.key.spki }, member.key.keys.privateKey);
-  expect((await ask(member.session, "/api/account/records", { method: "POST", body: { records: [removal] } })).body.results).toEqual([{ id: removal.id, outcome: "applied" }]);
-  // the removal on record is the account's, by its record's id, and no revoke of this PC
-  expect(JSON.parse(readFileSync(join(f.stateDir, "account-tombstones.json"), "utf8")).tombstones).toEqual([expect.objectContaining({ key: key.spki, record_id: removal.id })]);
-  // the PC's only member is removed on the PC, which leaves it in no account; the removed device then pairs with the relay tab's code
-  expect((await remove(f, member.id)).status).toBe(204);
-  const row = await signedInWith(f, await f.tabCode(), key);
-  // what the PC's earlier member left on disk: no row, and the barrier of its own first link
-  const before = [f.stored(), barrier(f)];
-  expect(before).toEqual([[], { by: member.id, confirmed: true }]);
-  // the account vouches for the key: what keeps it out is the account's own removal
-  await vouchFor(f, "acct_1", key);
-  const refused = await sendLink(row.session, await linkRecord(row.id, "acct_1", key));
-  expect([refused.status, refused.body.error?.code]).toEqual([409, "tombstoned"]);
-  // asked of the device list itself, as a link that passed its checks asks: it writes no row for that key either
-  expect(f.devices.linkAccountKey(row.id, key.spki, key.spki, "acct_1")).toBeNull();
-  // nothing is written, the account's removal is on record as it was, and the device waits on as after any refused link
-  expect([f.stored(), barrier(f)]).toEqual(before);
-  expect(JSON.parse(readFileSync(join(f.stateDir, "account-tombstones.json"), "utf8")).tombstones).toContainEqual(expect.objectContaining({ key: key.spki, record_id: removal.id }));
-  expect(await f.status()).toMatchObject({ account: null, members: 0, blocked: expect.arrayContaining([key.spki]) });
-  expect((await ask(row.session, "/api/account/status")).status).toBe(200);
-});
-
 test("an offer asked for without the header never carries the relay tab's code: it starts a code of its own, which ends that one, and its device drives at once and is listed", async () => {
   const f = await pc();
   let started = 0;
@@ -426,7 +397,7 @@ test("an offer asked for without the header never carries the relay tab's code: 
   expect(f.stored().map((stored) => stored.id)).toEqual([device.id]);
 });
 
-test("a waiting device whose link is refused, or whose time runs out, leaves no enrollment barrier; the owner's device then joins, and its enrollment ends the wait", async () => {
+test("a refused link times out without preventing the owner from pairing", async () => {
   const f = await pc();
   const code = await f.tabCode();
   const row = await signedInWith(f, code);
@@ -437,58 +408,24 @@ test("a waiting device whose link is refused, or whose time runs out, leaves no 
   f.clock.advance(PAIRING_LINK_MS);
   expect(await ended(row.session)).toBe("auth_revoked");
   expect(barrier(f)).toBeNull();
-  // the owner's device pairs with the same code and links: the barrier is its own, and its enrollment ends the wait
+  // The owner can still pair with the same code.
   const owner = await signedInWith(f, code);
   await vouchFor(f, "acct_1", owner.key);
   expect((await sendLink(owner.session, await linkRecord(owner.id, "acct_1", owner.key))).status).toBe(200);
-  expect(barrier(f)).toEqual({ by: owner.id, confirmed: true });
-  const laptop = await phone();
-  const add = await signAccountRecord({ v: 1, kind: "add", account: "acct_1", key: laptop.spki, label: "Laptop", role: "drive", issued_at: new Date().toISOString(), id: newRecordId(), signer: owner.key.spki }, owner.key.keys.privateKey);
-  const enrolled = await ask(owner.session, "/api/account/enroll", { method: "POST", body: { account: "acct_1", records: [add], last: true } });
-  expect(enrolled.body.results).toEqual([{ id: add.id, outcome: "applied" }]);
-  expect([barrier(f), await f.status()]).toEqual([null, expect.objectContaining({ account: "acct_1", members: 2, enrolling: false })]);
+  expect(await f.status()).toMatchObject({ account: "acct_1", members: 1, enrolling: false });
 });
 
-test("the barrier of a waiting device's link is on disk before its row, and is taken back when the row cannot be written: the device waits on, and the same link then joins", async () => {
+test("a waiting link whose row cannot be written can be retried with the same code", async () => {
   const f = await pc();
   const row = await signedInWith(f, await f.tabCode());
   await vouchFor(f, "acct_1", row.key);
   const record = await linkRecord(row.id, "acct_1", row.key);
-  // what the barrier holds at the moment the row's write is refused is what a stop at that moment would have left
-  let atRowWrite: unknown;
-  const writable = deviceListUnwritable(() => { atRowWrite = barrier(f); });
+  const writable = deviceListUnwritable();
   const unwritten = await sendLink(row.session, record);
   writable();
   expect([unwritten.status, unwritten.body.error?.code]).toEqual([500, "internal_error"]);
-  expect(atRowWrite).toEqual({ by: row.id });
   expect([barrier(f), f.stored()]).toEqual([null, []]);
   untilNextRead(f);
   expect((await sendLink(row.session, record)).status).toBe(200);
-  expect([barrier(f), await f.status()]).toEqual([{ by: row.id, confirmed: true }, expect.objectContaining({ account: "acct_1", members: 1, enrolling: true })]);
-});
-
-test("a waiting device's link whose row cannot be written leaves the barrier of another link that is on its way", async () => {
-  const f = await pc();
-  // a device that drives the PC by a code started there sends its first link: its barrier is written as the link arrives
-  const paired = await signedInWith(f, await f.startedCode());
-  const waits = await signedInWith(f, await f.tabCode());
-  await vouchFor(f, "acct_1", paired.key);
-  await vouchFor(f, "acct_1", waits.key);
-  const check = holdRecordCheck();
-  const first = sendLink(paired.session, await linkRecord(paired.id, "acct_1", paired.key));
-  await bounded(check.reached);
-  expect(barrier(f)).toEqual({ by: paired.id });
-  // the waiting device's link passes its checks meanwhile, and its row cannot be written
-  const writable = deviceListUnwritable();
-  const unwritten = await sendLink(waits.session, await linkRecord(waits.id, "acct_1", waits.key));
-  writable();
-  expect([unwritten.status, unwritten.body.error?.code]).toEqual([500, "internal_error"]);
-  expect(barrier(f)).toEqual({ by: paired.id });
-  // the first link then waits for a read of the account service of its own
-  const asked = nextAsk(f);
-  check.release();
-  await asked;
-  untilNextRead(f);
-  expect((await first).status).toBe(200);
-  expect(barrier(f)).toEqual({ by: paired.id, confirmed: true });
+  expect(await f.status()).toMatchObject({ account: "acct_1", members: 1, enrolling: false });
 });

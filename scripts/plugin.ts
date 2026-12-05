@@ -45,7 +45,7 @@ import type { RemoteAccess } from "../shared/protocol.ts";
 import { canServe, FALLBACK_PORTS, freePort, originOf, savedPort, settledPort } from "./plugin-port.ts";
 import type { OwnJoin, WaitingDevice } from "./plugin-link.ts";
 import { activePluginScript, releaseCheckout } from "./plugin-runtime.ts";
-import { parseCommand, shortAccount, unknownCommand, type CliContext } from "./plugin-cli.ts";
+import { parseCommand, shortAccount, unknownCommand } from "./plugin-cli.ts";
 import { discardTyped } from "./libc.ts";
 import { desktopCommandRecord, ENV_FILES, LEGACY_PLUGIN_ID, ownDir, PLUGIN_ID, pluginConfigDir, readEnvFile } from "./plugin-settings.ts";
 import { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE } from "../server/static.ts";
@@ -55,7 +55,7 @@ import { descendantProcesses, terminateWindowsTree, windowsArgv, windowsProcessT
 
 // Agent and browser helpers start before the work below reads state dirs or copies an old install's settings.
 const words = process.argv.slice(2);
-const early = parseCommand(words, { account: false });
+const early = parseCommand(words);
 if (early.kind === "run" && early.command === "agent") process.exit(await (await import("./plugin-agent.ts")).runAgent(early.args));
 if (early.kind === "run" && early.command === "browser") process.exit(await (await import("./plugin-browser.ts")).runBrowser(early.args));
 
@@ -1610,23 +1610,10 @@ async function status(args: readonly string[] = []): Promise<number> {
   return 0;
 }
 
-/**
- * The release flag, read as shared/account-devices-api.ts accountOpensAll() reads it: this script loads in a checkout
- * whose packages are not installed, so it imports nothing the contract module pulls in.
- */
-// Like the server, require an explicit opt-out: a padded or otherwise mistyped value must not disable Step 2.
-const accountOpensAll = (): boolean => env["OVIS_ACCOUNT_OPENS_ALL"] !== "0";
-
-/** `ovis recover` (scripts/plugin-recover.ts), over the server's recovery socket in this PC's state folder. */
-async function recover(args: readonly string[]): Promise<number> {
-  const { runRecover } = await import("./plugin-recover.ts");
-  return await withRecoveryIo((io) => runRecover(args, io));
-}
-
-/** `ovis logout` (scripts/plugin-recover.ts runLogout): Revoke all over the same recovery socket, after a typed yes. */
+/** `ovis logout` (scripts/plugin-logout.ts runLogout): Revoke all over the local socket, after a typed yes. */
 async function logout(): Promise<number> {
-  const { runLogout } = await import("./plugin-recover.ts");
-  return await withRecoveryIo((io) => runLogout({ ...io, label: hostname(), account: async () => {
+  const { runLogout } = await import("./plugin-logout.ts");
+  return await withLogoutIo((io) => runLogout({ ...io, label: hostname(), account: async () => {
     const health = await appHealth();
     if (health === null) return null;
     if (serverDoor() !== null || !health.tokenRequired) return await accountOf();
@@ -1662,7 +1649,7 @@ async function leaveListing(account: string): Promise<boolean> {
   } catch { return false; }
 }
 
-async function withRecoveryIo(run: (io: import("./plugin-recover.ts").RecoverIo) => Promise<number>): Promise<number> {
+async function withLogoutIo(run: (io: Pick<import("./plugin-logout.ts").LogoutIo, "out" | "terminal" | "platform" | "ask" | "send">) => Promise<number>): Promise<number> {
   const { askRecovery } = await import("../server/account/recovery.ts");
   const { createInterface } = await import("node:readline/promises");
   const lines = process.stdin.isTTY === true ? createInterface({ input: process.stdin, output: process.stdout }) : null;
@@ -1677,19 +1664,6 @@ async function withRecoveryIo(run: (io: import("./plugin-recover.ts").RecoverIo)
   } finally { lines?.close(); }
 }
 
-/** `ovis confirm` (scripts/plugin-confirm.ts): this PC's confirm page, opened in a browser where there is a desktop. */
-async function confirm(): Promise<number> {
-  const { runConfirm } = await import("./plugin-confirm.ts");
-  return await runConfirm({
-    stateDir: runningStateDir(APP_STATE_DIR), platform: process.platform, uid: process.getuid?.(),
-    env: { DISPLAY: process.env["DISPLAY"], WAYLAND_DISPLAY: process.env["WAYLAND_DISPLAY"] },
-    out: (text) => process.stdout.write(text),
-    open: (url) => { spawn("xdg-open", [url], { stdio: "ignore", detached: true }).on("error", () => {}).unref(); },
-  });
-}
-
-const cliContext = (): CliContext => ({ account: accountOpensAll() });
-
 /** Plain `ovis`: `status`, as every release gave it. */
 
 // install.sh's launcher greps this file for COMMAND_ALIASES (scripts/plugin-runtime.ts) and "link" to tell a
@@ -1699,7 +1673,7 @@ export async function runPlugin(): Promise<void> {
   // internal (server/supervisor.ts), so it is no command of the CLI's
   if (words[0] === "launcher-handover") process.exit(await launcherHandover(words.slice(1)));
   if (words.length === 0) process.exit(await status());
-  const parsed = parseCommand(words, cliContext());
+  const parsed = early;
   if (parsed.kind === "help") {
     process.stdout.write(parsed.text);
     process.exit(0);
@@ -1734,8 +1708,6 @@ export async function runPlugin(): Promise<void> {
     case "link": process.exit(await linkCommand(args));
     case "join": process.exit(await joinCommand(args));
     case "logout": process.exit(await logout());
-    case "recover": process.exit(await recover(args));
-    case "confirm": process.exit(await confirm());
     case "phone": process.exit(await phone());
     case "phone-setup": process.exit(await phoneSetup());
   }

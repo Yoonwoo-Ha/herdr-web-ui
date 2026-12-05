@@ -11,7 +11,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { dlopen, FFIType } from "bun:ffi";
-import { chmodSync, closeSync, constants, createWriteStream, existsSync, ftruncateSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, constants, createWriteStream, existsSync, ftruncateSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, statfsSync, writeFileSync, writeSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -863,6 +863,19 @@ export function describeHolders(holders: readonly SlotHolder[]): string {
   }).join("; ");
 }
 
+/** Below this many free files (inodes) a run's clones, builds and state folders can use the temp folder up midway. */
+export const TEMP_FREE_FILES_MIN = 50_000;
+
+/**
+ * Why the temp folder cannot hold a run, or null. A tmpfs /tmp has a file count of its own, so it
+ * fills while `df -h` still shows room, and the run then fails somewhere unrelated with ENOSPC.
+ * A filesystem that reports no file count (btrfs, Windows) is not judged.
+ */
+export function tempShortage(dir: string, stat: { files: number | bigint; ffree: number | bigint } | null): string | null {
+  if (stat === null || Number(stat.files) === 0 || Number(stat.ffree) >= TEMP_FREE_FILES_MIN) return null;
+  return `${dir} has ${Number(stat.ffree)} free files (inodes) left of ${Number(stat.files)}, fewer than the ${TEMP_FREE_FILES_MIN} a run may need: set TMPDIR to a short folder on a disk with room (mkdir -p "$HOME/.cache/ovis-tmp/<name>" first, delete it when done)`;
+}
+
 export async function main(groupSeams: GroupSeams & {
   probeSession?: (socket: string) => Promise<void>;
   scheduleDrainTimeout?: (expire: () => void, ms: number) => () => void;
@@ -871,6 +884,9 @@ export async function main(groupSeams: GroupSeams & {
   let todo: ReturnType<typeof plan>;
   const args = process.argv.slice(2);
   try { todo = plan(args); } catch (error) { console.error((error as Error).message); process.exit(2); }
+  const temp = tmpdir();
+  const shortage = tempShortage(temp, (() => { try { return statfsSync(temp); } catch { return null; } })());
+  if (shortage) { console.error(`check: ${shortage}`); process.exit(2); }
   const needsHerdr = needsLock(todo);
   const cwd = process.cwd();
   const runId = createRunId();

@@ -1,3 +1,0 @@
-No models available. Use /login to log into a provider via OAuth or API key. See:
-  /home/user/.pi/agent/install/releases/1.4.0/node_modules/@earendil-works/pi-coding-agent/docs/providers.md
-  /home/user/.pi/agent/install/releases/1.4.0/node_modules/@earendil-works/pi-coding-agent/docs/models.md

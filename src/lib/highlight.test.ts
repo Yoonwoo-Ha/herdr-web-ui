@@ -193,3 +193,36 @@ describe("canHighlight", () => {
     expect(canHighlight(null)).toBe(false);
   });
 });
+
+describe("highlightNow caching and language alias safety", () => {
+  it("does not collide keys across language and source containing NUL", () => {
+    const a = highlightNow("left\u0000right", "js");
+    const b = highlightNow("right", "js\u0000left");
+    expect(a.flat().map((t) => t.text).join("")).toBe("left\u0000right");
+    expect(b.flat().map((t) => t.text).join("")).toBe("right");
+
+    const c = highlightNow("right2", "js\u0000left2");
+    const d = highlightNow("left2\u0000right2", "js");
+    expect(c.flat().map((t) => t.text).join("")).toBe("right2");
+    expect(d.flat().map((t) => t.text).join("")).toBe("left2\u0000right2");
+  });
+
+  it("returns deeply frozen cached results for short blocks and does not cache oversized inputs", () => {
+    const shortA = highlightNow("const cachedVal = 42;", "ts");
+    const shortB = highlightNow("const cachedVal = 42;", "ts");
+    expect(shortB).toBe(shortA);
+    expect(() => { (shortA[0]![0] as { text: string }).text = "hacked"; }).toThrow(TypeError);
+
+    const big = `${"const x = 1;\n".repeat(200)}`;
+    expect(big.length).toBeGreaterThan(2048);
+    const bigA = highlightNow(big, "ts");
+    const bigB = highlightNow(big, "ts");
+    expect(bigB).not.toBe(bigA);
+    expect(bigB).toEqual(bigA);
+  });
+
+  it("ignores Object.prototype keys in fence language lookup", () => {
+    expect(languageForFence("constructor")).toBeNull();
+    expect(languageForFence("__proto__")).toBeNull();
+  });
+});

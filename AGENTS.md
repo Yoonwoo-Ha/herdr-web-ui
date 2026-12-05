@@ -4,21 +4,11 @@ Browser UI for the herdr terminal multiplexer: a React 19 + libghostty client (`
 backend (`server/`) that bridges herdr's unix-socket API, and the wire contract both import
 (`shared/`). herdr owns every pty, scrollback and agent state; this app is only a bridge.
 
-These files hold only the traps the code and tests do not show. Setup and the checks are in
-[CONTRIBUTING.md](CONTRIBUTING.md); the release steps and the settings made once outside the
-repository are in [docs/development.md](docs/development.md). Code conventions (imports, CSS tokens, i18n entries, fixed
-sleeps, wording, icons) are enforced by the `conventions.test.ts` files, whose failures say what
-to change. Also read [server/AGENTS.md](server/AGENTS.md) and [src/AGENTS.md](src/AGENTS.md).
-
-## Bridge traps
-- herdr closes its socket after each answer; only `events.subscribe` stays open, and a second
-  subscribe on it is ignored, so reopen with the full set.
-- Never rebuild an attached terminal from `pane.read`: the attach stream is the truth. Only a
-  mirrored pane (Windows, or no PTY host: the Rust host cannot run there) is drawn from
-  `pane.read`, so never assume a pty exists.
-- Nothing the user typed is sent automatically after a disconnect: it waits in a draft until the
-  user sends or discards it.
-- Prompt answers go through `POST /api/pane/prompt/answer`, never guessed digit keys.
+This file holds only what the code and tests do not show: how work is done on the maintainer's PC.
+Setup and the checks are in [CONTRIBUTING.md](CONTRIBUTING.md); the release steps and the settings
+made once outside the repository are in [docs/development.md](docs/development.md). Code conventions
+and invariants are enforced by the `conventions.test.ts` files, whose failures say what to change,
+or stated in a comment at the code they bind.
 
 ## Tests and QA
 - Tests, screenshots and recordings never touch the user's herdr session or real state: they use
@@ -38,9 +28,8 @@ to change. Also read [server/AGENTS.md](server/AGENTS.md) and [src/AGENTS.md](sr
   CI's runner holds the VM's lease while it runs (`winvm status` says `ci-winvm-runner`): stop it
   with `systemctl --user stop ovis-winvm-runner` (it finishes a job in progress), take the lease,
   and `systemctl --user start ovis-winvm-runner` after `winvm release`.
-- On this PC `/tmp` is a tmpfs capped at about a million files (inodes), which clones and test runs
-  use up: run checks and review checkouts with `TMPDIR=$HOME/.cache/ovis-tmp/<name>` (create it
-  first, delete it when done).
+- On this PC `/tmp` runs out of files (inodes): give checks and review checkouts
+  `TMPDIR=$HOME/.cache/ovis-tmp/<name>` (create it first, delete it when done).
 
 ## Maintainer workflow
 - A merge goes through `pr-merge <PR>` only (`pr-merge --help`; `--check` prints the gates and

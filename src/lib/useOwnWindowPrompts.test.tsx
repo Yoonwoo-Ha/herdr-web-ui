@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, expect, it, jest } from "bun:test";
+import { afterEach, beforeEach, expect, it, jest, spyOn } from "bun:test";
 import { act, createElement } from "react";
 import { openPage, type Page } from "./page.fixture.ts";
 
 import type { RelayPairingRequest } from "../../shared/machines.ts";
 import { TAILNET_NODE_ROUTES } from "../../shared/tailnet-nodes.ts";
+import { ADDED_POLL_MS } from "../components/AccountSection.tsx";
+import { useOwnJoins } from "../components/OwnJoins.tsx";
 import type { PromptPairing } from "../components/RelayPairingPrompt.tsx";
 import { nativeTransport, setTransport } from "./transport.ts";
 import type { MachineSessionRegistry } from "./machineSession.ts";
@@ -12,20 +14,26 @@ import { useOwnWindowPrompts } from "./useOwnWindowPrompts.ts";
 const JOINS = [{ id: "join-1", label: "Phone", digits: "123456", left_ms: 60_000 }, { id: "join-2", label: "Galaxy", left_ms: 60_000 }];
 const TAILNET = { pending: { id: "nPhone1CNTRL", hostname: "pixel", login: "owner@example.com", asked_at: "2026-11-21T00:00:00.000Z" }, nodes: [] };
 // the real useOwnJoins and useTailnetNodes read these through the app's transport: no module of theirs is replaced, so
-// another file in the same process (OwnJoins.test.tsx, DevicesPanel's) still gets the real ones
+// other files in the same process still get the real ones.
 let joinReads = 0;
+let joinStatus = 200;
 /** What GET of the Tailscale devices answers: TAILNET unless a test says otherwise. */
 let tailnet: () => Response | Promise<Response> = () => Response.json(TAILNET);
 let tailnetReads = 0;
 beforeEach(() => {
   joinReads = 0;
+  joinStatus = 200;
   tailnetReads = 0;
   tailnet = () => Response.json(TAILNET);
   page = openPage();
   Object.defineProperty(page.window.document, "hidden", { configurable: true, value: false });
   setTransport({ ...nativeTransport, fetch: (async (input: string | URL | Request) => {
     const path = new URL(String(input), "http://127.0.0.1:7317").pathname;
-    if (path === "/api/relay/joins") { joinReads++; return Response.json({ joins: JOINS }); }
+    if (path === "/api/relay/joins") {
+      joinReads++;
+      return joinStatus === 200 ? Response.json({ joins: JOINS })
+        : Response.json({ error: { code: "unavailable", message: "Local pairing requests are unavailable" } }, { status: joinStatus });
+    }
     if (path === TAILNET_NODE_ROUTES.list) { tailnetReads++; return tailnet(); }
     return Response.json({ error: { code: "not_found", message: "no" } }, { status: 404 });
   }) as typeof nativeTransport.fetch });
@@ -34,9 +42,8 @@ const settle = (): Promise<void> => act(async () => { for (let turn = 0; turn < 
 
 let page: Page;
 let prompts: readonly PromptPairing[] = [];
-let joins: readonly { id: string }[] = [];
 function Probe({ pairings, ownWindow = true, unlocked = true, machineSessions }: { pairings: readonly RelayPairingRequest[]; ownWindow?: boolean; unlocked?: boolean; machineSessions?: MachineSessionRegistry }) {
-  ({ prompts, joins } = useOwnWindowPrompts(pairings, [], { ownWindow, unlocked, machineSessions }));
+  ({ prompts } = useOwnWindowPrompts(pairings, [], { ownWindow, unlocked, machineSessions }));
   return null;
 }
 
@@ -73,16 +80,40 @@ it("puts a removed Tailscale device on this PC's own window alone, with its node
   expect(prompts.filter((prompt) => prompt.own_window === "tailnet")).toEqual([]);
 });
 
-it("#16: a members join (no digits) goes to the own window's card, not the tap prompts; a locked PC is not asked", async () => {
+it("ignores a legacy member approval without digits and reads local requests only while unlocked", async () => {
   await page.render(createElement(Probe, { pairings: [] }));
   await settle();
   expect(prompts.filter((prompt) => prompt.own_window !== "tailnet").map((prompt) => prompt.id)).toEqual(["join-1"]);
-  expect(joins.map((join) => join.id)).toEqual(["join-1", "join-2"]);
   const reads = joinReads;
   await page.render(createElement(Probe, { pairings: [], unlocked: false }));
   await settle();
   expect(joinReads).toBe(reads);
-  expect(joins).toEqual([]);
+  expect(prompts.filter((prompt) => prompt.own_window === "join")).toEqual([]);
+});
+
+it.each([403, 404, 405])("silently stops reading local pairing requests after HTTP %i", async (status) => {
+  jest.useFakeTimers();
+  joinStatus = status;
+  let joins: ReturnType<typeof useOwnJoins> | undefined;
+  function JoinProbe() {
+    joins = useOwnJoins(true, 0, sessions);
+    return null;
+  }
+  const warn = spyOn(console, "warn");
+  try {
+    await page.render(createElement(JoinProbe));
+    await settle();
+    expect(joinReads).toBe(1);
+    await act(async () => { jest.advanceTimersByTime(ADDED_POLL_MS * 2); });
+    await show();
+    await act(async () => { for (const replay of replays) replay(); });
+    await settle();
+    expect(joinReads).toBe(1);
+    expect(joins).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+  } finally {
+    warn.mockRestore();
+  }
 });
 
 it("reads the joins and the removed Tailscale device skipped while hidden at once when the page shows again", async () => {

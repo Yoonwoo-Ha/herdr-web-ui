@@ -117,8 +117,8 @@ describe("direct carrier", () => {
     cleanup.push(() => channel.close());
     // When the PC removes the device
     fixture.app.context.services.devices.revoke(device.id);
-    // Then the direct session ends, and the device is not let in again
-    await bounded(closed.promise);
+    // Then the client receives the reason, and the device is not let in again.
+    expect(await bounded(closed.promise)).toMatchObject({ code: "auth_revoked" });
     const again = await bounded(openRelayChannel(offer, { store: savedStore(device, offer), socket: () => new WebSocket(url()) })).catch((caught: unknown) => caught);
     expect(again).toBeInstanceOf(MuxProtocolError);
     expect((again as MuxProtocolError).code).toBe("auth_failed");

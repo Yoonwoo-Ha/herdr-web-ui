@@ -16,10 +16,7 @@ import { failureText } from "./RelayPanel.tsx";
  * A prompt this layer decides: a device waiting with the same digits (`relay-pairings`), or, with `own_window: "join"`, a
  * first join (an account join on a PC with no member) that this PC's own window alone decides beside its digits.
  */
-export type ListedPrompt = RelayPairingRequest & {
-  readonly own_window: "listed"; readonly title: string; readonly detail: string; readonly decide: (decision: "allow" | "decline") => Promise<void>;
-};
-export type DecidedPrompt = (RelayPairingRequest & { readonly own_window?: "join" }) | TailnetPrompt | ListedPrompt;
+export type DecidedPrompt = (RelayPairingRequest & { readonly own_window?: "join" }) | TailnetPrompt;
 /**
  * A Tailscale device removed on this PC that asks to get back in by the owner's login (server/tailnet-nodes.ts): its node
  * id in `digits`, shown as it is. Plain Allow or Decline, on this PC's own window: the tailnet authenticated the node and
@@ -57,7 +54,6 @@ function answer(pairing: DecidedPrompt, decision: "approve" | "decline"): Promis
   switch (own) {
     case undefined: return decideRelayPairing(pairing.id, decision);
     case "join": return decideOwnJoin(pairing.id, decision);
-    case "listed": return pairing.decide(decision === "approve" ? "allow" : "decline");
     case "tailnet": return answerTailnetNode(pairing.id, decision === "approve" ? "allow" : "decline");
     default: {
       const exhaustive: never = own;
@@ -289,8 +285,7 @@ export function RelayPairingPrompt({ pairings, onDecided }: { pairings: readonly
             data-testid="relay-pairing-prompt" data-local-only={pairing.local_only ? "true" : undefined} data-own-window={pairing.own_window}>
             <Smartphone aria-hidden="true" />
             <span>
-              <span id={`${id}-${pairing.id}`}>{pairing.own_window === "listed" ? pairing.title : <>{before}{digits}{after}</>}</span>
-              {pairing.own_window === "listed" && <span className="relay-pairing-left">{pairing.detail}</span>}
+              <span id={`${id}-${pairing.id}`}>{before}{digits}{after}</span>
               {left !== null && <span className="relay-pairing-left" aria-live="off" data-testid="relay-pairing-left"> {t("{n} s left", { n: left })}</span>}
               {/* nobody else checks a first join's digits: the owner compares them with the phone here */}
               {pairing.own_window === "tailnet" && pairing.login !== null && <span className="relay-pairing-left" data-testid="relay-pairing-login"> · {pairing.login}</span>}

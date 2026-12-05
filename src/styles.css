@@ -295,9 +295,6 @@
   --fs-reading: var(--fs-chat);
   --fs-dense-row: var(--fs-md);
   --fs-section-title: calc(17px * var(--ui-scale));
-  /* a list row's second line under a --fs-lg name, one step smaller at every pointer (--fs-chat reaches the
-     name's own size under a finger): the inbox mode's row words on a phone (InboxList.css) */
-  --fs-row-sub: calc(15px * var(--ui-scale));
   --fs-h3: calc(19px * var(--ui-scale));
   --fs-h2: calc(24px * var(--ui-scale));
   --fs-h1: calc(30px * var(--ui-scale));
@@ -1642,7 +1639,6 @@
   --fs-chat: calc(14px * var(--ui-scale));
   --fs-lg: calc(15px * var(--ui-scale));
   --fs-section-title: calc(16px * var(--ui-scale));
-  --fs-row-sub: calc(14px * var(--ui-scale));
   --fs-xl: calc(17px * var(--ui-scale));
   --fs-h3: calc(18px * var(--ui-scale));
   --fs-display: calc(21px * var(--ui-scale));
@@ -1871,7 +1867,7 @@ button {
   background: var(--bg-panel);
   border-bottom: var(--hairline) solid var(--border);
   /* Keep the header's painted background at the top of the app. The home-screen
-     status-bar layout is controlled by index.html; see docs/ios-home-screen-testing.md. */
+     status-bar layout is controlled by index.html, which leaves the status-bar style unset (#164). */
   position: sticky;
   top: 0;
 }
@@ -2586,11 +2582,6 @@ button {
   margin-left: auto;
 }
 
-:is(.header-tabs, .browser-tabs) .tab-strip-tab > .tab-strip-dot:not(.tab-strip-glyph)[data-status="working"] {
-  width: calc(var(--dot-size) + var(--space-1));
-  height: calc(var(--dot-size) + var(--space-1));
-}
-
 :is(.header-tabs, .browser-tabs) .tab-strip-menu {
   width: var(--pointer-target);
   height: var(--pointer-target);
@@ -3214,7 +3205,7 @@ button {
 }
 
 /* RUN is the one state that moves: a dot breathes before the word, the word holds still. It breathes
-   as the sidebar's RUN dot does (Sidebar.css sidebar-breathe: the same cadence and steps), down to
+   as the sidebar's RUN dot does (StatusMark.css sidebar-breathe: the same cadence and steps), down to
    the floor that keeps its darkest step at 3:1, so one state keeps one motion on every surface */
 .badge-working::before {
   content: "";
@@ -3233,7 +3224,8 @@ button {
   100% { opacity: 1; }
 }
 
-.badge-blocked {
+.badge-blocked,
+.badge-failed {
   color: var(--status-blocked);
   background: var(--status-blocked-tint);
 }
@@ -3935,6 +3927,10 @@ button {
 }
 
 .tab-sheet-marks > .tab-strip-dot:not(.tab-strip-glyph):is([data-status="idle"], [data-status="unknown"]) {
+  width: var(--dot-size);
+  min-width: 0;
+  height: var(--dot-size);
+  border-radius: var(--radius-pill);
   box-shadow: inset 0 0 0 1.5px var(--status-marker-idle);
 }
 
@@ -3997,21 +3993,6 @@ time {
   .conn-reconnecting .conn-dot,
   .sidebar .sidebar-status[data-status="working"] :is(.sidebar-status-dot, .sidebar-status-glyph) {
     animation: none;
-  }
-
-  :is(.header-tabs, .browser-tabs) .tab-strip-tab > .tab-strip-dot:not(.tab-strip-glyph)[data-status="working"],
-  .tab-strip .tab-strip-dot:not(.tab-strip-glyph)[data-status="working"] {
-    width: calc(var(--dot-size) + 3px);
-    height: calc(var(--dot-size) + 3px);
-    background: transparent;
-    border: 1.5px solid var(--status-working);
-    border-top-color: transparent;
-    animation: none;
-  }
-
-  :is(.header-tabs, .browser-tabs) .tab-strip-tab > .tab-strip-dot:not(.tab-strip-glyph)[data-status="working"] {
-    width: calc(var(--dot-size) + var(--space-1));
-    height: calc(var(--dot-size) + var(--space-1));
   }
 }
 

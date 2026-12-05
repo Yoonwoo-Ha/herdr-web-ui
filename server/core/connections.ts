@@ -36,7 +36,7 @@ export interface SocketData {
   ingress?: TelemetryIngress;
   /** a visitor Portal signed in: the socket is closed after this many ms, and the page's reconnect meets Portal's sign-in again (server/portal.ts `recheckMs`) */
   recheckMs?: number;
-  /** let in on a grant a lock refuses: it ends when the screen's approval writes a lock (server/lock-boundary.ts LockSignal) */
+  /** let in on a grant that can later be refused: it ends when that refusal fires */
   untilLock?: (close: () => void) => () => void;
   connectionId: string;
   /** A fresh claim per attach lifetime; deleting it invalidates queued terminal keys. */
@@ -168,6 +168,22 @@ export function send(client: Client, message: ServerMessage, overflow?: () => vo
       ? { ...message, event: wireMachineEvent(message.event, stateOf(client).compactMachineAgents === true) } : message);
   } catch { return 0; }
   return sendEncoded(client, encoded, overflow);
+}
+
+/** Serialize once and send to all open recipients (falls back to per-client send for compact-aware machine-events). */
+export function broadcastMessage(recipients: Iterable<Client>, message: ServerMessage): void {
+  if (message.type === "machine-event") {
+    for (const client of recipients) send(client, message);
+    return;
+  }
+  let encoded: string | undefined;
+  for (const client of recipients) {
+    if (stateOf(client).closing) continue;
+    if (encoded === undefined) {
+      try { encoded = JSON.stringify(message); } catch { return; }
+    }
+    sendEncoded(client, encoded);
+  }
 }
 
 export function relayClient(client: Client): { send(raw: string): number; getBufferedAmount(): number; large(): number; close(code?: number, reason?: string): void } {

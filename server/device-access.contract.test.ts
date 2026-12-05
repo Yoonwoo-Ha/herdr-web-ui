@@ -652,7 +652,7 @@ it("revoking every device closes relayed remote terminals through /ws?machine_id
 
 it("a revocation of every device that cannot be persisted changes nothing, and once it can, every credential issued before is void", async () => {
   const root = mkdtempSync(join(tmpdir(), "herdr-device-revoke-all-write-"));
-  // Step 1 changes nothing on a failed registry write; Step 2 fails closed on a failed durable deny.
+  // There is no durable credential yet: an unsuccessful first gate write must spend neither candidate nor code.
   const options = { port: 0, stateDir: root, token: "", tailscaleOwner: null } as const;
   const startOptedOut = () => {
     const previous = process.env["OVIS_ACCOUNT_OPENS_ALL"];
@@ -1129,11 +1129,9 @@ it.each([
       expect(await failed.json()).toMatchObject({ error: { code: "internal_error" } });
       expect(new DeviceStore(root).match(paired.token)).not.toBeNull();
     } finally { fsync.mockRestore(); }
-    if (accountOpensAll) {
-      const remote = await revoke({ "x-forwarded-for": "100.64.0.9" });
-      expect(remote.status).toBe(403);
-      expect(await remote.json()).toMatchObject({ error: { code: "strict" } });
-    }
+    const remote = await revoke({ "x-forwarded-for": "100.64.0.9" });
+    expect(remote.status).toBe(403);
+    expect(await remote.json()).toMatchObject({ error: { code: target === "all devices" ? "local_required" : "older_device" } });
     expect((await revoke()).status).toBe(target === "all devices" ? 200 : 204);
     expect(new DeviceStore(root).match(paired.token)).toBeNull();
   } finally { server.stop(); rmSync(root, { recursive: true, force: true }); }

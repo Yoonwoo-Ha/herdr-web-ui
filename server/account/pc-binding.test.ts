@@ -155,7 +155,7 @@ describe("the PC's account binding (account-pc.json)", () => {
     expect(devices.revoke(second.id)).toBe(true);
     expect(PcAccountState.open(dir).othersEver()).toBe(true);
   });
-  test("T13: first link and enrollment barrier commit together", async () => {
+  test("T13: first link persists the account binding without an enrollment barrier", async () => {
     const f = relayFixture(false, { accountOpensAll: true });
     fixtures.push(f);
     const device = await relayDevice(f);
@@ -166,8 +166,7 @@ describe("the PC's account binding (account-pc.json)", () => {
     const request = link.open("/api/account/link", { method: "POST", headers: [["content-type", "application/json"], ["x-herdr-machine", "1"]], body: "stream" });
     void request.stream.sendBody(new Response(JSON.stringify({ record })).body!).catch(() => {});
     expect((await request.response).status).toBe(200);
-    // the barrier that holds account adds back, and the binding, are both on disk once the link answered
-    expect(existsSync(join(f.stateDir, "account-enrolling.json"))).toBe(true);
+    expect(existsSync(join(f.stateDir, "account-enrolling.json"))).toBe(false);
     const bound = pcFile(f.stateDir);
     expect(bound.binding?.account).toBe(ACCOUNT);
     expect(bound.binding?.bind_id).toMatch(/^[0-9a-f]{32}$/);

@@ -65,7 +65,7 @@ describe("roster and health polling beside the event stream", () => {
     said = loader.rosterConnection; saids.push(said);
     useRosterEvents({
       ...loader, locked, machineSessions, onPaneMoved: noop, receivePreferencesRef: { current: noop }, onRoster: noop,
-      setMachines, rosterIn: noop, setMachineRosterLoaded: noop, machinesRef, setRemotePairings: noop, setRemovedNotices: noop,
+      setMachines, rosterIn: noop, setMachineRosterLoaded: noop, machinesRef, setRemovedNotices: noop,
       onPaneStatus: noop, onPaneExited: noop, onTerminalsLost: noop, followFocusRef: { current: false },
       selectionRef: { current: { machineId: "local", paneId: null, generation: 0 } },
       splitShownRef: { current: false }, splitRef: { current: null }, pendingLink: { current: null },

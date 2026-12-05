@@ -105,18 +105,6 @@ export function accountMethods(account: AccountService, options: Pick<FinishOpti
       const result = await change({ account: shown.account, provider }, () => account.forSignIn(shown).removeIdentity(provider));
       if (result.error === null) await options.refresh();
     },
-    /** Not me on a way in the service added by its email; once its 24 hours are over (409 `settled`), the ordinary removal. */
-    async notMe(provider: AccountProvider, shown: AccountSession): Promise<void> {
-      if (options.service === null) return;
-      const bound = account.forSignIn(shown);
-      const result = await change({ account: shown.account, provider }, async () => {
-        try { await bound.notMe(provider); } catch (error) {
-          if (!(error instanceof AccountServiceError && error.status === 409 && error.code === "settled")) throw error;
-          await bound.removeIdentity(provider);
-        }
-      });
-      if (result.error === null) await options.refresh();
-    },
     finish(pending: PendingSignIn & { readonly link: LinkSignIn }, returned: SignInReturn): Promise<MethodsChange> {
       const { store, fetch } = options;
       return change({ account: pending.link.account, provider: pending.provider }, async () => {

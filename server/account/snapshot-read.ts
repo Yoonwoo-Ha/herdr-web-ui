@@ -1,12 +1,3 @@
-/**
- * One whole read of the account's snapshot (Step 2, rows G1, G13, T15, T52, T58, T60). Every page must carry the
- * first page's snapshot id, version and methods version, for this PC's account and relay identity, in order, and the
- * last page says it is the last. The snapshot's blocks only narrow, so each applies as it is read and stands whatever
- * happens to the read. Everything that widens (lifts, the list itself) is staged and committed only when the whole read
- * validated, in one turn with no wait inside, and only while `gen` moved by nothing but this read's own denials.
- */
-import { OrderConflict } from "./account-order.ts";
-import type { BlockRecord, DeviceLiftRecord } from "../../shared/account-records.ts";
 import { AccountSnapshotError, assembleSnapshot, parseSnapshotPage, SNAPSHOT_GONE, type AccountSnapshot, type AccountSnapshotPage } from "../../shared/account-snapshot.ts";
 
 /** One page of the snapshot as the service sent it. */
@@ -16,45 +7,17 @@ export type PageAnswer = { readonly page: unknown } | { readonly snapshot_gone: 
 export interface ReadScope {
   readonly account: string;
   readonly serverId: string;
+  readonly binding: string;
   readonly gen: number;
-  readonly lock: string | null;
-}
-
-export interface StagedRead {
-  readonly snapshot: AccountSnapshot;
-  readonly lifts: readonly DeviceLiftRecord[];
 }
 
 export interface SnapshotPorts {
-  /** The binding, relay identity, `gen` and lock now; null for a PC in no account. */
   scope(): ReadScope | null;
-  /** The version of the last snapshot this PC applied, null for none. */
   lastVersion(): number | null;
-  /** The ids of the blocks this PC's safety log holds: a freeze line may name one the snapshot no longer carries. */
-  knownBlocks(): ReadonlySet<string>;
-  /** Applies a block of the snapshot now, through this PC's verified path; true when it raised `gen`. */
-  deny(block: BlockRecord): Promise<boolean>;
-  /**
-   * This PC's own authority for a lift the service took (DeviceStore.liftAuthority): its signature holds and its signer
-   * is older here than the blocked key and not removed. Asked before the commit turn; a change it relied on raises gen.
-   */
-  liftAuthority(lift: DeviceLiftRecord, snapshot: AccountSnapshot): Promise<boolean>;
-  /**
-   * Whether this read may widen access: asked once every page was checked and its blocks applied, right before the
-   * commit turn. A read it refuses has still denied what its pages denied.
-   */
   widen?(): Promise<boolean>;
-  /** What a read that may not widen still does with its whole, checked snapshot: only what narrows access. */
   narrow?(snapshot: AccountSnapshot): void;
-  /** Synchronous: journal, files and memory in one turn. Returns the number of lifts still authorized. */
-  commit(stage: StagedRead): number;
-  /** List admissions follow the safety writes and staged signed adds in the same synchronous turn. */
-  commitList?(snapshot: AccountSnapshot): void;
-  /** An explicit service opt-out for this read's binding, not a whole read. */
+  commit(snapshot: AccountSnapshot): void;
   step2Off?(): void;
-  methodsVersion(): number | null;
-  journalMethod(version: number): void;
-  requestRead(): void;
 }
 
 export class SnapshotWriteRefused extends Error {}
@@ -62,8 +25,8 @@ export class SnapshotWriteRefused extends Error {}
 export type ReadRefusal = "unbound" | typeof SNAPSHOT_GONE | "mixed_snapshot" | "scope_mismatch" | "stale" | "malformed" | "incomplete" | "page_failed" | "scope_changed" | "generation_changed" | "commit_failed" | "unconfirmed";
 
 export type ReadOutcome =
-  | { readonly committed: true; readonly snapshot: string; readonly denials: number; readonly liftsRefused: number }
-  | { readonly committed: false; readonly reason: ReadRefusal; readonly denials: number };
+  | { readonly committed: true; readonly snapshot: string }
+  | { readonly committed: false; readonly reason: ReadRefusal };
 
 export const SNAPSHOT_MAX_PAGES = 20;
 
@@ -73,9 +36,7 @@ export async function readSnapshot(
   maxPages = SNAPSHOT_MAX_PAGES,
 ): Promise<ReadOutcome> {
   const noted = ports.scope();
-  let denials = 0;
-  let raised = 0;
-  const refused = (reason: ReadRefusal): ReadOutcome => ({ committed: false, reason, denials });
+  const refused = (reason: ReadRefusal): ReadOutcome => ({ committed: false, reason });
   if (noted === null) return refused("unbound");
 
   const pages: AccountSnapshotPage[] = [];
@@ -98,43 +59,31 @@ export async function readSnapshot(
       return refused("mixed_snapshot");
     }
     if (page.page !== index) return refused("malformed");
-    pages.push(page);
-    for (const block of page.blocks) {
-      denials++;
-      if (await ports.deny(block)) raised++;
-    }
+    // The service may still send old block/lift metadata. It neither grants nor revokes access.
+    pages.push({ ...page, blocks: [], freezes: [], lifts: [] });
     if (page.last) break;
   }
 
   let snapshot: AccountSnapshot;
-  try { snapshot = assembleSnapshot(pages, { account: noted.account, server_id: noted.serverId, lastApplied: ports.lastVersion(), knownBlocks: ports.knownBlocks() }); } catch (error) {
+  try { snapshot = assembleSnapshot(pages, { account: noted.account, server_id: noted.serverId, lastApplied: ports.lastVersion() }); } catch (error) {
     if (error instanceof AccountSnapshotError) return refused("malformed");
     throw error;
   }
 
-  const authorized: DeviceLiftRecord[] = [];
-  const removed = new Set(snapshot.removed.map((row) => row.key));
-  for (const lift of snapshot.lifts) if (!removed.has(lift.signer) && await ports.liftAuthority(lift, snapshot)) authorized.push(lift);
-
   if (ports.widen !== undefined && !await ports.widen()) {
     const still = ports.scope();
-    if (still !== null && still.account === noted.account && still.serverId === noted.serverId) ports.narrow?.(snapshot);
+    if (still !== null && still.account === noted.account && still.serverId === noted.serverId && still.binding === noted.binding && still.gen === noted.gen) ports.narrow?.(snapshot);
     return refused("unconfirmed");
   }
   // the commit turn: nothing below awaits, so no denial can land between these checks and the write
   const now = ports.scope();
-  if (now === null || now.account !== noted.account || now.serverId !== noted.serverId || now.lock !== noted.lock) return refused("scope_changed");
-  if (now.gen !== noted.gen + raised) return refused("generation_changed");
+  if (now === null || now.account !== noted.account || now.serverId !== noted.serverId || now.binding !== noted.binding) return refused("scope_changed");
+  if (now.gen !== noted.gen) return refused("generation_changed");
   const last = ports.lastVersion();
   if (last !== null && snapshot.version < last) return refused("stale");
-  let committedLifts: number;
-  try { committedLifts = ports.commit({ snapshot, lifts: authorized }); } catch (error) {
-    if (error instanceof OrderConflict) return refused("malformed");
+  try { ports.commit(snapshot); } catch (error) {
     if (error instanceof SnapshotWriteRefused) return refused("commit_failed");
     throw error;
   }
-  if (ports.methodsVersion() !== snapshot.methods_version) ports.journalMethod(snapshot.methods_version);
-  // Publishing list access also renews freshness; no durable operation may follow it.
-  ports.commitList?.(snapshot);
-  return { committed: true, snapshot: snapshot.snapshot, denials, liftsRefused: snapshot.lifts.length - committedLifts };
+  return { committed: true, snapshot: snapshot.snapshot };
 }

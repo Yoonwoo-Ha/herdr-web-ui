@@ -213,6 +213,71 @@ interface ChatState {
 const EMPTY_STATE: ChatState = { source: "conversation", turns: [], messages: [], truncated: false };
 const NO_ROWS: readonly Pick<PendingMessage, "id" | "state">[] = [];
 
+/** Fast structural equality for JSON values (avoids multi-MB JSON.stringify on every chat poll). */
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameJson(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const ao = a as Record<string, unknown>;
+  const bo = b as Record<string, unknown>;
+  const keys = Object.keys(ao);
+  let definedA = 0;
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i]!;
+    const av = ao[k];
+    if (av === undefined) continue;
+    definedA++;
+    if (!Object.hasOwn(bo, k) || !sameJson(av, bo[k])) return false;
+  }
+  let definedB = 0;
+  for (const k in bo) if (Object.prototype.hasOwnProperty.call(bo, k) && bo[k] !== undefined) definedB++;
+  return definedA === definedB;
+}
+
+/** Preserves previous ConversationTurn references for unchanged turns so React.memo(<Turn>) skips them during streaming. */
+function shareUnchangedTurns(previous: readonly ConversationTurn[], incoming: ConversationTurn[]): { turns: ConversationTurn[]; same: boolean } {
+  let allSame = previous.length === incoming.length;
+  const shared = new Array<ConversationTurn>(incoming.length);
+  for (let i = 0; i < incoming.length; i++) {
+    const next = incoming[i]!;
+    const prev = i < previous.length ? previous[i] : undefined;
+    if (prev !== undefined && sameJson(prev, next)) {
+      shared[i] = prev;
+    } else {
+      shared[i] = next;
+      allSame = false;
+    }
+  }
+  return allSame ? { turns: previous as ConversationTurn[], same: true } : { turns: shared, same: false };
+}
+
+export function sameChatState(a: ChatState | null, b: ChatState): { state: ChatState; same: boolean } {
+  if (a === null) return { state: b, same: false };
+  const sharedTurns = a.source === "conversation" && b.source === "conversation"
+    ? shareUnchangedTurns(a.turns, b.turns)
+    : { turns: b.turns, same: sameJson(a.turns, b.turns) };
+  const same = sharedTurns.same
+    && a.source === b.source
+    && a.conversationSource === b.conversationSource
+    && a.scrollback === b.scrollback
+    && a.truncated === b.truncated
+    && a.hint === b.hint
+    && a.unavailable === b.unavailable
+    && sameJson(a.activity, b.activity)
+    && sameJson(a.messages, b.messages);
+  if (same) return { state: a, same: true };
+  // Give state.turns a fresh array identity whenever non-turn state (e.g. native activity) changed
+  // so page-identity guards like sentOver.page !== state.turns observe the change, while keeping
+  // every unchanged ConversationTurn object identical for React.memo(<Turn>).
+  const nextTurns = sharedTurns.turns === a.turns ? [...sharedTurns.turns] : sharedTurns.turns;
+  return { state: nextTurns === b.turns ? b : { ...b, turns: nextTurns }, same: false };
+}
+
 type ChatRow = { key: string; beforeUser: boolean } & (
   | { turn: ConversationTurn; index: number; outcome: CommandOutcome | null }
   | { turn: null; outcome: CommandOutcome }
@@ -497,7 +562,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   const scrollbarPress = useRef<{ y: number; movedUp: boolean } | null>(null);
   const onScrollRef = useRef<() => void>(() => undefined);
   const followed = useCallback((top: number) => { lastScrollTop.current = top; }, []);
-  const signature = useRef("");
+  const renderedState = useRef<ChatState | null>(null);
   const [older, setOlder] = useState<ConversationTurn[]>([]);
   const olderCount = useRef(0);
   const incarnation = useRef(0);
@@ -568,11 +633,11 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
         slots.current = { ...slots.current, rows: slots.current.rows.slice(0, count) };
       }
     }
-    const nextSignature = JSON.stringify(next);
-    if (nextSignature !== signature.current) {
-      if (signature.current !== "" && !stickToBottom.current) setNewMessages(true);
-      signature.current = nextSignature;
-      setState(next);
+    const compared = sameChatState(renderedState.current, next);
+    if (!compared.same) {
+      if (renderedState.current !== null && !stickToBottom.current) setNewMessages(true);
+      renderedState.current = compared.state;
+      setState(compared.state);
     }
     setError(null); setErrorStatus(null); setFailures(0); setLoaded(true);
     lastAnswer.current = conversation;
@@ -587,7 +652,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     history.current = undefined; setHistoryId(undefined); enteredMoves.current = null; shownAt.current = Date.now();
     pagingAway.current = restoring.current !== null;
     stickToBottom.current = !pagingAway.current;
-    signature.current = ""; setState(EMPTY_STATE); setNewMessages(false); setAway(pagingAway.current); setLoaded(false); setError(null); setErrorStatus(null); setFailures(0); setPrompt(agentStatus === "blocked" ? keptPrompt(lastPrompts.get(paneStorageId(machineId, paneId)), agentSession) : null); setAbandoned(null); setRestored(null); setOutcomes([]); setOutcomesRead(false); setScreenRead(false);
+    renderedState.current = null; setState(EMPTY_STATE); setNewMessages(false); setAway(pagingAway.current); setLoaded(false); setError(null); setErrorStatus(null); setFailures(0); setPrompt(agentStatus === "blocked" ? keptPrompt(lastPrompts.get(paneStorageId(machineId, paneId)), agentSession) : null); setAbandoned(null); setRestored(null); setOutcomes([]); setOutcomesRead(false); setScreenRead(false);
     dropOlder();
     lastAnswer.current = null;
     setSentOver(null);
@@ -677,7 +742,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
             conversation = await fetchPaneConversation(paneId, { prompts: pagePrompts, signal });
           } finally {
             if (!cancelled && generation === olderGeneration.current) {
-              dropOlder(); signature.current = ""; lastAnswer.current = null;
+              dropOlder(); renderedState.current = null; lastAnswer.current = null;
               if (conversation === undefined) setState(EMPTY_STATE);
               generation = olderGeneration.current;
             }
@@ -745,7 +810,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
           const between = await turnsBetween(held, conversation.cursor, signal);
           if (cancelled || generation !== olderGeneration.current) return;
           if (between === null) {
-            dropOlder(); setState(EMPTY_STATE); setLoaded(false); forgetWaitingBaseline(waitingKey(machineId, paneId)); signature.current = ""; lastAnswer.current = null;
+            dropOlder(); setState(EMPTY_STATE); setLoaded(false); forgetWaitingBaseline(waitingKey(machineId, paneId)); renderedState.current = null; lastAnswer.current = null;
             setPollKey((key) => key + 1); return;
           }
           else { moved = between; heldFrom.current = conversation.cursor; }
@@ -764,7 +829,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
           if (lastAnswer.current?.source !== "scrollback") {
             setState((previous) => previous.source === "conversation"
               ? { source: "scrollback", turns: [], messages: [], truncated: false } : previous);
-            signature.current = ""; lastAnswer.current = null;
+            renderedState.current = null; lastAnswer.current = null;
           }
           const result = await fetchPaneTranscript(paneId, TRANSCRIPT_LINES, signal);
           if (cancelled || generation !== olderGeneration.current) return;
@@ -850,7 +915,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
         if (shownPane.current !== paneId || olderGeneration.current !== generation) return;
         if (autoTabNames.current) learnFromConversation(machineId, paneId, page);
         if (page.history_id !== history.current) {
-          dropOlder(); setState(EMPTY_STATE); setLoaded(false); forgetWaitingBaseline(waitingKey(machineId, paneId)); signature.current = ""; lastAnswer.current = null;
+          dropOlder(); setState(EMPTY_STATE); setLoaded(false); forgetWaitingBaseline(waitingKey(machineId, paneId)); renderedState.current = null; lastAnswer.current = null;
           setPollKey((key) => key + 1); return;
         }
         if (page.source === "scrollback" || page.cursor === undefined) { setOlderCursor(undefined); setOlderState("idle"); return; }
@@ -874,7 +939,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
       } catch (cause) {
         if (shownPane.current !== paneId || olderGeneration.current !== generation) return;
         if (cause instanceof ApiError && cause.status === 409) {
-          dropOlder(); setState(EMPTY_STATE); setLoaded(false); forgetWaitingBaseline(waitingKey(machineId, paneId)); signature.current = ""; lastAnswer.current = null;
+          dropOlder(); setState(EMPTY_STATE); setLoaded(false); forgetWaitingBaseline(waitingKey(machineId, paneId)); renderedState.current = null; lastAnswer.current = null;
           setPollKey((key) => key + 1);
         }
         else setOlderState("failed");
@@ -957,7 +1022,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
           }
           if (next.prompt === null && quickReads > 0) { quickReads -= 1; quick = true; } else quickReads = 0;
           setAnsweredPrompt(null);
-          setOutcomes((current) => JSON.stringify(current) === JSON.stringify(next.outcomes) ? current : next.outcomes);
+          setOutcomes((current) => sameJson(current, next.outcomes) ? current : next.outcomes);
           setOutcomesRead(true);
           enteredMoves.current ??= new Set(next.outcomes.filter((outcome) => isSessionChange(outcome)
             && Date.parse(outcome.created_at) < shownAt.current).map((outcome) => outcome.id));
@@ -1089,9 +1154,16 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     });
     observer.observe(node);
     if (node.firstElementChild !== null) observer.observe(node.firstElementChild);
-    const content = new MutationObserver(() => measureEndRef.current());
+    let raf: number | null = null;
+    const content = new MutationObserver(() => {
+      if (raf !== null) return;
+      raf = requestAnimationFrame(() => {
+        raf = null;
+        measureEndRef.current();
+      });
+    });
     content.observe(node, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style"] });
-    return () => { observer.disconnect(); content.disconnect(); };
+    return () => { if (raf !== null) cancelAnimationFrame(raf); observer.disconnect(); content.disconnect(); };
   }, [state.source, ChatTimeline, followed]);
   // One of the app's faces arrived (font-display: swap; a unicode-range chunk on the first Korean
   // answer): the conversation rewraps with no width, size or family string changed, so the
@@ -1254,7 +1326,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
       const rect = row.getBoundingClientRect();
       if (rect.bottom > top && rect.top < bottom && (first === null || rect.top < first.top)) first = { key: row.dataset.chatRow ?? "", top: rect.top };
     }
-    const row = first === null ? undefined : timelineRows.find((candidate) => candidate.key === first.key);
+    const row = first === null ? undefined : timelineRowByKey.get(first.key);
     if (row === undefined || first === null) return;
     rememberChatPosition(paneStorageId(machineId, paneId), {
       historyId: history.current ?? null,
@@ -1405,6 +1477,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
       return { ...row, beforeUser: row.turn?.role === "assistant" && next !== undefined && (next.turn === null || next.turn.role === "user") };
     });
   }, [withOutcomes, shownTurns, rowSlots]);
+  const timelineRowByKey = useMemo(() => new Map(timelineRows.map((row) => [row.key, row])), [timelineRows]);
   const placeRow = (list: LegendListRef, node: HTMLDivElement, position: { readonly index: number; readonly offset: number; readonly layoutScroll?: boolean }): void => {
     const { index, offset, layoutScroll } = position;
     stopRestore.current?.();
@@ -1540,7 +1613,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     }
     return match.row !== undefined ? revealNewest() : reveal();
   };
-  useLayoutEffect(() => { measureEnd(); });
+  useLayoutEffect(() => { measureEnd(); }, [state, older, outcomes, visible, presentationKey, prompt, error, loaded, ended, ChatTimeline, away]);
   useEffect(() => () => stopRestore.current?.(), []);
   const minimap = useMemo(() => {
     const rowOfTurn = new Map(timelineRows.flatMap((row, index) => row.turn === null ? [] : [[row.index, index] as const]));

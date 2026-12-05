@@ -3,6 +3,7 @@ import { createContext, Fragment, memo, useCallback, useContext, useEffect, useI
 import { BookOpen, Check, Copy, ImageOff, Maximize2 } from "lucide-react";
 
 import { foldCode, healStreamingMarkdown, mathNestsTooDeep, parseInline, parseMarkdown, type InlineNode, LIST_NUMBER_LIMIT, type ListBlock, type MarkdownBlock } from "../../shared/markdown.ts";
+import { parseCachedMarkdown } from "../lib/markdownCache.ts";
 import { codeIsFilePath, OpenFileContext, splitFilePaths } from "../lib/filePaths.ts";
 import { CodeFileName, FilePathLink, linkFilePaths } from "./FilePathLink.tsx";
 import { fileUriPath } from "../../shared/fileUri.ts";
@@ -26,7 +27,7 @@ import type { SkillMatcher } from "../lib/skillMentions.ts";
 import type { ImageMention, ImageTokens } from "../lib/chatImages.ts";
 import { previewChunks } from "../lib/textPreview.ts";
 import type { GalleryImage } from "../lib/imageViewer.ts";
-import { useSettings } from "../lib/settings.ts";
+import { useSettingsRef } from "../lib/settings.ts";
 import { ExternalLink, isWebLink, openExternal, openRemoteLoopbackLink } from "../lib/externalLink.ts";
 
 const SkillMatcherContext = createContext<SkillMatcher | null>(null);
@@ -128,13 +129,25 @@ function MermaidDiagram({ value }: { value: string }) {
  * joins the page. Until it is a whole figure (a reply still streaming) or when it does not draw,
  * it shows as the code block it is.
  */
+function sameSvgPalette(a: Record<string, string | undefined>, b: Record<string, string | undefined>): boolean {
+  const keysA = Object.keys(a);
+  if (keysA.length !== Object.keys(b).length) return false;
+  for (let i = 0; i < keysA.length; i++) {
+    const key = keysA[i]!;
+    if (a[key] !== b[key]) return false;
+  }
+  return true;
+}
+
 function SvgFigure({ value }: { value: string }) {
   const t = useT();
   const theme = useThemeKey();
   const [zoomed, setZoomed] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const paletteKey = useMemo(() => JSON.stringify(svgFigurePalette((property) => getComputedStyle(document.documentElement).getPropertyValue(property))), [theme]);
-  const palette = useMemo(() => JSON.parse(paletteKey) as ReturnType<typeof svgFigurePalette>, [paletteKey]);
+  const nextPalette = useMemo(() => svgFigurePalette((property) => getComputedStyle(document.documentElement).getPropertyValue(property)), [theme]);
+  const stablePalette = useRef(nextPalette);
+  if (!sameSvgPalette(stablePalette.current, nextPalette)) stablePalette.current = nextPalette;
+  const palette = stablePalette.current;
   const src = useMemo(() => svgFigureUrl(value, palette), [value, palette]);
   if (src === null || failed === src) return <CodeBlock language="svg" value={value} />;
   return (
@@ -262,27 +275,32 @@ function MarkdownImage({ src, alt, width, fallback, resolve, interactive, standa
   }} />;
 }
 
+/** Isolated so ordinary `<Inline>` text/links do not subscribe to `SettingsContext` via `useT()`. */
+function MarkdownFileButton({ path, open, children }: { path: string; open: (path: string) => void; children: ReactNode }) {
+  const t = useT();
+  return <button type="button" className="markdown-file" title={t("Open {path}", { path })} onClick={() => open(path)}>{children}</button>;
+}
+
 /**
  * `interactive` is false inside a link or file label: nothing clickable nests in another.
  */
 function Inline({ nodes, interactive = true, standalone = false }: { nodes: InlineNode[]; interactive?: boolean; standalone?: boolean }) {
   const context = useContext(OpenFileContext);
   const open = interactive ? context : null;
-  const t = useT();
   const imageResolver = useContext(MarkdownImageContext);
   const skillMatcher = useContext(SkillMatcherContext);
   const images = useContext(InlineImagesContext);
   const openWebPage = useContext(WebPanelContext);
   const machineId = useContext(MachineContext);
   const roster = useContext(MachineRosterContext);
-  const { settings } = useSettings();
+  const settingsRef = useSettingsRef();
   const webClick = (href: string) => (event: MouseEvent<HTMLAnchorElement>): void => {
     if (shouldOpenWebPage(event, href, openWebPage, machineId)) event.preventDefault();
     else if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && isWebLink(href)) {
       const machine = roster?.current.find((candidate) => candidate.id === machineId);
       const forwarded = openRemoteLoopbackLink(href, machine);
       if (forwarded) event.preventDefault();
-      else if (settings.reuseExternalLinkTab) {
+      else if (settingsRef.current.reuseExternalLinkTab) {
         event.preventDefault();
         openExternal(href, "link", true);
       }
@@ -321,7 +339,7 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
       case "file": {
         const label = <Inline nodes={node.children} interactive={false} />;
         return open !== null
-          ? <button key={key} type="button" className="markdown-file" title={t("Open {path}", { path: node.path })} onClick={() => open(node.path)}>{label}</button>
+          ? <MarkdownFileButton key={key} path={node.path} open={open}>{label}</MarkdownFileButton>
           : <span key={key}>{label} (<code>{node.path}</code>)</span>;
       }
     }
@@ -465,8 +483,11 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
 }) {
   const images = useContext(InlineImagesContext);
   const held = images !== null && images.text === children ? images : null;
-  const blocks = useMemo(() => held === null ? parseMarkdown(streaming ? healStreamingMarkdown(children) : children, 0, html, visualizations)
-    : imagesOutOfCode(parseMarkdown(held.source, 0, html, visualizations), held), [children, held, html, visualizations, streaming]);
+  const blocks = useMemo(() => held === null
+    ? (streaming
+      ? parseMarkdown(healStreamingMarkdown(children), 0, html, visualizations)
+      : parseCachedMarkdown(children, html, visualizations))
+    : imagesOutOfCode(streaming ? parseMarkdown(held.source, 0, html, visualizations) : parseCachedMarkdown(held.source, html, visualizations), held), [children, held, html, visualizations, streaming]);
   // always a provider, which passes on the names around it when it has none of its own: the pane's skill names
   // load after its text, and a tree that changed shape then would mount every message again, a decoded image
   // dropping back to its loading slot

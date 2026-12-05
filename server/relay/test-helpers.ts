@@ -133,11 +133,6 @@ export function relayFixture(serveOnly = false, options: NonNullable<Parameters<
   };
 }
 
-/** The PC's first whole read was applied (S2-27, T42): rows not paired at this PC stop waiting for it. */
-export function caughtUp(fixture: ReturnType<typeof relayFixture>): void {
-  fixture.app.context.services.catchUp?.wholeRead();
-}
-
 export async function relayAccountFixture(role: "drive" | "watch" = "drive", account = "acct_1",
   { prepare, origin, ...options }: NonNullable<Parameters<typeof createServer>[0]> & {
     prepare?: (stateDir: string) => void; origin?: (createdAt: string) => import("../account/admission-order.ts").RowOrigin;

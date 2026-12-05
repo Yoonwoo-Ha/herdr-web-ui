@@ -7,7 +7,7 @@ import { FileGlyph } from "./FileGlyph.tsx";
 import type { DirectoryListing } from "../../shared/protocol.ts";
 import { ApiError } from "../lib/api.ts";
 import { formatBytes } from "../lib/bridgeProgress.ts";
-import { useMachineApi } from "../lib/machineContext.tsx";
+import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useT } from "../lib/i18n.ts";
 import { resolveWorkspaceRoot, workspaceRelativePath } from "../lib/workspacePath.ts";
 import { homeRelative, subscribeFilesFolder, takeFilesFolder } from "../lib/paletteFolders.ts";
@@ -27,6 +27,7 @@ function childPath(parent: string, name: string): string {
 
 export function DirectoryBrowser({ start, onPick, onOpenFile, onFolder }: DirectoryBrowserProps) {
   const t = useT();
+  const machineId = useMachineId();
   const { fetchDirectories, createDirectory } = useMachineApi();
   const [listing, setListing] = useState<DirectoryListing | null>(null);
   const [query, setQuery] = useState("");
@@ -77,11 +78,11 @@ export function DirectoryBrowser({ start, onPick, onOpenFile, onFolder }: Direct
   const openRef = useRef(open);
   openRef.current = open;
   useEffect(() => {
-    const requested = onOpenFile ? takeFilesFolder() : null;
+    const requested = onOpenFile ? takeFilesFolder(machineId) : null;
     void open(requested ?? start, false, requested === null);
     if (!onOpenFile) return;
     return subscribeFilesFolder(() => {
-      const next = takeFilesFolder();
+      const next = takeFilesFolder(machineId);
       if (next === null) return;
       setHidden(false);
       void openRef.current(next, false, false);

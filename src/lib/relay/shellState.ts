@@ -110,7 +110,7 @@ export type RelayShellState =
    * `approved`: the PC accepted the pairing, and the account steps go on behind this screen; absent before that.
    * `hold`: the PC's structured account-open refusal; `pairing`: a new pairing, not a saved PC opening again
    */
-  | { kind: "connecting"; name: string | null; approved?: true; pairing?: true; readonly hold?: HoldState; readonly keyFingerprint?: string }
+  | { kind: "connecting"; name: string | null; approved?: true; pairing?: true; readonly hold?: HoldState; readonly waiting?: true; readonly keyFingerprint?: string }
   | { kind: "ready"; name: string | null; server_id: string; enrollment?: EnrollmentState | "local" | EnrollmentCompletion }
   | { kind: "code-entry"; failure: TypedCodeFailure | null }
   | { kind: "code-looking" }
@@ -260,7 +260,6 @@ export interface Attempt {
   /** this attempt paired just now: the PC has not seen the key prove itself on this session yet */
   fresh?: boolean;
   /** this attempt paired just now without a code: a member may have approved it, and only then does an introduction follow */
-  introducible?: boolean;
   accountEnrollment?: boolean;
   /** the confirm before this pairing said the device gets a key of its own: it uses no account key and joins no account, whoever signed in since */
   accountless?: boolean;

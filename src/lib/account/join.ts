@@ -6,11 +6,9 @@ import { ACCOUNT_ENROLL_MAX, AccountRecordError, accountDeviceId, isAccountKeyEn
 import type { AddRecord, LinkRecord, RemoveRecord } from "../../../shared/account-records.ts";
 import { isSignInMethod, type SignInMethod } from "../../../shared/account-devices-api.ts";
 import { isWssOrigin } from "../../../shared/relay-offer.ts";
-import type { RemotePairingRequest } from "../../../shared/protocol.ts";
 import type { RelayDevice, RelayDeviceStore } from "../relay/device.ts";
 import { keyIdOf } from "../relay/shellState.ts";
-import type { AccountService, Admission } from "./service.ts";
-import { vouchedPcName, type MemberPcEvidence } from "./vouched-pc.ts";
+import type { AccountService } from "./service.ts";
 import type { AccountKey, AccountStore } from "./store.ts";
 
 export type PcFetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -160,170 +158,9 @@ export async function takeIntroduction(options: {
   return saved;
 }
 
-/** The account service saw no device of this account ask to join at this PC with that key. */
-export class UnverifiedJoinError extends Error {
-  readonly code = "unverified_device";
-  constructor() {
-    super("Could not verify this device");
-    this.name = "UnverifiedJoinError";
-  }
-}
+// The old server PC-to-PC contract still imports these names; no app path calls them.
+export { approveJoin, vouchedAdmission } from "./legacyJoinContract.ts";
 
-/** The device asking changed what it says (or where it asks from) after the approval card was drawn. */
-export class AdmissionChangedError extends Error {
-  constructor() {
-    super("The device asked again with other details");
-    this.name = "AdmissionChangedError";
-  }
-}
-
-const sameAdmission = (a: Admission, b: Admission): boolean => a.key === b.key && a.server_id === b.server_id
-  && a.at === b.at && a.label === b.label && a.os === b.os && a.country === b.country && a.city === b.city;
-
-const tieKey = (admission: Admission): string => [admission.label, admission.os, admission.country, admission.city].join("\u0000");
-
-/** An admission counts for this long after the device rang (docs/account.md, "Joining through the account"). */
-export const ADMISSION_MS = 10 * 60_000;
-
-/**
- * A member's answer to a device asking through PC X. A request to join the account is approved,
- * and the device added everywhere, only when the account service itself (not X) saw a device of
- * this account ring at X with that key in the last 10 minutes: a PC that shows another key than
- * the one that rang is refused, and declined on X. Another PC of the account vouched for (`vouched`)
- * is checked the same way and then only answered on X: nothing is signed for it. Any other request
- * for X alone is just answered on X.
- */
-export async function approveJoin(options: {
-  request: RemotePairingRequest; digits?: string | undefined; through: string; service: AccountService;
-  pc?: MemberPcEvidence; shownPc?: string | null;
-  decide: (decision: "approve" | "decline", digits?: string) => Promise<void>;
-  /** with the admission that vouched for the device: its name is the one the device gave the account service, not the PC's */
-  admit: (admission: Admission) => Promise<unknown>; now?: () => number;
-  /** the admission the card showed, null when it showed none: approval goes ahead only for exactly that one */
-  shown?: Admission | null;
-}): Promise<void> {
-  const { request } = options;
-  if (request.vouched !== true && !options.digits) throw new UnverifiedJoinError();
-  if (request.intent !== "account" && request.vouched !== true) { await options.decide("approve", options.digits); return; }
-  const vouched = vouchedAdmission(await options.service.recentAdmissions(), options.through, request.key, (options.now ?? Date.now)());
-  if (vouched === undefined) {
-    await options.decide("decline");
-    throw new UnverifiedJoinError();
-  }
-  // the device asked again with another name, system or place since the card was drawn: nothing is
-  // answered, and the card shows the new details before anyone approves them
-  if (options.shown !== undefined && (options.shown === null || !sameAdmission(options.shown, vouched))) throw new AdmissionChangedError();
-  if (request.vouched === true) {
-    if (request.intent !== "pc" || !options.pc || !options.shownPc || options.digits !== undefined || await vouchedPcName(options.service, { ...request, through: options.through }, options.pc) !== options.shownPc) {
-      await options.decide("decline");
-      throw new UnverifiedJoinError();
-    }
-    await options.decide("approve");
-    return;
-  }
-  await options.decide("approve", options.digits);
-  // a PC vouched for joins X alone: no add, no introduction
-  if (request.intent === "account") await options.admit(vouched);
-}
-
-/**
- * The newest admission of `key` at PC `through` from the last ADMISSION_MS, whatever order the
- * account service lists them in: the one the approval card shows and the one an approval rests on.
- */
-export function vouchedAdmission(admissions: readonly Admission[], through: string, key: string, now: number): Admission | undefined {
-  let newest: Admission | undefined;
-  for (const admission of admissions) {
-    const at = Date.parse(admission.at);
-    if (admission.server_id !== through || admission.key !== key || !(now - at <= ADMISSION_MS)) continue;
-    const newestAt = newest === undefined ? -Infinity : Date.parse(newest.at);
-    if (newest === undefined || at > newestAt || (at === newestAt && tieKey(admission) > tieKey(newest))) newest = admission;
-  }
-  return newest;
-}
-
-export const ADMITTED_MS = 120_000;
-const ADMITTED_POLL_MS = 2_000;
-
-/**
- * On the approving client, once this client approved on PC X: first the introduction to the PCs
- * this client checked itself, handed to X, which X takes only once the new device's row exists
- * (the new device confirmed too); only then an `add` for its key, put in the mailbox of every other
- * PC of the account. A device that never finishes joining X reaches no other PC.
- */
-export async function admitToAccount(options: {
-  fetch: PcFetch; service: AccountService; key: AccountKey; account: string;
-  joining: { key: string; label: string }; through: string; paired: readonly RelayDevice[]; directory: readonly string[]; now?: () => number;
-  wait?: (ms: number) => Promise<void>;
-  store?: AccountStore;
-}): Promise<AddRecord> {
-  const now = options.now ?? Date.now;
-  // fixed wait: the pause between tries of a poll bounded by ADMITTED_MS
-  const wait = options.wait ?? ((ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); }));
-  const pcs = options.paired
-    .filter((device) => device.device_id !== null && device.server_id !== options.through && device.public_spki === options.key.public_spki && keyIdOf(device.server_public_key) === device.server_id)
-    .slice(0, INTRODUCTION_MAX)
-    .map((device) => ({ server_id: device.server_id, server_public_key: device.server_public_key, relay: device.relay, name: (device.name ?? device.server_id.slice(0, 8)).slice(0, 48) }));
-  const deadline = now() + ADMITTED_MS;
-  for (;;) {
-    try { await post(options.fetch, "/api/account/introduce", { key: options.joining.key, pcs }); break; }
-    catch (error) {
-      if (!(error instanceof AccountPcError)) throw error;
-      // no row for that key on X yet: the new device has not confirmed its digits
-      if (error.code !== "introduction_unknown_key") throw error;
-      if (now() > deadline) throw error;
-      await wait(ADMITTED_POLL_MS);
-    }
-  }
-  const add: AddRecord = await signAccountRecord({
-    v: 1, kind: "add", account: options.account, key: options.joining.key, label: options.joining.label, role: "drive",
-    issued_at: new Date(now()).toISOString(), id: newRecordId(), signer: options.key.public_spki,
-  }, options.key.private_key);
-  // X keeps it on the row it made, so a client enrolling a later PC finds it there (docs/account.md, "PC API")
-  try { await post(options.fetch, "/api/account/records", { records: [add] }); } catch (error) {
-    console.warn("Ovis: the PC that let the device in did not keep its add", error instanceof Error ? error.name : error);
-  }
-  const others = options.directory.filter((serverId) => serverId !== options.through);
-  if (!options.store) {
-    for (let start = 0; start < others.length; start += 32) await options.service.postRecord(others.slice(start, start + 32), add);
-    return add;
-  }
-  // X already let the device in: kept before it is sent, so a refusal or a lost answer is sent again;
-  // and, in the same write, as a device this client checked itself, which a PC it enrolls later gets too
-  await options.store.updateMany(["adds", "devices"], (current) => ({
-    adds: { ...current.adds, [add.id]: { account: options.account, record: add, to: others } },
-    devices: withDevice(current.devices, add),
-  }));
-  await sendQueuedAdds({ service: options.service, store: options.store, account: options.account });
-  return add;
-}
-
-/**
- * One press of Approve on the card of a device that asks through PC X: the check of its admission and the answer on X
- * (approveJoin), then, for an account join, the introduction and the `add` for the account's other PCs (admitToAccount).
- */
-export async function approveForAccount(options: {
-  request: RemotePairingRequest; digits: string; through: string; service: AccountService;
-  /** the admission the card showed, null when it showed none (approveJoin) */
-  shown?: Admission | null;
-  decide: (decision: "approve" | "decline", digits?: string) => Promise<void>;
-  /** the session to X this approval runs on */
-  fetch: PcFetch;
-  /** the account the card was drawn under, and its key on this device */
-  account: string; key: Promise<AccountKey> | AccountKey;
-  paired: () => Promise<readonly RelayDevice[]>; directory: () => Promise<readonly string[]>; store?: AccountStore;
-  wait?: (ms: number) => Promise<void>; now?: () => number;
-}): Promise<void> {
-  const { request } = options;
-  await approveJoin({
-    request, digits: options.digits, through: options.through, service: options.service, decide: options.decide,
-    ...(options.shown === undefined ? {} : { shown: options.shown }), ...(options.now === undefined ? {} : { now: options.now }),
-    admit: async (admission) => admitToAccount({
-      fetch: options.fetch, service: options.service, key: await options.key, account: options.account, joining: { key: request.key, label: admission.label }, through: options.through,
-      paired: await options.paired(), directory: await options.directory(), ...(options.store === undefined ? {} : { store: options.store }),
-      ...(options.wait === undefined ? {} : { wait: options.wait }), ...(options.now === undefined ? {} : { now: options.now }),
-    }),
-  });
-}
 
 type KnownDevices = Readonly<Record<string, AddRecord | RemoveRecord>>;
 
@@ -618,7 +455,7 @@ export async function enrollOnPc(options: { fetch: PcFetch; store: AccountStore;
 export const QUEUED_ADD_MS = 30 * 24 * 60 * 60_000;
 
 /**
- * Sends the adds this device signed that some PCs' mailboxes have not taken (admitToAccount), and
+ * Sends the adds kept by an older app that some PCs' mailboxes have not taken, and
  * forgets each PC the account service took it for. A refusal or a failure keeps the rest for the
  * next try; one of another account waits for its sign-in, and one older than the mailbox keeps a record is dropped.
  */

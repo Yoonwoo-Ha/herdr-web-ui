@@ -230,8 +230,9 @@ describe("account enrollment ownership", () => {
     run.accountRelease.resolve();
   });
 
-  it("does not list a pairing after Forget releases a held renewal", async () => {
+  it.each([false, true])("does not list a pairing after Forget releases a held renewal (key replacement: %s)", async replacement => {
     const run = await fixture("unused", { linking: true, holdRenewal: true });
+    if (replacement) await unlinked(run);
     const pending = run.controller.enroll(await run.open(), run.original.server_id, false).catch((error: unknown) => error);
     await run.renewalRequested.promise;
     await forgetSavedPc(run.original.server_id, run.store);
@@ -478,6 +479,14 @@ describe("account enrollment ownership", () => {
     expect(outcome).toEqual({ state: "complete", admitted });
   });
 
+  it("prepares a local pairing without ringing another account device for approval", async () => {
+    const run = await fixture("unused");
+    await run.store.remove(run.original.server_id);
+    const prepared = await run.controller.prepare(offerOf(run.original), new AbortController().signal);
+    expect(prepared).toEqual({ accountKey: run.key, account: "account" });
+    expect(run.sent("POST /v1/admissions")).toEqual([]);
+  });
+
   it("finishes a code pairing after one look for an introduction, with no wait", async () => {
     jest.useFakeTimers();
     const run = await fixture("unused");
@@ -486,21 +495,6 @@ describe("account enrollment ownership", () => {
     expect(enrollmentOf((await run.store.get(run.original.server_id))!)).toBe("complete");
   });
 
-  it("waits a minute for an introduction after a pairing made without a code, which a member may have approved", async () => {
-    jest.useFakeTimers();
-    const run = await fixture("unused");
-    const began = Date.now();
-    let outcome: unknown;
-    const pending = run.controller.enroll(await run.open(), run.original.server_id, true, true).then((value) => { outcome = value; });
-    for (let turn = 0; outcome === undefined && turn < 5_000; turn++) {
-      if (jest.getTimerCount() > 0) jest.advanceTimersByTime(3_000);
-      await crypto.subtle.digest("SHA-256", new Uint8Array(1));
-    }
-    await pending;
-    expect(outcome).toEqual({ state: "complete", admitted: 2 });
-    expect(Date.now() - began).toBe(60_000);
-    expect(run.introductions()).toBe(21);
-  });
 
   it("adds nothing to the account of a sign-in other than the one the pairing was confirmed for", async () => {
     const run = await fixture("unused");
@@ -510,14 +504,14 @@ describe("account enrollment ownership", () => {
     const { name: _name, ...offer } = offerOf(run.original);
     // the confirm named the first sign-in's account: no account key goes to the PC under the one stored now
     await expect(run.controller.prepare({ ...offer, code: "123456" }, signal, first)).rejects.toBeInstanceOf(ConsentChangedError);
-    expect(await run.controller.enroll(await run.open(), run.original.server_id, true, false, { consent: first })).toBe("local");
+    expect(await run.controller.enroll(await run.open(), run.original.server_id, true, { consent: first })).toBe("local");
     // and a confirm that said "a key of its own" joins no account at all
     expect(await run.controller.prepare({ ...offer, code: "123456" }, signal, null)).toEqual({});
-    expect(await run.controller.enroll(await run.open(), run.original.server_id, true, false, { consent: null })).toBe("local");
+    expect(await run.controller.enroll(await run.open(), run.original.server_id, true, { consent: null })).toBe("local");
     expect(run.putPcs).toEqual([]);
     expect(enrollmentOf((await run.store.get(run.original.server_id))!)).toBeUndefined();
     expect((await run.controller.prepare({ ...offer, code: "123456" }, signal, later)).accountKey).toBeDefined();
-    expect(await run.controller.enroll(await run.open(), run.original.server_id, true, false, { consent: later })).toEqual({ state: "complete", admitted: 2 });
+    expect(await run.controller.enroll(await run.open(), run.original.server_id, true, { consent: later })).toEqual({ state: "complete", admitted: 2 });
   });
 
   describe("Add and pair, and its enrollment, from an own sign-in made 30 days ago", () => {
@@ -535,7 +529,7 @@ describe("account enrollment ownership", () => {
       const run = await fixture("unused", { linking: true, planned: false });
       await unlinked(run);
       await run.controller.prepare(marked(run), new AbortController().signal, await consent(run));
-      expect(await run.controller.enroll(await run.open(), run.original.server_id, true, false, { consent: await consent(run) })).toMatchObject({ state: "complete" });
+      expect(await run.controller.enroll(await run.open(), run.original.server_id, true, { consent: await consent(run) })).toMatchObject({ state: "complete" });
       expect([run.links(), (await run.store.get(run.original.server_id))?.device_id]).toEqual([1, run.original.device_id]);
     });
 
@@ -557,7 +551,7 @@ describe("account enrollment ownership", () => {
     it("the enrollment of a pairing just made from that confirm lists the PC with the key's proof, and completes", async () => {
       jest.useFakeTimers();
       const run = await fixture("unused", { old: { key: true } });
-      expect(await run.controller.enroll(await run.open(), run.original.server_id, true, false, { consent: await consent(run) })).toEqual({ state: "complete", admitted: 2 });
+      expect(await run.controller.enroll(await run.open(), run.original.server_id, true, { consent: await consent(run) })).toEqual({ state: "complete", admitted: 2 });
       expect(run.sent("POST /v1/pcs/challenge")).toHaveLength(1);
       expect(run.service.pcs("account").map((pc) => pc.server_id)).toEqual([run.original.server_id]);
     });
@@ -575,7 +569,7 @@ describe("account enrollment ownership", () => {
   it("says its session is settled only once the link and the renewal are done, and before the rest of the enrollment", async () => {
     const run = await fixture("/api/account/enroll", { linking: true, holdRenewal: true });
     let settled = 0;
-    const enrolling = run.controller.enroll(await run.open(), run.original.server_id, true, false, { settled: () => { settled++; } });
+    const enrolling = run.controller.enroll(await run.open(), run.original.server_id, true, { settled: () => { settled++; } });
     await run.renewalRequested.promise;
     expect(run.linked()).toBe(true);
     expect(settled).toBe(0);
@@ -590,7 +584,7 @@ describe("account enrollment ownership", () => {
   it("says its session is settled when the enrollment ends before any link, as one that joins no account does", async () => {
     const run = await fixture("unused");
     let settled = 0;
-    expect(await run.controller.enroll(await run.open(), run.original.server_id, true, false, { consent: null, settled: () => { settled++; } })).toBe("local");
+    expect(await run.controller.enroll(await run.open(), run.original.server_id, true, { consent: null, settled: () => { settled++; } })).toBe("local");
     await Promise.resolve();
     expect(settled).toBe(1);
   });

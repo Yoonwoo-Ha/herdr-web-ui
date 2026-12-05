@@ -52,12 +52,6 @@ export interface AddPcSheetProps {
   mode: AddPcSheetMode; pc: MyPc; state: RelayShellState;
   onJoin: (pc: MyPc, options?: { typed?: boolean }) => void; onPair: () => void; onMatch: (typed?: string) => void;
   onRetry?: () => void; onOpenPc?: () => void; onCancel: () => void; onClose: () => void;
-  /**
-   * A new PC's second way: the directory cannot tell a PC whose screen waits to be added from one already put in the
-   * account by a QR code before its first mailbox pull, so the start offers the join sheet beside the typed number, and
-   * a typed comparison whose PC shows no number turns into a join (this device then shows its digits).
-   */
-  onAskToJoin?: () => void;
 }
 
 const APPROVE_COMMAND = "ovis pair --approve";
@@ -69,7 +63,7 @@ function withCommand(sentence: string, command: string): ReactNode {
   return <>{sentence.slice(0, at)}<code className="add-pc-command">{command}</code>{sentence.slice(at + command.length)}</>;
 }
 
-export function AddPcSheet({ mode, pc, state, onJoin, onPair, onMatch, onRetry, onOpenPc, onCancel, onClose, onAskToJoin }: AddPcSheetProps) {
+export function AddPcSheet({ mode, pc, state, onJoin, onPair, onMatch, onRetry, onOpenPc, onCancel, onClose }: AddPcSheetProps) {
   const t = useT(), locale = useLocale(), phone = useMediaQuery(SHEET_QUERY);
   const id = useId();
   const name = pc.name;
@@ -121,26 +115,12 @@ export function AddPcSheet({ mode, pc, state, onJoin, onPair, onMatch, onRetry, 
   const cancel = <button key="cancel" type="button" className="btn" onClick={close}>{t("Cancel")}</button>, done = <button key="close" type="button" className="btn" onClick={close}>{t("Close")}</button>;
   const pairActions = (secondary: ReactNode, primary: ReactNode): ReactNode => phone ? <>{primary}{secondary}</> : <>{secondary}{primary}</>;
   let title: string, sub: string, body: ReactNode = null, actions: ReactNode;
-  // a new device's way in: approval on a device it already uses
-  const joinStart = mode !== "new" && phase === "start";
-  title = mode === "new" ? t("Add {name} to your account", { name }) : joinStart ? t("Get approved on a device you already use") : t("Add this device to {name}", { name });
-  // the request reaches a device with this PC open in Ovis (server/dispatch.ts remote-pairings), and a signed-in phone
-  // app with notifications allowed as a ring that opens this PC (account/doorbell.ts): the line names the way that works
-  // everywhere
-  sub = joinStart ? t("Open {name} in Ovis on a device you already use and approve there, or on {name} itself: Settings → PCs & devices, then type the number this device shows.", { name }) : mode === "new"
-    ? phase === "start" && onAskToJoin
-      ? t("Type the number {name} shows on its own screen after you start Add, then approve there. If {name} is already in your account, ask to join instead.", { name })
-      : t("Type the number {name} shows on its own screen, then approve there.", { name })
-    // a device connected to the PC hears its join request (docs/account.md "Who may admit a device"), or the PC itself
-    // while its own Add screen waits; an instruction, not a claim: the directory cannot say which, so both are named
-    : t("Approve this device on a device of your account connected to {name}, or on {name} itself: Settings → PCs & devices, then type the number this device shows.", { name });
+  title = mode === "new" ? t("Add {name} to your account", { name }) : t("Add this device to {name}", { name });
+  sub = mode === "new"
+    ? t("Type the number {name} shows on its own screen, then approve there.", { name })
+    : t("Compare with the number on {name}, then approve on that PC.", { name });
   switch (phase) {
     case "start":
-      if (mode === "new" && onAskToJoin) {
-        const ask = <button key="ask" type="button" className="btn" data-action="ask-to-join" onClick={onAskToJoin}>{t("Ask to join")}</button>;
-        actions = pairActions(phone ? [ask, cancel] : [cancel, ask], <button key="primary" type="button" className="btn btn-primary" data-sheet-primary onClick={() => onJoin(pc, { typed: true })}>{t("Add this PC")}</button>);
-        break;
-      }
       actions = mode === "new"
         ? pairActions(cancel, <button key="primary" type="button" className="btn btn-primary" data-sheet-primary onClick={() => onJoin(pc, { typed: true })}>{t("Add this PC")}</button>)
         : pairActions(cancel, <button key="primary" type="button" className="btn btn-primary" data-sheet-primary onClick={() => onJoin(pc)}>{t("Ask to join")}</button>);
@@ -150,7 +130,7 @@ export function AddPcSheet({ mode, pc, state, onJoin, onPair, onMatch, onRetry, 
       actions = pairActions(cancel, <button key="primary" type="button" className="btn btn-primary" data-sheet-primary onClick={onPair}>{t("Pair")}</button>);
       break;
     case "connecting":
-      body = state.kind === "connecting" && state.hold !== undefined ? <JoinWait pc={name} hold={state.hold} />
+      body = state.kind === "connecting" && (state.waiting === true || state.hold !== undefined) ? <JoinWait pc={name} />
         : state.kind === "connecting" && state.keyFingerprint !== undefined ? <KeyFingerprintWait pc={name} fingerprint={state.keyFingerprint} />
         : <div className="relay-shell-wait" role="status"><div className="boot-spinner" aria-hidden="true" /><p className="relay-shell-detail">{t("Connecting to {name}…", { name })}</p></div>;
       actions = cancel;
@@ -167,12 +147,9 @@ export function AddPcSheet({ mode, pc, state, onJoin, onPair, onMatch, onRetry, 
               <input ref={digitsInputRef} id={`${id}-digits`} name="digits" className="input relay-shell-code-input" aria-label={t("Number on {name}", { name })} inputMode="numeric" pattern="[0-9 ]{6,7}" maxLength={7} autoComplete="one-time-code" disabled={pendingTyped} required autoFocus />
             </div>
             <p className="relay-shell-detail">{freshAfterWrong ? t("A new number is shown on {name} because the previous number changed.", { name }) : t("{name} shows six digits on its own screen now. Type them here, then approve on {name}.", { name })}</p>
-            {onAskToJoin && <p className="relay-shell-detail">{t("{name} shows no number? Ask to join instead.", { name })}</p>}
           </form>
         );
-        // a PC not waiting on its own screen shows no number: the same request goes on as a join, with this device's digits
-        const ask = onAskToJoin && <button key="ask" type="button" className="btn" data-action="ask-to-join" onClick={onAskToJoin}>{t("Ask to join")}</button>;
-        actions = pairActions(ask ? (phone ? [ask, cancel] : [cancel, ask]) : cancel, <button key="primary" type="submit" form={`${id}-digits-form`} className="btn btn-primary" data-sheet-primary disabled={pendingTyped} aria-busy={pendingTyped ? true : undefined}>{t("Add this PC")}</button>);
+        actions = pairActions(cancel, <button key="primary" type="submit" form={`${id}-digits-form`} className="btn btn-primary" data-sheet-primary disabled={pendingTyped} aria-busy={pendingTyped ? true : undefined}>{t("Add this PC")}</button>);
       } else {
         body = (
           <>
@@ -208,7 +185,7 @@ export function AddPcSheet({ mode, pc, state, onJoin, onPair, onMatch, onRetry, 
       body = (
         <div className="relay-shell-wait" role="status">
           <div className="boot-spinner" aria-hidden="true" />
-          <p className="relay-shell-detail">{mode === "new" ? t("Approve this device on {name} within 90 seconds to finish.", { name }) : t("Waiting up to 90 seconds for approval…")}</p>
+          <p className="relay-shell-detail">{t("Approve this device on {name} within 90 seconds to finish.", { name })}</p>
         </div>
       );
       actions = cancel;
@@ -222,7 +199,7 @@ export function AddPcSheet({ mode, pc, state, onJoin, onPair, onMatch, onRetry, 
       body = failure && (
         <div role="alert">
           <p className="add-pc-problem">{failure.title}</p>
-          <p className="relay-shell-copy">{failure.copy}</p>
+          {failure.copy && <p className="relay-shell-copy">{failure.copy}</p>}
           {failure.detail !== null && <p className="relay-shell-detail"><code>{failure.detail}</code></p>}
         </div>
       );
@@ -236,7 +213,6 @@ export function AddPcSheet({ mode, pc, state, onJoin, onPair, onMatch, onRetry, 
   // a join a PC's own page offers: one press to ask, then the number alone, which the PC checks and approves
   if ((state.kind === "confirm" || state.kind === "compare") && state.alone === true) {
     const asking = state.kind === "confirm";
-    // a join into the account's list: a member signs this device in on its person's word, which only this press gives
     const pressing = state.kind === "compare" && !state.confirmed;
     return createPortal(
       <div className="modal-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
@@ -255,7 +231,6 @@ export function AddPcSheet({ mode, pc, state, onJoin, onPair, onMatch, onRetry, 
             <details className="add-pc-other">
               <summary>{t("Another way")}</summary>
               <p className="relay-shell-detail">{withCommand(t("In the PC's terminal: ovis pair --approve"), APPROVE_COMMAND)}</p>
-              <p className="relay-shell-detail">{t("Or approve it on another device of your account that has this PC open.")}</p>
             </details>
           )}
         </div>
@@ -275,9 +250,9 @@ export function AddPcSheet({ mode, pc, state, onJoin, onPair, onMatch, onRetry, 
     [t("Approve on {name}", { name }), t("The PC decides who gets in, not the account")],
     [t("Ready"), t("This device can open {name}", { name })],
   ] : [
-    [t("Ask to join"), t("Through your account, with this device's key")],
-    [t("Check the number on a device connected to {name}", { name }), t("It shows three; pick the one this device shows")],
-    [t("Approved by an account member"), t("On a device of your account that is connected to {name}, or on {name} itself", { name })],
+    [t("Pair"), t("The PC decides who gets in, not the account")],
+    [t("Compare with the number on {name}", { name }), t("Proves you are looking at that PC")],
+    [t("Approve on {name}", { name }), t("The PC decides who gets in, not the account")],
     [t("Ready"), t("This device can open {name}", { name })],
   ]).map(([label, detail], step) => ({ label, detail, status: statuses[step] ?? "todo" }));
 

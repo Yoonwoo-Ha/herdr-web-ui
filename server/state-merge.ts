@@ -13,7 +13,7 @@
  * for (push.ts PUSH_EXTRA_KEYS).
  */
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { lstatSync, copyFileSync, existsSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { MAX_PREFERENCES_BYTES, sharedPreferencesBody, type PreferencesChange } from "../shared/preferences.ts";
 import type { RowOrigin } from "./account/admission-order.ts";
@@ -41,7 +41,7 @@ export function siblingStateDir(active: string, env: Record<string, string | und
   const other = own === realpath(legacy) ? next : own === realpath(next) ? legacy : null;
   if (other === null) return null;
   try {
-    if (!statSync(other).isDirectory()) return null;
+    if (!lstatSync(other).isDirectory()) return null;
   } catch (error) {
     // an other dir that cannot be looked at may hold devices: the merge then fails closed
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : other;

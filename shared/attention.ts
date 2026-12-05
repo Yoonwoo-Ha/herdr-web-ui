@@ -6,9 +6,9 @@
  */
 import type { AgentStatus, HerdrPane, PaneInfo, SessionSnapshot } from "./protocol.ts";
 
-export type KnownStatus = "idle" | "working" | "blocked" | "done" | "waiting" | "unknown";
+export type KnownStatus = "idle" | "working" | "blocked" | "done" | "waiting" | "failed" | "unknown";
 
-const KNOWN: Readonly<Record<string, KnownStatus>> = { idle: "idle", working: "working", blocked: "blocked", done: "done", waiting: "waiting" };
+const KNOWN: Readonly<Record<string, KnownStatus>> = { idle: "idle", working: "working", blocked: "blocked", done: "done", waiting: "waiting", failed: "failed" };
 
 /** herdr's AgentStatus is open-ended; the UI knows its states and files the rest under unknown. */
 export function knownStatus(status?: AgentStatus): KnownStatus {
@@ -18,9 +18,11 @@ export function knownStatus(status?: AgentStatus): KnownStatus {
 /**
  * herdr's roll-up order, on its server (workspace aggregate) and in its sidebar: a blocked agent
  * colours the whole workspace, then one that finished and was not looked at yet, then a working one,
- * then one waiting on its turn's background work (working in all but name).
+ * then one waiting on its turn's background work (working in all but name). A turn that failed, which
+ * herdr does not tell from ready (HerdrPane.turn_failed), stands right after blocked: it goes no
+ * further until someone looks.
  */
-const ROLLUP: readonly KnownStatus[] = ["blocked", "done", "working", "waiting", "idle"];
+const ROLLUP: readonly KnownStatus[] = ["blocked", "failed", "done", "working", "waiting", "idle"];
 
 /**
  * One state for a row that stands for several panes, as herdr rolls a workspace's agents up:
@@ -164,10 +166,10 @@ export interface AttentionRow { machine: { id: string }; entry: { pane: Pick<Her
 export const AGENT_GROUPS = ["blocked", "working", "done", "idle"] as const;
 export type AgentGroup = (typeof AGENT_GROUPS)[number];
 
-/** The group a row's shown state files it under: BG works, a finish already read is ready, and a state nobody knows rests. */
+/** The group a row's shown state files it under: BG works, a failed turn needs the reader, a finish already read is ready, and a state nobody knows rests. */
 export function agentGroup(status: AgentStatus | undefined): AgentGroup {
   const known = knownStatus(status);
-  return known === "blocked" || known === "done" ? known : known === "working" || known === "waiting" ? "working" : "idle";
+  return known === "blocked" || known === "done" ? known : known === "failed" ? "blocked" : known === "working" || known === "waiting" ? "working" : "idle";
 }
 
 export interface AgentGroupOptions<R extends AttentionRow> {

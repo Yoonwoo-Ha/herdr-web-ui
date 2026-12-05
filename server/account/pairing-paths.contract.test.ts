@@ -78,7 +78,7 @@ for (const [where, account] of [["in an account", "acct_1"], ["in no account", u
     const code = await f.startedCode();
     const key = await phone();
     const made = await pair(f, code, key);
-    if (accountOpensAll && account !== undefined) {
+    if (account !== undefined) {
       expect(made).toEqual({ error: "unsupported_version" });
       expect(f.stored().some(row => row.relay_public_key === key.spki)).toBe(false);
       return;
@@ -128,9 +128,9 @@ test("a signed-in app joins a PC set up for its account through the relay tab's 
 test("a paired device's first link gives a PC in no account its first member; a link that names another account afterwards is refused, and its device drives on", async () => {
   const f = await pc({ server: { accountOpensAll: false } });
   const first = await signedInWith(f, await f.startedCode());
+  const second = await signedInWith(f, await f.startedCode());
   expect((await sendLink(first.session, await linkRecord(first.id, "acct_7", first.key))).status).toBe(200);
   expect(await f.status()).toMatchObject({ account: "acct_7", members: 1 });
-  const second = await signedInWith(f, await f.startedCode());
   const refused = await sendLink(second.session, await linkRecord(second.id, "acct_8", second.key));
   expect([refused.status, refused.body.error?.code]).toEqual([409, "account_mismatch"]);
   expect((await ask(second.session, "/api/account/status")).body).toMatchObject({ account: "acct_7", members: 1, unlinked: [second.id] });
@@ -146,5 +146,5 @@ test.each([false, true])("the PC itself lists devices, reads its account, manage
   const ended = await f.local("/api/devices/pair/cancel", { method: "POST", headers: { "x-herdr-machine": "1" }, body: { code: started.body.code } });
   expect([ended.status, ended.body.cancelled]).toEqual([200, true]);
   expect((await f.local(`/api/devices/${member.row.id}`, { method: "DELETE", headers: { "x-herdr-machine": "1" } })).status).toBe(204);
-  expect(await f.status()).toMatchObject({ account: accountOpensAll ? "acct_1" : null, members: 0 });
+  expect(await f.status()).toMatchObject({ account: "acct_1", members: 0 });
 });

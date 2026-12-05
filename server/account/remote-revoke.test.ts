@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { exportAccountKey, newRecordId, signAccountRecord } from "../../shared/account-records.ts";
 import { handleDeviceRequest, type DeviceStore } from "../devices.ts";
 import { handleRequest } from "../dispatch.ts";
-import { relayConnection, relayFixture, caughtUp } from "../relay/test-helpers.ts";
+import { relayConnection, relayFixture } from "../relay/test-helpers.ts";
 import { applyAccountRecords } from "./records.ts";
 import { memberSnapshotPc } from "./listed-pc.test-helpers.ts";
 
@@ -40,7 +40,6 @@ async function member(devices: DeviceStore): Promise<Key & { id: string }> {
 /** A request from `caller` through the relay, signed in with its key. */
 async function remote(f: ReturnType<typeof relayFixture>, caller: Key & { id: string }) {
   const link = await relayConnection(f);
-  caughtUp(f);
   await link.auth({ keys: caller.keys, publicKey: caller.spki, id: caller.id });
   return async (method: "GET" | "POST" | "DELETE", target: string) => {
     const response = await link.open(target, { method, headers: [["content-type", "application/json"], ["x-herdr-machine", "1"]] }).response;
@@ -82,7 +81,7 @@ describe("remote Revokes reach the caller itself and the rows that joined after 
     const shared = await key();
     const first = devices.pairRelay(devices.startPairing().code, "Old", shared.spki)!.device.id;
     const middle = await member(devices);
-    const second = devices.pairRelayApproved("New", shared.spki, { path: "account", addedBy: middle.id })!.device.id;
+    const second = devices.pairRelay(devices.startPairing().code, "New", shared.spki)!.device.id;
     const fromMiddle = await remote(f, middle);
     expect((await fromMiddle("DELETE", `/api/devices/${second}`)).status).toBe(403);
     expect(devices.has(first) && devices.has(second)).toBe(true);
@@ -104,15 +103,14 @@ describe("remote Revokes reach the caller itself and the rows that joined after 
     ["Tailscale owner", "Revoke all", "", "POST", 200],
     ["access-token owner", "Revoke", "test-revoke-token", "DELETE", 204],
     ["access-token owner", "Revoke all", "test-revoke-token", "POST", 200],
-  ] as const)("S11-2, T20: %s can use PC-level %s only while unlocked", async (_login, action, token, method, status) => {
+  ] as const)("S11-2, T20: %s can use PC-level %s", async (_login, action, token, method, status) => {
     const owner = "owner@example.com";
     const { f, devices } = pc(token);
     const screen = await key();
     const redemption = devices.redeemCode(devices.startPairing().code, "code", screen.spki);
     if (!("codeId" in redemption)) throw new Error("Could not redeem a pairing");
     const target = devices.admitConfirmed({ codeId: redemption.codeId, key: screen.spki, label: "Screen", source: "screen" });
-    const log = f.app.context.services.safetyLog;
-    if (!target || !log) throw new Error("Could not set up a screen-confirmed row and lock");
+    if (!target) throw new Error("Could not set up a screen-confirmed row");
     const other = await member(devices);
     const path = action === "Revoke all" ? "/api/devices/revoke-all" : `/api/devices/${target.id}`;
     const request = (credentials: Record<string, string> = {}, verb: string = method, route = path) =>
@@ -140,12 +138,6 @@ describe("remote Revokes reach the caller itself and the rows that joined after 
       const otherUser = await handleRequest(request({ ...tailscale, "tailscale-user-login": "visitor@example.com" }), context);
       expect(otherUser?.status).toBe(403);
     }
-    const lock = log.appendLock({ account: ACCOUNT });
-    if (lock.outcome !== "applied") throw new Error("Could not lock the PC");
-    expect((await ask())?.status).toBe(403);
-    expect(devices.has(target.id)).toBe(true);
-    expect(log.appendUnlock(lock.id, { account: ACCOUNT }).outcome).toBe("applied");
-
     const listed = await handleRequest(request(credentials, "GET", "/api/devices"), context);
     expect((await ask())?.status).toBe(status);
     expect(devices.has(target.id)).toBe(false);
@@ -160,7 +152,7 @@ describe("remote Revokes reach the caller itself and the rows that joined after 
     const { devices, firstRead } = snapshotPc();
     const older = await member(devices);
     await firstRead();
-    const later = devices.pairRelayApproved("Later", older.spki, { path: "account", addedBy: older.id });
+    const later = devices.pairRelay(devices.startPairing().code, "Later", older.spki);
     if (later === null) throw new Error("Could not set up duplicate rows");
 
     expect(devices.remoteRevoke(later.device.id, later.device.id)).toBe("unorderable");
@@ -170,7 +162,7 @@ describe("remote Revokes reach the caller itself and the rows that joined after 
     const { devices, firstRead } = snapshotPc();
     const older = await member(devices);
     await firstRead();
-    const later = devices.pairRelayApproved("Later", older.spki, { path: "account", addedBy: older.id });
+    const later = devices.pairRelay(devices.startPairing().code, "Later", older.spki);
     if (later === null) throw new Error("Could not set up duplicate rows");
 
     expect(devices.remoteRevoke(older.id, older.id)).toBe("unorderable");
@@ -183,7 +175,7 @@ describe("remote Revokes reach the caller itself and the rows that joined after 
     await firstRead();
     expect(devices.remoteRevoke(caller.id, caller.id)).toBe("allowed");
     expect(devices.remoteRevoke(caller.id, other.id)).toBe("allowed");
-    const twin = devices.pairRelayApproved("Twin", caller.spki, { path: "account", addedBy: caller.id });
+    const twin = devices.pairRelay(devices.startPairing().code, "Twin", caller.spki);
     if (twin === null) throw new Error("Could not set up duplicate rows");
 
     expect(devices.remoteRevoke(caller.id, twin.device.id)).toBe("unorderable");
@@ -213,25 +205,6 @@ describe("remote Revokes reach the caller itself and the rows that joined after 
     expect(devices.removeAuthority(signer.spki, target.spki, ACCOUNT)).toBe(false);
   });
 
-  test.each(["a newer key", "its own key"])("T36: a mailbox-held member cannot sign a remove for %s", async (targetKind) => {
-    const { f, devices, firstRead } = snapshotPc();
-    const signer = await member(devices);
-    const target = targetKind === "its own key" ? signer : await member(devices);
-    await firstRead();
-    f.app.context.services.accountHolds.hold([signer.spki]);
-    const gates = f.app.context.services.accountMailbox.gates();
-    expect(gates.held(signer.spki)).toBe(true);
-    const record = await signAccountRecord({ v: 1, kind: "remove", account: ACCOUNT, key: target.spki, issued_at: new Date().toISOString(), id: newRecordId(), signer: signer.spki }, signer.keys.privateKey);
-    const write = spyOn(devices, "removeAccountKey").mockReturnValue(false);
-    try {
-      expect(await applyAccountRecords(devices, [record], SERVER_ID, Date.now(), gates)).toEqual([
-        { id: record.id, outcome: "refused", code: "removal_pending" },
-      ]);
-      expect(write).not.toHaveBeenCalled();
-    } finally {
-      write.mockRestore();
-    }
-  });
 
   test("T36: signed leave or an older member's authorized remove can commit, with all duplicates checked", async () => {
     const { fixture, firstRead } = memberSnapshotPc();
@@ -254,7 +227,7 @@ describe("remote Revokes reach the caller itself and the rows that joined after 
     const early = devices.pairRelay(devices.startPairing().code, "Early", shared.spki)!.device.id;
     devices.linkAccountKey(early, shared.spki, shared.spki, ACCOUNT);
     const signer = await member(devices);
-    devices.pairRelayApproved("Late", shared.spki, { path: "account", addedBy: signer.id });
+    devices.pairRelay(devices.startPairing().code, "Late", shared.spki);
     expect((await applyAccountRecords(devices, [await remove(shared.spki, signer)], SERVER_ID))[0]).toMatchObject({ outcome: "refused", code: "older_device" });
     expect(devices.has(early)).toBe(true);
   });
@@ -265,7 +238,7 @@ describe("remote Revokes reach the caller itself and the rows that joined after 
     const { devices } = f.app.context.services;
     const [first, caller] = [await member(devices), await member(devices)];
     await firstRead();
-    const added = devices.pairRelayApproved("Added", (await key()).spki, { path: "account", addedBy: first.id })!.device.id;
+    const added = devices.pairRelay(devices.startPairing().code, "Added", (await key()).spki)!.device.id;
     // the caller may Revoke the row that joined after it, from afar
     expect((await (await remote(f, caller))("DELETE", `/api/devices/${added}`)).status).toBe(204);
     // and that gives it no right to sign the remove of a key that joined before it

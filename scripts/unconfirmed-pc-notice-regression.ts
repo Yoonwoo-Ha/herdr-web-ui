@@ -20,9 +20,12 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import type { Page } from "playwright-core";
 import { FakeAccountService } from "../shared/account-service-fake.ts";
 import { deriveServerId } from "../shared/relay-server-proof.ts";
-import { translate, type Language } from "../src/lib/i18n.ts";
+import { loadLanguage, translate, type Language } from "../src/lib/i18n.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { openSettingsPage, pressInSettings, sheetRisen } from "./settings-page.ts";
+
+// the page shows Korean in some runs: its dictionary loads on demand (src/lib/i18n.ts)
+await loadLanguage("ko");
 
 const ACCOUNT = "acct_unconfirmed_card";
 const ACCOUNT_SERVICE = "https://account.fixture.test";

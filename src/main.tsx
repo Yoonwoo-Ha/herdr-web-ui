@@ -12,19 +12,25 @@ import "./fonts/fonts.css";
 import "./styles.css";
 import { App } from "./App.tsx";
 import { AppCrash, CrashProbe } from "./components/AppCrash.tsx";
-import { FileReader } from "./components/FileReader.tsx";
+import { LazySurface } from "./components/LazySurface.tsx";
+import { SettingsDialog } from "./components/lazySurfaces.ts";
 import { RenderBoundary } from "./components/RenderBoundary.tsx";
 import { SignInReturn } from "./components/SignInReturn.tsx";
 import { CALLBACK_PATH, takeReturn } from "./lib/account/ownWindow.ts";
 import { readerFromSearch, reloadWhenReaderChanges } from "./lib/fileReader.ts";
+import { lazyComponent } from "./lib/lazyChunk.ts";
 import { pageSearch } from "./lib/pageQuery.ts";
 import { reloadRestoredAppPage } from "./lib/pageRestore.ts";
 import { bootRelayShell } from "./lib/relay/boot.ts";
-import { SettingsProvider } from "./lib/settings.ts";
+import { loadLanguage, resolveLanguage, type Language, type LanguageSetting } from "./lib/i18n.ts";
+import { loadRelayShell } from "./lib/relay.ts";
+import { loadSettings, SettingsProvider } from "./lib/settings.ts";
 import { shellMode } from "./lib/shellMode.ts";
 import { isReportableWindowError } from "./lib/uncaughtErrors.ts";
 import "./lib/viewport.ts";
 import { watchSheetExits } from "./lib/sheets.ts";
+
+const FileReader = lazyComponent(() => import("./components/FileReader.tsx").then((m) => m.FileReader));
 
 watchSheetExits();
 reloadRestoredAppPage();
@@ -53,7 +59,7 @@ function renderApp(): Root {
       <RenderBoundary resetKey={null} fallback={(_retry, error) => <AppCrash error={error} />}>
         <CrashProbe region="root" />
         <SettingsProvider>
-          {signInReturn !== null ? <SignInReturn params={signInReturn} /> : reader !== null ? <FileReader target={reader} /> : <App />}
+          {signInReturn !== null ? <SignInReturn params={signInReturn} /> : reader !== null ? <LazySurface mode="page"><FileReader target={reader} /></LazySurface> : <App />}
         </SettingsProvider>
       </RenderBoundary>
     </StrictMode>,
@@ -61,8 +67,33 @@ function renderApp(): Root {
   return root;
 }
 
+// the first frame is in the page's language: its dictionary (one chunk) comes before it, fetched again if the
+// language changed meanwhile. A chunk that fails or takes longer than this starts the page in English, and
+// SettingsProvider switches once the dictionary is in.
+const DICTIONARY_WAIT_MS = 3000;
+function wantedLanguage(): Language {
+  let setting: LanguageSetting;
+  try { setting = loadSettings().language; } catch { setting = "system"; }
+  return resolveLanguage(setting);
+}
+async function loadWantedLanguage(): Promise<void> {
+  for (let language = wantedLanguage(); ; language = wantedLanguage()) {
+    await loadLanguage(language);
+    if (wantedLanguage() === language) return;
+  }
+}
+const languageReady = new Promise<void>((resolve) => {
+  const cap = setTimeout(resolve, DICTIONARY_WAIT_MS);
+  void loadWantedLanguage().catch(() => undefined).then(() => { clearTimeout(cap); resolve(); });
+});
+
 // the hosted shell (app.ovis.sh) reaches its PC through the relay: it pairs or picks the PC first,
 // sets the transport, and only then mounts the app; the build a PC serves has no such meta and
-// mounts the app as before
-if (shellMode() === "relay") bootRelayShell(mount, renderApp);
-else renderApp();
+// mounts the app as before. The shell takes its address in at once and draws once its dictionary is in too.
+// A surface the address opens is drawn in the first commit, as before it had a chunk of its own. Settings' history entry
+// comes before any the app's first effects push (a file preview's); the reader reads the PC while the relay's carrier
+// the shell just handed over is still open. A chunk that does not load is told by the surface's own boundary.
+const opening = (signInReturn !== null ? null : reader !== null ? FileReader.preload()
+  : new URLSearchParams(pageSearch()).get("settings") ? SettingsDialog.preload() : null)?.catch(() => undefined);
+if (shellMode() === "relay") bootRelayShell(mount, renderApp, () => Promise.all([loadRelayShell(), languageReady, opening]).then(([shell]) => shell));
+else void Promise.all([languageReady, opening]).then(renderApp);

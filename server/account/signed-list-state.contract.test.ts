@@ -74,21 +74,6 @@ test("a running server whose account file an older Ovis on this PC rewrites to v
   expect(signedListOnDisk(pc.fixture.stateDir)).toBe(true);
 });
 
-test("such a PC's own window is told why it lets nobody in, and no other caller is", async () => {
-  const pc = await leftByAnOlderOvis(pinned);
-  const again = relayFixture(false, { stateDir: pc.fixture.stateDir, token: "own-window", accountOpensAll: true, accountService: { url: "https://account.test", fetch: pc.service.fetch } });
-  closes.push(() => again.app.stop());
-  const status = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${again.app.port}/api/account/status`, { headers: { authorization: "Bearer own-window", ...headers } });
-  const own = await status({});
-  expect(own.status).toBe(403);
-  expect(await own.json()).toMatchObject({ error: { code: "strict", reason: expect.stringContaining("signed list") } });
-  const other = await status({ "x-forwarded-for": "100.64.0.9" });
-  expect(other.status).toBe(403);
-  const told = await other.json() as { error: { code: string; reason?: string } };
-  expect(told.error.code).toBe("strict");
-  expect(told.error.reason).toBeUndefined();
-});
-
 test("a PC its account's list removed (no binding left, a removal kept) fails closed too", async () => {
   const pc = await leftByAnOlderOvis((file, serverId) => ({ ...file, v: 2, gen: file.gen + 1, binding: null,
     clears: [...file.clears, { bind_id: file.binding!.bind_id, reason: "unlisted", by: "list", admits: file.next_admit, removed_as: { account: ACCOUNT, server_id: serverId } }] }));

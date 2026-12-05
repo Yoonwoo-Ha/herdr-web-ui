@@ -4,17 +4,26 @@
  * styling follows the folded mirror's and xterm's own rows (contrast, faint, wide glyphs fitted to their cells).
  */
 import { followLateFaces, glyphFit, iconScale, oversizedIcon } from "../terminalGlyphs.ts";
-import { readableColor } from "../terminalFold.ts";
+import { dimmedColor, readableColor } from "../terminalFold.ts";
 import { isBoxGlyph } from "../terminalBoxGlyphs.ts";
 import { STYLE_BOLD, STYLE_FAINT, STYLE_INVERSE, STYLE_INVISIBLE, STYLE_ITALIC, STYLE_STRIKE, STYLE_UNDERLINE_MASK, type GhosttyColors, type GhosttyImage, type GhosttyRun, type GhosttyVt } from "./vt.ts";
 
-const escapeHtml = (s: string): string => s.replace(/[&<>"]/g, (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&quot;"));
+const NEEDS_HTML_ESCAPE = /[&<>"]/;
+const escapeHtml = (s: string): string =>
+  NEEDS_HTML_ESCAPE.test(s) ? s.replace(/[&<>"]/g, (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&quot;")) : s;
 
 /** Nerd Font icons and the like, which a font means to fill one cell (terminalGlyphs.ts oversizedIcon) */
 const PRIVATE_USE = /[\ue000-\uf8ff\u{f0000}-\u{ffffd}\u{100000}-\u{10fffd}]/u;
+/** Fast code-unit check before running the PUA regex: BMP PUA starts at U+E000 and supplementary PUA uses surrogate pairs (>= 0xD800). */
+const mayBePrivateUse = (glyph: string): boolean => {
+  const c = glyph.charCodeAt(0);
+  if (c >= 0xd800) return PRIVATE_USE.test(glyph);
+  return glyph.length > 1 && PRIVATE_USE.test(glyph);
+};
 /** Kitty graphics Unicode placeholder (U+10EEEE + row/col diacritics); drawn by the image layer, not as text */
 const KITTY_PLACEHOLDER = "\u{10eeee}";
-const isKittyPlaceholder = (glyph: string): boolean => glyph.startsWith(KITTY_PLACEHOLDER);
+const KITTY_PLACEHOLDER_HI = KITTY_PLACEHOLDER.charCodeAt(0);
+const isKittyPlaceholder = (glyph: string): boolean => glyph.charCodeAt(0) === KITTY_PLACEHOLDER_HI && glyph.startsWith(KITTY_PLACEHOLDER);
 /** Powerline's separators run from the top of the row to the bottom: made smaller, a prompt's coloured segments would not join, so they are only narrowed */
 const POWERLINE = /^[\ue0b0-\ue0d7]$/u;
 /** Powerline glyphs drawn in their own colour whatever the contrast (xterm's isPowerlineGlyph) */
@@ -139,22 +148,32 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
     layer.style.letterSpacing = `${cellW - advance}px`;
   };
 
+  let cachedStyle = style();
+  let cachedPalette = themeColors(cachedStyle.theme);
+  const currentStyle = (): RendererStyle => cachedStyle;
+
   const applyStyle = (): void => {
-    const { fontFamily, fontSize, theme } = style();
-    const palette = themeColors(theme);
-    vt.setColors(palette);
-    layer.style.color = palette.foreground;
-    cursor.style.background = palette.cursor;
+    cachedStyle = style();
+    const { fontFamily, fontSize, theme } = cachedStyle;
+    cachedPalette = themeColors(theme);
+    vt.setColors(cachedPalette);
+    layer.style.color = cachedPalette.foreground;
+    cursor.style.background = cachedPalette.cursor;
     Object.assign(layer.style, { fontFamily, fontSize: `${fontSize}px` });
   };
 
   const rebuildRows = (): void => {
     text.textContent = "";
     rowEls = [];
+    // the cache holds exactly one entry per row, the HTML that row shows: recycleScrolledRows splices it beside the rows,
+    // and a shorter cache (after the grid grew) clamped a moved row to the wrong index, leaving a row blank
+    rowHtml.length = rowCount;
     for (let y = 0; y < rowCount; y++) {
       const row = document.createElement("div");
       row.className = "ghostty-row";
-      row.innerHTML = rowHtml[y] ?? "";
+      const html = rowHtml[y] ?? "";
+      rowHtml[y] = html;
+      row.innerHTML = html;
       text.append(row);
       rowEls.push(row);
     }
@@ -163,16 +182,22 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
   // glyphs are fitted to their cells as xterm's rows are (terminalGlyphs.ts): a wide glyph that leaves its two cells
   // half empty is drawn larger (Hangul on a 0.6em Latin cell), an icon wider than its one cell smaller
   let measure: CanvasRenderingContext2D | null | undefined;
+  let lastMeasureFont = "";
   const widths = new Map<string, number>();
   const asked = new Set<string>();
   const glyphWidth = (glyph: string, flags: number): number => {
-    const key = `${flags & (STYLE_BOLD | STYLE_ITALIC)}${glyph}`;
+    const styleKey = flags & (STYLE_BOLD | STYLE_ITALIC);
+    const key = styleKey === 0 ? glyph : `${styleKey}\0${glyph}`;
     let width = widths.get(key);
     if (width === undefined) {
       measure ??= document.createElement("canvas").getContext("2d");
       if (!measure) return 0;
-      const { fontFamily, fontSize, fontWeight, fontWeightBold } = style();
-      measure.font = `${flags & STYLE_ITALIC ? "italic " : ""}${flags & STYLE_BOLD ? fontWeightBold ?? "bold" : fontWeight ?? "normal"} ${fontSize}px ${fontFamily}`;
+      const { fontFamily, fontSize, fontWeight, fontWeightBold } = currentStyle();
+      const font = `${flags & STYLE_ITALIC ? "italic " : ""}${flags & STYLE_BOLD ? fontWeightBold ?? "bold" : fontWeight ?? "normal"} ${fontSize}px ${fontFamily}`;
+      if (font !== lastMeasureFont) {
+        measure.font = font;
+        lastMeasureFont = font;
+      }
       width = measure.measureText(glyph).width;
       if (widths.size >= MEASURED_MAX) widths.clear();
       widths.set(key, width);
@@ -183,34 +208,53 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
     widths.clear();
     redrawRows();
   });
-  const fittedCell = ({ text: glyph, wide }: GhosttyRun["cells"][number], flags: number, own: string): string | null => {
-    if (!wide && !PRIVATE_USE.test(glyph)) return null;
+  /** Pre-computed glyph layout box (independent of inherited colour CSS, so fittedCell never runs twice per cell). */
+  const fitBox = (cell: GhosttyRun["cells"][number], flags: number): { kind: "powerline"; scaleX: number } | { kind: "icon"; fontSize: number } | { kind: "wide"; scale: number; stretch: number } | null => {
+    const { text: glyph, wide } = cell;
+    if (!wide && !mayBePrivateUse(glyph)) return null;
     if (!asked.has(glyph)) {
       if (asked.size >= MEASURED_MAX) asked.clear();
       asked.add(glyph);
-      lateFaces.ask(style().fontFamily, glyph);
+      lateFaces.ask(currentStyle().fontFamily, glyph);
     }
     const width = glyphWidth(glyph, flags);
-    const size = style().fontSize;
-    const css = (...parts: string[]): string => [...parts, own].filter(Boolean).join(";");
-    const bold = flags & STYLE_BOLD ? " xterm-bold" : "";
+    const size = currentStyle().fontSize;
     if (!wide) {
       if (!oversizedIcon(glyph, width, cellW)) return null;
-      if (POWERLINE.test(glyph)) return `<span class="ghostty-icon${bold}"><span class="ghostty-fit${bold}" style="${css(`transform:scaleX(${cellW / width})`, "transform-origin:0 0")}">${escapeHtml(glyph)}</span></span>`;
-      return `<span class="ghostty-icon${bold}" style="${css(`font-size:${size * iconScale([width], cellW)}px`)}">${escapeHtml(glyph)}</span>`;
+      if (POWERLINE.test(glyph)) return { kind: "powerline", scaleX: cellW / width };
+      return { kind: "icon", fontSize: size * iconScale([width], cellW) };
     }
     const fit = glyphFit(2 * cellW - width, width, cellW);
-    if (!fit) return `<span class="ghostty-wide${bold}"${own ? ` style="${own}"` : ""}>${escapeHtml(glyph)}</span>`;
-    const scale = fit.scale !== 1 ? `font-size:${size * fit.scale}px` : "";
-    const stretch = fit.stretch !== 1 ? `transform:scaleX(${fit.stretch})` : "";
-    return `<span class="ghostty-wide${bold}"><span class="ghostty-fit${bold}" style="${css(scale, stretch)}">${escapeHtml(glyph)}</span></span>`;
+    return fit ? { kind: "wide", scale: fit.scale, stretch: fit.stretch } : { kind: "wide", scale: 1, stretch: 1 };
+  };
+  const renderFitBox = (glyph: string, flags: number, box: NonNullable<ReturnType<typeof fitBox>>, own: string): string => {
+    const bold = flags & STYLE_BOLD ? " xterm-bold" : "";
+    const escaped = escapeHtml(glyph);
+    if (box.kind === "powerline") {
+      const styleAttr = own ? `transform:scaleX(${box.scaleX});transform-origin:0 0;${own}` : `transform:scaleX(${box.scaleX});transform-origin:0 0`;
+      return `<span class="ghostty-icon${bold}"><span class="ghostty-fit${bold}" style="${styleAttr}">${escaped}</span></span>`;
+    }
+    if (box.kind === "icon") {
+      const styleAttr = own ? `font-size:${box.fontSize}px;${own}` : `font-size:${box.fontSize}px`;
+      return `<span class="ghostty-icon${bold}" style="${styleAttr}">${escaped}</span>`;
+    }
+    if (box.scale === 1 && box.stretch === 1) {
+      return `<span class="ghostty-wide${bold}"${own ? ` style="${own}"` : ""}>${escaped}</span>`;
+    }
+    const size = currentStyle().fontSize;
+    let inner = "";
+    if (box.scale !== 1) inner = `font-size:${size * box.scale}px`;
+    if (box.stretch !== 1) inner = inner ? `${inner};transform:scaleX(${box.stretch})` : `transform:scaleX(${box.stretch})`;
+    if (own) inner = inner ? `${inner};${own}` : own;
+    return `<span class="ghostty-wide${bold}"><span class="ghostty-fit${bold}" style="${inner}">${escaped}</span></span>`;
   };
 
   const pieceHtml = (run: GhosttyRun, selected: boolean): string => {
     let fg = run.fg, bg = run.bg;
-    const { theme, minimumContrastRatio } = style();
-    const colors = themeColors(theme);
-    if (run.flags & STYLE_INVERSE) [fg, bg] = [bg ?? colors.background, fg ?? colors.foreground];
+    const { theme, minimumContrastRatio } = currentStyle();
+    const colors = cachedPalette;
+    const flags = run.flags;
+    if (flags & STYLE_INVERSE) [fg, bg] = [bg ?? colors.background, fg ?? colors.foreground];
     // the selection is drawn under the rows (terminal.ts): a selected cell leaves its background out so it shows, and its
     // text is made readable on it, as xterm's rows make it
     const under = selected ? theme?.selectionBackground ?? colors.background : bg ?? colors.background;
@@ -220,40 +264,77 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
       const readable = readableColor(ink, under, minimumContrastRatio);
       if (fg !== null || readable !== ink) fg = readable;
     }
-    // a box, block or Powerline glyph is part of a drawing, its colour against the next one's: kept as written
-    const keepsColour = (glyph: string): boolean => fg !== drawn && (isBoxGlyph(glyph) || POWERLINE_GLYPH.test(glyph));
-    const box = [`left:calc(var(--ghostty-cw)*${run.x})`];
-    if (bg && !selected) box.push(`background:${bg}`);
-    if (run.flags & STYLE_BOLD) box.push("font-weight:bold");
-    const colours = (colour: string | null): string[] => {
-      const css: string[] = [];
-      if (colour) css.push(`color:${colour}`);
-      if (run.flags & STYLE_FAINT) css.push(`color:color-mix(in srgb, ${colour ?? "currentColor"} 50%, transparent)`);
-      if (run.flags & STYLE_INVISIBLE) css.push("color:transparent");
-      return css;
+    const fgAdjusted = fg !== drawn;
+    let boxStyle = `left:calc(var(--ghostty-cw)*${run.x})`;
+    if (bg && !selected) boxStyle += `;background:${bg}`;
+    if (flags & STYLE_BOLD) boxStyle += ";font-weight:bold";
+
+    const colorCss = (colour: string | null): string => {
+      if (flags & STYLE_INVISIBLE) return "color:transparent";
+      if (flags & STYLE_FAINT) return `color:${dimmedColor(colour ?? colors.foreground, under, minimumContrastRatio)}`;
+      return colour ? `color:${colour}` : "";
     };
-    const rest: string[] = [];
-    if (run.flags & STYLE_ITALIC) rest.push("font-style:italic");
-    const lines = [run.flags & STYLE_UNDERLINE_MASK ? "underline" : "", run.flags & STYLE_STRIKE ? "line-through" : ""].filter(Boolean);
-    if (lines.length) rest.push(`text-decoration:${lines.join(" ")}`);
-    const glyph = [...colours(fg), ...rest];
-    const kept = colours(drawn ?? colors.foreground);
+    let restStyle = "";
+    if (flags & STYLE_ITALIC) restStyle = "font-style:italic";
+    const hasUnderline = (flags & STYLE_UNDERLINE_MASK) !== 0;
+    const hasStrike = (flags & STYLE_STRIKE) !== 0;
+    if (hasUnderline || hasStrike) {
+      const deco = hasUnderline && hasStrike ? "text-decoration:underline line-through" : hasUnderline ? "text-decoration:underline" : "text-decoration:line-through";
+      restStyle = restStyle ? `${restStyle};${deco}` : deco;
+    }
+    const fgCss = colorCss(fg);
+    const glyphStyle = fgCss && restStyle ? `${fgCss};${restStyle}` : fgCss || restStyle;
+    const cells = run.cells;
+    const n = cells.length;
+
+    // Fast path: check whether any cell needs box fitting or preserved box/Powerline colour.
+    let needsComplex = false;
+    for (let i = 0; i < n; i++) {
+      const cell = cells[i]!;
+      const t = cell.text;
+      if (cell.wide || mayBePrivateUse(t) || (fgAdjusted && (isBoxGlyph(t) || POWERLINE_GLYPH.test(t)))) {
+        needsComplex = true;
+        break;
+      }
+    }
+    if (!needsComplex) {
+      let plain = "";
+      for (let i = 0; i < n; i++) plain += cells[i]!.text;
+      const outer = glyphStyle ? `${boxStyle};${glyphStyle}` : boxStyle;
+      return `<span style="${outer}">${escapeHtml(plain)}</span>`;
+    }
+
+    const keptCss = fgAdjusted ? colorCss(drawn ?? colors.foreground) : "";
+    const boxes: (ReturnType<typeof fitBox>)[] = new Array(n);
+    let allBoxed = glyphStyle !== "";
+    for (let i = 0; i < n; i++) {
+      const box = fitBox(cells[i]!, flags);
+      boxes[i] = box;
+      if (box === null) allBoxed = false;
+    }
     // a run that is only boxed cells gives the inherited values to the innermost box: an element under a parent with a
     // colour of its own misses the browser's style cache (a screen of coloured Korean recalculated styles many times over)
-    let boxed = run.cells.map((cell) => fittedCell(cell, run.flags, keepsColour(cell.text) ? kept.join(";") : ""));
-    const leaves = glyph.length > 0 && boxed.every((html) => html !== null);
-    if (leaves) boxed = run.cells.map((cell) => fittedCell(cell, run.flags, [...(keepsColour(cell.text) ? kept : colours(fg)), ...rest].join(";")));
+    const leafKept = keptCss && restStyle ? `${keptCss};${restStyle}` : keptCss || restStyle;
     let body = "";
     let plain = "";
-    run.cells.forEach((cell, index) => {
-      const fitted = boxed[index] ?? (keepsColour(cell.text) ? `<span style="${kept.join(";")}">${escapeHtml(cell.text)}</span>` : null);
-      if (fitted) {
+    for (let i = 0; i < n; i++) {
+      const cell = cells[i]!;
+      const box = boxes[i]!;
+      const keeps = fgAdjusted && (isBoxGlyph(cell.text) || POWERLINE_GLYPH.test(cell.text));
+      if (box !== null) {
         if (plain) { body += escapeHtml(plain); plain = ""; }
-        body += fitted;
-      } else plain += cell.text;
-    });
+        const own = allBoxed ? (keeps ? leafKept : glyphStyle) : (keeps ? keptCss : "");
+        body += renderFitBox(cell.text, flags, box, own);
+      } else if (keeps) {
+        if (plain) { body += escapeHtml(plain); plain = ""; }
+        body += `<span style="${keptCss}">${escapeHtml(cell.text)}</span>`;
+      } else {
+        plain += cell.text;
+      }
+    }
     if (plain) body += escapeHtml(plain);
-    return `<span style="${(leaves ? box : [...box, ...glyph]).join(";")}">${body}</span>`;
+    const outer = allBoxed ? boxStyle : (glyphStyle ? `${boxStyle};${glyphStyle}` : boxStyle);
+    return `<span style="${outer}">${body}</span>`;
   };
 
   // a placeholder cell is drawn as a blank cell of its style (inverse and selection included), undecorated: the image
@@ -262,32 +343,142 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
     pieceHtml({ ...run, flags: run.flags & ~(STYLE_UNDERLINE_MASK | STYLE_STRIKE), cells: run.cells.map((cell) => ({ ...cell, text: " " })) }, selected);
 
   const runHtml = (run: GhosttyRun, selected: readonly [number, number] | null): string => {
-    const hasPlaceholder = run.cells.some((cell) => isKittyPlaceholder(cell.text));
+    const cells = run.cells;
+    let hasPlaceholder = false;
+    for (let i = 0; i < cells.length; i++) {
+      if (isKittyPlaceholder(cells[i]!.text)) { hasPlaceholder = true; break; }
+    }
     if (!selected && !hasPlaceholder) return pieceHtml(run, false);
-    const pieces: { run: GhosttyRun; inside: boolean; placeholder: boolean }[] = [];
+    const pieces: { run: Omit<GhosttyRun, "cells"> & { cells: GhosttyRun["cells"][number][] }; inside: boolean; placeholder: boolean }[] = [];
     let x = run.x;
-    for (const cell of run.cells) {
+    for (let i = 0; i < cells.length; i++) {
+      const cell = cells[i]!;
       // a wide cell is selected by its first column alone, as a copy takes it
       const inside = selected !== null && x >= selected[0] && x < selected[1];
-      const placeholder = isKittyPlaceholder(cell.text);
-      const last = pieces.at(-1);
+      const placeholder = hasPlaceholder && isKittyPlaceholder(cell.text);
+      const last = pieces[pieces.length - 1];
       if (last && last.inside === inside && last.placeholder === placeholder) last.run.cells.push(cell);
       else pieces.push({ run: { ...run, x, cells: [cell] }, inside, placeholder });
       x += cell.wide ? 2 : 1;
     }
-    return pieces.map((piece) => (piece.placeholder ? placeholderHtml(piece.run, piece.inside) : pieceHtml(piece.run, piece.inside))).join("");
+    let out = "";
+    for (let i = 0; i < pieces.length; i++) {
+      const piece = pieces[i]!;
+      out += piece.placeholder ? placeholderHtml(piece.run, piece.inside) : pieceHtml(piece.run, piece.inside);
+    }
+    return out;
+  };
+
+  const buildRowHtml = (runs: GhosttyRun[], selected: readonly [number, number] | null): string => {
+    let html = "";
+    for (let i = 0; i < runs.length; i++) html += runHtml(runs[i]!, selected);
+    return html;
   };
 
   const paintRow = (y: number, runs: GhosttyRun[], selection: RowSelection): boolean => {
     const row = rowEls[y];
     if (!row) return false;
     const selected = selection(y);
-    rowSelected[y] = String(selected);
-    let html = "";
-    for (const run of runs) html += runHtml(run, selected);
+    rowSelected[y] = selected === null ? "null" : `${selected[0]},${selected[1]}`;
+    const html = buildRowHtml(runs, selected);
     if (rowHtml[y] === html) return false;
     row.innerHTML = html;
     rowHtml[y] = html;
+    return true;
+  };
+
+  /**
+   * When scrolling shifts existing viewport rows up or down, rotate the existing `.ghostty-row` DOM nodes in place
+   * so unchanged scrolled rows keep their DOM subtrees with zero `innerHTML` reparsing or layout rebuild.
+   */
+  const recycleScrolledRows = (dirty: number[], nextHtml: (string | undefined)[]): boolean => {
+    if (typeof text.insertBefore !== "function" || dirty.length < 3 || rowEls.length !== rowCount || rowHtml.length !== rowCount || rowCount < 3) return false;
+    // Only rotate a single contiguous dirty range [top..bottom] (covers full-screen scroll and DECSTBM scroll regions).
+    let top = rowCount, bottom = -1;
+    for (let i = 0; i < dirty.length; i++) {
+      const y = dirty[i]!;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+    const span = bottom - top + 1;
+    if (span !== dirty.length || span < 3) return false;
+    let stayMatches = 0;
+    const oldPos = new Map<string, number>();
+    for (let y = top; y <= bottom; y++) {
+      const oldH = rowHtml[y];
+      if (nextHtml[y] === oldH) stayMatches++;
+      if (oldH !== undefined && oldH !== "") oldPos.set(oldH, oldPos.has(oldH) ? -2 : y);
+    }
+    // Never rotate if staying in place already matches almost every row.
+    if (stayMatches >= span - 2) return false;
+    // Gather a bounded set of candidate shifts (unique matched rows first, then small +/-1, +/-2 shifts) so verification is strictly O(span).
+    const candidates: number[] = [];
+    const addCandidate = (shift: number): void => {
+      if (shift === 0 || shift >= span || shift <= -span || candidates.length >= 4) return;
+      for (let i = 0; i < candidates.length; i++) if (candidates[i] === shift) return;
+      candidates.push(shift);
+    };
+    const mid = top + (span >> 1);
+    for (let offset = 0; offset < span && candidates.length < 4; offset++) {
+      const y = offset & 1 ? mid - ((offset + 1) >> 1) : mid + (offset >> 1);
+      if (y < top || y > bottom) continue;
+      const h = nextHtml[y];
+      if (h === undefined || h === "" || h === rowHtml[y]) continue;
+      const pos = oldPos.get(h);
+      if (pos !== undefined && pos >= 0) addCandidate(pos - y);
+    }
+    if (candidates.length < 4) {
+      addCandidate(1);
+      addCandidate(-1);
+      addCandidate(2);
+      addCandidate(-2);
+    }
+    let bestShift = 0;
+    let bestScore = 0;
+    let bestMatches = stayMatches + 2;
+    for (let i = 0; i < candidates.length; i++) {
+      const shift = candidates[i]!;
+      const absShift = shift < 0 ? -shift : shift;
+      // Moving absShift DOM nodes must preserve more extra rows than it moves and clear the reuse floor.
+      if (span - absShift <= stayMatches + 2 || span - absShift - stayMatches <= absShift) continue;
+      let matches = 0;
+      for (let y = top; y <= bottom; y++) {
+        const src = y + shift;
+        if (src >= top && src <= bottom && nextHtml[y] === rowHtml[src]) matches++;
+      }
+      const gained = matches - stayMatches;
+      if (matches > stayMatches + 2 && gained > absShift) {
+        const score = gained - absShift;
+        if (score > bestScore || (score === bestScore && matches > bestMatches)) {
+          bestScore = score;
+          bestMatches = matches;
+          bestShift = shift;
+        }
+      }
+    }
+    if (bestShift === 0) return false;
+    if (bestShift > 0) {
+      // Scrolled up by `bestShift` rows within [top..bottom]: move top `bestShift` elements to end of region.
+      const afterRegion = rowEls[bottom + 1] ?? null;
+      const movedEls = rowEls.splice(top, bestShift);
+      rowEls.splice(bottom + 1 - bestShift, 0, ...movedEls);
+      const movedHtml = rowHtml.splice(top, bestShift);
+      rowHtml.splice(bottom + 1 - bestShift, 0, ...movedHtml);
+      const movedSel = rowSelected.splice(top, bestShift);
+      rowSelected.splice(bottom + 1 - bestShift, 0, ...movedSel);
+      for (let i = 0; i < movedEls.length; i++) text.insertBefore(movedEls[i]!, afterRegion);
+    } else {
+      // Scrolled down by `k = -bestShift` rows within [top..bottom]: move bottom `k` elements to start of region.
+      const k = -bestShift;
+      const beforeRegion = rowEls[top]!;
+      const movedEls = rowEls.splice(bottom + 1 - k, k);
+      rowEls.splice(top, 0, ...movedEls);
+      const movedHtml = rowHtml.splice(bottom + 1 - k, k);
+      rowHtml.splice(top, 0, ...movedHtml);
+      const movedSel = rowSelected.splice(bottom + 1 - k, k);
+      rowSelected.splice(top, 0, ...movedSel);
+      for (let i = 0; i < movedEls.length; i++) text.insertBefore(movedEls[i]!, beforeRegion);
+    }
     return true;
   };
   let lastSelection: RowSelection = () => null;
@@ -357,25 +548,61 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
       asked.clear();
       applyStyle();
       if (cellW > 0) measureLetterSpacing();
-      rowHtml = [];
+      // every row is painted again, and the cache keeps one entry per row
+      rowHtml = new Array<string>(rowCount);
       redrawRows();
       paintEdge();
     },
     draw(selection, atBottom, announceNew) {
       lastSelection = selection;
+      const dirty: number[] = [];
+      const nextHtml: (string | undefined)[] = [];
+      const nextSel: string[] = [];
       const changed = vt.frame((y, runs) => {
         if (!rowEls[y]) return;
         rowRuns[y] = runs;
-        if (!paintRow(y, runs, selection)) return;
-        rowText[y] = runs.map((run) => run.cells.map((cell) => (isKittyPlaceholder(cell.text) ? " " : cell.text)).join("")).join("").trimEnd();
+        const selected = selection(y);
+        dirty.push(y);
+        nextSel[y] = selected === null ? "null" : `${selected[0]},${selected[1]}`;
+        nextHtml[y] = buildRowHtml(runs, selected);
       });
-      rowRuns.forEach((runs, y) => { if (rowSelected[y] !== String(selection(y))) paintRow(y, runs, selection); });
+      if (dirty.length > 0) {
+        recycleScrolledRows(dirty, nextHtml);
+        for (let i = 0; i < dirty.length; i++) {
+          const y = dirty[i]!;
+          const html = nextHtml[y]!;
+          rowSelected[y] = nextSel[y]!;
+          if (rowHtml[y] !== html) {
+            rowEls[y]!.innerHTML = html;
+            rowHtml[y] = html;
+          }
+          const runs = rowRuns[y]!;
+          let line = "";
+          for (let r = 0; r < runs.length; r++) {
+            const cells = runs[r]!.cells;
+            for (let j = 0; j < cells.length; j++) {
+              const t = cells[j]!.text;
+              line += isKittyPlaceholder(t) ? " " : t;
+            }
+          }
+          rowText[y] = line.trimEnd();
+        }
+      }
+      for (let y = 0; y < rowRuns.length; y++) {
+        const runs = rowRuns[y];
+        if (!runs) continue;
+        const sel = selection(y);
+        const selKey = sel === null ? "null" : `${sel[0]},${sel[1]}`;
+        if (rowSelected[y] !== selKey) paintRow(y, runs, selection);
+      }
       // lines are told from the screen at the bottom, the one a program writes to: a view scrolled back holds a
       // write until it is back there, and a frame that only moved the view tells nothing (#2963)
       if (atBottom) {
         const screenText = rowText.slice(0, rowCount);
-        const before = Array.from({ length: rowCount }, (_, y) => bottomText[bottomText.length - rowCount + y] ?? "");
-        if (primed && announceNew) announce(newLines(before, screenText));
+        if (primed && announceNew) {
+          const before = Array.from({ length: rowCount }, (_, y) => bottomText[bottomText.length - rowCount + y] ?? "");
+          announce(newLines(before, screenText));
+        }
         if (announceNew) primed = true;
         bottomText = screenText;
       }
@@ -391,7 +618,13 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
     },
     redrawSelection(selection) {
       lastSelection = selection;
-      rowRuns.forEach((runs, y) => { if (rowSelected[y] !== String(selection(y))) paintRow(y, runs, selection); });
+      for (let y = 0; y < rowRuns.length; y++) {
+        const runs = rowRuns[y];
+        if (!runs) continue;
+        const sel = selection(y);
+        const selKey = sel === null ? "null" : `${sel[0]},${sel[1]}`;
+        if (rowSelected[y] !== selKey) paintRow(y, runs, selection);
+      }
     },
     shift(pixels, rowAbove) {
       if (rowAbove !== undefined) {

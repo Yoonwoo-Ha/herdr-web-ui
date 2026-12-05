@@ -497,7 +497,7 @@ it("closes a device revoked during listener registration before publishing AUTH_
   } finally { raced.mockRestore(); }
 });
 
-it("flag off: a missing row after AUTH proof stops watching without closing the relay session", async () => {
+it("a row missing after AUTH proof closes without publishing AUTH_OK", async () => {
   const f = relayFixture(false, { accountOpensAll: false });
   fixtures.push(f);
   const device = await relayDevice(f);
@@ -512,12 +512,9 @@ it("flag off: a missing row after AUTH proof stops watching without closing the 
   try {
     expect(await bounded(lookedUp.promise)).toBe(device.id);
     await link.flush();
-    expect(link.frames.map(({ type }) => type).filter(type => type !== FrameType.RECEIVED)).toEqual([FrameType.WELCOME]);
-    expect(link.channel.isOpen()).toBe(true);
-
-    devices.revoke(device.id);
-    await link.flush();
-    expect(link.channel.isOpen()).toBe(true);
+    expect(await bounded(link.serverError)).toBe("auth_failed");
+    expect(link.frames.some(frame => frame.type === FrameType.AUTH_OK)).toBe(false);
+    await bounded(link.closed);
   } finally {
     row.mockRestore();
     link.stop();
@@ -533,21 +530,22 @@ it("flag off: the relay delivers a selected mux PING even when the session close
   await link.flush();
   const beforePing = link.frames.length;
 
-  const freshness = spyOn(f.app.context.services, "checkAccountFreshness").mockImplementationOnce(() => {
+  const policy = spyOn(f.app.context.services.devices, "opensAll").mockImplementationOnce(() => {
     link.session.close("auth_revoked");
+    return false;
   });
   try {
     link.session.mux.ping();
     await link.flush();
     expect(link.frames.slice(beforePing).map(({ type }) => type)).toEqual([FrameType.PING, FrameType.SESSION_ERROR]);
     expect(await bounded(link.serverError)).toBe("auth_revoked");
-  } finally { freshness.mockRestore(); }
+  } finally { policy.mockRestore(); }
 });
 
-it("flag off: an approved relay pairing is not rechecked for its approver's standing", async () => {
+it.each(["local", "remote"] as const)("digits approved on this PC survive another member losing authority; remote approval does not (%s)", async who => {
   const { fixture: f, member } = await relayAccountFixture("drive", "acct_1", { accountOpensAll: false });
   fixtures.push(f);
-  const { devices, accountMailbox, relay: { approvals } } = f.app.context.services;
+  const { devices, relay: { approvals } } = f.app.context.services;
   const serverId = "0123456789abcdef0123456789abcdef";
   const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
   const publicKey = Buffer.from(await crypto.subtle.exportKey("spki", keys.publicKey)).toString("base64url");
@@ -577,20 +575,15 @@ it("flag off: an approved relay pairing is not rechecked for its approver's stan
   if (!prompt) throw new Error("Expected a SAS pairing prompt");
   const digits = pairDigits(binding, publicKey, phoneNonce, pcNonce);
 
-  const gates = spyOn(accountMailbox, "gates").mockReturnValue({ ...accountMailbox.gates(), enrolling: () => true });
-  // Isolate the session recheck from the store's separate collision policy.
-  const paired = spyOn(devices, "pairRelayApproved").mockReturnValue(existing);
-  try {
+  if (who === "remote") {
     expect(approvals.decideRemote(prompt.id, true, digits, { id: member.id, label: "Account phone", role: "drive" }))
       .toEqual({ outcome: "decided", device_id: id });
-    link.mux.sendSession({ type: FrameType.PAIR_CONFIRM, flags: 0, stream_id: 0, payload: { confirmed: true } });
-    expect(await bounded(Promise.race([admitted.promise, link.serverError]))).toBe(id);
-    expect(paired).toHaveBeenCalledWith(label, publicKey, { path: "code", id, addedBy: member.id }, undefined, expect.any(Function));
-    expect(link.channel.isOpen()).toBe(true);
-  } finally {
-    paired.mockRestore();
-    gates.mockRestore();
-  }
+  } else expect(approvals.decide(prompt.id, true)).toBe(true);
+  devices.update(member.id, { role: "watch" });
+  link.mux.sendSession({ type: FrameType.PAIR_CONFIRM, flags: 0, stream_id: 0, payload: { confirmed: true } });
+  expect(await bounded(Promise.race([admitted.promise, link.serverError]))).toBe(who === "local" ? id : "auth_failed");
+  const reconnect = await relayConnection(f, { serverId });
+  expect((await reconnect.auth({ id, keys, publicKey })).device_id).toBe(id);
 });
 
 it("sends WELCOME behind the protected handshake, before HELLO, and still requires HELLO before AUTH", async () => {

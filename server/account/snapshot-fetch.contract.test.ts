@@ -1,3 +1,4 @@
+import type { AccountSnapshot } from "../../shared/account-snapshot.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +10,7 @@ import { FakeAccountService } from "../../shared/account-service-fake.ts";
 import { DeviceStore } from "../devices.ts";
 import { rotateRelayIdentity } from "../relay/identity.ts";
 import { AccountMailbox } from "./mailbox.ts";
-import { readSnapshot, type SnapshotPorts, type StagedRead } from "./snapshot-read.ts";
+import { readSnapshot, type SnapshotPorts } from "./snapshot-read.ts";
 
 const ACCOUNT = "acct_1";
 const dirs: string[] = [];
@@ -31,19 +32,13 @@ async function setup(opensAll: boolean, devices: number, wired = true) {
   await service.fetch(new Request(`https://account.test/v1/pcs/${identity.server_id}`, { method: "PUT", headers: { authorization: `Bearer ${token}` },
     body: JSON.stringify({ label: "PC", public_key: bytesToHex(importPublicKey(identity.public_key)), relay: "wss://relay.ovis.sh" }) }));
   for (let index = 0; index < devices; index++) service.registerDevice(ACCOUNT, await spki(), `Device ${index + 1}`);
-  const committed: StagedRead[] = [];
+  const committed: AccountSnapshot[] = [];
   const used = [{ key: await spki(), day: "2026-11-20" }];
   const bodies: Record<string, unknown>[] = [];
   const ports: SnapshotPorts = {
-    scope: () => ({ account: ACCOUNT, serverId: identity.server_id, gen: 0, lock: null }),
+    scope: () => ({ account: ACCOUNT, serverId: identity.server_id, gen: 0, binding: "test" }),
     lastVersion: () => null,
-    knownBlocks: () => new Set(),
-    deny: async () => false,
-    liftAuthority: async () => false,
-    commit: (stage) => { committed.push(stage); return stage.lifts.length; },
-    methodsVersion: () => null,
-    journalMethod: () => {},
-    requestRead: () => {},
+    commit: snapshot => { committed.push(snapshot); },
   };
   const mailbox = new AccountMailbox({ devices: new DeviceStore(stateDir), identity: () => identity, service: "https://account.test", fetch: async (request: Request) => {
     if (new URL(request.url).pathname === "/v1/pc/snapshot") bodies.push(await request.clone().json() as Record<string, unknown>);
@@ -58,8 +53,8 @@ describe("S2-24 the PC reads the account's snapshot with a proof of its relay ke
     const outcome = await readSnapshot((cursor) => pc.mailbox.snapshotPage(ACCOUNT, cursor), pc.ports);
     expect(outcome.committed).toBe(true);
     expect(pc.committed).toHaveLength(1);
-    expect(pc.committed[0]!.snapshot.devices.map((device) => device.no)).toEqual(Array.from({ length: 250 }, (_, index) => index + 1));
-    expect(pc.committed[0]!.snapshot.server_id).toBe(pc.identity.server_id);
+    expect(pc.committed[0]!.devices.map((device) => device.no)).toEqual(Array.from({ length: 250 }, (_, index) => index + 1));
+    expect(pc.committed[0]!.server_id).toBe(pc.identity.server_id);
   });
 
   test("G1: a snapshot the service no longer holds throws the read away", async () => {
@@ -68,13 +63,13 @@ describe("S2-24 the PC reads the account's snapshot with a proof of its relay ke
       if (cursor.page === 1) pc.service.dropSnapshots();
       return await pc.mailbox.snapshotPage(ACCOUNT, cursor);
     }, pc.ports);
-    expect(outcome).toEqual({ committed: false, reason: "snapshot_gone", denials: 0 });
+    expect(outcome).toEqual({ committed: false, reason: "snapshot_gone" });
     expect(pc.committed).toEqual([]);
   });
 
   test("G1: a service with the release flag off has no snapshot, so nothing is committed", async () => {
     const pc = await setup(false, 1);
-    expect(await readSnapshot((cursor) => pc.mailbox.snapshotPage(ACCOUNT, cursor), pc.ports)).toEqual({ committed: false, reason: "page_failed", denials: 0 });
+    expect(await readSnapshot((cursor) => pc.mailbox.snapshotPage(ACCOUNT, cursor), pc.ports)).toEqual({ committed: false, reason: "page_failed" });
     expect(pc.committed).toEqual([]);
   });
 
@@ -84,7 +79,7 @@ describe("S2-24 the PC reads the account's snapshot with a proof of its relay ke
     expect(off.service.requests.some((request) => request.includes("/v1/pc/snapshot"))).toBe(false);
     const on = await setup(true, 3);
     expect(await on.mailbox.readSnapshot()).toMatchObject({ committed: true });
-    expect(on.committed.map((stage) => stage.snapshot.devices.length)).toEqual([3]);
+    expect(on.committed.map((stage) => stage.devices.length)).toEqual([3]);
   });
 
   test("P9: page 0 of a read carries the days this PC saw keys used, and no later page does", async () => {

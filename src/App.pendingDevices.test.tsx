@@ -1,0 +1,200 @@
+import { afterEach, expect, it, jest, spyOn } from "bun:test";
+import { act } from "react";
+import type { OwnJoinRequest, PendingKey } from "../shared/machines.ts";
+import type { DeviceRole } from "../shared/access.ts";
+import { App } from "./App.tsx";
+import { DEVICE_NOTICE_FEATURE, DeviceNoticeWire, NOTICE_SNAPSHOT } from "./lib/deviceNoticeWire.fixture.ts";
+import { GhosttyTerminal } from "./lib/ghostty/terminal.ts";
+import { MachineSessionRegistry } from "./lib/machineSession.ts";
+import { openPage, type Page } from "./lib/page.fixture.ts";
+import { SettingsProvider } from "./lib/settings.ts";
+import { storeSelection } from "./lib/useSplitView.ts";
+import { backoffDelay } from "./lib/ws.ts";
+
+let closeFixture: (() => Promise<void>) | undefined;
+afterEach(async () => {
+  jest.useRealTimers();
+  await closeFixture?.();
+  closeFixture = undefined;
+});
+
+async function withPendingDevices(
+  options: { readonly decline?: () => Promise<Response>; readonly role?: () => DeviceRole; readonly ownJoins?: () => Response | Promise<Response> },
+  check: (fixture: { readonly page: Page; readonly laptop: DeviceNoticeWire }) => void | Promise<void>,
+) {
+  const originals = new Map<string, PropertyDescriptor | undefined>();
+  const install = (key: string, value: unknown): void => {
+    originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  };
+  const location = new URL("http://localhost:4880/");
+  const page = openPage(location.href);
+  const matchMedia = () => Object.assign(new EventTarget(), { matches: false });
+  const localWires: DeviceNoticeWire[] = [];
+  class Wire extends DeviceNoticeWire {
+    constructor(url: string) {
+      super(url);
+      const id = new URL(url, location).searchParams.get("machine_id") ?? "local";
+      if (id === "local") localWires.push(this);
+    }
+  }
+  Object.defineProperty(page.window, "matchMedia", { configurable: true, value: matchMedia });
+  page.window.happyDOM.setViewport({ width: 1440, height: 900 });
+  Object.defineProperty(page.window.document, "visibilityState", { configurable: true, value: "visible" });
+  Object.defineProperty(page.window.document, "hasFocus", { configurable: true, value: () => true });
+  Object.defineProperty(page.window.navigator, "languages", { configurable: true, value: ["en-US"] });
+  Object.defineProperty(page.window.navigator, "userAgent", { configurable: true, value: "Test" });
+  Object.defineProperty(page.window.navigator, "platform", { configurable: true, value: "Linux" });
+  Object.defineProperty(page.window.navigator, "onLine", { configurable: true, value: true });
+  install("localStorage", page.window.localStorage);
+  install("sessionStorage", page.window.sessionStorage);
+  install("location", page.window.location);
+  install("history", page.window.history);
+  install("matchMedia", matchMedia);
+  install("HTMLElement", page.window.HTMLElement);
+  install("Node", page.window.Node);
+  install("requestAnimationFrame", page.window.requestAnimationFrame.bind(page.window));
+  install("cancelAnimationFrame", page.window.cancelAnimationFrame.bind(page.window));
+  install("MutationObserver", class { observe() {} disconnect() {} });
+  install("ResizeObserver", class { observe() {} disconnect() {} });
+  install("__HERDR_TEST_HOOKS__", false);
+  install("WebSocket", Wire);
+  install("EventSource", class extends EventTarget { close() {} });
+  install("fetch", async (input: string | URL) => {
+    const { pathname } = new URL(input, location);
+    if (pathname === "/api/devices/pending/decline" && options.decline !== undefined) return options.decline();
+    if (pathname === "/api/relay/joins" && options.ownJoins !== undefined) return options.ownJoins();
+    if (pathname === "/api/health") return Response.json({
+      auth: { required: false, authenticated: true, role: options.role?.() ?? "drive", ...(options.ownJoins === undefined ? {} : { via: "local" }) },
+      web_ui: { boot_id: null, revision: null },
+    });
+    if (pathname === "/api/machines") return Response.json({ machines: [
+      { id: "local", name: "Laptop", kind: "local", enabled: true, state: "connected", error: null, snapshot: NOTICE_SNAPSHOT },
+    ] });
+    return new Response(null, { status: 404 });
+  });
+  // The fixture has no panes; do not start the placeholder terminal's WASM engine.
+  const terminal = spyOn(GhosttyTerminal.prototype, "open").mockImplementation(() => {});
+  const sessions = spyOn(MachineSessionRegistry.prototype, "peek").mockImplementation(function (this: MachineSessionRegistry, id) {
+    const session = this.get(id);
+    session.connect();
+    return session;
+  });
+  closeFixture = async () => {
+    await page.close();
+    terminal.mockRestore();
+    sessions.mockRestore();
+    for (const [key, previous] of originals) {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  };
+  storeSelection("local", null);
+  await page.render(<SettingsProvider><App /></SettingsProvider>);
+  const laptop = localWires.at(-1);
+  if (laptop === undefined) throw new Error("Local App socket not connected");
+  await act(async () => { laptop.open(); laptop.snapshot(); });
+  await check({ page, get laptop() { return localWires.at(-1) ?? laptop; } });
+}
+
+it.each(["local link reconnects", "page becomes visible"])("#4457: shows a waiting local pairing without the next poll when the %s", async (trigger) => {
+  jest.useFakeTimers();
+  let waiting: readonly OwnJoinRequest[] = [];
+  await withPendingDevices({ ownJoins: () => Response.json({ joins: waiting }) }, async (fixture) => {
+    const { page, laptop } = fixture;
+    const cards = () => page.container.querySelectorAll('[data-testid="relay-pairing-prompt"][data-own-window="join"]');
+    expect(cards()).toHaveLength(0);
+    if (trigger === "local link reconnects") {
+      await act(async () => { laptop.close(); jest.advanceTimersByTime(backoffDelay(0)); });
+      expect(fixture.laptop).not.toBe(laptop);
+    } else {
+      Object.defineProperty(page.window.document, "hidden", { configurable: true, value: true });
+      await act(async () => { page.window.document.dispatchEvent(new page.window.Event("visibilitychange")); });
+    }
+    waiting = [{ id: "waiting-join", label: "Phone", digits: "123456", asked_at: new Date().toISOString(), left_ms: 60_000 }];
+    await act(async () => {
+      if (trigger === "local link reconnects") fixture.laptop.open();
+      else {
+        Object.defineProperty(page.window.document, "hidden", { configurable: true, value: false });
+        page.window.document.dispatchEvent(new page.window.Event("visibilitychange"));
+      }
+    });
+    expect([...cards()].map((card) => card.querySelector(".relay-pairing-digits")?.textContent?.replace(/\s/g, ""))).toEqual(["123456"]);
+  });
+});
+
+it.each([
+  ["locked before reconnect", "locked", true],
+  ["locked while reconnect read is pending", "locked", false],
+  ["own window refusal while reconnect read is pending", "own_window_required", false],
+] as const)("#4457: a waiting local pairing still appears after %s", async (_scenario, code, answerBeforeReconnect) => {
+  jest.useFakeTimers();
+  let readJoins: () => Response | Promise<Response> = () => Response.json({ joins: [] });
+  await withPendingDevices({ ownJoins: () => readJoins() }, async (fixture) => {
+    const { page, laptop } = fixture;
+    await act(async () => { laptop.close(); jest.advanceTimersByTime(backoffDelay(0)); });
+    expect(fixture.laptop).not.toBe(laptop);
+    const visibility = Promise.withResolvers<Response>();
+    const reconnect = Promise.withResolvers<Response>();
+    let reconnectReads = 0;
+    readJoins = () => visibility.promise;
+    const show = () => { page.window.document.dispatchEvent(new page.window.Event("visibilitychange")); };
+    const refuse = () => { visibility.resolve(Response.json({ error: { code } }, { status: 403 })); };
+    await act(async () => { show(); });
+    if (answerBeforeReconnect) await act(async () => { refuse(); });
+    readJoins = () => { reconnectReads++; return reconnect.promise; };
+    await act(async () => { fixture.laptop.open(); });
+    if (!answerBeforeReconnect) await act(async () => { refuse(); });
+    await act(async () => {
+      reconnect.resolve(Response.json({ joins: [{ id: "waiting-join", label: "Phone", digits: "123456", asked_at: new Date().toISOString(), left_ms: 60_000 }] }));
+    });
+    const card = '[data-testid="relay-pairing-prompt"][data-own-window="join"]';
+    expect(reconnectReads).toBe(1);
+    expect([...page.container.querySelectorAll(card)].map((node) => node.querySelector(".relay-pairing-digits")?.textContent?.replace(/\s/g, ""))).toEqual(["123456"]);
+    readJoins = () => Response.json({ joins: [] });
+    await act(async () => { show(); });
+    expect(page.container.querySelectorAll(card)).toHaveLength(0);
+  });
+});
+
+it("T71, T72: a delayed decline reply cannot restore a key removed by a newer PC event", async () => {
+  const reply = Promise.withResolvers<Response>();
+  const started = Promise.withResolvers<void>();
+  await withPendingDevices({ decline: () => { started.resolve(); return reply.promise; } }, async ({ page, laptop }) => {
+    const first: PendingKey = { id: "first", label: "Phone", fingerprint: "AB12-CD34", via: "relay", redeemed_at: "2026-11-20T04:00:00.000Z", slots: { used: 1, of: 5 } };
+    const second: PendingKey = { ...first, id: "second", label: "Tablet" };
+    const declines = () => [...page.container.querySelectorAll("button")].filter((button) => button.textContent === "Decline");
+    await act(async () => {
+      laptop.snapshot([DEVICE_NOTICE_FEATURE, "machine-events"]);
+      laptop.read({ type: "machine-event", event: { type: "pending-redemptions", pending: [first, second] } });
+    });
+    const [decline] = declines();
+    expect(declines()).toHaveLength(2);
+    if (decline === undefined) throw new TypeError("Missing Decline button");
+    await act(async () => { decline.click(); await started.promise; });
+
+    await act(async () => { laptop.read({ type: "machine-event", event: { type: "pending-redemptions", pending: [] } }); });
+    expect(declines()).toHaveLength(0);
+    await act(async () => { reply.resolve(Response.json({ pending: [second] })); });
+    expect(declines()).toHaveLength(0);
+  });
+});
+
+it("T71, T72: losing drive clears the waiting keys without needing another PC event", async () => {
+  let role: DeviceRole = "drive";
+  await withPendingDevices({ role: () => role }, async ({ page, laptop }) => {
+    const pending: PendingKey = { id: "waiting", label: "Phone", fingerprint: "AB12-CD34", via: "relay", redeemed_at: "2026-11-20T04:00:00.000Z", slots: { used: 1, of: 5 } };
+    const declines = () => [...page.container.querySelectorAll("button")].filter((button) => button.textContent === "Decline");
+    await act(async () => {
+      laptop.snapshot([DEVICE_NOTICE_FEATURE, "machine-events"]);
+      laptop.read({ type: "machine-event", event: { type: "pending-redemptions", pending: [pending] } });
+    });
+    expect(declines()).toHaveLength(1);
+
+    await act(async () => { role = "watch"; page.window.document.dispatchEvent(new page.window.Event("visibilitychange")); });
+    expect(declines()).toHaveLength(0);
+    await act(async () => { laptop.read({ type: "machine-event", event: { type: "pending-redemptions", pending: [pending] } }); });
+    await act(async () => { role = "drive"; page.window.document.dispatchEvent(new page.window.Event("visibilitychange")); });
+    expect(declines()).toHaveLength(0);
+  });
+});

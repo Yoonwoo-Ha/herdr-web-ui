@@ -4,7 +4,6 @@ import { logAccess } from "../connection-diagnostics.ts";
 import type { DeviceStore } from "../devices.ts";
 import type { RelayIdentity } from "../relay/identity.ts";
 import type { RelayService } from "../relay/service.ts";
-import type { AccountHolds } from "./holds.ts";
 import { AccountServiceRefusal, MAILBOX_PULL_MS, type AccountMailbox } from "./mailbox.ts";
 import { MoveJournalFile, type MoveJournal } from "./account-move-journal.ts";
 import type { SafetyLog } from "./safety-log.ts";
@@ -23,16 +22,15 @@ type Ports = {
   readonly devices: DeviceStore;
   readonly relay: RelayService;
   readonly mailbox: AccountMailbox;
-  readonly holds: AccountHolds;
   readonly safety: SafetyLog | null;
 };
 
 /**
- * A move of this PC from its account to another (docs/account.md, "Moving a PC"), on the account service's existing
- * routes. The journal is on disk before the destination lists the PC; from then on the server finishes the move by
- * itself, forward only: it takes the destination's admission whenever one waits, switches the binding in one write,
- * and leaves the old account until that answers 204. It gives up only before the switch, and never removes the
- * destination's listing.
+ * A move of this PC from its account to another (`/api/account/move`, docs/account.md#pc-api), on the account
+ * service's existing routes. The journal is on disk before the destination lists the PC; from then on the server
+ * finishes the move by itself, forward only: it takes the destination's admission whenever one waits, switches the
+ * binding in one write, and leaves the old account until that answers 204. It gives up only before the switch, and
+ * never removes the destination's listing.
  */
 export class AccountMove {
   private readonly journal: MoveJournalFile;
@@ -54,7 +52,7 @@ export class AccountMove {
   }
 
   async order(request: AccountMoveRequest): Promise<MoveOutcome> {
-    const { devices, relay, holds, mailbox } = this.ports;
+    const { devices, relay, mailbox } = this.ports;
     if (this.stopped) return unavailable();
     const { into, stage } = request;
     const held = this.journal.read();
@@ -77,7 +75,7 @@ export class AccountMove {
     if (binding?.account === into) return moved(into);
     if (!binding) return refuse("not_in_account", "This PC is not in an account");
     if (this.ports.safety?.state().locked) return refuse("locked", "Unlock this PC on its own screen first");
-    if (devices.failsClosed || binding.pending || holds.enrolling() || devices.revokeAllError || mailbox.serviceOff() || !pc) return unavailable();
+    if (devices.failsClosed || binding.pending || devices.revokeAllError || mailbox.serviceOff() || !pc) return unavailable();
     // the window's ask after a move given up meanwhile (by a retry of the server's own) answers how it ended
     const ended = this.journal.aborted();
     if (stage === undefined && ended !== null && ended.answer.account === into && ended.from === binding.account) return ended.answer;
@@ -225,7 +223,7 @@ export class AccountMove {
     const changed = await mailbox.commitMove(intent.from.bind_id, () => this.journal.commit(intent, () => {
       const before = devices.standingAccountBinding();
       if (before?.bind_id !== intent.from.bind_id || relay.currentIdentity()?.server_id !== identity.server_id) return "binding_changed";
-      if (this.stopped || devices.failsClosed || this.ports.safety?.state().locked || this.ports.holds.enrolling() || devices.revokeAllError) return "pending";
+      if (this.stopped || devices.failsClosed || this.ports.safety?.state().locked || devices.revokeAllError) return "pending";
       // the pass the destination just issued is the one kept: the switch asks for no second one
       relay.adoptPass(pass, intent.into);
       devices.rebindAccount(intent.from.bind_id, { account: intent.into, listing_id: listingId, at: intent.started_at });

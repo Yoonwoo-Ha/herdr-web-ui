@@ -7,7 +7,7 @@ import type { ProviderUsage, UsageCredits, UsageWindow } from "../../shared/prot
 import { useT, type Translate } from "../lib/i18n.ts";
 import { useSettings, type UsageCount, type UsageGlance } from "../lib/settings.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
-import { canSignInAgain, creditsText, formatPercent, formatResetIn, glanceWindow, HIGH_PERCENT, meterPercent, meterText, orderProviders, PROVIDER_MARK, PROVIDER_NAME, recordedNote, usageName, useStatuslineSwitch, useUsage, windowLabel } from "../lib/usage.ts";
+import { canSignInAgain, creditsText, formatPercent, formatResetAt, formatResetIn, glanceWindow, HIGH_PERCENT, meterPercent, meterText, orderProviders, PROVIDER_MARK, PROVIDER_NAME, recordedNote, startedOver, usageName, useStatuslineSwitch, useUsage, windowLabel } from "../lib/usage.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { UsageSignInAgain } from "./UsageLocalLogin.tsx";
 import { UsageSignInDialog } from "./UsageSignInDialog.tsx";
@@ -15,8 +15,18 @@ import type { UsageLoginRequest } from "../../shared/usage-login.ts";
 
 const FALLBACK_CHIPS = 4;
 
-function level(window: UsageWindow | null): string {
-  return window !== null && window.used_percent >= HIGH_PERCENT ? " is-high" : "";
+function level(window: UsageWindow | null, now: number): string {
+  if (window === null) return "";
+  return startedOver(window, now) ? " is-over" : window.used_percent >= HIGH_PERCENT ? " is-high" : "";
+}
+
+/** a window's number as the count setting says it, or a dash once the window has started over since it was read */
+function shownText(window: UsageWindow | null, count: UsageCount, now: number): string {
+  return window === null || startedOver(window, now) ? "—" : meterText(window, count);
+}
+
+function shownPercent(window: UsageWindow | null, count: UsageCount, now: number): number {
+  return window === null || startedOver(window, now) ? 0 : meterPercent(window, count);
 }
 
 function problemText(t: Translate, usage: ProviderUsage, offered: boolean): string | null {
@@ -44,17 +54,25 @@ function isError(usage: ProviderUsage): boolean {
   return usage.problem === "expired" || usage.problem === "failed";
 }
 
-function otherHigh(usage: ProviderUsage, shown: UsageWindow | null): UsageWindow | null {
-  return usage.windows.find((window) => window !== shown && window.used_percent >= HIGH_PERCENT) ?? null;
+/** what is wrong with an account's numbers, said where they are shown: the popover and Settings → Usage */
+export function UsageProblemNote({ usage, offered = false }: { usage: ProviderUsage; offered?: boolean }) {
+  const t = useT();
+  const problem = problemText(t, usage, offered);
+  return problem && <p className={`usage-note${isError(usage) ? " is-problem" : ""}`}>{problem}</p>;
 }
 
-function Chip({ usage, count, glance }: { usage: ProviderUsage; count: UsageCount; glance: UsageGlance }) {
+function otherHigh(usage: ProviderUsage, shown: UsageWindow | null, now: number): UsageWindow | null {
+  return usage.windows.find((window) => window !== shown && level(window, now) === " is-high") ?? null;
+}
+
+function Chip({ usage, count, glance, now }: { usage: ProviderUsage; count: UsageCount; glance: UsageGlance; now: number }) {
   const window = glanceWindow(usage, glance);
+  const value = shownPercent(window, count, now);
   return (
-    <span className={`usage-chip${level(window)}${usage.problem && !usage.recorded ? " has-problem" : ""}${usage.recorded ? " is-recorded" : ""}${usage.recorded?.stale ? " is-stale" : ""}`}>
+    <span className={`usage-chip${level(window, now)}${usage.problem && !usage.recorded ? " has-problem" : ""}${usage.recorded ? " is-recorded" : ""}${usage.recorded?.stale ? " is-stale" : ""}`}>
       <AgentMark agent={PROVIDER_MARK[usage.id]} size={14} />
-      <span className="usage-chip-value">{window ? formatPercent(meterPercent(window, count)) : "—"}</span>
-      <span className="usage-chip-bar" style={{ "--fill": `${window ? meterPercent(window, count) : 0}%` } as CSSProperties} />
+      <span className="usage-chip-value">{window && !startedOver(window, now) ? formatPercent(value) : "—"}</span>
+      <span className="usage-chip-bar" style={{ "--fill": `${value}%` } as CSSProperties} />
     </span>
   );
 }
@@ -82,14 +100,17 @@ export function UsageWindowRows({ usage, now, count }: { usage: ProviderUsage; n
   return (
     <>
       {usage.windows.map((window, index) => {
+        const over = startedOver(window, now);
         const reset = formatResetIn(window.resets_at, now);
-        const value = meterPercent(window, count);
+        const value = shownPercent(window, count, now);
+        const text = shownText(window, count, now);
         return (
-          <div key={index} className={`usage-row${level(window)}`}>
+          <div key={index} className={`usage-row${level(window, now)}`}>
             <span className="usage-row-label">{windowLabel(window)}</span>
-            {reset && <span className="usage-row-reset">{t("Resets in {time}", { time: reset })}</span>}
-            <span className="usage-row-value">{meterText(window, count)}</span>
-            <span className="usage-bar" role="meter" aria-label={windowLabel(window)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={meterText(window, count)}>
+            {over ? <span className="usage-row-reset">{t("Reset since last read")}</span>
+              : reset && <span className="usage-row-reset" title={formatResetAt(window.resets_at) ?? undefined}>{t("Resets in {time}", { time: reset })}</span>}
+            <span className="usage-row-value">{text}</span>
+            <span className="usage-bar" role="meter" aria-label={windowLabel(window)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={text}>
               <span style={{ width: value > 0 ? `max(4px, ${value}%)` : 0 }} />
             </span>
           </div>
@@ -126,7 +147,7 @@ function Provider({ usage, now, count, onLocalLogin, onFollow, watching }: { usa
         {usage.account && <span className="usage-account" title={usage.account}>{usage.account}</span>}
       </header>
       {recorded && <p className="usage-note usage-recorded">{recorded.map((line) => <span key={line}>{line}</span>)}</p>}
-      {problem && <p className={`usage-note${isError(usage) ? " is-problem" : ""}`}>{problem}</p>}
+      <UsageProblemNote usage={usage} offered={offered} />
       {offered && <UsageSignInAgain usage={usage} onStarted={onLocalLogin} onFollow={onFollow} />}
       {/* Claude's endpoint refused (a 403 to a token that has not expired), limited or failed: the status line can stand in */}
       {usage.statusline_offer && !watching && <button type="button" className="btn btn-ghost usage-offer" disabled={statusline.busy} onClick={() => void statusline.set(true)}>
@@ -214,9 +235,9 @@ export function UsageMeters({ onLocalLogin, watching = false }: { /** opens a si
   const folded = shown.length - chips.length;
   const summary = shown.map((usage) => {
     const window = glanceWindow(usage, settings.usageGlance);
-    const high = otherHigh(usage, window);
+    const high = otherHigh(usage, window, now);
     const recorded = recordedNote(usage, now);
-    return `${usageName(usage)} ${window ? meterText(window, count) : "—"}${high ? ` (${windowLabel(high)} ${meterText(high, count)})` : ""}${recorded ? ` (${recorded.join(" · ")})` : ""}`;
+    return `${usageName(usage)} ${shownText(window, count, now)}${high ? ` (${windowLabel(high)} ${meterText(high, count)})` : ""}${recorded ? ` (${recorded.join(" · ")})` : ""}`;
   }).join(", ");
 
   return (
@@ -230,7 +251,7 @@ export function UsageMeters({ onLocalLogin, watching = false }: { /** opens a si
         title={summary}
         onClick={() => setOpen(!open)}
       >
-        {chips.map((usage) => <Chip key={usage.key} usage={usage} count={count} glance={settings.usageGlance} />)}
+        {chips.map((usage) => <Chip key={usage.key} usage={usage} count={count} glance={settings.usageGlance} now={now} />)}
         {folded > 0 && <span className="usage-more">+{folded}</span>}
       </button>
       {open && (

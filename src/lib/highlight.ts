@@ -104,7 +104,8 @@ const PLAIN_TEXT = new Set(["plaintext", "text", "txt"]);
 
 function languageForWord(word: string): string | null {
   if (!word || PLAIN_TEXT.has(word)) return null;
-  const language = highlighter.normalizeLanguage(LANGUAGE_ALIASES[word] ?? word);
+  const alias = Object.hasOwn(LANGUAGE_ALIASES, word) ? LANGUAGE_ALIASES[word]! : word;
+  const language = highlighter.normalizeLanguage(alias);
   return REGISTERED.has(language) ? language : null;
 }
 
@@ -193,21 +194,48 @@ export function extendLines(lines: Lines, tail: string): Lines {
   return next;
 }
 
-let lastHighlight: { source: string; language: string; lines: Lines } | null = null;
+const HIGHLIGHT_CACHE_MAX = 256;
+const highlightCache = new Map<string, Lines>();
+
+function freezeLines(lines: Lines): Lines {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    for (let j = 0; j < line.length; j++) Object.freeze(line[j]);
+    Object.freeze(line);
+  }
+  return Object.freeze(lines) as Lines;
+}
 
 /**
  * `source` (normalized) highlighted at once, on the calling thread. Never throws: a highlighter
- * error gives plain lines. The last call is remembered, so a block mounted anew with the same code
- * is not tokenized again. Only for short code (`SYNC_HIGHLIGHT_LIMIT`) or in a worker.
+ * error gives plain lines. Short blocks (`<= SYNC_HIGHLIGHT_LIMIT`) in registered languages are
+ * remembered in a bounded, deeply-frozen LRU cache so scrolling back through a chat list does not
+ * re-tokenize blocks that already ran.
  */
 export function highlightNow(source: string, language: string): Lines {
-  if (lastHighlight !== null && lastHighlight.source === source && lastHighlight.language === language) return lastHighlight.lines;
+  const cacheable = source.length <= SYNC_HIGHLIGHT_LIMIT && REGISTERED.has(language);
+  const key = cacheable ? `${language.length}:${language}:${source}` : "";
+  if (cacheable) {
+    const hit = highlightCache.get(key);
+    if (hit !== undefined) {
+      highlightCache.delete(key);
+      highlightCache.set(key, hit);
+      return hit;
+    }
+  }
   let lines: Lines;
   try {
     lines = linesFromRuns(source, highlightRuns(source, language));
   } catch {
     lines = plainLines(source);
   }
-  lastHighlight = { source, language, lines };
+  if (cacheable) {
+    freezeLines(lines);
+    if (highlightCache.size >= HIGHLIGHT_CACHE_MAX) {
+      const oldest = highlightCache.keys().next().value;
+      if (oldest !== undefined) highlightCache.delete(oldest);
+    }
+    highlightCache.set(key, lines);
+  }
   return lines;
 }

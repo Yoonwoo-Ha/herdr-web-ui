@@ -7,7 +7,8 @@
  */
 // first: this script runs before main.tsx, so it moves the settings saved under the old key itself
 import "./lib/legacyStorage.ts";
-import { applyThemeEntry, savedMarkdownStyle, savedThemeEntry } from "./lib/themeBoot.ts";
+import { applyThemeEntry, savedMarkdownStyle, savedThemeEntry, SETTINGS_STORAGE_KEY } from "./lib/themeBoot.ts";
+import { preloadDictionary } from "./lib/i18n/language.ts";
 import { regionalAppReady, regionalAppUrl } from "../shared/relay-regions.ts";
 
 // a pairing link for a regional relay opens on the app's copy beside it once that copy answers with
@@ -26,3 +27,7 @@ const entry = savedThemeEntry(() => window.localStorage);
 applyThemeEntry(root, entry);
 root.style.backgroundColor = entry.bg;
 root.dataset["markdownStyle"] = savedMarkdownStyle(() => window.localStorage);
+
+let savedLanguage: unknown = null;
+try { savedLanguage = (JSON.parse(window.localStorage.getItem(SETTINGS_STORAGE_KEY) ?? "null") as { language?: unknown } | null)?.language; } catch { /* the app reads them again and repairs them */ }
+preloadDictionary(document, savedLanguage, navigator.languages ?? []);

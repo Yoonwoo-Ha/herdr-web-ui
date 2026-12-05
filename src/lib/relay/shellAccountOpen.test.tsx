@@ -536,32 +536,43 @@ const refused = (code: string, hold?: HoldState) =>
   Object.assign(new MuxProtocolError("protocol_error", "PC refused"), { code, ...(hold === undefined ? {} : { hold }) });
 
 it.each([
-  ["account_unreachable", "account-unreachable", "Desk could not reach your Ovis account"],
-  ["account_readd_required", "account-readd", "Add Desk to your account again"],
-] as const)("listing confirmation: %s says why on the PC's page, with Try again, and starts no pairing", async (code, failure, title) => {
+  ["account_unreachable", undefined],
+  ["account_readd_required", undefined],
+  ["internal_error", undefined],
+  ["held", { reason: "frozen", block: "b".repeat(64) }],
+] as const)("legacy account refusal: %s waits and retries with the same key", async (code, hold) => {
   let attempts = 0;
-  const run = await accountPc({ open: async () => { attempts++; throw refused(code); } });
+  const run = await accountPc({ open: async (offer) => {
+    if (++attempts === 1) throw refused(code, hold);
+    return new class extends RelayTransport {
+      override get server() { return { version: "1.0.0", relayProtocol: RELAY_PROTOCOL }; }
+    }(offer);
+  } });
+  const key = await run.accountStore.get("signin_key");
+  jest.useFakeTimers();
   await run.openPage();
-  expect(run.current().state).toMatchObject({ kind: "failed", failure });
+  expect(run.current().state).toMatchObject({ kind: "connecting", waiting: true });
   const screen = renderToStaticMarkup(createElement(SettingsProvider, null, createElement(RelayShell, run.current())));
-  expect(screen).toContain(title);
-  expect(screen).toContain("Try again");
-  expect({ attempts, navigations: run.navigations, key: (await run.accountStore.get("signin_key"))?.no }).toEqual({ attempts: 1, navigations: [], key: 7 });
+  expect(screen).toContain("Waiting for Desk…");
+  expect(screen).not.toMatch(/Not me|Approve|was removed|Add Desk to your account again/);
+  jest.advanceTimersByTime(999);
+  expect(attempts).toBe(1);
+  jest.advanceTimersByTime(1);
+  await run.appOpened;
+  expect({ attempts, navigations: run.navigations, key: await run.accountStore.get("signin_key") }).toEqual({ attempts: 2, navigations: [], key });
 });
 
-it.each([
-  ["account_unreachable", "account-unreachable"],
-  ["account_readd_required", "account-readd"],
-] as const)("listing confirmation wire: %s in answer to AUTH reaches a client that offered the feature", async (code, failure) => {
+it.each(["account_unreachable", "account_readd_required"] as const)("listing confirmation wire: %s in answer to AUTH reaches a client that offered the feature", async (code) => {
   const offered: boolean[] = [];
   const run = await accountPc({ open: (offer, options, identity) => openRelayTransport(offer, {
     ...options, socket: () => accountOpenPeer(identity, { features: [ACCOUNT_OPENS_ALL_FEATURE], provisional: true,
       hello: (frame) => { offered.push(frame.payload.features.includes("account-listing-errors-1")); },
       auth: () => accountOpenRefusalFrame(code, code) }),
   }) });
+  jest.useFakeTimers();
   await run.openPage();
   const state = run.current().state;
-  expect<object>({ offered, screen: state.kind === "failed" ? state.failure : state.kind, navigations: run.navigations }).toEqual({ offered: [true], screen: failure, navigations: [] });
+  expect<object>({ offered, state, navigations: run.navigations }).toEqual({ offered: [true], state: expect.objectContaining({ kind: "connecting", waiting: true }), navigations: [] });
 });
 
 it("P18, T34: reloading after a lost registration reply opens the PC with the same sign-in key", async () => {
@@ -621,7 +632,7 @@ it.each([
   });
 });
 
-it("T34, T53, P17: the held device shows the PC's deadline and retries when it expires", async () => {
+it("T34, T53, P17: the held device shows a neutral wait and retries when the PC's deadline expires", async () => {
   const delay = 4_321;
   const expired = Promise.withResolvers<boolean | undefined>();
   let attempts = 0;
@@ -636,15 +647,17 @@ it("T34, T53, P17: the held device shows the PC's deadline and retries when it e
   await run.openPage();
   expect(run.current().state.kind).toBe("connecting");
   const screen = renderToStaticMarkup(createElement(SettingsProvider, null, createElement(RelayShell, run.current())));
-  expect(screen).toContain('class="join-wait"');
-  expect(screen).toContain("opens in 5 s");
+  expect(screen).toContain('role="status">Waiting for Desk…');
+  expect(screen).not.toMatch(/<button[^>]*>\s*(?:Not me|Approve|Allow|It's me)\s*<\/button>/i);
   jest.advanceTimersByTime(delay - 1);
   expect(attempts).toBe(1);
   jest.advanceTimersByTime(1);
   expect(await expired.promise).toBe(true);
 });
 
-it.each<HoldState>([{ reason: "catching_up" }, { reason: "join_hold", until: null }])("P7, T53: a temporary hold without a deadline retries: $reason", async (hold) => {
+it.each<HoldState>([
+  { reason: "catching_up" }, { reason: "join_hold", until: null }, { reason: "approval", request: "a".repeat(32) },
+])("P7, T53: a temporary hold retries without notifying other devices: $reason", async (hold) => {
   let attempts = 0;
   const run = await accountPc({ open: async (offer) => {
     if (++attempts === 1) throw refused("held", hold);
@@ -656,9 +669,13 @@ it.each<HoldState>([{ reason: "catching_up" }, { reason: "join_hold", until: nul
   await run.openPage();
   jest.advanceTimersByTime(999);
   expect({ kind: run.current().state.kind, attempts }).toEqual({ kind: "connecting", attempts: 1 });
+  const screen = renderToStaticMarkup(createElement(SettingsProvider, null, createElement(RelayShell, run.current())));
+  expect(screen).toContain('role="status">Waiting for Desk…');
+  expect(screen).not.toMatch(/<button[^>]*>\s*(?:Not me|Approve|Allow|It's me)\s*<\/button>/i);
   jest.advanceTimersByTime(1);
   await run.appOpened;
   expect({ attempts, apps: run.apps(), navigations: run.navigations }).toEqual({ attempts: 2, apps: 1, navigations: [] });
+  expect(run.requests).not.toContain("/v1/approval-requests");
 });
 
 it("T53: a hold deadline already past on this clock backs off rather than reconnecting immediately", async () => {

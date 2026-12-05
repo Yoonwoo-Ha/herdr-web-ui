@@ -318,6 +318,7 @@ async function main(): Promise<void> {
     await page.locator(`.workspace-group[data-workspace=${JSON.stringify(workspace.workspace.workspace_id)}] .workspace-select`).first().click();
     await screen.waitFor({ state: "attached" });
     await frames(page, "the terminal reattached after the reload", live);
+    const mountedTerminal = await screen.elementHandle();
     const back = desk.resynced();
     const laptopBack = laptop.resynced();
     await relay.stop();
@@ -325,6 +326,7 @@ async function main(): Promise<void> {
     const banner = page.locator(".terminal-banner-warning", { hasText: "Reconnecting to Ovis" });
     const droppedAt = await page.evaluate(() => Date.now());
     await frames(page, "Reconnecting to Ovis once the reconnect grace ran out", async () => await banner.count() === 1, 10_000);
+    assert.ok(await mountedTerminal.evaluate((node) => node.isConnected), "the same terminal stays mounted after the carrier closes");
     const graceRan = await page.evaluate((at) => Date.now() - at, droppedAt);
     assert.ok(graceRan >= 3_900, `the drop was said only after the grace (${graceRan} ms of page time)`);
     await screen.click();
@@ -352,6 +354,8 @@ async function main(): Promise<void> {
     await bounded(back, "Desk PC reconnected to the restarted relay by itself", 45_000);
     await bounded(laptopBack, "Laptop reconnected to the restarted relay by itself", 45_000);
     await frames(page, "the app reconnected through the restarted relay", async () => await page.locator(".terminal-banner-draft .draft-text", { hasText: marker }).count() === 1, 60_000);
+    assert.ok(await mountedTerminal.evaluate((node) => node.isConnected), "the same terminal stays mounted through reconnect");
+    await mountedTerminal.dispose();
     assert.ok(!(await paneRead({ paneId: pane })).text.includes(marker), "the held input never reached the pane");
     assert.ok(!(await terminalText(page, pane)).includes(marker), "the held input is not on the terminal");
     await shot(page, "relay-back");

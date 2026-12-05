@@ -44,7 +44,18 @@ const ANSI = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "whi
 const XTERM_ANSI = ["#2e3436", "#cc0000", "#4e9a06", "#c4a000", "#3465a4", "#75507b", "#06989a", "#d3d7cf",
   "#555753", "#ef2929", "#8ae234", "#fce94f", "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec"];
 const CUBE = [0, 95, 135, 175, 215, 255];
-const hex = (value: number): string => value.toString(16).padStart(2, "0");
+const HEX_BYTE = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
+const hex = (value: number): string => HEX_BYTE[value & 255]!;
+// Precomputed sRGB channel linear luminance for 0..255 (eliminates Math.pow per contrast check).
+const SRGB_LUM = Float64Array.from({ length: 256 }, (_, value) => {
+  const s = value / 255;
+  return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+});
+const COLOR_CACHE_MAX = 4096;
+const readableCache = new Map<number, Map<string, Map<string, string>>>();
+let readableCacheSize = 0;
+const dimmedCache = new Map<number, Map<string, Map<string, string>>>();
+let dimmedCacheSize = 0;
 
 /** A 256-colour palette index as CSS: the theme's sixteen colours (xterm's where it names none), then xterm's 6x6x6 cube and grey ramp. */
 export function paletteColor(index: number, theme: RendererTheme): string {
@@ -62,27 +73,29 @@ const colorOf = (isDefault: boolean, isRgb: boolean, value: number): CellColor =
 const cssOf = (color: CellColor, theme: RendererTheme): string | null => color === null ? null : "css" in color ? color.css : paletteColor(color.index, theme);
 
 type Rgb = [number, number, number];
+const hexDigit = (code: number): number =>
+  code >= 48 && code <= 57 ? code - 48 : code >= 97 && code <= 102 ? code - 87 : code >= 65 && code <= 70 ? code - 55 : -1;
 const rgbOf = (color: string): Rgb | null => {
-  const long = /^#([0-9a-f]{6})$/i.exec(color);
-  if (long) {
-    const value = parseInt(long[1]!, 16);
-    return [value >> 16, (value >> 8) & 255, value & 255];
+  const len = color.length;
+  if (color.charCodeAt(0) !== 35) return null;
+  if (len === 7) {
+    const r1 = hexDigit(color.charCodeAt(1)), r2 = hexDigit(color.charCodeAt(2));
+    const g1 = hexDigit(color.charCodeAt(3)), g2 = hexDigit(color.charCodeAt(4));
+    const b1 = hexDigit(color.charCodeAt(5)), b2 = hexDigit(color.charCodeAt(6));
+    if ((r1 | r2 | g1 | g2 | b1 | b2) < 0) return null;
+    return [(r1 << 4) | r2, (g1 << 4) | g2, (b1 << 4) | b2];
   }
-  const short = /^#([0-9a-f]{3})$/i.exec(color);
-  return short ? [...short[1]!].map((digit) => parseInt(digit + digit, 16)) as Rgb : null;
+  if (len === 4) {
+    const r = hexDigit(color.charCodeAt(1)), g = hexDigit(color.charCodeAt(2)), b = hexDigit(color.charCodeAt(3));
+    if ((r | g | b) < 0) return null;
+    return [(r << 4) | r, (g << 4) | g, (b << 4) | b];
+  }
+  return null;
 };
 // WCAG relative luminance and contrast ratio, as xterm's minimumContrastRatio measures them
-const luminance = (rgb: Rgb): number => {
-  const [r, g, b] = rgb.map((value) => {
-    const s = value / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  }) as Rgb;
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-const contrast = (a: Rgb, b: Rgb): number => {
-  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
-  return (light + 0.05) / (dark + 0.05);
-};
+const luminance = (rgb: Rgb): number => 0.2126 * SRGB_LUM[rgb[0]]! + 0.7152 * SRGB_LUM[rgb[1]]! + 0.0722 * SRGB_LUM[rgb[2]]!;
+const contrastFromLum = (la: number, lb: number): number => la >= lb ? (la + 0.05) / (lb + 0.05) : (lb + 0.05) / (la + 0.05);
+const contrast = (a: Rgb, b: Rgb): number => contrastFromLum(luminance(a), luminance(b));
 
 export function contrastRatio(a: string, b: string): number | null {
   const first = rgbOf(a);
@@ -91,31 +104,74 @@ export function contrastRatio(a: string, b: string): number | null {
 }
 
 export function readableColor(fg: string, bg: string, ratio: number): string {
+  if (ratio <= 1) return fg;
+  let byBg = readableCache.get(ratio);
+  let byFg = byBg?.get(bg);
+  if (byFg !== undefined) {
+    const hit = byFg.get(fg);
+    if (hit !== undefined) return hit;
+  }
   const from = rgbOf(fg);
   const under = rgbOf(bg);
-  if (!from || !under || ratio <= 1 || contrast(from, under) >= ratio) return fg;
-  const toward = (target: number): string | null => {
-    for (let step = 1; step <= 10; step++) {
-      const mixed = from.map((value) => Math.round(value + (target - value) * step / 10)) as Rgb;
-      if (contrast(mixed, under) >= ratio) return `#${mixed.map(hex).join("")}`;
+  let result: string;
+  if (!from || !under) {
+    result = fg;
+  } else {
+    const underLum = luminance(under);
+    if (contrastFromLum(luminance(from), underLum) >= ratio) {
+      result = fg;
+    } else {
+      const toward = (target: number): string | null => {
+        const [r0, g0, b0] = from;
+        for (let step = 1; step <= 10; step++) {
+          const t = step / 10;
+          const r = Math.round(r0 + (target - r0) * t);
+          const g = Math.round(g0 + (target - g0) * t);
+          const b = Math.round(b0 + (target - b0) * t);
+          if (contrastFromLum(0.2126 * SRGB_LUM[r]! + 0.7152 * SRGB_LUM[g]! + 0.0722 * SRGB_LUM[b]!, underLum) >= ratio) {
+            return `#${HEX_BYTE[r]!}${HEX_BYTE[g]!}${HEX_BYTE[b]!}`;
+          }
+        }
+        return null;
+      };
+      const first = underLum < 0.5 ? 255 : 0;
+      result = toward(first) ?? toward(255 - first)
+        ?? (contrastFromLum(1, underLum) >= contrastFromLum(0, underLum) ? "#ffffff" : "#000000");
     }
-    return null;
-  };
-  const first = luminance(under) < 0.5 ? 255 : 0;
-  return toward(first) ?? toward(255 - first)
-    ?? (contrast([255, 255, 255], under) >= contrast([0, 0, 0], under) ? "#ffffff" : "#000000");
+  }
+  if (readableCacheSize >= COLOR_CACHE_MAX) { readableCache.clear(); readableCacheSize = 0; byBg = undefined; byFg = undefined; }
+  if (byBg === undefined) { byBg = new Map(); readableCache.set(ratio, byBg); }
+  if (byFg === undefined) { byFg = new Map(); byBg.set(bg, byFg); }
+  byFg.set(fg, result);
+  readableCacheSize++;
+  return result;
 }
 
 /** `fg` faded halfway toward `bg` (as SGR 2's 50% alpha draws it over `bg`), then lifted to `ratio` against `bg`. */
 export function dimmedColor(fg: string, bg: string, ratio = 4.5): string {
+  let byBg = dimmedCache.get(ratio);
+  let byFg = byBg?.get(bg);
+  if (byFg !== undefined) {
+    const hit = byFg.get(fg);
+    if (hit !== undefined) return hit;
+  }
+  let normalizedBg = bg;
   // a background read back from an element's style comes serialized, as rgb(r, g, b)
-  const serialized = /^rgba?\(\s*(\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3})(?:,\s*1(?:\.0+)?)?\s*\)$/i.exec(bg);
-  if (serialized) bg = `#${serialized.slice(1, 4).map((value) => hex(Math.min(Number(value), 255))).join("")}`;
+  if (normalizedBg.charCodeAt(0) !== 35) {
+    const serialized = /^rgba?\(\s*(\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3})(?:,\s*1(?:\.0+)?)?\s*\)$/i.exec(normalizedBg);
+    if (serialized) normalizedBg = `#${hex(Math.min(Number(serialized[1]), 255))}${hex(Math.min(Number(serialized[2]), 255))}${hex(Math.min(Number(serialized[3]), 255))}`;
+  }
   const from = rgbOf(fg);
-  const under = rgbOf(bg);
-  if (!from || !under) return `color-mix(in srgb, ${fg} 50%, transparent)`;
-  const mixed = `#${from.map((value, index) => hex(Math.round((value + under[index]!) / 2))).join("")}`;
-  return readableColor(mixed, bg, ratio);
+  const under = rgbOf(normalizedBg);
+  const result = !from || !under
+    ? `color-mix(in srgb, ${fg} 50%, transparent)`
+    : readableColor(`#${hex(Math.round((from[0] + under[0]) / 2))}${hex(Math.round((from[1] + under[1]) / 2))}${hex(Math.round((from[2] + under[2]) / 2))}`, normalizedBg, ratio);
+  if (dimmedCacheSize >= COLOR_CACHE_MAX) { dimmedCache.clear(); dimmedCacheSize = 0; byBg = undefined; byFg = undefined; }
+  if (byBg === undefined) { byBg = new Map(); dimmedCache.set(ratio, byBg); }
+  if (byFg === undefined) { byFg = new Map(); byBg.set(bg, byFg); }
+  byFg.set(fg, result);
+  dimmedCacheSize++;
+  return result;
 }
 
 export function cellStyle(cell: ScreenCell, theme: RendererTheme, minimumContrast = 4.5, decorated = true): string {

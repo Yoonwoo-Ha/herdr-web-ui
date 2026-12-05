@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../index.ts";
@@ -15,7 +15,7 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 test.skipIf(!available).each([
   ["devices.json", "truncated"], ["devices.json", "unreadable-target"],
   [REMOVAL_FILE, "missing"], [REMOVAL_FILE, "truncated"], [REMOVAL_FILE, "not-private"],
-] as const)("upgraded PC refuses %s (%s) without rewriting it, then recovers", async (name, damage) => {
+] as const)("upgrade preserves the damaged %s (%s) and only trusts a readable current registry", async (name, damage) => {
   if ((damage === "not-private" || damage === "unreadable-target") && process.platform === "win32") return;
   const stateDir = mkdtempSync(join(root, "pc-"));
   const old = release(stateDir);
@@ -34,6 +34,21 @@ test.skipIf(!available).each([
   const upgraded = start();
   try { expect(await credentialStatus(upgraded.port, token)).toBe(200); } finally { await upgraded.stop(); }
   const path = join(stateDir, name);
+  if (name === REMOVAL_FILE) {
+    // A current PC does not write the removed-policy file. Keep a canonical local-deny store beside any
+    // rollback debris: corrupt debris is neither a new credential nor grounds to lose a working pairing.
+    expect(existsSync(path)).toBe(false);
+    writeFileSync(join(stateDir, "account-tombstones.json"), JSON.stringify({ v: 2, tombstones: [], restored: [] }), { mode: 0o600 });
+    if (damage !== "missing") writeFileSync(path, "{", { mode: damage === "not-private" ? 0o666 : 0o600 });
+    if (damage === "not-private") chmodSync(path, 0o666);
+    const current = start();
+    try {
+      expect(await credentialStatus(current.port, token)).toBe(200);
+      expect(await credentialStatus(current.port, "never-paired")).toBe(401);
+      if (damage !== "missing") expect(readFileSync(path, "utf8")).toBe("{");
+    } finally { await current.stop(); }
+    return;
+  }
   const intact = readFileSync(path, "utf8");
   const invalid = damage === "truncated" ? '{"v":' : intact;
   rmSync(path);

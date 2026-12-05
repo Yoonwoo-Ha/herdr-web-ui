@@ -32,6 +32,7 @@ import { herdrRpc } from "../server/herdr/client.ts";
 import { STARTUP_PROBES } from "../server/attach-output.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { shownRows } from "./shown-rows.ts";
+import { type ptyFrameText, ptyFrameTextInPage } from "./pty-frame-text.ts";
 
 type Variant = "plain" | "heavy" | "korean";
 
@@ -158,6 +159,7 @@ function installSyncTap({ rowSource, shown }: { rowSource: string; shown: string
   let carry = "";
   const Native = window.WebSocket;
   const send = Native.prototype.send;
+  const textOf = (window as unknown as { ptyFrameText: typeof ptyFrameText }).ptyFrameText;
   Native.prototype.send = function (this: WebSocket, data: string | ArrayBufferLike | Blob | ArrayBufferView) {
     if (typeof data === "string" && data.includes("\"pty-ack\"")) {
       const message = JSON.parse(data) as { stream_id: string; offset: number };
@@ -168,11 +170,13 @@ function installSyncTap({ rowSource, shown }: { rowSource: string; shown: string
   window.WebSocket = class extends Native {
     constructor(url: string | URL, protocols?: string | string[]) {
       super(url, protocols);
+      const read = textOf();
       // listeners run in the order added: this one sees each frame before the app writes it
       this.addEventListener("message", (event) => {
         if (typeof event.data !== "string" || !event.data.includes("\"pty-data\"")) return;
-        const message = JSON.parse(event.data) as { type: string; data: string; replay?: boolean; flow?: { stream_id: string; offset: number } };
+        const message = JSON.parse(event.data) as { type: string; pane_id: string; data: string; zstd?: string; replay?: boolean; flow?: { stream_id: string; offset: number } };
         if (message.type !== "pty-data") return;
+        message.data = read(message);
         const text = carry + message.data;
         for (const match of text.matchAll(sync)) open = match[1] === "h";
         const escape = text.lastIndexOf("\x1b");
@@ -270,6 +274,7 @@ await withLiveBrowser({ tempPrefix: "terminal-sync-output-" }, async ({ root: st
     settings: { language: "en", defaultView: "terminal", alertsOn: false },
     timeoutMs: 15000,
     beforeGoto: async (_page, context) => {
+      await context.addInitScript({ content: await ptyFrameTextInPage() });
       await context.addInitScript(installSyncTap, { rowSource: rowText.toString(), shown: shownRows() });
     },
     url: `${origin}/?pane=${encodeURIComponent(pane)}`,

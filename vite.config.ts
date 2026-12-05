@@ -55,7 +55,11 @@ export default defineConfig(async ({ mode }) => ({
     },
   },
   // Keep Vite 6's syntax targets when changing the bundler, including installed mobile clients.
-  build: { outDir: mode === "shell" ? "dist-shell" : "dist", target: ["es2020", "edge88", "firefox78", "chrome87", "safari14"] },
+  build: { outDir: mode === "shell" ? "dist-shell" : "dist", target: ["es2020", "edge88", "firefox78", "chrome87", "safari14"],
+    // every module the first screen loads goes into the entry chunk, so its CSS is one index-*.css in import order: a
+    // module shared with a lazy surface (SettingsControls) otherwise lands in a common chunk whose stylesheet the page
+    // links before index-*.css, and styles.css then wins every tie it lost before
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: "index", tags: ["$initial" as const] }] } } } },
   resolve: { alias: [
     { find: "@shared", replacement: new URL("./shared", import.meta.url).pathname },
   ] },

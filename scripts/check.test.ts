@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { CI_NODE_MAJOR, DESK_WAIT_MS, HOST_LIMITS, MAX_LOCK_PORT, MAX_RUNS_LIMIT, acquire, acquireWaiting, takeTicket, ticketDesk, ticketPorts, applyHostLimits, checkoutIdentity, describeGroup, describeHolders, endGroup, holdFile, isolate, lock, lockPort, maxRuns, needsLock, plan, processStart, sanitizeCommand, slotsDir, takeoverLock, stopSessions, teardown, waitSeconds, warnNodeVersionMismatch } from "./check.ts";
+import { CI_NODE_MAJOR, TEMP_FREE_FILES_MIN, tempShortage, DESK_WAIT_MS, HOST_LIMITS, MAX_LOCK_PORT, MAX_RUNS_LIMIT, acquire, acquireWaiting, takeTicket, ticketDesk, ticketPorts, applyHostLimits, checkoutIdentity, describeGroup, describeHolders, endGroup, holdFile, isolate, lock, lockPort, maxRuns, needsLock, plan, processStart, sanitizeCommand, slotsDir, takeoverLock, stopSessions, teardown, waitSeconds, warnNodeVersionMismatch } from "./check.ts";
 
 const made: string[] = [];
 afterEach(() => { for (const path of made.splice(0)) rmSync(path, { recursive: true, force: true }); });
@@ -108,6 +108,19 @@ describe("check environment", () => {
   it("compares with the Node major the CI runner image installs", () => {
     const dockerfile = readFileSync(fileURLToPath(new URL("./self-hosted-runner/Dockerfile", import.meta.url)), "utf8");
     expect(Number(dockerfile.match(/^ARG NODE_VERSION=(\d+)\./m)?.[1])).toBe(CI_NODE_MAJOR);
+  });
+});
+
+describe("temp folder", () => {
+  it("stops a run whose temp folder is nearly out of files, and says to set TMPDIR", () => {
+    expect(tempShortage("/tmp", { files: 1_048_576, ffree: TEMP_FREE_FILES_MIN - 1 })).toContain("set TMPDIR to a short folder on a disk with room");
+    expect(tempShortage("/tmp", { files: 1_048_576n, ffree: 12n })).toStartWith("/tmp has 12 free files (inodes) left of 1048576");
+  });
+
+  it("lets a run go with room left, on a filesystem that counts no files, or when the folder cannot be read", () => {
+    expect(tempShortage("/tmp", { files: 1_048_576, ffree: TEMP_FREE_FILES_MIN })).toBeNull();
+    expect(tempShortage("/tmp", { files: 0, ffree: 0 })).toBeNull();
+    expect(tempShortage("/tmp", null)).toBeNull();
   });
 });
 

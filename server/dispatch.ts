@@ -63,18 +63,12 @@ import { handleHerdrUpdateRequest } from "./herdr-update.ts";
 import { handlePortalRequest } from "./portal.ts";
 import { handleRelayRequest } from "./relay/routes.ts";
 import type { LocalConfirms } from "./account/local-confirm.ts";
-import type { RecoveryReleases } from "./account/recovery.ts";
 import type { PendingRedemption, PendingRedemptions } from "./account/pending.ts";
 import type { KeyProofPairings } from "./account/key-proof.ts";
 import { handlePendingRequest } from "./account/pending-routes.ts";
-import type { lockRoutes } from "./account/lock-routes.ts";
-import { lockBoundary, untilLockFrom, type LockSignal } from "./lock-boundary.ts";
 import { handleAccountRequest } from "./account/routes.ts";
 import type { AccountMailbox } from "./account/mailbox.ts";
 import type { AccountMove } from "./account/account-move.ts";
-import type { AccountHolds } from "./account/holds.ts";
-import type { SafetyLog } from "./account/safety-log.ts";
-import type { CatchUpGate } from "./account/catch-up-gate.ts";
 import type { accountRowsFor } from "./account/account-devices.ts";
 import { accountDispatchRefusal } from "./account/dispatch-rights.ts";
 import type { AccountIntroductions } from "./account/introductions.ts";
@@ -134,12 +128,9 @@ export interface RequestServices {
   readonly accountMailbox: AccountMailbox;
   readonly accountMove: AccountMove | null;
   readonly accountIntroductions: AccountIntroductions;
-  readonly accountHolds: AccountHolds;
+  readonly accountHolds: { enrolling(): boolean };
   /** the account safety log; null while OVIS_ACCOUNT_OPENS_ALL is off */
-  readonly safetyLog: SafetyLog | null;
   /** Step 2 (S2-27): the wait after a start for rows not paired at this PC; null with the release flag off. */
-  readonly catchUp: CatchUpGate | null;
-  checkAccountFreshness(): void;
   /** Step 2 (S2-25): the account-joined rows of this PC's relay identity; null with the release flag off. */
   readonly accountRows: ReturnType<typeof accountRowsFor> | null;
   readonly preferences: PreferenceStore;
@@ -187,7 +178,6 @@ export interface RequestServices {
   /** acts waiting for this PC's screen (server/account/local-confirm.ts); only with the Step 2 release flag */
   readonly localConfirms?: LocalConfirms;
   /** releases `ovis recover` made since this start (server/account/recovery.ts); only with the release flag */
-  readonly recoveryReleases?: RecoveryReleases;
   /** devices waiting for this PC's screen to approve their key (server/account/pending.ts); only with the release flag */
   readonly pendingRedemptions?: PendingRedemptions;
   /** pairings that prove their key and wait for this PC's screen (server/account/key-proof.ts); Linux with the flag only */
@@ -201,10 +191,6 @@ export interface RequestServices {
   readonly tailscaleBinary?: string | null | undefined;
   /** puts a waiting key on this PC's screen */
   readonly askScreenForKey?: (entry: PendingRedemption) => void;
-  /** /api/account/lock and /unlock (server/account/lock-routes.ts); only with the release flag */
-  readonly lockRoutes?: ReturnType<typeof lockRoutes>;
-  /** fired when the screen's approval writes a lock: what it no longer lets in ends (T46) */
-  readonly lockSignal?: LockSignal;
   readonly portalStartupResult: PortalStartup | undefined;
   readonly portalStartup: Promise<PortalStartup>;
 }
@@ -271,6 +257,9 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   if (relayPeer && machineAsked !== undefined && machines?.ownWindowDrives(machineAsked)) {
     setRequestRoute("window-pc-refusal");
     return windowPcOnly();
+  }
+  if (["/api/account/approval", "/api/account/lock", "/api/account/unlock"].includes(pathname)) {
+    return jsonResponse({ error: { code: "not_found", message: `unknown endpoint ${pathname}` } }, 404);
   }
   const accountRefusal = accountDispatchRefusal(request, ctx);
   if (accountRefusal !== null) return accountRefusal;
@@ -363,13 +352,9 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
     ({ access, node: tailnetNode } = await tailnetNodeGate(access, {
       address: loopback ? (forwarded && !funnel && inTailnet(forwardedFor) ? forwardedFor : null) : inTailnet(peer) ? peer : null,
       owner: identity.owner, nodes: ctx.services.tailnetNodes, rows: devices, whois: ctx.services.whoisNode,
-      locked: () => ctx.services.safetyLog?.inForce.locked === true || devices.failsClosed,
+      locked: () => devices.failsClosed,
     }));
   }
-  // the lock and a log that cannot be read decide here, once, for every way in (server/lock-boundary.ts)
-  const safety = ctx.services.safetyLog;
-  // this PC's own window may still read the lock and ask for an unlock: both only ask the screen, which grants
-  // (on a PC with an access token, that window comes in with the token: the same window, loopback and not forwarded)
   const ownWindow = access.level === "full" && (access.via === "local" || (access.via === "token" && loopback && !forwarded));
   // the desktop app's own window, by the secret it started this server with: any other program on this PC reaches
   // loopback too, so only this opens, signs for, drives and lists the account PCs that window opened
@@ -384,11 +369,6 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   }
   // who is told of a join that waits to be seen, and may mark it seen (server/join-notices.ts shownTo)
   const joinViewer: JoinViewer = { ownWindow, since: access.level === "full" && access.device ? devices.addedAt(access.device.id) : undefined };
-  // a lock or unlock is asked only from this PC's own window: any other is told so, before any other refusal (S36-1)
-  if (!ownWindow && request.method === "POST" && (pathname === "/api/account/lock" || pathname === "/api/account/unlock") && ctx.services.lockRoutes !== undefined) {
-    setRequestRoute(pathname);
-    return jsonResponse({ error: { code: "local_required", message: "Turn the lock on or off on this PC's own screen." } }, 403, { "cache-control": "no-store" });
-  }
   // a key that waits for this PC's screen: its own window may have the confirm page opened, which decides it with its
   // own same-user check; any other window is told so (the page's port is never sent, R8)
   if (pathname === "/api/account/confirm-page" && ctx.services.openConfirmPage !== undefined) {
@@ -407,31 +387,12 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
     setRequestRoute(pathname);
     return jsonResponse({ error: { code: "local_required", message: "Set up Tailscale on this PC's own screen." } }, 403, { "cache-control": "no-store" });
   }
-  const askingTheScreen = ownWindow
-    && ((pathname === "/api/account/lock" && request.method === "GET") || (pathname === "/api/account/unlock" && request.method === "POST"));
-  const localDenial = ownWindow && !funnel && devices.localRemovalRetry()
-    && ((request.method === "POST" && pathname === "/api/devices/revoke-all")
-      || (request.method === "DELETE" && /^\/api\/devices\/[0-9a-f]{16}$/.test(pathname)));
-  // strict is every source the store fails closed on (the log, the admission order, removal evidence, the journal: S19)
-  if (safety !== null && safety !== undefined && !askingTheScreen) {
-    access = lockBoundary(access, { locked: safety.state().locked, strict: devices.failsClosed && !localDenial }, {
-      localProof: false, ownProgram: ctx.ownerSocket === true, originOf: (rowId) => devices.lockOrigin(rowId),
-    });
-  }
   const bridgeModelRead = pathname === AGENT_MODELS_PATH && request.method === "GET";
   const authenticated = access.level === "full" || ((bridgePath || bridgeModelRead) && bridgeAuthorized);
   // a connection or stream on a grant a lock would refuse ends when a lock is written (T46, S24); a row ends through
   // the store, and this PC's own programs keep working
-  const lockSignal = ctx.services.lockSignal;
-  const survivesLock = access.level === "full" && (bridgeAuthorized || (access.device !== undefined && access.via !== "local")
-    || lockBoundary(access, { locked: true, strict: false }, { localProof: false, ownProgram: ctx.ownerSocket === true, originOf: (rowId) => devices.lockOrigin(rowId) }).level === "full");
-  const untilLocked = lockSignal !== undefined && !survivesLock ? untilLockFrom(lockSignal) : undefined;
-  // and one that came from a tailnet node ends when that node is blocked, as a row's end with its Revoke (tailnet-nodes.ts)
   const node = tailnetNode;
-  const untilRefused = node === null ? untilLocked : (close: () => void) => {
-    const stops = [untilLocked?.(close), ctx.services.tailnetNodes.onBlocked(node, close)];
-    return () => { for (const stop of stops) stop?.(); };
-  };
+  const untilRefused = node === null ? undefined : (close: () => void) => ctx.services.tailnetNodes.onBlocked(node, close);
 
   // on the owner's socket a request naming another host or showing a proxy gets nothing, its health included
   if (options.profile === "machine" && access.level !== "full") return machineUnauthorized(pathname);
@@ -549,10 +510,6 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   if ((pathname === "/api/account/one-press" || pathname === "/api/account/pc-proof") && !ownWindow) {
     setRequestRoute("owner-refusal");
     return jsonResponse({ error: { code: "owner_only", message: "Add this PC to your account on this PC itself." } }, 403);
-  }
-  if (pathname === "/api/account/approval" && (!ownWindow || funnel || forwarded || ctx.peer.kind === "relay")) {
-    setRequestRoute("owner-refusal");
-    return jsonResponse({ error: { code: "owner_only", message: "Use this PC's own window." } }, 403);
   }
   if (pathname === "/api/account/move" && (!ownWindow || funnel)) {
     setRequestRoute("owner-refusal");
@@ -691,7 +648,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
       const endsWith = deviceId ? (close: () => void) => devices.onRevoke(deviceId, close) : openAccess ? (close: () => void) => devices.endWithGate(close) : portalRecheckMs !== undefined ? (close: () => void) => { const timer = setTimeout(close, portalRecheckMs); return () => clearTimeout(timer); } : undefined;
       // and with a lock, when what let it in is a grant the lock refuses, or with a block of the tailnet node it came from
       const ends = untilRefused === undefined ? endsWith : (close: () => void) => { const stops = [untilRefused(close), endsWith?.(close)]; return () => { for (const stop of stops) stop?.(); }; };
-      const response = await handleMachineRequest(request, machines, ends, preferences, readOnly, herdrSidebar, seen, pairings, ctx.relayBodyBudget, ownerAccess(access), ctx.services.safetyLog !== null, devices, relayPeer !== undefined && devices.isAccountRow(relayPeer.id), ctx.port, windowCredential);
+      const response = await handleMachineRequest(request, machines, ends, preferences, readOnly, herdrSidebar, seen, pairings, ctx.relayBodyBudget, ownerAccess(access), devices.opensAll(), devices, relayPeer !== undefined && devices.isAccountRow(relayPeer.id), ctx.port, windowCredential);
       response.headers.set("cache-control", "no-store");
       if (issuedKey !== null && response.ok) response.headers.append("set-cookie", streamCookie(issuedKey, isSecureRequest(request)));
       return response;
@@ -777,14 +734,14 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   if (pathname === "/api/devices/tailnet-nodes" || pathname.startsWith("/api/devices/tailnet-nodes/")) {
     try {
       return await handleTailnetNodeRequest(request, pathname, {
-        nodes: ctx.services.tailnetNodes, rows: devices, ownWindow: ownWindow && !funnel, locked: safety?.state().locked === true,
+        nodes: ctx.services.tailnetNodes, rows: devices, ownWindow: ownWindow && !funnel, locked: devices.failsClosed,
       });
     } catch (error) { return errorResponse(error); }
   }
   if (pathname === "/api/devices" || pathname.startsWith("/api/devices/")) {
     try {
       // one device, or all of them: the registry names what was revoked, and the cleanup follows its ids
-      const revokeAccess = localDenial && access.level === "full" ? { ...access, via: "local" as const } : access;
+      const revokeAccess = access;
       return await handleDeviceRequest(request, pathname, devices, revokeAccess, ctx.peer.kind === "relay" ? ctx.peer.key : null, (revoked) => {
         for (const id of revoked) {
           // The device registry is the delivery authority even if cleaning the push file fails.
@@ -814,10 +771,6 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   if (pathname === "/api/herdr/update") { setRequestRoute(pathname); return handleHerdrUpdateRequest(request, options.herdrUpdate); }
   if (pathname === "/api/portal" || pathname.startsWith("/api/portal/")) {
     return handlePortalRequest(request, pathname, options.portal, { port: ctx.port ?? DEFAULT_PORT, ...portalGuards() });
-  }
-  if (pathname === "/api/account/lock" || pathname === "/api/account/unlock") {
-    const lockRoutes = ctx.services.lockRoutes;
-    if (lockRoutes !== undefined) return lockRoutes(request, pathname, access, ownWindow);
   }
   if (pathname.startsWith("/api/account/")) return handleAccountRequest(request, pathname, ctx, access);
   if (pathname === "/api/relay" || pathname.startsWith("/api/relay/")) {
@@ -905,11 +858,11 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
 
   if (pathname === "/api/health") {
     setRequestRoute(pathname);
-    const own = ownWindow && ctx.services.lockRoutes !== undefined ? { own_window: true as const } : {};
+    const own = ownWindow && devices.screenApprovalActive() ? { own_window: true as const } : {};
     const auth: HealthAuth = access.level === "full"
       ? { required: false, authenticated: true, via: access.via, role: access.role, ...(access.via === "token" && bearerMatches(request, token) ? { bearer: true as const } : {}), ...(access.portal ? { portal: access.portal } : {}), ...own }
       // a window refused at the door of a locked PC is told the PC is locked, never offered a pairing it cannot use (T47, N4)
-      : { required: true, authenticated, ...(authenticated ? {} : { reason: ctx.services.safetyLog?.state().locked === true && access.reason === "pairing_required" ? "locked" as const : access.reason }), ...own };
+      : { required: true, authenticated, ...(authenticated ? {} : { reason: access.reason }), ...own };
     // this server is open to the network with no token and nothing paired, told to a client
     // that got in and to nobody else: naming it to an anonymous caller would be
     // reconnaissance, not help. Nothing here changes who is let in (server/access.ts).

@@ -1,7 +1,0 @@
-{"type":"thread.started","thread_id":"01a22f09-a9bd-7360-b514-04bf1ee27dc7"}
-{"type":"turn.started"}
-{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll inspect the retry test and the code it exercises, then answer in one line."}}
-{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/bash -lc \"sed -n '1,240p' test/retry.test.ts && rg -n \\\"retry|Math\\\\.random\\\" . --glob '\"'!node_modules/**'\"'\"","aggregated_output":"","exit_code":null,"status":"in_progress"}}
-{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/bash -lc \"sed -n '1,240p' test/retry.test.ts && rg -n \\\"retry|Math\\\\.random\\\" . --glob '\"'!node_modules/**'\"'\"","aggregated_output":"import { test } from \"bun:test\";\ntest(\"retry\", () => { if (Math.random() > 0.94) throw new Error(\"flake\"); });\n./test/retry.test.ts:2:test(\"retry\", () => { if (Math.random() > 0.94) throw new Error(\"flake\"); });\n./README.md:3:A tiny relay. Default port 8787. Retry test in test/retry.test.ts uses Math.random.\n","exit_code":0,"status":"completed"}}
-{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"Yes—`retry.test.ts` fails whenever `Math.random()` exceeds `0.94`, so it has a 6% chance of failing on each run."}}
-{"type":"turn.completed","usage":{"input_tokens":45758,"cached_input_tokens":41984,"cache_write_input_tokens":0,"output_tokens":268,"reasoning_output_tokens":0}}

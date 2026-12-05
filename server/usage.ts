@@ -373,6 +373,15 @@ function claudeCredits(value: unknown): UsageCredits | null {
   };
 }
 
+/** The span of a `limits` row: its kind (`session`, `weekly_all`, `weekly_scoped`), else its group (`session`, `weekly`). */
+function claudeLimitKind(kind: string | null, group: string | null): UsageWindow["kind"] | null {
+  for (const named of [kind, group]) {
+    if (named?.startsWith("session")) return "session";
+    if (named?.startsWith("weekly")) return "week";
+  }
+  return null;
+}
+
 const claude: UsageProvider = {
   id: "claude",
   recorded: [ompRecorded, gjcRecorded],
@@ -398,12 +407,17 @@ const claude: UsageProvider = {
       claudeWindow(body["seven_day_opus"], "week", "Opus", SEVEN_DAYS),
       claudeWindow(body["seven_day_sonnet"], "week", "Sonnet", SEVEN_DAYS),
     ].filter((window): window is UsageWindow => window !== null);
-    // a model with a weekly limit of its own (Fable) is only in `limits`; the flat fields win
+    // a limit of its own (a model's week such as Fable's, a surface's) is only in `limits`, the rows Claude Code's /usage
+    // draws: classed by the row's kind and group, never its label, and named by its scope. The flat fields win
     for (const limit of (Array.isArray(body["limits"]) ? body["limits"] : []).map(record)) {
-      const model = text(record(record(limit["scope"])["model"])["display_name"]);
+      const scope = record(limit["scope"]);
+      const name = text(record(scope["model"])["display_name"]) ?? text(record(scope["surface"])["display_name"]);
+      const kind = claudeLimitKind(text(limit["kind"]), text(limit["group"]));
       const used = number(limit["percent"]);
-      if (limit["kind"] !== "weekly_scoped" || !model || used === null || windows.some((window) => window.scope === model)) continue;
-      windows.push({ kind: "week", scope: model, used_percent: percent(used), resets_at: isoTime(limit["resets_at"]), starts_at: null });
+      // a scoped row that names nothing cannot be told from the plan-wide one
+      if (kind === null || used === null || (name === null && limit["kind"] !== "session" && limit["kind"] !== "weekly_all")) continue;
+      if (windows.some((window) => window.kind === kind && window.scope === name)) continue;
+      windows.push({ kind, scope: name, used_percent: percent(used), resets_at: isoTime(limit["resets_at"]), starts_at: null });
     }
     return { plan: null, windows, credits: claudeCredits(body["extra_usage"]) };
   },
@@ -425,14 +439,14 @@ function codexSignIn(source: string | null): SignIn | null {
   return { token, expiresAt: jwtExpiry(token), plan: text(auth["chatgpt_plan_type"]), chatgptAccount: workspace, account: id ? { id, label: email } : null };
 }
 
-function codexWindow(value: unknown, now: number): UsageWindow | null {
+function codexWindow(value: unknown, now: number, scope: string | null = null): UsageWindow | null {
   const window = record(value);
   const used = number(window["used_percent"]);
   if (used === null) return null;
   const after = number(window["reset_after_seconds"]);
   const seconds = number(window["limit_window_seconds"]);
   const resetsAt = isoTime(window["reset_at"]) ?? (after === null ? null : new Date(now + after * 1000).toISOString());
-  return { kind: kindOf(seconds, "session"), scope: null, used_percent: percent(used), resets_at: resetsAt, starts_at: startOf(resetsAt, seconds) };
+  return { kind: kindOf(seconds, "session"), scope, used_percent: percent(used), resets_at: resetsAt, starts_at: startOf(resetsAt, seconds) };
 }
 
 function codexFileFound(home: string): Found[] {
@@ -498,6 +512,16 @@ const codex: UsageProvider = {
     const now = ctx.now();
     const windows = [codexWindow(limits["primary_window"], now), codexWindow(limits["secondary_window"], now)]
       .filter((window): window is UsageWindow => window !== null);
+    // a model metered on its own (GPT-5.3-Codex-Spark) has windows of its own, named as Codex's /status names them
+    for (const extra of (Array.isArray(body["additional_rate_limits"]) ? body["additional_rate_limits"] : []).map(record)) {
+      const name = text(extra["limit_name"]) ?? text(extra["metered_feature"]);
+      const own = record(extra["rate_limit"]);
+      if (name === null) continue;
+      for (const value of [own["primary_window"], own["secondary_window"]]) {
+        const window = codexWindow(value, now, name);
+        if (window) windows.push(window);
+      }
+    }
     return { plan: text(body["plan_type"]), windows, resets: await codexResets(ctx, signIn, body["rate_limit_reset_credits"]), credits: codexCredits(body["credits"]) };
   },
 };
@@ -728,13 +752,23 @@ const ANTIGRAVITY_BUCKETS: Record<string, { kind: UsageWindow["kind"]; scope: st
   "3p-weekly": { kind: "week", scope: "Other models" },
 };
 
+/** The span a bucket the table does not list names at the end of its id or in its window (`claude-opus-weekly`, `5h`). */
+function antigravitySpan(named: string | null): UsageWindow["kind"] | null {
+  const span = /(?:^|[-_ ])(5h|daily|day|weekly|week|monthly|month)$/i.exec(named ?? "")?.[1]?.toLowerCase();
+  return span === "5h" ? "session" : span === "daily" || span === "day" ? "day" : span === "weekly" || span === "week" ? "week" : span ? "month" : null;
+}
+
 function antigravityWindows(groups: unknown): UsageWindow[] {
   const windows: UsageWindow[] = [];
   for (const group of Array.isArray(groups) ? groups : []) {
     const buckets = record(group)["buckets"];
     for (const bucket of Array.isArray(buckets) ? buckets : []) {
       const value = record(bucket);
-      const shape = ANTIGRAVITY_BUCKETS[text(value["bucketId"] ?? value["id"]) ?? ""];
+      const id = text(value["bucketId"] ?? value["id"]);
+      // a bucket of its own (a model's quota): its span from its id or window, its name as the CLI shows it
+      const kind = ANTIGRAVITY_BUCKETS[id ?? ""] ? null : antigravitySpan(text(value["window"])) ?? antigravitySpan(id);
+      const shape = ANTIGRAVITY_BUCKETS[id ?? ""]
+        ?? (kind === null ? undefined : { kind, scope: text(value["displayName"] ?? value["display_name"]) ?? text(record(group)["displayName"] ?? record(group)["display_name"]) ?? id });
       const remaining = number(value["remainingFraction"] ?? value["remaining_fraction"]);
       // Missing fractions are unknown, not exhausted; bucket names do not state a start time.
       if (shape && remaining !== null) windows.push({ ...shape, used_percent: percent((1 - remaining) * 100), resets_at: isoTime(value["resetTime"] ?? value["reset_time"]), starts_at: null });

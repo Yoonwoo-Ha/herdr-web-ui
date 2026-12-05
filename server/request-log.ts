@@ -87,16 +87,18 @@ export class RequestLog {
         latency_ms: Math.round((performance.now() - started) * 1000) / 1000,
       }) + "\n";
       try {
-        if (this.fd !== undefined && Buffer.byteLength(line) <= 1024) {
-          if (fstatSync(this.fd).size + Buffer.byteLength(line) > FILE_BYTES) {
-            this.close();
-            renameSync(this.path, `${this.path}.1`);
-            this.open();
-          }
-          if (this.fd !== undefined) {
-            const bytes = Buffer.from(line);
-            let written = 0;
-            while (written < bytes.length) written += writeSync(this.fd, bytes, written);
+        if (this.fd !== undefined && line.length <= 1024) {
+          const bytes = Buffer.from(line);
+          if (bytes.length <= 1024) {
+            if (fstatSync(this.fd).size + bytes.length > FILE_BYTES) {
+              this.close();
+              renameSync(this.path, `${this.path}.1`);
+              this.open();
+            }
+            if (this.fd !== undefined) {
+              let written = 0;
+              while (written < bytes.length) written += writeSync(this.fd, bytes, written);
+            }
           }
         }
       } catch (error) {

@@ -9,8 +9,6 @@
  * to pick (omp, Copilot), and its pill stays display-only.
  */
 
-export const PANE_MODEL_PATH = "/api/pane/model";
-
 export type PaneModelVia = "acp" | "codex" | "omo" | "claude" | "pi";
 
 /** One model or effort the agent offers, by the id it takes and the name it gives it. */

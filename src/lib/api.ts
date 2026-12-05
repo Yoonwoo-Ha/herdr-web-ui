@@ -44,7 +44,6 @@ import type {
   TabMoved,
   TabMovedToWorkspace,
   OmoActivity,
-  PaneSummaries,
   ClaudeArtifact,
   OmpBtwHistory,
   SideQuestionAnswer,
@@ -390,15 +389,11 @@ export function closeRelayLink(windowId?: string): Promise<{ readonly ok: true }
   return getJson<{ readonly ok: true }>("/api/relay/link/close", { method: "POST", headers: { "x-herdr-update": "1", ...(windowId === undefined ? {} : { "x-ovis-window": windowId }) } });
 }
 
-/** GET /api/relay/joins: account joins waiting for this PC's own window, without their digits but a first join's (403 `own_window_required` elsewhere). */
+/** GET /api/relay/joins: local pairing requests. Only entries carrying digits are shown on this PC. */
 export async function fetchOwnJoins(): Promise<OwnJoinRequest[]> {
   return (await getJson<{ readonly joins: OwnJoinRequest[] }>("/api/relay/joins")).joins;
 }
 
-/** POST /api/relay/join: the digits the new device shows, typed on this PC's own window; 409 `wrong_digits` ends that join. */
-export async function approveOwnJoin(id: string, digits: string): Promise<void> {
-  await getJson<{ readonly ok: true }>("/api/relay/join", { method: "POST", headers: { "content-type": "application/json", "x-herdr-update": "1" }, body: JSON.stringify({ id, digits }) });
-}
 
 /** GET /api/account/status, for why this PC lets nobody of its account in: what a PC that cannot read its own account state says (403 `strict`). Null for none. */
 export async function fetchListReason(): Promise<string | null> {
@@ -417,10 +412,9 @@ export async function decideOwnJoin(id: string, decision: "approve" | "decline")
 }
 
 /** POST /api/relay/pairing: the owner's answer to a phone waiting with the same digits (`relay-pairings` events). */
-export async function decideRelayPairing(id: string, decision: "approve" | "decline", answer?: string | { proven_server_id: string; pc_label: string }): Promise<void> {
+export async function decideRelayPairing(id: string, decision: "approve" | "decline"): Promise<void> {
   const url = "/api/relay/pairing";
-  // an account member approving through the relay names the digits it picked (docs/account.md, "Who may admit a device")
-  const response = await apiFetch(url, { method: "POST", headers: { "content-type": "application/json", "x-herdr-update": "1" }, body: JSON.stringify({ id, decision, ...(typeof answer === "string" ? { digits: answer } : answer) }) });
+  const response = await apiFetch(url, { method: "POST", headers: { "content-type": "application/json", "x-herdr-update": "1" }, body: JSON.stringify({ id, decision }) });
   if (!response.ok) throw await errorFrom(url, response);
 }
 
@@ -1542,22 +1536,7 @@ export async function fetchPanePromptState(paneId: string, machineId = "local", 
   };
 }
 
-/** How long a summary request may take: the PC answers within PANE_SUMMARY_DEADLINE_MS, the rest is the way there and back. */
-export const SUMMARY_REQUEST_MS = 8_000;
-
-export async function fetchPaneSummaries(machineId: string, paneIds: readonly string[]): Promise<PaneSummaries | null> {
-  const query = new URLSearchParams(paneIds.map((paneId) => ["pane_id", paneId]));
-  const bounded = new AbortController();
-  const timer = setTimeout(() => bounded.abort(), SUMMARY_REQUEST_MS);
-  try { return await getJson<PaneSummaries>(machinePath(machineId, `pane/summary?${query.toString()}`), { signal: bounded.signal }); }
-  catch (error) {
-    if (!routeMissing(error)) throw error;
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
+/** The one way a card is answered: the server reads the prompt again and presses for it. Never type a guessed digit key instead. */
 export async function answerPanePrompt(answer: PromptAnswer, machineId = "local"): Promise<void> {
   await sendJson(machinePath(machineId, "pane/prompt/answer"), "POST", answer);
 }

@@ -97,12 +97,6 @@ export function keyFromData(data: string): string | null {
   return [...data].length === 1 && data.codePointAt(0)! >= 0x20 ? data : null;
 }
 
-export function isPrintable(data: string): boolean {
-  if (data.length !== 1) return false;
-  const code = data.charCodeAt(0);
-  return code >= 0x20 && code !== 0x7f;
-}
-
 export function controlCode(ch: string): string | null {
   if (!/^[A-Za-z@[\\\]^_]$/.test(ch)) return null;
   return String.fromCharCode(ch.toUpperCase().charCodeAt(0) & 0x1f);
@@ -158,19 +152,6 @@ export function keySequence(key: KeyBarKey, applicationCursorKeys: boolean): str
     case "ArrowLeft":
       return cursor("D");
   }
-}
-
-/**
- * One keystroke under Alt as xterm sends it with metaSendsEscape: ESC before a single character,
- * and the Alt modifier in a cursor or editing key's sequence (Alt+Left is CSI 1;3D, Alt+PageUp CSI 5;3~).
- */
-export function altSequence(data: string): string | null {
-  if ([...data].length === 1) return "\u001b" + data;
-  const cursor = /^\u001b[[O]([A-DHF])$/.exec(data);
-  if (cursor) return `\u001b[1;3${cursor[1]}`;
-  const editing = /^\u001b\[(\d+)~$/.exec(data);
-  if (editing) return `\u001b[${editing[1]};3~`;
-  return null;
 }
 
 /**
