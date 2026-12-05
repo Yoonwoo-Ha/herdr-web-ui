@@ -2,7 +2,7 @@ import { describe, expect, it, spyOn } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { DESKTOP_APP_UPDATES, type UpdateStatus } from "../../shared/update.ts";
+import { DESKTOP_APP_UPDATES, type InstalledNotes, type UpdateNotes, type UpdateStatus } from "../../shared/update.ts";
 import * as desktopUpdate from "../lib/desktopUpdate.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { withGlobals, withLanguages } from "../lib/test-helpers.ts";
@@ -220,5 +220,49 @@ describe("the desktop app's update line", () => {
       expect(html).toContain(`>${desktopText(language)("Restart to Update")}</button>`);
       expect(html).toContain(`${desktopText(language)("Ovis {version} is ready", { version: "0.5.3" })}`);
     }
+  });
+});
+
+describe("release notes Full changelog link", () => {
+  const CHANGELOG_HREF = 'href="https://github.com/ovis-sh/ovis/blob/main/CHANGELOG.md"';
+  const offered: UpdateNotes = {
+    revision: "a".repeat(40),
+    releases: [{ version: "0.5.14", date: "2026-12-01", notes: "### Fixed\n- Cut entry.\n\n…" }],
+    omitted: 0,
+  };
+  const brought: InstalledNotes = {
+    revision: "a".repeat(40), version: "0.5.14", previous_version: "0.5.13",
+    installed_at: "2026-12-01T12:00:00.000Z",
+    releases: [{ version: "0.5.14", date: "2026-12-01", notes: "### Fixed\n- Cut entry.\n\n…" }],
+    omitted: 0,
+  };
+  const available = { ...blocked, blocked_reason: null, available: true, latest_version: "0.5.14", latest_revision: "a".repeat(40) };
+
+  it.each([true, false])("shows the Full changelog link when a single release section is cut (bare %p)", (bare) => {
+    const notesHtml = render(bare, { ...updates(available), notes: { ...offered, truncated: true } });
+    expect(notesHtml).toContain(CHANGELOG_HREF);
+    expect(notesHtml).toContain(">Full changelog</a>");
+    expect(notesHtml).toContain("Some changes are not shown here.");
+    expect(notesHtml).not.toContain("Earlier releases not shown here:");
+
+    const installedHtml = render(bare, { ...updates({ ...blocked, blocked_reason: null }), installed: { ...brought, truncated: true } });
+    expect(installedHtml).toContain(CHANGELOG_HREF);
+    expect(installedHtml).toContain(">Full changelog</a>");
+    expect(installedHtml).toContain("Some changes are not shown here.");
+    expect(installedHtml).not.toContain("Earlier releases not shown here:");
+  });
+
+  it("omits the Full changelog link when all releases and notes fit", () => {
+    const html = render(true, { ...updates(available), notes: offered });
+    expect(html).not.toContain(CHANGELOG_HREF);
+    expect(html).not.toContain(">Full changelog</a>");
+  });
+
+  it("keeps the earlier-releases count beside Full changelog when older releases are omitted", () => {
+    const html = render(true, { ...updates(available), notes: { ...offered, omitted: 2, truncated: true } });
+    expect(html).toContain(CHANGELOG_HREF);
+    expect(html).toContain("Earlier releases not shown here: 2.");
+    expect(html).toContain(">Full changelog</a>");
+    expect(html).not.toContain("Some changes are not shown here.");
   });
 });

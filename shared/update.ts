@@ -176,6 +176,8 @@ export interface UpdateNotes {
   releases: ReleaseNote[];
   /** older releases the update also brings, left out for length */
   omitted: number;
+  /** true when the newest release's own section was cut for length; absent otherwise and from an older server */
+  truncated?: boolean;
 }
 
 export function noUpdateNotes(): UpdateNotes {
@@ -198,6 +200,8 @@ export interface InstalledNotes {
   releases: ReleaseNote[];
   /** older releases the update also brought, left out for length */
   omitted: number;
+  /** true when the newest release's own section was cut for length; absent otherwise and from an older server */
+  truncated?: boolean;
 }
 
 export function noInstalledNotes(): InstalledNotes {
@@ -244,7 +248,12 @@ export function readUpdateNotes(value: unknown): UpdateNotes {
   const notes = value as Partial<Record<keyof UpdateNotes, unknown>> | null | undefined;
   const read = typeof notes === "object" && notes !== null ? readReleases(notes.releases) : null;
   if (!notes || !read) return noUpdateNotes();
-  return { revision: typeof notes.revision === "string" ? notes.revision : null, releases: read.releases, omitted: readOmitted(notes.omitted) + read.dropped };
+  return {
+    revision: typeof notes.revision === "string" ? notes.revision : null,
+    releases: read.releases,
+    omitted: readOmitted(notes.omitted) + read.dropped,
+    ...(notes.truncated === true ? { truncated: true } : {}),
+  };
 }
 
 export function readInstalledNotes(value: unknown): InstalledNotes {
@@ -256,6 +265,7 @@ export function readInstalledNotes(value: unknown): InstalledNotes {
     revision: notes.revision, version: notes.version, previous_version: notes.previous_version,
     installed_at: typeof notes.installed_at === "string" ? notes.installed_at : null,
     releases: read.releases, omitted: readOmitted(notes.omitted) + read.dropped,
+    ...(notes.truncated === true ? { truncated: true } : {}),
   };
 }
 

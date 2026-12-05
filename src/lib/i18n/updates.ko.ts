@@ -12,6 +12,7 @@ export const UPDATES_KO: Record<string, string> = {
   "Version {version} is available.": "{version} 버전이 나왔습니다.",
   "What's new": "업데이트 내용",
   "Earlier releases not shown here: {count}.": "여기에 표시되지 않은 이전 릴리스: {count}개.",
+  "Some changes are not shown here.": "일부 변경 사항은 여기에 표시되지 않습니다.",
   "Full changelog": "전체 변경 내역",
   "What the last update brought": "지난 업데이트 내용",
   "New features": "새 기능",

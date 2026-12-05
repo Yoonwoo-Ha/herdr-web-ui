@@ -40,7 +40,7 @@ declare const __APP_VERSION__: string;
 const CHANGELOG = "https://github.com/ovis-sh/ovis/blob/main/CHANGELOG.md";
 const RESTART_HELP = "https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#updates";
 
-function ReleaseNotes({ notes, label }: { notes: Pick<UpdateNotes, "releases" | "omitted">; label: string }) {
+function ReleaseNotes({ notes, label }: { notes: Pick<UpdateNotes, "releases" | "omitted" | "truncated">; label: string }) {
   const t = useT();
   const { resolvedLanguage } = useSettings();
   const groups: Record<SummaryGroup, string> = { new: t("New features"), improved: t("Improvements"), fixed: t("Bug fixes") };
@@ -70,7 +70,7 @@ function ReleaseNotes({ notes, label }: { notes: Pick<UpdateNotes, "releases" | 
           </>}
         </section>;
       })}
-      {notes.omitted > 0 && <p className="settings-hint">{t("Earlier releases not shown here: {count}.", { count: notes.omitted })} <ExternalLink kind="link" href={CHANGELOG}>{t("Full changelog")}</ExternalLink></p>}
+      {(notes.omitted > 0 || notes.truncated) && <p className="settings-hint">{notes.omitted > 0 ? t("Earlier releases not shown here: {count}.", { count: notes.omitted }) : t("Some changes are not shown here.")} <ExternalLink kind="link" href={CHANGELOG}>{t("Full changelog")}</ExternalLink></p>}
     </div>
   </>;
 }

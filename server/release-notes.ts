@@ -82,6 +82,7 @@ export function releaseNotes(
     });
   const releases: ReleaseNote[] = [];
   let used = 0;
+  let truncated = false;
   for (const section of wanted) {
     const size = section.notes.length + summarySize(section.summary);
     if (releases.length === 0 && size > budget) {
@@ -89,7 +90,8 @@ export function releaseNotes(
       const summary = written && summarySize(written) < budget ? written : undefined;
       const room = budget - summarySize(summary);
       const cut = section.notes.lastIndexOf("\n", room);
-      const notes = section.notes.length > room ? `${section.notes.slice(0, cut > 0 ? cut : room).trimEnd()}\n\n…` : section.notes;
+      truncated = section.notes.length > room;
+      const notes = truncated ? `${section.notes.slice(0, cut > 0 ? cut : room).trimEnd()}\n\n…` : section.notes;
       releases.push(summary ? { ...told, summary, notes } : { ...told, notes });
       break;
     }
@@ -97,5 +99,5 @@ export function releaseNotes(
     releases.push(section);
     used += size;
   }
-  return { releases, omitted: wanted.length - releases.length };
+  return { releases, omitted: wanted.length - releases.length, ...(truncated ? { truncated: true } : {}) };
 }

@@ -18,7 +18,8 @@ import { SUPPORTED_AGENT_KINDS } from "../shared/supported-agents.ts";
 import { HARNESS_TOOL_DEFAULT } from "../shared/harness-tool.ts";
 import { HerdrUpdater } from "./herdr-update.ts";
 import { PortalService } from "./portal.ts";
-import { noInstalledNotes, noUpdateNotes, unmanagedUpdateStatus, type HerdrUpdateStatus, type InstalledNotes, type UpdateNotes, type UpdateStatus } from "../shared/update.ts";
+import { noInstalledNotes, noUpdateNotes, readInstalledNotes, readUpdateNotes, unmanagedUpdateStatus, type HerdrUpdateStatus, type InstalledNotes, type UpdateNotes, type UpdateStatus } from "../shared/update.ts";
+import { connectUpdater } from "./update-api.ts";
 import { USAGE_PROVIDERS, UsageService } from "./usage.ts";
 import { VoiceService } from "./voice.ts";
 import { Telemetry } from "./telemetry.ts";
@@ -795,11 +796,21 @@ describe("update API", () => {
     expect((await fetch(`${base()}/api/updates/notes`, { method: "POST", headers: { "x-herdr-update": "1" } })).status).toBe(405);
 
     const notes: UpdateNotes = { revision: "b".repeat(40), releases: [{ version: "9.9.9", date: "2026-10-07", notes: "### Added\n- A thing." }], omitted: 2 };
+    const cut: UpdateNotes = { revision: "b".repeat(40), releases: [{ version: "9.9.9", date: "2026-10-07", notes: "### Added\n- A thing.\n\n…" }], omitted: 0, truncated: true };
+    let deliver!: (message: unknown) => void;
+    const updates = connectUpdater({ send() {}, onMessage(listener) { deliver = listener; } });
     const managedState = mkdtempSync(join(tmpdir(), "herdr-update-notes-"));
-    const managed = createServer({ port: 0, stateDir: managedState,
-      updates: { status: () => ({ ...unmanagedUpdateStatus(), managed: true, available: true }), notes: () => notes, installed: noInstalledNotes, request() {} } });
+    const managed = createServer({ port: 0, stateDir: managedState, updates });
     try {
-      expect(await (await fetch(`http://localhost:${managed.port}/api/updates/notes`)).json()).toEqual(notes);
+      deliver({ type: "update-status", status: { ...unmanagedUpdateStatus(), managed: true, available: true }, notes, installed: noInstalledNotes() });
+      const fetched = await (await fetch(`http://localhost:${managed.port}/api/updates/notes`)).json();
+      expect(fetched).toEqual(notes);
+      expect(readUpdateNotes(fetched)).toEqual(notes);
+
+      deliver({ type: "update-status", status: { ...unmanagedUpdateStatus(), managed: true, available: true }, notes: cut, installed: noInstalledNotes() });
+      const fetchedCut = await (await fetch(`http://localhost:${managed.port}/api/updates/notes`)).json();
+      expect(fetchedCut).toEqual(cut);
+      expect(readUpdateNotes(fetchedCut)).toEqual(cut);
     } finally { managed.stop(); rmSync(managedState, { recursive: true, force: true }); }
   });
 
@@ -830,11 +841,21 @@ describe("update API", () => {
 
     const installed: InstalledNotes = { revision: "c".repeat(40), version: "9.9.9", previous_version: "9.9.8", installed_at: "2026-10-07T00:00:00.000Z",
       releases: [{ version: "9.9.9", date: "2026-10-07", notes: "### Added\n- A thing.", summary: { en: { new: ["A thing."] }, ko: { new: ["기능 하나."] } } }], omitted: 0 };
+    const installedCut: InstalledNotes = { ...installed, releases: [{ version: "9.9.9", date: "2026-10-07", notes: "### Added\n- A thing.\n\n…" }], truncated: true };
+    let deliver!: (message: unknown) => void;
+    const updates = connectUpdater({ send() {}, onMessage(listener) { deliver = listener; } });
     const managedState = mkdtempSync(join(tmpdir(), "herdr-update-installed-"));
-    const managed = createServer({ port: 0, stateDir: managedState,
-      updates: { status: () => ({ ...unmanagedUpdateStatus(), managed: true }), notes: () => ({ revision: null, releases: [], omitted: 0 }), installed: () => installed, request() {} } });
+    const managed = createServer({ port: 0, stateDir: managedState, updates });
     try {
-      expect(await (await fetch(`http://localhost:${managed.port}/api/updates/installed`)).json()).toEqual(installed);
+      deliver({ type: "update-status", status: { ...unmanagedUpdateStatus(), managed: true }, notes: noUpdateNotes(), installed });
+      const fetched = await (await fetch(`http://localhost:${managed.port}/api/updates/installed`)).json();
+      expect(fetched).toEqual(installed);
+      expect(readInstalledNotes(fetched)).toEqual(installed);
+
+      deliver({ type: "update-status", status: { ...unmanagedUpdateStatus(), managed: true }, notes: noUpdateNotes(), installed: installedCut });
+      const fetchedCut = await (await fetch(`http://localhost:${managed.port}/api/updates/installed`)).json();
+      expect(fetchedCut).toEqual(installedCut);
+      expect(readInstalledNotes(fetchedCut)).toEqual(installedCut);
     } finally { managed.stop(); rmSync(managedState, { recursive: true, force: true }); }
   });
 

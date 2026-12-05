@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HIGHLIGHT_LIMIT, HIGHLIGHTS_PER_GROUP, RELEASES_LIMIT, SUMMARY_GROUPS, SUMMARY_LANGUAGES } from "../shared/update.ts";
-import { compareVersions, releaseNotes, releaseSummaries, SUMMARIES_FILE } from "./release-notes.ts";
+import { compareVersions, NOTES_BUDGET, releaseNotes, releaseSummaries, SUMMARIES_FILE } from "./release-notes.ts";
 
 const CHANGELOG = `# Changelog
 
@@ -103,6 +103,23 @@ describe("release notes of an update", () => {
     const notes = releaseNotes(CHANGELOG, "0.3.7", "0.4.0", 40);
     expect(notes.releases).toEqual([{ version: "0.4.0", date: "2026-10-07", notes: "### Added\n- A wrapped entry that goes on\n\n…" }]);
     expect(notes.omitted).toBe(2);
+    expect(notes.truncated).toBe(true);
+  });
+
+  it("marks a single release section cut at NOTES_BUDGET as truncated while omitted stays 0", () => {
+    const body = "### Fixed\n" + "- A change that fills the release notes budget.\n".repeat(1200);
+    expect(body.length).toBeGreaterThan(NOTES_BUDGET);
+    const log = `## [0.5.14] - 2026-12-01\n\n${body}\n## [0.5.13] - 2026-11-25\n- Earlier.\n`;
+    const cut = releaseNotes(log, "0.5.13", "0.5.14");
+    expect(cut.releases).toHaveLength(1);
+    expect(cut.releases[0]!.version).toBe("0.5.14");
+    expect(cut.releases[0]!.notes.endsWith("\n\n…")).toBe(true);
+    expect(cut.omitted).toBe(0);
+    expect(cut.truncated).toBe(true);
+
+    const uncut = releaseNotes(CHANGELOG, "0.3.10", "0.4.0");
+    expect(uncut.truncated).toBeUndefined();
+    expect("truncated" in uncut).toBe(false);
   });
 });
 
@@ -129,12 +146,20 @@ describe("the bounds of an answer", () => {
     expect(told.releases).toHaveLength(1);
     expect(told.releases[0]!.summary).toBeUndefined();
     expect(told.releases[0]!.notes).toBe("- two");
+    expect(told.truncated).toBeUndefined();
+    expect("truncated" in told).toBe(false);
     const long = `## [0.2.0]\n${"- line\n".repeat(40)}\n## [0.1.0]\n- one\n`;
-    const cut = releaseNotes(long, "0.1.0", "0.2.0", 300, summaries).releases[0]!;
+    const cutResult = releaseNotes(long, "0.1.0", "0.2.0", 300, summaries);
+    const cut = cutResult.releases[0]!;
+    expect(cutResult.omitted).toBe(0);
+    expect(cutResult.truncated).toBe(true);
     expect(cut.summary).toEqual(summary);
     expect(cut.notes.endsWith("…")).toBe(true);
     expect(cut.notes.length + summarySize).toBeLessThanOrEqual(300 + 3);
-    const alone = releaseNotes(long, "0.1.0", "0.2.0", 100, summaries).releases[0]!;
+    const aloneResult = releaseNotes(long, "0.1.0", "0.2.0", 100, summaries);
+    const alone = aloneResult.releases[0]!;
+    expect(aloneResult.omitted).toBe(0);
+    expect(aloneResult.truncated).toBe(true);
     expect(alone.summary).toBeUndefined();
     expect(alone.notes.length).toBeLessThanOrEqual(103);
   });
