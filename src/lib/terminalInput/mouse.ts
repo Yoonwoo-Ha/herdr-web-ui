@@ -27,7 +27,12 @@ function getMouseReportCoords(ev: MouseEvent, host: TerminalInputHost): Coords |
   const top = parseInt(css?.getPropertyValue("padding-top") ?? "", 10) || 0;
   const x = Math.min(Math.max(ev.clientX - rect.left - left, 0), host.cols() * width - 1);
   const y = Math.min(Math.max(ev.clientY - rect.top - top, 0), host.rows() * height - 1);
-  return { col: Math.floor(x / width), row: Math.floor(y / height), x: Math.floor(x), y: Math.floor(y) };
+  // pixel reports are in the pixels the program was told a cell has (CSI 16 t, mode 2048), not the page's CSS pixels
+  const told = host.pixelCell?.();
+  return {
+    col: Math.floor(x / width), row: Math.floor(y / height),
+    x: Math.floor(told ? x / width * told.width : x), y: Math.floor(told ? y / height * told.height : y),
+  };
 }
 
 function eventCode(e: Report, sgr: boolean): number {
