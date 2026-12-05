@@ -183,6 +183,8 @@ describe("startScreenMetadata", () => {
     expect(startScreenMetadata("agy-transcript", tasks)).toEqual({ model: "Gemini 4 Neon", reasoning_effort: "high" });
     const three = AGY.replace("Gemini 3.8 Flash · high", "Gemini 3.8 Flash · high · 3 task(s) · /tasks");
     expect(startScreenMetadata("agy-transcript", three)).toEqual({ model: "Gemini 3.8 Flash", reasoning_effort: "high" });
+    const crlf = AGY.replace("? for shortcuts   Gemini 3.8 Flash · high", "esc to cancel          auto · Gemini 4 Neon · high · 1 task(s) · /tasks\r");
+    expect(startScreenMetadata("agy-transcript", crlf)).toEqual({ model: "Gemini 4 Neon", reasoning_effort: "high" });
   });
 
   it("reads Antigravity's status row, the display name and effort, not the banner", () => {

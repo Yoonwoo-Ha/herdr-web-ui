@@ -161,7 +161,7 @@ function gjcScreen(lines: string[]): Screen {
  */
 const AGY_EFFORT = new RegExp(`^(?:${EFFORT}|extra-low)$`, "u");
 /** While background tasks run, Agy (1.5.24) ends the status row with `· N task(s) · /tasks` */
-export const AGY_TASKS_SUFFIX = / · \d+ tasks?\(s\) · \/tasks *$/u;
+export const AGY_TASKS_SUFFIX = / · \d+ tasks?\(s\) · \/tasks\s*$/u;
 
 function agyScreen(lines: string[]): Screen {
   let end = lines.length - 1;
