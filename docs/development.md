@@ -165,6 +165,16 @@ since the deploy recorded in `telemetry/deployed.json` ([telemetry/README.md](..
 or when the step 1 metadata is incomplete. In CI only the change that bumps the version is checked;
 PRs merged before the Release run pass, and the Release run checks the whole tree again.
 
+## The merge queue
+
+`main` requires GitHub's merge queue, set in a branch ruleset named "Merge queue" (Settings, Rules)
+beside the classic protection that names the five required checks: squash, at most 5 queued PRs built
+at once, groups of 1 to 5 PRs with a 5-minute wait for a group to fill, only PRs whose own queue run
+passes are merged, and a check that reports nothing within 90 minutes counts as failed. The workflows
+behind the required checks run on `merge_group` (`ci.yml`, `hook-kill-tests.yml`, `pr-title.yml`).
+`pr-merge` adds a PR to the queue and waits until GitHub reports it merged. To merge directly again,
+disable the ruleset.
+
 ## The phone app's client
 
 The store apps carry their own copy of the client ([native-app.md](native-app.md#the-app-carries-its-client)):
