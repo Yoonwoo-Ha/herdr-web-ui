@@ -440,6 +440,23 @@ function parseList(lines: string[], start: number, visualizations = false): { bl
         index = ahead + 1;
         continue;
       }
+      // A fence indented to the item's content past what a top-level fence may be (3 spaces) is the item's
+      // own code block, as CommonMark reads a list item; read as a line it broke the list and drew the fence and its body
+      // as text. A fence indented 3 or less still ends the list and is drawn by parseMarkdown, as before.
+      const itemFence = ahead < lines.length && sibling === null && indent >= baseIndent + 2 && indent > 3 ? /^(\s*)```\s*([^\s`]*)/.exec(line) : null;
+      if (itemFence !== null) {
+        const pad = itemFence[1] ?? "";
+        const body: string[] = [];
+        let at = ahead + 1;
+        while (at < lines.length && !/^\s*```\s*$/.test(lineAt(lines, at))) {
+          const bodyLine = lineAt(lines, at++);
+          body.push(bodyLine.startsWith(pad) ? bodyLine.slice(pad.length) : bodyLine.trimStart());
+        }
+        if (at < lines.length) at += 1;
+        (block.items.at(-1)!.blocks ??= []).push({ type: "code", language: itemFence[2] ?? "", value: body.join("\n") });
+        index = at;
+        continue;
+      }
       if (ahead < lines.length && sibling === null && indent >= baseIndent + 2 && !/^\s*```/.test(line)) {
         const item = block.items.at(-1)!;
         const last = item.blocks?.at(-1);
