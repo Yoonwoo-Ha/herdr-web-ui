@@ -49,6 +49,41 @@
   border-radius: var(--radius-sm);
 }
 
+.chat-minimap-preview {
+  position: absolute;
+  left: calc(100% + var(--space-2));
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 15rem;
+  max-width: 32vw;
+  padding: var(--space-2) var(--space-3);
+  border: var(--hairline) solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-pop);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.chat-minimap-preview-label {
+  color: var(--text-dim);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+}
+
+.chat-minimap-preview-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  color: var(--text-strong);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-base);
+  overflow-wrap: anywhere;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chat-minimap-tick::before { transition: none; }
 }

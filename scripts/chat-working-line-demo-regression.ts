@@ -110,7 +110,7 @@ await withDemoBrowser({ tempPrefix: "herdr-working-line-demo-", afterTransport: 
   assert.deepEqual(loading.filter((frame) => frame.footer.length > 0), [], "no Working head stands in for the turn while its rows are read");
   const settled = switched.at(-1)!;
   assert.deepEqual(settled.footer, [], "the running turn's own head says Working, with none under it");
-  assert.ok(settled.lastBlocks.some((block) => block.startsWith("live/open:Working…")), `the running turn's block is open and working: ${JSON.stringify(settled.lastBlocks)}`);
+  assert.ok(settled.lastBlocks.some((block) => block.startsWith("live/folded:Working…")), `the running turn's block is folded to one line and working: ${JSON.stringify(settled.lastBlocks)}`);
   console.log("PASS a working pane's first read shows Loading conversation…, then the running turn's own Working head");
 
   // Claude starts a turn by itself (a background task ended): herdr says working before the

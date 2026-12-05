@@ -27,11 +27,18 @@ const NODE_ICONS: Record<OmoRunNode["state"], ComponentType<LucideProps>> = {
  * keeps (Claude Code's task list, Codex's checklist: `plan`, read again while open) and its
  * background tasks. A Claude Code, OpenCode, pi or agy pane's tasks are its subagents or background tasks (`subagents`).
  */
-export function BackgroundTasks({ paneId, count, omo, subagents = false, plan = null }: { paneId: string; count: number; omo: boolean; subagents?: boolean; plan?: PlanSummary | null }) {
+export function BackgroundTasks({ paneId, count, omo, subagents = false, plan = null, openRequest = 0 }: { paneId: string; count: number; omo: boolean; subagents?: boolean; plan?: PlanSummary | null; openRequest?: number }) {
   const t = useT();
   const { fetchPaneOmoActivity, fetchPanePlan } = useMachineApi();
   const machineId = useMachineId();
   const [open, setOpen] = useState(false);
+  const lastOpenRequest = useRef(openRequest);
+  useEffect(() => {
+    if (openRequest !== lastOpenRequest.current) {
+      lastOpenRequest.current = openRequest;
+      if (openRequest > 0) setOpen(true);
+    }
+  }, [openRequest]);
   const [detail, setDetail] = useState<OmoTask | null>(null);
   const detailUp = useRef(false);
   detailUp.current = detail !== null;
@@ -238,7 +245,7 @@ export function BackgroundTasks({ paneId, count, omo, subagents = false, plan = 
     <button type="button" ref={toggle} className={`bg-tasks-toggle${busy ? "" : " is-idle"}`} aria-label={name} title={name} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
       {plan && <><ListChecks aria-hidden="true" /><span className="bg-tasks-label">{t("Plan")}</span><span className="bg-tasks-plan" aria-hidden="true">{plan.done}/{plan.total}</span>{current && <span className="bg-tasks-current" aria-hidden="true">{current}</span>}</>}
       {plan && tasksShown && count > 0 && <span className="bg-tasks-sep" aria-hidden="true" />}
-      {(!plan || count > 0) && tasksShown && <><Layers aria-hidden="true" /><span className={`bg-tasks-label${plan ? " is-secondary" : ""}`}>{tasksLabel}</span>{count > 0 && <span className="bg-tasks-count" aria-hidden="true">{count}</span>}</>}
+      {(!plan || count > 0) && tasksShown && <>{count > 0 && <span className="bg-tasks-dot" aria-hidden="true" />}<Layers aria-hidden="true" /><span className={`bg-tasks-label${plan ? " is-secondary" : ""}`}>{tasksLabel}</span>{count > 0 && <span className="bg-tasks-count" aria-hidden="true">{count}</span>}</>}
     </button>
     {open && <div id={id} ref={menu} className="menu bg-tasks-menu" role="dialog" aria-live="off" aria-label={planShown && tasksShown ? t("Plan and background tasks") : planShown ? t("Plan") : t("Background tasks")}>
       {planShown && <>

@@ -188,7 +188,7 @@ try {
   }
   {
     const rows = () => page.locator(".chat-turn-agent").last().evaluate((turn) => [...turn.children].flatMap((child) => {
-      if (child.classList.contains("chat-turn-meta")) return [];
+      if (child.classList.contains("chat-turn-meta") || child.classList.contains("chat-agent-head")) return [];
       if (child.classList.contains("work-block")) return [["work", ...[".work-block-title", ".work-block-summary"].map((part) => child.querySelector(part)?.textContent ?? "")].join(" ")];
       const words = (child as HTMLElement).innerText.trim();
       return words ? [words] : [];
@@ -249,16 +249,17 @@ try {
     turns = shelves("");
     await page.evaluate(() => window.chatFallbackQA.refresh());
     await transcript.getByText("Shelf b next.", { exact: true }).waitFor();
-    assert.deepEqual(await opened(), [false, true], "while the turn runs only its working run is open");
+    // Collapse work is on by default: the working run starts folded to one line too
+    assert.deepEqual(await opened(), [false, false], "while the turn runs its working run starts folded");
     const headRows = page.locator(".chat-turn-agent").last().locator(".work-block").last().locator(".work-block-rows");
     await heads.last().click();
-    await headRows.waitFor({ state: "hidden" });
-    assert.deepEqual(await opened(), [false, false], "the reader folds the working run");
+    await headRows.waitFor({ state: "visible" });
+    assert.deepEqual(await opened(), [false, true], "the reader opens the working run");
     turns = shelves("Shelf a is empty.");
     await page.evaluate(() => window.chatFallbackQA.refresh());
     await transcript.getByText("Shelf a is empty.", { exact: true }).waitFor();
-    assert.deepEqual(await opened(), [false, false, false], "a run that splits moves no fold to another block: the folded run stays folded");
-    await headRows.waitFor({ state: "hidden" });
+    assert.deepEqual(await opened(), [false, false, true], "a run that splits moves no fold to another block: the opened run stays open");
+    await headRows.waitFor({ state: "visible" });
     if (process.env.UI_EVIDENCE_DIR) await page.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "claude-run-split.png") });
     // Words before a run's tools join it later (a Codex record marks them commentary): the run
     // keeps the fold the reader gave it (#2063).
@@ -271,15 +272,15 @@ try {
     await page.evaluate(() => window.chatFallbackQA.refresh());
     await transcript.getByText("Sorting shelf a.", { exact: true }).waitFor();
     assert.deepEqual(await rows(), ["Sorting shelf a.", "work Working\u2026 \u00b7 1 command"], "the words stand above the working run");
-    assert.deepEqual(await opened(), [true], "the working run is open");
+    assert.deepEqual(await opened(), [false], "the working run starts folded");
     await heads.last().click();
-    await headRows.waitFor({ state: "hidden" });
-    assert.deepEqual(await opened(), [false], "the reader folds the working run");
+    await headRows.waitFor({ state: "visible" });
+    assert.deepEqual(await opened(), [true], "the reader opens the working run");
     turns = sorting({ ...said("Sorting shelf a."), phase: "commentary" });
     await page.evaluate(() => window.chatFallbackQA.refresh());
-    await page.waitForFunction(() => [...[...document.querySelectorAll(".chat-turn-agent")].at(-1)!.children].every((child) => child.classList.contains("work-block")));
-    assert.deepEqual(await opened(), [false], "words that join the run keep it folded");
-    assert.equal(await transcript.getByText("Sorting shelf a.", { exact: true }).isVisible(), false, "and fold with it");
+    await page.waitForFunction(() => [...[...document.querySelectorAll(".chat-turn-agent")].at(-1)!.children].every((child) => child.classList.contains("work-block") || child.classList.contains("chat-agent-head")));
+    assert.deepEqual(await opened(), [true], "words that join the run keep it open");
+    assert.equal(await page.locator(".chat-turn-agent").last().locator(".work-block-rows").getByText("Sorting shelf a.", { exact: true }).isVisible(), true, "and show inside it");
     if (process.env.UI_EVIDENCE_DIR) await page.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "run-words-join-fold.png") });
     await page.evaluate(() => window.chatFallbackQA.status(undefined));
     await live.waitFor({ state: "detached" });

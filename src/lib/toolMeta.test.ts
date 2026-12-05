@@ -1,0 +1,95 @@
+import { describe, expect, it } from "bun:test";
+import type { ConversationPart } from "../../shared/protocol.ts";
+import { activeWorkStep, formatCompactCount, splitDisplayPath, toolDiffStats, toolIconKind, turnChangedFiles } from "./toolMeta.ts";
+
+const tool = (name: string, summary: string, input: unknown, extra: Partial<Extract<ConversationPart, { kind: "tool" }>> = {}): Extract<ConversationPart, { kind: "tool" }> => ({
+  kind: "tool",
+  name,
+  summary,
+  input: typeof input === "string" ? input : JSON.stringify(input),
+  output: "",
+  ...extra,
+});
+
+describe("toolIconKind", () => {
+  it("classifies standard coding agent tools by category", () => {
+    expect(toolIconKind("Read")).toBe("read");
+    expect(toolIconKind("Grep")).toBe("search");
+    expect(toolIconKind("Glob")).toBe("search");
+    expect(toolIconKind("Edit")).toBe("edit");
+    expect(toolIconKind("apply_patch")).toBe("edit");
+    expect(toolIconKind("Write")).toBe("write");
+    expect(toolIconKind("Bash")).toBe("run");
+    expect(toolIconKind("exec_command")).toBe("run");
+    expect(toolIconKind("WebSearch")).toBe("web");
+    expect(toolIconKind("TodoWrite")).toBe("todo");
+    expect(toolIconKind("task")).toBe("task");
+    expect(toolIconKind("mcp__github__list_issues")).toBe("tool");
+  });
+
+  it("treats an exec call carrying a patch as an edit", () => {
+    const patch = "*** Begin Patch\n*** Update File: src/a.ts\n@@\n-old\n+new\n*** End Patch";
+    expect(toolIconKind("exec", `tools.apply_patch(${JSON.stringify(patch)})`)).toBe("edit");
+  });
+});
+
+describe("toolDiffStats", () => {
+  it("counts lines for apply_patch input", () => {
+    const patch = "*** Begin Patch\n*** Update File: src/pages/Reports.tsx\n@@\n-  onClick={() => startExport(filters)}\n+  disabled={exporting}\n+  onClick={() => { if (!exporting) startExport(filters); }}\n*** End Patch";
+    expect(toolDiffStats(tool("apply_patch", "src/pages/Reports.tsx", patch))).toEqual({ added: 2, removed: 1 });
+  });
+
+  it("counts lines for old_string / new_string edits and structured edits", () => {
+    expect(toolDiffStats(tool("Edit", "src/a.ts", { file_path: "src/a.ts", old_string: "a\nb", new_string: "a\nc\nd" }))).toEqual({ added: 2, removed: 1 });
+    expect(toolDiffStats(tool("edit", "src/a.ts", "", { edits: [{ path: "src/a.ts", before: "old", after: "new1\nnew2" }] }))).toEqual({ added: 2, removed: 1 });
+  });
+
+  it("counts lines for Write content and returns null when unavailable", () => {
+    expect(toolDiffStats(tool("Write", "src/new.ts", { file_path: "src/new.ts", content: "line 1\nline 2\n" }))).toEqual({ added: 2, removed: 0 });
+    expect(toolDiffStats(tool("Edit", "src/a.ts", { file_path: "src/a.ts" }))).toBeNull();
+  });
+});
+
+describe("turnChangedFiles", () => {
+  it("deduplicates files across edits, writes, and patches and skips failed tools", () => {
+    const patch = "*** Begin Patch\n*** Update File: src/a.ts\n@@\n-old\n+new1\n+new2\n*** End Patch";
+    const parts: ConversationPart[] = [
+      tool("Read", "src/a.ts", { file_path: "src/a.ts" }),
+      tool("Edit", "src/a.ts", { file_path: "src/a.ts", old_string: "x", new_string: "y" }),
+      tool("apply_patch", "src/a.ts", patch),
+      tool("Write", "src/lib/idempotency.ts", { file_path: "src/lib/idempotency.ts" }),
+      tool("Edit", "src/failed.ts", { file_path: "src/failed.ts" }, { error: true }),
+    ];
+    expect(turnChangedFiles(parts)).toEqual([
+      { path: "src/a.ts", action: "edit", added: 3, removed: 2, hasStats: true },
+      { path: "src/lib/idempotency.ts", action: "write", added: 0, removed: 0, hasStats: false },
+    ]);
+  });
+});
+
+describe("splitDisplayPath", () => {
+  it("splits directory prefix and basename for POSIX and Windows paths", () => {
+    expect(splitDisplayPath("src/routes/payments.ts")).toEqual({ dir: "src/routes/", base: "payments.ts" });
+    expect(splitDisplayPath("C:\\work\\app\\win.ts")).toEqual({ dir: "C:\\work\\app\\", base: "win.ts" });
+    expect(splitDisplayPath("README.md")).toEqual({ dir: "", base: "README.md" });
+  });
+});
+
+describe("formatCompactCount", () => {
+  it("formats counts compactly above 1,000", () => {
+    expect(formatCompactCount(42)).toBe("42");
+    expect(formatCompactCount(1250)).toBe("1.3k");
+    expect(formatCompactCount(12400)).toBe("12k");
+  });
+});
+
+describe("activeWorkStep", () => {
+  it("prefers a pending tool call and falls back to the latest tool call", () => {
+    const first = tool("Read", "a.ts", {});
+    const pending = tool("Edit", "b.ts", {}, { state: "pending" });
+    const later = tool("Bash", "test", {}, { state: "ok" });
+    expect(activeWorkStep([first, pending, later])).toBe(pending);
+    expect(activeWorkStep([first, later])).toBe(later);
+  });
+});
+

@@ -32,7 +32,7 @@ export async function checkSettingsAcrossTabs(browser: Browser, origin: string):
     await openSettingsPage(tabA, "Chat");
     await tabA.getByRole("group", { name: "Chat width", exact: true }).getByRole("button", { name: "Wide", exact: true }).click();
     await tabA.getByRole("switch", { name: "Collapse work", exact: true }).click();
-    await tabA.waitForFunction(() => document.documentElement.dataset["chatWidth"] === "wide" && localStorage.getItem("ovis:fold-work") === "true");
+    await tabA.waitForFunction(() => document.documentElement.dataset["chatWidth"] === "wide" && localStorage.getItem("ovis:fold-work") === "false");
     const fontBefore = (await settingsOf(tabB)).terminalFontSize;
     assert.equal(typeof fontBefore, "number", "tab A's save stored a font size");
 
@@ -50,7 +50,7 @@ export async function checkSettingsAcrossTabs(browser: Browser, origin: string):
     await tabB.locator(".conn-live").waitFor();
     const fresh = await open();
     for (const [name, page] of [["reloaded tab B", tabB], ["a new tab", fresh]] as const) {
-      assert.deepEqual(await settingsOf(page), { chatWidth: "wide", foldWork: "true", terminalFontSize: font }, `${name} keeps tab A's Chat width and Collapse work and tab B's font size`);
+      assert.deepEqual(await settingsOf(page), { chatWidth: "wide", foldWork: "false", terminalFontSize: font }, `${name} keeps tab A's Chat width and Collapse work and tab B's font size`);
     }
     console.log("PASS a tab's settings save keeps another tab's change");
   });

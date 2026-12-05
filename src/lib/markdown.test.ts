@@ -325,8 +325,9 @@ describe("inline markdown", () => {
     Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
     try {
       const html = renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(Markdown, { children: '[docs](https://docs.dev "Read the docs") [plain](https://plain.dev)' }) }));
-      expect(html).toContain('<a href="https://docs.dev" target="_blank" rel="noopener noreferrer" title="Read the docs"><span>docs</span></a>');
-      expect(html).toContain('<a href="https://plain.dev" target="_blank" rel="noopener noreferrer"><span>plain</span></a>');
+      expect(html).toContain('<a href="https://docs.dev" target="_blank" rel="noopener noreferrer" class="markdown-ext-link is-web" title="Read the docs">');
+      expect(html).toContain('<a href="https://plain.dev" target="_blank" rel="noopener noreferrer" class="markdown-ext-link is-web">');
+      expect(html).not.toMatch(/href="https:\/\/plain\.dev"[^>]*title=/);
     } finally {
       if (languages) Object.defineProperty(navigator, "languages", languages);
       else Reflect.deleteProperty(navigator, "languages");
@@ -886,7 +887,7 @@ describe("numbered lists as agents write them", () => {
     const source = "1. first\n\n   | a | b |\n   |---|---|\n   | 1 | 2 |\n\n1. second\n1. third";
     expect(lists(source)).toEqual([{ start: 1, items: 3 }]);
     const html = render(source);
-    expect(html).toContain('<ol class="markdown-list"><li><span>first</span><div class="markdown-table-wrap"><table>');
+    expect(html).toContain('<ol class="markdown-list"><li><span>first</span><div class="markdown-table-card"><div class="markdown-table-wrap"><table>');
     expect(html.match(/<ol/g)).toHaveLength(1);
   });
 
@@ -907,7 +908,7 @@ describe("numbered lists as agents write them", () => {
       { type: "paragraph", lines: [[{ value: "After the table." }], [{ value: "And more." }]] },
       { type: "paragraph", lines: [[{ value: "Another paragraph." }]] },
     ]);
-    expect(render(source)).toContain("</table></div><p>");
+    expect(render(source)).toMatch(/<\/table><\/div><div class="markdown-table-bar">.*<\/div><\/div><p>/);
   });
 
   it("ends the list at a quote after an item's table, as before tables nested", () => {

@@ -536,7 +536,8 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
       await page.evaluate(({ id, pending }) => window.sidebarFixture.conversation(id, pending), { id: panes.omp, pending });
       await page.evaluate((id) => window.sidebarFixture.finish(id, "working", 100), panes.omp);
       const log = page.getByRole("log");
-      await log.getByText("Still working", { exact: true }).waitFor({ state: "attached" });
+      // live work starts folded to one line, so the read shows as the turn's own Working block, not the pending head
+      await log.locator(".work-block.is-live:not(.is-pending) .work-block-title", { hasText: "Working…" }).waitFor({ state: "attached" });
       const before = await page.evaluate((id) => window.sidebarFixture.reads[id] ?? 0, panes.omp);
       await page.evaluate((id) => window.sidebarFixture.finish(id, "done", 101), panes.omp);
       await page.waitForFunction(({ id, before }) => (window.sidebarFixture.reads[id] ?? 0) > before, { id: panes.omp, before });

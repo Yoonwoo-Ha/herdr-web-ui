@@ -9,7 +9,7 @@
   flex: 0 1 auto;
   min-height: 0;
   max-height: max(calc(var(--app-height, 100dvh) * var(--prompt-card-share)), calc(var(--touch-target) * 6));
-  padding: var(--space-3) var(--space-3) 0;
+  padding: var(--space-3) var(--space-4) 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -18,8 +18,9 @@
      for pull-to-refresh and reloads the app, with a typed answer or a checked box in the card */
   overscroll-behavior: contain;
   border: var(--hairline) solid var(--border-strong);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-2xl);
   background: var(--bg-elevated);
+  box-shadow: var(--shadow-card);
 }
 
 /* Preceding terminal words keep the standard budget so they give way on short screens. */
@@ -56,10 +57,22 @@
 }
 
 .prompt-card-header h2 {
-  color: var(--status-blocked);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-strong);
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
   overflow-wrap: anywhere;
+}
+
+.prompt-card-header h2::before {
+  content: "";
+  flex: none;
+  width: var(--dot-size);
+  height: var(--dot-size);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
 }
 
 .prompt-card-back {
@@ -365,6 +378,7 @@
 .prompt-card-options {
   display: flex;
   flex-direction: column;
+  gap: var(--space-1);
 }
 
 /* the preview Claude draws for the option under its cursor (#1212), under that option and in line with
@@ -399,10 +413,10 @@
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
-  padding: var(--space-1) var(--space-3);
-  background: transparent;
-  border: var(--hairline) solid transparent;
-  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  background: color-mix(in srgb, var(--bg-panel) 55%, transparent);
+  border: var(--hairline) solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: var(--radius-lg);
   color: var(--text-strong);
   font-size: var(--fs-sm);
   line-height: var(--lh-base);
@@ -417,10 +431,12 @@
 
 @media (hover: hover) {
   .prompt-card-option:hover {
+    border-color: var(--border-strong);
     background: var(--bg-hover);
   }
 
   .prompt-card-option:hover .prompt-card-number {
+    border-color: var(--accent);
     color: var(--accent);
   }
 }
@@ -493,6 +509,10 @@
 }
 
 .prompt-card-option-label {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
   font-weight: var(--fw-medium);
 }
 
@@ -504,11 +524,11 @@
 
 .prompt-card-tag {
   display: inline-block;
-  padding: 1px var(--space-1);
-  border-radius: var(--radius-sm);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
   background: var(--accent-tint);
   color: var(--accent);
-  font-size: var(--fs-meta);
+  font-size: var(--fs-2xs);
   font-weight: var(--fw-semibold);
   line-height: var(--lh-tight);
 }
@@ -518,9 +538,11 @@
    for the option's aria-describedby (generated content on a hidden node reaches no accessibility
    tree) (G-071) */
 .prompt-card-scope {
-  margin-inline-start: var(--space-1);
-  background: var(--bg-elevated);
-  color: var(--text);
+  margin-inline-start: auto;
+  border: var(--hairline) solid var(--border);
+  background: color-mix(in srgb, var(--bg-panel) 85%, transparent);
+  color: var(--text-dim);
+  font-weight: var(--fw-medium);
 }
 
 .prompt-card-scope::after {

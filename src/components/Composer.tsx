@@ -81,9 +81,9 @@ import { OmpBtw } from "./OmpBtw.tsx";
 import { SideQuestions } from "./SideQuestions.tsx";
 import { sideQuestionOf, sideQuestions } from "../lib/sideQuestions.ts";
 import { BackgroundTasks } from "./BackgroundTasks.tsx";
-import { isTaskAgent } from "../../shared/task-agents.ts";
 import { MicButton, VoiceRecordingPill, useDictation } from "./VoiceInput.tsx";
 import { usePaneCommands } from "../lib/usePaneCommands.ts";
+import { isTaskAgent } from "../../shared/task-agents.ts";
 import { useT } from "../lib/i18n.ts";
 import { failureReason, offersRetry, uploadFailure, type UserFailure } from "../lib/userError.ts";
 import { AttachmentTooLargeError } from "../lib/api.ts";
@@ -100,6 +100,7 @@ export interface ComposerProps {
   agent: string | null;
   agentStatus?: AgentStatus;
   backgroundTasks?: number;
+  openTasksKey?: number;
   plan?: PlanSummary | null;
   backgroundWait?: boolean;
   metadata?: ConversationMetadata | null;
@@ -192,6 +193,7 @@ export function Composer({
   agent,
   agentStatus,
   backgroundTasks = 0,
+  openTasksKey = 0,
   plan = null,
   backgroundWait = false,
   metadata,
@@ -1873,7 +1875,7 @@ export function Composer({
             </button>
           )}
           {dictation.shown && <MicButton dictation={dictation} disabled={viewOnly} />}
-          <BackgroundTasks paneId={paneId} count={backgroundTasks} omo={kind === "omo"} subagents={kind === "claude" || kind === "opencode" || isTaskAgent(kind)} plan={plan} />
+          <BackgroundTasks paneId={paneId} count={backgroundTasks} omo={kind === "omo"} subagents={kind === "claude" || kind === "opencode" || isTaskAgent(kind)} plan={plan} openRequest={openTasksKey} />
           {agent === "claude" && <Artifacts paneId={paneId} status={agentStatus} />}
           {agent === "omp" && <OmpBtw paneId={paneId} />}
         </div>

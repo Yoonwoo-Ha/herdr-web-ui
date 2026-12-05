@@ -1617,7 +1617,7 @@ try {
   await shot.getByRole("button", { name: "Close file", exact: true }).click();
   await shot.waitFor({ state: "hidden" });
   console.log("PASS A file path in a tool's output opens the picture through touch");
-  await page.locator(".work-row-detail .chat-tool-io pre").getByRole("button", { name: "shots/report.html", exact: true }).first().tap();
+  await page.locator(".work-row-detail .chat-cmd-line").getByRole("button", { name: "shots/report.html", exact: true }).first().tap();
   const report = page.getByRole("dialog", { name: "report.html", exact: true });
   const frame = page.frameLocator(".file-viewer-page");
   // the page is drawn without its scripts first: the frame allows none, and the line above it offers them

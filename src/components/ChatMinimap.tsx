@@ -22,6 +22,7 @@ export function ChatMinimap({ turns, rowKeys, scroller, onJump, onWheel }: ChatM
   const [fits, setFits] = useState(false);
   const [railPx, setRailPx] = useState(0);
   const [focusIndex, setFocusIndex] = useState<number | null>(null);
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const ticks = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
@@ -74,11 +75,15 @@ export function ChatMinimap({ turns, rowKeys, scroller, onJump, onWheel }: ChatM
     setFocusIndex(next);
     ticks.current[next]?.focus();
   };
+  const previewSlot = hoverIndex ?? focusIndex;
+  const previewTurnIndex = previewSlot !== null && previewSlot < slots ? minimapSlotTarget(previewSlot, slots, count) : null;
+  const previewTurn = previewTurnIndex !== null ? turns[previewTurnIndex] ?? null : null;
   return <nav
     className="chat-minimap"
     aria-label={t("Conversation turns")}
     style={{ height: `min(${(count - 1) * SPACING_PX}px, calc(100% - ${MARGIN_REM}rem))`, "--minimap-steps": slots - 1 } as CSSProperties}
     onKeyDown={onKeyDown}
+    onPointerLeave={() => setHoverIndex(null)}
     onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusIndex(null); }}
     onWheel={(event) => { onWheel?.(event.deltaY); scroller.current?.scrollBy({ top: event.deltaY }); }}
   >
@@ -94,10 +99,16 @@ export function ChatMinimap({ turns, rowKeys, scroller, onJump, onWheel }: ChatM
         tabIndex={index === stop ? 0 : -1}
         aria-label={t("Go to turn {n}", { n: turnIndex + 1 })}
         aria-current={index === currentSlot ? "true" : undefined}
-        title={turn.preview || undefined}
+        onPointerEnter={(event) => { if (event.pointerType !== "touch") setHoverIndex(index); }}
         onFocus={() => setFocusIndex(index)}
         onClick={() => onJump(turn.row)}
       />;
     })}
+    {previewSlot !== null && previewTurn !== null && previewTurn.preview && (
+      <div className="chat-minimap-preview" style={{ top: `${minimapTop(previewSlot, slots)}%` }} aria-hidden="true">
+        <span className="chat-minimap-preview-label">{t("Turn {n}", { n: previewTurnIndex! + 1 })}</span>
+        <span className="chat-minimap-preview-text">{previewTurn.preview}</span>
+      </div>
+    )}
   </nav>;
 }

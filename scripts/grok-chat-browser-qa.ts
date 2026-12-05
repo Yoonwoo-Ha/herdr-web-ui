@@ -72,7 +72,8 @@ await withLiveBrowser({
       const box = await activity.boundingBox();
       assert.ok(box && box.y >= 0 && box.y + box.height <= viewport.height, "working status is visible above the composer");
       appendFileSync(path, event({ sessionUpdate: "tool_call", toolCallId: `activity-${promptIndex}`, title: `Activity tool ${promptIndex}`, rawInput: { path: "fiction.txt" } }));
-      await log.locator(".work-block.is-live .work-row-head").last().waitFor({ state: "visible" });
+      // live work starts folded to one line: the running tool shows as the block's current step
+      await log.locator(".work-block.is-live .work-block-active-text", { hasText: `Activity tool ${promptIndex}` }).waitFor({ state: "visible" });
       await log.locator(".work-block.is-live .work-block-title", { hasText: "Working…" }).waitFor();
       await activity.waitFor({ state: "detached" });
       if (viewport.width === 390) await shot(page, "grok-mobile-activity.png");

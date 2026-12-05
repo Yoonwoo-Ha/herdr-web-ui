@@ -471,7 +471,7 @@ export const DEFAULT_SETTINGS: Settings = {
   suggestionChip: false,
   showThinking: false,
   expandThinking: false,
-  foldWork: false,
+  foldWork: true,
   keepScreenOn: false,
   language: "system",
   alertsOn: true,

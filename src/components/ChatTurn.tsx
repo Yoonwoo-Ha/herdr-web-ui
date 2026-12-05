@@ -1,8 +1,12 @@
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react";
-import { BookOpen, Check, ChevronDown, Circle, CircleAlert, CircleCheck, CircleQuestionMark, CircleSlash, CircleX, Copy, Hourglass, Layers, SquareTerminal, Target, type LucideProps } from "lucide-react";
+import { BookOpen, Check, ChevronDown, ChevronRight, Circle, CircleAlert, CircleCheck, CircleQuestionMark, CircleSlash, CircleX, Copy, FileDiff, Hourglass, Layers, SquareTerminal, Target, type LucideProps } from "lucide-react";
 
+import { AgentMark } from "./AgentMark.tsx";
 import { InlineImagesContext, Markdown, type InlineImages } from "./Markdown.tsx";
 import { ChatDetails, ChatRowMemoryContext, useChatRowToggle } from "../lib/chatRowState.tsx";
+import { OpenFileContext } from "../lib/filePaths.ts";
+import { formatCompactCount, splitDisplayPath, turnChangedFiles, type TurnChangedFile } from "../lib/toolMeta.ts";
+import { toolPathLabel } from "../lib/workspacePath.ts";
 import { turnSkills } from "../lib/skillActivity.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { plainText } from "../lib/plainText.ts";
@@ -10,7 +14,7 @@ import { answerItems, formatWorkDuration, runNames, splitTurn, turnSegments, typ
 import { formatGoalTime, goalWaitSources, goalWaitUntil, turnGoal, type GoalState, type GoalStatus } from "../lib/goals.ts";
 import { teammateMessageParts, type TeammateMessage } from "../lib/teammateMessage.ts";
 import { type SkillMatcher } from "../lib/skillMentions.ts";
-import { formatTokens } from "../lib/compose.ts";
+import { agentDisplayLabel, formatTokens } from "../lib/compose.ts";
 import { formatElapsed, taskResultMarkdown } from "../lib/omoTasks.ts";
 import { shouldFoldUserMessage } from "../lib/userMessageFold.ts";
 import { outcomeChip, outcomeCommand, outcomeLabel, outcomeNote, outcomeResultText, type OutcomeState } from "../lib/outcomeChip.ts";
@@ -18,7 +22,7 @@ import { typedTerminalCommand } from "../lib/compose.ts";
 import type { CommandOutcome, ConversationPart, ConversationTurn, OmoTaskResult, SlashCommand } from "../../shared/protocol.ts";
 import { TurnTime } from "./TurnTime.tsx";
 import { currentLocale, useT } from "../lib/i18n.ts";
-import { ImageGallery, turnWork, useUserImages, WorkBlockView } from "./ChatWork.tsx";
+import { ImageGallery, ToolPathRootContext, turnWork, useUserImages, WorkBlockView } from "./ChatWork.tsx";
 
 export const userText = (turn: ConversationTurn): string => turn.parts.filter((part): part is Extract<ConversationPart, { kind: "text" }> => part.kind === "text").map((part) => part.text).join("\n\n");
 
@@ -232,6 +236,7 @@ export function OutcomeRow({ outcome, actions, skills = null }: { outcome: Comma
 
 interface TurnProps {
   paneId: string;
+  agent?: string | null;
   turn: ConversationTurn;
   rowKey: string;
   live: boolean;
@@ -365,7 +370,80 @@ function GoalWaitRow({ wait }: { wait: GoalWait }) {
   return <p className="chat-goal-wait"><span><Hourglass aria-hidden="true" />{t("Goal waits on {what} · continues around {time}", { what, time })}</span></p>;
 }
 
-export const Turn = memo(function Turn({ paneId, turn, rowKey, live, waiting, showThinking, expandThinking = false, foldWork = false, requestDetails = false, skills = null, userSkills = null, outcome = null, outcomeActions = null }: TurnProps) {
+const TURN_FILES_PREVIEW_LIMIT = 3;
+
+function TurnFilesSummary({ files }: { files: readonly TurnChangedFile[] }) {
+  const t = useT();
+  const open = useContext(OpenFileContext);
+  const root = useContext(ToolPathRootContext);
+  const [chosen, setExpanded] = useChatRowToggle("turn-files", false);
+  const expanded = chosen === true;
+  if (files.length === 0) return null;
+  let totalAdded = 0;
+  let totalRemoved = 0;
+  let hasAnyStats = false;
+  for (const file of files) {
+    if (file.hasStats) {
+      hasAnyStats = true;
+      totalAdded += file.added;
+      totalRemoved += file.removed;
+    }
+  }
+  const heading = files.length === 1 ? t("{n} file changed", { n: 1 }) : t("{n} files changed", { n: files.length });
+  const preview = files.slice(0, TURN_FILES_PREVIEW_LIMIT);
+  const extra = files.length - preview.length;
+  return <section className={`chat-turn-files${expanded ? " is-open" : ""}`} aria-label={heading}>
+    <button type="button" className="chat-turn-files-head" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      <FileDiff className="chat-turn-files-icon" aria-hidden="true" />
+      <span className="chat-turn-files-title">{heading}</span>
+      {!expanded && <span className="chat-turn-files-preview" aria-hidden="true">
+        {preview.map((file) => {
+          const statusLetter = file.action === "write" ? "A" : file.action === "delete" ? "D" : "M";
+          const { base } = splitDisplayPath(toolPathLabel(file.path, root));
+          return <span key={file.path} className="chat-turn-file-chip">
+            <span className={`chat-turn-file-status is-${file.action}`}>{statusLetter}</span>
+            <span>{base}</span>
+          </span>;
+        })}
+        {extra > 0 && <span className="chat-turn-file-more">+{extra}</span>}
+      </span>}
+      {hasAnyStats && (totalAdded > 0 || totalRemoved > 0) && <span className="work-row-diffstat" aria-hidden="true">
+        {totalAdded > 0 && <span className="diffstat-add">+{formatCompactCount(totalAdded)}</span>}
+        {totalRemoved > 0 && <span className="diffstat-del">-{formatCompactCount(totalRemoved)}</span>}
+      </span>}
+      <span className="chat-turn-files-caret" aria-hidden="true">{expanded ? <ChevronDown /> : <ChevronRight />}</span>
+    </button>
+    {expanded && <ul className="chat-turn-files-list">
+      {files.map((file) => {
+        const statusLetter = file.action === "write" ? "A" : file.action === "delete" ? "D" : "M";
+        const label = toolPathLabel(file.path, root);
+        const pathNode = <span className="chat-turn-file-path" data-raw-path={file.path}>{label}</span>;
+        const badge = file.hasStats && (file.added > 0 || file.removed > 0) && <span className="work-row-diffstat" aria-hidden="true">
+          {file.added > 0 && <span className="diffstat-add">+{formatCompactCount(file.added)}</span>}
+          {file.removed > 0 && <span className="diffstat-del">-{formatCompactCount(file.removed)}</span>}
+        </span>;
+        return <li key={file.path} className={`chat-turn-file is-${file.action}`}>
+          {open !== null ? (
+            <button type="button" className="chat-turn-file-btn" aria-label={t("Open {path}", { path: file.path })} title={t("Open {path}", { path: file.path })} onClick={() => open(file.path)}>
+              <span className={`chat-turn-file-status is-${file.action}`} aria-hidden="true">{statusLetter}</span>
+              {pathNode}
+              {badge}
+              <ChevronRight className="chat-turn-file-arrow" aria-hidden="true" />
+            </button>
+          ) : (
+            <span className="chat-turn-file-btn is-static" title={file.path}>
+              <span className={`chat-turn-file-status is-${file.action}`} aria-hidden="true">{statusLetter}</span>
+              {pathNode}
+              {badge}
+            </span>
+          )}
+        </li>;
+      })}
+    </ul>}
+  </section>;
+}
+
+export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, live, waiting, showThinking, expandThinking = false, foldWork = false, requestDetails = false, skills = null, userSkills = null, outcome = null, outcomeActions = null }: TurnProps) {
   const t = useT();
   const memory = useContext(ChatRowMemoryContext);
   const named = useRef<{ runs: Map<number, string>; dormant: Map<number, string> } | null>(null);
@@ -382,6 +460,8 @@ export const Turn = memo(function Turn({ paneId, turn, rowKey, live, waiting, sh
   const copied = (ok: boolean): void => setCopyFailed(!ok);
   const metaTap = useMetaTap();
   const time = turn.ts === null ? null : <TurnTime ts={turn.ts} />;
+  // every hook stands above the first early return: a row keyed by index can turn from a question into an answer
+  const turnFiles = useMemo(() => (turn.role === "user" ? [] : turnChangedFiles(turn.parts)), [turn.role, turn.parts]);
   const wait = turn.parts.find((part): part is GoalWait => part.kind === "goal_wait");
   if (wait !== undefined) return <GoalWaitRow wait={wait} />;
   const compact = turn.parts.find((part): part is Extract<ConversationPart, { kind: "compact" }> => part.kind === "compact");
@@ -462,7 +542,13 @@ export const Turn = memo(function Turn({ paneId, turn, rowKey, live, waiting, sh
       defaultOpen={workBlockStartsOpen({ live: live && isHead, waiting: waiting && isHead, last: run !== null && run === segments.at(-1) }, turn.parts, foldWork)}
       showThinking={showThinking} expandThinking={expandThinking} pendingHead={isHead && answer.length === 0} />;
   };
-  return <article className="chat-turn chat-turn-agent" {...metaTap}>
+  const changedFiles = !live && answer.length > 0 ? turnFiles : [];
+  const agentName = agent ? agentDisplayLabel(agent) : null;
+  return <article className={`chat-turn chat-turn-agent${live ? " is-live" : ""}`} {...metaTap}>
+    {agentName !== null && <div className="chat-agent-head" aria-hidden="true">
+      <span className="chat-agent-avatar"><AgentMark agent={agent!} size={13} /></span>
+      <span className="chat-agent-name">{agentName}</span>
+    </div>}
     <SkillActivityList parts={turn.parts} />
     {goal !== null && <GoalActivity goal={goal} />}
     {/* the pending head stands only above no answer: one above words would leave a gap when the turn ends */}
@@ -471,6 +557,7 @@ export const Turn = memo(function Turn({ paneId, turn, rowKey, live, waiting, sh
       : answerItems(segment.parts, requestDetails).map((item) => item.kind === "text"
         ? <Markdown key={`answer:${work.at.get(item.part)}`} skills={skills} visualizations streaming={item.part === streaming}>{item.part.text}</Markdown>
         : <FailedRequests key={`failed:${work.at.get(item.parts[0]!)}`} at={work.at.get(item.parts[0]!)!} parts={item.parts} followed={work.at.get(item.parts.at(-1)!)! < turn.parts.length - 1} live={live} />))}
+    {changedFiles.length > 0 && <TurnFilesSummary files={changedFiles} />}
     {answerText.length > 0 && <div className="chat-turn-meta chat-agent-meta">
       {/* a mouse reads one copy glyph and the words "Plain text"; touch reads the two formats */}
       <CopyButton className="chat-meta-btn" text={answerText} label={t("Copy as markdown")} onResult={copied}><span className="chat-meta-fmt">MD</span></CopyButton>

@@ -143,3 +143,18 @@ test("a disconnected empty Chat keeps its empty message even if the last pane sn
   expect(activityLine()).toBeNull();
   expect(page.one(".chat-empty").textContent).toBe("No conversation yet — say something below");
 });
+
+test("interactive background wait row opens the tasks drawer on click without duplicating non-waiting tasks", async () => {
+  answer = { source: "claude-transcript", turns: [{ role: "assistant", ts: "2026-11-09T11:36:00.000Z", parts: [{ kind: "text", text: "Tests passed.", phase: "final_answer" }] }] };
+  let opened = 0;
+  const onOpenBackgroundTasks = () => { opened += 1; };
+  const render = await mountBackgroundChat("bg-tasks-open", "claude", { backgroundTasks: 2, onOpenBackgroundTasks });
+  expect(activityLine()).toBeNull();
+
+  await render({ backgroundWait: true, backgroundTasks: 2, onOpenBackgroundTasks });
+  const waitBtn = page.one<HTMLButtonElement>(".chat-activity-line.is-interactive");
+  expect(waitBtn.textContent).toContain("Waiting for background tasks…");
+  expect(waitBtn.textContent).toContain("2 running");
+  await act(async () => { waitBtn.click(); });
+  expect(opened).toBe(1);
+});
