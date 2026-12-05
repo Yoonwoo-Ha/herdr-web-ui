@@ -38,6 +38,8 @@ export interface Transport {
   readonly unreached?: "pc" | "relay" | undefined;
   /** Calls `listener` each time the carrier goes up, down or changes, and when `unreached` changes. */
   onRouteChange?(listener: () => void): () => void;
+  /** Checks whether an open relay carrier still answers when a stream timed out without a close, tearing it down to reconnect if half-open. */
+  probeCarrier?(): void;
 }
 
 /**

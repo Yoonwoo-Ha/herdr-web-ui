@@ -201,6 +201,8 @@ export const RECONNECT_PC_ANSWER_MS = 25_000;
 export const RETRY_FIRST_MS = 250;
 export const RETRY_HIDDEN_FIRST_MS = 1_000;
 export const RETRY_AT_ONCE_AFTER_MS = 10_000;
+/** How long a carrier liveness probe waits for a mux PONG before treating an open carrier as half-open. */
+export const CARRIER_PROBE_MS = 3_000;
 const RETRY_JITTER_FROM_MS = 2_000;
 const RETRY_MAX_MS = 30_000;
 /** the pause after an attempt the relay held for a PC that is away: that attempt was a wait, not a hammering */
@@ -260,6 +262,8 @@ export class RelayTransport implements Transport {
   private readonly relayWinners: Set<string>;
   private wakeDetector: WakeDetector | undefined;
   private wakeReconnect = false;
+  private probingChannel: RelayChannel | undefined;
+  private cancelCarrierProbe: (() => void) | undefined;
   private readonly stopResources: () => void;
   private readonly sleptWake = (): void => {
     if (this.stopped) return;
@@ -297,8 +301,16 @@ export class RelayTransport implements Transport {
       if (this.attempt) this.attempt.hidden = true;
       return;
     }
-    if (!this.stopped && this.channel && !this.channel.carrierOpen) { this.channel.close(); return; }
-    if (!this.stopped && this.channel && this.channel.direct === undefined) { this.probedAt = -Infinity; this.reprobe = this.upgrading; this.upgrade(this.channel); this.rerace(this.channel); }
+    if (!this.stopped && this.channel && !this.channel.carrierOpen) {
+      this.wakeReconnect = true;
+      this.delay = RETRY_FIRST_MS;
+      this.channel.close();
+      return;
+    }
+    if (!this.stopped && this.channel) {
+      this.probeCarrier();
+      if (this.channel.direct === undefined) { this.probedAt = -Infinity; this.reprobe = this.upgrading; this.upgrade(this.channel); this.rerace(this.channel); }
+    }
     // its socket may still be connecting from before a freeze, and would fail only seconds from now: start again at once
     if (!this.stopped && this.opening && this.attempt?.hidden) {
       ++this.generation;
@@ -389,6 +401,7 @@ export class RelayTransport implements Transport {
         const switching = this.switching !== undefined && this.switching === this.channel;
         this.switching = undefined;
         this.endUpgrade();
+        this.stopCarrierProbe();
         this.channel = undefined;
         this.routeChanged();
         this.failWaitingHttp(new CarrierDownError());
@@ -942,6 +955,51 @@ export class RelayTransport implements Transport {
   openEventSource(url: string): RelayEventSource { return new RelayEventSource(this, url); }
   resourceUrl(path: string, signal?: AbortSignal): Promise<string> { return relayResourceUrl(this, this.offer.server_id, path, signal); }
 
+  /**
+   * Checks whether the active carrier still answers a mux PING within CARRIER_PROBE_MS.
+   * A live carrier answers and keeps every stream open; a half-open socket (Wi-Fi -> 5G handoff,
+   * NAT expiry, short backgrounding without a clock jump) times out and redials immediately.
+   */
+  probeCarrier(): void {
+    const channel = this.channel;
+    if (this.stopped || !channel) return;
+    if (!channel.carrierOpen) {
+      this.wakeReconnect = true;
+      this.delay = RETRY_FIRST_MS;
+      channel.close();
+      return;
+    }
+    if (this.probingChannel === channel) return;
+    this.stopCarrierProbe();
+    this.probingChannel = channel;
+    const clear = (): void => {
+      if (this.probingChannel === channel) this.stopCarrierProbe();
+    };
+    const timers = this.options.clock ?? clock;
+    this.cancelCarrierProbe = timers.setTimeout(() => {
+      if (this.probingChannel !== channel) return;
+      this.stopCarrierProbe();
+      if (this.stopped || this.channel !== channel) return;
+      this.wakeReconnect = true;
+      this.delay = RETRY_FIRST_MS;
+      channel.close();
+    }, CARRIER_PROBE_MS);
+    void channel.mux.measure().then((rtt) => {
+      clear();
+      if (rtt === undefined && !this.stopped && this.channel === channel && !channel.mux.active) {
+        this.wakeReconnect = true;
+        this.delay = RETRY_FIRST_MS;
+        channel.close();
+      }
+    });
+  }
+
+  private stopCarrierProbe(): void {
+    this.cancelCarrierProbe?.();
+    this.cancelCarrierProbe = undefined;
+    this.probingChannel = undefined;
+  }
+
   close(): void {
     if (this.stopped) return;
     this.stopped = true;
@@ -959,6 +1017,7 @@ export class RelayTransport implements Transport {
     this.cancelRetry?.();
     this.cancelRetry = undefined;
     this.endUpgrade();
+    this.stopCarrierProbe();
     this.abort.abort();
     this.channel?.close();
     this.channel = undefined;

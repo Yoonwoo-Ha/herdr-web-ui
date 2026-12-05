@@ -12,7 +12,7 @@ import { RelayPcOfflineError, RelayUnreachableError } from "./channel.ts";
 import { GLOBAL_RELAY, REGIONAL_RELAYS } from "../../../shared/relay-regions.ts";
 import type { RelayChannelOptions, RelaySocket } from "./channel.ts";
 import type { RelayDevice, RelayDeviceStore } from "./device.ts";
-import { DIRECT_BUDGET_MS, isFatalRelayError, openRelayTransport, RECONNECT_PC_ANSWER_MS, RelayWebSocket, RERACE_EVERY_MS, RETRY_AT_ONCE_AFTER_MS, RETRY_FIRST_MS, RETRY_HIDDEN_FIRST_MS, SSE_BUFFER_LIMIT } from "./transport.ts";
+import { CARRIER_PROBE_MS, DIRECT_BUDGET_MS, isFatalRelayError, openRelayTransport, RECONNECT_PC_ANSWER_MS, RelayWebSocket, RERACE_EVERY_MS, RETRY_AT_ONCE_AFTER_MS, RETRY_FIRST_MS, RETRY_HIDDEN_FIRST_MS, SSE_BUFFER_LIMIT } from "./transport.ts";
 import { PING, relayStubs } from "./relayRace.fixture.ts";
 import { LIMITS_V1, MuxProtocolError } from "../../../shared/relay-mux.ts";
 import { RelayResourceTooLargeError } from "./resources.ts";
@@ -1361,6 +1361,71 @@ it("keeps a hidden page's live channel when its throttled timers run a minute la
   await bounded(reconnected.promise);
   expect(opens).toBe(2);
   transport.close();
+});
+
+it("probes an open carrier on wake and probeCarrier, keeping a live one and replacing an unanswered half-open one at once", async () => {
+  const shown = page("visible");
+  installWindowListeners(shown.window);
+  const app = relayFixture();
+  cleanups.push(() => app.close());
+  const device = await relayDevice(app);
+  const clock = new TestClock();
+  const offer = { v: 1 as const, server_id: "0123456789abcdef0123456789abcdef", server_public_key: "", relay: "wss://relay.example" };
+  let opens = 0;
+  let measures = 0;
+  let hangMeasure = false;
+  const reconnected = deferred<void>();
+  const connections: Awaited<ReturnType<typeof relayConnection>>[] = [];
+  const transport = await openRelayTransport(offer, {
+    clock,
+    openChannel: async (_offer, config = {}) => {
+      opens++;
+      const connection = await relayConnection(app, {});
+      connections.push(connection);
+      await connection.auth(device);
+      const notify = config.onClose ?? (() => {});
+      void connection.closed.then(() => notify(new TypeError("Carrier dropped")));
+      const mux = connection.mux;
+      const realMeasure = mux.measure.bind(mux);
+      mux.measure = () => {
+        measures++;
+        if (hangMeasure) return new Promise<number | undefined>(() => {});
+        return realMeasure();
+      };
+      if (opens === 2) reconnected.resolve();
+      return {
+        carrierOpen: true,
+        mux, role: "drive", connectionId: "ef".repeat(16), sessionId: "ab".repeat(16),
+        server: { version: "0.4.20", relayProtocol: 1 },
+        device: { server_id: offer.server_id, device_id: device.id, private_key: device.keys.privateKey,
+          public_spki: device.publicKey, label: "Test", server_public_key: "", relay: offer.relay },
+        close: () => connection.stop(),
+      };
+    },
+  });
+  cleanups.push(() => transport.close());
+
+  // 1. Healthy carrier answers the probe: stays open with zero reconnects and no lingering timer.
+  shown.hide();
+  shown.show();
+  for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+  clock.advance(CARRIER_PROBE_MS);
+  expect([opens, measures, clock.tasks.size]).toEqual([1, 1, 0]);
+
+  // 2. Half-open carrier never answers: concurrent probeCarrier() calls deduplicate, then tear down at CARRIER_PROBE_MS and redial at 0 ms.
+  hangMeasure = true;
+  transport.probeCarrier();
+  transport.probeCarrier();
+  expect(measures).toBe(2);
+  clock.advance(CARRIER_PROBE_MS - 1);
+  expect(opens).toBe(1);
+  clock.advance(1);
+  await bounded(connections[0]!.closed);
+  clock.advance(0);
+  await bounded(reconnected.promise);
+  expect(opens).toBe(2);
+  transport.close();
+  expect(clock.tasks.size).toBe(0);
 });
 
 it("backs off with jitter instead of retrying at 0 ms when a steady carrier is evicted with resource_exhausted", async () => {

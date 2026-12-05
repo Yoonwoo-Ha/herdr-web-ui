@@ -232,6 +232,43 @@ describe("netsim mobile and WAN transport profiles", () => {
     expect(ch.mux.active).toBe(true);
   });
 
+  it("blackhole handoff without sleep: online event probes and replaces a silent half-open client carrier", async () => {
+    const pc = await setupRelayPc(NETSIM_PROFILES.good5g, true);
+    const clock = new TestClock();
+    const clientLinks: SimLink[] = [];
+    const transport = await bounded(openRelayTransport(pc.offer, {
+      store: deviceStore(pc.offer, pc.device),
+      clock,
+      socket: (url) => {
+        const connected = pc.simRelay.connect(url, NETSIM_PROFILES.good5g);
+        clientLinks.push(connected.link);
+        return connected.socket;
+      },
+    }));
+    cleanups.push(() => transport.close());
+    expect((await bounded(transport.fetch("/api/devices"))).status).toBe(200);
+    expect(clientLinks).toHaveLength(1);
+
+    const carrierDown = deferred<void>();
+    const carrierBack = deferred<void>();
+    cleanups.push(transport.onRouteChange(() => {
+      if (transport.route === undefined) carrierDown.resolve();
+      else if (clientLinks.length >= 2 && transport.route === "relay") carrierBack.resolve();
+    }));
+
+    // Wi-Fi -> 5G handoff with no OS sleep jump: active link silently blackholes while TCP stays OPEN.
+    clientLinks[0]!.setBlackhole(true);
+    globalThis.dispatchEvent(new Event("online"));
+    clock.advance(3_000);
+    // the carrier going down has scheduled its immediate redial on the test clock
+    await bounded(carrierDown.promise);
+    clock.advance(0);
+    await bounded(carrierBack.promise);
+
+    expect(clientLinks.length).toBeGreaterThanOrEqual(2);
+    expect((await bounded(transport.fetch("/api/devices"))).status).toBe(200);
+  });
+
   it("CGNAT relay-only profile: adaptive relay-winner cache removes the 100 ms direct head start on subsequent opens", async () => {
     const pc = await setupRelayPc(NETSIM_PROFILES.cgnatRelayOnly, true);
     const directUrl = "ws://10.0.0.7:7319";

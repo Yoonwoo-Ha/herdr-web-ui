@@ -799,6 +799,9 @@ export class HerdrSocket {
     this.endConnection();
     this.endedEarly.add(socket);
     socket.close();
+    // on a relay transport, the muxed socket closed above shares one carrier: probe that carrier so a
+    // half-open TCP drop tears down the carrier instead of re-opening WS_OPEN onto the same dead mux
+    getTransport().probeCarrier?.();
     if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
     // this attempt is the immediate first retry: one that fails waits the backoff's first step
