@@ -141,7 +141,7 @@ import { LensToggle } from "./components/LensToggle.tsx";
 import { PcLoadStatus } from "./components/MachineStats.tsx";
 import logoDark from "./assets/brand/logo-dark.png";
 import logoLight from "./assets/brand/logo-light.png";
-import { nextWaitingTarget, sessionCountsAcross, tabPosition, useDrawerDialog, useWaitingRosters } from "./lib/headerSessions.ts";
+import { nextWaitingTarget, pageTitle, sessionCountsAcross, setIconBadge, tabPosition, useDrawerDialog, useWaitingRosters } from "./lib/headerSessions.ts";
 import { selectionStill } from "./lib/selectionMark.ts";
 import { carryMovedPane, movedView } from "./lib/paneMove.ts";
 import { useScreenWakeLock } from "./lib/wakeLock.ts";
@@ -561,9 +561,6 @@ export function App() {
   const position = tabPlace && { ...tabPlace, words: t("Tab {index} of {count}", { index: tabPlace.index, count: tabPlace.count }) };
 
   const tabTitle = selectedPane ? tabPaneTitle(selectedPane) : null;
-  useEffect(() => {
-    document.title = tabTitle ? `${tabTitle} · Ovis` : APP_TITLE;
-  }, [tabTitle]);
 
   const newTabTarget = (target?: { machineId: string; workspaceId: string }) => {
     const machineId = target?.machineId ?? selectionRef.current.machineId;
@@ -796,6 +793,10 @@ export function App() {
 
   const waitingRosters = useWaitingRosters(sidebarMachines, machines.find((machine) => machine.id === selectedMachineId), activity.status);
   const sessionTally = sessionCountsAcross(waitingRosters);
+  useEffect(() => {
+    document.title = pageTitle(tabTitle, APP_TITLE, sessionTally.waiting);
+  }, [tabTitle, sessionTally.waiting]);
+  useEffect(() => { setIconBadge(sessionTally.waiting); }, [sessionTally.waiting]);
   const nextWaiting = nextWaitingTarget(waitingRosters, { machineId: selectedMachineId, paneId: selectedPaneId });
   const openNextWaiting = (): void => { if (nextWaiting !== null) selectTarget(nextWaiting.machineId, nextWaiting.paneId); };
 

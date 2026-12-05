@@ -894,7 +894,10 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
 - From `769px` with a fine pointer (a touch screen keeps the room for its key bar) the pane column ends in a 28px status bar (`.status-bar`, after the Herdr app's
   workspace status line) on `--bg-panel` under a `--divider` rule: the PC › workspace (› folder)
   and the branch at its start, the session's worked time; at its end View only on a watching
-  device, a tinted "N waiting for you" button that opens the next session waiting, and the connection (Connected, or the word while it
+  device, a tinted "N waiting for you" button that opens the next session waiting (the count is the agents that go no further
+  until someone looks: the ones that ask and the ones whose turn failed; it also stands first in the page's title,
+  "(2) name · Ovis", and on the installed app's icon through the Badging API where the browser has it, as a mail client
+  shows unread on a tab that is not in front), and the connection (Connected, or the word while it
   is not live). The header draws no session counts and no connection route; More's first item
   still jumps to the next waiting session, with a waiting dot on its button on a phone. More's
   header keeps only the path where no status bar shows it, and an omo goal's line.
