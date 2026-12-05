@@ -287,6 +287,64 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
     });
   });
 
+  describe("a merge queue's run (CI_QUEUE_SELF_HOSTED)", () => {
+    const queue = { EVENT_NAME: "merge_group", REF: "refs/heads/gh-readonly-queue/main/pr-1-0123abc" };
+    const optIn = { ...queue, QUEUE_SELF_HOSTED: "true" };
+    const vmLabels = ["self-hosted", "ovis-vm"];
+    const linuxJobs = (env: Record<string, string>): unknown[] => {
+      const { linux, fast, integration } = allOutputs(env);
+      return [linux, fast, integration];
+    };
+
+    it("stays hosted unless the variable is exactly \"true\", and asks the API nothing then", () => {
+      for (const value of [undefined, "", "false", "TRUE", "1", " true"]) {
+        const state = actions({ in_progress: { 1: running(1) } });
+        expect(linuxJobs({ ...queue, FAKE_GH: state, ...(value === undefined ? {} : { QUEUE_SELF_HOSTED: value }) })).toEqual(["ubuntu-24.04", "ubuntu-24.04", "ubuntu-24.04"]);
+        expect(existsSync(join(state, "calls"))).toBe(false);
+      }
+    });
+
+    it("takes a same-repository pull request's route when it is", () => {
+      expect(linuxJobs({ ...optIn, FAKE_GH: actions({ in_progress: { 1: running(2) } }) })).toEqual([ovis, ovis, ovis]);
+      // hosted once a pool job has waited four minutes, and when the jobs cannot be read
+      expect(linuxJobs({ ...optIn, FAKE_GH: actions({ in_progress: { 1: running(2) }, queued: { 2: waiting(1, 300) } }) })).toEqual(["ubuntu-24.04", "ubuntu-24.04", "ubuntu-24.04"]);
+      expect(routed(optIn)).toBe("ubuntu-24.04");
+      // the VM runners take the browser jobs alone while the pool is busy
+      const now = Math.floor(Date.now() / 1000);
+      const vm = { VM_LABELS: JSON.stringify(vmLabels), VM_SEEN: String(now - 30), ROUTE_NOW: String(now) };
+      expect(linuxJobs({ ...optIn, ...vm, FAKE_GH: actions({ in_progress: { 1: running(6) } }) })).toEqual([vmLabels, ovis, ovis]);
+    });
+
+    it("gives Fast checks and Integration tests the fastest machine's own labels as a pull request's, and not without the opt-in", () => {
+      const p620 = ["self-hosted", "self-hosted-ovis-p620"];
+      const preferred = { FAST_LABELS: JSON.stringify(p620), INTEGRATION_LABELS: JSON.stringify(p620) };
+      expect(linuxJobs({ ...optIn, ...preferred, FAKE_GH: actions({}) })).toEqual([ovis, p620, p620]);
+      expect(linuxJobs({ ...optIn, ...preferred, FAKE_GH: actions({ in_progress: { 1: running(1, p620) }, queued: { 2: waiting(1, 150, p620) } }) })).toEqual([ovis, ovis, ovis]);
+      expect(linuxJobs({ ...queue, ...preferred, FAKE_GH: actions({}) })).toEqual(["ubuntu-24.04", "ubuntu-24.04", "ubuntu-24.04"]);
+    });
+
+    it("keeps its Rust PTY host and Native Windows install hosted", () => {
+      const now = Math.floor(Date.now() / 1000);
+      const out = allOutputs({ ...optIn, RUST_SELF_HOSTED: "true", RUST_SEEN: String(now - 30), WINVM_READY: String(now - 5), FAKE_GH: actions({}) });
+      expect([out.rust, out.windows]).toEqual(["ubuntu-24.04", "windows-latest"]);
+    });
+
+    it("follows hosted_only and CI_SELF_HOSTED_LABELS first, and is not moved by CI_LINUX_SELF_HOSTED_LABELS", () => {
+      expect(routed({ ...optIn, HOSTED_ONLY: "true", FAKE_GH: actions({}) })).toBe("ubuntu-24.04");
+      expect(routed({ ...optIn, CONFIGURED_LABELS: '"ubuntu-24.04"', FAKE_GH: actions({}) })).toBe("ubuntu-24.04");
+      // CI_SELF_HOSTED_LABELS naming runners decides before the opt-in is read, as for every event
+      expect(linuxJobs({ ...optIn, CONFIGURED_LABELS: labels, FAKE_GH: actions({ queued: { 1: waiting(1, 300) } }) })).toEqual([JSON.parse(labels), JSON.parse(labels), JSON.parse(labels)]);
+      expect(routed({ ...optIn, LINUX_LABELS: JSON.stringify(vmLabels), FAKE_GH: actions({}) })).toEqual(ovis);
+    });
+
+    it("moves no other event: a fork's pull request and a manual run stay hosted with the variable set", () => {
+      expect(routed({ EVENT_NAME: "pull_request", HEAD_REPO: "someone/fork", QUEUE_SELF_HOSTED: "true", FAKE_GH: actions({}) })).toBe("ubuntu-24.04");
+      for (const event of ["workflow_dispatch", "workflow_run", "schedule"]) {
+        expect(routed({ EVENT_NAME: event, QUEUE_SELF_HOSTED: "true", FAKE_GH: actions({}) })).toBe("ubuntu-24.04");
+      }
+    });
+  });
+
   describe("Fast checks", () => {
     const vm = '["self-hosted","ovis-vm"]';
     const pc = '["self-hosted","self-hosted-ovis"]';

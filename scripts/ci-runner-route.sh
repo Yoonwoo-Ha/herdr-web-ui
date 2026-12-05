@@ -10,6 +10,15 @@ set -euo pipefail
 hosted='"ubuntu-24.04"'
 default_labels='["self-hosted","self-hosted-ovis"]'
 event="${EVENT_NAME:-}"
+# A merge queue's run (merge_group) tests a pull request a maintainer queued, on top of main and the ones ahead of it:
+# this repository's code by the runner's own rule (scripts/self-hosted-runner/job-started.sh). Its Linux jobs stay
+# GitHub-hosted like any other event's unless the repository variable CI_QUEUE_SELF_HOSTED is exactly "true" (an
+# opt-in: unset or anything else is the hosted image, and deleting it is the way back): then they take a
+# same-repository pull request's route (route_pull_request), the pool while its queue is short, and Fast checks and
+# Integration tests its preferred labels (prefer). Its Rust PTY host and Native Windows install jobs stay hosted either
+# way, and CI_LINUX_SELF_HOSTED_LABELS does not move it.
+queue_pool=false
+if [[ "$event" == merge_group && "${QUEUE_SELF_HOSTED:-}" == true ]]; then queue_pool=true; fi
 requested="${REQUESTED_LABELS:-}"
 configured="${CONFIGURED_LABELS:-}"
 configured_from=CI_SELF_HOSTED_LABELS
@@ -175,7 +184,8 @@ vm_unready() {
 }
 
 route_pull_request() {
-  local counts waited running vm_wait vm_live
+  local counts waited running vm_wait vm_live who="pull request"
+  if [[ "$queue_pool" == true ]]; then who="merge queue run"; fi
   if ! counts=$(pool_counts); then
     echo "::warning::could not read the self-hosted runners' jobs; using ubuntu-24.04" >&2
     echo "linux=$hosted"
@@ -184,13 +194,13 @@ route_pull_request() {
   read -r waited running _ _ _ _ _ _ vm_wait vm_live <<<"$counts"
   local pool
   if (( waited > queue_limit )); then
-    echo "Runner: ubuntu-24.04 (a self-hosted job has waited ${waited}s for a runner, pull request)" >&2
+    echo "Runner: ubuntu-24.04 (a self-hosted job has waited ${waited}s for a runner, $who)" >&2
     pool=$hosted
   elif (( running == 0 && waited > offline_wait )); then
-    echo "Runner: ubuntu-24.04 (no self-hosted job is running and one has waited ${waited}s: no runner looks online, pull request)" >&2
+    echo "Runner: ubuntu-24.04 (no self-hosted job is running and one has waited ${waited}s: no runner looks online, $who)" >&2
     pool=$hosted
   else
-    echo "Runner: self-hosted $default_labels (longest self-hosted wait ${waited}s, $running running, pull request)" >&2
+    echo "Runner: self-hosted $default_labels (longest self-hosted wait ${waited}s, $running running, $who)" >&2
     pool=$default_labels
   fi
   # The VMs' kernel has no UNIX_DIAG, so `ss` there names no Unix socket's peer, which Fast checks' and Integration
@@ -228,7 +238,7 @@ elif [[ -n "${configured//[[:space:]]/}" ]]; then
   choose_labels "repository variable $configured_from" "$configured"
 elif [[ "$event" == push ]]; then
   choose_labels "default for $event (CI_SELF_HOSTED_LABELS unset)" "$default_labels"
-elif [[ "$event" == pull_request ]]; then
+elif [[ "$event" == pull_request || "$queue_pool" == true ]]; then
   route_pull_request
 else
   echo "Runner: ubuntu-24.04 ($event, CI_SELF_HOSTED_LABELS unset)" >&2
@@ -330,7 +340,7 @@ echo "$line"
 prefer() {
   local name="$1" variable="$2" value="$3" field="$4" chosen counts wait live
   local -a all
-  if [[ -z "${value//[[:space:]]/}" || ("$event" != pull_request && "$event" != push) || "$linux" != "$default_labels" ]]; then echo "$linux"; return; fi
+  if [[ -z "${value//[[:space:]]/}" || ("$event" != pull_request && "$event" != push && "$queue_pool" != true) || "$linux" != "$default_labels" ]]; then echo "$linux"; return; fi
   if ! chosen=$(label_list "$value"); then
     echo "::warning::repository variable $variable must be a JSON array of strings that contains \"self-hosted\", got: $value; $name follow the Linux jobs" >&2
     echo "$linux"; return

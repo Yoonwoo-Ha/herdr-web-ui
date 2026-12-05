@@ -345,6 +345,22 @@ runners is online, main's Linux jobs wait, so delete the variable when the P620 
 slots of every other runner: they take runners away from pull requests, not load, and main's herdr-backed jobs still
 share `check.ts`'s slots (`CHECK_HOST_MAX_RUNS`) with theirs, so they can wait there for one.
 
+A merge queue's run (`merge_group`: a queued pull request on top of main and the ones ahead of it) is
+GitHub-hosted like every event but a pull request and a push. Its Integration tests take about 17
+minutes there against about 5 on these runners, and one run asks for 11 hosted jobs at once. The
+repository variable `CI_QUEUE_SELF_HOSTED`, when exactly `true`, gives its Linux jobs a same-repository
+pull request's route instead: these runners while none of their jobs has waited four minutes, the
+cloud VM runners for the browser jobs while the pool is busy, GitHub-hosted otherwise; Fast checks and
+Integration tests take the fastest machine's own label too, when one is set (below). Its Rust PTY
+host and Native Windows install jobs stay hosted either way. The code is this repository's by the
+runner's own rule (Security model): someone with write access queued that head, and it runs on
+main's runners once merged.
+
+```sh
+gh variable set CI_QUEUE_SELF_HOSTED --body true   # merge queue runs take the pull requests' route
+gh variable delete CI_QUEUE_SELF_HOSTED   # merge queue runs GitHub-hosted again
+```
+
 On the maintainer PC the launcher runs as the systemd user unit `ovis-ci-runner.service`
 (`run.sh --repo ovis-sh/ovis --count 4 --labels self-hosted-ovis` from a copy of this directory in
 `~/.local/share/ovis-ci-runner`): four slots start four of one CI run's six Linux jobs together, and

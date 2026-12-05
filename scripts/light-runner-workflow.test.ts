@@ -116,6 +116,7 @@ describe("self-hosted runners and fork pull requests", () => {
     expect(changes.steps?.find((step) => step.id === "route")?.env?.["LINUX_LABELS"]).toBe("${{ github.workflow == 'CI' && vars.CI_LINUX_SELF_HOSTED_LABELS || '' }}");
     expect(changes.steps?.find((step) => step.id === "route")?.env?.["VM_LABELS"]).toBe("${{ github.workflow == 'CI' && vars.CI_VM_LABELS || '' }}");
     expect(changes.steps?.find((step) => step.id === "route")?.env?.["VM_SEEN"]).toBe("${{ vars.CI_VM_RUNNER_SEEN }}");
+    expect(changes.steps?.find((step) => step.id === "route")?.env?.["QUEUE_SELF_HOSTED"]).toBe("${{ github.workflow == 'CI' && vars.CI_QUEUE_SELF_HOSTED || '' }}");
     expect(changes.steps?.find((step) => step.id === "route")?.run).toBe('bash scripts/ci-runner-route.sh >> "$GITHUB_OUTPUT"');
   });
 
