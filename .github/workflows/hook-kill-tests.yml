@@ -1,6 +1,6 @@
 name: Hook kill tests
 
-# job-started.sh's refusals and its one signal, tested on every pull request and every push to main: the isolated
+# job-started.sh's refusals and its one signal, tested on every pull request, merge queue run and push to main: the isolated
 # tests of scripts/self-hosted-runner.test.ts (what it refuses, the signal to a proven worker, the block, its end) in
 # one throwaway container built here from scripts/self-hosted-runner/hook-test.Dockerfile, which is not the runner
 # image. On GitHub's hosted runner, written literally: no repository variable or route moves it. (A fork's pull request
@@ -9,6 +9,7 @@ name: Hook kill tests
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
   push:
     branches: [main]
 

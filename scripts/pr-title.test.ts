@@ -51,7 +51,7 @@ describe.skipIf(process.platform === "win32")("PR title check", () => {
   });
 
   it("is rechecked on an edit, with no token permissions and no pull_request_target", () => {
-    expect(Object.keys(workflow.on)).toEqual(["pull_request"]);
+    expect(Object.keys(workflow.on)).toEqual(["pull_request", "merge_group"]);
     expect(workflow.on.pull_request!.types).toEqual(["opened", "edited", "synchronize", "reopened"]);
     expect(source).not.toContain("pull_request_target");
     expect(workflow.permissions).toEqual({});
@@ -59,7 +59,8 @@ describe.skipIf(process.platform === "win32")("PR title check", () => {
   });
 
   it("never cancels CI's run: an edit restarts this workflow only", () => {
-    expect(workflow.concurrency).toEqual({ group: "pr-title-${{ github.event.pull_request.number }}", "cancel-in-progress": true });
+    // a merge queue run has no pull request number: its ref keeps it out of every other run's group
+    expect(workflow.concurrency).toEqual({ group: "pr-title-${{ github.event.pull_request.number || github.ref }}", "cancel-in-progress": true });
     expect(ci.on.pull_request!.types).not.toContain("edited");
     expect(Object.values(ci.jobs).flatMap((job) => job.steps ?? []).map((candidate) => candidate.name)).not.toContain(step.name);
   });
@@ -118,7 +119,7 @@ describe.skipIf(process.platform === "win32")("PR title check", () => {
   });
 
   it("skips other events without reading a payload", () => {
-    for (const event of ["push", "workflow_dispatch", "workflow_call"]) {
+    for (const event of ["push", "merge_group", "workflow_dispatch", "workflow_call"]) {
       expect(check(event)).toEqual({ status: 0, output: "Not a pull request: no title to check.\n" });
     }
   });

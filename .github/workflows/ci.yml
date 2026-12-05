@@ -5,6 +5,10 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
+  # a merge queue's run of the queued change on top of main: the checks branch protection requires report on it. It
+  # validates in full like a Release run (Detect changes skips nothing outside a pull request; the ratchets, which the
+  # pull request's own run compared, have no base here)
+  merge_group:
   workflow_dispatch:
     inputs:
       self_hosted_labels:

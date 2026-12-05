@@ -2,13 +2,16 @@ name: PR title
 # This is a workflow of its own because an edited title must be checked
 # again, and an `edited` trigger in ci.yml would cancel and restart every CI job (on the
 # self-hosted PC) whenever a title or description changes. The title is read from the event
-# payload as data and never printed, so it cannot run or write workflow commands.
+# payload as data and never printed, so it cannot run or write workflow commands. A merge queue run has no title of its
+# own (it was checked on the pull request) and passes, so the required check reports there too; it has no pull request
+# number either, so its group is its own ref, and one queue run never cancels another's check.
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
+  merge_group:
 permissions: {}
 concurrency:
-  group: pr-title-${{ github.event.pull_request.number }}
+  group: pr-title-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   title:
