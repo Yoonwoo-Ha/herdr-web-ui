@@ -1027,33 +1027,45 @@ it("never evicts a signed-in session to make room", async () => {
   expect(f.service.status().sessions).toBe(5);
 });
 
-async function regionalFixture({ rtt = { global: 130, regional: 13 } as { global: number | null; regional: number | null },
-  stateDir = undefined as string | undefined, probeGate = undefined as Promise<void> | undefined, named = undefined as string | undefined } = {}) {
-  const relays = { global: startBunRelay({ port: 0 }), regional: startBunRelay({ port: 0 }) };
-  cleanup.push(() => relays.global.stop(), () => relays.regional.stop());
+async function regionalFixture({ rtt = { global: 130, regional: 13 } as Record<string, number | null>,
+  stateDir = undefined as string | undefined, probeGate = undefined as Promise<void> | undefined, named = undefined as string | undefined,
+  regionalRelays = undefined as readonly string[] | undefined, pairCodeRelay = undefined as string | undefined } = {}) {
+  const names = named ? [named] : (regionalRelays ?? ["wss://regional.test"]);
+  const relays: Record<string, ReturnType<typeof startBunRelay>> = { global: startBunRelay({ port: 0 }) };
+  const synced: Record<string, ReturnType<typeof deferred<void>>> = { global: deferred<void>() };
+  const lost: Record<string, ReturnType<typeof deferred<void>>> = { global: deferred<void>() };
+  for (const r of names) {
+    const host = new URL(r).hostname;
+    const key = host === "regional.test" || named ? "regional" : host;
+    relays[key] = startBunRelay({ port: 0 });
+    synced[key] = deferred<void>();
+    lost[key] = deferred<void>();
+  }
+  cleanup.push(...Object.values(relays).map((relay) => () => relay.stop()));
   const dir = stateDir ?? mkdtempSync(join(tmpdir(), "ovis-relay-region-"));
   if (!stateDir) cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
   const globalHost = named ? "relay.ovis.sh" : "global.test";
-  const synced = { global: deferred<void>(), regional: deferred<void>() };
-  const lost = { global: deferred<void>(), regional: deferred<void>() };
   const probed: string[] = [];
   const signals: AbortSignal[] = [];
   const service = new RelayService({
-    stateDir: dir, ...(named ? { relay: named } : { relay: "wss://global.test", regionalRelays: ["wss://regional.test"] }),
+    stateDir: dir, ...(named ? { relay: named } : { relay: "wss://global.test", regionalRelays: names }),
+    ...(pairCodeRelay !== undefined ? { pairCodeRelay } : {}),
     probe: async (relay, signal) => {
       probed.push(relay);
       signals.push(signal);
       await probeGate;
-      return relay === `wss://${globalHost}` ? rtt.global : rtt.regional;
+      const host = new URL(relay).hostname;
+      if (host === globalHost) return rtt.global ?? null;
+      return rtt[host] ?? rtt.regional ?? null;
     },
     connect: (url) => {
       const target = new URL(url);
-      const which = target.hostname === globalHost ? "global" : "regional";
-      const socket = new WebSocket(`ws://127.0.0.1:${relays[which].port}${target.pathname}${target.search}`);
+      const which = target.hostname === globalHost ? "global" : (relays[target.hostname] ? target.hostname : "regional");
+      const socket = new WebSocket(`ws://127.0.0.1:${relays[which]!.port}${target.pathname}${target.search}`);
       socket.addEventListener("message", (event) => {
-        if (typeof event.data === "string" && JSON.parse(event.data).type === "sync") synced[which].resolve();
+        if (typeof event.data === "string" && JSON.parse(event.data).type === "sync") synced[which]!.resolve();
       });
-      if (!target.searchParams.has("connection_id") && !target.searchParams.has("warm")) socket.addEventListener("close", () => lost[which].resolve());
+      if (!target.searchParams.has("connection_id") && !target.searchParams.has("warm")) socket.addEventListener("close", () => lost[which]!.resolve());
       return socket;
     },
   });
@@ -1061,7 +1073,10 @@ async function regionalFixture({ rtt = { global: 130, regional: 13 } as { global
   cleanup.push(async () => { await service.shutdown(); app.stop(); });
   const base = `http://127.0.0.1:${app.port}`;
   const post = (path: string) => fetch(`${base}/api/relay${path}`, { method: "POST", headers: { origin: base, "x-herdr-update": "1" } });
-  return { dir, relays, synced, lost, probed, signals, service, post,
+  return { dir, relays: relays as { global: ReturnType<typeof startBunRelay>; regional: ReturnType<typeof startBunRelay>; [key: string]: ReturnType<typeof startBunRelay> },
+    synced: synced as { global: ReturnType<typeof deferred<void>>; regional: ReturnType<typeof deferred<void>>; [key: string]: ReturnType<typeof deferred<void>> },
+    lost: lost as { global: ReturnType<typeof deferred<void>>; regional: ReturnType<typeof deferred<void>>; [key: string]: ReturnType<typeof deferred<void>> },
+    probed, signals, service, post,
     async offer() { return decodeOffer(((await (await post("/offer")).json()) as { url: string }).url)!; },
     async link() { return decodeOffer(((await (await post("/link")).json()) as { url: string }).url)!; } };
 }
@@ -1156,6 +1171,83 @@ it("opens the regional link and keeps running when the choice cannot be saved", 
   expect((await f.post("/start")).status).toBe(200);
   await bounded(Promise.all([f.synced.global.promise, f.synced.regional.promise]));
   expect((await f.offer()).relay).toBe("wss://regional.test");
+});
+
+it("stays online and mints regional offers while the global relay is down, while refusing typed pair codes until global recovers", async () => {
+  const f = await regionalFixture({ pairCodeRelay: "wss://global.test" });
+  expect((await f.post("/start")).status).toBe(200);
+  await bounded(Promise.all([f.synced.global.promise, f.synced.regional.promise]));
+  await f.relays.global.stop();
+  await bounded(f.lost.global.promise);
+  expect(f.service.status()).toMatchObject({ phase: "online", relay: "wss://regional.test", error: null, error_code: null });
+  const offerRes = await f.post("/offer");
+  expect(offerRes.status).toBe(200);
+  const offer = decodeOffer(((await offerRes.json()) as { url: string }).url)!;
+  expect(offer.relay).toBe("wss://regional.test");
+  // A phone scanning that QR code pairs and connects over the surviving regional relay.
+  const phone = await client({ localRelay: { port: f.relays.regional.port } } as Awaited<ReturnType<typeof fixture>>, offer);
+  expect((await phone.http("/api/relay")).status).toBe(200);
+  phone.close();
+  // Typed pairing codes use the global relay, so /code still refuses fast as relay_offline.
+  const codeRes = await f.post("/code");
+  expect(codeRes.status).toBe(409);
+  expect(await codeRes.json()).toMatchObject({ error: { code: "relay_offline" } });
+  // Once the regional link drops too, both links are down and status reports error.
+  await f.relays.regional.stop();
+  await bounded(f.lost.regional.promise);
+  expect(f.service.status().phase).toBe("error");
+  expect((await f.post("/offer")).status).toBe(409);
+});
+
+it("re-probes an expired saved regional choice, switches or drops stale region.json, and keeps it during a global probe outage", async () => {
+  const f = await regionalFixture({
+    regionalRelays: ["wss://ap.test", "wss://eu.test"],
+    rtt: { global: 150, "ap.test": 20, "eu.test": 140 },
+  });
+  expect((await f.post("/start")).status).toBe(200);
+  await bounded(Promise.all([f.synced.global.promise, f.synced["ap.test"]!.promise]));
+  const saved = JSON.parse(readFileSync(join(f.dir, "relay", "region.json"), "utf8")) as { relay: string; measured_at?: number };
+  expect(saved.relay).toBe("wss://ap.test");
+  expect(typeof saved.measured_at).toBe("number");
+  await f.service.shutdown();
+
+  // Backdate region.json past the 24h TTL and simulate traveling to Europe (eu.test is now fastest).
+  writeFileSync(join(f.dir, "relay", "region.json"), JSON.stringify({ relay: "wss://ap.test", measured_at: Date.now() - 25 * 60 * 60_000 }));
+  const inEu = await regionalFixture({
+    stateDir: f.dir,
+    regionalRelays: ["wss://ap.test", "wss://eu.test"],
+    rtt: { global: 150, "ap.test": 140, "eu.test": 20 },
+  });
+  expect((await inEu.post("/start")).status).toBe(200);
+  await bounded(Promise.all([inEu.synced.global.promise, inEu.synced["eu.test"]!.promise]));
+  expect([...inEu.probed].sort()).toEqual(["wss://ap.test", "wss://eu.test", "wss://global.test"]);
+  expect((await inEu.offer()).relay).toBe("wss://eu.test");
+  await inEu.service.shutdown();
+
+  // Backdate again and simulate global probe outage: keep the saved regional relay instead of dropping it.
+  writeFileSync(join(f.dir, "relay", "region.json"), JSON.stringify({ relay: "wss://eu.test", measured_at: Date.now() - 25 * 60 * 60_000 }));
+  const outage = await regionalFixture({
+    stateDir: f.dir,
+    regionalRelays: ["wss://ap.test", "wss://eu.test"],
+    rtt: { global: null, "ap.test": 140, "eu.test": 20 },
+  });
+  expect((await outage.post("/start")).status).toBe(200);
+  await bounded(outage.synced["eu.test"]!.promise);
+  expect((await outage.offer()).relay).toBe("wss://eu.test");
+  await outage.service.shutdown();
+
+  // Backdate again and simulate traveling near the global relay: stale region.json is cleared.
+  writeFileSync(join(f.dir, "relay", "region.json"), JSON.stringify({ relay: "wss://eu.test", measured_at: Date.now() - 25 * 60 * 60_000 }));
+  const nearGlobal = await regionalFixture({
+    stateDir: f.dir,
+    regionalRelays: ["wss://ap.test", "wss://eu.test"],
+    rtt: { global: 20, "ap.test": 140, "eu.test": 120 },
+  });
+  expect((await nearGlobal.post("/start")).status).toBe(200);
+  await bounded(nearGlobal.synced.global.promise);
+  expect([...nearGlobal.probed].sort()).toEqual(["wss://ap.test", "wss://eu.test", "wss://global.test"]);
+  expect(existsSync(join(f.dir, "relay", "region.json"))).toBe(false);
+  expect(nearGlobal.service.status().relay).toBe("wss://global.test");
 });
 
 async function typeCode(f: Awaited<ReturnType<typeof fixture>>, code: string): Promise<{ offer?: string; error?: unknown; close?: number }> {

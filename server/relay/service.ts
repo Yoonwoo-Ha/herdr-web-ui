@@ -108,6 +108,7 @@ const PRODUCTION_SERVICE = originKey(DEFAULT_ACCOUNT_SERVICE);
 const STAGING_SERVICE = originKey(STAGING_ACCOUNT_SERVICE);
 
 const REGIONAL_SHARE = 0.5;
+const REGION_TTL_MS = 24 * 60 * 60_000;
 const PROBE_TIMEOUT_MS = 5_000;
 
 /** The best of three `/health` round trips; the first one opens the connection and is not counted. */
@@ -238,10 +239,22 @@ export class RelayService {
 
   checkConnections(timeoutMs: number): Promise<void> { return this.signedIn.check(timeoutMs); }
 
+  /** True while a live regional link can serve sessions and QR offers across a transient global outage. */
+  private get regionalFallbackOnline(): boolean {
+    return this.regionalRelay !== null && this.regionalPhase === "online" && !this.passRefused
+      && (this.phase === "connecting" || (this.phase === "error" && this.errorCode === "relay_unreachable"));
+  }
+
+  /** Whether the relay that hosts typed pairing codes (the global/primary link) is currently unreachable. */
+  pairCodeOffline(): boolean {
+    return this.phase === "error";
+  }
+
   status(): RelayStatus {
-    return { phase: this.phase, relay: this.advertised, app: this.app,
+    const fallback = this.regionalFallbackOnline;
+    return { phase: fallback ? "online" : this.phase, relay: this.advertised, app: this.app,
       sessions: (this.link?.sessions ?? 0) + (this.regionalLink?.sessions ?? 0) + (this.directCarrier?.sessions ?? 0),
-      blocked: this.blocked, error: this.error, error_code: this.exactErrorCode(), account_named: this.savedRelayAccount() !== null,
+      blocked: this.blocked, error: fallback ? null : this.error, error_code: fallback ? null : this.exactErrorCode(), account_named: this.savedRelayAccount() !== null,
       ...(this.options.direct ? { direct: this.directStatus() } : {}),
       ...(this.passKeeper ? { pass: { state: this.passState(this.passKeeper), relay: this.passNotice?.state ?? null, enforce_at: this.passNotice?.enforce_at ?? null, refused: this.passRefused,
         // a relay that refuses this PC for its pass enforces them, whatever it last said in a `sync`
@@ -470,11 +483,19 @@ export class RelayService {
 
   private regionPath(): string { return join(this.options.stateDir, "relay", "region.json"); }
 
-  private async chooseRegion(signal: AbortSignal): Promise<{ relay: string; save: boolean } | null> {
+  private async chooseRegion(signal: AbortSignal): Promise<{ relay: string; save: boolean } | { relay: null; clear: boolean }> {
     if (this.pinned) return { relay: this.pinned, save: false };
+    const now = Date.now();
+    let savedRelay: string | null = null;
     try {
       const saved: unknown = JSON.parse(readFileSync(this.regionPath(), "utf8"));
-      if (isJsonObject(saved) && typeof saved.relay === "string" && this.regionalRelays.includes(saved.relay)) return { relay: saved.relay, save: false };
+      if (isJsonObject(saved) && typeof saved.relay === "string" && this.regionalRelays.includes(saved.relay)) {
+        savedRelay = saved.relay;
+        const measuredAt = typeof saved.measured_at === "number" && Number.isFinite(saved.measured_at) ? saved.measured_at : null;
+        if (measuredAt !== null && now >= measuredAt && now - measuredAt < REGION_TTL_MS) {
+          return { relay: saved.relay, save: false };
+        }
+      }
     } catch {}
     const probe = this.options.probe ?? probeRelay;
     const [global, ...regional] = await Promise.all([this.relay, ...this.regionalRelays].map((relay) => probe(relay, signal)));
@@ -483,17 +504,23 @@ export class RelayService {
     for (const [index, rtt] of regional.entries()) {
       if (rtt !== null && rtt < fastest) { chosen = this.regionalRelays[index]!; fastest = rtt; }
     }
-    if (chosen === null || global == null || fastest > global * REGIONAL_SHARE) return null;
+    // Keep a previously saved region across a transient global probe outage without refreshing its TTL.
+    if (global == null) return savedRelay !== null ? { relay: savedRelay, save: false } : { relay: null, clear: false };
+    if (chosen === null || fastest > global * REGIONAL_SHARE) return { relay: null, clear: savedRelay !== null };
     return { relay: chosen, save: true };
   }
 
   private startRegional(link: RelayLink, services: RequestServices, identity: RelayIdentity): void {
     if (this.regionalRelays.length === 0) return;
     this.measuring = new AbortController();
-    void this.chooseRegion(this.measuring.signal).catch(() => null).then((choice) => {
-      if (!choice || this.link !== link || this.regionalLink) return;
+    void this.chooseRegion(this.measuring.signal).catch(() => ({ relay: null as null, clear: false })).then((choice) => {
+      if (this.link !== link || this.regionalLink) return;
+      if (choice.relay === null) {
+        if (choice.clear) try { rmSync(this.regionPath(), { force: true }); } catch {}
+        return;
+      }
       const { relay } = choice;
-      if (choice.save) try { writePrivateState(this.regionPath(), { relay }); } catch {}
+      if (choice.save) try { writePrivateState(this.regionPath(), { relay, measured_at: Date.now() }); } catch {}
       const regional = new RelayLink({
         relay, identity, services, port: this.port, ...this.passOptions(relay, false),
         connect: this.options.connect, clock: this.options.clock, random: this.options.random, serverVersion: this.options.serverVersion,

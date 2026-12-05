@@ -134,7 +134,7 @@ export async function handleRelayRequest(request: Request, pathname: string, con
           return fail("pc_add_target_bound", "That PC is in an account. Add it from that account.", 409);
         }
         if (service.status().phase === "off" || service.status().blocked) return fail("relay_off", "Start the relay before pairing.", 409);
-        if (service.status().phase === "error") return fail("relay_offline", "The relay is not reachable; wait until it is online before pairing.", 409);
+        if (service.pairCodeOffline()) return fail("relay_offline", "The relay is not reachable; wait until it is online before pairing.", 409);
         if (account !== null && !ACCOUNT_ID.test(account)) return invalidAccount();
         const code = await service.pairCode(caller, account ?? undefined);
         if (code === null) return fail("code_unavailable", "Pairing with a typed code needs Ovis's relay, or an app of your own (OVIS_RELAY_APP_URL) beside your own relay; scan the QR code instead.", 409);
