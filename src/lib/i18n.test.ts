@@ -219,17 +219,17 @@ describe("dictionary parts", () => {
 
 describe("translate", () => {
   it.each(["ko", "ja", "zh"] as const)("uses the same %s agent state in groups, rows and alert filters", (language) => {
-    for (const [group, row] of [["Idle", "READY"], ["Working", "RUN"], ["Needs input", "INPUT"], ["Needs you", "INPUT"], ["Finished", "DONE"], ["Done", "DONE"], ["Ready", "READY"]] as const) {
+    for (const [group, row] of [["Needs input", "Needs you"], ["Finished", "Done"]] as const) {
       expect(translate(language, group)).toBe(translate(language, row));
     }
   });
 
   it.each(["ko", "ja", "zh"] as const)("says a %s agent state in the same word in a count, a fold and the chat", (language) => {
-    const working = translate(language, "RUN");
+    const working = translate(language, "Working");
     expect(translate(language, "{count} working")).toContain(working);
     expect(translate(language, "Working…")).toBe(`${working}…`);
-    expect(translate(language, "+{n} resting")).toContain(translate(language, "READY"));
-    expect(translate(language, "{count} need you")).toContain(translate(language, "INPUT"));
+    expect(translate(language, "+{n} ready")).toContain(translate(language, "Ready"));
+    expect(translate(language, "{count} need you")).toContain(translate(language, "Needs you"));
   });
 
   it("fills placeholders, falls back to English, and leaves unknown placeholders alone", () => {

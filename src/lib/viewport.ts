@@ -150,7 +150,7 @@ const applyKeyboard = (held: boolean): void => {
   pinPage();
 };
 // iOS Safari zooms the page into a field whose text is under 16px when it gets the focus. Fields draw at
-// the interface size (styles.css .input/.select), like the labels beside them; on iOS the press that
+// the interface size (styles.css .input/.select, a settings stepper's number), like the labels beside them; on iOS the press that
 // precedes the focus arms a text field to --fs-input, and the field keeps it while it has the focus. A
 // press on a field's label arms the field the label focuses. A field focused by a handler (a press on
 // Find in diff or Rename tab focuses a field it did not touch) is armed as it takes the focus.
@@ -165,8 +165,8 @@ const applyKeyboard = (held: boolean): void => {
 if (ios) {
   const field = (target: EventTarget | null): HTMLElement | null => {
     if (!(target instanceof Element)) return null;
-    const control = target.closest<HTMLElement>(".input, .select") ?? target.closest("label")?.control;
-    return control instanceof HTMLElement && control.matches(".input, .select")
+    const control = target.closest<HTMLElement>(".input, .select, .settings-stepper-value") ?? target.closest("label")?.control;
+    return control instanceof HTMLElement && control.matches(".input, .select, .settings-stepper-value")
       && control.matches("input, textarea, select") && !control.matches(":disabled") ? control : null;
   };
   let pressed: HTMLElement | null = null;

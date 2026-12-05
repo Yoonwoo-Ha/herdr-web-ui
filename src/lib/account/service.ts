@@ -228,8 +228,6 @@ export interface DirectoryPc {
   readonly new_until_unreadable?: true;
   /** when the PC was added in one press (kept after its 24 hours), or null */
   readonly admitted_at: string | null;
-  /** the PC was added in one press under the first-PC exemption before this device joined: nobody was told of it */
-  readonly admitted_before_you: boolean;
   /**
    * PCL-1: listed by a device code (a PC's own sign-in), which anyone can type for any PC, and not confirmed by an app's own
    * sign-in since: only `listUnconfirmedPcs` returns such a row, and nothing opens or lists it as the account's.
@@ -313,7 +311,7 @@ function parsePc(value: unknown): DirectoryPc | null {
   const completed_at = "completed_at" in value ? (isIsoTime(value.completed_at) ? value.completed_at : null) : undefined;
   const asking_until = "asking_until" in value ? (typeof value.asking_until === "string" && !Number.isNaN(Date.parse(value.asking_until)) ? value.asking_until : null) : undefined;
   const last_seen_at = isIsoTime(value.last_seen_at) ? value.last_seen_at : null;
-  return { server_id: value.server_id, label: value.label, added_at: value.added_at, last_seen_at, public_key, relay, new_until, admitted_at, admitted_before_you: admitted_at !== null && value.admitted_before_you === true,
+  return { server_id: value.server_id, label: value.label, added_at: value.added_at, last_seen_at, public_key, relay, new_until, admitted_at,
     ...(listing_id === undefined ? {} : { listing_id }), ...(completed_at === undefined ? {} : { completed_at }), ...(invited_at === undefined ? {} : { invited_at }),
     ...(value.new_until != null && new_until === null ? { new_until_unreadable: true as const } : {}),
     ...(value.unconfirmed === true ? { unconfirmed: true as const } : {}),

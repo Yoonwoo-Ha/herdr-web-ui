@@ -45,7 +45,7 @@ import type { ServedThreadSettings } from "./approvals/codex-status.ts";
 import { codexFreshSession, codexHistorySegments, createCodexTranscriptParser, type HistorySegment, codexOutputText, codexTranscriptPath, defaultCodexHome, forgetAllCodexState, forgetCodexStateFor, paneCodexHomePlaced, paneCodexProcess, parseCodexTranscript, readRange, rolloutThread } from "./codex.ts";
 import { awaited, CODEX_IMAGE_REF, CODEX_TOOL_IMAGE_REF, codexOutputPicture, codexTranscriptImage, DataUrlPictureScan, finish, finishAsync, forgetOmpBlobTypes, InlinePictureScan, MAX_IMAGE_BYTES, ompBlobAnchor, ompBlobDigest, ompBlobPictureSteps, type Steps } from "./codex-images.ts";
 import { type Held, heldOpenPlatform, openHeldDirectory } from "./held-open.ts";
-import { AmbiguousClaudeStore, claudeAttachSession, claudeProcessSession, claudeTranscriptFile, darwinProcess, defaultClaudeConfigDir, forgetClaudeSessionFile, forgetClaudeSessions, hintedClaudeConfigDir, isClaudeProcess, jobClaude, processClaudeConfigDir, windowsShellClaude } from "./claude-store.ts";
+import { AmbiguousClaudeStore, claudeAttachSession, claudeProcessSession, claudeTranscriptFile, darwinProcess, defaultClaudeConfigDir, forgetClaudeSessionFile, forgetClaudeSessions, hintedClaudeSource, isClaudeProcess, jobClaude, processClaudeConfigDir, processClaudeProjectName, windowsShellClaude } from "./claude-store.ts";
 import { coreSocket } from "./herdr-core/core-socket.ts";
 import { coreAcp, coreSocketPath } from "./herdr-core/runtime.ts";
 import { capabilities } from "./runtime/capabilities.ts";
@@ -1722,11 +1722,20 @@ async function claudeTranscriptPath(paneId: string, cwds: readonly (string | nul
   const processes = await claudeProcesses(paneId, facts);
   const only = processes.length === 1 ? processes[0] : undefined;
   let processDir: string | null = null;
+  // the folder under projects/ the process's CLAUDE_CODE_PROJECT_DIR_NAME names, read with its store
+  let projectName: string | null = null;
   try {
     // no Claude in the whole job herdr names: a wrapper's hint may name its store, and the session is then only the
     // one reported (#3931). herdr-core names the leader alone, and an empty jobClaude may be two Claudes: no hint there
-    processDir = only ? await processClaudeConfigDir(only.pid, only.argv ?? [only.argv0 ?? only.name ?? ""], home)
-      : processes.length === 0 && capabilities().foreground === "job" ? await hintedClaudeConfigDir(facts?.foreground_processes ?? []) : null;
+    if (only) {
+      const argv = only.argv ?? [only.argv0 ?? only.name ?? ""];
+      processDir = await processClaudeConfigDir(only.pid, argv, home);
+      projectName = await processClaudeProjectName(only.pid, argv, home);
+    } else if (processes.length === 0 && capabilities().foreground === "job") {
+      const hinted = await hintedClaudeSource(facts?.foreground_processes ?? []);
+      processDir = hinted?.legacy ?? null;
+      projectName = hinted?.source.state === "override" ? hinted.source.project ?? null : null;
+    }
   } catch (error) {
     // two stores claim the process: ~/.claude would be a guess, maybe another account's session (#586)
     if (error instanceof AmbiguousClaudeStore) throw new ConversationUnavailable("no_session_id");
@@ -1748,7 +1757,7 @@ async function claudeTranscriptPath(paneId: string, cwds: readonly (string | nul
     session = live;
   }
   if (typeof session !== "string" || !SESSION_ID.test(session)) throw new ConversationUnavailable("no_session_id");
-  const path = await claudeTranscriptFile(home, session, cwds, configDir, live, proofs);
+  const path = await claudeTranscriptFile(home, session, cwds, configDir, live, proofs, projectName);
   // Claude writes the file with its first message: until then the session it reports holds nothing
   if (!path) throw new ConversationNotStarted(session, "claude-transcript");
   return path;

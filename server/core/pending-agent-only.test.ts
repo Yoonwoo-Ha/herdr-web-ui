@@ -261,7 +261,7 @@ it("judges the process by the last read: a shell that replaced Codex between two
   expect(d.writes).toEqual([]);
 });
 
-// Windows names no foreground program, so which one takes the pane's input cannot be told: comments are refused there
+// the pane's shell itself is no proof on Windows, which has no foreground process group: comments are refused there
 it("refuses an agent-only message on Windows, even with Codex running under the pane's shell", async () => {
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
@@ -282,6 +282,20 @@ it("refuses an agent-only message on Windows, even with Codex running under the 
     const own = delivery({ pid: 41000, name: "codex.exe" }, "idle");
     await own.submit(3, "hold");
     expect(own.result("submit-result", 3)).toMatchObject({ ok: false, code: "agent_not_ready" });
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+  }
+});
+
+// herdr names the agent it found under the shell (Claude Code from npm here): a comment queued behind its turn goes
+it("sends an agent-only message on Windows to the agent herdr names under the pane's shell", async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
+  const exe = "C:\\Users\\u\\AppData\\Local\\Programs\\node\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe";
+  try {
+    const d = delivery({ pid: 41002, name: "claude.exe", argv0: exe, argv: [exe, "--resume", "s"] }, "idle", undefined, "claude");
+    await d.submit(1, "hold");
+    expect(d.result("submit-result", 1)).toMatchObject({ ok: true });
   } finally {
     Object.defineProperty(process, "platform", platform);
   }

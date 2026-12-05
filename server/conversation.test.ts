@@ -5087,6 +5087,36 @@ it("finds the Claude below a Windows pane's shell and its session by the PID rec
   }
 });
 
+// Claude Code 2.1.336 writes to projects/<CLAUDE_CODE_PROJECT_DIR_NAME>/ when its own CLAUDE_CONFIG_DIR is set
+it.skipIf(process.platform !== "linux")("reads a Claude's own session from the project folder its environment names (regression: fails on main)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "claude-project-name-"));
+  const store = join(root, "store");
+  const cwd = join(root, "my-project");
+  const own = "7e2a3b4c-5d6e-4f70-8a91-b2c3d4e5f607";
+  const reported = "8f3b4c5d-6e7f-4a81-9b02-c3d4e5f60718";
+  const transcript = join(store, "projects", "my-project", `${own}.jsonl`);
+  mkdirSync(join(transcript, ".."), { recursive: true });
+  writeFileSync(transcript, `${JSON.stringify({ type: "user", sessionId: own, entrypoint: "cli", message: { role: "user", content: "hi" } })}\n`);
+  const child = Bun.spawn(["bash", "-c", "echo; read -r line"], { env: { PATH: process.env["PATH"] ?? "", CLAUDE_CONFIG_DIR: store, CLAUDE_CODE_PROJECT_DIR_NAME: "my-project" }, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+  await (child.stdout as ReadableStream<Uint8Array>).getReader().read();
+  const stat = readFileSync(`/proc/${child.pid}/stat`, "utf8");
+  mkdirSync(join(store, "sessions"), { recursive: true });
+  writeFileSync(join(store, "sessions", `${child.pid}.json`), JSON.stringify({ pid: child.pid, kind: "interactive", sessionId: own, procStart: stat.slice(stat.lastIndexOf(") ") + 2).split(" ")[19] }));
+  // herdr's report names a session with no transcript, as when a Claude started inside the pane took it (#3260)
+  const rpc = spyOn(herdr, "herdrRpc").mockImplementation((async (method: string) => method === "agent.get"
+    ? { agent: { agent_session: { agent: "claude", source: "herdr:claude", kind: "id", value: reported } } }
+    : { process_info: { shell_pid: 1, foreground_processes: [{ pid: child.pid, name: "claude", argv: ["claude"] }] } }) as unknown as typeof herdr.herdrRpc);
+  try {
+    const found = await claudePaneSession({ pane_id: "claude-named", cwd, foreground_cwd: cwd } as HerdrPane);
+    expect(found?.path).toBe(transcript);
+  } finally {
+    rpc.mockRestore();
+    child.kill("SIGKILL");
+    await child.exited;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 /**
  * Real stand-ins for Claude under one shell (#3009): `count` processes whose argv[0] is `claude`, each
  * printing its pid once it runs under that name, and waiting on the test's stdin. Linux only: Claude's

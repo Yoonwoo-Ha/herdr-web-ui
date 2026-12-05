@@ -45,7 +45,11 @@
   flex: 0 0 auto;
   gap: var(--space-1);
   padding: var(--space-2) var(--space-3);
+  --palette-fade-start: 0px;
+  --palette-fade-end: 0px;
   overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
   background: var(--bg-panel);
   border-bottom: var(--hairline) solid var(--border);
@@ -53,6 +57,34 @@
 
 .palette-filters::-webkit-scrollbar {
   display: none;
+}
+
+/* one row on a phone too, so the list keeps its height: the edge with chips past it fades (useEdgeFades marks
+   it), and the hairline under the row stays whole */
+.palette-filters[data-fade-start],
+.palette-filters[data-fade-end] {
+  mask-image:
+    linear-gradient(to right, transparent, currentColor var(--palette-fade-start), currentColor calc(100% - var(--palette-fade-end)), transparent),
+    linear-gradient(currentColor, currentColor);
+  mask-position: 0 0, 0 100%;
+  mask-size: 100% 100%, 100% var(--hairline);
+  mask-repeat: no-repeat;
+}
+
+.palette-filters[data-fade-start] {
+  --palette-fade-start: var(--space-6);
+}
+
+.palette-filters[data-fade-end] {
+  --palette-fade-end: var(--space-6);
+}
+
+/* forced colors draw no fade: it would only take contrast from the chip it covers */
+@media (forced-colors: active) {
+  .palette-filters[data-fade-start],
+  .palette-filters[data-fade-end] {
+    mask-image: none;
+  }
 }
 
 .palette-filter {

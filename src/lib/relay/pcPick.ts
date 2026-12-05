@@ -1,6 +1,5 @@
 /** Which saved PCs the hosted shell opens by itself (shell.tsx): a launch, and a move off a PC that went away. */
 import { isNewAccountPc, type MyPc } from "../account/myPcs.ts";
-import { newPcNoticeKey, pcNoticeClosed } from "../account/newPcNotice.ts";
 import type { RelayDevice } from "./device.ts";
 import type { ProbeTarget } from "./pcStatus.ts";
 
@@ -20,18 +19,15 @@ export function openablePcs(devices: readonly RelayDevice[]): RelayDevice[] {
  * - its listing is confirmed: the PC itself pulled this account's mailbox with its server proof (`last_seen_at`), since
  *   anyone can list any PC in their directory;
  * - it is past its new window (`new_until`): a PC inside its 24 hours, or whose window does not parse, stays under condition 3;
- * - no saved row here: a PC an introduction alone saved (introduction-only) or a pairing never finished is not one;
- * - if it was added before this device joined (`admitted_before_you`), an older build's notice for it was closed here (Yes).
+ * - no saved row here: a PC an introduction alone saved (introduction-only) or a pairing never finished is not one.
+ * A PC added before this device joined (`admitted_before_you`) is no exception: no notice is left that could hold it back.
  */
 export function accountOpenablePcs(pcs: readonly MyPc[], here: { readonly account: string; readonly devices: readonly RelayDevice[]; readonly now: number }): ProbeTarget[] {
   const saved = new Set(here.devices.map((device) => device.server_id));
-  const noticeOpen = (pc: MyPc): boolean => pc.admitted_before_you === true
-    && !pcNoticeClosed(newPcNoticeKey(here.account, { server_id: pc.server_id, admitted_at: pc.admitted_at ?? null, new_until: pc.new_until ?? null }));
   return pcs.flatMap((pc) => !pc.paired && pc.join !== undefined && pc.accountOpen === true
     && pc.last_seen_at !== null
     && !isNewAccountPc(pc, here.now)
     && !saved.has(pc.server_id)
-    && !noticeOpen(pc)
     // checked by the key and relay its row carries, which myPcs kept only when the key is the one its id names
     ? [{ server_id: pc.server_id, server_public_key: pc.join.server_public_key, relay: pc.join.relay, name: pc.name }] : []);
 }

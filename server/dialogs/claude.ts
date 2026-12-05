@@ -517,14 +517,20 @@ function claudeReviewAnswers(panel: string[], width: number): { answers: Interac
  */
 function parseClaudeSubmit(screen: string): ParsedPrompt | null {
   const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
-  const questionIndex = findLastIndex(lines, (line) => /^Ready to submit your answers\?$/i.test(cleanLine(line)));
-  if (questionIndex < 0) return null;
+  let questionIndex = findLastIndex(lines, (line) => /^Ready to submit your answers\?$/i.test(cleanLine(line)));
+  // Claude Code 2.1.336 asks no question over the rows: the review is its heading, the answers and Submit answers / Cancel
+  const asked = questionIndex >= 0;
+  if (!asked) {
+    const submitIndex = findLastIndex(lines, (line) => /^(?:[›>❯]\s*)?1\.\s+Submit answers$/i.test(cleanLine(line)));
+    if (submitIndex < 0 || findLastIndex(lines.slice(0, submitIndex), (line) => /^Review your answers$/i.test(cleanLine(line))) < 0) return null;
+    questionIndex = submitIndex - 1;
+  }
   const tabsIndex = findLastIndex(lines.slice(0, questionIndex), (line) => CLAUDE_TABS_RE.test(cleanLine(line)));
   const panel = lines.slice(tabsIndex + 1, questionIndex);
   if (panel.some((line) => isDivider(line))) return null;
   const rows = parseNumberedRows(lines, questionIndex + 1, lines.length);
   if (!sequentialRows(rows) || rows.length < 2 || rows.filter((row) => row.selected).length !== 1) return null;
-  if (tabsIndex < 0 && (!panel.some((line) => /^→\s/.test(cleanLine(line)))
+  if ((tabsIndex < 0 || !asked) && (!panel.some((line) => /^→\s/.test(cleanLine(line)))
     || rows.map((row) => row.label).join("\n") !== "Submit answers\nCancel")) return null;
   const review = claudeReviewAnswers(panel, screenWidth(lines));
   const answers = review?.answers;
@@ -535,7 +541,7 @@ function parseClaudeSubmit(screen: string): ParsedPrompt | null {
   const nav = shown !== null && shown.index === bar!.tabs.length ? shown : null;
   return finishPrompt("claude", {
     // a menu, not a question: a typed pick submits every answer at once, so it waits for Confirm
-    kind: "menu", title: own("Review your answers"), question: cleanLine(lines[questionIndex]!), body: body || null,
+    kind: "menu", title: own("Review your answers"), question: asked ? cleanLine(lines[questionIndex]!) : own("Submit your answers?"), body: body || null,
     ...(answers ? { answers } : {}),
     options: rows.map((row) => ({ label: row.label, description: null })), multi_select: false, custom_option_index: null,
     ...(nav ? { steps: nav.steps, can_step_back: true } : {}),

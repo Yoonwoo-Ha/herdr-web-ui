@@ -415,7 +415,7 @@ export function atSkillReplacement(command: SlashCommand): string {
 
 export function composerStatusWord(status?: AgentStatus): string {
   const known = knownStatus(status);
-  return known === "unknown" ? "READY" : STATUS_WORD[known];
+  return known === "unknown" ? STATUS_WORD.idle : STATUS_WORD[known];
 }
 
 /**

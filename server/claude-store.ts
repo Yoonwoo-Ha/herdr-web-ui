@@ -6,7 +6,8 @@
  * 2.1.284): every character that is not an ASCII letter or digit becomes `-`, and a name longer
  * than 200 characters keeps its first 200 plus `-` and a base-36 hash of the whole path. So
  * `my_project`, `example.com`, `.dotfiles`, `My Project` and a Korean folder all differ from a
- * plain `/` → `-` swap.
+ * plain `/` → `-` swap. A Claude whose environment sets CLAUDE_CODE_PROJECT_DIR_NAME beside its
+ * own CLAUDE_CONFIG_DIR uses that name instead (claudeProjectDirName, read from Claude Code 2.1.336).
  *
  * The directory is only the fast path. The pane's cwd need not be the one Claude started in, and
  * Claude may change its encoding again, so a miss looks the session id up in every project: the
@@ -120,6 +121,24 @@ export function claudeProjectDir(cwd: string): string {
   return `${name.slice(0, MAX_PROJECT_NAME)}-${Math.abs(stringHash(cwd)).toString(36)}`;
 }
 
+const PROJECT_DIR_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
+
+/**
+ * The project folder a Claude process's environment (its `NAME=value` entries) names in place of its
+ * cwd's: CLAUDE_CODE_PROJECT_DIR_NAME, taken as written, only beside a CLAUDE_CONFIG_DIR of the
+ * process's own and only when Claude Code 2.1.336 would take it (1 to 64 of A-Z, a-z, 0-9, `_`
+ * and `-`, no Windows device name). Null otherwise, or when the variable is set twice.
+ */
+export function claudeProjectDirName(entries: readonly string[]): string | null {
+  const value = (name: string) => entries.filter((entry) => entry.startsWith(`${name}=`)).map((entry) => entry.slice(name.length + 1));
+  const configs = value("CLAUDE_CONFIG_DIR");
+  const names = value("CLAUDE_CODE_PROJECT_DIR_NAME");
+  if (configs.length !== 1 || configs[0] === "" || names.length !== 1) return null;
+  const name = names[0]!;
+  return PROJECT_DIR_NAME.test(name) && !WINDOWS_DEVICE.test(name) ? name : null;
+}
+
 export function defaultClaudeConfigDir(home: string): string {
   return process.env["CLAUDE_CONFIG_DIR"] || join(home, ".claude");
 }
@@ -128,12 +147,13 @@ export function defaultClaudeConfigDir(home: string): string {
  * What a Claude process says of the store it writes: an exported CLAUDE_CONFIG_DIR (`dir` "" when
  * it was exported empty, which Claude reads as its default, told apart from none exported), none
  * exported (only a complete read of its environment proves that), an environment that could not be
- * read in full, or several Windows stores holding its PID record. Windows lets no one read another
+ * read in full, or several Windows stores holding its PID record. An override's `project` is the
+ * folder under `projects/` its CLAUDE_CODE_PROJECT_DIR_NAME names (claudeProjectDirName). Windows lets no one read another
  * process's environment: its PID record proves the store, not how it was chosen, so ~/.claude found
  * that way is `store` (an override may or may not have named it), and another store is an override.
  */
 export type ClaudeSource =
-  | { state: "override"; dir: string }
+  | { state: "override"; dir: string; project?: string }
   | { state: "absent" }
   | { state: "store"; dir: string }
   | { state: "unreadable" }
@@ -322,7 +342,11 @@ async function environSource(environ: string, cwd: string | null = null): Promis
   const legacy = await namedDirectory(named[0] || null);
   if (named.length > 1) return { source: { state: "unreadable" }, legacy };
   const override = named[0];
-  if (override !== undefined && override !== "") return { source: await overrideSource(override), legacy };
+  if (override !== undefined && override !== "") {
+    const source = await overrideSource(override);
+    const project = claudeProjectDirName(entries);
+    return { source: source.state === "override" && project !== null ? { ...source, project } : source, legacy };
+  }
   const homes = entries.flatMap((entry) => entry.startsWith("HOME=") ? [entry.slice(5)] : []);
   const home = homes.length === 1 && isAbsolute(homes[0]!) ? homes[0] : undefined;
   return { source: override === "" ? { state: "override", dir: "" } : { state: "absent" }, legacy, home };
@@ -470,14 +494,15 @@ export async function paneClaudeSource(
  * and one exported by name are two keys, one place: Claude reads its settings and sign-in by the
  * choice, and writes its transcripts to the place. A
  * Windows ~/.claude found by its PID record (`store`: how it was chosen cannot be told there) is
- * resumed with none exported, which reaches ~/.claude again. A pane with no Claude (`null`) has the
+ * resumed with none exported, which reaches ~/.claude again. `project` is the folder under `projects/`
+ * the source's CLAUDE_CODE_PROJECT_DIR_NAME names, null for the cwd's. A pane with no Claude (`null`) has the
  * server's default store. Null when the source cannot be told: never the default store in its place.
  */
 export async function claudeStoreOf(
   source: ClaudeSource | null,
   home = userHome(),
   env: Record<string, string | undefined> = process.env,
-): Promise<{ dir: string; env: { CLAUDE_CONFIG_DIR: string } | null; key: string; place: string; chosen: boolean } | null> {
+): Promise<{ dir: string; env: { CLAUDE_CONFIG_DIR: string } | null; key: string; place: string; chosen: boolean; project: string | null } | null> {
   const chosen = source ?? (env["CLAUDE_CONFIG_DIR"] === undefined ? { state: "absent" as const } : { state: "override" as const, dir: env["CLAUDE_CONFIG_DIR"] });
   let dir: string;
   let launch: { CLAUDE_CONFIG_DIR: string } | null;
@@ -492,7 +517,8 @@ export async function claudeStoreOf(
   try { id = await stat(dir, { bigint: true }); } catch {}
   const identity = claudeStoreKey(dir, id);
   const hash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 24);
-  return { dir, env: launch, key: hash(`${how}\0${identity}`), place: hash(`place\0${identity}`), chosen: how !== "unknown" };
+  const project = chosen.state === "override" ? chosen.project ?? null : null;
+  return { dir, env: launch, key: hash(`${how}\0${identity}`), place: hash(`place\0${identity}`), chosen: how !== "unknown", project };
 }
 
 export async function processClaudeConfigDir(
@@ -514,6 +540,18 @@ export async function processClaudeConfigDir(
     return defaultClaudeConfigDir(home);
   }
   return read.legacy;
+}
+
+/** The project folder a Claude process's environment names (ClaudeSource `project`), or null for its cwd's. */
+export async function processClaudeProjectName(
+  pid: number,
+  argv: readonly string[] = [],
+  home = userHome(),
+  platform: string = process.platform,
+  table: () => Promise<ProcessRow[]> = recentProcessTable,
+): Promise<string | null> {
+  const { source } = await processRead(pid, argv, home, platform, table);
+  return source.state === "override" ? source.project ?? null : null;
 }
 
 /**
@@ -1366,7 +1404,8 @@ export async function claudeRestoredPaste(
     const lf = (text: string): string => text.replace(/\r\n?/g, "\n");
     // Claude keeps a paste with each tab as four spaces
     if (content === null || lf(content) !== lf(sent).replace(/\t/g, "    ")) return false;
-    const transcript = await claudeTranscriptFile(home, session, [only.cwd], dir);
+    const project = await processClaudeProjectName(only.pid, only.argv ?? [only.argv0 ?? only.name ?? ""], home);
+    const transcript = await claudeTranscriptFile(home, session, [only.cwd], dir, null, undefined, project);
     if (transcript === null) return false;
     const records = (await readClaudeFileTail(transcript, TRANSCRIPT_TAIL_BYTES)).split("\n");
     for (let index = records.length - 1; index > 0; index--) {
@@ -1420,14 +1459,16 @@ export async function claudeForegroundWaiting(
  */
 export async function claudeTranscriptFile(
   home: string, session: string, cwds: readonly (string | null | undefined)[], configDir = join(home, ".claude"), live: string | null = null,
-  proofs?: Map<string, string>,
+  proofs?: Map<string, string>, projectName: string | null = null,
 ): Promise<string | null> {
   const projects = join(configDir, "projects");
+  // the folder the process's CLAUDE_CODE_PROJECT_DIR_NAME names (claudeProjectDirName) is where it writes, before any cwd's
+  const ownFolders = [...projectName === null ? [] : [projectName], ...cwds.flatMap((cwd) => cwd ? [claudeProjectDir(cwd)] : [])]
+    .map((folder) => join(projects, folder));
   const locate = async (id: string): Promise<string | null> => {
     const file = `${id}.jsonl`;
-    for (const cwd of cwds) {
-      if (!cwd) continue;
-      const path = join(projects, claudeProjectDir(cwd), file);
+    for (const folder of ownFolders) {
+      const path = join(folder, file);
       if (await isFile(path)) return path;
     }
     const key = `${projects}\0${id}`;
@@ -1480,9 +1521,8 @@ export async function claudeTranscriptFile(
   // a Claude started inside the pane inherits HERDR_PANE_ID and can take Herdr's report of the pane: a session
   // with no transcript, or one print mode wrote, is no conversation of the pane's own Claude (#3260)
   // the live session is looked for only where the pane's conversation can be: beside the report, or with no
-  // report in the folders of the pane's own cwds, never in another project
-  const folders = path !== null ? [dirname(path)]
-    : cwds.flatMap((cwd) => cwd ? [join(projects, claudeProjectDir(cwd))] : []);
+  // report in the folder its environment names and those of the pane's own cwds, never in another project
+  const folders = path !== null ? [dirname(path)] : ownFolders;
   const own = await ownSessionInstead(path, live, seen, folders, follow);
   if (own !== null) return own;
   if (path === null || live === null || !SESSION_ID.test(live) || seen.has(live)) return path;

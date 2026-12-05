@@ -32,6 +32,8 @@ export interface TerminalInputHost {
   cols(): number;
   rows(): number;
   cell(): { readonly width: number; readonly height: number };
+  // The cell in the pixels its size reports give the program, where they are not CSS pixels (device pixels).
+  pixelCell?(): { readonly width: number; readonly height: number };
   cursor(): { readonly x: number; readonly y: number } | null;
   cellWidth(x: number, y: number): number;
   modes(): TerminalInputModes;
@@ -233,8 +235,12 @@ export class TerminalInput {
     this.dataEvent.fire(data);
   }
 
+  // only mouse reports come this way: the person's own input, as an SGR report through triggerData is
   private triggerBinary(data: string): void {
-    if (!this.disableStdin && !this.listeners.signal.aborted) this.binaryEvent.fire(data);
+    if (this.disableStdin || this.listeners.signal.aborted) return;
+    this.host.scrollOnUserInput?.();
+    this.userInputEvent.fire();
+    this.binaryEvent.fire(data);
   }
 
   private bindEvents(): void {

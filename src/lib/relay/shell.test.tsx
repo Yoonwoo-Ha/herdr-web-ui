@@ -1830,7 +1830,7 @@ describe("the hosted shell's front page", () => {
     });
 
     // security-triage ruling t13r (b): an account-only PC opens by itself only when its listing is confirmed, it is past its
-    // new window, it is not introduction-only, and no notice that it was added before this device joined is still open
+    // new window, and it is not introduction-only
     const accountOnlyLaunch = async (row: ReturnType<typeof accountRow>, saved: RelayDevice[] = []) => {
       launch();
       const went: string[] = [], asked: string[] = [];
@@ -1909,18 +1909,10 @@ describe("the hosted shell's front page", () => {
       expect([asked, went.includes(bare)]).toEqual([[], false]);
     });
 
-    it("C3: a launch never opens an account-only PC added before this device joined unless an older build's notice for it was closed here, and does once it is", async () => {
-      const admitted_at = new Date(Date.now() - 3 * 864e5).toISOString();
-      const row = accountRow({ admitted_at, admitted_before_you: true });
-      const open = await accountOnlyLaunch(row);
-      // #16: asked to let this device in at most, never opened by the account's key while the notice is open
-      expect(open.went.includes(open.bare)).toBe(false);
-      browser.sessionStore.delete("ovis-launch-join");
-      browser.sessionStore.delete("ovis-confirmed-pc");
-      localStorage.setItem(`ovis:new-pc:${JSON.stringify(["acct-test", row.server_id, admitted_at])}`, "1");
-      rendered.length = 0;
-      const closed = await accountOnlyLaunch(row);
-      expect(closed.went).toEqual([closed.bare]);
+    it("t13r: a launch opens an account-only PC added before this device joined as it opens any other, with no notice to close first", async () => {
+      const row = accountRow({ admitted_at: new Date(Date.now() - 3 * 864e5).toISOString(), admitted_before_you: true });
+      const { went, asked, bare } = await accountOnlyLaunch(row);
+      expect([went, asked]).toEqual([[bare], [row.server_id]]);
     });
 
     it("opens nothing after a refused or cancelled sign-in, whose reason the sign-in screen says", async () => {

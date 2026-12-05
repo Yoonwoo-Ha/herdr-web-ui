@@ -33,7 +33,7 @@ it("offers only PCs whose account join completed or whose mailbox has checked in
     return {
       server_id: deriveServerId(key), public_key: bytesToHex(key), relay: "wss://relay.ovis.sh",
       label: name, added_at: at, last_seen_at: seen ? at : null, completed_at: completed ? at : null,
-      admitted_at: at, admitted_before_you: true, new_until: null,
+      admitted_at: at, new_until: null,
     };
   };
   const pcs = [dir("Only listed", false, false), dir("Completed", true, false), dir("Checked in", false, true)];

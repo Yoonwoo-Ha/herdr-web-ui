@@ -1,12 +1,16 @@
 import { describe, expect, it, spyOn } from "bun:test";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { act, createElement } from "react";
 import { FakeAccountService, WEB_REDIRECT } from "../../../shared/account-service-fake.ts";
 import type { Machine } from "../../../shared/machines.ts";
 import { base64url } from "../../../shared/relay-device.ts";
 import { fromBase64Url } from "../../../shared/relay-pair-sas.ts";
+import { generateKeyPair } from "../../../shared/relay-e2ee.ts";
+import { deriveServerId } from "../../../shared/relay-server-proof.ts";
 import { bounded } from "../../../server/relay/test-helpers.ts";
 import { ShellPcs } from "../../components/ShellPcs.tsx";
 import { openPage } from "../page.fixture.ts";
+import { accountOpenablePcs } from "../relay/pcPick.ts";
 import { SettingsProvider } from "../settings.ts";
 import { AWAY_KEEP_MS, OPEN_RETRY_MS, readKeyPcs, useDesktopKeyPcs, type DesktopKeyPcs, type KeyPcsDeps } from "./desktopPcs.ts";
 import { AccountService } from "./service.ts";
@@ -18,8 +22,9 @@ const SERVICE = "https://account.example";
 /**
  * The fake with the service's key routes: `stale` answers a registration as the service does past ten minutes,
  * `unreachable` drops the first registration's connection, `failing` answers it 500 once, `off` has no device keys (G5).
+ * `listed`, when given, is the account's PCs as the service lists them at each read.
  */
-async function desktopSignedIn(subject: string, answer: "fresh" | "stale" | "unreachable" | "failing" | "off") {
+async function desktopSignedIn(subject: string, answer: "fresh" | "stale" | "unreachable" | "failing" | "off", listed?: () => readonly unknown[]) {
   let dropped = false;
   const fake = new FakeAccountService();
   const registered: string[] = [];
@@ -34,6 +39,7 @@ async function desktopSignedIn(subject: string, answer: "fresh" | "stale" | "unr
       registered.push(body.label ?? "");
       return answer !== "stale" ? Response.json({ no: 4, key: body.key }) : refuse(403, "session_not_fresh");
     }
+    if (listed !== undefined && url.pathname === "/v1/pcs" && (init?.method ?? "GET") === "GET") return Response.json({ pcs: listed() });
     return fake.fetch(input, init);
   };
   const store: AccountStore = memoryAccountStore();
@@ -79,6 +85,22 @@ describe("the desktop app's own key to the account's PCs", () => {
   it("a service without device keys lists nothing to open and asks for no sign-in again", async () => {
     const { deps } = await desktopSignedIn("desk-off", "off");
     expect(await readKeyPcs(deps, "Ovis Desktop (Mac)")).toEqual({ kind: "listed", pcs: [] });
+  });
+
+  it("opens an account PC added before this device joined as any other, and not once the account drops it or this device signs out", async () => {
+    const pair = generateKeyPair();
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const older = { server_id: deriveServerId(pair.publicKey), label: "Office", added_at: ago(3 * 864e5), last_seen_at: ago(60_000), public_key: bytesToHex(pair.publicKey),
+      relay: "wss://relay.ovis.sh", new_until: null, admitted_at: ago(3 * 864e5), admitted_before_you: true };
+    let listed: unknown[] = [older];
+    const { deps } = await desktopSignedIn("desk-older", "fresh", () => listed);
+    const read = () => readKeyPcs({ ...deps, openable: accountOpenablePcs }, "Ovis Desktop (Mac)");
+    expect(await read()).toMatchObject({ kind: "listed", pcs: [{ server_id: older.server_id, relay: older.relay, name: "Office" }] });
+    listed = [];
+    expect(await read()).toMatchObject({ kind: "listed", pcs: [] });
+    listed = [older];
+    await deps.store.set("session", undefined);
+    expect(await read()).toEqual({ kind: "signed-out" });
   });
 
   it("signed out, nothing is asked", async () => {

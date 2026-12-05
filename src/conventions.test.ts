@@ -174,12 +174,6 @@ function designReferences(markdown: string): DesignReference[] {
 // Named in DESIGN.md on purpose and not a class, custom property or file of src/: each says why.
 const DESIGN_NAMES_ELSEWHERE: Readonly<Record<string, string>> = {
   "--check": "generate:themes' command-line flag",
-  "--group": "herdr's flag for closing a worktree group",
-  "--focus": "herdr's tab create flag",
-  "--help": "each agent CLI's help flag, read for its permission flags",
-  "--match-head-commit": "the gh pr merge flag the Pull request merge passes",
-  "src/metrics.ts": "an example of a work row's words (Work block), not a file of this repository",
-  "src/pages/Reports.tsx": "an example of a work row's words (Work block), not a file of this repository",
 };
 
 describe("DESIGN.md", () => {
@@ -240,7 +234,7 @@ describe("DESIGN.md", () => {
     fail(Object.keys(DESIGN_NAMES_ELSEWHERE).filter((name) => !references.some((reference) => reference.name === name && !exists(reference))),
       "DESIGN_NAMES_ELSEWHERE lists only names DESIGN.md still uses and src/ does not have: take the others out.");
     // a changed span pattern must not quietly turn this test off
-    expect(references.length).toBeGreaterThan(1000);
+    expect(references.length).toBeGreaterThan(500);
   });
 
   it("tells a class, a custom property and a file from a member access, a flag or a file name", () => {

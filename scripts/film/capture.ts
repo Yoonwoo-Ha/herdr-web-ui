@@ -565,8 +565,8 @@ async function sendTake(page: Page, hand: Hand, marks: Marks): Promise<void> {
   await page.keyboard.press("Enter");
   marks.add("Enter (sent)");
   await until(page, marks, "user turn shows", `document.querySelectorAll(".chat-turn").length > ${before}`);
-  await until(page, marks, "status RUN (working)", () => /RUN/.test(document.querySelector(".composer-status")?.textContent ?? ""), 3000);
-  await until(page, marks, "status DONE", () => /DONE/.test(document.querySelector(".composer-status")?.textContent ?? ""), 6000);
+  await until(page, marks, "status RUN (working)", () => /Working/.test(document.querySelector(".composer-status")?.textContent ?? ""), 3000);
+  await until(page, marks, "status DONE", () => /Done/.test(document.querySelector(".composer-status")?.textContent ?? ""), 6000);
   await until(page, marks, "answer lands (next chat poll)", `document.querySelectorAll(".chat-turn").length > ${before + 1}`, 8000);
   await Bun.sleep(1500);
 }
@@ -587,7 +587,7 @@ function runningCheck(name: string): NonNullable<Take["check"]> {
       demo: /This is the demo/.test(document.body.textContent ?? ""),
       caught: (window as any).__herdrFilm.caught(),
     }));
-    if (!/RUN/.test(seen.status)) throw new Error(`${name}: status is not RUN at the end: ${seen.status}`);
+    if (!/Working/.test(seen.status)) throw new Error(`${name}: status is not RUN at the end: ${seen.status}`);
     if (seen.demo) throw new Error(`${name}: the demo notice is on screen`);
     return `status "${seen.status.trim()}", plan "${seen.todo.trim()}", held ${JSON.stringify(seen.caught)}`;
   };
@@ -778,14 +778,14 @@ const TAKES: Record<string, Take> = {
       await page.keyboard.press("Enter");
       marks.add("Enter (sent)");
       await until(page, marks, "user turn shows", `document.querySelectorAll(".chat-turn").length > ${before}`);
-      await until(page, marks, "status RUN", () => /RUN/.test(document.querySelector(".composer-status")?.textContent ?? ""), 3000);
+      await until(page, marks, "status RUN", () => /Working/.test(document.querySelector(".composer-status")?.textContent ?? ""), 3000);
       for (const n of [0, 1, 2, 3]) {
         await until(page, marks, `todo ${n}/3`, `(document.querySelector(".todo-panel-count")?.textContent ?? "") === "${n}/3"`, 14_000);
       }
       await Bun.sleep(1000);
       await page.evaluate(() => (window as any).__herdrFilm.release());
       marks.add("released");
-      await until(page, marks, "status DONE", () => /DONE/.test(document.querySelector(".composer-status")?.textContent ?? ""), 3000);
+      await until(page, marks, "status DONE", () => /Done/.test(document.querySelector(".composer-status")?.textContent ?? ""), 3000);
       await until(page, marks, "answer lands", () => /6 tests pass\./.test([...document.querySelectorAll(".chat-turn")].pop()?.textContent ?? ""), 6000);
       await Bun.sleep(1500);
       marks.add("cursor leaves");
@@ -856,7 +856,7 @@ const TAKES: Record<string, Take> = {
         todo: document.querySelector(".todo-panel-head")?.textContent ?? "",
         caught: (window as any).__herdrFilm.caught(),
       }));
-      if (!/RUN/.test(seen.status)) throw new Error(`R11: status is not RUN at the end: ${seen.status}`);
+      if (!/Working/.test(seen.status)) throw new Error(`R11: status is not RUN at the end: ${seen.status}`);
       return `status "${seen.status.trim()}", plan "${seen.todo.trim()}", held ${JSON.stringify(seen.caught)}`;
     },
   },

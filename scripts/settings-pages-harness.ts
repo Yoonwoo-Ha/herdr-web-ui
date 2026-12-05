@@ -6,7 +6,9 @@ const SETTINGS = { language: "en", showUsage: true, voiceInput: true, showQuickR
 
 const dialogOf = (page: Page) => page.getByRole("dialog", { name: "Settings", exact: true });
 const openSettings = async (page: Page): Promise<void> => {
-  await page.keyboard.press("ControlOrMeta+Shift+Comma");
+  // the page's own platform picks Mod (isMacPlatform in src/lib/shortcutBindings.ts), so a page told it is an iPhone takes Meta
+  const mac = await page.evaluate(() => /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent));
+  await page.keyboard.press(`${mac ? "Meta" : "Control"}+Shift+Comma`);
   await page.locator(".settings-dialog").waitFor();
   await sheetRisen(page);
 };

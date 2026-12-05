@@ -4,12 +4,12 @@ import { knownStatus, type KnownStatus } from "../../shared/attention.ts";
 export { knownStatus, rollupStatus, type KnownStatus } from "../../shared/attention.ts";
 
 export const STATUS_WORD: Readonly<Record<KnownStatus, string>> = {
-  idle: "READY",
-  working: "RUN",
-  blocked: "INPUT",
-  done: "DONE",
-  waiting: "BG",
-  failed: "FAILED",
+  idle: "Ready",
+  working: "Working",
+  blocked: "Needs you",
+  done: "Done",
+  waiting: "Background",
+  failed: "Failed|agent state",
   unknown: "—",
 };
 

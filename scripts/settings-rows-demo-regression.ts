@@ -157,6 +157,8 @@ async function dialogSearch(browser: import("playwright-core").Browser, url: str
     const context = await appContext(browser, width === 390 ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true, locale: "en" } : { viewport: { width, height: 900 }, locale: "en" });
     try {
       await context.addInitScript((settings) => localStorage.setItem("ovis:settings", settings), JSON.stringify(SETTINGS));
+      // the phone is an iPhone, so lib/viewport.ts arms a field for its focus as Safari needs
+      if (width === 390) await context.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { configurable: true, get: () => "iPhone" }));
       const page = await context.newPage();
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
@@ -189,15 +191,23 @@ async function dialogSearch(browser: import("playwright-core").Browser, url: str
       const typedSize = results.getByRole("group", { name: "Terminal font size", exact: true }).getByRole("textbox", { name: "Terminal font size", exact: true });
       assert.equal(await typedSize.inputValue(), "14");
       assert.equal(await results.getByRole("group", { name: "Terminal font size", exact: true }).locator('[aria-live="polite"]').textContent(), "14px", `${width}px: a stepped size is announced`);
-      // a finger's field is read at --fs-input or larger, so iOS does not zoom into it
-      if (width === 390) assert.ok(await typedSize.evaluate((input) => {
-        const probe = document.createElement("span");
-        probe.style.fontSize = "var(--fs-input)";
-        document.body.append(probe);
-        const least = Number.parseFloat(getComputedStyle(probe).fontSize);
-        probe.remove();
-        return Number.parseFloat(getComputedStyle(input).fontSize) >= least;
-      }), `${width}px: the typed size is read at --fs-input or larger`);
+      // a finger's typed size rests at the interface stepper's size and a tap arms it to --fs-input or larger, so iOS does
+      // not zoom into it
+      if (width === 390) {
+        const size = (node: typeof typedSize) => node.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+        const least = await page.evaluate(() => {
+          const probe = document.createElement("span");
+          probe.style.fontSize = "var(--fs-input)";
+          document.body.append(probe);
+          const px = Number.parseFloat(getComputedStyle(probe).fontSize);
+          probe.remove();
+          return px;
+        });
+        const uiSize = await size(results.getByRole("group", { name: "Interface font size", exact: true }).locator("output"));
+        assert.equal(await size(typedSize), uiSize, `${width}px: the typed size rests at the interface stepper's size`);
+        await typedSize.tap();
+        assert.ok(await size(typedSize) >= least, `${width}px: a tap arms the typed size to --fs-input or larger`);
+      }
       await typedSize.fill("30");
       await typedSize.press("Enter");
       assert.equal(await typedSize.inputValue(), "14", `${width}px: a size out of range is refused`);
