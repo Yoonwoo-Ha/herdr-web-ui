@@ -1329,6 +1329,17 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       alert(paneId, alertStatus("idle", waitingOn(paneId)));
     },
     onBaseline: (panes, newer = new Set(), askedAt = Date.now(), created = new Map(), tabs: readonly TabInfo[] = []) => {
+      // A roster may already show a terminal under its new pane ID while its move event is in transit.
+      const roster = new Map<string, string | null>();
+      for (const pane of panes) {
+        if (pane.terminal_id) roster.set(pane.terminal_id, roster.has(pane.terminal_id) ? null : pane.pane_id);
+      }
+      // Hand a terminal's grant to the pane ID this roster already shows for it before the snapshot takes the old
+      // ID for gone: herdr renames a moved pane, but its terminal_id stays, and the move event may still be in transit.
+      for (const [terminal, pane] of roster) {
+        const before = alertRoster.get(terminal);
+        if (before && pane && before !== pane) moveBuiltInBrowserToken(before, pane);
+      }
       // A pane can still be there after its agent has exited. Newer events and launches in flight
       // win over a snapshot that only saw the shell.
       const withAgent = new Set(panes.filter((pane) => pane.agent != null).map((pane) => pane.pane_id));
@@ -1342,12 +1353,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
         const began = created.get(pane.pane_id);
         if (began !== undefined) push.firstStatus(pane.pane_id, began, pane.agent_status).catch(logPushError);
       }
-      // A roster may already show a terminal under its new pane ID while its move event is in transit.
-      const roster = new Map<string, string | null>();
       const present = new Set(alerted.map((pane) => pane.pane_id));
-      for (const pane of alerted) {
-        if (pane.terminal_id) roster.set(pane.terminal_id, roster.has(pane.terminal_id) ? null : pane.pane_id);
-      }
       for (const pane of alerted) {
         const before = alertRoster.get(pane.terminal_id);
         // The roster gives us the terminal's identity; push checks the latest question at its source,
@@ -1422,6 +1428,11 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     },
     onPaneMoved: (from, to, status) => {
       moveBuiltInBrowserToken(from, to);
+      // Keep the roster this reconcile reads in step with the move: a snapshot taken while the next move is in
+      // flight already shows the newer pane, and it must transfer the grant from where the grant is now.
+      for (const [terminal, pane] of alertRoster) {
+        if (pane === from) alertRoster.set(terminal, to);
+      }
       sidebarTurns.vacated(from);
       options.paneVacated?.(from);
       const renumber = finishes.moved(from, to);
