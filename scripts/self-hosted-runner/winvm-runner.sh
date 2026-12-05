@@ -24,7 +24,7 @@
 # released, the lease stays held and the script fails, so a lane sees it.
 # --once: one round, then the same stop; it fails when that round failed.
 set -uo pipefail
-REPO=${OVIS_WINVM_REPO:-devswha/ovis}
+REPO=${OVIS_WINVM_REPO:-ovis-sh/ovis}
 NAME=ovis-winvm
 LABEL=self-hosted-ovis-win
 LEASE=ci-winvm-runner

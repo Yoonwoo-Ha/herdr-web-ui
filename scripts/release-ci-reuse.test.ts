@@ -9,7 +9,7 @@ import {
 import { root, runScript } from "./shell-workflow-rules.ts";
 import { files, read } from "./source-scan.ts";
 
-const REPO = "devswha/ovis";
+const REPO = "ovis-sh/ovis";
 const SHA = "c99017754cb330143589afb2f74473828b86615e";
 const RUN = 42426987381;
 const commit = { repository: REPO, sha: SHA };
@@ -630,7 +630,7 @@ describe("the script as the reuse job runs it", () => {
   }, 30_000);
 });
 
-describe("runs of devswha/ovis", () => {
+describe("runs of ovis-sh/ovis", () => {
   const real = (id: number, sha: string, status: string, conclusion: string | null, attempt: number, listed: Array<[string, string]>) => {
     const at = { repository: REPO, sha };
     const run = pushRun(runs(listedRun({ id, head_sha: sha, status, conclusion, run_attempt: attempt })), at) as Run;
@@ -907,14 +907,14 @@ describe("ci.yml", () => {
       // A pull request that changes the Windows installer has Native Windows install run it at its head (installer: that
       // commit); a fork's head is not among the repository's refs herdr's plugin install clones, and other changes run none
       const before = git("rev-parse", "HEAD");
-      const pr = { EVENT_NAME: "pull_request", PR_DRAFT: "false", HEAD_SHA: "0123abc", REPOSITORY: "devswha/ovis" };
-      expect(await decided({ ...pr, BASE_SHA: seen, HEAD_REPO: "devswha/ovis" })).not.toContain("installer=");
+      const pr = { EVENT_NAME: "pull_request", PR_DRAFT: "false", HEAD_SHA: "0123abc", REPOSITORY: "ovis-sh/ovis" };
+      expect(await decided({ ...pr, BASE_SHA: seen, HEAD_REPO: "ovis-sh/ovis" })).not.toContain("installer=");
       writeFileSync(join(dir, "install.ps1"), "# the installer\n");
       git("add", "install.ps1");
       git("commit", "-q", "-m", "the installer");
-      expect(await decided({ ...pr, BASE_SHA: before, HEAD_REPO: "devswha/ovis" })).toMatch(/^draft=false\ncode=true\nbrowser=(true|false)\ninstaller=0123abc\nserver=(true|false)\n$/);
+      expect(await decided({ ...pr, BASE_SHA: before, HEAD_REPO: "ovis-sh/ovis" })).toMatch(/^draft=false\ncode=true\nbrowser=(true|false)\ninstaller=0123abc\nserver=(true|false)\n$/);
       expect(await decided({ ...pr, BASE_SHA: before, HEAD_REPO: "someone/ovis" })).not.toContain("installer=");
-      for (const event of ["push", "workflow_dispatch"]) expect(await decided({ EVENT_NAME: event, PR_DRAFT: "", BASE_SHA: "", HEAD_SHA: "", HEAD_REPO: "", REPOSITORY: "devswha/ovis" })).not.toContain("installer=");
+      for (const event of ["push", "workflow_dispatch"]) expect(await decided({ EVENT_NAME: event, PR_DRAFT: "", BASE_SHA: "", HEAD_SHA: "", HEAD_REPO: "", REPOSITORY: "ovis-sh/ovis" })).not.toContain("installer=");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

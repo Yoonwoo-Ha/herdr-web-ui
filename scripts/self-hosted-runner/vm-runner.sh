@@ -51,7 +51,7 @@ case "${1:?setup|register|supervise|stop}" in
   setup)
     command -v docker >/dev/null || sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io >/dev/null
     dockerd_up
-    src=$(mktemp -d); git clone -q --depth 1 https://github.com/devswha/ovis.git "$src"
+    src=$(mktemp -d); git clone -q --depth 1 https://github.com/ovis-sh/ovis.git "$src"
     t=$SECONDS; sudo -n docker build -q -t "$IMAGE" "$src/scripts/self-hosted-runner" >/dev/null
     echo "image built in $((SECONDS - t)) s from main $(git -C "$src" rev-parse --short HEAD)"; rm -rf "$src"
     firewall
@@ -61,7 +61,7 @@ case "${1:?setup|register|supervise|stop}" in
     name=${2:?name} labels=${3:?labels}; dockerd_up
     # the token is the first line of stdin; it reaches config.sh and nothing else
     sudo -n docker run --rm -i --network "$NET" -v "$VOL:/cred" -e NAME="$name" -e LABELS="$labels" --entrypoint bash "$IMAGE" -c '
-      IFS= read -r T; ./config.sh --unattended --disableupdate --url https://github.com/devswha/ovis --token "$T" \
+      IFS= read -r T; ./config.sh --unattended --disableupdate --url https://github.com/ovis-sh/ovis --token "$T" \
         --name "$NAME" --labels "$LABELS" --work /w --replace >/tmp/config.log 2>&1 || { tail -3 /tmp/config.log; exit 1; }
       unset T; cp .runner .credentials .credentials_rsaparams /cred/ && chmod 600 /cred/.runner /cred/.credentials /cred/.credentials_rsaparams && echo "registered $NAME ($LABELS)"' ;;
   supervise)

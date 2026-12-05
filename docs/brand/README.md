@@ -16,6 +16,6 @@ new `?v=` query and service worker cache (`src/conventions.test.ts`, "icon cache
 
 The [social preview](../../public/social-preview.png) is 1280 × 640 PNG,
 under 1 MB. GitHub's repository preview is a separate setting: open
-[repository settings](https://github.com/devswha/ovis/settings),
+[repository settings](https://github.com/ovis-sh/ovis/settings),
 then **Social preview → Edit → Upload an image** and select that file.
 See [GitHub's instructions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/customizing-your-repositorys-social-media-preview).

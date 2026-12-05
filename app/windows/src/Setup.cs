@@ -42,7 +42,7 @@ namespace Ovis
         public string MinHerdr;
         /// <summary>
         /// Not this project's GitHub install: a linked checkout (herdr refuses a reinstall over it) or a fork, which a
-        /// reinstall from devswha/ovis would replace. The app offers neither the move nor the reinstall for it.
+        /// reinstall from ovis-sh/ovis would replace. The app offers neither the move nor the reinstall for it.
         /// </summary>
         public bool NotOurs;
     }

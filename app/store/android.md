@@ -109,7 +109,7 @@ presence > Main store listing > Manage translations.
 >
 > Sign in with GitHub, Google or Apple, or start without an account. No ads, no tracking.
 >
-> Ovis is open source: https://github.com/devswha/ovis
+> Ovis is open source: https://github.com/ovis-sh/ovis
 
 **Graphics** (in `app/store/android/`):
 

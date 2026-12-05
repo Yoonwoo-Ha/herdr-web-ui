@@ -8,7 +8,7 @@
 # route goes hosted.
 set -euo pipefail
 
-repo="${REPO:-devswha/ovis}"
+repo="${REPO:-ovis-sh/ovis}"
 label="${RUST_RUNNER_LABEL:-self-hosted-ovis-rust}"
 # the VM runners' heartbeat is the same with RUST_RUNNER_LABEL=ovis-vm HEARTBEAT_VARIABLE=CI_VM_RUNNER_SEEN
 variable="${HEARTBEAT_VARIABLE:-CI_RUST_RUNNER_SEEN}"

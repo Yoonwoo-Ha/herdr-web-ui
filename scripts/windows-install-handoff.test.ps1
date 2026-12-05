@@ -32,7 +32,7 @@ function herdr {
                 Write-ServerRecord $pluginState 4202 ([DateTime]::UtcNow)
             }
         }
-        'plugin install devswha/ovis --ref beta/v0.5.14-beta.8 --yes' {
+        'plugin install ovis-sh/ovis --ref beta/v0.5.14-beta.8 --yes' {
             $state.buildSawOld = $state.old
             if ($state.failBuild) { $global:LASTEXITCODE = 1; return }
             $state.plugin = $sourceRoot
@@ -109,7 +109,7 @@ function git {
     throw "Unexpected git command: $args"
 }
 function Invoke-WebRequest {
-    if ("$($args[-1])" -like 'https://raw.githubusercontent.com/devswha/ovis/*/herdr-plugin.toml') {
+    if ("$($args[-1])" -like 'https://raw.githubusercontent.com/ovis-sh/ovis/*/herdr-plugin.toml') {
         return @{ Content = 'id = "devswha.ovis"' }
     }
     throw "Unexpected download: $args"

@@ -7,7 +7,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/devswha/ovis.git"
+    "url": "git+https://github.com/ovis-sh/ovis.git"
   },
   "scripts": {
     "dev": "bun --bun vite",

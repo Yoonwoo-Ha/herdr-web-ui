@@ -764,7 +764,7 @@ describe("Connect a phone on a phone", () => {
     });
 
     it("Portal: always a row at the foot of the SSH tab; not installed, one line and How to install, and nothing to press", async () => {
-      const help = "https://github.com/devswha/ovis/blob/main/docs/guide.md#behind-a-reverse-proxy";
+      const help = "https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#behind-a-reverse-proxy";
       const base = { supported: true, min_version: "v2.6.1", phase: "idle", relay: null, url: null, short_url: null, blocked: null, error: null, output: null, auth: { method: "none", issuer: null, allow: [] }, auth_methods: [] };
       for (const [status, line, link] of [
         [{ ...base, version: null, usable: false }, "Portal is not installed on this PC.", "How to install"],

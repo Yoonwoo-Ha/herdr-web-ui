@@ -55,7 +55,7 @@ async function defaultTag(): Promise<{ tag: string; why: string }> {
 }
 
 /** A shallow checkout (CI's, a merge gate's clone) holds no tags: the public repository lists and gives them. */
-const PUBLIC_REPO = "https://github.com/devswha/ovis.git";
+const PUBLIC_REPO = "https://github.com/ovis-sh/ovis.git";
 const RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
 
 async function releaseTags(): Promise<string[]> {

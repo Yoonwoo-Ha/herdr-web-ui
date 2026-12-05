@@ -11,8 +11,8 @@ namespace Ovis
     {
         public const string PluginId = "devswha.ovis";
         public const string LegacyPluginId = "devswha.herdr-web-ui";
-        public const string PluginSource = "devswha/ovis";
-        public const string Repository = "https://github.com/devswha/ovis.git";
+        public const string PluginSource = "ovis-sh/ovis";
+        public const string Repository = "https://github.com/ovis-sh/ovis.git";
         public const string InstallCommand = "irm https://ovis.sh/install.ps1 | iex";
         public const string Support = "https://ovis.sh/support/";
         public const string GitDownload = "https://git-scm.com/download/win";

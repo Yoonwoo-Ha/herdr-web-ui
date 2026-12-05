@@ -229,7 +229,7 @@ options.
 ## 3A. Install as a herdr plugin
 
 ```bash
-herdr plugin install devswha/ovis --yes
+herdr plugin install ovis-sh/ovis --yes
 ```
 
 herdr clones the repository and runs `scripts/plugin-launch.ts install`, which downloads the release's compiled
@@ -309,7 +309,7 @@ herdr plugin action invoke devswha.ovis.start
 ## 3B. Install from source
 
 ```bash
-git clone https://github.com/devswha/ovis.git
+git clone https://github.com/ovis-sh/ovis.git
 cd ovis
 bun install
 bun run start
@@ -434,7 +434,7 @@ The old `HERDR_WEB_*` names still work. The [user guide](docs/guide.md#configura
   instead of building it (from 0.5.15 on: an older install runs the installer once more to get there). A new version that keeps stopping in its first minutes is replaced by the
   previous one by itself, and Settings says so.
 - Windows install of the compiled server: run the installer again (`irm https://ovis.sh/install.ps1 | iex`).
-- Plugin alternative: `herdr plugin install devswha/ovis --yes` again. It replaces the
+- Plugin alternative: `herdr plugin install ovis-sh/ovis --yes` again. It replaces the
   checkout; restart the plugin afterwards.
 - Source alternative: `git pull` on `main`, then restart `bun run start`. The in-app updater only
   offers published releases (`vX.Y.Z` tags); `main` can be ahead of the latest release.

@@ -47,7 +47,7 @@ describe("publishedProblems", () => {
     if (typeof file === "number") return new Response("x", { status: 206, headers: { "content-range": `bytes 0-0/${file}` } });
     return new Response(typeof file === "string" ? file : JSON.stringify(file), { status: 200 });
   };
-  const asset = (platform: string) => `https://github.com/devswha/ovis/releases/download/remote-v39/herdr-web-ui-${platform}.tgz`;
+  const asset = (platform: string) => `https://github.com/ovis-sh/ovis/releases/download/remote-v39/herdr-web-ui-${platform}.tgz`;
   const manifest = (version: string, platforms = BUNDLE_PLATFORMS) => ({ version, assets: Object.fromEntries(platforms.map((platform) => [platform, { url: asset(platform), sha256: "a".repeat(64) }])) });
   const archives: Record<string, number> = Object.fromEntries(BUNDLE_PLATFORMS.map((platform) => [asset(platform), 214_845_782]));
 
@@ -203,7 +203,7 @@ describe("check", () => {
     expect(tagged.version).toBe("1.1.0");
     expect(tagged.problems).toEqual([expect.stringContaining("remote-v2 is tagged but not published")]);
     expect(asked).toEqual([manifestUrl(2)]);
-    const archive = (platform: string) => `https://github.com/devswha/ovis/releases/download/remote-v2/herdr-web-ui-${platform}.tgz`;
+    const archive = (platform: string) => `https://github.com/ovis-sh/ovis/releases/download/remote-v2/herdr-web-ui-${platform}.tgz`;
     const published: Get = async (url) => url === manifestUrl(2)
       ? Response.json({ version: "2", assets: Object.fromEntries(BUNDLE_PLATFORMS.map((platform) => [platform, { url: archive(platform), sha256: "b".repeat(64) }])) })
       : BUNDLE_PLATFORMS.some((platform) => url === archive(platform)) ? new Response("x", { status: 206, headers: { "content-range": "bytes 0-0/1000" } }) : new Response("Not Found", { status: 404 });

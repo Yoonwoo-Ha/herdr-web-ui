@@ -155,7 +155,7 @@ function coveredByModal(node: HTMLElement): boolean {
   return nativeModalOver(node) || [...document.querySelectorAll<HTMLElement>("[aria-modal='true']")].some((modal) => !modal.contains(node) && modal.getClientRects().length > 0);
 }
 
-const FIELDS_HELP = "https://github.com/devswha/ovis/blob/main/docs/guide.md#anonymous-usage-counts";
+const FIELDS_HELP = "https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#anonymous-usage-counts";
 
 export function TelemetryControls() {
   const t = useT();

@@ -86,7 +86,7 @@ const idOf = (endpoint: string) => endpoint.split("/").at(-1)!;
 function pushRequest(endpoint: string, options: { key?: { publicKey: string; privateKey: string }; payload?: string; urgency?: "normal" | "high"; TTL?: number; topic?: string; to?: string } = {}) {
   const key = options.key ?? pcKey;
   const details = webpush.generateRequestDetails({ endpoint, keys: device }, options.payload ?? message, {
-    vapidDetails: { subject: "https://github.com/devswha/ovis", publicKey: key.publicKey, privateKey: key.privateKey },
+    vapidDetails: { subject: "https://github.com/ovis-sh/ovis", publicKey: key.publicKey, privateKey: key.privateKey },
     TTL: options.TTL ?? 43_200, urgency: options.urgency ?? "high", contentEncoding: "aes128gcm",
     ...(options.topic ? { topic: options.topic } : {}),
   });

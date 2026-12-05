@@ -346,7 +346,7 @@ slots of every other runner: they take runners away from pull requests, not load
 share `check.ts`'s slots (`CHECK_HOST_MAX_RUNS`) with theirs, so they can wait there for one.
 
 On the maintainer PC the launcher runs as the systemd user unit `ovis-ci-runner.service`
-(`run.sh --repo devswha/ovis --count 4 --labels self-hosted-ovis` from a copy of this directory in
+(`run.sh --repo ovis-sh/ovis --count 4 --labels self-hosted-ovis` from a copy of this directory in
 `~/.local/share/ovis-ci-runner`): four slots start four of one CI run's six Linux jobs together, and
 `check.ts`'s shared slots cap its herdr-backed lanes at `ci.yml`'s `CHECK_MAX_RUNS`. Copy the directory again
 after changing these files, on every host whose launcher runs with `--build-cache`. For a change to
@@ -367,7 +367,7 @@ then name it in the job's repository variable:
 
 ```sh
 # on the P620: its launcher's --labels gets a second label (a comma, no space), then restart the unit when it is idle
-run.sh --repo devswha/ovis --count 6 --reserved 2 --labels self-hosted-ovis,self-hosted-ovis-p620 ...
+run.sh --repo ovis-sh/ovis --count 6 --reserved 2 --labels self-hosted-ovis,self-hosted-ovis-p620 ...
 gh variable set CI_FAST_SELF_HOSTED_LABELS --body '["self-hosted","self-hosted-ovis-p620"]'
 gh variable set CI_INTEGRATION_SELF_HOSTED_LABELS --body '["self-hosted","self-hosted-ovis-p620"]'
 gh variable set CI_FAST_SELF_HOSTED_LABELS --body '["self-hosted","self-hosted-ovis"]'   # Fast checks back on the pool
@@ -571,7 +571,7 @@ elsewhere:
 
 ```sh
 vm-runner.sh setup                                  # docker.io, dockerd, the image built from main, the firewall
-gh api -X POST repos/devswha/ovis/actions/runners/registration-token --jq .token \
+gh api -X POST repos/ovis-sh/ovis/actions/runners/registration-token --jq .token \
   | ssh vm 'vm-runner.sh register vm-NAME ovis-vm'  # once; the token goes in on stdin and is used once
 vm-runner.sh supervise                              # forever: one container per job (run.sh --once)
 vm-runner.sh ensure                                 # starts the supervisor in the background unless it runs
@@ -599,7 +599,7 @@ share the VM, the heavy run under `nice`.
   container gets a copy. The runner reads it as the same user the job's steps run as, so **a job can read its runner's
   credential** and could register a look-alike runner that takes later jobs of this repository. Only this repository's
   own branches run here (the guard below), so that takes code already in this repository; this PC's runners differ in
-  holding a fresh registration per job. Remove the runner (`gh api -X DELETE repos/devswha/ovis/actions/runners/ID`)
+  holding a fresh registration per job. Remove the runner (`gh api -X DELETE repos/ovis-sh/ovis/actions/runners/ID`)
   when the VM goes, and re-register to rotate the credential.
 - The firewall is not optional: such VMs listen on every address with services of their own (an unauthenticated
   Docker API on 2375 among them). `vm-runner.sh` drops all traffic from the job containers to the VM itself and to
@@ -829,7 +829,7 @@ these is refused when its payload names no head repository, and a job with no ev
   it: `launchctl kickstart -k gui/$(id -u)/<label>`, while no job runs) and the hook file at
   every job.
 - Check: the `.env` line, the file's `shasum -a 256` against this one, and a same-repository
-  job's "Set up runner" step, which shows `Runner guard: <event> from devswha/ovis`. Do not run
+  job's "Set up runner" step, which shows `Runner guard: <event> from ovis-sh/ovis`. Do not run
   the hook by hand to see a refusal: refusals are tested in isolation (Security model).
 - A blocked refusal on the Mac (its system log says the parent was not proven) holds its job in
   that step. Cancel the job and do nothing else: the runner ends the worker at least 45 seconds
@@ -913,7 +913,7 @@ Install on the PC (`winvm` on PATH, `gh` logged in as a repository admin):
 ```ini
 # ~/.config/systemd/user/ovis-winvm-runner.service
 [Unit]
-Description=winvm's ephemeral runner for Native Windows install (devswha/ovis)
+Description=winvm's ephemeral runner for Native Windows install (ovis-sh/ovis)
 [Service]
 ExecStart=%h/workspace/ovis/scripts/self-hosted-runner/winvm-runner.sh
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin

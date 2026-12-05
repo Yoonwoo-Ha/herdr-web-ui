@@ -122,7 +122,7 @@ GitHub-hosted Mac: it checks out the tag, imports the Developer ID into a tempor
 as `Ovis.dmg`.
 
 The site's Mac download button, `https://ovis.sh/Ovis.dmg`, redirects to
-`https://github.com/devswha/ovis/releases/latest/download/Ovis.dmg`. So that it never lands on a
+`https://github.com/ovis-sh/ovis/releases/latest/download/Ovis.dmg`. So that it never lands on a
 release without a DMG, Release publishes without marking the release latest, and this job marks it
 latest once the DMG is attached (only when its tag is the newest `v*` tag).
 

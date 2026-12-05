@@ -390,8 +390,8 @@ describe("autolinks", () => {
   const link = (href: string): InlineNode => ({ type: "link", href, children: [{ type: "text", value: href }] });
 
   it("links a bare http(s) URL and keeps the text around it", () => {
-    expect(parseInline("https://github.com/devswha/ovis/pull/36 이런거")).toEqual([
-      link("https://github.com/devswha/ovis/pull/36"),
+    expect(parseInline("https://github.com/ovis-sh/ovis/pull/36 이런거")).toEqual([
+      link("https://github.com/ovis-sh/ovis/pull/36"),
       { type: "text", value: " 이런거" },
     ]);
     expect(parseInline("see https://example.com/a에서 확인")).toEqual([

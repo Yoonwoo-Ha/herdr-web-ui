@@ -16,7 +16,7 @@ import { COMPILED, ROOT } from "./entries.ts";
 import { manifestVersion, runCommand, type BinaryUpdates } from "./updater.ts";
 
 /** where install.sh lists the releases (its latest_release) */
-export const RELEASES_REPOSITORY = "https://github.com/devswha/ovis.git";
+export const RELEASES_REPOSITORY = "https://github.com/ovis-sh/ovis.git";
 /** the launcher protocol that runs an installed binary's release and points its link (crates/ovis-launcher PROTOCOL) */
 export const BINARY_LAUNCHER_PROTOCOL = 2;
 const LIST_TIMEOUT_MS = 60_000;

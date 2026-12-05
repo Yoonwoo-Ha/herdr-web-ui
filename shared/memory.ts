@@ -119,7 +119,7 @@ export function expiryDate(now: number, days: number): string {
   return new Date(now + days * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** `git:github.com/devswha/ovis` reads as `devswha/ovis`. */
+/** `git:github.com/ovis-sh/ovis` reads as `ovis-sh/ovis`. */
 export function projectLabel(key: string): string {
   const path = key.replace(/^git:[^/]+\//, "");
   return path === key ? key.replace(/^git:/, "") : path;

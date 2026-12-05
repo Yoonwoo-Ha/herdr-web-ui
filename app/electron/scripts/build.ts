@@ -106,7 +106,7 @@ async function stageAll(): Promise<void> {
   const version: string = JSON.parse(readFileSync(join(repo, "package.json"), "utf8")).version;
   if (tag && tag !== "v" + version) throw new Error("Release tag does not match package version");
   if (!tag && !windows) await sh(["bun", "scripts/pty-sidecar.ts", "install"], repo);
-  const helpers = windows ? {} : tag ? await releaseHelpers(cache, target, { version, at: "https://github.com/devswha/ovis/releases/download/" + tag }) : installedHelpers(join(repo, "bin"));
+  const helpers = windows ? {} : tag ? await releaseHelpers(cache, target, { version, at: "https://github.com/ovis-sh/ovis/releases/download/" + tag }) : installedHelpers(join(repo, "bin"));
   // the app's terminals run in hc; only a private sign-in terminal needs a PTY host of the server's own
   if (!helpers.ptySidecar && !windows) console.log("no Rust PTY host for this version: a sign-in from Settings offers a terminal tab instead of a private one");
   await stageServerArtifact({

@@ -9,7 +9,7 @@ body:
         A feature should mirror something herdr's own TUI does, or meet a need that widely used
         coding-agent apps (the Codex and Claude apps, Paseo, T3 Code and the like) already meet.
         A convenience none of them offers, or a new setting for a narrow case, is likely to be
-        declined. See [Contributing](https://github.com/devswha/ovis/blob/main/CONTRIBUTING.md).
+        declined. See [Contributing](https://github.com/ovis-sh/ovis/blob/main/CONTRIBUTING.md).
   - type: textarea
     id: problem
     attributes:

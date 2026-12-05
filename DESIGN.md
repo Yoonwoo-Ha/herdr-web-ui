@@ -966,7 +966,7 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   horizontally at that angle, letting an initially flat stroke turn into vertical scrolling.
   [Paseo phone web](https://github.com/getpaseo/paseo/blob/main/packages/app/src/mobile-panels/gesture-intent.ts)
   keeps opening edge-only to protect interior scrollers. Ovis deliberately allows a flatter interior
-  stroke as agreed in [#2705](https://github.com/devswha/ovis/issues/2705), retaining its existing
+  stroke as agreed in [#2705](https://github.com/ovis-sh/ovis/issues/2705), retaining its existing
   horizontal-scroll, input, selection and modal exclusions. While the finger is
   down the drawer is under it and the scrim darkens with it; let go, it stays open when more than half
   shows or a flick (`0.35` px/ms, not after a `100ms` rest) went that way, and slides the rest from there.

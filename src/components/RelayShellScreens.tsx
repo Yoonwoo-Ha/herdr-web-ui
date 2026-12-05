@@ -140,7 +140,7 @@ export function KeyIds({ mismatch, named }: { readonly mismatch: KeyMismatch; re
 }
 
 export const INSTALLER_COMMAND = "curl -fsSL https://ovis.sh/install.sh | sh";
-export const PLUGIN_COMMANDS = "herdr plugin install devswha/ovis\nherdr plugin action invoke devswha.ovis.stop\nherdr plugin action invoke devswha.ovis.start";
+export const PLUGIN_COMMANDS = "herdr plugin install ovis-sh/ovis\nherdr plugin action invoke devswha.ovis.stop\nherdr plugin action invoke devswha.ovis.start";
 
 function CopyableCommand({ command }: { readonly command: string }) {
   const t = useT();

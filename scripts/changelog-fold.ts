@@ -7,9 +7,9 @@ export const FRAGMENTS_README = "README.md";
 export const FRAGMENT_NAME = /^[a-z0-9][a-z0-9.-]*\.md$/;
 export const SECTIONS = ["Added", "Changed", "Removed", "Fixed", "Maintenance"] as const;
 
-const REPO = "https://github.com/devswha/ovis";
-/** the repository before its rename: the links CHANGELOG.md already has keep it, and GitHub redirects them */
-const LEGACY_REPO = "https://github.com/devswha/herdr-web-ui";
+const REPO = "https://github.com/ovis-sh/ovis";
+/** Existing changelog links keep the addresses from before the transfer and rename. */
+const LEGACY_REPOS = ["https://github.com/devswha/ovis", "https://github.com/devswha/herdr-web-ui"] as const;
 const UNRELEASED = "## [Unreleased]";
 const HINT = `see ${FRAGMENTS_DIR}/${FRAGMENTS_README}`;
 const CHANGELOG_HINT = `fix the entry, or move it into a ${FRAGMENTS_DIR}/ fragment (${HINT})`;
@@ -86,8 +86,8 @@ export function foldChangelog(changelog: string, fragments: { name: string; sect
   const notes = order.flatMap((name) => ["", `### ${name}`, ...merged.get(name)!]);
 
   const unreleasedLink = `[Unreleased]: ${REPO}/compare/v${previous}...HEAD`;
-  const legacyLink = lines.indexOf(`[Unreleased]: ${LEGACY_REPO}/compare/v${previous}...HEAD`);
-  const link = legacyLink >= end ? legacyLink : lines.indexOf(unreleasedLink);
+  const link = lines.findIndex((line, index) => index >= end && (line === unreleasedLink
+    || LEGACY_REPOS.some((repo) => line === `[Unreleased]: ${repo}/compare/v${previous}...HEAD`)));
   if (link < end) throw new Error(`CHANGELOG.md must end its links with "${unreleasedLink}"`);
   const tail = lines.slice(end);
   tail.splice(link - end, 1, `[Unreleased]: ${REPO}/compare/v${version}...HEAD`, `[${version}]: ${REPO}/compare/v${previous}...v${version}`);

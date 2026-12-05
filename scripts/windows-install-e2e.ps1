@@ -107,7 +107,7 @@ Set-Content -LiteralPath '$done' -Value `$code
     $result
 }
 function Get-ReleaseTags {
-    $tags = @(git ls-remote --tags --refs 'https://github.com/devswha/ovis.git' 'v*' |
+    $tags = @(git ls-remote --tags --refs 'https://github.com/ovis-sh/ovis.git' 'v*' |
         ForEach-Object { if ($_ -match 'refs/tags/(v\d+\.\d+\.\d+)$') { $Matches[1] } } |
         Sort-Object { [version]$_.Substring(1) })
     Assert ($tags.Count -ge 2) 'Could not read the release tags from GitHub'

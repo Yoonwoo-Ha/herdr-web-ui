@@ -784,7 +784,7 @@ for it before they show or ask anything.
 **Which copy runs.** An in-app update (**Settings → About**) installs a new release beside the
 plugin checkout and does not replace the checkout. `link` follows the release that runs, as
 `phone-setup` does, from the first checkout that has it on. A checkout from before `link` prints
-the usage line without it: reinstall the plugin (`herdr plugin install devswha/ovis`), which
+the usage line without it: reinstall the plugin (`herdr plugin install ovis-sh/ovis`), which
 replaces the checkout, then run it again. A checkout from before `add` and `login` does the same
 for those two names, and its `link` still works. A server too old for it (no account routes) is named as
 such: `link` says to update it rather than failing on the first request.

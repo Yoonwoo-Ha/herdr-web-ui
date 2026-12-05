@@ -48,7 +48,7 @@ describe("the herdr plugin's launcher", () => {
     const asked: string[] = [];
     const notFound = (async (url: string | URL | Request) => { asked.push(String(url)); return new Response(null, { status: 404 }); }) as typeof fetch;
     expect(await launch(["install"], notFound)).toMatchObject({ code: 7, sourced: [["install"]] });
-    expect(asked).toEqual([`https://github.com/devswha/ovis/releases/download/v${version}/ovis-server.json`]);
+    expect(asked).toEqual([`https://github.com/ovis-sh/ovis/releases/download/v${version}/ovis-server.json`]);
   });
 
   it("fails, and never builds from source, on a server error", async () => {
@@ -508,7 +508,7 @@ console.log(JSON.stringify({ code, asked }));`;
   it("still asks the release where git ties the sources, and fails when it is out of reach", async () => {
     const asked: string[] = [];
     expect(await launch(["start"], offline(asked))).toMatchObject({ code: 1, sourced: [] });
-    expect(asked).toEqual([`https://github.com/devswha/ovis/releases/download/v${version}/ovis-server.json`]);
+    expect(asked).toEqual([`https://github.com/ovis-sh/ovis/releases/download/v${version}/ovis-server.json`]);
   });
 
   it("keeps running from source a checkout an older launcher built: a marker and no stamp", async () => {

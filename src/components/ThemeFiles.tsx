@@ -8,7 +8,7 @@ import { ExternalLink } from "../lib/externalLink.ts";
 import { SettingsRow } from "./SettingsControls.tsx";
 import "./ThemeFiles.css";
 
-const THEME_FILE_HELP = "https://github.com/devswha/ovis/blob/main/docs/themes.md";
+const THEME_FILE_HELP = "https://github.com/ovis-sh/ovis/blob/main/docs/themes.md";
 
 function refusal(t: Translate, error: ThemeFileError | "full", key = ""): string {
   switch (error) {

@@ -4,8 +4,8 @@ contact_links:
     url: https://ovis.sh/discord
     about: Ask for help and talk with other Ovis users on Discord.
   - name: Security vulnerability
-    url: https://github.com/devswha/ovis/security/advisories/new
+    url: https://github.com/ovis-sh/ovis/security/advisories/new
     about: Report privately. See SECURITY.md.
   - name: User guide and FAQ
-    url: https://github.com/devswha/ovis/blob/main/docs/guide.md#faq
+    url: https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#faq
     about: Setup, phone, access and common questions.

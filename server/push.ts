@@ -107,7 +107,7 @@ export interface SeedOptions {
 /** The most of a prompt an alert with buttons shows whole: the lines of its body, and its length in all. A longer one gets no buttons. */
 const PROMPT_SUMMARY_LINES = 4;
 const PROMPT_SUMMARY_MAX = 300;
-const DEFAULT_SUBJECT = "https://github.com/devswha/ovis";
+const DEFAULT_SUBJECT = "https://github.com/ovis-sh/ovis";
 /**
  * The largest encrypted body the phone app's push relay passes on (push-relay/worker.ts `push`): it
  * base64s the body into `{"aps":{"alert":{"body":FALLBACK_BODY},"mutable-content":1},"ovis":"…"}`,

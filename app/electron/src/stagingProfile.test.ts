@@ -29,7 +29,7 @@ test("a staging marker supplies the launcher defaults and profile", () => {
 });
 
 test("a preview (staging) build reads the preview feed alone, and no other build ever reads it", () => {
-  const release = "https://github.com/devswha/ovis/releases/latest/download";
+  const release = "https://github.com/ovis-sh/ovis/releases/latest/download";
   const preview = "https://preview.example/mac/";
   expect(updateFeed({ OVIS_UPDATE_FEED: release, OVIS_PREVIEW_FEED: preview }, true)).toBe(preview);
   expect(updateFeed({ OVIS_UPDATE_FEED: release, OVIS_PREVIEW_FEED: preview }, false)).toBe(release);

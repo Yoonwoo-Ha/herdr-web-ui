@@ -657,7 +657,7 @@ function PairByCode({ shared, phone }: { shared: MutableRefObject<SharedCode>; p
 }
 
 /** where the guide says how to install Portal and run it with a token (docs/guide.md) */
-const PORTAL_HELP = "https://github.com/devswha/ovis/blob/main/docs/guide.md#behind-a-reverse-proxy";
+const PORTAL_HELP = "https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#behind-a-reverse-proxy";
 
 /**
  * Portal at the foot of the SSH tab, always: one row. Where it can run, its controls (PortalPanel) behind Settings; where it

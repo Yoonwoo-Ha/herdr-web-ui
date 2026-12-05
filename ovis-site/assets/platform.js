@@ -69,7 +69,7 @@
    * releases/latest/download/ addresses (_redirects) hand out. Only a release that holds every
    * installer the rows link gets a line (mac-dmg.yml and windows-app.yml can make a release latest
    * with only Ovis.dmg and Ovis.exe), so it never names a version whose files are not there.
-   * @param {{ tag_name?: unknown, published_at?: unknown, assets?: unknown } | null} release the answer of GET /repos/devswha/ovis/releases/latest
+   * @param {{ tag_name?: unknown, published_at?: unknown, assets?: unknown } | null} release the answer of GET /repos/ovis-sh/ovis/releases/latest
    * @returns {{ text: string, href: string } | undefined}
    */
   function releaseLine(release) {
@@ -81,7 +81,7 @@
     // an upload that has not finished ("open") or failed ("starter") is listed too, as an empty file
     const attached = new Set(Array.isArray(assets) ? assets.filter((asset) => asset?.state === "uploaded").map((asset) => asset.name) : []);
     if (!INSTALLERS.every((name) => attached.has(name))) return undefined;
-    return { text: `${tag} · ${published.slice(0, 10)}`, href: `https://github.com/devswha/ovis/releases/tag/${tag}` };
+    return { text: `${tag} · ${published.slice(0, 10)}`, href: `https://github.com/ovis-sh/ovis/releases/tag/${tag}` };
   }
 
   if (typeof module === "object" && module.exports) {
@@ -113,7 +113,7 @@
 
   // a phone's button opens the store, whose app is versioned on its own: no line there
   if (platform !== "ios" && platform !== "android") {
-    fetch("https://api.github.com/repos/devswha/ovis/releases/latest").then((r) => (r.ok ? r.json() : null)).then((release) => {
+    fetch("https://api.github.com/repos/ovis-sh/ovis/releases/latest").then((r) => (r.ok ? r.json() : null)).then((release) => {
       const line = releaseLine(release);
       if (!line) return;
       const show = () => {

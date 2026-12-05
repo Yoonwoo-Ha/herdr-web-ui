@@ -5,7 +5,7 @@
 # until its one job ends. The job-started hook beside this file guards every job before its first step.
 param(
     [Parameter(Mandatory)][string]$Version,
-    [string]$Repository = 'devswha/ovis',
+    [string]$Repository = 'ovis-sh/ovis',
     [string]$Name = 'ovis-winvm',
     [string]$Labels = 'self-hosted,self-hosted-ovis-win'
 )

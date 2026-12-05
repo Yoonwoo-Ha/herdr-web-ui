@@ -18,7 +18,7 @@ import { isCoreAdapterSocket } from "./herdr-core/pipe.ts";
 
 export const INSTALLER = "https://ovis.sh/install.sh";
 /** the installer of one release, from its own tag: the same script as INSTALLER, at the release it installs, never a newer copy */
-export const installerAt = (release: string): string => `https://raw.githubusercontent.com/devswha/ovis/${release}/install.sh`;
+export const installerAt = (release: string): string => `https://raw.githubusercontent.com/ovis-sh/ovis/${release}/install.sh`;
 const MIN_FREE_KB = 1024 * 1024;
 /** the installer clones and builds Ovis (about a minute), and may install herdr and Bun first */
 const INSTALL_TIMEOUT_MS = 20 * 60_000;

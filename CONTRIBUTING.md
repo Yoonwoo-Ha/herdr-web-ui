@@ -1,11 +1,11 @@
 # Contributing
 
 Thanks for helping. Questions and chat go to the [Ovis Discord](https://ovis.sh/discord). Bugs and
-ideas go in an [issue](https://github.com/devswha/ovis/issues/new/choose); security problems never
+ideas go in an [issue](https://github.com/ovis-sh/ovis/issues/new/choose); security problems never
 do: see [SECURITY.md](SECURITY.md). For a larger change, open an issue first so
 the approach can be agreed before you build it. Small fixes can go straight to a PR.
 
-**Features (outside contributors).** Open a [feature request](https://github.com/devswha/ovis/issues/new?template=feature_request.yml)
+**Features (outside contributors).** Open a [feature request](https://github.com/ovis-sh/ovis/issues/new?template=feature_request.yml)
 and wait for a maintainer's yes before you write code; a feature PR without one may be closed, however
 well it is built. The app is a bridge to herdr, so a feature should either mirror something herdr's
 own TUI does, or meet a need that widely used coding-agent apps already meet (the Codex and Claude
@@ -32,7 +32,7 @@ another project, with its license.
   [.github/actions/setup-ci/action.yml](.github/actions/setup-ci/action.yml).
 
 ```bash
-git clone https://github.com/devswha/ovis.git
+git clone https://github.com/ovis-sh/ovis.git
 cd ovis
 bun install
 bun run server   # API + WebSocket on :7317

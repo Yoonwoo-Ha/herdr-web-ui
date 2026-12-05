@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("./ci-runner-route.sh", import.meta.url));
 const labels = '["self-hosted","linux","x64","herdr-ci"]';
-const repo = "devswha/ovis";
+const repo = "ovis-sh/ovis";
 
 const created: string[] = [];
 function tempDir(): string {

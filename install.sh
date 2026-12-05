@@ -71,7 +71,7 @@
 #     lingering, so it starts again only when you open it
 set -eu
 
-REPO="devswha/ovis"
+REPO="ovis-sh/ovis"
 PLUGIN="devswha.ovis"
 LEGACY_PLUGIN="devswha.herdr-web-ui"
 BIN_DIR="$HOME/.local/bin"

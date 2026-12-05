@@ -271,7 +271,7 @@ function Remove-ItemProperty {
 }
 
 function Invoke-WebRequest {
-    if ("$($args[-1])" -like 'https://raw.githubusercontent.com/devswha/ovis/*/herdr-plugin.toml') {
+    if ("$($args[-1])" -like 'https://raw.githubusercontent.com/ovis-sh/ovis/*/herdr-plugin.toml') {
         if ($state.manifestBlocked) { throw 'Unable to connect to the remote server' }
         return @{ Content = "name = `"Ovis`"`nid = `"$($state.refId)`"" }
     }
@@ -1225,7 +1225,7 @@ exit /b 0
     $childFile = Join-Path $ghStandIn 'child.txt'
     Remove-Item -LiteralPath $childFile -Force -ErrorAction SilentlyContinue
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $answer = Invoke-GhApi 'user/starred/devswha/ovis'
+    $answer = Invoke-GhApi 'user/starred/ovis-sh/ovis'
     $elapsed = $clock.Elapsed.TotalSeconds
     $childPid = [int](Get-Content -LiteralPath $childFile -ErrorAction SilentlyContinue | Select-Object -First 1)
     Assert ($childPid -gt 0) 'control: the lingering stand-in must have started its child and named its PID'
@@ -1298,7 +1298,7 @@ public static class ImmediateGh {
             try {
                 Invoke-Expression $case.source
                 $clock = [Diagnostics.Stopwatch]::StartNew()
-                $answer = Invoke-GhApi 'user/starred/devswha/ovis'
+                $answer = Invoke-GhApi 'user/starred/ovis-sh/ovis'
                 Assert ($null -eq $answer -and $clock.Elapsed.TotalSeconds -lt 15) 'regression: immediate child must not keep the call waiting past its deadline'
                 Assert ($ready.WaitOne(0)) 'control: the resumed shim must have started its child'
                 $childPid = [int](Get-Content -LiteralPath $env:HERDR_TEST_GH_CHILD)

@@ -91,7 +91,7 @@ describe("releaseLine", () => {
   it("names the latest release's tag and day, linking its notes", () => {
     expect(releaseLine(release)).toEqual({
       text: "v0.5.9 · 2026-11-21",
-      href: "https://github.com/devswha/ovis/releases/tag/v0.5.9",
+      href: "https://github.com/ovis-sh/ovis/releases/tag/v0.5.9",
     });
   });
 

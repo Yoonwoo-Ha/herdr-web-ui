@@ -19,7 +19,7 @@ export async function bundleManifestSource(platform: string, options: BundleSour
   const local = join(options.directory ?? join(ROOT, "remote-bundles"), `manifest-${platform}.json`);
   try { await access(local); return local; }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-  return `https://github.com/devswha/ovis/releases/download/remote-v${REMOTE_BUNDLE_VERSION}/manifest.json`;
+  return `https://github.com/ovis-sh/ovis/releases/download/remote-v${REMOTE_BUNDLE_VERSION}/manifest.json`;
 }
 export interface BundleFile { path: string; sha256: string; size: number }
 interface BundleFileOptions extends BundleSourceOptions {

@@ -59,11 +59,11 @@ esac`,
   node: `case "$1" in -p) case "$(uname -m)" in aarch64 | arm64) echo "22 arm64" ;; *) echo "22 x64" ;; esac ;; *) echo v22.0.0 ;; esac`,
   curl: `echo "$*" >> "$SCRATCH/curl.calls"
 case "$*" in
-  *" https://raw.githubusercontent.com/devswha/ovis/$OVIS_REF/herdr-plugin.toml")
+  *" https://raw.githubusercontent.com/ovis-sh/ovis/$OVIS_REF/herdr-plugin.toml")
     [ ! -e "$SCRATCH/manifest-blocked" ] || { echo "curl: (7) Failed to connect to raw.githubusercontent.com port 443" >&2; exit 7; }
     printf 'id = "%s"\\nname = "Ovis"\\n' "$(cat "$SCRATCH/ref-id" 2>/dev/null || echo devswha.ovis)" ;;
   # a release from before the compiled server: no ovis-server.json
-  *" https://github.com/devswha/ovis/releases/download/$OVIS_REF/ovis-server.json") echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;
+  *" https://github.com/ovis-sh/ovis/releases/download/$OVIS_REF/ovis-server.json") echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;
   *) echo "unexpected curl $*" >&2; exit 1 ;;
 esac`,
   "xdg-open": `echo "$*" > "$SCRATCH/open.tmp" && mv "$SCRATCH/open.tmp" "$SCRATCH/open.calls"`,
@@ -281,7 +281,7 @@ describe.skipIf(platform() === "win32")("install.sh over an install under the ol
 describe.skipIf(platform() === "win32")("install.sh with a release from before the rename", () => {
   const LEGACY = "devswha.herdr-web-ui";
   const OLD_RELEASE = { OVIS_REF: "v0.4.13" };
-  const manifest = "https://raw.githubusercontent.com/devswha/ovis/v0.4.13/herdr-plugin.toml";
+  const manifest = "https://raw.githubusercontent.com/ovis-sh/ovis/v0.4.13/herdr-plugin.toml";
 
   for (const blocked of [false, true]) {
     const how = blocked ? "by its version when its manifest cannot be read" : "by its manifest";
@@ -361,7 +361,7 @@ describe.skipIf(platform() === "win32")("install.sh without a terminal", () => {
     const { out, exitCode } = await pc.unattended();
     expect(exitCode).toBe(0);
     expect(out).not.toContain(MENTION);
-    expect(pc.ghCalls()).toEqual(["api --hostname github.com --include user/starred/devswha/ovis"]);
+    expect(pc.ghCalls()).toEqual(["api --hostname github.com --include user/starred/ovis-sh/ovis"]);
   });
 
   it.concurrent("gives the link and asks nothing when the account has not starred", async () => {

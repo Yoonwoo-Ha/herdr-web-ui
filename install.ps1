@@ -49,7 +49,7 @@ Installs Ovis for this Windows account (and herdr where it is missing), and leav
 
 irm https://ovis.sh/install.ps1 | iex passes no arguments: set the variables instead, OVIS_ADD=1,
 OVIS_ADD_ACCOUNT=<id>, OVIS_JOIN=<line> (taken out of this session once read), OVIS_NO_SERVICE=1,
-OVIS_HEADLESS=1, OVIS_REF=<branch or tag>. More: https://github.com/devswha/ovis/blob/main/INSTALL.md
+OVIS_HEADLESS=1, OVIS_REF=<branch or tag>. More: https://github.com/ovis-sh/ovis/blob/main/INSTALL.md
 '@
     return
 }
@@ -278,7 +278,7 @@ if ($runtime -eq 'herdr-core' -and ($env:OVIS_FROM_SOURCE -eq '1' -or ($Ref -and
 }
 $leavingCore = $runtime -eq 'herdr' -and $coreInstalled
 function Get-LatestRef {
-    $latest = Run-Tool git @('ls-remote', '--tags', '--refs', 'https://github.com/devswha/ovis.git', 'v*') |
+    $latest = Run-Tool git @('ls-remote', '--tags', '--refs', 'https://github.com/ovis-sh/ovis.git', 'v*') |
         ForEach-Object { if ($_ -match 'refs/tags/(v\d+\.\d+\.\d+)$') { $Matches[1] } } |
         Sort-Object { [version]$_.Substring(1) } | Select-Object -Last 1
     if (-not $latest) { throw 'Could not find the latest app release on GitHub. Check your connection and run this again.' }
@@ -379,7 +379,7 @@ function Test-Ed25519([byte[]]$PublicKey, [byte[]]$Message, [byte[]]$Signature) 
 
 # Where releases come from: OVIS_RELEASES_URL (https://, or a file:// folder for tests), else GitHub's downloads.
 function Get-ReleasesBase {
-    $base = if ($env:OVIS_RELEASES_URL) { $env:OVIS_RELEASES_URL.TrimEnd('/') } else { 'https://github.com/devswha/ovis/releases/download' }
+    $base = if ($env:OVIS_RELEASES_URL) { $env:OVIS_RELEASES_URL.TrimEnd('/') } else { 'https://github.com/ovis-sh/ovis/releases/download' }
     if ($base -notmatch '^https://[^/]' -and $base -notmatch '^file:///') {
         throw "OVIS_RELEASES_URL must be an https:// address or a file:// folder (file:///C:/path); $base is neither"
     }
@@ -1503,7 +1503,7 @@ $move = $true
 if (-not (Find-Plugin)) {
     if (-not $Ref) { $Ref = Get-LatestRef }
     $refId = try {
-        $manifest = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 "https://raw.githubusercontent.com/devswha/ovis/$Ref/herdr-plugin.toml").Content
+        $manifest = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 "https://raw.githubusercontent.com/ovis-sh/ovis/$Ref/herdr-plugin.toml").Content
         if ($manifest -match '(?m)^id\s*=\s*"([^"]+)"') { $Matches[1] }
     } catch { $null }
     # raw.githubusercontent.com can be blocked where github.com is not: a release tag's version tells it too
@@ -1584,7 +1584,7 @@ if (-not $plugin) {
     # checkout without its packages; a release tag takes its binary, or its sources without one
     $givenSource = $env:OVIS_FROM_SOURCE
     if ($Ref -cnotmatch '^v\d+\.\d+\.\d+$') { $env:OVIS_FROM_SOURCE = '1' }
-    try { Run-Tool herdr @('plugin', 'install', 'devswha/ovis', '--ref', $Ref, '--yes') }
+    try { Run-Tool herdr @('plugin', 'install', 'ovis-sh/ovis', '--ref', $Ref, '--yes') }
     catch { Restore-ReplacedCompiled; throw }
     finally { $env:OVIS_FROM_SOURCE = $givenSource }
     $newInstall = $true
@@ -1661,7 +1661,7 @@ if (-not $plugin) {
             $objects = if ($commitId) { @(& git -C $plugin.plugin_root rev-parse "--disambiguate=$($Ref.ToLowerInvariant())") } else { @() }
             if ($installedCommit -notin $objects) {
                 # an annotated tag lists its tag object under its name and its commit under <name>^{}
-                $listed = & git ls-remote 'https://github.com/devswha/ovis.git' -- $Ref "$Ref^{}"
+                $listed = & git ls-remote 'https://github.com/ovis-sh/ovis.git' -- $Ref "$Ref^{}"
                 if ($LASTEXITCODE -ne 0) { throw "Could not ask GitHub which commit $Ref is, so $unchanged. Check your connection and run this again." }
                 $refs = @{}
                 foreach ($line in $listed) { $commit, $name = "$line" -split "`t"; $refs[$name] = $commit }
@@ -1669,7 +1669,7 @@ if (-not $plugin) {
                 $tips = @(@($refs["refs/heads/$Ref"], $tag) | Where-Object { $_ })
                 if ($installedCommit -notin $tips) {
                     $at = if ($tips) { "and $Ref is at $($tips[0].Substring(0, 12))" } elseif ($commitId) { "not $Ref" } else { "and GitHub has no branch or tag $Ref" }
-                    throw "The installed plugin is at commit $($installedCommit.Substring(0, 12)), $at. This installer does not move an installed plugin to another branch or commit, or to where its branch has moved since, so $unchanged. To install $Ref, stop Ovis (herdr plugin action invoke $pluginId.stop-windows), run `$env:OVIS_FROM_SOURCE = '1'; herdr plugin install devswha/ovis --ref $Ref --yes (INSTALL.md, Update: it replaces the checkout), then run this again."
+                    throw "The installed plugin is at commit $($installedCommit.Substring(0, 12)), $at. This installer does not move an installed plugin to another branch or commit, or to where its branch has moved since, so $unchanged. To install $Ref, stop Ovis (herdr plugin action invoke $pluginId.stop-windows), run `$env:OVIS_FROM_SOURCE = '1'; herdr plugin install ovis-sh/ovis --ref $Ref --yes (INSTALL.md, Update: it replaces the checkout), then run this again."
                 }
             }
             $kept = Join-Path $plugin.plugin_root '.ovis\server\bin'
@@ -2116,7 +2116,7 @@ function Read-Answer {
 # add refuses that itself since `ovis join`'s release; `ovis status --json` is asked once more where it answers, and a
 # release without it, answering plain lines, is taken at the add's word).
 $addResult = 'none'
-$tokenLine = "Ovis: on a PC other people sign in to, set OVIS_TOKEN first, where Ovis reads it at every start: without it any local user counts as this PC (https://github.com/devswha/ovis/blob/main/docs/relay.md#a-pc-with-no-screen); $tokenWhere"
+$tokenLine = "Ovis: on a PC other people sign in to, set OVIS_TOKEN first, where Ovis reads it at every start: without it any local user counts as this PC (https://github.com/ovis-sh/ovis/blob/main/docs/relay.md#a-pc-with-no-screen); $tokenWhere"
 if ($wantAdd) {
     if (-not $ovisRunning) { $addResult = 'waits' }
     elseif ($addAccount) {
@@ -2214,15 +2214,15 @@ if ($givenDirs) { $env:HERDR_PLUGIN_CONFIG_DIR, $env:HERDR_PLUGIN_STATE_DIR = $g
 # GitHub says the account has not (404), only at a terminal, and stars only on "y".
 if ($newInstall) {
     try {
-        $starred = Invoke-GhApi 'user/starred/devswha/ovis'
+        $starred = Invoke-GhApi 'user/starred/ovis-sh/ovis'
         if (-not $starred -or $starred.status -ne '204') {
             Write-Host ''
-            Write-Host 'Ovis: if it helps you, a GitHub star helps other herdr users find it: https://github.com/devswha/ovis'
+            Write-Host 'Ovis: if it helps you, a GitHub star helps other herdr users find it: https://github.com/ovis-sh/ovis'
             if ($starred -and $starred.status -eq '404' -and (Test-Terminal)) {
                 Write-Host -NoNewline 'Ovis: star it now with the GitHub account gh is signed in to? [y/N] '
                 $answer = Read-Answer
                 if ("$answer".Trim() -match '^(y|yes)$') {
-                    $given = Invoke-GhApi '--method PUT user/starred/devswha/ovis'
+                    $given = Invoke-GhApi '--method PUT user/starred/ovis-sh/ovis'
                     if ($given -and $given.code -eq 0) { Write-Host 'Ovis: starred. Thank you!' }
                     else { Write-Host 'Ovis: gh could not star it; the page above can' }
                 }

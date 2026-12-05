@@ -105,7 +105,7 @@ async function main(args: string[]): Promise<void> {
       fail(`${join(out, KEY_FILE)} was not written (${error instanceof Error ? error.message : String(error)}); an existing key is never replaced`);
     }
     console.log(publicKey);
-    console.error(`private key: ${join(out, KEY_FILE)} (readable by you alone). Put it in the secret ${SIGNING_KEY_VARIABLE} of the environment release-signing, never a repository secret: gh secret set ${SIGNING_KEY_VARIABLE} --env release-signing --repo devswha/ovis < <that file>. Keep a copy offline, then delete this file.`);
+    console.error(`private key: ${join(out, KEY_FILE)} (readable by you alone). Put it in the secret ${SIGNING_KEY_VARIABLE} of the environment release-signing, never a repository secret: gh secret set ${SIGNING_KEY_VARIABLE} --env release-signing --repo ovis-sh/ovis < <that file>. Keep a copy offline, then delete this file.`);
   } else {
     fail(USAGE, 2);
   }

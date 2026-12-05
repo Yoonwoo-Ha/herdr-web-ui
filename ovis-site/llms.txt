@@ -11,18 +11,18 @@ Install it on the computer where your agents run, one of two ways:
 
 Then, on the phone, get the [iPhone app](https://apps.apple.com/app/id6824664162) or the [Android app](https://play.google.com/store/apps/details?id=sh.ovis.app) and sign in to the same account, or connect over Tailscale or SSH. An agent installing Ovis for someone should follow INSTALL.md, and the ovis-setup skill to add the PC to an account (both linked below).
 
-Ovis is free and open source under the MIT license, made by devswha (https://github.com/devswha). The source is at https://github.com/devswha/ovis.
+Ovis is free and open source under the MIT license, made by devswha (https://github.com/devswha). The source is at https://github.com/ovis-sh/ovis.
 
 Not to be confused with the Ovis multimodal AI models from AIDC-AI (Alibaba); OVIS, the HPC monitoring software that ships LDMS; or Ovis, the sheep genus (Ovis is Latin for sheep).
 
 ## Docs
 
-- [README](https://github.com/devswha/ovis/blob/main/README.md): features, install and limits
-- [User guide](https://github.com/devswha/ovis/blob/main/docs/guide.md): quick start, the desktop app, supported agents, phone setup, accounts and the relay, access and safety, configuration, anonymous usage counts
-- [Accounts](https://github.com/devswha/ovis/blob/main/docs/guide.md#through-an-account): signing in, adding a PC and a phone, what the account service sees
-- [Install guide](https://github.com/devswha/ovis/blob/main/INSTALL.md): the install step by step for a coding agent, and what to do when a step fails
-- [Set up a PC with a coding agent](https://github.com/devswha/ovis/blob/main/docs/agent-setup.md): one sentence to paste, and the [ovis-setup skill](https://github.com/devswha/ovis/blob/main/skills/ovis-setup/SKILL.md) the agent follows
-- [Remote PCs](https://github.com/devswha/ovis/blob/main/docs/remote-pcs.md): other computers over SSH, and Windows PCs
+- [README](https://github.com/ovis-sh/ovis/blob/main/README.md): features, install and limits
+- [User guide](https://github.com/ovis-sh/ovis/blob/main/docs/guide.md): quick start, the desktop app, supported agents, phone setup, accounts and the relay, access and safety, configuration, anonymous usage counts
+- [Accounts](https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#through-an-account): signing in, adding a PC and a phone, what the account service sees
+- [Install guide](https://github.com/ovis-sh/ovis/blob/main/INSTALL.md): the install step by step for a coding agent, and what to do when a step fails
+- [Set up a PC with a coding agent](https://github.com/ovis-sh/ovis/blob/main/docs/agent-setup.md): one sentence to paste, and the [ovis-setup skill](https://github.com/ovis-sh/ovis/blob/main/skills/ovis-setup/SKILL.md) the agent follows
+- [Remote PCs](https://github.com/ovis-sh/ovis/blob/main/docs/remote-pcs.md): other computers over SSH, and Windows PCs
 - [Browser demo](https://ovis.sh/demo/): the app on a fictional session, nothing to install
 - [Support](https://ovis.sh/support/): reaching your PC from the phone app, pairing, reporting a problem
 - [iPhone app on the App Store](https://apps.apple.com/app/id6824664162): Ovis for iPhone
@@ -32,7 +32,7 @@ Not to be confused with the Ovis multimodal AI models from AIDC-AI (Alibaba); OV
 
 ## Optional
 
-- [Changelog](https://github.com/devswha/ovis/blob/main/CHANGELOG.md)
-- [Relay trust model](https://github.com/devswha/ovis/blob/main/docs/relay.md#trust-model): what the relay can and cannot see
-- [Security policy](https://github.com/devswha/ovis/blob/main/SECURITY.md): reporting a security problem privately
-- [License](https://github.com/devswha/ovis/blob/main/LICENSE): MIT
+- [Changelog](https://github.com/ovis-sh/ovis/blob/main/CHANGELOG.md)
+- [Relay trust model](https://github.com/ovis-sh/ovis/blob/main/docs/relay.md#trust-model): what the relay can and cannot see
+- [Security policy](https://github.com/ovis-sh/ovis/blob/main/SECURITY.md): reporting a security problem privately
+- [License](https://github.com/ovis-sh/ovis/blob/main/LICENSE): MIT

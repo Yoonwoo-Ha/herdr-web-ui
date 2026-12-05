@@ -22,7 +22,7 @@ import type { LauncherAsset } from "./release-assets.ts";
 
 const launcherAssetFor = (platform: ServerPlatform): LauncherAsset => ptyAssetFor(platform) ?? "windows-x64";
 
-export const DEFAULT_RELEASES = "https://github.com/devswha/ovis/releases/download";
+export const DEFAULT_RELEASES = "https://github.com/ovis-sh/ovis/releases/download";
 const MANIFEST_LIMIT = 64 * 1024;
 const SIGNATURE_LIMIT = 1024;
 const WINDOWS = process.platform === "win32";

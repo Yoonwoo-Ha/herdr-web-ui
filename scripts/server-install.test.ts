@@ -157,7 +157,7 @@ describe.skipIf(process.platform === "win32")("installing the server from a rele
   });
 
   it("takes only https:// or a file:// folder as the place releases come from", () => {
-    expect(releasesBase(undefined)).toBe("https://github.com/devswha/ovis/releases/download");
+    expect(releasesBase(undefined)).toBe("https://github.com/ovis-sh/ovis/releases/download");
     expect(releasesBase("https://mirror.example/ovis/")).toBe("https://mirror.example/ovis");
     expect(releasesBase("file:///srv/release")).toBe("file:///srv/release");
     for (const refused of ["http://mirror.example/ovis", "ftp://mirror.example", "/srv/release", "file://relative"]) expect(() => releasesBase(refused)).toThrow("OVIS_RELEASES_URL");

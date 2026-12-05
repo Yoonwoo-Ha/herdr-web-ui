@@ -10,9 +10,9 @@ import { readUpdateChannel, type UpdateChannel } from "../../../shared/update.ts
 
 type Env = Record<string, string | undefined>;
 
-export const BETA_FEED = "https://github.com/devswha/ovis/releases/download/desktop-beta";
+export const BETA_FEED = "https://github.com/ovis-sh/ovis/releases/download/desktop-beta";
 /** What every release and beta build has in its app-update.yml (desktop.yml's UPDATE_FEED, beta.yml's STABLE_FEED) */
-export const STABLE_FEED = "https://github.com/devswha/ovis/releases/latest/download";
+export const STABLE_FEED = "https://github.com/ovis-sh/ovis/releases/latest/download";
 const CHANNEL_FILE = "update-channel";
 
 export type Installer = "default" | "appimage" | "deb";

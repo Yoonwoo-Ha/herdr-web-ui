@@ -1,7 +1,7 @@
 import type { MemoryDraft, MemoryEdit, MemoryItem, MemoryOrigin, MemoryView } from "../../shared/memory.ts";
 import { projectLabel } from "../../shared/memory.ts";
 
-const PROJECT = "git:github.com/devswha/ovis";
+const PROJECT = "git:github.com/ovis-sh/ovis";
 const MACHINE = "m_demo";
 const at = (day: string) => `${day}:00.000Z`;
 

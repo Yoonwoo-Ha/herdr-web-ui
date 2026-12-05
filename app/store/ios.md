@@ -96,7 +96,7 @@ testers need a short beta review.
 >
 > Sign in with GitHub, Google or Apple, or start without an account. No ads, no tracking.
 >
-> Ovis is open source: https://github.com/devswha/ovis
+> Ovis is open source: https://github.com/ovis-sh/ovis
 
 **Keywords** (100 at most): `herdr,terminal,multiplexer,coding agent,ai agent,remote,developer,shell,cli,tailscale`
 

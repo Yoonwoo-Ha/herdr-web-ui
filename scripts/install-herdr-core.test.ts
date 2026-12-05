@@ -132,7 +132,7 @@ describe("pick_runtime", () => {
   });
 
   it("refuses herdr-core where the herdr plugin already runs Ovis, and says where its runtime is set", () => {
-    const plugin = `[ "$1 $2" = "plugin list" ] && echo "- devswha.ovis (Ovis) enabled [github:devswha/ovis@v0.4.22]"; exit 0`;
+    const plugin = `[ "$1 $2" = "plugin list" ] && echo "- devswha.ovis (Ovis) enabled [github:ovis-sh/ovis@v0.4.22]"; exit 0`;
     const result = pick({ ...pc({ "herdr-core": CORE, herdr: plugin }).env, OVIS_RUNTIME: "herdr-core" });
     expect(result.code).toBe(1);
     expect(result.out).toContain("already runs here as a herdr plugin");

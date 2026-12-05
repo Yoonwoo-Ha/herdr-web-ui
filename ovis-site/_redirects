@@ -5,25 +5,25 @@
 /install.sh https://herdrweb.dev/install.sh 302
 /install.ps1 https://herdrweb.dev/install.ps1 302
 # Ovis for Mac: the newest release's signed Ovis.dmg (.github/workflows/mac-dmg.yml attaches it).
-/Ovis.dmg https://github.com/devswha/ovis/releases/latest/download/Ovis.dmg 302
+/Ovis.dmg https://github.com/ovis-sh/ovis/releases/latest/download/Ovis.dmg 302
 # Ovis for Windows: the newest release's Ovis.exe (.github/workflows/windows-app.yml attaches it).
-/Ovis.exe https://github.com/devswha/ovis/releases/latest/download/Ovis.exe 302
+/Ovis.exe https://github.com/ovis-sh/ovis/releases/latest/download/Ovis.exe 302
 # The desktop app: the newest release's build for each OS and CPU (.github/workflows/release.yml
 # attaches them under these names). Ovis.dmg and Ovis.exe above stay for links to the apps before it.
-/Ovis-mac-arm64.dmg https://github.com/devswha/ovis/releases/latest/download/Ovis-mac-arm64.dmg 302
-/Ovis-win-x64.exe https://github.com/devswha/ovis/releases/latest/download/Ovis-win-x64.exe 302
-/Ovis-mac-x64.dmg https://github.com/devswha/ovis/releases/latest/download/Ovis-mac-x64.dmg 302
-/Ovis-linux-x64.deb https://github.com/devswha/ovis/releases/latest/download/Ovis-linux-x64.deb 302
-/Ovis-linux-arm64.deb https://github.com/devswha/ovis/releases/latest/download/Ovis-linux-arm64.deb 302
-/Ovis-linux-x64.AppImage https://github.com/devswha/ovis/releases/latest/download/Ovis-linux-x64.AppImage 302
-/Ovis-linux-arm64.AppImage https://github.com/devswha/ovis/releases/latest/download/Ovis-linux-arm64.AppImage 302
+/Ovis-mac-arm64.dmg https://github.com/ovis-sh/ovis/releases/latest/download/Ovis-mac-arm64.dmg 302
+/Ovis-win-x64.exe https://github.com/ovis-sh/ovis/releases/latest/download/Ovis-win-x64.exe 302
+/Ovis-mac-x64.dmg https://github.com/ovis-sh/ovis/releases/latest/download/Ovis-mac-x64.dmg 302
+/Ovis-linux-x64.deb https://github.com/ovis-sh/ovis/releases/latest/download/Ovis-linux-x64.deb 302
+/Ovis-linux-arm64.deb https://github.com/ovis-sh/ovis/releases/latest/download/Ovis-linux-arm64.deb 302
+/Ovis-linux-x64.AppImage https://github.com/ovis-sh/ovis/releases/latest/download/Ovis-linux-x64.AppImage 302
+/Ovis-linux-arm64.AppImage https://github.com/ovis-sh/ovis/releases/latest/download/Ovis-linux-arm64.AppImage 302
 # Addresses people guess for the docs, which live in the repository.
-/docs https://github.com/devswha/ovis/blob/main/docs/guide.md 302
-/docs/* https://github.com/devswha/ovis/blob/main/docs/guide.md 302
-/guide https://github.com/devswha/ovis/blob/main/docs/guide.md 302
-/guide/* https://github.com/devswha/ovis/blob/main/docs/guide.md 302
-/install https://github.com/devswha/ovis/blob/main/README.md#install 302
-/changelog https://github.com/devswha/ovis/blob/main/CHANGELOG.md 302
+/docs https://github.com/ovis-sh/ovis/blob/main/docs/guide.md 302
+/docs/* https://github.com/ovis-sh/ovis/blob/main/docs/guide.md 302
+/guide https://github.com/ovis-sh/ovis/blob/main/docs/guide.md 302
+/guide/* https://github.com/ovis-sh/ovis/blob/main/docs/guide.md 302
+/install https://github.com/ovis-sh/ovis/blob/main/README.md#install 302
+/changelog https://github.com/ovis-sh/ovis/blob/main/CHANGELOG.md 302
 /faq /#faq 302
 # The community Discord: one permanent invite, so every link names ovis.sh/discord and a new invite
 # changes this line only.

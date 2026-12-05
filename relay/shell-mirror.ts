@@ -16,7 +16,7 @@ import { join, relative } from "node:path";
 import { SHELL_POLICY_FILES, shellPoliciesOf } from "../shared/web-policy.ts";
 
 export const APP = "https://app.ovis.sh";
-export const REPOSITORY = "devswha/ovis";
+export const REPOSITORY = "ovis-sh/ovis";
 const KEEP = 3;
 /** Files the Pages build writes for Pages itself, which it never serves. */
 const PAGES_ONLY = new Set(["_headers", "_redirects"]);

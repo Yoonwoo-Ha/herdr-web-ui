@@ -792,7 +792,7 @@ describe.skipIf(platform() === "win32")("install.sh --add", () => {
     expect(out).toContain("the phone step");
     expect(out).toContain(`Ovis: ${ADD_LINE}${pc.launcher} add\n`);
     expect(out).not.toContain(HINT_LINE);
-    expect(out).toContain(`Ovis: ${TOKEN_LINE} (https://github.com/devswha/ovis/blob/main/docs/relay.md#a-pc-with-no-screen)`);
+    expect(out).toContain(`Ovis: ${TOKEN_LINE} (https://github.com/ovis-sh/ovis/blob/main/docs/relay.md#a-pc-with-no-screen)`);
     expect(pc.addCalls()).toEqual([]);
     expect(JSON.parse(pc.ovis(["status"]).out)).toMatchObject({ root: join(pc.scratch, "plugin", "scripts"), command: "status" });
     const onPath = await pc.unattended([], { PATH: `${pc.bin}:${join(pc.scratch, ".local", "bin")}` });

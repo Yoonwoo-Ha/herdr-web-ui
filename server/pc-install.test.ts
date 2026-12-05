@@ -180,7 +180,7 @@ describe("installing Ovis on a PC over SSH", () => {
     expect(pc.challenges).toEqual([undefined]);
     expect(installs(pc.commands)).toHaveLength(1);
     // downloaded to a file and run from it: piped into a sh whose stdin is /dev/null, nothing would run at all
-    expect(installs(pc.commands)[0]).toContain("curl -fsSL --max-time 120 https://raw.githubusercontent.com/devswha/ovis/v9.9.9/install.sh -o \"$script\"");
+    expect(installs(pc.commands)[0]).toContain("curl -fsSL --max-time 120 https://raw.githubusercontent.com/ovis-sh/ovis/v9.9.9/install.sh -o \"$script\"");
     expect(installs(pc.commands)[0]).toContain("OVIS_REF=v9.9.9 OVIS_RUNTIME=herdr OVIS_NO_OPEN=1 sh \"$script\" </dev/null");
     expect(installs(pc.commands)[0]).not.toContain("| OVIS_REF");
     expect(pc.connects).toEqual([{ target, name: "Lab", update: false }]);

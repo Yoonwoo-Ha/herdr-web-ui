@@ -25,7 +25,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
-const RELEASES = "https://github.com/devswha/ovis/releases/download";
+const RELEASES = "https://github.com/ovis-sh/ovis/releases/download";
 
 export const ASSETS: Record<string, string[]> = {
   "linux-x64": ["x86_64-unknown-linux-musl"],

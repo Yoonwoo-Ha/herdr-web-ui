@@ -37,8 +37,8 @@ export function blockedReasonWords(reason: string, t: Translate): string {
 
 declare const __APP_VERSION__: string;
 
-const CHANGELOG = "https://github.com/devswha/ovis/blob/main/CHANGELOG.md";
-const RESTART_HELP = "https://github.com/devswha/ovis/blob/main/docs/guide.md#updates";
+const CHANGELOG = "https://github.com/ovis-sh/ovis/blob/main/CHANGELOG.md";
+const RESTART_HELP = "https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#updates";
 
 function ReleaseNotes({ notes, label }: { notes: Pick<UpdateNotes, "releases" | "omitted">; label: string }) {
   const t = useT();

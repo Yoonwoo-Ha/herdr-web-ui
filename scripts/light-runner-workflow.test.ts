@@ -84,12 +84,12 @@ describe("self-hosted runners and fork pull requests", () => {
   test("the matrix Mac form sends only a macos-15 entry of a pull request from this repository to CI_MAC_LABELS", () => {
     const mac = '["self-hosted","self-hosted-ovis-mac"]';
     const run = (os: string, event: string, head: string | null, vars: Record<string, string> = { CI_MAC_LABELS: mac }) =>
-      evaluateValue(MAC_PULL_REQUEST, { github: { event_name: event, repository: "devswha/ovis", event: head === null ? {} : { pull_request: { head: { repo: { full_name: head } } } } }, vars, matrix: { os } } as Contexts);
-    expect(run("macos-15", "pull_request", "devswha/ovis")).toEqual(["self-hosted", "self-hosted-ovis-mac"]);
+      evaluateValue(MAC_PULL_REQUEST, { github: { event_name: event, repository: "ovis-sh/ovis", event: head === null ? {} : { pull_request: { head: { repo: { full_name: head } } } } }, vars, matrix: { os } } as Contexts);
+    expect(run("macos-15", "pull_request", "ovis-sh/ovis")).toEqual(["self-hosted", "self-hosted-ovis-mac"]);
     expect(run("macos-15", "pull_request", "someone/fork")).toBe("macos-15");
-    expect(run("macos-15", "pull_request", "devswha/ovis", {})).toBe("macos-15");
+    expect(run("macos-15", "pull_request", "ovis-sh/ovis", {})).toBe("macos-15");
     for (const event of ["push", "workflow_dispatch", "workflow_run", "pull_request_target"]) expect(run("macos-15", event, null)).toBe("macos-15");
-    for (const os of ["macos-15-intel", "ubuntu-24.04", "ubuntu-24.04-arm"]) expect(run(os, "pull_request", "devswha/ovis")).toBe(os);
+    for (const os of ["macos-15-intel", "ubuntu-24.04", "ubuntu-24.04-arm"]) expect(run(os, "pull_request", "ovis-sh/ovis")).toBe(os);
   });
 
   test("ci.yml's macOS session job keeps forks on macos-15 and stays there while CI_MAC_LABELS is unset", () => {
@@ -122,11 +122,11 @@ describe("self-hosted runners and fork pull requests", () => {
   test("herdr-core live contract is GitHub-hosted unless CI_HC_LIVE_LABELS moves it, and a fork never reads it", () => {
     expect(HC_LIVE.indexOf(FORK_GUARD)).toBe(4);
     const run = (event: string, head: string | null, vars: Record<string, string>) =>
-      evaluateValue(HC_LIVE, { github: { event_name: event, repository: "devswha/ovis", event: head === null ? {} : { pull_request: { head: { repo: { full_name: head } } } } }, vars } as Contexts);
+      evaluateValue(HC_LIVE, { github: { event_name: event, repository: "ovis-sh/ovis", event: head === null ? {} : { pull_request: { head: { repo: { full_name: head } } } } }, vars } as Contexts);
     const moved = { CI_HC_LIVE_LABELS: '["self-hosted","self-hosted-ovis"]' };
-    expect(run("pull_request", "devswha/ovis", {})).toBe("ubuntu-24.04");
+    expect(run("pull_request", "ovis-sh/ovis", {})).toBe("ubuntu-24.04");
     expect(run("push", null, {})).toBe("ubuntu-24.04");
-    expect(run("pull_request", "devswha/ovis", moved)).toEqual(["self-hosted", "self-hosted-ovis"]);
+    expect(run("pull_request", "ovis-sh/ovis", moved)).toEqual(["self-hosted", "self-hosted-ovis"]);
     expect(run("push", null, moved)).toEqual(["self-hosted", "self-hosted-ovis"]);
     expect(run("pull_request", "someone/fork", moved)).toBe("ubuntu-24.04");
   });
@@ -161,14 +161,14 @@ describe("ci.yml's hosted_only input", () => {
   const ownRuns: Contexts[] = [];
   for (const [workflow, event, ref, pullRequest] of [
     ["CI", "push", "refs/heads/main", null], ["CI", "push", "refs/heads/topic", null], ["CI", "workflow_dispatch", "refs/heads/main", null], ["CI", "workflow_dispatch", "refs/heads/topic", null],
-    ["CI", "pull_request", "refs/pull/1/merge", "devswha/ovis"], ["CI", "pull_request", "refs/pull/1/merge", "someone/fork"],
+    ["CI", "pull_request", "refs/pull/1/merge", "ovis-sh/ovis"], ["CI", "pull_request", "refs/pull/1/merge", "someone/fork"],
     ["Release", "workflow_dispatch", "refs/heads/main", null], ["Relay deploy", "push", "refs/heads/main", null], ["Website", "workflow_run", "refs/heads/main", null],
   ] as const) {
     for (const vars of [null, ...labelSets]) {
       for (const [routedTo, windows] of labelSets.flatMap((set) => ['"windows-latest"', '["self-hosted","self-hosted-ovis-win"]'].map((label) => [set, label] as const))) {
         for (const inputs of [{}, { hosted_only: false }, { hosted_only: null }, { self_hosted_labels: "" }]) {
           for (const [environment, draft] of [["self-hosted", "false"], ["github-hosted", "false"], ["github-hosted", "true"]]) {
-            const github = { workflow, event_name: event, ref, repository: "devswha/ovis", event: pullRequest === null ? {} : { pull_request: { draft: draft === "true", head: { repo: { full_name: pullRequest } } } } };
+            const github = { workflow, event_name: event, ref, repository: "ovis-sh/ovis", event: pullRequest === null ? {} : { pull_request: { draft: draft === "true", head: { repo: { full_name: pullRequest } } } } };
             const needs = { changes: { outputs: { linux: routedTo, fast: routedTo, integration: routedTo, rust: routedTo, windows, draft, code: "true" } } };
             ownRuns.push({ github, vars: variables(vars), inputs, needs, runner: { environment, os: "Linux" } } as Contexts);
           }
@@ -179,7 +179,7 @@ describe("ci.yml's hosted_only input", () => {
   const called = (context: Contexts): Contexts => ({ ...context, inputs: { hosted_only: true } });
 
   test("the evaluation reads ci.yml's runner expressions as GitHub does", () => {
-    const push = { github: { workflow: "CI", event_name: "push", ref: "refs/heads/main", repository: "devswha/ovis", event: {} }, vars: { CI_MAIN_SELF_HOSTED_LABELS: '["self-hosted","self-hosted-ovis-main"]' }, inputs: {} };
+    const push = { github: { workflow: "CI", event_name: "push", ref: "refs/heads/main", repository: "ovis-sh/ovis", event: {} }, vars: { CI_MAIN_SELF_HOSTED_LABELS: '["self-hosted","self-hosted-ovis-main"]' }, inputs: {} };
     expect(evaluateValue(LIGHT, push)).toEqual(["self-hosted", "self-hosted-ovis-main"]);
     expect(evaluateValue(LIGHT, { ...push, vars: {} })).toEqual(["self-hosted", "self-hosted-ovis"]);
     const fork = { ...push, github: { ...push.github, event_name: "pull_request", ref: "refs/pull/1/merge", event: { pull_request: { head: { repo: { full_name: "someone/fork" } } } } } };

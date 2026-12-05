@@ -35,7 +35,7 @@ function runJobStarted(eventName: string, payload: unknown) {
     const result = spawnSync(parent, ["-c", 'bash "$0"; echo "next step ran"', jobStarted], {
       encoding: "utf8",
       timeout: 5_000,
-      env: { PATH: process.env.PATH ?? "", GITHUB_EVENT_NAME: eventName, GITHUB_REPOSITORY: "devswha/ovis", GITHUB_EVENT_PATH: eventPath },
+      env: { PATH: process.env.PATH ?? "", GITHUB_EVENT_NAME: eventName, GITHUB_REPOSITORY: "ovis-sh/ovis", GITHUB_EVENT_PATH: eventPath },
     });
     expect(result.error).toBeUndefined();
     return result;
@@ -139,7 +139,7 @@ async function runHookIsolated(
         HOOK_PATH: event.noJq ? bin : `${bin}${delimiter}${process.env.PATH ?? ""}`,
         GITHUB_EVENT_NAME: eventName,
         GITHUB_RUN_ID: "job-started-test",
-        ...(event.repository === "unset" ? {} : { GITHUB_REPOSITORY: "devswha/ovis" }),
+        ...(event.repository === "unset" ? {} : { GITHUB_REPOSITORY: "ovis-sh/ovis" }),
         ...(eventPath === undefined ? {} : { GITHUB_EVENT_PATH: eventPath }),
       },
       stdout: "pipe",
@@ -1815,9 +1815,9 @@ describe.skipIf(process.platform === "win32")("self-hosted runner job-started ho
       ["workflow_dispatch", { inputs: {} }],
       ["schedule", { schedule: "0 3 * * *" }],
       ["merge_group", { merge_group: { head_sha: "abc" } }],
-      ["pull_request", { pull_request: { head: { repo: { full_name: "devswha/ovis" } } } }],
-      ["pull_request_review", { pull_request: { head: { repo: { full_name: "devswha/ovis" } } } }],
-      ["workflow_run", { workflow_run: { head_repository: { full_name: "devswha/ovis" } } }],
+      ["pull_request", { pull_request: { head: { repo: { full_name: "ovis-sh/ovis" } } } }],
+      ["pull_request_review", { pull_request: { head: { repo: { full_name: "ovis-sh/ovis" } } } }],
+      ["workflow_run", { workflow_run: { head_repository: { full_name: "ovis-sh/ovis" } } }],
       ["issue_comment", { issue: { number: 1 }, comment: { id: 2 } }],
     ] as const) {
       const result = runJobStarted(event, payload);
@@ -1872,13 +1872,13 @@ describe.skipIf(!isolation.ok)("self-hosted runner job-started hook, isolated", 
       ["workflow_run", { workflow_run: { head_repository: { full_name: "someone/ovis" } } }],
       ["workflow_run", { workflow_run: { head_repository: null } }],
       // only this repository's name, exactly: no other case, space, look-alike letter or character
-      ["pull_request", named("Devswha/Ovis")],
-      ["pull_request", named("devswha/ovis ")],
-      ["pull_request", named("devswha/\u043evis")],
-      ["pull_request", named("devswha/ovis\u200b")],
-      ["pull_request", named("devswha/ovis\n")],
+      ["pull_request", named("Ovis-sh/Ovis")],
+      ["pull_request", named("ovis-sh/ovis ")],
+      ["pull_request", named("ovis-sh/\u043evis")],
+      ["pull_request", named("ovis-sh/ovis\u200b")],
+      ["pull_request", named("ovis-sh/ovis\n")],
       ["pull_request", named(12345)],
-      ["pull_request", named({ name: "devswha/ovis" })],
+      ["pull_request", named({ name: "ovis-sh/ovis" })],
     ] as const) {
       expectKilled(await runHook(event, payload));
     }
@@ -1894,7 +1894,7 @@ describe.skipIf(!isolation.ok)("self-hosted runner job-started hook, isolated", 
       { raw: '{"pull_request": {"head":' },
       { raw: "not json" },
       { raw: "[]" },
-      { raw: '"devswha/ovis"' },
+      { raw: '"ovis-sh/ovis"' },
       { raw: '{"pull_request": "someone/ovis"}' },
       { raw: `${JSON.stringify(fork)}\n${JSON.stringify(forkless)}` },
       { repository: "unset" },

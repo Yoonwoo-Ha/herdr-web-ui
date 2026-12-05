@@ -19,7 +19,7 @@ import { TelemetryControls } from "./TelemetryControls.tsx";
 import { DeviceTimingRow } from "./DeviceTimingRow.tsx";
 import { ExternalLink } from "../lib/externalLink.ts";
 
-const RUNTIME_HELP = "https://github.com/devswha/ovis/blob/main/docs/guide.md#herdr-app-terminals";
+const RUNTIME_HELP = "https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#herdr-app-terminals";
 
 function PluginsGroup() {
   const t = useT();
@@ -164,7 +164,7 @@ export function AboutPage({ updates, herdrVersion, herdrRuntime, herdrRuntimeFac
           <div className="settings-row-text">
             <span className="settings-label-line"><Globe className="settings-row-icon" aria-hidden="true" /><ExternalLink kind="link" className="settings-link" href="https://ovis.sh/">ovis.sh</ExternalLink></span>
           </div>
-          <ExternalLink kind="link" className="btn" href="https://github.com/devswha/ovis"><Star aria-hidden="true" />{t("Star on GitHub")}</ExternalLink>
+          <ExternalLink kind="link" className="btn" href="https://github.com/ovis-sh/ovis"><Star aria-hidden="true" />{t("Star on GitHub")}</ExternalLink>
         </div>
         <div className="settings-row">
           <div className="settings-row-text">

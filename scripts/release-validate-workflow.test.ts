@@ -302,7 +302,7 @@ describe.skipIf(process.platform === "win32")("the reuse job's answer", () => {
       await server.stop(true);
     }
   }
-  const REPO = "devswha/ovis";
+  const REPO = "ovis-sh/ovis";
   const SHA = "c99017754cb330143589afb2f74473828b86615e";
   const RUN = 42426987381;
   const listed = (conclusion: string) => ({

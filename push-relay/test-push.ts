@@ -34,7 +34,7 @@ const { endpoint } = (await registered.json()) as { endpoint: string };
 
 const device = { p256dh: webpush.generateVAPIDKeys().publicKey, auth: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url") };
 const details = webpush.generateRequestDetails({ endpoint, keys: device }, JSON.stringify({ title: "Ovis", body: "relay test" }), {
-  vapidDetails: { subject: "https://github.com/devswha/ovis", publicKey: pc.publicKey, privateKey: pc.privateKey },
+  vapidDetails: { subject: "https://github.com/ovis-sh/ovis", publicKey: pc.publicKey, privateKey: pc.privateKey },
   TTL: 60, urgency: "high", contentEncoding: "aes128gcm",
 });
 const headers: Record<string, string> = {};
