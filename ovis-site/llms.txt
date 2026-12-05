@@ -2,8 +2,6 @@
 
 > Ovis puts your coding agents on your desktop, your phone and any browser. It is a free, open-source app that shows Claude Code, Codex and the other supported agents running on your computer as a chat, turns their approvals and questions into cards you answer with a tap, sends push alerts when one needs you, and keeps the live terminal one click away.
 
-Ovis was called herdr web UI until it took the name Ovis; older links and installs use the old name.
-
 Ovis runs on the computer where your agents work, and your other devices connect to it: the Ovis desktop app on Mac, Windows or Linux, the iPhone and Android apps, and any browser at https://app.ovis.sh. Sign in to an Ovis account with GitHub, Google or Apple (the first sign-in makes it), and the computers in it show up on every device signed in to the same account. They connect through the Ovis relay, which is end-to-end encrypted, so it cannot read what passes; with **Direct connection** turned on on the computer (it is off by default), the iPhone and Android apps move to a direct connection when they share a Wi-Fi or Tailscale network with it, while a browser stays on the relay. The account is optional: Tailscale, the same Wi-Fi or SSH work without one. Sessions stay on your computer.
 
 Install it on the computer where your agents run, one of two ways:
