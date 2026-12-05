@@ -275,7 +275,7 @@ export function PaneTerminal({
   const fontSettledRef = useRef(firstFont);
   const stackRef = useRef<HTMLDivElement | null>(null);
   const pageScroll = useRef<((direction: -1 | 1) => void) | null>(null);
-  const lineScroll = useRef<((lines: number) => void) | null>(null);
+  const lineScroll = useRef<((lines: number, source?: "touch") => void) | null>(null);
   const termRef = useRef<GhosttyTerminal | null>(null);
   const fitRef = useRef<GhosttyFit | null>(null);
   /** OSC 8 links this app cannot open are not drawn (#739); its state ends with `term.reset()` */

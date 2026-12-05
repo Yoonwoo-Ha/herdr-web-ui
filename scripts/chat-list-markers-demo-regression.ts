@@ -33,11 +33,10 @@ const CASES = [
   { name: "monospace-24px", settings: { chatFontFamily: "monospace", chatFontSize: 24 }, defaultFace: false },
 ] as const;
 
-interface Marker { list: number; text: string; width: number; indent: number; font: string }
+interface Marker { list: number; text: string; occupied: number; indent: number; overlapsItem: boolean; font: string }
 /**
- * Every marker of the transcript's lists (a task draws its box instead): the text the browser draws
- * for it, as its accessibility tree names the marker (so an item's own `value`, or the count from the list's `start`, is read as
- * drawn, not worked out here), its width in its own font, and its list's indent.
+ * Use accessibility names to check the list numbers, but measure the real ::marker boxes.
+ * For a native bullet, the accessible name is not the glyph and spacing Chromium paints.
  */
 async function markers(page: Page, scope: Locator): Promise<Marker[]> {
   const count = await scope.locator(".markdown-list").evaluateAll((lists) => {
@@ -50,10 +49,17 @@ async function markers(page: Page, scope: Locator): Promise<Marker[]> {
     const { root } = await cdp.send("DOM.getDocument", { depth: -1 });
     const { nodeIds } = await cdp.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: "[data-marker-at]" });
     const at = new Map<number, number>();
+    const bounds: { left: number; right: number }[] = [];
     for (const nodeId of nodeIds) {
       const { node } = await cdp.send("DOM.describeNode", { nodeId });
       const attributes = node.attributes ?? [];
-      at.set(node.backendNodeId, Number(attributes[attributes.indexOf("data-marker-at") + 1]));
+      const index = Number(attributes[attributes.indexOf("data-marker-at") + 1]);
+      at.set(node.backendNodeId, index);
+      const pseudo = node.pseudoElements?.find((element) => element.pseudoType === "marker");
+      assert.ok(pseudo, `item ${index} has a rendered ::marker`);
+      const { model } = await cdp.send("DOM.getBoxModel", { backendNodeId: pseudo.backendNodeId });
+      const xs = model.border.filter((_, coordinate) => coordinate % 2 === 0);
+      bounds[index] = { left: Math.min(...xs), right: Math.max(...xs) };
     }
     const { nodes } = await cdp.send("Accessibility.getFullAXTree");
     const byId = new Map(nodes.map((node) => [node.nodeId, node]));
@@ -68,23 +74,22 @@ async function markers(page: Page, scope: Locator): Promise<Marker[]> {
     return await scope.locator(".markdown-list").evaluateAll((lists, drawn) => {
       const found: Marker[] = [];
       lists.forEach((list, index) => {
-        const indent = parseFloat(getComputedStyle(list).paddingLeft);
+        const listLeft = list.getBoundingClientRect().left;
         for (const item of list.querySelectorAll(":scope > [data-marker-at]")) {
           const marker = getComputedStyle(item, "::marker");
-          const text = drawn[Number(item.getAttribute("data-marker-at"))]!;
-          const probe = document.createElement("span");
-          probe.style.cssText = "position: absolute; visibility: hidden; white-space: pre";
-          for (const property of ["font-family", "font-size", "font-weight", "font-style", "font-stretch", "font-variant-numeric", "letter-spacing"]) {
-            probe.style.setProperty(property, marker.getPropertyValue(property));
-          }
-          probe.textContent = text;
-          document.body.append(probe);
-          found.push({ list: index, text, width: probe.getBoundingClientRect().width, indent, font: `${marker.fontSize} ${marker.fontFamily}` });
-          probe.remove();
+          const at = Number(item.getAttribute("data-marker-at"));
+          const box = drawn.bounds[at];
+          const text = drawn.texts[at];
+          if (box === undefined || text === undefined) throw new Error(`missing rendered marker ${at}`);
+          const itemLeft = item.getBoundingClientRect().left;
+          found.push({
+            list: index, text, occupied: itemLeft - box.left, indent: itemLeft - listLeft,
+            overlapsItem: box.right > itemLeft + 0.5, font: `${marker.fontSize} ${marker.fontFamily}`,
+          });
         }
       });
       return found;
-    }, texts);
+    }, { bounds, texts });
   } finally { await cdp.detach(); }
 }
 
@@ -127,7 +132,7 @@ async function check(browser: Browser, origin: string, width: number, testCase: 
     assert.deepEqual(found.filter((marker) => marker.list === 0).map((marker) => marker.text.trim()), ["1.", "4."],
       `${testCase.name} ${width}px: the user's skipping list keeps the numbers typed`);
     if (testCase.name !== "default") assert.match(found[0]!.font, /monospace/, `${testCase.name} ${width}px: the markers are drawn in the Chat font`);
-    const clipped = found.filter((marker) => marker.width > marker.indent + 0.5);
+    const clipped = found.filter((marker) => marker.occupied > marker.indent + 0.5 || marker.overlapsItem);
     assert.deepEqual(clipped, [], `${testCase.name} ${width}px: every marker fits inside its list's indent`);
     const boxes = await scope.locator(".markdown-task-box").evaluateAll((all) => all.map((box) => ({
       text: box.parentElement!.textContent ?? "",
@@ -144,8 +149,8 @@ async function check(browser: Browser, origin: string, width: number, testCase: 
       await scope.locator(".markdown-list").first().scrollIntoViewIfNeeded();
       await page.screenshot({ path: join(evidence, `chat-list-markers-${testCase.name}-${width}.png`) });
     }
-    const widest = found.reduce((most, marker) => marker.width > most.width ? marker : most);
-    console.log(`PASS ${width}px ${testCase.name}: ${found.length} markers fit their indents (widest "${widest.text.trim()}" ${widest.width.toFixed(1)}px in ${widest.indent.toFixed(1)}px)`);
+    const widest = found.reduce((most, marker) => marker.occupied > most.occupied ? marker : most);
+    console.log(`PASS ${width}px ${testCase.name}: ${found.length} markers fit their indents (widest "${widest.text.trim()}" ${widest.occupied.toFixed(1)}px including gap in ${widest.indent.toFixed(1)}px)`);
   } finally { await context.close(); }
 }
 

@@ -102,7 +102,7 @@ export interface TerminalMountDeps {
   keyboardToggleFocusRef: RefObject<boolean>;
   leaveRef: RefObject<() => void>;
   typeAheadRef: RefObject<(pane: string) => void>;
-  lineScroll: RefObject<((lines: number) => void) | null>;
+  lineScroll: RefObject<((lines: number, source?: "touch") => void) | null>;
   machineId: string;
   machineSessions: MachineSessionRegistry | null;
   mirroredRef: RefObject<boolean | null>;
@@ -2290,7 +2290,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         const route = touchScrollRoute();
         const mode = touchScrollMode();
         if (route === "line-api") {
-          lineScroll.current?.(-steps * HERDR_MOUSE_SCROLL_LINES);
+          lineScroll.current?.(-steps * HERDR_MOUSE_SCROLL_LINES, "touch");
           return;
         }
         const target = term.element ?? host;

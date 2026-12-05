@@ -3,6 +3,7 @@ import type { Page } from "playwright-core";
 import panes from "../site/demo/fixtures/panes.json";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { appFaces } from "./app-faces.ts";
+import { installClock } from "./app-context.ts";
 import { shownRows } from "./shown-rows.ts";
 import { FLING_STOPPED_MS } from "../src/lib/touchFling.ts";
 
@@ -11,6 +12,7 @@ interface MirrorFixture {
   inputs: Frame[];
   offsets: number[];
   reads: number;
+  readGate: "armed" | (() => void) | null;
   offset: number;
   sockets: Array<WebSocket & { push(frame: Record<string, unknown>): void }>;
 }
@@ -18,7 +20,7 @@ declare global { interface Window { mirrorFixture: MirrorFixture } }
 type FixtureWindow = Window;
 
 function installMirrorFixture(): void {
-  const state: MirrorFixture = { inputs: [], offsets: [], reads: 0, offset: 0, sockets: [] };
+  const state: MirrorFixture = { inputs: [], offsets: [], reads: 0, readGate: null, offset: 0, sockets: [] };
   (window as FixtureWindow).mirrorFixture = state;
   const nativeHistory = new URL(location.href).searchParams.get("history") === "native";
   const max = nativeHistory ? 200 : 0;
@@ -30,7 +32,10 @@ function installMirrorFixture(): void {
       const body = JSON.parse(String(init.body)) as { offset_from_bottom: number };
       state.offset = Math.max(0, Math.min(max, body.offset_from_bottom));
       state.offsets.push(state.offset);
-    } else state.reads++;
+    } else {
+      state.reads++;
+      if (state.readGate === "armed") await new Promise<void>((resolve) => { state.readGate = resolve; });
+    }
     return new Response(JSON.stringify({ scroll: { offset_from_bottom: state.offset, max_offset_from_bottom: max, viewport_rows: 40 } }), { headers: { "content-type": "application/json" } });
   }) as typeof window.fetch;
   const Demo = window.WebSocket;
@@ -76,6 +81,7 @@ await withDemoBrowser({ tempPrefix: "herdr-mirror-scroll-demo-", afterTransport:
     try {
       await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", defaultView: "terminal", terminalInputMode: "direct", terminalWheelSpeed: 2, alertsOn: false })));
       const page = await context.newPage();
+      if (kind === "native") await installClock(page);
       page.setDefaultTimeout(10000);
       const waitForStep = async (step: string, action: () => Promise<unknown>): Promise<void> => {
         try { await action(); }
@@ -154,14 +160,36 @@ await withDemoBrowser({ tempPrefix: "herdr-mirror-scroll-demo-", afterTransport:
       await settled(page);
       const phoneBox = await terminal.boundingBox();
       assert.ok(phoneBox);
-      const beforeTouch = await state(page);
       const cdp = await context.newCDPSession(page);
       const x = phoneBox.x + phoneBox.width / 2, y = phoneBox.y + phoneBox.height / 3;
+      if (kind === "native") {
+        // Hold a read that started before new output. The first read eligible to answer the swipe
+        // then starts late, as when the renderer or its bridge stalls after a phone-width re-attach.
+        await page.evaluate(() => { window.mirrorFixture.readGate = "armed"; });
+        await waitForStep("pre-output scroll read is in flight", () => page.waitForFunction(() => typeof window.mirrorFixture.readGate === "function"));
+        await page.evaluate((paneId) => window.mirrorFixture.sockets.at(-1)?.push({
+          type: "pty-data", fixture: "mirror", pane_id: paneId, data: "\x1b[HOutput overtook scroll metrics\r\n",
+        }), pane);
+        await waitForStep("new output is rendered", () => page.waitForFunction((rows) => document.querySelector(rows)?.textContent?.includes("Output overtook scroll metrics"), shownRows()));
+        await page.clock.setSystemTime(await page.evaluate(() => Date.now()) + 1_500);
+      }
+      const beforeTouch = await state(page);
       await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
       await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + 150 }] });
+      if (kind === "native") {
+        assert.deepEqual((await state(page)).offsets, beforeTouch.offsets, "stale metrics do not move history");
+        await page.clock.setSystemTime(await page.evaluate(() => Date.now()) + 1_500);
+        await page.evaluate(() => {
+          const fixture = window.mirrorFixture;
+          const release = fixture.readGate;
+          if (typeof release !== "function") throw new Error("no pending scroll read to release");
+          fixture.readGate = null;
+          release();
+        });
+        await waitForStep(`native phone touch increases offset from ${beforeTouch.offset}`, () => page.waitForFunction((offset) => (window as FixtureWindow).mirrorFixture.offset > offset, beforeTouch.offset));
+      }
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       if (kind === "native") {
-        await waitForStep(`native phone touch increases offset from ${beforeTouch.offset}`, () => page.waitForFunction((offset) => (window as FixtureWindow).mirrorFixture.offset > offset, beforeTouch.offset));
         assert.ok((await state(page)).offset > beforeTouch.offset, "positive vertical touch still scrolls native history");
         assert.deepEqual((await state(page)).inputs, beforeTouch.inputs, "touch on native history never sends typing");
       } else {
