@@ -730,6 +730,11 @@ const BASE: Record<string, string> = {
   "Memory|notes": "メモリー",
   "Stopped by you. The agent that called it cannot give it new work.": "あなたが停止 · 呼び出したエージェントは新しい作業を渡せません。",
   "History": "履歴",
+  "Paste": "貼り付け",
+  "Not pasted: the terminal is not ready.": "未貼り付け: ターミナルの準備ができていません。",
+  "The clipboard could not be read. Use the keyboard's own paste in the input line.": "クリップボードを読み取れませんでした。入力行でキーボードの貼り付けを使ってください。",
+  "Not pasted: the line or the terminal changed meanwhile. Paste again.": "未貼り付け: その間に入力行かターミナルが変わりました。もう一度貼り付けてください。",
+  "Nothing to paste: the clipboard is empty.": "貼り付けるものがありません: クリップボードが空です。",
 };
 
 export const JA_PARTS: Record<string, Record<string, string>> = {

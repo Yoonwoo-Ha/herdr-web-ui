@@ -119,8 +119,6 @@ export const TERMINAL_ZH: Record<string, string> = {
   "Quote in message": "引用到消息",
   "Added to the message draft": "已添加到消息草稿",
   "Too long for the message draft": "内容过长，无法加入消息草稿",
-  "Tap Input line to paste.": "要粘贴，请先点按输入框键。",
-  "Paste into the input line": "粘贴到输入行",
   "Clear line": "清除整行",
   "No quick replies yet. Add them in Settings, under Chat.": "还没有快捷回复。请在设置的“聊天”中添加。",
   "Send {reply}": "发送 {reply}",

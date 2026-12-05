@@ -14,6 +14,15 @@ for (const [bracketed, expected] of [[false, "a\rb\rc\r"], [true, "\x1b[200~a\rb
   });
 }
 
+test("an end marker inside a bracketed paste cannot end it early", () => {
+  const { term, modes, sent } = fixture();
+  try {
+    modes.bracketedPaste = true;
+    term.paste("safe\x1b[201~\recho unexpected\r");
+    expect(sent).toEqual(["\x1b[200~safe\recho unexpected\r\x1b[201~"]);
+  } finally { term.dispose(); }
+});
+
 test("focus reports are not user input, and blur clears the textarea", () => {
   const { term, modes } = fixture();
   const events: string[] = [];

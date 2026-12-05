@@ -735,6 +735,11 @@ const BASE: Record<string, string> = {
   "Memory|notes": "记忆",
   "Stopped by you. The agent that called it cannot give it new work.": "已由你停止 · 调用它的 Agent 无法再给它新任务。",
   "History": "历史",
+  "Paste": "粘贴",
+  "Not pasted: the terminal is not ready.": "未粘贴：终端尚未就绪。",
+  "The clipboard could not be read. Use the keyboard's own paste in the input line.": "无法读取剪贴板。请在输入行中使用键盘自带的粘贴。",
+  "Not pasted: the line or the terminal changed meanwhile. Paste again.": "未粘贴：期间输入行或终端已发生变化。请重新粘贴。",
+  "Nothing to paste: the clipboard is empty.": "没有可粘贴的内容：剪贴板为空。",
 };
 
 export const ZH_PARTS: Record<string, Record<string, string>> = {

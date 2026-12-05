@@ -157,7 +157,6 @@ export const SETTINGS_JA: Record<string, string> = {
   "Keyboard only from the key bar": "キーボードはキーバーからのみ",
   "Fold the key bar": "キーバーを折りたたむ",
   "Attach files button": "ファイル添付ボタン",
-  "Paste": "貼り付け",
   "Use alongside herdr's own window": "ターミナルの herdr と併用",
   "Follow herdr's focus": "herdr のフォーカスに追従",
   "Without a key the browser recognizes the speech: Chrome and Edge send the audio to Google or Microsoft. Nothing is recorded until you press the mic.": "キーがない場合はブラウザが音声を認識します。Chrome と Edge は音声を Google または Microsoft に送信します。マイクを押すまで録音されません。",

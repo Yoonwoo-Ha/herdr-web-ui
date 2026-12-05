@@ -157,7 +157,6 @@ export const SETTINGS_ZH: Record<string, string> = {
   "Keyboard only from the key bar": "仅从按键栏打开键盘",
   "Fold the key bar": "折叠按键栏",
   "Attach files button": "附加文件按钮",
-  "Paste": "粘贴",
   "Use alongside herdr's own window": "与终端里的 herdr 一起使用",
   "Follow herdr's focus": "跟随 herdr 的焦点",
   "Without a key the browser recognizes the speech: Chrome and Edge send the audio to Google or Microsoft. Nothing is recorded until you press the mic.": "没有密钥时由浏览器识别语音：Chrome 和 Edge 会把音频发送给 Google 或 Microsoft。按下麦克风前不会录音。",

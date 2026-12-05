@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ClipboardPaste, CornerDownLeft, Delete, Ellipsis, Eraser, History, Keyboard, KeyboardOff, Lock, Move, Paperclip, TextCursorInput, TextQuote, Trash2 } from "lucide-react";
 
@@ -27,11 +27,9 @@ export interface KeyBarProps {
   directTyping?: boolean;
   onToggleDirect?: () => void;
   directDisabled?: boolean;
-  /** on a touch screen: pastes the clipboard into the terminal's input line (never into the grid), from this tap */
+  /** on a touch screen: pastes the clipboard, from this tap, into the input line when it is open, else into the terminal */
   onPaste?: () => void;
   pasteDisabled?: boolean;
-  note?: string | null;
-  onNoteDismiss?: () => void;
   onToggleKeyboard?: () => void;
   keyboardOwner?: string;
   keyboardDisabled?: boolean;
@@ -112,7 +110,6 @@ interface KeyProps {
    */
   refused?: boolean;
   command?: boolean;
-  describedBy?: string;
   holdsKeyboard?: boolean;
   dataKey: string;
   label?: string;
@@ -126,7 +123,7 @@ interface KeyProps {
   children: ReactNode;
 }
 
-function Key({ dataKey, label, pressed, latch, expanded, onPress, onHoldEnd, children, disabled, refused, command, describedBy, holdsKeyboard, repeatable, holdScope }: KeyProps) {
+function Key({ dataKey, label, pressed, latch, expanded, onPress, onHoldEnd, children, disabled, refused, command, holdsKeyboard, repeatable, holdScope }: KeyProps) {
   const haptics = useContext(HapticsContext);
   const onPressRef = useRef(onPress);
   onPressRef.current = onPress;
@@ -177,7 +174,6 @@ function Key({ dataKey, label, pressed, latch, expanded, onPress, onHoldEnd, chi
       data-key={dataKey}
       data-latch={latch}
       aria-label={label}
-      aria-describedby={describedBy}
       aria-pressed={pressed}
       aria-expanded={expanded}
       aria-disabled={refused || undefined}
@@ -397,11 +393,10 @@ function KeyPanel({ bar, anchorKey, label, className, dock, onTop, onClose, chil
  * them. Hence role="group", not toolbar: a toolbar promises arrow-key navigation between items,
  * which these skip.
  */
-export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onToggleModifier, items, directTyping, onToggleDirect, directDisabled, onPaste, pasteDisabled, note, onNoteDismiss, onToggleKeyboard, keyboardOwner = "", keyboardDisabled, keyboardRefused, onAttach, disabled, holdScope, replies = [], onReply, history = [], onRecall, onClearHistory, onText, haptics = false, floating = false, mic, active = true, onPanelTop }: KeyBarProps) {
+export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onToggleModifier, items, directTyping, onToggleDirect, directDisabled, onPaste, pasteDisabled, onToggleKeyboard, keyboardOwner = "", keyboardDisabled, keyboardRefused, onAttach, disabled, holdScope, replies = [], onReply, history = [], onRecall, onClearHistory, onText, haptics = false, floating = false, mic, active = true, onPanelTop }: KeyBarProps) {
   const t = useT();
   const [panel, setPanel] = useState<KeyBarPanel | null>(null);
   const closePanel = useCallback(() => setPanel(null), []);
-  const noteId = useId();
   const keyboardView = useCallback(() => keyboardControl.view(keyboardOwner), [keyboardOwner]);
   const keyboard = useSyncExternalStore(keyboardControl.subscribe, keyboardView, keyboardView);
   const barRef = useRef<HTMLDivElement | null>(null);
@@ -459,7 +454,7 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
       row.removeEventListener("scroll", schedule);
       observer.disconnect();
     };
-  }, [items, hasDirectToggle, hasPaste, hasKeyboardToggle, hasAttach, note, floating]);
+  }, [items, hasDirectToggle, hasPaste, hasKeyboardToggle, hasAttach, floating]);
   const spokenKey = (item: KeyBarKeyItem): string => {
     const spoken = ARROWS.find((candidate) => candidate.key === item.key)?.label ?? KEY_SPOKEN_NAMES.find((candidate) => candidate.key === item.key)?.label;
     return spoken === undefined ? keyBarItemLabel({ type: "key", key: item.key }) : t(spoken);
@@ -471,7 +466,7 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
       ? t("Press {key}", { key: [item.modifiers.ctrl && "Ctrl", item.modifiers.alt && "Alt", item.modifiers.shift && "Shift", spoken].filter(Boolean).join("+") })
       : spoken === keyBarItemLabel(item) ? undefined : spoken;
     const named = item.label === undefined ? label : `${item.label}, ${label ?? spoken}`;
-    return <Key key={keyBarItemId(item)} disabled={disabled} holdsKeyboard dataKey={item.modifiers === undefined && item.label === undefined ? item.key : keyBarItemId(item)} label={named} onPress={(repeat) => { onNoteDismiss?.(); onKey(item, repeat); }}
+    return <Key key={keyBarItemId(item)} disabled={disabled} holdsKeyboard dataKey={item.modifiers === undefined && item.label === undefined ? item.key : keyBarItemId(item)} label={named} onPress={(repeat) => onKey(item, repeat)}
       onHoldEnd={item.modifiers === undefined ? onKeyHoldEnd : undefined} repeatable={isRepeatableKeyBarItem(item)} holdScope={holdScope}>
       {item.label !== undefined ? <span className="key-label">{item.label}</span>
         : arrow && item.modifiers === undefined ? <Chevron direction={arrow.direction} /> : keyBarItemLabel(item)}
@@ -479,7 +474,7 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
   };
   const renderText = (item: KeyBarTextItem) =>
     <Key key={keyBarItemId(item)} disabled={disabled || onText === undefined} holdsKeyboard dataKey={keyBarItemId(item)}
-      label={[item.label, item.enter ? t("Send {text}", { text: item.text }) : t("Type {text}", { text: item.text })].filter(Boolean).join(", ")} onPress={() => { onNoteDismiss?.(); onText?.(item); }}>
+      label={[item.label, item.enter ? t("Send {text}", { text: item.text }) : t("Type {text}", { text: item.text })].filter(Boolean).join(", ")} onPress={() => onText?.(item)}>
       <span className="key-label">{keyBarItemLabel(item)}</span>
     </Key>;
   const renderModifier = (modifier: keyof StickyModifiers) => {
@@ -489,21 +484,21 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
     const name = modifier === "ctrl" ? t("Control") : cap;
     const label = latch === "locked" ? t("{key}, locked", { key: name }) : modifier === "ctrl" ? name : undefined;
     // one tap holds it for the next key only (lit), a second locks it until tapped again (a lock on its cap)
-    return <Key key={`modifier:${modifier}`} disabled={disabled} holdsKeyboard dataKey={dataKey} label={label} pressed={modifiers[modifier]} latch={latch} onPress={() => { onNoteDismiss?.(); onToggleModifier(modifier); }}>
+    return <Key key={`modifier:${modifier}`} disabled={disabled} holdsKeyboard dataKey={dataKey} label={label} pressed={modifiers[modifier]} latch={latch} onPress={() => onToggleModifier(modifier)}>
       {cap}{latch === "locked" && <Lock className="key-lock" aria-hidden="true" />}
     </Key>;
   };
   const renderPanelKey = (which: KeyBarPanel) => {
     const id = keyBarItemId({ type: "panel", panel: which });
     return <Key key={id} disabled={disabled} command holdsKeyboard dataKey={id} label={which === "arrows" ? t("Arrow pad") : which === "replies" ? t("Quick replies") : t("History")} expanded={panel === which}
-      onPress={() => { onNoteDismiss?.(); setPanel((open) => open === which ? null : which); }}>
+      onPress={() => setPanel((open) => open === which ? null : which)}>
       {which === "arrows" ? <Move aria-hidden="true" /> : which === "replies" ? <TextQuote aria-hidden="true" /> : <History aria-hidden="true" />}
     </Key>;
   };
   const renderSteps = (item: Extract<KeyBarItem, { type: "steps" }>) => {
     const keys = keyBarItemLabel({ type: "steps", steps: item.steps });
     return <Key key={keyBarItemId(item)} disabled={disabled} holdsKeyboard dataKey={keyBarItemId(item)} label={item.label === undefined ? t("Press {key}", { key: keys }) : `${item.label}, ${t("Press {key}", { key: keys })}`}
-      onPress={() => { onNoteDismiss?.(); for (const step of keyBarStepItems(item.steps)) onKey(step, false); }}>
+      onPress={() => { for (const step of keyBarStepItems(item.steps)) onKey(step, false); }}>
       {item.label === undefined ? keys : <span className="key-label">{item.label}</span>}
     </Key>;
   };
@@ -516,12 +511,12 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
   const renderControl = (control: KeyBarControl) => {
     const id = keyBarItemId({ type: "control", control });
     if (control === "direct") return onToggleDirect && (
-      <Key key={id} disabled={disabled || directDisabled} command describedBy={note ? noteId : undefined} dataKey="direct" label={t("Input line")} pressed={!directTyping} onPress={onToggleDirect}>
+      <Key key={id} disabled={disabled || directDisabled} command dataKey="direct" label={t("Input line")} pressed={!directTyping} onPress={onToggleDirect}>
         <TextCursorInput aria-hidden="true" />
       </Key>
     );
     if (control === "paste") return onPaste && (
-      <Key key={id} disabled={disabled || pasteDisabled} command describedBy={note ? noteId : undefined} dataKey="paste" label={t("Paste into the input line")} onPress={onPaste}>
+      <Key key={id} disabled={disabled || pasteDisabled} command dataKey="paste" label={t("Paste")} onPress={onPaste}>
         <ClipboardPaste aria-hidden="true" />
       </Key>
     );
@@ -540,9 +535,6 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
     : item.type === "steps" ? renderSteps(item)
     : item.type === "text" ? renderText(item)
     : renderKey(item);
-  // the note Paste and the Input line switch speak through follows the buttons the row starts with, where they usually are
-  const leading = items.findIndex((item) => item.type !== "control");
-  const noteAt = leading < 0 ? items.length : leading;
   // pinned at the right end, outside the row that scrolls: always one thumb away, and the mic's
   // recording pill above it is never clipped by a scroller
   const pinned = (mic || onToggleKeyboard) && <div className="key-bar-pinned">
@@ -585,9 +577,7 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
           </>}
       </KeyPanel>}
       <div className="key-bar-row" ref={rowRef}>
-        {items.slice(0, noteAt).map(renderItem)}
-        {note && <p id={noteId} className="key-bar-note" role="status">{note}</p>}
-        {items.slice(noteAt).map(renderItem)}
+        {items.map(renderItem)}
       </div>
       {pinned}
       {onAttach && <input ref={picker} type="file" multiple hidden onChange={(event) => {

@@ -14,34 +14,24 @@ import { skillSyntax } from "../../shared/skill-syntax.ts";
 import { knownStatus, STATUS_WORD } from "./status.ts";
 import { t, type Vars } from "./i18n.ts";
 import type { ActiveTrigger } from "./mentions.ts";
+import { bracketTextForPaste, withoutPasteMarkers } from "./terminalInput/clipboard.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE, CLAUDE_FOLDED_DRAFT_MESSAGE, GROK_QUEUED_MESSAGE, GROK_SEND_UNCONFIRMED_MESSAGE, grokQueuedAhead, NO_AGENT_MESSAGE, submitNotTyped } from "../../shared/submit-outcome.ts";
 export { submitNotTyped } from "../../shared/submit-outcome.ts";
 
 /** This cap keeps one composer message inside a single WS frame. */
 export const MAX_COMPOSER_CHARS = 20_000;
 
-const PASTE_START = "\u001b[200~";
-const PASTE_END = "\u001b[201~";
-
 /**
  * A composer message as written: trailing newlines are the composer's, not the text's; CRLF reads as one newline.
- * A whole paste marker pasted into it is dropped (until none is left, so dropping one cannot form another): it would
- * end the paste the message goes in early. Any other escape byte stays, and the bridge refuses the message for it.
- * One pass: each marker goes the moment its last byte arrives, so one that dropping another forms goes too.
+ * A whole paste marker pasted into it is dropped (withoutPasteMarkers): it would end the paste the message goes in
+ * early. Any other escape byte stays, and the bridge refuses the message for it.
  */
 export function composerMessage(text: string): string {
-  const kept: string[] = [];
-  for (let i = 0; i < text.length; i++) {
-    kept.push(text[i]!);
-    const from = kept.length - PASTE_START.length;
-    if (from >= 0 && kept[from] === "\u001b" && (kept.slice(from).join("") === PASTE_START || kept.slice(from).join("") === PASTE_END)) kept.length = from;
-  }
-  return withoutTrailingBreaks(kept.join("")).replace(/\r\n?/g, "\n");
+  return withoutTrailingBreaks(withoutPasteMarkers(text)).replace(/\r\n?/g, "\n");
 }
 
 export function composerPayload(text: string, bracketedPaste: boolean): string {
-  const body = composerMessage(text).replace(/\n/g, "\r");
-  return bracketedPaste ? PASTE_START + body + PASTE_END : body;
+  return bracketTextForPaste(composerMessage(text).replace(/\n/g, "\r"), bracketedPaste);
 }
 
 export function insertNote(code: string, message: string): string {

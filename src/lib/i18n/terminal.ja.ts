@@ -119,8 +119,6 @@ export const TERMINAL_JA: Record<string, string> = {
   "Quote in message": "メッセージに引用",
   "Added to the message draft": "メッセージの下書きに追加しました",
   "Too long for the message draft": "メッセージの下書きには長すぎます",
-  "Tap Input line to paste.": "貼り付けるには入力欄キーをタップしてください。",
-  "Paste into the input line": "入力行に貼り付け",
   "Clear line": "行を消去",
   "No quick replies yet. Add them in Settings, under Chat.": "クイック返信がまだありません。設定の「チャット」で追加してください。",
   "Send {reply}": "{reply}を送信",

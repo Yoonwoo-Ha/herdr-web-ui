@@ -190,7 +190,7 @@ describe("the key bar editor", () => {
     await press(tool("Move Input line left"));
     // the bar then ends History, Input line, Paste, Attach files: the switch steps before History
     expect(saved().slice(-4)).toEqual([DIRECT, { type: "panel", panel: "history" }, PASTE, ATTACH]);
-    expect(barKey("paste").getAttribute("aria-label")).toBe("Paste into the input line");
+    expect(barKey("paste").getAttribute("aria-label")).toBe("Paste");
   });
 
   it("draws Paste and Attach files on a desktop too, where they can be arranged, but no keyboard key", async () => {

@@ -119,8 +119,6 @@ export const TERMINAL_KO: Record<string, string> = {
   "Quote in message": "메시지에 인용",
   "Added to the message draft": "메시지 초안에 추가했습니다",
   "Too long for the message draft": "메시지 초안에 넣기에는 너무 깁니다",
-  "Tap Input line to paste.": "붙여넣으려면 입력창 키를 누르세요.",
-  "Paste into the input line": "입력창에 붙여넣기",
   "Clear line": "줄 지우기",
   "No quick replies yet. Add them in Settings, under Chat.": "저장한 빠른 답장이 없습니다. 설정의 채팅에서 추가하세요.",
   "Send {reply}": "{reply} 보내기",

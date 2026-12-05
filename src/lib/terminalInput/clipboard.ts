@@ -5,8 +5,26 @@ export function prepareTextForTerminal(text: string): string {
   return text.replace(/\r?\n/g, "\r");
 }
 
+const PASTE_START = "\x1b[200~";
+const PASTE_END = "\x1b[201~";
+
+/**
+ * The text with each whole paste marker in it dropped (until none is left, so dropping one cannot form another): an end
+ * marker inside a bracketed paste would end it early, and what follows would reach the program as typed.
+ * One pass: each marker goes the moment its last byte arrives, so one that dropping another forms goes too.
+ */
+export function withoutPasteMarkers(text: string): string {
+  const kept: string[] = [];
+  for (let i = 0; i < text.length; i++) {
+    kept.push(text[i]!);
+    const from = kept.length - PASTE_START.length;
+    if (from >= 0 && kept[from] === "\x1b" && (kept.slice(from).join("") === PASTE_START || kept.slice(from).join("") === PASTE_END)) kept.length = from;
+  }
+  return kept.join("");
+}
+
 export function bracketTextForPaste(text: string, enabled: boolean): string {
-  return enabled ? "\x1b[200~" + text + "\x1b[201~" : text;
+  return enabled ? PASTE_START + withoutPasteMarkers(text) + PASTE_END : text;
 }
 
 export function paste(text: string, textarea: HTMLTextAreaElement, bracketed: boolean, send: (text: string) => void): void {

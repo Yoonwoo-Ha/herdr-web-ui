@@ -157,7 +157,6 @@ export const SETTINGS_KO: Record<string, string> = {
   "Keyboard only from the key bar": "키보드는 키 바에서만",
   "Fold the key bar": "키 바 접기",
   "Attach files button": "파일 첨부 버튼",
-  "Paste": "붙여넣기",
   "Use alongside herdr's own window": "터미널의 herdr와 같이 쓰기",
   "Follow herdr's focus": "herdr 포커스 따라가기",
   "Without a key the browser recognizes the speech: Chrome and Edge send the audio to Google or Microsoft. Nothing is recorded until you press the mic.": "키가 없으면 브라우저가 음성을 인식합니다. Chrome과 Edge는 오디오를 Google이나 Microsoft로 보냅니다. 마이크를 누르기 전에는 녹음되지 않습니다.",
