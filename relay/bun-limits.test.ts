@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { DEFAULT_RELAY_LIMITS, memoryLimiters, relayLimits, relayLimitsFromArgs } from "./bun-limits.ts";
+import { DEFAULT_RELAY_LIMITS, memoryLimiters, relayLimits, relayLimitsFromArgs, relayPublicOriginFromArgs, relayTrustedProxiesFromArgs } from "./bun-limits.ts";
+import { parsePublicOrigin, parseTrustedProxies } from "./address.ts";
 import { startBunRelay } from "./bun.ts";
-import { admit } from "./core.ts";
+import { admit, CLOSE, MAX_PENDING } from "./core.ts";
 import { Peer, newServer, relayUrls } from "./relay-test-client.ts";
 
 const cleanup: (() => Promise<void>)[] = [];
@@ -158,4 +159,67 @@ test.each([["rooms", 256], ["sockets", 1024]] as const)("Bun enforces the defaul
   }
   const response = await fetch(relayUrls(base.replace("ws:", "http:"), newServer()).client, upgrade);
   expect(response.status).toBe(503);
+});
+
+test("Bun extracts real client IPs behind --trusted-proxy (bucketing IPv6 by /64) and keeps untrusted spoofing isolated", async () => {
+  const relay = startBunRelay({
+    port: 0,
+    trustedProxies: parseTrustedProxies("127.0.0.1,::1"),
+    limits: { perAddressPerMinute: 2, globalPerMinute: 100, maxSocketsPerAddress: 10 },
+  });
+  cleanup.push(() => relay.stop());
+  const base = `http://127.0.0.1:${relay.port}`;
+  const headers = { ...upgrade.headers, "sec-websocket-key": "invalid" };
+  // Client A uses its 2/min budget behind the trusted proxy.
+  for (let i = 0; i < 2; i++) {
+    expect((await fetch(relayUrls(base, newServer()).client, { headers: { ...headers, "x-forwarded-for": "198.51.100.1" } })).status).toBe(426);
+  }
+  expect((await fetch(relayUrls(base, newServer()).client, { headers: { ...headers, "x-forwarded-for": "198.51.100.1" } })).status).toBe(429);
+  // Client B behind the same proxy still gets its own budget.
+  expect((await fetch(relayUrls(base, newServer()).client, { headers: { ...headers, "x-forwarded-for": "203.0.113.2" } })).status).toBe(426);
+  // IPv6 clients rotating interface IDs within the same /64 share one bucket.
+  expect((await fetch(relayUrls(base, newServer()).client, { headers: { ...headers, "x-forwarded-for": "2001:db8:aaaa:bbbb::1" } })).status).toBe(426);
+  expect((await fetch(relayUrls(base, newServer()).client, { headers: { ...headers, "x-forwarded-for": "2001:db8:aaaa:bbbb::2" } })).status).toBe(426);
+  expect((await fetch(relayUrls(base, newServer()).client, { headers: { ...headers, "x-forwarded-for": "2001:db8:aaaa:bbbb::3" } })).status).toBe(429);
+});
+
+test("Bun enforces --public-origin with 421 Misdirected Request on WS routes while keeping /health reachable", async () => {
+  const relay = startBunRelay({ port: 0, publicOrigin: parsePublicOrigin("https://relay-ap.ovis.sh") });
+  cleanup.push(() => relay.stop());
+  const base = `http://127.0.0.1:${relay.port}`;
+  expect((await fetch(`${base}/health`)).status).toBe(200);
+  // Wrong Host (127.0.0.1:port) is rejected 421 pre-upgrade.
+  expect((await fetch(relayUrls(base, newServer()).client, upgrade)).status).toBe(421);
+  // Matching Host passes through to normal WS validation (426 for invalid key).
+  expect((await fetch(relayUrls(base, newServer()).client, {
+    headers: { ...upgrade.headers, "sec-websocket-key": "invalid", host: "relay-ap.ovis.sh" },
+  })).status).toBe(426);
+  expect(relayTrustedProxiesFromArgs(["--trusted-proxy", "127.0.0.1"], {})).toHaveLength(1);
+  expect(relayPublicOriginFromArgs(["--public-origin", "https://relay-ap.ovis.sh"], {})?.host).toBe("relay-ap.ovis.sh");
+});
+
+test("Bun applies source-fair pending eviction so a flooding IP behind a trusted proxy cannot evict an honest client", async () => {
+  const relay = startBunRelay({
+    port: 0,
+    trustedProxies: parseTrustedProxies("127.0.0.1,::1"),
+    limits: { perAddressPerMinute: 1000, globalPerMinute: 1000, maxSocketsPerAddress: 64 },
+  });
+  cleanup.push(() => relay.stop());
+  const id = newServer();
+  const base = `ws://127.0.0.1:${relay.port}`;
+  const openWithIp = async (ip: string) => {
+    const ws = new WebSocket(relayUrls(base, id).client, { headers: { "x-forwarded-for": ip } } as unknown as string[]);
+    const peer = new Peer(ws);
+    await peer.ready;
+    expect((await peer.json())["type"]).toBe("assigned");
+    return peer;
+  };
+  const honest = await openWithIp("203.0.113.10");
+  const flood: Peer[] = [];
+  for (let i = 0; i < MAX_PENDING + 1; i++) flood.push(await openWithIp("198.51.100.7"));
+  expect(await flood[0]!.closeCode()).toBe(CLOSE.TRY_AGAIN);
+  expect(await flood[1]!.closeCode()).toBe(CLOSE.TRY_AGAIN);
+  expect(honest.socket.readyState).toBe(WebSocket.OPEN);
+  honest.socket.close();
+  for (const peer of flood) peer.socket.close();
 });

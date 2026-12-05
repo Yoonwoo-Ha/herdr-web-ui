@@ -12,6 +12,7 @@
  */
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import { sourceBucket, sourceTag } from "./address.ts";
 import { CLOSE, IDLE_MS, KEEPALIVE_PING, KEEPALIVE_PONG, Room, admit, parseSocketRequest, passRefusal, type Frame, type RateLimiter, type RoomAuthorization, type RoomHost, type SocketInfo, type UsageReport } from "./core.ts";
 import { PASS_OFF, passPolicy, type PassPolicy, type PassResult, type PassSettings } from "./pass.ts";
 import { PairRoom, isPairInfo, parsePairRequest, type PairInfo } from "./pair-room.ts";
@@ -55,6 +56,8 @@ export interface Env extends PassSettings {
  * reached only through the Worker, so it trusts it and checks no signature again.
  */
 const PASS_CHECKED = "x-ovis-relay-pass-checked";
+const SOURCE_BUCKET = "x-ovis-relay-source";
+const SOURCE_TAG_PATTERN = /^[0-9a-f]{16}$/;
 const PASS_UNTIL = "pass_until";
 
 let policyCache: { key: string; policy: Promise<PassPolicy> } | undefined;
@@ -120,6 +123,7 @@ function isInfo(value: unknown): value is SocketInfo {
     && (info["pass_no_new"] === undefined || info["pass_no_new"] === true)
     && (info["pass_state"] === undefined || ["ok", "missing", "invalid", "expired"].includes(info["pass_state"] as string))
     && (info["channel"] === undefined || info["channel"] === "control")
+    && (info["source"] === undefined || (typeof info["source"] === "string" && SOURCE_TAG_PATTERN.test(info["source"])))
     && (info["ended"] === undefined || info["ended"] === true);
 }
 
@@ -127,6 +131,8 @@ export class RelayRoom {
   private readonly room: Room<HibernatableSocket>;
   /** a pairing rendezvous (pair-room.ts): its Durable Object is named for its nameplate and holds no PC's sockets */
   private readonly pairRoom: PairRoom<HibernatableSocket>;
+  /** ephemeral per-DO key for opaque source tags; created lazily inside fetch() (Workers forbids global-scope randomness) */
+  private sourceKey: Uint8Array | undefined;
   /** alarm reads and writes, one after another, so a later one never undoes an earlier one */
   private alarmWrites: Promise<void> = Promise.resolve();
   private policy: PassPolicy | undefined;
@@ -233,10 +239,14 @@ export class RelayRoom {
     let pass: unknown;
     try { pass = JSON.parse(request.headers.get(PASS_CHECKED) ?? "null"); } catch { pass = null; }
     const checked = isPassResult(pass) ? { pass } : {};
+    const sourceHeader = request.headers.get(SOURCE_BUCKET);
+    const source = !("kind" in socket) && socket.role === "client" && sourceHeader !== null && sourceHeader !== ""
+      ? { source: sourceTag(sourceHeader, (this.sourceKey ??= crypto.getRandomValues(new Uint8Array(32)))) }
+      : {};
     if ("kind" in socket) this.pairRoom.open(pair[1], { ...socket, ...checked });
     else {
       await this.loadPass();
-      this.room.open(pair[1], { ...socket, ...checked });
+      this.room.open(pair[1], { ...socket, ...checked, ...source });
     }
     await this.armBy(Date.now() + IDLE_MS);
     return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit);
@@ -290,7 +300,8 @@ export async function handle(request: Request, env: Env): Promise<Response> {
   const policy = await policyOf(env);
   const limiters = { perAddress: env.RELAY_LIMITER, global: env.RELAY_GLOBAL_LIMITER,
     ...(env.RELAY_PC_LIMITER && env.RELAY_PASS_CHECK_LIMITER ? { perPc: env.RELAY_PC_LIMITER, passChecks: env.RELAY_PASS_CHECK_LIMITER } : {}) };
-  const admitted = await admit(request, request.headers.get("cf-connecting-ip") ?? "", limiters, policy);
+  const clientAddress = sourceBucket(request.headers.get("cf-connecting-ip") ?? "");
+  const admitted = await admit(request, clientAddress, limiters, policy);
   if (admitted instanceof Response) return admitted;
   // a PC socket refused for its pass closes here, so it wakes no Durable Object (an HTTP refusal would reach the PC as a bare 1006)
   const refused = passRefusal(admitted, policy, Date.now());
@@ -302,7 +313,11 @@ export async function handle(request: Request, env: Env): Promise<Response> {
   }
   const headers = new Headers(request.headers);
   headers.delete(PASS_CHECKED);
+  headers.delete(SOURCE_BUCKET);
   if (admitted.pass) headers.set(PASS_CHECKED, JSON.stringify(admitted.pass));
+  if (!("kind" in admitted) && admitted.role === "client" && clientAddress !== "") {
+    headers.set(SOURCE_BUCKET, clientAddress);
+  }
   return env.RELAY.get(env.RELAY.idFromName("kind" in admitted ? `pair:${admitted.nameplate}` : admitted.server_id)).fetch(new Request(request, { headers }));
 }
 

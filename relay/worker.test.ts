@@ -729,6 +729,41 @@ describe("relay admission", () => {
     expect(phone.client.closedWith).toBeNull();
   });
 
+  test("slots: a single noisy source flooding pending handshakes evicts its own oldest pending socket, not an honest phone from another address", async () => {
+    setSystemTime(new Date(1_000_000));
+    const fake = fakeState();
+    const room = new RelayRoom(fake.state);
+    await connectServer(room, fake);
+    const e: Env = {
+      RELAY: { idFromName: (name: string) => name, get: () => ({ fetch: (req: Request) => room.fetch(req) }) },
+      RELAY_LIMITER: { limit: async () => ({ success: true }) },
+      RELAY_GLOBAL_LIMITER: { limit: async () => ({ success: true }) },
+    };
+    const openFrom = async (ip: string, extra?: Record<string, string>): Promise<FakeSocket> => {
+      const response = await handle(new Request(url("role=client"), { headers: { upgrade: "websocket", "cf-connecting-ip": ip, ...extra } }), e);
+      expect(response.status).toBe(101);
+      return fake.sockets.at(-1)!;
+    };
+    // Honest phone arrives first, then an attacker from one IPv6 /64 floods MAX_PENDING+2 pending sockets
+    // (rotating host IDs and trying to spoof the internal source header).
+    const honest = await openFrom("203.0.113.10");
+    const flood: FakeSocket[] = [];
+    for (let i = 0; i < MAX_PENDING + 2; i++) {
+      setSystemTime(new Date(1_000_000 + (i + 1) * 10));
+      flood.push(await openFrom(`2001:db8:cafe:1::${i + 1}`, { "x-ovis-relay-source": "203.0.113.10" }));
+    }
+    // Honest phone stays waiting; attacker only evicts its own oldest pending sockets.
+    expect(honest.closedWith).toBeNull();
+    expect(flood[0]!.closedWith?.code).toBe(CLOSE.TRY_AGAIN);
+    expect(flood[1]!.closedWith?.code).toBe(CLOSE.TRY_AGAIN);
+    expect(flood[2]!.closedWith?.code).toBe(CLOSE.TRY_AGAIN);
+    expect(flood.slice(3).every((socket) => socket.closedWith === null)).toBe(true);
+    // And raw client IP is never stored in Durable Object socket attachments.
+    const rawAttachment = JSON.stringify(honest.deserializeAttachment());
+    expect(rawAttachment).not.toContain("203.0.113.10");
+    expect(JSON.stringify(flood[3]!.deserializeAttachment())).not.toContain("2001:db8:cafe:1");
+  });
+
   test(`slots: while the PC is gone a waiting client waits up to ${OFFLINE_WAIT_MS / 1000} s, and a PC back in time gives it the full ${HANDSHAKE_MS / 1000} s again`, async () => {
     setSystemTime(new Date(1_000_000));
     const fake = fakeState();

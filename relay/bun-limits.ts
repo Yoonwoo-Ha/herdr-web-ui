@@ -1,3 +1,4 @@
+import { parsePublicOrigin, parseTrustedProxies, type PublicOrigin, type TrustedProxy } from "./address.ts";
 import type { Limiters, RateLimiter } from "./core.ts";
 import type { PassSettings } from "./pass.ts";
 
@@ -66,17 +67,42 @@ export function relayPassFromArgs(args: readonly string[], env: Readonly<Record<
   };
 }
 
-/** Token buckets refill continuously; full idle buckets are forgotten, active ones never evicted. */
+/** Trusted reverse proxies (`--trusted-proxy` / `RELAY_TRUSTED_PROXY`): empty by default, ignoring forwarding headers. */
+export function relayTrustedProxiesFromArgs(args: readonly string[], env: Readonly<Record<string, string | undefined>>): TrustedProxy[] {
+  const index = args.indexOf("--trusted-proxy");
+  if (index >= 0 && args[index + 1] === undefined) throw new Error("--trusted-proxy needs a value");
+  const raw = index >= 0 ? args[index + 1] : env["RELAY_TRUSTED_PROXY"];
+  return raw === undefined ? [] : parseTrustedProxies(raw);
+}
+
+/** Optional expected public origin (`--public-origin` / `RELAY_PUBLIC_ORIGIN`) enforced pre-upgrade with 421. */
+export function relayPublicOriginFromArgs(args: readonly string[], env: Readonly<Record<string, string | undefined>>): PublicOrigin | undefined {
+  const index = args.indexOf("--public-origin");
+  if (index >= 0 && args[index + 1] === undefined) throw new Error("--public-origin needs a value");
+  const raw = index >= 0 ? args[index + 1] : env["RELAY_PUBLIC_ORIGIN"];
+  return raw === undefined || raw.trim() === "" ? undefined : parsePublicOrigin(raw);
+}
+
+/** Token buckets refill continuously; full idle buckets are forgotten lazily, active ones never evicted. */
 export function memoryLimiters(limits: BunRelayLimits, now: () => number = Date.now): Limiters {
   const bucket = (capacity: number, maxKeys: number): RateLimiter => {
     const entries = new Map<string, { tokens: number; at: number }>();
+    let lastPrune = -Infinity;
+    const prune = (time: number): void => {
+      for (const [address, entry] of entries) {
+        if (time - entry.at >= 60_000) entries.delete(address);
+      }
+      lastPrune = time;
+    };
     return {
       async limit({ key }) {
         const time = now();
-        for (const [address, entry] of entries) {
-          if (time - entry.at >= 60_000) entries.delete(address);
+        let entry = entries.get(key);
+        // Amortized O(1): only sweep the map when full or once per window instead of on every request.
+        if ((!entry && entries.size >= maxKeys) || time - lastPrune >= 60_000) {
+          prune(time);
+          entry = entries.get(key);
         }
-        const entry = entries.get(key);
         if (!entry && entries.size >= maxKeys) return { success: false };
         const tokens = entry ? Math.min(capacity, entry.tokens + Math.max(0, time - entry.at) * capacity / 60_000) : capacity;
         const success = tokens >= 1;

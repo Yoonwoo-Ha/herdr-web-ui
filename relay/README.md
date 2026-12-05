@@ -380,12 +380,14 @@ Cloudflare's approximate counters are per location. An address refusal does not 
 tokens. Idle address buckets expire after a minute; active buckets are never evicted to admit
 new addresses. Restarting the process clears the budgets.
 
-The address is the TCP peer, never an untrusted forwarding header. Behind a local TLS proxy,
-all users share that proxy's address bucket and its open-socket cap, so size both for the whole
-deployment. Set
-its budget for that deployment and also limit
-real client addresses at the trusted proxy; do not simply trust `X-Forwarded-For` from callers.
-The global cap remains a backstop.
+The address is the TCP peer by default, never an untrusted forwarding header (IPv6 clients are
+bucketed by `/64` prefix so rotating interface IDs cannot bypass caps). Behind a local TLS proxy
+(Caddy, nginx), pass `--trusted-proxy 127.0.0.1,::1` (or your proxy CIDR) so the relay extracts the
+real client IP from `X-Forwarded-For` right-to-left (skipping trusted hops, falling back to
+`X-Real-IP`) while still rejecting spoofed headers from untrusted peers. Without `--trusted-proxy`,
+all users behind a local proxy share the proxy's address bucket and open-socket cap. Pass
+`--public-origin https://relay.example.com` to reject WebSocket requests carrying a mismatched
+`Host` header with `421 Misdirected Request` (while keeping `/health` reachable over loopback).
 
 | Flag | Environment | Default |
 |---|---|---|
@@ -403,6 +405,8 @@ The global cap remains a backstop.
 | `--control-burst-bytes` | `RELAY_CONTROL_BURST_BYTES` | 33554432 (32 MiB free burst for `?channel=control` per PC) |
 | `--control-rate-bytes-per-sec` | `RELAY_CONTROL_RATE_BYTES_PER_SEC` | 8192 (8 KiB/s free refill for `?channel=control` per PC) |
 | `--meter-state` | `RELAY_METER_STATE` | unset (optional JSON file for persisting monthly meter counts) |
+| `--trusted-proxy` | `RELAY_TRUSTED_PROXY` | unset (comma-separated trusted proxy IPs/CIDRs for `X-Forwarded-For` / `X-Real-IP`) |
+| `--public-origin` | `RELAY_PUBLIC_ORIGIN` | unset (expected `http(s)://host[:port]`; mismatched `Host` gets `421` on WS routes) |
 
 Flags override environment. Rate, socket, room and queue values must be positive safe integers;
 zero, infinity, fractions and missing flag values fail startup (`--max-bytes-per-pc` takes a
