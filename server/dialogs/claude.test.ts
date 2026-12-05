@@ -550,6 +550,26 @@ describe("Claude Code's question tabs as the card's steps", () => {
     expect(reviewBack).toMatchObject({ title: "Symptoms · 2 of 2", question: "Which problems do you see?", can_step_back: true });
   });
 
+  // Claude Code 2.1.336 dropped "Ready to submit your answers?": the review was left to the terminal
+  test("reads Claude Code 2.1.336's review, which asks no question over its rows", () => {
+    const screen = readFileSync(new URL("../fixtures/claude-tabs-2.1.336-review-100.ansi", import.meta.url), "utf8");
+    for (const shown of [screen, screen.replace(ANSI_RE, "")]) {
+      const review = parseInteractivePrompt("claude", shown);
+      expect(review).toMatchObject({
+        kind: "menu", title: "Review your answers", question: "Submit your answers?",
+        answers: [{ question: "Pick a color", answer: "Red" }, { question: "Pick a size", answer: "Large" }],
+        own_text: { title: { key: "Review your answers" }, question: { key: "Submit your answers?" } },
+      });
+      expect(review?.options.map((option) => option.label)).toEqual(["Submit answers", "Cancel"]);
+      expect(answerKeys(review!, { option_index: 0 })).toEqual([{ keys: ["enter"] }]);
+    }
+    // only a review: no heading, no answers, or other rows are not read as one
+    const asReview = (text: string) => parseInteractivePrompt("claude", text)?.title === "Review your answers";
+    expect(asReview(screen.replace("Review your answers", "Your answers"))).toBe(false);
+    expect(asReview(screen.replaceAll("→ ", "- "))).toBe(false);
+    expect(asReview(screen.replace("Cancel", "Edit answers"))).toBe(false);
+  });
+
   test("offers no steps when the colors do not say which tab is shown, and keeps the card's id while it answers in order", () => {
     for (const state of ["first", "first-answered", "second", "review", "review-back"]) {
       const colored = parseInteractivePrompt("claude", tabsPanel(state));
