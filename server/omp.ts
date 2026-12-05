@@ -10,6 +10,7 @@ import { ompProcessMemory, ompRoutingEnviron, processStartTicks } from "./omp-pr
 import { processStartIdentity } from "./process-start.ts";
 import { windowsHeldFile } from "./windows-held-file.ts";
 import { userHome } from "./user-home.ts";
+import { recentWindowsProcessTable, tryWindowsProcessTable, windowsArgv, type ProcessRow } from "./windows-processes.ts";
 
 const OMP_EXECUTABLE = /(^|[\\/])omp(?:\.exe|\.[cm]?js)?$/i;
 
@@ -274,8 +275,10 @@ function routingEnviron(pid: number): readonly string[] | null {
 export interface OmpRoute {
   /** Windows candidate layout only: no transcript is authorized until RM names its exact file. */
   askedAt?: number;
+  supervisedStarts?: ReadonlyMap<number, number>;
   paneId?: string;
   heldIdentityOf?: (path: string) => string | undefined;
+  supervisedTranscript?: string;
   layout: OmpLayout;
   pids: number[];
   environOf: (pid: number) => readonly string[] | undefined;
@@ -445,9 +448,10 @@ export function readOmpHeldFilesSetting(read: () => boolean): void {
  */
 /** On Windows, the one session file the Restart Manager proves the pane's omp holds (windows-held-file.ts), or none. */
 export async function windowsOmpHeld(route: OmpRoute, holders?: Parameters<typeof windowsHeldFile>[4]): Promise<OmpRoute> {
-  const held = await windowsHeldFile(route.layout, route.pids, route.askedAt, route.paneId, holders);
+  const held = await windowsHeldFile(route.layout, route.pids, route.askedAt, route.paneId, holders, route.supervisedStarts);
   if (held === null) return { ...route, openFilesOf: () => null };
-  return { ...route, openFilesOf: (pid) => held.pids.includes(pid) ? [held.name] : [], heldIdentityOf: (path) => path === held.name ? held.id : undefined };
+  return { ...route, openFilesOf: (pid) => held.pids.includes(pid) ? [held.name] : [], heldIdentityOf: (path) => path === held.name ? held.id : undefined,
+    ...(held.pids.some(pid => route.supervisedStarts?.has(pid)) ? { supervisedTranscript: held.name } : {}) };
 }
 
 export async function ompHeldOpen(route: OmpRoute, core: boolean, holders?: Parameters<typeof windowsOmpHeld>[1]): Promise<OmpRoute> {
@@ -462,7 +466,8 @@ export async function ompHeldOpen(route: OmpRoute, core: boolean, holders?: Para
  * different ones, or a live process whose argv herdr left out could not be read, since nothing then says which
  * store, or which session, the pane shows.
  */
-export async function ompPaneRoute(paneId: string, known?: ProcessInfo | null): Promise<OmpRoute | "unproved" | null> {
+export async function ompPaneRoute(paneId: string, known?: ProcessInfo | null,
+  windowsTable = () => recentWindowsProcessTable(tryWindowsProcessTable).rows): Promise<OmpRoute | "unproved" | null> {
   // `known`: herdr's answer the caller's poll already read for this pane. One that named no processes is asked again:
   // with no omp seen herdr's reported session is trusted, and an omp started since may keep another store
   const sampleStarts = process.platform === "darwin" && heldFilesOn();
@@ -480,6 +485,7 @@ export async function ompPaneRoute(paneId: string, known?: ProcessInfo | null): 
   let layout: OmpLayout | null = null;
   const pids: number[] = [];
   const launchDirs = new Set<string | null>();
+  const launchers = new Map<number, string>();
   const environs = new Map<number, readonly string[]>();
   const starts = new Map<number, number>();
   let unread = false;
@@ -507,14 +513,35 @@ export async function ompPaneRoute(paneId: string, known?: ProcessInfo | null): 
     if (next === null || layout !== null && (next.sessions !== layout.sessions || next.terminalSessions !== layout.terminalSessions || next.depth !== layout.depth)) return "unproved";
     layout = next;
     pids.push(foreground.pid);
+    if (windows && isAbsolute(argv[0] ?? "") && /[\\/]omp\.exe$/i.test(argv[0]!)) launchers.set(foreground.pid, argv[0]!);
     launchDirs.add(ompLaunchDir(argv));
     if (environ !== null) environs.set(foreground.pid, environ);
   }
   if (unread) return "unproved";
   if (layout === null) return null;
+  const supervisedStarts = launchers.size === 0 ? undefined : supervisedOmpStarts(launchers, await windowsTable(), askedAt);
+  if (supervisedStarts) for (const pid of supervisedStarts.keys()) if (!pids.includes(pid)) pids.push(pid);
   const [launchDir] = launchDirs;
   return { layout, pids, environOf: (pid) => environs.get(pid), launchDir: launchDirs.size === 1 ? launchDir ?? null : null, startsOf: starts,
-    ...(windows ? { askedAt, paneId, openFilesOf: () => null } : {}) };
+    ...(windows ? { askedAt, paneId, supervisedStarts, openFilesOf: () => null } : {}) };
+}
+
+/** OMP 19.4.2+ starts a direct child with a private argv suffix. Bind only that executable and generation. */
+function supervisedOmpStarts(launchers: ReadonlyMap<number, string>, rows: readonly ProcessRow[] | null, askedAt: number): Map<number, number> {
+  const starts = new Map<number, number>();
+  if (!rows) return starts;
+  const byPid = new Map(rows.map(row => [row.pid, row]));
+  const sameExecutable = (a: string, b: string) => isAbsolute(a) && resolve(a).toLowerCase() === resolve(b).toLowerCase();
+  for (const child of rows) {
+    const executable = launchers.get(child.parent);
+    if (!executable || child.started === undefined || child.started >= askedAt || !child.path || !child.commandLine) continue;
+    const parent = byPid.get(child.parent);
+    if (parent?.started === undefined || parent.started > child.started || !parent.path) continue;
+    if (!sameExecutable(parent.path, executable) || !sameExecutable(child.path, executable)) continue;
+    const argv = windowsArgv(child.commandLine);
+    if (argv.at(-2) === "__omp_supervised" && sameExecutable(argv.at(-1) ?? "", executable)) starts.set(child.pid, child.started);
+  }
+  return starts;
 }
 
 /**
@@ -535,6 +562,12 @@ const sameDirectory = (a: string, b: string): boolean => {
  * not omp's own, or none).
  */
 export function ompRouteTranscript(route: OmpRoute, cwd: string): string | null {
+  // Herdr reports the supervisor's cwd, which can differ from its child. An exclusive handle
+  // from the verified child already identifies the session, including after the child changes cwd.
+  if (route.supervisedTranscript) {
+    const header = transcriptHeader(route.supervisedTranscript);
+    return header && ompSessionVersion(header.version) ? route.supervisedTranscript : null;
+  }
   const { layout, pids, launchDir } = route;
   const live = heldTranscript(layout, cwd, pids, route);
   const path = live.found > 0 ? live.path : launchDir && launchDir !== cwd ? heldTranscript(layout, launchDir, pids, route).path : null;

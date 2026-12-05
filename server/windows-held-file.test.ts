@@ -6,6 +6,7 @@ import * as herdr from "./herdr/client.ts";
 import { ompTranscriptPath } from "./conversation.ts";
 import { ompHeldOpen, ompPaneRoute, ompRouteTranscript, windowsOmpHeld, type OmpRoute } from "./omp.ts";
 import { forgetWindowsHeldFile } from "./windows-held-file.ts";
+import type { ProcessRow } from "./windows-processes.ts";
 
 type Holders = NonNullable<Parameters<typeof windowsOmpHeld>[1]>;
 
@@ -115,6 +116,7 @@ describe("Windows omp pane route", () => {
   let root: string, own: string, other: string;
   const paneId = "omp-win-test";
   const pid = 7431;
+  let argv: string[];
   let restore: () => void;
   beforeEach(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "omp-win-")));
@@ -123,11 +125,12 @@ describe("Windows omp pane route", () => {
     other = join(dir, "b.jsonl");
     mkdirSync(dir);
     for (const file of [own, other]) writeFileSync(file, JSON.stringify({ type: "session", version: 3, cwd: root }) + "\n");
+    argv = ["omp.exe", "--session-dir", dir];
     const platform = Object.getOwnPropertyDescriptor(process, "platform");
     if (!platform) throw new Error("expected a process platform");
     const sample = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
       pane_id: paneId, shell_pid: 7430, foreground_process_group_id: pid,
-      foreground_processes: [{ name: "omp.exe", pid, argv: ["omp.exe", "--session-dir", dir], argv0: "omp.exe", cwd: root, cmdline: null }],
+      foreground_processes: [{ name: "omp.exe", pid, argv, argv0: "omp.exe", cwd: root, cmdline: null }],
     });
     Object.defineProperty(process, "platform", { value: "win32" });
     restore = () => {
@@ -164,6 +167,29 @@ describe("Windows omp pane route", () => {
       return paths.includes(own) ? [{ pid, started: 2n }] : [];
     })).toBe(own);
     expect(rediscovered).toBe(true);
+  });
+  it("binds a supervised child even when the launcher's cwd differs, and rejects other process generations", async () => {
+    const exe = join(root, "omp.exe");
+    argv[0] = exe;
+    const cwd = join(root, "project");
+    mkdirSync(cwd);
+    writeFileSync(own, JSON.stringify({ type: "session", version: 3, cwd }) + "\n");
+    const born = Date.now() - 10_000;
+    const child = pid + 1;
+    const launcher = { pid, parent: 7430, path: exe, commandLine: `"${exe}"`, started: born - 100 };
+    const worker = { pid: child, parent: pid, path: exe, commandLine: `"${exe}" --session-dir "${join(root, "sessions")}" __omp_supervised "${exe}"`, started: born };
+    const bind = async (rows: ProcessRow[], birth = born) => {
+      const route = await ompPaneRoute(paneId, undefined, async () => rows);
+      if (!route || route === "unproved") throw new Error("expected a Windows candidate layout");
+      const held = await ompHeldOpen(route, true, paths => paths.includes(own) ? [{ pid: child, started: (BigInt(birth) + 11_644_473_600_000n) * 10_000n }] : []);
+      return ompRouteTranscript(held, root);
+    };
+    expect(await bind([launcher, worker])).toBe(own);
+    expect(await bind([launcher, worker], born + 1)).toBeNull();
+    expect(await bind([{ ...launcher, started: born + 1 }, worker])).toBeNull();
+    expect(await bind([launcher, { ...worker, parent: 123 }])).toBeNull();
+    expect(await bind([launcher, { ...worker, commandLine: `"${exe}"` }])).toBeNull();
+    expect(await bind([launcher, { ...worker, path: join(root, "other", "omp.exe") }])).toBeNull();
   });
   it("binds only the JSONL held by the Windows pane's own omp, never its newer same-cwd sibling", async () => {
     const heldByPane = (held: string[], started: bigint) => resolve(paths => [

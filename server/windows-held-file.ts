@@ -67,7 +67,7 @@ export function forgetWindowsHeldFile(key?: string): void {
  * PID, not the pane's process. Only an exclusive, unambiguous session can be returned.
  */
 export async function windowsHeldFile(layout: HeldLayout, pids: readonly number[], askedAt: number | undefined, key: string | undefined,
-  holders = windowsFileUsers): Promise<HeldFile | null> {
+  holders = windowsFileUsers, expectedStarts?: ReadonlyMap<number, number>): Promise<HeldFile | null> {
   const hint = key === undefined ? undefined : proofHints.get(key)?.proof;
   const slot: { proof?: Proof } = {};
   if (key !== undefined) {
@@ -93,6 +93,8 @@ export async function windowsHeldFile(layout: HeldLayout, pids: readonly number[
     for (const { pid, started } of matched) {
       const sampled = births.get(pid);
       if (started <= 0n || started >= before || (sampled !== undefined && sampled !== started)) return null;
+      const expected = expectedStarts?.get(pid);
+      if (expected !== undefined && Number(started / 10_000n - 11_644_473_600_000n) !== expected) return null;
       births.set(pid, started);
     }
     return matched;
