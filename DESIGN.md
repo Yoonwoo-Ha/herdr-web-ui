@@ -2215,8 +2215,13 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   Tabs retain their names, status dots, active underline, keyboard navigation, rename field and
   close confirmation. As the Herdr app's tabs show the program, each tab carries its agent's mark
   (the pane it opens on, else its first agent) before its name, hidden from assistive tech so the
-  tab is named by its words; a working tab's dot is a ring with a gap that turns in 8 steps per
-  `--dur-spin`, the plain dot under reduced motion. A right-click opens tab actions at the pointer, including Move tab left/right
+  tab is named by its words. The tab's state mark is the sidebar row's own (`StatusMark`, one
+  component for every list that marks an agent's state, and the alert's toast): a "?" that asks, a
+  check for a finish nobody read, a dot that breathes while the agent works, a still ring while it
+  waits on background work, nothing when ready. A working tab breathes as its row does, in step
+  with it, where it turned a ring with a gap before: the owner chose the dot for both on
+  2026-12-05, as T3 Code pulses a working thread and as #860 took the turning arc out of the
+  sidebar, where several at once read as flicker. A right-click opens tab actions at the pointer, including Move tab left/right
   when a neighbouring position exists. Below `769px` tabs have no close buttons or chevrons; from
   `769px` the open tab of a browser-style row draws its close (×) and the overflow More its chevron
   (Shell, above). Touch and narrow layouts show a `⋯` beside
@@ -5989,7 +5994,7 @@ The values are the ones in `src/styles.css`.
 | Standard | `--dur-base` | `180ms` | Drawer slide; reserved dialog timing token |
 | Pulse | `--dur-pulse` | `1600ms` | Working and reconnecting dots (trough opacity 0.35; text never pulses) |
 | Spin | `--dur-spin` | `1600ms` | One turn of a stepped spinner (the command palette's busy arc); the step count sets the frame rate |
-| Breathe | `--dur-breathe` | `2000ms` | The sidebar's working dot, and the status badge's RUN dot with it (`badge-breathe`, down to `--breathe-min-opacity`): full for 40% of the cycle, six steps down to that opacity (`0.68`), held, six steps back; every dot shares the document clock's phase, so several runs breathe together. It replaced a spinning arc that read as flicker beside the rows |
+| Breathe | `--dur-breathe` | `2000ms` | The working dot of a sidebar row and of its tab, and the status badge's RUN dot with it (`badge-breathe`, down to `--breathe-min-opacity`): full for 40% of the cycle, six steps down to that opacity (`0.68`), held, six steps back; every dot shares the document clock's phase, so several runs breathe together. It replaced a spinning arc that read as flicker beside the rows |
 | Easing | `--ease-out` | `cubic-bezier(0.2, 0, 0, 1)` | Finite transitions |
 | Pulse easing | `--ease-pulse` | `steps(2, jump-none)` | Endless working and reconnecting dots; avoids drawing every display refresh |
 | Spring easing | `--ease-spring` | `cubic-bezier(0.32, 0.72, 0, 1)` | Voice recording pill enter (180ms, scale 0.96->1 + opacity, from the mic button) and exit (120ms); a phone's sheet rising and springing back |

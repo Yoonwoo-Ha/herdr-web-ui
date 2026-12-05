@@ -826,66 +826,7 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
 }
 
 
-.sidebar-status[data-status="working"] .sidebar-status-dot {
-  animation: sidebar-breathe var(--dur-breathe) steps(6) infinite;
-}
-
-.sidebar-status[data-status="waiting"] .sidebar-status-dot {
-  border: calc(var(--hairline) * 2) solid currentColor;
-  background: transparent;
-}
-
-.sidebar-status-mark {
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-  line-height: 1;
-}
-
-.sidebar-status-dot {
-  width: var(--space-2);
-  height: var(--space-2);
-  border-radius: var(--radius-pill);
-  background: currentColor;
-}
-
-/* herdr's TUI glyph for every state
-   (lib/status.ts indicatorGlyph) in the color herdr gives it (the --indicator-* tokens): yellow
-   runs, red asks for an answer, teal has finished, green is ready, grey is unknown. BG, which herdr
-   does not have, holds RUN's glyph still. */
-.sidebar-status-glyph {
-  color: var(--indicator-unknown);
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-  line-height: 1;
-}
-
-.sidebar-status[data-status="idle"] .sidebar-status-glyph { color: var(--indicator-idle); }
-.sidebar-status[data-status="working"] .sidebar-status-glyph,
-.sidebar-status[data-status="waiting"] .sidebar-status-glyph { color: var(--indicator-working); }
-.sidebar-status[data-status="blocked"] .sidebar-status-glyph { color: var(--indicator-blocked); }
-.sidebar-status[data-status="done"] .sidebar-status-glyph { color: var(--indicator-done); }
-
-.sidebar-status[data-status="working"] .sidebar-status-glyph {
-  animation: sidebar-breathe var(--dur-breathe) steps(6) infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sidebar-status[data-status="working"] .sidebar-status-dot,
-  .sidebar-status[data-status="working"] .sidebar-status-glyph { animation: none; }
-}
-
 .sidebar-status.badge-restore-error { color: var(--status-blocked); }
-
-/* the trough stays at the theme's floor (--breathe-min-opacity), so the dimmest frame of the working colour
-   still reads at 3:1 on the panel in both themes (G-028) */
-@keyframes sidebar-breathe {
-  0%,
-  40% { opacity: 1; }
-  50%,
-  90% { opacity: var(--breathe-min-opacity); }
-  100% { opacity: 1; }
-}
 
 .background-count,
 .plan-count,
@@ -1132,17 +1073,6 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
 
 @media (hover: hover) and (pointer: fine) {
   .machine-workspaces:not(.is-two-line) .workspace-header:not(:hover, :focus-within):not(:has(> .workspace-actions [aria-expanded="true"])) .workspace-branch-tail { visibility: hidden; }
-}
-
-.sidebar-status[data-status="done"] .sidebar-status-dot {
-  width: calc(var(--space-1) + 1px);
-  height: calc(var(--space-2) + 1px);
-  margin-top: calc(-1 * var(--hairline) * 2);
-  border: solid var(--status-done);
-  border-width: 0 2px 2px 0;
-  border-radius: 0;
-  background: transparent;
-  transform: rotate(45deg);
 }
 
 /* the switch atop the sidebar (MachineSidebar.tsx, DESIGN.md): both lists, or one of them alone */

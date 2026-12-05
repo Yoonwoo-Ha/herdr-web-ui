@@ -69,6 +69,7 @@ await withDemoBrowser({ tempPrefix: "herdr-droplet-demo-", serve }, async ({ new
     await card.waitFor({ state: "visible", timeout: 6_000 });
     assert.match(await card.getAttribute("aria-label") ?? "", /\bDONE\b/);
     assert.equal(await page.locator(".droplet").getAttribute("data-kind"), "done");
+    assert.equal(await page.locator(".droplet-dot").evaluate((mark) => getComputedStyle(mark).display), "none", "a phone's card leaves the state mark out, so its one row holds the agent and the words");
 
     const check = async (label: string) => {
       await page.waitForFunction(() => {

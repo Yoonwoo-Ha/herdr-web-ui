@@ -26,7 +26,8 @@ import { usePaneLocked } from "../lib/paneLocks.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { SHEET_QUERY } from "../lib/sheets.ts";
 import { useTabReorder } from "../lib/useTabReorder.ts";
-import { indicatorGlyph, knownStatus, paneStatus, rollupStatus, STATUS_WORD, type KnownStatus } from "../lib/status.ts";
+import { knownStatus, paneStatus, rollupStatus, STATUS_WORD, type KnownStatus } from "../lib/status.ts";
+import { StatusMark } from "./StatusMark.tsx";
 import { useSidebarActivity } from "../lib/sidebarActivity.tsx";
 import { useSettings } from "../lib/settings.ts";
 import { AgentMark } from "./AgentMark.tsx";
@@ -472,9 +473,9 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, onNe
     return pane?.display_agent?.trim() || pane?.agent || null;
   };
   const statusOf = (tab: HerdrTab): KnownStatus => rollupStatus(panesOf(tab).map((pane) => activity.status(machineId, pane as HerdrPane)));
-  const statusMark = (status: KnownStatus): ReactNode => settings.statusIndicators === "classic"
-    ? <span className="tab-strip-dot" data-status={status} aria-hidden="true" />
-    : <span className="tab-strip-dot tab-strip-glyph" data-status={status} aria-hidden="true">{indicatorGlyph(status, settings.statusIndicators)}</span>;
+  const statusMark = (status: KnownStatus): ReactNode => <span className={`tab-strip-dot${settings.statusIndicators === "classic" ? "" : " tab-strip-glyph"}`} data-status={status} aria-hidden="true">
+    <StatusMark status={status} indicators={settings.statusIndicators} />
+  </span>;
   const busyStatus = (status: KnownStatus): boolean => status === "working" || status === "blocked" || status === "waiting" || status === "done";
   const newTerminal = (): void => {
     setError(null);

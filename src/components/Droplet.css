@@ -198,6 +198,23 @@
   background: var(--droplet-tone);
 }
 
+/* a state the lists mark draws that mark here too (StatusMark): the "?" that asks, the check of a finish, or the
+   glyph of the indicators the device chose, in the alert's own tone. One class, so a phone's rule below, which
+   leaves the dot out, leaves this out with it */
+.droplet-state {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-width: 8px;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+  color: var(--droplet-tone);
+}
+
+.droplet-dot.droplet-state > .sidebar-status-glyph { color: inherit; }
+
 .droplet[data-kind="blocked"] { --droplet-tone: var(--droplet-blocked); }
 .droplet[data-kind="done"] { --droplet-tone: var(--droplet-done); }
 .droplet[data-kind="ended"] { --droplet-tone: var(--droplet-text-dim); }

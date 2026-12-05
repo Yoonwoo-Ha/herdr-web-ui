@@ -2582,11 +2582,6 @@ button {
   margin-left: auto;
 }
 
-:is(.header-tabs, .browser-tabs) .tab-strip-tab > .tab-strip-dot:not(.tab-strip-glyph)[data-status="working"] {
-  width: calc(var(--dot-size) + var(--space-1));
-  height: calc(var(--dot-size) + var(--space-1));
-}
-
 :is(.header-tabs, .browser-tabs) .tab-strip-menu {
   width: var(--pointer-target);
   height: var(--pointer-target);
@@ -3210,7 +3205,7 @@ button {
 }
 
 /* RUN is the one state that moves: a dot breathes before the word, the word holds still. It breathes
-   as the sidebar's RUN dot does (Sidebar.css sidebar-breathe: the same cadence and steps), down to
+   as the sidebar's RUN dot does (StatusMark.css sidebar-breathe: the same cadence and steps), down to
    the floor that keeps its darkest step at 3:1, so one state keeps one motion on every surface */
 .badge-working::before {
   content: "";
@@ -3931,6 +3926,10 @@ button {
 }
 
 .tab-sheet-marks > .tab-strip-dot:not(.tab-strip-glyph):is([data-status="idle"], [data-status="unknown"]) {
+  width: var(--dot-size);
+  min-width: 0;
+  height: var(--dot-size);
+  border-radius: var(--radius-pill);
   box-shadow: inset 0 0 0 1.5px var(--status-marker-idle);
 }
 
@@ -3993,21 +3992,6 @@ time {
   .conn-reconnecting .conn-dot,
   .sidebar .sidebar-status[data-status="working"] :is(.sidebar-status-dot, .sidebar-status-glyph) {
     animation: none;
-  }
-
-  :is(.header-tabs, .browser-tabs) .tab-strip-tab > .tab-strip-dot:not(.tab-strip-glyph)[data-status="working"],
-  .tab-strip .tab-strip-dot:not(.tab-strip-glyph)[data-status="working"] {
-    width: calc(var(--dot-size) + 3px);
-    height: calc(var(--dot-size) + 3px);
-    background: transparent;
-    border: 1.5px solid var(--status-working);
-    border-top-color: transparent;
-    animation: none;
-  }
-
-  :is(.header-tabs, .browser-tabs) .tab-strip-tab > .tab-strip-dot:not(.tab-strip-glyph)[data-status="working"] {
-    width: calc(var(--dot-size) + var(--space-1));
-    height: calc(var(--dot-size) + var(--space-1));
   }
 }
 
