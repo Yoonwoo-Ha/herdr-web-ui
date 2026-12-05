@@ -61,6 +61,32 @@ export const ERROR_NOTIFICATION_BODY = "stopped on an error";
 /** herdr-core's holder died and took every terminal's program with it (server/collector.ts onHolderLost): one alert for the PC */
 export const TERMINALS_LOST_NOTIFICATION_BODY = "all terminals stopped, likely out of memory";
 
+const isAlertLanguage = (value: unknown): value is AlertLanguage => value === "en" || value === "ko" || value === "ja" || value === "zh";
+
+/** An alert's words in the other languages, by the English ones: the states in the words the app's lists use for them. */
+const ALERT_BODIES: Readonly<Record<Exclude<AlertLanguage, "en">, Readonly<Record<string, string>>>> = {
+  ko: {
+    [STATUS_BODY["blocked"]!]: "응답 필요", [PERMISSION_NOTIFICATION_BODY]: "권한 요청", [STATUS_BODY["done"]!]: "작업 완료",
+    [ENDED_NOTIFICATION_BODY]: "터미널 종료됨", [ERROR_NOTIFICATION_BODY]: "오류로 멈춤", [TERMINALS_LOST_NOTIFICATION_BODY]: "모든 터미널이 멈춤 (메모리 부족 추정)",
+  },
+  ja: {
+    [STATUS_BODY["blocked"]!]: "応答待ち", [PERMISSION_NOTIFICATION_BODY]: "許可待ち", [STATUS_BODY["done"]!]: "作業が完了しました",
+    [ENDED_NOTIFICATION_BODY]: "ターミナルが終了しました", [ERROR_NOTIFICATION_BODY]: "エラーで停止しました", [TERMINALS_LOST_NOTIFICATION_BODY]: "すべてのターミナルが停止しました(メモリ不足の可能性)",
+  },
+  zh: {
+    [STATUS_BODY["blocked"]!]: "需回应", [PERMISSION_NOTIFICATION_BODY]: "等待授权", [STATUS_BODY["done"]!]: "工作已完成",
+    [ENDED_NOTIFICATION_BODY]: "终端已结束", [ERROR_NOTIFICATION_BODY]: "因出错而停止", [TERMINALS_LOST_NOTIFICATION_BODY]: "所有终端已停止(可能是内存不足)",
+  },
+};
+
+/**
+ * An alert's body in a device's language: the words above when the body is one of the alerts this file names, and the
+ * body as it is for anything else (a pairing notice, a test push, a body a newer server writes) and for English.
+ */
+export function alertBodyIn(body: string, language: AlertLanguage | undefined): string {
+  return language === undefined || language === "en" ? body : ALERT_BODIES[language][body] ?? body;
+}
+
 /** The tag of a PC's own alert (no pane): a later one of the same PC replaces it. */
 export function pcNotificationTag(machineId = "local"): string {
   return machineId === "local" ? "herdr-pc-terminals-lost" : `herdr-remote-${encodeURIComponent(machineId)}-terminals-lost`;
@@ -81,12 +107,16 @@ export function paneNotificationTag(paneId: string, machineId = "local"): string
  * (one both its own server and every roster know it by), else by its name; absent is none.
  */
 export type DoneAlerts = "off" | "long" | "always";
+/** The languages an alert's words come in: the app's own (src/lib/i18n/language.ts). */
+export type AlertLanguage = "en" | "ko" | "ja" | "zh";
 export interface AlertPrefs {
   input: boolean;
   done: DoneAlerts;
   permission?: boolean;
   error?: boolean;
   pcs_off?: string[];
+  /** The language this device reads, for the words of an alert the server writes; absent is English, as before there was a choice. */
+  language?: AlertLanguage;
 }
 export const DEFAULT_ALERTS: AlertPrefs = { input: true, done: "long" };
 
@@ -110,6 +140,7 @@ export function parseAlerts(value: unknown): AlertPrefs {
     ...(typeof record["permission"] === "boolean" ? { permission: record["permission"] } : {}),
     ...(typeof record["error"] === "boolean" ? { error: record["error"] } : {}),
     ...(pcsOff.length > 0 ? { pcs_off: pcsOff } : {}),
+    ...(isAlertLanguage(record["language"]) ? { language: record["language"] } : {}),
   };
 }
 

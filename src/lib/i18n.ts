@@ -25,6 +25,10 @@ export function setCurrentLanguage(language: Language): void {
   current = language;
 }
 
+export function currentLanguage(): Language {
+  return current;
+}
+
 export function currentLocale(): string {
   return LOCALE_TAGS[current];
 }

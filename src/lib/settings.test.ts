@@ -1311,9 +1311,14 @@ describe("alert choices", () => {
   });
 
   it("default to questions and long turns, and drop anything unknown to the default", () => {
-    expect(alertPrefs(DEFAULT_SETTINGS)).toEqual({ input: true, done: "long" });
-    expect(alertPrefs(sanitizeSettings({ alertInput: false, alertDone: "always" }))).toEqual({ input: false, done: "always" });
-    expect(alertPrefs(sanitizeSettings({ alertInput: "no", alertDone: "sometimes" }))).toEqual({ input: true, done: "long" });
+    expect(alertPrefs(sanitizeSettings({ language: "en" }))).toEqual({ input: true, done: "long", language: "en" });
+    expect(alertPrefs(sanitizeSettings({ language: "en", alertInput: false, alertDone: "always" }))).toEqual({ input: false, done: "always", language: "en" });
+    expect(alertPrefs(sanitizeSettings({ language: "en", alertInput: "no", alertDone: "sometimes" }))).toEqual({ input: true, done: "long", language: "en" });
+  });
+
+  it("say the language the app is shown in, so the server writes an alert's words in it", () => {
+    expect(alertPrefs(sanitizeSettings({ language: "ko" })).language).toBe("ko");
+    expect(alertPrefs(sanitizeSettings({ language: "ja" })).language).toBe("ja");
   });
 });
 

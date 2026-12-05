@@ -81,6 +81,7 @@ import {
   parseAlerts,
   shouldNotifyStatus,
   statusNotificationBody,
+  alertBodyIn,
   TERMINALS_LOST_NOTIFICATION_BODY,
   withWindowName,
 } from "../shared/notify-policy.ts";
@@ -660,7 +661,10 @@ export function createPushService(options: PushServiceOptions): PushService {
 
   const iso = (at: number | null): string | null => at === null ? null : new Date(at).toISOString();
 
-  async function deliver(subscription: PushSubscriptionRecord, message: PushPayload, urgency: "normal" | "high"): Promise<PushDelivery> {
+  async function deliver(subscription: PushSubscriptionRecord, sent: PushPayload, urgency: "normal" | "high"): Promise<PushDelivery> {
+    // the alert's words in the language this device said it reads (AlertPrefs.language); every other field as sent
+    const body = alertBodyIn(sent.body, subscription.alerts?.language);
+    const message = body === sent.body ? sent : { ...sent, body };
     // denied here, nothing went out: not a delivery, so nothing is recorded
     if (options.canDeliver && !options.canDeliver(subscription.device_id)) return { ok: false, status: null, gone: false };
     // what the push goes to, taken now: by the time the answer comes the endpoint may be

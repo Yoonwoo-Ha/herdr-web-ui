@@ -829,6 +829,11 @@ Comfortable values are `:root`; the final column is the complete compact overrid
 | `--z-droplet` | `40` | In-app alert, over dialogs |
 
 ### In-app alert
+- A system notification (the page's own, and a push the server sends to a browser or the phone app) says its
+  state in the language the device shows the app in: 응답 필요, 권한 요청, 작업 완료, 터미널 종료됨, 오류로 멈춤 in
+  Korean, the same words the lists use. The device names its language with its alert choices
+  (`AlertPrefs.language`, shared/notify-policy.ts) and the server writes each device's push in it; a device
+  that names none, and the alert webhook, read English as before. The title stays the pane's own.
 
 One set for both themes: the card is island black wherever it shows. Values are generated in the
 Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.

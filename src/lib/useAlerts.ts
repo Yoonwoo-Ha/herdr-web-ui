@@ -5,7 +5,7 @@ import { useAlertFilters, withAlertFilters } from "./alertFilters.ts";
 
 export function useAlertPrefs({ settings }: { settings: Settings }) {
   const filters = useAlertFilters();
-  const alerts = useMemo(() => withAlertFilters(alertPrefs(settings), filters), [settings.alertInput, settings.alertDone, filters]);
+  const alerts = useMemo(() => withAlertFilters(alertPrefs(settings), filters), [settings.alertInput, settings.alertDone, settings.language, filters]);
   const alertsRef = useRef(alerts);
   alertsRef.current = alerts;
   const alertsOn = settings.alertsOn;

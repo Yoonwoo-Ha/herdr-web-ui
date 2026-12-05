@@ -241,6 +241,20 @@ describe("push delivery", () => {
     expect(received!.vapidClaims.sub).toBe("https://github.com/devswha/ovis");
   });
 
+  it("writes an alert's words in the language the device said it reads, and every other field as before", async () => {
+    const push = subscribed();
+    push.subscribe(fake.subscription, { input: true, done: "always", language: "ko" });
+    push.seed([pane("w1:p1", "working", "claude: fix the build")]);
+    await push.onStatus("w1:p1", "blocked");
+    await push.onStatus("w1:p1", "working");
+    await push.onStatus("w1:p1", "done");
+
+    expect(fake.received.map((received) => received.payload)).toEqual([
+      { pane_id: "w1:p1", workspace_id: "w1", title: "claude: fix the build", body: "응답 필요", tag: "herdr-pane-w1:p1", kind: "input" },
+      { pane_id: "w1:p1", workspace_id: "w1", title: "claude: fix the build", body: "작업 완료", tag: "herdr-pane-w1:p1", kind: "done" },
+    ]);
+  });
+
   it("keeps equal pane IDs, titles, status baselines and push links separated by PC", async () => {
     const push = subscribed();
     push.seed([pane("w1:p1", "working", "alpha")], "pc-a", "Work PC");
