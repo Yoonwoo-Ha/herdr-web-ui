@@ -14,8 +14,8 @@ import { BackgroundWait } from "../background-wait.ts";
 import { CardWaits, changedHands, type Roster } from "../card-waits.ts";
 import { busyPanes, DESKTOP_ACTIVITY_FILE, trackDesktopActivity } from "../desktop-activity.ts";
 import { ClaudeSubagentStatus, plain } from "../claude-subagents.ts";
-import { claudeLastTurnEnd, claudeTranscriptStart, type ClaudeTurnEnd } from "../claude-transcript.ts";
 import { codexLastTurnEnd, codexOpenRollout, paneCodexHome } from "../codex.ts";
+import { ClaudeTurnEnds } from "../claude-turn-ends.ts";
 import { CodexTurnEnds } from "../codex-turn-ends.ts";
 import { onServedStatus, servedStatus, servedTurnEnd } from "../approvals/codex.ts";
 import { startStatusCollector } from "../collector.ts";
@@ -476,24 +476,18 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   /** herdr calls a Codex at rest DONE, idle or `unknown` (codex/unknown at rest, server/completion.ts) */
   const atRest = (status: AgentStatus): boolean => status === "done" || status === "idle" || status === "unknown";
   const claudeFailed = new Set<string>();
-  type ClaudeMark = { path: string; id: string; from: number; read: number } | { path: null; since: number; rested: number | null; looked: string | null };
-  const claudeLooked = new Map<string, ClaudeMark>();
-  /** how long before the working event that a turn began the transcript it writes may be: the prompt is written first */
-  const CLAUDE_START_SLACK_MS = 5000;
-  const claudeRested = new Map<string, number>();
+  const claudeEnds = new ClaudeTurnEnds({
+    session: (paneId) => claudeAgents.sessionOf(paneId),
+    sessionId: (paneId) => claudeAgents.sessionIdOf(paneId),
+    wrapped: (paneId) => ownStatus.wraps(paneId),
+    now: statusNow,
+  });
   const claudeFailHeld = new Map<string, number | null>();
   const claudeWorking = (paneId: string, began: boolean): void => {
     claudeFailed.delete(paneId);
     claudeFailHeld.delete(paneId);
-    if (began) claudeLooked.set(paneId, claudeMark(paneId)); else { claudeLooked.delete(paneId); claudeRested.delete(paneId); }
+    if (began) claudeEnds.began(paneId); else claudeEnds.forget(paneId);
   };
-  function claudeMark(paneId: string): ClaudeMark {
-    const session = claudeAgents.sessionOf(paneId);
-    const file = session?.live === true ? plain(session.path) : null;
-    return session === null || file === null
-      ? { path: null, since: statusNow(), rested: claudeRested.get(paneId) ?? null, looked: null }
-      : { path: session.path, id: file.id, from: file.size, read: file.size };
-  }
   function claudeFailedAlert(paneId: string): void {
     if (waits.waiting(paneId)) { claudeFailHeld.set(paneId, waits.promptAt(paneId)); return; }
     claudeFailHeld.delete(paneId);
@@ -504,31 +498,11 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     if (!claudeFailHeld.has(paneId) || waits.waiting(paneId) || !claudeFailed.has(paneId) || completions.current(paneId) !== "idle") return;
     claudeFailedAlert(paneId);
   }
-  function claudeRest(paneId: string): ClaudeTurnEnd {
-    let mark = claudeLooked.get(paneId);
-    if (mark === undefined || ownStatus.wraps(paneId)) return null;
-    const session = claudeAgents.sessionOf(paneId);
-    if (session?.live !== true) return null;
-    if (mark.path === null) {
-      const found = basename(session.path, ".jsonl") === claudeAgents.sessionIdOf(paneId) ? plain(session.path) : null;
-      const looked = found === null ? null : `${session.path}\0${found.id}\0${found.size}`;
-      if (found === null || looked === mark.looked) return null;
-      const began = claudeTranscriptStart(session.path, found);
-      if (began === null || began < mark.since - CLAUDE_START_SLACK_MS || (mark.rested !== null && began <= mark.rested)) { mark.looked = looked; return null; }
-      mark = { path: session.path, id: found.id, from: 0, read: 0 };
-      claudeLooked.set(paneId, mark);
-    }
-    const file = session.path === mark.path ? plain(mark.path) : null;
-    if (file === null || file.id !== mark.id || file.size <= mark.read) return null;
-    const end = claudeLastTurnEnd(mark.path, file, mark.from);
-    mark.read = file.size;
-    return end;
-  }
   function claudeLate(paneId: string): void {
     const told = completions.current(paneId);
     if (told === undefined || told === "working" || told === "blocked") return;
-    const end = claudeRest(paneId);
-    if (end === "answered") claudeLooked.delete(paneId);
+    const end = claudeEnds.rest(paneId);
+    if (end === "answered") claudeEnds.settled(paneId);
     if (end === "answered" && claudeFailed.delete(paneId)) {
       claudeFailHeld.delete(paneId);
       const status = completions.observe(paneId, "idle", "claude", "answered");
@@ -582,7 +556,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
           || (codex.unsettled(pane.pane_id) && completions.current(pane.pane_id) === "done"))
           && !ownStatus.wraps(pane.pane_id)) void codex.rest(pane.pane_id, snapshot);
       }
-      for (const pane of snapshot.panes) if (pane.agent === "claude" && atRest(pane.agent_status) && claudeLooked.has(pane.pane_id)) claudeLate(pane.pane_id);
+      for (const pane of snapshot.panes) if (pane.agent === "claude" && atRest(pane.agent_status) && claudeEnds.open(pane.pane_id)) claudeLate(pane.pane_id);
     }
     const named = failedRests(ownStatus.apply(snapshot));
     const newest = titleRead > titleApplied;
@@ -994,8 +968,8 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     options.telemetry?.paneStatus(paneId, raw);
     if (raw === "working" || agent !== "codex") codex.working(paneId, raw === "working" && agent === "codex");
     if (raw === "working" || agent !== "claude") claudeWorking(paneId, raw === "working" && agent === "claude");
-    const claudeEnd = agent === "claude" && raw !== "blocked" && raw !== "working" ? claudeRest(paneId) : null;
-    if (agent === "claude" && raw !== "blocked" && raw !== "working") claudeRested.set(paneId, statusNow());
+    const claudeEnd = agent === "claude" && raw !== "blocked" && raw !== "working" ? claudeEnds.rest(paneId) : null;
+    if (agent === "claude" && raw !== "blocked" && raw !== "working") claudeEnds.rested(paneId);
     const claudeFailedNow = claudeEnd === "failed" && !claudeFailed.has(paneId);
     if (claudeFailedNow) claudeFailed.add(paneId);
     const claudeAnswered = claudeEnd === "answered" && claudeFailed.delete(paneId);
@@ -1023,7 +997,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
         .then(() => { clearTimeout(timer); if (codex.turnOf(paneId) === turn && completions.current(paneId) === status) tell(); });
     } else tell();
     if (claudeFailedNow && status === "idle" && !toldFailures.has(paneId)) claudeFailedAlert(paneId);
-    if (claudeEnd === "answered") claudeLooked.delete(paneId);
+    if (claudeEnd === "answered") claudeEnds.settled(paneId);
     if (tracker === opencodeAgents && opencodeAgents.sessionOf(paneId)?.live !== true) {
       const begun = opencodeAgents.beginRead();
       void paneGet(paneId).then((pane) => { if (opencodeAgents.ensure(pane, begun)) void opencodeAgents.poll(paneId); }).catch(() => undefined);
@@ -1360,7 +1334,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       if (codexAlertTurn.has(from)) { codexAlertTurn.set(to, codexAlertTurn.get(from)!); codexAlertTurn.delete(from); }
       if (toldFailures.has(from)) { toldFailures.set(to, toldFailures.get(from)!); toldFailures.delete(from); }
       if (toldClaudePrompts.has(from)) { toldClaudePrompts.set(to, toldClaudePrompts.get(from)!); toldClaudePrompts.delete(from); }
-      if (claudeLooked.has(from)) { claudeLooked.set(to, claudeLooked.get(from)!); claudeLooked.delete(from); }
+      claudeEnds.moved(from, to);
       if (claudeFailed.delete(from)) claudeFailed.add(to);
       if (stoppedOnHook.has(from)) { stoppedOnHook.set(to, stoppedOnHook.get(from)!); stoppedOnHook.delete(from); }
       if (hookPrompts.has(from)) { hookPrompts.set(to, hookPrompts.get(from)!); hookPrompts.delete(from); }
@@ -1369,7 +1343,6 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       const late = lateClaudeFailure.get(from);
       if (late !== undefined) { lateClaudeFailure.set(to, late); lateClaudeFailure.delete(from); }
       if (claudeFailHeld.has(from)) { claudeFailHeld.set(to, claudeFailHeld.get(from) ?? null); claudeFailHeld.delete(from); }
-      if (claudeRested.has(from)) { claudeRested.set(to, claudeRested.get(from)!); claudeRested.delete(from); }
       try { options.seenMoved?.(from, to, renumber); }
       catch (error) { console.warn(`seen: could not carry the reads of ${from} to ${to}:`, error); }
       broadcastAll({ type: "pane-moved", from, to });
