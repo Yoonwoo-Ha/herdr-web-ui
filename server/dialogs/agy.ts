@@ -1,5 +1,5 @@
 import type { DialogReader } from "./registry.ts";
-import { startScreenMetadata } from "../start-screen.ts";
+import { AGY_TASKS_SUFFIX, startScreenMetadata } from "../start-screen.ts";
 import {
   ANSI_RE,
   CARD_BODY_MAX,
@@ -88,7 +88,7 @@ function agyHintEndsScreen(lines: string[], hintIndex: number, hint: RegExp, row
   const below = lines.slice(hintIndex + span).filter((line) => cleanLine(line) !== "");
   if (below.length === 0) return true;
   if (below.length !== 1) return false;
-  const row = below[0]!.replace(ANSI_RE, "");
+  const row = below[0]!.replace(ANSI_RE, "").replace(AGY_TASKS_SUFFIX, "");
   return /^esc to cancel *$/.test(row)
     || (AGY_FOOTER_RE.test(row) && startScreenMetadata("agy-transcript", row).model !== null);
 }
@@ -335,7 +335,7 @@ function agyApprovalHintIndex(lines: string[]): number {
   const below = lines.slice(hintIndex + span).filter((line) => cleanLine(line) !== "");
   if (below.length === 0) return hintIndex;
   if (below.length !== 1) return -1;
-  const row = below[0]!.replace(ANSI_RE, "");
+  const row = below[0]!.replace(ANSI_RE, "").replace(AGY_TASKS_SUFFIX, "");
   return /^esc to cancel *$/.test(row)
     || (AGY_FOOTER_RE.test(row) && startScreenMetadata("agy-transcript", row).model !== null)
     ? hintIndex : -1;

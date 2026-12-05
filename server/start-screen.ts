@@ -160,13 +160,16 @@ function gjcScreen(lines: string[]): Screen {
  * and a missing or cut-off row names none.
  */
 const AGY_EFFORT = new RegExp(`^(?:${EFFORT}|extra-low)$`, "u");
+/** While background tasks run, Agy (1.5.24) ends the status row with `· N task(s) · /tasks` */
+export const AGY_TASKS_SUFFIX = / · \d+ tasks?\(s\) · \/tasks\s*$/u;
 
 function agyScreen(lines: string[]): Screen {
   let end = lines.length - 1;
   while (end >= 0 && lines[end]!.trim() === "") end--;
   if (end < 0) return NOTHING;
-  const hinted = /^\s*(?:\? for shortcuts|esc to cancel)\s{2,}(\S(?:.*\S)?)\s*$/u.exec(lines[end]!);
-  const aligned = hinted ?? /^\s{2,}(\S(?:.*\S)?)\s*$/u.exec(lines[end]!);
+  const row = lines[end]!.replace(AGY_TASKS_SUFFIX, "");
+  const hinted = /^\s*(?:\? for shortcuts|esc to cancel)\s{2,}(\S(?:.*\S)?)\s*$/u.exec(row);
+  const aligned = hinted ?? /^\s{2,}(\S(?:.*\S)?)\s*$/u.exec(row);
   if (!aligned) return NOTHING;
   const parts = aligned[1]!.split(" · ");
   if (parts.length < 2 || parts.length > 3 || !AGY_EFFORT.test(parts[parts.length - 1]!)) return NOTHING;
