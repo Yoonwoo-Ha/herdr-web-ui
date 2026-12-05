@@ -115,10 +115,11 @@ jobs:
   # names that environment, and a job that deploys (production) never sees the key. Without the environment or its
   # secret this job fails, and publish, which needs it, never runs: nothing is published unsigned. sign refuses a key
   # whose public half is not RELEASE_PUBLIC_KEY (scripts/server-manifest.ts), the one key every installer trusts, so a
-  # key put into the secret by mistake fails the release too. In a fork the job is skipped, and so is publish.
+  # key put into the secret by mistake fails the release too. In a fork the job is skipped, and so is publish: 1374928133
+  # is this repository's id, which a rename or a transfer (devswha/ovis to ovis-sh/ovis) keeps and a fork does not have.
   server-binary-sign:
     needs: server-binary
-    if: github.repository == 'devswha/ovis' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1374928133' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: release-signing
     timeout-minutes: 5
@@ -241,7 +242,7 @@ jobs:
   # secrets are unset (docs/development.md#releasing); shell-attach then attaches the tarball and its SHA-256.
   shell-build:
     needs: publish
-    if: github.repository == 'devswha/ovis' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1374928133' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -294,7 +295,7 @@ jobs:
   # No checkout and no local action: nothing from the build's dependencies runs next to the token.
   shell-deploy:
     needs: shell-build
-    if: github.repository == 'devswha/ovis' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1374928133' && github.ref == 'refs/heads/main'
     # GitHub-hosted only: the Cloudflare token never reaches the shared self-hosted runners
     runs-on: ubuntu-24.04
     timeout-minutes: 15

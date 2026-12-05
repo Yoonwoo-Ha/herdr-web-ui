@@ -247,7 +247,7 @@ describe("release.yml", () => {
     expect(["publish", ...later].filter((id) => STATUS_FUNCTION.test(release.jobs[id]!.if ?? ""))).toEqual([]);
     expect(STATUS_FUNCTION.test("always() && x")).toBe(true);
     expect(STATUS_FUNCTION.test("${{ !cancelled() }}")).toBe(true);
-    expect(STATUS_FUNCTION.test("github.repository == 'devswha/ovis' && github.ref == 'refs/heads/main'")).toBe(false);
+    expect(STATUS_FUNCTION.test("github.repository_id == '1374928133' && github.ref == 'refs/heads/main'")).toBe(false);
   });
 });
 

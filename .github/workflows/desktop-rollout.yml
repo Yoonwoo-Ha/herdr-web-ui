@@ -26,9 +26,10 @@ concurrency:
   group: desktop-rollout
   cancel-in-progress: false
 jobs:
-  # read-only: it works out the new feeds; the write token below runs no repository code
+  # read-only: it works out the new feeds; the write token below runs no repository code. 1374928133 is this
+  # repository's id, which a rename or a transfer keeps and a fork does not have
   plan:
-    if: github.repository == 'devswha/ovis' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1374928133' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:

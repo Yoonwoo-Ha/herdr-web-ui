@@ -20,10 +20,12 @@ env:
   STABLE_FEED: https://github.com/${{ github.repository }}/releases/latest/download
 jobs:
   pick:
+    # 1374928133 is this repository's id: it stays the same through a rename or a transfer (devswha/ovis to
+    # ovis-sh/ovis), and a fork has its own
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'schedule' && github.repository == 'devswha/ovis'))
+      (github.event_name == 'schedule' && github.repository_id == '1374928133'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -387,7 +389,7 @@ jobs:
   # (docs/native-app.md), and the signed APK must carry the one Nightly certificate that installs over the last.
   android-sign:
     needs: [pick, android]
-    if: github.repository == 'devswha/ovis' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1374928133' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: nightly-signing
     timeout-minutes: 10

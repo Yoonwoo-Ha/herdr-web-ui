@@ -24,9 +24,10 @@ concurrency:
 jobs:
   replay:
     name: quick start (desktop app, linux-x64)
-    # a fork's copy of this file has the schedule too, and a Release run that failed attached nothing new
+    # a fork's copy of this file has the schedule too (1374928133 is this repository's id, which a rename or a
+    # transfer keeps), and a Release run that failed attached nothing new
     if: >-
-      (github.event_name != 'schedule' || github.repository == 'devswha/ovis') &&
+      (github.event_name != 'schedule' || github.repository_id == '1374928133') &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 20

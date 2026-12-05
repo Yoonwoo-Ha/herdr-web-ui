@@ -11,7 +11,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   shell-build:
-    if: github.repository == 'devswha/ovis' && github.ref == 'refs/heads/main'
+    # this repository's id, which a rename or a transfer keeps and a fork does not have
+    if: github.repository_id == '1374928133' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -52,7 +53,7 @@ jobs:
   # No checkout and no local action: nothing from the build's dependencies runs next to the token.
   shell-deploy:
     needs: shell-build
-    if: github.repository == 'devswha/ovis' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1374928133' && github.ref == 'refs/heads/main'
     # GitHub-hosted only: the Cloudflare token never reaches the shared self-hosted runners
     runs-on: ubuntu-24.04
     timeout-minutes: 15

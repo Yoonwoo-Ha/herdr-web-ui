@@ -20,8 +20,8 @@ const withDir = async (body: (dir: string) => Promise<void>): Promise<void> => {
   try { await body(dir); } finally { rmSync(dir, { recursive: true, force: true }); }
 };
 
-test("the shell builds after publish and deploys after the build, from main of devswha/ovis only, never on a tag push", () => {
-  const guard = "github.repository == 'devswha/ovis' && github.ref == 'refs/heads/main'";
+test("the shell builds after publish and deploys after the build, from main of this repository only (its id, which a transfer keeps), never on a tag push", () => {
+  const guard = "github.repository_id == '1374928133' && github.ref == 'refs/heads/main'";
   expect(build().needs).toBe("publish");
   expect(build().if).toBe(guard);
   expect(deploy().needs).toBe("shell-build");

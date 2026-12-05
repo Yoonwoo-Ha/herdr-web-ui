@@ -128,7 +128,7 @@ test("Beta publishes Android Nightly only through the separate upstream signer",
   const beta = parseWorkflow(join(dir, "beta.yml"));
   const signer = beta.jobs["android-sign"]!;
   expect(signer.needs).toEqual(["pick", "android"]);
-  expect(signer.if).toBe("github.repository == 'devswha/ovis' && github.ref == 'refs/heads/main'");
+  expect(signer.if).toBe("github.repository_id == '1374928133' && github.ref == 'refs/heads/main'");
   expect(signer.permissions).toEqual({});
   expect(signer.environment).toBe("nightly-signing");
   expect(signer.steps?.some((step) => step.uses?.startsWith("actions/checkout@"))).toBe(false);

@@ -21,8 +21,8 @@ const production = (): { run: string; branch: string } => {
   return { run, branch: flag(run, "branch")! };
 };
 
-test("it runs only by hand, from main of devswha/ovis, as a build job and a deploy job after it", () => {
-  const guard = "github.repository == 'devswha/ovis' && github.ref == 'refs/heads/main'";
+test("it runs only by hand, from main of this repository (its id, which a transfer keeps), as a build job and a deploy job after it", () => {
+  const guard = "github.repository_id == '1374928133' && github.ref == 'refs/heads/main'";
   expect(Object.keys(preview().on)).toEqual(["workflow_dispatch"]);
   expect(Object.keys(preview().jobs)).toEqual(["shell-build", "shell-deploy"]);
   expect(build().if).toBe(guard);

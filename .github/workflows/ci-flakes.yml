@@ -14,7 +14,8 @@ concurrency:
 jobs:
   report:
     name: Report flaky browser scripts
-    if: github.repository == 'devswha/ovis'
+    # this repository's id, which a rename or a transfer keeps and a fork does not have
+    if: github.repository_id == '1374928133'
     # GitHub-hosted: it needs gh and Bun only, and holds issues: write
     runs-on: ubuntu-24.04
     timeout-minutes: 30

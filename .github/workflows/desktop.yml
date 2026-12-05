@@ -50,8 +50,9 @@ env:
 jobs:
   build:
     name: build (${{ matrix.target }})
-    # a fork's copy of this file has the schedule too: only this repository builds every day
-    if: github.event_name != 'schedule' || github.repository == 'devswha/ovis'
+    # a fork's copy of this file has the schedule too: only this repository builds every day (1374928133 is its id,
+    # which a rename or a transfer keeps)
+    if: github.event_name != 'schedule' || github.repository_id == '1374928133'
     strategy:
       fail-fast: false
       matrix:
