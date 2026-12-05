@@ -2,6 +2,7 @@ import type { Machine } from "../../shared/machines.ts";
 import type { ConversationResponse, ConversationTurn } from "../../shared/protocol.ts";
 import { composerMessage } from "./compose.ts";
 import { paneLifetimes } from "./paneLifetime.ts";
+import type { timingPaint } from "./deviceTimings.ts";
 
 export interface WaitingBaseline {
   keys: ReadonlySet<string>;
@@ -17,6 +18,7 @@ export interface WaitingSend {
   text: string;
   at: number;
   after: WaitingBaseline | null;
+  readonly timing?: ReturnType<typeof timingPaint>;
   unanswered?: true;
   seen?: ReadonlySet<string>;
   /** the herdr (its lifetime) an unanswered send was kept under: a herdr that replaced it gives the pane id to another pane */
@@ -166,13 +168,13 @@ export function stampedBaseline(after: WaitingBaseline | null, sendingAt: string
   return { keys: after.keys, latest: null, takenAt: after.takenAt, pcFloor: stamped };
 }
 
-export function rememberWaitingSend(key: string, text: string, at = Date.now(), after: WaitingBaseline | null = null): void {
+export function rememberWaitingSend(key: string, text: string, at = Date.now(), after: WaitingBaseline | null = null, timing?: WaitingSend["timing"]): void {
   restore();
   const typed = composerMessage(text);
   if (typed.trim() === "" || !becomesTurn(typed)) return;
   const pane = waiting.get(key) ?? { sends: empty, claimed: new Set<string>() };
   const id = ++nextId;
-  pane.sends = [...pane.sends, { id, pane: key, text: typed, at, after, seen: new Set(shown.get(key)?.keys ?? []) }];
+  pane.sends = [...pane.sends, { id, pane: key, text: typed, at, after, timing, seen: new Set(shown.get(key)?.keys ?? []) }];
   waiting.set(key, pane);
   announce();
 }
@@ -297,7 +299,7 @@ export function currentWaitingSends(key: string): readonly WaitingSend[] {
   return waiting.get(key)?.sends ?? empty;
 }
 
-export function settleWaitingSends(key: string, turns: readonly Turn[], now = Date.now(), loaded = turns.length > 0, source?: ConversationResponse["source"]): void {
+export function settleWaitingSends(key: string, turns: readonly Turn[], now = Date.now(), loaded = turns.length > 0, source?: ConversationResponse["source"]) {
   const candidates = userTurns(turns);
   if (loaded) {
     const times = turns.map(turnTime).filter(Number.isFinite);
@@ -314,6 +316,7 @@ export function settleWaitingSends(key: string, turns: readonly Turn[], now = Da
   if (!pane || pane.sends.length === 0) return;
   if (loaded) queueMicrotask(() => markUnanswered(key));
   const settled = new Set<WaitingSend>();
+  let timed: Map<WaitingSend, Turn> | undefined;
   const order = [...pane.sends.filter((send) => send.unanswered !== true), ...pane.sends.filter((send) => send.unanswered === true)];
   const words = source === "pi-transcript" ? piSaid : source === "agy-transcript" ? agySaid : said;
   for (const send of order) {
@@ -321,11 +324,13 @@ export function settleWaitingSends(key: string, turns: readonly Turn[], now = Da
     if (!match) continue;
     pane.claimed.add(match.key);
     settled.add(send);
+    if (send.timing !== undefined && send.unanswered !== true) (timed ??= new Map()).set(send, match.turn);
   }
   if (settled.size === 0) return;
   pane.sends = pane.sends.filter((send) => !settled.has(send));
   stored();
   announce();
+  return timed;
 }
 
 export function forgetWaitingSends(key: string): void {

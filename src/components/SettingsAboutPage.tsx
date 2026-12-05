@@ -16,6 +16,7 @@ import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { RuntimeMove } from "./RuntimeMove.tsx";
 import { HerdrUpdateControls, PreviewAppUpdate, UpdateControls } from "./UpdateControls.tsx";
 import { TelemetryControls } from "./TelemetryControls.tsx";
+import { DeviceTimingRow } from "./DeviceTimingRow.tsx";
 import { ExternalLink } from "../lib/externalLink.ts";
 
 const RUNTIME_HELP = "https://github.com/devswha/ovis/blob/main/docs/guide.md#herdr-app-terminals";
@@ -158,6 +159,7 @@ export function AboutPage({ updates, herdrVersion, herdrRuntime, herdrRuntimeFac
       <TelemetryControls />
       </div>
       <SettingsGroup title={t("About")} className="settings-about" section="about">
+        <DeviceTimingRow />
         <div className="settings-row">
           <div className="settings-row-text">
             <span className="settings-label-line"><Globe className="settings-row-icon" aria-hidden="true" /><ExternalLink kind="link" className="settings-link" href="https://ovis.sh/">ovis.sh</ExternalLink></span>

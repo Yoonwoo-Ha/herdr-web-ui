@@ -7,6 +7,7 @@ import { paneDrag, type PaneDrag } from "./paneDrag.ts";
 import { noteAfterSelection, type LinkNote } from "./deepLink.ts";
 import { otherPcId, otherPcServer } from "./relay/otherPcs.ts";
 import { serverIdOfPath, shellMode } from "./shellMode.ts";
+import { startPaneTiming } from "./deviceTimings.ts";
 
 const SELECTION_KEY = "ovis:selection";
 /** `page`: the PC whose page of the hosted app kept it, which every PC's page shares */
@@ -290,8 +291,12 @@ export function useSplitLayout({ machines, split, wideScreen, selectedPaneId, se
     if (current === null) return;
     // The press's own activation and this pick both read the state from before the event: as two steps the
     // second would undo the first
-    const change = pickInSlot(open, current, slot, { machineId, paneId });
-    if (change) applySplit(change, !focusInput);
+    const target = { machineId, paneId };
+    const change = pickInSlot(open, current, slot, target);
+    if (change) {
+      if (focusInput && !sameTarget(open.panes[slot], target)) startPaneTiming(paneStorageId(machineId, paneId));
+      applySplit(change, !focusInput);
+    }
   };
   const dockSide = (dragged: SplitTarget, side: SplitSide): void => {
     if (!wideScreen || current === null) return;

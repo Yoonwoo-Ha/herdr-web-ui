@@ -83,7 +83,7 @@ export function SentWaitingList({ sends, paneKey, resting = false, agent = null,
           {paneKey !== undefined && <button type="button" className="chat-meta-btn chat-unanswered-dismiss" aria-label={t("Dismiss")} title={t("Dismiss")} onClick={() => dismissWaitingSend(paneKey, send.id)}><X aria-hidden="true" /></button>}
         </p>
       </div>;
-      return <div key={send.id} className="chat-turn chat-turn-user chat-turn-waiting">
+      return <div key={send.id} className="chat-turn chat-turn-user chat-turn-waiting" data-timed-send={send.timing === undefined ? undefined : send.id}>
         <SentMessage text={send.text} capped={capped}>
           {now - send.at >= WAITING_HINT_MS && <div className="chat-turn-meta">
             <span className="chat-sent-late" role="img" aria-label={late} title={late}><Clock aria-hidden="true" /></span>

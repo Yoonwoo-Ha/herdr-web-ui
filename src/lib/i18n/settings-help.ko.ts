@@ -3,6 +3,11 @@
  * shows on demand. Register and fixed terms follow ../i18n.ko.ts; "this device" is 이 기기, "every device" 모든 기기.
  */
 export const SETTINGS_HELP_KO: Record<string, string> = {
+  "This device's speed": "이 기기의 응답 속도",
+  "No timings recorded yet.": "아직 측정 기록이 없습니다.",
+  "Recorded timings: {count}": "측정 기록 {count}건",
+  "First screen: {ms} ms median": "첫 화면: 중앙값 {ms}ms",
+  "Couldn't copy. Try again.": "복사하지 못했습니다. 다시 시도하세요.",
   "Posts each alert to one more place: ntfy, Slack, Discord, Telegram, or any address that takes JSON. The address is saved on this PC, never shown in full again, and used whichever device set it.": "알림을 ntfy, Slack, Discord, Telegram, 또는 JSON을 받는 주소 중 한 곳으로도 보냅니다. 주소는 이 PC에 저장되어 다시는 전체가 보이지 않으며, 어느 기기에서 정했든 똑같이 쓰입니다.",
   "Also sends there when an agent asks you something. Chosen apart from this device's own alerts.": "에이전트가 나에게 물을 때 그 앱으로도 보냅니다. 이 기기의 알림 선택과는 따로 정합니다.",
   "Also sends there when an agent asks before it runs a command or changes a file.": "에이전트가 명령 실행이나 파일 변경 전에 허락을 구할 때 그 앱으로도 보냅니다.",

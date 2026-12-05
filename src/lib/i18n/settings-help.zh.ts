@@ -3,6 +3,11 @@
  * shows on demand. Register and fixed terms follow ../i18n.zh.ts; "this device" is 此设备.
  */
 export const SETTINGS_HELP_ZH: Record<string, string> = {
+  "This device's speed": "此设备的响应速度",
+  "No timings recorded yet.": "还没有测量记录。",
+  "Recorded timings: {count}": "测量记录：{count} 条",
+  "First screen: {ms} ms median": "首屏：中位数 {ms} 毫秒",
+  "Couldn't copy. Try again.": "无法复制，请重试。",
   "Posts each alert to one more place: ntfy, Slack, Discord, Telegram, or any address that takes JSON. The address is saved on this PC, never shown in full again, and used whichever device set it.": "把每条提醒再发送到一个地方：ntfy、Slack、Discord、Telegram，或任何接收 JSON 的地址。地址保存在此 PC 上，之后不会再完整显示，无论在哪台设备上设置都同样生效。",
   "Also sends there when an agent asks you something. Chosen apart from this device's own alerts.": "Agent 向你提问时，也发送到那里。与此设备自己的提醒选择分开设置。",
   "Also sends there when an agent asks before it runs a command or changes a file.": "Agent 在运行命令或修改文件前请求许可时，也发送到那里。",

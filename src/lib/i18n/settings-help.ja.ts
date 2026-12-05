@@ -3,6 +3,11 @@
  * shows on demand. Register and fixed terms follow ../i18n.ja.ts; "this device" is このデバイス.
  */
 export const SETTINGS_HELP_JA: Record<string, string> = {
+  "This device's speed": "このデバイスの応答速度",
+  "No timings recorded yet.": "測定値はまだありません。",
+  "Recorded timings: {count}": "測定記録: {count} 件",
+  "First screen: {ms} ms median": "初回表示: 中央値 {ms} ms",
+  "Couldn't copy. Try again.": "コピーできませんでした。もう一度お試しください。",
   "Posts each alert to one more place: ntfy, Slack, Discord, Telegram, or any address that takes JSON. The address is saved on this PC, never shown in full again, and used whichever device set it.": "通知を、ntfy、Slack、Discord、Telegram、または JSON を受け取るアドレスのうち 1 か所にも送ります。アドレスはこの PC に保存され、保存後は全体が表示されることはなく、どのデバイスで設定しても同じように使われます。",
   "Also sends there when an agent asks you something. Chosen apart from this device's own alerts.": "エージェントが質問してきたときに、そちらにも送ります。このデバイスの通知の選択とは別に決めます。",
   "Also sends there when an agent asks before it runs a command or changes a file.": "エージェントがコマンドの実行やファイルの変更の前に許可を求めたときに、そちらにも送ります。",

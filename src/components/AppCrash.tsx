@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type Ref } from "react";
 import { copyText } from "../lib/clipboard.ts";
 import { crashProbe, type CrashRegion } from "../lib/crashProbe.ts";
+import { readDeviceTimingReport } from "../lib/deviceTimings.ts";
 import { resolveLanguage, t, translate, useT, type Language } from "../lib/i18n.ts";
 import { loadSettings } from "../lib/settings.ts";
 import "./AppCrash.css";
@@ -9,7 +10,8 @@ export function crashDetails(error: unknown): string {
   const head = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
   const stack = error instanceof Error && error.stack ? error.stack : "";
   const trace = stack.startsWith(head) ? stack.slice(head.length).replace(/^\n/, "") : stack;
-  return [head, trace, `Path: ${window.location.pathname}`, `User agent: ${navigator.userAgent}`].filter((line) => line !== "").join("\n");
+  const timings = readDeviceTimingReport().text;
+  return [head, trace, `Path: ${window.location.pathname}`, `User agent: ${navigator.userAgent}`, timings].filter((line) => line !== "").join("\n");
 }
 
 /**
