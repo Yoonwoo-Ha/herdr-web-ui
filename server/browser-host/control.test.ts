@@ -73,16 +73,45 @@ async function rawAgent() {
   const socket = new WebSocket(`ws://127.0.0.1:${host.door.address}/devtools/browser/${token}`);
   await new Promise((open, failed) => { socket.onopen = open; socket.onerror = failed; });
   const answers = new Map<number, (result: Record<string, unknown>) => void>();
+  type CdpEvent = { method: string; params: Record<string, unknown>; sessionId?: string };
+  const events: CdpEvent[] = [];
+  const watchers = new Set<() => void>();
   socket.onmessage = (event) => {
-    const message = JSON.parse(String(event.data)) as { id?: number; result?: Record<string, unknown>; error?: unknown };
+    const message = JSON.parse(String(event.data)) as { id?: number; result?: Record<string, unknown>; error?: unknown } & Partial<CdpEvent>;
     if (message.id !== undefined) answers.get(message.id)?.(message.error === undefined ? message.result ?? {} : { error: message.error });
+    else if (message.method !== undefined) {
+      events.push({ method: message.method, params: message.params ?? {}, ...(message.sessionId ? { sessionId: message.sessionId } : {}) });
+      for (const watcher of watchers) watcher();
+    }
   };
   let next = 0;
+  const send = (method: string, params: Record<string, unknown> = {}, sessionId?: string) => new Promise<Record<string, unknown>>((answered) => {
+    answers.set(++next, answered);
+    socket.send(JSON.stringify({ id: next, method, params, ...(sessionId ? { sessionId } : {}) }));
+  });
+  /** an event heard since the connection opened, or the first to come */
+  const heard = (matches: (event: CdpEvent) => boolean) => new Promise<void>((found) => {
+    const look = () => { if (events.some(matches)) { watchers.delete(look); found(); } };
+    watchers.add(look);
+    look();
+  });
   return {
-    send: (method: string, params: Record<string, unknown> = {}, sessionId?: string) => new Promise<Record<string, unknown>>((answered) => {
-      answers.set(++next, answered);
-      socket.send(JSON.stringify({ id: next, method, params, ...(sessionId ? { sessionId } : {}) }));
-    }),
+    send,
+    /**
+     * A new tab with the site's page at `path` loaded in it. A tab made with its address still has its first, empty
+     * document when Target.createTarget answers, so the page is navigated to here and waited for by its own load.
+     */
+    async open(path: string): Promise<{ tab: string; session: string }> {
+      const tab = (await send("Target.createTarget", { url: "about:blank" }))["targetId"] as string;
+      const session = (await send("Target.attachToTarget", { targetId: tab, flatten: true }))["sessionId"] as string;
+      await send("Page.enable", {}, session);
+      await send("Page.setLifecycleEventsEnabled", { enabled: true }, session);
+      const navigated = await send("Page.navigate", { url: `http://127.0.0.1:${site.port}${path}` }, session);
+      const loaderId = navigated["loaderId"];
+      if (typeof loaderId !== "string" || navigated["errorText"]) throw new Error(`the tab could not open ${path}: ${JSON.stringify(navigated)}`);
+      await heard((event) => event.sessionId === session && event.method === "Page.lifecycleEvent" && event.params["name"] === "load" && event.params["loaderId"] === loaderId);
+      return { tab, session };
+    },
     close: () => socket.close(),
   };
 }
@@ -183,9 +212,7 @@ describe.skipIf(program === null)("a person taking an agent's tab of a server's 
     const agent = await rawAgent();
     const person = {};
     try {
-      const tab = (await agent.send("Target.createTarget", { url: `http://127.0.0.1:${site.port}/queued` }))["targetId"] as string;
-      const session = (await agent.send("Target.attachToTarget", { targetId: tab, flatten: true }))["sessionId"] as string;
-      await agent.send("Runtime.evaluate", { expression: "new Promise((loaded) => document.readyState === 'complete' ? loaded() : addEventListener('load', () => loaded()))", awaitPromise: true }, session);
+      const { tab, session } = await agent.open("/queued");
       expect(await host.take(tab, person)).toBe(true);
       const click = { kind: "mouse", x: 0.5, y: 0.25, button: "left", clicks: 1, modifiers: 0 } as const;
       await host.input(tab, person, { ...click, type: "pressed" });
@@ -206,9 +233,7 @@ describe.skipIf(program === null)("a person taking an agent's tab of a server's 
     const agent = await rawAgent();
     const person = {};
     try {
-      const tab = (await agent.send("Target.createTarget", { url: `http://127.0.0.1:${site.port}/revoked` }))["targetId"] as string;
-      const session = (await agent.send("Target.attachToTarget", { targetId: tab, flatten: true }))["sessionId"] as string;
-      await agent.send("Runtime.evaluate", { expression: "new Promise((loaded) => document.readyState === 'complete' ? loaded() : addEventListener('load', () => loaded()))", awaitPromise: true }, session);
+      const { tab, session } = await agent.open("/revoked");
       expect(await host.take(tab, person)).toBe(true);
       const write = agent.send("Runtime.evaluate", { expression: "document.title = 'ran'" }, session);
       // answered after the write was let in (the endpoint takes a connection's commands in order) and while it waits

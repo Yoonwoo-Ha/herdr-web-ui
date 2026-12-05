@@ -47,6 +47,10 @@ let code = 0;
 try {
   await withDemoBrowser({ tempPrefix: "ovis-account-devices-", prefix: "/" }, async ({ openPage, baseUrl, evidence }) => {
     const url = `${baseUrl}?settings=devices&demo_account=member&demo_devices=account`;
+    // The page the sign-in is stored from names no Settings page: one that does pushes Settings' history entry at its
+    // own pace, and the goto to the same address that lands just after it is the browser's reload of that entry,
+    // which the app steps out of with Settings closed (src/lib/settingsHistory.ts).
+    const signInPage = `${baseUrl}?demo_account=member&demo_devices=account`;
     for (const theme of ["light", "dark"] as const) {
       for (const size of [DESK, PHONE]) {
         const phone = size === PHONE;
@@ -58,7 +62,7 @@ try {
         let ownKey = "";
 
         await openPage({
-          url,
+          url: signInPage,
           viewport: size,
           contextOptions: { isMobile: phone, hasTouch: phone, timezoneId: "Asia/Seoul" },
           language: "en",

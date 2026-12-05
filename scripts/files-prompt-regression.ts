@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page, Request } from "playwright-core";
-import { herdrRpc } from "../server/herdr/client.ts";
+import { herdrRpc, tabCreate } from "../server/herdr/client.ts";
 import { PANE_DRAG_TYPE } from "../src/lib/split.ts";
 import { runMoreItem } from "./header-more.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
@@ -254,12 +254,12 @@ await withLiveBrowser({
     writeFileSync(join(cwdA, "sub", "note.txt"), "regression\n");
     mkdirSync(join(cwdB, "other"), { recursive: true });
     writeFileSync(join(cwdB, "other", "note.txt"), "regression\n");
-    const panes: string[] = [];
-    for (const [suffix, cwd] of [["a", cwdA], ["b", cwdB]] as const) {
-      const result = await createWorkspace({ cwd, label: `ovis-files-prompt-${suffix}` });
-      panes.push(result.root_pane.pane_id);
-    }
-    const [paneA, paneB] = panes as [string, string];
+    // B is a second tab of A's workspace, so Next pane goes from A to B whatever else the session holds: in CI the
+    // browser workers share one herdr session, and a workspace of theirs made between two of ours sat between A and B
+    const created = await createWorkspace({ cwd: cwdA, label: "ovis-files-prompt" });
+    const paneA = created.root_pane.pane_id;
+    const paneB = (await tabCreate({ workspaceId: created.workspace.workspace_id, cwd: cwdB })).root_pane.pane_id;
+    const panes = [paneA, paneB];
     const storage = Object.fromEntries(panes.map((id) => [`ovis:view:${id}`, "chat"]));
     for (const [label, viewport, phone] of [["desktop", { width: 1280, height: 800 }, false], ["phone", { width: 390, height: 844 }, true]] as const) {
       await openPage({
