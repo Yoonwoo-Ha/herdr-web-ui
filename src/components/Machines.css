@@ -246,10 +246,19 @@ button.machine-title:focus-visible { outline-offset: calc(var(--ring-offset) * -
 }
 
 /* a narrow sidebar puts Check again under the words rather than squeezing them */
-.machine-off .machine-state {
+.machine-off-words {
   flex: 1 1 8rem;
   min-width: 0;
+}
+
+.machine-off .machine-state {
   padding: 0;
+}
+
+/* the time left reads as the status's last line, outside it only so it is not announced each second */
+.machine-off .machine-retry-in {
+  margin: 0;
+  font-size: var(--fs-xs);
 }
 
 /* why it is off is the row's point, and a touch screen has no tooltip: shown whole */

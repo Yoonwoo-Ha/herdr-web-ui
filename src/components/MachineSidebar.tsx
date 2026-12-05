@@ -46,7 +46,7 @@ import { serverIdOfPath, shellMode } from "../lib/shellMode.ts";
 import { canHideMachine, HIDDEN_MACHINES_MAX, setHiddenMachines, useHiddenMachines, withMachineHidden } from "../lib/hiddenMachines.ts";
 import { machineOrderDropped, machineOrderMoved, setMachineOrder, useMachineOrder } from "../lib/machineOrder.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
-import { MachineOffLine, useRecheck } from "./MachineOffLine.tsx";
+import { MachineOffLine, retryDeadline, useRecheck } from "./MachineOffLine.tsx";
 import { ProgressLine } from "./ProgressBar.tsx";
 import { carrierLostWords, outOfReachReason } from "./relayPcState.tsx";
 import { useUnreached } from "../lib/headerConnection.ts";
@@ -694,7 +694,7 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
       onNew={renameField === undefined ? newHere : undefined} />}
     {noticed && <MachineActionNotice machine={machine} onSetup={props.onSetup} />}
     {lostWords !== null ? <p className="machine-state visually-hidden" role="status">{lostWords.word}</p>
-    : away !== null && !quiet ? <MachineOffLine state={away === "off" ? "off" : "unreachable"} reason={awayReason} title={awayReason ?? machineErrorText(machine.error!, t)} checking={recheck.checking} failure={recheck.failure} onCheck={props.watching || machine.kind === "relay" ? undefined : recheck.check} returnFocus={() => titleButton.current} />
+    : away !== null && !quiet ? <MachineOffLine state={away === "off" ? "off" : "unreachable"} reason={awayReason} title={awayReason ?? machineErrorText(machine.error!, t)} retryAt={retryDeadline(machine, Date.now())} checking={recheck.checking} failure={recheck.failure} onCheck={props.watching || machine.kind === "relay" ? undefined : recheck.check} returnFocus={() => titleButton.current} />
     : quiet ? <p className="machine-state visually-hidden" role="status">{online ? null : dotWords}</p>
     : <p className={`machine-state is-${machine.state}${online || stateWord === null ? " visually-hidden" : ""}`} role={machine.state === "error" ? "alert" : "status"} title={noticed || machine.error === null ? undefined : machineErrorText(machine.error, t)}>
       <span className="machine-state-word">{stateWord}</span>

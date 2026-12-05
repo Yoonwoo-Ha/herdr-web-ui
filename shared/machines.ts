@@ -74,6 +74,12 @@ export interface Machine {
   enabled: boolean;
   state: MachineState;
   error: string | null;
+  /**
+   * While the server waits to try this PC again on its own (`reconnecting`), how long until it does, as of when the
+   * roster was read: a time left, not a time, since a device's clock need not match the server's. Absent while it is
+   * trying, once it is connected, for a PC it does not retry, and from an older server.
+   */
+  retry_in_ms?: number;
   /** Attention needed; windows_login retries, windows_start_failed waits for a startup decision. */
   action_required?: MachineAction | null;
   /** herdr daemons found on the PC before this bridge was started */

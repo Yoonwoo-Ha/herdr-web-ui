@@ -8,7 +8,7 @@ import { decidedRowTokens, reportedTokenValues, snapshotWithoutHiddenTokens, wit
 import { preferencesForClient } from "./preferences.ts";
 
 export interface MachineEventDocument {
-  manager: Pick<MachineManager, "subscribe">;
+  manager: Pick<MachineManager, "subscribe" | "list">;
   preferences?: { get(): SharedPreferences; subscribe(listener: (preferences: SharedPreferences) => void): () => void };
   herdrSidebar?: { get(): AgentRowTokens | null; subscribe(listener: (agents: AgentRowTokens | null) => void): () => void };
   seen?: { list(): SeenFinish[]; subscribe(listener: (finish: SeenFinish) => void): () => void };
@@ -66,7 +66,8 @@ export function subscribeMachineEvents({ manager, preferences, herdrSidebar, see
       sendPreferences(preferences.get());
     }
     sendSidebar(reported);
-    if (herdrSidebar) stops.push(herdrSidebar.subscribe((next) => { rows = next; if (roster) sendRoster(roster); else sendSidebar(reported); }));
+    // the roster read again, not the one last sent: a PC's retry_in_ms is a time left as of the read
+    if (herdrSidebar) stops.push(herdrSidebar.subscribe((next) => { rows = next; if (roster) sendRoster(manager.list()); else sendSidebar(reported); }));
     if (seen) {
       // a PC hidden from this caller is told nothing of, its read receipts included
       const shown = (finish: SeenFinish): boolean => !hidden?.(finish.pc);

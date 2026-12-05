@@ -389,7 +389,7 @@ starts an incompatible bridge during an update, setup reports a **Bridge connect
 instead of offering an automatic update loop. Update or disconnect the other app before retrying.
 The update path never takes over a terminal or stops herdr sessions.
 
-PC registrations and last snapshots persist in `<stateDir>/machines.json`; `OVIS_STATE_DIR` chooses the state directory. A disconnected PC retains its last roster with controls disabled. Retries back off from 1 second to 60 seconds. Other PCs keep working. Reconnection never changes a non-empty selection or sends held input. Composer drafts, held messages, terminal drafts, lenses, recent panes and notification identities include both machine and pane. Held messages have an explicit **Send now** action.
+PC registrations and last snapshots persist in `<stateDir>/machines.json`; `OVIS_STATE_DIR` chooses the state directory. A disconnected PC retains its last roster with controls disabled. Retries back off from 1 second to 60 seconds; while one waits, `GET /api/machines` gives the time left as the PC's `retry_in_ms` (as of that read, so no clock has to match), and the PC's row in the sidebar counts it down beside **Check again**. Other PCs keep working. Reconnection never changes a non-empty selection or sends held input. Composer drafts, held messages, terminal drafts, lenses, recent panes and notification identities include both machine and pane. Held messages have an explicit **Send now** action.
 
 `machines.json` and `herdr-profile-state.json` are replaced durably (a private temporary file,
 flushed, then renamed), and only when what they hold changed. If a crash still leaves one that is

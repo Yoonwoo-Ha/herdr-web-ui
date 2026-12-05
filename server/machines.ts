@@ -110,6 +110,8 @@ interface Runtime {
   endpoint?: { url: string; token: string };
   observer?: WebSocket;
   retry?: ReturnType<typeof setTimeout>;
+  /** when `retry` runs, by `now` (Machine.retry_in_ms) */
+  retryAt?: number;
   triedAt?: number;
   poll?: ReturnType<typeof setInterval>;
   refreshTimer?: ReturnType<typeof setTimeout>;
@@ -733,6 +735,8 @@ export class MachineManager {
     for (const runtime of this.machines.values()) {
       runtime.machine.runtime = runtime.machine.state === "connected" && runtime.machine.herdr ? runtime.machine.herdr.runtime ?? "herdr" : undefined;
       if (runtime.machine.kind !== "hc") runtime.machine.ovis_update = this.updateOffer(runtime);
+      if (runtime.retry !== undefined && runtime.retryAt !== undefined) runtime.machine.retry_in_ms = Math.max(0, Math.round(runtime.retryAt - this.now()));
+      else delete runtime.machine.retry_in_ms;
     }
     const machines = [own ? { ...this.local, server_id: own } : this.local, ...[...this.machines.values()].map((r) => r.machine)];
     // Serving a roster never observes changes: it can be a cached snapshot or a read between a
@@ -2414,6 +2418,7 @@ export class MachineManager {
   private retryLater(runtime: Runtime): void {
     runtime.machine.state = "reconnecting";
     const delay = Math.min(60_000, 1000 * 2 ** Math.min(runtime.attempts++, 6));
+    runtime.retryAt = this.now() + delay;
     runtime.retry = setTimeout(() => { runtime.retry = undefined; if (!this.setupOwns(runtime)) void this.reconnect(runtime); }, delay); runtime.retry.unref();
     this.emit();
   }
