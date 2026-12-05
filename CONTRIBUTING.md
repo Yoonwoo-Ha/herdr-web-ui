@@ -49,6 +49,9 @@ Neither command updates itself; only `bun run start` and the plugin run the upda
   code, may share a PR as separate commits in dependency order.
 - PRs are squash merged, so the title becomes the commit: `type(scope): summary`, for example
   `fix(chat): keep the finished turn finished after Send`.
+- `main` merges through a merge queue: a PR whose checks pass joins it, and the queue runs the
+  required checks again on top of `main` and the PRs ahead of it before it merges. A PR need not be
+  up to date with `main`.
 - CI on a fork's PR waits until a maintainer approves the run. That approval is not a review.
 
 ## Checks
