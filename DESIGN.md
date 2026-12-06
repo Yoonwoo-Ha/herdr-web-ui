@@ -1100,6 +1100,11 @@ Component-level implementation details live in `src/components/` and Git history
   draw gives the place back, which the browser remembers for its next visit, and a PC that says nothing was ever
   paired takes none. **Open map** shows the same drawing over the app, where a wide screen has room for the rest.
   A block set above a list that waits on a read follows this rule: it takes its place before the read.
+- Its list is the account's where a device came in through the account (owner, 2026-12-06: lists must stay in sync): such a
+  row's trash removes the device from the account, so every PC lets it go; a row paired with a code says **Remove from
+  this PC**. Such a row is last used on the account's day (any PC), and **Connected** speaks of this PC only. The older
+  sign-ins of one device (one name on one system: a reinstall, a beta) fold under its newest row as one line with a
+  count and **Remove older sign-ins**; nothing is removed without that press, since two phones of one model share a name.
 
 ### Header
 

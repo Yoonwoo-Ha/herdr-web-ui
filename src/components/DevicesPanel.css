@@ -55,6 +55,29 @@
   display: none;
 }
 
+/* a device's older sign-ins fold under its newest row: the count opens them, set in from the row above, as they are */
+.devices-older,
+.devices-row[data-older-signin] {
+  padding-left: var(--space-4);
+}
+
+.devices-older-toggle {
+  gap: var(--space-1);
+  padding-left: 0;
+  color: var(--text-dim);
+}
+
+.devices-older-chevron {
+  width: var(--icon-size-md);
+  height: var(--icon-size-md);
+  transition: transform var(--dur-fast) ease;
+}
+
+.devices-older-toggle[aria-expanded="true"] .devices-older-chevron {
+  transform: rotate(90deg);
+}
+
+
 .devices-actions,
 .devices-rename {
   display: flex;

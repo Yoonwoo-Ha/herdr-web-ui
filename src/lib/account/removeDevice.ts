@@ -81,23 +81,31 @@ export async function refreshConnectedPcs(): Promise<void> {
     Promise.allSettled(machines.filter((pc) => pc.id !== LOCAL_MACHINE && pc.state === "connected" && !pc.view_only).map((pc) => pull(pc.id))))]);
 }
 
+/** This browser's sign-in and its account's devices, read now; null when signed out or from before device management. */
+async function readSignedInDevices(): Promise<AccountDevices | null> {
+  const session = await indexedAccountService.session();
+  const read = session === undefined ? "legacy" : await readAccountDevices(session);
+  return read === "legacy" ? null : read;
+}
+
 /**
  * The account's devices for this browser's sign-in, read when `on` and again on `reread` and when the window comes back
- * after half a minute; null while signed out, before the first read, or when the account cannot be read.
+ * after half a minute; null while signed out, before the first read, or when the account cannot be read. `settled`: the
+ * read under way, if one is, has landed: a removal asked about before the first read ends would otherwise be told this
+ * page manages no account (staging QA: a phone's dialog opened 180 ms before it).
  */
-export function useAccountDevices(on: boolean): { readonly devices: AccountDevices | null; readonly reread: () => void } {
+export function useAccountDevices(on: boolean, load: () => Promise<AccountDevices | null> = readSignedInDevices): { readonly devices: AccountDevices | null; readonly reread: () => void; readonly settled: () => Promise<void> } {
   const [devices, setDevices] = useState<AccountDevices | null>(null);
   const reads = useRef(0);
   const lastRead = useRef(0);
-  const read = useCallback(async () => {
+  const pending = useRef<Promise<void>>(Promise.resolve());
+  const read = useCallback(() => {
     const mine = ++reads.current;
     lastRead.current = Date.now();
-    try {
-      const session = await indexedAccountService.session();
-      const read = session === undefined ? "legacy" : await readAccountDevices(session);
-      if (reads.current === mine) setDevices(read === "legacy" ? null : read);
-    } catch { if (reads.current === mine) setDevices(null); }
-  }, []);
+    const landing = load().then((read) => { if (reads.current === mine) setDevices(read); }, () => { if (reads.current === mine) setDevices(null); });
+    pending.current = landing;
+    return landing;
+  }, [load]);
   useEffect(() => {
     if (!on) return;
     void read();
@@ -105,5 +113,5 @@ export function useAccountDevices(on: boolean): { readonly devices: AccountDevic
     window.addEventListener("focus", focus);
     return () => { reads.current++; window.removeEventListener("focus", focus); };
   }, [on, read]);
-  return { devices: on ? devices : null, reread: () => { void read(); } };
+  return { devices: on ? devices : null, reread: () => { void read(); }, settled: () => pending.current };
 }
