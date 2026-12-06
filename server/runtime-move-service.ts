@@ -107,7 +107,7 @@ export function herdrSource(
     // after. There the input box is read again, then the agent last of all (its status is what the lane
     // wait leaves stale), and the queue is asked once more at herdr's write. Still typed into: work or a
     // draft that starts between those reads and herdr's Enter, 300 ms after its paste, from outside the
-    // lane (the terminal, herdr's own clients, POST /api/pane/input); herdr has no call that types only
+    // lane (the terminal, herdr's own clients); herdr has no call that types only
     // into an idle agent with an empty box
     sendExit: (paneId, agent, session, command) => lane(paneId, async () => {
       if (holdsPending(paneId)) return "agent_busy";

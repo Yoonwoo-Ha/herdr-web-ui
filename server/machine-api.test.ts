@@ -363,6 +363,38 @@ describe("the machine events stream", () => {
       await Promise.all(next.map((stream) => stream.close()));
     }
   });
+
+  it("emits a named SSE heartbeat event without interfering with unnamed data events", async () => {
+    const { manager, emit } = managerStandIn();
+    const realHeartbeat = machineEventsClock.heartbeat;
+    let tick: (() => void) | undefined;
+    machineEventsClock.heartbeat = (send) => {
+      tick = send;
+      return setInterval(() => {}, 60_000);
+    };
+    const abort = new AbortController();
+    try {
+      const response = await handleMachineRequest(new Request("http://127.0.0.1:7317/api/machines/events", { signal: abort.signal }), manager);
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      tick!();
+      emit(status(1));
+      let raw = "";
+      while (!raw.includes('"pane_id":"p1"')) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        raw += decoder.decode(chunk.value, { stream: true });
+      }
+      const frames = raw.split("\n\n").filter(Boolean);
+      expect(frames[0]).toBe("event: heartbeat\ndata: {}");
+      expect(frames[1]!.startsWith("data: ")).toBe(true);
+      expect(JSON.parse(frames[1]!.slice(6))).toEqual(status(1));
+      await reader.cancel();
+    } finally {
+      abort.abort();
+      machineEventsClock.heartbeat = realHeartbeat;
+    }
+  });
 });
 
 it("answers every roster read, the verified one too, without a PC's own agent_refs or a value herdr's rows hide", async () => {

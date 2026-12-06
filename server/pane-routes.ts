@@ -62,7 +62,7 @@ async function paneReason(paneId: string, reason: ReturnType<typeof unavailableR
   }
 }
 
-export type PaneStores = { codexHome?: string; grokHome?: string; museData?: string; opencodeDb?: string; devinDbPath?: string; hermesHome?: string; openCodeStateDir?: string; approvals?: Pick<ApprovalHub, "contextOf">; /** the device that asks, as FAP's audit names it */ closer?: string };
+export type PaneStores = { codexHome?: string; grokHome?: string; museData?: string; opencodeDb?: string; devinDbPath?: string; hermesHome?: string; openCodeStateDir?: string; approvals?: Pick<ApprovalHub, "contextOf">; /** the device that asks, as FAP's audit names it */ closer?: string; serialize?: <T>(paneId: string, task: () => Promise<T>) => Promise<T>; settleAfterTyping?: (paneId: string) => Promise<void> };
 
 /** the sides herdr's pane.swap and pane.resize take, and a move's side of its target; anything else is refused before the RPC, which would answer invalid_request */
 const isPaneDirection = (value: unknown): value is PaneDirection => value === "left" || value === "right" || value === "up" || value === "down";
@@ -446,25 +446,39 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
     const payload = await readJsonObject<{ pane_id?: string; text?: string; keys?: string[] }>(request);
     if (payload instanceof Response) return payload;
     if (typeof payload.pane_id !== "string" || !payload.pane_id.trim()) return badRequest("missing_pane_id", "pane_id is required");
-    try {
-      if (pathname === "/api/pane/input") {
-        if (typeof payload.text !== "string") return badRequest("missing_text", "text is required");
-        // text over Claude Code's rewind dialog would land in a Summarize row's add-context field
-        // (core/composer.ts); keys still go, so Esc can close it
-        const { agent } = await paneContext(payload.pane_id).catch(() => ({ agent: null }));
-        if (agent === "claude" && claudeRewindOpen((await paneRead({ paneId: payload.pane_id, source: "detection", format: "text" })).text)) {
-          return conflictResponse("rewind_dialog_open", CLAUDE_REWIND_OPEN_MESSAGE);
-        }
-        // a person types here, as through the chat or the terminal: an agent's FAP child in this pane is theirs from now on
-        // (G9), before the first key lands, so its parent's next call cannot slip in between
-        if (payload.text) personTypedInto(payload.pane_id);
-        await paneSendText(payload.pane_id, payload.text);
-      } else {
-        if (!Array.isArray(payload.keys) || !payload.keys.every((key) => typeof key === "string")) return badRequest("missing_keys", "keys must be an array");
-        if (payload.keys.length) personTypedInto(payload.pane_id);
-        await paneSendKeys(payload.pane_id, payload.keys);
+    const paneId = payload.pane_id;
+    const serialize = options.serialize ?? (<T>(_paneId: string, task: () => Promise<T>) => task());
+    if (pathname === "/api/pane/input") {
+      if (typeof payload.text !== "string") return badRequest("missing_text", "text is required");
+      const text = payload.text;
+      try {
+        return await serialize(paneId, async () => {
+          await options.settleAfterTyping?.(paneId);
+          // text over Claude Code's rewind dialog would land in a Summarize row's add-context field
+          // (core/composer.ts); keys still go, so Esc can close it
+          const { agent } = await paneContext(paneId).catch(() => ({ agent: null }));
+          if (agent === "claude" && claudeRewindOpen((await paneRead({ paneId, source: "detection", format: "text" })).text)) {
+            return conflictResponse("rewind_dialog_open", CLAUDE_REWIND_OPEN_MESSAGE);
+          }
+          // a person types here, as through the chat or the terminal: an agent's FAP child in this pane is theirs from now on
+          // (G9), before the first key lands, so its parent's next call cannot slip in between
+          if (text) personTypedInto(paneId);
+          await paneSendText(paneId, text);
+          return jsonResponse({ ok: true });
+        });
+      } catch (error) {
+        return errorResponse(error);
       }
-      return jsonResponse({ ok: true });
+    }
+    if (!Array.isArray(payload.keys) || !payload.keys.every((key) => typeof key === "string")) return badRequest("missing_keys", "keys must be an array");
+    const keys = payload.keys;
+    try {
+      return await serialize(paneId, async () => {
+        await options.settleAfterTyping?.(paneId);
+        if (keys.length) personTypedInto(paneId);
+        await paneSendKeys(paneId, keys);
+        return jsonResponse({ ok: true });
+      });
     } catch (error) {
       return errorResponse(error);
     }

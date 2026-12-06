@@ -189,7 +189,7 @@ it("delivers the roster and heartbeat and cancels the real SSE subscription on a
       text += new TextDecoder().decode(chunk.value);
     }
     heartbeat();
-    while (!text.includes(": heartbeat\n\n")) {
+    while (!text.includes("event: heartbeat\ndata: {}\n\n")) {
       const chunk = await bounded(reader.read());
       expect(chunk.done).toBe(false);
       text += new TextDecoder().decode(chunk.value);

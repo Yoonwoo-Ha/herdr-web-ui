@@ -253,7 +253,7 @@ it("keeps the bridge's own code when herdr closes the connection before it answe
   const server = launch(dir, { XDG_CONFIG_HOME: config, HERDR_REMOTE_SOCKET: "", HERDR_REMOTE_SESSION: "a" });
   await bounded(server.ready, 20_000);
   const response = await owner(dir, "/api/session", { headers });
-  expect([response.status, await response.json()]).toEqual([404, { error: { code: "closed", message: "herdr did not answer this request" } }]);
+  expect([response.status, await response.json()]).toEqual([502, { error: { code: "closed", message: "herdr did not answer this request" } }]);
   expect(response.headers.get("cache-control")).toBe("no-store");
 });
 

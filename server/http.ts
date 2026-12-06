@@ -51,9 +51,32 @@ export function jsonResponse(body: unknown, status = 200, headers: Record<string
   });
 }
 
+function herdrErrorStatus(code: string): number {
+  switch (code) {
+    case "invalid_params":
+    case "invalid_request":
+      return 400;
+    case "agent_blocked":
+    case "cancelled":
+    case "stale_content":
+      return 409;
+    case "connect_failed":
+    case "timeout":
+    case "closed":
+    case "socket_error":
+    case "bad_frame":
+      return 502;
+    case "server_unavailable":
+    case "server_stopped":
+      return 503;
+    default:
+      return 404;
+  }
+}
+
 export function errorResponse(error: unknown): Response {
   if (error instanceof HerdrError) {
-    const status = error.code === "connect_failed" || error.code === "timeout" ? 502 : 404;
+    const status = herdrErrorStatus(error.code);
     const view = requestIdContext.getStore()?.herdrFailure;
     if (view !== undefined && error.failedCall === true) {
       const { code, message } = view(error);

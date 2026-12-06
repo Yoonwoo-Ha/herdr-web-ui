@@ -12,6 +12,7 @@ import { registry } from "./dialogs/registry.ts";
 import { findLastIndex } from "./dialogs/shared.ts";
 import * as directories from "./directories.ts";
 import { handlePaneRequest } from "./pane-routes.ts";
+import { createServer } from "./index.ts";
 import { paneAgentOf, resolveAgent } from "./pane-context.ts";
 import { openCodeServiceOptions } from "./opencode-service.ts";
 import * as conversation from "./conversation.ts";
@@ -48,11 +49,16 @@ beforeEach(() => {
         if (!socket.data.buffer.includes("\n")) return;
         const request = JSON.parse(socket.data.buffer) as { id: string; method: string; params?: { pane_id?: string } };
         const id = request.params?.pane_id ?? "";
+        if (request.method === "events.subscribe") {
+          socket.write(`${JSON.stringify({ id: request.id, result: { type: "subscription_started" } })}\n`);
+          return;
+        }
         const result = request.method === "pane.get" ? { pane: paneInfo(id) }
           : request.method === "pane.process_info" ? { process_info: { foreground_processes: panes[id]?.process ?? [] } }
           : request.method === "session.snapshot" ? { snapshot: { panes: Object.keys(panes).map(paneInfo), agents: [] } }
           : request.method === "agent.get" ? { agent: {} }
           : request.method === "integration.list" ? { integrations }
+          : request.method === "ping" ? { version: "0.9.5", protocol: 22 }
           : null;
         if (result === null) throw new Error(`unexpected RPC ${request.method}`);
         socket.end(`${JSON.stringify({ id: request.id, result })}\n`);
@@ -990,5 +996,160 @@ it("answers a scroll read on herdr-core without asking it, as hc keeps no viewpo
   } finally {
     serveRuntime(null);
     herdr.herdrRpcCountingForTests(false);
+  }
+});
+
+it("serializes POST /api/pane/input and POST /api/pane/keys through the pane input lane without blocking other panes", async () => {
+  const queues = new Map<string, Promise<unknown>>();
+  const queued = new Map<string, number>();
+  const serialize = <T>(paneId: string, task: () => Promise<T>): Promise<T> => {
+    queued.set(paneId, (queued.get(paneId) ?? 0) + 1);
+    const run = (queues.get(paneId) ?? Promise.resolve()).catch(() => {}).then(task);
+    queues.set(paneId, run);
+    run.catch(() => {}).finally(() => { if (queues.get(paneId) === run) queues.delete(paneId); });
+    return run;
+  };
+  const settled: string[] = [];
+  const settleAfterTyping = async (paneId: string) => { settled.push(paneId); };
+  const events: string[] = [];
+  const hold = Promise.withResolvers<void>();
+  const sendText = spyOn(herdr, "paneSendText").mockImplementation(async (paneId, text) => { events.push(`text:${paneId}:${text}`); });
+  const sendKeys = spyOn(herdr, "paneSendKeys").mockImplementation(async (paneId, keys) => { events.push(`keys:${paneId}:${keys.join(",")}`); });
+  const post = (pathname: "/api/pane/input" | "/api/pane/keys", body: unknown) =>
+    handlePaneRequest(
+      new Request(`http://x${pathname}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      new URL(`http://x${pathname}`),
+      pathname,
+      { serialize, settleAfterTyping },
+    );
+  const waitQueued = async (paneId: string, count: number) => {
+    while ((queued.get(paneId) ?? 0) < count) await Promise.resolve();
+  };
+  try {
+    // An in-flight WebSocket/prompt task owns p1's lane.
+    const inFlight = serialize("w:p1", async () => {
+      events.push("lane:start");
+      await hold.promise;
+      events.push("lane:end");
+    });
+
+    const inputPromise = post("/api/pane/input", { pane_id: "w:p1", text: "hello" });
+    await waitQueued("w:p1", 2);
+    const keysPromise = post("/api/pane/keys", { pane_id: "w:p1", keys: ["Enter"] });
+    await waitQueued("w:p1", 3);
+
+    // A malformed payload on the busy pane fails 400 immediately without queuing behind inFlight.
+    const badInput = await post("/api/pane/input", { pane_id: "w:p1" });
+    const badKeys = await post("/api/pane/keys", { pane_id: "w:p1", keys: [123] });
+    expect([badInput!.status, badKeys!.status]).toEqual([400, 400]);
+
+    // A different pane proceeds immediately while p1 is held.
+    const otherPane = await post("/api/pane/input", { pane_id: "w:p2", text: "other" });
+    expect(otherPane!.status).toBe(200);
+    expect(events).toEqual(["lane:start", "text:w:p2:other"]);
+
+    hold.resolve();
+    const [inputRes, keysRes] = await Promise.all([inputPromise, keysPromise, inFlight]);
+    expect([inputRes!.status, keysRes!.status]).toEqual([200, 200]);
+    expect(events).toEqual(["lane:start", "text:w:p2:other", "lane:end", "text:w:p1:hello", "keys:w:p1:Enter"]);
+    expect(settled).toEqual(["w:p2", "w:p1", "w:p1"]);
+  } finally {
+    hold.resolve();
+    sendText.mockRestore();
+    sendKeys.mockRestore();
+  }
+});
+
+it("wires HTTP /api/pane/input and /api/pane/keys through core.serialize and returns accurate HerdrError HTTP statuses", async () => {
+  const stateDir = join(root, "state");
+  mkdirSync(stateDir, { recursive: true });
+  const app = createServer({ port: 0, hostname: "127.0.0.1", stateDir, token: "", tailscaleOwner: null, machines: false, sidecar: false });
+  const base = `http://127.0.0.1:${app.port}`;
+  const order: string[] = [];
+  const holdLane = Promise.withResolvers<void>();
+  const holdText = Promise.withResolvers<void>();
+  const textStarted = Promise.withResolvers<void>();
+  let active = 0;
+  let maxActive = 0;
+  const sendText = spyOn(herdr, "paneSendText").mockImplementation(async (paneId, text) => {
+    if (text === "fail-params") throw new HerdrError("invalid_params", "bad params");
+    if (text === "fail-blocked") throw new HerdrError("agent_blocked", "blocked");
+    if (text === "fail-closed") throw new HerdrError("closed", "socket closed");
+    if (text === "fail-socket") throw new HerdrError("socket_error", "socket broke");
+    maxActive = Math.max(maxActive, ++active);
+    order.push(`http-text:start:${paneId}:${text}`);
+    textStarted.resolve();
+    await holdText.promise;
+    order.push(`http-text:end:${paneId}:${text}`);
+    active--;
+  });
+  const sendKeys = spyOn(herdr, "paneSendKeys").mockImplementation(async (paneId, keys) => {
+    if (keys[0] === "fail-cancelled") throw new HerdrError("cancelled", "cancelled");
+    maxActive = Math.max(maxActive, ++active);
+    order.push(`http-keys:${paneId}:${keys.join(",")}`);
+    active--;
+  });
+  const post = (pathname: string, body: unknown) =>
+    fetch(`${base}${pathname}`, {
+      method: "POST",
+      headers: { origin: base, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const realSerialize = app.context.services.core.serialize;
+  let queuedCount = 0;
+  let onQueued = () => {};
+  const waitQueued = (target: number) => new Promise<void>((resolve) => {
+    const check = () => { if (queuedCount >= target) resolve(); else onQueued = check; };
+    check();
+  });
+  const serializeSpy = spyOn(app.context.services.core, "serialize").mockImplementation((paneId, task) => {
+    queuedCount++;
+    onQueued();
+    return realSerialize(paneId, task);
+  });
+  try {
+    const lane = app.context.services.core.serialize("w:p1", async () => {
+      maxActive = Math.max(maxActive, ++active);
+      order.push("core:start");
+      await holdLane.promise;
+      order.push("core:end");
+      active--;
+    });
+
+    const httpInput = post("/api/pane/input", { pane_id: "w:p1", text: "after-core" });
+    await Promise.race([waitQueued(2), httpInput]);
+    expect(queuedCount).toBe(2);
+    expect(order).toEqual(["core:start"]);
+
+    holdLane.resolve();
+    await textStarted.promise;
+    const httpKeys = post("/api/pane/keys", { pane_id: "w:p1", keys: ["Enter"] });
+    await Promise.race([waitQueued(3), httpKeys]);
+    expect(queuedCount).toBe(3);
+    expect(order).toEqual(["core:start", "core:end", "http-text:start:w:p1:after-core"]);
+
+    holdText.resolve();
+    const [resInput, resKeys] = await Promise.all([httpInput, httpKeys, lane]);
+    expect([resInput.status, resKeys.status]).toEqual([200, 200]);
+    expect(maxActive).toBe(1);
+    expect(order).toEqual(["core:start", "core:end", "http-text:start:w:p1:after-core", "http-text:end:w:p1:after-core", "http-keys:w:p1:Enter"]);
+
+    for (const [pathname, body, status, code] of [
+      ["/api/pane/input", { pane_id: "w:p1", text: "fail-params" }, 400, "invalid_params"],
+      ["/api/pane/input", { pane_id: "w:p1", text: "fail-blocked" }, 409, "agent_blocked"],
+      ["/api/pane/input", { pane_id: "w:p1", text: "fail-closed" }, 502, "closed"],
+      ["/api/pane/input", { pane_id: "w:p1", text: "fail-socket" }, 502, "socket_error"],
+      ["/api/pane/keys", { pane_id: "w:p1", keys: ["fail-cancelled"] }, 409, "cancelled"],
+    ] as const) {
+      const response = await post(pathname, body);
+      expect([code, response.status, ((await response.json()) as { error: { code: string } }).error.code]).toEqual([code, status, code]);
+    }
+  } finally {
+    holdLane.resolve();
+    holdText.resolve();
+    serializeSpy.mockRestore();
+    sendText.mockRestore();
+    sendKeys.mockRestore();
+    app.stop();
   }
 });

@@ -347,7 +347,9 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
           stop = subscribeMachineEvents({ manager, preferences, herdrSidebar, seen, pairings, ...(ownWindow ? {} : { hidden: (id: string) => manager.ownWindowDrives(id) }) },
             (event) => send(`data: ${JSON.stringify(wireMachineEvent(event, url.searchParams.get("compact_agents") === "1"))}\n\n`));
           if (closed) { cleanup(); return; }
-          heartbeat = machineEventsClock.heartbeat(() => send(": heartbeat\n\n"));
+          // Named SSE event so EventSource clients can observe liveness via addEventListener("heartbeat")
+          // without triggering onmessage or breaking existing data-only event parsers.
+          heartbeat = machineEventsClock.heartbeat(() => send("event: heartbeat\ndata: {}\n\n"));
           request.signal.addEventListener("abort", aborted, { once: true });
           if (request.signal.aborted) aborted();
         },
