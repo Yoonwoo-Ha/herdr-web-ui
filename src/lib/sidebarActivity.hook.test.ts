@@ -83,6 +83,7 @@ describe("sidebar finish acknowledgement through React effects", () => {
     probes.set(key, createElement(Probe, { key, machines, selected, covered }));
     await page.render([...probes.values()]);
     return {
+      get activity(): SidebarActivity | undefined { return activity; },
       status(id: string, override?: Partial<HerdrPane>): AgentStatus | undefined {
         const pane = current[0]?.snapshot?.panes.find((pane) => pane.pane_id === id);
         if (!activity || !pane) throw new Error("probe has no pane");
@@ -986,5 +987,38 @@ describe("sidebar finish acknowledgement through React effects", () => {
     expect(page.window.localStorage.getItem(seenKey("local", "server-a", "p0")) !== null).toBe(false);
     expect(page.window.localStorage.getItem(seenKey("local", "server-a", `p${SEEN_LIMIT}`)) !== null).toBe(true);
     expect(page.window.localStorage.getItem("ovis:settings")).toBe("{}");
+  });
+
+  it("keeps SidebarActivity referentially stable when machines updates do not change seqs, epochs, or seen finishes", async () => {
+    const client = await open(roster({ a: 1, b: 1 }, { a: "working", b: "idle" }));
+    const first = client.activity;
+    expect(first).toBeDefined();
+
+    // Unrelated snapshot metadata change (new machines array + new terminal title/cwd) keeps the same context object.
+    const unrelated = roster({ a: 1, b: 1 }, { a: "working", b: "idle" });
+    unrelated[0]!.snapshot!.panes[0]!.terminal_title = "Updated title";
+    unrelated[0]!.snapshot!.panes[0]!.cwd = "/tmp/other";
+    await client.update(unrelated);
+    expect(client.activity).toBe(first);
+
+    // Changing state_change_seq produces a new SidebarActivity reference with the updated sequence.
+    const seqMoved = roster({ a: 1, b: 1 }, { a: "working", b: "idle" });
+    seqMoved[0]!.snapshot!.agents[0]!.state_change_seq = 9;
+    await client.update(seqMoved);
+    expect(client.activity).not.toBe(first);
+    expect(client.activity?.seqs("local").get("a")).toBe(9);
+    const afterSeq = client.activity;
+
+    // Changing finish_epoch produces a new SidebarActivity reference.
+    const epochMoved = roster({ a: 1, b: 1 }, { a: "done", b: "idle" }, "server-b");
+    epochMoved[0]!.snapshot!.agents[0]!.state_change_seq = 9;
+    await client.update(epochMoved);
+    expect(client.activity).not.toBe(afterSeq);
+    const afterEpoch = client.activity;
+
+    // Acknowledging a finish updates seen and produces a new SidebarActivity reference.
+    await client.update(epochMoved, "a");
+    expect(client.activity).not.toBe(afterEpoch);
+    expect(client.status("a")).toBe("idle");
   });
 });

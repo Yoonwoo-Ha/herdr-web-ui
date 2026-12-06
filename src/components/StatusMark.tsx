@@ -2,11 +2,19 @@ import type { AnimationEvent, ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
 
 import { indicatorGlyph, type KnownStatus, type StatusIndicators } from "../lib/status.ts";
+import { useVisibleAnimation, VISIBLE_ANIMATION_VAR } from "../lib/visibleAnimation.ts";
 import "./StatusMark.css";
 
-function alignBreath(event: AnimationEvent<HTMLSpanElement>) {
-  if (event.animationName !== "sidebar-breathe") return;
-  for (const animation of event.currentTarget.getAnimations()) animation.startTime = 0;
+function alignBreath(element: HTMLElement) {
+  for (const animation of element.getAnimations()) animation.startTime = 0;
+}
+
+function alignOnStart(event: AnimationEvent<HTMLSpanElement>) {
+  // Setting startTime can start a CSS animation even when it was created paused.
+  const element = event.currentTarget;
+  if (event.animationName === "sidebar-breathe" && element.style.getPropertyValue(VISIBLE_ANIMATION_VAR) !== "paused") {
+    alignBreath(element);
+  }
 }
 
 /**
@@ -16,10 +24,12 @@ function alignBreath(event: AnimationEvent<HTMLSpanElement>) {
  * holds still waits on its turn's background work, and ready draws nothing. Dots and Symbols draw herdr's TUI glyph for every state (lib/status.ts).
  */
 export function StatusMark({ status, indicators }: { status: KnownStatus; indicators: StatusIndicators }): ReactNode {
-  const breathes = status === "working" ? alignBreath : undefined;
-  if (indicators !== "classic") return <span className="sidebar-status-glyph" aria-hidden="true" onAnimationStart={breathes}>{indicatorGlyph(status, indicators)}</span>;
+  const working = status === "working";
+  const visibleRef = useVisibleAnimation(working, alignBreath);
+  const breathes = working ? alignOnStart : undefined;
+  if (indicators !== "classic") return <span ref={working ? visibleRef : undefined} className="sidebar-status-glyph" aria-hidden="true" onAnimationStart={breathes}>{indicatorGlyph(status, indicators)}</span>;
   if (status === "blocked") return <span className="sidebar-status-mark" aria-hidden="true">?</span>;
   if (status === "failed") return <TriangleAlert className="sidebar-status-alert" aria-hidden="true" />;
-  if (status === "working" || status === "done" || status === "waiting") return <span className="sidebar-status-dot" aria-hidden="true" onAnimationStart={breathes} />;
+  if (status === "working" || status === "done" || status === "waiting") return <span ref={working ? visibleRef : undefined} className="sidebar-status-dot" aria-hidden="true" onAnimationStart={breathes} />;
   return null;
 }

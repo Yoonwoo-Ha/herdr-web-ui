@@ -41,18 +41,59 @@ function sameSeen(left: ReadonlyMap<string, MachineSeen>, right: ReadonlyMap<str
   return true;
 }
 
+function sameNumberMap(left: ReadonlyMap<string, number>, right: ReadonlyMap<string, number>): boolean {
+  if (left === right) return true;
+  if (left.size !== right.size) return false;
+  for (const [key, value] of right) {
+    if (left.get(key) !== value) return false;
+  }
+  return true;
+}
+
+function sameEpochMap(left: ReadonlyMap<string, string | undefined>, right: ReadonlyMap<string, string | undefined>): boolean {
+  if (left.size !== right.size) return false;
+  for (const [key, value] of right) {
+    if (!left.has(key) || left.get(key) !== value) return false;
+  }
+  return true;
+}
+
 export function useSidebarActivityState(machines: readonly Machine[], selectedMachineId: string, presentedPaneId: string | null, panePresence: () => PanePresence = unobscured,
   share?: (finish: SeenFinish, presented: SeenPresentation) => Promise<void>): SidebarActivity {
   const memories = useRef(new Map<string, { epoch: string | undefined; memory: SeqMemory }>());
-  const seqsByMachine = useMemo(() => new Map(machines.map((machine) => {
-    const epoch = machine.snapshot?.finish_epoch;
-    let kept = memories.current.get(machine.id);
-    if (!kept || kept.epoch !== epoch) {
-      kept = { epoch, memory: newSeqMemory() };
-      memories.current.set(machine.id, kept);
+  const prevSeqsByMachine = useRef<Map<string, ReadonlyMap<string, number>>>(new Map());
+  const seqsByMachine = useMemo(() => {
+    const prev = prevSeqsByMachine.current;
+    const next = new Map<string, ReadonlyMap<string, number>>();
+    let changed = false;
+    for (const machine of machines) {
+      const epoch = machine.snapshot?.finish_epoch;
+      let kept = memories.current.get(machine.id);
+      if (!kept || kept.epoch !== epoch) {
+        kept = { epoch, memory: newSeqMemory() };
+        memories.current.set(machine.id, kept);
+      }
+      const computed = liveSeqs(machine.snapshot, kept.memory);
+      const existing = prev.get(machine.id);
+      const stable = existing !== undefined && sameNumberMap(existing, computed) ? existing : computed;
+      if (stable !== existing) changed = true;
+      next.set(machine.id, stable);
     }
-    return [machine.id, liveSeqs(machine.snapshot, kept.memory)] as const;
-  })), [machines]);
+    if (!changed && next.size === prev.size) return prev;
+    prevSeqsByMachine.current = next;
+    return next;
+  }, [machines]);
+  const prevEpochsByMachine = useRef<Map<string, string | undefined>>(new Map());
+  const epochsByMachine = useMemo(() => {
+    const prev = prevEpochsByMachine.current;
+    const next = new Map<string, string | undefined>();
+    for (const machine of machines) {
+      if (!next.has(machine.id)) next.set(machine.id, machine.snapshot?.finish_epoch);
+    }
+    if (sameEpochMap(prev, next)) return prev;
+    prevEpochsByMachine.current = next;
+    return next;
+  }, [machines]);
   const [seen, setSeen] = useState<ReadonlyMap<string, MachineSeen>>(() => new Map());
   const seenRef = useRef(seen); seenRef.current = seen;
   const [pageVisible, setPageVisible] = useState(() => document.visibilityState === "visible");
@@ -217,9 +258,9 @@ export function useSidebarActivityState(machines: readonly Machine[], selectedMa
   return useMemo<SidebarActivity>(() => ({
     seqs: (machineId) => seqsByMachine.get(machineId) ?? NO_SEQS,
     status: (machineId, pane) => {
-      const epoch = machines.find((machine) => machine.id === machineId)?.snapshot?.finish_epoch;
+      const epoch = epochsByMachine.get(machineId);
       const kept = seen.get(machineId);
       return shownStatus(pane, epoch && kept?.epoch === epoch ? kept.record : null);
     },
-  }), [machines, seqsByMachine, seen]);
+  }), [epochsByMachine, seqsByMachine, seen]);
 }

@@ -442,3 +442,20 @@ it("lets a tab send again once another tab's abandoned lease runs out, and tells
     setSystemTime();
   }
 });
+
+it("scopes keyed subscribers so typing in one pane does not notify other panes", () => {
+  const { store } = fixture();
+  let paneACalls = 0;
+  let paneBCalls = 0;
+  const offA = store.subscribe("a", () => { paneACalls += 1; });
+  const offB = store.subscribe("b", () => { paneBCalls += 1; });
+  store.set("a", "hello", "box");
+  store.set("a", "hello world", "box");
+  expect(paneACalls).toBe(2);
+  expect(paneBCalls).toBe(0);
+  store.set("b", "other", "box");
+  expect(paneACalls).toBe(2);
+  expect(paneBCalls).toBe(1);
+  offA();
+  offB();
+});

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
-import { act } from "react";
+import { act, Profiler } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { Composer, type ComposerProps } from "./Composer.tsx";
 import * as settingsModule from "../lib/settings.ts";
@@ -237,4 +237,67 @@ it("locks what writes in a watch-only view, keeps the background tasks chip, and
   expect({ text: disabled("composer-text"), attach: disabled("composer-attach"), stop: disabled("composer-stop"), chip: disabled("bg-tasks-toggle") }).toEqual({ text: [true], attach: [true], stop: [true], chip: [false] });
   await page.render(<Composer {...props} role={undefined} />);
   expect({ text: disabled("composer-text"), attach: disabled("composer-attach"), stop: disabled("composer-stop"), chip: disabled("bg-tasks-toggle") }).toEqual({ text: [false], attach: [false], stop: [false], chip: [false] });
+});
+
+it("does not re-render a kept-alive sibling Composer when typing into another pane, and memoizes usage formatting across keystrokes", async () => {
+  const paneA = `${pane}-a`, paneB = `${pane}-b`;
+  const keyA = `ovis:composer-draft:${paneA}`, keyB = `ovis:composer-draft:${paneB}`;
+  composerDrafts.set(keyA, "", "replace");
+  composerDrafts.set(keyB, "", "replace");
+  const formatResetSpy = spyOn(usageModule, "formatResetIn");
+  const recordedSpy = spyOn(usageModule, "recordedNote");
+  const usageReport = {
+    providers: [{
+      id: "claude" as const,
+      key: "claude:acct",
+      account: "user@example.com",
+      plan: "max",
+      problem: null,
+      checked_at: "2026-12-05T00:00:00Z",
+      windows: [{ kind: "session" as const, scope: null, used_percent: 42, resets_at: "2026-12-06T00:00:00Z", starts_at: null }],
+    }],
+  };
+  spyOn(settingsModule, "useSettings").mockImplementation(() => ({
+    settings: { ...settingsModule.DEFAULT_SETTINGS, showUsage: true, showQuickReplies: false, shortcutOverrides },
+    resolvedLanguage: "en",
+  }) as ReturnType<typeof settingsModule.useSettings>);
+  spyOn(usageModule, "useUsage").mockReturnValue({ report: usageReport, loading: false, refresh: () => {} });
+  let rendersA = 0, rendersB = 0;
+  const base: Omit<ComposerProps, "paneId" | "active"> = {
+    agent: "claude", agentStatus: "idle", connected: true, autoFocus: false,
+    onSend: () => true, onAbort() {}, onUploadImage: async () => "",
+  };
+  try {
+    await page.render(
+      <>
+        <Profiler id="a" onRender={() => { rendersA += 1; }}>
+          <Composer {...base} paneId={paneA} active={true} />
+        </Profiler>
+        <Profiler id="b" onRender={() => { rendersB += 1; }}>
+          <Composer {...base} paneId={paneB} active={false} />
+        </Profiler>
+      </>,
+    );
+    const initialB = rendersB;
+    const initialA = rendersA;
+    const resetCallsAfterMount = formatResetSpy.mock.calls.length;
+    const recordedCallsAfterMount = recordedSpy.mock.calls.length;
+    expect(resetCallsAfterMount).toBeGreaterThan(0);
+
+    const textareaA = page.container.querySelectorAll<HTMLTextAreaElement>('textarea[aria-label="Message"]')[0]!;
+    await page.type(textareaA, "h");
+    await page.type(textareaA, "he");
+    await page.type(textareaA, "hel");
+    await page.type(textareaA, "hello");
+
+    expect(rendersA).toBeGreaterThan(initialA);
+    expect(rendersB).toBe(initialB);
+    expect(formatResetSpy.mock.calls.length).toBe(resetCallsAfterMount);
+    expect(recordedSpy.mock.calls.length).toBe(recordedCallsAfterMount);
+  } finally {
+    composerDrafts.set(keyA, "", "replace");
+    composerDrafts.set(keyB, "", "replace");
+    formatResetSpy.mockRestore();
+    recordedSpy.mockRestore();
+  }
 });

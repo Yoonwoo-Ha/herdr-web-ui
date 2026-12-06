@@ -2068,7 +2068,7 @@ button {
 
 /* the chat's composer takes the home-indicator inset itself (Composer.css): kept here as
    well, it stacked under the composer's own padding as a band of another colour */
-.terminal-host:has(.composer) {
+.terminal-host.has-composer {
   padding-bottom: 0;
 }
 
@@ -3812,7 +3812,7 @@ button {
 }
 
 @media (pointer: coarse), (max-width: 768px) {
-  .terminal-host:has(.key-bar) {
+  .terminal-host.has-key-bar {
     padding-bottom: 0;
   }
 }
@@ -3846,11 +3846,11 @@ button {
 }
 
 @media (max-width: 768px) {
-  .app:has(> .app-body > .pane-column.is-chat > .pane-split:first-child > .pane-slot > .terminal-host:first-child) {
+  .app.has-glass-header {
     --header-over: calc(var(--header-h) + env(safe-area-inset-top, 0px));
   }
 
-  .app:has(> .app-body > .pane-column.is-chat > .pane-split:first-child > .pane-slot > .terminal-host:first-child) > .app-header {
+  .app.has-glass-header > .app-header {
     z-index: var(--z-header);
     margin-bottom: calc(-1 * var(--header-over));
     background: var(--bar-bg);

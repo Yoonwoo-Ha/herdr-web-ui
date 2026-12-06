@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { flushSync } from "react-dom";
 
 import "./AnimatedHeight.css";
 
 import { heightFor, RESTING, SETTLE_GRACE_MS, settled, transitionSpan, type HeightState } from "../lib/animatedHeight.ts";
+import { observeResize } from "../lib/observeResize.ts";
 import { contentHeightFor } from "../lib/workFoldHeight.ts";
 
 /** Adapted from t3code's AnimatedHeight (MIT). */
@@ -22,9 +22,7 @@ export function AnimatedHeight({ children, open = true, holdHeight = false, anim
     setState((current) => heightFor(current, element.getBoundingClientRect().height));
     // a size change is reported after layout and before paint: the box moves in that same frame,
     // or the paint would show the content at its new size for a frame before the move begins
-    const observer = new ResizeObserver(() => flushSync(measure));
-    observer.observe(element);
-    return () => observer.disconnect();
+    return observeResize(element, measure);
   }, [open, holdHeight, animateContent]);
 
   // the transition reports the end of the move; one that never runs (reduced motion, Panel

@@ -233,8 +233,11 @@ export function Composer({
   const kind = labelledAgent(agent);
   const usageEnabled = settings.showUsage && !mobile && machineId === "local" && planForPane(kind, metadata?.provider) !== null;
   const { report: usageReport } = useUsage(usageEnabled);
-  const usage = usageEnabled && usageReport !== null ? composerUsage(usageReport.providers, kind, settings.usageOrder, settings.usageHidden, metadata?.provider) : undefined;
-  const usageWindows = usage === undefined ? [] : statusWindows(usage);
+  const usage = useMemo(
+    () => usageEnabled && usageReport !== null ? composerUsage(usageReport.providers, kind, settings.usageOrder, settings.usageHidden, metadata?.provider) : undefined,
+    [usageEnabled, usageReport, kind, settings.usageOrder, settings.usageHidden, metadata?.provider],
+  );
+  const usageWindows = useMemo(() => (usage === undefined ? [] : statusWindows(usage)), [usage]);
   const usageLimit = usageWindows[0];
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const measurementRef = useRef<HTMLTextAreaElement | null>(null);
@@ -252,7 +255,11 @@ export function Composer({
   const removedAttachments = useRef(new Set<number>());
   const fileRequest = useRef(0);
   const draftKey = composerDraftKey(paneStorageId(machineId, paneId));
-  const { text: saved, sending } = useSyncExternalStore(composerDrafts.subscribe, () => composerDrafts.read(draftKey));
+  const subscribeDraft = useCallback(
+    (listener: () => void) => composerDrafts.subscribe(draftKey, listener),
+    [draftKey],
+  );
+  const { text: saved, sending } = useSyncExternalStore(subscribeDraft, () => composerDrafts.read(draftKey));
   const draftKeyRef = useRef(draftKey);
   draftKeyRef.current = draftKey;
   /** the draft's images as `[Image #n]` labels (lib/imageLabels.ts): the box shows the label, the saved draft and the send hold the path */
@@ -263,7 +270,7 @@ export function Composer({
   const drafted = useCallback((value: string, from?: string, how?: BoxEdit) => images.current.labels.draft(value, from, how), []);
   const text = useMemo(() => boxed(saved), [boxed, saved, draftKey]);
   // what Send checks against the cap: each image's label goes out as its longer path
-  const outgoing = drafted(text);
+  const outgoing = useMemo(() => drafted(text), [drafted, text, saved, draftKey]);
   // each time the terminal disconnects: a send that waited for the lock goes only on the connection it was pressed on (#2369)
   const drops = useRef(0);
   const wasConnected = useRef(connected);
@@ -1591,13 +1598,17 @@ export function Composer({
   // a pane whose agent names nothing yet still shows the pill where there is something to say of its model (a read that
   // failed, or why it is picked in its terminal) or something to pick (its agent listed choices)
   const modelShown = Boolean(shownModel || shownEffort || paneModel.trouble || paneModel.state);
-  const usageDetail = usageWindows.map((window) => {
-    const reset = formatResetIn(window.resets_at, Date.now());
-    return `${windowLabel(window)} ${meterText(window, settings.usageCount)}${reset ? ` · ${t("Resets in {time}", { time: reset })}` : ""}`;
-  }).join("\n");
-  const usageCaption = usageLimit === undefined ? "" : `${usageLimit.kind === "session" ? "5h" : windowLabel(usageLimit)} ${formatPercent(meterPercent(usageLimit, settings.usageCount))}`;
-  const usageRecorded = usage === undefined ? null : recordedNote(usage, Date.now());
-  const usageAccessible = usage === undefined ? "" : `${t("Subscription usage")}: ${usageName(usage)}, ${usageRecorded ? `${usageRecorded.join(", ")}, ` : ""}${usageDetail.replaceAll("\n", ", ")}`;
+  const { usageDetail, usageCaption, usageRecorded, usageAccessible } = useMemo(() => {
+    const now = Date.now();
+    const detail = usageWindows.map((window) => {
+      const reset = formatResetIn(window.resets_at, now);
+      return `${windowLabel(window)} ${meterText(window, settings.usageCount)}${reset ? ` · ${t("Resets in {time}", { time: reset })}` : ""}`;
+    }).join("\n");
+    const caption = usageLimit === undefined ? "" : `${usageLimit.kind === "session" ? "5h" : windowLabel(usageLimit)} ${formatPercent(meterPercent(usageLimit, settings.usageCount))}`;
+    const recorded = usage === undefined ? null : recordedNote(usage, now);
+    const accessible = usage === undefined ? "" : `${t("Subscription usage")}: ${usageName(usage)}, ${recorded ? `${recorded.join(", ")}, ` : ""}${detail.replaceAll("\n", ", ")}`;
+    return { usageDetail: detail, usageCaption: caption, usageRecorded: recorded, usageAccessible: accessible };
+  }, [usageWindows, usageLimit, usage, settings.usageCount, resolvedLanguage, t]);
   const hintText = hint === null ? null
     : hint === "no-room" ? t("{max}-character limit · {count} over", { max: formatChars(MAX_COMPOSER_CHARS), count: formatChars(roomless?.missing ?? 0) })
     : hint === "near-limit" ? composerFull(outgoing.length, MAX_COMPOSER_CHARS) ? t("{max}-character limit", { max: formatChars(MAX_COMPOSER_CHARS) }) : t("{count} characters left", { count: MAX_COMPOSER_CHARS - outgoing.length })

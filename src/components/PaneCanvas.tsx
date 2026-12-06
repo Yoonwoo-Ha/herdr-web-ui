@@ -1,5 +1,5 @@
 import { tally, usageCounters } from "../lib/usageCounters.ts";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent, type MutableRefObject, type PointerEvent, type ReactNode } from "react";
+import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent, type MutableRefObject, type PointerEvent, type ReactNode } from "react";
 import { ArchiveRestore, Bot, Columns2, Ellipsis, Eraser, Folder, FolderInput, Import, LockOpen, Maximize2, Minimize2, MoveHorizontal, Pencil, Plus, Rows2, ArrowLeftRight, Terminal, TextSearch, TextWrap, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import type { HerdrPane, HerdrTab, PaneLayoutSnapshot, SessionSnapshot } from "../../shared/protocol.ts";
@@ -38,6 +38,8 @@ import "./PaneCanvas.css";
 
 type PaneLayoutSplit = PaneLayoutSnapshot["splits"][number];
 export type PaneActions = (target: HerdrPane, options?: { readonly counted?: boolean; readonly includeTabRow?: boolean }) => RowMenuItem[];
+/** Reports whether a pane currently renders its terminal find bar so `.pane-frame` toggles `.has-find-bar` without `:has()`. */
+export const PaneFindContext = createContext<((paneId: string, open: boolean) => void) | null>(null);
 
 interface Props {
   snapshot: SessionSnapshot | null;
@@ -117,6 +119,16 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
   const [closingTab, setClosingTab] = useState<HerdrTab | null>(null);
   const [closing, setClosing] = useState<HerdrPane | null>(null);
   const [error, setError] = useState<UserError | null>(null);
+  const [findOpenPanes, setFindOpenPanes] = useState<ReadonlySet<string>>(() => new Set());
+  const reportFindBar = useCallback((paneId: string, open: boolean): void => {
+    setFindOpenPanes((prev) => {
+      if (prev.has(paneId) === open) return prev;
+      const next = new Set(prev);
+      if (open) next.add(paneId);
+      else next.delete(paneId);
+      return next;
+    });
+  }, []);
   const paneLocked = usePaneLocked(machineId);
   const tabLocked = (tabId: string): boolean => snapshot?.panes.some((item) => item.tab_id === tabId && paneLocked(item.pane_id)) === true;
   if (closing && paneLocked(closing.pane_id)) setClosing(null);
@@ -410,7 +422,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
   paneOrder.current = mountedCells.map((cell) => cell.paneId);
   const mountedIds = new Set(mountedCells.map((cell) => cell.paneId));
   for (const id of lastCells.current.keys()) if (!mountedIds.has(id)) lastCells.current.delete(id);
-  return <PaneSubmitContext.Provider value={submits}><div className={`pane-canvas${!pane && presented ? " is-pending" : ""}`} ref={canvas} aria-busy={!pane && presented ? true : undefined}>
+  return <PaneSubmitContext.Provider value={submits}><PaneFindContext.Provider value={reportFindBar}><div className={`pane-canvas${!pane && presented ? " is-pending" : ""}`} ref={canvas} aria-busy={!pane && presented ? true : undefined}>
     {cells.length === 0 && renderPane(pane, true, false)}
     {mountedCells.map((cell) => {
       const item = snapshot?.panes.find((item) => item.pane_id === cell.paneId);
@@ -420,9 +432,11 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
       const hidden = offTab || (alone !== null && alone !== item.pane_id);
       const single = offTab ? cell.width === 100 && cell.height === 100 : cells.length === 1 || (alone === item.pane_id && !zoomable);
       const zoomedHere = alone === item.pane_id && layout?.zoomed === true;
+      const hasFrameHead = !(single && !offTab && (loneRowHidden || headInMore));
+      const hasFindBar = findOpenPanes.has(item.pane_id);
       // Capture contextmenu before xterm focuses its helper textarea; the menu keeps focus on the original pane.
       return <section key={item.pane_id} data-layout-pane={item.pane_id}
-        className={`pane-frame${active ? " is-current" : ""}${single ? " is-single" : ""}${hidden ? " is-hidden" : ""}`}
+        className={`pane-frame${active ? " is-current" : ""}${single ? " is-single" : ""}${hidden ? " is-hidden" : ""}${hasFrameHead ? " has-frame-head" : ""}${hasFindBar ? " has-find-bar" : ""}`}
         aria-label={displayPaneTitle(item)} aria-current={active ? "true" : undefined} aria-hidden={hidden || undefined} inert={hidden || undefined} tabIndex={-1}
         style={!offTab && (alone === item.pane_id || stacked) ? { left: 0, top: 0, width: "100%", height: "100%" }
           : { left: `${cell.left}%`, top: `${cell.top}%`, width: `${cell.width}%`, height: `${cell.height}%` }}
@@ -454,7 +468,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
           if (paneContextPress(event, apple) && !paneFieldTarget(event.target)) { event.preventDefault(); event.stopPropagation(); }
         }}
         onContextMenuCapture={(event) => context(event, item)}>
-        {!(single && !offTab && (loneRowHidden || headInMore)) && <div className="pane-frame-head" draggable={onOpenInHalf !== undefined && !coarse}
+        {hasFrameHead && <div className="pane-frame-head" draggable={onOpenInHalf !== undefined && !coarse}
           onDragStart={(event: DragEvent<HTMLDivElement>) => {
             event.dataTransfer.effectAllowed = "move";
             event.dataTransfer.setData(PANE_DRAG_TYPE, paneDragData({ machineId, paneId: item.pane_id }));
@@ -540,7 +554,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
     {closing && <ConfirmDialog title={t("Close pane {name}?", { name: displayPaneTitle(closing) })}
       body={t("The pane's running processes will stop. Closing its last pane also closes the workspace.")}
       confirmLabel={t("Close pane")} onClose={() => setClosing(null)} onConfirm={async () => { await closePane(closing); setClosing(null); onChanged(); }} />}
-  </div></PaneSubmitContext.Provider>;
+  </div></PaneFindContext.Provider></PaneSubmitContext.Provider>;
 }
 
 function RenameDialog({ title, field, initial, placeholder, maxLength, required, onDraft, onClose, onCancel, onSave }: { title: string; field: string; initial: string; placeholder?: string; maxLength: number; required?: string; onDraft?: (value: string) => void; onClose: () => void; onCancel?: () => void; onSave: (label: string) => Promise<void> }) {

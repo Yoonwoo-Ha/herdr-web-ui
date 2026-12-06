@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Bell, ChevronDown, Eye, Plus, CircleHelp, Ellipsis, FolderOpen, Globe, Link, Menu, MessageCircle, MessageSquare, PanelLeft, PanelsTopLeft, Search, SquareTerminal, Target, TextSearch, X } from "lucide-react";
 
 import type { HerdrPane, PaneDirection } from "../shared/protocol.ts";
@@ -894,6 +894,74 @@ export function App() {
   ];
 
   const chatShown = showsChat(selectedPane, view);
+  const tabTouchMenu = useMediaQuery("(pointer: coarse), (max-width: 768px)");
+  const tabHoverMenu = useMediaQuery("(hover: hover) and (pointer: fine) and (min-width: 769px)");
+  const tabMenuButton = tabTouchMenu || tabHoverMenu;
+  const hasTabMenu = tabMenuButton && !guideShown && shownSlots.some((slot) => {
+    const active = !splitOn || split!.active === slot;
+    const other = active ? undefined : others.get(slot);
+    if (!active && !other) return false;
+    const slotSnapshot = other ? other.machine?.snapshot ?? null : snapshot;
+    const pane = other ? other.pane : selectedPane;
+    const workspace = other ? other.workspace : selectedWorkspace;
+    if (!slotSnapshot || !pane || !workspace || (active && classicStripInHeader)) return false;
+    const panes = rosterPanes(slotSnapshot.panes.filter((item) => item.workspace_id === workspace.workspace_id), pane.pane_id);
+    if (panes.length === 0) return false;
+    const tabs = slotSnapshot.tabs.filter((tab) => tab.workspace_id === workspace.workspace_id);
+    return !tabRowHidden(cramped, tabs.length, tabsInHeader) && tabs.some((tab) => tab.tab_id === pane.tab_id);
+  });
+  const paneColumnRef = useRef<HTMLDivElement>(null);
+  const [glassHeader, setGlassHeader] = useState(false);
+  const unlocked = locked === false;
+  useLayoutEffect(() => {
+    if (!unlocked || wideScreen || !chatShown || guideShown) {
+      setGlassHeader(false);
+      return;
+    }
+    const check = (): boolean => {
+      const column = paneColumnRef.current;
+      const splitEl = paneAreaRef.current;
+      if (!column || !splitEl || column.firstElementChild !== splitEl) return false;
+      for (let slot = splitEl.firstElementChild; slot !== null; slot = slot.nextElementSibling) {
+        if (slot.classList.contains("pane-slot") && slot.firstElementChild?.classList.contains("terminal-host")) return true;
+      }
+      return false;
+    };
+    const update = (): void => setGlassHeader(check());
+    update();
+    if (typeof MutationObserver === "undefined") return;
+    const column = paneColumnRef.current;
+    const splitEl = paneAreaRef.current;
+    if (!column || !splitEl) return;
+    let observedSlots: Element[] = [];
+    const observer = new MutationObserver(() => {
+      syncSlots();
+      update();
+    });
+    const syncSlots = (): void => {
+      const nextSlots: Element[] = [];
+      for (let child = splitEl.firstElementChild; child !== null; child = child.nextElementSibling) {
+        if (child.classList.contains("pane-slot")) nextSlots.push(child);
+      }
+      if (nextSlots.length === observedSlots.length && nextSlots.every((el, i) => el === observedSlots[i])) return;
+      observer.disconnect();
+      observer.observe(column, { childList: true });
+      observer.observe(splitEl, { childList: true });
+      for (const slot of nextSlots) observer.observe(slot, { childList: true });
+      observedSlots = nextSlots;
+    };
+    observer.observe(column, { childList: true });
+    observer.observe(splitEl, { childList: true });
+    syncSlots();
+    return () => observer.disconnect();
+  }, [unlocked, wideScreen, chatShown, guideShown]);
+  const preloadFiles = useCallback((): void => { void FilesDialog.preload().catch(() => undefined); }, []);
+  const preloadSettings = useCallback((): void => { void SettingsDialog.preload().catch(() => undefined); }, []);
+  const preloadSidebarSettings = useCallback((event: { target: EventTarget | null }): void => {
+    if (event.target instanceof Element && event.target.closest(".sidebar-footer-settings") !== null) {
+      preloadSettings();
+    }
+  }, [preloadSettings]);
   // From 769px with one pane in view the header is one row, a browser's tab strip: the workspace's tabs and +,
   // then the lens switch, Files and More (styles.css .header-tabs, THIRD_PARTY_NOTICES.md).
   const phoneTabRow = tabsInHeader;
@@ -985,7 +1053,7 @@ export function App() {
   return (
     <MachineRosterContext.Provider value={machinesRef}>
     <SidebarActivityProvider value={activity}>
-    <MachineSessionsProvider sessions={machineSessions} machineIds={machines.map((machine) => machine.id)}><MachineContext.Provider value={selectedMachineId}><AppLayoutContext.Provider value={appLayout}><div className={`app${sidebarCollapsed ? " sidebar-collapsed" : ""}`} style={sidebarWidth === null && filePanelWidth === null ? undefined : {
+    <MachineSessionsProvider sessions={machineSessions} machineIds={machines.map((machine) => machine.id)}><MachineContext.Provider value={selectedMachineId}><AppLayoutContext.Provider value={appLayout}><div className={`app${sidebarCollapsed ? " sidebar-collapsed" : ""}${glassHeader ? " has-glass-header" : ""}`} style={sidebarWidth === null && filePanelWidth === null ? undefined : {
       ...(sidebarWidth === null ? {} : { "--sidebar-user-w": `${sidebarWidth}px` }),
       ...(filePanelWidth === null ? {} : { "--file-panel-user-w": `${filePanelWidth}px` }),
     } as CSSProperties}>
@@ -1120,7 +1188,7 @@ export function App() {
           </div>
         )}
         {selectedPane && wideScreen && (
-          <button type="button" className="header-text-button header-files-button is-icon" aria-label={t("Browse files")} title={t("Files")} aria-pressed={filesDocked ? filesBeside : undefined} onClick={toggleFiles}>
+          <button type="button" className="header-text-button header-files-button is-icon" aria-label={t("Browse files")} title={t("Files")} aria-pressed={filesDocked ? filesBeside : undefined} onPointerEnter={preloadFiles} onFocus={preloadFiles} onClick={toggleFiles}>
             <FolderOpen aria-hidden="true" />
           </button>
         )}
@@ -1162,7 +1230,7 @@ export function App() {
       <PanePressContext.Provider value={pressPane}>
       <div className="app-body">
         <aside id="workspace-drawer" className={`sidebar${drawerOpen ? " is-open" : ""}${sidebarPeeking ? " is-peek" : ""}`} role={drawerModal ? "dialog" : undefined} aria-modal={drawerModal ? true : undefined} tabIndex={drawerModal ? -1 : undefined} aria-label={drawerModal ? t("Workspace list") : undefined}
-          aria-owns={drawerModal ? "drawer-toggle" : undefined} ref={drawerRef} {...peekSidebarHandlers}>
+          aria-owns={drawerModal ? "drawer-toggle" : undefined} ref={drawerRef} {...peekSidebarHandlers} onPointerOver={preloadSidebarSettings} onFocus={preloadSidebarSettings}>
           {drawerHead && <button type="button" className="visually-hidden drawer-close" aria-controls="workspace-drawer" aria-expanded="true" onClick={() => setDrawerOpen(false)}>{t("Close workspace list")}</button>}
           {listError && <div className="error-state" role="alert"><p>{listError}</p><button className="btn" onClick={() => void load()}>{t("Retry")}</button></div>}
           <RenderBoundary resetKey={null} fallback={(retry) => <RegionCrash message={t("The sidebar can't be shown.")} retry={retry} />}>
@@ -1179,7 +1247,7 @@ export function App() {
 
         <OpenFileContext.Provider value={selectedPaneId !== null ? viewFile : null}>
         <WebPanelContext.Provider value={openWebPage}>
-        <div className={`pane-column${chatShown ? " is-chat" : ""}`} inert={drawerModal || undefined}>
+        <div ref={paneColumnRef} className={`pane-column${chatShown ? " is-chat" : ""}${hasTabMenu ? " has-tab-menu" : ""}`} inert={drawerModal || undefined}>
         <UpdateNotice updates={updates} onOpen={() => { setSettingsSection("updates"); setSettingsOpen(true); }} />
         <RestoreNotice />
         <DesktopUpdateNotice update={desktopUpdate} />

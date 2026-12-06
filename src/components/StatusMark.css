@@ -1,5 +1,6 @@
 [data-status="working"] > .sidebar-status-dot {
   animation: sidebar-breathe var(--dur-breathe) steps(6) infinite;
+  animation-play-state: var(--visible-animation-state, running);
 }
 
 [data-status="waiting"] > .sidebar-status-dot {
@@ -48,6 +49,7 @@
 
 [data-status="working"] > .sidebar-status-glyph {
   animation: sidebar-breathe var(--dur-breathe) steps(6) infinite;
+  animation-play-state: var(--visible-animation-state, running);
 }
 
 @media (prefers-reduced-motion: reduce) {

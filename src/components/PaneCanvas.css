@@ -69,10 +69,10 @@
   .pane-frame-menu { opacity: 0; pointer-events: none; }
   .pane-frame-menu:focus-visible { opacity: 1; pointer-events: auto; }
 }
-.pane-frame.is-single:has(.find-bar) > .pane-frame-head { display: none; }
-.pane-column:has(.tab-strip-menu) .pane-frame.is-single > .pane-frame-head { display: none; }
+.pane-frame.is-single.has-find-bar > .pane-frame-head { display: none; }
+.pane-column.has-tab-menu .pane-frame.is-single > .pane-frame-head { display: none; }
 @media (hover: none), (pointer: coarse), (pointer: none), (any-pointer: coarse) {
-  .pane-column:not(:has(.tab-strip-menu)) .pane-frame.is-single:has(> .pane-frame-head):not(:has(.find-bar)) > .pane-frame-body .terminal-banners {
+  .pane-column:not(.has-tab-menu) .pane-frame.is-single.has-frame-head:not(.has-find-bar) > .pane-frame-body .terminal-banners {
     top: calc(var(--header-over, 0px) + var(--touch-target) + var(--space-1));
   }
 }

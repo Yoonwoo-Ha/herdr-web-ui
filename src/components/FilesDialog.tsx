@@ -3,6 +3,7 @@ import { FolderSearch, RotateCcw, X } from "lucide-react";
 
 import "./FilesDialog.css";
 import { DirectoryBrowser } from "./DirectoryBrowser.tsx";
+import { FileViewer, RepoDiffViewer } from "./lazySurfaces.ts";
 import { MarkdownDocuments } from "./MarkdownDocuments.tsx";
 import { PullRequestPanel } from "./PullRequestPanel.tsx";
 import { RepoChanges } from "./RepoChanges.tsx";
@@ -62,6 +63,10 @@ export function FilesDialog({ start, paneId, viewing, onOpenFile, onOpenDiff, on
     return () => window.removeEventListener("keydown", onKey);
   }, [viewing]);
   useEffect(() => subscribeFilesFolder(() => setTab("browse")), []);
+  useEffect(() => {
+    void FileViewer.preload().catch(() => undefined);
+    void RepoDiffViewer.preload().catch(() => undefined);
+  }, []);
   const show = (next: Tab): void => {
     setTab(next);
     if (next === "changes") setChangesVisited(true);

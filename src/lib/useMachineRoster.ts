@@ -88,6 +88,7 @@ const RECOVERY_HELD = 64;
 interface Recovering { entered: number; dropped: number; held: { told: number; message: PaneStatus }[] }
 
 const REFETCH_DEBOUNCE_MS = 500;
+const HIDDEN_PANE_STATUS_BATCH_MS = 250;
 
 export function useRosterState(desktopDrive = false) {
   const [machineSessions] = useState(() => new MachineSessionRegistry());
@@ -377,9 +378,82 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
   // The local socket watches every PC, even when no terminal is selected; older servers use SSE.
   useEffect(() => {
     if (locked !== false) return;
+    let pendingStatuses: Array<{ machineId: string; message: PaneStatus }> = [];
+    let statusFrame: number | null = null;
+    let statusTimer: number | null = null;
+    let statusBatchHidden = false;
+    const pageHidden = (): boolean => document.hidden === true || document.visibilityState === "hidden";
+    const cancelStatusFlush = (): void => {
+      if (statusFrame !== null) {
+        if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(statusFrame);
+        statusFrame = null;
+      }
+      if (statusTimer !== null) {
+        window.clearTimeout(statusTimer);
+        statusTimer = null;
+      }
+      statusBatchHidden = false;
+    };
+    const applyPendingToMachine = (machine: Machine): Machine => {
+      let shown = machine;
+      for (const item of pendingStatuses) {
+        if (item.machineId === machine.id) shown = machineWithPaneStatus(shown, item.message);
+      }
+      return shown;
+    };
+    const flushPaneStatuses = (): void => {
+      cancelStatusFlush();
+      if (pendingStatuses.length === 0) return;
+      const batch = pendingStatuses;
+      pendingStatuses = [];
+      const byMachine = new Map<string, PaneStatus[]>();
+      for (const item of batch) {
+        let updates = byMachine.get(item.machineId);
+        if (updates === undefined) {
+          updates = [];
+          byMachine.set(item.machineId, updates);
+        }
+        updates.push(item.message);
+      }
+      setMachines((list) => {
+        let changed = false;
+        const next = list.map((m) => {
+          const updates = byMachine.get(m.id);
+          if (updates === undefined) return m;
+          let shown = m;
+          for (const msg of updates) shown = machineWithPaneStatus(shown, msg);
+          if (shown !== m) changed = true;
+          return shown;
+        });
+        return changed ? next : list;
+      });
+    };
+    const schedulePaneStatusFlush = (): void => {
+      if (statusFrame !== null || statusTimer !== null) return;
+      if (pageHidden()) {
+        statusBatchHidden = true;
+        statusTimer = window.setTimeout(flushPaneStatuses, HIDDEN_PANE_STATUS_BATCH_MS);
+      } else if (typeof requestAnimationFrame === "function") {
+        statusFrame = requestAnimationFrame(flushPaneStatuses);
+      } else {
+        flushPaneStatuses();
+      }
+    };
+    const onVisibilityChange = (): void => {
+      if (pendingStatuses.length === 0) return;
+      if (!pageHidden() && statusBatchHidden) {
+        flushPaneStatuses();
+      } else if (pageHidden() && statusFrame !== null) {
+        cancelStatusFlush();
+        statusBatchHidden = true;
+        statusTimer = window.setTimeout(flushPaneStatuses, HIDDEN_PANE_STATUS_BATCH_MS);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
     const onMessage = (event: MachineEvent, kept: ReadonlySet<string>) => {
       // the hosted app's other PCs are told by their own sessions alone (relay/otherPcs.ts), never by this PC
       if (event.type === "machine-message" && otherPcServer(event.machine_id) !== null) return;
+      if (event.type !== "machine-message" || event.message.type !== "pane-status") flushPaneStatuses();
       const payload: MachineEvent = event.type === "machines" ? { ...event, machines: pageRoster(event.machines) } : event;
       stateWatch.heard();
       if (payload.type === "preferences") { receivePreferencesRef.current(payload.preferences); return; }
@@ -422,22 +496,16 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
     };
     // a PC's own message, from this PC's socket or (the hosted app's other PCs, relay/otherPcs.ts) from that PC's session
     const machineMessage = (payload: Extract<MachineEvent, { type: "machine-message" }>) => {
+      if (payload.message.type !== "pane-status") flushPaneStatuses();
       const takeNotificationTargetRef = getTakeNotificationTargetRef();
       const machine = machinesRef.current.find((m) => m.id === payload.machine_id);
       if (!machine) return;
       const message = payload.message;
       if (message.type === "pane-status") {
         onPaneStatus(machine, message, takeNotificationTargetRef);
-        setMachines((list) => {
-          let changed = false;
-          const next = list.map((m) => {
-            if (m.id !== machine.id) return m;
-            const shown = machineWithPaneStatus(m, message);
-            if (shown !== m) changed = true;
-            return shown;
-          });
-          return changed ? next : list;
-        });
+        pendingStatuses.push({ machineId: machine.id, message });
+        schedulePaneStatusFlush();
+        return;
       }
       if (message.type === "pane-exited") {
         if (machine.id === "local") window.dispatchEvent(new Event("herdr-usage-changed"));
@@ -467,6 +535,7 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
     const stopOthers = others?.onMachineMessage(machineMessage);
     // another PC's pushed roster: the same bookkeeping as this PC's own, read after every message it sent before it
     const stopPushes = others?.onPush((row) => {
+      flushPaneStatuses();
       const readAfter = paneSessionEvents();
       paneLifetimes.observe([row], displayPaneTitle);
       pruneWaitingSends([row]);
@@ -474,21 +543,29 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
       reorderCoordinator.roster(withOtherPcs(pageRoster(machinesRef.current)), { kind: "event" });
     });
     const stop = keepMachineEvents(machineSessions.get("local").socket, {
-      opened: () => { onRosterStream("opened"); preferencesResubscribedRef.current(); },
+      opened: () => { flushPaneStatuses(); onRosterStream("opened"); preferencesResubscribedRef.current(); },
       // lost (the browser reconnects by itself): a shared-settings save waits for that instead of retrying
-      lost: () => { onRosterStream("lost"); preferencesDisconnectedRef.current(); },
+      lost: () => { flushPaneStatuses(); onRosterStream("lost"); preferencesDisconnectedRef.current(); },
       // the browser gave up on it (a proxy's 502 during a restart): a save nobody refused stops waiting for
       // it while a new one is opened, and a refused one waits for that one's opening document (after a 401
       // the next poll locks the app, which ends this effect and its wait)
-      closed: () => { onRosterStream("closed"); preferencesClosedRef.current(); },
+      closed: () => { flushPaneStatuses(); onRosterStream("closed"); preferencesClosedRef.current(); },
       message: onMessage,
-      previous: (machineId) => machinesRef.current.find((machine) => machine.id === machineId),
+      previous: (machineId) => {
+        const base = machinesRef.current.find((machine) => machine.id === machineId);
+        return base ? applyPendingToMachine(base) : undefined;
+      },
       unreadable: (machineIds) => {
+        flushPaneStatuses();
         const { machines: waiting, told } = recovery.current;
         for (const id of machineIds) if (!waiting.has(id)) waiting.set(id, { entered: told.get(id) ?? 0, dropped: 0, held: [] });
         scheduleRefetch(true);
       },
     });
-    return () => { stop(); stopOthers?.(); stopPushes?.(); onRosterStream("closed"); };
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      flushPaneStatuses();
+      stop(); stopOthers?.(); stopPushes?.(); onRosterStream("closed");
+    };
   }, [machineSessions, locked, scheduleRefetch, dropIn, chime, reorderCoordinator, onRosterStream]);
 }

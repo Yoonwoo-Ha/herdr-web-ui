@@ -89,9 +89,14 @@ export function usePaneLens({ settings, selectedPaneId, selectedMachineId, selec
     if (terminalPeek !== null) setTerminalPeek(null);
   }
   if (notificationView !== null && !(notificationView === "chat" && selectedPane !== null && selectedAgent === null)) view = notificationView;
-  const pressPane = (machineId: string, paneId: string): void => {
-    if (storedView(lenses, viewPicks, paneId, machineId, true, attachOn(machineId), false) === "chat") prefetchPaneConversation(paneId, machineId, HISTORY_PROMPTS);
-  };
+  const pressDepsRef = useRef({ lenses, viewPicks, attachOn });
+  pressDepsRef.current = { lenses, viewPicks, attachOn };
+  const pressPane = useCallback((machineId: string, paneId: string): void => {
+    const { lenses: currentLenses, viewPicks: currentPicks, attachOn: currentAttachOn } = pressDepsRef.current;
+    if (storedView(currentLenses, currentPicks, paneId, machineId, true, currentAttachOn(machineId), false) === "chat") {
+      prefetchPaneConversation(paneId, machineId, HISTORY_PROMPTS);
+    }
+  }, []);
   return { lenses, view, pressPane };
 }
 

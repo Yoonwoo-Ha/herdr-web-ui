@@ -49,6 +49,7 @@ export class ComposerDraftStore {
   private pending = new Map<string, { sent: string; edited: boolean }>();
   private commands = new Map<string, { message: string; id: string; shared: boolean }>();
   private listeners = new Set<() => void>();
+  private keyListeners = new Map<string, Map<() => void, { draft: Draft | undefined; replaced: number }>>();
   private own = new Set<string>();
   private expiries = new Map<string, unknown>();
   private sends = new Map<string, { id: number; lifetime: string | null | undefined }>();
@@ -66,8 +67,42 @@ export class ComposerDraftStore {
       return pane ? paneLifetimes.generation(pane.machineId) : undefined;
     },
   ) {}
-  subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
-  private notify(): void { for (const listener of this.listeners) listener(); }
+  subscribe: {
+    (listener: () => void): () => void;
+    (key: string, listener: () => void): () => void;
+  } = (keyOrListener: string | (() => void), maybeListener?: () => void): (() => void) => {
+    if (typeof keyOrListener === "function") {
+      this.listeners.add(keyOrListener);
+      return () => { this.listeners.delete(keyOrListener); };
+    }
+    const key = keyOrListener;
+    const listener = maybeListener!;
+    let bucket = this.keyListeners.get(key);
+    if (!bucket) {
+      bucket = new Map();
+      this.keyListeners.set(key, bucket);
+    }
+    bucket.set(listener, { draft: this.drafts.get(key), replaced: this.replaced.get(key) ?? 0 });
+    return () => {
+      const current = this.keyListeners.get(key);
+      if (!current) return;
+      current.delete(listener);
+      if (current.size === 0) this.keyListeners.delete(key);
+    };
+  };
+  private notify(): void {
+    for (const listener of this.listeners) listener();
+    for (const [key, bucket] of [...this.keyListeners]) {
+      const nextDraft = this.drafts.get(key);
+      const nextReplaced = this.replaced.get(key) ?? 0;
+      for (const [listener, seen] of [...bucket]) {
+        if (seen.draft === nextDraft && seen.replaced === nextReplaced) continue;
+        seen.draft = nextDraft;
+        seen.replaced = nextReplaced;
+        listener();
+      }
+    }
+  }
   read(key: string): Draft {
     let draft = this.drafts.get(key);
     if (!draft) {

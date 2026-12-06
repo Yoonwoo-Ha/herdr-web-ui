@@ -37,6 +37,7 @@ import { useSessionHistoryOffered } from "../lib/useSessionHistoryOffered.ts";
 import { paneStorageId } from "../../shared/machines.ts";
 import { labelledAgent } from "../../shared/supported-agents.ts";
 import { KeyBar, LineKeysButton } from "./KeyBar.tsx";
+import { PaneFindContext } from "./PaneCanvas.tsx";
 import { TerminalInput, type TerminalInputHandle } from "./TerminalInput.tsx";
 import { FindBar } from "./FindBar.tsx";
 import { TerminalViewportTools, type TerminalSearchState } from "./TerminalViewportTools.tsx";
@@ -143,6 +144,29 @@ export interface PaneTerminalProps {
 
 const heldRowNotes = new Map<string, { owner: string; id: string; text: string }>();
 
+const hostClassCounts = new WeakMap<Element, Map<string, number>>();
+
+/** Ref-counts a class on `.terminal-host` across split panes inside the same host. */
+function retainHostClass(host: Element, className: string): () => void {
+  let counts = hostClassCounts.get(host);
+  if (!counts) {
+    counts = new Map();
+    hostClassCounts.set(host, counts);
+  }
+  const next = (counts.get(className) ?? 0) + 1;
+  counts.set(className, next);
+  if (next === 1) host.classList.add(className);
+  return () => {
+    const remaining = (counts.get(className) ?? 1) - 1;
+    if (remaining <= 0) {
+      counts.delete(className);
+      host.classList.remove(className);
+    } else {
+      counts.set(className, remaining);
+    }
+  };
+}
+
 function reconnectHref(machineId: string, paneId: string): string {
   return pageAddress(window.location.pathname, `?machine=${encodeURIComponent(machineId)}&pane=${encodeURIComponent(paneId)}`, "");
 }
@@ -216,6 +240,7 @@ export function PaneTerminal({
   const machineSessions = useMachineSessions();
   const sessionRef = useRef<MachineSession | null>(null);
   const submitRetention = useContext(PaneSubmitContext);
+  const reportFindBar = useContext(PaneFindContext);
   const presented = useContext(PanePresentedContext);
   const presentedRef = useRef(presented); presentedRef.current = presented;
   const cached = useContext(PaneCachedContext);
@@ -1212,6 +1237,31 @@ export function PaneTerminal({
 
   const waitingWords = useAnnouncedText(paneId !== null && !chatView && !observing && connected && !inputReady && !held && !ended && !released ? t("Waiting for terminal input…") : null);
 
+  const findBarShown = presented && findOpen && !chatView && paneId !== null;
+  const terminalKeyBarShown = presented && paneId !== null && !secretField && !observing && !chatView && (!foldKeys || keysOpen);
+  const chatKeyBarShown = presented && paneId !== null && !secretField && !observing && chatView && coarse && settings.chatKeyRow && keyboardShown;
+  const hasKeyBar = terminalKeyBarShown || chatKeyBarShown;
+
+  useLayoutEffect(() => {
+    if (!findBarShown || !reportFindBar || paneId === null) return;
+    reportFindBar(paneId, true);
+    return () => reportFindBar(paneId, false);
+  }, [findBarShown, paneId, reportFindBar]);
+
+  useLayoutEffect(() => {
+    if (!composerMounted) return;
+    const host = stackRef.current?.closest(".terminal-host");
+    if (!host) return;
+    return retainHostClass(host, "has-composer");
+  }, [composerMounted]);
+
+  useLayoutEffect(() => {
+    if (!hasKeyBar) return;
+    const host = stackRef.current?.closest(".terminal-host");
+    if (!host) return;
+    return retainHostClass(host, "has-key-bar");
+  }, [hasKeyBar]);
+
   return (
     // A press on the peek's dimmed, inert composer lands on the stack itself: it keeps the keyboard
     // in the grid, so Escape still reaches the agent, instead of handing focus to the pane frame
@@ -1346,7 +1396,7 @@ export function PaneTerminal({
       </div>
       {/* its own key: under a peek it is the Composer's sibling, which is keyed by the pane too, and
           two siblings with one key leave stray copies of the bar in the stack */}
-      {presented && findOpen && !chatView && paneId !== null && (
+      {findBarShown && (
         <FindBar key={`find:${paneId}`} paneId={paneId} viewportIntent={viewportIntent} onResult={setSearchState} activePane={active} focusRequest={findRequest} disabled={!connected || held || ended || released || !outputReady}
           onClose={() => { setFindOpen(false); if (activeRef.current && !coarse) termRef.current?.focus(); }} />
       )}
@@ -1566,7 +1616,7 @@ export function PaneTerminal({
         {secretInput ?? (!chatView && lineSlot && !secretActive && <TerminalInput key={paneId} ref={lineRef} active={active} owner={paneStorageId(machineId, paneId)} onComposing={setLineComposing} secretUp={secretUp} connected={connected && !held} onSend={sendLine} onEnter={pressEnter} onInsert={insertLine} pasteTarget={pasteTarget} onPasting={setLinePasting} uploadFile={uploadImage} attach={settings.terminalAttachButton} onFocus={reassertGrid} keyboardHeld={keyboardHeld}
           {...(foldKeys ? { keyControls: <LineKeysButton open={keysOpen} onToggle={() => setKeysOpen((open) => !open)} /> } : {})} />)}
       </div>}
-      {presented && paneId !== null && !secretField && !observing && !chatView && (!foldKeys || keysOpen) && <KeyBar disabled={!connected || !inputReady || held || ended || viewOnly} onKey={pressKey}
+      {terminalKeyBarShown && <KeyBar disabled={!connected || !inputReady || held || ended || viewOnly} onKey={pressKey}
         holdScope={`${paneStorageId(machineId, paneId)}:${view}`}
         onKeyHoldEnd={consumeModifiers}
         modifiers={modifiers} lockedModifiers={lockedModifiers} onToggleModifier={toggleModifier} items={settings.keyBarItems}
@@ -1576,7 +1626,7 @@ export function PaneTerminal({
         replies={quickReplyButtons(settings)} onReply={sendReply} history={sentLines} onRecall={putInLine} onClearHistory={() => clearSentHistory(machineId)} onText={typeText}
         haptics={coarse && settings.keyBarHaptics} floating={floatingBar} active={active} onPanelTop={setPanelTop}
         mic={coarse && directTyping && !viewOnly && !secretActive ? <KeyBarMic owner={paneStorageId(machineId, paneId)} active={active} connected={connected && !held && inputReady} onInsert={insertTerminalText} onHold={holdDictation} onNote={setInputError} /> : undefined} />}
-      {presented && paneId !== null && !secretField && !observing && chatView && coarse && settings.chatKeyRow && keyboardShown && <KeyBar
+      {chatKeyBarShown && <KeyBar
         disabled={!connected || !inputReady || held || ended || viewOnly} onKey={pressKey} holdScope={`${paneStorageId(machineId, paneId)}:chat`}
         modifiers={NO_STICKY_MODIFIERS} onToggleModifier={toggleModifier} items={CHAT_KEY_ROW} haptics={settings.keyBarHaptics} active={active} />}
     </div>

@@ -7,7 +7,7 @@ import { parseMarkdown } from "../../shared/markdown.ts";
 import { SettingsProvider, useSettings } from "../lib/settings.ts";
 import * as svgFigure from "../lib/svgFigure.ts";
 import { PREVIEW_CHUNK_ELEMENTS } from "../lib/textPreview.ts";
-import { Markdown, ProgressiveMarkdown } from "./Markdown.tsx";
+import { loadKatex, Markdown, ProgressiveMarkdown } from "./Markdown.tsx";
 
 let page: Page;
 
@@ -20,6 +20,40 @@ beforeEach(() => {
 afterEach(async () => {
   jest.useRealTimers();
   await page.close();
+});
+
+test("remounting math reuses markup without mixing inline and display modes", async () => {
+  const katex = await loadKatex();
+  const typeset = spyOn(katex, "renderToString");
+  const doc = "Inline $u^4 + 7$.\n\n$$\nu^4 + 7\n$$";
+  const render = () => page.render(createElement(SettingsProvider, { children: createElement(Markdown, { children: doc }) }));
+  try {
+    await render();
+    expect(typeset).toHaveBeenCalledTimes(2);
+    await page.render(null);
+    await render();
+    expect(page.container.querySelector(".markdown-math .katex")).not.toBeNull();
+    expect(page.container.querySelector(".markdown-math-display .katex-display")).not.toBeNull();
+    expect(typeset).toHaveBeenCalledTimes(2);
+  } finally {
+    typeset.mockRestore();
+  }
+});
+
+test("an oversized rendered equation remains visible without occupying the math cache", async () => {
+  const katex = await loadKatex();
+  const oversized = `<span class="katex">${"w".repeat(2_000_001)}</span>`;
+  const typeset = spyOn(katex, "renderToString").mockReturnValue(oversized);
+  const render = () => page.render(createElement(SettingsProvider, { children: createElement(Markdown, { children: "Inline $z^8 + 23$." }) }));
+  try {
+    await render();
+    await page.render(null);
+    await render();
+    expect(page.container.querySelector(".markdown-math .katex")?.textContent?.length).toBe(2_000_001);
+    expect(typeset).toHaveBeenCalledTimes(2);
+  } finally {
+    typeset.mockRestore();
+  }
 });
 
 test("a long Markdown preview is partial until its last chunk commits with all headings", async () => {

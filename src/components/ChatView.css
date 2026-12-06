@@ -103,6 +103,7 @@
 
 .chat-turn {
   width: 100%;
+  contain: layout style;
 }
 
 .chat-terminal-fallback {
@@ -2248,6 +2249,16 @@ button.chat-turn-file-btn:focus-visible {
   border-radius: var(--radius-pill);
   background: var(--status-working);
   animation: pulse var(--dur-pulse) var(--ease-pulse) infinite;
+}
+
+/* Kept-alive hidden panes keep their DOM mounted. */
+[hidden] .chat-activity-dot,
+[hidden] .work-row-spinner,
+[hidden] .work-block.is-live .work-block-title::before,
+.pane-frame.is-hidden .chat-activity-dot,
+.pane-frame.is-hidden .work-row-spinner,
+.pane-frame.is-hidden .work-block.is-live .work-block-title::before {
+  animation-play-state: paused;
 }
 
 .chat-activity-text {

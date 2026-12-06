@@ -26,6 +26,7 @@
 
 .chat-virtual-row {
   padding-bottom: var(--space-3);
+  contain: layout style;
 }
 
 .chat-virtual-row.is-before-user {

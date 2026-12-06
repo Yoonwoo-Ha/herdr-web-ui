@@ -25,6 +25,8 @@ let errorShown: string | null = null;
 let carrierLost: number | null = null;
 let pendingShown: readonly PendingKey[] = [];
 let shown: Machine[] = [];
+let machineCommits = 0;
+let paneStatusCalls = 0;
 describe("roster and health polling beside the event stream", () => {
   const transport = getTransport();
   let page: Page;
@@ -57,7 +59,11 @@ describe("roster and health polling beside the event stream", () => {
       await getTransport().fetch("/api/health?scope=bridge");
       setHealthFailing(!(await getTransport().fetch("/api/health")).ok);
     }, []);
-    const [machines, setMachines] = useState<Machine[]>([]);
+    const [machines, rawSetMachines] = useState<Machine[]>([]);
+    const setMachines = useCallback((value: Parameters<typeof rawSetMachines>[0]) => {
+      machineCommits += 1;
+      rawSetMachines(value);
+    }, []);
     const machinesRef = useRef(machines); machinesRef.current = machines; shown = machines;
     const loader = useRosterLoader({ locked, healthFailing, lockedRef, refetchTimer, loadHealth, rosterIn: noop, setMachines, setMachineRosterLoaded: noop, setLocked: noop,
       setError: (value) => { errorShown = typeof value === "function" ? value(errorShown) : value; },
@@ -66,7 +72,7 @@ describe("roster and health polling beside the event stream", () => {
     useRosterEvents({
       ...loader, locked, machineSessions, onPaneMoved: noop, receivePreferencesRef: { current: noop }, onRoster: noop,
       setMachines, rosterIn: noop, setMachineRosterLoaded: noop, machinesRef, setRemovedNotices: noop,
-      onPaneStatus: noop, onPaneExited: noop, onTerminalsLost: noop, followFocusRef: { current: false },
+      onPaneStatus: () => { paneStatusCalls += 1; }, onPaneExited: noop, onTerminalsLost: noop, followFocusRef: { current: false },
       selectionRef: { current: { machineId: "local", paneId: null, generation: 0 } },
       splitShownRef: { current: false }, splitRef: { current: null }, pendingLink: { current: null },
       selectionHint: { current: null }, setSelectedPaneId: noop, setNotificationViewTarget: noop,
@@ -81,7 +87,7 @@ describe("roster and health polling beside the event stream", () => {
     page = openPage();
     locked = false; visibility = "visible"; now = 0; next = 1; timers = new Map(); reads = [];
     socketEvents = false; socketListeners = new Set(); disconnectListeners = new Set(); healthUp = true; readState = "connected"; carrierUp = true; errorShown = null; carrierLost = null; saids = [];
-    eventSocket = socket; pendingShown = []; pendingChanged = noop;
+    eventSocket = socket; pendingShown = []; pendingChanged = noop; machineCommits = 0; paneStatusCalls = 0;
     Object.defineProperty(page.window.navigator, "languages", { configurable: true, value: ["en"] });
     Object.defineProperties(page.window, {
       setInterval: { configurable: true, value: (run: () => void, every: number) => { const id = next++; timers.set(id, { at: now + every, every, run }); return id; } },
@@ -603,6 +609,179 @@ describe("roster and health polling beside the event stream", () => {
     reads.length = 0;
     await advance(60_000);
     expect(reads).toEqual([]);
+  });
+
+  describe("pane-status burst coalescing", () => {
+    const withPanes = (statuses: Record<string, "idle" | "working" | "done" | "blocked">): Machine => ({
+      ...local(),
+      snapshot: {
+        version: "test",
+        protocol: 22,
+        finish_epoch: "e1",
+        workspaces: [],
+        tabs: [],
+        layouts: [],
+        agents: Object.entries(statuses).map(([pane_id, agent_status]) => ({
+          pane_id, terminal_id: `t:${pane_id}`, workspace_id: "w1", tab_id: "w1:t1", focused: false, revision: 1, agent: "claude", agent_status,
+        })),
+        panes: Object.entries(statuses).map(([pane_id, agent_status]) => ({
+          pane_id, terminal_id: `t:${pane_id}`, workspace_id: "w1", tab_id: "w1:t1", focused: false, revision: 1, agent: "claude", agent_status,
+        })),
+      },
+    });
+
+    const emitPaneStatus = (pane_id: string, agent_status: "idle" | "working" | "done" | "blocked", finish_id?: number) => {
+      source.onmessage?.(new MessageEvent("message", {
+        data: JSON.stringify({
+          type: "machine-message",
+          machine_id: "local",
+          message: { type: "pane-status", pane_id, agent_status, finish_epoch: "e1", ...(finish_id === undefined ? {} : { finish_id }) },
+        }),
+      }));
+    };
+
+    const installFakeRaf = () => {
+      const prevRaf = Object.getOwnPropertyDescriptor(globalThis, "requestAnimationFrame");
+      const prevCancel = Object.getOwnPropertyDescriptor(globalThis, "cancelAnimationFrame");
+      let nextFrame = 1;
+      const frames = new Map<number, FrameRequestCallback>();
+      Object.defineProperty(globalThis, "requestAnimationFrame", {
+        configurable: true,
+        value: (cb: FrameRequestCallback) => { const id = nextFrame++; frames.set(id, cb); return id; },
+      });
+      Object.defineProperty(globalThis, "cancelAnimationFrame", {
+        configurable: true,
+        value: (id: number) => { frames.delete(id); },
+      });
+      return {
+        frames,
+        flush: async () => {
+          const queued = [...frames.entries()];
+          frames.clear();
+          await act(async () => { for (const [, cb] of queued) cb(0); });
+        },
+        restore: () => {
+          if (prevRaf) Object.defineProperty(globalThis, "requestAnimationFrame", prevRaf);
+          else Reflect.deleteProperty(globalThis, "requestAnimationFrame");
+          if (prevCancel) Object.defineProperty(globalThis, "cancelAnimationFrame", prevCancel);
+          else Reflect.deleteProperty(globalThis, "cancelAnimationFrame");
+        },
+      };
+    };
+
+    it("batches rapid pane-status bursts into one setMachines commit per animation frame while firing alerts immediately", async () => {
+      const raf = installFakeRaf();
+      try {
+        await stream("opened");
+        await stream([withPanes({ p1: "idle", p2: "idle", p3: "idle" })]);
+        machineCommits = 0;
+        paneStatusCalls = 0;
+
+        await act(async () => {
+          emitPaneStatus("p1", "working");
+          emitPaneStatus("p2", "working");
+          emitPaneStatus("p3", "blocked");
+          emitPaneStatus("p1", "done", 2);
+        });
+
+        expect(paneStatusCalls).toBe(4);
+        expect(machineCommits).toBe(0);
+        expect(raf.frames.size).toBe(1);
+
+        await raf.flush();
+        expect(machineCommits).toBe(1);
+        const panes = shown[0]?.snapshot?.panes ?? [];
+        expect(panes.map((p) => [p.pane_id, p.agent_status, p.finish_id])).toEqual([
+          ["p1", "done", 2],
+          ["p2", "working", undefined],
+          ["p3", "blocked", undefined],
+        ]);
+      } finally {
+        raf.restore();
+      }
+    });
+
+    it("coalesces hidden-tab pane-status bursts on a 250ms timer and flushes immediately when returning to visible", async () => {
+      await stream("opened");
+      await stream([withPanes({ p1: "idle", p2: "idle" })]);
+      visibility = "hidden";
+      await act(async () => { page.window.document.dispatchEvent(new page.window.Event("visibilitychange")); });
+      machineCommits = 0;
+
+      await act(async () => {
+        emitPaneStatus("p1", "working");
+        emitPaneStatus("p2", "done", 1);
+      });
+      expect(machineCommits).toBe(0);
+      await advance(249);
+      expect(machineCommits).toBe(0);
+      await advance(1);
+      expect(machineCommits).toBe(1);
+      expect(shown[0]?.snapshot?.panes.map((p) => [p.pane_id, p.agent_status])).toEqual([["p1", "working"], ["p2", "done"]]);
+
+      // Returning to visible while a hidden batch is waiting flushes synchronously without waiting for 250ms.
+      const pendingFetch = Promise.withResolvers<Response>();
+      setTransport({ ...getTransport(), fetch: () => pendingFetch.promise });
+      machineCommits = 0;
+      await act(async () => { emitPaneStatus("p1", "done", 2); });
+      expect(machineCommits).toBe(0);
+      visibility = "visible";
+      await act(async () => { page.window.document.dispatchEvent(new page.window.Event("visibilitychange")); });
+      expect(machineCommits).toBe(1);
+      expect(shown[0]?.snapshot?.panes.find((p) => p.pane_id === "p1")?.agent_status).toBe("done");
+      // The cancelled 250ms timer must not commit again.
+      await advance(250);
+      expect(machineCommits).toBe(1);
+      await page.render(null);
+      pendingFetch.resolve(Response.json({ ok: true }));
+    });
+
+    it("flushes queued pane-status updates synchronously before non-pane-status frames and on unmount", async () => {
+      const raf = installFakeRaf();
+      try {
+        await stream("opened");
+        await stream([withPanes({ p1: "idle", p2: "idle" })]);
+        machineCommits = 0;
+
+        await act(async () => {
+          emitPaneStatus("p1", "working");
+          source.onmessage?.(new MessageEvent("message", {
+            data: JSON.stringify({ type: "machine-message", machine_id: "local", message: { type: "session-changed", pane_id: "p2" } }),
+          }));
+        });
+        expect(raf.frames.size).toBe(0);
+        expect(machineCommits).toBe(1);
+        expect(shown[0]?.snapshot?.panes.find((p) => p.pane_id === "p1")?.agent_status).toBe("working");
+
+        // An unreadable compact snapshot arriving mid-batch preserves queued pane-status patches via previous().
+        await act(async () => {
+          emitPaneStatus("p1", "done", 3);
+          const unreadable = { ...local(), snapshot: { version: "unreadable", protocol: 22, workspaces: [], tabs: [], layouts: [], panes: [], agent_refs: [{ pane_id: "gone" }] } };
+          source.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ type: "machines", machines: [unreadable] }) }));
+        });
+        expect(raf.frames.size).toBe(0);
+        expect(shown[0]?.snapshot?.panes.find((p) => p.pane_id === "p1")?.agent_status).toBe("done");
+
+        // Stream loss flushes queued pane-status updates synchronously before handling the disconnect.
+        carrierUp = false;
+        machineCommits = 0;
+        await act(async () => { emitPaneStatus("p2", "blocked"); });
+        expect(raf.frames.size).toBe(1);
+        expect(machineCommits).toBe(0);
+        await stream("lost");
+        expect(raf.frames.size).toBe(0);
+        expect(machineCommits).toBe(1);
+        expect(shown[0]?.snapshot?.panes.find((p) => p.pane_id === "p2")?.agent_status).toBe("blocked");
+
+        // Unmounting cancels the pending RAF frame cleanly with no leaked callbacks.
+        await act(async () => { emitPaneStatus("p1", "blocked"); });
+        expect(raf.frames.size).toBe(1);
+        await page.render(null);
+        expect(raf.frames.size).toBe(0);
+      } finally {
+        raf.restore();
+      }
+    });
   });
 });
 
