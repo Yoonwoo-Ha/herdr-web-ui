@@ -2395,6 +2395,38 @@ button {
     position: absolute;
     inset: 0;
   }
+
+  /* the 44px touch box extends past the 34px track above and below: paint hover and press inside the
+     track's own inner height, as .segmented > button::before does */
+  .lens-option::after {
+    content: "";
+    position: absolute;
+    inset: calc((var(--touch-target-header) - var(--lens-h)) / 2) 0;
+    z-index: -1;
+    border-radius: var(--radius-sm);
+    pointer-events: none;
+    transition: background-color var(--dur-fast) var(--ease-out);
+  }
+}
+
+@media (max-width: 768px) and (hover: hover) {
+  .lens-option:hover:not([aria-pressed="true"]) {
+    background: transparent;
+  }
+
+  .lens-option:hover:not([aria-pressed="true"])::after {
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+  }
+}
+
+@media (max-width: 768px) {
+  .lens-option:active:not([aria-pressed="true"]) {
+    background: transparent;
+  }
+
+  .lens-option:active:not([aria-pressed="true"])::after {
+    background: color-mix(in srgb, var(--text) 9%, transparent);
+  }
 }
 
 .sidebar-brand img {
@@ -3914,6 +3946,7 @@ button {
 }
 
 @media (prefers-contrast: more) {
+  [data-theme][data-palette],
   :root {
     --bar-bg: var(--bg-panel);
     --card-glass: var(--bg-elevated);

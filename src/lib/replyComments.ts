@@ -30,6 +30,12 @@ function parse(raw: string | null): readonly ReplyComment[] {
   }
 }
 
+/** The comments a change of a pane's stored list added: what another window saved, as its storage event tells it. */
+export function addedReplyComments(before: string | null, after: string | null): readonly ReplyComment[] {
+  const had = new Set(parse(before).map((item) => item.id));
+  return parse(after).filter((item) => !had.has(item.id));
+}
+
 export class ReplyCommentStore {
   private cache = new Map<string, { raw: string | null; list: readonly ReplyComment[] }>();
   private listeners = new Set<() => void>();

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 
@@ -73,5 +74,29 @@ describe("a press on a split pane's title (#3466 item 7)", () => {
     await draw();
     await pressTitle("p2");
     expect(focused()).toBeNull();
+  });
+
+  it("does not clip the title button's focus ring with overflow: hidden while keeping single-line ellipsis (#3466 item 7b)", async () => {
+    const style = document.createElement("style");
+    style.textContent = `${readFileSync(new URL("../styles.css", import.meta.url), "utf8")}\n${readFileSync(new URL("./PaneCanvas.css", import.meta.url), "utf8")}`;
+    document.head.appendChild(style);
+    await draw();
+    const title = document.querySelector<HTMLElement>('.pane-frame[data-layout-pane="p1"] .pane-frame-title')!;
+    const button = title.querySelector<HTMLElement>('[role="button"]')!;
+    const titleStyle = getComputedStyle(title);
+    const buttonStyle = getComputedStyle(button);
+
+    // Parent wrapper must not clip the button's outside focus outline.
+    expect(titleStyle.overflow).not.toBe("hidden");
+    expect(titleStyle.overflowX).not.toBe("hidden");
+    expect(titleStyle.overflowY).not.toBe("hidden");
+    expect(parseFloat(titleStyle.minWidth)).toBe(0);
+
+    // The focusable button itself preserves single-line ellipsis truncation and pointer-target line height.
+    expect(buttonStyle.display).toBe("block");
+    expect(buttonStyle.overflow).toBe("hidden");
+    expect(buttonStyle.textOverflow).toBe("ellipsis");
+    expect(buttonStyle.whiteSpace).toBe("nowrap");
+    expect(buttonStyle.lineHeight).toBe("24px");
   });
 });

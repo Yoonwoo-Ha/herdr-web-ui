@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { commentsWait, messageWithComments, quoteBlock, ReplyCommentStore } from "./replyComments.ts";
+import { addedReplyComments, commentsWait, messageWithComments, quoteBlock, ReplyCommentStore } from "./replyComments.ts";
 
 function memoryStorage() {
   const map = new Map<string, string>();
@@ -63,6 +63,16 @@ describe("reply comments", () => {
     expect(store.read("k")).toEqual([{ id: "x", quote: "q", comment: "c" }]);
     map.set("k", "{not json");
     expect(store.read("k")).toEqual([]);
+  });
+
+  it("tells the comments a change of the stored list added, and none it removed", () => {
+    const first = { id: "a", quote: "q", comment: "one" };
+    const second = { id: "b", quote: "q", comment: "two" };
+    expect(addedReplyComments(null, JSON.stringify([first]))).toEqual([first]);
+    expect(addedReplyComments(JSON.stringify([first]), JSON.stringify([first, second]))).toEqual([second]);
+    expect(addedReplyComments(JSON.stringify([first, second]), JSON.stringify([second]))).toEqual([]);
+    expect(addedReplyComments(JSON.stringify([first]), null)).toEqual([]);
+    expect(addedReplyComments("{not json", JSON.stringify([first]))).toEqual([first]);
   });
 
   it("keeps a diff line's note marked as one, and drops an entry marked as anything else", () => {

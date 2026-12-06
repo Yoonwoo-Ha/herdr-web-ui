@@ -4,7 +4,7 @@ import { useT } from "../lib/i18n.ts";
 import { quoteFits, quoteIntoComposer } from "../lib/chatQuote.ts";
 import { composerDraftKey, composerDrafts } from "../lib/composerDraft.ts";
 import { chatMathRangeText, chatSelectionClipboardPayload } from "../lib/markdownClipboard.ts";
-import { replyComments, type ReplyComment } from "../lib/replyComments.ts";
+import { addedReplyComments, replyComments, type ReplyComment } from "../lib/replyComments.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { useSettings } from "../lib/settings.ts";
 import { formatKeys, isMacPlatform, isRecordingShortcut, matchShortcut, modalOpenBesides, shortcutDisplayKeys } from "../lib/shortcuts.ts";
@@ -86,32 +86,87 @@ const DOCK_BELOW = 560;
 
 interface Placed { quote: string; left: number; top: number }
 
-const replyCommentDrafts = new Map<string, string>();
+const REPLY_COMMENT_DRAFT_PREFIX = "ovis:reply-comment-draft:";
+/** What holds a draft: the comment form of one mounted ReplyCommentAction, and the quote it is open on. */
+interface ReplyCommentDraftHolder { openOn: string | null }
+/**
+ * Words typed into comment forms and not saved yet, by quote and by the form that holds them. A pane drawn twice (two
+ * split halves showing one tab) has two forms. While both are open on one quote, each holds the words typed in it, and
+ * the other's typing, Cancel or Save takes none of them. Words whose form is put away are the quote's: the next form to
+ * open it takes them up, as when the page kept one draft for a quote. A quote's last entry is its newest.
+ */
+const replyCommentDrafts = new Map<string, Map<ReplyCommentDraftHolder, string>>();
+const replyCommentSaved = new Set<(key: string, words: string) => void>();
 
 function replyCommentDraftKey(storageKey: string, quote: string): string {
   return `${storageKey}\n${quote}`;
 }
 
-function readReplyCommentDraft(storageKey: string, quote: string): string {
-  const key = replyCommentDraftKey(storageKey, quote);
-  const mem = replyCommentDrafts.get(key);
-  if (mem !== undefined) return mem;
-  try {
-    return window.sessionStorage?.getItem(`ovis:reply-comment-draft:${key}`) ?? "";
-  } catch {
-    return "";
+function replyCommentDraftsOf(key: string): Map<ReplyCommentDraftHolder, string> {
+  let drafts = replyCommentDrafts.get(key);
+  if (drafts === undefined) {
+    drafts = new Map();
+    // typed before a reload: the tab kept them, and no form holds them yet
+    try {
+      const kept = window.sessionStorage?.getItem(REPLY_COMMENT_DRAFT_PREFIX + key);
+      if (kept) drafts.set({ openOn: null }, kept);
+    } catch {}
+    replyCommentDrafts.set(key, drafts);
   }
+  return drafts;
 }
 
-function writeReplyCommentDraft(storageKey: string, quote: string, text: string): void {
-  const key = replyCommentDraftKey(storageKey, quote);
-  if (text === "") {
-    replyCommentDrafts.delete(key);
-    try { window.sessionStorage?.removeItem(`ovis:reply-comment-draft:${key}`); } catch {}
-    return;
-  }
-  replyCommentDrafts.set(key, text);
-  try { window.sessionStorage?.setItem(`ovis:reply-comment-draft:${key}`, text); } catch {}
+/**
+ * A quote's newest words are kept for a reload in this tab alone (sessionStorage), where no other tab's form writes
+ * over them; a page whose storage refuses them still has them until it goes.
+ */
+function keepReplyCommentDraft(key: string): void {
+  const newest = [...replyCommentDraftsOf(key).values()].at(-1);
+  if (newest === undefined) replyCommentDrafts.delete(key);
+  try {
+    // removed first: a write the storage refuses leaves no older words to come back
+    window.sessionStorage?.removeItem(REPLY_COMMENT_DRAFT_PREFIX + key);
+    if (newest !== undefined) window.sessionStorage?.setItem(REPLY_COMMENT_DRAFT_PREFIX + key, newest);
+  } catch {}
+}
+
+/** `copied`: the words the form only showed until now, when it was a copy. Put away since, they went on here. */
+function writeReplyCommentDraft(form: ReplyCommentDraftHolder, key: string, words: string, copied: string | null = null): void {
+  const drafts = replyCommentDraftsOf(key);
+  if (copied !== null) for (const [holder, held] of drafts) if (held === copied && holder.openOn !== key) drafts.delete(holder);
+  drafts.delete(form);
+  if (words !== "") drafts.set(form, words);
+  keepReplyCommentDraft(key);
+}
+
+/**
+ * What a form opens with: its own words; else the quote's newest. Those are a copy while their form is open on the
+ * quote, and stay that form's; put away, or typed before a reload, they become this form's own.
+ */
+function openReplyCommentDraft(form: ReplyCommentDraftHolder, key: string): { words: string; copy: boolean } {
+  const drafts = replyCommentDraftsOf(key);
+  form.openOn = key;
+  const mine = drafts.get(form);
+  if (mine !== undefined) return { words: mine, copy: false };
+  const newest = [...drafts].at(-1);
+  if (newest === undefined) return { words: "", copy: false };
+  const [holder, words] = newest;
+  if (holder.openOn === key) return { words, copy: true };
+  drafts.delete(holder);
+  drafts.set(form, words);
+  return { words, copy: false };
+}
+
+/**
+ * A comment was saved on a quote, in this window or in another: a draft of the same words is that comment, and goes,
+ * and the forms open on the quote are told. Other words stay where they are. Two forms that typed the same words count
+ * as one comment.
+ */
+function replyCommentWasSaved(key: string, words: string): void {
+  const drafts = replyCommentDraftsOf(key);
+  for (const [form, draft] of drafts) if (draft.trim() === words.trim()) drafts.delete(form);
+  keepReplyCommentDraft(key);
+  for (const told of replyCommentSaved) told(key, words);
 }
 
 export function ReplyCommentAction({ scroller, storageKey, paneKey }: { scroller: RefObject<HTMLDivElement | null>; storageKey: string; paneKey: string | null }) {
@@ -129,6 +184,17 @@ export function ReplyCommentAction({ scroller, storageKey, paneKey }: { scroller
   const quoteNote = useId();
   const formOpen = useRef(false);
   formOpen.current = form !== null;
+  const currentComment = useRef("");
+  currentComment.current = comment;
+  const [self] = useState<ReplyCommentDraftHolder>(() => ({ openOn: null }));
+  // true while the form only shows the words of another open form: nothing was typed in it
+  const copy = useRef(false);
+  const dismissForm = useCallback(() => {
+    formOpen.current = false;
+    self.openOn = null;
+    setForm(null);
+    setComment("");
+  }, [self]);
 
   const place = useCallback(() => {
     if (formOpen.current) return;
@@ -186,6 +252,28 @@ export function ReplyCommentAction({ scroller, storageKey, paneKey }: { scroller
     };
   }, [scroller, place]);
 
+  useEffect(() => {
+    // a copy, or a form holding the saved words, would save the comment a second time: it closes. A form with other
+    // words typed in it stays
+    const saved = (key: string, words: string) => {
+      if (self.openOn === key && (copy.current || currentComment.current.trim() === words.trim())) dismissForm();
+    };
+    // another window's save reaches this one as a change of the pane's stored list, and as nothing else: no window
+    // reads or writes another's draft
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== storageKey) return;
+      for (const item of addedReplyComments(event.oldValue, event.newValue)) replyCommentWasSaved(replyCommentDraftKey(storageKey, item.quote), item.comment);
+    };
+    replyCommentSaved.add(saved);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      // a form that goes while open leaves its words to the quote
+      self.openOn = null;
+      replyCommentSaved.delete(saved);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [self, storageKey, dismissForm]);
+
   const open = (placed: Placed) => {
     pressing.current = false;
     const host = layer.current;
@@ -193,8 +281,10 @@ export function ReplyCommentAction({ scroller, storageKey, paneKey }: { scroller
     const height = host?.clientHeight ?? 0;
     const docked = width < DOCK_BELOW;
     const left = docked ? EDGE : Math.min(placed.left, Math.max(width - FORM_W - EDGE, EDGE));
+    const draft = openReplyCommentDraft(self, replyCommentDraftKey(storageKey, placed.quote));
+    copy.current = draft.copy;
     setOffer(null);
-    setComment(readReplyCommentDraft(storageKey, placed.quote));
+    setComment(draft.words);
     setForm({ ...placed, left, top: Math.min(placed.top, Math.max(height - 220, EDGE)), docked });
   };
   const quote = useCallback((placed: Placed) => {
@@ -224,13 +314,12 @@ export function ReplyCommentAction({ scroller, storageKey, paneKey }: { scroller
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [fits, offer, quote, scroller, settings.shortcutOverrides]);
   const updateComment = (value: string) => {
+    if (form !== null) writeReplyCommentDraft(self, replyCommentDraftKey(storageKey, form.quote), value, copy.current ? comment : null);
+    copy.current = false;
     setComment(value);
-    if (form !== null) writeReplyCommentDraft(storageKey, form.quote, value);
   };
   const close = () => {
-    formOpen.current = false;
-    setForm(null);
-    setComment("");
+    dismissForm();
     requestAnimationFrame(() => {
       place();
       layer.current?.querySelector<HTMLElement>(".reply-comment-offer")?.focus({ preventScroll: true });
@@ -238,12 +327,12 @@ export function ReplyCommentAction({ scroller, storageKey, paneKey }: { scroller
   };
   const save = () => {
     if (form === null || comment.trim() === "") return;
+    const key = replyCommentDraftKey(storageKey, form.quote);
     if (!replyComments.add(storageKey, form.quote, comment)) return;
-    writeReplyCommentDraft(storageKey, form.quote, "");
+    writeReplyCommentDraft(self, key, "");
+    dismissForm();
+    replyCommentWasSaved(key, comment);
     getSelection()?.removeAllRanges();
-    formOpen.current = false;
-    setForm(null);
-    setComment("");
   };
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;

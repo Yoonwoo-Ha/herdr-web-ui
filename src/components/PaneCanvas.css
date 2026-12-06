@@ -54,7 +54,8 @@
 @media (prefers-reduced-motion: reduce) {
   .pane-frame[data-move-side]::after { transition: none; }
 }
-.pane-frame-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.pane-frame-title { min-width: 0; flex: 1; }
+.pane-frame-title > [role="button"] { display: block; line-height: var(--pointer-target); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: var(--radius-xs); }
 .pane-frame-menu { flex: none; width: var(--control-h); height: var(--control-h); pointer-events: auto; }
 .pane-frame-zoom { color: inherit; pointer-events: auto; }
 .pane-frame-close { color: inherit; pointer-events: auto; margin-inline-start: var(--space-2); }
