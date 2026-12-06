@@ -67,11 +67,13 @@ export function changedHands(before: Pick<HerdrPane, "agent" | "agent_session">,
 
 export class CardWaits {
   private readonly waits = new Map<string, Wait>();
-  /** panes a card's answer went to since their last read that found no card */
-  private readonly answered = new Set<string>();
+  /** panes a card's answer went to since their last read that found no card, at the read count when delivered */
+  private readonly answered = new Map<string, number>();
   /** panes picked for a read under way or still queued, that still count: forgetting a pane drops its read (ticks never overlap: the caller runs one at a time) */
   private readonly reading = new Set<string>();
   private generations = 0;
+  /** monotonic count of reads begun, so a read begun before `answer()` never ends an answered wait on a pre-answer repaint */
+  private reads = 0;
 
   constructor(
     private readonly read: (pane: HerdrPane, panes: HerdrPane[]) => Promise<CardRead>,
@@ -98,7 +100,7 @@ export class CardWaits {
    * finds no card ends it. A wait begun since is another asking, whatever its card says, and is not answered by it.
    */
   answer(paneId: string, generation: number): void {
-    if (this.waits.get(paneId)?.generation === generation) this.answered.add(paneId);
+    if (this.waits.get(paneId)?.generation === generation) this.answered.set(paneId, this.reads);
   }
 
   /** The pane is gone, or what is reported next tells its status: what it waited on goes, told to nobody. */
@@ -141,13 +143,17 @@ export class CardWaits {
     for (let at = 0; at < candidates.length; at += READS_AT_ONCE) {
       const picked = candidates.slice(at, at + READS_AT_ONCE);
       const batch = picked.filter(still);
-      const found = await Promise.all(batch.map(({ pane }) => this.read(pane, panes).catch((): CardRead => undefined)));
-      batch.forEach((candidate, index) => { if (still(candidate)) this.settle(candidate, found[index]); });
+      const started: number[] = [];
+      const found = await Promise.all(batch.map(({ pane }, index) => {
+        started[index] = ++this.reads;
+        return this.read(pane, panes).catch((): CardRead => undefined);
+      }));
+      batch.forEach((candidate, index) => { if (still(candidate)) this.settle(candidate, found[index], started[index]!); });
       for (const { pane } of picked) this.reading.delete(pane.pane_id);
     }
   }
 
-  private settle({ pane: { pane_id: paneId }, asker, lifetime }: Picked, read: CardRead): void {
+  private settle({ pane: { pane_id: paneId }, asker, lifetime }: Picked, read: CardRead, readStarted: number): void {
     const wait = this.waits.get(paneId);
     if (read === undefined) {
       if (wait && ++wait.failed >= FAILED_READS_END) this.end(paneId);
@@ -156,7 +162,8 @@ export class CardWaits {
     if (read === null) {
       if (!wait) return;
       wait.failed = 0;
-      if (this.answered.has(paneId) || ++wait.empty >= EMPTY_READS_END) this.end(paneId);
+      const answeredAt = this.answered.get(paneId);
+      if ((answeredAt !== undefined && readStarted > answeredAt) || ++wait.empty >= EMPTY_READS_END) this.end(paneId);
       return;
     }
     if (wait?.id === read.id) {

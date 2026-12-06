@@ -7,10 +7,10 @@
   "server/core/composer.ts#lease": "19bd8131b29066412d78851e2d583f8c94ec4267b316b994da3b89b683dd3a95",
   "server/opencode-skill-attach.ts#lease": "5a2381d280c3d6679d51a0fc91dec54730e28c106625632825dc439be42b26f0",
   "server/core/input.ts#serialize": "5a19063395476d450f7b0db6b26979c7bf50fa1be2a3b733d1f54dcf5d345504",
-  "server/core/pending.ts#lease-calls": "74cb474c7b00f267f09546435bd7c50ade60013227216008a9655080a1c90c78",
+  "server/core/pending.ts#lease-calls": "1ed18570e7205c106c6c6ae06a7d1d90111745cf6f4aaffd8286e53dbc62b9e0",
   "server/core/terminals.ts#lease-calls": "22a432ea32ab74f3935188536b9932d5203162691b8fa16cf3b09cf0b8c71e5d",
   "server/core/terminal-process.ts#lease-calls": "90855c9fa218c73e584280af88f3fb8bcbbe73b427d90cfccd9108bae96743a2",
   "server/core/socket.ts#lease-calls": "ee99f5da4d0ea99d4a4cf73e3a7128f75837b740da5d902fb4c41500a29a904c",
-  "server/core/server-core.ts#lease-calls": "6169a84f086a3fc3b16c41d83e40e46ed0d1fca820f9e1664a8fd53f0d842580",
+  "server/core/server-core.ts#lease-calls": "4196119c625f35b3b3958caa1948d5d924af4e5e2ef3ca28f6d0fa5f64e6a647",
   "server/workspace-routes.ts#lease-calls": "715c544f4992546bc31d4b4f3a48ac50e40f15c1a17f1eb1d502739915f38ae0"
 }

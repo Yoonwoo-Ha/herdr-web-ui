@@ -592,16 +592,25 @@ export async function explore(config: Config, limit = 60_000_000): Promise<Resul
           // pendingContext: Codex with its question queue collapsed counts as at work, whatever herdr reads
           if (!t0.lost && config.agent === "codex") add(`Codex's questions are collapsed: accepted to ${t0.hold ? "hold" : "queue"} (observe blocked, enqueue)`, accept);
         }
-        else if (resting(t0.ctx) && !t0.hold && !inst0.waiting(t0.lane)) add("nothing waits and the agent is at rest: typed at once, its Enter lands", (w, inst, task) => {
-          if (config.atOnce && checks("NoAutomaticEnterIntoQueuedTurn") && w.waits.length > 0 && (w.turn === "queue" || w.aq.length > 0)) {
-            throw new Violation("NoAutomaticEnterIntoQueuedTurn", `${task.id}, sent to the queue, was typed at once while the agent ${w.turn === "queue" ? "is on" : "has yet to begin"} the turn of ${w.waits[0]!.by}, whose wait is still open`);
-          }
-          // pending.ts: its committing, as a queued message's: PendingInputs.typedAtOnce
-          atOnceBehindToldTurn(w, task);
-          inst.typedAtOnce(task.lane, false);
-          enterLands(w, null, false);
-          end(w, task);
-        });
+        else if (resting(t0.ctx) && !t0.hold && !inst0.waiting(t0.lane)) {
+          add("nothing waits and the agent is at rest: typed at once, its Enter lands", (w, inst, task) => {
+            if (config.atOnce && checks("NoAutomaticEnterIntoQueuedTurn") && w.waits.length > 0 && (w.turn === "queue" || w.aq.length > 0)) {
+              throw new Violation("NoAutomaticEnterIntoQueuedTurn", `${task.id}, sent to the queue, was typed at once while the agent ${w.turn === "queue" ? "is on" : "has yet to begin"} the turn of ${w.waits[0]!.by}, whose wait is still open`);
+            }
+            // pending.ts: its committing, as a queued message's: PendingInputs.typedAtOnce
+            atOnceBehindToldTurn(w, task);
+            inst.typedAtOnce(task.lane, false);
+            enterLands(w, null, false);
+            end(w, task);
+          });
+          // pending.ts: a drawn waiting card or active card wait at rest holds back typing at once and accepts the row held (never auto-drained into a post-card turn)
+          add("waiting card holds back typing at once: accepted held (observe, enqueue held)", (w, inst, task) => {
+            observe(w, inst, task, task.ctx!);
+            nextId = task.id;
+            try { inst.enqueue(task.owner, task.lane, NAMES.indexOf(task.id) + 1, task.id, null, IDENTITY, true); } catch { /* refused: pending_uncertain */ }
+            end(w, task);
+          });
+        }
         else add(`accepted to ${t0.hold ? "hold" : "queue"} (observe ${t0.ctx}, enqueue)`, accept);
         // pending.ts: a send typed at once asks Codex's own server first (sendCodexTextAsData)
         if (config.served && !t0.lost && resting(t0.ctx) && !t0.hold && !inst0.waiting(t0.lane)) {

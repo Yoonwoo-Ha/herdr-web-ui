@@ -103,6 +103,39 @@ describe("a wait on a card", () => {
     expect(told).toEqual([["t1", true], ["t1", false]]);
   });
 
+  it("does not end an answered wait on a pre-answer empty repaint that settles after delivery", async () => {
+    const preAnswer = Promise.withResolvers<CardRead>();
+    const told: [string, boolean][] = [];
+    let reads = 0;
+    const cards = new CardWaits(
+      async () => {
+        reads++;
+        if (reads === 1) return card("question");
+        if (reads === 2) return preAnswer.promise;
+        if (reads === 3) return card("question");
+        return null;
+      },
+      (paneId, waiting) => { told.push([paneId, waiting]); },
+    );
+    await cards.tick(listed(() => [pane("codex")]), all);
+    expect(cards.waiting("t1")).toBe(true);
+    const generation = cards.generation("t1")!;
+    // a read begins BEFORE the answer is delivered and captures an empty repaint
+    const inFlight = cards.tick(listed(() => [pane("codex")]), all);
+    cards.answer("t1", generation);
+    preAnswer.resolve(null);
+    await inFlight;
+    // the pre-answer empty read counts only as a single repaint, never ending the wait early
+    expect(cards.waiting("t1")).toBe(true);
+    expect(told).toEqual([["t1", true]]);
+    // a read begun after delivery still sees the card drawn, resetting empty count, then the next empty read ends it
+    await cards.tick(listed(() => [pane("codex")]), all);
+    expect(cards.waiting("t1")).toBe(true);
+    await cards.tick(listed(() => [pane("codex")]), all);
+    expect(cards.waiting("t1")).toBe(false);
+    expect(told).toEqual([["t1", true], ["t1", false]]);
+  });
+
   it("keeps a wait through reads that say nothing, and ends it after ten in a row rather than stay stuck", async () => {
     const { cards, told } = waits([card("question"), ...Array<CardRead>(9).fill(undefined), card("question"), ...Array<CardRead>(10).fill(undefined)]);
     for (let read = 0; read < 11; read++) await cards.tick(listed(() => [pane("codex")]), all);

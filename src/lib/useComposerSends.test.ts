@@ -549,3 +549,20 @@ it.each([
   await actions.composerSend("next step");
   expect(deliveries).toEqual([expected]);
 });
+
+it.each([
+  ["automatic sending off", false, "hold"],
+  ["automatic sending on", true, "queue"],
+] as const)("does not let Claude's resting-box exception override card-derived blocked (%s)", async (_label, autoSendQueued, expected) => {
+  const deliveries: SubmitDelivery[] = [];
+  const actions = sends("claude-blocked-rest", { ok: true }, [], {
+    agent: "claude",
+    agentStatus: "blocked",
+    settings: { autoSendQueued },
+    inputAtRest: () => true,
+    socketRef: { current: { connected: true, featuresListed: (): boolean => true, typesArrows: (): boolean => true } as unknown as HerdrSocket },
+    submitComposerMessage: (_text, delivery) => { deliveries.push(delivery); return Promise.resolve({ ok: true }); },
+  });
+  expect(await actions.composerSend("next step")).toBe(true);
+  expect(deliveries).toEqual([expected]);
+});

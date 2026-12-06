@@ -1936,4 +1936,52 @@ describe("a card's wait told to web push (server/card-waits.ts)", () => {
       expect(timers.pending()).toBe(0);
     } finally { timers.restore(); }
   });
+
+  it("does not count a card wait from unknown toward long-turn alert duration", async () => {
+    let clock = 0;
+    const push = createPushService({ loopbackHttp: true, stateDir, timing: { short: 0, long: 0, longTurn: 60_000 }, now: () => clock });
+    push.subscribe(fake.subscription, { input: true, done: "long" });
+    push.assume("t1", "unknown");
+    await push.onStatus("t1", "blocked", "local", "unknown");
+    await push.settled();
+    expect(fake.received.map((r) => r.payload.body)).toEqual(["waiting for your input"]);
+    // user waits 70s on the folder-trust card, then the agent runs a 2s turn
+    clock += 70_000;
+    await push.onStatus("t1", "working", "local", "working");
+    clock += 2_000;
+    await push.onStatus("t1", "done", "local", "done");
+    await push.settled();
+    expect(fake.received.map((r) => r.payload.body)).toEqual(["waiting for your input"]);
+  });
+
+  it("measures a finish that arrived while a card stayed open from the reported turn, not the card wait", async () => {
+    let clock = 0;
+    const push = createPushService({ loopbackHttp: true, stateDir, timing: { short: 0, long: 0, longTurn: 60_000 }, now: () => clock });
+    push.subscribe(fake.subscription, { input: true, done: "long" });
+    push.seed([pane("t1", "idle", "hermes")]);
+    // 2s turn finishes while a card wait stays open for 70s: no long-turn finish alert when the card clears
+    await push.onStatus("t1", "working", "local", "working");
+    clock += 1_000;
+    await push.onStatus("t1", "blocked", "local", "working");
+    await push.settled();
+    clock += 1_000;
+    await push.onStatus("t1", "blocked", "local", "done");
+    clock += 70_000;
+    await push.onStatus("t1", "done", "local", "done");
+    await push.settled();
+    expect(fake.received.map((r) => r.payload.body)).toEqual(["waiting for your input"]);
+
+    // a genuinely long (70s) turn that finishes while a card stays open still triggers its long-turn alert once the card clears
+    fake.received.length = 0;
+    await push.onStatus("t1", "working", "local", "working");
+    clock += 65_000;
+    await push.onStatus("t1", "blocked", "local", "working");
+    await push.settled();
+    clock += 5_000;
+    await push.onStatus("t1", "blocked", "local", "done");
+    clock += 5_000;
+    await push.onStatus("t1", "done", "local", "done");
+    await push.settled();
+    expect(fake.received.map((r) => r.payload.body)).toEqual(["waiting for your input", "work finished"]);
+  });
 });

@@ -327,12 +327,14 @@ AcceptRefused ==
   /\ lane.m # "none" /\ lane.pc \in {"queue", "hold"}
   /\ Free /\ Still /\ UNCHANGED <<st, fl, lease, order, armed>>
 
-\* pending.enqueue, with the authorizePending right after it passing
+\* pending.enqueue, with the authorizePending right after it passing. A queue request accepted over a waiting card
+\* while herdr reports the agent at rest is also held (`holdRow`), never auto-drained.
 AcceptEnqueue ==
   /\ lane.m # "none" /\ lane.pc \in {"queue", "hold"} /\ Authorized(lane.by, laneLease)
-  /\ st' = [st EXCEPT !["Q"] = IF lane.pc = "queue" THEN "queued" ELSE "held"]
+  /\ \E row \in IF lane.pc = "queue" THEN {"queued", "held"} ELSE {"held"} :
+       /\ st' = [st EXCEPT !["Q"] = row]
+       /\ armed' = (row = "queued" /\ laneIntact)
   /\ lease' = laneLease /\ Accepted
-  /\ armed' = (lane.pc = "queue" /\ laneIntact)
   /\ Free /\ Still /\ UNCHANGED fl
 
 \* pending.enqueue after the lease was lost during the awaits since pendingContext's check (pinPiSession, a send put

@@ -124,7 +124,7 @@ export function useComposerSends(deps: ComposerSendsDeps) {
       const listening = socketRef.current;
       const cardWaits = listening?.featuresListed?.() === true ? listening.typesArrows() : true;
       const settled = composerDelivery(agent, agentStatus, cardWaits);
-      const queued = settled === "queue" && inputAtRest?.() === true ? "immediate" : settled;
+      const queued = settled === "queue" && agentStatus === "working" && inputAtRest?.() === true ? "immediate" : settled;
       const delivery: SubmitDelivery = hold ? "hold" : queued === "queue" && !settings.autoSendQueued ? "hold" : queued;
       // Send anyway answered a box seen at once: an agent that started working since would queue it unchecked.
       // Send it too: queued, the draft's text could go again after the draft itself was sent in the terminal

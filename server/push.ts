@@ -103,6 +103,8 @@ const ACTION_LABEL_MAX = 24;
 export interface SeedOptions {
   reconcileDeferrals?: boolean;
   tabs?: readonly Pick<TabInfo, "tab_id" | "workspace_id" | "label" | "number">[];
+  /** each pane's reported status before card-wait overlay, used to measure long-turn alert timing */
+  reported?: ReadonlyMap<string, AgentStatus>;
 }
 /** The most of a prompt an alert with buttons shows whole: the lines of its body, and its length in all. A longer one gets no buttons. */
 const PROMPT_SUMMARY_LINES = 4;
@@ -204,7 +206,7 @@ export interface PushService {
    * the windows those panes are in, whose own names the alerts add (shared/notify-policy.ts).
    */
   seed(panes: readonly HerdrPane[], machineId?: string, machineName?: string, serverId?: string, options?: SeedOptions): void;
-  resync(panes: readonly HerdrPane[], newer: ReadonlySet<string>, machineId?: string): void;
+  resync(panes: readonly HerdrPane[], newer: ReadonlySet<string>, machineId?: string, reported?: ReadonlyMap<string, AgentStatus>): void;
   /**
    * A status the pane already had, where nothing was heard of it yet: nothing is announced, and the change after it (a
    * card's wait, server/card-waits.ts) is news rather than a first sighting.
@@ -223,8 +225,8 @@ export interface PushService {
    * as a change from what it was `created` as, so a question or finish it reached before anyone listened alerts. Not
    * between two readings at rest (herdr reads a finish nobody saw as done or idle), and its turn is of unknown length.
    */
-  firstStatus(paneId: string, created: AgentStatus, status: AgentStatus, machineId?: string): Promise<void>;
-  onStatus(paneId: string, status: AgentStatus, machineId?: string): Promise<void>;
+  firstStatus(paneId: string, created: AgentStatus, status: AgentStatus, machineId?: string, reported?: AgentStatus): Promise<void>;
+  onStatus(paneId: string, status: AgentStatus, machineId?: string, reported?: AgentStatus): Promise<void>;
   onEnded(paneId: string, machineId?: string): Promise<void>;
   /** every terminal of the PC lost its program at once (herdr-core's holder died): one alert for the PC, as an ended one */
   onTerminalsLost(machineId?: string): Promise<void>;
@@ -413,6 +415,8 @@ export function createPushService(options: PushServiceOptions): PushService {
   let subscriptions: Map<string, PushSubscriptionRecord> | null = null;
   let stale = false;
   const lastStatus = new Map<string, AgentStatus>();
+  /** each pane's reported status (without card-wait overlay), used solely to time long turns */
+  const lastReported = new Map<string, AgentStatus>();
   const titles = new Map<string, string>();
   /** The own name of the window each seeded pane is in, by pane key: what an alert adds to the pane's name (withWindowName). */
   const windows = new Map<string, string>();
@@ -788,6 +792,8 @@ export function createPushService(options: PushServiceOptions): PushService {
   const timing = { ...DEFAULT_ALERT_TIMING, ...options.timing };
   const now = options.now ?? Date.now;
   const turnStart = new Map<string, number>();
+  /** measured duration of the last reported turn, kept while a card wait still covers a finish */
+  const turnWorked = new Map<string, number | null>();
   const waiting = new Map<string, Scheduled>();
   const unsent = new Set<Scheduled>();
   const inFlight = new Set<Promise<void>>();
@@ -826,7 +832,9 @@ export function createPushService(options: PushServiceOptions): PushService {
     callOff(key);
     changes.delete(key);
     turnStart.delete(key);
+    turnWorked.delete(key);
     lastStatus.delete(key);
+    lastReported.delete(key);
   }
 
   function currentQuestion(key: string): Scheduled | undefined {
@@ -854,8 +862,11 @@ export function createPushService(options: PushServiceOptions): PushService {
     rekeyAlert(question, after, paneId);
     changes.set(after, at);
     lastStatus.set(after, "blocked");
+    const reported = lastReported.get(before);
+    if (reported !== undefined && !lastReported.has(after)) lastReported.set(after, reported);
     const began = turnStart.get(before);
     if (began !== undefined && !turnStart.has(after)) turnStart.set(after, began);
+    if (turnWorked.has(before) && !turnWorked.has(after)) turnWorked.set(after, turnWorked.get(before)!);
   }
 
   function gone(panes: readonly HerdrPane[], newer: ReadonlySet<string>, machineId: string): void {
@@ -942,22 +953,34 @@ export function createPushService(options: PushServiceOptions): PushService {
     unsent.add(entry);
   }
 
-  /** `timed`: a turn this change begins is timed from now; a first reading came after its turn began */
-  async function statusChanged(paneId: string, status: AgentStatus, machineId: string, timed: boolean): Promise<void> {
+  /** `timed`: a turn this change begins is timed from now; a first reading came after its turn began. `reported`: status without card-wait overlay, which long-turn duration is measured from. */
+  async function statusChanged(paneId: string, status: AgentStatus, machineId: string, timed: boolean, reported: AgentStatus = status): Promise<void> {
     const key = paneStorageId(machineId, paneId);
+    const busy = (value: AgentStatus | undefined): boolean => value === "working" || value === "blocked";
+    const previousReported = lastReported.get(key);
+    lastReported.set(key, reported);
+    let worked: number | null = null;
+    if (previousReported !== reported) {
+      if (timed && busy(reported) && previousReported !== undefined && !busy(previousReported)) {
+        turnStart.set(key, now());
+        turnWorked.delete(key);
+      }
+      if (!busy(reported)) {
+        const start = turnStart.get(key);
+        worked = start === undefined ? null : now() - start;
+        turnStart.delete(key);
+        if (busy(status)) turnWorked.set(key, worked);
+        else turnWorked.delete(key);
+      }
+    } else if (!busy(reported)) {
+      worked = turnWorked.get(key) ?? null;
+      if (!busy(status)) turnWorked.delete(key);
+    }
     const previous = lastStatus.get(key);
     lastStatus.set(key, status);
     if (previous === status) return;
     const presenceDeadline = performance.now() + FOCUSED_ALERT_WAIT_MS;
     callOff(key);
-    const busy = (value: AgentStatus | undefined): boolean => value === "working" || value === "blocked";
-    if (timed && busy(status) && previous !== undefined && !busy(previous)) turnStart.set(key, now());
-    let worked: number | null = null;
-    if (!busy(status)) {
-      const start = turnStart.get(key);
-      worked = start === undefined ? null : now() - start;
-      turnStart.delete(key);
-    }
     if (!shouldNotifyStatus(previous, status)) return;
     if (muted(machineId, paneId)) return;
     const groups = new Map<number, PushSubscriptionRecord[]>();
@@ -1097,6 +1120,7 @@ export function createPushService(options: PushServiceOptions): PushService {
         workspaces.set(key, pane.workspace_id);
         if (pane.agent_kind) kinds.set(key, pane.agent_kind); else kinds.delete(key);
         if (!lastStatus.has(key)) lastStatus.set(key, pane.agent_status);
+        if (!lastReported.has(key)) lastReported.set(key, seedOptions?.reported?.get(pane.pane_id) ?? pane.agent_status);
       }
       if (!seedOptions?.reconcileDeferrals) return;
       const statuses = new Map(panes.map((pane) => [pane.pane_id, pane.agent_status]));
@@ -1119,14 +1143,22 @@ export function createPushService(options: PushServiceOptions): PushService {
     assume(paneId, status, machineId = "local") {
       const key = paneStorageId(machineId, paneId);
       if (!lastStatus.has(key)) lastStatus.set(key, status);
+      if (!lastReported.has(key)) lastReported.set(key, status);
     },
 
-    resync(panes, newer, machineId = "local") {
+    resync(panes, newer, machineId = "local", reported) {
       const busy = (value: AgentStatus | undefined): boolean => value === "working" || value === "blocked";
       gone(panes, newer, machineId);
       for (const pane of panes) {
         if (newer.has(pane.pane_id)) continue;
         const key = paneStorageId(machineId, pane.pane_id);
+        const reportedStatus = reported?.get(pane.pane_id) ?? pane.agent_status;
+        const previousReported = lastReported.get(key);
+        lastReported.set(key, reportedStatus);
+        if (previousReported !== undefined && busy(reportedStatus) !== busy(previousReported)) {
+          turnStart.delete(key);
+          turnWorked.delete(key);
+        }
         const previous = lastStatus.get(key);
         const status = pane.agent_status;
         if (previous === status) continue;
@@ -1136,7 +1168,6 @@ export function createPushService(options: PushServiceOptions): PushService {
         lastStatus.set(key, status);
         if (previous === undefined) continue;
         callOff(key);
-        if (busy(status) !== busy(previous)) turnStart.delete(key);
       }
     },
 
@@ -1189,7 +1220,7 @@ export function createPushService(options: PushServiceOptions): PushService {
         return;
       }
       forget(after);
-      for (const state of [lastStatus, turnStart, changes, titles, windows, workspaces, kinds] as Map<string, unknown>[]) {
+      for (const state of [lastStatus, lastReported, turnStart, turnWorked, changes, titles, windows, workspaces, kinds] as Map<string, unknown>[]) {
         if (!state.has(before)) continue;
         state.set(after, state.get(before));
         state.delete(before);
@@ -1201,21 +1232,23 @@ export function createPushService(options: PushServiceOptions): PushService {
       // The collector has already taken the move's working status as its baseline.
       if (status === "working" && lastStatus.get(after) === "blocked") {
         lastStatus.set(after, status);
+        lastReported.set(after, status);
         bump(before); // A queued webhook still checks the old ID.
         callOff(after);
       }
     },
 
-    firstStatus(paneId, created, status, machineId = "local") {
+    firstStatus(paneId, created, status, machineId = "local", reported = status) {
       const key = paneStorageId(machineId, paneId);
       const atRest = (value: AgentStatus): boolean => value === "idle" || value === "done";
       if (lastStatus.has(key) || (atRest(created) && atRest(status))) return Promise.resolve();
       lastStatus.set(key, created);
-      return statusChanged(paneId, status, machineId, false);
+      lastReported.set(key, created);
+      return statusChanged(paneId, status, machineId, false, reported);
     },
 
-    onStatus(paneId, status, machineId = "local") {
-      return statusChanged(paneId, status, machineId, true);
+    onStatus(paneId, status, machineId = "local", reported = status) {
+      return statusChanged(paneId, status, machineId, true, reported);
     },
 
     async onFailed(paneId, machineId = "local", failedBeforeQueuedTurn) {
@@ -1254,6 +1287,7 @@ export function createPushService(options: PushServiceOptions): PushService {
       callOff(key);
       changes.delete(key);
       turnStart.delete(key);
+      turnWorked.delete(key);
       if (muted(machineId, paneId)) return;
       const to = [...store().values()].filter((subscription) => {
         const prefs = subscription.alerts ?? DEFAULT_ALERTS;

@@ -1,14 +1,17 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import * as herdr from "../herdr/client.ts";
 import * as service from "../opencode-service.ts";
+import * as processStart from "../process-start.ts";
 import * as prompt from "../prompt.ts";
 import { handlePromptRequest, OpenCodePromptState } from "../prompt.ts";
 import * as served from "../runtime/capabilities.ts";
 import { HERDR, HERDR_CORE } from "../runtime/capabilities.ts";
+import { connectionData, type Client } from "./connections.ts";
+import { createPendingDelivery } from "./pending.ts";
 import { handlers, hub } from "./status.fake.ts";
 import type { CardRead } from "../card-waits.ts";
 import { shouldNotifyStatus } from "../../shared/notify-policy.ts";
-import type { AgentStatus, InteractivePrompt } from "../../shared/protocol.ts";
+import type { AgentStatus, InteractivePrompt, ServerMessage, SessionSnapshot } from "../../shared/protocol.ts";
 
 const spies: { mockRestore(): void }[] = [];
 afterEach(() => { for (const spy of spies.splice(0)) spy.mockRestore(); });
@@ -32,6 +35,7 @@ const waitingAlerts = (alerts: string[]) => alerts.filter((status, at) => status
 /** A hub that knows the pane as herdr and its agent's own reports tell it, its snapshot read once (what the card reads go over). */
 async function started(shown: ReturnType<typeof pane>, reported: string | null = shown.agent_status) {
   const h = hub();
+  spies.push({ mockRestore: () => { h.status.collector.stop(); } });
   h.herdrSays(shown);
   handlers.onBaseline([shown]);
   if (reported !== null) handlers.onStatus("t1", reported as never, shown.agent);
@@ -673,5 +677,387 @@ describe("a card's wait across a resync of herdr's events, and across an exit", 
     await h.status.cardTick();
     expect(h.last().status).toBe("blocked");
     expect(sent()).toBe(2);
+  });
+});
+
+describe("regression guards for #4228 follow-ups", () => {
+  const codexSession = (value: string) => pane("codex", "working", { agent_session: { agent: "codex", kind: "id", source: "test", value } });
+  const approval = "Would you like to run the following command?\n\n$ rm -rf junk\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n\nPress enter to confirm or esc to cancel\n";
+  const codexComposer = "› Ask Codex to do anything\n  GPT-6-Astra default fast · main · Context 100% left\n  ← for agents · ? for shortcuts\n";
+
+  it("does not trigger a spurious card wait or blocked alert when an answer is delivered before any card tick found the card", async () => {
+    serving(true);
+    const h = await started(pane("codex", "working"));
+    const sent = pushHears(h);
+    spies.push(
+      spyOn(herdr, "paneRead").mockResolvedValue({ text: approval } as never),
+      spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined as never),
+      spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: "t1", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }] } as never),
+    );
+    const reads: string[] = [];
+    spies.push(spyOn(prompt, "waitingCard").mockImplementation(async (seen) => { reads.push(seen.pane_id); return { kind: "permission", id: "appr1" }; }));
+    expect(h.status.cards.generation("t1")).toBeUndefined();
+    const getUrl = new URL("http://127.0.0.1/api/pane/prompt?pane_id=t1");
+    const card = ((await (await handlePromptRequest(new Request(getUrl), getUrl))!.json()) as { prompt: InteractivePrompt }).prompt;
+    const postUrl = new URL("http://127.0.0.1/api/pane/prompt/answer");
+    const response = await handlePromptRequest(new Request(postUrl, {
+      method: "POST",
+      body: JSON.stringify({ pane_id: "t1", prompt_id: card.id, option_index: 0 }),
+    }), postUrl);
+    expect(response!.status).toBe(200);
+    // give any microtask-triggered tick a turn to settle
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(reads).toEqual([]);
+    expect(h.status.cards.waiting("t1")).toBe(false);
+    expect(sent()).toBe(0);
+    expect(h.alerts).not.toContain("blocked");
+  });
+
+  it("keeps the wait on a pre-answer empty repaint that settles after delivery, then follows up with a post-delivery read", async () => {
+    serving(true);
+    const h = await started(pane("codex", "working"));
+    const sent = pushHears(h);
+    const preAnswerBegun = Promise.withResolvers<void>();
+    const preAnswerResult = Promise.withResolvers<CardRead>();
+    let reads = 0;
+    let afterDelivery: CardRead = question;
+    spies.push(
+      spyOn(prompt, "waitingCard").mockImplementation(async () => {
+        reads++;
+        if (reads === 1) return question;
+        if (reads === 2) { preAnswerBegun.resolve(); return preAnswerResult.promise; }
+        return afterDelivery;
+      }),
+      spyOn(herdr, "paneRead").mockResolvedValue({ text: approval } as never),
+      spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined as never),
+      spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: "t1", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }] } as never),
+    );
+    await h.status.cardTick();
+    expect(h.status.cards.waiting("t1")).toBe(true);
+    expect(sent()).toBe(1);
+    const getUrl = new URL("http://127.0.0.1/api/pane/prompt?pane_id=t1");
+    const card = ((await (await handlePromptRequest(new Request(getUrl), getUrl))!.json()) as { prompt: InteractivePrompt }).prompt;
+    // a card tick starts BEFORE the answer is delivered and captures an empty repaint
+    const tick = h.status.cardTick();
+    await preAnswerBegun.promise;
+    const postUrl = new URL("http://127.0.0.1/api/pane/prompt/answer");
+    const response = await handlePromptRequest(new Request(postUrl, {
+      method: "POST",
+      body: JSON.stringify({ pane_id: "t1", prompt_id: card.id, option_index: 0 }),
+    }), postUrl);
+    expect(response!.status).toBe(200);
+    // the pre-answer empty repaint settles, while the card is still drawn right after delivery
+    preAnswerResult.resolve(null);
+    await tick;
+    // the pre-answer null did not end the wait, and the follow-up read ran and saw the card still drawn
+    expect(reads).toBe(3);
+    expect(h.status.cards.waiting("t1")).toBe(true);
+    expect(sent()).toBe(1);
+    // the next post-delivery empty read ends the wait immediately
+    afterDelivery = null;
+    await h.status.cardTick();
+    expect(h.status.cards.waiting("t1")).toBe(false);
+    expect(sent()).toBe(1);
+  });
+
+  it("retains the last reported session across snapshots omitting agent_session so a round trip through none still counts as a change of hands", async () => {
+    serving(true);
+    const h = await started(codexSession("one"));
+    const readBegun = Promise.withResolvers<void>();
+    const readDone = Promise.withResolvers<CardRead>();
+    spies.push(spyOn(prompt, "waitingCard").mockImplementation(() => { readBegun.resolve(); return readDone.promise; }));
+    const tick = h.status.cardTick();
+    await readBegun.promise;
+    // snapshot omits agent_session -> session two -> omits agent_session -> back to session one
+    for (const next of [pane("codex", "working"), codexSession("two"), pane("codex", "working"), codexSession("one")]) {
+      h.herdrSays(next);
+      await h.snapshot();
+    }
+    readDone.resolve(question);
+    await tick;
+    expect(h.status.cards.waiting("t1")).toBe(false);
+    expect(h.alerts).not.toContain("blocked");
+  });
+
+  it("handles overlapping snapshots, same-agent status events during snapshots, and late pre-agent-change snapshots without false re-alerts or missed round trips", async () => {
+    serving(true);
+    // 1. Overlapping snapshots finishing in reverse order do not revert session or re-alert an active wait on session two
+    const h1 = await started(codexSession("one"));
+    const sent1 = pushHears(h1);
+    screen(question);
+    h1.herdrSays(codexSession("one"));
+    const older = await h1.heldSnapshot();
+    h1.herdrSays(codexSession("two"));
+    await h1.snapshot();
+    await h1.status.cardTick();
+    expect(h1.status.cards.waiting("t1")).toBe(true);
+    expect(sent1()).toBe(1);
+    await older();
+    await h1.status.cardTick();
+    expect(h1.status.cards.waiting("t1")).toBe(true);
+    expect(sent1()).toBe(1);
+
+    // 2. A same-agent status event arriving while a snapshot naming session two is in flight still counts the round trip back to session one
+    const h2 = await started(codexSession("one"));
+    const readBegun = Promise.withResolvers<void>();
+    const readDone = Promise.withResolvers<CardRead>();
+    spies.push(spyOn(prompt, "waitingCard").mockImplementation(() => { readBegun.resolve(); return readDone.promise; }));
+    const tick = h2.status.cardTick();
+    await readBegun.promise;
+    h2.herdrSays(codexSession("two"));
+    const inFlightTwo = await h2.heldSnapshot();
+    handlers.onStatus("t1", "working", "codex");
+    await inFlightTwo();
+    h2.herdrSays(pane("codex", "working"));
+    await h2.snapshot();
+    h2.herdrSays(codexSession("one"));
+    await h2.snapshot();
+    readDone.resolve(question);
+    await tick;
+    expect(h2.status.cards.waiting("t1")).toBe(false);
+    expect(h2.alerts).not.toContain("blocked");
+
+    // 3. A late snapshot begun before an agent change does not restore the old session onto the replacement agent
+    const h3 = await started(codexSession("one"));
+    const sent3 = pushHears(h3);
+    screen(question);
+    h3.herdrSays(codexSession("one"));
+    const staleBeforeChange = await h3.heldSnapshot();
+    handlers.onStatus("t1", "working", "claude");
+    handlers.onStatus("t1", "working", "codex");
+    await h3.status.cardTick();
+    expect(h3.status.cards.waiting("t1")).toBe(true);
+    expect(sent3()).toBe(1);
+    // stale snapshot from before the agent change lands, then the new Codex's own session two arrives
+    await staleBeforeChange();
+    h3.herdrSays(codexSession("two"));
+    await h3.snapshot();
+    await h3.status.cardTick();
+    expect(h3.status.cards.waiting("t1")).toBe(true);
+    expect(sent3()).toBe(1);
+  });
+
+  it("passes the reported status separately to push so card waits do not corrupt long-turn alert timing", async () => {
+    serving(true);
+    const h = await started(pane("hermes", "working"));
+    const calls: Array<{ shown: AgentStatus; reported: AgentStatus | undefined }> = [];
+    spies.push(spyOn(h.status.push, "onStatus").mockImplementation(async (_paneId, shown, _machine, reported) => {
+      calls.push({ shown, reported });
+    }));
+    const shown = screen(question);
+    await h.status.cardTick();
+    expect(calls.at(-1)).toEqual({ shown: "blocked", reported: "working" });
+    // turn finishes while the card is still open: push hears shown="blocked" with reported="done"
+    handlers.onStatus("t1", "idle", "hermes");
+    expect(calls.at(-1)).toEqual({ shown: "blocked", reported: "done" });
+    answered(h);
+    shown.show(null);
+    await h.status.cardTick();
+    expect(calls.at(-1)).toEqual({ shown: "done", reported: "done" });
+  });
+
+  it.each(["hold", "queue"] as const)("accepts a %s Send as a pending row while a card is drawn on herdr-core without typing into it, and still refuses Send now and agent-reported blocked", async (delivery) => {
+    serving(true);
+    const h = await started(pane("codex", "working"));
+    const shown = screen({ kind: "permission", id: "appr1" });
+    await h.status.cardTick();
+    expect(h.status.cards.waiting("t1")).toBe(true);
+
+    let liveScreen = approval;
+    let reportedStatus: AgentStatus = "working";
+    const typed: string[] = [];
+    spies.push(
+      spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1_000),
+      spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: "t1", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }] } as never),
+      spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: liveScreen }) as never),
+      spyOn(herdr, "paneSendText").mockImplementation(async (_pane, text) => { typed.push(`paste:${text}`); }),
+      spyOn(herdr, "paneSendKeys").mockImplementation(async (_pane, keys) => { typed.push(keys.join(",")); }),
+    );
+    const frames: ServerMessage[] = [];
+    const owner = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0, send: (raw: string) => { frames.push(JSON.parse(raw) as ServerMessage); return 1; } } as unknown as Client;
+    owner.data.attached.set("t1", { keepSize: false });
+    let tail: Promise<unknown> = Promise.resolve();
+    const serialize = <T>(_pane: string, run: () => T | Promise<T>): Promise<T> => { const next = tail.catch(() => {}).then(run); tail = next; return next; };
+    const facts = { attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true, ready: true, held: false, currentHeld: false, mirror: false, cols: 120 };
+    const pendingDelivery = createPendingDelivery({
+      options: { submitDelayMs: 0 },
+      clients: new Set([owner]),
+      attachments: new Map(),
+      sight: (() => ({ facts: () => facts, write: () => {} })) as unknown as Parameters<typeof createPendingDelivery>[0]["sight"],
+      serialize,
+      lastTyped: new Map(),
+      submitText: async () => { typed.push("immediate"); },
+      authorizeSocket: () => {},
+      clientSnapshot: async () => ({ panes: [{ ...pane("codex", reportedStatus), terminal_id: "t1", focused: false, revision: 0 }] }) as unknown as SessionSnapshot,
+      omo: { sessionOf: () => null },
+      cardWaiting: (paneId: string) => h.status.cards.waiting(paneId),
+      SUBMIT_DEADLINE_MS: 1_000,
+      SUBMIT_DELAY_MS: 0,
+      TYPED_SETTLE_MS: 0,
+    });
+
+    await pendingDelivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "t1", text: "after approval", payload: "after approval", delivery });
+    const accepted = frames.find((frame) => frame.type === "submit-result" && frame.id === 1);
+    expect(accepted).toMatchObject({ ok: true, pending: { state: delivery === "hold" ? "held" : "queued", text: "after approval" } });
+    expect(typed).toEqual([]);
+
+    // Explicit Send now on a held row while the card is still drawn is still refused at delivery time
+    await pendingDelivery.pendingFrames.submit(owner, { type: "submit", id: 2, pane_id: "t1", text: "steer attempt", payload: "steer attempt", delivery: "hold" });
+    const steerRow = frames.find((frame) => frame.type === "submit-result" && frame.id === 2) as Extract<ServerMessage, { type: "submit-result" }>;
+    expect(steerRow).toMatchObject({ ok: true, pending: { state: "held" } });
+    await pendingDelivery.pendingFrames["pending-action"](owner, { type: "pending-action", id: 3, pane_id: "t1", pending_id: steerRow.pending!.id, action: "steer" });
+    const steered = frames.find((frame) => frame.type === "pending-result" && frame.id === 3);
+    expect(steered).toMatchObject({ ok: false, code: "agent_blocked" });
+    expect(typed).toEqual([]);
+
+    // Agent-reported blocked status is still refused separately
+    reportedStatus = "blocked";
+    await pendingDelivery.pendingFrames.submit(owner, { type: "submit", id: 4, pane_id: "t1", text: "while agent reports blocked", payload: "while agent reports blocked", delivery });
+    const refusedReported = frames.find((frame) => frame.type === "submit-result" && frame.id === 4);
+    expect(refusedReported).toMatchObject({ ok: false, code: "agent_blocked" });
+    expect(typed).toEqual([]);
+
+    // While the card wait is still active, an idle turn end does not auto-drain the queued row
+    reportedStatus = "idle";
+    liveScreen = codexComposer;
+    pendingDelivery.pending.status("t1", "idle");
+    pendingDelivery.drainPending("t1");
+    for (let i = 0; i < 3; i++) await serialize("t1", () => {});
+    expect(typed).toEqual([]);
+
+    // Once the card wait clears, a queued row drains safely (held row stays held)
+    answered(h);
+    shown.show(null);
+    await h.status.cardTick();
+    expect(h.status.cards.waiting("t1")).toBe(false);
+    pendingDelivery.drainPending("t1");
+    for (let i = 0; i < 3; i++) await serialize("t1", () => {});
+    if (delivery === "queue") expect(typed.some((entry) => entry.includes("after approval"))).toBe(true);
+    else expect(typed).toEqual([]);
+  });
+
+  it("holds a queue request without typing while a card wait is active over a clear resting screen (e.g. OpenCode native form), and holds automatic delivery of already-queued rows until the wait clears", async () => {
+    serving(true);
+    let drain: ((paneId: string) => void) | undefined;
+    let reportedStatus: AgentStatus = "working";
+    const typed: string[] = [];
+    const frames: ServerMessage[] = [];
+    const owner = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0, send: (raw: string) => { frames.push(JSON.parse(raw) as ServerMessage); return 1; } } as unknown as Client;
+    owner.data.attached.set("t1", { keepSize: false });
+    let tail: Promise<unknown> = Promise.resolve();
+    const serialize = <T>(_pane: string, run: () => T | Promise<T>): Promise<T> => { const next = tail.catch(() => {}).then(run); tail = next; return next; };
+    const facts = { attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true, ready: true, held: false, currentHeld: false, mirror: false, cols: 120 };
+    let isCardWaiting: (paneId: string) => boolean = () => false;
+    const pendingDelivery = createPendingDelivery({
+      options: { submitDelayMs: 0 },
+      clients: new Set([owner]),
+      attachments: new Map(),
+      sight: (() => ({ facts: () => facts, write: () => {} })) as unknown as Parameters<typeof createPendingDelivery>[0]["sight"],
+      serialize,
+      lastTyped: new Map(),
+      submitText: async () => { typed.push("immediate"); },
+      authorizeSocket: () => {},
+      clientSnapshot: async () => ({ panes: [{ ...pane("codex", reportedStatus), terminal_id: "t1", focused: false, revision: 0 }] }) as unknown as SessionSnapshot,
+      omo: { sessionOf: () => null },
+      cardWaiting: (paneId: string) => isCardWaiting(paneId),
+      SUBMIT_DEADLINE_MS: 1_000,
+      SUBMIT_DELAY_MS: 0,
+      TYPED_SETTLE_MS: 0,
+    });
+    drain = (paneId: string) => pendingDelivery.drainPending(paneId);
+    const h = hub(undefined, pendingDelivery.pending, (paneId) => drain?.(paneId));
+    spies.push({ mockRestore: () => { h.status.collector.stop(); } });
+    isCardWaiting = (paneId: string) => h.status.cards.waiting(paneId);
+    const initial = pane("codex", "working");
+    h.herdrSays(initial);
+    handlers.onBaseline([initial]);
+    handlers.onStatus("t1", "working", "codex");
+    await h.snapshot();
+    const shown = screen({ kind: "question", id: "form1" });
+    await h.status.cardTick();
+    expect(h.status.cards.waiting("t1")).toBe(true);
+
+    spies.push(
+      spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1_000),
+      spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: "t1", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }] } as never),
+      spyOn(herdr, "paneRead").mockResolvedValue({ text: codexComposer } as never),
+      spyOn(herdr, "paneSendText").mockImplementation(async (_pane, text) => { typed.push(`paste:${text}`); }),
+      spyOn(herdr, "paneSendKeys").mockImplementation(async (_pane, keys) => { typed.push(keys.join(",")); }),
+    );
+
+    // A message queued while the agent reports working joins the queue as queued
+    await pendingDelivery.pendingFrames.submit(owner, { type: "submit", id: 9, pane_id: "t1", text: "queued while working", payload: "queued while working", delivery: "queue" });
+    expect(frames.find((frame) => frame.type === "submit-result" && frame.id === 9)).toMatchObject({ ok: true, pending: { state: "queued", text: "queued while working" } });
+
+    // herdr reports done and the terminal screen shows no drawn prompt (like an OpenCode v2 service form), while card wait stays active
+    reportedStatus = "done";
+    h.herdrSays(pane("codex", "done"));
+    handlers.onStatus("t1", "done", "codex");
+    await h.snapshot();
+    for (let i = 0; i < 3; i++) await serialize("t1", () => {});
+    expect(typed).toEqual([]);
+
+    // A new queue request arriving at rest while the card wait is still active is accepted as held (never typed at once or auto-drained into a post-card turn)
+    await pendingDelivery.pendingFrames.submit(owner, { type: "submit", id: 10, pane_id: "t1", text: "sent at rest over form", payload: "sent at rest over form", delivery: "queue" });
+    expect(frames.find((frame) => frame.type === "submit-result" && frame.id === 10)).toMatchObject({ ok: true, pending: { state: "held", text: "sent at rest over form" } });
+    for (let i = 0; i < 3; i++) await serialize("t1", () => {});
+    expect(typed).toEqual([]);
+
+    // Once the card wait clears, cardChanged triggers drainPending and delivers the already-queued row automatically (held row stays held)
+    answered(h);
+    shown.show(null);
+    await h.status.cardTick();
+    expect(h.status.cards.waiting("t1")).toBe(false);
+    for (let i = 0; i < 3; i++) await serialize("t1", () => {});
+    expect(typed.some((entry) => entry.includes("queued while working"))).toBe(true);
+    expect(typed.some((entry) => entry.includes("sent at rest over form"))).toBe(false);
+  });
+
+  it("accepts a queue request over a drawn card at rest before the first card tick as held without typing into it", async () => {
+    serving(true);
+    let liveScreen = approval;
+    const typed: string[] = [];
+    const frames: ServerMessage[] = [];
+    const owner = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0, send: (raw: string) => { frames.push(JSON.parse(raw) as ServerMessage); return 1; } } as unknown as Client;
+    owner.data.attached.set("t1", { keepSize: false });
+    let tail: Promise<unknown> = Promise.resolve();
+    const serialize = <T>(_pane: string, run: () => T | Promise<T>): Promise<T> => { const next = tail.catch(() => {}).then(run); tail = next; return next; };
+    const facts = { attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true, ready: true, held: false, currentHeld: false, mirror: false, cols: 120 };
+    const pendingDelivery = createPendingDelivery({
+      options: { submitDelayMs: 0 },
+      clients: new Set([owner]),
+      attachments: new Map(),
+      sight: (() => ({ facts: () => facts, write: () => {} })) as unknown as Parameters<typeof createPendingDelivery>[0]["sight"],
+      serialize,
+      lastTyped: new Map(),
+      submitText: async () => { typed.push("immediate"); },
+      authorizeSocket: () => {},
+      clientSnapshot: async () => ({ panes: [{ ...pane("codex", "done"), terminal_id: "t1", focused: false, revision: 0 }] }) as unknown as SessionSnapshot,
+      omo: { sessionOf: () => null },
+      cardWaiting: () => false,
+      SUBMIT_DEADLINE_MS: 1_000,
+      SUBMIT_DELAY_MS: 0,
+      TYPED_SETTLE_MS: 0,
+    });
+    spies.push(
+      spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1_000),
+      spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: "t1", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }] } as never),
+      spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: liveScreen }) as never),
+      spyOn(herdr, "paneSendText").mockImplementation(async (_pane, text) => { typed.push(`paste:${text}`); }),
+      spyOn(herdr, "paneSendKeys").mockImplementation(async (_pane, keys) => { typed.push(keys.join(",")); }),
+    );
+
+    await pendingDelivery.pendingFrames.submit(owner, { type: "submit", id: 20, pane_id: "t1", text: "queued over resting card", payload: "queued over resting card", delivery: "queue" });
+    const row = frames.find((frame) => frame.type === "submit-result" && frame.id === 20) as Extract<ServerMessage, { type: "submit-result" }>;
+    expect(row).toMatchObject({ ok: true, pending: { state: "held", text: "queued over resting card" } });
+    for (let i = 0; i < 3; i++) await serialize("t1", () => {});
+    expect(typed).toEqual([]);
+
+    // Once the card clears, explicit Send now delivers the held row
+    liveScreen = codexComposer;
+    await pendingDelivery.pendingFrames["pending-action"](owner, { type: "pending-action", id: 21, pane_id: "t1", pending_id: row.pending!.id, action: "steer" });
+    expect(frames.find((frame) => frame.type === "pending-result" && frame.id === 21)).toMatchObject({ ok: true });
+    expect(typed.some((entry) => entry.includes("queued over resting card"))).toBe(true);
   });
 });
