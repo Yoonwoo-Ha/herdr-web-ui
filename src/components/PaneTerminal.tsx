@@ -1249,7 +1249,8 @@ export function PaneTerminal({
             <span>{t("Live terminal is coming to Windows PCs: herdr cannot attach a terminal there yet. The chat lens works now.")}</span>
           </div>
         )}
-        {paneId !== null && outputError && !noticesDocked && (
+        {/* hidden cached tabs and zoomed-out split siblings share the socket's 4008 state; only visible panes draw the banner */}
+        {presented && shown && paneId !== null && outputError && !noticesDocked && (
           <div className="terminal-banner terminal-banner-warning terminal-banner-output-error" role="status">
             <span>{outputError}</span>
             <button type="button" className="btn" onClick={() => reattachRef.current()}>{t("Reconnect")}</button>
