@@ -858,8 +858,9 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   not live, the offline pill and the More menu (`⋯`). From `769px` with one pane in view the row is
   a browser's tab strip (Chrome's, sized after the Herdr app's tab bar, THIRD_PARTY_NOTICES.md):
   the sidebar's head (`.header-side`: the Ovis wordmark, `src/assets/brand/logo-light.png`
-  or `logo-dark.png` by the resolved theme, the New workspace `+` while the rows are one line,
-  then the palette and the sidebar toggle, as the Herdr
+  or `logo-dark.png` by the resolved theme, the New workspace `+` while the rows are one line —
+  which takes `.palette-button`'s place in that row, while two-line rows omit `+` and show
+  `.palette-button` — then the sidebar toggle, as the Herdr
   app orders them), then the workspace's tabs (`.header-tabs`), `+` right after the last tab,
   flexible space, and at the far end the Chat/Terminal switch, Files (`.header-files-button`, its
   glyph alone) and More as compact pills. The row is tinted with the accent (16% of `--accent`
@@ -896,7 +897,10 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   buttons and no segmented control; the owner found the two-option track cluttered there.
 - From `769px` with a fine pointer (a touch screen keeps the room for its key bar) the pane column ends in a 28px status bar (`.status-bar`, after the Herdr app's
   workspace status line) on `--bg-panel` under a `--divider` rule: the PC › workspace (› folder)
-  and the branch at its start, the session's worked time; at its end View only on a watching
+  and the branch at its start, the session's worked time, and the selected PC's load button
+  (`.status-bar-load`, when enabled in Settings → PCs & devices → More settings), which toggles a
+  read-only `.pc-load-popover` (`components/MachineStats.tsx`) showing the PC's name, CPU/memory/disk
+  meters, memory bytes, load averages, uptime and per-mount disks; at its end View only on a watching
   device, a tinted "N waiting for you" button that opens the next session waiting (the count is the agents that go no further
   until someone looks: the ones that ask and the ones whose turn failed; it also stands first in the page's title,
   "(2) name · Ovis", and on the installed app's icon through the Badging API where the browser has it, as a mail client

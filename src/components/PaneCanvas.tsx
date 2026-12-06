@@ -530,7 +530,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
         glyph: item.agent ? <AgentMark agent={item.agent} size={16} /> : undefined, run: () => bring(item, bringing.target),
       }))} />}
     {closingTab && <ConfirmDialog title={t("Close tab {name}?", { name: tabLabel(closingTab, t, 1) })}
-      body={`${t("It is the last tab of {workspace}: the workspace closes with it, and the agents and shells in it stop.", { workspace: snapshot?.workspaces.find((entry) => entry.workspace_id === closingTab.workspace_id)?.label ?? "" })} ${closingTabWhat}`}
+      body={t("Closes {name}. It is the last tab of {workspace}: the workspace closes with it, and the agents and shells in it stop.", { name: closingTabWhat, workspace: snapshot?.workspaces.find((entry) => entry.workspace_id === closingTab.workspace_id)?.label ?? "" })}
       confirmLabel={t("Close tab")} onClose={() => setClosingTab(null)}
       onConfirm={async () => {
         await api.closeTab(closingTab.tab_id); setClosingTab(null); onChanged();

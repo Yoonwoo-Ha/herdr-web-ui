@@ -1069,7 +1069,7 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
 }
 
 @media (min-width: 769px) {
-  .app:not(.sidebar-collapsed) .header-side .palette-button:not(:only-child) { display: none; }
+  .app:not(.sidebar-collapsed) .header-side .new-workspace-button ~ .palette-button { display: none; }
 }
 
 @media (hover: hover) and (pointer: fine) {

@@ -543,9 +543,9 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, onNe
     setConfirm({
       tab,
       title: t("Close tab {name}?", { name: nameOf(tab) }),
-      body: `${tabs.length > 1
-        ? t("An agent in it is still at work, and stops with the tab.")
-        : t("It is the last tab of {workspace}: the workspace closes with it, and the agents and shells in it stop.", { workspace: workspace.label })} ${what}`,
+      body: tabs.length > 1
+        ? t("Closes {name}. An agent in it is still at work, and stops with the tab.", { name: what })
+        : t("Closes {name}. It is the last tab of {workspace}: the workspace closes with it, and the agents and shells in it stop.", { name: what, workspace: workspace.label }),
     });
   };
 

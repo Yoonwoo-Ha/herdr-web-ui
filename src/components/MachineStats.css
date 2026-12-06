@@ -1,36 +1,62 @@
-.machine-stats {
-  padding: 0 var(--side-gutter) var(--space-2) var(--machine-indent);
+.pc-load {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+.pc-load-popover {
+  position: fixed;
+  bottom: var(--pc-load-bottom, calc(var(--bar-control-h) + var(--space-1-5)));
+  left: var(--pc-load-left, var(--space-3));
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(320px, calc(100vw - var(--space-4)));
+  max-height: calc(var(--app-height, 100dvh) - 160px);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg-panel);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
   font-size: var(--fs-xs);
   line-height: var(--lh-tight);
+  white-space: normal;
 }
 
-.machine-stats-summary {
+.pc-load-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--text-strong);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.pc-load-popover-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.machine-stats {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: var(--hairline) solid var(--border);
+}
+
+.machine-stats-meters {
   display: flex;
   flex-wrap: wrap;
-  align-content: center;
   align-items: flex-end;
   gap: var(--space-2);
-  width: 100%;
-  min-height: var(--touch-target);
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-dim);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.machine-stats-summary > svg {
-  flex: none;
-  align-self: center;
-  width: 14px;
-  height: 14px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .machine-stats-summary { min-height: var(--side-row); }
 }
 
 .stats-meter {
