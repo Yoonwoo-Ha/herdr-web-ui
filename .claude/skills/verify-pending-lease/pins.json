@@ -2,7 +2,7 @@
   "server/input-guard.ts#pendingLease": "410fb0c7bcaf4b133bbe9e31e4b56124077b727bf88e02063772fcf34fecb92d",
   "server/pending-input.ts#lease": "19043c5508d2ba51ad9105522876731efbb80847a8139e141cca53f5cf33bc66",
   "server/core/connections.ts#lease": "a352f7f0ecf69cebe9dea1adb40a2b3efd7853ffa3964a3eba205809996c6279",
-  "server/herdr/client.ts#writeRequest": "f5d3cf46a8650f95a789f5a329c6d6fe77cdad5e3bd6db7101ec6a15578e24ca",
+  "server/herdr/client.ts#writeRequest": "08dc58e494837de70bb373cba793660aa9bd5cdf2b462ba82b8f4f85c8749a87",
   "server/approvals/codex.ts#write": "0d0c577f7fa8041ed00edd988e61f3969deb3068aec2318f47bdd71539705d93",
   "server/core/composer.ts#lease": "19bd8131b29066412d78851e2d583f8c94ec4267b316b994da3b89b683dd3a95",
   "server/opencode-skill-attach.ts#lease": "5a2381d280c3d6679d51a0fc91dec54730e28c106625632825dc439be42b26f0",

@@ -330,6 +330,30 @@ describe.skipIf(!bin)("hc client against a real hc", () => {
     }
   }, TEST_MS);
 
+  it("types a card's answer as automatic input: a send right after it is not held as a person's draft (#5518)", async () => {
+    const socket = join(dir, "herdr-answer.sock");
+    const adapter = await startHerdrCoreAdapter(hc, socket);
+    try {
+      // a menu that takes a key as it is pressed, as Copilot's approval takes its row's number
+      const record = await hc.call("terminal.run", { argv: ["bash", "-c", "stty -icanon -echo; echo 'menu>'; while IFS= read -rn1 key; do echo \"got:$key\"; done"] });
+      let screen = "";
+      // watched only: this attach types nothing
+      const watch = await hc.open("terminal.attach", { terminal: record.address, cols: 80, rows: 24, observe: true }, {
+        onData: (payload) => { screen += new TextDecoder().decode(payload); wake(); },
+        onClose: () => {},
+      });
+      await until("the menu", () => screen.includes("menu>"));
+      await paneSendText(record.address, "1", socket, undefined, undefined, true);
+      await until("the menu taking the key", () => screen.includes("got:1"));
+      await watch.channel.close();
+      // a typed key holds a send for up to a minute (hc's draft_wait) until Enter, Ctrl+C or Ctrl+U; an answer's never
+      await hc.call("terminal.send", { terminal: record.address, text: "after-answer" }, WAIT_MS, AbortSignal.timeout(WAIT_MS));
+      await hc.call("terminal.kill", { terminal: record.address });
+    } finally {
+      adapter.stop();
+    }
+  }, TEST_MS);
+
   it("brings a pane of another tab beside a pane by its labels and Ovis's document, its program running on", async () => {
     const socket = join(dir, "herdr.sock");
     const adapter = await startHerdrCoreAdapter(hc, socket);

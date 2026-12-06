@@ -2320,7 +2320,7 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
           if (!inTime()) throw new MoveLapsed();
           const { sending } = await verifyThenSend(deadline, deadlineAt, deadlineAt,
             (shown) => shown !== null && from(shown) && inTime(),
-            () => ({ sending: paneSendKeys(body.pane_id, [key], undefined, inTime) })).catch((error: unknown) => {
+            () => ({ sending: paneSendKeys(body.pane_id, [key], undefined, inTime, undefined, true) })).catch((error: unknown) => {
             throw error instanceof KeyRefused ? new MoveLapsed() : error;
           });
           sending.catch(() => undefined);
@@ -2656,8 +2656,9 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
               return !confirmationRefused;
             } : undefined;
             try {
-              if (step.keys) await paneSendKeys(body.pane_id, step.keys, undefined, guard, confirm);
-              else if (step.text !== undefined) await paneSendText(body.pane_id, step.text, undefined, guard, confirm);
+              // the card's own keys: no draft of the person's for herdr-core to hold their next chat message for (#5518)
+              if (step.keys) await paneSendKeys(body.pane_id, step.keys, undefined, guard, confirm, true);
+              else if (step.text !== undefined) await paneSendText(body.pane_id, step.text, undefined, guard, confirm, true);
             } catch (error) {
               // herdr was never reached, or the write was cancelled, so nothing was pressed: the card is still to be answered
               if (first && error instanceof HerdrError && (error.code === "connect_failed" || error.code === "cancelled")) committed = false;

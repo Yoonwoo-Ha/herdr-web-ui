@@ -10,8 +10,9 @@ export interface HerdrMethods {
   /** `pane_id`, never `target`: given `target`, herdr silently answers for the focused pane. */
   "pane.process_info": { params: PaneProcessInfoParams & { pane_id: string }; result: { type?: "pane_process_info"; process_info?: PaneProcessInfo } };
   "agent.get": { params: AgentTarget; result: { type?: "agent_info"; agent: AgentInfo } };
-  "pane.send_text": { params: PaneSendTextParams; result: { type?: "ok" } };
-  "pane.send_keys": { params: PaneSendKeysParams; result: { type?: "ok" } };
+  /** `automatic`: herdr-core's alone (client.ts paneSendText); herdr ignores it. */
+  "pane.send_text": { params: PaneSendTextParams & { automatic?: boolean }; result: { type?: "ok" } };
+  "pane.send_keys": { params: PaneSendKeysParams & { automatic?: boolean }; result: { type?: "ok" } };
 }
 
 export type HerdrMethod = keyof HerdrMethods;

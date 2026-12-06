@@ -9,12 +9,13 @@ import { handlePromptRequest, parseFallbackPrompt } from "./prompt.ts";
 import * as recordCards from "./record-cards.ts";
 
 // `front`: the pane's foreground process when it is the terminal's first program (pid 4100, its own group's leader)
-interface Pane { agent: string; screen: string; sent: string[]; front?: string[]; onRead?: () => void }
+// `automatic`: per key or text write, whether it was asked as automatic input (no person's draft for herdr-core)
+interface Pane { agent: string; screen: string; sent: string[]; automatic: boolean[]; front?: string[]; onRead?: () => void }
 
 async function withPane(agent: string, status: string, screen: string, run: (pane: Pane) => Promise<void>): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), "herdr-fallback-answer-"));
   const path = join(root, "herdr.sock");
-  const pane: Pane = { agent, screen, sent: [] };
+  const pane: Pane = { agent, screen, sent: [], automatic: [] };
   const sockets = new Set<Socket>();
   const server = createServer((socket) => {
     sockets.add(socket);
@@ -24,7 +25,7 @@ async function withPane(agent: string, status: string, screen: string, run: (pan
     socket.on("data", (chunk) => {
       input += chunk.toString();
       if (!input.includes("\n")) return;
-      const request = JSON.parse(input.split("\n")[0]!) as { id: string; method: string; params: { keys?: string[]; text?: string } };
+      const request = JSON.parse(input.split("\n")[0]!) as { id: string; method: string; params: { keys?: string[]; text?: string; automatic?: boolean } };
       const answer = (result: unknown) => socket.end(`${JSON.stringify({ id: request.id, result })}\n`);
       if (request.method === "session.snapshot") return answer({ snapshot: { panes: [{ pane_id: "p_1", agent: pane.agent, agent_status: status }], layouts: [] } });
       if (request.method === "pane.read") { pane.onRead?.(); return answer({ read: { text: pane.screen } }); }
@@ -33,6 +34,7 @@ async function withPane(agent: string, status: string, screen: string, run: (pan
       if (request.method === "agent.get") return answer({ agent: {} });
       if (request.method !== "pane.send_keys" && request.method !== "pane.send_text") throw new Error(`unexpected fixture RPC: ${request.method}`);
       pane.sent.push(...(request.params.keys ?? [`text:${request.params.text}`]));
+      pane.automatic.push(request.params.automatic === true);
       answer({});
     });
   });
@@ -715,5 +717,7 @@ test.each([
     expect(labels(prompt)).toEqual([...rows, "Enter", "Esc"]);
     expect(await answer(prompt.id, { option_index: 0 })).toEqual({ status: 200, code: undefined });
     expect(pane.sent).toEqual(["text:1"]);
+    // the row's number Copilot took is no draft of the person's: herdr-core would hold the next chat send for it (#5518)
+    expect(pane.automatic).toEqual([true]);
   });
 });

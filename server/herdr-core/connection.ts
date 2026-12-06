@@ -30,8 +30,9 @@ export const FRAME_RESIZE = 3;
 export const FRAME_FOCUS = 4;
 export const FRAME_FACTS = 5;
 /**
- * Reply bytes the viewer's terminal made itself (a query's answer), not anyone typing: hc passes
- * them to the program as DATA but does not count them as the viewer's activity. Only on a stream
+ * Bytes no person typed, so hc passes them to the program as DATA but does not count them as the
+ * viewer's activity or a draft: reply bytes the viewer's terminal made itself (a query's answer),
+ * and the keys Ovis presses for a card a person answered (herdr-core adapter, #5518). Only on a stream
  * both ends confirmed it for (`Channel.automaticInput`): a core that does not know the kind drops
  * the frame, and the bytes with it.
  */
@@ -205,7 +206,7 @@ export interface Channel {
    */
   readonly automaticInput: boolean;
   write: (payload: Uint8Array | string) => void;
-  /** Reply bytes the viewer's terminal made itself: FRAME_AUTOMATIC_INPUT where confirmed, else plain DATA as before. */
+  /** Bytes no person typed (FRAME_AUTOMATIC_INPUT): FRAME_AUTOMATIC_INPUT where confirmed, else plain DATA as before. */
   writeAutomatic: (payload: Uint8Array | string) => void;
   /** the viewer's grid; hc takes it as the terminal's size, this being the last active viewer */
   resize: (cols: number, rows: number) => void;

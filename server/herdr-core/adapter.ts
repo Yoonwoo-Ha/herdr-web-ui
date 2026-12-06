@@ -37,7 +37,8 @@ import type { HerdrWorkspaceWorktree } from "../../shared/protocol.ts";
  *   hc's terminal records, the app's layout document and `terminal.read`;
  * - `pane.send_text` as bytes typed into the terminal, over a short attach stream at the
  *   terminal's own grid (hc has no other way to type raw bytes, and a viewer at the current size
- *   resizes nothing);
+ *   resizes nothing); with `automatic` (a card's answer) as automatic input, which hc holds as no
+ *   person's draft;
  * - `pane.send_keys` as those keys' bytes in the same way, or hc's `terminal.keys` for a key that
  *   only hc can encode for the program's keyboard mode;
  * - `agent.prompt` as hc's `terminal.send` (paste and Enter, refused while the program is blocked, but for
@@ -783,13 +784,14 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
    * terminal has (a viewer that typed sets the size, so it must set this one), answered once hc
    * took the close that follows them, so what the caller does next comes after the bytes.
    */
-  const type = async (paneId: string, bytes: string): Promise<void> => {
+  const type = async (paneId: string, bytes: string, automatic = false): Promise<void> => {
     const record = await terminal(paneId);
     const { result, channel } = await hc.open("terminal.attach", { terminal: paneId, cols: record.cols, rows: record.rows }, { onData: () => {}, onClose: () => {} });
     // resized since it was looked up: type at the size it has now
     const now = result.terminal;
     if (now && (now.cols !== record.cols || now.rows !== record.rows)) channel.resize(now.cols, now.rows);
-    channel.write(bytes);
+    if (automatic) channel.writeAutomatic(bytes);
+    else channel.write(bytes);
     await channel.close();
   };
 
@@ -1117,7 +1119,7 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
       const text = params["text"];
       if (typeof text !== "string") throw new AdapterError("invalid_params", "text is required");
       const paneId = paneIdOf(params);
-      await inTurn(paneId, () => type(paneId, text));
+      await inTurn(paneId, () => type(paneId, text, params["automatic"] === true));
       return { type: "ok" };
     },
     async "pane.send_keys"(params) {
@@ -1129,7 +1131,7 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
         let typed = "";
         let named: string[] = [];
         const sendRun = async () => {
-          if (typed) { await type(paneId, typed); typed = ""; }
+          if (typed) { await type(paneId, typed, params["automatic"] === true); typed = ""; }
           if (named.length > 0) { await hc.call("terminal.keys", { terminal: paneId, keys: named }); named = []; }
         };
         for (const key of keys) {

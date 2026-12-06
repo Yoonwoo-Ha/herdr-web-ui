@@ -826,8 +826,13 @@ export async function agentGet(paneId: string, socketPath?: string): Promise<Age
   return (await herdrRpc("agent.get", { target: paneId }, socketPath)).agent;
 }
 
-export async function paneSendText(paneId: string, text: string, socketPath?: string, guard?: () => boolean, confirm?: () => Promise<boolean>): Promise<void> {
-  await herdrRpc("pane.send_text", { pane_id: paneId, text }, socketPath, undefined, guard, confirm);
+/**
+ * Types `text` into the pane. `automatic`: Ovis types it for a card the person answered, so herdr-core takes it as no
+ * person's draft (hc holds a send while a typed line waits for its Enter, and a menu takes a row's number without one,
+ * #5518); herdr ignores it.
+ */
+export async function paneSendText(paneId: string, text: string, socketPath?: string, guard?: () => boolean, confirm?: () => Promise<boolean>, automatic?: boolean): Promise<void> {
+  await herdrRpc("pane.send_text", automatic ? { pane_id: paneId, text, automatic } : { pane_id: paneId, text }, socketPath, undefined, guard, confirm);
 }
 
 /**
@@ -840,8 +845,9 @@ export async function agentPrompt(target: string, text: string, socketPath?: str
   await herdrRpc("agent.prompt", { target, text }, socketPath, PROMPT_TIMEOUT_MS, guard);
 }
 
-export async function paneSendKeys(paneId: string, keys: string[], socketPath?: string, guard?: () => boolean, confirm?: () => Promise<boolean>): Promise<void> {
-  await herdrRpc("pane.send_keys", { pane_id: paneId, keys }, socketPath, undefined, guard, confirm);
+/** Presses `keys` in the pane; `automatic` as paneSendText's. */
+export async function paneSendKeys(paneId: string, keys: string[], socketPath?: string, guard?: () => boolean, confirm?: () => Promise<boolean>, automatic?: boolean): Promise<void> {
+  await herdrRpc("pane.send_keys", automatic ? { pane_id: paneId, keys, automatic } : { pane_id: paneId, keys }, socketPath, undefined, guard, confirm);
 }
 
 export async function paneClose(paneId: string, socketPath?: string): Promise<void> {

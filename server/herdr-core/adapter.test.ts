@@ -8,7 +8,7 @@ import { AGENT_INPUT_DRAFT_MESSAGE } from "../../shared/submit-outcome.ts";
 import { claudeInputDraft, viewportShowsLive } from "../claude-input.ts";
 import { type AdapterOptions, DRAFT_HOLD_MS, paintedScreen, type SeenObserver, sessionLabeler, startHerdrCoreAdapter } from "./adapter.ts";
 import { SeenMarker } from "./seen-label.ts";
-import { encodeFrame, FRAME_CLOSE, FRAME_DATA, HcConnection, HcError, type HcTransport, makeFrameReader } from "./connection.ts";
+import { AUTOMATIC_INPUT_FEATURE, encodeFrame, FRAME_AUTOMATIC_INPUT, FRAME_CLOSE, FRAME_DATA, HcConnection, HcError, type HcTransport, makeFrameReader } from "./connection.ts";
 import { MachineScopedConnection } from "./machine-scope.ts";
 import { adapterAddress } from "./pipe.ts";
 import { parseCheckouts } from "./worktrees.ts";
@@ -26,6 +26,7 @@ class FakeCore implements HcTransport {
   readonly readable: ReadableStream<Uint8Array>;
   readonly exited: Promise<unknown>;
   readonly typed: { channel: number; text: string }[] = [];
+  readonly automatic: { channel: number; text: string }[] = [];
   readonly closed: number[] = [];
   readonly calls: { id?: number; method: string; params: Record<string, unknown> }[] = [];
   replyTail: Uint8Array = new Uint8Array(0);
@@ -75,6 +76,7 @@ class FakeCore implements HcTransport {
   private onFrame(channel: number, kind: number, payload: Uint8Array): void {
     if (channel !== 0) {
       if (kind === FRAME_DATA) this.typed.push({ channel, text: new TextDecoder().decode(payload) });
+      if (kind === FRAME_AUTOMATIC_INPUT) this.automatic.push({ channel, text: new TextDecoder().decode(payload) });
       if (kind === FRAME_CLOSE) {
         this.closed.push(channel);
         // hc answers a viewer's CLOSE with its own
@@ -505,6 +507,19 @@ describe("herdr-core adapter", () => {
   it("keeps a trailing space drawn in a color, as OpenCode draws the space Tab typed after a skill", () => {
     const paint = "\u001b[H\u001b[2J@effect\u001b[38;5;4m \u001b[48;5;0m  \u001b[0m\r\ntyped \u001b[0m\u001b[7m \u001b[0m\r\n\u001b[?9001l";
     expect(paintedScreen(paint, 3)).toBe("@effect\u001b[38;5;4m \u001b[48;5;0m  \u001b[0m\ntyped\u001b[0m\u001b[7m\u001b[0m");
+  });
+
+  it("types an answer's text and keys as automatic input, which hc holds as no person's draft, and anything else as typed (#5518)", async () => {
+    const { socket, cores } = await setup([terminal("t1")], {
+      hello: () => ({ features: [AUTOMATIC_INPUT_FEATURE] }),
+      "terminal.attach": () => ({ channel: cores.at(-1)!.channel(), terminal: terminal("t1"), automatic_input: true }),
+    });
+    await paneSendText("t1", "1", socket, undefined, undefined, true);
+    await paneSendKeys("t1", ["2", "Enter"], socket, undefined, undefined, true);
+    await paneSendText("t1", "half a thought", socket);
+    const core = cores[0]!;
+    expect(core.automatic.map((write) => write.text)).toEqual(["1", "2\r"]);
+    expect(core.typed.map((write) => write.text)).toEqual(["half a thought"]);
   });
 
   it("presses keys in order: typed runs together, runs of mode-dependent keys through hc's encoder", async () => {
