@@ -769,7 +769,7 @@
   --primary-hover: #82a6f7;
   --primary-text: #1a1b26;
   --primary-tint: rgba(122, 162, 247, 0.16);
-  --status-idle: #697196;
+  --status-idle: #6f789d;
   --status-working: #7aa2f7;
   --status-blocked: #fc7a92;
   --status-done: #9ece6a;
@@ -818,7 +818,7 @@
   --primary-hover: #82a6f7;
   --primary-text: #1a1b26;
   --primary-tint: rgba(122, 162, 247, 0.16);
-  --status-idle: #697196;
+  --status-idle: #6f789d;
   --status-working: #7aa2f7;
   --status-blocked: #fc7a92;
   --status-done: #9ece6a;
@@ -866,7 +866,7 @@
   --primary-hover: #2e78e3;
   --primary-text: #e1e2e7;
   --primary-tint: rgba(46, 125, 233, 0.14);
-  --status-idle: #68709a;
+  --status-idle: #636b95;
   --status-working: #0040a7;
   --status-blocked: #90001b;
   --status-done: #365013;
@@ -1042,7 +1042,7 @@
   --primary-hover: #6cafeb;
   --primary-text: #282c34;
   --primary-tint: rgba(97, 175, 239, 0.16);
-  --status-idle: #737a87;
+  --status-idle: #838b98;
   --status-working: #70bfff;
   --status-blocked: #ff9aa1;
   --status-done: #98c379;
@@ -1154,7 +1154,7 @@
   --primary-hover: #2d92ce;
   --primary-text: #002b36;
   --primary-tint: rgba(38, 139, 210, 0.16);
-  --status-idle: #657b83;
+  --status-idle: #7f969e;
   --status-working: #7fdcff;
   --status-blocked: #ffbcaa;
   --status-done: #c2d85d;
@@ -1314,7 +1314,7 @@
   --primary-hover: #4f6796;
   --primary-text: #f2ecbc;
   --primary-tint: rgba(77, 105, 155, 0.14);
-  --status-idle: #8a8980;
+  --status-idle: #717068;
   --status-working: #314b7b;
   --status-blocked: #95002b;
   --status-done: #3b5217;
@@ -1490,7 +1490,7 @@
   --primary-hover: #d796ea;
   --primary-text: #282a36;
   --primary-tint: rgba(189, 147, 249, 0.16);
-  --status-idle: #828cb4;
+  --status-idle: #8a95bd;
   --status-working: #8be9fd;
   --status-blocked: #ffc8c8;
   --status-done: #50fa7b;
@@ -1538,7 +1538,7 @@
   --primary-hover: #93c4d6;
   --primary-text: #2e3440;
   --primary-tint: rgba(136, 192, 208, 0.16);
-  --status-idle: #646e82;
+  --status-idle: #919cb1;
   --status-working: #bfe1ff;
   --status-blocked: #ffd0d7;
   --status-done: #c8e5b1;

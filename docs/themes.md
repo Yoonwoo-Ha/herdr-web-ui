@@ -45,12 +45,13 @@ Every other color the app uses (hover steps, tints, shadows, a light theme's ter
 derived from these.
 
 **Colors are adjusted until they can be read.** Ovis holds an imported theme to the same contrast
-floors as its own themes: 4.5:1 for text and code on the surfaces they sit on, 3:1 for status
-colors. A color under its floor keeps its hue and is made lighter or darker by the smallest step
-that clears the floor. The text takes such a step to stay readable on the theme's own surfaces; a
-surface it could only be read on by moving far moves toward the background instead. A hovered or
-selected row always stays a visible step off the background, also where a file gives it the
-background's own color. A theme whose colors already read is drawn exactly as written.
+floors as its own themes: 4.5:1 for text, code and status colors on the surfaces they sit on, 3:1
+for the idle status dot. A color under its floor keeps its hue and is made lighter or darker by
+the smallest step that clears the floor. The text takes such a step to stay readable on the
+theme's own surfaces; a surface it could only be read on by moving far moves toward the background
+instead. A hovered or selected row always stays a visible step off the background, also where a
+file gives it the background's own color. A theme whose colors already read is drawn exactly as
+written.
 
 **Only `base00` and `base05` are required.** A surface or grey that is left out is a step between
 the background and the text, and a hue that is left out is the text color, so a file with two

@@ -312,6 +312,13 @@ export const OVERRIDES: readonly ThemeOverride[] = [
   {"theme":"solarized-light","mode":"light","role":"notice","value":"#826200","dE":14.278828970178875,"reason":"AA lightness repair on serialized hex (target 4.6 on --bg, --bg-panel and --bg-elevated, as DESIGN.md promises for --notice; hue kept)"},
   {"theme":"kanagawa-lotus","mode":"light","role":"notice","value":"#605c33","dE":7.4568085683284115,"reason":"AA lightness repair on serialized hex (target 4.6 on --bg, --bg-panel and --bg-elevated, as DESIGN.md promises for --notice; hue kept)"},
   {"theme":"rose-pine-dawn","mode":"light","role":"notice","value":"#945c0f","dE":23.284735824692458,"reason":"AA lightness repair on serialized hex (target 4.6 on --bg, --bg-panel and --bg-elevated, as DESIGN.md promises for --notice; hue kept)"},
+  {"theme":"tokyo-night","mode":"dark","role":"status-idle","value":"#6f789d","dE":2.308180965175404,"reason":"AA non-text lightness repair on serialized hex (target 3.1 across row surfaces for --status-idle indicator; hue kept)"},
+  {"theme":"tokyo-night-day","mode":"light","role":"status-idle","value":"#636b95","dE":1.7158817784729212,"reason":"AA non-text lightness repair on serialized hex (target 3.1 across row surfaces for --status-idle indicator; hue kept)"},
+  {"theme":"one-dark","mode":"dark","role":"status-idle","value":"#838b98","dE":5.644377528445077,"reason":"AA non-text lightness repair on serialized hex (target 3.1 across row surfaces for --status-idle indicator; hue kept)"},
+  {"theme":"solarized","mode":"dark","role":"status-idle","value":"#7f969e","dE":8.972650705061199,"reason":"AA non-text lightness repair on serialized hex (target 3.1 across row surfaces for --status-idle indicator; hue kept)"},
+  {"theme":"kanagawa-lotus","mode":"light","role":"status-idle","value":"#717068","dE":8.467993771895033,"reason":"AA non-text lightness repair on serialized hex (target 3.1 across row surfaces for --status-idle indicator; hue kept)"},
+  {"theme":"dracula","mode":"dark","role":"status-idle","value":"#8a95bd","dE":2.8799662605477887,"reason":"AA non-text lightness repair on serialized hex (target 3.1 across row surfaces for --status-idle indicator; hue kept)"},
+  {"theme":"nord","mode":"dark","role":"status-idle","value":"#919cb1","dE":15.386458835905692,"reason":"AA non-text lightness repair on serialized hex (target 3.1 across row surfaces for --status-idle indicator; hue kept)"},
 ];
 
 export function provenanceFailures(

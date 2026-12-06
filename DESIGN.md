@@ -196,8 +196,8 @@ the OS asks for more contrast: the strong border by default, the text ink under
 `prefers-contrast: more`, where `--border-input` and `--bubble-edge` take it too (the same block turns the glass bars
 and cards opaque and `--border` strong). `--status-ink` is the numeral drawn on a status fill (the
 More button's waiting count): the panel's paper, which every palette's `--status-blocked` clears at
-6:1 or more (the contrast test floors the status colours at 3:1 on the panel the other way round,
-and the ratio is symmetric).
+6:1 or more (the contrast test floors the status colours at 4.5:1 on every row surface the other way
+round, and the ratio is symmetric).
 
 `--pdf-page` is the one color with the same value in both columns, on purpose: a PDF page is
 paper, not UI, and the viewer (`.file-viewer-pdf`) must not tint it for the theme. It is named in

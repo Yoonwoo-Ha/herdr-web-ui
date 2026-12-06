@@ -1,10 +1,13 @@
 import { describe, expect, it } from "bun:test";
+import fc from "fast-check";
 import { readFileSync } from "node:fs";
+import { provenanceFailures } from "../../scripts/herdr-theme-overrides.ts";
 import { hex, over, rgb } from "./colorMath.ts";
 import { contrastRatio } from "./terminalFold.ts";
 import { customRow, readThemeFile } from "./customThemes.ts";
 import { parseThemeBlocks, resolveEntry } from "./themeCss.ts";
-import { CONTRAST_PAIRS, LIGHT_ANSI_PAIRS, TEXT_FLOOR } from "./themeContrast.ts";
+import { CONTRAST_PAIRS, INDICATOR_FLOOR, LIGHT_ANSI_PAIRS, TEXT_FLOOR } from "./themeContrast.ts";
+import { BASE16_KEYS, deriveTheme, type Base16 } from "./themeDerive.ts";
 import { SUPPORTED_ENTRIES } from "./themes.ts";
 
 const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
@@ -123,5 +126,87 @@ describe("theme contrast", () => {
     const colors = Object.fromEntries(Object.entries(customRow(file.theme, "dark").vars ?? {}).map(([role, value]) => [`--${role}`, value]));
     const pill = hex(over(rgb(colors["--accent"]!), rgb(colors["--bg"]!), 0.07));
     expect(contrastRatio(paint(declared(EDITORIAL_CODE, "color"), colors), pill)!).toBeGreaterThanOrEqual(TEXT_FLOOR);
+  });
+
+  it("holds status text tokens to 4.5:1 and --status-idle to 3:1 across every row surface in CONTRAST_PAIRS", () => {
+    const rowSurfaces = ["bg", "bg-panel", "bg-elevated", "bg-input", "bg-hover", "notice-tint"] as const;
+    const floorOf = (fg: string, bg: string): number =>
+      Math.max(0, ...CONTRAST_PAIRS.filter((pair) => pair.fg === fg && pair.bg === bg).map((pair) => pair.floor));
+    const missing: string[] = [];
+    for (const fg of ["status-working", "status-blocked", "status-done"] as const) {
+      for (const bg of rowSurfaces) {
+        const floor = floorOf(fg, bg);
+        if (floor < TEXT_FLOOR) missing.push(`${fg} on ${bg}: floor ${floor} < ${TEXT_FLOOR}`);
+      }
+    }
+    for (const bg of rowSurfaces) {
+      const floor = floorOf("status-idle", bg);
+      if (floor < INDICATOR_FLOOR) missing.push(`status-idle on ${bg}: floor ${floor} < ${INDICATOR_FLOOR}`);
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("keeps --status-idle at least 3:1 across row surfaces in every built-in theme and records herdr overrides", () => {
+    const rowSurfaces = ["bg", "bg-panel", "bg-elevated", "bg-input", "bg-hover", "notice-tint"] as const;
+    const below: string[] = [];
+    for (const entry of SUPPORTED_ENTRIES) {
+      const colors = resolveEntry(blocks, entry.id, entry.mode).resolved;
+      const idle = colors["--status-idle"] ?? "";
+      for (const bg of rowSurfaces) {
+        const surface = colors[`--${bg}`] ?? "";
+        const ratio = contrastRatio(idle, surface);
+        if (ratio === null || ratio < INDICATOR_FLOOR) {
+          below.push(`${entry.id}/${entry.mode} status-idle on ${bg}: ${ratio?.toFixed(2) ?? "invalid"}:1 < ${INDICATOR_FLOOR}:1 (${idle} / ${surface})`);
+        }
+      }
+    }
+    expect(below).toEqual([]);
+    expect(provenanceFailures(css)).toEqual([]);
+  });
+
+  it("holds derived custom themes to 4.5:1 for status text tokens and 3:1 for --status-idle across every row surface", () => {
+    const rowSurfaces = ["bg", "bg-panel", "bg-elevated", "bg-input", "bg-hover", "notice-tint"] as const;
+    const solarizedLight: Base16 = {
+      base00: "#fdf6e3", base01: "#eee8d5", base02: "#93a1a1", base03: "#839496",
+      base04: "#657b83", base05: "#586e75", base06: "#073642", base07: "#002b36",
+      base08: "#dc322f", base09: "#cb4b16", base0A: "#b58900", base0B: "#859900",
+      base0C: "#2aa198", base0D: "#268bd2", base0E: "#6c71c4", base0F: "#d33682",
+    };
+    const midGray: Base16 = {
+      base00: "#757575", base01: "#757575", base02: "#757575", base03: "#757575",
+      base04: "#757575", base05: "#ffffff", base06: "#ffffff", base07: "#ffffff",
+      base08: "#dc322f", base09: "#cb4b16", base0A: "#b58900", base0B: "#859900",
+      base0C: "#2aa198", base0D: "#000000", base0E: "#6c71c4", base0F: "#d33682",
+    };
+    const checkDerived = (label: string, seeds: Base16): void => {
+      const { mode, vars } = deriveTheme(seeds);
+      const below: string[] = [];
+      for (const fg of ["status-working", "status-blocked", "status-done"] as const) {
+        for (const bg of rowSurfaces) {
+          const ratio = contrastRatio(vars[fg], vars[bg]);
+          if (ratio === null || ratio < TEXT_FLOOR) below.push(`${label} ${fg} on ${bg}: ${ratio?.toFixed(2) ?? "invalid"}:1 < ${TEXT_FLOOR}:1`);
+        }
+      }
+      for (const bg of rowSurfaces) {
+        const ratio = contrastRatio(vars["status-idle"], vars[bg]);
+        if (ratio === null || ratio < INDICATOR_FLOOR) below.push(`${label} status-idle on ${bg}: ${ratio?.toFixed(2) ?? "invalid"}:1 < ${INDICATOR_FLOOR}:1`);
+      }
+      for (const { fg, bg, floor } of [...CONTRAST_PAIRS, ...(mode === "light" ? LIGHT_ANSI_PAIRS : [])]) {
+        const ratio = contrastRatio(vars[fg as keyof typeof vars], vars[bg as keyof typeof vars]);
+        if (ratio === null || ratio < floor) below.push(`${label} ${fg} on ${bg}: ${ratio?.toFixed(2) ?? "invalid"}:1 < ${floor}:1`);
+      }
+      expect(below).toEqual([]);
+    };
+
+    checkDerived("solarized-light", solarizedLight);
+    checkDerived("mid-gray", midGray);
+
+    const color = fc.integer({ min: 0, max: 0xffffff }).map((n) => `#${n.toString(16).padStart(6, "0")}`);
+    const palette = fc.tuple(...BASE16_KEYS.map(() => color)).map((values) =>
+      Object.fromEntries(BASE16_KEYS.map((key, index) => [key, values[index]!])) as Base16,
+    );
+    fc.assert(fc.property(palette, (seeds) => {
+      checkDerived("random", seeds);
+    }), { seed: 3703, numRuns: 25 });
   });
 });

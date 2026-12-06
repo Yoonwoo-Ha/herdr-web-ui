@@ -234,11 +234,12 @@ export function deriveTheme(seeds: Base16): { mode: Mode; vars: Record<RoleName,
     break;
   }
   const indicator = [...onSurfaces(INDICATOR_FLOOR), ground(noticeTint, INDICATOR_FLOOR)];
+  const statusText = [...onSurfaces(TEXT_FLOOR), ground(noticeTint, TEXT_FLOOR)];
 
   const textDim = fit(seeds.base04, [...onSurfaces(TEXT_FLOOR), ground(bubbleBg, TEXT_FLOOR), ground(noticeTint, INDICATOR_FLOOR)]);
-  const working = fit(seeds.base0D, indicator);
-  const blocked = fit(seeds.base08, indicator);
-  const done = fit(seeds.base0B, indicator);
+  const working = fit(seeds.base0D, statusText);
+  const blocked = fit(seeds.base08, statusText);
+  const done = fit(seeds.base0B, statusText);
   // The button's text reads on its fill and on the fill under the pointer: fitted to the first alone it can
   // drop under its floor on the second.
   const onFill = [ground(accent, TEXT_FLOOR)];
@@ -255,7 +256,7 @@ export function deriveTheme(seeds: Base16): { mode: Mode; vars: Record<RoleName,
     accent, "accent-tint": rgba(accent, dark ? 0.13 : 0.1),
     primary: accent, "primary-hover": hovered, "primary-text": onPrimary,
     "primary-tint": rgba(accent, dark ? 0.16 : 0.14),
-    "status-idle": fit(seeds.base03, [ground(bg, INDICATOR_FLOOR)]),
+    "status-idle": fit(seeds.base03, indicator),
     "status-working": working, "status-blocked": blocked, "status-done": done,
     "status-working-tint": rgba(working, statusAlpha), "status-blocked-tint": rgba(blocked, statusAlpha), "status-done-tint": rgba(done, statusAlpha),
     "danger-tint": rgba(blocked, dark ? 0.12 : 0.1),
