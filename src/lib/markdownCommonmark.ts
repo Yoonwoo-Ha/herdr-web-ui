@@ -210,7 +210,7 @@ function readBlocks(tokens: Token[], cursor: { at: number }, closing: string | n
         blocks.push(readTable(tokens, cursor));
         break;
       case "fence":
-        blocks.push({ type: "code", language: /^[^\s`]*/.exec(token.info.trim())?.[0] ?? "", value: token.content.replace(/\n$/, "") });
+        blocks.push({ type: "code", language: /^[^`]*/.exec(token.info.trim())?.[0].trim() ?? "", value: token.content.replace(/\n$/, "") });
         break;
       case "code_block":
         blocks.push({ type: "code", language: "", value: token.content.replace(/\n$/, "") });

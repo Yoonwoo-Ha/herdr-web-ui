@@ -230,8 +230,12 @@ function cardBlock(block: MarkdownBlock): string {
     case "paragraph": return block.lines.map((line) => cardInline(line, true)).join("\n");
     case "heading": return `${block.level > 2 ? `${"#".repeat(block.level)} ` : ""}${cardInline(block.content, true)}`;
     // the chat draws a ```mermaid fence as a diagram, a ```svg one as a figure and a ```math one as a formula
-    // (src/components/Markdown.tsx), not the code omp shows (#2233)
-    case "code": return block.language === "mermaid" || block.language === "math" || block.language.toLowerCase() === "svg" ? undrawn() : block.value;
+    // (src/components/Markdown.tsx), not the code omp shows (#2233). It reads the language as the first word of the
+    // fence's info string, which may go on to a title
+    case "code": {
+      const language = block.language.split(/\s/, 1)[0]!;
+      return language === "mermaid" || language === "math" || language.toLowerCase() === "svg" ? undrawn() : block.value;
+    }
     case "list": return block.items.map((item, index) => item.checked !== undefined ? undrawn()
       : `${block.ordered ? `${item.number ?? (block.start ?? 1) + index}. ` : "- "}${cardInline(item.content, true)}\n${(item.blocks ?? []).map(cardBlock).join("\n")}`).join("\n");
     default: return undrawn();

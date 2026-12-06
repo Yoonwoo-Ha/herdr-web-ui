@@ -23,6 +23,7 @@ import { MAX_COMPOSER_CHARS, QUEUE_READY_STATUS, agentDisplayLabel, claudeMainAt
 import { usePaneCommands } from "../lib/usePaneCommands.ts";
 import { paneCommandsNow } from "../lib/paneCommandCache.ts";
 import { autoReturnArmed, paneLensFlags, screenReturnArmed, type PeekRequest, type TerminalPeek } from "../lib/terminalPeek.ts";
+import { chatComposerMounted } from "../lib/paneLens.ts";
 import { FrameGate, inputRowState, readScreen, readScreenLines, readsInputRow, type InputRowState } from "../lib/inputRow.ts";
 import { frameRows, viewRows } from "../lib/terminalScreen.ts";
 import { outcomeCommand } from "../lib/outcomeChip.ts";
@@ -1009,6 +1010,7 @@ export function PaneTerminal({
   const folder = greetingFolder(cwd);
   const [claims, setClaims] = useState(0);
   const onSendClaim = useCallback((delta: 1 | -1) => setClaims((current) => current + delta), []);
+  const composerMounted = chatComposerMounted({ presented, paneId, chatMounted, secretActive, observing, ended });
   const greetingDue = chatView && paneId !== null && agent !== null && !secretActive && !observing && !ended && claims === 0
     && showsGreeting({ memory: greetingMemory(paneStorageId(machineId, paneId)), agentStatus, queued: queued.length + pending.length, folder });
   const greeted = greetingDue && greetingRoom;
@@ -1392,7 +1394,7 @@ export function PaneTerminal({
             agentStatus={agentStatus}
             backgroundWait={backgroundWait}
             backgroundTasks={backgroundTasks}
-            onOpenBackgroundTasks={backgroundTasks > 0 ? openBackgroundTasks : undefined}
+            onOpenBackgroundTasks={composerMounted && backgroundTasks > 0 ? openBackgroundTasks : undefined}
             agentSession={agentSession}
             onMetadata={onChatMetadata}
             onRead={onChatRead}
@@ -1507,7 +1509,7 @@ export function PaneTerminal({
         onDiscard={(id, displayOnly) => actOnPending(id, displayOnly ? "dismiss" : "discard")}
       />}
       {presented && paneId !== null && chatMounted && <div className="prompt-dock" ref={setPromptDock} aria-live="polite" inert={peek !== null || undefined} />}
-      {presented && paneId !== null && chatMounted && !secretActive && !observing && !ended && (
+      {composerMounted && paneId !== null && (
         <Composer
           key={paneId}
           paneId={paneId}

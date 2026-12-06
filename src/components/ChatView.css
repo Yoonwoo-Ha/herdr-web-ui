@@ -1800,6 +1800,13 @@ ol.markdown-list {
   }
 }
 
+@media (pointer: coarse) {
+  .chat-turn-files-head {
+    min-height: var(--touch-target);
+    touch-action: manipulation;
+  }
+}
+
 .chat-turn-files.is-open > .chat-turn-files-head {
   padding: var(--space-1) var(--space-3);
   border-radius: 0;
@@ -1919,6 +1926,9 @@ ol.markdown-list {
   font-size: var(--fs-xs);
   text-align: left;
   cursor: pointer;
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
   transition:
     border-color var(--dur-fast) var(--ease-out),
     background-color var(--dur-fast) var(--ease-out),

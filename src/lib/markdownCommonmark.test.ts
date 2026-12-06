@@ -145,4 +145,10 @@ describe("parsePreviewMarkdown", () => {
       ] },
     ]);
   });
+
+  it("preserves fence titles in code blocks", () => {
+    expect(parsePreviewMarkdown('```ts title="x.ts"\nconst a = 1;\n```')).toEqual([
+      { type: "code", language: 'ts title="x.ts"', value: "const a = 1;" },
+    ]);
+  });
 });

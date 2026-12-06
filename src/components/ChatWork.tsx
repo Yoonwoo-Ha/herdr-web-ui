@@ -151,8 +151,8 @@ function PatchView({ patch }: { patch: string }) {
       if (/^\*\*\* (Begin|End) Patch/.test(line)) continue;
       if (out.length === 0) out.push({ file: null, action: "", lines: [], added: 0, removed: 0 });
       const current = out.at(-1)!;
-      if (line.startsWith("+") && !line.startsWith("+++")) current.added += 1;
-      else if (line.startsWith("-") && !line.startsWith("---")) current.removed += 1;
+      if (line.startsWith("+")) current.added += 1;
+      else if (line.startsWith("-")) current.removed += 1;
       current.lines.push(line);
     }
     for (const section of out) while (section.lines.at(-1)?.trim() === "") section.lines.pop();

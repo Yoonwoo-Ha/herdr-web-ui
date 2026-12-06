@@ -47,6 +47,7 @@ function diffPairStats(before: string, after: string): DiffStats {
 
 interface PatchFileEntry {
   path: string;
+  from?: string;
   action: "edit" | "write" | "delete";
   added: number;
   removed: number;
@@ -61,11 +62,21 @@ function parsePatchEntries(patch: string): PatchFileEntry[] {
       entries.push({ path: header[2]!.trim(), action, added: 0, removed: 0 });
       continue;
     }
-    if (/^\*\*\* (Begin|End) Patch/.test(line) || line.startsWith("*** Move to:")) continue;
+    const move = /^\*\*\* Move to: (.+)$/.exec(line);
+    if (move !== null) {
+      const current = entries.at(-1);
+      const dest = move[1]!.trim();
+      if (current && dest) {
+        current.from ??= current.path;
+        current.path = dest;
+      }
+      continue;
+    }
+    if (/^\*\*\* (Begin|End) Patch/.test(line) || line.startsWith("*** End of File")) continue;
     const current = entries.at(-1);
     if (!current) continue;
-    if (line.startsWith("+") && !line.startsWith("+++")) current.added += 1;
-    else if (line.startsWith("-") && !line.startsWith("---")) current.removed += 1;
+    if (line.startsWith("+")) current.added += 1;
+    else if (line.startsWith("-")) current.removed += 1;
   }
   return entries;
 }
@@ -176,6 +187,13 @@ export function turnChangedFiles(parts: readonly ConversationPart[]): TurnChange
     const patch = patchText(part.input);
     if (patch !== null) {
       for (const entry of parsePatchEntries(patch)) {
+        if (entry.from !== undefined && entry.from !== entry.path) {
+          const prior = byPath.get(entry.from);
+          if (prior !== undefined) {
+            byPath.delete(entry.from);
+            record(entry.path, prior.action, prior.hasStats ? { added: prior.added, removed: prior.removed } : null);
+          }
+        }
         record(entry.path, entry.action, entry.added > 0 || entry.removed > 0 ? { added: entry.added, removed: entry.removed } : null);
       }
       continue;

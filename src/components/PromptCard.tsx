@@ -302,7 +302,7 @@ export function PromptCard({ paneId, prompt, onPromptChanged, onTextChange, init
             const scopeText = scope === null ? null : <span id={scopeId} className="visually-hidden">{scopeCue(t, scope)}</span>;
             const content = (
               <span className="prompt-card-option-text">
-                <span className="prompt-card-option-label">{markdown ? <InlineMarkdown>{text}</InlineMarkdown> : text}{recommended && <> <span className="prompt-card-tag">{t("Recommended")}</span></>}{scope !== null && <span className="prompt-card-tag prompt-card-scope" data-scope={scopeCue(t, scope)} aria-hidden="true" />}</span>
+                <span className="prompt-card-option-label"><span className="prompt-card-option-title">{markdown ? <InlineMarkdown>{text}</InlineMarkdown> : text}</span>{recommended && <> <span className="prompt-card-tag">{t("Recommended")}</span></>}{scope !== null && <span className="prompt-card-tag prompt-card-scope" data-scope={scopeCue(t, scope)} aria-hidden="true" />}</span>
                 {description !== null && <span className="prompt-card-option-description">{markdown ? <InlineMarkdown>{description}</InlineMarkdown> : description}</span>}
               </span>
             );

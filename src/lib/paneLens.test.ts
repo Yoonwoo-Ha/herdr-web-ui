@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { defaultLens, PaneLenses } from "./paneLens.ts";
+import { chatComposerMounted, defaultLens, PaneLenses } from "./paneLens.ts";
 
 describe("defaultLens", () => {
   it("follows Settings: chat for an agent (or one not known yet), the terminal for a shell", () => {
@@ -51,5 +51,19 @@ describe("PaneLenses", () => {
     const lenses = new PaneLenses("chat");
     expect(lenses.of("local/w1:p1", true, false)).toBe("chat");
     expect(lenses.of("remote/w1:p1", false, false)).toBe("terminal");
+  });
+});
+
+describe("chatComposerMounted", () => {
+  const base = { presented: true, paneId: "w1:p1", chatMounted: true, secretActive: false, observing: false, ended: false };
+
+  it("is true only when the chat composer is mounted and false while observing, masked, ended, or hidden", () => {
+    expect(chatComposerMounted(base)).toBe(true);
+    expect(chatComposerMounted({ ...base, observing: true })).toBe(false);
+    expect(chatComposerMounted({ ...base, secretActive: true })).toBe(false);
+    expect(chatComposerMounted({ ...base, ended: true })).toBe(false);
+    expect(chatComposerMounted({ ...base, presented: false })).toBe(false);
+    expect(chatComposerMounted({ ...base, chatMounted: false })).toBe(false);
+    expect(chatComposerMounted({ ...base, paneId: null })).toBe(false);
   });
 });

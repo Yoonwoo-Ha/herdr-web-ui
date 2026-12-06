@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { OmoAskReader, ompAsksAfter, type OmoAsks } from "./omo-ask.ts";
-import { ompMarkdownPrompt } from "./omp-ask.ts";
+import { cardDrawn, ompMarkdownPrompt } from "./omp-ask.ts";
 import { answerKeys, parseInteractivePrompt } from "./prompt.ts";
 
 // Real omp screens and session files (#1644): an ask call of three Markdown questions from a fake
@@ -146,6 +146,12 @@ describe("omp Ask cards in the agent's own Markdown (#1644)", () => {
       const diagram = withArgs(open("18.13.2"), (args) => { args.questions[1]!.question = args.questions[1]!.question.replace("```sh", `\`\`\`${language}`); });
       expect(ompMarkdownPrompt(multi, diagram)).toBe(multi);
     }
+    // the guard itself: that screen cuts its question, so it stays as drawn whatever the fence says. The chat reads the
+    // language as the first word of the fence's info string, which may go on to a title (#5408)
+    for (const info of ["mermaid", "svg", "math", 'mermaid title="Flow"', "SVG width=120", "math display"]) {
+      expect(cardDrawn(`Which one?\n\n\`\`\`${info}\ngraph TD; A-->B\n\`\`\``, true), info).toBeNull();
+    }
+    expect(cardDrawn('Which one?\n\n```sh title="run"\nls\n```', true)).toBe("Which one?\nls");
 
     const version = "18.12.6";
     const drawnScreen = screen(version, "single", 120);

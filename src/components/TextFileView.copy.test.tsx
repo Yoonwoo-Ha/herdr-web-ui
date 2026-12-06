@@ -39,3 +39,31 @@ test("copy in a Markdown file preview retains the TeX source of selected formula
     await page.close();
   }
 });
+
+test("copy in a Markdown file preview restores full URLs of compact GitHub link chips even without math", async () => {
+  const page = openPage();
+  try {
+    const url = "https://github.com/devswha/ovis/pull/36";
+    const blocks = parseMarkdown(`# Guide\n\nSee ${url} now.`);
+    await page.render(createElement(SettingsProvider, { children: createElement(TextFileView, {
+      path: "/w/guide.md", blocks, lines: [], virtual: null, selectable: false,
+      onOpen() {}, sourceRef: { current: null }, markedLine: null,
+    }) }));
+    const preview = page.one(".file-viewer-markdown");
+    const paragraph = preview.querySelector("p")!;
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const data = new page.window.DataTransfer();
+    const event = new page.window.ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: data });
+    page.window.document.body.dispatchEvent(event);
+    selection.removeAllRanges();
+    expect(event.defaultPrevented).toBe(true);
+    expect(data.getData("text/plain")).toBe(`See ${url} now.`);
+    expect(data.getData("text/html")).toBe(`<p>See <a href="${url}">${url}</a> now.</p>`);
+  } finally {
+    await page.close();
+  }
+});

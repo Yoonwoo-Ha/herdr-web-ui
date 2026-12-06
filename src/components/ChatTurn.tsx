@@ -5,7 +5,7 @@ import { AgentMark } from "./AgentMark.tsx";
 import { InlineImagesContext, Markdown, type InlineImages } from "./Markdown.tsx";
 import { ChatDetails, ChatRowMemoryContext, useChatRowToggle } from "../lib/chatRowState.tsx";
 import { OpenFileContext } from "../lib/filePaths.ts";
-import { formatCompactCount, splitDisplayPath, turnChangedFiles, type TurnChangedFile } from "../lib/toolMeta.ts";
+import { formatCompactCount, splitDisplayPath, turnChangedFiles } from "../lib/toolMeta.ts";
 import { toolPathLabel } from "../lib/workspacePath.ts";
 import { turnSkills } from "../lib/skillActivity.ts";
 import { copyText } from "../lib/clipboard.ts";
@@ -372,12 +372,13 @@ function GoalWaitRow({ wait }: { wait: GoalWait }) {
 
 const TURN_FILES_PREVIEW_LIMIT = 3;
 
-function TurnFilesSummary({ files }: { files: readonly TurnChangedFile[] }) {
+function TurnFilesSummary({ parts }: { parts: readonly ConversationPart[] }) {
   const t = useT();
   const open = useContext(OpenFileContext);
   const root = useContext(ToolPathRootContext);
   const [chosen, setExpanded] = useChatRowToggle("turn-files", false);
   const expanded = chosen === true;
+  const files = useMemo(() => turnChangedFiles(parts), [parts]);
   if (files.length === 0) return null;
   let totalAdded = 0;
   let totalRemoved = 0;
@@ -460,8 +461,6 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
   const copied = (ok: boolean): void => setCopyFailed(!ok);
   const metaTap = useMetaTap();
   const time = turn.ts === null ? null : <TurnTime ts={turn.ts} />;
-  // every hook stands above the first early return: a row keyed by index can turn from a question into an answer
-  const turnFiles = useMemo(() => (turn.role === "user" ? [] : turnChangedFiles(turn.parts)), [turn.role, turn.parts]);
   const wait = turn.parts.find((part): part is GoalWait => part.kind === "goal_wait");
   if (wait !== undefined) return <GoalWaitRow wait={wait} />;
   const compact = turn.parts.find((part): part is Extract<ConversationPart, { kind: "compact" }> => part.kind === "compact");
@@ -542,8 +541,8 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
       defaultOpen={workBlockStartsOpen({ live: live && isHead, waiting: waiting && isHead, last: run !== null && run === segments.at(-1) }, turn.parts, foldWork)}
       showThinking={showThinking} expandThinking={expandThinking} pendingHead={isHead && answer.length === 0} />;
   };
-  const changedFiles = !live && answer.length > 0 ? turnFiles : [];
   const agentName = agent ? agentDisplayLabel(agent) : null;
+  const hasTools = !live && answer.length > 0 && turn.parts.some((part) => part.kind === "tool" && part.error !== true);
   return <article className={`chat-turn chat-turn-agent${live ? " is-live" : ""}`} {...metaTap}>
     {agentName !== null && <div className="chat-agent-head" aria-hidden="true">
       <span className="chat-agent-avatar"><AgentMark agent={agent!} size={13} /></span>
@@ -557,7 +556,7 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
       : answerItems(segment.parts, requestDetails).map((item) => item.kind === "text"
         ? <Markdown key={`answer:${work.at.get(item.part)}`} skills={skills} visualizations streaming={item.part === streaming}>{item.part.text}</Markdown>
         : <FailedRequests key={`failed:${work.at.get(item.parts[0]!)}`} at={work.at.get(item.parts[0]!)!} parts={item.parts} followed={work.at.get(item.parts.at(-1)!)! < turn.parts.length - 1} live={live} />))}
-    {changedFiles.length > 0 && <TurnFilesSummary files={changedFiles} />}
+    {hasTools && <TurnFilesSummary parts={turn.parts} />}
     {answerText.length > 0 && <div className="chat-turn-meta chat-agent-meta">
       {/* a mouse reads one copy glyph and the words "Plain text"; touch reads the two formats */}
       <CopyButton className="chat-meta-btn" text={answerText} label={t("Copy as markdown")} onResult={copied}><span className="chat-meta-fmt">MD</span></CopyButton>

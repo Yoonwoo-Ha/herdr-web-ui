@@ -1078,6 +1078,18 @@ Component-level implementation details live in `src/components/` and Git history
 
 ### Chat
 
+- **Collapse work** (`foldWork`, Settings → Chat → Conversation) defaults to on (#5358): a live turn starts
+  folded to one borderless line showing the pulsing indicator, active tool icon and step, and elapsed time,
+  opening automatically only when work waits on the user.
+- Work blocks (`.work-block`, `.work-row`) are boxless: expanding one reveals a `1px` vertical timeline rail,
+  borderless semantic tool icons, directory/basename path contrast, and compact `+N -M` diff stats
+  (`.work-row-diffstat`). Command rows merge the `$` header and output into one console well (`.chat-cmd-shell`).
+- Assistant turns open with a quiet agent avatar and label header (`.chat-agent-head`, hidden from assistive
+  tech and omitted on clipboard copy), and settled turns that modified files end with a collapsed changed-files
+  summary bar (`.chat-turn-files`, with `.chat-turn-files-head` keeping `--touch-target` on coarse pointers)
+  showing status badges and diff stats before expanding to workspace-relative file links (`.chat-turn-file-btn`).
+- Minimap ticks (`.chat-minimap-tick`) show a hover/focus preview popover (`.chat-minimap-preview`) on desktop
+  while exposing each turn's preview text as its accessible description (`aria-description`).
 - Quote and Comment on a selected reply are a pill on a layer over the transcript, never in the flow: a
   selection in progress moves nothing (the composer row of #1845 shook the chat, #1922).
 - The grey prompt suggestion never takes a tap, which is how the box is focused to type one's own reply; an
@@ -1087,6 +1099,14 @@ Component-level implementation details live in `src/components/` and Git history
 
 ### Markdown
 
+- Bare GitHub PR/issue/commit and GitLab MR/issue URLs render as compact chips (`.markdown-ext-link.is-chip`)
+  with host icons glued to the leading token; selecting a chip whole restores the full URL on copy via
+  `data-raw-path`.
+- GitHub alert blockquotes (`[!NOTE]` through `[!CAUTION]`) render as accent-bordered callouts
+  (`.markdown-alert`).
+- Code blocks carry a header (`.markdown-code-header`) showing fence title/language, line count from 6 lines,
+  a per-block line-wrap toggle (`.markdown-code-wrap`), and copy action; tables add hover/focus `MD` and `CSV`
+  copy actions (`.markdown-table-bar`).
 - A long press on a rendered link in the Android app and the iPhone and iPad Home Screen web app opens the
   phone's sheet (`MarkdownLinkMenu.tsx`) with Copy link, Open link and, where the phone can share, Share link:
   those WebViews draw no usable link menu of their own, so the sheet follows Android Chrome's, cut to three.

@@ -443,7 +443,7 @@ function parseList(lines: string[], start: number, visualizations = false): { bl
       // A fence indented to the item's content past what a top-level fence may be (3 spaces) is the item's
       // own code block, as CommonMark reads a list item; read as a line it broke the list and drew the fence and its body
       // as text. A fence indented 3 or less still ends the list and is drawn by parseMarkdown, as before.
-      const itemFence = ahead < lines.length && sibling === null && indent >= baseIndent + 2 && indent > 3 ? /^(\s*)```\s*([^\s`]*)/.exec(line) : null;
+      const itemFence = ahead < lines.length && sibling === null && indent >= baseIndent + 2 && indent > 3 ? /^(\s*)```\s*([^`]*)/.exec(line) : null;
       if (itemFence !== null) {
         const pad = itemFence[1] ?? "";
         const body: string[] = [];
@@ -453,7 +453,7 @@ function parseList(lines: string[], start: number, visualizations = false): { bl
           body.push(bodyLine.startsWith(pad) ? bodyLine.slice(pad.length) : bodyLine.trimStart());
         }
         if (at < lines.length) at += 1;
-        (block.items.at(-1)!.blocks ??= []).push({ type: "code", language: itemFence[2] ?? "", value: body.join("\n") });
+        (block.items.at(-1)!.blocks ??= []).push({ type: "code", language: (itemFence[2] ?? "").trim(), value: body.join("\n") });
         index = at;
         continue;
       }
@@ -705,7 +705,7 @@ export function parseMarkdown(source: string, depth = 0, html = false, visualiza
       continue;
     }
 
-    const fence = /^( {0,3})```\s*([^\s`]*)/.exec(line);
+    const fence = /^( {0,3})```\s*([^`]*)/.exec(line);
     if (fence !== null) {
       const indent = fence[1] ?? "";
       const body: string[] = [];
@@ -715,7 +715,7 @@ export function parseMarkdown(source: string, depth = 0, html = false, visualiza
         body.push(bodyLine.startsWith(indent) ? bodyLine.slice(indent.length) : bodyLine.trimStart());
       }
       if (index < lines.length) index += 1;
-      blocks.push({ type: "code", language: fence[2] ?? "", value: body.join("\n") });
+      blocks.push({ type: "code", language: (fence[2] ?? "").trim(), value: body.join("\n") });
       continue;
     }
 

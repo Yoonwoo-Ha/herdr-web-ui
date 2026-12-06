@@ -157,4 +157,9 @@ test("interactive background wait row opens the tasks drawer on click without du
   expect(waitBtn.textContent).toContain("2 running");
   await act(async () => { waitBtn.click(); });
   expect(opened).toBe(1);
+
+  // When Composer is unmounted (e.g. observed pane), onOpenBackgroundTasks is omitted and the row stays non-interactive.
+  await render({ backgroundWait: true, backgroundTasks: 2, onOpenBackgroundTasks: undefined });
+  expect(page.container.querySelector(".chat-activity-line.is-interactive")).toBeNull();
+  expect(activityLine()).toBe(backgroundLine);
 });

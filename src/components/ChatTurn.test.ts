@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import * as clipboard from "../lib/clipboard.ts";
+import * as diff from "../lib/diff.ts";
 
 import type { ConversationPart, ConversationTurn } from "../../shared/protocol.ts";
 import { ChatRowMemoryContext, type ChatRowMemory } from "../lib/chatRowState.tsx";
@@ -462,5 +464,44 @@ describe("a user message's images", () => {
         expect(copied).toHaveBeenCalledWith(`open @${shot}`);
       } finally { copied.mockRestore(); }
     });
+  });
+});
+
+describe("turn changed-files summary and patch stats", () => {
+  it("avoids running lineDiff on live turns or turns without an answer, and computes it once settled", () => {
+    const editTool: ConversationPart = {
+      kind: "tool", name: "Edit", summary: "src/app.ts",
+      input: JSON.stringify({ file_path: "src/app.ts", old_string: "a\nb", new_string: "a\nc\nd" }),
+      output: "",
+    };
+    const spy = spyOn(diff, "lineDiff");
+    try {
+      render([editTool, text("Streaming…")], { live: true }, "assistant", { foldWork: true });
+      render([editTool], { live: false }, "assistant", { foldWork: true });
+      expect(spy).not.toHaveBeenCalled();
+
+      const settled = render([editTool, text("Done.")], { live: false }, "assistant", { foldWork: true });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(settled).toContain("chat-turn-files-head");
+      expect(settled).toContain("+2");
+      expect(settled).toContain("-1");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("counts +++ and --- body lines inside PatchView diff cards", () => {
+    const patch = "*** Begin Patch\n*** Update File: src/x.ts\n@@\n-a\n---b\n----\n+a\n+++b\n++++\n*** End Patch";
+    const part: ConversationPart = { kind: "tool", name: "apply_patch", summary: "src/x.ts", input: patch, output: "" };
+    const memory: ChatRowMemory = { toggles: new Map([["tool:0", true]]), outputs: new Map(), runs: new Map(), dormant: new Map() };
+    const html = render([part], { live: true }, "assistant", {}, memory);
+    expect(html).toContain('<span class="diffstat-add">+3</span>');
+    expect(html).toContain('<span class="diffstat-del">-3</span>');
+  });
+
+  it("keeps .chat-turn-files-head at var(--touch-target) on coarse pointers", () => {
+    const css = readFileSync(new URL("./ChatView.css", import.meta.url), "utf8");
+    const coarseBlocks = [...css.matchAll(/@media\s*\(pointer:\s*coarse\)\s*\{([\s\S]*?\n)\}/g)].map((m) => m[1]!);
+    expect(coarseBlocks.some((block) => /\.chat-turn-files-head\b[^}]*min-height:\s*var\(--touch-target\)/.test(block))).toBe(true);
   });
 });

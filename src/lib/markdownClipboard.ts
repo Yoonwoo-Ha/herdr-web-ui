@@ -36,7 +36,7 @@ const RANGE_END_TO_END = 2;
 
 const attr = (node: ClipboardNode, name: string): string | undefined => node.attrs?.[name];
 const children = (node: ClipboardNode): readonly ClipboardNode[] => node.children ?? [];
-const visible = (node: ClipboardNode): boolean => (!OMIT.has(node.tag) || (node.tag === "BUTTON" && (attr(node, "class") ?? "").split(/\s+/).some((name) => name === "markdown-file" || name === "chat-tool-file-link"))) && attr(node, "aria-hidden") !== "true" && attr(node, "hidden") !== "until-found" && !(attr(node, "class") ?? "").split(/\s+/).some((name) => OMIT_CLASSES.has(name));
+const visible = (node: ClipboardNode): boolean => (!OMIT.has(node.tag) || (node.tag === "BUTTON" && (attr(node, "class") ?? "").split(/\s+/).some((name) => name === "markdown-file" || name === "chat-tool-file-link" || name === "chat-turn-file-btn"))) && attr(node, "aria-hidden") !== "true" && attr(node, "hidden") !== "until-found" && !(attr(node, "class") ?? "").split(/\s+/).some((name) => OMIT_CLASSES.has(name));
 const escapeHtml = (value: string): string => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const isElement = (node: Node | null): node is Element => node !== null && node.nodeType === 1;
 const isText = (node: Node | null): node is Text => node !== null && node.nodeType === 3;
@@ -181,25 +181,41 @@ function fromDom(node: Node): ClipboardNode {
   return { tag: node.tagName, attrs: elementAttrs(node), children: [...node.childNodes].map(fromDom) };
 }
 
-function withRawToolPaths<T>(selection: Selection, scope: ParentNode, read: (grew: boolean) => T): T {
-  const grown: { text: Text; head: number }[] = [];
+function withRawToolPaths<T>(selection: Selection, scope: ParentNode, cache: CopyMemo, read: (grew: boolean) => T): T {
+  const swapped: { text: Text; prev: string; head: number; ends: Range[] }[] = [];
+  const ranges = selectionRanges(selection);
   try {
     for (const label of scope.querySelectorAll<HTMLElement>("[data-raw-path]")) {
       const text = label.firstChild;
       const raw = label.dataset["rawPath"] ?? "";
-      if (!isText(text) || label.childNodes.length !== 1 || text.data === raw || !raw.endsWith(text.data)) continue;
-      const whole = [...Array(selection.rangeCount).keys()].some((index) => {
-        const range = selection.getRangeAt(index);
-        return range.comparePoint(text, 0) === 0 && range.comparePoint(text, text.length) === 0;
-      });
-      if (!whole || label.getClientRects().length === 0 || getComputedStyle(label).visibility !== "visible") continue;
-      const head = raw.slice(0, raw.length - text.data.length);
-      text.insertData(0, head);
-      grown.push({ text, head: head.length });
+      if (!isText(text) || label.childNodes.length !== 1 || raw === "" || text.data === "" || text.data === raw) continue;
+      const whole = ranges.some((range) => range.comparePoint(text, 0) === 0 && range.comparePoint(text, text.length) === 0);
+      if (!whole || !isLeafVisible(label, cache)) continue;
+      const prev = text.data;
+      const ends = ranges.filter((range) => range.endContainer === text && range.endOffset === prev.length);
+      if (raw.endsWith(prev)) {
+        const head = raw.slice(0, raw.length - prev.length);
+        text.insertData(0, head);
+        for (const range of ends) if (range.endOffset !== raw.length) range.setEnd(text, raw.length);
+        swapped.push({ text, prev, head: head.length, ends });
+      } else {
+        text.insertData(0, raw);
+        text.deleteData(raw.length, prev.length);
+        for (const range of ends) if (range.endOffset !== raw.length) range.setEnd(text, raw.length);
+        swapped.push({ text, prev, head: -1, ends });
+      }
     }
-    return read(grown.length > 0);
+    return read(swapped.length > 0);
   } finally {
-    for (const { text, head } of grown) text.deleteData(0, head);
+    for (const { text, prev, head, ends } of swapped) {
+      if (head >= 0) text.deleteData(0, head);
+      else {
+        const rawLength = text.length;
+        text.insertData(0, prev);
+        text.deleteData(prev.length, rawLength);
+      }
+      for (const range of ends) if (range.endOffset !== prev.length) range.setEnd(text, prev.length);
+    }
   }
 }
 
@@ -330,7 +346,7 @@ function extractNode(node: Node, range: Range, cache: CopyMemo): ClipboardNode |
 
   const rawPath = (node as HTMLElement).dataset?.["rawPath"];
   const onlyChild = node.childNodes.length === 1 ? node.firstChild : null;
-  if (rawPath !== undefined && isText(onlyChild) && onlyChild.data !== rawPath && rawPath.endsWith(onlyChild.data)
+  if (rawPath !== undefined && rawPath !== "" && isText(onlyChild) && onlyChild.data !== rawPath
     && isLeafVisible(node, cache) && isSelectable(node, cache)
     && range.comparePoint(onlyChild, 0) === 0 && range.comparePoint(onlyChild, onlyChild.length) === 0) {
     return { tag: node.tagName, attrs, children: [{ tag: "", text: rawPath }] };
@@ -408,13 +424,15 @@ export function chatMathRangeText(range: Range, root: Element): string | null {
   return plainTextFromNodes(extractRange(range, memo).plain);
 }
 
-/** Keep native copy in a file preview unless the selection touches rendered math. */
+/** Keep native copy in a file preview unless the selection touches rendered math or a compact link chip. */
 export function markdownMathSelectionClipboardPayload(selection: Selection, root: Element): ClipboardPayload | null {
   if (selection.isCollapsed || selection.rangeCount === 0) return null;
   const ranges = selectionRanges(selection);
   if (ranges.some((range) => !root.contains(range.startContainer) || !root.contains(range.endContainer))) return null;
   const memo = copyMemo();
-  if (!selectionTouchesMath(ranges, root, false, memo)) return null;
+  if (!selectionTouchesMath(ranges, root, false, memo)) {
+    return withRawToolPaths(selection, root, memo, (grew) => grew ? selectionPayload(selection) : null);
+  }
   return mathClipboardPayload(ranges, memo);
 }
 
@@ -438,11 +456,11 @@ export function chatSelectionClipboardPayload(selection: Selection, root: Elemen
         const text = ranges.map((part) => plainTextFromNodes(extractRange(part, memo).plain)).join("");
         return { text, html: null };
       }
-      return withRawToolPaths(selection, document, (grew) => grew ? { text: selection.toString(), html: null } : null);
+      return withRawToolPaths(selection, document, memo, (grew) => grew ? { text: selection.toString(), html: null } : null);
     }
   }
   if (!selectionTouchesMath(ranges, root, false, memo)) {
-    return withRawToolPaths(selection, root, () => selectionPayload(selection));
+    return withRawToolPaths(selection, root, memo, () => selectionPayload(selection));
   }
   return mathClipboardPayload(ranges, memo);
 }

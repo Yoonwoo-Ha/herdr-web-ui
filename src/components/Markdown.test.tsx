@@ -92,3 +92,35 @@ test("plain Markdown links work across SettingsProvider updates without throwing
   await act(async () => { toggleReuse?.(); });
   expect(page.one("a").textContent).toBe("example");
 });
+
+test("code block headers show fence titles alongside the language token", async () => {
+  jest.useRealTimers();
+  const md = [
+    '```ts title="src/app.ts"',
+    "const x = 1;",
+    "```",
+    "",
+    '```ts title="my file.ts" showLineNumbers',
+    "const y = 2;",
+    "```",
+    "",
+    '```title="notes.txt"',
+    "plain note",
+    "```",
+    "",
+    '```ts title=""',
+    "const z = 3;",
+    "```",
+  ].join("\n");
+  await page.render(createElement(SettingsProvider, { children: createElement(Markdown, { children: md }) }));
+  const headers = [...page.container.querySelectorAll(".markdown-code-meta")].map((el) => ({
+    primary: el.children[0]?.textContent,
+    lang: el.querySelector(".markdown-code-lang")?.textContent ?? null,
+  }));
+  expect(headers).toEqual([
+    { primary: "src/app.ts", lang: "ts" },
+    { primary: "my file.ts", lang: "ts" },
+    { primary: "notes.txt", lang: null },
+    { primary: "ts", lang: null },
+  ]);
+});

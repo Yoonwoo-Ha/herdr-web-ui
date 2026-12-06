@@ -341,6 +341,88 @@ describe("rendered KaTeX clipboard extraction", () => {
     expect(payload?.html).toContain('<tr><td>A</td><td></td><td><span style="white-space:pre-wrap">$\\pi r^2$</span></td></tr>');
   });
 
+  test("restores the full URL of compact GitHub link chips on both math and non-math paths while keeping partial selections intact", async () => {
+    const url = "https://github.com/devswha/ovis/pull/36";
+    // Non-math path (whole paragraph, chip-only drag, and partial drag inside chip)
+    const plain = await renderMarkdown(`See ${url} now.`);
+    const chipLabel = plain.root.querySelector<HTMLElement>(".markdown-ext-label")!;
+    expect(chipLabel.textContent).toBe("devswha/ovis#36");
+    const whole = document.createRange();
+    whole.selectNodeContents(plain.root);
+    plain.selection.removeAllRanges();
+    plain.selection.addRange(whole);
+    expect(chatSelectionClipboardPayload(plain.selection, plain.root)).toEqual({
+      text: `See ${url} now.`,
+      html: `<p>See <a href="${url}">${url}</a> now.</p>`,
+    });
+    expect(chipLabel.textContent).toBe("devswha/ovis#36");
+
+    const chipText = firstTextNode(chipLabel);
+    selectRange(plain.selection, chipText, 0, chipText, chipText.length);
+    expect(chatSelectionClipboardPayload(plain.selection, plain.root)).toEqual({
+      text: url,
+      html: `<p><a href="${url}">${url}</a></p>`,
+    });
+    expect(chipLabel.textContent).toBe("devswha/ovis#36");
+    expect(plain.selection.toString()).toBe("devswha/ovis#36");
+
+    selectRange(plain.selection, chipText, "devswha/".length, chipText, chipText.length);
+    expect(chatSelectionClipboardPayload(plain.selection, plain.root)?.text).toBe("ovis#36");
+
+    await page?.close();
+    page = null;
+
+    // Math path (extractNode)
+    const withMath = await renderMarkdown(`See ${url} and $x$ now.`);
+    const mathRange = document.createRange();
+    mathRange.selectNodeContents(withMath.root);
+    withMath.selection.removeAllRanges();
+    withMath.selection.addRange(mathRange);
+    expect(chatSelectionClipboardPayload(withMath.selection, withMath.root)).toEqual({
+      text: `See ${url} and $x$ now.`,
+      html: `<p>See <a href="${url}">${url}</a> and <span style="white-space:pre-wrap">$x$</span> now.</p>`,
+    });
+  });
+
+  test("preserves turn file summary buttons in both math and non-math selection copies", async () => {
+    await loadKatex();
+    page = openPage();
+    await page.render(createElement(SettingsProvider, {
+      children: createElement("div", { className: "chat-root" },
+        createElement(Markdown, { children: "Formula $x$." }),
+        createElement("ul", { className: "chat-turn-files-list" },
+          createElement("li", { className: "chat-turn-file is-edit" },
+            createElement("button", { type: "button", className: "chat-turn-file-btn" },
+              createElement("span", { className: "chat-turn-file-status is-edit", "aria-hidden": "true" }, "M"),
+              createElement("span", { className: "chat-turn-file-path", "data-raw-path": "/work/app/src/app.ts" }, "src/app.ts"),
+              createElement("span", { className: "work-row-diffstat", "aria-hidden": "true" }, "+2"),
+            ),
+          ),
+        ),
+      ),
+    }));
+    const root = page.one<HTMLDivElement>(".chat-root");
+    const selection = window.getSelection()!;
+    const range = document.createRange();
+    range.selectNodeContents(root);
+    selection.removeAllRanges();
+    selection.addRange(range);
+
+    const mathPayload = chatSelectionClipboardPayload(selection, root);
+    expect(mathPayload?.text).toBe("Formula $x$.\n\n/work/app/src/app.ts");
+    expect(mathPayload?.html).toContain("<li>/work/app/src/app.ts</li>");
+
+    // Non-math path selecting only the file summary list also keeps the file path in rich HTML.
+    const list = root.querySelector(".chat-turn-files-list")!;
+    const listRange = document.createRange();
+    listRange.selectNodeContents(list);
+    selection.removeAllRanges();
+    selection.addRange(listRange);
+    const plainPayload = chatSelectionClipboardPayload(selection, root);
+    expect(plainPayload?.text).toContain("/work/app/src/app.ts");
+    expect(plainPayload?.html).toContain("<li>/work/app/src/app.ts</li>");
+  });
+
   test("quotes TeX ending in a control space or text matching the timestamp across reply metadata and reads each KaTeX annotation once", async () => {
     await loadKatex();
     page = openPage();

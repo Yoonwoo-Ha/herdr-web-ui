@@ -27,7 +27,7 @@ function inlinePlain(nodes: readonly InlineNode[]): string {
 }
 
 function escapeMarkdownCell(cell: string): string {
-  return cell.replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim();
+  return cell.replace(/\r\n?|\n/g, " ").trim().replace(/[\\|`*_[\]~<>]/g, "\\$&");
 }
 
 export function tableToMarkdown(header: readonly (readonly InlineNode[])[], rows: readonly (readonly (readonly InlineNode[])[])[]): string {

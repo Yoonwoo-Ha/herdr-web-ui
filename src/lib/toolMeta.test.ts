@@ -39,6 +39,22 @@ describe("toolDiffStats", () => {
     expect(toolDiffStats(tool("apply_patch", "src/pages/Reports.tsx", patch))).toEqual({ added: 2, removed: 1 });
   });
 
+  it("counts patch body lines starting with +++ or ---", () => {
+    const patch = [
+      "*** Begin Patch",
+      "*** Update File: src/counter.ts",
+      "@@",
+      "-normal",
+      "---flag",
+      "----",
+      "+normal",
+      "+++i;",
+      "++++",
+      "*** End Patch",
+    ].join("\n");
+    expect(toolDiffStats(tool("apply_patch", "src/counter.ts", patch))).toEqual({ added: 3, removed: 3 });
+  });
+
   it("counts lines for old_string / new_string edits and structured edits", () => {
     expect(toolDiffStats(tool("Edit", "src/a.ts", { file_path: "src/a.ts", old_string: "a\nb", new_string: "a\nc\nd" }))).toEqual({ added: 2, removed: 1 });
     expect(toolDiffStats(tool("edit", "src/a.ts", "", { edits: [{ path: "src/a.ts", before: "old", after: "new1\nnew2" }] }))).toEqual({ added: 2, removed: 1 });
@@ -63,6 +79,34 @@ describe("turnChangedFiles", () => {
     expect(turnChangedFiles(parts)).toEqual([
       { path: "src/a.ts", action: "edit", added: 3, removed: 2, hasStats: true },
       { path: "src/lib/idempotency.ts", action: "write", added: 0, removed: 0, hasStats: false },
+    ]);
+  });
+
+  it("lists the destination path for an apply_patch move and merges prior edits to the old path", () => {
+    const movePatch = [
+      "*** Begin Patch",
+      "*** Update File: src/old.ts",
+      "*** Move to: src/new.ts",
+      "@@",
+      "-old",
+      "+new",
+      "*** End Patch",
+    ].join("\n");
+    expect(turnChangedFiles([tool("apply_patch", "src/old.ts", movePatch)])).toEqual([
+      { path: "src/new.ts", action: "edit", added: 1, removed: 1, hasStats: true },
+    ]);
+    expect(turnChangedFiles([
+      tool("Edit", "src/old.ts", { file_path: "src/old.ts", old_string: "a", new_string: "b\nc" }),
+      tool("apply_patch", "src/old.ts", movePatch),
+    ])).toEqual([
+      { path: "src/new.ts", action: "edit", added: 3, removed: 2, hasStats: true },
+    ]);
+  });
+
+  it("counts +++ and --- patch body lines in turn changed files", () => {
+    const patch = "*** Begin Patch\n*** Update File: src/x.ts\n@@\n-a\n---b\n----\n+a\n+++b\n++++\n*** End Patch";
+    expect(turnChangedFiles([tool("apply_patch", "src/x.ts", patch)])).toEqual([
+      { path: "src/x.ts", action: "edit", added: 3, removed: 3, hasStats: true },
     ]);
   });
 });

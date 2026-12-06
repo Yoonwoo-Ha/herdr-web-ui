@@ -516,6 +516,11 @@
   font-weight: var(--fw-medium);
 }
 
+.prompt-card-option-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .prompt-card-option-description {
   color: var(--text-dim);
   font-size: var(--fs-xs);

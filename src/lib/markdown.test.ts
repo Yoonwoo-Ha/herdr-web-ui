@@ -53,6 +53,9 @@ describe("parseMarkdown", () => {
 
   it("keeps fenced code and its language", () => {
     expect(parseMarkdown("```ts\nconst x = 1;\n```")).toEqual([{ type: "code", language: "ts", value: "const x = 1;" }]);
+    expect(parseMarkdown('```ts title="x.ts"\nconst x = 1;\n```')).toEqual([{ type: "code", language: 'ts title="x.ts"', value: "const x = 1;" }]);
+    const nested = parseMarkdown('- item\n    ```ts title="x.ts"\n    const x = 1;\n    ```');
+    expect(nested[0]).toMatchObject({ type: "list", items: [{ blocks: [{ type: "code", language: 'ts title="x.ts"', value: "const x = 1;" }] }] });
   });
 
   it("recognizes display math without parsing its contents as markdown", () => {

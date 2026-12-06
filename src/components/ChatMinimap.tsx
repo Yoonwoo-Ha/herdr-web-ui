@@ -98,6 +98,7 @@ export function ChatMinimap({ turns, rowKeys, scroller, onJump, onWheel }: ChatM
         style={{ top: `${minimapTop(index, slots)}%` }}
         tabIndex={index === stop ? 0 : -1}
         aria-label={t("Go to turn {n}", { n: turnIndex + 1 })}
+        aria-description={turn.preview || undefined}
         aria-current={index === currentSlot ? "true" : undefined}
         onPointerEnter={(event) => { if (event.pointerType !== "touch") setHoverIndex(index); }}
         onFocus={() => setFocusIndex(index)}

@@ -392,11 +392,29 @@ function List({ block }: { block: ListBlock }) {
 
 const PLAIN_FENCE = /^(?:|text|txt|plain|plaintext|log|console|output|shell-session)$/i;
 
+function parseFenceInfo(info: string): { lang: string; title: string | null } {
+  const trimmed = info.trim();
+  if (!trimmed) return { lang: "", title: null };
+  const first = /^\S+/.exec(trimmed)![0];
+  const leadingAttr = /^(?:title|filename)=/i.test(first);
+  const lang = leadingAttr ? "" : first;
+  const rest = leadingAttr ? trimmed : trimmed.slice(first.length).trim();
+  if (!rest) return { lang, title: null };
+  const titled = /(?:^|\s)(?:title|filename)=(?:"([^"]*)"|'([^']*)'|(\S+))/i.exec(rest);
+  if (titled !== null) {
+    const value = (titled[1] ?? titled[2] ?? titled[3] ?? "").trim();
+    return { lang, title: value || null };
+  }
+  if (!/[={}]/.test(rest)) return { lang, title: rest };
+  return { lang, title: null };
+}
+
 function CodeBlock({ language, value }: { language: string; value: string }) {
   const t = useT();
   const open = useContext(OpenFileContext);
-  const grammar = languageForFence(language);
-  const plain = PLAIN_FENCE.test(language.trim().split(/\s+/)[0] ?? "");
+  const { lang: parsedLang, title: fenceTitle } = parseFenceInfo(language);
+  const grammar = languageForFence(parsedLang);
+  const plain = PLAIN_FENCE.test(parsedLang);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -426,16 +444,14 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
     showFoldedBlock(block.current);
   }, [expanded]);
   const [wrapped, setWrapped] = useState(false);
-  const fenceParts = language.trim().split(/\s+/);
-  const fenceLang = fenceParts[0] || "text";
-  const fenceTitle = fenceParts.length > 1 ? fenceParts.slice(1).join(" ").replace(/^title=["']?|["']$/g, "") : null;
+  const fenceLang = parsedLang || "text";
   const lineCount = value.length === 0 ? 0 : value.replace(/\n$/, "").split("\n").length;
   return (
     <div className={`markdown-code${wrapped ? " is-wrapped" : ""}`} ref={block}>
       <div className="markdown-code-header">
         <span className="markdown-code-meta">
           <span>{fenceTitle ?? fenceLang}</span>
-          {fenceTitle !== null && fenceLang !== "text" && <span className="markdown-code-lang">{fenceLang}</span>}
+          {fenceTitle !== null && parsedLang !== "" && parsedLang !== "text" && <span className="markdown-code-lang">{parsedLang}</span>}
           {lineCount >= 6 && <span className="markdown-code-lines">· {t("{n} lines", { n: lineCount })}</span>}
         </span>
         <div className="markdown-code-actions">
@@ -576,15 +592,18 @@ function Blocks({ blocks }: { blocks: MarkdownBlock[] }) {
         return <p key={key} className={block.align ? "markdown-center" : undefined}>{block.lines.map((line, lineIndex) => <span key={lineIndex}><Inline nodes={line} standalone={standaloneImage(line)} />{lineIndex < block.lines.length - 1 && <br />}</span>)}</p>;
       case "list": return <List key={key} block={block} />;
       case "blockquote": return <BlockquoteBlock key={key} blocks={block.blocks} />;
-      case "code": return namesImage(block.value) ? <CodeBlock key={key} language={block.language} value={block.value} />
-        : block.language === "mermaid"
-        ? <MermaidDiagram key={key} value={block.value} />
-        : block.language.toLowerCase() === "svg"
-          ? <SvgFigure key={key} value={block.value} />
-          // a ```math fence (GitHub's form) is display math; one KaTeX cannot draw stays the code block it is
-          : block.language === "math"
-            ? <MathExpression key={key} value={block.value} displayMode fallback={<CodeBlock language="math" value={block.value} />} />
-            : <CodeBlock key={key} language={block.language} value={block.value} />;
+      case "code": {
+        const fenceLang = parseFenceInfo(block.language).lang;
+        return namesImage(block.value) ? <CodeBlock key={key} language={block.language} value={block.value} />
+          : fenceLang === "mermaid"
+          ? <MermaidDiagram key={key} value={block.value} />
+          : fenceLang.toLowerCase() === "svg"
+            ? <SvgFigure key={key} value={block.value} />
+            // a ```math fence (GitHub's form) is display math; one KaTeX cannot draw stays the code block it is
+            : fenceLang === "math"
+              ? <MathExpression key={key} value={block.value} displayMode fallback={<CodeBlock language={block.language} value={block.value} />} />
+              : <CodeBlock key={key} language={block.language} value={block.value} />;
+      }
       case "math": return namesImage(block.value) ? <CodeBlock key={key} language="math" value={block.value} />
         : <MathExpression key={key} value={block.value} displayMode dollar={block.dollar} oneLine={block.oneLine} />;
       case "hr": return <hr key={key} />;

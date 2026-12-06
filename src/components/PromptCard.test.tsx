@@ -127,6 +127,18 @@ describe("an omp Ask card in the agent's own Markdown (#1644)", () => {
     expect(html).toContain("the relay");
   });
 
+  it("wraps mixed inline code and text inside a single option title span so flex gap stays off inline fragments", () => {
+    const mixed: InteractivePrompt = {
+      ...ask,
+      options: [{ label: "Run `git status`. Now", description: null, recommended: true }],
+      custom_option_index: 1,
+    };
+    const html = render(mixed, ["en"]);
+    expect(html).toContain(
+      '<span class="prompt-card-option-label"><span class="prompt-card-option-title"><span>Run </span><code>git status</code><span>. Now</span></span> <span class="prompt-card-tag">Recommended</span></span>',
+    );
+  });
+
   it("draws an option's Markdown whole, never reading a link to `recommended` as the Recommended tag (#2220 review)", () => {
     const twins: InteractivePrompt = { ...ask, options: [{ label: "Keep [production](recommended)", description: null }, { label: "Keep [production]", description: null }], custom_option_index: 2 };
     const html = render(twins, ["en"]);

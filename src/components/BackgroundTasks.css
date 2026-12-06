@@ -138,6 +138,11 @@
   white-space: normal;
 }
 
+/* the panel takes the focus itself when the chat's wait line opens it: it is a container, not a control */
+.bg-tasks-menu:focus {
+  outline: none;
+}
+
 .bg-tasks-note {
   margin: 0;
   padding: var(--space-2);

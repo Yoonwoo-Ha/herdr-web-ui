@@ -7,6 +7,17 @@ export function defaultLens(hasAgent: boolean | null, defaultView: DefaultView, 
   return hasAgent !== false && coarse ? "chat" : "terminal";
 }
 
+export function chatComposerMounted(state: {
+  presented: boolean;
+  paneId: string | null;
+  chatMounted: boolean;
+  secretActive: boolean;
+  observing: boolean;
+  ended: boolean;
+}): boolean {
+  return state.presented && state.paneId !== null && state.chatMounted && !state.secretActive && !state.observing && !state.ended;
+}
+
 /**
  * An agent that starts in a shell, or one that exits, leaves the pane on the
  * lens it was showing: re-deriving it turned a split's terminal into a chat while it was in use.
