@@ -1,5 +1,5 @@
 import type { AgentStatus } from "../../shared/protocol.ts";
-import { alertBodyIn, ENDED_NOTIFICATION_BODY, paneNotificationTag, pcNotificationTag, statusNotificationBody, TERMINALS_LOST_NOTIFICATION_BODY } from "../../shared/notify-policy.ts";
+import { alertBodyIn, ENDED_NOTIFICATION_BODY, paneNotificationTag, pcNotificationTag, statusNotificationBody, TERMINALS_LOST_NOTIFICATION_BODY, type AlertKind } from "../../shared/notify-policy.ts";
 import { currentLanguage } from "./i18n.ts";
 import { callNative, hasNativePlugin, PUSH_PLUGIN } from "./nativeApp.ts";
 
@@ -74,18 +74,66 @@ export async function requestNotificationPermission(): Promise<NotificationState
   return permission === "granted" ? "granted" : permission === "denied" ? "denied" : "default";
 }
 
+const openPageNotifications = new Set<Notification>();
+type DismissibleStatus = "blocked" | "done" | "failed";
+const alertIdOf = (alert: Notification) => (alert.data as { alert_id?: string } | null)?.alert_id;
+
+/**
+ * Whether a status transition means an earlier alert for this pane has been resolved elsewhere
+ * (a prompt answered or a new turn started from another device) and its OS notification should clear.
+ */
+export function dismissedAlertStatus(previous: AgentStatus | undefined, next: AgentStatus): DismissibleStatus | undefined {
+  if (previous === "blocked" && next !== "blocked") return "blocked";
+  if (next === "working") {
+    if (previous === "done") return "done";
+    if (previous === "failed") return "failed";
+  }
+  return undefined;
+}
+
+/**
+ * Close only alerts for the resolved status. The pane's tag can already name a newer
+ * alert, so re-list worker handles and match the original alert IDs, as when showing an alert.
+ */
+export async function dismissPaneNotifications(paneId: string, machineId: string, previous: DismissibleStatus): Promise<void> {
+  const tag = paneNotificationTag(paneId, machineId);
+  const kinds = { blocked: ["input", "permission"], done: ["done"], failed: ["error"] } satisfies Record<DismissibleStatus, AlertKind[]>;
+  const matches = (alert: Notification) => {
+    const data = alert.data as { pane_id?: string; machine_id?: string; kind?: AlertKind } | null;
+    return data?.pane_id === paneId && data.machine_id === machineId && kinds[previous].some((kind) => kind === data.kind);
+  };
+  for (const alert of openPageNotifications) {
+    if (alert.tag !== tag || !matches(alert)) continue;
+    openPageNotifications.delete(alert);
+    alert.close();
+  }
+  try {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (!registration?.getNotifications) return;
+    const earlier = new Set((await registration.getNotifications({ tag })).filter(matches).map(alertIdOf));
+    earlier.delete(undefined);
+    if (earlier.size === 0) return;
+    for (const alert of await registration.getNotifications({ tag })) {
+      if (earlier.has(alertIdOf(alert))) alert.close();
+    }
+  } catch {
+    // If listing is unavailable, leave the worker's alerts alone.
+  }
+}
+
 /**
  * Shown through the service worker when there is one: Android Chrome has no
  * `new Notification()`, and the worker's notificationclick (public/sw.js) selects the
  * pane. The constructor is the fallback for a page without a worker.
  */
-async function show(paneId: string | null, title: string, body: string, onClick?: () => void, machineId = "local", workspaceId?: string): Promise<void> {
+async function show(paneId: string | null, title: string, notice: { body: string; kind?: AlertKind }, onClick?: () => void, machineId = "local", workspaceId?: string): Promise<void> {
   if (typeof globalThis.Notification === "undefined") return;
   if (globalThis.Notification.permission !== "granted") return;
   if (typeof document !== "undefined" && !document.hidden) return;
   const tag = paneId === null ? pcNotificationTag(machineId) : paneNotificationTag(paneId, machineId);
   const alertId = crypto.randomUUID();
-  const options: NotificationOptions = { body, tag, data: { pane_id: paneId, machine_id: machineId, ...(workspaceId ? { workspace_id: workspaceId } : {}), alert_id: alertId }, icon: "/icons/icon-192.png?v=mono1" };
+  const options: NotificationOptions = { body: notice.body, tag, data: { pane_id: paneId, machine_id: machineId, ...(workspaceId ? { workspace_id: workspaceId } : {}), alert_id: alertId, ...(notice.kind ? { kind: notice.kind } : {}) }, icon: "/icons/icon-192.png?v=mono1" };
   try {
     const registration = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
     if (registration?.active) {
@@ -98,7 +146,6 @@ async function show(paneId: string | null, title: string, body: string, onClick?
           return []; // an older browser without getNotifications: the alert still shows
         }
       };
-      const alertIdOf = (alert: Notification) => (alert.data as { alert_id?: string } | null)?.alert_id;
       const earlier = new Set((await listed()).map(alertIdOf));
       await registration.showNotification(title, options);
       for (const alert of earlier.size ? await listed() : []) {
@@ -107,6 +154,10 @@ async function show(paneId: string | null, title: string, body: string, onClick?
       return;
     }
     const notification = new globalThis.Notification(title, options);
+    if (notice.kind) {
+      openPageNotifications.add(notification);
+      notification.addEventListener("close", () => openPageNotifications.delete(notification));
+    }
     notification.addEventListener("click", () => {
       window.focus();
       onClick?.();
@@ -134,14 +185,15 @@ export async function showTestNotification(title: string, body: string): Promise
 }
 
 export function showPaneStatusNotification(paneId: string, title: string, status: AgentStatus, onClick?: () => void, machineId = "local", workspaceId?: string): Promise<void> {
-  return show(paneId, title, alertBodyIn(statusNotificationBody(status), currentLanguage()), onClick, machineId, workspaceId);
+  const kind = status === "blocked" ? "input" : status === "done" ? "done" : undefined;
+  return show(paneId, title, { body: alertBodyIn(statusNotificationBody(status), currentLanguage()), kind }, onClick, machineId, workspaceId);
 }
 
 export function showPaneEndedNotification(paneId: string, title: string, onClick?: () => void, machineId = "local", workspaceId?: string): Promise<void> {
-  return show(paneId, title, alertBodyIn(ENDED_NOTIFICATION_BODY, currentLanguage()), onClick, machineId, workspaceId);
+  return show(paneId, title, { body: alertBodyIn(ENDED_NOTIFICATION_BODY, currentLanguage()), kind: "ended" }, onClick, machineId, workspaceId);
 }
 
 /** every terminal of the PC lost its program at once (herdr-core's holder died): one alert for the PC, named `title` */
 export function showTerminalsLostNotification(title: string, machineId = "local"): Promise<void> {
-  return show(null, title, alertBodyIn(TERMINALS_LOST_NOTIFICATION_BODY, currentLanguage()), undefined, machineId);
+  return show(null, title, { body: alertBodyIn(TERMINALS_LOST_NOTIFICATION_BODY, currentLanguage()) }, undefined, machineId);
 }

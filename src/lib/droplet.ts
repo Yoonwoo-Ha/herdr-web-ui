@@ -99,7 +99,9 @@ export function flickVelocity(samples: readonly PressSample[], y: number, now: n
 }
 
 type Listener = (notice: QueuedDroplet) => void;
+type DismissListener = (machineId: string, paneId: string) => void;
 const listeners = new Set<Listener>();
+const dismissListeners = new Set<DismissListener>();
 let nextId = 1;
 const lastShown = new Map<string, number>();
 
@@ -118,5 +120,16 @@ export function onDroplet(listener: Listener): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
+  };
+}
+
+export function dismissBlockedDroplet(machineId: string, paneId: string): void {
+  for (const listener of dismissListeners) listener(machineId, paneId);
+}
+
+export function onDismissBlockedDroplet(listener: DismissListener): () => void {
+  dismissListeners.add(listener);
+  return () => {
+    dismissListeners.delete(listener);
   };
 }

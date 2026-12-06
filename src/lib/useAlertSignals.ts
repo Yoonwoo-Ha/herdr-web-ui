@@ -6,10 +6,10 @@ import { keyedAlertPcs, readAlertFilters, updateAlertFilters } from "./alertFilt
 import { alertPaneTitle } from "../components/Sidebar.tsx";
 import type { Settings } from "./settings.ts";
 import type { SelectionMark } from "./selectionMark.ts";
-import { alertPcAllowed, shouldNotifyStatus, alertStatus, alertsAllow, paneAlertsMuted, showPaneEndedNotification, showPaneStatusNotification, showTerminalsLostNotification } from "./notifications.ts";
+import { alertPcAllowed, dismissedAlertStatus, dismissPaneNotifications, shouldNotifyStatus, alertStatus, alertsAllow, paneAlertsMuted, showPaneEndedNotification, showPaneStatusNotification, showTerminalsLostNotification } from "./notifications.ts";
 import { currentPaneMutes, subscribePaneMutes } from "./paneMutes.ts";
 import type { NotificationTarget } from "./notificationTarget.ts";
-import { dropletAllows, endedTurn, seedStatuses, showDroplet, trackTurn, type DropletKind } from "./droplet.ts";
+import { dismissBlockedDroplet, dropletAllows, endedTurn, seedStatuses, showDroplet, trackTurn, type DropletKind } from "./droplet.ts";
 import { canPlayAlertSound, playAlertSound, recheckAlertSounds, unlockAlertSound, type AlertSoundKind } from "./alertSound.ts";
 import { createAlertTurnPlayer } from "./alertTurns.ts";
 import { splitShows, type SplitState } from "./split.ts";
@@ -22,6 +22,13 @@ const alerting = (list: Machine[]) => list.map((machine) => ({
   id: machine.id,
   snapshot: machine.snapshot && { panes: machine.snapshot.panes.map((pane) => ({ pane_id: pane.pane_id, agent_status: alertStatus(pane.agent_status, (pane as HerdrPane).background_wait) })) },
 }));
+
+function dismissResolvedAlert({ machineId, paneId }: { machineId: string; paneId: string }, previous: AgentStatus | undefined, next: AgentStatus): void {
+  const status = dismissedAlertStatus(previous, next);
+  if (!status) return;
+  void dismissPaneNotifications(paneId, machineId, status);
+  if (status === "blocked") dismissBlockedDroplet(machineId, paneId);
+}
 
 /** A pane's name in an alert: its sidebar name, then its window's (tab's) own name as the PC's roster lists it. */
 function alertName(machine: Machine, pane: HerdrPane): string {
@@ -96,13 +103,21 @@ export function useAlertSignals({ settings, selectionRef, drawerOpenRef, splitRe
     const { pcsOff } = readAlertFilters();
     const keyed = keyedAlertPcs(pcsOff, machines);
     if (keyed !== pcsOff) updateAlertFilters({ pcsOff: keyed });
-    seedStatuses(statusRef.current, alerting(machines), { started: turnStartRef.current, lasted: lastTurnRef.current });
+    const next = alerting(machines);
+    for (const machine of next) {
+      for (const pane of machine.snapshot?.panes ?? []) {
+        const key = paneStorageId(machine.id, pane.pane_id);
+        dismissResolvedAlert({ machineId: machine.id, paneId: pane.pane_id }, statusRef.current.get(key), pane.agent_status);
+      }
+    }
+    seedStatuses(statusRef.current, next, { started: turnStartRef.current, lasted: lastTurnRef.current });
   }, []);
   const onPaneStatus = useCallback((machine: Machine, message: PaneStatusMessage, takeNotificationTargetRef: TakeNotificationTargetRef) => {
     const key = paneStorageId(machine.id, message.pane_id);
     const previous = statusRef.current.get(key);
     const status = alertStatus(message.agent_status, message.background_wait);
     statusRef.current.set(key, status);
+    dismissResolvedAlert({ machineId: machine.id, paneId: message.pane_id }, previous, status);
     const pane = machine.snapshot?.panes.find((p) => p.pane_id === message.pane_id);
     const worked = trackTurn(turnStartRef.current, key, previous, status, Date.now());
     if (worked !== null) lastTurnRef.current.set(key, worked);

@@ -418,6 +418,7 @@ self.addEventListener("push", (event) => {
         ...(answers ? { actions: answers.map((answer, index) => ({ action: `answer-${index}`, title: answer.label })) } : {}),
         data: {
           pane_id: payload.pane_id || null, machine_id: payload.machine_id || "local", workspace_id: payload.workspace_id || null, alert_id: alertId,
+          ...(payload.kind ? { kind: payload.kind } : {}),
           ...(answers ? { prompt_id: payload.prompt_id, actions: answers, title: payload.title || "Ovis", tag } : {}),
         },
         icon: "/icons/icon-192.png?v=mono1",

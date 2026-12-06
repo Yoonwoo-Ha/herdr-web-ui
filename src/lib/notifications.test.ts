@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import type { AgentStatus } from "../../shared/protocol.ts";
 import { paneStorageId } from "../../shared/machines.ts";
 import { alertKindAllowed, parseAlerts } from "../../shared/notify-policy.ts";
-import { alertPcAllowed, alertStatus, alertsAllow, paneAlertsMuted, shouldNotifyStatus, showPaneEndedNotification, showPaneStatusNotification } from "./notifications.ts";
+import { alertPcAllowed, alertStatus, alertsAllow, dismissedAlertStatus, dismissPaneNotifications, paneAlertsMuted, shouldNotifyStatus, showPaneEndedNotification, showPaneStatusNotification } from "./notifications.ts";
 
 describe("alertStatus", () => {
   it("takes a pane at rest that waits on its turn's background work for working, and leaves the rest as they are", () => {
@@ -112,23 +112,25 @@ describe("tab alerts shown through the worker", () => {
 
   it("names the pane's workspace, as the server's push does, so a tap after the pane ends opens it (public/sw.js)", async () => {
     const shown = hiddenTabWithWorker();
-    showPaneEndedNotification("w1:p9", "Mac · claude", undefined, "local", "w1");
-    showPaneStatusNotification("w2:p1", "Mac · codex", "blocked", undefined, "pc-2", "w2");
-    showPaneStatusNotification("w3:p1", "Mac · codex", "done", undefined, "local");
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await showPaneEndedNotification("w1:p9", "Mac · claude", undefined, "local", "w1");
+    await showPaneStatusNotification("w2:p1", "Mac · codex", "blocked", undefined, "pc-2", "w2");
+    await showPaneStatusNotification("w3:p1", "Mac · codex", "done", undefined, "local");
     expect(shown.map((entry) => entry.data)).toEqual([
-      { pane_id: "w1:p9", machine_id: "local", workspace_id: "w1", alert_id: expect.any(String) },
-      { pane_id: "w2:p1", machine_id: "pc-2", workspace_id: "w2", alert_id: expect.any(String) },
-      { pane_id: "w3:p1", machine_id: "local", alert_id: expect.any(String) },
+      { pane_id: "w1:p9", machine_id: "local", workspace_id: "w1", alert_id: expect.any(String), kind: "ended" },
+      { pane_id: "w2:p1", machine_id: "pc-2", workspace_id: "w2", alert_id: expect.any(String), kind: "input" },
+      { pane_id: "w3:p1", machine_id: "local", alert_id: expect.any(String), kind: "done" },
     ]);
   });
 
-  type Data = { pane_id?: string; machine_id?: string; workspace_id?: string; alert_id?: string };
-  /** What iOS shows: one notification per show, whatever the tag, each closed on its own. */
-  function iosCentre() {
+  type Data = { pane_id?: string; machine_id?: string; workspace_id?: string; alert_id?: string; kind?: string };
+  /** iOS keeps every notification; on other browsers an old handle can close the tag's replacement. */
+  function notificationCentre({ replaceByTag = false, afterList }: { replaceByTag?: boolean; afterList?: () => void } = {}) {
     let delivered: Array<{ tag: string; data: Data; close: () => void }> = [];
     const add = (tag: string, data: Data): void => {
-      const notification = { tag, data, close: () => { delivered = delivered.filter((other) => other !== notification); } };
+      if (replaceByTag) delivered = delivered.filter((other) => other.tag !== tag);
+      const notification = { tag, data, close: () => {
+        delivered = delivered.filter((other) => replaceByTag ? other.tag !== tag : other !== notification);
+      } };
       delivered.push(notification);
     };
     (globalThis as { Notification?: unknown }).Notification = { permission: "granted" };
@@ -136,18 +138,81 @@ describe("tab alerts shown through the worker", () => {
     const registration = {
       active: {},
       showNotification: async (_title: string, options: { tag: string; data: Data }) => add(options.tag, options.data),
-      getNotifications: async (filter?: { tag?: string }) => delivered.filter((notification) => !filter?.tag || notification.tag === filter.tag),
+      getNotifications: async (filter?: { tag?: string }) => {
+        const listed = delivered.filter((notification) => !filter?.tag || notification.tag === filter.tag);
+        afterList?.();
+        return listed;
+      },
     };
     Object.defineProperty(globalThis, "navigator", { configurable: true, value: { serviceWorker: { getRegistration: async () => registration } } });
-    return { delivered: () => delivered.map((notification) => `${notification.data.machine_id ?? "local"} ${notification.data.pane_id}`) };
+    return {
+      add,
+      alertIds: () => delivered.map((notification) => notification.data.alert_id),
+      delivered: () => delivered.map((notification) => `${notification.data.machine_id ?? "local"} ${notification.data.pane_id}`),
+    };
   }
 
   it("closes the pane's earlier alert, as a push does, and no other pane's", async () => {
-    const centre = iosCentre();
+    const centre = notificationCentre();
     await showPaneStatusNotification("w1:p1", "Mac · codex", "blocked", undefined, "local", "w1");
     await showPaneStatusNotification("w1:p2", "Mac · codex", "blocked", undefined, "local", "w1");
     await showPaneStatusNotification("w1:p1", "Mac · codex", "blocked", undefined, "pc-2", "w1");
     await showPaneStatusNotification("w1:p1", "Mac · codex", "done", undefined, "local", "w1");
     expect(centre.delivered()).toEqual(["local w1:p2", "pc-2 w1:p1", "local w1:p1"]);
+  });
+
+  it("dismisses delivered SW notifications for a pane when resolved on another device, leaving other panes alone", async () => {
+    const centre = notificationCentre();
+    await showPaneStatusNotification("w1:p1", "Mac · codex", "blocked", undefined, "local", "w1");
+    await showPaneStatusNotification("w1:p2", "Mac · codex", "blocked", undefined, "local", "w1");
+    await showPaneStatusNotification("w1:p1", "Mac · codex", "blocked", undefined, "pc-2", "w1");
+    await dismissPaneNotifications("w1:p1", "local", "blocked");
+    expect(centre.delivered()).toEqual(["local w1:p2", "pc-2 w1:p1"]);
+    await dismissPaneNotifications("w1:p1", "pc-2", "blocked");
+    expect(centre.delivered()).toEqual(["local w1:p2"]);
+  });
+
+  it("keeps a Done push that arrived before roster dismisses the pane's old permission push", async () => {
+    const centre = notificationCentre();
+    const pane = { pane_id: "w1:p1", machine_id: "local" };
+    const tag = "herdr-pane-w1:p1";
+    const blocked = { ...pane, alert_id: "old-permission", kind: "permission" };
+    const done = { ...pane, alert_id: "new-done", kind: "done" };
+    centre.add(tag, blocked);
+    centre.add(tag, done);
+
+    await dismissPaneNotifications("w1:p1", "local", "blocked");
+
+    expect(centre.alertIds()).toEqual(["new-done"]);
+  });
+
+  it("leaves a new blocked alert delivered while dismissal re-lists worker handles", async () => {
+    const pane = { pane_id: "w1:p1", machine_id: "local", kind: "input" };
+    const tag = "herdr-pane-w1:p1";
+    let first = true;
+    const centre = notificationCentre({ replaceByTag: true, afterList: () => {
+      if (!first) return;
+      first = false;
+      centre.add(tag, { ...pane, alert_id: "new-input" });
+    } });
+    centre.add(tag, { ...pane, alert_id: "old-input" });
+
+    await dismissPaneNotifications("w1:p1", "local", "blocked");
+
+    expect(centre.alertIds()).toEqual(["new-input"]);
+  });
+});
+
+describe("dismissedAlertStatus", () => {
+  it("dismisses when a blocked prompt resolves or a finished/failed agent resumes working", () => {
+    expect(dismissedAlertStatus("blocked", "working")).toBe("blocked");
+    expect(dismissedAlertStatus("blocked", "idle")).toBe("blocked");
+    expect(dismissedAlertStatus("blocked", "done")).toBe("blocked");
+    expect(dismissedAlertStatus("done", "working")).toBe("done");
+    expect(dismissedAlertStatus("failed", "working")).toBe("failed");
+    expect(dismissedAlertStatus("working", "blocked")).toBeUndefined();
+    expect(dismissedAlertStatus("working", "done")).toBeUndefined();
+    expect(dismissedAlertStatus("blocked", "blocked")).toBeUndefined();
+    expect(dismissedAlertStatus(undefined, "working")).toBeUndefined();
   });
 });

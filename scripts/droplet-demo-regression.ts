@@ -129,7 +129,24 @@ await withDemoBrowser({ tempPrefix: "herdr-droplet-demo-", serve }, async ({ new
     await card.tap();
     await page.locator(`.pane-select[title^="${panes.api} —"][aria-current="true"]`).waitFor({ state: "attached" });
     await page.locator(".droplet").waitFor({ state: "detached" });
-    assert.deepEqual(errors, []);
     console.log("PASS card tap closes the alert and opens its demo pane with keyboard inactive and visible");
+
+    const status = (...statuses: string[]) => page.evaluate(({ pane, statuses }: { pane: string; statuses: string[] }) => {
+      const demo = (window as Window & { __herdrDemoOrder?: { status: (pane: string, value: string) => void } }).__herdrDemoOrder;
+      if (!demo) throw new Error("The demo status fixture is missing");
+      for (const value of statuses) demo.status(pane, value);
+    }, { pane: panes.hermes, statuses });
+    const blocked = page.locator('.droplet[data-kind="blocked"]');
+    await status("working", "blocked");
+    await blocked.waitFor({ state: "attached" });
+    await status("working");
+    await page.locator('.droplet[data-kind="blocked"][data-phase="out"]').waitFor({ state: "attached", timeout: 1_000 });
+    await blocked.waitFor({ state: "detached", timeout: 2_000 });
+    await status("blocked");
+    await blocked.waitFor({ state: "attached" });
+    await status("done", "working");
+    await page.locator('.droplet[data-kind="done"][data-phase="in"] .droplet-card').waitFor({ timeout: 2_000 });
+    assert.deepEqual(errors, []);
+    console.log("PASS a resolved prompt dismisses its blocked droplet without losing a queued Done alert");
   } finally { await context.close(); }
 });
