@@ -44,7 +44,10 @@ export function Droplet({ onOpen }: { onOpen: (machineId: string, paneId: string
     const header = document.querySelector<HTMLElement>(".app-header");
     const measure = () => {
       const safeTop = Number.parseFloat(getComputedStyle(probe.current!).paddingTop) || 0;
-      setTop(Math.max(safeTop, header?.getBoundingClientRect().bottom ?? 0) + 12);
+      // the foldable iPhone's cover display stands the header up as a side column the screen's height
+      // (styles.css, data-fold-cover): the bar above the content there is the tab row the menu heads
+      const bar = document.documentElement.dataset.foldCover === undefined ? header : document.getElementById("drawer-toggle");
+      setTop(Math.max(safeTop, bar?.getBoundingClientRect().bottom ?? 0) + 12);
     };
     measure();
     const observer = new ResizeObserver(measure);

@@ -10,6 +10,7 @@
 		A67F098E31CE4D459B240001 /* OvisPushPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A67F098E31CE4D459B240002 /* OvisPushPlugin.swift */; };
 		A67F098E31CE4D459B240040 /* OvisAuthPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A67F098E31CE4D459B240041 /* OvisAuthPlugin.swift */; };
 		D1EC7A0000000000000000A2 /* OvisDirectPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1EC7A0000000000000000A1 /* OvisDirectPlugin.swift */; };
+		D1EC7A0000000000000000B2 /* OvisLayoutPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1EC7A0000000000000000B1 /* OvisLayoutPlugin.swift */; };
 		5E55A0000000000000000002 /* OvisSshPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E55A0000000000000000001 /* OvisSshPlugin.swift */; };
 		5E55A0000000000000000004 /* SshSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E55A0000000000000000003 /* SshSetupView.swift */; };
 		5E55A0000000000000000006 /* SshWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E55A0000000000000000005 /* SshWords.swift */; };
@@ -73,6 +74,7 @@
 		A67F098E31CE4D459B240002 /* OvisPushPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OvisPushPlugin.swift; sourceTree = "<group>"; };
 		A67F098E31CE4D459B240041 /* OvisAuthPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OvisAuthPlugin.swift; sourceTree = "<group>"; };
 		D1EC7A0000000000000000A1 /* OvisDirectPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OvisDirectPlugin.swift; sourceTree = "<group>"; };
+		D1EC7A0000000000000000B1 /* OvisLayoutPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OvisLayoutPlugin.swift; sourceTree = "<group>"; };
 		5E55A0000000000000000001 /* OvisSshPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OvisSshPlugin.swift; sourceTree = "<group>"; };
 		5E55A0000000000000000003 /* SshSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SshSetupView.swift; sourceTree = "<group>"; };
 		5E55A0000000000000000005 /* SshWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SshWords.swift; sourceTree = "<group>"; };
@@ -163,6 +165,7 @@
 				A67F098E31CE4D459B240002 /* OvisPushPlugin.swift */,
 				A67F098E31CE4D459B240041 /* OvisAuthPlugin.swift */,
 				D1EC7A0000000000000000A1 /* OvisDirectPlugin.swift */,
+				D1EC7A0000000000000000B1 /* OvisLayoutPlugin.swift */,
 				5E55A0000000000000000001 /* OvisSshPlugin.swift */,
 				5E55A0000000000000000003 /* SshSetupView.swift */,
 				5E55A0000000000000000005 /* SshWords.swift */,
@@ -365,6 +368,7 @@
 				A67F098E31CE4D459B240001 /* OvisPushPlugin.swift in Sources */,
 				A67F098E31CE4D459B240040 /* OvisAuthPlugin.swift in Sources */,
 				D1EC7A0000000000000000A2 /* OvisDirectPlugin.swift in Sources */,
+				D1EC7A0000000000000000B2 /* OvisLayoutPlugin.swift in Sources */,
 				5E55A0000000000000000002 /* OvisSshPlugin.swift in Sources */,
 				5E55A0000000000000000004 /* SshSetupView.swift in Sources */,
 				5E55A0000000000000000006 /* SshWords.swift in Sources */,

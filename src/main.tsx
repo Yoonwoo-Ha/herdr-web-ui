@@ -29,10 +29,12 @@ import { shellMode } from "./lib/shellMode.ts";
 import { isReportableWindowError } from "./lib/uncaughtErrors.ts";
 import "./lib/viewport.ts";
 import { watchSheetExits } from "./lib/sheets.ts";
+import { startFoldRail } from "./lib/foldRail.ts";
 
 const FileReader = lazyComponent(() => import("./components/FileReader.tsx").then((m) => m.FileReader));
 
 watchSheetExits();
+startFoldRail();
 reloadRestoredAppPage();
 
 const container = document.getElementById("root");
