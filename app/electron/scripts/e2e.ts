@@ -328,8 +328,9 @@ async function panes(origin: string): Promise<Pane[]> {
   return snapshot.panes;
 }
 
-async function quit(app: App, how: "quit" | "tray"): Promise<boolean> {
-  await app.inspector.eval(how === "tray" ? `e2e.press("Quit Ovis")` : "(e2e.electron.app.quit(), true)").catch(() => {});
+async function quit(app: App, how: "quit" | "tray" | "close"): Promise<boolean> {
+  await app.inspector.eval(how === "tray" ? `e2e.press("Quit Ovis")`
+    : how === "close" ? "(e2e.window().close(), true)" : "(e2e.electron.app.quit(), true)").catch(() => {});
   // a process with an inspector attached waits at its exit for it to go
   app.inspector.close();
   return exited(app.proc, 30_000);
@@ -414,9 +415,10 @@ async function lifecycle(app: string): Promise<void> {
     check("a lone Alt keeps the menu bar hidden and the page focused", menuBar === false && looks > 0, `${looks} looks`);
   }
 
-  const serverPid = saved(first).server?.pid ?? -1;
-  check("quit ends the app", await quit(first, "quit"));
-  check("quit stops the server", !alive(serverPid) && saved(first).server === null, `pid ${serverPid}`);
+  const serverPid = saved(first).server?.pid;
+  const quitBy = process.platform === "linux" ? "closing the last Linux window" : "Quit";
+  check(`${quitBy} ends the app`, await quit(first, process.platform === "linux" ? "close" : "quit") && first.proc.exitCode === 0 && !alive(first.mainPid), `pid ${first.mainPid}`);
+  check(`${quitBy} stops the server`, serverPid !== undefined && !alive(serverPid) && saved(first).server === null, `pid ${serverPid}`);
   const [term, agentTerm] = await Promise.all([terminalInfo(userData, terminal.pane_id), terminalInfo(userData, agent.pane_id)]);
   check("the terminals keep running after quit", term?.state === "live" && agentTerm?.state === "live" && runsClaude(agentTerm), `${term?.state} / ${agentTerm?.state} ${agentTerm?.foreground?.name ?? ""}`);
 
@@ -435,13 +437,17 @@ async function lifecycle(app: string): Promise<void> {
   await second.inspector.eval(`e2e.press("Open in Browser")`);
   const opened = await second.inspector.eval<string[]>("e2e.opened");
   check("tray: Open in Browser opens the server's address", opened.some((url) => url.startsWith(origin2)), opened.join(", "));
-  if (process.platform === "linux") await linkBrowser(second);
-  await second.inspector.eval("e2e.window().close()");
-  const hidden = await until("the window to hide", async () => (await second.inspector.eval<boolean>("e2e.window()?.isVisible() ?? false")) ? null : true, 5_000).catch(() => false);
-  check("closing the window keeps Ovis in the tray", hidden === true && alive(second.mainPid) && saved(second).server !== null);
-  await second.inspector.eval(`e2e.press("Open Ovis")`);
-  const shown = await until("the window to show", () => second.inspector.eval<boolean>("e2e.window()?.isVisible() ?? false"), 5_000).catch(() => false);
-  check("tray: Open Ovis shows the window again", shown === true);
+  if (process.platform === "linux") {
+    await linkBrowser(second);
+    await linuxSecondInstance(app, second, origin2);
+  } else {
+    await second.inspector.eval("e2e.window().close()");
+    const hidden = await until("the window to hide", async () => (await second.inspector.eval<boolean>("e2e.window()?.isVisible() ?? false")) ? null : true, 5_000).catch(() => false);
+    check("closing the window keeps Ovis in the tray", hidden === true && alive(second.mainPid) && saved(second).server !== null);
+    await second.inspector.eval(`e2e.press("Open Ovis")`);
+    const shown = await until("the window to show", () => second.inspector.eval<boolean>("e2e.window()?.isVisible() ?? false"), 5_000).catch(() => false);
+    check("tray: Open Ovis shows the window again", shown === true);
+  }
   const before = saved(second).server?.pid ?? -1;
   await second.inspector.eval(`e2e.press("Restart Ovis Server")`);
   const after = await until("a new server", () => { const pid = saved(second).server?.pid; return pid !== undefined && pid !== before ? pid : null; }, 60_000).catch(() => -1);
@@ -470,6 +476,31 @@ async function lifecycle(app: string): Promise<void> {
   await until("the roster drawn", async () => (await pageText(fourth)).includes("e2e terminal") || null, 20_000).catch(() => null);
   await screenshot(fourth, "6-after-kill-restart");
   await quit(fourth, "quit");
+}
+
+/** Closing the main window must not quit while another one is open; starting Ovis again restores its main page. */
+async function linuxSecondInstance(binary: string, app: App, origin: string): Promise<void> {
+  const ids = await app.inspector.eval<{ main: number; extra: number }>(`(() => {
+    const main = e2e.window();
+    const mainId = main.id;
+    const extra = new e2e.electron.BrowserWindow({ show: false });
+    extra.show();
+    main.close();
+    return { main: mainId, extra: extra.id };
+  })()`);
+  const remaining = () => app.inspector.eval<number[]>("e2e.electron.BrowserWindow.getAllWindows().map((window) => window.id)");
+  const onlyExtra = await until("only the extra window to remain", async () => {
+    const idsOpen = await remaining();
+    return idsOpen.length === 1 && idsOpen[0] === ids.extra;
+  }, 10_000).catch(() => false);
+  check("closing the main Linux window leaves another window and the server running", onlyExtra && (await panes(origin)).length > 0,
+    `pid ${app.mainPid}, closed ${ids.main}, remaining ${(await remaining()).join(", ")}`);
+  const second = spawn(command(binary), [`--user-data-dir=${app.userData}`, "--lang=en-US"], { env: appEnv(), stdio: "ignore", cwd: join(root, "work") });
+  owned.push(second);
+  check("a second Linux launch forwards to the running app and exits", await exited(second, 30_000) && second.exitCode === 0, `pid ${second.pid}`);
+  await until("the reopened window", () => app.inspector.eval<boolean>(`e2e.electron.BrowserWindow.getAllWindows().some((window) => window.id !== ${ids.extra} && window.isVisible())`), 10_000);
+  await app.inspector.eval(`e2e.electron.BrowserWindow.fromId(${ids.extra}).close()`);
+  check("a second Linux launch reopens the window on the running server", await ovisLoaded(app) === origin);
 }
 
 /** Settings → Browser for links, through the page's own bridge: the run's browser is listed, chosen, and given a link as one argument */
@@ -574,7 +605,7 @@ async function update(): Promise<void> {
         return shown.length > 0 ? shown : null;
       }, 10_000).catch(() => []);
       check("the update is announced with one notification", notified.length === 1 && notified[0]!.title === ready && notified[0]!.body === "Restart to update.", JSON.stringify(notified));
-      await app.inspector.eval("e2e.window().close()");
+      await app.inspector.eval("e2e.window().hide()");
       await until("the window to hide", async () => (await app.inspector.eval<boolean>("e2e.window()?.isVisible() ?? false")) ? null : true, 5_000).catch(() => null);
       await app.inspector.eval("(e2e.notifications[0]?.emit('click'), true)");
       const shown = await until("the window to show", () => app.inspector.eval<boolean>("e2e.window()?.isVisible() ?? false"), 5_000).catch(() => false);

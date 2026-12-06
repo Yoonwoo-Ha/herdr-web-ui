@@ -35,9 +35,10 @@ The tray, the menu bar and the notification of a downloaded update speak the sys
 when the Ovis pages have it (Korean, Japanese, Chinese; `src/text.ts`), English otherwise.
 
 - **Tray**: Open Ovis, Open in Browser, Keep Computer Awake, Restart Ovis Server, Restart to Update
-  (once an update is downloaded, see [Updates](#updates)), Quit Ovis. Closing the window keeps Ovis running in the tray; Quit stops the server.
-  On a Linux desktop without a tray (GNOME without an AppIndicator extension), starting the app
-  again shows the window: only one copy runs.
+  (once an update is downloaded, see [Updates](#updates)), Quit Ovis.
+  On Linux, closing the last window quits Ovis and stops its local server, with or without a tray.
+  On macOS and Windows, closing the main window hides it and leaves the server running until Quit.
+  On all three, quitting leaves hc, its terminals and their agents running.
 - **Keep Computer Awake** (tray, on while plugged in by default): **While an Agent Is Working** holds off system sleep
   while any of this PC's agents works, so phones and browsers keep reaching it; the display may still
   turn off (`powerSaveBlocker` with `prevent-app-suspension`). On battery only with **Also on
@@ -278,7 +279,9 @@ bun scripts/e2e.ts --update --from-tray       # the same, restarting from the tr
 
 It covers the first launch (connection screen, then Ovis), a terminal and an agent pane (a
 stand-in `claude`) in the app's core, a lone Alt (the menu bar stays hidden and the page keeps the
-keys), quit and relaunch (the terminals keep running, the address stays), the tray's items,
+keys), quit (on Linux, close the last window) and relaunch (the terminals keep running, the address
+stays), the tray's items, reopening the main window from a second Linux launch while another
+window remains open,
 Browser for links on Linux (a browser of the run's own is listed, chosen and given a link as one
 argument), a killed app (the next start ends the server left behind) and, with
 `--update`, the app's updates: an AppImage in a folder that cannot be written keeps them off; a

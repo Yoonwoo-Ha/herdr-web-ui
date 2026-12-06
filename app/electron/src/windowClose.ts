@@ -6,6 +6,10 @@ export interface HideableWindow {
   hide(): void;
 }
 
+export function windowClosePolicy(platform: NodeJS.Platform): "quit-on-last-close" | "hide-main-window" {
+  return platform === "linux" ? "quit-on-last-close" : "hide-main-window";
+}
+
 /**
  * Hides the window a close keeps in the tray. On macOS a full-screen window leaves full screen first and
  * hides once it has: hidden in full screen, its Space stays behind as a black screen (electron/electron#20263).

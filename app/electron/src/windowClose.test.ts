@@ -1,5 +1,15 @@
 import { describe, expect, it } from "bun:test";
-import { hideWindow, type HideableWindow } from "./windowClose.ts";
+import { hideWindow, windowClosePolicy, type HideableWindow } from "./windowClose.ts";
+
+describe("window close policy", () => {
+  it("quits on Linux when the last window closes, independently of the tray", () => {
+    expect(windowClosePolicy("linux")).toBe("quit-on-last-close");
+  });
+
+  it.each(["darwin", "win32"] as const)("keeps Ovis running by hiding the main window on %s", (platform) => {
+    expect(windowClosePolicy(platform)).toBe("hide-main-window");
+  });
+});
 
 /** A window that records what was done to it; leaving full screen ends when `left()` is called, as macOS ends its animation. */
 function fakeWindow(fullScreen: boolean) {

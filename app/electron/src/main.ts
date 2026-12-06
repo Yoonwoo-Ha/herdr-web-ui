@@ -14,7 +14,7 @@ import { appUpdateState, checkFeeds, checkForUpdates, debInstallCommand, downloa
 import { extractedAppDir, othersRunFrom } from "./appimage.ts";
 import { desktopLocale, desktopText } from "./text.ts";
 import { desktopIconPath, desktopIconTone, isTemplateTrayIcon, latestRefresh, parseWindowsSystemLightTheme, trayIconSize, type DesktopIconTone } from "./desktopIcon.ts";
-import { hideWindow } from "./windowClose.ts";
+import { hideWindow, windowClosePolicy } from "./windowClose.ts";
 import { rendererGone } from "./rendererGone.ts";
 import { desktopRelays, onPcPage, widenedHeaders } from "./relayPages.ts";
 import { argvLinkQuery, LINK_SCHEME, openLinkQuery, tellsLink } from "./openLink.ts";
@@ -94,6 +94,7 @@ const refreshDesktopIcon = latestRefresh(readWindowsSystemLightTheme, (systemLig
 });
 
 let window: BrowserWindow | null = null;
+const closePolicy = windowClosePolicy(process.platform);
 let cancelHide: (() => void) | null = null;
 let tray: Tray | null = null;
 let server: RunningServer | null = null;
@@ -412,7 +413,7 @@ function createWindow(): void {
   keepMenuBarHidden(window);
   window.once("ready-to-show", () => window?.show());
   window.on("close", (event) => {
-    if (quitting) return;
+    if (quitting || closePolicy === "quit-on-last-close") return;
     event.preventDefault();
     cancelHide?.();
     cancelHide = window ? hideWindow(window, process.platform) : null;
@@ -450,7 +451,8 @@ function createWindow(): void {
     const wait = gone.gone(details);
     updateLog(`The window's page stopped (${details.reason}, exit code ${details.exitCode}): ${wait === null ? "a load of it already waits" : `it loads again${wait > 0 ? ` in ${Math.ceil(wait / 1000)} s` : ""}`}.`);
   });
-  void window.loadFile(connectPage);
+  if (server) void window.loadURL(server.url).catch((error: unknown) => console.error(`Opening ${server?.url} failed: ${message(error)}`));
+  else void window.loadFile(connectPage);
 }
 
 /**
@@ -1069,7 +1071,9 @@ if (!app.requestSingleInstanceLock()) {
     });
   }
   app.on("activate", showWindow);
-  app.on("window-all-closed", () => {});
+  app.on("window-all-closed", () => {
+    if (closePolicy === "quit-on-last-close") app.quit();
+  });
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => app.quit());
   void app.whenReady().then(() => {
     text = desktopText(desktopLocale(app.getLocale()));
