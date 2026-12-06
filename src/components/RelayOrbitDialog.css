@@ -149,6 +149,12 @@
   cursor: grab;
 }
 
+/* a press gives the node the keyboard too, and Chromium's own sheet for SVG rings whatever holds it (`:focus`, not
+   `:focus-visible`): a node a pointer picked draws no ring, and is marked by its circle */
+.relay-orbit-node:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .relay-orbit-node:active {
   cursor: grabbing;
 }
