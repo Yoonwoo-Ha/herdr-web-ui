@@ -24,7 +24,7 @@ import { otherPcRows, ShellPcs, shellPcOff, shownOf, unlistedShellPcs, useShellP
 import { currentOtherPcs, otherPcServer, useAccountOtherPcs } from "../lib/relay/otherPcs.ts";
 import type { PcStatus } from "../lib/relay/pcStatus.ts";
 import { DesktopSignInAgain } from "./DesktopSignInAgain.tsx";
-import type { DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
+import { ACCOUNT_OFF, type DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { RowMenu, rowMenuAnchor, type RowMenuItem } from "./RowMenu.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
@@ -453,9 +453,6 @@ export function MachineSidebar(props: Props) {
     </footer>
   </div></SidebarFilterProvider></SidebarActivityProvider>;
 }
-
-/** what an account PC the account has not heard from lately reads as: the relay had nobody for it, as a check would say */
-const ACCOUNT_OFF: PcStatus = { kind: "offline", reason: "pc" };
 
 function splitPcRows<T>(rows: readonly T[], off: (row: T) => boolean): [off: T[], other: T[]] {
   const away: T[] = [], other: T[] = [];

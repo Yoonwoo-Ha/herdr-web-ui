@@ -9,7 +9,8 @@ import { isWindowPc, pcServerId, type Machine } from "../../../shared/machines.t
 import { sign } from "../../../shared/relay-device.ts";
 import { fromBase64Url } from "../../../shared/relay-pair-sas.ts";
 import { accountPcSigns, answerAccountPcSign, ApiError, closeAccountPc, openAccountPc } from "../api.ts";
-import type { PcStatus, ProbeTarget } from "../relay/pcStatus.ts";
+import type { AccountTarget } from "../relay/pcPick.ts";
+import type { PcFinding, PcStatus, ProbeTarget } from "../relay/pcStatus.ts";
 import type { RelayDevice } from "../relay/device.ts";
 import { thisDeviceLabel } from "../phone.ts";
 import { usePageVisible } from "../visibility.ts";
@@ -48,7 +49,32 @@ export type KeyPcsRead =
   | { readonly kind: "signed-out" }
   /** the sign-in has no key of its own, and the service would not take one now */
   | { readonly kind: "no-key"; readonly session: AccountSession }
-  | { readonly kind: "listed"; readonly pcs: readonly ProbeTarget[]; readonly publicKey?: string };
+  | { readonly kind: "listed"; readonly pcs: readonly AccountTarget[]; readonly publicKey?: string };
+
+/** what an account PC the account has not heard from lately reads as: the relay had nobody for it, as a check would say */
+export const ACCOUNT_OFF: PcFinding = { kind: "offline", reason: "pc" };
+
+/**
+ * The account's word on each PC no check has found anything of yet (a check under way included, and one that reached no
+ * one who could say: the relay unreachable or turning this device away): off where it has not heard from the PC lately,
+ * nothing where it has. A check's own finding of the PC is never replaced.
+ */
+function accountWord(current: ReadonlyMap<string, PcStatus>, targets: readonly AccountTarget[]): ReadonlyMap<string, PcStatus> {
+  let next: Map<string, PcStatus> | null = null;
+  for (const pc of targets) {
+    const now = current.get(pc.server_id);
+    const checking = now?.kind === "checking";
+    const found = checking ? now.previous : now;
+    const word = pc.off === true ? ACCOUNT_OFF : undefined;
+    const unsaid = found?.kind === "offline" && found.reason !== "pc";
+    if ((found !== undefined && found !== ACCOUNT_OFF && !unsaid) || found === word || (word === undefined && unsaid)) continue;
+    next ??= new Map(current);
+    if (checking) next.set(pc.server_id, word === undefined ? { kind: "checking" } : { kind: "checking", previous: word });
+    else if (word === undefined) next.delete(pc.server_id);
+    else next.set(pc.server_id, word);
+  }
+  return next ?? current;
+}
 
 /** The sign-ins whose key the service refused in this page: refused once, not asked on every read. */
 const refused = new Set<string>();
@@ -105,7 +131,7 @@ type OpenAttempt =
  * `listed`: the window's roster; a PC refused as already listed there is offered again once it changes.
  */
 export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: () => Promise<KeyPcsDeps> = loadDeps, listed: readonly Pick<Machine, "id" | "relay" | "server_id">[] = []): DesktopKeyPcs {
-  const [targets, setTargets] = useState<readonly ProbeTarget[]>([]);
+  const [targets, setTargets] = useState<readonly AccountTarget[]>([]);
   const [publicKey, setPublicKey] = useState<string | undefined>(undefined);
   const [signInAgain, setSignInAgain] = useState<AccountSession | null>(null);
   const [status, setStatus] = useState<ReadonlyMap<string, PcStatus>>(new Map());
@@ -126,7 +152,7 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
   const pageShown = usePageVisible(AWAY_KEEP_MS);
   const roster = listed.map((machine) => `${machine.id}:${machine.relay?.server_id ?? machine.server_id ?? ""}`).sort().join(" ");
 
-  const check = (pc: ProbeTarget, force: boolean): void => {
+  const check = (pc: AccountTarget, force: boolean): void => {
     const now = Date.now();
     if (deps.current === null || (!force && now - (checkedAt.current.get(pc.server_id) ?? -Infinity) < RECHECK_MS)) return;
     checkedAt.current.set(pc.server_id, now);
@@ -141,7 +167,10 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
       .then((found) => {
         if (latest.current.get(pc.server_id) !== asked) return;
         if (found.kind === "answered") answeredChecks.current.set(pc.server_id, (answeredChecks.current.get(pc.server_id) ?? 0) + 1);
-        setStatus((current) => new Map(current).set(pc.server_id, found));
+        // a check that reached no one who could say (the relay unreachable, or turning this device away) leaves a PC the
+        // account calls off where it was
+        const off = (findings.current.targets.find((target) => target.server_id === pc.server_id) ?? pc).off === true;
+        setStatus((current) => new Map(current).set(pc.server_id, off && found.kind === "offline" && found.reason !== "pc" ? ACCOUNT_OFF : found));
       });
   };
 
@@ -198,6 +227,9 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
           return kept;
         });
       }
+      // a PC the account has not heard from lately waits in the off fold while it is checked, never as a spinner among
+      // the PCs that are on; a check that answers moves it up
+      setStatus((current) => accountWord(current, nextTargets));
       setSignInAgain(read.kind === "no-key" ? read.session : null);
       setTargets(nextTargets);
     }).catch((error: unknown) => {

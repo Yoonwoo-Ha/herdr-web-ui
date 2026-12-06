@@ -22,14 +22,17 @@ export function openablePcs(devices: readonly RelayDevice[]): RelayDevice[] {
  * - no saved row here: a PC an introduction alone saved (introduction-only) or a pairing never finished is not one.
  * A PC added before this device joined (`admitted_before_you`) is no exception: no notice is left that could hold it back.
  */
-export function accountOpenablePcs(pcs: readonly MyPc[], here: { readonly account: string; readonly devices: readonly RelayDevice[]; readonly now: number }): ProbeTarget[] {
+/** `off`: the account has not heard from it lately (myPcs `offline`), so it is off until a check answers */
+export type AccountTarget = ProbeTarget & { readonly off?: true };
+
+export function accountOpenablePcs(pcs: readonly MyPc[], here: { readonly account: string; readonly devices: readonly RelayDevice[]; readonly now: number }): AccountTarget[] {
   const saved = new Set(here.devices.map((device) => device.server_id));
   return pcs.flatMap((pc) => !pc.paired && pc.join !== undefined && pc.accountOpen === true
     && pc.last_seen_at !== null
     && !isNewAccountPc(pc, here.now)
     && !saved.has(pc.server_id)
     // checked by the key and relay its row carries, which myPcs kept only when the key is the one its id names
-    ? [{ server_id: pc.server_id, server_public_key: pc.join.server_public_key, relay: pc.join.relay, name: pc.name }] : []);
+    ? [{ server_id: pc.server_id, server_public_key: pc.join.server_public_key, relay: pc.join.relay, name: pc.name, ...(pc.state === "offline" ? { off: true as const } : {}) }] : []);
 }
 
 export function lastFirst<T extends { readonly server_id: string }>(devices: readonly T[], last: string | null): T[] {
