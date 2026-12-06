@@ -9,6 +9,7 @@ import * as diff from "../lib/diff.ts";
 import type { ConversationPart, ConversationTurn } from "../../shared/protocol.ts";
 import { ChatRowMemoryContext, type ChatRowMemory } from "../lib/chatRowState.tsx";
 import { SettingsProvider } from "../lib/settings.ts";
+import { VISIBLE_ANIMATION_VAR } from "../lib/visibleAnimation.ts";
 import { imageMention } from "../lib/compose.ts";
 import { ImageViewerContext, PendingWorkHead } from "./ChatWork.tsx";
 import { OpenFileContext } from "../lib/filePaths.ts";
@@ -60,7 +61,7 @@ const render = (parts: ConversationPart[], state: { live: boolean; waiting?: boo
   }
 };
 
-const titles = (html: string) => [...html.matchAll(/class="work-block-title">([^<]*)</g)].map((match) => match[1]);
+const titles = (html: string) => [...html.matchAll(/class="work-block-title-text">([^<]*)</g)].map((match) => match[1]);
 const expanded = (html: string) => [...html.matchAll(/class="work-block-head" aria-expanded="(true|false)"/g)].map((match) => match[1] === "true");
 const thoughtsOpen = (html: string) => [...html.matchAll(/class="work-row work-row-thinking"><button type="button" class="work-row-head" aria-expanded="(true|false)"/g)].map((match) => match[1] === "true");
 const reasoning: ConversationPart = { kind: "thinking", text: "Weighing it." };
@@ -91,6 +92,8 @@ describe("an agent turn's work blocks", () => {
     for (const parts of [[], [text("\n\n")]]) {
       const html = render(parts, { live: true });
       expect(html).toContain("work-block is-live is-pending");
+      expect(html).toContain('class="work-block-wool"');
+      expect(html).toContain('class="work-block-spark"');
       expect(titles(html)).toEqual(["Working…"]);
       expect(titles(render(parts, { live: false }))).toEqual([]);
     }
@@ -311,6 +314,14 @@ describe("an agent turn's folded work, drawn again", () => {
     expect(thoughtOpened()).toEqual(["true"]);
     await draw([reasoning, tool("ls")], { showThinking: true });
     expect(thoughtOpened()).toEqual(["false"]);
+  });
+
+  it("keeps the rows of a block that waits on the user under the off-screen pause", async () => {
+    const pending: ConversationPart = { kind: "tool", name: "Bash", summary: "bun test", input: JSON.stringify({ command: "bun test" }), output: "", state: "pending" };
+    await page.render(createElement(SettingsProvider, { children: createElement(Turn, {
+      paneId: "w1:p1", turn: { role: "assistant", ts: "2026-01-01T12:00:00Z", parts: [pending] }, rowKey: "turn:1", live: true, waiting: true, showThinking: false,
+    }) }));
+    expect(page.one(".work-row-spinner").closest<HTMLElement>(".work-block")!.style.getPropertyValue(VISIBLE_ANIMATION_VAR)).toBe("running");
   });
 
   beforeEach(() => {

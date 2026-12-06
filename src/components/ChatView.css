@@ -1304,8 +1304,133 @@ ol.markdown-list {
   font-weight: var(--fw-medium);
 }
 
+/* Working indicator presets (Settings -> Appearance -> More -> Chat -> Working indicator,
+   data-working-style on <html>). Default is "wool"; "spark", "minimal" and "dot" override below.
+   Stepped timing matches DESIGN.md's endless-motion rule so active indicators avoid 60Hz repaints. */
+.work-block-wool,
+.chat-activity-wool {
+  --work-wool-size: var(--icon-size-md);
+  flex: none;
+  position: relative;
+  display: inline-block;
+  width: var(--work-wool-size);
+  height: var(--work-wool-size);
+  color: var(--accent);
+}
+
+/* The tuft is five drawings of one 24-unit square, laid over each other (WorkingSpark.tsx): the
+   still body, and four puffs. A puff's drawing stands still in a span, and the span moves. Chrome
+   moves a box by itself, on a layer of its own, but it does not do so for an SVG element, the outer
+   <svg> included, once the page is zoomed, and every screen with a pixel ratio above 1 zooms it:
+   there such an animation runs on the main thread at every frame. All the parts share one box, so
+   they land on the same pixels and the tuft is drawn as one SVG would draw it. */
+.work-wool-part,
+.work-wool-p1,
+.work-wool-p2,
+.work-wool-p3,
+.work-wool-p4 {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* a puff swells about the centre of its circle */
+.work-wool-p1 { transform-origin: calc(6.4 / 24 * 100%) calc(14.6 / 24 * 100%); }
+.work-wool-p2 { transform-origin: calc(9.6 / 24 * 100%) calc(10.2 / 24 * 100%); }
+.work-wool-p3 { transform-origin: calc(14.8 / 24 * 100%) calc(10.5 / 24 * 100%); }
+.work-wool-p4 { transform-origin: calc(17.8 / 24 * 100%) calc(14.5 / 24 * 100%); }
+
+/* A puff billows from low to high in six steps and back in six, and each is a quarter of the
+   cycle ahead of the one before it. That lead is written into each puff's own keyframes, not as
+   a delay, so the four end every iteration together: the page listens for animation events
+   (React does, at its root), the main thread wakes at each iteration's end to fire them, and
+   four staggered ends woke it four times as often. A keyframe stands at each quarter of the
+   cycle, three steps apart, so one steps() serves all four. The shift is a share of the puff's own
+   box, which is the whole square: low is 0.5 of the 24 units down, high 1.4 up, and the
+   keyframe between them halfway. */
+.work-wool-p1,
+.work-wool-p2,
+.work-wool-p3,
+.work-wool-p4 {
+  animation: work-wool-billow var(--dur-wool) steps(3, end) infinite;
+  animation-play-state: var(--visible-animation-state, running);
+  will-change: transform;
+}
+
+.work-wool-p2 { animation-name: work-wool-billow-quarter; }
+.work-wool-p3 { animation-name: work-wool-billow-half; }
+.work-wool-p4 { animation-name: work-wool-billow-three-quarters; }
+
+@keyframes work-wool-billow {
+  0%,
+  100% { transform: translateY(2.0833%) scale(0.86); }
+  25%,
+  75% { transform: translateY(-1.875%) scale(1.01); }
+  50% { transform: translateY(-5.8333%) scale(1.16); }
+}
+
+@keyframes work-wool-billow-quarter {
+  0%,
+  50%,
+  100% { transform: translateY(-1.875%) scale(1.01); }
+  25% { transform: translateY(-5.8333%) scale(1.16); }
+  75% { transform: translateY(2.0833%) scale(0.86); }
+}
+
+@keyframes work-wool-billow-half {
+  0%,
+  100% { transform: translateY(-5.8333%) scale(1.16); }
+  25%,
+  75% { transform: translateY(-1.875%) scale(1.01); }
+  50% { transform: translateY(2.0833%) scale(0.86); }
+}
+
+@keyframes work-wool-billow-three-quarters {
+  0%,
+  50%,
+  100% { transform: translateY(-1.875%) scale(1.01); }
+  25% { transform: translateY(2.0833%) scale(0.86); }
+  75% { transform: translateY(-5.8333%) scale(1.16); }
+}
+
+/* the span turns and its drawing stands still in it, as with the Wool's puffs */
+.work-block-spark,
+.chat-activity-spark {
+  flex: none;
+  display: none;
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+  color: var(--accent);
+  transform-origin: center;
+  animation: work-spark-orbit var(--dur-spark) steps(8, end) infinite;
+  animation-play-state: var(--visible-animation-state, running);
+}
+
+.work-spark-rays {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes work-spark-orbit {
+  0% {
+    transform: rotate(0deg) scale(0.92);
+    opacity: 0.84;
+  }
+  50% {
+    transform: rotate(36deg) scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(72deg) scale(0.92);
+    opacity: 0.84;
+  }
+}
+
 .work-block.is-live .work-block-title::before {
   content: "";
+  display: none;
   width: var(--dot-size-sm);
   height: var(--dot-size-sm);
   border-radius: var(--radius-pill);
@@ -1319,8 +1444,28 @@ ol.markdown-list {
 }
 
 .work-block.is-live.is-waiting .work-block-title::before {
+  display: inline-block;
   background: var(--status-blocked);
   animation: none;
+}
+
+:root[data-working-style="spark"] .work-block-wool,
+:root[data-working-style="spark"] .chat-activity-wool,
+:root[data-working-style="minimal"] .work-block-wool,
+:root[data-working-style="minimal"] .chat-activity-wool,
+:root[data-working-style="dot"] .work-block-wool,
+:root[data-working-style="dot"] .chat-activity-wool {
+  display: none;
+}
+
+:root[data-working-style="spark"] .work-block-spark,
+:root[data-working-style="spark"] .chat-activity-spark {
+  display: inline-block;
+}
+
+:root[data-working-style="dot"] .work-block.is-live:not(.is-waiting) .work-block-title::before,
+:root[data-working-style="dot"] .chat-activity-dot {
+  display: inline-block;
 }
 
 .work-block-summary {
@@ -2324,6 +2469,7 @@ button.chat-turn-file-btn:focus-visible {
 
 .chat-activity-dot {
   flex: none;
+  display: none;
   width: var(--dot-size-sm);
   height: var(--dot-size-sm);
   border-radius: var(--radius-pill);
@@ -2336,9 +2482,21 @@ button.chat-turn-file-btn:focus-visible {
 [hidden] .chat-activity-dot,
 [hidden] .work-row-spinner,
 [hidden] .work-block.is-live .work-block-title::before,
+[hidden] .work-wool-p1,
+[hidden] .work-wool-p2,
+[hidden] .work-wool-p3,
+[hidden] .work-wool-p4,
+[hidden] .work-block-spark,
+[hidden] .chat-activity-spark,
 .pane-frame.is-hidden .chat-activity-dot,
 .pane-frame.is-hidden .work-row-spinner,
-.pane-frame.is-hidden .work-block.is-live .work-block-title::before {
+.pane-frame.is-hidden .work-block.is-live .work-block-title::before,
+.pane-frame.is-hidden .work-wool-p1,
+.pane-frame.is-hidden .work-wool-p2,
+.pane-frame.is-hidden .work-wool-p3,
+.pane-frame.is-hidden .work-wool-p4,
+.pane-frame.is-hidden .work-block-spark,
+.pane-frame.is-hidden .chat-activity-spark {
   animation-play-state: paused;
 }
 
@@ -2514,6 +2672,13 @@ button.chat-turn-file-btn:focus-visible {
   .work-row-caret,
   .chat-turn-file-btn { transition: none; }
   .work-block.is-live .work-block-title::before,
+  .chat-activity-dot,
+  .work-wool-p1,
+  .work-wool-p2,
+  .work-wool-p3,
+  .work-wool-p4,
+  .work-block-spark,
+  .chat-activity-spark,
   .work-row-spinner { animation: none; }
 }
 

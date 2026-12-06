@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
 import panes from "../site/demo/fixtures/panes.json";
 import type { ConversationTurn } from "../shared/protocol.ts";
+import { WORKING_STYLES } from "../src/lib/settings.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 
 // All files and HTTP traffic stay in this disposable, loopback-only app; no herdr session is opened.
@@ -354,4 +355,55 @@ await withDemoBrowser({ tempPrefix: "herdr-working-line-demo-", afterTransport: 
   assert.deepEqual(errors, []);
   console.log("PASS a short working status over an empty chat keeps its greeting");
   await context.close();
+
+  // Settings → Appearance → Working indicator, each choice on a turn at work: the head keeps its counts, its
+  // words hold still, and what moves beside them moves in steps (DESIGN.md, Motion & Interaction)
+  for (const style of WORKING_STYLES) {
+    const device = await newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      await device.addInitScript(([id, chosen]) => {
+        localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
+        localStorage.setItem("ovis:working-style", JSON.stringify(chosen));
+        localStorage.setItem(`ovis:view:${id}`, "chat");
+        Reflect.set(window, "__ovisDemoHoldTurn", true);
+      }, [panes.api, style] as const);
+      const tab = await device.newPage();
+      await tab.goto(url(panes.api));
+      const head = tab.locator(`.pane-frame[data-layout-pane="${panes.api}"] [data-chat-row] .work-block.is-live .work-block-head`).first();
+      await head.waitFor();
+      await tab.waitForFunction((chosen) => document.documentElement.dataset["workingStyle"] === chosen, style);
+      const seen = await head.evaluate((node) => {
+        const endless = (within: Element): Animation[] => within.getAnimations({ subtree: true }).filter((animation) => animation.effect?.getComputedTiming().iterations === Infinity);
+        // the mark stands in the title, before its words; a running step's spinner stands after them
+        const mark = endless(node.querySelector(".work-block-title")!);
+        return {
+          counts: node.querySelector(".work-block-summary")?.getBoundingClientRect().width ?? 0,
+          mark: mark.length,
+          drawings: mark.filter((animation) => (animation.effect as KeyframeEffect).target instanceof SVGElement).map((animation) => (animation as CSSAnimation).animationName),
+          ends: [...new Set(mark.map((animation) => { const timing = animation.effect!.getComputedTiming(); return `${String(timing.delay)}/${String(timing.duration)}`; }))],
+          moving: endless(node).map((animation) => {
+            const effect = animation.effect as KeyframeEffect;
+            return {
+              name: (animation as CSSAnimation).animationName,
+              timings: [...new Set(effect.getKeyframes().map((key) => key.easing))],
+              words: effect.pseudoElement ? "" : (effect.target?.textContent ?? "").trim(),
+            };
+          }),
+        };
+      });
+      const still = style === "minimal";
+      assert.ok(seen.counts > 0, `${style}: the working head keeps its counts`);
+      assert.deepEqual(seen.moving.filter((move) => !move.timings.every((timing) => timing.startsWith("steps("))), [], `${style}: what moves in the working head moves in steps, not at every display refresh`);
+      assert.deepEqual(seen.moving.filter((move) => move.words !== ""), [], `${style}: the working head's words hold still`);
+      assert.equal(seen.mark > 0, !still, `${style}: ${still ? "nothing moves beside the words" : "the mark beside the words moves"}`);
+      // on a zoomed page, which every screen with a pixel ratio above 1 has, Chrome moves a box by itself but runs a
+      // transform animation on an SVG element on the main thread at every frame
+      assert.deepEqual(seen.drawings, [], `${style}: what moves in the mark is a box around its drawing, not the SVG element itself`);
+      // the page listens for animation events, so every iteration that ends wakes the main thread to fire them
+      assert.ok(seen.ends.length <= 1, `${style}: the mark's animations end each iteration together, one wake of the main thread for them all (delay/duration: ${seen.ends.join(", ")})`);
+      console.log(`PASS ${style}: the working head keeps its counts, its words hold still and ${still ? "nothing moves beside them" : "its mark moves in steps"}`);
+    } finally {
+      await device.close();
+    }
+  }
 });

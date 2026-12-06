@@ -223,6 +223,10 @@
   --dur-spin: 1600ms;
   /* one breath of the sidebar's working dot: held full, dimmed, held, back (Sidebar.css) */
   --dur-breathe: 2000ms;
+  /* the chat's working indicator (ChatView.css): one billow of the Wool's puffs, and a fifth of a
+     turn of the Spark, which looks the same again after it */
+  --dur-wool: 1800ms;
+  --dur-spark: 2400ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   /* the pulse jumps between its two looks: a smooth one has the browser draw a new frame at
@@ -4004,6 +4008,8 @@ time {
     --dur-pulse: 0s;
     --dur-spin: 0s;
     --dur-breathe: 0s;
+    --dur-wool: 0s;
+    --dur-spark: 0s;
     --dur-sheet: 0s;
     --dur-sheet-out: 0s;
   }

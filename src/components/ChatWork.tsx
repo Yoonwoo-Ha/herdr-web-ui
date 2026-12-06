@@ -38,6 +38,7 @@ import { useT } from "../lib/i18n.ts";
 import { useLiveElapsedRef } from "../lib/liveClock.ts";
 import { useVisibleAnimation } from "../lib/visibleAnimation.ts";
 import { useResourceUrl } from "../lib/useResourceUrl.ts";
+import { WorkingMark } from "./WorkingSpark.tsx";
 
 export const ChatPaneContext = createContext<string | null>(null);
 export const ChatHistoryContext = createContext("");
@@ -579,7 +580,7 @@ function ThinkingRow({ text, stateKey, defaultOpen }: { text: string; stateKey: 
 export function PendingWorkHead({ title, className = "", reserved = false, startedAt = null }: { title: string; className?: string; reserved?: boolean; startedAt?: string | null }) {
   const visibleRef = useVisibleAnimation(!reserved);
   return <div ref={visibleRef} className={`work-block is-live is-pending ${className}`} role="status" aria-hidden={reserved || undefined}>
-    <div className="work-block-head"><span className="work-row-caret" aria-hidden="true" /><span className="work-block-title">{title}</span>
+    <div className="work-block-head"><span className="work-row-caret" aria-hidden="true" /><span className="work-block-title"><WorkingMark prefix="work-block" /><span className="work-block-title-text">{title}</span></span>
       {!reserved && <ElapsedBadge startTs={startedAt} />}
     </div>
   </div>;
@@ -641,7 +642,7 @@ export function WorkBlockView({ paneId, parts, work, memoryKey, duration, starte
     <div className="work-block-line">
       <button type="button" className="work-block-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="work-row-caret" aria-hidden="true">{open ? <ChevronDown /> : <ChevronRight />}</span>
-        <span className="work-block-title">{title}</span>
+        <span className="work-block-title">{live && !waiting && <WorkingMark prefix="work-block" />}<span className="work-block-title-text">{title}</span></span>
         {activeStepText.length > 0 && activeStepKind !== null && ActiveStepIcon !== null && <span className="work-block-active-step">
           <span className="work-block-sep" aria-hidden="true">·</span>
           <span className={`work-block-active-icon is-${activeStepKind}`} aria-hidden="true">{activeStepRunning ? <LoaderCircle className="work-row-spinner" /> : <ActiveStepIcon />}</span>

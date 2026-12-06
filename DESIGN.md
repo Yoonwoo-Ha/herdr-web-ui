@@ -1105,9 +1105,15 @@ Component-level implementation details live in `src/components/` and Git history
 ### Chat
 
 - **Collapse work** (`foldWork`, Settings → Chat → Conversation) defaults to on (#5358): a live turn starts
-  folded to one borderless line showing the pulsing indicator, active tool icon and step, and elapsed time.
+  folded to one borderless line showing the working indicator, active tool icon and step, and elapsed time.
   It stays folded while work waits on the user, its line reading **Needs you**: the prompt card docked over
   the composer carries the question (#5476). With the setting off, a waiting block is open as any live one is.
+- The mark of a turn at work is the device's **Working indicator** (`workingStyle`, Settings → Appearance →
+  More settings → Chat; owner, 2026-12-06, #5481): Wool, the default, is a tuft of fleece whose four puffs
+  billow one after another; Spark is a ten-ray sunburst that turns; Dot is the blinking dot the chat drew
+  before; Minimal draws no mark. The words, the live counts and the elapsed time are the same in every
+  choice, and the mark is hidden from assistive tech. Wool and Spark are drawn in `--accent`, Dot in
+  `--status-working`.
 - What runs beside the answer is the composer's one chip to say (`.bg-tasks-toggle`, its `data-state`): the
   working tint while the agent works, the blocked tint while it asks, a neutral fill with a still dot once the
   agent rests and tasks go on, and no fill while nothing runs and no plan step is left, whatever the agent does.
@@ -1188,6 +1194,8 @@ The values are the ones in `src/styles.css`.
 | Pulse | `--dur-pulse` | `1600ms` | Working and reconnecting dots (trough opacity 0.35; text never pulses) |
 | Spin | `--dur-spin` | `1600ms` | One turn of a stepped spinner (the command palette's busy arc); the step count sets the frame rate |
 | Breathe | `--dur-breathe` | `2000ms` | The working dot of a sidebar row and of its tab, and the status badge's Working dot with it (`badge-breathe`, down to `--breathe-min-opacity`): full for 40% of the cycle, six steps down to that opacity (`0.68`), held, six steps back; every dot shares the document clock's phase, so several runs breathe together. It replaced a spinning arc that read as flicker beside the rows |
+| Wool | `--dur-wool` | `1800ms` | One billow of the Wool working indicator (Chat, above): each puff takes six steps up and six back, a quarter of the cycle ahead of the puff before it, so every step of the four falls on the same moment, about seven looks a second |
+| Spark | `--dur-spark` | `2400ms` | A fifth of a turn of the Spark working indicator in sixteen steps, swelling and dimming a little on the way; the sunburst looks the same again after it, so the loop never jumps |
 | Easing | `--ease-out` | `cubic-bezier(0.2, 0, 0, 1)` | Finite transitions |
 | Pulse easing | `--ease-pulse` | `steps(2, jump-none)` | Endless working and reconnecting dots; avoids drawing every display refresh |
 | Spring easing | `--ease-spring` | `cubic-bezier(0.32, 0.72, 0, 1)` | Voice recording pill enter (180ms, scale 0.96->1 + opacity, from the mic button) and exit (120ms); a phone's sheet rising and springing back |
@@ -1216,6 +1224,17 @@ The values are the ones in `src/styles.css`.
   so a running agent does not look frozen.
 - Under reduced motion the voice pill swaps its bars for one level bar updated at 4 Hz and drops
   the ring and the morph; the **Recording** label and the timer stay.
+- The chat's working indicator moves only in steps, on `transform` and `opacity`, and the words beside it
+  never move. The mark stops while it is off screen or its pane is hidden (`src/lib/visibleAnimation.ts`),
+  and under reduced motion every choice is its still drawing.
+- What moves in a mark is an HTML box with its drawing standing still inside: the span around each puff of
+  the Wool, the span around the Spark. Chrome moves a box by itself, on a layer of its own, but not an SVG
+  element, the outer `<svg>` included, once the page is zoomed, and every screen with a pixel ratio above 1
+  zooms it: there a `transform` animation on an SVG element runs on the main thread at every frame.
+- The parts of one endless mark end their iterations together: a part that leads another does so through
+  its keyframes, never through `animation-delay`. The page listens for animation events, so the browser
+  wakes the main thread at every iteration's end, and the Wool's four puffs, a quarter of a cycle apart by
+  delay, woke it four times as often as one animation does.
 - Until the app's script runs, `index.html` draws one loading status in `#root` (`.boot`, #2329): a
   28px ring stepped round once per `--dur-spin` on the saved theme's surface, centred, with "Loading Ovis"
   drawn under it in `--text-dim` at `--fs-sm` in a generic sans-serif no `@font-face` backs (the ring
