@@ -276,6 +276,34 @@ describe("the tailnet node list", () => {
     expect([next.access, ended]).toEqual([{ level: "none", reason: "tailnet_blocked" }, [how]]);
   });
 
+  it("a member's account remove with the node-list write failing still drops the row and keeps the node out", async () => {
+    const key = async () => { const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]); return { keys, spki: await exportAccountKey(keys.publicKey) }; };
+    const dir = stateDir("record-write-fails");
+    const store = new DeviceStore(dir, null, null, { pc: PcAccountState.open(dir) });
+    const nodes = new TailnetNodes(dir);
+    store.attachTailnetNodes(nodes);
+    const member = async () => {
+      const k = await key();
+      const id = store.pairRelay(store.startPairing().code, "Phone", k.spki)!.device.id;
+      store.linkAccountKey(id, k.spki, k.spki, "acct_1");
+      return { ...k, id };
+    };
+    const signer = await member();
+    const target = await member();
+    store.noteTailnetNode(target.id, "nPhone1CNTRL");
+    const rename = privateStateFs.renameSync;
+    const failing = spyOn(privateStateFs, "renameSync").mockImplementation(((from: string, to: string) => {
+      if (String(to).endsWith(TAILNET_NODES_FILE)) throw new Error("simulated EIO");
+      return rename(from, to);
+    }) as typeof rename);
+    try { expect(store.removeAccountKey(target.spki, "acct_1", { id: newRecordId(), issuedAt: new Date().toISOString(), by: { device_id: signer.id, label: "Phone" } })).toBe(true); }
+    finally { failing.mockRestore(); }
+    const gate = await tailnetNodeGate({ level: "full", via: "tailscale", role: "drive", login: OWNER }, {
+      address: "100.64.0.9", owner: OWNER, nodes, rows: store, whois: async (address) => parseWhois(whoisJson(address)),
+    });
+    expect([store.has(target.id), nodes.problem !== null, gate.access]).toEqual([false, true, { level: "none", reason: "tailnet_blocked" }]);
+  });
+
   it("a row paired after the block lifts it only while no lock stands, its times parse, and the Allow is written", async () => {
     const setup = (name: string) => {
       const dir = stateDir(name);

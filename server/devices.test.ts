@@ -260,6 +260,14 @@ describe("relay device", () => {
     expect(store.pairRelay(code, "Retry", keys.publicKeySpki)).not.toBeNull();
   });
 
+  it("fails the pairing when a pairing listener throws, on a store built as server/index.ts builds it", async () => {
+    const root = mkdtempSync(join(dir, "relay-listener-throws-"));
+    const store = new DeviceStore(root, null, null, { pc: PcAccountState.open(root) });
+    store.onPaired(() => { throw new Error("a listener that fails"); });
+    const keys = await relayKeys();
+    expect(() => store.pairRelay(store.startPairing().code, "Phone", keys.publicKeySpki)).toThrow("a listener that fails");
+  });
+
   for (const invalid of ["nonce", "server_id", "other key", "short nonce", "long nonce", "bad signature", "short signature", "padded signature", "unknown device"] as const) {
     it(`rejects authentication with ${invalid}`, async () => {
       const store = new DeviceStore(mkdtempSync(join(dir, "relay-auth-")));
