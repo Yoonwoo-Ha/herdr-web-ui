@@ -22,10 +22,10 @@ const TOUCH_PHONE_QUERY = "(pointer: coarse) and (max-width: 500px), (pointer: c
 /** Settings a phone cannot use are left out there, without a word about why. */
 export const useTouchPhone = (): boolean => useMediaQuery(TOUCH_PHONE_QUERY);
 
-const folded = (text: string): string => text.normalize("NFKC").toLocaleLowerCase();
+export const foldSettingsText = (text: string): string => text.normalize("NFKC").toLocaleLowerCase();
 
 export function settingsQueryWords(query: string): string[] {
-  return folded(query).split(/\s+/).filter((word) => word !== "");
+  return foldSettingsText(query).split(/\s+/).filter((word) => word !== "");
 }
 
 function textOf(node: ReactNode): string {
@@ -39,7 +39,7 @@ function textOf(node: ReactNode): string {
 }
 
 export function matchesSettingsQuery(words: readonly string[], ...texts: ReactNode[]): boolean {
-  const shown = folded(texts.map(textOf).join(" "));
+  const shown = foldSettingsText(texts.map(textOf).join(" "));
   return words.every((word) => shown.includes(word));
 }
 
@@ -391,7 +391,7 @@ export function SettingsRow({ label, description, keywords, held = false, htmlFo
   const t = useT();
   const sentenceId = useId();
   const sentence = useRowSentence(description !== undefined && bare !== false);
-  const filteredOut = !held && words.length > 0 && !matchesSettingsQuery(words, label, description, keywords, condition, children);
+  const filteredOut = !held && words.length > 0 && !matchesSettingsQuery(words, label, description, keywords);
   const forgetSentence = sentence.forget;
   useEffect(() => { if (filteredOut) forgetSentence(); }, [filteredOut]);
   if (filteredOut) return null;

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 
 import { SettingsProvider } from "../lib/settings.ts";
-import { inputWas, placeSentence, sentenceHoles, sentenceRoom, SettingsBare, SettingsRow, Stepper, Toggle, typedStep, useRowSentence } from "./SettingsControls.tsx";
+import { inputWas, placeSentence, sentenceHoles, sentenceRoom, SettingsBare, SettingsQuery, SettingsRow, SettingsSelect, settingsQueryWords, Stepper, Toggle, typedStep, useRowSentence } from "./SettingsControls.tsx";
 
 describe("the typed font size (G-179)", () => {
   let page: Page;
@@ -416,5 +416,39 @@ describe("a row's sentence describes its control (#3275)", () => {
     expect(html).toContain(`<button type="button" aria-describedby="${id}">Edit key bar</button>`);
     expect(html).toContain(`<input aria-label="Key" aria-describedby="${id}"/>`);
     expect(html).toContain(`<button type="button" aria-describedby="own-note">Move everything</button>`);
+  });
+});
+
+describe("SettingsRow search filtering (#3459)", () => {
+  const renderSearch = (query: string): string => {
+    const saved = Object.getOwnPropertyDescriptor(navigator, "languages");
+    Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
+    try {
+      return renderToStaticMarkup(createElement(SettingsProvider, null,
+        createElement(SettingsQuery.Provider, { value: settingsQueryWords(query) },
+          createElement(SettingsRow, {
+            label: "Input style",
+            description: "How keystrokes reach a pane.",
+            keywords: "keyboard alias",
+            condition: createElement("span", { className: "settings-condition" }, "Transient condition warning"),
+            children: createElement(SettingsSelect, { "aria-label": "Input style", defaultValue: "direct" },
+              createElement("option", { value: "direct" }, "Direct typing"),
+              createElement("option", { value: "line" }, "Other option…"),
+            ),
+          }),
+        )));
+    } finally {
+      if (saved) Object.defineProperty(navigator, "languages", saved);
+      else Reflect.deleteProperty(navigator, "languages");
+    }
+  };
+
+  it("matches label, description and keywords, not transient condition lines or control children", () => {
+    expect(renderSearch("input style")).toContain("Input style");
+    expect(renderSearch("keystrokes")).toContain("Input style");
+    expect(renderSearch("keyboard alias")).toContain("Input style");
+    expect(renderSearch("Direct typing")).toBe("");
+    expect(renderSearch("Transient condition")).toBe("");
+    expect(renderSearch("...")).toBe("");
   });
 });

@@ -262,7 +262,7 @@ function NoteForm({ view, item, scope: startScope, project, watching, onDone, re
       ), "memory-expiry")}
     </div>
     {item !== null && (
-      <SettingsGroup title={t("Where it comes from")}>
+      <SettingsGroup title={t("Where it comes from")} section="memory-origin">
         {fact(t("Written by"), writer(t, item.origin))}
         {fact(t("PC"), [item.origin.machine === undefined || item.origin.machine === view.machine.id ? view.machine.name : t("another PC"), item.origin.drive === "acp" ? "ACP" : item.origin.drive === "terminal" ? t("terminal") : null].filter(Boolean).join(" · "))}
         {item.origin.session != null && fact(t("Session"), item.origin.session)}

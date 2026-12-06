@@ -111,7 +111,7 @@ export function LaunchDefaultRow({ agent, name, mark, model, effort, efforts, on
   const suggestions = listed?.map((choice) => choice.id) ?? modelSuggestions(agent);
   const modelId = `settings-${agent}-launch-model`;
   return (
-    <SettingsRow mark={mark} label={name} htmlFor={modelId} wide resetAlso={{ changed: model !== "" || effort !== "" || draft !== "", restore: () => { setDraft(""); onReset(); } }}
+    <SettingsRow mark={mark} label={name} keywords={[t("Model"), ...(efforts.length > 0 ? [t("Effort")] : [])].join(" ")} htmlFor={modelId} wide resetAlso={{ changed: model !== "" || effort !== "" || draft !== "", restore: () => { setDraft(""); onReset(); } }}
       condition={invalid ? <span id={`${modelId}-error`} className="settings-condition" role="alert">{t("One model name, without spaces.")}</span>
         : missing !== null ? <span className="settings-condition models-missing">{missing === "not_installed" ? t("Not installed") : t("Sign in to {agent} to see its models", { agent: name })}</span> : undefined}>
       <span className="models-controls">
@@ -174,8 +174,10 @@ export function BrowserToolRow({ agent, label, mark }: { agent: BrowserToolAgent
   // the desktop app tells which running agents hold its built-in browser; the server, which also drives the person's own, is not asked yet
   const holders = useBrowserHolders(local && builtIn && own === null && !elsewhere && inDesktopApp(), agent);
   if (!local || (offered.length === 0 && shown === undefined)) return null;
+  // each offered tool by the name its choice shows: a search finds the row by it too
+  const toolName = (known: (typeof offered)[number]): string => known !== BUILT_IN_BROWSER_TOOL ? BROWSER_TOOLS[known].name : own !== null ? t("Your {browser}", { browser: own.name }) : t("Ovis built-in browser");
   return (
-    <SettingsRow icon={Globe} mark={mark} label={label ?? t("Browser tool")} htmlFor={id} wide resetAlso={{ changed: tool !== undefined, restore: () => choose() }}
+    <SettingsRow icon={Globe} mark={mark} label={label ?? t("Browser tool")} keywords={[t("None"), ...offered.map(toolName)].join(" ")} htmlFor={id} wide resetAlso={{ changed: tool !== undefined, restore: () => choose() }}
       description={builtIn && own !== null
         ? t("The agent drives windows of its own in {browser}, signed in as you: Ovis adds Playwright MCP pointed at them, and gives the agent their address for a browser tool of its own. Your blocked sites apply. Applies from the next start; an agent started from a terminal is not changed.", { browser: own.name })
         : builtIn && serverBrowser
@@ -200,7 +202,7 @@ export function BrowserToolRow({ agent, label, mark }: { agent: BrowserToolAgent
       }}>
         <option value="" hidden disabled>{t("None")}</option>
         <option value="none">{t("None")}</option>
-        {offered.map((known) => <option key={known} value={known}>{known !== BUILT_IN_BROWSER_TOOL ? BROWSER_TOOLS[known].name : own !== null ? t("Your {browser}", { browser: own.name }) : t("Ovis built-in browser")}</option>)}
+        {offered.map((known) => <option key={known} value={known}>{toolName(known)}</option>)}
         {elsewhere && <option value={BUILT_IN_BROWSER_TOOL} disabled>{t("Ovis built-in browser")}</option>}
       </SettingsSelect>
     </SettingsRow>
@@ -241,7 +243,7 @@ export function ClaudePermissionRow({ name, mark }: { name?: string; mark?: Reac
   const { settings, update } = useSettings();
   const t = useT();
   return <>
-    <SettingsRow icon={ShieldCheck} mark={mark} wide label={name ?? t("Permission mode")} description={t("The permission mode a new Claude Code starts in when you open it from New workspace, New tab or New worktree. Agent default leaves it to Claude Code's own settings, and a running agent is not changed.")} htmlFor="settings-claude-launch-mode" reset={["claudeLaunchMode"]}>
+    <SettingsRow icon={ShieldCheck} mark={mark} wide label={name ?? t("Permission mode")} description={t("The permission mode a new Claude Code starts in when you open it from New workspace, New tab or New worktree. Agent default leaves it to Claude Code's own settings, and a running agent is not changed.")} keywords={CLAUDE_LAUNCH_MODES.map((mode) => claudeModeName(mode, t)).join(" ")} htmlFor="settings-claude-launch-mode" reset={["claudeLaunchMode"]}>
       <SettingsSelect id="settings-claude-launch-mode" value={settings.claudeLaunchMode} onChange={(event) => update({ claudeLaunchMode: event.target.value as ClaudeLaunchMode })}>
         {CLAUDE_LAUNCH_MODES.map((mode) => <option key={mode} value={mode}>{claudeModeName(mode, t)}</option>)}
       </SettingsSelect>
@@ -254,7 +256,7 @@ export function CodexPermissionRow({ name, mark }: { name?: string; mark?: React
   const { settings, update } = useSettings();
   const t = useT();
   return <>
-    <SettingsRow icon={Shield} mark={mark} wide label={name ?? t("Sandbox and approvals")} description={t("The sandbox and approval preset a new Codex starts with when you open it from New workspace, New tab or New worktree. Agent default leaves it to Codex's own settings, and a running agent is not changed.")} htmlFor="settings-codex-launch-mode" reset={["codexLaunchMode"]}>
+    <SettingsRow icon={Shield} mark={mark} wide label={name ?? t("Sandbox and approvals")} description={t("The sandbox and approval preset a new Codex starts with when you open it from New workspace, New tab or New worktree. Agent default leaves it to Codex's own settings, and a running agent is not changed.")} keywords={CODEX_LAUNCH_MODES.map((mode) => codexModeName(mode, t)).join(" ")} htmlFor="settings-codex-launch-mode" reset={["codexLaunchMode"]}>
       <SettingsSelect id="settings-codex-launch-mode" value={settings.codexLaunchMode} onChange={(event) => update({ codexLaunchMode: event.target.value as CodexLaunchMode })}>
         {CODEX_LAUNCH_MODES.map((mode) => <option key={mode} value={mode}>{codexModeName(mode, t)}</option>)}
       </SettingsSelect>

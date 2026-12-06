@@ -45,6 +45,8 @@ export function BrowserPage({ pcName = null, appPc = false }: { pcName?: string 
   const own = ownBrowser(settings.agentBrowser);
   const offersOvisTool = builtInOn || own !== null;
   const offered = BROWSER_TOOL_IDS.filter((tool) => tool !== BUILT_IN_BROWSER_TOOL || offersOvisTool);
+  // each offered tool by the name its choice shows: a search finds the row by it too
+  const toolName = (known: (typeof offered)[number]): string => known !== BUILT_IN_BROWSER_TOOL ? BROWSER_TOOLS[known].name : own !== null ? t("Your {browser}", { browser: own.name }) : t("Ovis built-in browser");
   const filledOnOpen = useRef(false);
   useEffect(() => {
     if (filledOnOpen.current || !local || !builtInOn) return;
@@ -73,12 +75,12 @@ export function BrowserPage({ pcName = null, appPc = false }: { pcName?: string 
     {/* the desktop app's own window is on its PC, whatever let it in */}
     <AgentBrowserGroup pcName={hasDesktopBrowser() ? null : pcName} app={hasDesktopBrowser() || appPc} builtInRow={hasDesktopBrowser() || serverBrowser} />
     {local && <SettingsGroup section="browser-tool-all">
-      <SettingsRow icon={Wrench} label={t("Browser tool for every agent")} wide>
+      <SettingsRow icon={Wrench} label={t("Browser tool for every agent")} keywords={[t("None"), ...offered.map(toolName)].join(" ")} wide>
         <span className="models-controls">
           <SettingsSelect aria-label={t("Browser tool for every agent")} value={bulkChoice} onChange={(event) => setEvery(event.target.value === "none" ? "none" : offered.find((known) => known === event.target.value) ?? "")}>
             <option value="" disabled>{t("Choose…")}</option>
             <option value="none">{t("None")}</option>
-            {offered.map((known) => <option key={known} value={known}>{known !== BUILT_IN_BROWSER_TOOL ? BROWSER_TOOLS[known].name : own !== null ? t("Your {browser}", { browser: own.name }) : t("Ovis built-in browser")}</option>)}
+            {offered.map((known) => <option key={known} value={known}>{toolName(known)}</option>)}
           </SettingsSelect>
           <button type="button" className="btn" disabled={bulkChoice === ""} onClick={() => {
             if (bulkChoice !== "") update({ agentBrowserTools: Object.fromEntries(BROWSER_TOOL_AGENTS.map((agent) => [agent, bulkChoice])) });

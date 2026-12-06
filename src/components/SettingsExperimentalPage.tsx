@@ -11,7 +11,7 @@ export function ExperimentalPage() {
   return (
     <SettingsBare.Provider value={true}>
     {/* each row names what the reader gets: the long sentences stay for search (G-098) */}
-    <SettingsGroup>
+    <SettingsGroup section="experimental">
       <SettingsRow label={t("Named agent groups")} icon={Tags} description={t("Splits the Agents list into groups you name, such as Agents, Replies or Tasks, on every device. New workspace and New tab let you pick a group, and an agent's menu moves it to another.")} reset={["agentNamedGroups"]}>
         <Toggle label={t("Named agent groups")} checked={settings.agentNamedGroups} onChange={(agentNamedGroups) => update({ agentNamedGroups })} />
       </SettingsRow>

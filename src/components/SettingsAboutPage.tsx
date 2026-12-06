@@ -5,7 +5,7 @@ import { useT } from "../lib/i18n.ts";
 import { awaitRestart, restartState, subscribeRestart } from "../lib/runtimeSwitch.ts";
 import { paneLifetimes } from "../lib/paneLifetime.ts";
 import { TerminalCommandRow } from "./TerminalCommandRow.tsx";
-import { SettingsBare, SettingsGroup, SettingsRow, Toggle } from "./SettingsControls.tsx";
+import { SettingsBare, SettingsGroup, SettingsQuery, SettingsRow, Toggle } from "./SettingsControls.tsx";
 import { useSettings } from "../lib/settings.ts";
 import type { UpdatesModel } from "../lib/updates.ts";
 import { LOCAL_MACHINE, type HerdrCoreFacts, type HerdrRuntimeFacts, type RuntimeName } from "../../shared/machines.ts";
@@ -33,14 +33,14 @@ function PluginsGroup() {
   const bare = useContext(SettingsBare);
   if (plugins.length === 0) return null;
   if (bare) return (
-    <SettingsGroup className="settings-plugins">
+    <SettingsGroup className="settings-plugins" section="plugins">
       <SettingsRow label={t("herdr plugins")} description={t("The herdr plugins on this PC, to read only: a plugin is installed, enabled or removed in herdr.")} icon={Puzzle}>
         <span className="settings-fact">{plugins.map((plugin) => `${plugin.name} ${plugin.version}${plugin.enabled ? "" : ` (${t("Disabled")})`}`).join(", ")}</span>
       </SettingsRow>
     </SettingsGroup>
   );
   return (
-    <SettingsGroup title={t("herdr plugins")} note={t("The command palette and its plugin actions are not available in the phone touch UI. Use a wider screen or a keyboard's command palette shortcut.")} className="settings-plugins">
+    <SettingsGroup title={t("herdr plugins")} note={t("The command palette and its plugin actions are not available in the phone touch UI. Use a wider screen or a keyboard's command palette shortcut.")} className="settings-plugins" section="plugins">
       {plugins.map((plugin) => (
         <SettingsRow key={plugin.plugin_id} label={`${plugin.name} ${plugin.version}`} description={plugin.actions.length > 0 ? plugin.actions.map((action) => action.title).join(" · ") : t("No actions")}>
           <span className="settings-hint">{plugin.enabled ? t("Enabled") : t("Disabled")}</span>
@@ -146,18 +146,20 @@ export function RuntimeFacts({ title, version, runtime, core, facts: healthFacts
 
 export function AboutPage({ updates, herdrVersion, herdrRuntime, herdrRuntimeFacts, bridgesFollow }: { updates: UpdatesModel; herdrVersion: string | null; herdrRuntime: "herdr" | "herdr-core" | null; herdrRuntimeFacts: HerdrRuntimeFacts | null; bridgesFollow: boolean }) {
   const t = useT();
+  const searching = useContext(SettingsQuery).length > 0;
+  const joined = <>
+    <PreviewAppUpdate />
+    <UpdateControls updates={updates} bridgesFollow={bridgesFollow} />
+    {/* herdr's own version and update: on herdr-core there is no herdr TUI here, and Terminals names the core */}
+    {herdrRuntime !== "herdr-core" && <HerdrUpdateControls enabled herdrVersion={herdrVersion} showVersion={(herdrRuntimeFacts?.serving ?? herdrRuntime) === null} />}
+    <PluginsGroup />
+    <TerminalCommandRow />
+    <TelemetryControls />
+  </>;
   return (
     <SettingsBare.Provider value={true}>
-      {/* the facts read as one list, as herdr-app's About */}
-      <div className="settings-joined">
-      <PreviewAppUpdate />
-      <UpdateControls updates={updates} bridgesFollow={bridgesFollow} />
-      {/* herdr's own version and update: on herdr-core there is no herdr TUI here, and Terminals names the core */}
-      {herdrRuntime !== "herdr-core" && <HerdrUpdateControls enabled herdrVersion={herdrVersion} showVersion={(herdrRuntimeFacts?.serving ?? herdrRuntime) === null} />}
-      <PluginsGroup />
-      <TerminalCommandRow />
-      <TelemetryControls />
-      </div>
+      {/* the facts read as one list, as herdr-app's About; search unwraps it so matched sections stay direct children */}
+      {searching ? joined : <div className="settings-joined">{joined}</div>}
       <SettingsGroup title={t("About")} className="settings-about" section="about">
         <DeviceTimingRow />
         <div className="settings-row">

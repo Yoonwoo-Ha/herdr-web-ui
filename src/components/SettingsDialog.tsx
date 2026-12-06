@@ -9,7 +9,7 @@ import { useT } from "../lib/i18n.ts";
 import { focusInOtherModal, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { KeyBarSettings } from "./KeyBarSettings.tsx";
 import { onSettingsHistory, recordSettings, settingsEntry, settingsLevels, type SettingsLevel } from "../lib/settingsHistory.ts";
-import { SettingsQuery, settingsQueryWords } from "./SettingsControls.tsx";
+import { foldSettingsText, SettingsQuery, settingsQueryWords } from "./SettingsControls.tsx";
 import type { UpdatesModel } from "../lib/updates.ts";
 import type { UserError } from "../lib/userError.ts";
 import { LOCAL_MACHINE, type HerdrCoreFacts, type HerdrRuntimeFacts, type Machine, type MachineSettings } from "../../shared/machines.ts";
@@ -171,11 +171,22 @@ function SaveFailure({ error, paused, retrying, onRetry }: { error: UserError; p
   </div>;
 }
 
-function matchedGroups(result: Element | null, words: readonly string[]): string[] {
+export function matchedGroups(result: Element | null, words: readonly string[]): string[] {
   if (!result) return [];
-  const groups = [...result.querySelectorAll<HTMLElement>("[data-section]")].filter((group) => group.querySelector(".settings-row, .settings-item") !== null);
-  const holdsAll = (group: HTMLElement) => { const text = (group.textContent ?? "").toLowerCase(); return words.every((word) => text.includes(word.toLowerCase())); };
-  return [...groups.filter(holdsAll), ...groups.filter((group) => !holdsAll(group))].map((group) => group.dataset["section"]).filter((name): name is string => name !== undefined);
+  const foldedWords = words.map(foldSettingsText);
+  const directMatches = (group: HTMLElement): HTMLElement[] => [
+    ...group.querySelectorAll<HTMLElement>(":scope > .settings-card > [data-setting], :scope > .settings-card > [data-found]"),
+  ];
+  const groups = [...result.querySelectorAll<HTMLElement>(":scope > .settings-section[data-section], :scope > [data-section][data-found]")].filter(
+    (group) => group.hasAttribute("data-found") || directMatches(group).length > 0,
+  );
+  const holdsAll = (group: HTMLElement) => {
+    const text = foldSettingsText(group.hasAttribute("data-found") ? group.textContent ?? "" : directMatches(group).map((item) => item.textContent ?? "").join(" "));
+    return foldedWords.every((word) => text.includes(word));
+  };
+  return [...new Set([...groups.filter(holdsAll), ...groups.filter((group) => !holdsAll(group))]
+    .map((group) => group.dataset["section"])
+    .filter((name): name is string => name !== undefined))];
 }
 
 function OpenSettingsDialog({ section = null, linkPage = null, linkSection = null, onPage, onClose, onUsageLogin, onOpenPane, actions, updates, auth, herdrVersion, herdrRuntime = null, herdrCore = null, herdrRuntimeFacts = null, herdrRestoreScreen = false, picturesByDefault = false, bootId = null, onServerRestarted, security, onEnableNotifications, saveError, savePaused, saveRetrying, onRetrySave, overPreview = false, machines = [], opensAll, withdrawn, projectFolder = null }: SettingsDialogProps) {
@@ -283,16 +294,16 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
     // keeps following
     const body = settingsBodyRef.current;
     const wait = awaited.current;
-    // a new search or a focus the reader moved out of the page ends the wait: the group would take that focus back
+    // a new search or any focus move ends the wait: the late group would take that focus back
     if (wait !== null && (wait.page !== page || keyBarOpen || searching)) awaited.current = null;
     else if (wait !== null && body) {
       const moves = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
-      const dialog = surface.current;
-      const left = (event: FocusEvent): void => { if (!body.contains(event.target as Node)) stop(); };
+      const anchor = document.activeElement;
+      const moved = (event: FocusEvent): void => { if (event.target !== anchor) stop(); };
       const unsubscribe = (): void => {
         observer.disconnect();
         for (const move of moves) body.removeEventListener(move, stop);
-        dialog?.removeEventListener("focusin", left);
+        document.removeEventListener("focusin", moved);
       };
       const stop = (): void => { awaited.current = null; unsubscribe(); };
       const observer = new MutationObserver(() => {
@@ -305,7 +316,7 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
       });
       observer.observe(body, { childList: true, subtree: true });
       for (const move of moves) body.addEventListener(move, stop, { passive: true });
-      dialog?.addEventListener("focusin", left);
+      document.addEventListener("focusin", moved);
       return unsubscribe;
     }
     const follow = following.current;

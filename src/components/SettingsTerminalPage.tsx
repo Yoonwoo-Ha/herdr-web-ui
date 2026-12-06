@@ -21,7 +21,7 @@ export function TerminalPage({ keyBarButtonRef, onEditKeyBar, picturesByDefault,
   const keyBarLayout = useKeyBarLayoutChooser(onEditKeyBar);
   return (
     <SettingsBare.Provider value={true}>
-    <SettingsGroup>
+    <SettingsGroup section="terminal">
       <SettingsRow label={t("Terminal input mode")} description={t("How you type into a terminal pane on this device: Direct typing sends each key straight to the terminal, and Input line puts a text box under it, where a line is written first and then sent.")} icon={TextCursorInput} htmlFor="terminal-input-mode" reset={["terminalInputMode"]}>
         {/* "auto", the stored default, types straight into the grid on every device: it reads as Direct typing */}
         <SettingsSelect id="terminal-input-mode" value={settings.terminalInputMode === "line" ? "line" : "direct"} onChange={(event) => update({ terminalInputMode: event.target.value as "line" | "direct" })}>
@@ -53,7 +53,7 @@ export function TerminalPage({ keyBarButtonRef, onEditKeyBar, picturesByDefault,
       </SettingsRow>}
     </SettingsGroup>
     {/* the key bar's own rows live in its editor; a search here still finds them */}
-    {searching && <KeyBarToggles />}
+    {searching && <KeyBarToggles section="terminal" />}
     <SettingsFold kind="more" keys={["paneClipboard", "terminalImages"]}>
       <SettingsGroup section="terminal-more">
         <SettingsRow label={t("Clipboard from a pane")} description={t("Lets a program in a pane put text on this device's clipboard, which is how vim, tmux and Claude Code copy; when off, such a copy does not arrive. Any program in a pane can use it, so turn it off before running something you do not trust.")} icon={ClipboardCopy} reset={["paneClipboard"]}>

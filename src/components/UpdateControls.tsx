@@ -114,7 +114,7 @@ export function PreviewAppUpdate() {
   const t = useT();
   const preview = usePreviewAppUpdate();
   if (!preview) return null;
-  return <section className="settings-section settings-updates" data-section="preview-app-update" aria-label="Ovis Preview">
+  return <section className="settings-section settings-updates" data-section="preview-app-update" tabIndex={-1} aria-label="Ovis Preview">
     <div className="settings-card">
       <SettingsRow label="Ovis Preview" description={t("This phone's preview app. A check downloads a newer preview, and Restart to Update installs it.")} icon={Info}>
         <AppUpdateRow app={preview} />
@@ -193,9 +193,9 @@ export function HerdrUpdateControls({ enabled, herdrVersion, showVersion = false
   const version = runningHerdrVersion(status, herdrVersion);
   const bare = useContext(SettingsBare);
   if (bare && !(status?.supported && ((status.stale && !!status.binary_version && !!status.server_version) || error || busy || status.output || status.phase === "error"))) {
-    return status?.supported || (showVersion && version) ? <section className="settings-section settings-herdr-update">
+    return status?.supported || (showVersion && version) ? <section className="settings-section settings-herdr-update" data-section="herdr-update" tabIndex={-1}>
       <div className="settings-card">
-        <SettingsRow label="herdr" description={t("Installs the newest herdr on the PC this app runs on and moves its running panes onto it. Panes and agents keep running, and open terminals reconnect.")} icon={Download}>
+        <SettingsRow label="herdr" keywords={status?.supported ? t("Update herdr") : undefined} description={t("Installs the newest herdr on the PC this app runs on and moves its running panes onto it. Panes and agents keep running, and open terminals reconnect.")} icon={Download}>
           {showVersion && version && <span className="settings-fact">{version}</span>}
           {status?.supported && <button type="button" className="btn" onClick={() => void request()}>{t("Update herdr")}</button>}
         </SettingsRow>
@@ -205,13 +205,13 @@ export function HerdrUpdateControls({ enabled, herdrVersion, showVersion = false
   // Windows, an older server, a herdr that does not answer: nothing to offer, and the version
   // the health check reported is still read here, since the sidebar no longer carries it
   if (!status?.supported) {
-    return version ? <section className="settings-section settings-herdr-update">
+    return version ? <section className="settings-section settings-herdr-update" data-section="herdr-update" tabIndex={-1}>
       <h3>herdr</h3>
       <div className="settings-card"><p className="settings-item settings-hint">{t("Running herdr {version}", { version })}</p></div>
     </section> : null;
   }
   const stale = status.stale && !!status.binary_version && !!status.server_version;
-  return <section className="settings-section settings-herdr-update">
+  return <section className="settings-section settings-herdr-update" data-section="herdr-update" tabIndex={-1}>
     <h3>herdr</h3>
     <div className="settings-card"><div className="settings-item">
     {version && <p className="settings-hint">{t("Running herdr {version}", { version })}</p>}

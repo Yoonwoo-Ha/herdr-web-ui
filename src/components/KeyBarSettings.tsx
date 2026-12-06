@@ -121,7 +121,7 @@ export function KeyBarLayoutPreview() {
   );
 }
 
-export function KeyBarToggles() {
+export function KeyBarToggles({ section = "key-bar" }: { section?: string } = {}) {
   const t = useT();
   const { settings, update } = useSettings();
   const touch = useMediaQuery("(pointer: coarse)");
@@ -130,7 +130,7 @@ export function KeyBarToggles() {
   const vibrates = typeof navigator.vibrate === "function";
   return (
     <SettingsBare.Provider value={true}>
-      <SettingsGroup>
+      <SettingsGroup section={section}>
         <SettingsRow label={t("Don't open the keyboard when tapping the terminal")} description={t("On this device, a tap on the terminal no longer brings up the keyboard; the key bar's keyboard key shows and hides it.")} icon={Keyboard} preview={<PhonePreview keyboard={!settings.terminalKeyboardOnRequest} bar="keys" />} reset={["terminalKeyboardOnRequest"]} keywords={t("Keyboard only from the key bar")}>
           <Toggle label={t("Don't open the keyboard when tapping the terminal")} checked={settings.terminalKeyboardOnRequest} onChange={(terminalKeyboardOnRequest) => update({ terminalKeyboardOnRequest })} />
         </SettingsRow>

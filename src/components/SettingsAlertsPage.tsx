@@ -20,7 +20,7 @@ export function AlertsPage({ onEnableNotifications, machines }: { onEnableNotifi
   const alertSoundWanted = useRef(settings.alertSound);
   return (
     <SettingsBare.Provider value={true}>
-    <SettingsGroup>
+    <SettingsGroup section="alerts">
       <PushTestControls onEnable={onEnableNotifications} />
       {/* the rows these chips replaced are still found by their words */}
       <SettingsRow label={t("Alert me when")} description={t("Which events alert this device: an agent waits for your answer or your permission, a turn finishes, or a turn stops on an error. An alert waits a moment first and is not sent if the pane changes meanwhile, as when you answer at the PC.")} icon={Bell} wide

@@ -242,14 +242,13 @@ function InterfaceFontRows() {
     setCustomOpen(next === "custom");
     if (next !== "custom") update({ uiFontFamily: UI_FONT_PRESET_FAMILY[next] });
   };
+  // the select's choices by the names they show: a search finds the row by them too
+  const fonts: { value: UiFontPreset | "custom"; name: string }[] = [{ value: "default", name: t("Default") }, { value: "system", name: t("System") }, { value: "noto", name: "Noto Sans" }, { value: "custom", name: t("Custom") }];
   return (
     <>
-      <SettingsRow icon={Type} label={t("Interface font")} description={interfaceFontDescription} htmlFor="settings-ui-font" reset={["uiFontFamily"]}>
+      <SettingsRow icon={Type} label={t("Interface font")} description={interfaceFontDescription} keywords={fonts.map(({ name }) => name).join(" ")} htmlFor="settings-ui-font" reset={["uiFontFamily"]}>
         <SettingsSelect id="settings-ui-font" value={custom ? "custom" : preset} onChange={(event) => choose(event.target.value as UiFontPreset | "custom")}>
-          <option value="default">{t("Default")}</option>
-          <option value="system">{t("System")}</option>
-          <option value="noto">Noto Sans</option>
-          <option value="custom">{t("Custom")}</option>
+          {fonts.map(({ value, name }) => <option key={value} value={value}>{name}</option>)}
         </SettingsSelect>
       </SettingsRow>
       {custom && (
@@ -294,9 +293,11 @@ export function AppearancePage() {
   const { settings, update } = useSettings();
   const t = useT();
   const phone = useTouchPhone();
+  // the Language select's choices by the names they show: a search finds the row by a language's own name too
+  const languages = LANGUAGE_SETTINGS.map((language) => ({ language, name: language === "system" ? t("System") : LANGUAGE_NAMES[language] }));
   return (
     <SettingsBare.Provider value={true}>
-    <SettingsGroup>
+    <SettingsGroup section="theme">
       <SettingsRow icon={SunMoon} label={t("Theme")} description={t("Dark and Light keep one look; System follows each device's own dark or light mode. The choice applies on every device.")} wide reset={["theme"]}>
         <Segmented label={t("Theme")} value={settings.theme} onChange={(theme) => update({ theme })} options={[{ value: "dark", label: t("Dark") }, { value: "light", label: t("Light") }, { value: "system", label: t("System") }]} />
       </SettingsRow>
@@ -323,7 +324,7 @@ export function AppearancePage() {
       </SettingsRow>
     </SettingsGroup>
 
-    <SettingsGroup>
+    <SettingsGroup section="interface">
       <SettingsRow icon={Rows3} label={t("Density")} description={t("On this device, Compact makes text one step smaller and rows shorter, so more fits on the screen. Comfortable is the roomier default.")} wide reset={["density"]}>
         <Segmented label={t("Density")} value={settings.density} onChange={(density) => update({ density })} options={[{ value: "comfortable", label: t("Comfortable") }, { value: "compact", label: t("Compact") }]} />
       </SettingsRow>
@@ -331,9 +332,9 @@ export function AppearancePage() {
       {phone && <SettingsRow icon={Smartphone} label={t("Tabs on a phone")} description={t("On this device, where a phone shows the open workspace's tabs. Under the header: a row of their own shows two or three tabs at once and takes a little height from the pane. In the header: the tabs take the title's place, so the pane keeps its height, but about one tab shows at a time; swipe the row, or tap the arrow beside it to list them all.")} keywords={t("tab row tab bar tabs header phone mobile")} wide reset={["phoneTabs"]}>
         <Segmented label={t("Tabs on a phone")} value={settings.phoneTabs} onChange={(phoneTabs) => update({ phoneTabs })} options={[{ value: "row", label: t("Under the header") }, { value: "header", label: t("In the header") }]} />
       </SettingsRow>}
-      <SettingsRow icon={Languages} label={t("Language")} description={t("The language of the app. System follows each browser's language; a language chosen here applies on every device.")} htmlFor="settings-language" reset={["language"]}>
+      <SettingsRow icon={Languages} label={t("Language")} description={t("The language of the app. System follows each browser's language; a language chosen here applies on every device.")} keywords={languages.map(({ name }) => name).join(" ")} htmlFor="settings-language" reset={["language"]}>
         <SettingsSelect id="settings-language" value={settings.language} onChange={(event) => update({ language: event.target.value as typeof settings.language })}>
-          {LANGUAGE_SETTINGS.map((language) => <option key={language} value={language}>{language === "system" ? t("System") : LANGUAGE_NAMES[language]}</option>)}
+          {languages.map(({ language, name }) => <option key={language} value={language}>{name}</option>)}
         </SettingsSelect>
       </SettingsRow>
     </SettingsGroup>
