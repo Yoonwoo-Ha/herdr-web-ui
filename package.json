@@ -71,7 +71,7 @@
   },
   "packageManager": "bun@1.4.4",
   "overrides": {
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.1",
     "katex": "0.18.9"
   }
 }
