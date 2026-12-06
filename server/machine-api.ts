@@ -8,6 +8,7 @@ import type { SeenFinish } from "../shared/seen.ts";
 import type { DeviceStore } from "./devices.ts";
 import { AccountPcError, MachineActionRequired, MachineForwardError, MachineManager, PcUpdateRefused, WindowPcError, type AccountPcFailure } from "./machines.ts";
 import { TypedCodeError, type TypedCodeFailure } from "../shared/relay-code-offer.ts";
+import { SERVER_ID_PATTERN } from "../shared/relay-id.ts";
 import { TargetAccountPcError } from "../shared/relay-channel.ts";
 import { TailnetPcError } from "./tailnet-pcs.ts";
 import { canSendSecret, sameOrigin } from "./machine-security.ts";
@@ -40,7 +41,7 @@ export const ACCOUNT_PC_OWNER_ONLY = "Add PCs of your account on this PC itself,
  * this server's row there, which for a PC added from the account only watches (read_only), as for any write.
  */
 const ACCOUNT_PC_PATH = /^machines\/relay\/account\/(?:check|start|pair)$/;
-export const WINDOW_PC_PATH = /^\/api\/machines\/relay\/account\/(open|signs|sign)$/;
+export const WINDOW_PC_PATH = /^\/api\/machines\/relay\/account\/(open|close|signs|sign)$/;
 const WINDOW_PUBLIC_KEY = /^[A-Za-z0-9_-]{122}$/;
 export const windowPcOnly = (): Response => fail("own_window_only", "Use account PCs from this PC's own window.", 403);
 
@@ -92,6 +93,13 @@ async function handleWindowPc(request: Request, action: string, manager: Machine
     }
     if (!await manager.answerWindowSign(body.id, body.signature)) return fail("unknown_challenge", "That challenge is no longer pending.", 404);
     return new Response(null, { status: 204 });
+  }
+  if (action === "close") {
+    if (typeof body.server_id !== "string" || !SERVER_ID_PATTERN.test(body.server_id)) {
+      return fail("invalid_body", "Expected a PC server_id", 400);
+    }
+    manager.closeAccountPc(body.server_id);
+    return jsonResponse({ ok: true });
   }
   try {
     return jsonResponse({ machine: wireMachine(await manager.openAccountPc(body.pc, body.public_key), false) });

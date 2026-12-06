@@ -314,3 +314,85 @@ test("a PC that admits the window's key only to watch is not driven by the windo
   expect(machine).toMatchObject({ state: "connected", view_only: true });
   expect(machine.own_window_drives).toBeUndefined();
 });
+
+test("only the own window may close a temporary PC; closing an open one drops it from the roster and repeats are idempotent", async () => {
+  const { target, source, base, request, opened, roster, closed } = await sourceWindow();
+  const phone = await relayConnection(source);
+  await phone.auth(await relayDevice(source));
+  const closeBody = { server_id: target.offer.server_id };
+  const remoteClose = await ask(phone, `${routes}/close`, { method: "POST", body: closeBody });
+  expect([remoteClose.status, remoteClose.body.error?.code]).toEqual([403, "own_window_only"]);
+  const loopbackClose = await request(`${routes}/close`, "POST", closeBody, false);
+  expect([loopbackClose.status, (await loopbackClose.json()).error?.code]).toEqual([403, "own_window_only"]);
+
+  const wrongMethod = await request(`${routes}/close`, "GET");
+  expect([wrongMethod.status, (await wrongMethod.json()).error?.code]).toEqual([405, "method_not_allowed"]);
+  for (const invalid of [{}, { server_id: "" }, { server_id: "not-hex" }, { server_id: "A".repeat(32) }, { server_id: 123 }]) {
+    const rejected = await request(`${routes}/close`, "POST", invalid);
+    expect([rejected.status, (await rejected.json()).error?.code]).toEqual([400, "invalid_body"]);
+  }
+
+  const { machine } = await opened();
+  expect(await roster()).toContain(machine.id);
+
+  const rosterOf = (message: ServerMessage): string[] | null => message.type === "machine-event" && (message.event as MachineEvent).type === "machines"
+    ? (message.event as Extract<MachineEvent, { type: "machines" }>).machines.map(row => row.id) : null;
+  const own = new WebSocket(`ws://127.0.0.1:${source.app.port}/ws`, { headers: { origin: base, [WINDOW_SECRET_HEADER]: SECRET } } as unknown as string[]);
+  cleanup.push(() => own.close());
+  const initialRoster = deferred<string[]>();
+  const droppedRoster = deferred<string[]>();
+  let sawMachine = false;
+  own.addEventListener("message", (event) => {
+    const ids = rosterOf(JSON.parse(String(event.data)) as ServerMessage);
+    if (ids === null) return;
+    if (!sawMachine && ids.includes(machine.id)) { sawMachine = true; initialRoster.resolve(ids); }
+    else if (sawMachine && !ids.includes(machine.id)) droppedRoster.resolve(ids);
+  });
+  await bounded(new Promise(resolve => own.addEventListener("open", resolve, { once: true })));
+  own.send(JSON.stringify({ type: "machine-events", enabled: true }));
+  expect(await bounded(initialRoster.promise)).toContain(machine.id);
+
+  const gone = spyOn(source.app.context.services.core.push, "gone");
+  cleanup.push(() => gone.mockRestore());
+
+  const closing = await request(`${routes}/close`, "POST", closeBody);
+  expect(closing.status).toBe(200);
+  expect(await closing.json()).toEqual({ ok: true });
+  await bounded(closed.promise);
+  expect(await bounded(droppedRoster.promise)).not.toContain(machine.id);
+  expect(await roster()).not.toContain(machine.id);
+  expect(gone.mock.calls.some(([panes, , id]) => id === machine.id && panes.length === 0)).toBe(true);
+
+  // already gone (and an unknown valid server_id): idempotent 200
+  for (const serverId of [target.offer.server_id, "0".repeat(32)]) {
+    const again = await request(`${routes}/close`, "POST", { server_id: serverId });
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ ok: true });
+  }
+});
+
+test("closing a temporary PC while its open is in flight aborts the open and its pending challenge", async () => {
+  const { target, request, open, signs, challenge, answer, roster, closed } = await sourceWindow();
+  const stream = await signs();
+  const opening = open();
+  const line = await challenge(stream);
+  expect(line.server_id).toBe(target.offer.server_id);
+
+  const closing = await request(`${routes}/close`, "POST", { server_id: target.offer.server_id });
+  expect(closing.status).toBe(200);
+  expect(await closing.json()).toEqual({ ok: true });
+
+  const openResponse = await bounded(opening);
+  expect([openResponse.status, (await openResponse.json()).error?.code]).toEqual([502, "machine_unavailable"]);
+  await bounded(closed.promise);
+  const late = await answer(line);
+  expect([late.status, (await late.json()).error?.code]).toEqual([404, "unknown_challenge"]);
+  expect(await roster()).not.toContain(`account-${target.offer.server_id}`);
+
+  // the same PC can still open again afterwards
+  const reopening = open();
+  expect((await answer(await challenge(stream))).status).toBe(204);
+  const reopened = await bounded(reopening);
+  expect(reopened.status).toBe(200);
+  expect(await reopened.json()).toMatchObject({ machine: { id: `account-${target.offer.server_id}`, state: "connected" } });
+});

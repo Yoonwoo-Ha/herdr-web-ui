@@ -5,17 +5,17 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { Machine } from "../../../shared/machines.ts";
+import { isWindowPc, pcServerId, type Machine } from "../../../shared/machines.ts";
 import { sign } from "../../../shared/relay-device.ts";
 import { fromBase64Url } from "../../../shared/relay-pair-sas.ts";
-import { accountPcSigns, answerAccountPcSign, ApiError, openAccountPc } from "../api.ts";
+import { accountPcSigns, answerAccountPcSign, ApiError, closeAccountPc, openAccountPc } from "../api.ts";
 import type { PcStatus, ProbeTarget } from "../relay/pcStatus.ts";
 import type { RelayDevice } from "../relay/device.ts";
 import { thisDeviceLabel } from "../phone.ts";
 import { usePageVisible } from "../visibility.ts";
 import { backoffDelay } from "../ws.ts";
 import { accountDevice } from "./accountDevice.ts";
-import { myPcs } from "./myPcs.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT, myPcs } from "./myPcs.ts";
 import { AccountServiceError, indexedAccountService, SIGN_IN_AGAIN_CODES, type AccountService } from "./service.ts";
 import { signInKey } from "./signInKey.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type AccountSession, type AccountStore } from "./store.ts";
@@ -95,7 +95,8 @@ export interface DesktopKeyPcs {
 
 /** An open's last outcome in one signs stream: a failed one waits for a newer answered check, a refused one for a roster change. */
 type OpenAttempt =
-  | { readonly state: "pending" | "opened" }
+  | { readonly state: "pending"; readonly abort: AbortController }
+  | { readonly state: "opened" }
   | { readonly state: "failed"; readonly answered: number }
   | { readonly state: "refused"; readonly roster: string };
 
@@ -154,11 +155,13 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
       if (away) { away = false; again(); }
     };
     window.addEventListener(ACCOUNT_SESSION_EVENT, again);
+    window.addEventListener(ACCOUNT_PCS_CHANGED_EVENT, again);
     window.addEventListener("blur", left);
     window.addEventListener("focus", back);
     document.addEventListener("visibilitychange", back);
     return () => {
       window.removeEventListener(ACCOUNT_SESSION_EVENT, again);
+      window.removeEventListener(ACCOUNT_PCS_CHANGED_EVENT, again);
       window.removeEventListener("blur", left);
       window.removeEventListener("focus", back);
       document.removeEventListener("visibilitychange", back);
@@ -173,15 +176,30 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
       if (!live) return;
       deps.current = loaded;
       const next = read.kind === "listed" ? read.publicKey : undefined;
+      const nextTargets = read.kind === "listed" ? read.pcs : [];
       if (readKey.current !== next) {
         readKey.current = next;
         latest.current.clear();
         checkedAt.current.clear();
+        answeredChecks.current.clear();
         setStatus(new Map());
         setPublicKey(next);
+      } else {
+        const listedIds = new Set(nextTargets.map((pc) => pc.server_id));
+        for (const serverId of [...latest.current.keys()]) if (!listedIds.has(serverId)) latest.current.delete(serverId);
+        for (const serverId of [...checkedAt.current.keys()]) if (!listedIds.has(serverId)) checkedAt.current.delete(serverId);
+        for (const serverId of [...answeredChecks.current.keys()]) if (!listedIds.has(serverId)) answeredChecks.current.delete(serverId);
+        setStatus((current) => {
+          let changed = false;
+          for (const serverId of current.keys()) if (!listedIds.has(serverId)) { changed = true; break; }
+          if (!changed) return current;
+          const kept = new Map(current);
+          for (const serverId of kept.keys()) if (!listedIds.has(serverId)) kept.delete(serverId);
+          return kept;
+        });
       }
       setSignInAgain(read.kind === "no-key" ? read.session : null);
-      setTargets(read.kind === "listed" ? read.pcs : []);
+      setTargets(nextTargets);
     }).catch((error: unknown) => {
       // a read that failed says nothing new: the rows it would have changed stay as they were
       console.warn("Ovis: the account's PCs for this app could not be read", error instanceof Error ? error.name : error);
@@ -194,10 +212,10 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
     if (on && shown) for (const pc of targets) check(pc, !document.hidden && dueRetries.current.delete(pc.server_id));
   }, [on, targets, shown]);
 
-  const findings = useRef({ targets, status, roster });
+  const findings = useRef({ targets, status, roster, listed });
   const offerAnswered = useRef<(() => void) | null>(null);
   useEffect(() => {
-    findings.current = { targets, status, roster };
+    findings.current = { targets, status, roster, listed };
     offerAnswered.current?.();
   }, [targets, status, roster]);
   useEffect(() => {
@@ -211,7 +229,8 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
       const connection = new AbortController();
       const signal = AbortSignal.any([lifetime.signal, connection.signal]);
       const attempts = new Map<string, OpenAttempt>();
-      const requestSignal = () => AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]);
+      const closed = new Set<string>();
+      const requestSignal = (extra?: AbortSignal) => AbortSignal.any(extra ? [signal, AbortSignal.timeout(REQUEST_MS), extra] : [signal, AbortSignal.timeout(REQUEST_MS)]);
       // A sign-in may end, or another begin, before its directory refresh lands. Never sign or answer with its old key then.
       const keyNow = async () => {
         const [current, session] = await Promise.all([store.get("signin_key"), store.get("session")]);
@@ -255,8 +274,29 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
           if ("ready" in line) {
             // Send opens independently: a server can ask for a signature while answering an open.
             offerAnswered.current = () => {
-              const { targets: pcs, status: found, roster: listedNow } = findings.current;
+              const { targets: pcs, status: found, roster: listedNow, listed: machinesNow } = findings.current;
+              const listedIds = new Set(pcs.map((pc) => pc.server_id));
+              const listedWindowIds = new Set(machinesNow.flatMap((machine) => {
+                if (!isWindowPc(machine.id)) return [];
+                const serverId = pcServerId(machine);
+                return serverId === undefined ? [] : [serverId];
+              }));
+              for (const serverId of new Set([...attempts.keys(), ...previouslyOffered, ...listedWindowIds])) {
+                if (listedIds.has(serverId)) continue;
+                const last = attempts.get(serverId);
+                if (last?.state === "pending") last.abort.abort();
+                attempts.delete(serverId);
+                previouslyOffered.delete(serverId);
+                retried(serverId);
+                if ((last?.state !== "refused" || listedWindowIds.has(serverId)) && !closed.has(serverId)) {
+                  closed.add(serverId);
+                  void closeAccountPc(serverId, requestSignal()).catch(() => {
+                    // Best-effort cleanup: an older server without /close drops the PC when the stream ends.
+                  });
+                }
+              }
               for (const pc of pcs) {
+                closed.delete(pc.server_id);
                 const now = found.get(pc.server_id);
                 const shownNow = now?.kind === "checking" ? now.previous : now;
                 if (shownNow?.kind !== "answered" && !previouslyOffered.has(pc.server_id)) continue;
@@ -264,12 +304,24 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
                 const last = attempts.get(pc.server_id);
                 if (last?.state === "pending" || last?.state === "opened" || (last?.state === "failed" && last.answered >= answered)
                   || (last?.state === "refused" && last.roster === listedNow)) continue;
-                attempts.set(pc.server_id, { state: "pending" });
+                const openAbort = new AbortController();
+                const attempt: OpenAttempt = { state: "pending", abort: openAbort };
+                attempts.set(pc.server_id, attempt);
                 previouslyOffered.add(pc.server_id);
                 // The roster alone replaces a link: a refusal or failed request leaves the link in place until a retry opens it.
-                void openAccountPc(pc, publicKey, requestSignal()).then(
-                  () => { attempts.set(pc.server_id, { state: "opened" }); retried(pc.server_id); },
+                void openAccountPc(pc, publicKey, requestSignal(openAbort.signal)).then(
+                  () => {
+                    if (attempts.get(pc.server_id) !== attempt) {
+                      if (!signal.aborted && !findings.current.targets.some((target) => target.server_id === pc.server_id)) {
+                        void closeAccountPc(pc.server_id, requestSignal()).catch(() => {});
+                      }
+                      return;
+                    }
+                    attempts.set(pc.server_id, { state: "opened" });
+                    retried(pc.server_id);
+                  },
                   (error: unknown) => {
+                    if (attempts.get(pc.server_id) !== attempt) return;
                     const listedThere = error instanceof ApiError && error.code === "already_listed";
                     attempts.set(pc.server_id, listedThere ? { state: "refused", roster: listedNow } : { state: "failed", answered });
                     if (listedThere) retried(pc.server_id);

@@ -1651,6 +1651,13 @@ export function openAccountPc(pc: Omit<AccountPcEntry, "name"> & { readonly dire
   });
 }
 
+export function closeAccountPc(serverId: string, signal: AbortSignal): Promise<{ ok: true }> {
+  return getJson(`${ACCOUNT_PC_RELAY}/close`, {
+    method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" },
+    body: JSON.stringify({ server_id: serverId }), signal,
+  });
+}
+
 export type AccountPcSignLine = { readonly ready: true } | { readonly id: string; readonly server_id: string; readonly nonce: string };
 
 export async function* accountPcSigns(publicKey: string, signal: AbortSignal): AsyncGenerator<AccountPcSignLine> {

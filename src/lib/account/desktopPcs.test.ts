@@ -15,6 +15,7 @@ import { SettingsProvider } from "../settings.ts";
 import { AWAY_KEEP_MS, OPEN_RETRY_MS, readKeyPcs, useDesktopKeyPcs, type DesktopKeyPcs, type KeyPcsDeps } from "./desktopPcs.ts";
 import { AccountService } from "./service.ts";
 import { beginSignIn, finishSignIn, signInReturn } from "./signin.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT } from "./myPcs.ts";
 import { ACCOUNT_SESSION_EVENT, memoryAccountStore, memoryLock, type AccountStore } from "./store.ts";
 
 const SERVICE = "https://account.example";
@@ -124,13 +125,15 @@ async function withDesktopLink(answer: (path: string, init: RequestInit | undefi
   readonly checks: () => number;
   readonly recheck: () => void;
   readonly setRoster: (roster: Roster) => Promise<void>;
-}) => Promise<void>, initialRoster: Roster = [], checkAnswer?: (check: number) => Promise<Awaited<ReturnType<KeyPcsDeps["check"]>>> | undefined) {
+  readonly setDirectory: (pcs: Parameters<KeyPcsDeps["check"]>[0][], event?: string) => Promise<void>;
+}) => Promise<void>, initialRoster: Roster = [], checkAnswer?: (check: number) => Promise<Awaited<ReturnType<KeyPcsDeps["check"]>>> | undefined, initialDirectory: Parameters<KeyPcsDeps["check"]>[0][] = [office]) {
   const { deps, store } = await desktopSignedIn("desk-driving", "fresh");
   requested.length = 0;
   const page = openPage();
   const checked = Promise.withResolvers<Awaited<ReturnType<KeyPcsDeps["check"]>>>();
   let checks = 0;
-  const load = async (): Promise<KeyPcsDeps> => ({ ...deps, openable: () => [office], check: () => { checks++; return checkAnswer?.(checks) ?? checked.promise; } });
+  let directory = [...initialDirectory];
+  const load = async (): Promise<KeyPcsDeps> => ({ ...deps, openable: () => [...directory], check: () => { checks++; return checkAnswer?.(checks) ?? checked.promise; } });
   // answered by path; the sign stream's query (its key) is kept for the tests that read it
   const fetched = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
     requested.push(String(input));
@@ -142,9 +145,13 @@ async function withDesktopLink(answer: (path: string, init: RequestInit | undefi
     return createElement(ShellPcs, hook);
   }
   const setRoster = (roster: Roster) => page.render(createElement(SettingsProvider, null, createElement(Probe, { roster })));
+  const setDirectory = (pcs: Parameters<KeyPcsDeps["check"]>[0][], event = ACCOUNT_SESSION_EVENT) => act(async () => {
+    directory = [...pcs];
+    page.window.dispatchEvent(new page.window.Event(event));
+  });
   try {
     await setRoster(initialRoster);
-    await run({ store, page, checked, checks: () => checks, recheck: () => hook?.recheck(office.server_id), setRoster });
+    await run({ store, page, checked, checks: () => checks, recheck: () => hook?.recheck(office.server_id), setRoster, setDirectory });
   } finally {
     await page.close();
     fetched.mockRestore();
@@ -542,4 +549,119 @@ describe("an open retry over time (a clock of the test's own)", () => {
       expect(results().opens.length).toBe(before + 1);
     });
   });
+});
+
+it.each([ACCOUNT_SESSION_EVENT, ACCOUNT_PCS_CHANGED_EVENT] as const)("closes an opened account PC on %s when the account stops listing it, and opens it again if it rejoins", async (event) => {
+  const opens = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const closed = Promise.withResolvers<unknown>();
+  const closes: unknown[] = [];
+  const replies: string[] = [];
+  let openCount = 0;
+  let streamSignal: AbortSignal | undefined;
+  let tell: ((line: object) => void) | undefined;
+  await withDesktopLink((path, init) => {
+    if (path === `${relayApi}/signs`) {
+      streamSignal = init?.signal ?? undefined;
+      return signs((send) => { tell = send; send({ ready: true }); });
+    }
+    if (path === `${relayApi}/open` && init?.method === "POST") {
+      opens[openCount++]?.resolve();
+      return Response.json({ machine: { id: `account-${office.server_id}` } });
+    }
+    if (path === `${relayApi}/close` && init?.method === "POST") {
+      const body: unknown = JSON.parse(String(init.body));
+      closes.push(body);
+      closed.resolve(body);
+      return Response.json({ ok: true });
+    }
+    if (path === `${relayApi}/sign` && init?.method === "POST") {
+      replies.push(JSON.parse(String(init.body)).id);
+      return new Response(null, { status: 204 });
+    }
+    return new Response(null, { status: 404 });
+  }, async ({ checked, setDirectory }) => {
+    await act(async () => { checked.resolve(answered); });
+    await bounded(opens[0]!.promise, 5_000);
+    expect(openCount).toBe(1);
+    expect(closes).toEqual([]);
+
+    await setDirectory([], event);
+    expect(await bounded(closed.promise, 5_000)).toEqual({ server_id: office.server_id });
+    expect(closes).toEqual([{ server_id: office.server_id }]);
+    expect(streamSignal?.aborted).toBe(false);
+
+    // challenges for the dropped PC are no longer signed
+    await act(async () => { tell?.({ id: "after-leave", server_id: office.server_id, nonce: base64url(new Uint8Array(32).fill(7)) }); });
+    expect(replies).toEqual([]);
+
+    // if the PC rejoins the account, its cleared state allows it to open again
+    await setDirectory([office], event);
+    await bounded(opens[1]!.promise, 5_000);
+    expect(openCount).toBe(2);
+  });
+});
+
+it("aborts an in-flight open and closes on the server when the PC leaves the account before open settles", async () => {
+  const openStarted = Promise.withResolvers<void>();
+  const pendingOpen = Promise.withResolvers<Response>();
+  const closed = Promise.withResolvers<unknown>();
+  const closes: unknown[] = [];
+  let openSignal: AbortSignal | undefined;
+  let openCount = 0;
+  const reopened = Promise.withResolvers<void>();
+  await withDesktopLink((path, init) => {
+    if (path === `${relayApi}/signs`) return signs((send) => send({ ready: true }));
+    if (path === `${relayApi}/open` && init?.method === "POST") {
+      if (++openCount === 1) {
+        openSignal = init.signal ?? undefined;
+        openStarted.resolve();
+        return pendingOpen.promise;
+      }
+      reopened.resolve();
+      return Response.json({ machine: { id: `account-${office.server_id}` } });
+    }
+    if (path === `${relayApi}/close` && init?.method === "POST") {
+      const body: unknown = JSON.parse(String(init.body));
+      closes.push(body);
+      closed.resolve(body);
+      return Response.json({ ok: true });
+    }
+    return new Response(null, { status: 404 });
+  }, async ({ checked, setDirectory }) => {
+    await act(async () => { checked.resolve(answered); });
+    await bounded(openStarted.promise, 5_000);
+    expect(openSignal?.aborted).toBe(false);
+
+    await setDirectory([]);
+    expect(openSignal?.aborted).toBe(true);
+    expect(await bounded(closed.promise, 5_000)).toEqual({ server_id: office.server_id });
+
+    // settling the aborted open late must not send another close or block a later reopen
+    await act(async () => { pendingOpen.resolve(Response.json({ error: { code: "machine_unavailable", message: "aborted" } }, { status: 502 })); });
+    expect(closes).toEqual([{ server_id: office.server_id }]);
+
+    await setDirectory([office]);
+    await bounded(reopened.promise, 5_000);
+    expect(openCount).toBe(2);
+  });
+});
+
+it("closes a window PC still in the server roster when the account no longer lists it", async () => {
+  const closed = Promise.withResolvers<unknown>();
+  const closes: unknown[] = [];
+  await withDesktopLink((path, init) => {
+    if (path === `${relayApi}/signs`) return signs((send) => send({ ready: true }));
+    if (path === `${relayApi}/close` && init?.method === "POST") {
+      const body: unknown = JSON.parse(String(init.body));
+      closes.push(body);
+      closed.resolve(body);
+      return Response.json({ ok: true });
+    }
+    return new Response(null, { status: 404 });
+  }, async ({ setRoster }) => {
+    expect(await bounded(closed.promise, 5_000)).toEqual({ server_id: office.server_id });
+    // subsequent roster updates do not resend close for the same PC
+    await setRoster([{ id: `account-${office.server_id}`, relay: { server_id: office.server_id, relay: office.relay } }, { id: "local" }]);
+    expect(closes).toEqual([{ server_id: office.server_id }]);
+  }, [{ id: `account-${office.server_id}`, relay: { server_id: office.server_id, relay: office.relay } }], undefined, []);
 });
