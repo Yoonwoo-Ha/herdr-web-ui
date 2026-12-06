@@ -76,7 +76,7 @@ test.each([false, true])("answers a Copilot option only while the same ask_user 
   try {
     await withPane("copilot", "blocked", screen, async pane => {
       const prompt = (await card())!;
-      expect(labels(prompt)).toEqual(["red", "blue", "Cancel"]);
+      expect(labels(prompt)).toEqual(["red", "blue", "Decline", "Cancel"]);
       pane.onRead = () => {
         if (pane.sent.includes("down")) {
           pane.screen = screen.replace(" ❯ red", "   red").replace("   blue", " ❯ blue");
@@ -96,8 +96,51 @@ test("cancels a Copilot question from its card with the panel's own Esc", async 
   try {
     await withPane("copilot", "blocked", screen, async pane => {
       const prompt = (await card())!;
-      expect((await answer(prompt.id, { option_index: 2 })).status).toBe(200);
+      expect((await answer(prompt.id, { option_index: 3 })).status).toBe(200);
       expect(pane.sent).toEqual(["esc"]);
+    });
+  } finally { calls.mockRestore(); }
+});
+
+// 1.0.121 draws the field's description under its title, above the choices (recorded with BYOK on a VM, #5431)
+test.each([
+  ["picks Blue", "Blue", ["down", "enter"]],
+  ["declines with ctrl+d", "Decline", ["ctrl+d"]],
+  ["cancels with Esc", "Cancel", ["esc"]],
+])("answers Copilot 1.0.121's question card: %s", async (_what, label, keys) => {
+  const screen = recorded("copilot-1.0.121-ask");
+  const calls = spyOn(recordCards, "recordRequest").mockImplementation(async (_pane, source) =>
+    source === "copilot-question" ? { id: "session\0ask", command: JSON.stringify(["Pick a color", ["Red", "Blue"]]), unchanged: () => true, stillForeground: async () => true, foregroundUnchanged: () => true } : null);
+  try {
+    await withPane("copilot", "blocked", screen, async pane => {
+      const prompt = (await card())!;
+      expect(prompt.fallback).toBeFalsy();
+      expect(prompt).toMatchObject({ title: "Pick a color", question: "Pick a color", body: "Choose Red or Blue, or type your own", custom_option_index: null });
+      expect(labels(prompt)).toEqual(["Red", "Blue", "Decline", "Cancel"]);
+      pane.onRead = () => {
+        if (pane.sent.includes("down")) pane.screen = screen.replace(" ❯ Red", "   Red").replace("   Blue", " ❯ Blue");
+      };
+      expect((await answer(prompt.id, { option_index: labels(prompt).indexOf(label) })).status).toBe(200);
+      expect(pane.sent).toEqual(keys);
+    });
+  } finally { calls.mockRestore(); }
+});
+
+// a field with a default marks it "✓ Red" once the cursor leaves it: the move to Blue is that redraw (recorded, 1.0.121)
+test("answers Copilot 1.0.121's question whose default is marked once the cursor leaves it", async () => {
+  const screen = recorded("copilot-1.0.121-ask-default");
+  const moved = recorded("copilot-1.0.121-ask-default-moved");
+  expect(moved).toContain(" ✓ Red\n ❯ Blue");
+  const calls = spyOn(recordCards, "recordRequest").mockImplementation(async (_pane, source) =>
+    source === "copilot-question" ? { id: "session\0ask", command: JSON.stringify(["Pick a color", ["Red", "Blue"]]), unchanged: () => true, stillForeground: async () => true, foregroundUnchanged: () => true } : null);
+  try {
+    await withPane("copilot", "blocked", moved, async pane => {
+      expect(labels((await card())!)).toEqual(["Red", "Blue", "Decline", "Cancel"]);
+      pane.screen = screen;
+      const prompt = (await card())!;
+      pane.onRead = () => { if (pane.sent.includes("down")) pane.screen = moved; };
+      expect((await answer(prompt.id, { option_index: 1 })).status).toBe(200);
+      expect(pane.sent).toEqual(["down", "enter"]);
     });
   } finally { calls.mockRestore(); }
 });
@@ -169,10 +212,10 @@ test.each(["", "Type your answer...", "half finished"])("leaves Copilot Other to
         } });
     try {
       const prompt = (await card())!;
-      expect(labels(prompt)).toEqual(["red", "blue", "Cancel"]);
+      expect(labels(prompt)).toEqual(["red", "blue", "Decline", "Cancel"]);
       expect(prompt.custom_option_index).toBeNull();
       expect((await answer(prompt.id, { custom_text: "violet" })).status).toBe(400);
-      expect((await answer(prompt.id, { option_index: 3 })).status).toBe(400);
+      expect((await answer(prompt.id, { option_index: 4 })).status).toBe(400);
       expect(confirmations).toBe(0);
       expect((await answer(prompt.id, { option_index: 0 })).status).toBe(409);
       expect(confirmations).toBe(1);

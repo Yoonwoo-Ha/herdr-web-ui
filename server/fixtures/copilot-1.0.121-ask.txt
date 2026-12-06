@@ -1,0 +1,50 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                                                            │
+│  ╭─╮╭─╮                             │  Getting started                                                                                                     │
+│  ╰─╯╰─╯  Copilot v1.0.121 uses AI.  │  Use the tabs above to explore your sessions and pull requests                                                       │
+│  █ ▘▝ █  Check for mistakes.        │  /model — Switch models across providers, or use Auto                                                                │
+│   ▔▔▔▔                              │                                                                                                                      │
+│                                                                                                                                                            │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ● Server listening on port 38219
+
+ ! Model "deepseek-v4.1-flash" is not in the built-in catalog. Using defaults for: prompt tokens (COPILOT_PROVIDER_MAX_PROMPT_TOKENS), output tokens
+   (COPILOT_PROVIDER_MAX_OUTPUT_TOKENS). Run  copilot help providers  for configuration details.
+
+ ❯ Use your ask_user tool to ask me ONE question: 'Pick a color' with choices Red and Blue (allow a free-form answer). Wait for my answer, then reply    09:39
+   with just the color.
+
+ ! No token count multiplier is known for Anthropic model "deepseek-v4.1-flash". Token estimates will use the 1.0 fallback; configure a recognized canonical
+   model ID to enable model-specific token counting.
+
+ ○ Asking user Pick a color                                                                                                                                14s
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Copilot needs information.
+ Pick a color
+
+ Pick a color:
+ Choose Red or Blue, or type your own
+ ❯ Red
+   Blue
+   Other (type your answer)
+
+ ↑/↓ select · enter accept · ctrl+d decline · esc cancel
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

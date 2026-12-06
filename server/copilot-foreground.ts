@@ -1,5 +1,5 @@
 /** Read-only identity for opted-in Linux TUIs. This never enables a listener or configures its authentication. */
-import { readdirSync, readlinkSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { createConnection, type Socket } from "node:net";
 import { randomUUID } from "node:crypto";
@@ -12,7 +12,8 @@ export type CopilotForeground =
   | { state: "unavailable"; diagnostic: Diagnostic }
   | { state: "selected"; sessionId: string; binding: string; processing?: boolean };
 interface Endpoint { host: string; address: string; port: number; inode: string }
-interface Owner { pid: number; birth: string; endpoint: Endpoint }
+/** `listener`: the process whose socket `endpoint` is, the pane's Copilot itself or the runtime its npm launcher started */
+interface Owner { pid: number; birth: string; listener: { pid: number; birth: string }; endpoint: Endpoint }
 interface TcpEntry { address: string; port: number; remoteAddress: string; remotePort: number; state: string; inode: string }
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -69,32 +70,92 @@ async function tcpEntries(pid: number): Promise<TcpEntry[]> {
     }));
 }
 
-async function owner(pid: number): Promise<Owner> {
+function ours(pid: number): string {
   if (!Number.isSafeInteger(pid) || pid < 1 || statSync(`/proc/${pid}`).uid !== process.getuid?.()) throw new Unavailable("process_unproved");
   const birth = readProcessBirth(pid);
   if (birth.state !== "identified") throw new Unavailable("process_unproved");
+  return birth.birth.value;
+}
+
+async function commandLine(pid: number): Promise<string[]> {
   const argv = (await boundedFile(`/proc/${pid}/cmdline`, MAX_MESSAGE)).split("\0");
+  if (argv.at(-1) === "") argv.pop();
+  return argv;
+}
+
+async function listening(pid: number): Promise<TcpEntry[]> {
+  const inodes = socketInodes(pid);
+  return (await tcpEntries(pid)).filter((entry) => entry.state === "0A" && inodes.has(entry.inode));
+}
+
+/** A Linux process's parent and process group, from the fields after its command name in /proc/<pid>/stat. */
+function family(pid: number): { parent: number; group: number } {
+  const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+  const fields = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
+  return { parent: Number(fields[1]), group: Number(fields[2]) };
+}
+
+/**
+ * npm's `copilot` is a launcher (npm-loader.js, 1.0.109 to 1.0.121 at least) that listens on nothing: it starts the
+ * platform package's native binary as its only child, with its own arguments and stdio, in its own process group
+ * (`spawn(binary, process.argv.slice(2), { stdio: "inherit" })`), and that child holds the --ui-server listener.
+ * herdr-core names only the launcher, the job's first process. The child counts only when it is that one child, ours,
+ * in the launcher's group, and runs with the arguments the launcher was given after its script (#5431).
+ */
+async function launchedRuntime(pid: number, argv: readonly string[]): Promise<{ pid: number; birth: string } | null> {
+  const children = readdirSync(`/proc/${pid}/task`).flatMap((task) => {
+    // a thread that ended meanwhile is skipped: npm's launcher starts its child from its main thread, which outlives it
+    try { return readFileSync(`/proc/${pid}/task/${task}/children`, "utf8").split(" ").filter(Boolean); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    }
+  });
+  const child = Number(children[0]);
+  const own = argv.slice(2);
+  if (children.length !== 1 || !Number.isSafeInteger(child) || own.length === 0) return null;
+  // the birth first: the checks below then hold for this very process, not one that took its pid meanwhile
+  const birth = ours(child);
+  const launcher = family(pid);
+  const runtime = family(child);
+  if (runtime.parent !== pid || runtime.group !== launcher.group) return null;
+  const run = await commandLine(child);
+  return run.length > own.length && run.slice(-own.length).every((arg, index) => arg === own[index]) && ours(child) === birth
+    ? { pid: child, birth } : null;
+}
+
+async function owner(pid: number): Promise<Owner> {
+  const birth = ours(pid);
+  const argv = await commandLine(pid);
   const delimiter = argv.indexOf("--");
   if (!argv.slice(0, delimiter < 0 ? undefined : delimiter).includes("--ui-server")) throw new Unavailable("not_opted_in");
-  const inodes = socketInodes(pid);
-  const listening = (await tcpEntries(pid)).filter((entry) => entry.state === "0A" && inodes.has(entry.inode));
-  const endpoint = listening[0];
-  if (listening.length !== 1 || !endpoint || !Object.hasOwn(LOOPBACK, endpoint.address)) throw new Unavailable("endpoint_unproved");
-  return { pid, birth: birth.birth.value, endpoint: { ...endpoint, host: LOOPBACK[endpoint.address]! } };
+  let listener = { pid, birth };
+  let sockets = await listening(pid);
+  if (sockets.length === 0) {
+    const runtime = await launchedRuntime(pid, argv);
+    if (runtime !== null) {
+      listener = runtime;
+      sockets = await listening(runtime.pid);
+    }
+  }
+  const endpoint = sockets[0];
+  if (sockets.length !== 1 || !endpoint || !Object.hasOwn(LOOPBACK, endpoint.address)) throw new Unavailable("endpoint_unproved");
+  return { pid, birth, listener, endpoint: { ...endpoint, host: LOOPBACK[endpoint.address]! } };
+}
+
+function sameOwner(a: Owner, b: Owner): boolean {
+  return a.birth === b.birth && a.listener.pid === b.listener.pid && a.listener.birth === b.listener.birth
+    && a.endpoint.inode === b.endpoint.inode && a.endpoint.address === b.endpoint.address && a.endpoint.port === b.endpoint.port;
 }
 
 async function unchanged(expected: Owner): Promise<void> {
-  const current = await owner(expected.pid);
-  if (current.birth !== expected.birth || current.endpoint.inode !== expected.endpoint.inode
-    || current.endpoint.address !== expected.endpoint.address || current.endpoint.port !== expected.endpoint.port) {
-    throw new Unavailable("process_changed");
-  }
+  if (!sameOwner(await owner(expected.pid), expected)) throw new Unavailable("process_changed");
 }
 
 async function acceptedByOwner(expected: Owner, socket: Socket): Promise<boolean> {
   await unchanged(expected);
-  const inodes = socketInodes(expected.pid);
-  return (await tcpEntries(expected.pid)).some((entry) => entry.state === "01" && inodes.has(entry.inode)
+  const inodes = socketInodes(expected.listener.pid);
+  return (await tcpEntries(expected.listener.pid)).some((entry) => entry.state === "01" && inodes.has(entry.inode)
     && entry.address === expected.endpoint.address && entry.port === expected.endpoint.port
     && entry.remoteAddress === expected.endpoint.address && entry.remotePort === socket.localPort);
 }
@@ -299,9 +360,7 @@ export async function readCopilotForeground(pid: number, activity = false): Prom
   try {
     const expected = await owner(pid);
     client = pool.get(pid);
-    if (client !== undefined && (client.expected.birth !== expected.birth
-      || client.expected.endpoint.inode !== expected.endpoint.inode
-      || client.expected.endpoint.address !== expected.endpoint.address || client.expected.endpoint.port !== expected.endpoint.port)) {
+    if (client !== undefined && !sameOwner(client.expected, expected)) {
       client.close(new Unavailable("process_changed"));
       client = undefined;
     }

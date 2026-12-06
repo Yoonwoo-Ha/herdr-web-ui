@@ -1,0 +1,50 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+│                                                                                                                                                            │ ┃
+│  ╭─╮╭─╮                             │  Getting started                                                                                                     │ ┃
+│  ╰─╯╰─╯  Copilot v1.0.121 uses AI.  │  Use the tabs above to explore your sessions and pull requests                                                       │ ┃
+│  █ ▘▝ █  Check for mistakes.        │  /model — Switch models across providers, or use Auto                                                                │ ┃
+│   ▔▔▔▔                              │                                                                                                                      │ ┃
+│                                                                                                                                                            │ ┃
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯ ┃
+                                                                                                                                                               ┃
+ ● Server listening on port 38445                                                                                                                              ┃
+                                                                                                                                                               ┃
+ ! Model "deepseek-v4.1-flash" is not in the built-in catalog. Using defaults for: prompt tokens (COPILOT_PROVIDER_MAX_PROMPT_TOKENS), output tokens           ┃
+   (COPILOT_PROVIDER_MAX_OUTPUT_TOKENS). Run  copilot help providers  for configuration details.                                                               ┃
+                                                                                                                                                               ┃
+ ❯ Call your ask_user tool exactly once with message 'Pick a color' and requestedSchema                                                                  01:23 ┃
+   {"properties":{"color":{"type":"string","title":"Color","enum":["Red","Blue"],"default":"Red"}},"required":["color"]}. Then reply with the color.           ┃
+                                                                                                                                                               ┃
+ ! No token count multiplier is known for Anthropic model "deepseek-v4.1-flash". Token estimates will use the 1.0 fallback; configure a recognized canonical   ┃
+   model ID to enable model-specific token counting.                                                                                                           ┃
+                                                                                                                                                               ┃
+ ● Asked user Pick a color                                                                                                                                 14s ┃
+   └ User cancelled the request.                                                                                                                               ┃
+                                                                                                                                                               ┃
+ The form request was cancelled, so no color was selected. If you'd like, tell me Red or Blue and I'll use that.                                               ┃
+                                                                                                                                                               ┃
+ ❯ Call your ask_user tool exactly once with message 'Pick a color' and requestedSchema                                                                  01:23 ┃
+   {"properties":{"color":{"type":"string","title":"Color","enum":["Red","Blue"],"default":"Blue"}},"required":["color"]}. Then reply with the color.          ┃
+                                                                                                                                                               ┃
+ ● Asked user Pick a color                                                                                                                                     ┃
+   └ User cancelled the request.                                                                                                                               ┃
+                                                                                                                                                               ┃
+ The form was cancelled again, so no color was chosen. Let me know Red or Blue and I'll go with that.                                                          ┃
+                                                                                                                                                               ┃
+ ❯ Call your ask_user tool exactly once with message 'Pick a color' and requestedSchema                                                                  01:24 ┃
+   {"properties":{"color":{"type":"string","title":"Color","enum":["Red","Blue"],"default":"Red"}},"required":["color"]}. Then reply with the color.           ┃
+                                                                                                                                                               ┃
+ ○ Asking user Pick a color                                                                                                                                    ┃
+                                                                                                                                                               ┃
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Copilot needs information.
+ Pick a color
+
+ Color:
+ ❯ Red
+   Blue
+   Other (type your answer)
+
+ ↑/↓ select · enter accept · ctrl+d decline · esc cancel
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

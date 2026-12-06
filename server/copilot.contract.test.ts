@@ -20,6 +20,8 @@ const other = "12aa83d8-48bc-41f2-a498-7055c5c44a02";
 const root = mkdtempSync(join(tmpdir(), "herdr-copilot-contract-"));
 const home = join(root, "custom-home");
 const executable = join(root, "copilot.js");
+// npm's `copilot` (npm-loader.js): starts the CLI as its only child with its own arguments and stdio, and listens on nothing
+const launcher = join(root, "npm-loader.js");
 const file = (session: string) => join(home, "session-state", session, "events.jsonl");
 const event = (type: string, data: object) => JSON.stringify({ type, data, id: crypto.randomUUID(), timestamp: "2026-10-21T00:00:00Z", parentId: null }) + "\n";
 const fixture = (session: string, content: string) =>
@@ -178,6 +180,11 @@ process.stdin.on("data", (chunk) => {
 }
 console.log("fixture ready");`);
   chmodSync(executable, 0o755);
+  // `--tamper` gives the child an argument the launcher was not given
+  writeFileSync(launcher, `${nameSelf}import { spawn } from "node:child_process";
+const args = process.argv.slice(2);
+const runtime = spawn(process.execPath, [${JSON.stringify(executable)}, ...args, ...(args.includes("--tamper") ? ["--other"] : [])], { stdio: "inherit" });
+runtime.on("exit", (code) => process.exit(code ?? 1));`);
   const created = await workspaceCreate({ cwd: root, label: "herdr-web-ui-test-copilot-api" });
   workspace = created.workspace.workspace_id;
   pane = created.root_pane.pane_id;
@@ -469,6 +476,30 @@ it.skipIf(process.platform !== "linux")("reads the live API without a report, fo
     writeFileSync(file(first), original);
     expect((await read()).source).toBe("copilot-transcript");
   } finally { await workspaceClose(created.workspace.workspace_id); }
+}, 30_000);
+
+// herdr-core names only the job's first process, the launcher; its child holds the listener (#5431)
+it.skipIf(process.platform !== "linux")("proves the endpoint of the Copilot its npm launcher started, only when the child runs with the launcher's arguments", async () => {
+  const session = "12aa83d8-48bc-41f2-a498-7055c5c44a0b";
+  mkdirSync(join(home, "session-state", session), { recursive: true });
+  const cases = [["", { state: "selected", sessionId: session }], [" --tamper", { state: "unavailable", diagnostic: "endpoint_unproved" }]] as const;
+  for (const [flags, expected] of cases) {
+    const created = await workspaceCreate({ cwd: root, label: "herdr-web-ui-test-copilot-launcher" });
+    try {
+      const current = created.root_pane.pane_id;
+      await herdrRpc("pane.send_text", { pane_id: current, text: `COPILOT_HOME=${home} node ${launcher} ${session} --ui-server --no-proof${flags}\n` });
+      // the child's own endpoint answering is the stand-in at rest with its listener open
+      let started: number | undefined;
+      for (const deadline = Date.now() + 10_000; started === undefined;) {
+        const front = (await paneProcessInfo(current))?.foreground_processes?.find((entry) => entry.argv?.[1] === launcher)?.pid;
+        const child = front === undefined ? undefined : Number(fs.readFileSync(`/proc/${front}/task/${front}/children`, "utf8").trim());
+        if (child && (await readCopilotForeground(child)).state === "selected") started = front;
+        else if (Date.now() > deadline) throw new Error("isolated Copilot launcher did not start its stand-in");
+        else await Bun.sleep(50);
+      }
+      expect(await readCopilotForeground(started!)).toEqual(expected.state === "selected" ? { ...expected, binding: expect.any(String) } : expected);
+    } finally { await workspaceClose(created.workspace.workspace_id); }
+  }
 }, 30_000);
 
 it.skipIf(process.platform !== "linux")("binds only the reported UUID to the foreground process's home and rejects old cursors after a switch", async () => {

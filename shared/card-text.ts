@@ -60,6 +60,7 @@ const CARD_TEXT = [
   "Show the {tab} tab",
   "{question}. {count} more models in this tab: search, or show another tab.",
   "Submit",
+  "Decline",
   "Cancel",
   "Send",
   "Discard",
