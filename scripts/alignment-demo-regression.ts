@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Locator } from "playwright-core";
 import panes from "../site/demo/fixtures/panes.json";
 import { withDemoBrowser } from "./demo-browser.ts";
-import { openSettingsPage, sheetRisen } from "./settings-page.ts";
+import { openSettingsPage, pressInSettings, sheetRisen } from "./settings-page.ts";
 
 // Measure the rendered text, not the grid tracks: a label can occupy a two-line box and
 // its caption must still sit below the bar, not steal room from that label.
@@ -102,8 +102,11 @@ await withDemoBrowser({ tempPrefix: "ovis-alignment-", prefix: "/" }, async ({ b
         check(near(sampleEdges[0] ?? NaN, sampleEdges[1] ?? NaN), `sample heading and prose start at the same edge: ${sampleEdges}`);
         await sample.scrollIntoViewIfNeeded();
         await shot("markdown-sample");
-        await page.keyboard.press("Escape");
-        await page.locator(".settings-dialog").waitFor({ state: "hidden" });
+        // Close with the dialog's own button, as the other Settings scripts do: Escape has skip conditions
+        // (a key another handler used, focus in another modal), and once on CI one press left Settings open.
+        const settings = page.locator(".settings-dialog");
+        await pressInSettings(settings.getByRole("button", { name: "Close settings", exact: true }));
+        await settings.waitFor({ state: "hidden" });
         if (phone) {
           await page.locator(".header-more-button").click();
           await page.getByRole("button", { name: "Browse files", exact: true }).click();
