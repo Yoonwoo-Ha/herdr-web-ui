@@ -109,6 +109,7 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
   }, []);
   const searching = useContext(SettingsQuery).length > 0;
   const [devicesMore, setDevicesMore] = useState<HTMLDivElement | null>(null);
+  const [devicesCheck, setDevicesCheck] = useState<HTMLDivElement | null>(null);
   const closeConnect = useCallback(() => setConnecting(false), []);
   const pairingHeld = useRef(false);
   const holdPairing = useCallback((held: boolean) => { pairingHeld.current = held; }, []);
@@ -192,8 +193,8 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
         <div className="settings-item my-devices">
           <MyPcRows machines={machines} account={account.account} accountPcs={account.pcs} accountReachable={account.reachable} onAccountChanged={readAccountAgain} watching={watching}
             selectedMachineId={selectedOrbit?.kind === "machine" ? selectedOrbit.id : null}
-            relayKey={`${relay.status?.phase ?? ""}:${identityResets}`} onSetup={connectPc}>
-            <DevicesPanel onDevicePaired={closeConnectOnPair} auth={auth} onRevokedAll={onRevokedAll} onDevices={pairedDevices.set} selectedDeviceId={selectedOrbit?.kind === "device" ? selectedOrbit.id : null} kindOf={(label) => deviceKind(label, t)} currentAction={selfRelay} more={devicesMore} />
+            relayKey={`${relay.status?.phase ?? ""}:${identityResets}`} onSetup={connectPc} selfAction={setDevicesCheck}>
+            <DevicesPanel onDevicePaired={closeConnectOnPair} auth={auth} onRevokedAll={onRevokedAll} onDevices={pairedDevices.set} selectedDeviceId={selectedOrbit?.kind === "device" ? selectedOrbit.id : null} kindOf={(label) => deviceKind(label, t)} currentAction={selfRelay} more={devicesMore} checkSlot={devicesCheck} />
           </MyPcRows>
           {account.noPcs && account.provider !== null && <NoAccountPcHint provider={account.provider} />}
         </div>
@@ -316,7 +317,7 @@ function RelayControls({ relay, closesGate, onReset }: { relay: RelayState; clos
   );
 }
 
-export function MyPcRows({ machines, account, accountPcs, accountReachable, onAccountChanged, relayKey, watching, selectedMachineId = null, onSetup, children }: { machines: readonly Machine[]; accountPcs: readonly MyPc[] | null; relayKey: string;
+export function MyPcRows({ machines, account, accountPcs, accountReachable, onAccountChanged, relayKey, watching, selectedMachineId = null, onSetup, selfAction, children }: { machines: readonly Machine[]; accountPcs: readonly MyPc[] | null; relayKey: string;
   /** the account service answered: a list it could not give is no list to find a PC missing from */
   accountReachable: boolean;
   account: string | null;
@@ -325,6 +326,8 @@ export function MyPcRows({ machines, account, accountPcs, accountReachable, onAc
   watching: boolean;
   selectedMachineId?: string | null;
   onSetup: (machine: Machine, update: boolean) => void;
+  /** takes the end of this PC's own row, on the line of its name: the place of an action on everything listed under it (DevicesPanel `checkSlot`) */
+  selfAction?: (slot: HTMLDivElement | null) => void;
   children?: ReactNode }) {
   const t = useT();
   const [removing, setRemoving] = useState<{ readonly machine: Machine; readonly name: string } | null>(null);
@@ -356,6 +359,7 @@ export function MyPcRows({ machines, account, accountPcs, accountReachable, onAc
             <div className="devices-name">
               <span className="settings-label">{local.name}<NameTail tail={tails.get(`machine:${local.id}`)} /><span className="devices-kind is-self">{t("This PC")}</span></span>
             </div>
+            {selfAction !== undefined && <div className="devices-actions my-device-check" ref={selfAction} />}
           </li>
         </ul>
       )}

@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, expect, it, jest, mock, spyOn } from "bun:test";
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 
+import type { PairedDevice } from "../../shared/access.ts";
 import type { Machine } from "../../shared/machines.ts";
 import type { MyPc } from "../lib/account/myPcs.ts";
 import * as Api from "../lib/api.ts";
 import { SettingsProvider } from "../lib/settings.ts";
+import { DEVICES_CHANGED_EVENT } from "../lib/useRelay.ts";
+import { DevicesPanel } from "./DevicesPanel.tsx";
 import { MyPcRow, MyPcRows } from "./SettingsDevicesPage.tsx";
 
 const ssh = { id: "box", kind: "ssh", name: "Box", enabled: true, state: "connected", snapshot: null, error: null, action_required: null, server_id: "c".repeat(32) } as unknown as Machine;
@@ -100,6 +103,51 @@ it("tells this PC, a PC it reaches and the account's PCs of one name apart by th
   await act(async () => { items().find((item) => item.dataset["item"] === "remove")!.click(); });
   expect(document.querySelector('[role="alertdialog"]')!.textContent).toStartWith("Remove PC Desk · 29c6?");
   machines.mockRestore();
+});
+
+it("puts the device list's Check now at the end of this PC's own row, on the line of its name, and on no line of its own", async () => {
+  const machines = spyOn(Api, "fetchMachines").mockResolvedValue([]);
+  const reads: { check: boolean; answer(devices: PairedDevice[]): void }[] = [];
+  const devices = spyOn(Api, "fetchDevices").mockImplementation((check = false) => new Promise<PairedDevice[]>((answer) => { reads.push({ check, answer }); }));
+  const here = { ...ssh, id: "local", kind: "local", name: "Desk" } as Machine;
+  const browser: PairedDevice = { id: "browser", label: "Chrome (Windows)", role: "drive", created_at: "2026-12-01T00:00:00Z", last_seen_at: null, current: false };
+  const phone: PairedDevice = { ...browser, id: "phone", label: "Pixel 9", via_relay: true };
+  // as the page wires them (DevicesPage): this PC's row hands over its end, and the list under it puts Check now there
+  function Page() {
+    const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+    return createElement(MyPcRows, { machines: [here], account: null, accountPcs: null, accountReachable: true, onAccountChanged: () => {}, relayKey: "", watching: false, onSetup: () => {}, selfAction: setSlot },
+      createElement(DevicesPanel, { auth: null, checkSlot: slot }));
+  }
+  /** every Check now on the page, by the row it is in */
+  const checks = () => [...document.querySelectorAll("button")].filter((button) => button.textContent === "Check now" || button.textContent === "Checking…")
+    .map((button) => button.closest(".devices-row")?.getAttribute("data-testid") ?? null);
+  try {
+    await page.render(createElement(SettingsProvider, null, createElement(Page)));
+    const row = page.one<HTMLLIElement>('[data-testid="this-pc"]');
+    const slot = page.one<HTMLDivElement>('[data-testid="this-pc"] > .my-device-check');
+    expect([...row.children].map((part) => part.className)).toEqual(["devices-name", "devices-actions my-device-check"]);
+
+    // no device paired through the relay: nothing to check, and the place holds nothing at all (its :empty rule takes its room away)
+    await act(async () => { reads.shift()!.answer([browser]); });
+    expect([slot.childNodes.length, checks()]).toEqual([0, []]);
+
+    await act(async () => { window.dispatchEvent(new page.window.Event(DEVICES_CHANGED_EVENT) as unknown as Event); });
+    await act(async () => { reads.shift()!.answer([browser, phone]); });
+    const check = page.one<HTMLButtonElement>('[data-testid="this-pc"] > .my-device-check > button');
+    expect([check.textContent, check.disabled]).toEqual(["Check now", false]);
+    // the one on the page, and the list keeps no line for it
+    expect(checks()).toEqual(["this-pc"]);
+    expect(document.querySelector(".devices-check")).toBeNull();
+
+    await act(async () => { check.click(); });
+    expect(reads.map((read) => read.check)).toEqual([true]);
+    expect([check.textContent, check.disabled]).toEqual(["Checking…", true]);
+    await act(async () => { reads.shift()!.answer([browser, phone]); });
+    expect([check.textContent, check.disabled, check.isConnected, checks()]).toEqual(["Check now", false, true, ["this-pc"]]);
+  } finally {
+    devices.mockRestore();
+    machines.mockRestore();
+  }
 });
 
 it("draws no menu for a PC this device may not remove", async () => {

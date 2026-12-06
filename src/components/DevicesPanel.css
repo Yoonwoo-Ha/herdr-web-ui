@@ -44,12 +44,16 @@
   vertical-align: middle;
 }
 
+/* Check now where no row of this PC holds it (the list drawn alone): above the list, at its end */
 .devices-check {
   display: flex;
   justify-content: flex-end;
 }
 
-
+/* its place at the end of this PC's own row takes no room, and no gap, until the list puts Check now in it */
+.my-device-check:empty {
+  display: none;
+}
 
 .devices-actions,
 .devices-rename {

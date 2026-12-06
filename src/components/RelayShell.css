@@ -50,6 +50,20 @@
   overflow-wrap: anywhere;
 }
 
+/* a list's title with the action on the whole list at its end: one line, a control tall with or without the action */
+.relay-shell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--control-h);
+}
+
+.relay-shell-head > .relay-shell-title {
+  min-width: 0;
+  margin: 0;
+}
+
 .relay-shell-screen.relay-shell-plain {
   place-items: stretch center;
   padding-top: max(var(--space-8), 10dvh);

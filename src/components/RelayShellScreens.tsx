@@ -244,8 +244,11 @@ export function RelayShellCardContent({ props, other = null }: RelayShellCardCon
       {state.kind === "ready" && onOpenPc && <ReadyCheckpoint open={onOpenPc} cancel={onCancel} state={state} retry={onRetry} />}
       {state.kind === "list" && account === null && (
         <>
-          <h1 className="relay-shell-title">{t("Your PCs")}</h1>
-          {onCheckPcs && <CheckPcsButton status={pcStatus ?? new Map()} onCheck={onCheckPcs} />}
+          {/* the action on the whole list sits on its title's own line, at the end */}
+          <div className="relay-shell-head">
+            <h1 className="relay-shell-title">{t("Your PCs")}</h1>
+            {onCheckPcs && <CheckPcsButton status={pcStatus ?? new Map()} onCheck={onCheckPcs} />}
+          </div>
           <ul className="relay-shell-pcs">
             {state.devices.map((device) => {
               const status = pcStatus?.get(device.server_id);

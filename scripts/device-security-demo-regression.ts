@@ -570,16 +570,48 @@ await withDemoBrowser({ tempPrefix: "herdr-device-security-demo-" }, async ({ ne
       {
         const { page, errors } = await open(context, server.port, "&demo_devices=relay");
         errorsOf.push(errors);
-        // Check now is a line of its own atop the devices list: this PC's row carries no slot for it
-        const self = page.locator(".settings-dialog .devices-check");
+        // Check now sits at the end of this PC's own row, on the line of its name and tag, and has no line of its own
+        const self = page.locator('.settings-dialog [data-testid="this-pc"]');
         const check = self.getByRole("button", { name: label("Check now"), exact: true });
         await check.waitFor();
+        assert.equal(await page.locator(".settings-dialog .devices-check").count(), 0, "Check now has no line of its own");
+        const placed = async (): Promise<Record<string, boolean>> => await self.evaluate((row) => {
+          const box = row.getBoundingClientRect();
+          const button = row.querySelector(".my-device-check button")!.getBoundingClientRect();
+          const name = row.querySelector(".devices-name")!.getBoundingClientRect();
+          const tag = row.querySelector(".devices-kind.is-self")!.getBoundingClientRect();
+          // the name's own words, not its box (a flex item that shrinks whatever its text does)
+          const range = document.createRange();
+          range.selectNodeContents(row.querySelector(".settings-label")!.firstChild!);
+          const words = [...range.getClientRects()];
+          const middle = (rect: DOMRect): number => (rect.top + rect.bottom) / 2;
+          return {
+            atRowEnd: Math.abs(box.right - button.right) <= 0.5,
+            insideRow: button.top >= box.top - 0.5 && button.bottom <= box.bottom + 0.5,
+            // a button the row's wrap sent under the name would stand lower than the name, not level with it
+            levelWithName: button.left >= name.right - 0.5 && Math.abs(middle(button) - middle(name)) <= 1,
+            nameBeforeButton: words.length > 0 && words.every((rect) => rect.right <= button.left + 0.5 && rect.left >= box.left - 0.5),
+            tagBeforeButton: tag.right <= button.left + 0.5 && tag.left >= box.left - 0.5,
+          };
+        });
+        const where = { atRowEnd: true, insideRow: true, levelWithName: true, nameBeforeButton: true, tagBeforeButton: true };
+        assert.deepEqual(await placed(), where, `Check now sits at the end of this PC's row, level with its name, at ${width}`);
         await reveal(self);
         await capture(page, `${prefix}-check-now`, about("check-now"));
+        // a PC named as long as a real one, then one long word: the name wraps before the button, which keeps its place.
+        // The name is set in place and put back, so React's own text stays what it rendered
+        const pcName = self.locator(".settings-label");
+        const rendered = await pcName.evaluate((name) => (name.firstChild as Text).data);
+        for (const long of ["hasang-uui-MacBookPro-at-the-office.local", "devswhaThinkStationP620WorkstationLab"]) {
+          await pcName.evaluate((name, text) => { (name.firstChild as Text).data = text; }, long);
+          assert.deepEqual(await placed(), where, `with the PC name ${long}, Check now keeps its place at ${width}`);
+          assert.deepEqual(await overflow(page), [], `nothing reaches past the edge with the PC name ${long} at ${width}`);
+        }
+        await pcName.evaluate((name, text) => { (name.firstChild as Text).data = text; }, rendered);
         assert.deepEqual(await overflow(page), [], `nothing reaches past the edge beside Check now at ${width}`);
         if (phone) {
-          // the button keeps the row's size; a finger's 44 px reaches it through its expander, read by hit-testing
-          // half-pixel steps out from its edges (the device pixel grid may round the expander's edge by under a pixel)
+          // a finger's 44 px, read by hit-testing half-pixel steps out from the button's edges (the device pixel grid
+          // may round an edge by under a pixel): nothing of the row lies over the button, and it takes no more than its own
           const reach = await check.evaluate((button) => {
             const box = button.getBoundingClientRect();
             const x = box.left + box.width / 2;

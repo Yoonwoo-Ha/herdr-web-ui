@@ -45,11 +45,13 @@ export interface DevicesPanelProps {
   kindOf?: (label: string) => string | null;
   currentAction?: ReactNode;
   more?: HTMLElement | null;
+  /** the end of this PC's own row (MyPcRows), where Check now sits beside the PC that asks every device again; without one, a line above the list */
+  checkSlot?: HTMLElement | null;
 }
 
 
 
-export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onDevices, selectedDeviceId = null, kindOf, currentAction = null, more = null }: DevicesPanelProps) {
+export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onDevices, selectedDeviceId = null, kindOf, currentAction = null, more = null, checkSlot = null }: DevicesPanelProps) {
   const t = useT();
   const [devices, setDevices] = useState<PairedDevice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -271,7 +273,7 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onD
         auth?.via === "open" ? null : <p className="settings-hint">{t("No devices paired yet.")}</p>
       ) : (
         <>
-        {check !== null && <div className="devices-check">{check}</div>}
+        {check !== null && (checkSlot !== null ? createPortal(check, checkSlot) : <div className="devices-check">{check}</div>)}
         <ul className="devices-list">
           {[...devices].sort((a, b) => Number(b.current) - Number(a.current)).map((d) => (
             <li key={d.id} data-device={d.id} className={`devices-row${!d.connection && d.via_relay && !watching && !guest && !seenLately(d) ? " is-away" : ""}${selectedDeviceId === d.id ? " is-orbit-selected" : ""}`}>

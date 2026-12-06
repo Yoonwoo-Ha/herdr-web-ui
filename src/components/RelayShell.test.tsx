@@ -167,7 +167,7 @@ describe("the front page's account part", () => {
     expect(html).not.toContain("Sign in to your Ovis account");
   });
 
-  it("says how each saved PC answered the latest check, with Check now above the list", () => {
+  it("says how each saved PC answered the latest check, with Check now on the title's line above the list", () => {
     const device = (server_id: string, name: string) => ({ server_id, server_public_key: "k", relay: "wss://relay.example", name, device_id: "0".repeat(16), label: "Phone" }) as unknown as Extract<RelayShellProps["state"], { kind: "list" }>["devices"][number];
     const pcStatus = new Map([
       ["a".repeat(32), { kind: "answered", route: "lan", rttMs: 9 }],
@@ -180,7 +180,8 @@ describe("the front page's account part", () => {
     expect(text).toContain("officeAnswers · Seoul relay · 148 ms");
     expect(html).toContain('<span class="connection-slow">148 ms</span>');
     expect(text).toContain("laptopMachine offlineThe relay answered, but the PC did not. Checked just now.");
-    expect(html.indexOf("Check now")).toBeLessThan(html.indexOf("home"));
+    // the title and the action on its list are one line's two ends; the list follows that line
+    expect(html).toMatch(/<div class="relay-shell-head"><h1[^>]*>Your PCs<\/h1><div class="relay-shell-check"><button [^>]*>Check now<\/button><\/div><\/div><ul class="relay-shell-pcs">/);
     expect(text).not.toContain("Connected");
   });
 

@@ -1078,6 +1078,10 @@ Component-level implementation details live in `src/components/` and Git history
   description and title, not a three-line hint (the owner's review of #2266; @fivetaku's #2282).
 - A Settings page opens on its title and its rows, with no intro line (#4989, after the Codex and Claude apps'
   settings: name and control, detail on demand).
+- An action on a whole list sits at the end of the line that heads the list, level with its name, never on a line of
+  its own under it (owner, 2026-12-06; #3440 before it): Settings → PCs & devices' **Check now** on this PC's own
+  row, after its name and **This PC** tag, and **Check now** on the title's line of a self-hosted relay's Your PCs.
+  A long name wraps beside the action; the action keeps its place.
 - The documents list stays read only inside Files, behind its setting, until a safe write route lands; editing,
   creating and deleting follow on it (#1196).
 - Add a connection's Tailscale tab has no field of its own: a PC not in its list is typed in the SSH tab
