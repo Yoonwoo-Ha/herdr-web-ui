@@ -1064,6 +1064,34 @@ it("serializes POST /api/pane/input and POST /api/pane/keys through the pane inp
   }
 });
 
+// herdr-core holds a chat send for up to a minute while a typed line waits for its Enter (CR): a line ended with LF,
+// which a shell runs, would keep it held as a person's draft after the agent it started took the pane (#5525)
+it("types each line end into a shell as the Enter a person presses (CR), and an agent's input as given", async () => {
+  const sent: string[] = [];
+  const sendText = spyOn(herdr, "paneSendText").mockImplementation(async (paneId, text) => { sent.push(`${paneId}:${JSON.stringify(text)}`); });
+  panes["w:codex"] = { agent: "codex", process: [] };
+  panes["w:sh"] = { process: [{ pid: 2147483645, argv: ["-bash"], cwd: root }] };
+  panes["w:ssh"] = { process: [{ pid: 2147483645, argv: ["ssh", "box"], cwd: root }] };
+  panes["w:unread"] = { process: [] };
+  const post = (body: unknown) => handlePaneRequest(
+    new Request("http://x/api/pane/input", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    new URL("http://x/api/pane/input"),
+    "/api/pane/input",
+    { personTyped: () => {} },
+  );
+  try {
+    expect((await post({ pane_id: "w:sh", text: "codex --model x\n" }))!.status).toBe(200);
+    expect((await post({ pane_id: "w:sh", text: "cd a\r\nls\n" }))!.status).toBe(200);
+    // a newline inside an agent's input box (Ctrl+J), not its Enter: an agent herdr names, one it may not (behind
+    // ssh), or a pane whose front is not known
+    for (const pane of ["w:codex", "w:ssh", "w:unread"]) expect((await post({ pane_id: pane, text: "line one\nline two" }))!.status).toBe(200);
+    expect(sent).toEqual([`w:sh:"codex --model x\\r"`, `w:sh:"cd a\\rls\\r"`, ...["w:codex", "w:ssh", "w:unread"].map((pane) => `${pane}:"line one\\nline two"`)]);
+  } finally {
+    for (const pane of ["w:codex", "w:sh", "w:ssh", "w:unread"]) delete panes[pane];
+    sendText.mockRestore();
+  }
+});
+
 it("reports non-empty HTTP /api/pane/input and /api/pane/keys through options.personTyped before writing, and skips empty or refused requests", async () => {
   const events: string[] = [];
   const personTyped = (paneId: string) => { events.push(`typed:${paneId}`); };

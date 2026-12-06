@@ -646,7 +646,7 @@ export class UsageLoginService {
         unusedCredentialHome = null;
         await paneSendKeys(paneId, ["Enter"]);
       } else {
-        await paneSendText(paneId, `${manual ? "printf 'Type /login in Claude to sign in.\\n'; " : ""}exec ${place || asDefault ? credentialHomePrefix("posix", homeVariable, againHome) : ""}${shellCommandLine("posix", executable, args)}\n`);
+        await paneSendText(paneId, `${manual ? "printf 'Type /login in Claude to sign in.\\n'; " : ""}exec ${place || asDefault ? credentialHomePrefix("posix", homeVariable, againHome) : ""}${shellCommandLine("posix", executable, args)}\r`);
         unusedCredentialHome = null;
       }
       reserved = null;
