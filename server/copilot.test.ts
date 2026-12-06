@@ -5,6 +5,8 @@ import * as fsp from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copilotImage, parseCopilotTranscript } from "./copilot.ts";
+import { CopilotActivity } from "./copilot-activity.ts";
+import * as copilotForeground from "./copilot-foreground.ts";
 import * as copilotStore from "./copilot-store.ts";
 import { copilotProcessSession, copilotTranscriptFile as selectedTranscriptFile, copilotUnwrittenSession as selectedUnwrittenSession, heldSessions, readCopilotProcessSession } from "./copilot-store.ts";
 import { ConversationUnavailable, forgetTranscriptState, HistoryChanged, paneConversation, readToldSessions, toolOutput, transcriptPage, transcriptToolOutput } from "./conversation.ts";
@@ -13,7 +15,7 @@ import * as herdr from "./herdr/client.ts";
 import * as omo from "./omo.ts";
 import * as processStart from "./process-start.ts";
 import * as processOwner from "./process-owner.ts";
-import type { SessionSnapshot } from "../shared/protocol.ts";
+import type { HerdrPane, SessionSnapshot } from "../shared/protocol.ts";
 
 const session = "12aa83d8-48bc-41f2-a498-7055c5c44a01";
 const other = "12aa83d8-48bc-41f2-a498-7055c5c44a02";
@@ -2594,3 +2596,395 @@ it("keeps a recorded turn whole when the pictures Copilot interned in it pass th
     expect(() => parseCopilotTranscript(`\u0000copilot-set-aside:12\n${recorded[1]}\n`)).toThrow();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+interface LauncherFixtureOptions {
+  session: string;
+  processing?: boolean;
+  args?: readonly string[];
+  prependChildArgs?: readonly string[];
+  appendChildArgs?: readonly string[];
+  replaceChildArgs?: readonly string[];
+  detached?: boolean;
+  extraSibling?: boolean;
+  uiServer?: boolean;
+}
+
+async function launcherFixture({
+  session: selected,
+  processing = true,
+  args = ["--ui-server"],
+  prependChildArgs = [],
+  appendChildArgs = [],
+  replaceChildArgs,
+  detached = false,
+  extraSibling = false,
+  uiServer = true,
+}: LauncherFixtureOptions) {
+  const root = mkdtempSync(join(tmpdir(), "copilot-launcher-"));
+  const binDir = join(root, "bin");
+  const runtimeDir = join(root, "runtime");
+  mkdirSync(binDir, { recursive: true });
+  mkdirSync(runtimeDir, { recursive: true });
+  mkdirSync(join(root, "session-state", selected), { recursive: true });
+  const launcherPath = join(binDir, "copilot");
+  const childPath = join(runtimeDir, "copilot.js");
+  writeFileSync(childPath, `
+    import { createServer } from "node:net";
+    const sessionId = ${JSON.stringify(selected)};
+    const processing = ${JSON.stringify(processing)};
+    const frame = (value) => {
+      const body = Buffer.from(JSON.stringify(value));
+      return Buffer.concat([Buffer.from("Content-Length: " + body.length + "\\r\\n\\r\\n"), body]);
+    };
+    const announce = () => process.stdout.write("ready:" + process.pid + "\\n");
+    if (${JSON.stringify(uiServer)}) {
+      const server = createServer((socket) => {
+        let bytes = Buffer.alloc(0);
+        socket.on("error", () => {});
+        socket.on("data", (chunk) => {
+          bytes = Buffer.concat([bytes, chunk]);
+          for (;;) {
+            const boundary = bytes.indexOf("\\r\\n\\r\\n");
+            if (boundary < 0) return;
+            const length = Number(bytes.subarray(0, boundary).toString().split(":")[1]);
+            if (bytes.length < boundary + 4 + length) return;
+            const message = JSON.parse(bytes.subarray(boundary + 4, boundary + 4 + length).toString("utf8"));
+            bytes = bytes.subarray(boundary + 4 + length);
+            const result = message.method === "connect" ? { ok: true, protocolVersion: 4 }
+              : message.method === "session.metadata.isProcessing" ? { processing }
+              : { sessionId };
+            socket.write(frame({ jsonrpc: "2.0", id: message.id, result }));
+          }
+        });
+      });
+      server.listen(0, "127.0.0.1", announce);
+      process.on("SIGTERM", () => { server.close(); process.exit(0); });
+    } else {
+      announce();
+      const timer = setInterval(() => {}, 1000);
+      process.on("SIGTERM", () => { clearInterval(timer); process.exit(0); });
+    }
+  `);
+  const childArgExpr = replaceChildArgs !== undefined
+    ? JSON.stringify(replaceChildArgs)
+    : `[...${JSON.stringify(prependChildArgs)}, ...process.argv.slice(2), ...${JSON.stringify(appendChildArgs)}]`;
+  writeFileSync(launcherPath, `
+    import { spawn } from "node:child_process";
+    const child = spawn(process.execPath, [${JSON.stringify(childPath)}, ...${childArgExpr}], {
+      stdio: "inherit",
+      detached: ${JSON.stringify(detached)},
+    });
+    const sibling = ${JSON.stringify(extraSibling)}
+      ? spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" })
+      : null;
+    const stop = () => {
+      try { child.kill("SIGTERM"); } catch {}
+      try { sibling?.kill("SIGTERM"); } catch {}
+      process.exit(0);
+    };
+    process.on("SIGTERM", stop);
+    process.on("exit", () => {
+      try { child.kill("SIGKILL"); } catch {}
+      try { sibling?.kill("SIGKILL"); } catch {}
+    });
+    child.on("exit", (code) => {
+      try { sibling?.kill("SIGKILL"); } catch {}
+      process.exit(code ?? 0);
+    });
+  `);
+  const proc = Bun.spawn(["node", launcherPath, ...args], {
+    env: { ...process.env, COPILOT_HOME: root },
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  let childPid = 0;
+  const close = async () => {
+    if (childPid > 0) try { process.kill(childPid, "SIGKILL"); } catch {}
+    try { proc.kill("SIGTERM"); } catch {}
+    await proc.exited;
+    rmSync(root, { recursive: true, force: true });
+  };
+  try {
+    const reader = proc.stdout.getReader();
+    let output = "";
+    const deadline = Date.now() + 10_000;
+    while (!/ready:(\d+)\n/.test(output)) {
+      if (Date.now() > deadline) throw new Error(`launcher fixture did not start: ${output}`);
+      const { value, done } = await reader.read();
+      if (done) throw new Error(`launcher fixture exited early: ${output}`);
+      output += new TextDecoder().decode(value);
+    }
+    reader.releaseLock();
+    childPid = Number(/ready:(\d+)\n/.exec(output)![1]);
+    // Wait until /proc/<launcher>/task/*/children reflects any extra sibling too.
+    if (extraSibling) {
+      for (const waitUntil = Date.now() + 5_000;;) {
+        const count = fs.readdirSync(`/proc/${proc.pid}/task`).flatMap((task) => {
+          try { return fs.readFileSync(`/proc/${proc.pid}/task/${task}/children`, "utf8").trim().split(/\s+/).filter(Boolean); }
+          catch { return []; }
+        }).length;
+        if (count >= 2) break;
+        if (Date.now() > waitUntil) throw new Error("extra sibling child did not appear in /proc");
+        await Bun.sleep(20);
+      }
+    }
+  } catch (error) {
+    await close();
+    throw error;
+  }
+  const childArgs = replaceChildArgs ?? [...prependChildArgs, ...args, ...appendChildArgs];
+  const launcherEntry = { pid: proc.pid, name: "copilot", argv: ["node", launcherPath, ...args] };
+  const childEntry = { pid: childPid, name: "copilot", argv: ["node", childPath, ...childArgs] };
+  const nativeChildEntry = { pid: childPid, name: "copilot", argv: [join(runtimeDir, "copilot"), ...childArgs] };
+  return { root, launcherPid: proc.pid, childPid, launcherEntry, childEntry, nativeChildEntry, close };
+}
+
+async function sampleCopilotActivity(paneId: string): Promise<boolean | undefined> {
+  const activity = new CopilotActivity();
+  const pane: HerdrPane = {
+    pane_id: paneId, workspace_id: "w1", tab_id: "w1:t1", terminal_id: "copilot-term",
+    agent: "copilot", agent_status: "idle", focused: false, revision: 1,
+  };
+  const roster = {
+    all: () => [pane],
+    pane: (id: string) => id === pane.pane_id ? pane : undefined,
+    lifetime: () => 1,
+    herdrLifetime: () => "copilot-herdr",
+  };
+  try {
+    await activity.tick(roster, () => {}, true);
+    const applied = activity.apply({ panes: [pane], agents: [], herdr_lifetime: "copilot-herdr" } as unknown as SessionSnapshot);
+    return applied.panes[0]?.copilot_processing;
+  } finally {
+    activity.stop();
+  }
+}
+
+it.skipIf(process.platform !== "linux")("collapses a classic-herdr npm launcher and child pair for chat, activity, and peer claims (#5443)", async () => {
+  const own = await launcherFixture({ session, processing: true });
+  const conflictPeer = await launcherFixture({ session, processing: false });
+  const otherPeer = await launcherFixture({ session: other, processing: false });
+  const transcript = join(own.root, "session-state", session, "events.jsonl");
+  writeFileSync(transcript, start + prompt("npm launcher hello") + answer("npm launcher reply"));
+  let ownFront = [own.launcherEntry, own.childEntry];
+  let peerFront: { pid: number; name: string; argv: string[] }[] = [];
+  let panes: HerdrPane[] = [{ pane_id: "own", agent: "copilot", cwd: own.root } as unknown as HerdrPane];
+  const rpc = spyOn(omo, "processInfo").mockResolvedValue({ process_info: { foreground_processes: [] } });
+  const snapshots = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes, agents: [] } as unknown as SessionSnapshot));
+  const info = spyOn(herdr, "paneProcessInfo").mockImplementation(async (paneId) => ({
+    pane_id: paneId,
+    foreground_processes: paneId === "own" ? ownFront : peerFront,
+  }));
+  const seenPids: number[] = [];
+  const realRead = copilotForeground.readCopilotForeground;
+  const readSpy = spyOn(copilotForeground, "readCopilotForeground").mockImplementation((pid, activity) => {
+    seenPids.push(pid);
+    return realRead(pid, activity);
+  });
+  try {
+    // Both [launcher, child] and native-first [child, launcher] orders collapse to the launcher PID.
+    for (const front of [
+      [own.launcherEntry, own.childEntry],
+      [own.childEntry, own.launcherEntry],
+      [own.launcherEntry, own.nativeChildEntry],
+    ]) {
+      ownFront = front;
+      seenPids.length = 0;
+      const conversation = await paneConversation("own");
+      expect(conversation.source).toBe("copilot-transcript");
+      expect(conversation.turns[0]?.parts[0]).toEqual({ kind: "text", text: "npm launcher hello" });
+      expect(seenPids.length).toBeGreaterThan(0);
+      expect(seenPids.every((pid) => pid === own.launcherPid)).toBe(true);
+
+      seenPids.length = 0;
+      expect(await sampleCopilotActivity("own")).toBe(true);
+      expect(seenPids).toEqual([own.launcherPid]);
+    }
+
+    // Peer-claim gathering collapses a peer's launcher/child pair and reads its UI server cleanly.
+    panes = [
+      { pane_id: "own", agent: "copilot", cwd: own.root } as unknown as HerdrPane,
+      { pane_id: "peer", agent: "copilot", cwd: conflictPeer.root } as unknown as HerdrPane,
+    ];
+    peerFront = [conflictPeer.launcherEntry, conflictPeer.nativeChildEntry];
+    await expect(paneConversation("own")).rejects.toMatchObject({
+      name: "ConversationUnavailable",
+      diagnostic: "copilot_peer_conflict",
+    });
+
+    // A peer launcher/child pair on a different session does not conflict.
+    peerFront = [otherPeer.childEntry, otherPeer.launcherEntry];
+    const clean = await paneConversation("own");
+    expect(clean.source).toBe("copilot-transcript");
+  } finally {
+    readSpy.mockRestore(); info.mockRestore(); snapshots.mockRestore(); rpc.mockRestore();
+    copilotForeground.forgetCopilotForeground();
+    forgetTranscriptState();
+    await own.close();
+    await conflictPeer.close();
+    await otherPeer.close();
+  }
+}, 20_000);
+
+it.skipIf(process.platform !== "linux")("never collapses non-matching two-process Copilot sets (uid, pgid, args, sibling, unrelated, handoff) (#5443)", async () => {
+  const own = await launcherFixture({ session, processing: true });
+  const mismatchedUid = await launcherFixture({ session, processing: true });
+  const differentPgid = await launcherFixture({ session, processing: true, detached: true });
+  const appendedArgs = await launcherFixture({ session, processing: true, appendChildArgs: ["--extra"] });
+  const prependedArgs = await launcherFixture({ session, processing: true, prependChildArgs: ["--extra"] });
+  const extraSibling = await launcherFixture({ session, processing: true, extraSibling: true });
+  const unrelatedA = await launcherFixture({ session, processing: true });
+  const unrelatedB = await launcherFixture({ session: other, processing: true });
+  const handoff = await launcherFixture({
+    session,
+    args: [`--resume=${session}`, "--model", "gpt-5"],
+    replaceChildArgs: ["--prefer-version", "1.0.104-3", "--session-id", session, "--model", "gpt-5"],
+    uiServer: false,
+  });
+
+  const ownTranscript = join(own.root, "session-state", session, "events.jsonl");
+  writeFileSync(ownTranscript, start + prompt("own session") + answer("own reply"));
+  for (const fixture of [mismatchedUid, differentPgid, appendedArgs, prependedArgs, extraSibling, unrelatedA, handoff]) {
+    writeFileSync(join(fixture.root, "session-state", session, "events.jsonl"), start + prompt("fixture") + answer("reply"));
+  }
+
+  let ownFront: { pid: number; name: string; argv: string[] }[] = [];
+  let peerFront: { pid: number; name: string; argv: string[] }[] = [];
+  let panes: HerdrPane[] = [];
+  const rpc = spyOn(omo, "processInfo").mockResolvedValue({ process_info: { foreground_processes: [] } });
+  const snapshots = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes, agents: [] } as unknown as SessionSnapshot));
+  const info = spyOn(herdr, "paneProcessInfo").mockImplementation(async (paneId) => ({
+    pane_id: paneId,
+    foreground_processes: paneId === "own" ? ownFront : peerFront,
+  }));
+
+  try {
+    const cases: { name: string; root: string; front: { pid: number; name: string; argv: string[] }[]; spoofUidPid?: number }[] = [
+      { name: "different uid", root: mismatchedUid.root, front: [mismatchedUid.launcherEntry, mismatchedUid.childEntry], spoofUidPid: mismatchedUid.childPid },
+      { name: "different pgid", root: differentPgid.root, front: [differentPgid.launcherEntry, differentPgid.childEntry] },
+      { name: "appended child args", root: appendedArgs.root, front: [appendedArgs.launcherEntry, appendedArgs.childEntry] },
+      { name: "prepended child args", root: prependedArgs.root, front: [prependedArgs.launcherEntry, prependedArgs.childEntry] },
+      { name: "extra sibling child", root: extraSibling.root, front: [extraSibling.launcherEntry, extraSibling.childEntry] },
+      { name: "two unrelated Copilots", root: unrelatedA.root, front: [unrelatedA.childEntry, unrelatedB.childEntry] },
+    ];
+
+    for (const testCase of cases) {
+      const realStat = fs.statSync;
+      const uidSpy = testCase.spoofUidPid === undefined ? null : spyOn(fs, "statSync").mockImplementation(((path: fs.PathLike, options?: Parameters<typeof fs.statSync>[1]) => {
+        const result = (realStat as (p: fs.PathLike, o?: unknown) => ReturnType<typeof fs.statSync>)(path, options);
+        if (String(path) === `/proc/${testCase.spoofUidPid}`) {
+          return Object.assign(Object.create(Object.getPrototypeOf(result)), result, { uid: (process.getuid?.() ?? 0) + 1 });
+        }
+        return result;
+      }) as typeof fs.statSync);
+      try {
+        // 1. Direct pane read fails closed (stays 2-process branch, never calls UI server).
+        panes = [{ pane_id: "own", agent: "copilot", cwd: testCase.root } as unknown as HerdrPane];
+        ownFront = testCase.front;
+        await expect(paneConversation("own")).rejects.toMatchObject({
+          name: "ConversationUnavailable",
+          diagnostic: "copilot_report_invalid",
+        });
+
+        // 2. Copilot activity stays undefined (fail-closed).
+        expect(await sampleCopilotActivity("own")).toBeUndefined();
+
+        // 3. Peer-claim gathering does not collapse or read the non-matching pair.
+        panes = [
+          { pane_id: "own", agent: "copilot", cwd: own.root } as unknown as HerdrPane,
+          { pane_id: "peer", agent: "copilot", cwd: testCase.root } as unknown as HerdrPane,
+        ];
+        ownFront = [own.launcherEntry, own.childEntry];
+        peerFront = testCase.front;
+        expect((await paneConversation("own")).source).toBe("copilot-transcript");
+      } finally {
+        uidSpy?.mockRestore();
+      }
+    }
+
+    // Genuine auto-update handoff (parent --resume, child --session-id, even sharing trailing flags)
+    // stays in the 2-process handoff branch instead of collapsing to the parent.
+    panes = [{
+      pane_id: "own",
+      agent: "copilot",
+      cwd: handoff.root,
+      agent_session: { agent: "copilot", kind: "id", source: "herdr:copilot", value: session },
+    } as unknown as HerdrPane];
+    ownFront = [handoff.launcherEntry, handoff.childEntry];
+    const handoffErr = await paneConversation("own").then(() => null, (error) => error);
+    expect(handoffErr).toBeInstanceOf(ConversationUnavailable);
+    expect((handoffErr as ConversationUnavailable).diagnostic).toBe("copilot_handoff_unproved");
+    expect((handoffErr as ConversationUnavailable).hint).toBeUndefined();
+  } finally {
+    info.mockRestore(); snapshots.mockRestore(); rpc.mockRestore();
+    copilotForeground.forgetCopilotForeground();
+    forgetTranscriptState();
+    await own.close();
+    await mismatchedUid.close();
+    await differentPgid.close();
+    await appendedArgs.close();
+    await prependedArgs.close();
+    await extraSibling.close();
+    await unrelatedA.close();
+    await unrelatedB.close();
+    await handoff.close();
+  }
+}, 25_000);
+
+it.skipIf(process.platform !== "linux")("collapses a node launcher with a native child binary and rejects non-launcher parents or three-process sets (#5443)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "copilot-native-child-"));
+  const launcherPath = join(root, "copilot");
+  writeFileSync(launcherPath, `
+    import { spawn } from "node:child_process";
+    const child = spawn("sleep", process.argv.slice(2), { stdio: "inherit" });
+    process.stdout.write("ready:" + child.pid + "\\n");
+    const stop = () => { try { child.kill("SIGTERM"); } catch {} process.exit(0); };
+    process.on("SIGTERM", stop);
+    child.on("exit", (code) => process.exit(code ?? 0));
+  `);
+  const nodeLauncher = Bun.spawn(["node", launcherPath, "60"], { stdout: "pipe", stderr: "inherit" });
+  const shParent = Bun.spawn(["sh", "-c", "sleep 60 & echo ready:$!; wait", "_", "--resume=abc", "60"], { stdout: "pipe", stderr: "inherit" });
+  const readReady = async (proc: ReturnType<typeof Bun.spawn>) => {
+    const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
+    let out = "";
+    while (!/ready:(\d+)\n/.test(out)) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error(`helper exited early: ${out}`);
+      out += new TextDecoder().decode(value);
+    }
+    reader.releaseLock();
+    return Number(/ready:(\d+)\n/.exec(out)![1]);
+  };
+  let nativeChildPid = 0;
+  let shChildPid = 0;
+  try {
+    nativeChildPid = await readReady(nodeLauncher);
+    shChildPid = await readReady(shParent);
+    // Wait briefly until execve completes so /proc/<child>/cmdline is `sleep 60`.
+    for (const deadline = Date.now() + 5_000;;) {
+      const cmd = fs.readFileSync(`/proc/${nativeChildPid}/cmdline`, "utf8").split("\0").filter(Boolean);
+      const shCmd = fs.readFileSync(`/proc/${shChildPid}/cmdline`, "utf8").split("\0").filter(Boolean);
+      if (cmd[0]?.endsWith("sleep") && shCmd[0]?.endsWith("sleep")) break;
+      if (Date.now() > deadline) throw new Error("sleep children did not exec");
+      await Bun.sleep(20);
+    }
+    const launcher = { pid: nodeLauncher.pid, name: "copilot" };
+    const child = { pid: nativeChildPid, name: "copilot" };
+    // Native child binary (`sleep 60`) matches launcher's args after script (`60`) in either order.
+    expect(await copilotForeground.collapseCopilotLauncher([child, launcher])).toEqual([launcher]);
+    expect(await copilotForeground.collapseCopilotLauncher([launcher, child])).toEqual([launcher]);
+    // Three-process sets are never collapsed.
+    const extra = { pid: shChildPid, name: "copilot" };
+    expect(await copilotForeground.collapseCopilotLauncher([launcher, child, extra])).toEqual([launcher, child, extra]);
+    // A non-node/bun parent (`sh`) is never treated as an npm launcher even when trailing args match.
+    const nonLauncher = { pid: shParent.pid, name: "copilot" };
+    expect(await copilotForeground.collapseCopilotLauncher([nonLauncher, extra])).toEqual([nonLauncher, extra]);
+  } finally {
+    if (nativeChildPid > 0) try { process.kill(nativeChildPid, "SIGKILL"); } catch {}
+    if (shChildPid > 0) try { process.kill(shChildPid, "SIGKILL"); } catch {}
+    try { nodeLauncher.kill("SIGKILL"); } catch {}
+    try { shParent.kill("SIGKILL"); } catch {}
+    await Promise.allSettled([nodeLauncher.exited, shParent.exited]);
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 15_000);

@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { createConnection, type Socket } from "node:net";
 import { randomUUID } from "node:crypto";
+import { programName } from "./agent-identity.ts";
 import { readProcessBirth } from "./process-owner.ts";
 
 type Diagnostic = "unsupported_platform" | "process_unproved" | "not_opted_in" | "endpoint_unproved"
@@ -18,6 +19,8 @@ interface TcpEntry { address: string; port: number; remoteAddress: string; remot
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOOPBACK: Readonly<Record<string, string>> = { "0100007F": "127.0.0.1", "00000000000000000000000001000000": "::1" };
+const LAUNCHER_RUNTIMES: ReadonlySet<string> = new Set(["node", "bun"]);
+const LAUNCHER_ERRORS: ReadonlySet<string> = new Set(["ENOENT", "ESRCH", "EACCES", "EPERM", "EIO"]);
 const MAX_MESSAGE = 64 * 1024;
 export const COPILOT_RPC_TIMEOUT_MS = 2000;
 const clients = new Map<number, ForegroundClient>();
@@ -88,40 +91,83 @@ async function listening(pid: number): Promise<TcpEntry[]> {
   return (await tcpEntries(pid)).filter((entry) => entry.state === "0A" && inodes.has(entry.inode));
 }
 
+/** Arguments after the program (native binary) or script (node/bun launcher), or null when an interpreter runs no script. */
+function programArgs(argv: readonly string[]): readonly string[] | null {
+  if (argv.length === 0) return null;
+  if (LAUNCHER_RUNTIMES.has(programName(argv[0] ?? ""))) {
+    return argv[1] && !argv[1].startsWith("-") ? argv.slice(2) : null;
+  }
+  return argv.slice(1);
+}
+
 /** A Linux process's parent and process group, from the fields after its command name in /proc/<pid>/stat. */
-function family(pid: number): { parent: number; group: number } {
+function family(pid: number): { parent: number; group: number } | null {
   const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-  const fields = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
-  return { parent: Number(fields[1]), group: Number(fields[2]) };
+  const end = stat.lastIndexOf(") ");
+  if (end < 0) return null;
+  const fields = stat.slice(end + 2).split(" ");
+  const parent = Number(fields[1]);
+  const group = Number(fields[2]);
+  return Number.isSafeInteger(parent) && Number.isSafeInteger(group) ? { parent, group } : null;
 }
 
 /**
  * npm's `copilot` is a launcher (npm-loader.js, 1.0.109 to 1.0.121 at least) that listens on nothing: it starts the
  * platform package's native binary as its only child, with its own arguments and stdio, in its own process group
  * (`spawn(binary, process.argv.slice(2), { stdio: "inherit" })`), and that child holds the --ui-server listener.
- * herdr-core names only the launcher, the job's first process. The child counts only when it is that one child, ours,
- * in the launcher's group, and runs with the arguments the launcher was given after its script (#5431).
+ * herdr-core names only the launcher, the job's first process; classic herdr lists both. The child counts only when
+ * the launcher runs a script under node/bun, the child is that one child, ours, in the launcher's group, and runs
+ * with the arguments the launcher was given after its script (#5431, #5443).
  */
 async function launchedRuntime(pid: number, argv: readonly string[]): Promise<{ pid: number; birth: string } | null> {
+  if (!LAUNCHER_RUNTIMES.has(programName(argv[0] ?? "")) || !argv[1] || argv[1].startsWith("-")) return null;
+  const own = argv.slice(2);
+  if (own.length === 0) return null;
   const children = readdirSync(`/proc/${pid}/task`).flatMap((task) => {
     // a thread that ended meanwhile is skipped: npm's launcher starts its child from its main thread, which outlives it
-    try { return readFileSync(`/proc/${pid}/task/${task}/children`, "utf8").split(" ").filter(Boolean); }
+    try { return readFileSync(`/proc/${pid}/task/${task}/children`, "utf8").trim().split(/\s+/).filter(Boolean); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw error;
     }
   });
   const child = Number(children[0]);
-  const own = argv.slice(2);
-  if (children.length !== 1 || !Number.isSafeInteger(child) || own.length === 0) return null;
+  if (children.length !== 1 || !Number.isSafeInteger(child) || child < 1) return null;
   // the birth first: the checks below then hold for this very process, not one that took its pid meanwhile
   const birth = ours(child);
   const launcher = family(pid);
   const runtime = family(child);
-  if (runtime.parent !== pid || runtime.group !== launcher.group) return null;
+  if (launcher === null || runtime === null || runtime.parent !== pid || runtime.group !== launcher.group) return null;
   const run = await commandLine(child);
-  return run.length > own.length && run.slice(-own.length).every((arg, index) => arg === own[index]) && ours(child) === birth
+  const childArgs = programArgs(run);
+  return childArgs !== null && childArgs.length === own.length && childArgs.every((arg, index) => arg === own[index]) && ours(child) === birth
     ? { pid: child, birth } : null;
+}
+
+async function isLaunchedPair(launcherPid: number, childPid: number): Promise<boolean> {
+  try {
+    const birth = ours(launcherPid);
+    const argv = await commandLine(launcherPid);
+    const runtime = await launchedRuntime(launcherPid, argv);
+    return runtime !== null && runtime.pid === childPid && ours(launcherPid) === birth;
+  } catch (error) {
+    if (error instanceof Unavailable || LAUNCHER_ERRORS.has((error as NodeJS.ErrnoException).code ?? "")) return false;
+    throw error;
+  }
+}
+
+/**
+ * Classic herdr lists both processes of an npm-launched Copilot job (launcher and its native child),
+ * while herdr-core lists only the launcher. Collapse a proven launcher/child pair to the launcher so
+ * every single-process Copilot path reads the API through the launcher PID (#5443).
+ */
+export async function collapseCopilotLauncher<T extends { pid?: number | null }>(processes: readonly T[]): Promise<T[]> {
+  if (process.platform !== "linux" || processes.length !== 2) return [...processes];
+  const [first, second] = processes;
+  if (typeof first?.pid !== "number" || typeof second?.pid !== "number" || first.pid === second.pid) return [...processes];
+  if (await isLaunchedPair(first.pid, second.pid)) return [first];
+  if (await isLaunchedPair(second.pid, first.pid)) return [second];
+  return [...processes];
 }
 
 async function owner(pid: number): Promise<Owner> {

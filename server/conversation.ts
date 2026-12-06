@@ -76,7 +76,7 @@ import { withinRetentionBudget } from "./retention-budget.ts";
 import { forgetAllPiIndexes, forgetPiIndex, piAbandonedTurns, piBranchRecords, piBranchSegments } from "./pi-tree.ts";
 import { COPILOT_IMAGE_REF, copilotImage, copilotOffsetOutput, copilotOutput, copilotRootRecord, parseCopilotTranscript } from "./copilot.ts";
 import { copilotApiTranscript, copilotExplicitResume, copilotHandoffSession, copilotTerminalOwner, copilotTranscriptFile, copilotUnwrittenSession, openCopilotFile, readCopilotProcessSession } from "./copilot-store.ts";
-import { copilotSelectionUnchanged, forgetCopilotForeground, readCopilotForeground } from "./copilot-foreground.ts";
+import { collapseCopilotLauncher, copilotSelectionUnchanged, forgetCopilotForeground, readCopilotForeground } from "./copilot-foreground.ts";
 import { claudeSetting, type MetadataFold, parseConversationMetadata } from "./conversation-metadata.ts";
 import { catalogVersion, piCatalogVersion } from "./pi-models.ts";
 import type { ToldMode, ToldSession } from "./approvals/hub.ts";
@@ -1921,9 +1921,10 @@ async function copilotTranscriptPath(pane: HerdrPane, panes: readonly HerdrPane[
       const cached = peerInfo?.has(peer.pane_id) === true;
       const info = cached ? peerInfo!.get(peer.pane_id) : await paneProcessInfo(peer.pane_id).catch(() => null);
       peerInfo?.set(peer.pane_id, info ?? null);
-      const processes = agentProcesses(info?.foreground_processes ?? [], "copilot");
+      const raw = agentProcesses(info?.foreground_processes ?? [], "copilot");
       // A cached peer process that has exited may have been replaced by one we never asked about.
-      if (cached && processes.some((entry) => typeof entry.pid === "number" && !processAlive(entry.pid))) throw new ConversationUnavailable("no_session_path", undefined, "copilot_peer_process_replaced");
+      if (cached && raw.some((entry) => typeof entry.pid === "number" && !processAlive(entry.pid))) throw new ConversationUnavailable("no_session_path", undefined, "copilot_peer_process_replaced");
+      const processes = await collapseCopilotLauncher(raw);
       if (processes.length === 1 && typeof processes[0]?.pid === "number") {
         const api = await readCopilotForeground(processes[0].pid);
         if (api.state === "selected") {
@@ -1959,7 +1960,7 @@ async function copilotTranscriptPath(pane: HerdrPane, panes: readonly HerdrPane[
   const info = unread(first) ? await ask() : first;
   if (info === null) throw new ConversationUnavailable("no_session_path", undefined, "copilot_process_lookup_failed");
   if (unread(info)) throw new ConversationUnavailable("no_session_path", undefined, "copilot_process_set_unproved");
-  const processes = agentProcesses(info?.foreground_processes ?? [], "copilot");
+  const processes = await collapseCopilotLauncher(agentProcesses(info?.foreground_processes ?? [], "copilot"));
   const foreground = processes[0];
   if (process.platform !== "linux" || ![1, 2].includes(processes.length) || typeof foreground?.pid !== "number") {
     throw new ConversationUnavailable("no_session_path", undefined, "copilot_process_set_unproved");

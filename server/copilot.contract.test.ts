@@ -8,7 +8,8 @@ import { testConfigHome } from "../scripts/test-herdr.ts";
 import { createServer } from "./index.ts";
 import * as herdrClient from "./herdr/client.ts";
 import { herdrRpc, paneProcessInfo, sessionSnapshot, subscribeEvents, type Subscription, workspaceClose, workspaceCreate } from "./herdr/client.ts";
-import { forgetTranscriptState, paneConversation, paneTranscript } from "./conversation.ts";
+import { agentProcesses, forgetTranscriptState, paneConversation, paneTranscript } from "./conversation.ts";
+import { CopilotActivity } from "./copilot-activity.ts";
 import { copilotHandoffSession, copilotProcessSession } from "./copilot-store.ts";
 import * as omo from "./omo.ts";
 import { readCopilotForeground } from "./copilot-foreground.ts";
@@ -22,6 +23,7 @@ const home = join(root, "custom-home");
 const executable = join(root, "copilot.js");
 // npm's `copilot` (npm-loader.js): starts the CLI as its only child with its own arguments and stdio, and listens on nothing
 const launcher = join(root, "npm-loader.js");
+const launcherBin = join(root, "bin", "copilot");
 const file = (session: string) => join(home, "session-state", session, "events.jsonl");
 const event = (type: string, data: object) => JSON.stringify({ type, data, id: crypto.randomUUID(), timestamp: "2026-10-21T00:00:00Z", parentId: null }) + "\n";
 const fixture = (session: string, content: string) =>
@@ -185,6 +187,8 @@ console.log("fixture ready");`);
 const args = process.argv.slice(2);
 const runtime = spawn(process.execPath, [${JSON.stringify(executable)}, ...args, ...(args.includes("--tamper") ? ["--other"] : [])], { stdio: "inherit" });
 runtime.on("exit", (code) => process.exit(code ?? 1));`);
+  mkdirSync(join(root, "bin"), { recursive: true });
+  symlinkSync(launcher, launcherBin);
   const created = await workspaceCreate({ cwd: root, label: "herdr-web-ui-test-copilot-api" });
   workspace = created.workspace.workspace_id;
   pane = created.root_pane.pane_id;
@@ -500,6 +504,70 @@ it.skipIf(process.platform !== "linux")("proves the endpoint of the Copilot its 
       expect(await readCopilotForeground(started!)).toEqual(expected.state === "selected" ? { ...expected, binding: expect.any(String) } : expected);
     } finally { await workspaceClose(created.workspace.workspace_id); }
   }
+}, 30_000);
+
+// classic herdr lists both the npm launcher (bin/copilot -> npm-loader.js) and its child in foreground_processes (#5443)
+it.skipIf(process.platform !== "linux")("binds chat, activity, and peer claims when classic herdr lists both the npm launcher and its child (#5443)", async () => {
+  const session = "12aa83d8-48bc-41f2-a498-7055c5c44a0c";
+  mkdirSync(join(home, "session-state", session), { recursive: true });
+  writeFileSync(file(session), fixture(session, "classic launcher history"));
+  const startLauncher = async (paneId: string, flags = "") => {
+    await herdrRpc("pane.send_text", { pane_id: paneId, text: `COPILOT_HOME=${home} node ${launcherBin} ${session} --ui-server --no-proof${flags}\n` });
+    for (const deadline = Date.now() + 10_000;;) {
+      const detected = (await sessionSnapshot()).panes.find((p) => p.pane_id === paneId)?.agent === "copilot";
+      const front = (await paneProcessInfo(paneId))?.foreground_processes ?? [];
+      const launcherProc = front.find((entry) => entry.argv?.[1] === launcherBin);
+      const childProc = front.find((entry) => entry.argv?.[1] === executable);
+      if (detected && launcherProc && childProc && (await readCopilotForeground(childProc.pid)).state === "selected") {
+        expect(agentProcesses(front, "copilot")).toHaveLength(2);
+        return { launcherPid: launcherProc.pid, childPid: childProc.pid };
+      }
+      if (Date.now() > deadline) throw new Error(`isolated Copilot launcher did not settle in ${paneId}`);
+      await Bun.sleep(50);
+    }
+  };
+  const created = await workspaceCreate({ cwd: root, label: "herdr-web-ui-test-copilot-classic-launcher" });
+  try {
+    const current = created.root_pane.pane_id;
+    await startLauncher(current);
+    const url = `http://127.0.0.1:${app.port}/api/pane/conversation?pane_id=${encodeURIComponent(current)}`;
+    const read = async () => (await fetch(url)).json() as Promise<{ source: string; turns: { parts: { text?: string }[] }[] }>;
+    const page = await read();
+    expect(page.source).toBe("copilot-transcript");
+    expect(page.turns[0]?.parts[0]?.text).toBe("classic launcher history");
+    const transcript = await paneTranscript(current);
+    expect(transcript.source).toBe("copilot-transcript");
+    expect(transcript.source === "copilot-transcript" && transcript.foregroundUnchanged?.()).toBe(true);
+    const snapshot = await sessionSnapshot();
+    const paneRow = snapshot.panes.find((p) => p.pane_id === current)!;
+    const activity = new CopilotActivity();
+    try {
+      await activity.tick({
+        all: () => [paneRow],
+        pane: (paneId) => paneId === current ? paneRow : undefined,
+        lifetime: () => 1,
+        herdrLifetime: () => snapshot.herdr_lifetime ?? "isolated-herdr",
+      }, () => {}, true);
+      const applied = activity.apply({ ...snapshot, herdr_lifetime: snapshot.herdr_lifetime ?? "isolated-herdr" });
+      expect(applied.panes.find((p) => p.pane_id === current)?.copilot_processing).toBe(true);
+    } finally { activity.stop(); }
+
+    // A peer pane running the same launcher/child pair on the same session must conflict.
+    const peer = await workspaceCreate({ cwd: root, label: "herdr-web-ui-test-copilot-classic-launcher-peer" });
+    try {
+      await startLauncher(peer.root_pane.pane_id);
+      expect(await read()).toEqual({ source: "scrollback", turns: [] });
+    } finally { await workspaceClose(peer.workspace.workspace_id); }
+    expect((await read()).source).toBe("copilot-transcript");
+
+    // A tampered launcher (child gets extra argument) must stay uncollapsed and fail closed.
+    const tampered = await workspaceCreate({ cwd: root, label: "herdr-web-ui-test-copilot-classic-launcher-tampered" });
+    try {
+      await startLauncher(tampered.root_pane.pane_id, " --tamper");
+      const tamperedUrl = `http://127.0.0.1:${app.port}/api/pane/conversation?pane_id=${encodeURIComponent(tampered.root_pane.pane_id)}`;
+      expect(await (await fetch(tamperedUrl)).json()).toEqual({ source: "scrollback", turns: [] });
+    } finally { await workspaceClose(tampered.workspace.workspace_id); }
+  } finally { await workspaceClose(created.workspace.workspace_id); }
 }, 30_000);
 
 it.skipIf(process.platform !== "linux")("binds only the reported UUID to the foreground process's home and rejects old cursors after a switch", async () => {

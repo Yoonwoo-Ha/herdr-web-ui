@@ -1,7 +1,7 @@
 import type { SessionSnapshot } from "../shared/protocol.ts";
 import type { Roster } from "./card-waits.ts";
 import { agentProcesses } from "./conversation.ts";
-import { readCopilotForeground } from "./copilot-foreground.ts";
+import { collapseCopilotLauncher, readCopilotForeground } from "./copilot-foreground.ts";
 import { paneProcessInfo } from "./herdr/client.ts";
 
 type CopilotRoster = Roster & { herdrLifetime(): string | undefined };
@@ -11,7 +11,7 @@ async function processing(paneId: string): Promise<boolean | undefined> {
   const pid = async () => {
     const front = (await paneProcessInfo(paneId))?.foreground_processes;
     if (!front?.length || front.some((entry) => !entry.argv?.length)) return undefined;
-    const candidates = agentProcesses(front, "copilot");
+    const candidates = await collapseCopilotLauncher(agentProcesses(front, "copilot"));
     return candidates.length === 1 && candidates[0]?.argv?.includes("--ui-server") ? candidates[0].pid : undefined;
   };
   const before = await pid();
