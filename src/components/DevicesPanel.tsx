@@ -35,7 +35,10 @@ export interface DevicesPanelProps {
   auth: HealthAuth | null;
   onPaired?: () => void;
   onRevokedAll?: () => void;
-  /** each list this one reads that differs from the one before, for the connection map, which draws what this list says */
+  /**
+   * each list this one reads that differs from the one before, for the connection map, which draws what this list says;
+   * an empty one when the first read fails, so the map does not wait for devices that are not coming
+   */
   onDevices?: (devices: readonly PairedDevice[]) => void;
   /** the device picked in the connection map: its row is drawn as picked */
   selectedDeviceId?: string | null;
@@ -74,13 +77,16 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onD
   const told = useRef<string | null>(null);
   // a list that was read is shown here and, when it is not the one read before, told to the page: a poll that finds
   // nothing new tells it nothing, and a read that failed leaves it with the last one that did not
-  const show = useCallback((list: PairedDevice[]) => {
-    setDevices(list);
+  const tell = useCallback((list: readonly PairedDevice[]) => {
     const text = JSON.stringify(list);
     if (text === told.current) return;
     told.current = text;
     tellDevices.current?.(list);
   }, []);
+  const show = useCallback((list: PairedDevice[]) => {
+    setDevices(list);
+    tell(list);
+  }, [tell]);
 
   const load = useCallback(async ({ quiet = false, check = false } = {}) => {
     const started = generation.current;
@@ -105,11 +111,13 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onD
       if (quiet || stale()) return;
       reads.current.landed = read;
       setDevices([]);
+      // nothing was ever read: the page hears that there is none, as this list now shows
+      if (told.current === null) tell([]);
       setError(e instanceof ApiError && e.status === 404 ? t("Devices are managed on a real server.") : e instanceof Error ? e.message : String(e));
     } finally {
       inFlight.current--;
     }
-  }, [t, onDevicePaired, show]);
+  }, [t, onDevicePaired, show, tell]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     // never over a read still on its way: a later quiet read landing first would make a Check now's answer stale

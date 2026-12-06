@@ -1,17 +1,18 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it, jest, mock, spyOn } from "bun:test";
-import { act, Profiler, useState } from "react";
+import { afterEach, beforeAll, beforeEach, expect, it, jest, mock, spyOn } from "bun:test";
+import { act, useState } from "react";
 
 import type { PairedDevice } from "../../shared/access.ts";
 import type { Machine } from "../../shared/machines.ts";
 import type { HerdrPane, RelayStatus } from "../../shared/protocol.ts";
 import { SEOUL_RELAY } from "../../shared/relay-regions.ts";
-import { openPage, type Page } from "../lib/page.fixture.ts";
+import { openPage, reactProps, type Page } from "../lib/page.fixture.ts";
+import { INLINE_ORBIT_NODES } from "../lib/relayOrbitLayout.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { DEVICES_CHANGED_EVENT } from "../lib/useRelay.ts";
 import { DevicesPanel } from "./DevicesPanel.tsx";
-import { createDeviceListStore, RelayOrbitDialog, RelayOrbitMap, useOrbitSelection, type RelayOrbitMapProps } from "./RelayOrbitMap.tsx";
+import { createDeviceListStore, ORBIT_EMPTY_KEY, RelayOrbitDialog, RelayOrbitMap, RelayOrbitStage, useOrbitSelection, type RelayOrbitMapProps } from "./RelayOrbitMap.tsx";
 import { SettingsQuery } from "./SettingsControls.tsx";
 import { MyPcRow } from "./SettingsDevicesPage.tsx";
 
@@ -105,33 +106,42 @@ afterEach(async () => {
   }
 });
 
-type RowProps = Partial<Omit<RelayOrbitMapProps, "devices">>;
-/** The row over the given devices, held outside the page's state as the page holds them. */
-const map = ({ devices = [iphone], ...props }: RowProps & { readonly devices?: readonly PairedDevice[] } = {}) => {
+// the drawing's chunk is in before any test draws the map, as it is on a page drawn a second time: each test then sees
+// the map whole in the commit that mounts it
+beforeAll(async () => { await RelayOrbitStage.preload(); });
+
+type MapProps = Partial<Omit<RelayOrbitMapProps, "devices">>;
+const select = (): void => {};
+/** The map over the given devices, held outside the page's state as the page holds them; `null`: not read yet. */
+const map = ({ devices = [iphone], ...props }: MapProps & { readonly devices?: readonly PairedDevice[] | null } = {}) => {
   const list = createDeviceListStore();
-  list.set(devices);
-  return <RelayOrbitMap machines={[localPc, gpuPc]} devices={list} relayStatus={relayStatus} watching={false} guest={false} selectedTarget={null} onSelectTarget={() => {}} {...props} />;
+  if (devices !== null) list.set(devices);
+  return <RelayOrbitMap machines={[localPc, gpuPc]} devices={list} relayStatus={relayStatus} watching={false} guest={false} selectedTarget={null} onSelectTarget={select} {...props} />;
 };
+/** The map's place at the top of the page. */
+const card = () => document.querySelector<HTMLElement>('[data-testid="relay-orbit-map"]');
+const summary = () => card()?.querySelector(".relay-orbit-summary")?.textContent ?? null;
 const opener = () => document.querySelector<HTMLButtonElement>('[data-testid="relay-orbit-open"]');
 const dialog = () => document.querySelector<HTMLElement>('[data-testid="relay-orbit-fullscreen"]');
-/** Presses the row's button and waits, as the row does, for the map's own chunk. */
+/** Presses the map's button and waits, as the map does, for the drawing's chunk. */
 const openMap = () => act(async () => { opener()!.click(); await RelayOrbitDialog.preload(); });
 const closeMap = () => act(async () => { window.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event); });
+const nodes = (within: ParentNode | null = card()) => [...(within?.querySelectorAll<SVGGElement>("[data-orbit-node]") ?? [])];
 const node = (id: string) => document.querySelector<SVGGElement>(`[data-orbit-node="${id}"]`)!;
 const pick = (id: string) => act(async () => { node(id).dispatchEvent(new page.window.MouseEvent("click", { bubbles: true }) as unknown as Event); });
 
-/** The device list and the map's row as the page wires them: the map draws what the list read. */
-function ListAndMap(props: RowProps) {
+/** The map and the device list as the page wires them: the map, above the list, draws what the list read. */
+function ListAndMap(props: MapProps) {
   const [list] = useState(createDeviceListStore);
   const [selected, select] = useOrbitSelection();
   return (
     <div className="settings-dialog">
-      <DevicesPanel auth={null} onDevices={list.set} selectedDeviceId={selected?.kind === "device" ? selected.id : null} />
       <RelayOrbitMap machines={[localPc]} devices={list} relayStatus={relayStatus} watching={false} guest={false} selectedTarget={selected} onSelectTarget={select} {...props} />
+      <DevicesPanel auth={null} onDevices={list.set} selectedDeviceId={selected?.kind === "device" ? selected.id : null} />
     </div>
   );
 }
-const agentsSwitch = () => dialog()!.querySelector<HTMLButtonElement>('[role="switch"]')!;
+const agentsSwitch = (within: ParentNode | null = card()) => within!.querySelector<HTMLButtonElement>('[role="switch"]')!;
 const pulsing = () => document.querySelectorAll(".is-pulsing").length;
 
 /** GET /api/devices answered by the test, one read at a time. */
@@ -147,18 +157,16 @@ function heldDeviceReads() {
   return { reads, restore: () => spy.mockRestore() };
 }
 
-it("draws no row while only this PC exists", async () => {
+it("draws nothing while only this PC exists and its devices were read as none", async () => {
   await page.render(<SettingsProvider>{map({ machines: [localPc], devices: [] })}</SettingsProvider>);
-  expect(opener()).toBeNull();
+  expect([card(), opener()]).toEqual([null, null]);
 });
 
-it("draws one row and nothing of the map until its button is pressed, with agents and motion off until switched on", async () => {
+it("draws the map in its place on the page, with agents and motion off until switched on", async () => {
   await page.render(<SettingsProvider>{map()}</SettingsProvider>);
-  expect(opener()).not.toBeNull();
-  expect(document.querySelector(".relay-orbit-svg")).toBeNull();
-
-  await openMap();
-  expect(document.querySelectorAll("[data-orbit-node]")).toHaveLength(2);
+  expect(nodes()).toHaveLength(2);
+  expect(dialog()).toBeNull();
+  expect(summary()).toBe("2 of 2 connected");
   expect(document.querySelectorAll(".relay-orbit-agent-circle")).toHaveLength(0);
   expect(agentsSwitch().getAttribute("aria-checked")).toBe("false");
   expect(pulsing()).toBe(0);
@@ -167,6 +175,8 @@ it("draws one row and nothing of the map until its button is pressed, with agent
   expect(agentsSwitch().getAttribute("aria-checked")).toBe("true");
   expect(document.querySelectorAll(".relay-orbit-agent-circle")).toHaveLength(1);
   expect(pulsing()).toBe(1);
+  // what the taller box for the agents' ring is keyed on (RelayOrbitMap.css)
+  expect(card()!.hasAttribute("data-agents")).toBe(true);
 });
 
 it("shows the agents without any pulse under reduced motion, and stops the pulse while the page is hidden", async () => {
@@ -185,7 +195,6 @@ it("shows the agents without any pulse under reduced motion, and stops the pulse
   const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
   try {
     await page.render(<SettingsProvider>{map()}</SettingsProvider>);
-    await openMap();
     await act(async () => { agentsSwitch().click(); });
     expect(document.querySelectorAll(".relay-orbit-agent-circle")).toHaveLength(1);
     expect(pulsing()).toBe(0);
@@ -193,7 +202,6 @@ it("shows the agents without any pulse under reduced motion, and stops the pulse
     reduced = false;
     await page.render(null);
     await page.render(<SettingsProvider>{map()}</SettingsProvider>);
-    await openMap();
     await act(async () => { agentsSwitch().click(); });
     expect(pulsing()).toBe(1);
 
@@ -211,7 +219,6 @@ it("shows the agents without any pulse under reduced motion, and stops the pulse
 it("activates nodes via standalone click, pointer tap, or keyboard, and suppresses post-drag click", async () => {
   const selected = mock(() => {});
   await page.render(<SettingsProvider>{map({ onSelectTarget: selected })}</SettingsProvider>);
-  await openMap();
 
   const node = document.querySelector<SVGGElement>('[data-orbit-node="machine:gpu-box"]')!;
 
@@ -256,7 +263,98 @@ it("activates nodes via standalone click, pointer tap, or keyboard, and suppress
   expect(selected).toHaveBeenCalledTimes(2);
 });
 
-it("shows the picked node in the open map only, above Settings over a preview, and Escape gives the keyboard back to its button", async () => {
+it("keeps its place from before the devices are read until they are drawn in it", async () => {
+  const devices = heldDeviceReads();
+  try {
+    await page.render(<SettingsProvider><ListAndMap /></SettingsProvider>);
+    // nothing is known to draw yet: the place is taken all the same, with the box the drawing will fill
+    const kept = card();
+    expect(kept?.querySelector(".relay-orbit-stage")).not.toBeNull();
+    expect([summary(), nodes().length]).toEqual(["Loading…", 0]);
+
+    await act(async () => { devices.reads.shift()!.answer([lanPhone]); });
+    expect(card()).toBe(kept);
+    expect([summary(), nodes().length]).toEqual(["1 of 1 connected", 1]);
+  } finally {
+    devices.restore();
+  }
+});
+
+it("draws no PC before the devices are read, so nothing in it moves when they are", async () => {
+  const devices = heldDeviceReads();
+  try {
+    await page.render(<SettingsProvider><ListAndMap machines={[localPc, gpuPc]} /></SettingsProvider>);
+    expect([summary(), nodes().length]).toEqual(["Loading…", 0]);
+
+    await act(async () => { devices.reads.shift()!.answer([lanPhone]); });
+    expect([summary(), nodes().length]).toEqual(["2 of 2 connected", 2]);
+  } finally {
+    devices.restore();
+  }
+});
+
+it("gives its place back when the first read finds nothing to draw", async () => {
+  const devices = heldDeviceReads();
+  try {
+    await page.render(<SettingsProvider><ListAndMap /></SettingsProvider>);
+    expect(card()).not.toBeNull();
+
+    await act(async () => { devices.reads.shift()!.answer([]); });
+    expect(card()).toBeNull();
+  } finally {
+    devices.restore();
+  }
+});
+
+it("takes no place before the read on a PC that says nothing was ever paired, and draws a device it lists all the same", async () => {
+  const devices = heldDeviceReads();
+  try {
+    await page.render(<SettingsProvider><ListAndMap nothingPaired /></SettingsProvider>);
+    expect(card()).toBeNull();
+
+    await act(async () => { devices.reads.shift()!.answer([lanPhone]); });
+    expect(nodes()).toHaveLength(1);
+  } finally {
+    devices.restore();
+  }
+});
+
+it("keeps no place on the next visit after a read found nothing to draw, and keeps it again after one that did", async () => {
+  const devices = heldDeviceReads();
+  const visit = async (): Promise<void> => {
+    await page.render(null);
+    await page.render(<SettingsProvider><ListAndMap /></SettingsProvider>);
+  };
+  try {
+    await visit();
+    await act(async () => { devices.reads.shift()!.answer([]); });
+    expect(window.localStorage.getItem(ORBIT_EMPTY_KEY)).not.toBeNull();
+
+    await visit();
+    expect(card()).toBeNull();
+    await act(async () => { devices.reads.shift()!.answer([lanPhone]); });
+    expect(nodes()).toHaveLength(1);
+    expect(window.localStorage.getItem(ORBIT_EMPTY_KEY)).toBeNull();
+
+    await visit();
+    expect(card()).not.toBeNull();
+  } finally {
+    devices.restore();
+  }
+});
+
+it("stops waiting for the devices when their first read fails, and draws the PCs it knows", async () => {
+  const devices = heldDeviceReads();
+  try {
+    await page.render(<SettingsProvider><ListAndMap machines={[localPc, gpuPc]} /></SettingsProvider>);
+    await act(async () => { devices.reads.shift()!.fail(); });
+    expect([summary(), nodes().map((drawn) => drawn.getAttribute("data-orbit-node"))]).toEqual(["1 of 1 connected", ["machine:gpu-box"]]);
+  } finally {
+    devices.restore();
+  }
+});
+
+it("says of the picked node under the map, opens over the app above Settings over a preview, and Escape gives the keyboard back to its button", async () => {
   const style = document.createElement("style");
   style.textContent = [STYLES_CSS, SETTINGS_DIALOG_CSS, ORBIT_MAP_CSS].join("\n");
   document.head.appendChild(style);
@@ -267,12 +365,16 @@ it("shows the picked node in the open map only, above Settings over a preview, a
       </div>
     </SettingsProvider>,
   );
-  expect(document.querySelector('[data-testid="orbit-inspector"]')).toBeNull();
-
-  await openMap();
-  const inspector = document.querySelector('[data-testid="orbit-inspector"]');
+  const inspector = card()!.querySelector('[data-testid="orbit-inspector"]');
   expect(inspector?.textContent).toContain("iPhone 16");
   expect(inspector?.textContent).toContain("22 ms");
+
+  await openMap();
+  // one drawing at a time: under the open map the place on the page is kept, empty
+  expect(document.querySelectorAll('[data-orbit-node="device:dev-iphone"]')).toHaveLength(1);
+  expect(nodes()).toHaveLength(0);
+  expect(card()!.querySelector(".relay-orbit-stage")).not.toBeNull();
+  expect(dialog()!.querySelector('[data-testid="orbit-inspector"]')?.textContent).toContain("iPhone 16");
 
   // The map must sit above .settings-over-preview so Settings never traps its close button.
   const scrimZ = resolveCssInt(window.getComputedStyle(document.querySelector<HTMLElement>('[data-testid="settings-scrim"]')!).zIndex);
@@ -280,11 +382,10 @@ it("shows the picked node in the open map only, above Settings over a preview, a
   expect(Number.isFinite(scrimZ)).toBe(true);
   expect(mapZ).toBeGreaterThan(scrimZ);
 
-  await act(async () => {
-    window.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event);
-  });
+  await closeMap();
   expect(dialog()).toBeNull();
   expect(document.activeElement).toBe(opener());
+  expect(nodes()).toHaveLength(2);
 });
 
 it("does not draw direct edges or ready dots for unverified devices and reconnecting PCs", async () => {
@@ -296,9 +397,8 @@ it("does not draw direct edges or ready dots for unverified devices and reconnec
       {map({ machines: [localPc, reconnectingPc], devices: [oldBrowser, withheldPhone], watching: true, selectedTarget: { kind: "device", id: "dev-chrome" } })}
     </SettingsProvider>,
   );
-  await openMap();
 
-  expect(document.querySelector(".relay-orbit-summary")?.textContent).toBe("0 of 3 connected");
+  expect(summary()).toBe("0 of 3 connected");
   expect(document.querySelectorAll(".relay-orbit-edge.is-direct")).toHaveLength(0);
   expect(document.querySelectorAll(".relay-orbit-edge.is-unknown")).toHaveLength(2);
   expect(document.querySelectorAll(".relay-orbit-edge.is-checking")).toHaveLength(1);
@@ -311,7 +411,6 @@ it("does not draw direct edges or ready dots for unverified devices and reconnec
 it("resumes returning a dragged node to its orbit if tapped mid-animation, while still selecting it once", async () => {
   const selected = mock(() => {});
   await page.render(<SettingsProvider>{map({ onSelectTarget: selected })}</SettingsProvider>);
-  await openMap();
 
   const frames: FrameRequestCallback[] = [];
   const origRaf = window.requestAnimationFrame;
@@ -381,7 +480,7 @@ it("resumes returning a dragged node to its orbit if tapped mid-animation, while
   }
 });
 
-it("closes with its row when the roster empties, and stays closed when a node comes back", async () => {
+it("goes, with the map open over the app, when the roster empties, and comes back closed", async () => {
   const draw = (machines: readonly Machine[]) => page.render(<SettingsProvider>{map({ machines, devices: [] })}</SettingsProvider>);
 
   await draw([localPc, gpuPc]);
@@ -389,31 +488,36 @@ it("closes with its row when the roster empties, and stays closed when a node co
   expect(dialog()).not.toBeNull();
 
   await draw([localPc]);
-  expect([opener(), dialog()]).toEqual([null, null]);
+  expect([card(), dialog()]).toEqual([null, null]);
 
   await draw([localPc, gpuPc]);
-  expect(opener()).not.toBeNull();
+  expect(nodes()).toHaveLength(1);
   expect(dialog()).toBeNull();
 });
 
-it("is found by Settings search through its row, by its name and its words", async () => {
+it("is found by Settings search as one row, by its name and its words, with no drawing among the results", async () => {
   const search = (words: readonly string[]) => page.render(<SettingsProvider><SettingsQuery.Provider value={words}>{map()}</SettingsQuery.Provider></SettingsProvider>);
 
   await search(["font", "size"]);
   expect(opener()).toBeNull();
   for (const words of [["topology"], ["connection", "map"]] as const) {
     await search(words);
-    expect(opener()).not.toBeNull();
+    expect(opener()?.textContent).toBe("Open map");
+    expect(card()).toBeNull();
   }
 });
 
-it("draws only the nodes that fit and says how many it shows, with nothing in the drawing that is not a button", async () => {
+it("draws one ring of nodes in its place and all that fit over the app, says how many it shows, and nothing in the drawing is not a button", async () => {
   const many = Array.from({ length: 45 }, (_, index) => ({ id: `pc-${index}`, kind: "ssh", name: `pc-${index}`, enabled: true, state: "disconnected", snapshot: null, error: null }) as unknown as Machine);
   await page.render(<SettingsProvider>{map({ machines: [localPc, ...many], devices: [] })}</SettingsProvider>);
+  expect(nodes()).toHaveLength(INLINE_ORBIT_NODES);
+  expect(card()!.querySelector(".relay-orbit-folded")?.textContent).toBe(`${INLINE_ORBIT_NODES} of 45 shown`);
+  expect(summary()).toBe("0 of 45 connected");
+
   await openMap();
-  expect(document.querySelectorAll(".relay-orbit-node")).toHaveLength(40);
+  expect(nodes(dialog())).toHaveLength(40);
   expect(document.querySelectorAll('.relay-orbit-node:not([role="button"])')).toHaveLength(0);
-  expect(document.querySelector(".relay-orbit-folded")?.textContent).toBe("40 of 45 shown");
+  expect(dialog()!.querySelector(".relay-orbit-folded")?.textContent).toBe("40 of 45 shown");
 });
 
 it("draws each PC in the state its row of the list shows", async () => {
@@ -429,11 +533,10 @@ it("draws each PC in the state its row of the list shows", async () => {
   ].map((pc) => ({ kind: "ssh", name: pc.id, enabled: true, snapshot: null, error: null, ...pc }) as unknown as Machine);
   await page.render(
     <SettingsProvider>
-      <ul>{pcs.map((machine) => <MyPcRow key={machine.id} machine={machine} outside={false} items={[]} />)}</ul>
       {map({ machines: [localPc, ...pcs], devices: [] })}
+      <ul>{pcs.map((machine) => <MyPcRow key={machine.id} machine={machine} outside={false} items={[]} />)}</ul>
     </SettingsProvider>,
   );
-  await openMap();
   const inList = Object.fromEntries(pcs.map((pc) => [pc.id, document.querySelector(`li[data-machine="${pc.id}"] .status-dot`)?.getAttribute("data-state")]));
   const inMap = Object.fromEntries(pcs.map((pc) => [pc.id, document.querySelector(`[data-orbit-node="machine:${pc.id}"] .relay-orbit-status`)?.getAttribute("data-state")]));
   expect(inMap).toEqual(inList);
@@ -441,20 +544,20 @@ it("draws each PC in the state its row of the list shows", async () => {
   expect(new Set(Object.values(inList))).toEqual(new Set(["ready", "checking", "failed", "offline", "needs-you"]));
 });
 
-it("brings the picked node's row into view after the row is drawn as picked", async () => {
+it("brings the picked node's row into view once the row is drawn as picked and the bar under the map is drawn", async () => {
   const devices = heldDeviceReads();
-  const scrolled: { device: string | null; picked: boolean; options: unknown }[] = [];
+  const scrolled: { device: string | null; picked: boolean; bar: boolean; options: unknown }[] = [];
   page.window.HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, options?: unknown) {
-    scrolled.push({ device: this.getAttribute("data-device"), picked: this.classList.contains("is-orbit-selected"), options });
+    // what the list is pushed down by is on the page before the row is looked for, so the scroll ends at the row
+    scrolled.push({ device: this.getAttribute("data-device"), picked: this.classList.contains("is-orbit-selected"), bar: card()!.querySelector('[data-testid="orbit-inspector"]') !== null, options });
   };
   try {
     await page.render(<SettingsProvider><ListAndMap /></SettingsProvider>);
     await act(async () => { devices.reads.shift()!.answer([lanPhone]); });
-    await openMap();
     expect(scrolled).toEqual([]);
 
     await pick("device:dev-lan");
-    expect(scrolled).toEqual([{ device: "dev-lan", picked: true, options: { block: "nearest" } }]);
+    expect(scrolled).toEqual([{ device: "dev-lan", picked: true, bar: true, options: { block: "nearest" } }]);
   } finally {
     devices.restore();
   }
@@ -463,11 +566,9 @@ it("brings the picked node's row into view after the row is drawn as picked", as
 it("keeps the list and the map as they were when a background read of the devices fails", async () => {
   const devices = heldDeviceReads();
   const row = () => document.querySelector<HTMLLIElement>('[data-device="dev-lan"]');
-  const summary = () => document.querySelector(".relay-orbit-summary")?.textContent ?? "";
   try {
     await page.render(<SettingsProvider><ListAndMap /></SettingsProvider>);
     await act(async () => { devices.reads.shift()!.answer([lanPhone]); });
-    await openMap();
     const drawn = () => [summary(), row()?.textContent?.includes("Same Wi-Fi, direct"), document.querySelectorAll(".relay-orbit-edge.is-direct").length, document.querySelectorAll('.relay-orbit-status[data-state="ready"]').length];
     expect(drawn()).toEqual(["1 of 1 connected", true, 1, 1]);
 
@@ -496,37 +597,44 @@ it("says of each device what its row of the list says, and shows no relay's addr
   try {
     await page.render(<SettingsProvider><ListAndMap machines={[localPc, farPc]} relayStatus={{ ...relayStatus, relay: ownRelay }} /></SettingsProvider>);
     await act(async () => { devices.reads.shift()!.answer(list); });
-    await openMap();
     for (const device of list) {
       const inRow = document.querySelector(`[data-device="${device.id}"] .connection-text`)!.textContent!;
       const inMap = node(`device:${device.id}`).getAttribute("aria-label")!.slice(`${device.label}, `.length);
       expect([device.id, inRow.endsWith(inMap)]).toEqual([device.id, true]);
     }
-    const shown = [dialog()!.textContent];
+    // everything the map holds, its names read out and its tips too, on the page and over the app
+    const shown = [card()!.outerHTML];
     for (const id of ["device:own", "machine:far-box"]) {
       await pick(id);
-      shown.push(dialog()!.textContent);
+      shown.push(card()!.outerHTML);
     }
-    expect(shown.filter((text) => /relay\.example\.org|wss:/.test(text ?? ""))).toEqual([]);
+    await openMap();
+    shown.push(dialog()!.outerHTML);
+    expect(shown.filter((text) => /relay\.example\.org|wss:/.test(text))).toEqual([]);
   } finally {
     devices.restore();
   }
 });
 
-it("looks at no PC's agents until the map is open", async () => {
-  let looked = 0;
-  // not enumerable: React's development build walks the props of a component it drew again to log what changed
-  const watched = (): Machine => Object.defineProperty({ ...gpuPc }, "snapshot", { enumerable: false, get: () => { looked += 1; return gpuPc.snapshot; } });
-  // no device: the row is there for the PC alone, so the roster is what it asks
-  const draw = () => page.render(<SettingsProvider>{map({ machines: [localPc, watched()], devices: [] })}</SettingsProvider>);
-  await draw();
-  // a tick of the roster: the same PCs in a new list
-  await draw();
-  expect(opener()).not.toBeNull();
-  expect(looked).toBe(0);
+it("draws nothing again when the roster ticks with nothing the map shows changed", async () => {
+  const list = createDeviceListStore();
+  list.set([iphone]);
+  const draw = (machines: readonly Machine[]) => page.render(
+    <SettingsProvider><RelayOrbitMap machines={machines} devices={list} relayStatus={relayStatus} watching={false} guest={false} selectedTarget={null} onSelectTarget={select} /></SettingsProvider>,
+  );
+  // the props React last drew the drawing with: the same object for as long as the drawing was not drawn again
+  const drawing = () => reactProps(card()!.querySelector(".relay-orbit-svg")!);
+  await draw([localPc, gpuPc]);
+  const first = drawing();
 
-  await openMap();
-  expect(looked).toBeGreaterThan(0);
+  // a tick of the roster: the same PCs and panes in new objects, as every event of the roster brings them
+  await draw([{ ...localPc }, { ...gpuPc, snapshot: { workspaces: [], panes: [pane("Claude", "working")] } } as unknown as Machine]);
+  expect(drawing()).toBe(first);
+
+  // a tick the map does show is drawn: the check above is not of a map that stopped listening
+  await draw([localPc, { ...gpuPc, state: "reconnecting" } as unknown as Machine]);
+  expect(drawing()).not.toBe(first);
+  expect(node("machine:gpu-box").querySelector(".relay-orbit-status")?.getAttribute("data-state")).toBe("checking");
 });
 
 it("hears of the devices from the list only when a read finds them changed", async () => {
@@ -553,60 +661,93 @@ it("hears of the devices from the list only when a read finds them changed", asy
   }
 });
 
-it("draws neither the page nor the row again when the list reads its devices once more", async () => {
+it("hears that there are no devices when the list's first read fails, and of the devices a later read finds", async () => {
   const devices = heldDeviceReads();
-  const drawn = { page: 0, row: 0 };
+  const told = mock((_list: readonly PairedDevice[]) => {});
+  try {
+    await page.render(<SettingsProvider><DevicesPanel auth={null} onDevices={told} /></SettingsProvider>);
+    await act(async () => { devices.reads.shift()!.fail(); });
+    expect(told.mock.calls.map(([list]) => list.length)).toEqual([0]);
+
+    await act(async () => { window.dispatchEvent(new page.window.Event(DEVICES_CHANGED_EVENT) as unknown as Event); });
+    await act(async () => { devices.reads.shift()!.answer([lanPhone]); });
+    expect(told.mock.calls.map(([list]) => list.length)).toEqual([0, 1]);
+  } finally {
+    devices.restore();
+  }
+});
+
+it("draws the page no more than once when the list reads its devices again, and in the map what the read changed", async () => {
+  const devices = heldDeviceReads();
+  let drawn = 0;
   function Page() {
     const [list] = useState(createDeviceListStore);
-    drawn.page += 1;
+    drawn += 1;
     return (
       <>
+        <RelayOrbitMap machines={[localPc]} devices={list} relayStatus={relayStatus} watching={false} guest={false} selectedTarget={null} onSelectTarget={select} />
         <DevicesPanel auth={null} onDevices={list.set} />
-        <Profiler id="row" onRender={() => { drawn.row += 1; }}>
-          <RelayOrbitMap machines={[localPc]} devices={list} relayStatus={relayStatus} watching={false} guest={false} selectedTarget={null} onSelectTarget={() => {}} />
-        </Profiler>
       </>
     );
   }
   try {
     await page.render(<SettingsProvider><Page /></SettingsProvider>);
     await act(async () => { devices.reads.shift()!.answer([lanPhone]); });
-    expect(opener()).not.toBeNull();
-    const before = { ...drawn };
+    expect(node("device:dev-lan").getAttribute("aria-label")).toContain("4 ms");
+    const before = drawn;
 
     await act(async () => { window.dispatchEvent(new page.window.Event(DEVICES_CHANGED_EVENT) as unknown as Event); });
     await act(async () => { devices.reads.shift()!.answer([{ ...lanPhone, connection: { route: "lan", rtt_ms: 9, since: "2026-12-06T00:00:00Z" } }]); });
-    // the list did draw what it read; nothing else did
+    // the list and the map drew what was read; the page around them did not
     expect(document.querySelector('[data-device="dev-lan"]')!.textContent).toContain("9 ms");
-    expect(drawn).toEqual(before);
+    expect(node("device:dev-lan").getAttribute("aria-label")).toContain("9 ms");
+    expect(drawn).toBe(before);
   } finally {
     devices.restore();
   }
 });
 
-it("keeps its row, and the map if it is open, when a check of the devices fails", async () => {
+it("keeps what it last drew when a check of the devices fails", async () => {
   const devices = heldDeviceReads();
   try {
     await page.render(<SettingsProvider><ListAndMap /></SettingsProvider>);
     await act(async () => { devices.reads.shift()!.answer([iphone]); });
     await act(async () => { document.querySelector<HTMLButtonElement>(".devices-check button")!.click(); });
-    await openMap();
     await act(async () => { devices.reads.shift()!.fail(); });
     // the list is left empty, as before; the map goes on showing what was last read
     expect(document.querySelector("[data-device]")).toBeNull();
-    expect([opener() !== null, dialog() !== null, document.querySelectorAll("[data-orbit-node]").length]).toEqual([true, true, 1]);
+    expect([summary(), nodes().map((drawn) => drawn.getAttribute("data-orbit-node"))]).toEqual(["1 of 1 connected", ["device:dev-iphone"]]);
   } finally {
     devices.restore();
   }
 });
 
-it("leaves the picked node's row marked for a moment after the map closes, and no longer", async () => {
+it("keeps the picked node's row marked until the pick is cleared in the map", async () => {
+  const devices = heldDeviceReads();
+  const marked = () => document.querySelectorAll(".is-orbit-selected").length;
+  jest.useFakeTimers();
+  try {
+    await page.render(<SettingsProvider><ListAndMap /></SettingsProvider>);
+    await act(async () => { devices.reads.shift()!.answer([lanPhone]); });
+    await pick("device:dev-lan");
+    await act(async () => { jest.advanceTimersByTime(60_000); });
+    expect(marked()).toBe(1);
+
+    await act(async () => { card()!.querySelector<HTMLButtonElement>('[data-testid="orbit-inspector"] button')!.click(); });
+    expect(marked()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+    devices.restore();
+  }
+});
+
+it("leaves the row picked in a map a search opened marked for a moment after that map closes, and no longer", async () => {
   const devices = heldDeviceReads();
   const marked = () => document.querySelectorAll(".is-orbit-selected").length;
   const pass = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
   jest.useFakeTimers();
   try {
-    await page.render(<SettingsProvider><ListAndMap /></SettingsProvider>);
+    await page.render(<SettingsProvider><SettingsQuery.Provider value={["connection", "map"]}><ListAndMap /></SettingsQuery.Provider></SettingsProvider>);
     await act(async () => { devices.reads.shift()!.answer([lanPhone]); });
     await openMap();
     await pick("device:dev-lan");

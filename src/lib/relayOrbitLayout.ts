@@ -10,7 +10,7 @@ import type { Machine } from "../../shared/machines.ts";
 import type { HerdrPane, RelayStatus } from "../../shared/protocol.ts";
 import { routeWords } from "../components/ConnectionLine.tsx";
 import { machineStatusDot, STATE_WORD } from "../components/MachineSidebar.tsx";
-import { isOrbitPc } from "../components/RelayOrbitMap.tsx";
+import { isOrbitPc, orbitCounts, orbitDeviceConnected } from "../components/RelayOrbitMap.tsx";
 import type { StatusDotState } from "../components/StatusDot.tsx";
 import { fallbackInitial } from "./agentMark.ts";
 import { currentLocale, type Translate } from "./i18n.ts";
@@ -25,6 +25,11 @@ export const PULL_REACH = 88;
 export const AGENT_FOLLOW = 0.7;
 
 const SINGLE_RING_LIMIT = 12;
+/**
+ * The map in its place on the page is as tall whatever it holds, so it draws one ring of no more than this: with more,
+ * the two lines of words under a node at the ring's side lie over the node below it. The map over the app draws them all.
+ */
+export const INLINE_ORBIT_NODES = 8;
 const COMPACT_WIDTH = 460;
 const MAX_AGENTS_PER_NODE = 4;
 /** The drawing is as wide as its box up to this, so its text is never drawn smaller than its token. */
@@ -230,7 +235,7 @@ export function buildOrbitModel({
   for (const device of devices) {
     const conn = device.connection;
     const confirmed = conn !== undefined;
-    const connected = confirmed || device.current;
+    const connected = orbitDeviceConnected(device);
     const seenLately = !device.through_account && device.last_seen_at !== null && now - Date.parse(device.last_seen_at) < SEEN_LATELY_MS;
     const offline = !connected && device.via_relay === true && !watching && !guest && !seenLately;
     const route: OrbitRouteKind = confirmed ? conn.route : offline ? "offline" : "unknown";
@@ -303,13 +308,15 @@ export function buildOrbitModel({
     });
   }
 
+  // the count the map's head says before any of this is worked out, so the two are one count
+  const counts = orbitCounts(machines, devices);
   return {
     center: {
       label: local?.name ?? t("This PC"),
       relayPhase: relayStatus?.phase ?? null,
       relayLabel: relayStatus && relayStatus.phase !== "off" ? routeWords("relay", relayStatus.relay, t) : null,
-      connectedCount: nodes.filter((node) => node.connected).length,
-      totalCount: nodes.length,
+      connectedCount: counts.connected,
+      totalCount: counts.total,
     },
     nodes,
   };
@@ -332,10 +339,10 @@ export function layoutOrbit(
   nodes: readonly OrbitNode[],
   width: number,
   height: number,
-  options: { readonly compact: boolean; readonly showAgents: boolean },
+  options: { readonly compact: boolean; readonly showAgents: boolean; readonly limit?: number },
 ): OrbitLayout {
   const { compact, showAgents } = options;
-  const limit = compact ? COMPACT_NODE_LIMIT : MAX_ORBIT_NODES;
+  const limit = Math.min(options.limit ?? MAX_ORBIT_NODES, compact ? COMPACT_NODE_LIMIT : MAX_ORBIT_NODES);
   const shown = nodes.length > limit ? [...nodes].sort((a, b) => nodePriority(a) - nodePriority(b)).slice(0, limit) : nodes;
 
   const center: OrbitPoint = { x: round(width / 2), y: round(height / 2) };

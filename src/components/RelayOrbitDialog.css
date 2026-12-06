@@ -1,55 +1,5 @@
-/* Connection map of Settings → PCs & devices, opened over the app from its row under the list (token-only CSS; no color literals or !important). */
-
-.relay-orbit-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border-bottom: var(--hairline) solid var(--border);
-  background: var(--bg-panel);
-}
-
-.relay-orbit-head-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.relay-orbit-summary {
-  font-size: var(--fs-xs);
-  color: var(--text-dim);
-}
-
-.relay-orbit-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-left: auto;
-}
-
-.relay-orbit-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--fs-xs);
-  color: var(--text-dim);
-  cursor: pointer;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.relay-orbit-stage {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 0%;
-  min-width: 0;
-  min-height: 0;
-  overflow: clip;
-  background: var(--surface-raised);
-}
+/* The connection map's drawing, in its place at the top of Settings → PCs & devices and over the app (token-only CSS; no
+   color literals or !important). The place itself, with the head and the legend both share, is RelayOrbitMap.css. */
 
 .relay-orbit-canvas {
   position: relative;
@@ -57,18 +7,7 @@
   min-height: 0;
 }
 
-.relay-orbit-stage::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 46%),
-    radial-gradient(color-mix(in srgb, var(--text) 10%, transparent) 1px, transparent 1px) center / var(--space-4) var(--space-4);
-  mask-image: radial-gradient(ellipse at center, var(--text) 35%, transparent 82%);
-}
-
-/* one finger drags a node whichever way it moves; two still zoom the page */
+/* over the app one finger drags a node whichever way it moves; two still zoom the page */
 .relay-orbit-svg {
   position: absolute;
   inset: 0;
@@ -79,13 +18,19 @@
   touch-action: pinch-zoom;
 }
 
+/* on the page a finger moving up or down scrolls the page, from a node too: the map is never in the way of the list */
+.relay-orbit-card .relay-orbit-svg {
+  touch-action: pan-y pinch-zoom;
+}
+
 .relay-orbit-folded {
-  position: relative;
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-3);
   margin: 0;
-  padding-block-start: var(--space-2);
-  text-align: center;
   font-size: var(--fs-2xs);
   color: var(--text-dim);
+  pointer-events: none;
 }
 
 .relay-orbit-ring {
@@ -199,13 +144,19 @@
   animation: pulse var(--dur-pulse) var(--ease-pulse) infinite;
 }
 
+/* the keyboard's ring is the app's own (:focus-visible), around the node and its name */
 .relay-orbit-node {
   cursor: grab;
-  outline: none;
 }
 
 .relay-orbit-node:active {
   cursor: grabbing;
+}
+
+/* not drawn, and still what a press reaches: a finger's room around a node whose ring and name are smaller */
+.relay-orbit-node-reach {
+  fill: none;
+  pointer-events: all;
 }
 
 /* an away or unpicked node recedes by its mark; its name stays text at full strength in the dimmer colour */
@@ -276,6 +227,17 @@
   font-family: var(--font-mono);
   font-size: var(--fs-2xs);
   font-weight: var(--fw-bold);
+}
+
+/* on an unpicked node the count recedes as the name does: the dimmer colour at full strength, never a fade */
+.relay-orbit-node.is-dim .relay-orbit-badge {
+  fill: var(--bg-panel);
+  stroke: var(--text-dim);
+  stroke-width: var(--hairline);
+}
+
+.relay-orbit-node.is-dim .relay-orbit-badge-text {
+  fill: var(--text-dim);
 }
 
 .relay-orbit-agent-circle {
@@ -369,43 +331,6 @@
   color: var(--text-strong);
 }
 
-.relay-orbit-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border-top: var(--hairline) solid var(--border);
-  background: var(--bg-panel);
-  font-size: var(--fs-2xs);
-  color: var(--text-dim);
-}
-
-.relay-orbit-legend {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.relay-orbit-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.relay-orbit-legend-line {
-  width: var(--space-4);
-  height: 0;
-  border-top: 2px solid var(--status-done);
-}
-
-.relay-orbit-legend-line.is-relay {
-  border-top-color: var(--accent);
-  border-top-style: dashed;
-}
-
 /* Above .settings-over-preview (z-modal + 2), matching ConnectPhoneDialog; inside a phone's notch and home bar. */
 .relay-orbit-fullscreen {
   position: fixed;
@@ -423,10 +348,23 @@
   outline: none;
 }
 
+/* over the app the head holds the map's name above its count, and wraps before it cuts either short */
+.relay-orbit-fullscreen > .relay-orbit-head {
+  flex-wrap: wrap;
+}
+
+.relay-orbit-head-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 /* a row of the list, marked by a pick in this map and by nothing else: so its mark comes with the map, not with Settings */
 .devices-row.is-orbit-selected {
-  background: var(--accent-tint);
+  background: var(--bg-hover);
   margin: 0 calc(var(--space-4) * -1);
   padding-inline: var(--space-4);
   border-radius: var(--radius-sm);
+  /* brought into view with room around it, not flush against the edge of the page */
+  scroll-margin-block: var(--space-3);
 }

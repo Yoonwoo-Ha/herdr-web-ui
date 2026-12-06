@@ -1,0 +1,138 @@
+/* The connection map's place at the top of Settings → PCs & devices: its head, the box its drawing fills and its legend
+   (token-only CSS; no color literals or !important). These rules come with Settings, so the place is whole in the page's
+   first frame; what is drawn in the box comes with the map's own chunk (RelayOrbitDialog.css). */
+
+.relay-orbit-card {
+  /* the box the drawing fills is as tall whatever is in it: the list under it does not move when the devices arrive */
+  --orbit-stage: calc(var(--space-8) * 10);
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: clip;
+  border-radius: calc(var(--radius-lg) - var(--hairline));
+}
+
+/* one line whatever it says: a longer count is cut short, never wrapped under the switch */
+.relay-orbit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--hairline) solid var(--border);
+  background: var(--bg-panel);
+}
+
+.relay-orbit-summary {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.relay-orbit-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.relay-orbit-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.relay-orbit-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+  background: var(--surface-raised);
+}
+
+.relay-orbit-card > .relay-orbit-stage {
+  flex: none;
+  height: var(--orbit-stage);
+}
+
+/* the agents take a ring of their own outside the devices and PCs: the box grows for it when its switch is turned on,
+   from the width the drawing stops being a phone's (COMPACT_WIDTH in lib/relayOrbitLayout.ts) */
+@container (min-width: 460px) {
+  .relay-orbit-card[data-agents] > .relay-orbit-stage {
+    height: calc(var(--space-8) * 12);
+  }
+}
+
+.relay-orbit-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 46%),
+    radial-gradient(color-mix(in srgb, var(--text) 10%, transparent) 1px, transparent 1px) center / var(--space-4) var(--space-4);
+  mask-image: radial-gradient(ellipse at center, var(--text) 35%, transparent 82%);
+}
+
+.relay-orbit-stage.is-failed {
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  text-align: center;
+}
+
+.relay-orbit-stage.is-failed > * {
+  position: relative;
+  margin: 0;
+}
+
+.relay-orbit-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--hairline) solid var(--border);
+  background: var(--bg-panel);
+  font-size: var(--fs-2xs);
+  color: var(--text-dim);
+}
+
+.relay-orbit-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.relay-orbit-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.relay-orbit-legend-line {
+  width: var(--space-4);
+  height: 0;
+  border-top: 2px solid var(--status-done);
+}
+
+.relay-orbit-legend-line.is-relay {
+  border-top-color: var(--accent);
+  border-top-style: dashed;
+}

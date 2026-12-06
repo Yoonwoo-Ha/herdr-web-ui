@@ -183,6 +183,10 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
     <>
       {accountGroups}
 
+      {/* above the list, in a place it keeps from the page's first frame: reading the devices moves nothing under it */}
+      <RelayOrbitMap machines={machines} devices={pairedDevices} relayStatus={relay.status} watching={watching} guest={auth?.via === "portal"}
+        nothingPaired={security.state === "known" && security.summary.pairing_gate === "open"} selectedTarget={selectedOrbit} onSelectTarget={selectOrbit} />
+
       <SettingsGroup section="devices">
         <ListReason />
         <div className="settings-item my-devices">
@@ -203,8 +207,6 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
             <button type="button" className="btn btn-primary" onClick={addConnection}><Plus aria-hidden="true" />{t("Add a connection")}</button>
           </div>
         )}
-        {/* under the list, never over it: the map is a picture of these rows, opened on request */}
-        <RelayOrbitMap machines={machines} devices={pairedDevices} relayStatus={relay.status} watching={watching} guest={auth?.via === "portal"} selectedTarget={selectedOrbit} onSelectTarget={selectOrbit} />
         <DamagedPcFiles pcSettings={pcSettings} />
       </SettingsGroup>
 

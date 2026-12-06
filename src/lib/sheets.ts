@@ -39,8 +39,10 @@ function scrolledUnder(target: EventTarget | null, surface: HTMLElement): number
 }
 
 function ownsStroke(target: EventTarget | null, surface: HTMLElement): boolean {
-  for (let node = target instanceof HTMLElement ? target : null; node && node !== surface; node = node.parentElement) {
-    if (node.dataset["sheetStroke"] === "own" || node.isContentEditable || /^(?:INPUT|TEXTAREA|SELECT)$/.test(node.tagName)) return true;
+  // any element, a drawing's too: a node of the connection map is dragged where it lies in a sheet
+  for (let node = target instanceof Element ? target : null; node && node !== surface; node = node.parentElement) {
+    if (node.getAttribute("data-sheet-stroke") === "own") return true;
+    if (node instanceof HTMLElement && (node.isContentEditable || /^(?:INPUT|TEXTAREA|SELECT)$/.test(node.tagName))) return true;
     const style = getComputedStyle(node);
     if (style.touchAction === "none" || style.position === "fixed") return true;
   }

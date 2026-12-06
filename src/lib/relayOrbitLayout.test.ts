@@ -5,10 +5,12 @@ import type { Machine } from "../../shared/machines.ts";
 import type { HerdrPane, RelayStatus } from "../../shared/protocol.ts";
 import { GLOBAL_RELAY, SEOUL_RELAY } from "../../shared/relay-regions.ts";
 import { machineStatusDot, STATE_WORD } from "../components/MachineSidebar.tsx";
+import { orbitCounts } from "../components/RelayOrbitMap.tsx";
 import { translate } from "./i18n.ts";
 import {
   buildOrbitModel,
   COMPACT_NODE_LIMIT,
+  INLINE_ORBIT_NODES,
   isDirectOrbitRoute,
   layoutOrbit,
   MAX_ORBIT_NODES,
@@ -277,6 +279,25 @@ describe("buildOrbitModel", () => {
     expect(model.center.connectedCount).toBe(3);
   });
 
+  it("counts in the map's head, before anything is drawn, what the map then draws as connected", () => {
+    const machines: Machine[] = [
+      makeMachine({ id: "local", name: "Desk", kind: "local" }),
+      makeMachine({ id: "up", name: "up", kind: "ssh" }),
+      makeMachine({ id: "retry", name: "retry", kind: "ssh", state: "reconnecting" }),
+      makeMachine({ id: `shell-pc-${"b".repeat(32)}`, name: "elsewhere", kind: "relay" }),
+    ];
+    const devices: PairedDevice[] = [
+      makeDevice({ id: "d-live", label: "Pixel", via_relay: true, connection: { route: "lan", rtt_ms: 4, since: "2026-12-06T00:00:00Z" } }),
+      makeDevice({ id: "d-asks", label: "Chrome", current: true }),
+      makeDevice({ id: "d-off", label: "iPad · Safari", via_relay: true }),
+    ];
+    const model = buildOrbitModel({ machines, devices, relayStatus: onlineRelay, watching: false, guest: false, t, now: Date.parse("2026-12-06T01:00:00Z") });
+    const counts = orbitCounts(machines, devices);
+    expect(counts).toEqual({ connected: model.nodes.filter((node) => node.connected).length, total: model.nodes.length });
+    // both kinds are on both sides of the count, so the line above is not about an empty roster
+    expect(counts).toEqual({ connected: 3, total: 5 });
+  });
+
   it("leaves a device the account let in, seen by a Portal visitor, neither connected nor offline", () => {
     const model = buildOrbitModel({
       machines: [makeMachine({ id: "local", name: "Desk", kind: "local" })],
@@ -336,6 +357,19 @@ describe("layoutOrbit", () => {
     expect(wide.nodes.some((placed) => placed.node.targetId === "pc-44")).toBe(true);
 
     expect(layoutOrbit(modelOf(disconnected(5)).nodes, 360, 600, { compact: true, showAgents: false }).foldedCount).toBe(0);
+  });
+
+  it("draws one ring where the map's place on the page is as tall whatever it holds, and no more than a phone's width holds", () => {
+    const nodes = modelOf(disconnected(15)).nodes;
+    const placed = layoutOrbit(nodes, 700, 320, { compact: false, showAgents: false, limit: INLINE_ORBIT_NODES });
+    expect([placed.nodes.length, placed.foldedCount]).toEqual([INLINE_ORBIT_NODES, 15 - INLINE_ORBIT_NODES]);
+    expect(placed.nodes.some((drawn) => drawn.node.targetId === "pc-14")).toBe(true);
+    // every node drawn lies on the one ring: none is pushed out to a second band, which the box has no room for
+    for (const drawn of placed.nodes) {
+      expect(Math.hypot((drawn.x - placed.center.x) / placed.inner.rx, (drawn.y - placed.center.y) / placed.inner.ry)).toBeCloseTo(1, 2);
+    }
+
+    expect(layoutOrbit(nodes, 360, 320, { compact: true, showAgents: false, limit: INLINE_ORBIT_NODES }).nodes).toHaveLength(COMPACT_NODE_LIMIT);
   });
 
   it("omits outer agent nodes when showAgents is false", () => {

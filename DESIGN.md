@@ -1088,6 +1088,14 @@ Component-level implementation details live in `src/components/` and Git history
   code and Pair with a code, whose digits are made only on a press, since a code drawn at once admits whoever sees it.
 - An absent Windows herdr waits for the desktop sign-in; the PC's notice offers **Review startup options**, whose
   **Start without Windows sign-in** authorizes one start and keeps no preference (VS Code Workspace Trust's explicit override).
+- Settings → PCs & devices opens on the connection map, above the list (owner, 2026-12-06): this PC in the middle,
+  its devices and other PCs on one ring around it, eight at most (six at a phone's width) so no name lies over a
+  node. Its place (`.relay-orbit-card`: a one-line head, the box the drawing fills, the legend) is taken at full
+  size in the page's first frame, before the devices are read and before the drawing's own chunk is in, and is as
+  tall whatever it holds, so nothing under it moves when either arrives. Only a first read that finds nothing to
+  draw gives the place back, which the browser remembers for its next visit, and a PC that says nothing was ever
+  paired takes none. **Open map** shows the same drawing over the app, where a wide screen has room for the rest.
+  A block set above a list that waits on a read follows this rule: it takes its place before the read.
 
 ### Header
 
@@ -1208,11 +1216,12 @@ The values are the ones in `src/styles.css`.
   still under reduced motion. React's first frame replaces it. It follows T3 Code's `index.html`
   boot shell, which React also replaces; Ovis draws a spinner rather than a still logo, because
   on a slow link a still picture is what looked frozen.
-- The connection map (Settings → PCs & devices, opened from its row under the list) is still until
+- The connection map (Settings → PCs & devices, on the page and over the app) is still until
   **Agents & motion** is switched on. Then a working agent's mark and a connecting PC's line pulse as
   the working and reconnecting dots do (`--dur-pulse`, `--ease-pulse`); nothing else in it moves by
   itself. A dragged node follows the pointer and springs back when let go; under reduced motion it
-  returns at once and nothing pulses.
+  returns at once and nothing pulses. On the page a finger moving up or down on the map scrolls the
+  page, from a node too; over the app one finger drags a node whichever way it moves.
 
 ## 7. Depth & Surface
 
