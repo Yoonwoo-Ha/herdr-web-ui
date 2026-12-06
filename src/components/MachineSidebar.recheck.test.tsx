@@ -272,3 +272,15 @@ it("opens a PC's menu on Ctrl+click, where no contextmenu comes, without folding
   expect(document.querySelector('[data-item="new"]')).not.toBeNull();
   expect(title.getAttribute("aria-expanded")).toBe(folded);
 });
+
+it("shows non-SSH timeout and permission errors on an SSH PC verbatim instead of SSH transport wording (#3439)", async () => {
+  for (const error of ["request timeout after 10s", "EACCES: permission denied, open '/tmp/foo'"]) {
+    await mount([local, sshPc({ id: "nonssh", name: "Box", state: "error", error })]);
+    const group = page.one('section[aria-label="PC Box"]');
+    expect(group.querySelector(".machine-off")).toBeNull();
+    expect(group.querySelector(".machine-state-detail")?.textContent).toBe(error);
+    expect(group.querySelector(".machine-state-raw")).toBeNull();
+    expect(group.querySelector(".machine-state-next")).toBeNull();
+    await page.render(null);
+  }
+});

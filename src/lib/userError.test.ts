@@ -232,18 +232,55 @@ describe("sshFailure", () => {
     expect(sshFailure("ssh: connect to host nas.local port 22: Operation timed out")).toEqual({ reason: "timeout", host: "nas.local", port: "22" });
     expect(sshFailure("ssh: connect to host 10.0.0.9 port 22: No route to host")).toEqual({ reason: "unreachable", host: "10.0.0.9", port: "22" });
     expect(sshFailure("ssh: connect to host 10.0.0.9 port 22: Network is unreachable")).toEqual({ reason: "unreachable", host: "10.0.0.9", port: "22" });
+    expect(sshFailure("ssh: connect to host 10.0.0.9 port 22: Host is down")).toEqual({ reason: "unreachable", host: "10.0.0.9", port: "22" });
     // ssh's warnings come first on its stderr
     expect(sshFailure("Warning: Permanently added 'lab' (ED25519) to the list of known hosts.\r\nssh: connect to host lab port 2200: Connection refused")).toEqual({ reason: "refused", host: "lab", port: "2200" });
+    expect(sshFailure("Warning: Identity file /home/u/.ssh/id_work not accessible: Permission denied.\r\nssh: connect to host macbook port 22: Connection timed out")).toEqual({ reason: "timeout", host: "macbook", port: "22" });
   });
 
-  it("names a host ssh could not look up, in Linux's and macOS's words, with no port", () => {
+  it("reads SSH transport timeouts outside the connect line", () => {
+    expect(sshFailure("Connection timed out during banner exchange")).toEqual({ reason: "timeout", host: null, port: null });
+    expect(sshFailure("Connection timed out during banner exchange\r\nConnection to 10.0.0.5 port 22 timed out")).toEqual({ reason: "timeout", host: "10.0.0.5", port: "22" });
+    expect(sshFailure("Timeout, server lab.example not responding.")).toEqual({ reason: "timeout", host: "lab.example", port: null });
+    expect(sshFailure("SSH connection timed out")).toEqual({ reason: "timeout", host: null, port: null });
+    expect(sshFailure("SSH port forward timed out")).toEqual({ reason: "timeout", host: null, port: null });
+  });
+
+  it("names a host ssh could not look up, in Linux's, macOS's and Windows' words, with no port", () => {
     expect(sshFailure("ssh: Could not resolve hostname nas.lan: Name or service not known")).toEqual({ reason: "unknown-host", host: "nas.lan", port: null });
     expect(sshFailure("ssh: Could not resolve hostname nas.lan: nodename nor servname provided, or not known")).toEqual({ reason: "unknown-host", host: "nas.lan", port: null });
+    expect(sshFailure("ssh.exe: Could not resolve hostname nas.lan: No such host is known.")).toEqual({ reason: "unknown-host", host: "nas.lan", port: null });
   });
 
   it("reads a refused key or password as auth, naming no host where ssh named none", () => {
     expect(sshFailure("devswha@lab.example: Permission denied (publickey,password).")).toEqual({ reason: "auth", host: null, port: null });
+    expect(sshFailure("Permission denied (publickey).")).toEqual({ reason: "auth", host: null, port: null });
+    expect(sshFailure("devswha@lab.example: Permission denied (publickey,gssapi-keyex,gssapi-with-mic).")).toEqual({ reason: "auth", host: null, port: null });
+    expect(sshFailure("Permission denied, please try again.")).toEqual({ reason: "auth", host: null, port: null });
     expect(sshFailure("Received disconnect from 10.0.0.9 port 22:2: Too many authentication failures")).toEqual({ reason: "auth", host: null, port: null });
+    expect(sshFailure("Received disconnect from 10.0.0.9 port 22:2: Authentication failed")).toEqual({ reason: "auth", host: null, port: null });
+    expect(sshFailure("SSH authentication required; reconnect from PC settings")).toEqual({ reason: "auth", host: null, port: null });
+  });
+
+  it("ignores non-SSH timeout, permission, auth, DNS and connection errors (#3439)", () => {
+    for (const words of [
+      "request timeout after 10s",
+      "could not connect to host: request timeout after 10s",
+      "bridge timed out waiting for herdr",
+      "HTTP 504 Gateway Timeout",
+      "EACCES: permission denied, open '/tmp/foo'",
+      "EACCES: permission denied, open '/tmp/herdr.sock'",
+      "Warning: Identity file /home/u/.ssh/id_work not accessible: Permission denied.",
+      "Warning: Identity file /home/u/.ssh/id_work not accessible: Permission denied.\r\nHost key verification failed.",
+      "Permission denied (EACCES)",
+      "HTTP 401: Authentication failed",
+      "Authentication failed. Please check your API credentials.",
+      "channel 3: open failed: connect failed: Connection refused",
+      "curl: (7) Failed to connect to 127.0.0.1 port 4321: Connection refused",
+      "getaddrinfo: Name or service not known",
+      "RTNETLINK answers: Network is unreachable",
+      "This PC's Ovis did not answer at 127.0.0.1:4321 through SSH within 15 seconds. Reconnect after checking that it runs.",
+    ]) expect(sshFailure(words)).toBeNull();
   });
 
   it("knows no other failure, so the sidebar shows its words as written", () => {

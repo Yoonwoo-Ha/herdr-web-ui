@@ -786,8 +786,6 @@ Comfortable values are `:root`; the final column is the complete compact overrid
 | `--menu-w` | `280px` | — | Standard popover menu width |
 | `--menu-w-wide` | `420px` | — | Wide popover list width and height cap (the comments list) |
 | `--popover-w` | `360px` | — | Anchored popover form width (the comment form) |
-| `--dialog-w-sm` | `360px` | — | Compact form width |
-| `--dialog-w-md` | `420px` | — | Confirmation dialog width |
 | `--dialog-w-form` | `525px` | — | Form dialog width (the worktree dialog; the new workspace dialog reaches the same width from `--sidebar-w` and `--content-w`) |
 | `--dialog-w` | `560px` | — | Standard modal dialog width (session history, unsent text) |
 | `--dialog-w-lg` | `1100px` | — | Wide file/diff modal width |
