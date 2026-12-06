@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Machine } from "../shared/machines.ts";
@@ -78,34 +77,14 @@ function responses() {
 
 async function fixture(options: { bootId?: string; now?: () => number; serverId?: () => string | undefined; moveOfferMs?: { idle: number; active: number } } = {}) {
   const root = mkdtempSync(join(tmpdir(), "herdr-machine-refresh-"));
-  const path = join(root, "herdr.sock");
   const local = responses();
-  const sockets = new Set<Socket>();
-  const server = createServer((socket) => {
-    sockets.add(socket);
-    socket.on("close", () => sockets.delete(socket));
-    let input = "";
-    socket.on("data", (chunk) => {
-      input += chunk.toString();
-      if (!input.includes("\n")) return;
-      const request = JSON.parse(input.split("\n")[0]!);
-      if (request.method === "pane.process_info") { socket.end(JSON.stringify({ id: request.id, result: { process_info: { foreground_processes: [] } } }) + "\n"); return; }
-      if (request.method !== "session.snapshot") throw new Error(`unexpected fixture RPC: ${request.method}`);
-      void local.read().then((captured) => socket.end(JSON.stringify({ id: request.id, result: { snapshot: captured } }) + "\n"));
-    });
-  });
-  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(path, resolve); });
-  const previousSocket = process.env["HERDR_SOCKET"];
-  process.env["HERDR_SOCKET"] = path;
   const terminalsLost: string[] = [];
   const push = { seed() {}, async onStatus() {}, async onEnded() {}, async onTerminalsLost(machineId: string) { terminalsLost.push(machineId); } } as unknown as PushService;
-  const manager = new MachineManager(join(root, "state"), push, new CompletionTracker(null), undefined, options);
+  const completions = new CompletionTracker(null);
+  // A process-wide socket override would also send a neighboring test server's pending reads here.
+  const manager = new MachineManager(join(root, "state"), push, completions, () => completions.readSnapshot(local.read), options);
   cleanups.push(() => {
     manager.stop(); local.finish();
-    for (const socket of sockets) socket.destroy();
-    server.close();
-    if (previousSocket === undefined) delete process.env["HERDR_SOCKET"];
-    else process.env["HERDR_SOCKET"] = previousSocket;
     rmSync(root, { recursive: true, force: true });
   });
   await until(() => manager.list()[0]?.state === "connected");

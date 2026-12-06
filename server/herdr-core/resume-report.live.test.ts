@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { meetsMinVersion } from "../../shared/agent-catalog.ts";
 import { IsolatedCore, stoppedCleanly } from "../../scripts/test-hc.ts";
 import { HcConnection } from "./connection.ts";
@@ -19,6 +21,28 @@ const MARK = "RESUMED-BY-OVIS";
 const IDLE = `'${process.execPath}' -e 'setInterval(() => {}, 1 << 30)'`;
 
 type Event = { type: string; terminal?: string; data?: Record<string, unknown> };
+
+/** A successful PTY write only queues the bytes. Like hc's own resume test, wait until the command is saved. */
+async function waitForSavedReport(core: IsolatedCore, address: string, pid: number): Promise<void> {
+  const { XDG_STATE_HOME, HC_SESSION } = core.env;
+  if (!XDG_STATE_HOME || !HC_SESSION) throw new Error("missing isolated hc state path");
+  const registry = join(XDG_STATE_HOME, "herdr-core", HC_SESSION, "terminals.json");
+  const terminalId = address.slice(1); // hc's local address is t<ID>; its registry is keyed by <ID>.
+  const deadline = performance.now() + WAIT_MS;
+  do {
+    // Open the current snapshot in one read; hc replaces the file atomically.
+    const bytes = await readFile(registry, "utf8").catch((error: unknown) => {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (bytes !== null) {
+      const state: { terminals: Record<string, { resume?: { words: Record<string, { record: object | null }> } }> } = JSON.parse(bytes);
+      if (state.terminals[terminalId]?.resume?.words[pid]?.record != null) return;
+    }
+    await Bun.sleep(25);
+  } while (performance.now() < deadline);
+  throw new Error(`no saved resume report for ${address} PID ${pid} within ${WAIT_MS}ms`);
+}
 
 const pc = platformProcesses();
 
@@ -90,6 +114,7 @@ describe.skipIf(!bin || pc === null)("resume reports against a real hc", () => {
       return;
     }
     expect(written).toEqual([before.foreground!.pid]);
+    await waitForSavedReport(core, address, before.foreground!.pid);
 
     const status = await hc.call("server.status", {});
     process.kill(status.holder!.pid, "SIGKILL");

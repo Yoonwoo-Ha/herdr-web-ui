@@ -106,9 +106,11 @@ try {
       await page.locator(`.pane-select[title^="${pane} —"]`).click();
       await page.locator(`[data-layout-pane="${pane}"] [data-pane-content]`).waitFor();
       const attaches: string[] = [];
+      const typed: string[] = [];
       socket.on("framesent", ({ payload }) => {
-        const message: { type: string; pane_id?: string } = JSON.parse(String(payload));
+        const message: { type: string; pane_id?: string; text?: string } = JSON.parse(String(payload));
         if (message.type === "attach" && message.pane_id) attaches.push(message.pane_id);
+        if (message.type === "input" && message.pane_id === pane && message.text !== undefined) typed.push(message.text);
       });
       const original = (await sessionSnapshot(socketPath)).panes.find((p) => p.pane_id === pane);
       assert.ok(original);
@@ -133,11 +135,18 @@ try {
       }
 
       await page.locator(`[data-layout-pane="${pane}"] .xterm-helper-textarea`).focus();
-      const output = frame(socket, "fresh command output", (m) => m.type === "pty-data" && m.pane_id === pane && m.data.includes("REATTACH-OK"));
+      // herdr sends a drawn screen in frames cut at any byte: the output line can come split across two
+      let drawn = "";
+      const output = frame(socket, "fresh command output", (m) => m.type === "pty-data" && m.pane_id === pane && (drawn += m.data).includes("REATTACH-OK"));
       // The echoed command does not contain the output sentinel, so only execution satisfies it.
       await page.keyboard.type("printf 'REATTACH-%s\\n' OK");
       await page.keyboard.press("Enter");
-      await output;
+      // a missed output says whether the keys left the page, or what the page showed instead of taking them
+      await output.catch(async (error: unknown) => {
+        // a held draft is one of these banners
+        const banners = await page.locator(".terminal-banner").allTextContents();
+        throw new Error(`${error instanceof Error ? error.message : String(error)}; input sent: ${JSON.stringify(typed.join(""))}; banners: ${JSON.stringify(banners)}; drawn since: ${JSON.stringify(drawn.slice(-300))}`);
+      });
       const read = await paneRead({ paneId: pane, source: "visible" }, socketPath);
       assert.match(read.text, /(?:^|\n)REATTACH-OK(?:\r?\n|$)/);
       await page.evaluate(() => new Promise<void>((resolve, reject) => {
