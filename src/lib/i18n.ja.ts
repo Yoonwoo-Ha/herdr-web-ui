@@ -737,6 +737,8 @@ const BASE: Record<string, string> = {
   "Not pasted: the line or the terminal changed meanwhile. Paste again.": "未貼り付け: その間に入力行かターミナルが変わりました。もう一度貼り付けてください。",
   "Nothing to paste: the clipboard is empty.": "貼り付けるものがありません: クリップボードが空です。",
   "Reopen closed panel": "閉じたパネルを再度開く",
+  "Last seen {when}": "最終アクセス {when}",
+  "Offline · last seen {when}": "オフライン · 最終接続 {when}",
 };
 
 export const JA_PARTS: Record<string, Record<string, string>> = {

@@ -1,0 +1,353 @@
+import { describe, expect, it } from "bun:test";
+
+import type { PairedDevice } from "../../shared/access.ts";
+import type { Machine } from "../../shared/machines.ts";
+import type { HerdrPane, RelayStatus } from "../../shared/protocol.ts";
+import { GLOBAL_RELAY, SEOUL_RELAY } from "../../shared/relay-regions.ts";
+import { machineStatusDot, STATE_WORD } from "../components/MachineSidebar.tsx";
+import { translate } from "./i18n.ts";
+import {
+  buildOrbitModel,
+  COMPACT_NODE_LIMIT,
+  isDirectOrbitRoute,
+  layoutOrbit,
+  MAX_ORBIT_NODES,
+  orbitSize,
+  PULL_REACH,
+  rubberBand,
+  stepSpring,
+  ZERO_VECTOR,
+} from "./relayOrbitLayout.ts";
+
+const t = (key: string, vars?: Record<string, string | number>) => translate("en", key, vars);
+
+function makePane(agent: string, status: HerdrPane["agent_status"]): HerdrPane {
+  return {
+    pane_id: `${agent}-${status}`,
+    workspace_id: "ws-1",
+    tab_id: "tab-1",
+    terminal_id: "term-1",
+    focused: false,
+    revision: 1,
+    agent,
+    display_agent: agent,
+    agent_status: status,
+  };
+}
+
+function makeMachine(partial: Partial<Machine> & Pick<Machine, "id" | "name" | "kind">): Machine {
+  return {
+    enabled: true,
+    state: "connected",
+    error: null,
+    snapshot: null,
+    ...partial,
+  };
+}
+
+function makeDevice(partial: Partial<PairedDevice> & Pick<PairedDevice, "id" | "label">): PairedDevice {
+  return {
+    role: "drive",
+    created_at: "2026-12-01T00:00:00Z",
+    last_seen_at: "2026-12-01T00:00:00Z",
+    current: false,
+    ...partial,
+  };
+}
+
+const onlineRelay: RelayStatus = {
+  phase: "online",
+  relay: SEOUL_RELAY,
+  app: "https://app.ovis.sh",
+  sessions: 2,
+  blocked: null,
+  error: null,
+};
+
+describe("relayOrbitLayout physics", () => {
+  it("rubberBand keeps pulls strictly below reach and preserves zero", () => {
+    expect(rubberBand(ZERO_VECTOR)).toEqual(ZERO_VECTOR);
+    const far = rubberBand({ x: 500, y: 0 }, PULL_REACH);
+    expect(far.x).toBeGreaterThan(PULL_REACH * 0.9);
+    expect(far.x).toBeLessThan(PULL_REACH);
+    expect(far.y).toBe(0);
+  });
+
+  it("stepSpring settles back to rest within bounded steps", () => {
+    let spring: ReturnType<typeof stepSpring> = { offset: { x: 60, y: -40 }, velocity: ZERO_VECTOR };
+    let steps = 0;
+    while (spring !== null && steps < 300) {
+      spring = stepSpring(spring, 1 / 60);
+      steps += 1;
+    }
+    expect(spring).toBeNull();
+    expect(steps).toBeGreaterThan(10);
+    expect(steps).toBeLessThan(300);
+  });
+});
+
+describe("buildOrbitModel", () => {
+  it("builds nodes for paired devices and remote PCs, excluding local and hosted other-PC entries", () => {
+    const machines: Machine[] = [
+      makeMachine({ id: "local", name: "home-server", kind: "local" }),
+      makeMachine({
+        id: "gpu",
+        name: "gpu-box",
+        kind: "relay",
+        route: "relay",
+        relay: { server_id: "a".repeat(32), relay: SEOUL_RELAY },
+        snapshot: {
+          workspaces: [],
+          panes: [makePane("Claude", "working"), makePane("Codex", "blocked")],
+        } as unknown as Machine["snapshot"],
+      }),
+      makeMachine({
+        id: "mbp",
+        name: "macbook",
+        kind: "relay",
+        route: "direct",
+        direct_via: "tailscale",
+      }),
+      // Hosted other-PC entries (otherPcServer) are omitted like MyPcRows does.
+      makeMachine({ id: `shell-pc-${"b".repeat(32)}`, name: "elsewhere", kind: "relay" }),
+    ];
+    const devices: PairedDevice[] = [
+      makeDevice({
+        id: "d-phone",
+        label: "iPhone · Safari",
+        via_relay: true,
+        current: true,
+        connection: { route: "relay", relay: SEOUL_RELAY, rtt_ms: 22, since: "2026-12-06T00:00:00Z" },
+      }),
+      makeDevice({
+        id: "d-off",
+        label: "iPad · Safari",
+        via_relay: true,
+        last_seen_at: "2026-12-01T00:00:00Z",
+      }),
+    ];
+
+    const model = buildOrbitModel({
+      machines,
+      devices,
+      relayStatus: onlineRelay,
+      watching: false,
+      guest: false,
+      t,
+      now: Date.parse("2026-12-06T01:00:00Z"),
+    });
+
+    expect(model.center.label).toBe("home-server");
+    expect(model.center.relayLabel).toBe("Seoul relay");
+    expect(model.center.connectedCount).toBe(3);
+    expect(model.center.totalCount).toBe(4);
+
+    const gpu = model.nodes.find((node) => node.targetId === "gpu")!;
+    expect(gpu.connected).toBe(true);
+    expect(gpu.route).toBe("relay");
+    expect([gpu.working, gpu.blocked]).toEqual([1, 1]);
+    expect(gpu.agents.map((a) => `${a.label}:${a.state}`)).toEqual(["Codex:blocked", "Claude:working"]);
+
+    const phone = model.nodes.find((node) => node.targetId === "d-phone")!;
+    expect(phone.connected).toBe(true);
+    expect(phone.kind).toBe("phone");
+    expect(phone.subtitle).toBe("Seoul relay · 22 ms");
+
+    const oldIpad = model.nodes.find((node) => node.targetId === "d-off")!;
+    expect(oldIpad.connected).toBe(false);
+    expect(oldIpad.offline).toBe(true);
+    expect(oldIpad.status).toBe("offline");
+    expect(oldIpad.kind).toBe("tablet");
+    expect(oldIpad.routeLabel).toContain("Offline · last seen");
+  });
+
+  it("keeps a relay's address out of everything the map can draw", () => {
+    const own = "wss://relay.example.org:8443";
+    const model = buildOrbitModel({
+      machines: [
+        makeMachine({ id: "local", name: "Desk", kind: "local" }),
+        makeMachine({ id: "far", name: "far-box", kind: "relay", route: "relay", relay: { server_id: "c".repeat(32), relay: own } }),
+      ],
+      devices: [makeDevice({ id: "d-own", label: "Pixel", via_relay: true, connection: { route: "relay", relay: own, rtt_ms: 31, since: "2026-12-06T00:00:00Z" } })],
+      relayStatus: { ...onlineRelay, relay: own },
+      watching: false,
+      guest: false,
+      t,
+    });
+    expect(model.nodes).toHaveLength(2);
+    expect(JSON.stringify(model)).not.toMatch(/relay\.example\.org|wss:/);
+  });
+
+  it("does not count unverified devices or reconnecting PCs as connected, and preserves last-seen state", () => {
+    const now = Date.parse("2026-12-06T01:00:00Z");
+    const machines: Machine[] = [
+      makeMachine({ id: "local", name: "Desk", kind: "local" }),
+      makeMachine({ id: "ssh-1", name: "build-box", kind: "ssh", state: "reconnecting" }),
+    ];
+    const devices: PairedDevice[] = [
+      // Month-old browser cookie pairing: no live session.
+      makeDevice({ id: "d-browser", label: "Chrome", last_seen_at: "2026-11-01T00:00:00Z" }),
+      // Phone whose live route is withheld from a Watch caller.
+      makeDevice({ id: "d-phone", label: "iPhone · Safari", via_relay: true, last_seen_at: "2026-12-06T00:30:00Z" }),
+    ];
+
+    const watched = buildOrbitModel({
+      machines,
+      devices,
+      relayStatus: { ...onlineRelay, relay: GLOBAL_RELAY },
+      watching: true,
+      guest: false,
+      t,
+      now,
+    });
+
+    expect(watched.center.connectedCount).toBe(0);
+    expect(watched.center.totalCount).toBe(3);
+
+    const browser = watched.nodes.find((node) => node.targetId === "d-browser")!;
+    expect(browser.connected).toBe(false);
+    expect(browser.offline).toBe(false);
+    expect(browser.status).toBeNull();
+    expect(browser.route).toBe("unknown");
+    expect(isDirectOrbitRoute(browser.route)).toBe(false);
+    expect(browser.subtitle).toMatch(/^Last seen /);
+    expect(browser.routeLabel).toBe(browser.subtitle);
+
+    const phone = watched.nodes.find((node) => node.targetId === "d-phone")!;
+    expect(phone.connected).toBe(false);
+    expect(phone.offline).toBe(false);
+    expect(phone.status).toBeNull();
+    expect(phone.route).toBe("unknown");
+    expect(phone.subtitle).toBe("Last seen 30 min ago");
+
+    const ssh = watched.nodes.find((node) => node.targetId === "ssh-1")!;
+    expect(ssh.connected).toBe(false);
+    expect(ssh.offline).toBe(false);
+    expect(ssh.status).toBe("checking");
+    expect(ssh.route).toBe("unknown");
+    expect(ssh.subtitle).toBe("Reconnecting…");
+  });
+
+  it("counts the device that asks as connected while keeping its route unknown", () => {
+    const now = Date.parse("2026-12-06T01:00:00Z");
+    for (const [device, watching] of [
+      [makeDevice({ id: "d-cur-browser", label: "Chrome", current: true, last_seen_at: "2026-12-06T00:59:30Z" }), false],
+      [makeDevice({ id: "d-cur-watch", label: "iPhone · Safari", current: true, via_relay: true, last_seen_at: "2026-12-06T00:59:30Z" }), true],
+    ] as const) {
+      const model = buildOrbitModel({ machines: [makeMachine({ id: "local", name: "Desk", kind: "local" })], devices: [device], relayStatus: onlineRelay, watching, guest: false, t, now });
+      expect(model.center.connectedCount).toBe(1);
+      expect(model.nodes[0]!.connected).toBe(true);
+      expect(model.nodes[0]!.status).toBe("ready");
+      expect(model.nodes[0]!.route).toBe("unknown");
+      expect(isDirectOrbitRoute(model.nodes[0]!.route)).toBe(false);
+      expect(model.nodes[0]!.subtitle).toBe("Connected");
+    }
+  });
+
+  it("gives every PC the dot and the words its row of the list has", () => {
+    const pcs: Machine[] = [
+      makeMachine({ id: "ok", name: "ok", kind: "ssh" }),
+      makeMachine({ id: "core", name: "core", kind: "hc" }),
+      makeMachine({ id: "legacy", name: "legacy", kind: "relay", route: "direct" }),
+      makeMachine({ id: "starting", name: "starting", kind: "ssh", state: "connecting" }),
+      makeMachine({ id: "retry", name: "retry", kind: "ssh", state: "reconnecting" }),
+      makeMachine({ id: "refused", name: "refused", kind: "ssh", state: "reconnecting", error: "ssh: connect to host 10.0.0.9 port 22: Connection refused" }),
+      makeMachine({ id: "broken", name: "broken", kind: "ssh", state: "error" }),
+      makeMachine({ id: "off", name: "off", kind: "ssh", state: "disconnected" }),
+      makeMachine({ id: "old-bridge", name: "old-bridge", kind: "ssh", state: "disconnected", action_required: "update_bridge" }),
+      makeMachine({ id: "signin", name: "signin", kind: "ssh", state: "reconnecting", action_required: "windows_login" }),
+      makeMachine({ id: "conflict", name: "conflict", kind: "ssh", state: "disconnected", action_required: "bridge_conflict" }),
+      makeMachine({ id: "saved", name: "saved", kind: "ssh", state: "disconnected", action_required: "connect" }),
+      makeMachine({ id: "setup", name: "setup", kind: "ssh", state: "disconnected", action_required: "setup" }),
+    ];
+    const model = buildOrbitModel({ machines: [makeMachine({ id: "local", name: "Desk", kind: "local" }), ...pcs], devices: [], relayStatus: onlineRelay, watching: false, guest: false, t });
+    const drawn = Object.fromEntries(model.nodes.map((node) => [node.targetId, node.status]));
+    expect(drawn).toEqual(Object.fromEntries(pcs.map((pc) => [pc.id, machineStatusDot(pc)])));
+    // the table reaches every dot the list can draw for a PC, so the comparison above is not about one state
+    expect(new Set(Object.values(drawn))).toEqual(new Set(["ready", "checking", "failed", "offline", "needs-you"]));
+
+    const words = Object.fromEntries(model.nodes.map((node) => [node.targetId, node.subtitle]));
+    for (const pc of pcs.filter((pc) => pc.state !== "connected")) expect(words[pc.id]).toBe(t(STATE_WORD[pc.state]));
+    expect([words["ok"], words["core"], words["legacy"]]).toEqual(["SSH", "Connected", "Connected"]);
+
+    const byId = (id: string) => model.nodes.find((node) => node.targetId === id)!;
+    expect([byId("core").route, byId("legacy").route]).toEqual(["hc", "direct"]);
+    expect(isDirectOrbitRoute(byId("legacy").route)).toBe(true);
+    expect([byId("broken").offline, byId("retry").offline, byId("setup").offline]).toEqual([true, false, false]);
+    expect(model.center.connectedCount).toBe(3);
+  });
+
+  it("leaves a device the account let in, seen by a Portal visitor, neither connected nor offline", () => {
+    const model = buildOrbitModel({
+      machines: [makeMachine({ id: "local", name: "Desk", kind: "local" })],
+      devices: [makeDevice({ id: "acct", label: "iPhone · Safari", through_account: true, via_relay: true, last_seen_at: "2026-12-01T15:45:00Z" })],
+      relayStatus: onlineRelay,
+      watching: false,
+      guest: true,
+      t,
+      now: Date.parse("2026-12-06T01:00:00Z"),
+    });
+    const acct = model.nodes[0]!;
+    expect([acct.connected, acct.offline, acct.status]).toEqual([false, false, null]);
+    expect(acct.subtitle).toMatch(/^Last seen /);
+  });
+});
+
+describe("orbitSize", () => {
+  it("is one unit a pixel in any box up to its widest, so no word is drawn below its type size", () => {
+    expect(orbitSize(390, 725)).toEqual({ width: 390, height: 725, compact: true });
+    expect(orbitSize(500, 700)).toEqual({ width: 500, height: 700, compact: false });
+    expect(orbitSize(960, 812)).toEqual({ width: 960, height: 812, compact: false });
+    expect(orbitSize(1440, 812)).toEqual({ width: 960, height: 812, compact: false });
+  });
+});
+
+describe("layoutOrbit", () => {
+  const disconnected = (count: number) => Array.from({ length: count }, (_, index) =>
+    makeMachine({
+      id: `pc-${index}`,
+      name: `pc-${index}`,
+      kind: "ssh",
+      state: index === count - 1 ? "connected" : "disconnected",
+      snapshot: index === count - 1
+        ? ({ workspaces: [], panes: [makePane("Claude", "blocked")] } as unknown as Machine["snapshot"])
+        : null,
+    }),
+  );
+  const modelOf = (machines: Machine[]) => buildOrbitModel({
+    machines: [makeMachine({ id: "local", name: "Host", kind: "local" }), ...machines],
+    devices: [],
+    relayStatus: onlineRelay,
+    watching: false,
+    guest: false,
+    t,
+  });
+
+  it("draws only as many nodes as fit, the busy ones first, and says how many it left to the list", () => {
+    const compact = layoutOrbit(modelOf(disconnected(9)).nodes, 360, 600, { compact: true, showAgents: true });
+    expect(compact.nodes).toHaveLength(COMPACT_NODE_LIMIT);
+    expect(compact.foldedCount).toBe(9 - COMPACT_NODE_LIMIT);
+    const busy = compact.nodes.find((placed) => placed.node.targetId === "pc-8")!;
+    expect(busy.agents).toHaveLength(1);
+
+    const wide = layoutOrbit(modelOf(disconnected(45)).nodes, 960, 800, { compact: false, showAgents: false });
+    expect(wide.nodes).toHaveLength(MAX_ORBIT_NODES);
+    expect(wide.foldedCount).toBe(5);
+    expect(wide.nodes.some((placed) => placed.node.targetId === "pc-44")).toBe(true);
+
+    expect(layoutOrbit(modelOf(disconnected(5)).nodes, 360, 600, { compact: true, showAgents: false }).foldedCount).toBe(0);
+  });
+
+  it("omits outer agent nodes when showAgents is false", () => {
+    const model = modelOf([
+      makeMachine({
+        id: "gpu",
+        name: "gpu",
+        kind: "ssh",
+        snapshot: { workspaces: [], panes: [makePane("Claude", "working")] } as unknown as Machine["snapshot"],
+      }),
+    ]);
+    expect(layoutOrbit(model.nodes, 680, 600, { compact: false, showAgents: false }).nodes[0]!.agents).toHaveLength(0);
+    expect(layoutOrbit(model.nodes, 680, 600, { compact: false, showAgents: true }).nodes[0]!.agents).toHaveLength(1);
+  });
+});

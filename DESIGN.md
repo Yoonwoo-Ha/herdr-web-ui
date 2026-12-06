@@ -1178,6 +1178,11 @@ The values are the ones in `src/styles.css`.
   still under reduced motion. React's first frame replaces it. It follows T3 Code's `index.html`
   boot shell, which React also replaces; Ovis draws a spinner rather than a still logo, because
   on a slow link a still picture is what looked frozen.
+- The connection map (Settings → PCs & devices, opened from its row under the list) is still until
+  **Agents & motion** is switched on. Then a working agent's mark and a connecting PC's line pulse as
+  the working and reconnecting dots do (`--dur-pulse`, `--ease-pulse`); nothing else in it moves by
+  itself. A dragged node follows the pointer and springs back when let go; under reduced motion it
+  returns at once and nothing pulses.
 
 ## 7. Depth & Surface
 

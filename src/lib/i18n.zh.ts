@@ -742,6 +742,8 @@ const BASE: Record<string, string> = {
   "Not pasted: the line or the terminal changed meanwhile. Paste again.": "未粘贴：期间输入行或终端已发生变化。请重新粘贴。",
   "Nothing to paste: the clipboard is empty.": "没有可粘贴的内容：剪贴板为空。",
   "Reopen closed panel": "重新打开关闭的面板",
+  "Last seen {when}": "上次在线 {when}",
+  "Offline · last seen {when}": "离线 · 上次在线 {when}",
 };
 
 export const ZH_PARTS: Record<string, Record<string, string>> = {

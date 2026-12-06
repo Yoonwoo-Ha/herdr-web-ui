@@ -1,5 +1,5 @@
 import type { Machine } from "../../shared/machines.ts";
-import { useT } from "./i18n.ts";
+import { useT, type Translate } from "./i18n.ts";
 
 export type PcWay = "relay" | "tailscale" | "lan" | "ssh" | "address";
 
@@ -19,7 +19,11 @@ export function pcWay(machine: Pick<Machine, "kind" | "route" | "direct_via">): 
 }
 
 /** The short word a PC's row says its way with: Relay, Tailscale, Same Wi-Fi, SSH or Address. */
+export function pcWayWord(way: PcWay, t: Translate): string {
+  return way === "relay" ? t("Relay") : way === "tailscale" ? "Tailscale" : way === "lan" ? t("Same Wi-Fi") : way === "ssh" ? "SSH" : t("Address");
+}
+
 export function usePcWayWord(): (way: PcWay) => string {
   const t = useT();
-  return (way) => way === "relay" ? t("Relay") : way === "tailscale" ? "Tailscale" : way === "lan" ? t("Same Wi-Fi") : way === "ssh" ? "SSH" : t("Address");
+  return (way) => pcWayWord(way, t);
 }

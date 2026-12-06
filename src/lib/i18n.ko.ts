@@ -735,6 +735,8 @@ const BASE: Record<string, string> = {
   "Not pasted: the line or the terminal changed meanwhile. Paste again.": "붙여넣지\u00a0못했습니다: 그\u00a0사이\u00a0입력창이나\u00a0터미널이\u00a0바뀌었습니다. 다시\u00a0붙여넣으세요.",
   "Nothing to paste: the clipboard is empty.": "붙여넣을\u00a0내용이\u00a0없습니다: 클립보드가\u00a0비어\u00a0있습니다.",
   "Reopen closed panel": "닫은 패널 다시 열기",
+  "Last seen {when}": "마지막 접속 {when}",
+  "Offline · last seen {when}": "오프라인 · 마지막 접속 {when}",
 };
 
 export const KO_PARTS: Record<string, Record<string, string>> = {

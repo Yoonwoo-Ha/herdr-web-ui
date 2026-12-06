@@ -83,6 +83,17 @@ the reading of a tool result's JSON envelope and `tool denied:` / `tool failed:`
 Copyright (c) 2026 Altan Sarisin. The MIT license text below applies. The session binding in
 `server/muse-store.ts` is Ovis's own.
 
+## GOAT FleetGraph orbit layout and spring drag
+
+`src/lib/relayOrbitLayout.ts` and `src/components/RelayOrbitDialog.tsx` adapt the radial orbit
+geometry, compact overflow folding, and rubber-band / damped-spring drag motion from
+[`goat-si/goat`](https://github.com/goat-si/goat):
+`packages/v1/client-runtime/src/state/fleetLayout.ts`, and `fleetDrag.ts` and `FleetGraph.tsx` in
+`apps/web/src/v1/components/fleet/`, at revision `26e4d7a807fbd7121b3104fcfeda25277dd809aa`, under
+MIT, Copyright (c) 2026 goat-si contributors. The MIT license text below applies. Ovis's
+hub-and-spoke connection model, presence/route mapping, accessibility controls, and theme styling
+are Ovis's own.
+
 ## Ovis for the desktop
 
 The desktop app (`app/electron`) ships these programs unmodified, downloaded at build time from

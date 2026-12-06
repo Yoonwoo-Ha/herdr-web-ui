@@ -1,0 +1,432 @@
+/* Connection map of Settings → PCs & devices, opened over the app from its row under the list (token-only CSS; no color literals or !important). */
+
+.relay-orbit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--hairline) solid var(--border);
+  background: var(--bg-panel);
+}
+
+.relay-orbit-head-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.relay-orbit-summary {
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+}
+
+.relay-orbit-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.relay-orbit-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.relay-orbit-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+  background: var(--surface-raised);
+}
+
+.relay-orbit-canvas {
+  position: relative;
+  flex: 1 1 0%;
+  min-height: 0;
+}
+
+.relay-orbit-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 46%),
+    radial-gradient(color-mix(in srgb, var(--text) 10%, transparent) 1px, transparent 1px) center / var(--space-4) var(--space-4);
+  mask-image: radial-gradient(ellipse at center, var(--text) 35%, transparent 82%);
+}
+
+/* one finger drags a node whichever way it moves; two still zoom the page */
+.relay-orbit-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  touch-action: pinch-zoom;
+}
+
+.relay-orbit-folded {
+  position: relative;
+  margin: 0;
+  padding-block-start: var(--space-2);
+  text-align: center;
+  font-size: var(--fs-2xs);
+  color: var(--text-dim);
+}
+
+.relay-orbit-ring {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text) 14%, transparent);
+  stroke-dasharray: 6 8;
+  stroke-linecap: round;
+}
+
+.relay-orbit-ring.is-outer {
+  opacity: 0.45;
+}
+
+.relay-orbit-center-ring {
+  fill: none;
+  stroke: color-mix(in srgb, var(--accent) 52%, transparent);
+  stroke-dasharray: 3 7;
+}
+
+.relay-orbit-center-core {
+  fill: var(--accent);
+  stroke: var(--border-strong);
+  stroke-width: 1.25px;
+}
+
+.relay-orbit-center-core.is-off {
+  fill: var(--bg-hover);
+}
+
+.relay-orbit-center-icon {
+  color: var(--primary-text);
+}
+
+.relay-orbit-center-icon.is-off {
+  color: var(--text-dim);
+}
+
+.relay-orbit-edge {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 1.4px;
+  stroke-linecap: round;
+  transition: stroke var(--dur-fast) var(--ease-out), stroke-width var(--dur-fast) var(--ease-out);
+}
+
+.relay-orbit-edge.is-direct {
+  stroke: var(--status-done);
+  stroke-opacity: 0.72;
+}
+
+.relay-orbit-edge.is-relay {
+  stroke: var(--accent);
+  stroke-dasharray: 5 4;
+  stroke-opacity: 0.82;
+}
+
+.relay-orbit-edge.is-slow {
+  stroke: var(--notice);
+  stroke-dasharray: 5 4;
+  stroke-opacity: 0.92;
+}
+
+.relay-orbit-edge.is-checking {
+  stroke: var(--status-working);
+  stroke-dasharray: 4 4;
+}
+
+.relay-orbit-edge.is-offline {
+  stroke: var(--border-strong);
+  stroke-dasharray: 2 5;
+  stroke-opacity: 0.55;
+}
+
+.relay-orbit-edge.is-unknown {
+  stroke: var(--border-strong);
+  stroke-dasharray: 3 5;
+  stroke-opacity: 0.72;
+}
+
+.relay-orbit-edge.is-active {
+  stroke-width: 2.3px;
+  stroke-opacity: 1;
+}
+
+.relay-orbit-edge.is-dim {
+  stroke-opacity: 0.24;
+}
+
+.relay-orbit-agent-link {
+  stroke: var(--border-strong);
+  stroke-width: 1.1px;
+  stroke-dasharray: 2 4;
+}
+
+.relay-orbit-agent-link.is-working {
+  stroke: var(--status-working);
+  stroke-opacity: 0.65;
+  stroke-dasharray: none;
+}
+
+.relay-orbit-agent-link.is-blocked {
+  stroke: var(--notice);
+  stroke-opacity: 0.75;
+  stroke-dasharray: none;
+}
+
+/* the only motion that runs by itself, and only with Agents & motion on: a working agent's mark and a connecting PC's
+   line pulse in steps, as the working and reconnecting dots do everywhere else */
+.relay-orbit-edge.is-pulsing,
+.relay-orbit-agent-circle.is-pulsing {
+  animation: pulse var(--dur-pulse) var(--ease-pulse) infinite;
+}
+
+.relay-orbit-node {
+  cursor: grab;
+  outline: none;
+}
+
+.relay-orbit-node:active {
+  cursor: grabbing;
+}
+
+/* an away or unpicked node recedes by its mark; its name stays text at full strength in the dimmer colour */
+.relay-orbit-node.is-away .relay-orbit-node-mark {
+  opacity: 0.58;
+}
+
+.relay-orbit-node.is-dim .relay-orbit-node-mark {
+  opacity: 0.36;
+}
+
+.relay-orbit-node-ring {
+  fill: var(--bg-panel);
+  stroke: var(--text-dim);
+  stroke-width: 1.6px;
+  transition: stroke var(--dur-fast) var(--ease-out), stroke-width var(--dur-fast) var(--ease-out);
+}
+
+.relay-orbit-node-ring.is-relay {
+  stroke: color-mix(in srgb, var(--accent) 68%, var(--border-strong));
+}
+
+.relay-orbit-node-ring.is-direct {
+  stroke: color-mix(in srgb, var(--status-done) 65%, var(--border-strong));
+}
+
+.relay-orbit-node-ring.is-checking {
+  stroke: var(--status-working);
+}
+
+.relay-orbit-node-ring.is-attention {
+  stroke: var(--notice);
+}
+
+.relay-orbit-node-ring.is-offline,
+.relay-orbit-node-ring.is-unknown {
+  stroke: var(--border-strong);
+}
+
+.relay-orbit-node-ring.is-selected {
+  stroke: var(--accent);
+  stroke-width: 2.4px;
+}
+
+.relay-orbit-node:focus-visible .relay-orbit-node-ring {
+  stroke: var(--accent);
+  stroke-width: 2.4px;
+}
+
+.relay-orbit-node-icon {
+  color: var(--text-strong);
+}
+
+.relay-orbit-node.is-away .relay-orbit-node-icon {
+  color: var(--text-dim);
+}
+
+.relay-orbit-badge {
+  fill: var(--status-working);
+}
+
+.relay-orbit-badge.is-attention {
+  fill: var(--notice);
+}
+
+.relay-orbit-badge-text {
+  fill: var(--bg);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+}
+
+.relay-orbit-agent-circle {
+  fill: var(--bg-panel);
+  stroke: var(--text-dim);
+  stroke-width: 1.4px;
+}
+
+.relay-orbit-agent-circle.is-working {
+  stroke: var(--status-working);
+}
+
+.relay-orbit-agent-circle.is-blocked {
+  stroke: var(--notice);
+}
+
+.relay-orbit-agent-initial {
+  fill: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+}
+
+/* every word in the drawing is the smallest type token: the drawing is never scaled below one unit a pixel */
+.relay-orbit-label,
+.relay-orbit-sub,
+.relay-orbit-agent-label {
+  font-family: var(--font-ui);
+  font-size: var(--fs-2xs);
+  paint-order: stroke;
+  stroke: var(--surface-raised);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.relay-orbit-label {
+  fill: var(--text-strong);
+  font-weight: var(--fw-medium);
+}
+
+.relay-orbit-sub,
+.relay-orbit-agent-label,
+.relay-orbit-node.is-away .relay-orbit-label,
+.relay-orbit-node.is-dim .relay-orbit-label,
+.relay-orbit-node.is-dim .relay-orbit-sub {
+  fill: var(--text-dim);
+}
+
+.relay-orbit-sub.is-relay {
+  fill: var(--accent);
+}
+
+.relay-orbit-sub.is-slow {
+  fill: var(--notice);
+}
+
+.relay-orbit-status-halo {
+  fill: var(--surface-raised);
+}
+
+.relay-orbit-status[data-state="ready"] { color: var(--status-done); }
+.relay-orbit-status[data-state="needs-you"],
+.relay-orbit-status[data-state="updating"] { color: var(--notice); }
+.relay-orbit-status[data-state="checking"] { color: var(--status-working); }
+.relay-orbit-status[data-state="failed"] { color: var(--status-blocked); }
+.relay-orbit-status[data-state="offline"] { color: var(--text-dim); }
+
+.relay-orbit-inspector {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--hairline) solid var(--border);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-panel));
+  font-size: var(--fs-xs);
+}
+
+.relay-orbit-inspector-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-dim);
+  min-width: 0;
+}
+
+.relay-orbit-inspector-name {
+  font-weight: var(--fw-semibold);
+  color: var(--text-strong);
+}
+
+.relay-orbit-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--hairline) solid var(--border);
+  background: var(--bg-panel);
+  font-size: var(--fs-2xs);
+  color: var(--text-dim);
+}
+
+.relay-orbit-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.relay-orbit-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.relay-orbit-legend-line {
+  width: var(--space-4);
+  height: 0;
+  border-top: 2px solid var(--status-done);
+}
+
+.relay-orbit-legend-line.is-relay {
+  border-top-color: var(--accent);
+  border-top-style: dashed;
+}
+
+/* Above .settings-over-preview (z-modal + 2), matching ConnectPhoneDialog; inside a phone's notch and home bar. */
+.relay-orbit-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-modal) + 3);
+  display: flex;
+  flex-direction: column;
+  height: var(--app-height, 100dvh);
+  padding: var(--safe-area-top) var(--safe-area-right) var(--safe-area-bottom) var(--safe-area-left);
+  background: var(--bg-panel);
+}
+
+/* the surface takes the keyboard only when nothing in it can: no ring around the whole map */
+.relay-orbit-fullscreen:focus {
+  outline: none;
+}
+
+/* a row of the list, marked by a pick in this map and by nothing else: so its mark comes with the map, not with Settings */
+.devices-row.is-orbit-selected {
+  background: var(--accent-tint);
+  margin: 0 calc(var(--space-4) * -1);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-sm);
+}

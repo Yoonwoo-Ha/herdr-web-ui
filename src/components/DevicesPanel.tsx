@@ -35,6 +35,10 @@ export interface DevicesPanelProps {
   auth: HealthAuth | null;
   onPaired?: () => void;
   onRevokedAll?: () => void;
+  /** each list this one reads that differs from the one before, for the connection map, which draws what this list says */
+  onDevices?: (devices: readonly PairedDevice[]) => void;
+  /** the device picked in the connection map: its row is drawn as picked */
+  selectedDeviceId?: string | null;
   kindOf?: (label: string) => string | null;
   currentAction?: ReactNode;
   more?: HTMLElement | null;
@@ -42,7 +46,7 @@ export interface DevicesPanelProps {
 
 
 
-export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, kindOf, currentAction = null, more = null }: DevicesPanelProps) {
+export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onDevices, selectedDeviceId = null, kindOf, currentAction = null, more = null }: DevicesPanelProps) {
   const t = useT();
   const [devices, setDevices] = useState<PairedDevice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +69,18 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, kin
   const pairingSelfLock = useRef(false);
   const reads = useRef({ started: 0, landed: 0 });
   const inFlight = useRef(0);
+  const tellDevices = useRef(onDevices);
+  tellDevices.current = onDevices;
+  const told = useRef<string | null>(null);
+  // a list that was read is shown here and, when it is not the one read before, told to the page: a poll that finds
+  // nothing new tells it nothing, and a read that failed leaves it with the last one that did not
+  const show = useCallback((list: PairedDevice[]) => {
+    setDevices(list);
+    const text = JSON.stringify(list);
+    if (text === told.current) return;
+    told.current = text;
+    tellDevices.current?.(list);
+  }, []);
 
   const load = useCallback(async ({ quiet = false, check = false } = {}) => {
     const started = generation.current;
@@ -75,7 +91,7 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, kin
       const list = await fetchDevices(check);
       if (stale()) return;
       reads.current.landed = read;
-      setDevices(list);
+      show(list);
       if (!quiet) setError(null);
       // a device the account's list let in spent no code here: the PC's own banner tells of it, and a code shown stays
       const fresh = list.filter((d) => !d.through_account && !known.current.has(d.id));
@@ -93,7 +109,7 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, kin
     } finally {
       inFlight.current--;
     }
-  }, [t, onDevicePaired]);
+  }, [t, onDevicePaired, show]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     // never over a read still on its way: a later quiet read landing first would make a Check now's answer stale
@@ -141,14 +157,14 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, kin
     setError(null);
     try {
       const list = await pairThisBrowser();
-      setDevices(list);
+      show(list);
       known.current = new Set(list.map((device) => device.id));
       setJustPaired(list.find((device) => device.current)!.label);
       onPaired?.();
     } catch (e) {
       if (e instanceof UnconfirmedPairing) {
         setError(t("Could not confirm this browser is paired. Check that cookies are enabled, then try again."));
-        void fetchDevices().then((list) => { setDevices(list); known.current = new Set(list.map((device) => device.id)); }, () => undefined);
+        void fetchDevices().then((list) => { show(list); known.current = new Set(list.map((device) => device.id)); }, () => undefined);
       } else setError(e instanceof Error ? e.message : String(e));
     }
     finally {
@@ -202,7 +218,7 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, kin
     }
     generation.current += 1;
     setConfirmingAll(false);
-    setDevices([]);
+    show([]);
     known.current = new Set();
     setCode(null);
     setJustPaired(null);
@@ -250,7 +266,7 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, kin
         {check !== null && <div className="devices-check">{check}</div>}
         <ul className="devices-list">
           {[...devices].sort((a, b) => Number(b.current) - Number(a.current)).map((d) => (
-            <li key={d.id} className={!d.connection && d.via_relay && !watching && !guest && !seenLately(d) ? "devices-row is-away" : "devices-row"}>
+            <li key={d.id} data-device={d.id} className={`devices-row${!d.connection && d.via_relay && !watching && !guest && !seenLately(d) ? " is-away" : ""}${selectedDeviceId === d.id ? " is-orbit-selected" : ""}`}>
               {renaming?.id === d.id ? (
                 <form className="devices-rename" onSubmit={(e) => { e.preventDefault(); void rename(); }}>
                   <input className="input" value={renaming.label} maxLength={48} autoFocus aria-label={t("Device name")} onChange={(e) => setRenaming({ id: d.id, label: e.target.value })} />

@@ -31,6 +31,7 @@ import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { sidebarAgents } from "../lib/sidebarAgents.ts";
 import { useEdgeFades } from "../lib/useEdgeFades.ts";
 import "./Machines.css";
+import type { StatusDotState } from "./StatusDot.tsx";
 import "./SidebarSections.css";
 import { t, useT } from "../lib/i18n.ts";
 import { asksChoice, FoundHerdrChoices } from "./FoundHerdrChoices.tsx";
@@ -491,6 +492,12 @@ export function machineAway(machine: Pick<Machine, "kind" | "enabled" | "state" 
 export function machineDotState(machine: Machine): string {
   if (machine.action_required === "setup" || asksWhatToConnect(machine)) return "setup";
   return machineAway(machine) !== null ? "disconnected" : machine.state;
+}
+
+/** That state as the dot of Settings → PCs & devices draws it: on the PC's row, and on its node of the connection map. */
+export function machineStatusDot(machine: Machine): StatusDotState {
+  const state = machineDotState(machine);
+  return state === "connected" ? "ready" : state === "setup" ? "needs-you" : state === "connecting" || state === "reconnecting" ? "checking" : state === "error" ? "failed" : "offline";
 }
 
 export type ManageAction = "rename" | "toggle" | "setup" | "update" | "hide" | "remove";
