@@ -13,7 +13,7 @@ import { SHARED_SETTING_KEYS } from "../../shared/preferences.ts";
 import { TELEMETRY_SETTINGS_KEYS, TELEMETRY_THEME_SIDE_KEYS, telemetrySettings } from "../../shared/telemetry.ts";
 import { NOTICE_VERSION } from "../../shared/telemetry-notice.ts";
 import { SETTING_SCOPE, telemetrySettingsSnapshot, alertPrefs, CHAT_FONT_MAX, CHAT_FONT_MIN, CHAT_LANE_MAX_REM, CHAT_LANE_MIN, CHAT_WIDTHS, chatFontSize, chatLaneLength, chatLaneWidth, DEFAULT_SETTINGS, QUICK_REPLIES_MAX, QUICK_REPLY_MAX_CHARS, quickReplyButtons, sanitizeSettings, terminalTheme, forgetPaneViews, DICTATION_LANGUAGES, VOICE_BUTTONS, VOICE_ENGINES, wantsVoiceInput } from "./settings.ts";
-import { applyToDocument, KEY_BAR_STORAGE_KEY, loadSettings, pcLoadOn, saveBootRows, saveSettings, secretFieldOn, TERMINAL_SECRET_FIELD_STORAGE_KEY } from "./settings.ts";
+import { applyToDocument, KEY_BAR_REVISION_STORAGE_KEY, KEY_BAR_STORAGE_KEY, loadSettings, pcLoadOn, saveBootRows, saveSettings, secretFieldOn, TERMINAL_SECRET_FIELD_STORAGE_KEY } from "./settings.ts";
 import { customRow, NO_CUSTOM_THEMES, readThemeFile, withTheme } from "./customThemes.ts";
 import { CUSTOM_ROWS_STORAGE_KEY, CUSTOM_THEMES_STORAGE_KEY } from "./themeBoot.ts";
 import { sanitizeSettings as oldSanitizeSettings, saveSettings as oldSaveSettings } from "./settings.legacy-fixture.ts";
@@ -112,6 +112,38 @@ describe("saved theme migration", () => {
     // that build writes the record with the fields it knows, and no other key of the key bar's
     window.localStorage.setItem(KEY_BAR_STORAGE_KEY, JSON.stringify({ items: DEFAULT_SETTINGS.keyBarItems, custom: null, history: true }));
     expect(loadSettings().keyBarOwnKeys).toEqual(own);
+  });
+
+  it("tracks keyBarRevision in its own key, defaults to 0 when absent or invalid, bumps only on key-bar writes, and survives older tabs", () => {
+    expect(loadSettings().keyBarRevision).toBe(0);
+    expect(sanitizeSettings({}).keyBarRevision).toBe(0);
+    for (const invalid of [-1, 1.5, Number.NaN, "3", null, {}]) expect(sanitizeSettings({ keyBarRevision: invalid }).keyBarRevision).toBe(0);
+    expect(SETTING_SCOPE.keyBarRevision).toBe("device");
+
+    // Unrelated saves leave keyBarRevision unchanged.
+    saveSettings(sanitizeSettings({ terminalFontSize: 18 }));
+    expect(loadSettings().keyBarRevision).toBe(0);
+    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("keyBarRevision");
+
+    // Key-bar writes bump monotonically even when returning to previous values.
+    const own: KeyBarItem[] = [{ type: "text", text: "git status", enter: true }];
+    saveSettings({ ...loadSettings(), keyBarOwnKeys: own });
+    expect(loadSettings().keyBarRevision).toBe(1);
+    saveSettings({ ...loadSettings(), keyBarOwnKeys: [] });
+    expect(loadSettings().keyBarRevision).toBe(2);
+    saveSettings({ ...loadSettings(), keyBarOwnKeys: own });
+    expect(loadSettings().keyBarRevision).toBe(3);
+
+    // Older tabs rewriting ovis:settings or ovis:key-bar whole cannot drop the revision.
+    oldSaveSettings({ ...readOld(), terminalFontSize: 20 });
+    window.localStorage.setItem(KEY_BAR_STORAGE_KEY, JSON.stringify({ items: DEFAULT_SETTINGS.keyBarItems, custom: null, history: true, controls: true }));
+    expect(loadSettings().keyBarRevision).toBe(3);
+
+    // Malformed revision falls back cleanly to 0.
+    records.set(KEY_BAR_REVISION_STORAGE_KEY, "not json");
+    expect(loadSettings().keyBarRevision).toBe(0);
+    records.set(KEY_BAR_REVISION_STORAGE_KEY, "-5");
+    expect(loadSettings().keyBarRevision).toBe(0);
   });
 
   it("keeps the style chosen for a Custom key bar through an older tab's whole-record save", () => {

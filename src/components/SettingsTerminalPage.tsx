@@ -4,10 +4,10 @@ import { AppWindow, ClipboardCopy, Image as ImageIcon, Keyboard, LockKeyhole, Mo
 import { TERMINAL_WHEEL_SPEED_MAX, TERMINAL_WHEEL_SPEED_MIN, secretFieldOn, useSettings } from "../lib/settings.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
-import { KeyBarLayoutPreview, KeyBarLayouts, KeyBarToggles } from "./KeyBarSettings.tsx";
+import { KeyBarLayoutPreview, KeyBarLayouts, KeyBarToggles, useKeyBarLayoutChooser } from "./KeyBarSettings.tsx";
 import { SettingsBare, Segmented, SettingsFold, SettingsGroup, SettingsQuery, SettingsRow, SettingsSelect, Stepper, Toggle, useTouchPhone } from "./SettingsControls.tsx";
 import { HERDR_WINDOW_CHOICES, type HerdrWindowChoice } from "../lib/herdrWindow.ts";
-import { chooseKeyBarLayout, DEFAULT_KEY_BAR_LAYOUT, keyBarLayoutOf } from "../lib/keyBar.ts";
+import { DEFAULT_KEY_BAR_LAYOUT, keyBarLayoutOf } from "../lib/keyBar.ts";
 
 /** `picturesArrive`: a PC Ovis reaches runs herdr-core, the one runtime that passes a pane's pictures on (herdr's TUI redraws
  *  a pane from its own grid, which keeps none), so only then is there a picture switch to show */
@@ -18,6 +18,7 @@ export function TerminalPage({ keyBarButtonRef, onEditKeyBar, picturesByDefault,
   const touch = useMediaQuery("(pointer: coarse)");
   const phone = useTouchPhone();
   const herdrWindow: HerdrWindowChoice = settings.followHerdrFocus ? "follow" : settings.releasePaneAway ? "alongside" : "separate";
+  const keyBarLayout = useKeyBarLayoutChooser(onEditKeyBar);
   return (
     <SettingsBare.Provider value={true}>
     <SettingsGroup>
@@ -33,8 +34,8 @@ export function TerminalPage({ keyBarButtonRef, onEditKeyBar, picturesByDefault,
       {!phone && <SettingsRow label={t("Wheel scroll speed")} description={t("How far one turn of the mouse wheel scrolls a terminal pane on this device: 1× is the terminal's own step, and a higher number scrolls that many times as far.")} icon={Mouse} reset={["terminalWheelSpeed"]}>
         <Stepper label={t("Wheel scroll speed")} value={settings.terminalWheelSpeed} text={`${settings.terminalWheelSpeed}×`} min={TERMINAL_WHEEL_SPEED_MIN} max={TERMINAL_WHEEL_SPEED_MAX} decreaseLabel={t("Slower wheel scrolling")} increaseLabel={t("Faster wheel scrolling")} onChange={(terminalWheelSpeed) => update({ terminalWheelSpeed })} />
       </SettingsRow>}
-      <SettingsRow label={t("Key bar layout")} description={t("Which keys the key bar shows on this device. Lean is one rounded row over the phone keyboard: Ctrl, Esc, Tab, the arrow pad, quick replies, Paste, the mic when dictation is on, and the keyboard control. Basic is the full row. A key changed in Edit key bar makes it Custom, which comes back when you choose it again.")} icon={PanelBottom} wide resetAlso={{ changed: keyBarLayoutOf(settings.keyBarItems) !== DEFAULT_KEY_BAR_LAYOUT, restore: () => update(chooseKeyBarLayout(DEFAULT_KEY_BAR_LAYOUT, settings.keyBarItems, settings.keyBarCustomItems)) }}>
-        <KeyBarLayouts onEdit={onEditKeyBar} />
+      <SettingsRow label={t("Key bar layout")} description={t("Which keys the key bar shows on this device. Lean is one rounded row over the phone keyboard: Ctrl, Esc, Tab, the arrow pad, quick replies, Paste, the mic when dictation is on, and the keyboard control. Basic is the full row. A key changed in Edit key bar makes it Custom, which comes back when you choose it again.")} icon={PanelBottom} wide condition={keyBarLayout.note === null ? undefined : <span className="settings-condition" role="status">{keyBarLayout.note}</span>} resetAlso={{ changed: keyBarLayoutOf(settings.keyBarItems) !== DEFAULT_KEY_BAR_LAYOUT, restore: () => keyBarLayout.choose(DEFAULT_KEY_BAR_LAYOUT) }}>
+        <KeyBarLayouts choose={keyBarLayout.choose} />
       </SettingsRow>
       {!searching && <KeyBarLayoutPreview />}
       <SettingsRow label={t("Key bar")} description={t("The row of terminal keys (Esc, Tab, Ctrl, arrows) shown with a terminal pane on a touch screen or a narrow window. Edit key bar chooses its keys and their order, for this device.")} icon={Keyboard} reset={["terminalKeyboardOnRequest", "terminalFoldKeyBar", "terminalAttachButton", "chatKeyRow", "terminalDoubleTapPaste", "keyBarHaptics"]}>

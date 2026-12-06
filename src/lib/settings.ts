@@ -86,6 +86,8 @@ export interface Settings {
   keyBarCustomItems: KeyBarItem[] | null;
   /** the keys the person made in the key bar editor (text keys, sequences, combinations): kept when one leaves the bar */
   keyBarOwnKeys: KeyBarItem[];
+  /** incremented on each save that changes the key bar or My keys, so cross-tab edits ending on identical values are told apart */
+  keyBarRevision: number;
   /** how a Custom bar is drawn on this device: Basic's bar the screen's width, or Lean's rounded row floating over the keyboard */
   keyBarCustomStyle: KeyBarCustomStyle;
   shortcutOverrides: ShortcutOverrides;
@@ -266,7 +268,7 @@ export type DiffStyle = (typeof DIFF_STYLES)[number];
 /** Raw custom text, key combinations and account keys are never copied. Requiring every other
  * Settings field in the projection makes a new field require an explicit collection decision. */
 type TelemetrySourceSettings = Omit<Settings,
-  "keyBarExtras" | "keyBarItems" | "keyBarCustomItems" | "keyBarOwnKeys" | "keyBarCustomStyle" | "shortcutOverrides" | "herdrPrefixKeys" | "terminalFontFamily" | "chatFontFamily" | "uiFontFamily"
+  "keyBarExtras" | "keyBarItems" | "keyBarCustomItems" | "keyBarOwnKeys" | "keyBarRevision" | "keyBarCustomStyle" | "shortcutOverrides" | "herdrPrefixKeys" | "terminalFontFamily" | "chatFontFamily" | "uiFontFamily"
   | "quickReplies" | "agentLocks" | "lockedAgents" | "opencodeParentEnds" | "ompHeldFiles" | "restoreReplacedServer" | "restoreLostScreen" | "agentNamedGroups" | "agentGroupNames" | "agentGroupOf" | "usageOrder" | "usageHidden" | "fileOpen" | "filesPanel" | "webLinks" | "reuseExternalLinkTab" | "builtInBrowser" | "browserBlockedSites" | "claudeLaunchMode" | "codexLaunchMode"
   | "claudeLaunchModel" | "claudeLaunchEffort" | "codexLaunchModel" | "codexLaunchEffort" | "agentBrowserTools" | "agentBrowser"
   | "agentHarnessTool" | "piApprovals" | "agentPermissions" | "agentModels"
@@ -343,7 +345,7 @@ export const SETTING_SCOPE = {
   agentMarks: "shared", agentLocks: "shared", lockedAgents: "shared", opencodeParentEnds: "shared", ompHeldFiles: "shared", restoreReplacedServer: "shared", restoreLostScreen: "shared", agentNamedGroups: "shared", agentGroupNames: "shared", agentGroupOf: "shared", autoSendQueued: "shared", autoTabNames: "shared", showThinking: "shared", quickReplies: "shared", builtInBrowser: "shared", browserBlockedSites: "shared",
   showQuickReplies: "shared", showUsage: "shared", usageCount: "shared",
   usageGlance: "shared", usageOrder: "shared", usageHidden: "shared", defaultView: "device", suggestionChip: "device",
-  terminalInputMode: "device", keyBarExtras: "device", keyBarItems: "device", keyBarCustomItems: "device", keyBarOwnKeys: "device", keyBarCustomStyle: "device", shortcutOverrides: "device", herdrPrefixKeys: "device", density: "device", phoneTabs: "device",
+  terminalInputMode: "device", keyBarExtras: "device", keyBarItems: "device", keyBarCustomItems: "device", keyBarOwnKeys: "device", keyBarRevision: "device", keyBarCustomStyle: "device", shortcutOverrides: "device", herdrPrefixKeys: "device", density: "device", phoneTabs: "device",
   terminalFontSize: "device",
   terminalWheelSpeed: "device", terminalFontFamily: "device", paneClipboard: "device", releasePaneAway: "device",
   terminalImages: "device",
@@ -400,6 +402,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keyBarItems: DEFAULT_KEY_BAR_ITEMS,
   keyBarCustomItems: null,
   keyBarOwnKeys: [],
+  keyBarRevision: 0,
   keyBarCustomStyle: "full",
   shortcutOverrides: {},
   herdrPrefixKeys: false,
@@ -624,6 +627,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     keyBarItems: sanitizeKeyBarItems(record["keyBarItems"], keyBarFallback),
     keyBarCustomItems: Array.isArray(record["keyBarCustomItems"]) ? sanitizeKeyBarItems(record["keyBarCustomItems"], []) : null,
     keyBarOwnKeys: sanitizeKeyBarItems(record["keyBarOwnKeys"], []),
+    keyBarRevision: sanitizeKeyBarRevision(record["keyBarRevision"]),
     keyBarCustomStyle: record["keyBarCustomStyle"] === "lean" ? "lean" : "full",
     shortcutOverrides: sanitizeShortcutOverrides(record["shortcutOverrides"]),
     herdrPrefixKeys: typeof record["herdrPrefixKeys"] === "boolean" ? record["herdrPrefixKeys"] : DEFAULT_SETTINGS.herdrPrefixKeys,
@@ -791,6 +795,8 @@ export const TERMINAL_FOLD_KEY_BAR_STORAGE_KEY = "ovis:terminal-fold-key-bar";
 export const KEY_BAR_STORAGE_KEY = "ovis:key-bar";
 /** the person's own keys, under a key a build from before them never writes: its save of the key bar record cannot drop them */
 export const KEY_BAR_OWN_STORAGE_KEY = "ovis:key-bar-own";
+/** monotonic revision bumped on each save that changes the key bar or My keys, under its own key so an older tab cannot drop it */
+export const KEY_BAR_REVISION_STORAGE_KEY = "ovis:key-bar-revision";
 export const CHAT_KEY_ROW_STORAGE_KEY = "ovis:chat-key-row";
 export const TERMINAL_DOUBLE_TAP_PASTE_STORAGE_KEY = "ovis:terminal-double-tap-paste";
 export const KEY_BAR_HAPTICS_STORAGE_KEY = "ovis:key-bar-haptics";
@@ -820,6 +826,18 @@ function plainKeyBarItems(items: readonly KeyBarItem[]): KeyBarItem[] {
   return items.filter((item) => (item.type === "key" && item.label === undefined) || item.type === "modifier");
 }
 
+function sanitizeKeyBarRevision(raw: unknown): number {
+  return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0 ? raw : 0;
+}
+
+function sameKeyBarContent(
+  a: Pick<Settings, "keyBarItems" | "keyBarCustomItems" | "keyBarOwnKeys">,
+  b: Pick<Settings, "keyBarItems" | "keyBarCustomItems" | "keyBarOwnKeys">,
+): boolean {
+  return JSON.stringify([a.keyBarItems, a.keyBarCustomItems, a.keyBarOwnKeys])
+    === JSON.stringify([b.keyBarItems, b.keyBarCustomItems, b.keyBarOwnKeys]);
+}
+
 /**
  * The main record holds a bar (`barInMain`) whose plain keys differ from the mirror this code wrote: an older tab edited
  * the bar, and its edit wins. A main record without one has nothing to say about the bar.
@@ -827,12 +845,13 @@ function plainKeyBarItems(items: readonly KeyBarItem[]): KeyBarItem[] {
  * A bar no tab of this build wrote (no `controls` mark: an older tab's save drops the mark with the Input line switch,
  * Paste and Attach files, which it draws itself) gets those three where that tab drew them (withControls).
  */
-function readKeyBar(fallback: Pick<Settings, "keyBarItems" | "keyBarCustomItems">, barInMain: boolean): Pick<Settings, "keyBarItems" | "keyBarCustomItems" | "keyBarOwnKeys"> {
+function readKeyBar(fallback: Pick<Settings, "keyBarItems" | "keyBarCustomItems">, barInMain: boolean): Pick<Settings, "keyBarItems" | "keyBarCustomItems" | "keyBarOwnKeys" | "keyBarRevision"> {
   const keyBarOwnKeys = sanitizeKeyBarItems(readStorageJson(KEY_BAR_OWN_STORAGE_KEY), []);
+  const keyBarRevision = sanitizeKeyBarRevision(readStorageJson(KEY_BAR_REVISION_STORAGE_KEY));
   const stored = readStorageJson(KEY_BAR_STORAGE_KEY);
   const withAllControls = (items: KeyBarItem[] | null): KeyBarItem[] | null => items === null ? null : withControls(items);
   if (typeof stored !== "object" || stored === null || !Array.isArray((stored as { items?: unknown }).items)) {
-    return { keyBarItems: withControls(withHistoryKey(fallback.keyBarItems)), keyBarCustomItems: withAllControls(fallback.keyBarCustomItems), keyBarOwnKeys };
+    return { keyBarItems: withControls(withHistoryKey(fallback.keyBarItems)), keyBarCustomItems: withAllControls(fallback.keyBarCustomItems), keyBarOwnKeys, keyBarRevision };
   }
   const { keyBarItems, keyBarCustomItems } = sanitizeSettings({ keyBarItems: (stored as { items: unknown }).items, keyBarCustomItems: (stored as { custom?: unknown }).custom });
   const marked = (stored as { history?: unknown }).history === true;
@@ -845,6 +864,7 @@ function readKeyBar(fallback: Pick<Settings, "keyBarItems" | "keyBarCustomItems"
     keyBarItems: controlled && !olderEdit ? withHistory : withControls(withHistory),
     keyBarCustomItems: controlled ? keyBarCustomItems : withAllControls(keyBarCustomItems),
     keyBarOwnKeys,
+    keyBarRevision,
   };
 }
 
@@ -993,10 +1013,30 @@ export function loadSettings(): Settings {
   };
 }
 
-/** false where storage refused the write (private mode, a full quota) */
-export function saveSettings(settings: Settings): boolean {
+/**
+ * Settings as storage holds them now: another tab's save is in them even before this tab has heard of it.
+ * Where storage keeps nothing or throws (private mode), the settings this tab holds.
+ */
+export function storedSettings(held: Settings): Settings {
+  try {
+    const hasAny = window.localStorage.getItem(SETTINGS_STORAGE_KEY) !== null
+      || window.localStorage.getItem(KEY_BAR_STORAGE_KEY) !== null
+      || window.localStorage.getItem(KEY_BAR_OWN_STORAGE_KEY) !== null
+      || window.localStorage.getItem(KEY_BAR_REVISION_STORAGE_KEY) !== null
+      || window.localStorage.getItem(KEY_BAR_CUSTOM_STYLE_STORAGE_KEY) !== null;
+    return hasAny ? loadSettings() : held;
+  } catch {
+    return held;
+  }
+}
+
+function writeSettings(settings: Settings): { saved: boolean; keyBarRevision: number } {
   const mirrored = sanitizeSettings(settings);
   try {
+    const before = loadSettings();
+    const keyBarRevision = sameKeyBarContent(before, mirrored)
+      ? Math.max(before.keyBarRevision, mirrored.keyBarRevision)
+      : Math.max(before.keyBarRevision, mirrored.keyBarRevision) + 1;
     window.localStorage.setItem(THEMES_STORAGE_KEY, JSON.stringify({
       darkTheme: mirrored.darkTheme, lightTheme: mirrored.lightTheme,
       mirror: { palette: mirrored.palette, paletteDark: mirrored.paletteDark, paletteLight: mirrored.paletteLight },
@@ -1014,14 +1054,21 @@ export function saveSettings(settings: Settings): boolean {
     if (window.localStorage.getItem(LEGACY_TERMINAL_IMAGES_STORAGE_KEY) !== null) window.localStorage.removeItem(LEGACY_TERMINAL_IMAGES_STORAGE_KEY);
     window.localStorage.setItem(ENTER_SENDS_STORAGE_KEY, JSON.stringify(mirrored.enterSends));
     window.localStorage.setItem(KEY_BAR_STORAGE_KEY, JSON.stringify({ items: mirrored.keyBarItems, custom: mirrored.keyBarCustomItems, history: true, controls: true }));
+    window.localStorage.setItem(KEY_BAR_REVISION_STORAGE_KEY, JSON.stringify(keyBarRevision));
     main["keyBarItems"] = plainKeyBarItems(mirrored.keyBarItems);
     delete main["keyBarCustomItems"];
+    delete main["keyBarRevision"];
     window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(main));
-    return true;
+    return { saved: true, keyBarRevision };
   } catch {
     /* private mode: preferences last for the session */
-    return false;
+    return { saved: false, keyBarRevision: mirrored.keyBarRevision };
   }
+}
+
+/** false where storage refused the write (private mode, a full quota) */
+export function saveSettings(settings: Settings): boolean {
+  return writeSettings(settings).saved;
 }
 
 type TerminalColors = { background: string; foreground: string; cursor: string; selectionBackground: string };
@@ -1106,18 +1153,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onStorage = (event: StorageEvent): void => {
-      if (event.storageArea !== window.localStorage || (event.key !== SETTINGS_STORAGE_KEY && event.key !== ENTER_SENDS_STORAGE_KEY && event.key !== VOICE_ENGINE_STORAGE_KEY && event.key !== VOICE_LANGUAGE_STORAGE_KEY && event.key !== PHONE_TABS_STORAGE_KEY && event.key !== TERMINAL_SECRET_FIELD_STORAGE_KEY && event.key !== KEY_BAR_STORAGE_KEY && event.key !== KEY_BAR_OWN_STORAGE_KEY && event.key !== KEY_BAR_CUSTOM_STYLE_STORAGE_KEY && event.key !== SIDEBAR_LISTS_STORAGE_KEY && event.key !== SIDEBAR_LIST_SWITCH_STORAGE_KEY && event.key !== null)) return;
+      if (event.storageArea !== window.localStorage || (event.key !== SETTINGS_STORAGE_KEY && event.key !== ENTER_SENDS_STORAGE_KEY && event.key !== VOICE_ENGINE_STORAGE_KEY && event.key !== VOICE_LANGUAGE_STORAGE_KEY && event.key !== PHONE_TABS_STORAGE_KEY && event.key !== TERMINAL_SECRET_FIELD_STORAGE_KEY && event.key !== KEY_BAR_STORAGE_KEY && event.key !== KEY_BAR_OWN_STORAGE_KEY && event.key !== KEY_BAR_REVISION_STORAGE_KEY && event.key !== KEY_BAR_CUSTOM_STYLE_STORAGE_KEY && event.key !== SIDEBAR_LISTS_STORAGE_KEY && event.key !== SIDEBAR_LIST_SWITCH_STORAGE_KEY && event.key !== null)) return;
       // the recognition another tab chose: audio must not keep going where this tab last sent it; the phone's tab
       // placement is the device's, so a tab still open moves its row with the one that changed it; so does where a
       // password is typed. The key bar is the device's as well: a tab still open draws the bar another tab
       // arranged, in the style it chose, and an edit made here is never made on a bar that tab has since changed; the
       // sidebar switch and its lists too, so a tab still open never keeps a choice it would not open with
       const loaded = loadSettings();
-      const { shortcutOverrides, enterSends, voiceEngine, voiceLanguage, phoneTabs, terminalSecretField, keyBarCustomStyle, sidebarLists, sidebarListSwitch } = loaded;
+      const { shortcutOverrides, enterSends, voiceEngine, voiceLanguage, phoneTabs, terminalSecretField, keyBarCustomStyle, keyBarRevision, sidebarLists, sidebarListSwitch } = loaded;
       // the arrays this tab holds stay the same ones while their keys are the same: an unrelated save redraws no bar
       const bar = <K extends "keyBarItems" | "keyBarCustomItems" | "keyBarOwnKeys">(key: K): Settings[K] =>
         JSON.stringify(loaded[key]) === JSON.stringify(held.current[key]) ? held.current[key] : loaded[key];
-      const taken = { shortcutOverrides, enterSends, voiceEngine, voiceLanguage, phoneTabs, terminalSecretField, keyBarCustomStyle, sidebarLists, sidebarListSwitch, keyBarItems: bar("keyBarItems"), keyBarCustomItems: bar("keyBarCustomItems"), keyBarOwnKeys: bar("keyBarOwnKeys") };
+      const taken = { shortcutOverrides, enterSends, voiceEngine, voiceLanguage, phoneTabs, terminalSecretField, keyBarCustomStyle, keyBarRevision, sidebarLists, sidebarListSwitch, keyBarItems: bar("keyBarItems"), keyBarCustomItems: bar("keyBarCustomItems"), keyBarOwnKeys: bar("keyBarOwnKeys") };
       stored.current = { ...stored.current, ...taken };
       advance({ ...held.current, ...taken });
     };
@@ -1181,8 +1228,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     // What a function answers is about the snapshot it was given: a field it sets is written over a newer value in
     // storage that this tab has not heard of, even when this tab already holds that very value.
     const changed = Object.fromEntries(Object.entries(next).filter(([key, value]) => differs(key, value, current) || differs(key, value, stored.current) || (fresh !== null && key in asked && differs(key, value, fresh))));
-    if (saveSettings(sanitizeSettings({ ...loadSettings(), ...changed }))) stored.current = next;
-    advance(next);
+    const beforeSave = loadSettings();
+    const toSave = sanitizeSettings({ ...beforeSave, ...changed });
+    const written = writeSettings(toSave);
+    // a save storage refused carries every change it has refused so far: only this change of the tab's own bar counts then
+    const keyBarUpdated = written.saved ? !sameKeyBarContent(beforeSave, toSave) : !sameKeyBarContent(current, next);
+    const finalNext = keyBarUpdated
+      ? { ...next, keyBarRevision: written.saved ? written.keyBarRevision : Math.max(current.keyBarRevision, next.keyBarRevision) + 1 }
+      : next;
+    if (written.saved) stored.current = finalNext;
+    advance(finalNext);
   }, [advance]);
   const own = useCallback((): Settings => held.current, []);
   const watch = useCallback((changed: () => void): (() => void) => {

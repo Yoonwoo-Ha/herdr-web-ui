@@ -1,10 +1,11 @@
-import { useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { FoldVertical, Hand, Keyboard, MessageSquareText, Paperclip, Vibrate } from "lucide-react";
 
 import "./KeyBarSettings.css";
 
-import { chooseKeyBarLayout, KEY_BAR_LAYOUT_ITEMS, keyBarFloats, keyBarItemId, keyBarItemLabel, keyBarLayoutOf, type KeyBarItem, type KeyBarLayout } from "../lib/keyBar.ts";
-import { loadSettings, useSettings } from "../lib/settings.ts";
+import { KEY_BAR_LAYOUT_ITEMS, keyBarFloats, keyBarItemId, keyBarItemLabel, keyBarLayoutOf, type KeyBarItem, type KeyBarLayout } from "../lib/keyBar.ts";
+import { editKeyBar, keyBarEditRefusal, type KeyBarEdit } from "../lib/keyBarEdit.ts";
+import { storedSettings, useSettings } from "../lib/settings.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { KeyBarEditor } from "./KeyBarEditor.tsx";
@@ -55,21 +56,50 @@ function LayoutPreview({ items, floating }: { items: readonly KeyBarItem[]; floa
   );
 }
 
-/** Settings → Terminal's key bar layouts: Lean, Basic, or the custom bar the editor holds */
-export function KeyBarLayouts({ onEdit }: { onEdit: () => void }) {
+/**
+ * Chooses a key bar layout against what storage holds now, preserving own keys from both the active
+ * bar and any displaced custom bar into My keys, or refusing with a status line when My keys is full.
+ */
+export function useKeyBarLayoutChooser(onEdit: () => void): { choose: (layout: KeyBarLayout) => void; note: string | null } {
   const t = useT();
-  const { settings, update } = useSettings();
-  const current = keyBarLayoutOf(settings.keyBarItems);
-  const customItems = current === "custom" ? settings.keyBarItems : settings.keyBarCustomItems;
+  const { settings, own, update } = useSettings();
+  const [note, setNote] = useState<string | null>(null);
+  const refused = useRef<{ edit: KeyBarEdit; note: string } | null>(null);
+
+  useEffect(() => {
+    const asked = refused.current;
+    if (asked === null || keyBarEditRefusal(settings, asked.edit) !== null) return;
+    refused.current = null;
+    setNote((currentNote) => currentNote === asked.note ? null : currentNote);
+  }, [settings.keyBarItems, settings.keyBarCustomItems, settings.keyBarOwnKeys, settings.keyBarRevision]);
+
   const choose = (layout: KeyBarLayout): void => {
-    if (layout === "custom" && customItems === null) {
+    // from what is stored now: another tab may have saved a custom bar or filled My keys since this one rendered
+    const before = storedSettings(own());
+    if (layout === "custom" && keyBarLayoutOf(before.keyBarItems) !== "custom" && before.keyBarCustomItems === null) {
+      refused.current = null;
+      setNote(null);
       onEdit();
       return;
     }
-    // from what is stored now: another tab may have saved a custom bar since this one rendered
-    const stored = loadSettings();
-    if (layout !== keyBarLayoutOf(stored.keyBarItems)) update(chooseKeyBarLayout(layout, stored.keyBarItems, stored.keyBarCustomItems));
+    const edit: KeyBarEdit = { type: "layout", layout };
+    const after = editKeyBar(before, edit);
+    const refusal = keyBarEditRefusal(before, edit);
+    const said = refusal === "my-keys" ? t("My keys is full. Delete one first.") : null;
+    refused.current = said === null ? null : { edit, note: said };
+    setNote(said);
+    if (after === before) return;
+    update(() => ({ keyBarItems: after.keyBarItems, keyBarCustomItems: after.keyBarCustomItems, keyBarOwnKeys: after.keyBarOwnKeys }));
   };
+
+  return { choose, note };
+}
+
+/** Settings → Terminal's key bar layouts: Lean, Basic, or the custom bar the editor holds */
+export function KeyBarLayouts({ choose }: { choose: (layout: KeyBarLayout) => void }) {
+  const t = useT();
+  const { settings } = useSettings();
+  const current = keyBarLayoutOf(settings.keyBarItems);
   return <Segmented<KeyBarLayout> label={t("Key bar layout")} value={current} onChange={choose} options={[
     { value: "lean", label: t("Lean|key bar layout") },
     { value: "full", label: t("Basic|key bar layout") },

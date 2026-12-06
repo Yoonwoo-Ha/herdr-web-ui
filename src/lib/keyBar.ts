@@ -183,8 +183,9 @@ export function keyBarFloats(items: readonly KeyBarItem[], customStyle: KeyBarCu
 }
 
 /**
- * What choosing a layout writes. A custom bar is kept aside whenever a fixed layout replaces it, and
- * Custom brings it back, so trying Lean never loses a bar someone built.
+ * Low-level layout bar transition. A custom bar is kept aside whenever a fixed layout replaces it, and
+ * Custom brings it back, so trying Lean never loses a bar someone built. UI layout switches go through
+ * `editKeyBar` (`{ type: "layout" }`) so own keys are preserved in `keyBarOwnKeys` and `KEY_BAR_OWN_MAX` is enforced.
  */
 export function chooseKeyBarLayout(layout: KeyBarLayout, items: readonly KeyBarItem[], saved: readonly KeyBarItem[] | null): { keyBarItems: KeyBarItem[]; keyBarCustomItems: KeyBarItem[] | null } {
   const kept = keyBarLayoutOf(items) === "custom" ? [...items] : saved === null ? null : [...saved];

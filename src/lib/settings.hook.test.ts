@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement, StrictMode } from "react";
 import { openPage, type Page } from "./page.fixture.ts";
-import { COMPOSER_ARTIFACTS_STORAGE_KEY, DEFAULT_SETTINGS, ENTER_SENDS_STORAGE_KEY, enterSendsOn, KEY_BAR_CUSTOM_STYLE_STORAGE_KEY, KEY_BAR_OWN_STORAGE_KEY, KEY_BAR_STORAGE_KEY, PHONE_TABS_STORAGE_KEY, SettingsProvider, SIDEBAR_LIST_SWITCH_STORAGE_KEY, SIDEBAR_LISTS_STORAGE_KEY, useSettings, VOICE_ENGINE_STORAGE_KEY, type Settings } from "./settings.ts";
+import { COMPOSER_ARTIFACTS_STORAGE_KEY, DEFAULT_SETTINGS, ENTER_SENDS_STORAGE_KEY, enterSendsOn, KEY_BAR_CUSTOM_STYLE_STORAGE_KEY, KEY_BAR_OWN_STORAGE_KEY, KEY_BAR_REVISION_STORAGE_KEY, KEY_BAR_STORAGE_KEY, PHONE_TABS_STORAGE_KEY, SettingsProvider, SIDEBAR_LIST_SWITCH_STORAGE_KEY, SIDEBAR_LISTS_STORAGE_KEY, useSettings, VOICE_ENGINE_STORAGE_KEY, type Settings } from "./settings.ts";
 import { SETTINGS_STORAGE_KEY } from "./themeBoot.ts";
 
 describe("settings across tabs", () => {
@@ -289,6 +289,31 @@ describe("settings across tabs", () => {
 
     expect(settings.keyBarCustomStyle).toBe("lean");
     expect(writes).toBe(0);
+  });
+
+  it("follows keyBarRevision across tabs without replacing equal keyBarItems array references", async () => {
+    await open();
+    const drawn = settings.keyBarItems;
+    expect(settings.keyBarRevision).toBe(0);
+
+    writeRecord(KEY_BAR_REVISION_STORAGE_KEY, JSON.stringify(4));
+    await storage(KEY_BAR_REVISION_STORAGE_KEY);
+
+    expect(settings.keyBarRevision).toBe(4);
+    expect(settings.keyBarItems).toBe(drawn);
+    expect(writes).toBe(0);
+  });
+
+  it("keeps keyBarRevision on a change of another setting while storage refuses every write", async () => {
+    full = true;
+    await open();
+    await act(async () => { update(() => ({ keyBarOwnKeys: [{ type: "text", text: "git status", enter: true }] })); });
+    expect(settings.keyBarRevision).toBe(1);
+
+    await act(async () => { update({ keyBarHaptics: !settings.keyBarHaptics }); });
+
+    expect(settings.keyBarOwnKeys).toEqual([{ type: "text", text: "git status", enter: true }]);
+    expect(settings.keyBarRevision).toBe(1);
   });
 
   it("writes what a function patch sets over a newer value in storage this tab has not heard of", async () => {

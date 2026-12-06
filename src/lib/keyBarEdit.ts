@@ -1,9 +1,14 @@
-import { chooseKeyBarLayout, DEFAULT_KEY_BAR_LAYOUT, KEY_BAR_CONTROLS, KEY_BAR_ITEMS_MAX, KEY_BAR_KEYS, KEY_BAR_PANELS, keyBarItemId, keyBarLayoutOf, type KeyBarItem } from "./keyBar.ts";
+import { chooseKeyBarLayout, DEFAULT_KEY_BAR_LAYOUT, KEY_BAR_CONTROLS, KEY_BAR_ITEMS_MAX, KEY_BAR_KEYS, KEY_BAR_PANELS, keyBarItemId, keyBarLayoutOf, type KeyBarItem, type KeyBarLayout } from "./keyBar.ts";
 
 export interface KeyBarEditState {
   keyBarItems: KeyBarItem[];
   keyBarCustomItems: KeyBarItem[] | null;
   keyBarOwnKeys: KeyBarItem[];
+}
+
+/** A key bar state pinned to the stored revision it was read at, so cross-tab changes ending on identical values are told apart. */
+export interface KeyBarSnapshot extends KeyBarEditState {
+  keyBarRevision: number;
 }
 
 const key = (name: string): KeyBarItem => ({ type: "key", key: name });
@@ -39,14 +44,26 @@ export const KEY_BAR_OWN_MAX = KEY_BAR_ITEMS_MAX;
 
 function joinOwn(own: readonly KeyBarItem[], items: readonly KeyBarItem[]): KeyBarItem[] {
   const ids = new Set(own.map(keyBarItemId));
-  const added = items.filter((item) => isOwnKey(item) && !ids.has(keyBarItemId(item)));
+  const added: KeyBarItem[] = [];
+  for (const item of items) {
+    if (!isOwnKey(item)) continue;
+    const id = keyBarItemId(item);
+    if (ids.has(id)) continue;
+    ids.add(id);
+    added.push(item);
+  }
   return added.length === 0 ? own as KeyBarItem[] : [...own, ...added];
 }
 
-/** `own` keeping the keys of the person's own among `items` too, or null when My keys have no room for them */
-function withOwn(own: readonly KeyBarItem[], items: readonly KeyBarItem[]): KeyBarItem[] | null {
-  const kept = joinOwn(own, items);
-  return kept !== own && kept.length > KEY_BAR_OWN_MAX ? null : kept;
+/** `state.keyBarOwnKeys` keeping the keys of the person's own among `items` too, or null when My keys have no room for them */
+function withOwn(state: Pick<KeyBarEditState, "keyBarItems" | "keyBarOwnKeys">, items: readonly KeyBarItem[]): KeyBarItem[] | null {
+  const kept = joinOwn(state.keyBarOwnKeys, items);
+  if (kept !== state.keyBarOwnKeys && kept.length > KEY_BAR_OWN_MAX) return null;
+  // also count bar-only legacy own keys so adding a new key cannot push My keys past KEY_BAR_OWN_MAX
+  const shown = ownKeys(state);
+  const all = joinOwn(shown, items);
+  if (all !== shown && all.length > KEY_BAR_OWN_MAX) return null;
+  return kept;
 }
 
 /** My keys: the kept ones in the order they were made, then those only the bar holds */
@@ -61,6 +78,7 @@ export type KeyBarEdit =
   | { type: "remove"; id: string }
   /** a key of the person's own, gone from the bar, from the custom bar set aside and from My keys */
   | { type: "forget"; id: string }
+  | { type: "layout"; layout: KeyBarLayout }
   | { type: "reset" };
 
 /** the keys an edit would have My keys keep: one new to the bar, and each that leaves the place it was held in */
@@ -70,6 +88,8 @@ function keptBy(state: KeyBarEditState, edit: KeyBarEdit): readonly KeyBarItem[]
     case "place": return items.some((item) => keyBarItemId(item) === keyBarItemId(edit.item)) ? [] : [edit.item];
     case "remove": return items.filter((item) => keyBarItemId(item) === edit.id);
     // a custom bar takes the place of the one set aside before it, whose keys are then held nowhere else
+    case "layout":
+      return edit.layout !== "custom" && keyBarLayoutOf(items) === "custom" ? [...items, ...state.keyBarCustomItems ?? []] : [];
     case "reset": return keyBarLayoutOf(items) === "custom" ? [...items, ...state.keyBarCustomItems ?? []] : items;
     default: return [];
   }
@@ -80,7 +100,7 @@ function keptBy(state: KeyBarEditState, edit: KeyBarEdit): readonly KeyBarItem[]
  * is not made at all, or the bar has no room for the key placed on it (one just made is still kept).
  */
 export function keyBarEditRefusal(state: KeyBarEditState, edit: KeyBarEdit): "my-keys" | "bar" | null {
-  if (withOwn(state.keyBarOwnKeys, keptBy(state, edit)) === null) return "my-keys";
+  if (withOwn(state, keptBy(state, edit)) === null) return "my-keys";
   return edit.type === "place" && state.keyBarItems.length >= KEY_BAR_ITEMS_MAX && keptBy(state, edit).length > 0 ? "bar" : null;
 }
 
@@ -97,7 +117,7 @@ export function editKeyBar(state: KeyBarEditState, edit: KeyBarEdit): KeyBarEdit
       const others = items.filter((item) => keyBarItemId(item) !== placedId);
       const moving = others.length !== items.length;
       // a key new to the bar is kept in My keys; a move changes the bar's order and nothing of My keys
-      const own = withOwn(state.keyBarOwnKeys, keptBy(state, edit));
+      const own = withOwn(state, keptBy(state, edit));
       if (own === null) return state;
       // a full bar takes no key, and a key just made is still kept
       if (!moving && items.length >= KEY_BAR_ITEMS_MAX) return own === state.keyBarOwnKeys ? state : { ...state, keyBarOwnKeys: own };
@@ -116,7 +136,7 @@ export function editKeyBar(state: KeyBarEditState, edit: KeyBarEdit): KeyBarEdit
     }
     case "remove": {
       const removed = items.find((item) => keyBarItemId(item) === edit.id);
-      const own = removed === undefined ? null : withOwn(state.keyBarOwnKeys, keptBy(state, edit));
+      const own = removed === undefined ? null : withOwn(state, keptBy(state, edit));
       if (own === null) return state;
       return { ...state, keyBarItems: items.filter((item) => item !== removed), keyBarOwnKeys: own };
     }
@@ -128,9 +148,12 @@ export function editKeyBar(state: KeyBarEditState, edit: KeyBarEdit): KeyBarEdit
       if (kept.length === state.keyBarOwnKeys.length && left.length === items.length && aside?.length === state.keyBarCustomItems?.length) return state;
       return { keyBarItems: left, keyBarCustomItems: aside, keyBarOwnKeys: kept };
     }
+    case "layout":
     case "reset": {
-      const chosen = chooseKeyBarLayout(DEFAULT_KEY_BAR_LAYOUT, items, state.keyBarCustomItems);
-      const own = withOwn(state.keyBarOwnKeys, keptBy(state, edit));
+      const target = edit.type === "reset" ? DEFAULT_KEY_BAR_LAYOUT : edit.layout;
+      if (target === keyBarLayoutOf(items)) return state;
+      const chosen = chooseKeyBarLayout(target, items, state.keyBarCustomItems);
+      const own = withOwn(state, keptBy(state, edit));
       if (own === null || sameOrder(chosen.keyBarItems, items)) return state;
       return { ...chosen, keyBarOwnKeys: own };
     }
@@ -147,13 +170,14 @@ export const KEY_BAR_UNDO_MAX = 20;
 /** one change the editor made: undone only while the bar is still as that change left it */
 export interface KeyBarUndoStep {
   before: KeyBarEditState;
-  after: KeyBarEditState;
+  after: KeyBarSnapshot;
 }
 
 export function pushUndo(stack: readonly KeyBarUndoStep[], step: KeyBarUndoStep): KeyBarUndoStep[] {
   return [...stack, step].slice(-KEY_BAR_UNDO_MAX);
 }
 
-export function sameKeyBarState(a: KeyBarEditState, b: KeyBarEditState): boolean {
-  return JSON.stringify([a.keyBarItems, a.keyBarCustomItems, a.keyBarOwnKeys]) === JSON.stringify([b.keyBarItems, b.keyBarCustomItems, b.keyBarOwnKeys]);
+export function sameKeyBarState(a: KeyBarEditState & { keyBarRevision?: number }, b: KeyBarEditState & { keyBarRevision?: number }): boolean {
+  return (a.keyBarRevision ?? 0) === (b.keyBarRevision ?? 0)
+    && JSON.stringify([a.keyBarItems, a.keyBarCustomItems, a.keyBarOwnKeys]) === JSON.stringify([b.keyBarItems, b.keyBarCustomItems, b.keyBarOwnKeys]);
 }

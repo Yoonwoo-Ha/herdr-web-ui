@@ -7,10 +7,9 @@ import "./VoiceInput.css";
 import { DEFAULT_KEY_BAR_LAYOUT, KEY_BAR_CUSTOM_STYLES, KEY_BAR_ITEMS_MAX, keyBarFloats, keyBarItemId, keyBarItemLabel, keyBarLayoutOf, type KeyBarCustomStyle, type KeyBarItem } from "../lib/keyBar.ts";
 import { watchKeyDrag } from "../lib/keyBarDrag.ts";
 import { carryKey, putCarriedKeyDown, trackCarriedKey, type CarriedKey } from "../lib/keyBarDrop.ts";
-import { editKeyBar, KEY_BAR_OWN_MAX, KEY_PALETTE_BASIC, KEY_PALETTE_FUNCTION, keyBarEditRefusal, ownKeys, pushUndo, sameKeyBarState, type KeyBarEdit, type KeyBarEditState, type KeyBarUndoStep } from "../lib/keyBarEdit.ts";
+import { editKeyBar, KEY_BAR_OWN_MAX, KEY_PALETTE_BASIC, KEY_PALETTE_FUNCTION, keyBarEditRefusal, ownKeys, pushUndo, sameKeyBarState, type KeyBarEdit, type KeyBarEditState, type KeyBarSnapshot, type KeyBarUndoStep } from "../lib/keyBarEdit.ts";
 import { NO_STICKY_MODIFIERS } from "../lib/keys.ts";
-import { loadSettings, useSettings, wantsVoiceInput, type Settings } from "../lib/settings.ts";
-import { SETTINGS_STORAGE_KEY } from "../lib/themeBoot.ts";
+import { storedSettings, useSettings, wantsVoiceInput, type Settings } from "../lib/settings.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { KeyBar } from "./KeyBar.tsx";
@@ -49,20 +48,9 @@ function KeyBarStyleChoice({ value, onChange }: { value: KeyBarCustomStyle; onCh
 
 const nothing = (): void => {};
 const noAttach = (): null => null;
-const stateOf = ({ keyBarItems, keyBarCustomItems, keyBarOwnKeys }: KeyBarEditState): KeyBarEditState => ({ keyBarItems, keyBarCustomItems, keyBarOwnKeys });
-/**
- * The bar as storage holds it now: another tab's save is in it even before this tab has heard of it,
- * so an edit is made on that bar and never over it. Where storage keeps nothing (private mode), the
- * bar this tab holds.
- */
-function storedSettings(held: Settings): Settings {
-  try {
-    return window.localStorage.getItem(SETTINGS_STORAGE_KEY) === null ? held : loadSettings();
-  } catch {
-    return held;
-  }
-}
-const storedState = (held: Settings): KeyBarEditState => stateOf(storedSettings(held));
+const barOf = ({ keyBarItems, keyBarCustomItems, keyBarOwnKeys }: KeyBarEditState): KeyBarEditState => ({ keyBarItems, keyBarCustomItems, keyBarOwnKeys });
+const snapshotOf = ({ keyBarItems, keyBarCustomItems, keyBarOwnKeys, keyBarRevision }: KeyBarSnapshot): KeyBarSnapshot => ({ keyBarItems, keyBarCustomItems, keyBarOwnKeys, keyBarRevision });
+const storedSnapshot = (held: Settings): KeyBarSnapshot => snapshotOf(storedSettings(held));
 
 /**
  * The key bar editor: the palette of keys over a phone's lower end that draws the real bar, where
@@ -93,7 +81,7 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
   const hintId = useId();
 
   // the bar as this editor last knew it: what it opened on, then each change it made itself
-  const known = useRef(stateOf(settings));
+  const known = useRef(snapshotOf(settings));
   // The style of the Custom bar set aside, which an edit out of Lean or Basic took for the new Custom bar: put back
   // once the bar is that layout again (Undo, the key taken off again), so the bar set aside returns looking as it did.
   const asideStyle = useRef<{ aside: string; was: KeyBarCustomStyle } | null>(null);
@@ -115,13 +103,13 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
   // Answered as a function, so what it sets is written over whatever storage holds: this tab may not have heard yet
   // of another tab's save, and would otherwise leave a value it already holds unwritten.
   const save = (before: KeyBarEditState, after: KeyBarEditState): void => {
-    const patch = { ...after, ...styleWith(before, after) };
+    const patch = { ...barOf(after), ...styleWith(before, after) };
     update(() => patch);
   };
   // the edit the status line last said had no room, until a change from elsewhere makes room for it
   const refused = useRef<{ edit: KeyBarEdit; note: string } | null>(null);
   const apply = (edit: KeyBarEdit): boolean => {
-    const before = storedState(own());
+    const before = storedSnapshot(own());
     const after = editKeyBar(before, edit);
     // said of the very bar the edit was made on, which another tab may have changed since this one drew it
     const refusal = keyBarEditRefusal(before, edit);
@@ -129,11 +117,12 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
     refused.current = said === null ? null : { edit, note: said };
     setNote(said);
     if (after === before) return false;
+    const stale = !sameKeyBarState(before, known.current);
     save(before, after);
     // as it was saved, which is what a later Undo compares the bar with
-    known.current = stateOf(own());
-    const step = { before, after: known.current };
-    setUndo((stack) => pushUndo(stack, step));
+    known.current = snapshotOf(own());
+    const step: KeyBarUndoStep = { before: barOf(before), after: known.current };
+    setUndo((stack) => pushUndo(stale ? [] : stack, step));
     return true;
   };
   const place = (item: KeyBarItem, slot: number): boolean => {
@@ -147,26 +136,31 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
   // the same again: the steps kept were made on a bar that is no longer this one. A word that the
   // bar or My keys had no room goes once that change has made room.
   useEffect(() => {
-    if (sameKeyBarState(stateOf(settings), known.current)) return;
-    known.current = stateOf(settings);
+    const current = snapshotOf(settings);
+    if (sameKeyBarState(current, known.current)) return;
+    known.current = current;
     setUndo([]);
     const asked = refused.current;
     if (asked === null || keyBarEditRefusal(known.current, asked.edit) !== null) return;
     refused.current = null;
-    setNote((current) => current === asked.note ? null : current);
-  }, [settings.keyBarItems, settings.keyBarCustomItems, settings.keyBarOwnKeys]);
+    setNote((currentNote) => currentNote === asked.note ? null : currentNote);
+  }, [settings.keyBarItems, settings.keyBarCustomItems, settings.keyBarOwnKeys, settings.keyBarRevision]);
   const undoLast = (): void => {
     const last = undo.at(-1);
     if (last === undefined) return;
     setNote(null);
     // another tab's save this one has not heard of yet is checked for too
-    if (!sameKeyBarState(storedState(own()), last.after)) {
+    if (!sameKeyBarState(storedSnapshot(own()), last.after)) {
       setUndo([]);
       return;
     }
-    setUndo(undo.slice(0, -1));
     save(last.after, last.before);
-    known.current = stateOf(own());
+    const afterUndo = snapshotOf(own());
+    known.current = afterUndo;
+    const rest = undo.slice(0, -1);
+    const prev = rest.at(-1);
+    // the revision moved forward on Undo: pin the preceding step to it so another Undo in this tab still matches
+    setUndo(prev === undefined ? rest : [...rest.slice(0, -1), { ...prev, after: afterUndo }]);
   };
   const remove = (id: string): void => {
     const bar = own().keyBarItems;
