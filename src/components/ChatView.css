@@ -2658,6 +2658,19 @@ button.chat-turn-file-btn:focus-visible {
 
   .chat-user-row > .chat-turn-meta { height: var(--chip-h); }
 
+  /* the waiting copy's clock, which comes at 5 s (SentWaiting.tsx), sits beside its bubble as a wide screen puts a
+     message's meta: under it, the copy grew a row and the chat jumped, then dropped when the recorded message, whose
+     meta waits for a tap, took its place (#5526). The bubble keeps its width, so its lines do not wrap again */
+  .chat-turn-waiting .chat-user-row {
+    flex-direction: row-reverse;
+    justify-content: flex-start;
+    gap: var(--space-2);
+  }
+
+  .chat-turn-waiting .chat-user-row > .chat-bubble { flex-shrink: 0; }
+
+  .chat-turn-waiting .chat-user-row > .chat-turn-meta { flex: none; }
+
   .chat-user-row .chat-copy,
   .chat-agent-meta .chat-meta-btn {
     margin-block: calc((var(--chip-h) - var(--touch-target)) / 2);

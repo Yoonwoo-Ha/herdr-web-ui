@@ -107,6 +107,7 @@
   "scripts/keyboard-viewport-regression.ts": 7,
   "scripts/chat-quote-selection-end-regression.ts": 7,
   "scripts/chat-list-markers-demo-regression.ts": 7,
+  "scripts/sent-waiting-phone-demo-regression.ts": 25,
   "scripts/sidebar-spacing-demo-regression.ts": 7,
   "scripts/sidebar-context-ring-demo-regression.ts": 7,
   "scripts/machine-events-browser-regression.ts": 6,
