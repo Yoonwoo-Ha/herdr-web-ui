@@ -70,6 +70,7 @@ interface Folded {
 
 interface ChoiceOption {
   label: string;
+  rows: string[];
   checked: boolean;
 }
 
@@ -170,13 +171,20 @@ function choiceField(rows: readonly string[], at: number, block: Block, context:
     const option = OPTION_RE.exec(rows[index]!);
     if (option) {
       markers.push(option[1]!);
-      options.push({ label: option[2]!, checked: CHECKED_MARKERS.has(option[1]!) });
-    } else options.at(-1)!.label += ` ${rows[index]!.trim()}`;
+      options.push({ label: option[2]!, rows: [option[2]!], checked: CHECKED_MARKERS.has(option[1]!) });
+    } else {
+      const trimmed = rows[index]!.trim();
+      options.at(-1)!.label += ` ${trimmed}`;
+      options.at(-1)!.rows.push(trimmed);
+    }
     if (index === at) cursor = options.length - 1;
   }
   const multi = BOX_MARKERS.has(markers[0]!);
   if (markers.some((marker) => BOX_MARKERS.has(marker) !== multi)) return null;
-  for (const option of options) option.label = option.label.replace(NOTE_MARK_RE, "");
+  for (const option of options) {
+    option.label = option.label.replace(NOTE_MARK_RE, "");
+    option.rows[option.rows.length - 1] = option.rows.at(-1)!.replace(NOTE_MARK_RE, "");
+  }
   // the rows above the first option are its caption, or the wrapped end of an option past the top edge
   const top = scrolled && block.start === 0 && rows.slice(0, first).every((row) => CONTINUATION_RE.test(row));
   const bottomEdge = scrolled && last === rows.length - 1;
@@ -187,13 +195,16 @@ function choiceField(rows: readonly string[], at: number, block: Block, context:
   const choices = otherRow ? options.slice(0, -1) : options;
   const other = otherRow ? {
     label: options.at(-1)!.label,
+    rows: options.at(-1)!.rows,
     // focused and empty, the Other input draws its caret as a space before the placeholder
     text: !otherRow[1]!.startsWith(" ") && !(otherRow[1] === OTHER_PLACEHOLDER && !options.at(-1)!.checked) ? otherRow[1]! : "",
     ticked: options.at(-1)!.checked,
   } : null;
+  const captionRows = top ? [] : rows.slice(block.start, first).map((row) => row.trim()).filter(Boolean);
   const shown: OmpFormChoices = {
-    labels: choices.map((option) => option.label), checked: choices.map((option) => option.checked), multi, cursor, other,
-    caption: top ? "" : joined(rows.slice(block.start, first)),
+    labels: choices.map((option) => option.label), rows: choices.map((option) => option.rows),
+    checked: choices.map((option) => option.checked), multi, cursor, other,
+    caption: top ? "" : joined(rows.slice(block.start, first)), captionRows,
   };
   const error = ERROR_RE.exec(rows[last + 1] ?? "")?.[1] ?? null;
   const body = [context, error].filter(Boolean).join("\n\n") || null;
@@ -236,6 +247,30 @@ function choiceCard(group: OmpFormChoices, body: string | null, cut: boolean): F
   };
 }
 
+const compact = (text: string): string => text.replace(/\s+/gu, " ").trim();
+const bare = (text: string): string => text.replace(/\s+/gu, "");
+
+/**
+ * Whether wrapped terminal rows match `expected`: spaces inside a row still count, while a wrap break
+ * may come from either a dropped space or a mid-word split of a token wider than the pane.
+ */
+function wrappedRowsMatch(rows: readonly string[], expected: string): boolean {
+  const target = compact(expected);
+  let positions = new Set([0]);
+  for (const [index, raw] of rows.entries()) {
+    const row = compact(raw);
+    if (!row) continue;
+    const next = new Set<number>();
+    for (const start of positions) {
+      if (target.startsWith(row, start)) next.add(start + row.length);
+      if (index > 0 && target[start] === " " && target.startsWith(row, start + 1)) next.add(start + 1 + row.length);
+    }
+    if (next.size === 0) return false;
+    positions = next;
+  }
+  return positions.has(target.length);
+}
+
 /**
  * Match a complete displayed choice group to the legacy `questions` shape omp 19 converts to a form.
  * The conversion draws `<label> — <description>` but submits the clean label as the input value, so the
@@ -245,18 +280,26 @@ function choiceCard(group: OmpFormChoices, body: string | null, cut: boolean): F
 export function bindLegacyFormChoiceGroup(parsed: ParsedPrompt, asked: AskedQuestion, questionIndex: number): ParsedPrompt | null {
   const window: OmpFormChoiceWindow | undefined = parsed.ompFormChoices;
   if (!window || window.shown.labels.length === 0) return parsed;
+  if (window.top || window.bottom) return null;
   const { shown } = window;
-  const compact = (text: string): string => text.replace(/\s+/gu, " ").trim();
   const display = asked.options.map((option) => `${option.label}${option.description === null ? "" : ` — ${option.description}`}`);
   const addsOther = asked.options.length > 1 && !asked.options.some((option) => /^\s*other\b/iu.test(option.label));
-  // two options drawn alike (a label holding " — " beside a label and description) cannot be told apart by row
-  if (new Set(display.map(compact)).size !== display.length
-    || asked.multi !== shown.multi || compact(parsed.question) !== compact(asked.question)
-    || shown.labels.length !== display.length || shown.labels.some((label, index) => compact(label) !== compact(display[index]!))
-    || (shown.other !== null) !== addsOther) return null;
+  if (addsOther && shown.other === null) return null;
+  const fixedOther = !addsOther ? shown.other : null;
+  const shownRows = [
+    ...shown.labels.map((label, index) => shown.rows?.[index] ?? [label]),
+    ...(fixedOther ? [fixedOther.rows ?? [fixedOther.label]] : []),
+  ];
+  const shownChecks = fixedOther ? [...shown.checked, fixedOther.ticked] : shown.checked;
+  const captionRows = shown.captionRows && shown.captionRows.length > 0 ? shown.captionRows : [parsed.question];
+  // two options drawn alike (a label holding " — " beside a label and description, or whitespace-colliding rows) cannot be told apart by row
+  if (new Set(display.map(bare)).size !== display.length
+    || asked.multi !== shown.multi || !wrappedRowsMatch(captionRows, asked.question)
+    || shownRows.length !== display.length
+    || shownRows.some((rows, index) => !wrappedRowsMatch(rows, display[index]!))) return null;
   const field = choiceCard({
     labels: asked.options.map((option) => option.label), multi: asked.multi, caption: shown.caption,
-    checked: shown.checked, cursor: shown.cursor, other: shown.other,
+    checked: shownChecks, cursor: shown.cursor, other: fixedOther ? null : shown.other,
   }, null, false);
   const whole = finishPrompt("omp", field.draft, { ...field.internal, responder: "omp-form" });
   const restored = whole.options.map((option, index) => ({ ...option, description: asked.options[index]?.description ?? null }));
@@ -285,7 +328,6 @@ export function bindFormChoiceGroup(parsed: ParsedPrompt, html: string): ParsedP
   const window: OmpFormChoiceWindow | undefined = parsed.ompFormChoices;
   if (!window || window.shown.labels.length === 0) return parsed;
   const { shown, top, bottom } = window;
-  const bare = (text: string): string => text.replace(/\s+/gu, "");
   // the Other row is drawn last: shown, the group's end shows with it
   const ends = !bottom || shown.other !== null;
   let clippedLabel = false;
@@ -454,15 +496,20 @@ function parseOmpForm(screen: string, allowMultilineDraft = false): ParsedPrompt
   const submit = SUBMIT_RE.exec(rows[at]!);
   const onSubmit = submit !== null && block.end - block.start === 1;
   let field: Field | null = null;
+  let dropdownOpen = false;
   if (onSubmit) submitBlock = focusedBlock;
   else if (OPTION_RE.test(rows[at]!)) field = choiceField(rows, at, block, intro, box.scrolled);
   else {
     const bare = DROPDOWN_RE.exec(cursorText);
     const valueRow = VALUE_RE.exec(rows[at + 1] ?? "");
     const labelled = valueRow && at + 1 < block.end ? DROPDOWN_RE.exec(valueRow[1] ?? "") : null;
-    if (bare) field = dropdownField(rows, at, block, intro, "", bare, at);
-    else if (labelled) field = dropdownField(rows, at, block, intro, cursorText.replace(/ \*$/u, ""), labelled, at + 1);
-    else if (valueRow && at + 1 < block.end) field = textField(rows, at, block, intro, cursorText, allowMultilineDraft);
+    if (bare) {
+      field = dropdownField(rows, at, block, intro, "", bare, at);
+      dropdownOpen = field !== null && field.internal.optionSteps === undefined;
+    } else if (labelled) {
+      field = dropdownField(rows, at, block, intro, cursorText.replace(/ \*$/u, ""), labelled, at + 1);
+      dropdownOpen = field !== null && field.internal.optionSteps === undefined;
+    } else if (valueRow && at + 1 < block.end) field = textField(rows, at, block, intro, cursorText, allowMultilineDraft);
   }
   if (!onSubmit && !field) return null;
 
@@ -479,7 +526,8 @@ function parseOmpForm(screen: string, allowMultilineDraft = false): ParsedPrompt
   });
   const fields = labels.length;
   if (onSubmit) current = fields;
-  const navigable = submitBlock >= 0 && box.total !== null && fields === box.total;
+  const submitLast = submitBlock >= 0 && folded.every((entry) => entry.block < submitBlock) && (onSubmit || focusedBlock < submitBlock);
+  const navigable = submitLast && !dropdownOpen && (box.total !== null ? fields === box.total : !box.scrolled && fields === 1);
   const steps: (Omit<InteractivePromptStep, "label"> & { label: CardWords })[] | undefined = navigable
     ? [...labels, { label: own("Submit"), answered: false }].map((step, index) => ({ ...step, current: index === current, can_navigate: index !== current }))
     : undefined;

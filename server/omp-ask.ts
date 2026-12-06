@@ -1,7 +1,7 @@
 import { askedQuestions, type AskedQuestion } from "../shared/askQuestions.ts";
 import type { InteractivePrompt } from "../shared/protocol.ts";
 import { parseInline, parseMarkdown, shownText, type InlineNode, type MarkdownBlock } from "../shared/markdown.ts";
-import { parsedByPublicPrompt, publicPrompt } from "./dialogs/shared.ts";
+import { parsedByPublicPrompt, publicPrompt, type ParsedPrompt } from "./dialogs/shared.ts";
 import { bindFormChoiceGroup, bindLegacyFormChoiceGroup } from "./dialogs/omp-form.ts";
 import type { OmoAsks } from "./omo-ask.ts";
 
@@ -58,12 +58,13 @@ export function ompFormPrompt(prompt: InteractivePrompt, open: OmoAsks, session:
     return bound ? { prompt: publicPrompt({ ...bound, ompCall: call }) } : { prompt: null, unverified: true };
   }
   // omp rebuilds legacy questions as one fieldset per question, legend first (tools/ask.ts legacyQuestionsHtml): every
-  // other field the form lists carries its question's words, and Submit is verified only when all of them do.
+  // other field the form lists carries its question's words (or, for an optionless textarea, its name label), and
+  // Submit is verified only when all of them do.
   const questions = askedQuestions("ask", args);
   const steps = parsed.nativeSteps;
-  const compact = (text: string): string => text.replace(/\s+/gu, " ").trim();
+  const rawArgs = args as Record<string, unknown>;
   if (!questions || steps?.count !== questions.length + 1 || !parsed.steps
-    || questions.some((each, index) => index !== steps.index && compact(parsed.steps![index]?.label ?? "") !== compact(each.question))) {
+    || questions.some((each, index) => index !== steps.index && !legacyStepMatches(rawArgs, each, index, parsed.steps![index]?.label ?? ""))) {
     return { prompt, unverified: true };
   }
   if (steps.index === questions.length) return { prompt: publicPrompt({ ...parsed, ompCall: call }) };
@@ -74,8 +75,32 @@ export function ompFormPrompt(prompt: InteractivePrompt, open: OmoAsks, session:
     return bound && bound !== parsed ? { prompt: publicPrompt({ ...bound, ompCall: call }) } : { prompt, unverified: true };
   }
   // a question without options becomes a textarea, never a dropdown
-  if (asked.options.length > 0 || parsed.customSteps === undefined || compact(parsed.question) !== compact(asked.question)) return { prompt, unverified: true };
+  if (!legacyTextareaMatches(rawArgs, asked, steps.index, parsed)) return { prompt, unverified: true };
   return { prompt: publicPrompt({ ...parsed, ompCall: call }) };
+}
+
+/** The label omp 19 draws for an optionless legacy question's `<textarea name="...">` (`html-form/parse.ts` `#nameLabel`). */
+function legacyTextareaLabel(args: Record<string, unknown>, index: number): string {
+  const rawQuestions = Array.isArray(args["questions"]) ? args["questions"] : [];
+  const raw: unknown = rawQuestions[index];
+  const id = raw !== null && typeof raw === "object" && "id" in raw && typeof raw.id === "string" && raw.id ? raw.id : `q${index + 1}`;
+  return id.replace(/[_-]+/gu, " ");
+}
+
+function legacyStepMatches(args: Record<string, unknown>, each: AskedQuestion, index: number, shownLabel: string): boolean {
+  const shown = flat(shownLabel);
+  if (shown === flat(each.question)) return true;
+  if (each.options.length > 0) return false;
+  const expectedLabel = flat(legacyTextareaLabel(args, index));
+  return expectedLabel !== "" && shown === expectedLabel;
+}
+
+function legacyTextareaMatches(args: Record<string, unknown>, asked: AskedQuestion, index: number, parsed: ParsedPrompt): boolean {
+  if (asked.options.length > 0 || parsed.customSteps === undefined) return false;
+  const question = flat(asked.question);
+  if (parsed.body === null) return flat(parsed.question) === question;
+  const expectedLabel = flat(legacyTextareaLabel(args, index));
+  return expectedLabel !== "" && flat(parsed.question) === expectedLabel && flat(parsed.body) === question;
 }
 
 /**

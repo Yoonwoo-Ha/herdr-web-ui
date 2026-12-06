@@ -258,6 +258,430 @@ describe("omp 19 Ask form", () => {
     ]);
   });
 
+  const legacyBox = (body: readonly string[], { title = "Ask", width = 64, scrolled = false } = {}): string => [
+    `╭─ ${title} ${"─".repeat(Math.max(1, width - title.length - 1))}╮`,
+    ...body.map((row, index) => `│ ${row.padEnd(scrolled ? width - 1 : width)}${scrolled ? (index < 2 ? "█" : "│") : ""} │`),
+    `╰${"─".repeat(width + 2)}╯`,
+  ].join("\n");
+
+  it("verifies one-question legacy ask forms and rejects ambiguous or incomplete screens", () => {
+    const radioScreen = legacyBox([
+      "Which route?",
+      "❯ ○ Local — Keeps the session on this PC.",
+      "  ○ Remote — Uses the remote endpoint.",
+      "  ○ Other: type your own",
+      "",
+      "  Submit",
+    ]);
+    const radio = parseInteractivePrompt("omp", radioScreen);
+    if (!radio) throw new Error("Expected the one-question legacy radio form to parse");
+    expect(radio.steps?.map((step) => [step.label, step.current, step.can_navigate])).toEqual([
+      ["Which route?", true, false],
+      ["Submit", false, true],
+    ]);
+    expect(radio.can_step_next).toBe(true);
+    expect(radio.can_step_back).toBeUndefined();
+    expect(parsedByPublicPrompt.get(radio)?.nativeSteps).toMatchObject({ index: 0, count: 2, next: KEY.tab, previous: KEY.backtab });
+
+    const questions = [{
+      question: "Which route?",
+      options: [
+        { label: "Local", description: "Keeps the session on this PC." },
+        { label: "Remote", description: "Uses the remote endpoint." },
+      ],
+    }];
+    const open = [{ id: "call-1", wait: true, args: { questions } }];
+    const bound = ompFormPrompt(radio, open, "/s.jsonl");
+    expect(bound.unverified).toBeUndefined();
+    expect(bound.prompt?.id).not.toBe(radio.id);
+    expect(bound.prompt?.options).toEqual([
+      { label: "Local", description: "Keeps the session on this PC." },
+      { label: "Remote", description: "Uses the remote endpoint." },
+    ]);
+    expect(bound.prompt?.custom_option_index).toBe(2);
+    expect(parsedByPublicPrompt.get(bound.prompt!)?.ompCall).toBe(JSON.stringify(["/s.jsonl", "call-1"]));
+    expect(answerKeys(bound.prompt!, { option_index: 1 }).flatMap((step) => step.keys ?? [step.text])).toEqual([KEY.down, KEY.enter]);
+    expect(answerKeys(bound.prompt!, { custom_text: "Custom" }).flatMap((step) => step.keys ?? [step.text]))
+      .toEqual([KEY.down, KEY.down, "ctrl+k", "ctrl+u", PASTE("Custom"), KEY.enter]);
+
+    // Focused on Submit for a one-question legacy form: verifies folded question and allows Back or Enter.
+    const submitScreen = legacyBox([
+      "○ Which route?",
+      "   Local — Keeps…   Remote — Uses…",
+      "",
+      "❯ Submit",
+    ]);
+    const submit = parseInteractivePrompt("omp", submitScreen);
+    if (!submit) throw new Error("Expected the one-question legacy submit screen to parse");
+    expect(submit.can_step_back).toBe(true);
+    expect(submit.can_step_next).toBeUndefined();
+    expect(ompFormPrompt(submit, open, "/s.jsonl").unverified).toBeUndefined();
+    expect(answerKeys(submit, { option_index: 0 }).flatMap((step) => step.keys ?? [step.text])).toEqual([KEY.enter]);
+
+    // One-question checkbox and single-option choice forms also verify cleanly.
+    const multiScreen = legacyBox([
+      "Which targets?",
+      "❯ ☐ Desktop",
+      "  ☐ Phone",
+      "  ☐ Other: type your own",
+      "",
+      "  Submit",
+    ]);
+    const multi = parseInteractivePrompt("omp", multiScreen);
+    if (!multi) throw new Error("Expected the one-question legacy checkbox form to parse");
+    const multiBound = ompFormPrompt(multi, [{
+      id: "call-1", wait: true,
+      args: { questions: [{ question: "Which targets?", multi: true, options: [{ label: "Desktop" }, { label: "Phone" }] }] },
+    }], "/s.jsonl");
+    expect(multiBound.unverified).toBeUndefined();
+    expect(answerKeys(multiBound.prompt!, { option_indices: [1] }).flatMap((step) => step.keys ?? [step.text]))
+      .toEqual([KEY.down, KEY.space, KEY.enter]);
+
+    const soloScreen = legacyBox(["Confirm?", "❯ ○ Continue", "", "  Submit"]);
+    const solo = parseInteractivePrompt("omp", soloScreen);
+    if (!solo) throw new Error("Expected the single-option legacy form to parse");
+    const soloBound = ompFormPrompt(solo, [{
+      id: "call-1", wait: true,
+      args: { questions: [{ question: "Confirm?", options: [{ label: "Continue" }] }] },
+    }], "/s.jsonl");
+    expect(soloBound.unverified).toBeUndefined();
+    expect(soloBound.prompt?.custom_option_index).toBeNull();
+
+    // Fail-closed: mismatched question, wrong question count, scrolled box, missing Submit, stray Submit above field, or multiple calls.
+    expect(ompFormPrompt(radio, [{ id: "call-1", wait: true, args: { questions: [{ ...questions[0]!, question: "Different?" }] } }], "/s.jsonl").unverified).toBe(true);
+    expect(ompFormPrompt(submit, [{ id: "call-1", wait: true, args: { questions: [{ ...questions[0]!, question: "Different?" }] } }], "/s.jsonl").unverified).toBe(true);
+    expect(ompFormPrompt(radio, [{ id: "call-1", wait: true, args: { questions: [questions[0]!, { question: "Second?", options: [{ label: "A" }] }] } }], "/s.jsonl").unverified).toBe(true);
+    expect(ompFormPrompt(radio, [], "/s.jsonl").unverified).toBe(true);
+    expect(ompFormPrompt(radio, [...open, { ...open[0]!, id: "call-2" }], "/s.jsonl").unverified).toBe(true);
+
+    const scrolledOne = parseInteractivePrompt("omp", legacyBox([
+      "Which route?",
+      "❯ ○ Local — Keeps the session on this PC.",
+      "  ○ Remote — Uses the remote endpoint.",
+      "  ○ Other: type your own",
+      "",
+      "  Submit",
+    ], { scrolled: true }));
+    expect(scrolledOne?.steps).toBeUndefined();
+    expect(scrolledOne && ompFormPrompt(scrolledOne, open, "/s.jsonl").unverified).toBe(true);
+
+    const noSubmit = parseInteractivePrompt("omp", legacyBox([
+      "Which route?",
+      "❯ ○ Local — Keeps the session on this PC.",
+      "  ○ Remote — Uses the remote endpoint.",
+      "  ○ Other: type your own",
+    ]));
+    expect(noSubmit?.steps).toBeUndefined();
+    expect(noSubmit && ompFormPrompt(noSubmit, open, "/s.jsonl").unverified).toBe(true);
+
+    const straySubmitAbove = parseInteractivePrompt("omp", legacyBox([
+      "  Submit",
+      "",
+      "Which route?",
+      "❯ ○ Local — Keeps the session on this PC.",
+      "  ○ Remote — Uses the remote endpoint.",
+      "  ○ Other: type your own",
+    ]));
+    expect(straySubmitAbove?.steps).toBeUndefined();
+    expect(straySubmitAbove && ompFormPrompt(straySubmitAbove, open, "/s.jsonl").unverified).toBe(true);
+  });
+
+  it("verifies legacy textareas whose id omp draws as the field label and rejects mismatches", () => {
+    const textareaScreen = (label: string, caption?: string) => legacyBox([
+      ...(caption ? [caption] : []),
+      `❯ ${label}`,
+      "  │ ",
+      "  │",
+      "  │",
+      "  │",
+      "",
+      "  Submit",
+    ]);
+
+    // Single-question legacy textarea with snake_case id.
+    const prompt = parseInteractivePrompt("omp", textareaScreen("release note", "Add release notes?"));
+    if (!prompt) throw new Error("Expected the legacy textarea form to parse");
+    expect(prompt).toMatchObject({ question: "release note", body: "Add release notes?" });
+    const call = [{ id: "call-1", wait: true, args: { questions: [{ id: "release_note", question: "Add release notes?", options: [] }] } }];
+    const bound = ompFormPrompt(prompt, call, "/s.jsonl");
+    expect(bound.unverified).toBeUndefined();
+    expect(parsedByPublicPrompt.get(bound.prompt!)?.ompCall).toBe(JSON.stringify(["/s.jsonl", "call-1"]));
+    expect(answerKeys(bound.prompt!, { custom_text: "line 1\nline 2" }).flatMap((step) => step.keys ?? [step.text]))
+      .toEqual(["ctrl+k", "ctrl+u", PASTE("line 1\nline 2"), KEY.enter]);
+
+    // Hyphenated/repeated separators in id normalize to single spaces just as omp's #nameLabel does.
+    const dashed = parseInteractivePrompt("omp", textareaScreen("release note v2", "Add release notes?"));
+    expect(dashed && ompFormPrompt(dashed, [{ id: "call-1", wait: true, args: { questions: [{ id: "release__note--v2", question: "Add release notes?", options: [] }] } }], "/s.jsonl").unverified).toBeUndefined();
+
+    // Omitted id falls back to q<index + 1>.
+    const unnamed = parseInteractivePrompt("omp", textareaScreen("q1", "Add release notes?"));
+    expect(unnamed && ompFormPrompt(unnamed, [{ id: "call-1", wait: true, args: { questions: [{ question: "Add release notes?", options: [] }] } }], "/s.jsonl").unverified).toBeUndefined();
+
+    // Multi-question legacy form with a folded textarea sibling and Submit row.
+    const multiQuestions = [
+      { id: "route", question: "Which route?", options: [{ label: "Local" }, { label: "Remote" }] },
+      { id: "release_note", question: "Add release notes?", options: [] },
+    ];
+    const multiOpen = [{ id: "call-1", wait: true, args: { questions: multiQuestions } }];
+    const onChoice = parseInteractivePrompt("omp", legacyBox([
+      "Which route?",
+      "❯ ○ Local",
+      "  ○ Remote",
+      "  ○ Other: type your own",
+      "",
+      "○ release note",
+      "  type your answer",
+      "",
+      "  Submit",
+    ], { title: "Ask · 0 of 2 answered" }));
+    expect(onChoice && ompFormPrompt(onChoice, multiOpen, "/s.jsonl").unverified).toBeUndefined();
+
+    const onSubmit = parseInteractivePrompt("omp", legacyBox([
+      "✓ Which route?",
+      "   ✓ Local   Remote",
+      "",
+      "○ release note",
+      "  type your answer",
+      "",
+      "❯ Submit",
+    ], { title: "Ask · 1 of 2 answered" }));
+    expect(onSubmit && ompFormPrompt(onSubmit, multiOpen, "/s.jsonl").unverified).toBeUndefined();
+
+    // Fail-closed: mismatched question in body, mismatched id label, missing question caption, or folded choice drawn as id.
+    expect(ompFormPrompt(prompt, [{ id: "call-1", wait: true, args: { questions: [{ id: "release_note", question: "Add changelog entry?", options: [] }] } }], "/s.jsonl").unverified).toBe(true);
+    expect(ompFormPrompt(prompt, [{ id: "call-1", wait: true, args: { questions: [{ id: "commit_note", question: "Add release notes?", options: [] }] } }], "/s.jsonl").unverified).toBe(true);
+    const noLegend = parseInteractivePrompt("omp", textareaScreen("release note"));
+    expect(noLegend && ompFormPrompt(noLegend, call, "/s.jsonl").unverified).toBe(true);
+    const wrongFoldedTextarea = parseInteractivePrompt("omp", legacyBox([
+      "Which route?",
+      "❯ ○ Local",
+      "  ○ Remote",
+      "  ○ Other: type your own",
+      "",
+      "○ unrelated",
+      "  type your answer",
+      "",
+      "  Submit",
+    ], { title: "Ask · 0 of 2 answered" }));
+    expect(wrongFoldedTextarea && ompFormPrompt(wrongFoldedTextarea, multiOpen, "/s.jsonl").unverified).toBe(true);
+    const choiceDrawnAsId = parseInteractivePrompt("omp", legacyBox([
+      "✓ route",
+      "   ✓ Local   Remote",
+      "",
+      "Add release notes?",
+      "❯ release note",
+      "  │ ",
+      "  │",
+      "  │",
+      "  │",
+      "",
+      "  Submit",
+    ], { title: "Ask · 1 of 2 answered" }));
+    expect(choiceDrawnAsId && ompFormPrompt(choiceDrawnAsId, multiOpen, "/s.jsonl").unverified).toBe(true);
+  });
+
+  it("reconciles legacy options whose label starts with Other: as fixed choices", () => {
+    const radioScreen = legacyBox([
+      "Which route?",
+      "❯ ○ Local — Keeps the session here.",
+      "  ○ Remote — Uses the relay.",
+      "  ◉ Other: manual setup — Configure by hand.",
+      "",
+      "  Submit",
+    ]);
+    const radio = parseInteractivePrompt("omp", radioScreen);
+    if (!radio) throw new Error("Expected the legacy Other: radio form to parse");
+    const questions = [{
+      question: "Which route?",
+      options: [
+        { label: "Local", description: "Keeps the session here." },
+        { label: "Remote", description: "Uses the relay." },
+        { label: "Other: manual setup", description: "Configure by hand." },
+      ],
+    }];
+    const open = [{ id: "call-1", wait: true, args: { questions } }];
+    const bound = ompFormPrompt(radio, open, "/s.jsonl");
+    expect(bound.unverified).toBeUndefined();
+    expect(bound.prompt).toMatchObject({
+      options: [
+        { label: "Local", description: "Keeps the session here." },
+        { label: "Remote", description: "Uses the relay." },
+        { label: "Other: manual setup", description: "Configure by hand." },
+      ],
+      custom_option_index: null,
+      default_option_index: 2,
+    });
+    expect(bound.prompt?.default_custom_text).toBeUndefined();
+    expect(answerKeys(bound.prompt!, { option_index: 2 }).flatMap((step) => step.keys ?? [step.text])).toEqual([KEY.down, KEY.down, KEY.enter]);
+
+    // Cursor directly on the fixed Other: row preserves selectedIndex at the last option.
+    const focusedOther = parseInteractivePrompt("omp", legacyBox([
+      "Which route?",
+      "  ○ Local — Keeps the session here.",
+      "  ○ Remote — Uses the relay.",
+      "❯ ◉ Other: manual setup — Configure by hand.",
+      "",
+      "  Submit",
+    ]));
+    const focusedBound = focusedOther ? ompFormPrompt(focusedOther, open, "/s.jsonl") : null;
+    expect(focusedBound?.unverified).toBeUndefined();
+    expect(answerKeys(focusedBound!.prompt!, { option_index: 2 }).flatMap((step) => step.keys ?? [step.text])).toEqual([KEY.enter]);
+    expect(answerKeys(focusedBound!.prompt!, { option_index: 0 }).flatMap((step) => step.keys ?? [step.text])).toEqual([KEY.up, KEY.up, KEY.enter]);
+
+    // Checkbox group with a fixed Other: option keeps its checked state and uses Space, not ctrl+k/ctrl+u.
+    const checkboxScreen = legacyBox([
+      "Which routes?",
+      "❯ ☐ Local",
+      "  ☐ Remote",
+      "  ☑ Other: manual setup",
+      "",
+      "  Submit",
+    ]);
+    const checkbox = parseInteractivePrompt("omp", checkboxScreen);
+    if (!checkbox) throw new Error("Expected the legacy Other: checkbox form to parse");
+    const checkboxBound = ompFormPrompt(checkbox, [{
+      id: "call-1", wait: true,
+      args: { questions: [{ question: "Which routes?", multi: true, options: [{ label: "Local" }, { label: "Remote" }, { label: "Other: manual setup" }] }] },
+    }], "/s.jsonl");
+    expect(checkboxBound.unverified).toBeUndefined();
+    expect(checkboxBound.prompt).toMatchObject({ custom_option_index: null, default_option_indices: [2] });
+    expect(answerKeys(checkboxBound.prompt!, { option_indices: [1] }).flatMap((step) => step.keys ?? [step.text]))
+      .toEqual([KEY.down, KEY.space, KEY.down, KEY.space, KEY.enter]);
+
+    // Fail-closed: mismatched fixed Other: label, unexpected extra Other row, or missing free-text Other row.
+    expect(ompFormPrompt(radio, [{
+      id: "call-1", wait: true,
+      args: { questions: [{ question: "Which route?", options: [{ label: "Local", description: "Keeps the session here." }, { label: "Remote", description: "Uses the relay." }, { label: "Other: different", description: "Configure by hand." }] }] },
+    }], "/s.jsonl").unverified).toBe(true);
+
+    const unexpectedExtraOther = parseInteractivePrompt("omp", legacyBox([
+      "Which route?",
+      "❯ ○ Other manual",
+      "  ○ Local",
+      "  ○ Remote",
+      "  ○ Other: type your own",
+      "",
+      "  Submit",
+    ]));
+    expect(unexpectedExtraOther && ompFormPrompt(unexpectedExtraOther, [{
+      id: "call-1", wait: true,
+      args: { questions: [{ question: "Which route?", options: [{ label: "Other manual" }, { label: "Local" }, { label: "Remote" }] }] },
+    }], "/s.jsonl").unverified).toBe(true);
+
+    const missingOther = parseInteractivePrompt("omp", legacyBox([
+      "Which route?",
+      "❯ ○ Local",
+      "  ○ Remote",
+      "",
+      "  Submit",
+    ]));
+    expect(missingOther && ompFormPrompt(missingOther, [{
+      id: "call-1", wait: true,
+      args: { questions: [{ question: "Which route?", options: [{ label: "Local" }, { label: "Remote" }] }] },
+    }], "/s.jsonl").unverified).toBe(true);
+  });
+
+  it("verifies long unbroken legacy option labels that wrap mid-word while keeping unwrapped spaces strict", () => {
+    const url = "https://example.com/very-long-unbroken-route-identifier";
+    const wrappedScreen = legacyBox([
+      "Which route?",
+      "❯ ○ https://example.com/very-long-unbroken-",
+      "    route-identifier — Keeps the session on",
+      "    this PC.",
+      "  ○ Remote — https://relay.example.com/unbr",
+      "    oken-endpoint-id",
+      "  ○ Other: type your own",
+      "",
+      "  Submit",
+    ], { width: 46 });
+    const prompt = parseInteractivePrompt("omp", wrappedScreen);
+    if (!prompt) throw new Error("Expected the mid-word wrapped legacy form to parse");
+    const questions = [{
+      question: "Which route?",
+      options: [
+        { label: url, description: "Keeps the session on this PC." },
+        { label: "Remote", description: "https://relay.example.com/unbroken-endpoint-id" },
+      ],
+    }];
+    const open = [{ id: "call-1", wait: true, args: { questions } }];
+    const bound = ompFormPrompt(prompt, open, "/s.jsonl");
+    expect(bound.unverified).toBeUndefined();
+    expect(bound.prompt?.options).toEqual([
+      { label: url, description: "Keeps the session on this PC." },
+      { label: "Remote", description: "https://relay.example.com/unbroken-endpoint-id" },
+    ]);
+
+    // Fixed Other: option wrapping mid-word also reconciles cleanly.
+    const wrappedOtherScreen = legacyBox([
+      "Which route?",
+      "❯ ○ Local",
+      "  ○ Remote",
+      "  ○ Other: https://example.com/very-long-un",
+      "    broken-route-identifier",
+      "",
+      "  Submit",
+    ], { width: 46 });
+    const wrappedOther = parseInteractivePrompt("omp", wrappedOtherScreen);
+    const wrappedOtherBound = wrappedOther ? ompFormPrompt(wrappedOther, [{
+      id: "call-1", wait: true,
+      args: { questions: [{ question: "Which route?", options: [{ label: "Local" }, { label: "Remote" }, { label: `Other: ${url}` }] }] },
+    }], "/s.jsonl") : null;
+    expect(wrappedOtherBound?.unverified).toBeUndefined();
+    expect(wrappedOtherBound?.prompt?.custom_option_index).toBeNull();
+    expect(wrappedOtherBound?.prompt?.options[2]?.label).toBe(`Other: ${url}`);
+
+    // A long unbroken token in the question caption wrapping mid-word also verifies cleanly.
+    const wrappedCaption = parseInteractivePrompt("omp", legacyBox([
+      "Inspect https://example.com/very-long-unbrok",
+      "en-route-identifier?",
+      "❯ ○ Yes",
+      "  ○ No",
+      "  ○ Other: type your own",
+      "",
+      "  Submit",
+    ], { width: 46 }));
+    expect(wrappedCaption && ompFormPrompt(wrappedCaption, [{
+      id: "call-1", wait: true,
+      args: { questions: [{ question: `Inspect ${url}?`, options: [{ label: "Yes" }, { label: "No" }] }] },
+    }], "/s.jsonl").unverified).toBeUndefined();
+
+    // Fail-closed: unwrapped missing/extra space, changed characters, clipped ellipsis, and whitespace-colliding options.
+    const singleLineMissingSpace = parseInteractivePrompt("omp", legacyBox([
+      "Which route?",
+      "❯ ○ Use localsocket",
+      "  ○ Remote relay",
+      "  ○ Other: type your own",
+      "",
+      "  Submit",
+    ]));
+    expect(singleLineMissingSpace && ompFormPrompt(singleLineMissingSpace, [{
+      id: "call-1", wait: true,
+      args: { questions: [{ question: "Which route?", options: [{ label: "Use local socket" }, { label: "Remote relay" }] }] },
+    }], "/s.jsonl").unverified).toBe(true);
+
+    expect(ompFormPrompt(prompt, [{
+      id: "call-1", wait: true,
+      args: { questions: [{ question: "Which route?", options: [{ label: "https://example.com/very-long-unbroken-other-identifier", description: "Keeps the session on this PC." }, { label: "Remote", description: "https://relay.example.com/unbroken-endpoint-id" }] }] },
+    }], "/s.jsonl").unverified).toBe(true);
+
+    const clippedWrap = parseInteractivePrompt("omp", wrappedScreen.replace("route-identifier", "route-identifie…"));
+    expect(clippedWrap && ompFormPrompt(clippedWrap, open, "/s.jsonl").unverified).toBe(true);
+
+    const colliding = parseInteractivePrompt("omp", legacyBox([
+      "Which route?",
+      "❯ ○ foo",
+      "    bar",
+      "  ○ foobar",
+      "  ○ Other: type your own",
+      "",
+      "  Submit",
+    ]));
+    expect(colliding && ompFormPrompt(colliding, [{
+      id: "call-1", wait: true,
+      args: { questions: [{ question: "Which route?", options: [{ label: "foo bar" }, { label: "foobar" }] }] },
+    }], "/s.jsonl").unverified).toBe(true);
+  });
+
   it("reads no card while the form does not hold the keys, or once it is answered", () => {
     // an option's note editor has the keys
     expect(parseInteractivePrompt("omp", form("note-open-100"))).toBeNull();
