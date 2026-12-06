@@ -1433,9 +1433,11 @@ export class DeviceStore {
    * too. One that can no longer sign in here is left out: expired (by its state or the clock), refused by the admission
    * guard as its hold ended, or stale (accountRowStale: a tombstone, a failed deny, unreadable account state). A key
    * devices.json holds is listed once, as its row there. Reading it changes no row: no hold ends, nothing expires.
+   * `withKeys`: add each row's account device key, for a caller that may drive (GET /api/devices).
    */
-  listAccountJoined(currentId: string | null): PairedDevice[] {
-    return (this.joinedRows?.rows() ?? []).filter((row) => this.listsJoined(row)).map((row) => this.joinedAsPaired(row, currentId));
+  listAccountJoined(currentId: string | null, withKeys = false): PairedDevice[] {
+    return (this.joinedRows?.rows() ?? []).filter((row) => this.listsJoined(row))
+      .map((row) => withKeys ? { ...this.joinedAsPaired(row, currentId), account_device_key: row.key } : this.joinedAsPaired(row, currentId));
   }
 
   /** Whether GET /api/devices lists the account row `id` (listAccountJoined). */
@@ -3312,7 +3314,7 @@ export async function handleDeviceRequest(request: Request, pathname: string, st
     const live = manager ? connections?.list() ?? new Map<string, DeviceConnection>() : new Map<string, DeviceConnection>();
     // Callers without PC-level Revoke authority get their verdict for each row (T19, T20).
     const callerId = access.level === "full" ? access.device?.id ?? null : null;
-    const devices = [...store.list(callerId, drive), ...store.listAccountJoined(callerId)]
+    const devices = [...store.list(callerId, drive), ...store.listAccountJoined(callerId, manager)]
       .map((device) => { const connection = live.get(device.id); return connection ? { ...device, connection } : device; })
       .map((device) => orderedRevoke ? { ...device, remote_revoke: drive ? store.remoteRevoke(callerId, device.id) : "read_only" as const } : device);
     return jsonResponse({ devices, ...(orderedRevoke ? { revoke_all: "local_only" as const } : {}) }, 200, { "cache-control": "no-store" });

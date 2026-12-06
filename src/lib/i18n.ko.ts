@@ -277,6 +277,7 @@ const BASE: Record<string, string> = {
   "Filter workspaces and agents": "워크스페이스와 에이전트 필터",
   "Connecting…": "연결 중…",
   "Connected": "연결됨",
+  "Connected to this PC now": "지금 이 PC에 연결됨",
   "Add a connection": "연결 추가",
   "Answers": "응답함",
   "Same Wi-Fi, direct": "같은 Wi-Fi 바로",

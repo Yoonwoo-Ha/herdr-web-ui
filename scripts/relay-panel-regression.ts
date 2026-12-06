@@ -625,7 +625,7 @@ export async function checkRelayPanel(browser: Browser): Promise<void> {
     await page.route("**/api/devices", (route) => route.request().method() === "GET" ? route.fulfill({ json: { devices: [paired, away] } }) : route.continue());
     await openPhoneSettings(page, fixture.origin);
     const row = page.locator(".devices-panel .devices-row").filter({ hasText: "Pixel 9" });
-    await row.locator("[data-connection='connected']", { hasText: "Connected · Seoul relay · 148 ms" }).waitFor();
+    await row.locator("[data-connection='connected']", { hasText: "Connected to this PC now · Seoul relay · 148 ms" }).waitFor();
     await row.locator(".connection-slow", { hasText: "148 ms" }).waitFor();
     await page.locator(".devices-panel .devices-row").filter({ hasText: "iPad" }).locator("[data-connection='offline']", { hasText: "The app is closed, or its network is off." }).waitFor();
 

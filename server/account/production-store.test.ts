@@ -204,7 +204,7 @@ async function accountPc() {
     file(dir, "account-devices.json", { v: 1, account: ACCOUNT, server_id: serverId, snapshot: "1".padStart(32, "0"), version: 1, devices: [listedRow(serverId, k.listed, 1, "live")] });
     file(dir, "account-tombstones.json", { v: 2, tombstones: [{ key: k.revoked.spki, account: "", record_id: "local", removed_at: ago(5) }], restored: [] });
   });
-  const names: Record<string, string> = { [accountDeviceId(serverId, k.listed.spki)]: "<listed>", [k.member.spki]: "<member>", [k.revoked.spki]: "<revoked>" };
+  const names: Record<string, string> = { [accountDeviceId(serverId, k.listed.spki)]: "<listed>", [k.listed.spki]: "<listed key>", [k.member.spki]: "<member>", [k.revoked.spki]: "<revoked>" };
   return { ...pc, k, names };
 }
 
@@ -241,7 +241,8 @@ describe("every devices.json write tells the listed-row listeners (machine-pairi
 
 describe("the JSON older and current apps read", () => {
   const plain = (id: string, fields: Record<string, unknown> = {}) => ({ created_at: "<time>", current: false, id, label: id, last_seen_at: null, role: "drive", ...fields });
-  const listed = (fields: Record<string, unknown> = {}) => ({ ...plain("<listed>", { label: "Listed 1", through_account: true, via_relay: true }), ...fields });
+  // a caller that may drive is told each such row's account device key (DevicesPanel removes it from the account by it)
+  const listed = (fields: Record<string, unknown> = {}) => ({ ...plain("<listed>", { label: "Listed 1", through_account: true, via_relay: true, account_device_key: "<listed key>" }), ...fields });
 
   test("GET /api/devices, from this PC and from a member through the relay", async () => {
     const { fixture, k, names } = await accountPc();

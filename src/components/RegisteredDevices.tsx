@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ACCOUNT_OS_NAMES } from "../../shared/account-asker.ts";
-import { newRecordId, signAccountRecord, signSafetyRecord } from "../../shared/account-records.ts";
-import { LOCAL_MACHINE, machinePath } from "../../shared/machines.ts";
+import { newRecordId, signAccountRecord } from "../../shared/account-records.ts";
 import { keepAddPcWaiting } from "../lib/account/addThisPc.ts";
 import { desktopAccount } from "../lib/account/desktop.ts";
 import { shellAccountActions } from "../lib/account/hostedSignIn.ts";
 import type { RegisteredDevice } from "../lib/account/registeredDevices.ts";
+import { blockAccountDevice, readAccountDevices, refreshConnectedPcs, removableInAccount, type AccountDevices } from "../lib/account/removeDevice.ts";
 import { AccountServiceError, indexedAccountService, sameSignIn } from "../lib/account/service.ts";
 import { signInKey } from "../lib/account/signInKey.ts";
 import { indexedAccountStore, type AccountSession } from "../lib/account/store.ts";
-import { fetchMachines } from "../lib/api.ts";
-import { apiFetch } from "../lib/api-request-id.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { currentLocale, useT } from "../lib/i18n.ts";
 import { thisDeviceLabel } from "../lib/phone.ts";
@@ -19,16 +17,7 @@ import { signInOfAccount } from "./AccountPcs.tsx";
 import { useSignInAgainHere } from "./AccountSection.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 
-type List = "loading" | "failed" | "legacy" | { session: AccountSession; rows: readonly RegisteredDevice[]; signerNo: number | null; olderRemoval: boolean };
-
-/** Each connected PC pulls its own account state. In particular a reverse-order block is never handed
- * to a PC as a local freeze line. No account key, token or list is sent across those connections. */
-async function refreshConnectedPcs(): Promise<void> {
-  const signal = AbortSignal.timeout(8_000);
-  const pull = (id: string) => apiFetch(machinePath(id, "account/status?fresh=1"), { signal, cache: "no-store" });
-  await Promise.allSettled([pull(LOCAL_MACHINE), fetchMachines(signal).then((machines) =>
-    Promise.allSettled(machines.filter((pc) => pc.id !== LOCAL_MACHINE && pc.state === "connected" && !pc.view_only).map((pc) => pull(pc.id))))]);
-}
+type List = "loading" | "failed" | "legacy" | AccountDevices;
 
 export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedOut, leaveButton, revokePairings, otherPairings }: {
   account: string; pcHere: boolean; settling: boolean; legacy: ReactNode; onSignedOut?: (() => void) | undefined;
@@ -52,10 +41,8 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
     lastRead.current = Date.now();
     try {
       const session = await signInOfAccount(indexedAccountService, account);
-      const [result, key] = await Promise.all([indexedAccountService.forSignIn(session).registeredDevices(), indexedAccountStore.get("signin_key")]);
-      const hasSigner = key !== undefined && key.sign_in_id === session.sign_in_id && key.account === account && key.no !== null
-        && result?.rows.some(row => row.current && row.no === key.no && row.key === key.key.public_spki) === true;
-      if (reads.current === mine) setList(result === null ? "legacy" : { session, ...result, signerNo: hasSigner ? key.no : null });
+      const result = await readAccountDevices(session);
+      if (reads.current === mine) setList(result);
     } catch { if (reads.current === mine) setList("failed"); }
   }, [account]);
   useEffect(() => {
@@ -82,13 +69,7 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
         if (await service.removeRegisteredDevice(record)) keepAddPcWaiting(null);
         if (onSignedOut) onSignedOut(); else await read();
       } else {
-        const record = await signSafetyRecord({ v: 1, kind: "block", account, target: row.key, target_no: row.no,
-          signer: key.key.public_spki, signer_no: key.no, signed_at: new Date().toISOString(), nonce: newRecordId() }, key.key.private_key);
-        try { await service.removeRegisteredDevice(record); }
-        catch (error) {
-          // A retry can find the target already gone even though its PC pairings still exist.
-          if (!(error instanceof AccountServiceError && error.status === 409 && error.code === "target_removed")) throw error;
-        }
+        await blockAccountDevice(service, account, row, key);
         await revokePairings?.(row.key, session);
       }
       if (pcHere) void refreshConnectedPcs();
@@ -123,7 +104,7 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
   };
   const canManage = !!shell || desktopAccount() !== null;
   const canRemove = (row: RegisteredDevice) => typeof list === "object" && list.signerNo !== null &&
-    (row.current || (canManage && !settling && (row.no > list.signerNo || list.olderRemoval)));
+    (row.current || removableInAccount(row, list, canManage, settling));
   return <><section className="account-manage-part" aria-label={t("My devices")}>
     <h3 className="account-manage-h">{t("My devices")}</h3>
     <ul className="account-manage-list" data-testid="account-devices">

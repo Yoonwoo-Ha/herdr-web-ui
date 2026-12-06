@@ -664,7 +664,7 @@ await withDemoBrowser({ tempPrefix: "herdr-device-security-demo-" }, async ({ ne
         assert.equal(await joined.locator(".devices-kind", { hasText: label("Through your account") }).count(), 1, "the row says the account let it in");
         assert.equal(await page.getByText(label("No devices paired yet."), { exact: true }).count(), 0, "a list of such devices alone is not empty");
         assert.equal(await page.locator(".devices-revoke-all").count(), 0, "such devices alone offer no Revoke all");
-        assert.equal(await joined.getByRole("button", { name: label("Revoke {name}").replace("{name}", "Galaxy S25"), exact: true }).count(), 1, "the row has its own Revoke");
+        assert.equal(await joined.getByRole("button", { name: label("Remove {name}").replace("{name}", "Galaxy S25"), exact: true }).count(), 1, "the row has its own Remove");
         // this device's row wears three pills: its kind, the account, and this device; each whole, in the name, clear of the buttons
         const self = page.locator(ROW, { hasText: "iPhone · Safari" });
         // the button waits for the relay's status, read apart from the device list

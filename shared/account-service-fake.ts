@@ -232,6 +232,16 @@ export class FakeAccountService {
   /** Newer services distinguish a listed PC's snapshot opt-out from a hidden 404. */
   reportsStep2Off = false;
   /**
+   * A service with device management (account src/devices.ts GET /v1/devices, src/safety.ts POST /v1/devices/remove):
+   * GET /v1/devices says `device_removal` and which key is the caller's own (`current`), and a block of another device is
+   * sent to /v1/devices/remove. Off, the list reads as one from before device management.
+   */
+  deviceRemoval = false;
+  /** OVIS_OLDER_DEVICE_REMOVAL at the service: a device may remove one registered before it (with deviceRemoval). */
+  olderDeviceRemoval = false;
+  /** the ids of removals /v1/devices/remove committed, which a retry of the same record finds done */
+  private readonly removals = new Set<string>();
+  /**
    * account#57: each listing has its own ID; a PC's admission may name it (`with_listing_id`), and the PC, once bound,
    * records its add complete with a proof scoped to that account and listing (POST /v1/pc/complete). Off: an older service,
    * which a PC no longer binds to in one press.
@@ -885,9 +895,10 @@ export class FakeAccountService {
       // as the service: every key the account registered, with Step 2's word on it and without a block's freeze line
       // (rulings-migrate-3.md, its addendum on GET /v1/devices)
       const registry = this.registry(account);
-      return json({ methods_version: registry.methods_version, devices: [...registry.devices].sort(([, a], [, b]) => a.no - b.no).map(([key, device]) => ({
+      return json({ ...(this.deviceRemoval ? { device_removal: true, ...(this.olderDeviceRemoval ? { older_device_removal: true } : {}) } : {}), methods_version: registry.methods_version, devices: [...registry.devices].sort(([, a], [, b]) => a.no - b.no).map(([key, device]) => ({
         no: device.no, key, registered_at: this.iso(), signed_in: true, removed: device.removed, provider: "github", two_step_set: true,
         eligible: device.eligible && !device.removed,
+        ...(this.deviceRemoval ? { current: this.keyFamily.get(key) === session.family, last_used_day: null } : {}),
         // the name the app sent when its sign-in registered the key, only where it sent one
         ...(device.label === "" ? {} : { label: device.label }),
       })) });
@@ -1098,6 +1109,7 @@ export class FakeAccountService {
       return json({ queued: new Set(body.server_ids).size });
     }
     if (path === "/v1/safety-records" && request.method === "POST" && this.opensAll) return await this.safetyRecord(account, session.family, await request.json());
+    if (path === "/v1/devices/remove" && request.method === "POST" && this.opensAll && this.deviceRemoval) return await this.deviceRemovalRecord(account, session.family, await request.json());
     if (path === "/v1/admissions" && request.method === "GET") {
       // what the approving client checks the key PC X shows it against, before it signs an add
       const admissions = this.admissionList
@@ -1519,6 +1531,38 @@ export class FakeAccountService {
    */
   private frozen(registry: { freezes: readonly SnapshotFreezeLine[] }, no: number): boolean {
     return registry.freezes.some((line) => no > line.after);
+  }
+
+  /**
+   * As the service's commitRemoval (account src/safety.ts, POST /v1/devices/remove): a block of another device marks it
+   * removed and ends its sign-in, and nothing more; no block record or freeze line reaches a PC. Only a device older
+   * than the target removes it unless older removal is on. (The fresh two-step sign-in an older target asks for is not
+   * modelled.)
+   */
+  private async deviceRemovalRecord(account: string, family: string, body: { record?: unknown }): Promise<Response> {
+    let record: SafetyRecord;
+    try { record = parseSafetyRecord(body.record); }
+    catch (error) {
+      if (error instanceof AccountRecordError) return problem(400, "record_invalid", error.message);
+      throw error;
+    }
+    if (!isDeviceSafetyRecord(record) || record.kind !== "block") return problem(400, "record_invalid", "Send a device removal");
+    if (!await verifySafetyRecord(record)) return problem(400, "signature_invalid", "The signature does not hold");
+    if (record.account !== account) return problem(403, "account_mismatch", "The record is for another account");
+    const registry = this.registry(account);
+    const signer = registry.devices.get(record.signer);
+    const registeredBy = this.keyFamily.get(record.signer);
+    if (!signer || signer.removed || signer.no !== record.signer_no || (registeredBy !== undefined && registeredBy !== family)) return problem(403, "signer_not_member", "The signer is not this sign-in's device");
+    const target = registry.devices.get(record.target);
+    if (!target || target.no !== record.target_no) return problem(403, "unknown_target", "The target is not where the block says");
+    if (record.signer_no > target.no && !this.olderDeviceRemoval) return problem(403, "older_device_removal_disabled", "Removing devices registered before this one is not enabled");
+    if (target.removed) return this.removals.has(record.id) ? json({ id: record.id }) : problem(409, "target_removed", "That device is already removed");
+    target.removed = true;
+    this.removals.add(record.id);
+    registry.version += 1;
+    const ended = this.keyFamily.get(record.target);
+    if (ended !== undefined) this.revokeFamily(ended);
+    return json({ id: record.id });
   }
 
   private async safetyRecord(account: string, family: string, body: { record?: unknown }): Promise<Response> {

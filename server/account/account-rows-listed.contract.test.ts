@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { DeviceConnection, PairedDevice } from "../../shared/protocol.ts";
 import { handleDeviceRequest } from "../devices.ts";
-import { relayConnection } from "../relay/test-helpers.ts";
+import { relayConnection, relayDevice } from "../relay/test-helpers.ts";
 import { createListedPc } from "./listed-pc.test-helpers.ts";
 import { ask } from "./pairing.test-helpers.ts";
 
@@ -60,6 +60,21 @@ test("the PC's own window sees how an account-joined row's session reaches it, b
   expect(rows.find(row => row.id === pc.device.id)).toMatchObject({ through_account: true, connection });
   expect(rows.find(row => row.id === pc.member.id)?.connection).toBeUndefined();
 });
+
+test("only a caller that may manage devices is told an account-joined row's account device key", async () => {
+  const { fixture, device } = await listedPc();
+  expect((await ownList(fixture.app.port)).find(row => row.id === device.id)?.account_device_key).toBe(device.publicKey);
+  // a device that only watches reads the list without it
+  const watcher = await relayDevice(fixture, "watch");
+  const link = await relayConnection(fixture);
+  await link.auth(watcher);
+  const answer = await ask(link, "/api/devices");
+  expect(answer.status).toBe(200);
+  const seen = (answer.body as unknown as { devices: PairedDevice[] }).devices.find(row => row.id === device.id);
+  expect(seen?.through_account).toBe(true);
+  expect(seen?.account_device_key).toBeUndefined();
+});
+
 
 test("an account-joined row this PC never saw used is last seen on the day the account says another PC used it", async () => {
   const { fixture, device, service } = await listedPc();

@@ -279,6 +279,7 @@ const BASE: Record<string, string> = {
   "Filter workspaces and agents": "ワークスペースとエージェントを絞り込む",
   "Connecting…": "接続しています…",
   "Connected": "接続済み",
+  "Connected to this PC now": "今このPCに接続中",
   "Add a connection": "接続を追加",
   "Answers": "応答あり",
   "Same Wi-Fi, direct": "同じWi-Fiで直接",

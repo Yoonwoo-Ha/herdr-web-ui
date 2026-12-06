@@ -156,6 +156,12 @@ export interface PairedDevice {
    * Listed while it may sign in here, now or once its hold or wait ends; renamed and revoked by its id like any row.
    */
   readonly through_account?: true;
+  /**
+   * on a row `through_account`, to a caller that may drive: the account device key the account's list let in, which is
+   * public. A client signed in to the account matches it to its device list to remove the device from the account. It is
+   * no `account_key`: that names a devices.json member, whose key signs removes on this PC
+   */
+  readonly account_device_key?: string;
   /** account members only, and only to a caller that may drive (docs/account.md, "Account members") */
   readonly account?: string;
   /** that member's account key: its `relay_public_key`, which is public */

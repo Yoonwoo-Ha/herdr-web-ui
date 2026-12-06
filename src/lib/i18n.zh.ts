@@ -281,6 +281,7 @@ const BASE: Record<string, string> = {
   "Filter workspaces and agents": "筛选工作区和 Agent",
   "Connecting…": "正在连接…",
   "Connected": "已连接",
+  "Connected to this PC now": "当前已连接到此电脑",
   "Add a connection": "添加连接",
   "Answers": "有响应",
   "Same Wi-Fi, direct": "同一 Wi-Fi 直连",
