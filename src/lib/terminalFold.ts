@@ -356,7 +356,7 @@ export function createTerminalFold(term: GhosttyTerminal, host: HTMLElement, { f
     const grid = screen();
     if (!grid || !term.element || host.clientWidth === 0) return false;
     const style = getComputedStyle(term.element);
-    return grid.offsetWidth + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) > host.clientWidth + 1;
+    return grid.offsetWidth + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) > host.clientWidth + 1;
   };
   const cursorRow = (): HTMLDivElement | undefined => rows[Math.min(reader().cursorY, rows.length - 1)];
   const cursorBottom = (): number | null => {

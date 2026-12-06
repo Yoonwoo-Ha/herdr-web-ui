@@ -25,6 +25,7 @@ export function fixture(options: {
   cursor?: { x: number; y: number };
   cell?: { width: number; height: number };
   pixelCell?: { width: number; height: number };
+  scrollOnUserInput?: () => void;
 } = {}) {
   const page = Object.assign(new EventTarget(), {
     defaultView: { navigator: options.platform, getComputedStyle: () => ({ getPropertyValue: () => "0px" }) },
@@ -61,6 +62,7 @@ export function fixture(options: {
     cell: () => options.cell ?? { width: 10, height: 14 }, cursor: () => options.cursor ?? null,
     cellWidth: () => 1, font: () => ({ family: "monospace", size: 15 }),
     ...(options.pixelCell ? { pixelCell: () => options.pixelCell! } : {}),
+    ...(options.scrollOnUserInput ? { scrollOnUserInput: options.scrollOnUserInput } : {}),
   };
   const term = new TerminalInput(host);
   const view = children.find((el) => el.className === "composition-view");

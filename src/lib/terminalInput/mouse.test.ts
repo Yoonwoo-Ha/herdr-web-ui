@@ -112,3 +112,23 @@ test("read-only blocks both binary and SGR reports", () => {
   dispatch(element, "mousedown", { clientX: 22, clientY: 57, buttons: 1 });
   expect([binary, e.sent]).toEqual([[], []]);
 });
+
+test("mouse reports (SGR and X10 binary) do not trigger scrollOnUserInput", () => {
+  let scrolls = 0;
+  const e = fixture({ cell: { width: 10, height: 16 }, scrollOnUserInput: () => { scrolls++; } });
+  try {
+    const { element } = e.host;
+    e.modes.mouseProtocol = "vt200";
+    e.modes.mouseEncoding = "sgr";
+    dispatch(element, "mousedown", { clientX: 22, clientY: 57, buttons: 1 });
+    dispatch(e.page, "mouseup", { clientX: 22, clientY: 57 });
+    dispatch(element, "wheel", { clientX: 22, clientY: 57, deltaMode: 1, deltaY: -1 });
+    e.modes.mouseEncoding = "default";
+    dispatch(element, "mousedown", { clientX: 22, clientY: 57, buttons: 1 });
+    dispatch(e.page, "mouseup", { clientX: 22, clientY: 57 });
+    expect(scrolls).toBe(0);
+    // Confirm the hook is wired: genuine typed input still triggers scrollOnUserInput.
+    e.term.input("a");
+    expect(scrolls).toBe(1);
+  } finally { e.term.dispose(); }
+});

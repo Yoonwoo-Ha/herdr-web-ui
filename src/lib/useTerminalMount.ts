@@ -201,6 +201,8 @@ const HANGUL = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/u;
 /** a herdr-core stream's screen is read for a masked prompt at most this often (secretScreen.ts throttledReads) */
 const PROMPT_READ_GAP_MS = 50;
 const USER_EVENTS = ["keydown", "beforeinput", "paste", "compositionstart", "compositionend", "pointerdown"] as const;
+/** Non-typing control sequences (mouse reports, focus in/out) must never clear manual scroll pan. */
+const isNonTypingControlSequence = (data: string): boolean => data === "\x1b[I" || data === "\x1b[O" || /^\x1b\[(<|M)/.test(data);
 
 export function useTerminalMount(deps: TerminalMountDeps): void {
   const { chatDeltaRef } = deps;
@@ -319,6 +321,9 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         compositionEndTimer = null;
         compositionCommitPendingRef.current = false;
         setComposing(true);
+        if (paneRef.current !== null && !followRef.current && !observeRef.current && !heldRef.current && presentedRef.current && shownRef.current && !term.options.disableStdin) {
+          followTypedCursor();
+        }
       };
       const compositionEnd = () => {
         if (compositionEndTimer !== null) window.clearTimeout(compositionEndTimer);
@@ -493,7 +498,10 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       // else at the bottom of the view (a cleared shell's prompt on the first row stays in sight).
       const followFold = (): void => {
         const bottom = fold.cursorBottom();
-        if (bottom !== null) layoutScroll(host, () => { host.scrollTop = bottom <= host.clientHeight ? 0 : bottom - host.clientHeight; });
+        if (bottom === null) return;
+        const before = host.scrollTop;
+        layoutScroll(host, () => { host.scrollTop = bottom <= host.clientHeight ? 0 : bottom - host.clientHeight; });
+        if (host.scrollTop !== before) syncInputViewport();
       };
       const wideOwner = {};
       const fold = createTerminalFold(term, host, {
@@ -551,10 +559,16 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           followFold();
           return;
         }
-        const row = screen.offsetHeight / term.rows;
+        const row = term.rows > 0 ? screen.offsetHeight / term.rows : 0;
         const cursorBottom = screen.offsetTop + (viewRows(term).cursorY + 1) * row;
-        const max = host.scrollHeight - host.clientHeight;
+        const max = Math.max(0, host.scrollHeight - host.clientHeight);
+        const beforeTop = host.scrollTop;
         layoutScroll(host, () => { host.scrollTop = cursorBottom <= host.clientHeight ? 0 : cursorBottom - row >= max ? max : cursorBottom - host.clientHeight; });
+        if (host.scrollTop !== beforeTop) syncInputViewport();
+      };
+      const followTypedCursor = (): void => {
+        panned = false;
+        followCursor();
       };
       followCursorRef.current = () => { panned = false; fold.sync(); followCursor(); };
       const keyboardHolds = (force: boolean): boolean => {
@@ -1847,10 +1861,19 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       };
       // what someone typed, pasted or pressed, told apart from the terminal's own answers to the program at their source
       let userTyped = false;
-      const userInputSubscription = term.onUserInput(() => { userTyped = true; });
-      const userInput = { wasUserInput: (): boolean => { const was = userTyped; userTyped = false; return was; } };
+      let userMouse = false;
+      const userInputSubscription = term.onUserInput((mouse) => { userTyped = true; userMouse = mouse; });
+      const userInput = {
+        take: (): { automatic: boolean; mouse: boolean } => {
+          const automatic = !userTyped;
+          const mouse = userTyped && userMouse;
+          userTyped = false;
+          userMouse = false;
+          return { automatic, mouse };
+        },
+      };
       const typeData = (data: string): void => {
-        const automatic = !userInput.wasUserInput();
+        const { automatic, mouse } = userInput.take();
         if (!touchWheelDispatching && (barKeyRef.current !== null || stopKeyRef.current !== null || pasting)) cancelTouchRef.current();
         // the split half following the other half's grid of the same tab draws it only: the active
         // half's terminal answers the program's queries (a second answer would reach it as typing),
@@ -1942,15 +1965,17 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           ...(arrow !== null ? { arrowModeEpoch: arrowModeWitness === arrowModeEpoch ? arrowModeEpoch : null } : {}), ...(automatic ? { automatic } : {}) };
         if (!composingRef.current && !automatic) beganMark = null;
         adoptTypeAhead(current);
+        const genuineTypedInput = !automatic && !mouse && !touchWheelDispatching && (pasting || !isNonTypingControlSequence(input));
         // typed into a tab taking its pane back from idleness: it waits for the new attach (never a password)
         if (resumeInput !== null && resumeInput.pane !== current) takeResume();
         // a mouse report is for the grid it was pressed on: the attach redraws the pane at another, so it is not kept
         if (resumeInput !== null && /^\x1b\[(<|M)/.test(input)) return;
         if (resumeInput !== null && !secret) {
+          if (genuineTypedInput) followTypedCursor();
           resumeInput.items.push(typed);
           return;
         }
-        sendTyped(current, typed);
+        if (sendTyped(current, typed) && genuineTypedInput) followTypedCursor();
       };
       const onData = term.onData(typeData);
       // a click a program asked for without SGR (mode 1000 alone) is reported in X10 bytes, which go as typing does
@@ -1959,12 +1984,12 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       // can name, so a press that was sent always gets its release.
       const onBinary = term.onBinary((data) => {
         const report = /^\x1b\[M([\s\S])([\s\S])([\s\S])$/.exec(data);
-        if (!report) return;
+        if (!report) { userInput.take(); return; }
         const [, button, col, row] = report as unknown as [string, string, string, string];
         const code = button.charCodeAt(0) - 32;
         const release = (code & 3) === 3 && (code & 96) === 0;
         const within = (cell: string): string => (cell > "\x7e" ? "\x7e" : cell);
-        if (!release && (col > "\x7e" || row > "\x7e")) return;
+        if (!release && (col > "\x7e" || row > "\x7e")) { userInput.take(); return; }
         typeData(`\x1b[M${button}${within(col)}${within(row)}`);
       });
 

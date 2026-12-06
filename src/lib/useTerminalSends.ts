@@ -26,6 +26,7 @@ export interface TerminalSendsDeps {
   directTyping: boolean;
   draft: InputDraft;
   draftHeldForRef: RefObject<string | null>;
+  followCursorRef: RefObject<() => void>;
   heldRef: RefObject<boolean>;
   hostRef: RefObject<HTMLDivElement | null>;
   inputLine: boolean;
@@ -66,7 +67,7 @@ export interface TerminalSendsDeps {
 
 export function useTerminalSends(deps: TerminalSendsDeps) {
   const { onImmediateSubmit } = deps;
-  const { activeRef, agent, cancelTouchRef, chatView, coarse, composingRef, directTyping, draft, draftHeldForRef, heldRef, hostRef, inputLine, inputRowNow, keyboardHeld, keyboardOwnerRef, keyboardToggleFocusRef, knownOutcomes, lineComposingRef, lineFocus, machineId, modifiersRef, consumeModifiers, onChatSuggestion, paneId, paneRef, pendingEpochRef, pendingSubmissionsRef, reassertIfStaleRef, redrawGreeting, releaseRef, secretRef, sessionRef, setChatRefresh, setChatSent, setChatUnsent, setDraft, showSentCommand, socketRef, stillOpenNote, stillOpenRef, submitRetention, tRef, termRef, updateSettings } = deps;
+  const { activeRef, agent, cancelTouchRef, chatView, coarse, composingRef, directTyping, draft, draftHeldForRef, followCursorRef, heldRef, hostRef, inputLine, inputRowNow, keyboardHeld, keyboardOwnerRef, keyboardToggleFocusRef, knownOutcomes, lineComposingRef, lineFocus, machineId, modifiersRef, consumeModifiers, onChatSuggestion, paneId, paneRef, pendingEpochRef, pendingSubmissionsRef, reassertIfStaleRef, redrawGreeting, releaseRef, secretRef, sessionRef, setChatRefresh, setChatSent, setChatUnsent, setDraft, showSentCommand, socketRef, stillOpenNote, stillOpenRef, submitRetention, tRef, termRef, updateSettings } = deps;
   const sendDraft = useCallback(() => {
     const socket = socketRef.current;
     const pane = paneRef.current;
@@ -74,7 +75,12 @@ export function useTerminalSends(deps: TerminalSendsDeps) {
     // a frame the socket refuses (input not ready yet) keeps the draft, on screen and on disk, for
     // another try or Discard; it is never queued
     cancelTouchRef.current();
-    if (socket.sendInput(pane, draft.text)) setDraft(EMPTY_DRAFT);
+    if (socket.sendInput(pane, draft.text)) {
+      setDraft(EMPTY_DRAFT);
+      termRef.current?.noteTyping();
+      termRef.current?.scrollToBottom();
+      followCursorRef.current();
+    }
   }, [draft]);
 
   const discardDraft = useCallback(() => {
@@ -172,6 +178,7 @@ export function useTerminalSends(deps: TerminalSendsDeps) {
     const releaseSubmit = submitRetention?.retain(pane);
     term.noteTyping();
     term.scrollToBottom();
+    followCursorRef.current();
     forgetTyped(paneStorageId(machineId, pane));
     return sent.then((result) => {
       if (!result.ok) return submitNote(result.code, result.message);
@@ -195,6 +202,7 @@ export function useTerminalSends(deps: TerminalSendsDeps) {
     const releaseInsert = submitRetention?.retain(pane);
     term.noteTyping();
     term.scrollToBottom();
+    followCursorRef.current();
     return sent.then((result) => {
       if (!result.ok) return insertNote(result.code, result.message);
       // typed into the line being typed straight in: its Enter keeps it with the rest (sentHistory.ts)
@@ -228,6 +236,7 @@ export function useTerminalSends(deps: TerminalSendsDeps) {
     if (sent && !modified && term) noteTyped(machineId, paneStorageId(machineId, pane), "\r", false, (line) => echoed(beforeCursor(term.buffer.active), line));
     if (sent) term?.noteTyping();
     term?.scrollToBottom();
+    if (sent) followCursorRef.current();
     return sent;
   }, [machineId]);
 

@@ -150,7 +150,7 @@ export class GhosttyTerminal {
   private readonly onScrollEmitter = new Emitter<number>();
   private readonly onWriteParsedEmitter = new Emitter<void>();
   private readonly onSelectionChangeEmitter = new Emitter<void>();
-  private readonly onUserInputEmitter = new Emitter<void>();
+  private readonly onUserInputEmitter = new Emitter<boolean>();
   readonly onData = this.onDataEmitter.event;
   readonly onBinary = this.onBinaryEmitter.event;
   readonly onKey = this.onKeyEmitter.event;
@@ -429,7 +429,7 @@ export class GhosttyTerminal {
       scrollLines: (amount) => this.scrollLines(amount),
       mouseReporting: () => this.modes.mouseTrackingMode !== "none",
       wordSeparator: () => this.options.wordSeparator,
-      onUserInput: (listener) => this.onUserInputEmitter.event(listener).dispose,
+      onUserInput: (listener) => this.onUserInputEmitter.event(() => listener()).dispose,
       focusedLink: () => this.linkifier?.focusedLink(),
     });
     this.selection = selection;
@@ -475,7 +475,7 @@ export class GhosttyTerminal {
       input.onData((data) => this.onDataEmitter.fire(data)).dispose,
       input.onBinary((data) => this.onBinaryEmitter.fire(data)).dispose,
       input.onKey((event) => this.onKeyEmitter.fire(event)).dispose,
-      input.onUserInput((mouse) => { this.noteTyping(!mouse); this.onUserInputEmitter.fire(); }).dispose,
+      input.onUserInput((mouse) => { this.noteTyping(!mouse); this.onUserInputEmitter.fire(mouse); }).dispose,
     );
 
     const linkifier = createLinkifier({
@@ -1072,7 +1072,10 @@ export class GhosttyTerminal {
   }
 
   scrollPages(pages: number): void { this.scrollLines(pages * (this.rows - 1)); }
-  scrollToBottom(): void { this.moveView(0); }
+  scrollToBottom(): void {
+    if (this.fromBottom > 0 || this.subRow > 0) this.endRedrawHold();
+    this.moveView(0);
+  }
   scrollToTop(): void { this.scrollLines(-Infinity); }
 
   refresh(_start = 0, _end = this.rows - 1): void { this.schedule(); }
@@ -1260,8 +1263,8 @@ export class GhosttyTerminal {
     element.style.display = "block";
   }
 
-  /** fired right before onData for what someone typed, pasted or pressed, never for an answer to the program */
-  onUserInput(listener: () => void): Disposable { return this.onUserInputEmitter.event(listener); }
+  /** fired right before onData for what someone typed, pasted or pressed (`mouse` true for mouse reports), never for an answer to the program */
+  onUserInput(listener: (mouse: boolean) => void): Disposable { return this.onUserInputEmitter.event(listener); }
   /** the cursor's shape as drawn now, or null while it is hidden or the view is off the bottom (the fold draws it) */
   cursorShape(): "block" | "bar" | "underline" | null {
     if (!this.vt || this.fromBottom > 0) return null;

@@ -244,7 +244,7 @@ export class TerminalInput {
   private triggerData(data: string, wasUserInput = false, committed = false, mouse = false): void {
     if (this.disableStdin || this.listeners.signal.aborted) return;
     if (wasUserInput) {
-      this.host.scrollOnUserInput?.();
+      if (!mouse) this.host.scrollOnUserInput?.();
       this._composition.noteSent(data, committed);
       this.userInputEvent.fire(mouse);
     }
@@ -254,7 +254,6 @@ export class TerminalInput {
   // only mouse reports come this way: the person's own input, as an SGR report through triggerData is
   private triggerBinary(data: string): void {
     if (this.disableStdin || this.listeners.signal.aborted) return;
-    this.host.scrollOnUserInput?.();
     this.userInputEvent.fire(true);
     this.binaryEvent.fire(data);
   }
@@ -281,7 +280,10 @@ export class TerminalInput {
     textarea.addEventListener("keyup", (ev) => this._keyUp(ev), capture);
     textarea.addEventListener("keydown", (ev) => this._keyDown(ev), capture);
     textarea.addEventListener("keypress", (ev) => this._keyPress(ev), capture);
-    textarea.addEventListener("compositionstart", () => this._composition.compositionstart(true), { signal });
+    textarea.addEventListener("compositionstart", () => {
+      if (!this.disableStdin) this.host.scrollOnUserInput?.();
+      this._composition.compositionstart(true);
+    }, { signal });
     textarea.addEventListener("compositionupdate", (ev) => this._composition.compositionupdate(ev), { signal });
     textarea.addEventListener("compositionend", () => this._composition.compositionend(), { signal });
     textarea.addEventListener("beforeinput", (ev: InputEvent) => {
