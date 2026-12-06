@@ -416,5 +416,5 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, acp, 
     },
   };
 
-  return { serialize, settleAfterTyping, lastTyped, typedInto: (paneId: string): number => typedInto.get(paneId) ?? 0, inputFrames };
+  return { serialize, settleAfterTyping, lastTyped, typedInto: (paneId: string): number => typedInto.get(paneId) ?? 0, personTyped, inputFrames };
 }

@@ -233,7 +233,7 @@ function agentModelsHandler(detector: AgentDetector): ReturnType<typeof createAg
 
 export async function handleRequest(request: Request, ctx: ServerContext): Promise<Response | undefined> {
   const { options, hostname, token, bridgeToken, bootId, devices, preferences, herdrSidebar, identityOf, serveOnly, portalGuards, shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, acp, cliProxyRoutes, usageLogin, usage, voice, browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, portalStartupResult, portalStartup } = ctx.services;
-  const { sidecar, serialize, settleAfterTyping, push, alertWebhook, logPushError, omo, gjc, claudeAgents, opencodeAgents, taskAgents, plans, clientSnapshot, machines, broadcastAll, collector, queueFirstMessage, askFirstMessage } = core;
+  const { sidecar, serialize, settleAfterTyping, personTyped, push, alertWebhook, logPushError, omo, gjc, claudeAgents, opencodeAgents, taskAgents, plans, clientSnapshot, machines, broadcastAll, collector, queueFirstMessage, askFirstMessage } = core;
   return requestLog.handle(request, async (headers) => {
   if (options.profile === "machine") wordHerdrFailures(machineFailure, machineLayoutReason);
   const startup = portalStartupResult ?? await portalStartup;
@@ -1129,7 +1129,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
     return removed === "removed" ? jsonResponse({ ok: true }) : removed === "owner_only"
       ? jsonResponse({ error: { code: "owner_only", message: "Only the owner can take back an Always allow." } }, 403) : jsonResponse({ error: { code: "not_found", message: "No such pair." } }, 404);
   }
-  const paneResponse = await handlePaneRequest(request, url, pathname, { ...options, approvals, closer: fapWho, serialize, settleAfterTyping });
+  const paneResponse = await handlePaneRequest(request, url, pathname, { ...options, approvals, closer: fapWho, serialize, settleAfterTyping, personTyped });
   if (paneResponse) return paneResponse;
 
   const tasksResponse = await handleTasksRequest(request, url, pathname, { omo, claudeAgents, opencodeAgents, taskAgents, gjc });

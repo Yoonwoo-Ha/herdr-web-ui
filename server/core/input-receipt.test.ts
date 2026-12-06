@@ -39,12 +39,12 @@ function lane(ready = true, pty: unknown = "pty", acp?: Pick<AcpChildren, "forPa
   });
   spyOn(client, "paneSendText").mockImplementation(async (_pane, text) => { typed.push(`text ${text}`); });
   const clients = new Set([phone, other]);
-  const { inputFrames, typedInto, serialize } = createInputLane({
+  const { inputFrames, typedInto, personTyped, serialize } = createInputLane({
     TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, acp, sight: () => sighting, poke: () => {},
     terminalAttach: async () => false, terminalAttachKnown: () => true, mayType: () => true, authorizeSocket: () => {},
   });
   const results = () => told.filter((frame) => frame.type === "input-result");
-  return { typed, results, clients, phone, other, inputFrames, typedInto, serialize, keyStarted, answer };
+  return { typed, results, clients, phone, other, inputFrames, typedInto, personTyped, serialize, keyStarted, answer };
 }
 
 it("brackets a fitted Windows agent's multiline paste before sending the following Enter", async () => {
@@ -135,11 +135,13 @@ it("counts what a person types into a pane, by any way, and not the terminal's o
   expect(live.typed).toEqual(["pty a", "pty \u001b[12;40R", "pty \u001b[<0;10;5M", "keys left", "text b", "keys right"]);
   expect(live.typedInto("w:p1")).toBe(4);
   expect(live.typedInto("w:p2")).toBe(0);
+  live.personTyped("w:p1");
+  expect([live.typedInto("w:p1"), live.typedInto("w:p2")]).toEqual([5, 0]);
   const typeInto = (pane: string) => live.inputFrames.input(live.phone, { type: "input", pane_id: pane, text: "a" });
   for (let pane = 0; pane < 255; pane++) typeInto(`other:p${pane}`);
   typeInto("w:p1");
   typeInto("other:p255");
-  expect([live.typedInto("w:p1"), live.typedInto("other:p0")]).toEqual([5, 0]);
+  expect([live.typedInto("w:p1"), live.typedInto("other:p0")]).toEqual([6, 0]);
 });
 
 it("answers queued typing with an id only once herdr typed it, and a connection that ended before its turn gets nothing typed", async () => {

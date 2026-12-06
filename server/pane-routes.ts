@@ -62,7 +62,7 @@ async function paneReason(paneId: string, reason: ReturnType<typeof unavailableR
   }
 }
 
-export type PaneStores = { codexHome?: string; grokHome?: string; museData?: string; opencodeDb?: string; devinDbPath?: string; hermesHome?: string; openCodeStateDir?: string; approvals?: Pick<ApprovalHub, "contextOf">; /** the device that asks, as FAP's audit names it */ closer?: string; serialize?: <T>(paneId: string, task: () => Promise<T>) => Promise<T>; settleAfterTyping?: (paneId: string) => Promise<void> };
+export type PaneStores = { codexHome?: string; grokHome?: string; museData?: string; opencodeDb?: string; devinDbPath?: string; hermesHome?: string; openCodeStateDir?: string; approvals?: Pick<ApprovalHub, "contextOf">; /** the device that asks, as FAP's audit names it */ closer?: string; serialize?: <T>(paneId: string, task: () => Promise<T>) => Promise<T>; settleAfterTyping?: (paneId: string) => Promise<void>; personTyped?: (paneId: string) => void };
 
 /** the sides herdr's pane.swap and pane.resize take, and a move's side of its target; anything else is refused before the RPC, which would answer invalid_request */
 const isPaneDirection = (value: unknown): value is PaneDirection => value === "left" || value === "right" || value === "up" || value === "down";
@@ -448,6 +448,7 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
     if (typeof payload.pane_id !== "string" || !payload.pane_id.trim()) return badRequest("missing_pane_id", "pane_id is required");
     const paneId = payload.pane_id;
     const serialize = options.serialize ?? (<T>(_paneId: string, task: () => Promise<T>) => task());
+    const personTyped = options.personTyped ?? personTypedInto;
     if (pathname === "/api/pane/input") {
       if (typeof payload.text !== "string") return badRequest("missing_text", "text is required");
       const text = payload.text;
@@ -461,8 +462,8 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
             return conflictResponse("rewind_dialog_open", CLAUDE_REWIND_OPEN_MESSAGE);
           }
           // a person types here, as through the chat or the terminal: an agent's FAP child in this pane is theirs from now on
-          // (G9), before the first key lands, so its parent's next call cannot slip in between
-          if (text) personTypedInto(paneId);
+          // (G9) and pending's omp start guard counts it, before the first key lands, so its parent's next call cannot slip in between
+          if (text) personTyped(paneId);
           await paneSendText(paneId, text);
           return jsonResponse({ ok: true });
         });
@@ -475,7 +476,7 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
     try {
       return await serialize(paneId, async () => {
         await options.settleAfterTyping?.(paneId);
-        if (keys.length) personTypedInto(paneId);
+        if (keys.length) personTyped(paneId);
         await paneSendKeys(paneId, keys);
         return jsonResponse({ ok: true });
       });
