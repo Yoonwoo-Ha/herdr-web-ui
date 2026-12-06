@@ -99,6 +99,9 @@
   flex-direction: column;
   gap: var(--space-3);
   --chat-image-max-h: 70vh;
+  /* a picture in an answer's own words reads with its prose: narrower and shorter than an attachment */
+  --chat-inline-image-w: 30rem;
+  --chat-inline-image-h: min(26rem, 52vh);
 }
 
 .chat-turn {
@@ -423,12 +426,17 @@
   margin-bottom: var(--space-3);
 }
 
+/* The bounds and the rounded corners are the chat's (.chat-transcript): a Markdown file's preview keeps a
+   picture as the document has it, at the document's width. No `width` here: a document sizes a picture
+   with <img width> (a README's logo), a presentational hint that any width set in a stylesheet takes away. */
 .markdown-image {
-  max-width: 100%;
-  max-height: var(--chat-image-max-h);
+  max-width: min(100%, var(--chat-inline-image-w, 100%));
+  max-height: var(--chat-inline-image-h, none);
   height: auto;
   object-fit: contain;
 }
+
+.chat-transcript .markdown-image { border-radius: var(--radius-md); }
 
 .markdown-image-open {
   max-width: 100%;
@@ -488,15 +496,17 @@
 .markdown .image-slot.is-loading,
 .markdown .image-slot.is-failed {
   width: 100%;
+  max-width: min(100%, var(--chat-inline-image-w, 100%));
+  max-height: var(--chat-inline-image-h, none);
   aspect-ratio: 16 / 9;
   border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
 }
 
 .markdown .image-slot.is-loading.is-sized {
-  width: min(100%, var(--image-width), calc(var(--chat-image-max-h, 100000px) * var(--image-aspect)));
+  width: min(100%, var(--chat-inline-image-w, 100%), var(--image-width), calc(var(--chat-inline-image-h, 100000px) * var(--image-aspect)));
   aspect-ratio: var(--image-ratio);
-  max-height: var(--chat-image-max-h);
+  max-height: var(--chat-inline-image-h, none);
 }
 
 .markdown .markdown-center {
@@ -1436,6 +1446,91 @@ ol.markdown-list {
     width: var(--touch-target);
     height: var(--touch-target);
   }
+}
+
+.work-images.is-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 var(--space-2);
+}
+
+.work-images.is-strip .work-image {
+  width: auto;
+  height: auto;
+  /* a small picture (an icon) still leaves a finger its target */
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  max-width: min(100%, 36rem);
+  max-height: min(26rem, 54vh);
+  border: var(--hairline) solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+}
+
+.work-images.is-strip .work-image img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: min(26rem, 54vh);
+  object-fit: contain;
+}
+
+.work-images.is-strip:is([data-count="2"], [data-count="3"], [data-count="many"]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  width: min(100%, 42rem);
+  max-width: 100%;
+}
+
+.work-images.is-strip[data-count="2"] .work-image {
+  width: 100%;
+  max-width: 100%;
+  max-height: min(20rem, 44vh);
+}
+
+.work-images.is-strip[data-count="2"] .work-image img {
+  width: 100%;
+  height: auto;
+  max-height: min(20rem, 44vh);
+  object-fit: contain;
+}
+
+/* One or two pictures take their own shape, which is known only once they arrive: until then the tile
+   holds a screenshot's, so the answer under the strip is not pushed down by a picture's whole height */
+.work-images.is-strip:is([data-count="1"], [data-count="2"]) .work-image.is-loading {
+  aspect-ratio: 16 / 10;
+}
+
+.work-images.is-strip[data-count="1"] .work-image.is-loading {
+  width: min(100%, 36rem);
+}
+
+.work-images.is-strip:is([data-count="3"], [data-count="many"]) .work-image {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: none;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--radius-md);
+}
+
+.work-images.is-strip:is([data-count="3"], [data-count="many"]) .work-image img {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+  object-position: top center;
+}
+
+.work-images.is-strip .work-image.is-more {
+  min-width: 72px;
+  min-height: 96px;
+  padding: 0 var(--space-3);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
 }
 
 .work-image-preview {
@@ -2771,6 +2866,7 @@ button.markdown-image-chip {
   height: auto;
   max-width: 100%;
   max-height: var(--chat-image-max-h);
+  object-fit: contain;
 }
 
 .chat-user-image .image-slot.is-loading,
@@ -2783,8 +2879,84 @@ button.markdown-image-chip {
 
 .chat-user-image:has(> .image-slot.is-loading, > .image-slot.is-failed) { width: 100%; }
 
-:is(.chat-user-images, .chat-tool-images):has(> :nth-child(2)) > .chat-user-image:has(> .image-slot.is-loading, > .image-slot.is-failed) {
+.chat-tool-images:has(> :nth-child(2)) > .chat-user-image:has(> .image-slot.is-loading, > .image-slot.is-failed) {
   width: calc((100% - var(--space-2)) / 2);
+}
+
+.chat-user-images[data-count="1"] > .chat-user-image {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: auto;
+  min-width: 96px;
+  min-height: 72px;
+  max-width: min(100%, 36rem);
+  max-height: min(24rem, 50vh);
+  border-radius: var(--radius-lg);
+}
+
+.chat-user-images[data-count="1"] > .chat-user-image img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: min(24rem, 50vh);
+  object-fit: contain;
+}
+
+.chat-user-images[data-count="1"] > .chat-user-image:has(> .image-slot.is-loading, > .image-slot.is-failed) {
+  width: min(100%, 36rem);
+}
+
+.chat-user-images[data-count="1"] > .chat-user-image .image-slot.is-loading,
+.chat-user-images[data-count="1"] > .chat-user-image .image-slot.is-failed {
+  max-height: min(24rem, 50vh);
+}
+
+.chat-user-images:is([data-count="2"], [data-count="3"], [data-count="many"]) {
+  display: grid;
+  align-self: flex-end;
+  width: min(100%, 34rem);
+  max-width: min(100%, 34rem);
+  gap: var(--space-2);
+}
+
+.chat-user-images:is([data-count="2"], [data-count="many"]) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.chat-user-images[data-count="3"] {
+  grid-template-columns: 3fr 2fr;
+  grid-template-rows: repeat(2, 8.5rem);
+}
+
+.chat-user-images:is([data-count="2"], [data-count="3"], [data-count="many"]) > .chat-user-image {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-md);
+}
+
+.chat-user-images:is([data-count="2"], [data-count="many"]) > .chat-user-image {
+  aspect-ratio: 4 / 3;
+}
+
+.chat-user-images[data-count="3"] > .chat-user-image:first-child {
+  grid-row: 1 / span 2;
+}
+
+.chat-user-images:is([data-count="2"], [data-count="3"], [data-count="many"]) > .chat-user-image img {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+}
+
+.chat-user-images:is([data-count="2"], [data-count="3"], [data-count="many"]) > .chat-user-image .image-slot.is-loading,
+.chat-user-images:is([data-count="2"], [data-count="3"], [data-count="many"]) > .chat-user-image .image-slot.is-failed {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  aspect-ratio: auto;
 }
 
 .chat-compact {

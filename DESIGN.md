@@ -664,8 +664,7 @@ floor of `--fs-meta` holds at scale 1 and only grows with it.
   Settings and keeps that choice. When enabled, pastes of
   1,500 characters or 25 lines become a text attachment. The note above the composer offers **Paste
   as text** even if the upload fails; there is no new control in the empty composer.
-- Composer images open the existing image viewer. With more than one image, a scrollable thumbnail
-  strip sits below the caption and marks the current image. Files without an image preview stay in
+- Composer images open the chat's image viewer (Chat, below). Files without an image preview stay in
   the attachment row and do not appear in the viewer. Remove stays separate from Preview.
 - File viewer: `wrapCode` (wrap long lines instead of scrolling sideways; default off),
   `diffStyle`: `unified` (default) or `split` for a repository diff, set by the diff viewer's own
@@ -1105,6 +1104,16 @@ Component-level implementation details live in `src/components/` and Git history
 - Work blocks (`.work-block`, `.work-row`) are boxless: expanding one reveals a `1px` vertical timeline rail,
   borderless semantic tool icons, directory/basename path contrast, and compact `+N -M` diff stats
   (`.work-row-diffstat`). Command rows merge the `$` header and output into one console well (`.chat-cmd-shell`).
+- A folded work block shows its tools' pictures in a strip under its line (`.work-images.is-strip`): one or two
+  at their own shape, three or more as a two-column grid of cropped tiles, the newest four (three on a touch
+  screen) with two or more others behind a `+N` tile (one other is shown: a `+1` tile would take its cell). A
+  tile holds a screenshot's shape until its picture arrives. Opened, each row carries its own pictures. A user's attachments (`.chat-user-images`) follow their count too: one at
+  its own shape, two and four or more in two columns, three as one large tile beside two small.
+- The image viewer (`.image-lightbox`) lies over the page on glass: `--bg` at 82% over the page blurred by 8px
+  (opaque `--bg` and no blur under `prefers-contrast: more`). With more than one picture a scrollable thumbnail
+  strip under the caption marks the current one, and a thumbnail's picture is read only once it comes into the
+  strip's view. A press on the backdrop closes it, as Escape and Close do; a drag pans, and a press on the
+  picture leaves it open.
 - Completed background tasks, notices, and teammate deliveries use frameless disclosure rows with a kind
   icon and a one-line outcome preview. Failed commands show an exit-code chip; task batches show outcome
   counts and total known duration. Expanded rows scroll with the chat, not in a separate vertical pane.
@@ -1135,7 +1144,9 @@ Component-level implementation details live in `src/components/` and Git history
   phone's sheet (`MarkdownLinkMenu.tsx`) with Copy link, Open link and, where the phone can share, Share link:
   those WebViews draw no usable link menu of their own, so the sheet follows Android Chrome's, cut to three.
 - A local `![alt](path)` in an answer shows the image in place, as the Codex app does, through the file viewer's
-  image component; images above 20 MiB offer a download, and external URLs stay links.
+  image component; images above 20 MiB offer a download, and external URLs stay links. In the chat it is bounded
+  (`--chat-inline-image-w` by `--chat-inline-image-h`) and round-cornered; a Markdown file's preview keeps it
+  at the document's width, or at the width its `<img width>` asks for.
 - Web links open in a new tab by default; **In the app** opens only pages this PC serves, in the web panel, and
   other hosts keep the new tab, as T3 Code keeps external page links in the browser.
 - Copying a selection with rendered math in a Markdown file's preview uses the chat's TeX extraction and Markdown

@@ -310,7 +310,8 @@ function ImageThumb({ image, number, onOpen }: { image: GalleryImage; number?: n
 /** `numbered`: each thumbnail carries the number its chip in the message's words shows (useUserImages). */
 export function ImageGallery({ images, className, numbered = false }: { images: GalleryImage[]; className: string; numbered?: boolean }) {
   const openViewer = useContext(ImageViewerContext);
-  return <div className={className}>
+  const count = images.length === 1 ? "1" : images.length === 2 ? "2" : images.length === 3 ? "3" : images.length > 3 ? "many" : undefined;
+  return <div className={className} data-count={count}>
     {images.map((image, index) => <ImageThumb key={image.src} image={image} number={numbered ? index + 1 : undefined} onOpen={() => openViewer(images, index)} />)}
   </div>;
 }
@@ -369,20 +370,24 @@ function LinePreview({ image, tool, place, anchor }: { image: GalleryImage; tool
 }
 
 function LineThumb({ image, onOpen, onHover, onFocused, onFailed }: {
-  image: GalleryImage; onOpen: (target: HTMLElement) => void; onHover: (anchor: HTMLElement | null) => void; onFocused: (target: HTMLElement) => void; onFailed: () => void;
+  image: GalleryImage; onOpen: (target: HTMLElement) => void; onHover?: (anchor: HTMLElement | null) => void; onFocused?: (target: HTMLElement) => void; onFailed: () => void;
 }) {
   const src = useResourceUrl(image.src);
-  return <button type="button" className="work-image" aria-label={image.name}
+  // the strip holds a screenshot's shape for a picture that has not arrived (.work-image.is-loading);
+  // one the browser already holds is complete before `onLoad` can fire
+  const [arrived, setArrived] = useState<string | null>(null);
+  return <button type="button" className={`work-image${src !== null && arrived === src ? "" : " is-loading"}`} aria-label={image.name}
     onClick={(event) => onOpen(event.currentTarget)}
-    onPointerEnter={(event) => { if (event.pointerType !== "touch") onHover(event.currentTarget); }}
-    onPointerLeave={() => onHover(null)}
-    onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) onFocused(event.currentTarget); }}
-    onBlur={() => onHover(null)}>
-    <img src={src ?? undefined} alt="" loading="lazy" onError={onFailed} />
+    onPointerEnter={onHover ? (event) => { if (event.pointerType !== "touch") onHover(event.currentTarget); } : undefined}
+    onPointerLeave={onHover ? () => onHover(null) : undefined}
+    onFocus={onFocused ? (event) => { if (event.currentTarget.matches(":focus-visible")) onFocused(event.currentTarget); } : undefined}
+    onBlur={onHover ? () => onHover(null) : undefined}>
+    <img ref={(node) => { if (node !== null && src !== null && arrived !== src && node.complete && node.naturalWidth > 0) setArrived(src); }}
+      src={src ?? undefined} alt="" loading="lazy" onLoad={() => setArrived(src)} onError={onFailed} />
   </button>;
 }
 
-function LineImages({ paneId, images }: { paneId: string; images: readonly WorkImage[] }) {
+function LineImages({ paneId, images, strip = false }: { paneId: string; images: readonly WorkImage[]; strip?: boolean }) {
   const t = useT();
   const machineId = useMachineId();
   const openViewer = useContext(ImageViewerContext);
@@ -393,20 +398,26 @@ function LineImages({ paneId, images }: { paneId: string; images: readonly WorkI
   const usable = entries.filter((entry) => !failed.has(entry.image.src));
   if (usable.length === 0) return null;
   const gallery = usable.map((entry) => entry.image);
-  const { hidden, shown } = lineImages(usable, touch ? LINE_IMAGES_SHOWN_TOUCH : LINE_IMAGES_SHOWN);
+  const room = touch ? LINE_IMAGES_SHOWN_TOUCH : LINE_IMAGES_SHOWN;
+  // a strip's `+1` tile would take the very cell of the one picture it stands for
+  const { hidden, shown } = lineImages(usable, strip && usable.length === room + 1 ? usable.length : room);
   const open = (index: number, target: HTMLElement) => { setPreview(null); target.focus({ preventScroll: true }); openViewer(gallery, index); };
   // a thumbnail takes back only its own preview: leaving one must not close the next one's
   const hide = (src: string) => setPreview((current) => current?.src === src ? null : current);
-  const at = preview === null ? -1 : usable.findIndex((entry) => entry.image.src === preview.src);
+  const at = !strip && preview !== null ? usable.findIndex((entry) => entry.image.src === preview.src) : -1;
   const previewed = at >= hidden ? usable[at] : undefined;
-  return <div className="work-images" role="group" aria-label={t("Pictures from this work")}>
-    {hidden > 0 && <button type="button" className="work-image is-more" aria-label={t("All {count} pictures", { count: usable.length })} onClick={(event) => open(0, event.currentTarget)}>+{hidden}</button>}
+  const more = hidden > 0 ? <button type="button" className="work-image is-more" aria-label={t("All {count} pictures", { count: usable.length })} onClick={(event) => open(0, event.currentTarget)}>+{hidden}</button> : null;
+  const totalShown = shown.length + (hidden > 0 ? 1 : 0);
+  const count = totalShown === 1 ? "1" : totalShown === 2 ? "2" : totalShown === 3 ? "3" : totalShown > 3 ? "many" : undefined;
+  return <div className={strip ? "work-images is-strip" : "work-images"} data-count={strip ? count : undefined} role="group" aria-label={t("Pictures from this work")}>
+    {!strip && more}
     {shown.map(({ image }, offset) => <LineThumb key={image.src} image={image}
       onOpen={(target) => open(hidden + offset, target)}
-      onHover={(anchor) => anchor === null ? hide(image.src) : setPreview({ src: image.src, anchor })}
-      onFocused={(target) => setPreview({ src: image.src, anchor: target })}
+      onHover={strip ? undefined : (anchor) => anchor === null ? hide(image.src) : setPreview({ src: image.src, anchor })}
+      onFocused={strip ? undefined : (target) => setPreview({ src: image.src, anchor: target })}
       onFailed={() => { hide(image.src); setFailed((current) => new Set(current).add(image.src)); }} />)}
-    {preview !== null && previewed !== undefined && <LinePreview image={previewed.image} tool={previewed.tool} anchor={preview.anchor}
+    {strip && more}
+    {!strip && preview !== null && previewed !== undefined && <LinePreview image={previewed.image} tool={previewed.tool} anchor={preview.anchor}
       place={t("{n} of {count}", { n: at + 1, count: usable.length })} />}
   </div>;
 }
@@ -641,9 +652,9 @@ export function WorkBlockView({ paneId, parts, work, memoryKey, duration, starte
         {/* its own span: the counts before it are cut on a narrow screen, a failure never is */}
         {failed > 0 && <span className="work-block-failed">· {t("{n} failed", { n: failed })}</span>}
       </button>
-      {/* folded, the block's line carries its tools' pictures the browser keeps (linePictures); opened, each row carries its own */}
-      {!open && <LineImages paneId={paneId} images={images} />}
     </div>
+    {/* folded, the block promotes its tools' pictures (linePictures) into an inline media strip below the header; opened, each row carries its own */}
+    {!open && <LineImages paneId={paneId} images={images} strip />}
     {/* the rows open and fold at the block's measured height; folded and settled, they are not drawn */}
     <AnimatedHeight open={open} animateContent={false}>
       <div className="work-block-rows" onFocus={keepOpen} onPointerDown={keepOpen}>{visible.map((part) =>
