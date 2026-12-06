@@ -57,17 +57,19 @@ vm_busy=6
 vm_queue_limit=120
 # With the repository variable CI_VM_FIRST exactly "true" (an opt-in: unset or anything else keeps the rule above, and
 # deleting it is the way back) the VMs come first instead: a same-repository pull request's or an opted-in merge queue
-# run's browser jobs (vm_run_jobs of them: ui-regression and five parts) go there whenever they fit under vm_max VM jobs
-# queued or running, busy pool or not, and herdr-core live contract (hc=) goes there instead of GitHub-hosted when one
-# more fits. vm_max leaves VMs free for the lanes' remote checks (dori heavy takes a VM whose runner has no job, and
-# runs on the maintainer PC when none has): ten VMs, one run's browser jobs, two or three left. Browser jobs that do not
-# go there (no room, or the VMs not ready: no heartbeat, a long queue, none running) go GitHub-hosted, never to the
-# pool: they take as long there (about 480 s a part), and the pool's host is the maintainer's PC, which keeps Fast
-# checks and Integration tests.
+# run's browser jobs (vm_run_jobs of them: ui-regression and five parts) go there whenever that many VM runners can take
+# them now and vm_reserve more stay free, busy pool or not, and herdr-core live contract (hc=) goes there instead of
+# GitHub-hosted when one more fits so. The free runners come from the heartbeat CI_VM_RUNNERS (vm_free_runners below): a
+# VM a lane's remote check holds offers no runner, and a job sent to more VMs than are listening is never taken (seen
+# 2026-12-06: six parts and the live contract for five free runners). vm_reserve keeps VMs free for the lanes' remote
+# checks (dori heavy takes a VM whose runner has no job, and runs on the maintainer PC when none has). Browser jobs that
+# do not go there (too few free runners, or the VMs not ready: no heartbeat, a long queue, none running) go
+# GitHub-hosted, never to the pool: they take as long there (about 480 s a part), and the pool's host is the
+# maintainer's PC, which keeps Fast checks and Integration tests.
 vm_first=false
 if [[ "${VM_FIRST:-}" == true ]]; then vm_first=true; fi
 vm_run_jobs=6
-vm_max=7
+vm_reserve=2
 
 # One label list the self-hosted runners can take, compacted, or nothing.
 label_list() {
@@ -209,6 +211,20 @@ vm_unready() {
   fi
 }
 
+# How many VM runners can take a job now, or nothing when it is not known: the heartbeat CI_VM_RUNNERS ("<epoch> <online>
+# <idle>", written with CI_VM_RUNNER_SEEN by rust-heartbeat.sh from the runners list, which the workflow token cannot
+# read) for at most its idle runners and its online ones less the VM jobs running now, less the VM jobs queued now.
+# Nothing when the value is unset, malformed or older than the VM heartbeat's limit. <running> <queued>
+vm_free_runners() {
+  local at online idle now="${ROUTE_NOW:-$(date +%s)}" free
+  read -r at online idle _ <<<"${VM_RUNNERS:-}"
+  [[ "$at" =~ ^[0-9]{1,12}$ && "$online" =~ ^[0-9]{1,4}$ && "$idle" =~ ^[0-9]{1,4}$ ]] || return 1
+  (( now - 10#$at <= rust_seen_limit && 10#$at - now <= rust_seen_ahead )) || return 1
+  free=$(( 10#$online - $1 ))
+  if (( 10#$idle < free )); then free=$(( 10#$idle )); fi
+  echo $(( free - $2 ))
+}
+
 route_pull_request() {
   local counts waited running vm_wait vm_live vm_queued who="pull request"
   if [[ "$queue_pool" == true ]]; then who="merge queue run"; fi
@@ -231,14 +247,15 @@ route_pull_request() {
   fi
   # The VMs' kernel has no UNIX_DIAG, so `ss` there names no Unix socket's peer, which Fast checks' and Integration
   # tests' Codex app server cases read: only the browser jobs go there (pool= keeps the others' route).
-  local vm_ready=false browser_vm=false in_flight=$((vm_live + vm_queued))
+  local vm_ready=false browser_vm=false free=""
   if [[ -z "$(vm_unready)" ]] && (( vm_wait <= vm_queue_limit )) && ! (( vm_live == 0 && vm_wait > offline_wait )); then vm_ready=true; fi
+  if [[ "$vm_first" == true && "$vm_ready" == true ]]; then free=$(vm_free_runners "$vm_live" "$vm_queued") || free=""; fi
   if [[ "$vm_first" == true ]]; then
-    if [[ "$vm_ready" == true ]] && (( in_flight + vm_run_jobs <= vm_max )); then
+    if [[ -n "$free" ]] && (( free - vm_run_jobs >= vm_reserve )); then
       browser_vm=true
-      echo "Browser regression: self-hosted $vm_labels (CI_VM_FIRST: $in_flight VM jobs queued or running, at most $vm_max; VM runners' longest wait ${vm_wait}s)" >&2
+      echo "Browser regression: self-hosted $vm_labels (CI_VM_FIRST: $free VM runners free, $vm_live VM jobs running, $vm_queued queued; $vm_reserve kept free)" >&2
     else
-      echo "Browser regression: ubuntu-24.04 (CI_VM_FIRST: $in_flight VM jobs queued or running, at most $vm_max; VM runners ready: $vm_ready, longest wait ${vm_wait}s)" >&2
+      echo "Browser regression: ubuntu-24.04 (CI_VM_FIRST: ${free:-unknown} VM runners free for $vm_run_jobs jobs and $vm_reserve kept free; CI_VM_RUNNERS ${VM_RUNNERS:-unset}, $vm_live VM jobs running, $vm_queued queued; VM runners ready: $vm_ready, longest wait ${vm_wait}s)" >&2
       echo "linux=$hosted"
       echo "pool=$pool"
     fi
@@ -249,12 +266,12 @@ route_pull_request() {
   if [[ "$browser_vm" == true ]]; then
     echo "linux=$vm_labels"
     echo "pool=$pool"
-    in_flight=$((in_flight + vm_run_jobs))
+    if [[ -n "$free" ]]; then free=$((free - vm_run_jobs)); fi
   elif [[ "$vm_first" != true ]]; then
     echo "linux=$pool"
   fi
-  if [[ "$vm_first" == true && "$vm_ready" == true ]] && (( in_flight + 1 <= vm_max )); then
-    echo "herdr-core live contract: self-hosted $vm_labels (CI_VM_FIRST, $in_flight VM jobs with this run's)" >&2
+  if [[ "$vm_first" == true && -n "$free" ]] && (( free - 1 >= vm_reserve )); then
+    echo "herdr-core live contract: self-hosted $vm_labels (CI_VM_FIRST, $free VM runners free after this run's browser jobs)" >&2
     echo "hc=$vm_labels"
   fi
 }

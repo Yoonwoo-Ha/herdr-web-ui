@@ -116,6 +116,7 @@ describe("self-hosted runners and fork pull requests", () => {
     expect(changes.outputs?.rust).toBe("${{ steps.route.outputs.rust }}");
     expect(changes.outputs?.hc).toBe("${{ steps.route.outputs.hc }}");
     expect(changes.steps?.find((step) => step.id === "route")?.env?.["VM_FIRST"]).toBe("${{ github.workflow == 'CI' && vars.CI_VM_FIRST || '' }}");
+    expect(changes.steps?.find((step) => step.id === "route")?.env?.["VM_RUNNERS"]).toBe("${{ vars.CI_VM_RUNNERS }}");
     expect(changes.steps?.find((step) => step.id === "route")?.env?.["LINUX_LABELS"]).toBe("${{ github.workflow == 'CI' && vars.CI_LINUX_SELF_HOSTED_LABELS || '' }}");
     expect(changes.steps?.find((step) => step.id === "route")?.env?.["VM_LABELS"]).toBe("${{ github.workflow == 'CI' && vars.CI_VM_LABELS || '' }}");
     expect(changes.steps?.find((step) => step.id === "route")?.env?.["VM_SEEN"]).toBe("${{ vars.CI_VM_RUNNER_SEEN }}");
