@@ -112,13 +112,24 @@ async function mountBackgroundChat(paneId: string, agent: "claude" | "agy", init
   return render;
 }
 
-test("the Chat wait line appears and clears as a resting pane's background wait changes", async () => {
+test("a resting pane waiting on background tasks shows no blocking activity line above the composer", async () => {
   answer = { source: "claude-transcript", turns: [{ role: "assistant", ts: "2026-11-09T11:36:00.000Z", parts: [{ kind: "text", text: "The build is running.", phase: "final_answer" }] }] };
   const render = await mountBackgroundChat("claude-background-wait", "claude", {});
   expect(activityLine()).toBeNull();
   await render({ backgroundWait: true });
-  expect(activityLine()).toBe(backgroundLine);
+  expect(activityLine()).toBeNull();
   await render({ backgroundWait: false });
+  expect(activityLine()).toBeNull();
+});
+
+test("with no composer under the chat (an observed pane), the transcript's last line says the turn waits on background tasks, and clears with the wait", async () => {
+  answer = { source: "claude-transcript", turns: [{ role: "assistant", ts: "2026-11-09T11:36:00.000Z", parts: [{ kind: "text", text: "The build is running.", phase: "final_answer" }] }] };
+  const render = await mountBackgroundChat("claude-observed-wait", "claude", { backgroundWaitLine: true });
+  expect(activityLine()).toBeNull();
+  await render({ backgroundWait: true, backgroundWaitLine: true });
+  expect(activityLine()).toBe(backgroundLine);
+  expect(page.one(".chat-virtual-footer .chat-activity").getAttribute("role")).toBe("status");
+  await render({ backgroundWait: false, backgroundWaitLine: true });
   expect(activityLine()).toBeNull();
 });
 
@@ -126,7 +137,7 @@ test("a settled Antigravity turn waiting in the background no longer looks like 
   // A background command with no final answer can leave only the user turn and `working` in the read.
   answer = { source: "agy-transcript", activity: "working", turns: [{ role: "user", ts: "2026-11-09T11:36:00.000Z", parts: [{ kind: "text", text: "Run the build" }] }] };
   const render = await mountBackgroundChat("agy-background-wait", "agy", { backgroundWait: true });
-  expect(activityLine()).toBe(backgroundLine);
+  expect(activityLine()).toBeNull();
 
   await render({ backgroundWait: true, agentStatus: "working" });
   expect(activityLine()).toBe("Working…");
@@ -142,26 +153,6 @@ test("a disconnected empty Chat keeps its empty message even if the last pane sn
   await render({ backgroundWait: true, connected: false });
   expect(activityLine()).toBeNull();
   expect(page.one(".chat-empty").textContent).toBe("No conversation yet — say something below");
-});
-
-test("interactive background wait row opens the tasks drawer on click without duplicating non-waiting tasks", async () => {
-  answer = { source: "claude-transcript", turns: [{ role: "assistant", ts: "2026-11-09T11:36:00.000Z", parts: [{ kind: "text", text: "Tests passed.", phase: "final_answer" }] }] };
-  let opened = 0;
-  const onOpenBackgroundTasks = () => { opened += 1; };
-  const render = await mountBackgroundChat("bg-tasks-open", "claude", { backgroundTasks: 2, onOpenBackgroundTasks });
-  expect(activityLine()).toBeNull();
-
-  await render({ backgroundWait: true, backgroundTasks: 2, onOpenBackgroundTasks });
-  const waitBtn = page.one<HTMLButtonElement>(".chat-activity-line.is-interactive");
-  expect(waitBtn.textContent).toContain("Waiting for background tasks…");
-  expect(waitBtn.textContent).toContain("2 running");
-  await act(async () => { waitBtn.click(); });
-  expect(opened).toBe(1);
-
-  // When Composer is unmounted (e.g. observed pane), onOpenBackgroundTasks is omitted and the row stays non-interactive.
-  await render({ backgroundWait: true, backgroundTasks: 2, onOpenBackgroundTasks: undefined });
-  expect(page.container.querySelector(".chat-activity-line.is-interactive")).toBeNull();
-  expect(activityLine()).toBe(backgroundLine);
 });
 
 test.each([true, false])("native thinking shows elapsed in its status only without a work block (work block: %s)", async (withWork) => {

@@ -7,6 +7,13 @@
   margin: var(--space-2) 0;
 }
 
+/* every task ended well and no row is open: the batch steps back to the dim ink, which still reads at 4.5:1
+   where a faded batch (opacity) did not, and comes forward under the pointer, with the focus, or once a row opens */
+.chat-task-results.is-settled:not(:hover, :focus-within) .chat-task-result-title,
+.chat-task-results.is-settled:not(:hover, :focus-within) .chat-task-result.is-completed .chat-task-result-icon {
+  color: var(--text-dim);
+}
+
 .chat-task-results-head {
   display: flex;
   flex-wrap: wrap;

@@ -92,7 +92,7 @@ export function workStartsOpen(live: boolean, parts: ConversationPart[]): boolea
 }
 
 export function workBlockStartsOpen(block: { live: boolean; waiting: boolean; last: boolean }, parts: ConversationPart[], foldWork: boolean): boolean {
-  if (foldWork) return block.waiting;
+  if (foldWork) return false;
   return block.live || (block.last && workStartsOpen(false, parts));
 }
 

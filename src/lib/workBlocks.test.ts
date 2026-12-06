@@ -179,8 +179,8 @@ describe("workBlockStartsOpen", () => {
     expect(workBlockStartsOpen(settled, [tool("read"), text("done")], true)).toBe(false);
   });
 
-  it("keeps the block that waits on the user open with Collapse work on: it may hold what they answer", () => {
-    expect(workBlockStartsOpen({ ...running, waiting: true }, [tool("bash")], true)).toBe(true);
+  it("keeps the block folded even while waiting on the user when Collapse work is on (PromptCard is docked above the composer)", () => {
+    expect(workBlockStartsOpen({ ...running, waiting: true }, [tool("bash")], true)).toBe(false);
   });
 });
 

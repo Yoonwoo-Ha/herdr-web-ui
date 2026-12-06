@@ -124,6 +124,27 @@
   color: var(--text-dim);
 }
 
+/* Foreground session is idle & ready to type while background tasks run quietly: calm neutral chip, no pulsing dot */
+.bg-tasks-toggle[data-state="background"] {
+  background: var(--bg-hover);
+  color: var(--text-dim);
+}
+
+.bg-tasks-toggle[data-state="background"] .bg-tasks-dot {
+  animation: none;
+  opacity: 0.65;
+}
+
+/* Foreground session is blocked waiting for user approval/input */
+.bg-tasks-toggle[data-state="blocked"] {
+  background: var(--status-blocked-tint);
+  color: var(--status-blocked);
+}
+
+.bg-tasks-toggle[data-state="blocked"] .bg-tasks-dot {
+  animation: none;
+}
+
 .bg-tasks-toggle[aria-expanded="true"] {
   color: var(--text-strong);
 }
@@ -137,11 +158,6 @@
   max-height: max(var(--row-h), min(calc(var(--row-h) * 9), calc(var(--bg-tasks-room, 100dvh) - var(--space-2) * 2)));
   overflow-y: auto;
   white-space: normal;
-}
-
-/* the panel takes the focus itself when the chat's wait line opens it: it is a container, not a control */
-.bg-tasks-menu:focus {
-  outline: none;
 }
 
 .bg-tasks-note {
@@ -271,7 +287,11 @@ a.bg-task-open {
 }
 
 .bg-task.is-running .bg-task-icon,
-.bg-step.is-in_progress .bg-task-icon { color: var(--status-working); }
+.bg-step.is-in_progress .bg-task-icon {
+  color: var(--status-working);
+  animation: pulse var(--dur-pulse) var(--ease-pulse) infinite;
+  animation-play-state: var(--visible-animation-state, running);
+}
 .bg-step.is-completed .bg-task-icon { color: var(--status-done); }
 .bg-step.is-pending .bg-task-title { color: var(--text-dim); }
 
@@ -383,4 +403,19 @@ a.bg-task-open {
   white-space: nowrap;
 }
 
-.pane-frame.is-hidden .bg-tasks-dot { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .bg-tasks-dot,
+  .bg-task.is-running .bg-task-icon,
+  .bg-step.is-in_progress .bg-task-icon {
+    animation: none;
+  }
+}
+
+[hidden] .bg-tasks-dot,
+[hidden] .bg-task.is-running .bg-task-icon,
+[hidden] .bg-step.is-in_progress .bg-task-icon,
+.pane-frame.is-hidden .bg-tasks-dot,
+.pane-frame.is-hidden .bg-task.is-running .bg-task-icon,
+.pane-frame.is-hidden .bg-step.is-in_progress .bg-task-icon {
+  animation-play-state: paused;
+}

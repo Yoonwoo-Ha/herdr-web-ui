@@ -1097,8 +1097,14 @@ Component-level implementation details live in `src/components/` and Git history
 ### Chat
 
 - **Collapse work** (`foldWork`, Settings → Chat → Conversation) defaults to on (#5358): a live turn starts
-  folded to one borderless line showing the pulsing indicator, active tool icon and step, and elapsed time,
-  opening automatically only when work waits on the user.
+  folded to one borderless line showing the pulsing indicator, active tool icon and step, and elapsed time.
+  It stays folded while work waits on the user, its line reading **Needs you**: the prompt card docked over
+  the composer carries the question (#5476). With the setting off, a waiting block is open as any live one is.
+- What runs beside the answer is the composer's one chip to say (`.bg-tasks-toggle`, its `data-state`): the
+  working tint while the agent works, the blocked tint while it asks, a neutral fill with a still dot once the
+  agent rests and tasks go on, and no fill while nothing runs and no plan step is left, whatever the agent does.
+  A turn at rest that waits on background work gets no line of its own in the transcript (#5476); only a chat
+  with no composer under it (an observed pane) keeps **Waiting for background tasks…** as its last line.
 - Live elapsed labels in chat and background work share a one-second clock that stops while the page
   is hidden. In live regions, announce state changes without repeating the elapsed label every second.
 - Work blocks (`.work-block`, `.work-row`) are boxless: expanding one reveals a `1px` vertical timeline rail,
@@ -1117,6 +1123,8 @@ Component-level implementation details live in `src/components/` and Git history
 - Completed background tasks, notices, and teammate deliveries use frameless disclosure rows with a kind
   icon and a one-line outcome preview. Failed commands show an exit-code chip; task batches show outcome
   counts and total known duration. Expanded rows scroll with the chat, not in a separate vertical pane.
+  A batch whose tasks all succeeded steps back to the dim ink (`--text-dim`, never an opacity: its small
+  print would fall under 4.5:1) until it is hovered, focused or a row is opened (#5476).
 - Assistant turns open with a quiet agent avatar and label header (`.chat-agent-head`, hidden from assistive
   tech and omitted on clipboard copy), and settled turns that modified files end with a collapsed changed-files
   summary bar (`.chat-turn-files`, with `.chat-turn-files-head` keeping `--touch-target` on coarse pointers)

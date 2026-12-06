@@ -225,8 +225,6 @@ export function PaneTerminal({
   onServerMessage,
 }: PaneTerminalProps) {
   const t = useT();
-  const [bgTasksOpenKey, setBgTasksOpenKey] = useState(0);
-  const openBackgroundTasks = useCallback(() => setBgTasksOpenKey((n) => n + 1), []);
   const activeRef = useRef(active);
   activeRef.current = active;
   const openFile = useContext(OpenFileContext);
@@ -1454,8 +1452,7 @@ export function PaneTerminal({
             agent={agent}
             agentStatus={agentStatus}
             backgroundWait={backgroundWait}
-            backgroundTasks={backgroundTasks}
-            onOpenBackgroundTasks={composerMounted && backgroundTasks > 0 ? openBackgroundTasks : undefined}
+            backgroundWaitLine={!composerMounted}
             agentSession={agentSession}
             agentSessionLastSeen={agentSessionLastSeen}
             onMetadata={onChatMetadata}
@@ -1581,7 +1578,6 @@ export function PaneTerminal({
           agent={agent}
           agentStatus={agentStatus}
           backgroundTasks={backgroundTasks}
-          openTasksKey={bgTasksOpenKey}
           plan={plan}
           backgroundWait={backgroundWait}
           metadata={chatMetadata?.pane === paneId ? chatMetadata.value : null}

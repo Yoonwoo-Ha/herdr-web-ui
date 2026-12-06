@@ -103,7 +103,6 @@ export interface ComposerProps {
   agent: string | null;
   agentStatus?: AgentStatus;
   backgroundTasks?: number;
-  openTasksKey?: number;
   plan?: PlanSummary | null;
   backgroundWait?: boolean;
   metadata?: ConversationMetadata | null;
@@ -199,7 +198,6 @@ export function Composer({
   agent,
   agentStatus,
   backgroundTasks = 0,
-  openTasksKey = 0,
   plan = null,
   backgroundWait = false,
   metadata,
@@ -2022,7 +2020,7 @@ export function Composer({
             </button>
           )}
           {dictation.shown && <MicButton dictation={dictation} disabled={viewOnly} />}
-          <BackgroundTasks paneId={paneId} count={backgroundTasks} omo={kind === "omo"} subagents={kind === "claude" || kind === "opencode" || isTaskAgent(kind)} plan={plan} openRequest={openTasksKey} />
+          <BackgroundTasks paneId={paneId} count={backgroundTasks} omo={kind === "omo"} subagents={kind === "claude" || kind === "opencode" || isTaskAgent(kind)} plan={plan} agentStatus={agentStatus} backgroundWait={backgroundWait} />
           {agent === "claude" && <Artifacts paneId={paneId} status={agentStatus} />}
           {agent === "omp" && <OmpBtw paneId={paneId} />}
         </div>

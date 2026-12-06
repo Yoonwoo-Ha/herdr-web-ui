@@ -130,13 +130,13 @@ describe("an agent turn's work blocks", () => {
 describe("the folds Settings → Chat starts a turn with", () => {
   const commentary = (value: string): ConversationPart => ({ kind: "text", text: value, phase: "commentary" });
 
-  it("starts every work block folded with Collapse work on, the running one included, but one that needs you (#2228)", () => {
+  it("starts every work block folded with Collapse work on, including running and waiting ones", () => {
     const parts = [tool("ls"), tool("cat a")];
     const running = render(parts, { live: true }, "assistant", { foldWork: true });
     expect(titles(running)).toEqual(["Working…"]);
     expect(expanded(running)).toEqual([false]);
     expect(running).toContain("2 commands");
-    expect(expanded(render(parts, { live: true, waiting: true }, "assistant", { foldWork: true }))).toEqual([true]);
+    expect(expanded(render(parts, { live: true, waiting: true }, "assistant", { foldWork: true }))).toEqual([false]);
     expect(expanded(render([...parts, commentary("Still looking.")], { live: false }, "assistant", { foldWork: true }))).toEqual([false]);
     expect(expanded(render(parts, { live: true }))).toEqual([true]);
     expect(expanded(render([...parts, commentary("Still looking.")], { live: false }))).toEqual([true]);

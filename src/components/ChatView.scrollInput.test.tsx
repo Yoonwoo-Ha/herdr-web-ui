@@ -175,7 +175,7 @@ test("a mounted Chat withdraws its card watch during Terminal peek and restores 
   expect(changes).toEqual([true, false, true]);
 });
 
-test("the open terminal preview follows the end when only the background wait footer appears", async () => {
+test("the open terminal preview follows the end when only the background wait line appears, where no composer says the wait", async () => {
   fetchSpy.mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes("pane/conversation?")) return Response.json({ source: "scrollback", turns: [], unavailable: "unreadable" });
@@ -183,7 +183,7 @@ test("the open terminal preview follows the end when only the background wait fo
     return Response.json({ commands: [], prompt: null });
   }, { preconnect: globalThis.fetch.preconnect }));
   const render = (backgroundWait: boolean) => page.render(createElement(SettingsProvider, null, createElement(ChatView, {
-    paneId: "fallback-background-wait", refreshKey: 0, connected: true, ended: false, agent: "claude", agentStatus: "idle", backgroundWait,
+    paneId: "fallback-background-wait", refreshKey: 0, connected: true, ended: false, agent: "claude", agentStatus: "idle", backgroundWait, backgroundWaitLine: true,
   })));
   await render(false);
   await act(async () => {
@@ -196,7 +196,7 @@ test("the open terminal preview follows the end when only the background wait fo
   expect(page.one(".chat-terminal-fallback pre").textContent).toBe("Terminal output");
 
   const node = box();
-  // The simulated browser gives the footer one line of height only when it's rendered.
+  // The simulated browser gives the line one line of height only when it's rendered.
   Object.defineProperties(node, {
     scrollHeight: { get: () => scroller.scrollHeight + (node.querySelector(".chat-activity-line") === null ? 0 : 24) },
     scrollTop: {

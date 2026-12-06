@@ -2316,27 +2316,10 @@ button.chat-turn-file-btn:focus-visible {
   text-align: left;
 }
 
-.chat-activity-line.is-interactive {
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-
 @media (pointer: fine) {
   .chat-activity-line {
     min-height: 28px;
   }
-}
-
-@media (hover: hover) {
-  .chat-activity-line.is-interactive:hover {
-    background: var(--bg-hover);
-    color: var(--text-strong);
-  }
-}
-
-.chat-activity-line.is-interactive:focus-visible {
-  outline: var(--ring);
-  outline-offset: -2px;
 }
 
 .chat-activity-dot {
@@ -2372,22 +2355,6 @@ button.chat-turn-file-btn:focus-visible {
   font-weight: var(--fw-regular);
   font-variant-numeric: var(--font-numeric);
   white-space: nowrap;
-}
-
-.chat-activity-caret {
-  flex: none;
-  width: var(--fs-sm);
-  height: var(--fs-sm);
-  margin-left: auto;
-  color: var(--text-dim);
-  opacity: 0.5;
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-
-@media (hover: hover) {
-  .chat-activity-line.is-interactive:hover .chat-activity-caret {
-    opacity: 0.9;
-  }
 }
 
 /* the Working head while herdr's status may still trail an answer: its place is kept, unseen */

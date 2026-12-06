@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react";
 import { Bell, BookOpen, Check, ChevronDown, ChevronRight, Circle, CircleAlert, CircleCheck, CircleQuestionMark, Copy, FileDiff, Hourglass, GitBranch, SquareTerminal, Target, Users, type LucideProps } from "lucide-react";
 
 import "./TaskResults.css";
@@ -276,7 +276,7 @@ function useSelectionGuardedToggle(onToggle: () => void) {
   return { onPointerDown, onClick };
 }
 
-function TaskResultRow({ task }: { task: OmoTaskResult }) {
+function TaskResultRow({ task, onOpenChange }: { task: OmoTaskResult; onOpenChange?: (id: string, open: boolean) => void }) {
   const t = useT();
   const openFile = useContext(OpenFileContext);
   const word: Record<OmoTaskResult["status"], string> = { completed: t("done"), failed: t("failed"), cancelled: t("cancelled") };
@@ -304,7 +304,9 @@ function TaskResultRow({ task }: { task: OmoTaskResult }) {
     if (!open && isCommand && titleRef.current !== null) {
       setTitleClipped(titleRef.current.scrollWidth > titleRef.current.clientWidth);
     }
-    setOpen(!open);
+    const next = !open;
+    setOpen(next);
+    onOpenChange?.(task.id, next);
   });
   const showFullCmdHeader = isCommand && (titleClipped || task.title.includes("\n") || task.title.length > 72);
   const icon = task.status === "failed" ? <CircleAlert aria-hidden="true" />
@@ -353,8 +355,21 @@ function TaskResultRow({ task }: { task: OmoTaskResult }) {
 
 function TaskResultsSection({ tasks, time }: { tasks: readonly OmoTaskResult[]; time: ReactNode }) {
   const t = useT();
+  const memory = useContext(ChatRowMemoryContext);
+  const [openOverrides, setOpenOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const handleOpenChange = useCallback((id: string, next: boolean) => {
+    setOpenOverrides((prev) => {
+      if (prev.get(id) === next) return prev;
+      const copy = new Map(prev);
+      copy.set(id, next);
+      return copy;
+    });
+  }, []);
   const summary = useMemo(() => summarizeTaskBatch(tasks), [tasks]);
   const heading = tasks.length === 1 ? t("Background task ended") : t("{n} background tasks ended", { n: tasks.length });
+  const allSucceeded = tasks.length > 0 && summary.completed === tasks.length;
+  const anyOpen = tasks.some((task) => openOverrides.get(task.id) ?? (memory?.toggles.get(`task:${task.id}`) === true));
+  const settled = allSucceeded && !anyOpen;
   const totalElapsed = summary.totalDurationMs === null ? null : formatElapsed(summary.totalDurationMs);
   const counts: { kind: string; label: string }[] = [];
   if (tasks.length > 1 && summary.completed !== tasks.length) {
@@ -362,14 +377,14 @@ function TaskResultsSection({ tasks, time }: { tasks: readonly OmoTaskResult[]; 
     if (summary.failed > 0) counts.push({ kind: "failed", label: t("{n} failed", { n: summary.failed }) });
     if (summary.cancelled > 0) counts.push({ kind: "cancelled", label: t("{n} cancelled", { n: summary.cancelled }) });
   }
-  return <section className="chat-task-results" aria-label={heading}>
+  return <section className={`chat-task-results${settled ? " is-settled" : ""}`} aria-label={heading}>
     <p className="chat-task-results-head">
       {counts.length === 0 ? <span>{heading}</span> : counts.map(({ kind, label }, index) =>
         <span key={kind}>{index > 0 && " · "}<span className={`chat-task-results-${kind}`}>{label}</span></span>)}
       {tasks.length > 1 && totalElapsed !== null && <> · <span className="chat-task-results-duration">{totalElapsed}</span></>}
       {time !== null && <> · {time}</>}
     </p>
-    {tasks.map((task) => <TaskResultRow key={task.id} task={task} />)}
+    {tasks.map((task) => <TaskResultRow key={task.id} task={task} onOpenChange={handleOpenChange} />)}
   </section>;
 }
 
