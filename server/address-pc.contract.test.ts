@@ -145,7 +145,7 @@ it("pairs with only the code and a label, and forwards only allowlisted headers 
   const origin = `http://127.0.0.1:${upstream.port}`;
 
   expect(await pairAddressPc(origin, "123456", "Ovis on test")).toBe("fictional-device-token-0123456789");
-  expect(JSON.parse(seen[0]!.body)).toEqual({ code: "123456", label: "Ovis on test" });
+  expect(JSON.parse(seen[0]!.body)).toEqual({ code: "123456", label: "Ovis on test", kind: "computer" });
   expect(seen[0]!.headers.authorization).toBeUndefined();
   expect(seen[0]!.headers.cookie).toBeUndefined();
 

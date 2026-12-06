@@ -1,5 +1,5 @@
 import type { AgentCatalogEntry, AgentCatalogRow } from "../../shared/agent-catalog.ts";
-import type { SecuritySummary } from "../../shared/access.ts";
+import { inferDeviceKind, type SecuritySummary } from "../../shared/access.ts";
 import type { HealthAuth, PairedDevice, RelayStatus } from "../../shared/protocol.ts";
 import type { SetupStep } from "./agentSetup.ts";
 import type { ProviderUsage } from "../../shared/usage.ts";
@@ -229,8 +229,17 @@ export function saveGuide(storage: Pick<Storage, "setItem">, state: GuideState |
   } catch { return null; /* private mode: the guide lasts for the page */ }
 }
 
+/**
+ * Whether a paired device counts as a phone/tablet for the setup guide: trusts the server's recorded `kind`
+ * when present, and falls back to label classification for older records so a second computer is not counted
+ * as a paired phone while opaque user-renamed legacy devices remain counted.
+ */
+export function isPhoneDevice(device: Pick<PairedDevice, "kind" | "label">): boolean {
+  return (device.kind ?? inferDeviceKind(device.label)) !== "computer";
+}
+
 export function otherDevice(devices: readonly PairedDevice[]): string | null {
-  return devices.find((device) => !device.current)?.label ?? null;
+  return devices.find((device) => !device.current && isPhoneDevice(device))?.label ?? null;
 }
 
 /**

@@ -5,7 +5,7 @@ import type { SecuritySummary } from "../../shared/access.ts";
 import type { HealthAuth, RelayStatus } from "../../shared/protocol.ts";
 import type { ProviderUsage } from "../../shared/usage.ts";
 import { onSetupGuideRequest, openSetupGuide } from "./setupGuide.ts";
-import { agentRows, alertsFailed, alertsHere, alertsSurfaces, type AlertsFacts, type AlertsHere, autoOpen, CHECK_SETTLE_MS, checkList, checkStatus, foundAgents, guideStep, INSTALL_GIVE_UP_MS, installedHere, openInFolder, otherDevice, pairedSince, phoneBoxMode, phoneBoxOpensFirst, phoneBoxStays, phoneWay, preferredAgent, relayOnlyPc, GUIDE_STORAGE_KEY, readGuide, readSignedIn, relayStep, REOPENED, saveGuide, settleDelay, setupLeft, setupView, signedInAgents, tileState, turnsUsageOn, FIRST_RUN, type FreshFacts, type PcCheck } from "./setupGuideFlow.ts";
+import { agentRows, alertsFailed, alertsHere, alertsSurfaces, type AlertsFacts, type AlertsHere, autoOpen, CHECK_SETTLE_MS, checkList, checkStatus, foundAgents, guideStep, INSTALL_GIVE_UP_MS, installedHere, isPhoneDevice, openInFolder, otherDevice, pairedSince, phoneBoxMode, phoneBoxOpensFirst, phoneBoxStays, phoneWay, preferredAgent, relayOnlyPc, GUIDE_STORAGE_KEY, readGuide, readSignedIn, relayStep, REOPENED, saveGuide, settleDelay, setupLeft, setupView, signedInAgents, tileState, turnsUsageOn, FIRST_RUN, type FreshFacts, type PcCheck } from "./setupGuideFlow.ts";
 
 const FRESH: FreshFacts = { workspaces: 0, savedSettings: false, sharedRevision: 0, pairingGate: "open", watching: false };
 
@@ -358,18 +358,47 @@ describe("a reopened guide", () => {
 });
 
 describe("otherDevice", () => {
-  it("names a device paired here other than this browser, and none for this browser alone", () => {
-    const device = (id: string, current: boolean) => ({ id, label: `device ${id}`, role: "drive" as const, created_at: "2026-11-15T00:00:00Z", last_seen_at: null, current });
-    expect(otherDevice([])).toBeNull();
-    expect(otherDevice([device("self", true)])).toBeNull();
-    expect(otherDevice([device("self", true), device("phone", false)])).toBe("device phone");
+  const row = (id: string, extra: Partial<Parameters<typeof otherDevice>[0][number]> = {}) => ({
+    id, label: `device ${id}`, role: "drive" as const, created_at: "2026-11-15T00:00:00Z", last_seen_at: null, current: false, ...extra,
   });
 
-  it("counts the user's own phone linked through the account", () => {
-    const self = { id: "self", label: "this browser", role: "drive" as const, created_at: "2026-11-15T00:00:00Z", last_seen_at: null, current: true };
-    const linked = { ...self, id: "phone", label: "Pixel 9", current: false, via_relay: true, account: "me@example.com" };
-    expect(otherDevice([self, linked])).toBe("Pixel 9");
-    expect(otherDevice([self, { ...self, id: "joined", label: "Pixel 8", current: false, via_relay: true, through_account: true }])).toBe("Pixel 8");
+  it("names a phone paired here other than this browser, and none for this browser alone", () => {
+    expect(otherDevice([])).toBeNull();
+    expect(otherDevice([row("self", { current: true })])).toBeNull();
+    expect(otherDevice([row("self", { current: true }), row("phone", { kind: "phone" })])).toBe("device phone");
+  });
+
+  it("skips a second computer by recorded kind and honors kind even after rename", () => {
+    const self = row("self", { current: true, label: "Chrome (Linux)", kind: "computer" });
+    const winPc = row("win", { label: "Chrome on Windows", kind: "computer" });
+    const renamedPc = row("pc2", { label: "Pixel 9", kind: "computer" });
+    const renamedPhone = row("phone", { label: "Work MacBook", kind: "phone" });
+    expect(otherDevice([self, winPc])).toBeNull();
+    expect(otherDevice([self, winPc, renamedPc])).toBeNull();
+    expect(setupLeft({ workspace: true, phone: otherDevice([self, winPc]) !== null, alerts: true })).toEqual({ done: 3, total: 4, at: "phone" });
+    expect(otherDevice([self, winPc, renamedPhone])).toBe("Work MacBook");
+  });
+
+  it("falls back to label classification on older records without kind, without dropping custom legacy phone names", () => {
+    const self = row("self", { current: true, label: "this browser" });
+    expect(otherDevice([self, row("win", { label: "Chrome on Windows" })])).toBeNull();
+    expect(otherDevice([self, row("mac", { label: "Work MacBook", via_relay: true, through_account: true })])).toBeNull();
+    expect(otherDevice([self, row("app", { label: "Ovis app (Mac)", via_relay: true })])).toBeNull();
+    expect(otherDevice([self, row("desk", { label: "Ovis 데스크톱 (Mac)", via_relay: true })])).toBeNull();
+    expect(otherDevice([self, row("lap", { label: "Kitchen laptop, the old one with the broken hinge" })])).toBeNull();
+    expect(otherDevice([self, row("ipad", { label: "Safari (iPad)" })])).toBe("Safari (iPad)");
+    expect(otherDevice([self, row("custom", { label: "Hako's pocket" })])).toBe("Hako's pocket");
+    expect(isPhoneDevice({ label: "Chrome (Windows)" })).toBe(false);
+    expect(isPhoneDevice({ label: "Ovis 앱 (iPhone)" })).toBe(true);
+  });
+
+  it("counts the user's own phone linked through the account, but skips an account PC", () => {
+    const self = row("self", { current: true, label: "this browser" });
+    const linked = row("phone", { label: "Pixel 9", kind: "phone", via_relay: true, account: "me@example.com" });
+    const accountPc = row("pc", { label: "Work MacBook", kind: "computer", via_relay: true, through_account: true });
+    expect(otherDevice([self, accountPc])).toBeNull();
+    expect(otherDevice([self, accountPc, linked])).toBe("Pixel 9");
+    expect(otherDevice([self, row("joined", { label: "Pixel 8", via_relay: true, through_account: true })])).toBe("Pixel 8");
   });
 });
 

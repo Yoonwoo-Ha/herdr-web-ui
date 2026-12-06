@@ -5,6 +5,57 @@ export type AccessRefusal = "other_user" | "pairing_required" | "token_required"
 /** What a paired device may do: drive (type, answer, manage) or only watch. */
 export type DeviceRole = "drive" | "watch";
 
+/** Whether a paired device is a phone/tablet or another computer. Absent on older records and servers. */
+export const DEVICE_KINDS = ["phone", "computer"] as const;
+export type DeviceKind = (typeof DEVICE_KINDS)[number];
+
+export function isDeviceKind(value: unknown): value is DeviceKind {
+  return value === "phone" || value === "computer";
+}
+
+/**
+ * Classifies a device from its User-Agent header (and touch points when read in the browser).
+ * Returns undefined when the User-Agent names neither a mobile/tablet nor a desktop platform (e.g. scripts).
+ */
+export function deviceKindFromUserAgent(userAgent: string | null | undefined, maxTouchPoints = 0): DeviceKind | undefined {
+  if (!userAgent) return undefined;
+  if (/\b(?:OvisMac|Electron)\//.test(userAgent)) return "computer";
+  if (/iPhone|iPad|iPod|Android/.test(userAgent)) return "phone";
+  if (/Macintosh/.test(userAgent)) return maxTouchPoints > 1 ? "phone" : "computer";
+  if (/Windows Phone|IEMobile/i.test(userAgent)) return "phone";
+  if (/Windows|CrOS|X11|Linux/.test(userAgent)) return "computer";
+  if (/Mobile|Tablet/i.test(userAgent)) return "phone";
+  return undefined;
+}
+
+const PHONE_LABEL_DEVICES = new Set(["iPhone", "iPad", "Android"]);
+const COMPUTER_LABEL_DEVICES = new Set(["Mac", "Windows", "Chromebook", "Linux"]);
+const PHONE_LABEL_HINT = /\b(?:iphone|ipad|ipod|ios|android|phone|tablet|pixel|galaxy)\b/i;
+const COMPUTER_LABEL_HINT = /\b(?:windows|mac|macos|macbook|imac|linux|chromebook|chromeos|laptop|desktop|workstation|pc)\b/i;
+const LOCALIZED_DESKTOP_HINT = /데스크톱|デスクトップ|桌面版/;
+
+/**
+ * Best-effort fallback for older records, older clients, or account-joined rows that carry no explicit `kind`.
+ * Returns undefined for opaque custom names so existing user-renamed phones are not silently dropped.
+ */
+export function inferDeviceKind(label: string): DeviceKind | undefined {
+  const trimmed = label.trim();
+  if (trimmed === "") return undefined;
+  const suffix = / \(([A-Za-z]+)\)$/.exec(trimmed)?.[1];
+  if (suffix !== undefined) {
+    if (PHONE_LABEL_DEVICES.has(suffix)) return "phone";
+    if (COMPUTER_LABEL_DEVICES.has(suffix)) return "computer";
+  }
+  const lead = trimmed.split(" · ")[0];
+  if (lead !== undefined) {
+    if (PHONE_LABEL_DEVICES.has(lead)) return "phone";
+    if (COMPUTER_LABEL_DEVICES.has(lead)) return "computer";
+  }
+  if (PHONE_LABEL_HINT.test(trimmed)) return "phone";
+  if (COMPUTER_LABEL_HINT.test(trimmed) || LOCALIZED_DESKTOP_HINT.test(trimmed)) return "computer";
+  return undefined;
+}
+
 /** Who Portal's own sign-in let in, as it states it to the app (server/access.ts `portalLogin`). */
 export interface PortalLogin {
   /** the wallet address, link name, or verified email or sub:<id> that signed in */
@@ -88,6 +139,8 @@ export interface PairedDevice {
   readonly id: string;
   readonly label: string;
   readonly role: DeviceRole;
+  /** Whether this device is a phone/tablet or another computer, recorded at pairing; absent on older records and servers. */
+  readonly kind?: DeviceKind;
   readonly created_at: string;
   /** on a row `through_account`: the start (UTC) of the day it was last used here, the finest this PC keeps for one */
   readonly last_seen_at: string | null;

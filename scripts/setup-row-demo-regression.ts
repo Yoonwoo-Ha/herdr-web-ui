@@ -127,6 +127,8 @@ await withDemoBrowser({ tempPrefix: "ovis-setup-row-", serve }, async ({ newCont
             await listed.addInitScript(() => localStorage.setItem("ovis:setup-row", "on"));
             await listed.goto(`${root}?demo_devices=list`);
             await listed.locator(".sidebar-footer .setup-row-open").filter({ hasText: "Setup: 1 left" }).waitFor();
+            await listed.goto(`${root}?demo_devices=computer`);
+            await listed.locator(".sidebar-footer .setup-row-open").filter({ hasText: "Setup: 2 left" }).waitFor();
           } finally {
             await listed.close();
           }

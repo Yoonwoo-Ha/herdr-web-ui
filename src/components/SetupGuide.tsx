@@ -19,7 +19,7 @@ import { pageNotifications, showTestNotification, type NotificationState } from 
 import { refreshPushHealth, usePushHealth, type PushActionResult } from "../lib/pushHealth.ts";
 import { pickTheme, rowFor, THEME_IDS, type Mode, type ThemeId } from "../lib/themes.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
-import { agentRows, checkList, foundAgents, installedHere, pairedSince, phoneBoxMode, phoneBoxOpensFirst, phoneBoxStays, phoneWay, openInFolder, preferredAgent, relayOnlyPc, relayStep, settleDelay, setupView, signedInAgents, turnsUsageOn, type CheckStatus, type GuideEvent, type GuideState, type PcCheck, type PhoneBoxOpening } from "../lib/setupGuideFlow.ts";
+import { agentRows, checkList, foundAgents, installedHere, isPhoneDevice, pairedSince, phoneBoxMode, phoneBoxOpensFirst, phoneBoxStays, phoneWay, openInFolder, preferredAgent, relayOnlyPc, relayStep, settleDelay, setupView, signedInAgents, turnsUsageOn, type CheckStatus, type GuideEvent, type GuideState, type PcCheck, type PhoneBoxOpening } from "../lib/setupGuideFlow.ts";
 import { focusInOtherModal, nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { inRelayShell, useRelay, type RelayState } from "../lib/useRelay.ts";
@@ -866,7 +866,7 @@ function RelayQr({ onPhonePaired }: { onPhonePaired: (name: string) => void }) {
         if (!live) return;
         if (known === null) { known = new Set(devices.map((device) => device.id)); return; }
         const fresh = pairedSince(devices, known);
-        if (fresh !== undefined) { setPaired(fresh.label); onPhonePaired(fresh.label); }
+        if (fresh !== undefined) { setPaired(fresh.label); if (isPhoneDevice(fresh)) onPhonePaired(fresh.label); }
       }, () => { /* asked again on the next turn */ }).finally(() => { asked = false; });
     };
     look();
@@ -921,7 +921,7 @@ function PhoneQr({ auth, onOpenSettings, onPaired, onPhonePaired, given, large =
     let live = true;
     fetchDevices().then((devices) => {
       const fresh = pairedSince(devices, before.current);
-      if (live && fresh !== undefined) { setPaired(fresh.label); onPhonePaired(fresh.label); }
+      if (live && fresh !== undefined) { setPaired(fresh.label); if (isPhoneDevice(fresh)) onPhonePaired(fresh.label); }
     }, () => { /* unknown: New code stays offered */ });
     return () => { live = false; };
   }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -962,7 +962,7 @@ function PhoneQr({ auth, onOpenSettings, onPaired, onPhonePaired, given, large =
       void fetchDevices().then((devices) => {
         if (!live) return;
         const fresh = pairedSince(devices, before.current);
-        if (fresh !== undefined) { setPaired(fresh.label); setCode(null); onPhonePaired(fresh.label); }
+        if (fresh !== undefined) { setPaired(fresh.label); setCode(null); if (isPhoneDevice(fresh)) onPhonePaired(fresh.label); }
       }, () => { /* asked again on the next turn */ }).finally(() => { asked = false; });
     };
     look();

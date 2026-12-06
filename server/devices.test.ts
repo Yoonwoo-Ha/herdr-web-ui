@@ -2,7 +2,8 @@ import { afterAll, describe, expect, it, setSystemTime, spyOn } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DevicePairedEvent } from "../shared/protocol.ts";
+import { deviceKindFromUserAgent, inferDeviceKind } from "../shared/access.ts";
+import type { DevicePairedEvent, PairedDevice } from "../shared/protocol.ts";
 import { CODE_TTL_MS, DeviceGoneError, DeviceStore, handleDeviceRequest, newStreamKey, normalizeLabel, PAIRING_LINK_MS, PairingFinishingError, PairingRateLimitedError, PcInAccountError, readDeviceRegistry, sameBrowser, streamCookie, streamKeys } from "./devices.ts";
 import { TestClock } from "./relay/test-helpers.ts";
 import { privateStateFs, privateStateRefusal } from "./private-state.ts";
@@ -1378,4 +1379,91 @@ it("stop() cancels pending pairing and provisional link expiry timers without no
   store.stop();
   expect(clock.tasks.size).toBe(0);
   expect(ended).toEqual([]);
+});
+
+describe("paired device kind classification and storage", () => {
+  it("classifies mobile, tablet, desktop and script user agents and falls back on labels", () => {
+    expect(deviceKindFromUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15")).toBe("phone");
+    expect(deviceKindFromUserAgent("Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/131.0")).toBe("phone");
+    expect(deviceKindFromUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", 5)).toBe("phone");
+    expect(deviceKindFromUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", 0)).toBe("computer");
+    expect(deviceKindFromUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0")).toBe("computer");
+    expect(deviceKindFromUserAgent("Mozilla/5.0 (X11; Linux x86_64) Firefox/132.0")).toBe("computer");
+    expect(deviceKindFromUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X) Electron/33.0")).toBe("computer");
+    expect(deviceKindFromUserAgent("OvisMac/1.0")).toBe("computer");
+    expect(deviceKindFromUserAgent("Bun/1.4.4")).toBeUndefined();
+    expect(deviceKindFromUserAgent(null)).toBeUndefined();
+
+    expect(inferDeviceKind("Chrome (Windows)")).toBe("computer");
+    expect(inferDeviceKind("Chrome on Windows")).toBe("computer");
+    expect(inferDeviceKind("Work MacBook")).toBe("computer");
+    expect(inferDeviceKind("Ovis 데스크톱 (Mac)")).toBe("computer");
+    expect(inferDeviceKind("Ovis app (iPhone)")).toBe("phone");
+    expect(inferDeviceKind("Safari (iPad)")).toBe("phone");
+    expect(inferDeviceKind("Pixel 9")).toBe("phone");
+    expect(inferDeviceKind("Hako's pocket")).toBeUndefined();
+  });
+
+  it("records kind at POST /api/devices/pair, persists it across reload and rename, and drops an unknown kind on disk", async () => {
+    const root = mkdtempSync(join(dir, "device-kind-"));
+    const store = new DeviceStore(root);
+    const localAccess = { level: "full" as const, via: "local" as const, role: "drive" as const };
+    const pairViaHttp = async (body: Record<string, unknown>, ua?: string) => {
+      const { code } = store.startPairing();
+      const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
+      if (ua !== undefined) headers["user-agent"] = ua;
+      const response = await handleDeviceRequest(
+        new Request("http://127.0.0.1/api/devices/pair", { method: "POST", headers, body: JSON.stringify({ code, ...body }) }),
+        "/api/devices/pair", store, localAccess, null,
+      );
+      expect(response.status).toBe(200);
+    };
+
+    await pairViaHttp({ label: "Office Browser" }, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0");
+    await pairViaHttp({ label: "Pocket" }, "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)");
+    await pairViaHttp({ label: "Safari (iPad)" }, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15");
+    await pairViaHttp({ label: "Explicit Tablet", kind: "phone" }, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
+    await pairViaHttp({ label: "Opaque CLI" }, "Bun/1.4.4");
+
+    const listed = (await (await handleDeviceRequest(new Request("http://127.0.0.1/api/devices"), "/api/devices", store, localAccess, null)).json()) as { devices: PairedDevice[] };
+    expect(listed.devices.map((d) => [d.label, d.kind])).toEqual([
+      ["Office Browser", "computer"],
+      ["Pocket", "phone"],
+      ["Safari (iPad)", "phone"],
+      ["Explicit Tablet", "phone"],
+      ["Opaque CLI", undefined],
+    ]);
+
+    // Renaming a device preserves its recorded kind on disk and in the response.
+    const phone = listed.devices[1]!;
+    const renamed = store.update(phone.id, { label: "Work MacBook" });
+    expect(renamed?.kind).toBe("phone");
+    const reloaded = new DeviceStore(root);
+    expect(reloaded.list(null).find((d) => d.id === phone.id)).toMatchObject({ label: "Work MacBook", kind: "phone" });
+
+    // A kind this version does not know (a later version's, read after a downgrade) only labels the row: the row
+    // loads without it, so one display field never locks every paired device out.
+    const path = join(root, "devices.json");
+    const later = JSON.stringify({ gate_closed_at: new Date(0).toISOString(), devices: [{
+      id: "0123456789abcdef", label: "Later", role: "drive", kind: "tablet", token_hash: "a".repeat(64),
+      created_at: new Date(0).toISOString(), last_seen_at: null,
+    }] });
+    writeFileSync(path, later, { mode: 0o600 });
+    const read = readDeviceRegistry(path);
+    expect(read.kind === "ok" ? read.devices.map((d) => [d.id, d.label, d.kind]) : read).toEqual([["0123456789abcdef", "Later", undefined]]);
+  });
+
+  it("persists kind for relay pairings and marks vouched PCs as computers", async () => {
+    const root = mkdtempSync(join(dir, "relay-kind-"));
+    const store = new DeviceStore(root);
+    const phoneKeys = await relayKeys();
+    const pcKeys = await relayKeys();
+    const phone = store.pairRelay(store.startPairing().code, "Pocket", phoneKeys.publicKeySpki, undefined, undefined, "phone")!.device;
+    const vouched = store.pairRelayApproved("Workstation", pcKeys.publicKeySpki, { path: "vouched" })!.device;
+    const reloaded = new DeviceStore(root);
+    expect(reloaded.list(null).map((d) => [d.id, d.kind])).toEqual([
+      [phone.id, "phone"],
+      [vouched.id, "computer"],
+    ]);
+  });
 });

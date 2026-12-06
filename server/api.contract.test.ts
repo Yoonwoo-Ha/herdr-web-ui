@@ -4469,10 +4469,25 @@ describe("pairing and identity", () => {
     expect((await fetch(`${base()}/api/session`, { headers: proxied() })).status).toBe(401);
     expect(await auth()).toMatchObject({ authenticated: true, via: "local" });
     expect(await auth(proxied(OWNER))).toMatchObject({ authenticated: true, via: "tailscale" });
-    const list = (await (await fetch(`${base()}/api/devices`, { headers: { ...proxied(), cookie } })).json()) as { devices: Array<{ id: string; label: string; current: boolean }> };
-    expect(list.devices.map((d) => [d.label, d.current])).toEqual([["Test phone", true]]);
+    const list = (await (await fetch(`${base()}/api/devices`, { headers: { ...proxied(), cookie } })).json()) as { devices: Array<{ id: string; label: string; current: boolean; kind?: string }> };
+    expect(list.devices.map((d) => [d.label, d.current, d.kind])).toEqual([["Test phone", true, "phone"]]);
     deviceId = list.devices[0]!.id;
     expect(readFileSync(join(openState, "devices.json"), "utf8")).not.toContain(cookie.split("=")[1]);
+
+    // A second computer paired with a desktop User-Agent is recorded as kind: "computer" and keeps it across rename.
+    const { code: pcCode } = (await (await fetch(`${base()}/api/devices/pair/start`, { method: "POST", headers: guard })).json()) as { code: string };
+    const pcPair = await fetch(`${base()}/api/devices/pair`, {
+      method: "POST",
+      headers: { ...guard, ...proxied(), "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0" },
+      body: JSON.stringify({ code: pcCode, label: "Chrome on Windows" }),
+    });
+    expect(pcPair.status).toBe(204);
+    const pcList = (await (await fetch(`${base()}/api/devices`, { headers: { ...proxied(), cookie } })).json()) as { devices: Array<{ id: string; label: string; kind?: string }> };
+    const pcRow = pcList.devices.find((d) => d.label === "Chrome on Windows");
+    expect(pcRow?.kind).toBe("computer");
+    const renamedPc = (await (await fetch(`${base()}/api/devices/${pcRow!.id}`, { method: "PATCH", headers: guard, body: JSON.stringify({ label: "Desk" }) })).json()) as { label: string; kind?: string };
+    expect(renamedPc).toMatchObject({ label: "Desk", kind: "computer" });
+    expect((await fetch(`${base()}/api/devices/${pcRow!.id}`, { method: "DELETE", headers: guard })).status).toBe(204);
   });
 
   it("renames and revokes a device; signing out drops its cookie", async () => {

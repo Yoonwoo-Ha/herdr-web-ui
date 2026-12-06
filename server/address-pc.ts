@@ -116,7 +116,7 @@ export async function pairAddressPc(origin: string, code: string, label: string,
     response = await fetch(`${origin}/api/devices/pair`, {
       method: "POST", redirect: "error",
       headers: { accept: "application/json", "content-type": "application/json" },
-      body: JSON.stringify({ code, label }),
+      body: JSON.stringify({ code, label, kind: "computer" }),
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(PAIR_MS)]) : AbortSignal.timeout(PAIR_MS),
     });
   } catch { throw new AddressPcError("unreachable"); }

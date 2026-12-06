@@ -24,6 +24,36 @@ export const DEMO_AGENT_CATALOG: AgentCatalogResponse = {
   }),
 };
 
+export const DEMO_AGENT_CATALOG_NONE: AgentCatalogResponse = {
+  platform: "linux",
+  agents: AGENT_CATALOG.map((entry) => catalogRow(entry, "linux", {
+    installed: false, binary: null, on_path: null, version: null, version_error: null, meets_min_version: null,
+  })),
+};
+
+export const DEMO_AGENT_CATALOG_EMPTY: AgentCatalogResponse = { platform: "linux", agents: [] };
+
+export const DEMO_IMPORTED_THEME = {
+  themes: [{
+    id: "f01e5701",
+    name: "Forest",
+    dark: {
+      base00: "#101914", base01: "#17241d", base02: "#213329", base03: "#587062",
+      base04: "#8fa899", base05: "#d9e6de", base06: "#e8f2ec", base07: "#f5faf7",
+      base08: "#e06c75", base09: "#d19a66", base0A: "#e5c07b", base0B: "#7ec699",
+      base0C: "#56b6c2", base0D: "#61afef", base0E: "#c678dd", base0F: "#be5046",
+    },
+    light: {
+      base00: "#f4f8f5", base01: "#e6efe9", base02: "#d2e2d7", base03: "#6b8274",
+      base04: "#485e51", base05: "#1f2e25", base06: "#15211a", base07: "#0b140f",
+      base08: "#c93b44", base09: "#b3621d", base0A: "#9e7315", base0B: "#2b7a4b",
+      base0C: "#1b7a85", base0D: "#2563a8", base0E: "#8340a3", base0F: "#8f3a2e",
+    },
+  }],
+  dark: "f01e5701",
+  light: "f01e5701",
+};
+
 export const SPECS: DemoSpec[] = [
   { key: "api", label: "checkout-api", title: "Idempotent payments", agent: "claude", state: "working" },
   { key: "web", label: "export-guard", title: "Guard the export button", agent: "codex", state: "blocked", worktreeOf: "api", branch: "feat/export-guard" },

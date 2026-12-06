@@ -49,6 +49,7 @@ import type {
   SideQuestionAnswer,
   PaneBackgroundAgentDetail,
   OpenWorktreeRequest,
+  DeviceKind,
   PairedDevice,
   PairingCode,
   PaneDirection,
@@ -921,8 +922,8 @@ export async function authenticate(token: string): Promise<void> {
 }
 
 /** POST /api/devices/pair: the code shown on the PC, once; the server answers with this device's own HttpOnly cookie. */
-export async function pairDevice(code: string, label: string): Promise<void> {
-  const response = await apiFetch("/api/devices/pair", { method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ code, label }) });
+export async function pairDevice(code: string, label: string, kind?: DeviceKind): Promise<void> {
+  const response = await apiFetch("/api/devices/pair", { method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify({ code, label, ...(kind === undefined ? {} : { kind }) }) });
   if (!response.ok) throw await errorFrom("/api/devices/pair", response);
   resumeConnectionTraces();
 }

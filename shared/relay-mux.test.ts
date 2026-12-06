@@ -450,3 +450,14 @@ describe("the members an Ovis from 0.5.10 to 0.5.13 sent for the account's signe
     expect(decodeFrame(wire(FrameType.AUTH_OK, JSON.stringify({ ...ok, list: { id: "c".repeat(64), seq: 7, hash: "d".repeat(64) } }), 0, 0)).payload).toEqual(ok);
   });
 });
+
+describe("optional device kind on PAIR and PAIR_REQUEST", () => {
+  it("round-trips phone and computer kinds and ignores unknown values", () => {
+    const pairPhone: MuxFrame = { ...session, type: FrameType.PAIR, payload: { code: "123456", label: "Safari (iPhone)", public_key: spki, kind: "phone" } };
+    const pairRequestPc: MuxFrame = { ...session, type: FrameType.PAIR_REQUEST, payload: { label: "Chrome (Windows)", public_key: spki, commitment: "A".repeat(43), kind: "computer" } };
+    expect(decodeFrame(encodeFrame(pairPhone))).toEqual(pairPhone);
+    expect(decodeFrame(encodeFrame(pairRequestPc))).toEqual(pairRequestPc);
+    expect(decodeFrame(wire(FrameType.PAIR, JSON.stringify({ code: "123456", label: "Future", public_key: spki, kind: "watch" }), 0, 0)).payload)
+      .toEqual({ code: "123456", label: "Future", public_key: spki });
+  });
+});

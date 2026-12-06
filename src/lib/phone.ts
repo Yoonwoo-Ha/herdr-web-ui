@@ -1,4 +1,5 @@
 export { deviceOs } from "../../shared/account-asker.ts";
+import { deviceKindFromUserAgent, type DeviceKind } from "../../shared/access.ts";
 import type { RemoteAccess } from "../../shared/protocol.ts";
 import { isTailnetAddress } from "../../shared/relay-mux.ts";
 import { t } from "./i18n.ts";
@@ -89,6 +90,13 @@ export function labelDevice(label: string): NamedDevice | null {
 /** This device's {@link deviceLabel}. */
 export function thisDeviceLabel(): string {
   return deviceLabel(navigator.userAgent, navigator.maxTouchPoints ?? 0, inNativeApp());
+}
+
+/** Whether this browser/app is a phone/tablet or another computer. */
+export function thisDeviceKind(): DeviceKind | undefined {
+  if (inNativeApp()) return "phone";
+  if (typeof navigator === "undefined") return undefined;
+  return deviceKindFromUserAgent(navigator.userAgent, navigator.maxTouchPoints ?? 0);
 }
 
 /** The `?pair=CODE` a QR code carries, taken off the address at once so it stays out of history and referrers. */

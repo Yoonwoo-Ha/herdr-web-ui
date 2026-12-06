@@ -5,6 +5,7 @@
  * fingerprint. Only then is a row written, through Track A's admission (admitConfirmed), which sets the row's origin
  * from where the approval came. Every other ending gives the held use back.
  */
+import type { DeviceKind } from "../../shared/access.ts";
 import type { DeviceMatch } from "../devices.ts";
 import type { LocalConfirms } from "./local-confirm.ts";
 import type { PendingRedemption, PendingRedemptions, PendingVia } from "./pending.ts";
@@ -16,7 +17,7 @@ export interface RedeemSeams {
   releaseRedemption(codeId: string, key: string): void;
   /** whether the code `codeId` is still in force, even before its expiry timer has run (S13-1) */
   codeLive(codeId: string): boolean;
-  admitConfirmed(confirm: { codeId: string; key: string; label: string; source: "screen" | "recover" }): DeviceMatch | null;
+  admitConfirmed(confirm: { codeId: string; key: string; label: string; kind?: DeviceKind; source: "screen" | "recover" }): DeviceMatch | null;
 }
 
 export type PairStart = { session: string; challenge: string } | { refuse: "unsupported_version" | "auth_failed" };
@@ -47,7 +48,7 @@ export class KeyProofPairings {
   }
 
   /** A PAIR on a PC that needs the proof. A device that did not offer key-proof-1 is refused, never left waiting. */
-  pair(request: { code: string; label: string; publicKey: string; how: "code" | "qr"; via: PendingVia; keyProof: boolean; serverId?: string; canAdmit?: () => boolean }): PairStart {
+  pair(request: { code: string; label: string; kind?: DeviceKind; publicKey: string; how: "code" | "qr"; via: PendingVia; keyProof: boolean; serverId?: string; canAdmit?: () => boolean }): PairStart {
     // an app without the proof is told to update, in a code every released decoder knows
     if (!request.keyProof) return { refuse: "unsupported_version" };
     const redeemed = this.#seams.redeemCode(request.code, request.how, request.publicKey);
@@ -58,7 +59,7 @@ export class KeyProofPairings {
     let named: { challenge: string };
     try {
       named = this.#pending.name(request.code, request.label, request.publicKey, request.via, undefined, {
-        codeId: redeemed.codeId, ...(request.serverId === undefined ? {} : { serverId: request.serverId }),
+        codeId: redeemed.codeId, ...(request.kind === undefined ? {} : { kind: request.kind }), ...(request.serverId === undefined ? {} : { serverId: request.serverId }),
         release: () => this.#finish(session, null),
         live: () => this.#seams.codeLive(redeemed.codeId),
       });
@@ -103,7 +104,7 @@ export class KeyProofPairings {
     if (entry === null || entry.codeId === undefined || session === undefined) return null;
     let admitted: DeviceMatch | null = null;
     try {
-      if (session.canAdmit?.() !== false) admitted = this.#seams.admitConfirmed({ codeId: entry.codeId, key: entry.key, label: entry.label, source });
+      if (session.canAdmit?.() !== false) admitted = this.#seams.admitConfirmed({ codeId: entry.codeId, key: entry.key, label: entry.label, ...(entry.kind === undefined ? {} : { kind: entry.kind }), source });
     } catch (error) {
       console.error("Confirmed key admission failed", { pendingId, error: error instanceof Error ? error.message : "Non-Error thrown" });
     } finally {

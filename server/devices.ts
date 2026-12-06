@@ -23,6 +23,7 @@ import { accountOpensAll } from "../shared/account-devices-api.ts";
 import { accountDeviceId, AccountRecordError, isIsoTime, parseAccountRecord, type AddRecord, type RemoveRecord } from "../shared/account-records.ts";
 import { verifyRelayProof } from "./relay/auth-proof.ts";
 import { logAccess } from "./connection-diagnostics.ts";
+import { deviceKindFromUserAgent, inferDeviceKind, isDeviceKind, type DeviceKind } from "../shared/access.ts";
 import { type AccountPairing, type AccountPairingEnd, type AccountPairingState, type AccountPairingTurnedAway, type DevicePairedEvent, type DeviceRemovedEvent, type DevicePairToken, type DeviceRole, type DevicesRevokedAll, type PairedDevice, type DeviceConnection, STREAM_COOKIE_PREFIX } from "../shared/protocol.ts";
 import type { MuxClock } from "../shared/relay-mux-engine.ts";
 import { ownerAccess, type Access } from "./access.ts";
@@ -174,6 +175,7 @@ export interface StoredDevice {
   id: string;
   label: string;
   role: DeviceRole;
+  kind?: DeviceKind;
   token_hash: string;
   relay_public_key?: string;
   created_at: string;
@@ -432,7 +434,9 @@ export function parseDeviceRegistry(parsed: unknown, opensAll: boolean): Exclude
       )) return { kind: "bad" };
   // an origin that cannot be read is no age (P22): the row stays, without it
   const devices = (parsed.devices as StoredDevice[]).map((d) => d.origin === undefined || isRowOrigin(d.origin) ? d
-    : (({ origin: _unreadable, ...rest }) => ({ ...rest, invalid_origin: true as const }))(d));
+    : (({ origin: _unreadable, ...rest }) => ({ ...rest, invalid_origin: true as const }))(d))
+    // a kind only labels the row (a later version may add one): an unknown one is dropped, never a reason to close the gate
+    .map((d) => d.kind === undefined || isDeviceKind(d.kind) ? d : (({ kind: _unknown, ...rest }) => rest)(d));
   return { kind: "ok", gateClosedAt: parsed.gate_closed_at, devices, placeholder: parsed.placeholder === true && parsed.devices.length === 0 };
 }
 
@@ -487,6 +491,7 @@ interface ProvisionalRow {
   readonly confirmed?: { readonly proof: ConfirmProof; readonly how: "code" | "qr" };
   readonly id: string;
   readonly label: string;
+  readonly kind?: DeviceKind;
   /** the key its PAIR named; only an AUTH proves it */
   readonly key: string;
   /** on the store's clock */
@@ -926,7 +931,7 @@ export class DeviceStore {
    * (`recover`). Every guard is asked again in this turn, and only the very key and code reserved commit. A key a row
    * already holds gives that row the new origin and makes no second row (T5 in 2d).
    */
-  admitConfirmed(confirm: { codeId: string; key: string; label: string; source: "screen" | "recover" }, now = Date.now()): DeviceMatch | null {
+  admitConfirmed(confirm: { codeId: string; key: string; label: string; kind?: DeviceKind; source: "screen" | "recover" }, now = Date.now()): DeviceMatch | null {
     const pending = this.pending;
     const reserved = pending?.reserved?.get(confirm.key);
     if (this.pc === null || pending === null || pending.id !== confirm.codeId || reserved === undefined || this.codeOver(pending, now)) return null;
@@ -940,7 +945,7 @@ export class DeviceStore {
     // a first-link code: the confirmed key waits to link, as a plain pairing of it would, and only its link admits it;
     // the code's other reservations end here, so it admits one key (T72, T7 in 2d)
     if (pending.waiting !== undefined) {
-      const row = this.waitToLink(pending.waiting, confirm.label, confirm.key, now, { proof, how: reserved.how });
+      const row = this.waitToLink(pending.waiting, confirm.label, confirm.key, now, { proof, how: reserved.how }, confirm.kind);
       pending.waiting.confirmedId = row.id;
       delete pending.reserved;
       return row;
@@ -949,7 +954,7 @@ export class DeviceStore {
     const over = recovery ? { recovered_over: recovery } : {};
     const existing = this.devices.find((d) => d.relay_public_key === confirm.key);
     if (existing !== undefined) {
-      const updated = { ...existing, origin, ...over };
+      const updated = { ...existing, ...(existing.kind === undefined && confirm.kind !== undefined ? { kind: confirm.kind } : {}), origin, ...over };
       if (proof.source === "screen") {
         delete updated.imported;
         delete updated.invalid_origin;
@@ -961,7 +966,7 @@ export class DeviceStore {
       if (pairingHere && this.isTombstoned(confirm.key)) this.clearTombstone(confirm.key);
       return { id: existing.id, label: existing.label, role: existing.role };
     }
-    const device: StoredDevice = { id: randomBytes(8).toString("hex"), label: normalizeLabel(confirm.label, "Device"), role: "drive", token_hash: hash(randomBytes(32).toString("hex")), relay_public_key: confirm.key, created_at: new Date(now).toISOString(), last_seen_at: null, origin, ...over };
+    const device: StoredDevice = { id: randomBytes(8).toString("hex"), label: normalizeLabel(confirm.label, "Device"), role: "drive", ...(confirm.kind === undefined ? {} : { kind: confirm.kind }), token_hash: hash(randomBytes(32).toString("hex")), relay_public_key: confirm.key, created_at: new Date(now).toISOString(), last_seen_at: null, origin, ...over };
     if (!this.enroll(device, now, [], true, { confirm: proof, pairingHere })) return null;
     if (pairingHere && this.isTombstoned(confirm.key)) this.clearTombstone(confirm.key);
     return { id: device.id, label: device.label, role: device.role };
@@ -1415,7 +1420,7 @@ export class DeviceStore {
   /** `withAccounts`: add the account fields of member rows, for a caller that may drive (GET /api/devices). */
   list(currentId: string | null, withAccounts = false): PairedDevice[] {
     return this.devices.map((d) => ({
-      id: d.id, label: d.label, role: d.role, created_at: d.created_at, last_seen_at: d.last_seen_at, current: d.id === currentId,
+      id: d.id, label: d.label, role: d.role, ...(d.kind === undefined ? {} : { kind: d.kind }), created_at: d.created_at, last_seen_at: d.last_seen_at, current: d.id === currentId,
       ...(d.relay_public_key === undefined ? {} : { via_relay: true as const }),
       ...(withAccounts && d.account !== undefined && d.relay_public_key !== undefined
         ? { account: d.account, account_key: d.relay_public_key, ...(d.added_by === undefined ? {} : { added_by: d.added_by }) } : {}),
@@ -1446,7 +1451,8 @@ export class DeviceStore {
 
   /** An account-joined row as GET /api/devices and PATCH /api/devices/:id answer it: last seen by the day this PC keeps. */
   private joinedAsPaired(row: AccountRow, currentId: string | null): PairedDevice {
-    return { id: row.id, label: row.label, role: "drive", created_at: row.confirmed_at,
+    const kind = inferDeviceKind(row.label);
+    return { id: row.id, label: row.label, role: "drive", ...(kind === undefined ? {} : { kind }), created_at: row.confirmed_at,
       last_seen_at: row.last_signin_day === null ? null : `${row.last_signin_day}T00:00:00.000Z`,
       current: row.id === currentId, via_relay: true, through_account: true };
   }
@@ -2046,7 +2052,7 @@ export class DeviceStore {
     // the removal of a key the row keeps, by this PC (removedByAccount refused the account's above)
     const removedAt = link.key === link.oldKey ? this.tombstones.find((t) => t.key === link.key)?.removed_at : undefined;
     const device: StoredDevice = {
-      id: row.id, label: row.label, role: "drive", token_hash: hash(randomBytes(32).toString("hex")), relay_public_key: link.key,
+      id: row.id, label: row.label, role: "drive", ...(row.kind === undefined ? {} : { kind: row.kind }), token_hash: hash(randomBytes(32).toString("hex")), relay_public_key: link.key,
       // made at this write, not at its pairing, and after that removal even on a wall clock set back since: the row
       // is newer than the removal, so a stop before the tombstone is cleared leaves a row that the next start keeps
       // (finishInterruptedWrites)
@@ -2102,7 +2108,7 @@ export class DeviceStore {
     }
   }
 
-  pair(code: string, label: string, role: DeviceRole, now = Date.now(), origin: readonly string[] = [], localCodeOnly = false): { token: string; device: DeviceMatch } | null {
+  pair(code: string, label: string, role: DeviceRole, now = Date.now(), origin: readonly string[] = [], localCodeOnly = false, kind?: DeviceKind): { token: string; device: DeviceMatch } | null {
     if (!this.admits(undefined)) return null;
     this.assertWritable();
     this.pruneUnconfirmedFirstPairs(now);
@@ -2122,7 +2128,7 @@ export class DeviceStore {
     // An owner-issued local code during service opt-out pairs a cookie, never a Step-2 key.
     const offBinding = this.pending?.ownPc === true && !this.pending.remote && this.pc?.serviceStep2Off()
       ? this.pc.binding()?.bind_id : undefined;
-    const device: StoredDevice = { id: randomBytes(8).toString("hex"), label, role, token_hash: hash(token), created_at,
+    const device: StoredDevice = { id: randomBytes(8).toString("hex"), label, role, ...(kind === undefined ? {} : { kind }), token_hash: hash(token), created_at,
       last_seen_at: null, ...(offBinding === undefined ? {} : { off_pair_binding: offBinding }) };
     if (!this.gated) {
       this.voidPending();
@@ -2204,7 +2210,7 @@ export class DeviceStore {
    * counts no failure (server/relay/session.ts, a relay pass that allows no new sessions). It is asked only for a
    * key new to this PC (isNewKey).
    */
-  pairRelay(code: string, label: string, publicKey: string, now = Date.now(), admit?: () => boolean): { device: DeviceMatch } | null {
+  pairRelay(code: string, label: string, publicKey: string, now = Date.now(), admit?: () => boolean, kind?: DeviceKind): { device: DeviceMatch } | null {
     // On an ordinary accountless PC a driving phone may start a new pairing over this PC's local Revoke.
     // This is not a screen confirmation: it never overrides a lock, an account removal, or a freeze.
     const starter = this.pending?.startedBy;
@@ -2214,7 +2220,7 @@ export class DeviceStore {
     this.assertRelayPairing("code", now);
     // a code made for a PC in no account makes no device: the one that pairs with it waits to link
     const waiting = this.pending?.waiting;
-    if (waiting) return this.pairProvisional(waiting, code, label, publicKey, now, admit);
+    if (waiting) return this.pairProvisional(waiting, code, label, publicKey, now, admit, kind);
     if (!this.checkPairingCode(code, now) || !isRelayPublicKey(publicKey)) {
       this.noteRelayFailure("code", now);
       return null;
@@ -2238,7 +2244,7 @@ export class DeviceStore {
     if (admit && this.isNewKey(publicKey) && !admit()) return null;
     // the starter's approval stands only while it is still a member of the account it approved for
     const approvedIn = startedBy !== null && this.pending?.approvedIn !== undefined && this.approverAccount(startedBy) === this.pending.approvedIn ? this.pending.approvedIn : undefined;
-    const paired = this.enrollRelay(label, publicKey, now, true, undoesRevoke ? { pairingHere } : { addedBy: startedBy ?? undefined, approvedIn, pairingHere });
+    const paired = this.enrollRelay(label, publicKey, now, true, undoesRevoke ? { pairingHere, kind } : { addedBy: startedBy ?? undefined, approvedIn, pairingHere, kind });
     if (paired === null) return null;
     if (!remote || accountless) this.clearTombstone(publicKey);
     return paired;
@@ -2251,7 +2257,7 @@ export class DeviceStore {
    * nothing and counts neither as a wrong try nor as a failed pairing; a wrong one counts as ever. Nothing is
    * written, and a removed key is not judged here: the link is (records.ts applyLink, promote).
    */
-  private pairProvisional(waiting: WaitingRows, code: string, label: string, publicKey: string, now: number, admit?: () => boolean): { device: DeviceMatch } | null {
+  private pairProvisional(waiting: WaitingRows, code: string, label: string, publicKey: string, now: number, admit?: () => boolean, kind?: DeviceKind): { device: DeviceMatch } | null {
     if (waiting.confirmedId !== undefined) return null;
     if (!this.checkPairingCode(code, now) || !isRelayPublicKey(publicKey)) {
       this.noteRelayFailure("code", now);
@@ -2260,15 +2266,15 @@ export class DeviceStore {
     if (waiting.usesLeft === 0) return null;
     // asked last, as for any pairing: a relay pass that takes no new device makes no row and spends no use
     if (admit && this.isNewKey(publicKey) && !admit()) return null;
-    return { device: this.waitToLink(waiting, label, publicKey, now) };
+    return { device: this.waitToLink(waiting, label, publicKey, now, undefined, kind) };
   }
 
   /** A row in memory that has PAIRING_LINK_MS to link itself into an account; a screen confirm rides along to its link. */
-  private waitToLink(waiting: WaitingRows, label: string, publicKey: string, _now: number, confirmed?: ProvisionalRow["confirmed"]): DeviceMatch {
+  private waitToLink(waiting: WaitingRows, label: string, publicKey: string, _now: number, confirmed?: ProvisionalRow["confirmed"], kind?: DeviceKind): DeviceMatch {
     let id = randomBytes(8).toString("hex");
     while (this.has(id) || waiting.rows.has(id)) id = randomBytes(8).toString("hex");
     const row: ProvisionalRow = {
-      id, label: normalizeLabel(label, "Device"), key: publicKey, pairedAt: this.clock.now(), links: 0,
+      id, label: normalizeLabel(label, "Device"), ...(kind === undefined ? {} : { kind }), key: publicKey, pairedAt: this.clock.now(), links: 0,
       cancel: this.clock.setTimeout(() => this.dropProvisional(waiting, row, "link_timeout"), PAIRING_LINK_MS),
       ...(confirmed ? { confirmed } : {}),
     };
@@ -2295,7 +2301,7 @@ export class DeviceStore {
    * account member `addedBy` through the relay. No code is spent. `admit` as in pairRelay: asked last and only for
    * a key new to this PC, false makes no device and counts no failure.
    */
-  pairRelayApproved(label: string, publicKey: string, approval: { path: PairingPath; addedBy?: string; id?: string }, now = Date.now(), admit?: () => boolean): { device: DeviceMatch } | null {
+  pairRelayApproved(label: string, publicKey: string, approval: { path: PairingPath; addedBy?: string; id?: string; kind?: DeviceKind }, now = Date.now(), admit?: () => boolean): { device: DeviceMatch } | null {
     const pairingHere = approval.addedBy === undefined;
     if (!this.admits(publicKey, undefined, { pairingHere })) return null;
     this.assertRelayPairing(approval.path, now);
@@ -2319,7 +2325,7 @@ export class DeviceStore {
     // another PC of the account's server only watches here (docs/account.md, "Adding a PC of your account"): it is one row for
     // every device of that PC, and a Revoke or block of one of them here cannot reach it through that PC
     const role = approval.path === "vouched" ? "watch" : "drive";
-    const paired = this.enrollRelay(label, publicKey, now, false, { addedBy: approval.addedBy, approvedIn: approval.addedBy === undefined ? undefined : this.approverAccount(approval.addedBy) ?? undefined, digits: true, pairingHere, role }, id);
+    const paired = this.enrollRelay(label, publicKey, now, false, { addedBy: approval.addedBy, approvedIn: approval.addedBy === undefined ? undefined : this.approverAccount(approval.addedBy) ?? undefined, digits: true, pairingHere, role, kind: approval.path === "vouched" ? "computer" : approval.kind }, id);
     if (paired === null) return null;
     // written after the row, so a stop between the two leaves a row newer than its tombstone: the next start ends that
     // Revoke (finishInterruptedWrites)
@@ -2369,9 +2375,9 @@ export class DeviceStore {
     return this.isAccountApprover(id) ? this.devices.find((d) => d.id === id)?.account ?? null : null;
   }
 
-  private enrollRelay(label: string, publicKey: string, now: number, codeSpent: boolean, { addedBy, approvedIn, digits, pairingHere, role = "drive" }: { addedBy?: string | undefined; approvedIn?: string | undefined; digits?: boolean; pairingHere: boolean; role?: DeviceRole }, id = randomBytes(8).toString("hex")): { device: DeviceMatch } | null {
+  private enrollRelay(label: string, publicKey: string, now: number, codeSpent: boolean, { addedBy, approvedIn, digits, pairingHere, role = "drive", kind }: { addedBy?: string | undefined; approvedIn?: string | undefined; digits?: boolean; pairingHere: boolean; role?: DeviceRole; kind?: DeviceKind | undefined }, id = randomBytes(8).toString("hex")): { device: DeviceMatch } | null {
     const device: StoredDevice = {
-      id, label: normalizeLabel(label, "Device"), role,
+      id, label: normalizeLabel(label, "Device"), role, ...(kind === undefined ? {} : { kind }),
       token_hash: hash(randomBytes(32).toString("hex")), relay_public_key: publicKey,
       // PAIR authenticates this relay session too, so the device is seen as it pairs.
       created_at: new Date(now).toISOString(), last_seen_at: new Date(now).toISOString(),
@@ -2487,7 +2493,7 @@ export class DeviceStore {
       this.revocations.delete(id);
       for (const close of listeners ?? []) close();
     }
-    return { id: updated.id, label: updated.label, role: updated.role, created_at: updated.created_at, last_seen_at: updated.last_seen_at, current: false, ...(updated.relay_public_key === undefined ? {} : { via_relay: true as const }) };
+    return { id: updated.id, label: updated.label, role: updated.role, ...(updated.kind === undefined ? {} : { kind: updated.kind }), created_at: updated.created_at, last_seen_at: updated.last_seen_at, current: false, ...(updated.relay_public_key === undefined ? {} : { via_relay: true as const }) };
   }
 
   /** Hears of every device that lost its access, after the write that took it (DeviceRemovedEvent). */
@@ -3003,13 +3009,15 @@ export class DeviceStore {
   }
 
   /** An `add` that verified: a new member row, announced like any other enrollment. Never for a tombstoned key. */
-  addAccountDevice(entry: { id: string; key: string; label: string; role: DeviceRole; account: string; addedBy: string; record?: AddRecord }, now = Date.now()): DeviceMatch {
+  addAccountDevice(entry: { id: string; key: string; label: string; kind?: DeviceKind; role: DeviceRole; account: string; addedBy: string; record?: AddRecord }, now = Date.now()): DeviceMatch {
     this.assertAccountWritable();
     if (this.isTombstoned(entry.key)) throw new Error("tombstoned key");
     // an id another row holds would merge two devices' authority; a derived id collides only for the same key
     if (!this.canAddAt(entry.id, entry.key)) throw new Error("device id in use");
+    const label = normalizeLabel(entry.label, "Device");
+    const kind = entry.kind ?? inferDeviceKind(label);
     const device: StoredDevice = {
-      id: entry.id, label: normalizeLabel(entry.label, "Device"), role: entry.role,
+      id: entry.id, label, role: entry.role, ...(kind === undefined ? {} : { kind }),
       token_hash: hash(randomBytes(32).toString("hex")), relay_public_key: entry.key,
       created_at: new Date(now).toISOString(), last_seen_at: null, account: entry.account, added_by: entry.addedBy,
       ...(entry.record === undefined ? {} : { account_add: entry.record }),
@@ -3262,7 +3270,15 @@ export async function handleDeviceRequest(request: Request, pathname: string, st
       }
     }
     const firstPair = !store.gated;
-    const paired = store.pair(body["code"], normalizeLabel(body["label"], "Device"), "drive", Date.now(), streamKeys(request), lanHttps);
+    const label = normalizeLabel(body["label"], "Device");
+    const ua = request.headers.get("user-agent");
+    const uaKind = deviceKindFromUserAgent(ua);
+    const kind = isDeviceKind(body["kind"])
+      ? body["kind"]
+      : uaKind === "computer" && ua !== null && /Macintosh/.test(ua) && /\biPad\b/.test(label)
+        ? "phone"
+        : uaKind ?? inferDeviceKind(label);
+    const paired = store.pair(body["code"], label, "drive", Date.now(), streamKeys(request), lanHttps, kind);
     if (paired === null) {
       if (lanHttps) store.noteRelayFailure("lan");
       return jsonResponse({ error: { code: "invalid_code", message: "the code is wrong, spent or expired; start a new pairing on the PC" } }, 401);

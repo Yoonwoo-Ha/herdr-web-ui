@@ -20,7 +20,7 @@ import { closeLayoutPane, moveLayoutPane, resizeLayout, setLayoutSplitRatio, spl
 import { thisDeviceLabel } from "../../src/lib/phone.ts";
 import { rollupStatus } from "../../src/lib/status.ts";
 import { movedTabOrder } from "../../src/lib/tabOrder.ts";
-import { agentSkillRows, CHATS, DEMO_AGENT_CATALOG, DEMO_PUSH, PROMPT, resumedSession, SESSION_HISTORY_AGENTS, sessionHistoryRows, SIDE_QUESTION_ANSWER, SPECS, type DemoSpec } from "./fixtures.ts";
+import { agentSkillRows, CHATS, DEMO_AGENT_CATALOG, DEMO_AGENT_CATALOG_EMPTY, DEMO_AGENT_CATALOG_NONE, DEMO_IMPORTED_THEME, DEMO_PUSH, PROMPT, resumedSession, SESSION_HISTORY_AGENTS, sessionHistoryRows, SIDE_QUESTION_ANSWER, SPECS, type DemoSpec } from "./fixtures.ts";
 import { DemoHistory } from "./history.ts";
 import { memoryRoute } from "./memory.ts";
 import { screenAgent, screenCommand, screenFrame } from "./agentScreens.ts";
@@ -323,7 +323,10 @@ function emitSse(event: MachineEvent): void {
   for (const listener of sseListeners) listener(message);
 }
 
-let preferences: SharedPreferences = { revision: 0, settings: {}, muted_panes: [] };
+const DEMO_THEME = new URLSearchParams(location.search).get("demo_theme");
+let preferences: SharedPreferences = DEMO_THEME === "imported"
+  ? { revision: 1, settings: { customThemes: DEMO_IMPORTED_THEME }, muted_panes: [] }
+  : { revision: 0, settings: {}, muted_panes: [] };
 
 function changePreferences(raw: unknown): Response {
   const change = preferencesPutBody(raw);
@@ -1090,15 +1093,17 @@ if (PAIRING_HELD) (globalThis as { herdrDemoReleasePairing?: () => boolean }).he
 };
 const deviceListHeld = DEVICE_STATE === "slow" ? new Promise<void>((resolve) => { (globalThis as { herdrDemoReleaseDevices?: () => void }).herdrDemoReleaseDevices = resolve; }) : null;
 // `account`: no device paired here, two the PC's account let in (`through_account`): this one, and one connected through the relay
-const demoDevices: PairedDevice[] = DEVICE_STATE === "empty" ? [] : DEVICE_STATE === "account" ? [
-  { id: "7b4e1f0a9c2d5836", label: "iPhone · Safari", role: "drive", created_at: ago(24 * 60), last_seen_at: `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`,
+const demoDevices: PairedDevice[] = DEVICE_STATE === "empty" ? [] : DEVICE_STATE === "computer" ? [
+  { id: "c3d9e1f24a5b6078", label: "Chrome (Windows)", role: "drive", kind: "computer", created_at: ago(3 * 24 * 60), last_seen_at: ago(5), current: false },
+] : DEVICE_STATE === "account" ? [
+  { id: "7b4e1f0a9c2d5836", label: "iPhone · Safari", role: "drive", kind: "phone", created_at: ago(24 * 60), last_seen_at: `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`,
     current: true, via_relay: true, through_account: true, connection: { route: "relay", relay: "wss://relay.ovis.sh", rtt_ms: 31, since: ago(2) } },
-  { id: "5e2d8c1a7f3b9046", label: "Galaxy S25", role: "drive", created_at: ago(2 * 24 * 60), last_seen_at: `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`,
+  { id: "5e2d8c1a7f3b9046", label: "Galaxy S25", role: "drive", kind: "phone", created_at: ago(2 * 24 * 60), last_seen_at: `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`,
     current: false, via_relay: true, through_account: true, connection: { route: "relay", relay: "wss://relay.ovis.sh", rtt_ms: 48, since: ago(6) } },
 ] : [
-  { id: "6f1c2a9d4b7e8503", label: "Pixel 9", role: "drive", created_at: ago(41 * 24 * 60), last_seen_at: ago(3), current: DEVICE_STATE === "watch" },
-  { id: "0b8e7d6c5a493f21", label: "iPad", role: "drive", created_at: ago(12 * 24 * 60), last_seen_at: ago(26 * 60), current: false },
-  { id: "c3d9e1f24a5b6078", label: "Kitchen laptop, the old one with the broken hinge", role: "drive", created_at: ago(3 * 24 * 60), last_seen_at: null, current: false },
+  { id: "6f1c2a9d4b7e8503", label: "Pixel 9", role: "drive", kind: "phone", created_at: ago(41 * 24 * 60), last_seen_at: ago(3), current: DEVICE_STATE === "watch" },
+  { id: "0b8e7d6c5a493f21", label: "iPad", role: "drive", kind: "phone", created_at: ago(12 * 24 * 60), last_seen_at: ago(26 * 60), current: false },
+  { id: "c3d9e1f24a5b6078", label: "Kitchen laptop, the old one with the broken hinge", role: "drive", kind: "computer", created_at: ago(3 * 24 * 60), last_seen_at: null, current: false },
   ...(DEVICE_STATE === "relay" ? [{ id: "9a7e5c3b1d2f4068", label: thisDeviceLabel(), role: "drive" as const, created_at: ago(5 * 24 * 60), last_seen_at: ago(40), current: false, via_relay: true as const }] : []),
 ];
 const DEMO_VIA = new URLSearchParams(location.search).get("demo_via");
@@ -1115,7 +1120,7 @@ const activeDemoPairing = (): PairingCode | null => demoPairing !== null && Date
 function demoDevicePairs(): void {
   demoPairings += 1;
   demoPairing = null;
-  const device: PairedDevice = { id: `${demoPairings.toString(16).padStart(4, "0")}9e2d1c0b7a6f`, label: demoPairings === 1 ? "Living-room iPad" : `Phone ${demoPairings}`, role: "drive", created_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), current: false };
+  const device: PairedDevice = { id: `${demoPairings.toString(16).padStart(4, "0")}9e2d1c0b7a6f`, label: demoPairings === 1 ? "Living-room iPad" : `Phone ${demoPairings}`, role: "drive", kind: "phone", created_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), current: false };
   demoDevices.push(device);
   emitSse({ type: "device-paired", event_id: `d${demoPairings.toString(16).padStart(15, "0")}`, device_id: device.id, label: device.label, enrolled_at: device.created_at } satisfies DevicePairedEvent);
   if (CONNECTION_DROPS) {
@@ -1189,11 +1194,21 @@ const demoOk = () => json({ ok: true });
 const sameRoutes = (paths: string[], reply: (paneId: string) => Response): Record<string, (paneId: string) => Response> =>
   Object.fromEntries(paths.map((path) => [path, reply]));
 
+const DEMO_AGENTS = new URLSearchParams(location.search).get("demo_agents");
+let demoAgentCatalogReads = 0;
+function demoAgentCatalog() {
+  demoAgentCatalogReads += 1;
+  if (DEMO_AGENTS === "empty") return DEMO_AGENT_CATALOG_EMPTY;
+  if (DEMO_AGENTS === "none") return DEMO_AGENT_CATALOG_NONE;
+  if (DEMO_AGENTS === "drop" && demoAgentCatalogReads > 1) return DEMO_AGENT_CATALOG_EMPTY;
+  return DEMO_AGENT_CATALOG;
+}
+
 const STATIC_ROUTES: Record<string, (paneId: string) => Response> = {
   "/api/runtime/move": () => noStore({ available: false, reason: "not_herdr", status: { state: "idle" } }),
   "/api/session": () => json({ snapshot: readSnapshot(local) }),
   "/api/agents": () => json(agentsFixture),
-  "/api/agent-catalog": () => noStore(DEMO_AGENT_CATALOG),
+  "/api/agent-catalog": () => noStore(demoAgentCatalog()),
   ...sameRoutes(["/api/agent-catalog/install", "/api/agent-catalog/sign-in"], () => error("demo", "The demo installs nothing. Install agents on your own PC.", 409)),
   "/api/integrations": () => json({ integrations: integrationsFixture } satisfies IntegrationsResponse),
   "/api/updates": () => noStore({ managed: false, auto_update: false, phase: "idle", current_revision: null, latest_revision: null, current_version: __APP_VERSION__, latest_version: null, available: false, checked_at: null, blocked_reason: null, error: null }),

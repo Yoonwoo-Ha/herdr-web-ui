@@ -1,4 +1,5 @@
 import { createScanner, ScanError, SyntaxKind } from "jsonc-parser";
+import { isDeviceKind, type DeviceKind } from "./access.ts";
 import { AccountDevicesApiError, parseBlockReceipt, parseHoldState, type BlockReceipt, type HoldState } from "./account-devices-api.ts";
 
 /** The relay wire generation: the envelope's first byte and WELCOME's `relay_protocol`. A PC on another one is refused outright. */
@@ -156,8 +157,8 @@ type Payloads = {
   readonly 0x07: bigint;
   readonly 0x08: bigint;
   readonly 0x09: bigint;
-  readonly 0x0a: { readonly code: string; readonly label: string; readonly public_key: string };
-  readonly 0x0b: { readonly label: string; readonly public_key: string; readonly commitment: string; readonly server_key?: string };
+  readonly 0x0a: { readonly code: string; readonly label: string; readonly public_key: string; readonly kind?: DeviceKind };
+  readonly 0x0b: { readonly label: string; readonly public_key: string; readonly commitment: string; readonly server_key?: string; readonly kind?: DeviceKind };
   readonly 0x0c: { readonly nonce: string; readonly approve_on?: PairApprover; readonly server_challenge?: string };
   readonly 0x0d: { readonly nonce: string; readonly server_proof?: string };
   readonly 0x0e: { readonly confirmed: true };
@@ -430,10 +431,10 @@ function metadata(type: FrameType, flags: number, stream_id: number, input: unkn
     case FrameType.PAIR: {
       const code = text(v.code, 6);
       requireProtocol(/^[0-9]{6}$/.test(code), "Invalid pairing code");
-      return { ...common, type, payload: { code, label: pairLabel(v.label), public_key: p256Spki(v.public_key) } };
+      return { ...common, type, payload: { code, label: pairLabel(v.label), public_key: p256Spki(v.public_key), ...(isDeviceKind(v.kind) ? { kind: v.kind } : {}) } };
     }
     case FrameType.PAIR_REQUEST:
-      return { ...common, type, payload: { label: pairLabel(v.label), public_key: p256Spki(v.public_key), commitment: base64url(v.commitment, 32), ...(v.server_key === undefined ? {} : { server_key: hex(v.server_key, 64) }) } };
+      return { ...common, type, payload: { label: pairLabel(v.label), public_key: p256Spki(v.public_key), commitment: base64url(v.commitment, 32), ...(v.server_key === undefined ? {} : { server_key: hex(v.server_key, 64) }), ...(isDeviceKind(v.kind) ? { kind: v.kind } : {}) } };
     case FrameType.PAIR_CHALLENGE:
       return { ...common, type, payload: { nonce: base64url(v.nonce, 32), ...(v.server_challenge === undefined ? {} : { server_challenge: text(v.server_challenge, 512) }),
         ...(v.approve_on === undefined ? {} : { approve_on: PAIR_APPROVERS.find((approver) => approver === v.approve_on) ?? "pc" }) } };

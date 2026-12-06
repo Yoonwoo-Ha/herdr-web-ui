@@ -5,6 +5,7 @@
  * approves that one key by its fingerprint, declines it, or it runs out. A restart ends them all.
  */
 import { randomBytes } from "node:crypto";
+import type { DeviceKind } from "../../shared/access.ts";
 import type { PendingKey } from "../../shared/machines.ts";
 import { PENDING_MS, pairChallenge, pairFingerprint, verifyPairProof } from "../../shared/pair-fingerprint.ts";
 
@@ -19,6 +20,7 @@ export interface PendingRedemption {
   readonly id: string;
   readonly code: string;
   readonly label: string;
+  readonly kind?: DeviceKind;
   readonly key: string;
   readonly fingerprint: string;
   readonly via: PendingVia;
@@ -29,13 +31,14 @@ export interface PendingRedemption {
 
 interface Reservation {
   readonly codeId: string;
+  readonly kind?: DeviceKind;
   readonly serverId?: string;
   readonly release?: () => void;
   /** whether its code is still in force now: one that ran out before its timer ended it puts nothing on the screen (S13-1) */
   readonly live?: () => boolean;
 }
 
-interface Named { code: string; label: string; key: string; via: PendingVia; at: number; reservation?: Reservation & { readonly release: () => void } }
+interface Named { code: string; label: string; kind?: DeviceKind; key: string; via: PendingVia; at: number; reservation?: Reservation & { readonly release: () => void } }
 
 export class PendingLimitError extends Error {}
 
@@ -81,7 +84,7 @@ export class PendingRedemptions {
     const use = reservation === undefined ? {} : {
       reservation: { ...reservation, release: reservation.release ?? (() => this.#release(reservation.codeId, key)) },
     };
-    this.#named.set(challenge, { code, label, key, via, at: this.#now(), ...use });
+    this.#named.set(challenge, { code, label, ...(reservation?.kind === undefined ? {} : { kind: reservation.kind }), key, via, at: this.#now(), ...use });
     return { challenge };
   }
 
@@ -103,7 +106,7 @@ export class PendingRedemptions {
       return null;
     }
     const entry: PendingRedemption = Object.freeze({
-      id: randomBytes(16).toString("hex"), code: named.code, label: named.label, key: named.key, via: named.via, redeemedAt: this.#now(),
+      id: randomBytes(16).toString("hex"), code: named.code, label: named.label, ...(named.kind === undefined ? {} : { kind: named.kind }), key: named.key, via: named.via, redeemedAt: this.#now(),
       ...(reservation === undefined ? {} : { codeId: reservation.codeId }),
       fingerprint,
     });
