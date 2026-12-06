@@ -4979,7 +4979,7 @@ describe("repository diff of a pane's folder", () => {
     const created = await workspaceCreate({ cwd: join(root, "sub"), label: "ovis-test-repo-diff" });
     workspaceId = created.workspace.workspace_id;
     const pane = `pane_id=${encodeURIComponent(created.root_pane.pane_id)}`;
-    const expected: RepoDiffFileList["files"] = [{ path: "a.txt", old_path: null, status: "modified", additions: 1, deletions: 1, binary: false }];
+    const expected: RepoDiffFileList["files"] = [{ path: "a.txt", old_path: null, status: "modified", additions: 1, deletions: 1, binary: false, revision: expect.any(String) }];
     for (const url of [
       `${base()}/api/workspace/diff/files?${pane}`,
       `${base()}/api/machines/local/workspace/diff/files?${pane}`,

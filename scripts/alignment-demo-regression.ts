@@ -123,14 +123,15 @@ await withDemoBrowser({ tempPrefix: "ovis-alignment-", prefix: "/" }, async ({ b
         check(near(plain[0] ?? NaN, plain[1] ?? NaN), "folder and file counts align without a Viewed column");
         await shot("changes");
 
-        // Part 5 owns the checkbox. Stage just its occupied space to exercise the optional
-        // column in the production stylesheet without shipping its controls or review logic here.
+        // The Viewed column, when the list shows one: measure the real column; without it, stage just
+        // its occupied space to exercise the optional column in the production stylesheet.
         const viewed = await changes.evaluate((list) => {
           const folder = list.querySelector(".repo-change-folder-count");
           const file = list.querySelector(".repo-change-counts");
           const row = file?.closest<HTMLButtonElement>(".repo-change");
           const item = row?.parentElement;
           if (!folder || !file || !row || !item) throw new Error("Changes fixture needs both counts");
+          if (item.querySelector(".repo-change-viewed")) return [folder.getBoundingClientRect().right, file.getBoundingClientRect().right];
           const slot = document.createElement("span");
           slot.className = "repo-change-viewed";
           slot.style.flex = matchMedia("(pointer: coarse)").matches ? "0 0 var(--touch-target)" : "0 0 var(--control-h)";

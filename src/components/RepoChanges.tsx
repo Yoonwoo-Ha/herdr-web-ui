@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Folder, FolderOpen, GitBranch, GitMerge, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, FlaskConical, FlaskConicalOff, Folder, FolderOpen, GitBranch, GitMerge, RefreshCw } from "lucide-react";
 
 import "./RepoChanges.css";
 import { FileGlyph } from "./FileGlyph.tsx";
@@ -8,8 +8,9 @@ import { Skeleton } from "./Skeleton.tsx";
 import type { RepoDiffFile, RepoDiffFileList, RepoDiffRefs, RepoDiffScope } from "../../shared/protocol.ts";
 import { changeTree, changeTreeFolders, type ChangeTreeEntry } from "../lib/changeTree.ts";
 import { useLocale, useT } from "../lib/i18n.ts";
-import { useMachineApi } from "../lib/machineContext.tsx";
+import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { diffErrorMessage, nothingChangedWord, refName, shortHash, STATUS_MARK, statusWord, type RepoComparison } from "../lib/repoDiff.ts";
+import { diffReviewScopeKey, isTestDiffFile, useDiffReviewScope, useHideTestDiffFiles } from "../lib/repoDiffReview.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { skeletonRows } from "../lib/skeleton.ts";
 
@@ -35,6 +36,7 @@ const NO_REFS: Refs = { status: "idle" };
 export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps) {
   const t = useT();
   const locale = useLocale();
+  const machineId = useMachineId();
   const { fetchRepoDiffFiles, fetchRepoDiffRefs } = useMachineApi();
   const [scope, setScope] = useState<RepoDiffScope>("workspace");
   const [base, setBase] = useState("");
@@ -184,7 +186,15 @@ export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps)
   const repository = listing?.repository ?? last?.repository ?? null;
   const branch = repository === null ? null : repository.branch ?? (repository.unborn ? t("No commits yet") : t("Detached HEAD"));
   const shown = listing ?? last;
-  const tree = useMemo(() => changeTree(shown === null ? [] : shown.files.map((file) => file.path)), [shown]);
+  const [hideTests, setHideTests] = useHideTestDiffFiles();
+  const allFiles = shown === null ? [] : shown.files;
+  const testFilesCount = useMemo(() => allFiles.reduce((count, file) => count + (isTestDiffFile(file.path) ? 1 : 0), 0), [allFiles]);
+  const visibleFiles = useMemo(() => (hideTests ? allFiles.filter((file) => !isTestDiffFile(file.path)) : allFiles), [allFiles, hideTests]);
+  const hiddenTestCount = allFiles.length - visibleFiles.length;
+  const reviewScopeKey = answered === null ? null : diffReviewScopeKey(machineId, repository?.root ?? directory, answered);
+  const review = useDiffReviewScope(reviewScopeKey);
+  const viewedCount = listing === null ? 0 : visibleFiles.reduce((count, file) => count + (review.isViewed(file) ? 1 : 0), 0);
+  const tree = useMemo(() => changeTree(visibleFiles.map((file) => file.path)), [visibleFiles]);
   const folders = useMemo(() => changeTreeFolders(tree), [tree]);
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   const allOpen = folders.every((path) => !folded.has(path));
@@ -210,9 +220,10 @@ export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps)
     }
     const file = files[entry.index]!;
     const word = statusWord(t, file.status);
+    const viewed = review.isViewed(file);
     const folder = file.path.slice(0, file.path.length - entry.name.length);
     const sameFolder = file.old_path !== null && file.old_path.slice(0, file.old_path.lastIndexOf("/") + 1) === folder;
-    return <li key={file.path}>
+    return <li key={file.path} className="repo-change-item" data-viewed={viewed || undefined}>
       <button type="button" className="repo-change" style={indent} onClick={() => onOpenDiff(comparison, file)}>
         <span className="repo-change-mark" data-status={file.status} aria-hidden="true">{STATUS_MARK[file.status]}</span>
         <span className="visually-hidden">{word}</span>
@@ -227,6 +238,17 @@ export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps)
             <span className="repo-change-deleted">−{file.deletions.toLocaleString(locale)}</span>
           </span>}
       </button>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={viewed}
+        className="repo-change-viewed"
+        aria-label={viewed ? t("Mark {path} unviewed", { path: entry.name }) : t("Mark {path} viewed", { path: entry.name })}
+        title={viewed ? t("Viewed") : t("Mark as viewed")}
+        onClick={() => review.toggle(file)}
+      >
+        <span className="repo-change-checkbox" aria-hidden="true">{viewed && <Check />}</span>
+      </button>
     </li>;
   });
 
@@ -240,6 +262,17 @@ export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps)
           <button type="button" aria-pressed={scope === "branch"} onClick={() => choose("branch")}>{t("Branch")}</button>
         </div>
         <div className="repo-changes-tools">
+          <button
+            type="button"
+            className="icon-button repo-changes-filter-tests"
+            aria-pressed={hideTests}
+            aria-label={hideTests ? t("Show test files") : t("Hide test files")}
+            title={testFilesCount === 0 && !hideTests ? t("No test files in this comparison") : hideTests ? t("Show test files") : t("Hide test files")}
+            disabled={testFilesCount === 0 && !hideTests}
+            onClick={() => setHideTests(!hideTests)}
+          >
+            {hideTests ? <FlaskConicalOff aria-hidden="true" /> : <FlaskConical aria-hidden="true" />}
+          </button>
           <button type="button" className="icon-button" aria-label={allOpen ? t("Collapse all folders") : t("Expand all folders")} title={allOpen ? t("Collapse all folders") : t("Expand all folders")} disabled={folders.length === 0} onClick={() => setFolded(allOpen ? new Set(folders) : new Set())}>
             {allOpen ? <ChevronsDownUp aria-hidden="true" /> : <ChevronsUpDown aria-hidden="true" />}
           </button>
@@ -309,6 +342,21 @@ export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps)
           <span className="repo-changes-branch"><GitMerge aria-hidden="true" />{t("Compared from {hash}, the merge base with {base}", { hash: shortHash(listing.comparison.merge_base_oid), base: answered.base ?? "" })}</span>
         </p>
       )}
+      {listing !== null && (viewedCount > 0 || hiddenTestCount > 0) && (
+        <div className="repo-changes-review" role="status">
+          {viewedCount > 0 && (
+            <span className="repo-changes-viewed-count">
+              {t("{viewed} of {total} viewed", { viewed: viewedCount.toLocaleString(locale), total: visibleFiles.length.toLocaleString(locale) })}
+            </span>
+          )}
+          {hiddenTestCount > 0 && (
+            <span className="repo-changes-hidden-tests">
+              <span>{t(hiddenTestCount === 1 ? "{count} test file hidden" : "{count} test files hidden", { count: hiddenTestCount.toLocaleString(locale) })}</span>
+              <button type="button" className="repo-changes-show-tests" onClick={() => setHideTests(false)}>{t("Show")}</button>
+            </span>
+          )}
+        </div>
+      )}
       {load.status === "failed"
         ? <p className="repo-changes-note repo-changes-error" role="alert">{diffErrorMessage(t, load.error)}</p>
         : <ul className="repo-changes-list" aria-label={t("Changed files")} data-scope={listing?.scope} data-merge-base={listing?.comparison?.merge_base_oid}>
@@ -322,7 +370,15 @@ export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps)
               <Skeleton className="repo-change-skeleton-counts" />
             </span>)}
           </li>}
-          {listing !== null && answered !== null && rows(tree, listing.files, answered)}
+          {listing !== null && answered !== null && rows(tree, visibleFiles, answered)}
+          {listing !== null && listing.files.length > 0 && visibleFiles.length === 0 && (
+            <li className="repo-changes-note">
+              {t("Only test files changed here.")}
+              <span className="repo-changes-hint">
+                <button type="button" className="btn" onClick={() => setHideTests(false)}>{t("Show test files")}</button>
+              </span>
+            </li>
+          )}
           {listing !== null && listing.files.length === 0 && (
             <li className="repo-changes-note">
               {nothingChangedWord(t, listing.scope)}

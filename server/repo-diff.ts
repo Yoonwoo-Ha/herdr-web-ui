@@ -20,7 +20,8 @@
  * terminal the same browser can already type `git diff` into.
  */
 
-import { closeSync, lstatSync, openSync, readSync } from "node:fs";
+import { closeSync, constants, lstatSync, openSync, readSync } from "node:fs";
+import { lstat, open, readlink, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { RepoBranchComparison, RepoDiffFile, RepoDiffFileList, RepoDiffFilePatch, RepoDiffRefs, RepoDiffRepository, RepoDiffScope, RepoDiffStatus } from "../shared/protocol.ts";
@@ -276,6 +277,52 @@ async function comparisonOf(context: Context, repository: RepoDiffRepository, pa
 const DIFF_FLAGS = ["--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--ignore-submodules=dirty", "--src-prefix=a/", "--dst-prefix=b/"];
 
 const STATUS: Record<string, RepoDiffStatus> = { A: "added", D: "deleted", M: "modified", R: "renamed", C: "copied", T: "type_changed", U: "unmerged" };
+const ZERO_OID = /^0+$/;
+const REVISION_HASH_MAX_BYTES = 256 * 1024;
+const REVISION_SAMPLE_BYTES = 64 * 1024;
+const REVISION_CONCURRENCY = 8;
+
+async function hashRange(file: FileHandle, start: number, length: number): Promise<string> {
+  const buffer = Buffer.alloc(length);
+  let offset = 0;
+  while (offset < length) {
+    const { bytesRead } = await file.read(buffer, offset, length - offset, start + offset);
+    if (bytesRead === 0) break;
+    offset += bytesRead;
+  }
+  return Bun.hash(buffer.subarray(0, offset)).toString(36);
+}
+
+/** Same-size writes can share a timestamp. Fingerprint ordinary files and sample large ones. */
+async function worktreeRevision(fullPath: string): Promise<string> {
+  try {
+    const stat = await lstat(fullPath, { bigint: true });
+    if (stat.isSymbolicLink()) return `link:${Bun.hash(await readlink(fullPath)).toString(36)}`;
+    const stamp = `${stat.mode}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+    if (!stat.isFile()) return stamp;
+    const file = await open(fullPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    try {
+      const opened = await file.stat({ bigint: true });
+      if (!opened.isFile() || opened.dev !== stat.dev || opened.ino !== stat.ino) return "changed";
+      if (opened.size <= REVISION_HASH_MAX_BYTES) {
+        return `${opened.mode}:${opened.size}:${await hashRange(file, 0, Number(opened.size))}`;
+      }
+      const head = await hashRange(file, 0, REVISION_SAMPLE_BYTES);
+      const tail = await hashRange(file, Number(opened.size) - REVISION_SAMPLE_BYTES, REVISION_SAMPLE_BYTES);
+      return `${stamp}:${head}:${tail}`;
+    } finally {
+      await file.close();
+    }
+  } catch {
+    return "missing";
+  }
+}
+
+interface PendingFile {
+  readonly file: RepoDiffFile;
+  readonly gitRevision: string;
+  readonly worktree: boolean;
+}
 
 /** The whole NUL-terminated fields of `-z` output: what follows the last NUL was cut short. */
 function fields(output: string): string[] {
@@ -283,12 +330,12 @@ function fields(output: string): string[] {
   return end < 0 ? [] : output.slice(0, end).split("\0");
 }
 
-interface Listing { files: RepoDiffFile[]; complete: boolean }
+interface Listing { files: RepoDiffFile[]; total: number; complete: boolean }
 
-async function changedFiles(context: Context, root: string, comparison: Comparison, pathspec: string[]): Promise<Listing> {
+async function changedFiles(context: Context, root: string, comparison: Comparison, pathspec: string[], limit?: number): Promise<Listing> {
   const tail = [...comparison.args, "--", ...pathspec];
   const [names, counts, others] = await Promise.all([
-    runGit(context, root, ["diff", ...DIFF_FLAGS, "--name-status", "-z", ...tail], context.maxListBytes),
+    runGit(context, root, ["diff", ...DIFF_FLAGS, "--raw", "--abbrev=16", "-z", ...tail], context.maxListBytes),
     runGit(context, root, ["diff", ...DIFF_FLAGS, "--numstat", "-z", ...tail], context.maxListBytes),
     comparison.scope === "workspace" || comparison.scope === "branch"
       ? runGit(context, root, ["ls-files", "-z", "--others", "--exclude-standard", "--", ...pathspec], context.maxListBytes)
@@ -309,10 +356,15 @@ async function changedFiles(context: Context, root: string, comparison: Comparis
     const binary = added === "-" || deleted === "-";
     stats.set(path, { additions: binary ? null : Number(added), deletions: binary ? null : Number(deleted), binary });
   }
-  const found = new Map<string, RepoDiffFile>();
+  const found = new Map<string, PendingFile>();
   const named = fields(names.stdout);
   for (let index = 0; index < named.length;) {
-    const letter = named[index]![0] ?? "";
+    const entry = named[index]!;
+    // `git diff --raw -z`: ":<srcMode> <dstMode> <srcOid> <dstOid> <status>".
+    // Keep modes in the tag: staged chmods can have two equal blob IDs.
+    const [, , , dstOid, rawStatus] = entry.split(" ");
+    if (!entry.startsWith(":") || dstOid === undefined || rawStatus === undefined) break;
+    const letter = rawStatus[0] ?? "";
     const status = STATUS[letter];
     const paired = letter === "R" || letter === "C";
     const path = named[index + (paired ? 2 : 1)];
@@ -321,30 +373,47 @@ async function changedFiles(context: Context, root: string, comparison: Comparis
     const stat = status === "unmerged" ? undefined : stats.get(path);
     const file: RepoDiffFile = { path, old_path: paired ? named[index + 1]! : null, status, additions: stat?.additions ?? null, deletions: stat?.deletions ?? null, binary: stat?.binary ?? null };
     // a conflicted file can be named twice; the conflict is what there is to say about it
-    if (found.get(path)?.status !== "unmerged") found.set(path, file);
+    if (found.get(path)?.file.status !== "unmerged") {
+      found.set(path, { file, gitRevision: entry, worktree: status !== "deleted" && ZERO_OID.test(dstOid) });
+    }
     index += paired ? 3 : 2;
   }
   for (const path of fields(others.stdout)) {
-    if (!found.has(path)) found.set(path, { path, old_path: null, status: "untracked", additions: null, deletions: null, binary: null });
+    if (!found.has(path)) {
+      found.set(path, {
+        file: { path, old_path: null, status: "untracked", additions: null, deletions: null, binary: null },
+        gitRevision: "",
+        worktree: true,
+      });
+    }
   }
-  const files = [...found.values()].sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
-  return { files, complete: !names.overflow && !others.overflow };
+  const sorted = [...found.values()].sort((left, right) => (left.file.path < right.file.path ? -1 : left.file.path > right.file.path ? 1 : 0));
+  const kept = limit === undefined ? sorted : sorted.slice(0, limit);
+  const files: RepoDiffFile[] = [];
+  for (let index = 0; index < kept.length; index += REVISION_CONCURRENCY) {
+    const batch = kept.slice(index, index + REVISION_CONCURRENCY);
+    files.push(...await Promise.all(batch.map(async ({ file, gitRevision, worktree }) => ({
+      ...file,
+      revision: worktree ? `${gitRevision}:wt:${await worktreeRevision(join(root, file.path))}` : gitRevision,
+    }))));
+  }
+  return { files, total: sorted.length, complete: !names.overflow && !others.overflow };
 }
 
 export async function repoDiffFiles(cwd: string, params: URLSearchParams, options: RepoDiffOptions = {}): Promise<RepoDiffFileList> {
   const context = contextOf(options);
   const repository = await repositoryOf(context, cwd);
   const comparison = await comparisonOf(context, repository, params, "files");
-  const listing = await changedFiles(context, repository.root, comparison, []);
+  const listing = await changedFiles(context, repository.root, comparison, [], context.maxFiles);
   return {
     repository,
     scope: comparison.scope,
     base: comparison.base,
     head: comparison.head,
     comparison: comparison.comparison,
-    files: listing.files.slice(0, context.maxFiles),
-    total: listing.complete ? listing.files.length : null,
-    truncated: !listing.complete || listing.files.length > context.maxFiles,
+    files: listing.files,
+    total: listing.complete ? listing.total : null,
+    truncated: !listing.complete || listing.total > context.maxFiles,
     limits: { max_files: context.maxFiles, max_list_bytes: context.maxListBytes },
   };
 }

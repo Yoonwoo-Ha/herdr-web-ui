@@ -55,6 +55,8 @@ export interface RepoDiffFile {
   deletions: number | null;
   /** null when not determined: an untracked file in a list is not opened to find out */
   binary: boolean | null;
+  /** opaque diff revision; older PCs may omit it */
+  revision?: string;
 }
 
 /** GET /api/workspace/diff/files */

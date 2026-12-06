@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { parsePatchFiles } from "@pierre/diffs";
@@ -79,12 +80,12 @@ describe("workspace and staged changes", () => {
     expect(list.repository).toEqual({ root, branch: "main", head: git(root, "rev-parse", "HEAD").trim(), detached: false, unborn: false });
     expect(list).toMatchObject({ scope: "workspace", base: null, head: null, total: 6, truncated: false, limits: { max_files: REPO_DIFF_MAX_FILES, max_list_bytes: REPO_DIFF_MAX_LIST_BYTES } });
     expect(list.files).toEqual([
-      { path: "blob.bin", old_path: null, status: "untracked", additions: null, deletions: null, binary: null },
-      { path: UNICODE, old_path: null, status: "modified", additions: 1, deletions: 1, binary: false },
-      { path: "gone.txt", old_path: null, status: "deleted", additions: 0, deletions: 1, binary: false },
-      { path: "keep.txt", old_path: null, status: "modified", additions: 2, deletions: 1, binary: false },
-      { path: "new file.txt", old_path: null, status: "untracked", additions: null, deletions: null, binary: null },
-      { path: "pic.bin", old_path: null, status: "modified", additions: null, deletions: null, binary: true },
+      { path: "blob.bin", old_path: null, status: "untracked", additions: null, deletions: null, binary: null, revision: expect.any(String) },
+      { path: UNICODE, old_path: null, status: "modified", additions: 1, deletions: 1, binary: false, revision: expect.any(String) },
+      { path: "gone.txt", old_path: null, status: "deleted", additions: 0, deletions: 1, binary: false, revision: expect.any(String) },
+      { path: "keep.txt", old_path: null, status: "modified", additions: 2, deletions: 1, binary: false, revision: expect.any(String) },
+      { path: "new file.txt", old_path: null, status: "untracked", additions: null, deletions: null, binary: null, revision: expect.any(String) },
+      { path: "pic.bin", old_path: null, status: "modified", additions: null, deletions: null, binary: true, revision: expect.any(String) },
     ]);
   });
 
@@ -97,8 +98,8 @@ describe("workspace and staged changes", () => {
   it("lists staged files apart, a rename with where it came from", async () => {
     const list = await repoDiffFiles(root, query({ scope: "staged" }));
     expect(list.files).toEqual([
-      { path: "moved-to.txt", old_path: "moved-from.txt", status: "renamed", additions: 1, deletions: 1, binary: false },
-      { path: "staged-new.txt", old_path: null, status: "added", additions: 1, deletions: 0, binary: false },
+      { path: "moved-to.txt", old_path: "moved-from.txt", status: "renamed", additions: 1, deletions: 1, binary: false, revision: expect.any(String) },
+      { path: "staged-new.txt", old_path: null, status: "added", additions: 1, deletions: 0, binary: false, revision: expect.any(String) },
     ]);
   });
 
@@ -112,7 +113,7 @@ describe("workspace and staged changes", () => {
     expect(parsed(deleted.patch).map((file) => [file.name, file.type])).toEqual([["gone.txt", "deleted"]]);
 
     const untracked = await repoDiffFile(root, query({ path: "new file.txt" }));
-    expect(untracked.file).toEqual({ path: "new file.txt", old_path: null, status: "untracked", additions: null, deletions: null, binary: false });
+    expect(untracked.file).toEqual({ path: "new file.txt", old_path: null, status: "untracked", additions: null, deletions: null, binary: false, revision: expect.any(String) });
     expect(parsed(untracked.patch).map((file) => [file.name, file.type, file.additionLines])).toEqual([["new file.txt", "new", ["one\n", "two\n"]]]);
 
     const added = await repoDiffFile(root, query({ scope: "staged", path: "staged-new.txt" }));
@@ -151,6 +152,52 @@ describe("workspace and staged changes", () => {
   it("refuses an unknown scope, and revisions outside the commit scope", async () => {
     await expect(repoDiffFiles(root, query({ scope: "everything" }))).rejects.toMatchObject({ code: "invalid_scope", status: 400 });
     await expect(repoDiffFiles(root, query({ scope: "staged", base: "HEAD" }))).rejects.toMatchObject({ code: "invalid_revision", status: 400 });
+  });
+
+  it("changes revision on same-count tracked and untracked edits but not timestamp-only changes", async () => {
+    const revRepo = repository("revision-changes");
+    writeFileSync(join(revRepo, "tracked.txt"), "alpha\n");
+    git(revRepo, "add", ".");
+    git(revRepo, "commit", "-q", "-m", "base");
+
+    writeFileSync(join(revRepo, "tracked.txt"), "bravo\n");
+    writeFileSync(join(revRepo, "notes.txt"), "first\n");
+    const before = await repoDiffFiles(revRepo, query());
+    const trackedBefore = before.files.find((f) => f.path === "tracked.txt")!;
+    const untrackedBefore = before.files.find((f) => f.path === "notes.txt")!;
+    expect(trackedBefore.additions).toBe(1);
+    expect(trackedBefore.deletions).toBe(1);
+    expect(trackedBefore.revision).toBeTruthy();
+    expect(untrackedBefore.revision).toBeTruthy();
+
+    for (const name of ["tracked.txt", "notes.txt"]) utimesSync(join(revRepo, name), 1, 1);
+    const touched = await repoDiffFiles(revRepo, query());
+    expect(touched.files.map((f) => f.revision)).toEqual(before.files.map((f) => f.revision));
+
+    // Same line counts (+1/-1) and identical byte length, plus edited untracked file (counts still null)
+    writeFileSync(join(revRepo, "tracked.txt"), "charl\n");
+    writeFileSync(join(revRepo, "notes.txt"), "secnd\n");
+    const after = await repoDiffFiles(revRepo, query());
+    const trackedAfter = after.files.find((f) => f.path === "tracked.txt")!;
+    const untrackedAfter = after.files.find((f) => f.path === "notes.txt")!;
+    expect(trackedAfter.additions).toBe(1);
+    expect(trackedAfter.deletions).toBe(1);
+    expect(trackedAfter.revision).not.toBe(trackedBefore.revision);
+    expect(untrackedAfter.revision).not.toBe(untrackedBefore.revision);
+  });
+
+  it("lists revisions without opening working-tree files synchronously", async () => {
+    const dir = repository("revision-metadata-only");
+    const path = join(dir, "untracked.bin");
+    writeFileSync(path, Buffer.alloc(256 * 1024));
+    const opened = spyOn(fs, "openSync");
+    try {
+      const list = await repoDiffFiles(dir, query());
+      expect(list.files).toMatchObject([{ path: "untracked.bin", revision: expect.any(String) }]);
+      expect(opened.mock.calls.filter(([file]) => file === path)).toHaveLength(0);
+    } finally {
+      opened.mockRestore();
+    }
   });
 
   it("refuses an unrelated old path instead of returning another file's patch first", async () => {
@@ -257,12 +304,12 @@ describe("a branch against a base", () => {
     expect(list).toMatchObject({ scope: "branch", base: baseTip, head, total: 6, truncated: false });
     expect(list.comparison).toEqual({ repository_root: root, head_oid: head, base_oid: baseTip, merge_base_oid: fork });
     expect(list.files).toEqual([
-      { path: "feature.txt", old_path: null, status: "added", additions: 1, deletions: 0, binary: false },
-      { path: "gone.txt", old_path: null, status: "deleted", additions: 0, deletions: 1, binary: false },
-      { path: "moved-to.txt", old_path: "moved-from.txt", status: "renamed", additions: 1, deletions: 1, binary: false },
-      { path: "shared.txt", old_path: null, status: "modified", additions: 1, deletions: 1, binary: false },
-      { path: "untracked.bin", old_path: null, status: "untracked", additions: null, deletions: null, binary: null },
-      { path: "untracked.txt", old_path: null, status: "untracked", additions: null, deletions: null, binary: null },
+      { path: "feature.txt", old_path: null, status: "added", additions: 1, deletions: 0, binary: false, revision: expect.any(String) },
+      { path: "gone.txt", old_path: null, status: "deleted", additions: 0, deletions: 1, binary: false, revision: expect.any(String) },
+      { path: "moved-to.txt", old_path: "moved-from.txt", status: "renamed", additions: 1, deletions: 1, binary: false, revision: expect.any(String) },
+      { path: "shared.txt", old_path: null, status: "modified", additions: 1, deletions: 1, binary: false, revision: expect.any(String) },
+      { path: "untracked.bin", old_path: null, status: "untracked", additions: null, deletions: null, binary: null, revision: expect.any(String) },
+      { path: "untracked.txt", old_path: null, status: "untracked", additions: null, deletions: null, binary: null, revision: expect.any(String) },
     ]);
     for (const base of ["refs/heads/main", baseTip]) expect((await repoDiffFiles(root, branchQuery({ base }))).comparison).toEqual(list.comparison);
 
@@ -449,7 +496,7 @@ describe("a branch against a base", () => {
     writeFileSync(join(racy, "a.txt"), "feature-content\n");
     git(racy, "commit", "-q", "-a", "-m", "feature");
     const list = await repoDiffFiles(racy, query({ scope: "branch", base: "main" }));
-    const cases = [["patch", "*\" diff \"*-U3*", "other"], ["emptied patch", "*\" diff \"*-U3*", "main"], ["emptied listing", "*--name-status*", "main"]] as const;
+    const cases = [["patch", "*\" diff \"*-U3*", "other"], ["emptied patch", "*\" diff \"*-U3*", "main"], ["emptied listing", "*--raw*", "main"]] as const;
     for (const [label, when, target] of cases) {
       const marker = join(scratch, `race-${target}-${label.length}`);
       const racer = join(scratch, `racing-git-${label.length}`);
@@ -662,7 +709,7 @@ describe("repositories in an unusual state", () => {
     writeFileSync(join(root, "first.txt"), "hello\n");
     expect((await repoDiffFiles(root, query())).files.map((file) => [file.path, file.status])).toEqual([["first.txt", "untracked"]]);
     git(root, "add", "first.txt");
-    expect((await repoDiffFiles(root, query({ scope: "staged" }))).files).toEqual([{ path: "first.txt", old_path: null, status: "added", additions: 1, deletions: 0, binary: false }]);
+    expect((await repoDiffFiles(root, query({ scope: "staged" }))).files).toEqual([{ path: "first.txt", old_path: null, status: "added", additions: 1, deletions: 0, binary: false, revision: expect.any(String) }]);
     const staged = await repoDiffFile(root, query({ scope: "staged", path: "first.txt" }));
     expect(parsed(staged.patch).map((file) => [file.name, file.type])).toEqual([["first.txt", "new"]]);
     await expect(repoDiffFiles(root, query({ scope: "commit", base: "HEAD" }))).rejects.toMatchObject({ code: "revision_not_found", status: 404 });
@@ -699,7 +746,7 @@ describe("repositories in an unusual state", () => {
     writeFileSync(join(root, "c.txt"), "main\n");
     git(root, "commit", "-q", "-a", "-m", "main");
     expect(Bun.spawnSync(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-C", root, "merge", "side"], { stdout: "ignore", stderr: "ignore" }).exitCode).toBe(1);
-    expect((await repoDiffFiles(root, query())).files).toEqual([{ path: "c.txt", old_path: null, status: "unmerged", additions: null, deletions: null, binary: null }]);
+    expect((await repoDiffFiles(root, query())).files).toEqual([{ path: "c.txt", old_path: null, status: "unmerged", additions: null, deletions: null, binary: null, revision: expect.any(String) }]);
     expect(await repoDiffFile(root, query({ path: "c.txt" }))).toMatchObject({ patch: null, unavailable: "unmerged", truncated: false });
   });
 });
@@ -848,7 +895,7 @@ describe("GET /api/workspace/diff/*", () => {
     expect(listed.headers.get("cache-control")).toBe("private, no-store");
     const list = await listed.json() as RepoDiffFileList;
     expect(list.repository.root).toBe(root);
-    expect(list.files).toEqual([{ path: "a.txt", old_path: null, status: "modified", additions: 1, deletions: 1, binary: false }]);
+    expect(list.files).toEqual([{ path: "a.txt", old_path: null, status: "modified", additions: 1, deletions: 1, binary: false, revision: expect.any(String) }]);
     const response = await fetch(`${base}/api/workspace/diff/file?${directory()}&path=a.txt`, { headers: owner });
     expect(response.status).toBe(200);
     const answer = await response.json() as RepoDiffFilePatch;

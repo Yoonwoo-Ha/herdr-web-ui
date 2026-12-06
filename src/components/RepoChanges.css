@@ -25,6 +25,50 @@
   gap: var(--space-1);
 }
 
+.repo-changes-filter-tests[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-tint);
+}
+
+.repo-changes-review {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: var(--hairline) solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-dim);
+  font-size: var(--fs-meta);
+}
+
+.repo-changes-viewed-count {
+  color: var(--status-done);
+  font-variant-numeric: var(--font-numeric);
+}
+
+.repo-changes-hidden-tests {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.repo-changes-show-tests {
+  padding: 0 var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+
+.repo-changes-show-tests:hover {
+  text-decoration: underline;
+}
+
 .repo-changes-commits {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
@@ -167,6 +211,16 @@
   list-style: none;
 }
 
+.repo-change-item {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.repo-change-item[data-viewed="true"] .repo-change-path {
+  color: var(--text-dim);
+}
+
 .repo-change,
 .repo-change-folder {
   width: 100%;
@@ -183,6 +237,57 @@
   font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
+}
+
+.repo-change-item > .repo-change {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  padding-right: var(--space-2);
+}
+
+.repo-change-viewed {
+  flex: none;
+  width: var(--control-h);
+  min-height: var(--control-h);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.repo-change-viewed:hover,
+.repo-change-viewed:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text-strong);
+}
+
+.repo-change-checkbox {
+  width: var(--icon-size-md);
+  height: var(--icon-size-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--hairline) solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: transparent;
+}
+
+.repo-change-viewed[aria-checked="true"] .repo-change-checkbox {
+  border-color: var(--status-done);
+  background: var(--status-done-tint);
+  color: var(--status-done);
+}
+
+.repo-change-checkbox svg {
+  width: var(--icon-size-xs);
+  height: var(--icon-size-xs);
+  stroke-width: 2.5;
 }
 
 .repo-change:hover:not(:disabled),
@@ -354,8 +459,18 @@
 @media (pointer: coarse) {
   .repo-change,
   .repo-change-folder,
+  .repo-change-viewed,
   .repo-change-skeleton,
   .repo-changes-ref {
+    min-height: var(--touch-target);
+  }
+
+  .repo-change-viewed {
+    width: var(--touch-target);
+  }
+
+  .repo-changes-show-tests {
+    min-width: var(--touch-target);
     min-height: var(--touch-target);
   }
 

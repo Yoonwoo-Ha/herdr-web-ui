@@ -120,6 +120,7 @@ run_script scripts/install-state-demo-regression.ts
 run_script scripts/markdown-outline-browser-qa.ts
 run_script scripts/virtual-source-browser-qa.ts
 run_script scripts/repo-diff-browser-qa.ts
+run_script scripts/repo-diff-review-demo-regression.ts
 run_script scripts/diff-find-demo-regression.ts
 run_script scripts/keyboard-viewport-regression.ts
 run_script scripts/file-viewer-mobile-regression.ts

@@ -159,6 +159,30 @@
   align-items: center;
 }
 
+.repo-diff-viewed {
+  flex: none;
+  gap: var(--space-1);
+  height: var(--control-h);
+  padding: 0 var(--space-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  color: var(--text-dim);
+}
+
+.repo-diff-viewed svg {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+  visibility: hidden;
+}
+
+.repo-diff-viewed[data-viewed="true"] {
+  border-color: var(--status-done);
+  background: var(--status-done-tint);
+  color: var(--status-done);
+}
+
+.repo-diff-viewed[data-viewed="true"] svg { visibility: visible; }
+
 .repo-diff-actions {
   flex: none;
   gap: var(--space-4);
@@ -271,8 +295,9 @@
 @media (max-width: 600px) {
   .repo-diff-header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "title close" "actions actions";
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "title viewed close" "actions actions actions";
+    column-gap: var(--space-2);
     row-gap: var(--space-2);
   }
 
@@ -291,17 +316,13 @@
     grid-area: close;
     align-self: start;
   }
+  .repo-diff-header .repo-diff-viewed { grid-area: viewed; }
   .repo-diff-header .repo-diff-actions {
     grid-area: actions;
+    gap: var(--space-2);
     min-width: 0;
-    max-width: 100%;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
+    flex-wrap: wrap;
     justify-content: space-between;
-  }
-  .repo-diff-header .repo-diff-actions::-webkit-scrollbar {
-    display: none;
   }
   .repo-diff-style-word {
     position: absolute;
@@ -347,6 +368,11 @@
   .repo-diff-action {
     width: var(--touch-target);
     height: var(--touch-target);
+  }
+
+  .repo-diff-viewed {
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
   }
 
   .repo-diff-find .input {

@@ -18,6 +18,7 @@ import { canHighlight, languageForPath } from "../lib/highlight.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { useMachineApi } from "../lib/machineContext.tsx";
 import { comparisonChangedWord, comparisonWord, diffColorable, diffErrorMessage, diffStyleFor, repositoryFilePath, sameComparison, statusWord, unavailableMessage, type RepoDiffTarget } from "../lib/repoDiff.ts";
+import { diffReviewScopeKey, useDiffFileViewed } from "../lib/repoDiffReview.ts";
 import { DIFF_FIND_MAX_QUERY, diffFindLines, findInDiff, stepMatch, type DiffFindLine } from "../lib/repoDiffFind.ts";
 import { useSettings } from "../lib/settings.ts";
 import { SHEET_QUERY, useSheetSwipe } from "../lib/sheets.ts";
@@ -383,6 +384,8 @@ export function RepoDiffViewer({ target, onClose, onOpenFile, keyboardActive = t
   const mark = finding && cursor === null ? activeMatch : cursorLine === null || cursor === null ? null : { side: cursorLine.side, line: cursorLine.line, start: 0, end: 0, quiet: cursor.quiet };
   const unfold = useCallback(() => setFolded(false), []);
   const findCount = query === "" ? "" : current !== null ? t("{current} of {total}", { current: current + 1, total: matches.length }) : matches.length === 0 ? t("No matches") : "";
+  const reviewScopeKey = answer === null ? null : diffReviewScopeKey(machineId, answer.repository.root, target);
+  const [viewed, toggleViewed] = useDiffFileViewed(reviewScopeKey, path, file);
 
   const body = (() => {
     if (shown !== null) return <textarea ref={textRef} className="repo-diff-select-source" readOnly value={shown.text} aria-label={shown.kind === "patch" ? t("Patch") : t("Path")} spellCheck={false} />;
@@ -428,6 +431,20 @@ export function RepoDiffViewer({ target, onClose, onOpenFile, keyboardActive = t
               {folder !== "" && <span className="repo-diff-path"><span dir="ltr">{folder}</span></span>}
             </p>
           </div>
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={viewed}
+            className="btn repo-diff-viewed"
+            data-viewed={viewed || undefined}
+            disabled={file === null}
+            aria-label={viewed ? t("Mark {path} unviewed", { path: `${stem}${extension}` }) : t("Mark {path} viewed", { path: `${stem}${extension}` })}
+            title={viewed ? t("Viewed") : t("Mark as viewed")}
+            onClick={toggleViewed}
+          >
+            <Check aria-hidden="true" />
+            <span>{t("Viewed")}</span>
+          </button>
           <div className="repo-diff-actions">
             <div className="segmented repo-diff-styles" role="group" aria-label={t("Diff layout")}>
               <button type="button" aria-pressed={style === "unified"} title={t("Unified")} onClick={() => update({ diffStyle: "unified" })}><Rows3 aria-hidden="true" /><span className="repo-diff-style-word">{t("Unified")}</span></button>

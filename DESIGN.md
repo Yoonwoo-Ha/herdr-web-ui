@@ -890,6 +890,11 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   its shell glyph, open-tab close (×), `+` and More overflow, dimming the inactive half's open tab
   to a hairline outline so the active half stays clear. The Herdr app's Changes button is not carried over:
   Files holds the changes as one of its tabs.
+- Diff review layout: the Changes list is the scroll area, with a Hide test files toggle and its
+  count and Show action above the list. File rows keep the trailing Viewed checkbox separate
+  from the file-opening action. The check indicates completion without fading the change counts.
+  In a narrow diff viewer, Viewed sits by the file title above the layout and patch tools; the
+  patch scrolls below the header, and the tools never need a sideways scroll at phone width.
 - The Chat/Terminal switch (`.view-switch`) shows both lenses as Apple's segmented control: a
   track with the open lens on a raised thumb that slides to it in 180ms (`--ease-out`; no motion
   under reduced motion), each lens `aria-pressed`. The chat's label is in the rounded face beside
