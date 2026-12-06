@@ -28,6 +28,7 @@ export const SIDEBAR_KO: Record<string, string> = {
   "Needs sign-in": "로그인 필요",
   "Progress {percent}%": "진행률 {percent}%",
   "Agents in {name}": "{name}의 에이전트",
+  "Panes in {name}": "{name}의 패널",
   "Started by {name}": "{name}이(가) 시작함",
   "Agent {status}": "에이전트 {status}",
   "Loading agents…": "에이전트 불러오는 중…",

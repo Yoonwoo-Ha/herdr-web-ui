@@ -28,6 +28,7 @@ export const SIDEBAR_JA: Record<string, string> = {
   "Needs sign-in": "サインインが必要",
   "Progress {percent}%": "進捗 {percent}%",
   "Agents in {name}": "{name} のエージェント",
+  "Panes in {name}": "{name} のペイン",
   "Started by {name}": "{name} が開始",
   "Agent {status}": "エージェント {status}",
   "Loading agents…": "エージェントを読み込み中…",

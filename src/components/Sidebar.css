@@ -504,6 +504,7 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
 
 .workspace-agent.is-selected { background: var(--side-selected); }
 .workspace-agent.is-selected .workspace-agent-title { color: var(--text-strong); font-weight: var(--fw-selected); }
+.workspace-agent.is-selected .sidebar-mark { color: var(--text); }
 
 .workspace-group.is-selected.has-selected-agent > .workspace-header { background: transparent; }
 
