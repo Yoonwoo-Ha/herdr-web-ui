@@ -396,6 +396,14 @@ function parseTable(lines: string[], start: number, within = 0): { block: Markdo
   return { block: { type: "table", header, rows }, next: index };
 }
 
+const FENCE_CLOSE = /^\s{0,3}(`{3,})\s*$/;
+const ITEM_FENCE_CLOSE = /^\s*(`{3,})\s*$/;
+
+function closesFence(line: string, length: number, indented: boolean): boolean {
+  const close = (indented ? ITEM_FENCE_CLOSE : FENCE_CLOSE).exec(line);
+  return close !== null && close[1]!.length >= length;
+}
+
 function startsBlock(lines: string[], index: number, html = false, visualizations = false): boolean {
   const line = lines[index] ?? "";
   return (visualizations && visualizationReference(line) !== null) || (html && startsHtml(line)) || /^\s*(?:\\\[|\$\$)/.test(line) || /^\s{0,3}```/.test(line) || /^#{1,6}\s+/.test(line) || /^\s*>/.test(line) || /^(?:\s*[-*_]){3,}\s*$/.test(line) || listLine.test(line)
@@ -443,17 +451,18 @@ function parseList(lines: string[], start: number, visualizations = false): { bl
       // A fence indented to the item's content past what a top-level fence may be (3 spaces) is the item's
       // own code block, as CommonMark reads a list item; read as a line it broke the list and drew the fence and its body
       // as text. A fence indented 3 or less still ends the list and is drawn by parseMarkdown, as before.
-      const itemFence = ahead < lines.length && sibling === null && indent >= baseIndent + 2 && indent > 3 ? /^(\s*)```\s*([^`]*)/.exec(line) : null;
+      const itemFence = ahead < lines.length && sibling === null && indent >= baseIndent + 2 && indent > 3 ? /^(\s*)(`{3,})\s*([^`]*)/.exec(line) : null;
       if (itemFence !== null) {
         const pad = itemFence[1] ?? "";
+        const fenceLength = itemFence[2]!.length;
         const body: string[] = [];
         let at = ahead + 1;
-        while (at < lines.length && !/^\s*```\s*$/.test(lineAt(lines, at))) {
+        while (at < lines.length && !closesFence(lineAt(lines, at), fenceLength, true)) {
           const bodyLine = lineAt(lines, at++);
           body.push(bodyLine.startsWith(pad) ? bodyLine.slice(pad.length) : bodyLine.trimStart());
         }
         if (at < lines.length) at += 1;
-        (block.items.at(-1)!.blocks ??= []).push({ type: "code", language: (itemFence[2] ?? "").trim(), value: body.join("\n") });
+        (block.items.at(-1)!.blocks ??= []).push({ type: "code", language: (itemFence[3] ?? "").trim(), value: body.join("\n") });
         index = at;
         continue;
       }
@@ -555,37 +564,73 @@ const QUOTE_PREFIX = /^(?:\s*>\s?)*/;
 const quoteDepth = (prefix: string): number => prefix.split(">").length - 1;
 
 /**
- * Whether `last`, the line after `head`, is inside a code fence or display formula still open:
- * what streams there is code or TeX, not marks to close. Fences are read as parseMarkdown reads
- * them, inside quotes too; a formula runs from its opener to its own closer or a blank line, which
- * may count one open where parseMarkdown has ended it, never the other way.
+ * Whether `last`, the line after `head`, is inside a code fence or display formula still open, or
+ * indented under an open list item where a fence may begin: what streams there is code or TeX, not
+ * marks to close. Fences are read as parseMarkdown and parseList read them, inside quotes and
+ * nested items too; a formula runs from its opener to its own closer or a blank line, which may
+ * count one open where parseMarkdown has ended it, never the other way.
  */
-function tailInBlock(head: string, last: string): boolean {
-  let fence: number | null = null;
+function tailInBlock(head: string, last: string): { inBlock: boolean; inListItem: boolean } {
+  let fence: { depth: number; length: number; indented: boolean } | null = null;
   let math: string | null = null;
+  let listDepth = 0;
+  const lists: { indent: number; ordered: boolean }[] = [];
   for (const raw of head === "" ? [] : head.slice(0, -1).split("\n")) {
     const prefix = QUOTE_PREFIX.exec(raw)![0];
     const depth = quoteDepth(prefix);
     const line = raw.slice(prefix.length);
     if (fence !== null) {
       // a fence in a quote ends where the quote does
-      if (depth >= fence) {
-        if (depth === fence && /^\s{0,3}```\s*$/.test(line)) fence = null;
+      if (depth >= fence.depth) {
+        if (depth === fence.depth && closesFence(line, fence.length, fence.indented)) fence = null;
         continue;
       }
       fence = null;
+    }
+    if (depth !== listDepth) {
+      lists.length = 0;
+      listDepth = depth;
     }
     if (math !== null) {
       if (line.trim() === "" || line.includes(math)) { math = null; continue; }
       if (!/^\s{0,3}```/.test(line)) continue;
       math = null;
     }
-    if (/^ {0,3}```/.test(line)) { fence = depth; continue; }
+    if (line.trim() === "") continue;
+    const item = listLine.exec(line);
+    if (item !== null) {
+      const indent = (item[1] ?? "").length;
+      const ordered = /\d/.test(item[2] ?? "");
+      while (lists.length > 0) {
+        const top = lists.at(-1)!;
+        if (indent >= top.indent + 2) { lists.push({ indent, ordered }); break; }
+        if (indent === top.indent && ordered === top.ordered) break;
+        lists.pop();
+      }
+      if (lists.length === 0) lists.push({ indent, ordered });
+      continue;
+    }
+    const indent = /^\s*/.exec(line)?.[0].length ?? 0;
+    while (lists.length > 0 && indent < lists.at(-1)!.indent + 2) lists.pop();
+    if (lists.length > 0 && indent > 3) {
+      const nested = /^\s*(`{3,})/.exec(line);
+      if (nested !== null) { fence = { depth, length: nested[1]!.length, indented: true }; continue; }
+    }
+    const topFence = /^ {0,3}(`{3,})/.exec(line);
+    if (topFence !== null) {
+      lists.length = 0;
+      fence = { depth, length: topFence[1]!.length, indented: false };
+      continue;
+    }
     const open = /^\s*(\\\[|\$\$)/.exec(line);
     const close = open?.[1] === "$$" ? "$$" : "\\]";
     if (open !== null && !line.slice(open[0].length).includes(close)) math = close;
   }
-  return (fence !== null && quoteDepth(QUOTE_PREFIX.exec(last)![0]) >= fence) || math !== null;
+  const lastPrefix = QUOTE_PREFIX.exec(last)![0];
+  const lastDepth = quoteDepth(lastPrefix);
+  if ((fence !== null && lastDepth >= fence.depth) || math !== null) return { inBlock: true, inListItem: false };
+  const lastIndent = /^\s*/.exec(last.slice(lastPrefix.length))?.[0].length ?? 0;
+  return { inBlock: false, inListItem: lastDepth === listDepth && lists.length > 0 && lastIndent > 3 && lastIndent >= lists[0]!.indent + 2 };
 }
 
 type StreamMark = "`" | "**" | "__" | "~~" | "~" | "*" | "_";
@@ -602,12 +647,14 @@ export function healStreamingMarkdown(source: string): string {
   const start = text.lastIndexOf("\n") + 1;
   const head = text.slice(0, start);
   const line = text.slice(start);
-  if (line.trim() === "" || tailInBlock(head, line)) return text;
+  if (line.trim() === "") return text;
+  const { inBlock, inListItem } = tailInBlock(head, line);
+  if (inBlock) return text;
   const prefix = QUOTE_PREFIX.exec(line)![0];
   const body = line.slice(prefix.length);
-  if (/^ {0,3}```|^\s*(?:\\\[|\$\$)/.test(body)) return text;
+  if ((inListItem ? /^\s*```/ : /^ {0,3}```/).test(body) || /^\s*(?:\\\[|\$\$)/.test(body)) return text;
   // the first backticks of a fence
-  if (/^ {0,3}`{1,2}$/.test(body)) return head + prefix;
+  if ((inListItem ? /^\s*`{1,2}$/ : /^ {0,3}`{1,2}$/).test(body)) return head + prefix;
   // what is open, innermost last: each mark at most once (its next copy closes it), links any number of times
   const stack: ({ mark: StreamMark | "["; at: number; image: boolean; target?: number })[] = [];
   // where each mark and each link's `[` stands in the stack: a line of thousands of `[` is read once, not once per `]`
@@ -705,17 +752,18 @@ export function parseMarkdown(source: string, depth = 0, html = false, visualiza
       continue;
     }
 
-    const fence = /^( {0,3})```\s*([^`]*)/.exec(line);
+    const fence = /^( {0,3})(`{3,})\s*([^`]*)/.exec(line);
     if (fence !== null) {
       const indent = fence[1] ?? "";
+      const fenceLength = fence[2]!.length;
       const body: string[] = [];
       index += 1;
-      while (index < lines.length && !/^\s{0,3}```\s*$/.test(lineAt(lines, index))) {
+      while (index < lines.length && !closesFence(lineAt(lines, index), fenceLength, false)) {
         const bodyLine = lineAt(lines, index++);
         body.push(bodyLine.startsWith(indent) ? bodyLine.slice(indent.length) : bodyLine.trimStart());
       }
       if (index < lines.length) index += 1;
-      blocks.push({ type: "code", language: (fence[2] ?? "").trim(), value: body.join("\n") });
+      blocks.push({ type: "code", language: (fence[3] ?? "").trim(), value: body.join("\n") });
       continue;
     }
 
