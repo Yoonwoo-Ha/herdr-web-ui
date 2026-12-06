@@ -1,11 +1,12 @@
 import { useMemo, useRef } from "react";
 import type { AgentStatus } from "../../shared/protocol.ts";
+import type { Language } from "./i18n.ts";
 import { alertPrefs, type Settings } from "./settings.ts";
 import { useAlertFilters, withAlertFilters } from "./alertFilters.ts";
 
-export function useAlertPrefs({ settings }: { settings: Settings }) {
+export function useAlertPrefs({ settings, resolvedLanguage }: { settings: Settings; resolvedLanguage: Language }) {
   const filters = useAlertFilters();
-  const alerts = useMemo(() => withAlertFilters(alertPrefs(settings), filters), [settings.alertInput, settings.alertDone, settings.language, filters]);
+  const alerts = useMemo(() => withAlertFilters(alertPrefs(settings, resolvedLanguage), filters), [settings.alertInput, settings.alertDone, resolvedLanguage, filters]);
   const alertsRef = useRef(alerts);
   alertsRef.current = alerts;
   const alertsOn = settings.alertsOn;

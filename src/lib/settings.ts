@@ -544,8 +544,8 @@ export function quickReplyButtons(settings: Settings): string[] {
   return settings.quickReplies.filter((reply) => reply.trim() !== "");
 }
 
-export function alertPrefs(settings: Settings): AlertPrefs {
-  return { input: settings.alertInput, done: settings.alertDone, language: resolveLanguage(settings.language) };
+export function alertPrefs(settings: Settings, language: Language = resolveLanguage(settings.language)): AlertPrefs {
+  return { input: settings.alertInput, done: settings.alertDone, language };
 }
 
 export const TERMINAL_FONT_MIN = 9;

@@ -19,6 +19,12 @@ describe("an alert's words", () => {
     expect(alertBodyIn("A new device was paired", "ko")).toBe("A new device was paired");
   });
 
+  it.each(["ko", "ja", "zh"] as const)("do not read inherited Object.prototype names in %s", (language) => {
+    for (const name of ["constructor", "__proto__", "toString", "valueOf", "hasOwnProperty"]) {
+      expect(alertBodyIn(name, language)).toBe(name);
+    }
+  });
+
   it("say a waiting agent and a finish in the words the Korean lists use", () => {
     expect(alertBodyIn(statusNotificationBody("blocked"), "ko")).toBe("응답 필요");
     expect(alertBodyIn(ERROR_NOTIFICATION_BODY, "ko")).toBe("오류로 멈춤");

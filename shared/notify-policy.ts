@@ -84,7 +84,9 @@ const ALERT_BODIES: Readonly<Record<Exclude<AlertLanguage, "en">, Readonly<Recor
  * body as it is for anything else (a pairing notice, a test push, a body a newer server writes) and for English.
  */
 export function alertBodyIn(body: string, language: AlertLanguage | undefined): string {
-  return language === undefined || language === "en" ? body : ALERT_BODIES[language][body] ?? body;
+  if (language === undefined || language === "en") return body;
+  const table = Object.hasOwn(ALERT_BODIES, language) ? ALERT_BODIES[language] : undefined;
+  return table !== undefined && Object.hasOwn(table, body) ? table[body]! : body;
 }
 
 /** The tag of a PC's own alert (no pane): a later one of the same PC replaces it. */

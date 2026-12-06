@@ -1319,6 +1319,7 @@ describe("alert choices", () => {
   it("say the language the app is shown in, so the server writes an alert's words in it", () => {
     expect(alertPrefs(sanitizeSettings({ language: "ko" })).language).toBe("ko");
     expect(alertPrefs(sanitizeSettings({ language: "ja" })).language).toBe("ja");
+    expect(alertPrefs(sanitizeSettings({ language: "system" }), "ko").language).toBe("ko");
   });
 });
 
