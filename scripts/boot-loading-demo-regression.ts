@@ -78,7 +78,7 @@ await withDemoBrowser({ tempPrefix: "herdr-boot-loading-", serve }, async ({ new
         const style = spinner ? getComputedStyle(spinner) : null;
         const box = spinner?.getBoundingClientRect();
         return { window: [innerWidth, innerHeight], show: { name: outer.animationName, delay: parseFloat(outer.animationDelay) * (outer.animationDelay.endsWith("ms") ? 1 : 1000) },
-          spinner: style && box ? { center: [box.left + box.width / 2, box.top + box.height / 2], width: box.width, animation: style.animationName, timing: style.animationTimingFunction, iterations: style.animationIterationCount, border: style.borderTopColor } : null };
+          spinner: style && box ? { center: [box.left + box.width / 2, box.top + box.height / 2], width: box.width, animation: style.animationName, iterations: style.animationIterationCount, border: style.borderTopColor } : null };
       });
       assert.ok(shown.spinner, `${item.name}: the status draws a spinner`);
       assert.ok(shown.spinner.width > 0, `${item.name}: the spinner has a size`);
@@ -91,7 +91,6 @@ await withDemoBrowser({ tempPrefix: "herdr-boot-loading-", serve }, async ({ new
       else {
         assert.notEqual(shown.spinner.animation, "none", `${item.name}: the spinner turns`);
         assert.equal(shown.spinner.iterations, "infinite", `${item.name}: the spinner turns until the app comes`);
-        assert.match(shown.spinner.timing, /^steps\(/, `${item.name}: the spinner turns in steps, not at every display refresh`);
       }
       if (evidence) {
         mkdirSync(evidence, { recursive: true });

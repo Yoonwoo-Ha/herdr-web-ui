@@ -1197,14 +1197,12 @@ The values are the ones in `src/styles.css`.
 | Wool | `--dur-wool` | `1800ms` | One billow of the Wool working indicator (Chat, above): each puff takes six steps up and six back, a quarter of the cycle ahead of the puff before it, so every step of the four falls on the same moment, about seven looks a second |
 | Spark | `--dur-spark` | `2400ms` | A fifth of a turn of the Spark working indicator in sixteen steps, swelling and dimming a little on the way; the sunburst looks the same again after it, so the loop never jumps |
 | Easing | `--ease-out` | `cubic-bezier(0.2, 0, 0, 1)` | Finite transitions |
-| Pulse easing | `--ease-pulse` | `steps(2, jump-none)` | Endless working and reconnecting dots; avoids drawing every display refresh |
+| Pulse easing | `--ease-pulse` | `steps(2, jump-none)` | Endless working and reconnecting dots: two looks a cycle, about one drawn frame a second |
 | Spring easing | `--ease-spring` | `cubic-bezier(0.32, 0.72, 0, 1)` | Voice recording pill enter (180ms, scale 0.96->1 + opacity, from the mic button) and exit (120ms); a phone's sheet rising and springing back |
 | Sheet in | `--dur-sheet` | `360ms` | A phone's sheet rising, and springing back after a short drag |
 | Sheet out | `--dur-sheet-out` | `240ms` | A phone's sheet dropping, however it closed |
 
 ### Rules
-- Only state changes move: hover/press, the drawer, a phone's sheets, settings switches, working and
-  reconnecting. What arrives in a chat only fades (next).
 - What arrives while a chat is open fades in once: a block of a reply as it streams, and an answer,
   a task result, a notice or a teammate's message that lands whole. Opacity only over `--dur-base`
   (`--ease-out`), in the room the content already takes, so nothing moves and the chat stays at its
@@ -1215,18 +1213,23 @@ The values are the ones in `src/styles.css`.
 - From `641px` dialogs and their scrims snap open and closed; they have no entrance or exit
   animation. At `<=640px` they are bottom sheets and move as an iPhone's do (Modal, above): what a
   finger drags follows the finger, and the rest rises and drops.
-- The voice recording waveform is the one surface allowed to draw every frame: only while
-  recording, driven by the live microphone level, transform-only (`scaleY` on 7 bars). The pill is
-  a state change, not a dialog, so the snap rule above does not apply to it.
+- The voice recording waveform draws every frame only while
+  recording, driven by the live microphone level, transform-only (`scaleY` on 7 bars). The pill
+  comes and goes with recording and is not a dialog, so the snap rule above does not apply to it.
 - `prefers-reduced-motion: reduce` removes pulses, drawer/control transitions, the chat's arrival fade,
   sheet rise and drop, smooth chat scrolling and settings toggle motion; a drag still follows the finger. State remains legible without animation.
   One exception: the sidebar's working dot keeps its stepped breath, opacity only and nothing moving,
   so a running agent does not look frozen.
 - Under reduced motion the voice pill swaps its bars for one level bar updated at 4 Hz and drops
   the ring and the morph; the **Recording** label and the timer stay.
-- An endless animation runs on an HTML element, never on an SVG element: Chrome on macOS does not composite
-  SVG transform animations and wakes the main thread every frame (#5481).
-- The chat's working indicator moves only in steps, on `transform` and `opacity`, and the words beside it
+- Performance note, measured (#5481, #5445; MacBook Air M1, Chrome 158, 300 s per run): Chrome on macOS
+  does not composite a `transform` animation on an SVG element at a pixel ratio above 1, so it runs the
+  main thread at every frame (the Wool's puffs as SVG elements: 65 main-thread frames/s and 33% Chrome
+  CPU, against 6/s and 24% for the dot); the same stepped Wool on HTML boxes ran 6/s, as the dot does.
+  An animation that repaints, such as #5445's `background-position` sweep over text, paints every frame;
+  that sweep with the smooth SVG Wool cost about +2 W for the whole Mac over the dot. So an endless
+  animation is measured before it ships, and moves an HTML box by `transform` or `opacity` where it can.
+- The chat's working indicator moves on `transform` and `opacity`, and the words beside it
   never move. The mark stops while it is off screen or its pane is hidden (`src/lib/visibleAnimation.ts`),
   and under reduced motion every choice is its still drawing.
 - What moves in a mark is an HTML box with its drawing standing still inside: the span around each puff of

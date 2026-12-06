@@ -385,7 +385,6 @@ await withDemoBrowser({ tempPrefix: "herdr-working-line-demo-", afterTransport: 
             const effect = animation.effect as KeyframeEffect;
             return {
               name: (animation as CSSAnimation).animationName,
-              timings: [...new Set(effect.getKeyframes().map((key) => key.easing))],
               words: effect.pseudoElement ? "" : (effect.target?.textContent ?? "").trim(),
             };
           }),
@@ -393,7 +392,6 @@ await withDemoBrowser({ tempPrefix: "herdr-working-line-demo-", afterTransport: 
       });
       const still = style === "minimal";
       assert.ok(seen.counts > 0, `${style}: the working head keeps its counts`);
-      assert.deepEqual(seen.moving.filter((move) => !move.timings.every((timing) => timing.startsWith("steps("))), [], `${style}: what moves in the working head moves in steps, not at every display refresh`);
       assert.deepEqual(seen.moving.filter((move) => move.words !== ""), [], `${style}: the working head's words hold still`);
       assert.equal(seen.mark > 0, !still, `${style}: ${still ? "nothing moves beside the words" : "the mark beside the words moves"}`);
       // on a zoomed page, which every screen with a pixel ratio above 1 has, Chrome moves a box by itself but runs a
@@ -401,7 +399,7 @@ await withDemoBrowser({ tempPrefix: "herdr-working-line-demo-", afterTransport: 
       assert.deepEqual(seen.drawings, [], `${style}: what moves in the mark is a box around its drawing, not the SVG element itself`);
       // the page listens for animation events, so every iteration that ends wakes the main thread to fire them
       assert.ok(seen.ends.length <= 1, `${style}: the mark's animations end each iteration together, one wake of the main thread for them all (delay/duration: ${seen.ends.join(", ")})`);
-      console.log(`PASS ${style}: the working head keeps its counts, its words hold still and ${still ? "nothing moves beside them" : "its mark moves in steps"}`);
+      console.log(`PASS ${style}: the working head keeps its counts, its words hold still and ${still ? "nothing moves beside them" : "its mark moves"}`);
     } finally {
       await device.close();
     }
