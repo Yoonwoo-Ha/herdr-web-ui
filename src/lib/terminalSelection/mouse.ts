@@ -23,7 +23,7 @@ export function mouseGrid(host: LinkHost, event: MouseEvent) {
   const rect = screen.getBoundingClientRect();
   const style = screen.ownerDocument.defaultView?.getComputedStyle(screen);
   const x = event.clientX - rect.left - (parseFloat(style?.paddingLeft ?? "") || 0);
-  const y = event.clientY - rect.top - (parseFloat(style?.paddingTop ?? "") || 0);
+  const y = event.clientY - rect.top - (parseFloat(style?.paddingTop ?? "") || 0) - (host.rowOffset?.() ?? 0);
   const viewportHeight = height * rows;
   const { viewportY, alternate } = host.screenRows();
   const row = clamp(Math.ceil(y / height) - 1, 0, rows - 1) + viewportY;

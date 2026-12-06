@@ -7,6 +7,7 @@ import { followLateFaces, glyphFit, iconScale, oversizedIcon } from "../terminal
 import { dimmedColor, readableColor } from "../terminalFold.ts";
 import { isBoxGlyph } from "../terminalBoxGlyphs.ts";
 import { STYLE_BOLD, STYLE_FAINT, STYLE_INVERSE, STYLE_INVISIBLE, STYLE_ITALIC, STYLE_STRIKE, STYLE_UNDERLINE_MASK, type GhosttyColors, type GhosttyImage, type GhosttyRun, type GhosttyVt } from "./vt.ts";
+import { createNativeScroller, type NativeScrollSync } from "./nativeScroller.ts";
 
 const NEEDS_HTML_ESCAPE = /[&<>"]/;
 const escapeHtml = (s: string): string =>
@@ -77,12 +78,27 @@ export function newLines(before: readonly string[], after: readonly string[]): s
 
 export interface RowsRenderer {
   readonly layer: HTMLElement;
+  /** True while the virtualized native `overflow-y: auto` scroller owns `.ghostty-text`. */
+  readonly nativeScrollActive: boolean;
+  /** Toggles browser-native compositor scrolling for touch local history. */
+  setNativeScroll(enabled: boolean, onUserScroll?: (fromBottom: number, subRow: number) => void): void;
+  /** Invalidates pooled native rows (called on terminal reset so previous pane content never lingers). */
+  resetNative(): void;
   /** the grid and cell size changed: rows are made again and redrawn */
   fit(cols: number, rows: number, cellW: number, cellH: number): void;
   /** the font or theme changed: measures start over and every row is drawn again */
   restyle(): void;
   /** draws what changed; true when a row did. `atBottom`: the view shows the screen a program writes to */
   draw(selection: RowSelection, atBottom: boolean, announceNew: boolean): boolean;
+  /** Draws into the virtualized native scroller and updates cursor/images. */
+  drawNative(
+    selection: RowSelection,
+    atBottom: boolean,
+    announceNew: boolean,
+    state: Omit<NativeScrollSync, "rows" | "cellH" | "selection" | "frameRows">,
+  ): boolean;
+  /** Updates cursor, Kitty image overlays, and fractional sub-row transforms on native scroll events. */
+  syncNativeScroll(atBottom: boolean, subRow: number, rowChanged: boolean): void;
   /** draws rows whose selected columns changed, the text being the same */
   redrawSelection(selection: RowSelection): void;
   /**
@@ -128,6 +144,7 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
   const rowSelected: string[] = [];
   let bottomText: string[] = [];
   let primed = false;
+  let needsFullPaint = false;
   const decoded = new Map<string, HTMLCanvasElement>();
 
   /** Only the latest message stays in the region: NVDA read a growing log whole, every earlier message again */
@@ -527,9 +544,84 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
     }
   };
 
+  const runsPlainText = (runs: GhosttyRun[]): string => {
+    let line = "";
+    for (let r = 0; r < runs.length; r++) {
+      const cells = runs[r]!.cells;
+      for (let j = 0; j < cells.length; j++) {
+        const t = cells[j]!.text;
+        line += isKittyPlaceholder(t) ? " " : t;
+      }
+    }
+    return line.trimEnd();
+  };
+
+  const paintCursor = (atBottom: boolean): void => {
+    if (!atBottom) {
+      if (cursor.style.display !== "none") cursor.style.display = "none";
+      return;
+    }
+    const c = vt.cursor();
+    if (c.visible) {
+      Object.assign(cursor.style, {
+        display: "block",
+        left: `${c.x * cellW}px`,
+        top: `${c.y * cellH + (c.style === 2 ? cellH - 2 : 0)}px`,
+        width: `${c.style === 0 ? 2 : cellW}px`,
+        height: `${c.style === 2 ? 2 : cellH}px`,
+      });
+    } else if (cursor.style.display !== "none") {
+      cursor.style.display = "none";
+    }
+  };
+
+  const announceBottom = (atBottom: boolean, announceNew: boolean): void => {
+    // lines are told from the screen at the bottom, the one a program writes to: a view scrolled back holds a
+    // write until it is back there, and a frame that only moved the view tells nothing (#2963)
+    if (!atBottom) return;
+    const screenText = rowText.slice(0, rowCount);
+    if (primed && announceNew) {
+      const before = Array.from({ length: rowCount }, (_, y) => bottomText[bottomText.length - rowCount + y] ?? "");
+      announce(newLines(before, screenText));
+    }
+    if (announceNew) primed = true;
+    bottomText = screenText;
+  };
+
+  let userScrollHandler: ((fromBottom: number, subRow: number) => void) | null = null;
+  const nativeScroller = createNativeScroller({
+    container: text,
+    readRow: (screenY) => vt.rowRuns(screenY),
+    buildRowHtml: (runs, selected) => buildRowHtml(runs, selected),
+    onUserScroll: (fromBottom, subRow) => userScrollHandler?.(fromBottom, subRow),
+  });
+
   applyStyle();
   return {
     layer,
+    get nativeScrollActive() { return nativeScroller.active; },
+    setNativeScroll(enabled, onUserScroll) {
+      userScrollHandler = onUserScroll ?? null;
+      if (enabled) {
+        if (nativeScroller.active) return;
+        text.style.transform = "";
+        edge.hidden = true;
+        rowEls = [];
+        needsFullPaint = false;
+        nativeScroller.activate();
+      } else {
+        if (!nativeScroller.active) return;
+        nativeScroller.deactivate();
+        rowHtml = new Array<string>(rowCount).fill("");
+        rowRuns.length = 0;
+        rowSelected.length = 0;
+        needsFullPaint = true;
+        rebuildRows();
+      }
+    },
+    resetNative() {
+      nativeScroller.reset();
+    },
     fit(nextCols, nextRows, nextCellW, nextCellH) {
       cols = nextCols;
       rowCount = nextRows;
@@ -540,6 +632,10 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
       layer.style.setProperty("--ghostty-ch", `${cellH}px`);
       measureLetterSpacing();
       rowRuns.length = Math.min(rowRuns.length, rowCount);
+      if (nativeScroller.active) {
+        nativeScroller.reset();
+        return;
+      }
       rebuildRows();
       redrawRows();
     },
@@ -548,6 +644,10 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
       asked.clear();
       applyStyle();
       if (cellW > 0) measureLetterSpacing();
+      if (nativeScroller.active) {
+        nativeScroller.reset();
+        return;
+      }
       // every row is painted again, and the cache keeps one entry per row
       rowHtml = new Array<string>(rowCount);
       redrawRows();
@@ -576,16 +676,22 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
             rowEls[y]!.innerHTML = html;
             rowHtml[y] = html;
           }
-          const runs = rowRuns[y]!;
-          let line = "";
-          for (let r = 0; r < runs.length; r++) {
-            const cells = runs[r]!.cells;
-            for (let j = 0; j < cells.length; j++) {
-              const t = cells[j]!.text;
-              line += isKittyPlaceholder(t) ? " " : t;
-            }
+          rowText[y] = runsPlainText(rowRuns[y]!);
+        }
+      }
+      let repainted = false;
+      if (needsFullPaint) {
+        needsFullPaint = false;
+        if (typeof vt.rowRuns === "function" && typeof vt.history === "function") {
+          const dirtySet = new Set(dirty);
+          const viewportTop = vt.history().viewportTop;
+          for (let y = 0; y < rowCount; y++) {
+            if (dirtySet.has(y) || !rowEls[y]) continue;
+            const runs = vt.rowRuns(viewportTop + y);
+            if (!runs) continue;
+            paintRow(y, runs, selection);
+            repainted = true;
           }
-          rowText[y] = line.trimEnd();
         }
       }
       for (let y = 0; y < rowRuns.length; y++) {
@@ -595,29 +701,45 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
         const selKey = sel === null ? "null" : `${sel[0]},${sel[1]}`;
         if (rowSelected[y] !== selKey) paintRow(y, runs, selection);
       }
-      // lines are told from the screen at the bottom, the one a program writes to: a view scrolled back holds a
-      // write until it is back there, and a frame that only moved the view tells nothing (#2963)
-      if (atBottom) {
-        const screenText = rowText.slice(0, rowCount);
-        if (primed && announceNew) {
-          const before = Array.from({ length: rowCount }, (_, y) => bottomText[bottomText.length - rowCount + y] ?? "");
-          announce(newLines(before, screenText));
-        }
-        if (announceNew) primed = true;
-        bottomText = screenText;
-      }
-      if (changed) {
-        const c = vt.cursor();
-        Object.assign(cursor.style, c.visible
-          ? { display: "block", left: `${c.x * cellW}px`, top: `${c.y * cellH + (c.style === 2 ? cellH - 2 : 0)}px`, width: `${c.style === 0 ? 2 : cellW}px`, height: `${c.style === 2 ? 2 : cellH}px` }
-          : { display: "none" });
-      }
+      announceBottom(atBottom, announceNew);
+      // these rows move with the view, so the cursor stays on its row while that row is in a view scrolled back
+      if (changed || repainted) paintCursor(true);
+      const images = vt.placedImages();
+      if (images) drawImages(images);
+      return changed || repainted;
+    },
+    drawNative(selection, atBottom, announceNew, state) {
+      lastSelection = selection;
+      const frameRows = new Map<number, GhosttyRun[]>();
+      const changed = vt.frame((y, runs) => {
+        if (y < 0 || y >= rowCount) return;
+        frameRows.set(y, runs);
+        rowText[y] = runsPlainText(runs);
+      });
+      nativeScroller.sync({ ...state, rows: rowCount, cellH, selection, frameRows });
+      announceBottom(atBottom, announceNew);
+      if (changed || state.syncScrollTop) paintCursor(atBottom);
       const images = vt.placedImages();
       if (images) drawImages(images);
       return changed;
     },
+    syncNativeScroll(atBottom, subRow, rowChanged) {
+      paintCursor(atBottom);
+      const subTransform = subRow > 0 ? `translateY(${subRow}px)` : "";
+      for (const part of [below, above, cursor]) {
+        if (part.style.transform !== subTransform) part.style.transform = subTransform;
+      }
+      if (rowChanged && typeof vt.refreshPlacedImages === "function") {
+        const images = vt.refreshPlacedImages();
+        if (images) drawImages(images);
+      }
+    },
     redrawSelection(selection) {
       lastSelection = selection;
+      if (nativeScroller.active) {
+        nativeScroller.redrawSelection(selection);
+        return;
+      }
       for (let y = 0; y < rowRuns.length; y++) {
         const runs = rowRuns[y];
         if (!runs) continue;
@@ -627,6 +749,13 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
       }
     },
     shift(pixels, rowAbove) {
+      if (nativeScroller.active) {
+        const subTransform = pixels > 0 ? `translateY(${pixels}px)` : "";
+        for (const part of [below, above, cursor]) {
+          if (part.style.transform !== subTransform) part.style.transform = subTransform;
+        }
+        return;
+      }
       if (rowAbove !== undefined) {
         edgeRuns = rowAbove;
         paintEdge();
@@ -636,6 +765,7 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
       for (const part of [below, edge, text, above, cursor]) part.style.transform = transform;
     },
     dispose() {
+      nativeScroller.dispose();
       lateFaces.stop();
       layer.remove();
       decoded.clear();

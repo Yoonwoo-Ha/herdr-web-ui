@@ -149,3 +149,32 @@ test("double-click selects an entire focused link instead of just its first word
     expect(selection.getSelection()).toBe("alpha beta");
   } finally { selection.dispose(); linkifier.dispose(); }
 });
+
+test("a view resting part of a row down opens the link drawn under the pointer, not the one on the grid's line", () => {
+  const first = mock();
+  const second = mock();
+  const { host, mouse } = terminal();
+  // the rows are drawn 12 px below the grid's lines (20 px each): the first from 12 to 32, the second from 32 to 52
+  const linkifier = createLinkifier({ ...host, rowOffset: () => 12 });
+  linkifier.registerLinkProvider({
+    provideLinks: (y, reply) => reply(y === 1 ? [{ range, text: "first", activate: first }]
+      : y === 2 ? [{ range: { start: { x: 2, y: 2 }, end: { x: 5, y: 2 } }, text: "second", activate: second }] : undefined),
+  });
+  const tap = (y: number): void => {
+    mouse("mousemove", [22, y], { buttons: 0 });
+    mouse("mousedown", [22, y]);
+    mouse("mouseup", [22, y]);
+  };
+  try {
+    // 25 px down is on the first row as drawn, though the grid's second line began at 20
+    tap(25);
+    expect(first.mock.calls.map(([, text]) => text)).toEqual(["first"]);
+    expect(second.mock.calls).toEqual([]);
+    tap(40);
+    expect(second.mock.calls.map(([, text]) => text)).toEqual(["second"]);
+    // the strip over the first row shows the row above the view: no link of the view's is there
+    tap(5);
+    expect(first.mock.calls).toHaveLength(1);
+    expect(second.mock.calls).toHaveLength(1);
+  } finally { linkifier.dispose(); }
+});

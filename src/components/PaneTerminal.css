@@ -492,15 +492,41 @@
 .pane-terminal[data-folded] .ghostty-layer { visibility: hidden; }
 .pane-terminal .ghostty-layer { position: absolute; inset: 0 auto auto 0; pointer-events: none; overflow: hidden; z-index: 1; }
 .pane-terminal .ghostty-layer > * { position: absolute; inset: 0; }
-.pane-terminal :is(.ghostty-row, .ghostty-edge) { position: relative; height: var(--ghostty-ch); line-height: var(--ghostty-ch); white-space: pre; font-variant-ligatures: none; contain: layout style; }
-.pane-terminal :is(.ghostty-row, .ghostty-edge) > span { position: absolute; top: 0; height: 100%; }
+.pane-terminal :is(.ghostty-row, .ghostty-row-buffer, .ghostty-edge) { position: relative; height: var(--ghostty-ch); line-height: var(--ghostty-ch); white-space: pre; font-variant-ligatures: none; contain: layout style; }
+.pane-terminal :is(.ghostty-row, .ghostty-row-buffer, .ghostty-edge) > span { position: absolute; top: 0; height: 100%; }
 /* the row over the view's first, shown a strip of while the view is scrolled part of a row (terminal.ts subRow) */
 .pane-terminal .ghostty-edge { position: absolute; left: 0; right: 0; top: calc(-1 * var(--ghostty-ch)); }
 .pane-terminal .ghostty-edge[hidden] { display: none; }
+/* Browser-native compositor scrolling for touch local history (nativeScroller.ts). Its rows take touches, so the
+   terminal is a stacking context of its own there: Jump to bottom, drawn after it, stays over them. */
+.pane-terminal[data-native-scroll] { touch-action: pan-y; isolation: isolate; }
+.pane-terminal[data-native-scroll] .ghostty-text {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  pointer-events: auto;
+  touch-action: pan-y;
+  will-change: scroll-position;
+}
+.pane-terminal[data-native-scroll] .ghostty-text::-webkit-scrollbar { display: none; }
+/* Keep pointer-events off row elements so touchstart hits the persistent .ghostty-text container
+   and innerHTML updates during selection or streaming output never detach the active touch target. */
+.pane-terminal[data-native-scroll] :is(.ghostty-row, .ghostty-row-buffer) {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  contain: size layout style;
+  pointer-events: none;
+}
+.pane-terminal[data-native-scroll] .ghostty-edge { display: none; }
+.pane-terminal .ghostty-scroll-spacer { position: relative; width: 100%; pointer-events: none; }
+.pane-terminal .ghostty-images.is-above { z-index: 2; }
 .pane-terminal .ghostty-wide { display: inline-block; width: calc(var(--ghostty-cw) * 2); text-align: center; letter-spacing: 0; text-decoration: inherit; }
 /* an inline-block takes no underline or strikethrough from the run around it: each asks for its own (terminalGlyphs.ts) */
 .pane-terminal .ghostty-fit { display: inline-block; text-decoration: inherit; }
 /* clipped to its cell, it would sit on its bottom edge as on a baseline: it takes the row's top and height instead, as xterm's fitted icons do */
 .pane-terminal .ghostty-icon { display: inline-block; width: var(--ghostty-cw); height: var(--ghostty-ch); vertical-align: top; overflow: hidden; text-align: center; letter-spacing: 0; text-decoration: inherit; }
 .pane-terminal .ghostty-image { position: absolute; image-rendering: auto; }
-.pane-terminal .ghostty-cursor { inset: auto; opacity: 0.6; }
+.pane-terminal .ghostty-cursor { inset: auto; opacity: 0.6; z-index: 2; }

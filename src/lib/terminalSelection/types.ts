@@ -13,6 +13,8 @@ export interface LinkHost {
   rows(): number;
   cell(): { readonly width: number; readonly height: number };
   screenRows(): ScreenRows & { readonly alternate: boolean };
+  /** Pixels the rows are drawn below the grid's own lines, where a view rests part of a row down; none when left out. */
+  rowOffset?(): number;
 }
 
 export interface SelectionHost extends LinkHost {

@@ -177,6 +177,7 @@ export interface TerminalMountDeps {
   stalledRef: RefObject<boolean>;
   stopKeyRef: RefObject<number | null>;
   submitRetention: PaneSubmitRetention | null;
+  syncNativeScrollRef: RefObject<() => void>;
   t: Translate;
   tRef: RefObject<Translate>;
   termRef: RefObject<GhosttyTerminal | null>;
@@ -201,7 +202,7 @@ const USER_EVENTS = ["keydown", "beforeinput", "paste", "compositionstart", "com
 
 export function useTerminalMount(deps: TerminalMountDeps): void {
   const roster = useContext(MachineRosterContext);
-  const { setTerminalHistory, typeAheadRef, activeRef, agentRef, barKeyRef, baseFontRef, pinchingRef, cachedRef, watchedRef, cachedReleaseRef, cancelLeaveRef, cancelTouchRef, chatMountedRef, chatOutputRef, chatViewRef, clearModifiers, clipboardTimerRef, coarseRef, commitPendingText, composingRef, compositionCommitPendingRef, consumeModifiers, deferAttachRef, draftHeldForRef, draftPaneRef, endedRef, findOpenRef, fitRef, fittedRef, fixedGridRef, followCursorRef, followRef, frameGateRef, heldRef, hostRef, hyperlinksRef, keyboardHoldsRef, keyboardToggleFocusRef, leaveRef, lineScroll, machineId, machineSessions, mirroredRef, mirrorWrapRef, modifiersRef, modifyOtherKeysRef, noteClipboard, observeRef, onChatSuggestion, onInputRowFrameRef, onRoleAckRef, onServerMessageRef, openFileRef, openWebRef, reuseExternalLinkTabRef, osc52AllowedRef, codexDragRef, outputTargetRef, colors, paneRef, pendingEpochRef, pendingScopeRef, pendingSubmissionsRef, pinchBadgeRef, pinchStatusRef, presentationRef, presentedRef, reassertIfStaleRef, reattachRef, redrawGreeting, releaseAwayRef, idleReleaseRef, setIdleView, releaseRef, releasedRef, retireOutputRef, secretRef, secretNowRef, sessionRef, setChatInvalidation, setChatRefresh, setChatSent, setComposing, setConnected, setConnectedBefore, setConversationPushes, setDraft, setEnded, setHeld, setInputError, setInputReady, setObserving, setOutputError, setOutputReady, setParsedTarget, setReleased, setSecret, setSelectionQuote, setTerminal, setUnsupported, setViewHeld, setWatching, sharedGridRef, shortcutSettings, shownRef, sizesPty, socketRef, stackRef, stalledRef, stopKeyRef, submitRetention, t, tRef, termRef, terminalFontSize, updateSettings, uploadFileRef, attachFilesRef, gridPasteRef, watchingRef, wheelStateRef } = deps;
+  const { setTerminalHistory, typeAheadRef, activeRef, agentRef, barKeyRef, baseFontRef, pinchingRef, cachedRef, watchedRef, cachedReleaseRef, cancelLeaveRef, cancelTouchRef, chatMountedRef, chatOutputRef, chatViewRef, clearModifiers, clipboardTimerRef, coarseRef, commitPendingText, composingRef, compositionCommitPendingRef, consumeModifiers, deferAttachRef, draftHeldForRef, draftPaneRef, endedRef, findOpenRef, fitRef, fittedRef, fixedGridRef, followCursorRef, followRef, frameGateRef, heldRef, hostRef, hyperlinksRef, keyboardHoldsRef, keyboardToggleFocusRef, leaveRef, lineScroll, machineId, machineSessions, mirroredRef, mirrorWrapRef, modifiersRef, modifyOtherKeysRef, noteClipboard, observeRef, onChatSuggestion, onInputRowFrameRef, onRoleAckRef, onServerMessageRef, openFileRef, openWebRef, reuseExternalLinkTabRef, osc52AllowedRef, codexDragRef, outputTargetRef, colors, paneRef, pendingEpochRef, pendingScopeRef, pendingSubmissionsRef, pinchBadgeRef, pinchStatusRef, presentationRef, presentedRef, reassertIfStaleRef, reattachRef, redrawGreeting, releaseAwayRef, idleReleaseRef, setIdleView, releaseRef, releasedRef, retireOutputRef, secretRef, secretNowRef, sessionRef, setChatInvalidation, setChatRefresh, setChatSent, setComposing, setConnected, setConnectedBefore, setConversationPushes, setDraft, setEnded, setHeld, setInputError, setInputReady, setObserving, setOutputError, setOutputReady, setParsedTarget, setReleased, setSecret, setSelectionQuote, setTerminal, setUnsupported, setViewHeld, setWatching, sharedGridRef, shortcutSettings, shownRef, sizesPty, socketRef, stackRef, stalledRef, stopKeyRef, submitRetention, syncNativeScrollRef, t, tRef, termRef, terminalFontSize, updateSettings, uploadFileRef, attachFilesRef, gridPasteRef, watchingRef, wheelStateRef } = deps;
 
     // Where this terminal is: its pane, and whether it is active, presented, shown and not the chat view.
     // Counted on every commit that changes it: an explicit copy still waiting for herdr's text is
@@ -531,8 +532,16 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         },
         onPan: () => { panned = true; },
       });
+      // asked on every write (followCursor): the pointer is the component's own reading, so a desktop asks no media query
+      const prefersNativeScroll = (): boolean => coarseRef.current
+        && ((window.matchMedia?.("(max-width: 768px)").matches ?? false) || /Android|iPhone|iPad/i.test(navigator.userAgent));
+      const eligibleNativeScroll = (): boolean => prefersNativeScroll() && !adopted() && !fold.active && !scrollableMirror() && !wheelStateRef.current.omoQuestion;
+      const usesNativeScroll = (): boolean => term.nativeScrollActive && eligibleNativeScroll();
+      const syncNativeScroll = (): void => { term.setNativeScroll(eligibleNativeScroll()); };
+      syncNativeScrollRef.current = syncNativeScroll;
       const followCursor = (): void => {
         host.toggleAttribute("data-adopted-grid", adopted());
+        syncNativeScroll();
         const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
         if (!(adopted() || keyboardHeld) || panned || !screen) return;
         if (fold.active) {
@@ -571,6 +580,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         });
         // the grid is this browser's again: a grid held under the keyboard unfolds
         fold.sync();
+        syncNativeScroll();
         syncInputViewport();
       };
       keyboardHoldsRef.current = keyboardHolds;
@@ -1183,6 +1193,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         return true;
       };
       syncHistory();
+      syncNativeScroll();
       pendingScopeRef.current = session.scope;
       pendingEpochRef.current = session.epoch;
       socketRef.current = socket;
@@ -2055,10 +2066,24 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         terminalTouchSelections.delete(host);
       };
       const touchCellAt = (point: { clientX: number; clientY: number }): Cell => {
-        const cell = cellAt(point).cell;
         const screen = terminalScreen(term);
-        const row = cell.row + screen.viewportY;
-        const col = cell.col > 0 && screen.getLine(row)?.getCell(cell.col)?.getWidth() === 0 ? cell.col - 1 : cell.col;
+        let row: number;
+        let col: number;
+        const scroller = term.nativeScrollActive ? term.element?.querySelector<HTMLElement>(".ghostty-text") : null;
+        if (scroller && term.rows > 0 && term.cols > 0) {
+          const rect = scroller.getBoundingClientRect();
+          const cellW = rect.width / term.cols;
+          const cellH = rect.height / term.rows;
+          col = cellW > 0 ? Math.max(0, Math.min(term.cols - 1, Math.floor((point.clientX - rect.left) / cellW))) : 0;
+          row = cellH > 0
+            ? Math.max(0, Math.min(screen.baseY + term.rows - 1, Math.floor((point.clientY - rect.top + scroller.scrollTop) / cellH)))
+            : screen.viewportY;
+        } else {
+          const cell = cellAt(point).cell;
+          row = cell.row + screen.viewportY;
+          col = cell.col;
+        }
+        if (col > 0 && screen.getLine(row)?.getCell(col)?.getWidth() === 0) col -= 1;
         return { row, col };
       };
       const paintTouchSelection = (anchor: Cell, point: { clientX: number; clientY: number }): void => {
@@ -2180,10 +2205,13 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           const screen = term.element?.querySelector(".xterm-screen");
           if (!fold.active && event.target instanceof Node && screen?.contains(event.target)) {
             const viewport = terminalScreen(term).viewportY;
+            const holdScrollTop = term.nativeScrollActive ? (term.element?.querySelector<HTMLElement>(".ghostty-text")?.scrollTop ?? 0) : 0;
             // a stationary long press starts a selection instead of a scroll, as in Termux
             selectionHold = window.setTimeout(() => {
               stopSelectionHold();
-              if (!tracking || !selectionCurrent() || terminalScreen(term).viewportY !== viewport) return;
+              const scroller = term.nativeScrollActive ? term.element?.querySelector<HTMLElement>(".ghostty-text") : null;
+              if (!tracking || !selectionCurrent() || terminalScreen(term).viewportY !== viewport
+                || (scroller && Math.abs(scroller.scrollTop - holdScrollTop) > 1)) return;
               tracking = false;
               stopTouchScroll();
               copiedText = null;
@@ -2197,23 +2225,32 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           }
         }
       };
-      const touchScrollRoute = (): "line-api" | "app-wheel" | "wheel" => {
-        if (scrollableMirror() || wheelStateRef.current.omoQuestion) return "line-api";
-        const alternate = terminalScreen(term).alternate;
-        const mouseTracking = term.modes.mouseTrackingMode !== "none";
-        // Codex and Claude Code in fullscreen consume their own wheel reports. Do not infer
-        // a one-row step from mouse mode alone: the bridge and other TUIs use it too. Only
-        // herdr-core streams the program's own modes: herdr's attach is always on the alternate
-        // screen with mouse reporting, and herdr scrolls three rows a report.
-        if (socket.hasTerminalHistory() && alternate && mouseTracking && (agentRef.current === "codex" || agentRef.current === "claude")) return "app-wheel";
-        return "wheel";
+      const touchScrollState = () => {
+        const alternate = term.isAlternate;
+        const mouse = term.mouseTrackingMode;
+        const mirror = scrollableMirror();
+        const omo = wheelStateRef.current.omoQuestion;
+        const route: "line-api" | "app-wheel" | "wheel" = mirror || omo
+          ? "line-api"
+          // Codex and Claude Code in fullscreen consume their own wheel reports. Do not infer
+          // a one-row step from mouse mode alone: the bridge and other TUIs use it too. Only
+          // herdr-core streams the program's own modes: herdr's attach is always on the alternate
+          // screen with mouse reporting, and herdr scrolls three rows a report.
+          : socket.hasTerminalHistory() && alternate && mouse !== "none" && (agentRef.current === "codex" || agentRef.current === "claude")
+            ? "app-wheel"
+            : "wheel";
+        return {
+          route,
+          mode: `${route}:${alternate}:${mouse}`,
+          ownHistory: (term.options.scrollback ?? 0) > 0 && !alternate && mouse === "none" && !mirror && !omo,
+        };
       };
+      const touchScrollRoute = (): "line-api" | "app-wheel" | "wheel" => touchScrollState().route;
       const touchStepPixels = (route = touchScrollRoute()): number =>
         cellHeight() * (route === "app-wheel" ? 1 : HERDR_MOUSE_SCROLL_LINES);
       // everything that decides where a swipe's travel goes: a program that switches its screen or
       // mouse mode mid-swipe gets none of the travel or queued reports meant for the mode before
-      const touchScrollMode = (): string =>
-        `${touchScrollRoute()}:${terminalScreen(term).alternate}:${term.modes.mouseTrackingMode}`;
+      const touchScrollMode = (): string => touchScrollState().mode;
       const onTouchMove = (event: TouchEvent): void => {
         if (!pinchStroke && event.touches.length > 1) {
           cancelTouchRef.current();
@@ -2253,6 +2290,10 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           cancelTouchRef.current();
           return;
         }
+        if (usesNativeScroll()) {
+          if (selectionHold !== null && Math.hypot(first.clientX - touchX, first.clientY - touchY) >= FLING_SLOP_PX) stopSelectionHold();
+          return;
+        }
         event.preventDefault();
         // Small movement while the hold is pending is neither a scroll nor a selection.
         if (selectionHold !== null && Math.hypot(first.clientX - touchX, first.clientY - touchY) < FLING_SLOP_PX) return;
@@ -2272,9 +2313,9 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           return;
         }
         if (scrollableMirror() && !fold.active && across !== 0) host.scrollBy(across, 0);
-        const mode = touchScrollMode();
-        if (mode !== touchMode) {
-          touchMode = mode;
+        const state = touchScrollState();
+        if (state.mode !== touchMode) {
+          touchMode = state.mode;
           touchPixels = 0;
           touchTravel = 0;
           touchVelocity.reset();
@@ -2283,18 +2324,14 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         }
         touchTravel += delta;
         touchVelocity.add(event.timeStamp, touchTravel);
-        if (scrollsOwnHistory()) {
+        if (state.ownHistory) {
           term.scrollPixels(delta);
           return;
         }
-        const { steps, rest } = wheelSteps(touchPixels + delta, touchStepPixels());
+        const { steps, rest } = wheelSteps(touchPixels + delta, touchStepPixels(state.route));
         touchPixels = rest;
         sendTouchWheels(steps);
       };
-      // history this terminal keeps itself (syncHistory) moves under the finger pixel by pixel, as a real
-      // wheel scrolls it: a wheel dispatched past xterm's viewport would type arrow keys to the program
-      const scrollsOwnHistory = (): boolean => (term.options.scrollback ?? 0) > 0 && !terminalScreen(term).alternate
-        && term.modes.mouseTrackingMode === "none" && !scrollableMirror() && !wheelStateRef.current.omoQuestion;
       const sendTouchWheels = (steps: number): void => {
         if (steps === 0) return;
         const route = touchScrollRoute();
@@ -2351,7 +2388,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           });
           return;
         }
-        if (tracking && event.type === "touchend" && !pinchStroke && (!adopted() || scrollableMirror()) && touchMode === touchScrollMode()) {
+        if (!usesNativeScroll() && tracking && event.type === "touchend" && !pinchStroke && (!adopted() || scrollableMirror()) && touchMode === touchScrollMode()) {
           const velocity = touchVelocity.release(event.timeStamp);
           const pane = touchPane;
           const generation = touchGeneration;
@@ -2372,15 +2409,12 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
             && !observeRef.current && !heldRef.current && !releasedRef.current && (!adopted() || scrollableMirror()) && socket.canInput(pane);
           host.dataset.touchFling = "";
           touchFling.start(velocity, (pixels) => {
-            if (!current()) {
+            const state = touchScrollState();
+            if (!current() || mode !== state.mode) {
               delete host.dataset.touchFling;
               return false;
             }
-            if (mode !== touchScrollMode()) {
-              delete host.dataset.touchFling;
-              return false;
-            }
-            if (scrollsOwnHistory()) {
+            if (state.ownHistory) {
               term.scrollPixels(pixels);
               return true;
             }
@@ -2913,6 +2947,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         parsingCurrentPtyOutput = false;
         replayOscOpen = false;
         retireOutputRef.current = () => {};
+        syncNativeScrollRef.current = () => {};
         secretNowRef.current = () => secretRef.current;
         osc52.dispose();
         cancelCopy();

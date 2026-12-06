@@ -134,7 +134,7 @@ export const ENGINE_ENUMS = {
   GhosttyResult: ["OUT_OF_SPACE", "NO_VALUE"],
   GhosttyTerminalOption: ["USERDATA", "WRITE_PTY", "BELL", "SIZE", "COLOR_FOREGROUND", "COLOR_BACKGROUND", "COLOR_CURSOR", "COLOR_PALETTE",
     "KITTY_IMAGE_STORAGE_LIMIT", "CLIPBOARD_WRITE", "SCROLLBACK_MAX_BYTES", "SCROLLBACK_MAX_LINES", "MODE_DEFAULT", "MODE", "RENDER_HOLD"],
-  GhosttyTerminalData: ["COLS", "ROWS", "CURSOR_X", "CURSOR_Y", "ACTIVE_SCREEN", "SCREEN_GENERATION", "KITTY_KEYBOARD_FLAGS", "SCROLLBAR", "SCROLLBACK_ROWS", "KITTY_GRAPHICS", "MODE"],
+  GhosttyTerminalData: ["COLS", "ROWS", "CURSOR_X", "CURSOR_Y", "ACTIVE_SCREEN", "SCREEN_GENERATION", "KITTY_KEYBOARD_FLAGS", "SCROLLBAR", "SCROLLBACK_ROWS", "KITTY_GRAPHICS", "MODE", "COLOR_PALETTE"],
   GhosttyTerminalScreen: ["ALTERNATE"],
   GhosttyTerminalScrollViewportTag: ["BOTTOM", "DELTA"],
   GhosttyRenderStateData: ["DIRTY", "ROW_ITERATOR", "CURSOR_VISUAL_STYLE", "CURSOR_VISIBLE", "CURSOR_VIEWPORT_HAS_VALUE",
@@ -630,6 +630,7 @@ export class GhosttyEngine {
   private dvCache!: DataView;
   private u32Cache!: Uint32Array;
   private readonly rowStyleCache = new Map<number, { fg: string | WrittenColor | null; bg: string | WrittenColor | null; flags: number }>();
+  private cachedPalette: string[] | null = null;
   private size: { cols: number; rows: number; cellW: number; cellH: number };
   /** whether a synchronized-output hold is on: frames then come from the render state captured when it began */
   private held = false;
@@ -856,6 +857,7 @@ export class GhosttyEngine {
   }
 
   private feed(bytes: Uint8Array): void {
+    this.cachedPalette = null;
     this.reserveInput(bytes.length);
     if (this.events) this.followWrittenModes(bytes);
     new Uint8Array(this.x.memory.buffer, this.input, bytes.length).set(bytes);
@@ -1047,6 +1049,7 @@ export class GhosttyEngine {
 
   reset(): void {
     this.guard(() => {
+      this.cachedPalette = null;
       this.gridTouched = true;
       this.changeContent(() => this.x.ghostty_terminal_reset(this.terminal));
       this.placementsGeneration = -1;
@@ -1138,6 +1141,24 @@ export class GhosttyEngine {
         dv.setUint8(palette + index * 3 + 2, value[2]);
       });
       if (colors.palette.length === PALETTE_SIZE) this.check(this.x.ghostty_terminal_set(this.terminal, option.COLOR_PALETTE, palette), "palette");
+      this.cachedPalette = null;
+    });
+  }
+
+  /** The terminal's active 256-colour palette as "#rrggbb" strings, including runtime OSC 4/104 updates. */
+  palette(): readonly string[] {
+    return this.guard(() => {
+      if (this.cachedPalette) return this.cachedPalette;
+      const buf = this.scratch + AT.palette;
+      this.check(this.x.ghostty_terminal_get(this.terminal, this.e.GhosttyTerminalData.COLOR_PALETTE, buf), "palette");
+      const bytes = new Uint8Array(this.x.memory.buffer, buf, PALETTE_SIZE * 3);
+      const out = new Array<string>(PALETTE_SIZE);
+      for (let i = 0; i < PALETTE_SIZE; i++) {
+        const at = i * 3;
+        out[i] = hex(bytes[at]!, bytes[at + 1]!, bytes[at + 2]!);
+      }
+      this.cachedPalette = out;
+      return out;
     });
   }
 
@@ -1876,40 +1897,50 @@ export class GhosttyEngine {
 
   /** the Kitty images on screen after the last frame(), or null when the list has not changed since the last call */
   placedImages(): GhosttyImage[] | null {
+    return this.guard(() => this.readPlacedImages());
+  }
+
+  /** Updates the render state for the current viewport and returns changed Kitty image placements without decoding rows. */
+  refreshPlacedImages(): GhosttyImage[] | null {
     return this.guard(() => {
-      const x = this.x;
-      const rs = this.e.GhosttyRenderStateData, image = this.e.GhosttyRenderStateImageData;
-      const dv0 = this.view();
-      dv0.setBigUint64(this.scratch, 0n, true);
-      this.check(x.ghostty_render_state_get(this.state, rs.IMAGE_PLACEMENTS_GENERATION, this.scratch), "placements generation");
-      const generation = Number(this.view().getBigUint64(this.scratch, true));
-      if (generation === this.placementsGeneration) return null;
-      this.placementsGeneration = generation;
-      this.view().setUint32(this.scratch, this.images, true);
-      this.check(x.ghostty_render_state_get(this.state, rs.IMAGE_ITERATOR, this.scratch), "image iterator");
-      const out = this.scratch + 64;
-      const read = (key: number, signed = false): number => {
-        const dv = this.view();
-        dv.setBigUint64(out, 0n, true);
-        if (x.ghostty_render_state_image_get(this.images, key, out) !== 0) return 0;
-        const fresh = this.view();
-        return signed ? fresh.getInt32(out, true) : fresh.getUint32(out, true);
-      };
-      const list: GhosttyImage[] = [];
-      while (x.ghostty_render_state_image_iterator_next(this.images)) {
-        const dv = this.view();
-        dv.setBigUint64(out, 0n, true);
-        x.ghostty_render_state_image_get(this.images, image.IMAGE_GENERATION, out);
-        const imageGeneration = Number(this.view().getBigUint64(out, true));
-        list.push({
-          id: read(image.IMAGE_ID), generation: imageGeneration, layer: read(image.LAYER), z: read(image.Z, true),
-          col: read(image.VIEWPORT_COL, true), row: read(image.VIEWPORT_ROW, true), offsetX: read(image.CELL_OFFSET_X), offsetY: read(image.CELL_OFFSET_Y),
-          width: read(image.PIXEL_WIDTH), height: read(image.PIXEL_HEIGHT),
-          source: { x: read(image.SOURCE_X), y: read(image.SOURCE_Y), width: read(image.SOURCE_WIDTH), height: read(image.SOURCE_HEIGHT) },
-        });
-      }
-      return list;
+      if (!this.held) this.updateRenderState();
+      return this.readPlacedImages();
     });
+  }
+
+  private readPlacedImages(): GhosttyImage[] | null {
+    const x = this.x;
+    const rs = this.e.GhosttyRenderStateData, image = this.e.GhosttyRenderStateImageData;
+    const dv0 = this.view();
+    dv0.setBigUint64(this.scratch, 0n, true);
+    this.check(x.ghostty_render_state_get(this.state, rs.IMAGE_PLACEMENTS_GENERATION, this.scratch), "placements generation");
+    const generation = Number(this.view().getBigUint64(this.scratch, true));
+    if (generation === this.placementsGeneration) return null;
+    this.placementsGeneration = generation;
+    this.view().setUint32(this.scratch, this.images, true);
+    this.check(x.ghostty_render_state_get(this.state, rs.IMAGE_ITERATOR, this.scratch), "image iterator");
+    const out = this.scratch + 64;
+    const read = (key: number, signed = false): number => {
+      const dv = this.view();
+      dv.setBigUint64(out, 0n, true);
+      if (x.ghostty_render_state_image_get(this.images, key, out) !== 0) return 0;
+      const fresh = this.view();
+      return signed ? fresh.getInt32(out, true) : fresh.getUint32(out, true);
+    };
+    const list: GhosttyImage[] = [];
+    while (x.ghostty_render_state_image_iterator_next(this.images)) {
+      const dv = this.view();
+      dv.setBigUint64(out, 0n, true);
+      x.ghostty_render_state_image_get(this.images, image.IMAGE_GENERATION, out);
+      const imageGeneration = Number(this.view().getBigUint64(out, true));
+      list.push({
+        id: read(image.IMAGE_ID), generation: imageGeneration, layer: read(image.LAYER), z: read(image.Z, true),
+        col: read(image.VIEWPORT_COL, true), row: read(image.VIEWPORT_ROW, true), offsetX: read(image.CELL_OFFSET_X), offsetY: read(image.CELL_OFFSET_Y),
+        width: read(image.PIXEL_WIDTH), height: read(image.PIXEL_HEIGHT),
+        source: { x: read(image.SOURCE_X), y: read(image.SOURCE_Y), width: read(image.SOURCE_WIDTH), height: read(image.SOURCE_HEIGHT) },
+      });
+    }
+    return list;
   }
 
   /** a stored Kitty image's pixels as RGBA, copied out of the module; null once the program deleted it */

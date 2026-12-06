@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { createRowsRenderer } from "./renderer.ts";
-import { STYLE_INVERSE, STYLE_UNDERLINE_MASK, type GhosttyRun, type GhosttyVt } from "./vt.ts";
+import { GhosttyVt, STYLE_INVERSE, STYLE_UNDERLINE_MASK, type GhosttyRun } from "./vt.ts";
 import { rowHtml } from "../terminalFold.ts";
 import { testTerminal } from "./testTerminal.test-support.ts";
 
@@ -8,6 +8,10 @@ interface FakeElement {
   tagName: string;
   className: string;
   innerHTML: string;
+  hidden?: boolean;
+  scrollTop: number;
+  clientHeight: number;
+  readonly scrollHeight: number;
   children: FakeElement[];
   style: Record<string, string> & { setProperty(name: string, value: string): void };
   attributes: Record<string, string>;
@@ -17,8 +21,11 @@ interface FakeElement {
   insertBefore(node: FakeElement, before: FakeElement | null): FakeElement;
   remove(): void;
   setAttribute(name: string, value: string): void;
+  addEventListener(type: string, fn: () => void): void;
+  removeEventListener(type: string, fn: () => void): void;
+  scrollTo(opts: { top: number; behavior?: string }): void;
   getBoundingClientRect(): { width: number; height: number };
-  getContext(): { font: string; measureText(text: string): { width: number } };
+  getContext(): { font: string; measureText(text: string): { width: number }; putImageData(): void; drawImage(): void };
 }
 
 function makeElement(tagName: string): FakeElement {
@@ -32,6 +39,13 @@ function makeElement(tagName: string): FakeElement {
     tagName,
     className: "",
     innerHTML: "",
+    scrollTop: 0,
+    clientHeight: 0,
+    get scrollHeight() {
+      const spacer = el.children.find((child) => child.className === "ghostty-scroll-spacer");
+      const h = spacer ? Number.parseFloat(spacer.style["height"] ?? "0") : 0;
+      return Number.isFinite(h) ? h : 0;
+    },
     children: [],
     style,
     attributes: {},
@@ -60,6 +74,12 @@ function makeElement(tagName: string): FakeElement {
     setAttribute(name: string, value: string) {
       el.attributes[name] = value;
     },
+    addEventListener() {},
+    removeEventListener() {},
+    scrollTo(opts: { top: number; behavior?: string }) {
+      const max = Math.max(0, el.scrollHeight - el.clientHeight);
+      el.scrollTop = Math.max(0, Math.min(max, opts.top));
+    },
     getBoundingClientRect() {
       return { width: text.length * 8, height: 16 };
     },
@@ -69,6 +89,8 @@ function makeElement(tagName: string): FakeElement {
         measureText(value: string) {
           return { width: value.length * 24 };
         },
+        putImageData() {},
+        drawImage() {},
       };
     },
   };
@@ -331,4 +353,169 @@ test("screen reader tells nothing from scrollback and, back at the bottom, only 
   renderer.draw(() => null, true, true);
   expect(announcer.textContent).toBe("D");
   renderer.dispose();
+});
+
+test("toggling native scroll off on mouse-mode entry repaints the primary screen even with zero dirty text rows", async () => {
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { createElement: (tag: string) => makeElement(tag) },
+  });
+  const vt = await GhosttyVt.create(20, 4);
+  try {
+    vt.resize(20, 4, 8, 16);
+    vt.setScrollback(50);
+    const screen = makeElement("div");
+    const renderer = createRowsRenderer(screen as unknown as HTMLElement, vt, () => ({
+      fontFamily: "monospace",
+      fontSize: 13,
+      minimumContrastRatio: 4.5,
+    }));
+    renderer.fit(20, 4, 8, 16);
+    renderer.setNativeScroll(true);
+    vt.write("FIRST-LINE\r\nSECOND-LINE");
+    renderer.drawNative(() => null, true, false, { baseY: 0, hidden: 0, fromBottom: 0, subRow: 0, hadOutput: true, syncScrollTop: true });
+    const textLayer = screen.children[0]!.children[1]!;
+    expect(textLayer.children.filter((c) => c.className === "ghostty-row").map((c) => c.innerHTML).join("")).toContain("FIRST-LINE");
+
+    // Enable DEC mouse mode 1000 without writing any text, then switch renderer back to legacy mode.
+    vt.write("\x1b[?1000h");
+    renderer.setNativeScroll(false);
+    renderer.draw(() => null, true, false);
+    const legacyHtml = textLayer.children.map((c) => c.innerHTML).join("");
+    expect(legacyHtml).toContain("FIRST-LINE");
+    expect(legacyHtml).toContain("SECOND-LINE");
+
+    // Disable mouse mode without text output and switch back to native mode.
+    vt.write("\x1b[?1000l");
+    renderer.setNativeScroll(true);
+    renderer.drawNative(() => null, true, false, { baseY: 0, hidden: 0, fromBottom: 0, subRow: 0, hadOutput: false, syncScrollTop: true });
+    const nativeHtml = textLayer.children.filter((c) => c.className === "ghostty-row").map((c) => c.innerHTML).join("");
+    expect(nativeHtml).toContain("FIRST-LINE");
+    expect(nativeHtml).toContain("SECOND-LINE");
+    renderer.dispose();
+  } finally {
+    vt.dispose();
+  }
+});
+
+test("resetNative clears previous pane text in native mode when no subsequent output arrives", async () => {
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { createElement: (tag: string) => makeElement(tag) },
+  });
+  const vt = await GhosttyVt.create(20, 4);
+  try {
+    vt.resize(20, 4, 8, 16);
+    vt.setScrollback(50);
+    const screen = makeElement("div");
+    const renderer = createRowsRenderer(screen as unknown as HTMLElement, vt, () => ({
+      fontFamily: "monospace",
+      fontSize: 13,
+      minimumContrastRatio: 4.5,
+    }));
+    renderer.fit(20, 4, 8, 16);
+    renderer.setNativeScroll(true);
+    vt.write("OLD-PANE-LINE-1\r\nOLD-PANE-LINE-2");
+    renderer.drawNative(() => null, true, false, { baseY: 0, hidden: 0, fromBottom: 0, subRow: 0, hadOutput: true, syncScrollTop: true });
+
+    vt.reset();
+    renderer.resetNative();
+    renderer.drawNative(() => null, true, false, { baseY: 0, hidden: 0, fromBottom: 0, subRow: 0, hadOutput: false, syncScrollTop: true });
+    const textLayer = screen.children[0]!.children[1]!;
+    const shown = textLayer.children.filter((c) => c.className === "ghostty-row").map((c) => c.innerHTML).join("");
+    expect(shown).not.toContain("OLD-PANE-LINE");
+    renderer.dispose();
+  } finally {
+    vt.dispose();
+  }
+});
+
+test("syncNativeScroll refreshes Kitty image placements when scrolling out of view and back with zero PTY output", async () => {
+  const origWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const origImageData = Object.getOwnPropertyDescriptor(globalThis, "ImageData");
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { createElement: (tag: string) => makeElement(tag) },
+  });
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { devicePixelRatio: 1 } });
+  Object.defineProperty(globalThis, "ImageData", {
+    configurable: true,
+    value: class FakeImageData {
+      constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
+    },
+  });
+  const vt = await GhosttyVt.create(20, 4);
+  try {
+    vt.resize(20, 4, 8, 16);
+    vt.setScrollback(50);
+    const screen = makeElement("div");
+    const renderer = createRowsRenderer(screen as unknown as HTMLElement, vt, () => ({
+      fontFamily: "monospace",
+      fontSize: 13,
+      minimumContrastRatio: 4.5,
+    }));
+    renderer.fit(20, 4, 8, 16);
+    renderer.setNativeScroll(true);
+
+    // Place a 1x1 Kitty image on row 0, then push it 6 lines into scrollback.
+    vt.write("\x1b_Ga=T,f=32,s=1,v=1,i=1;/wAA/w==\x1b\\\r\n1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n");
+    const h = vt.history();
+    renderer.drawNative(() => null, true, false, { baseY: h.scrollback, hidden: 0, fromBottom: 0, subRow: 0, hadOutput: true, syncScrollTop: true });
+    const layer = screen.children[0]!;
+    const above = layer.children[2]!;
+    expect(above.children.length).toBe(0);
+
+    // Scroll up into history to bring the image back into view (no PTY output).
+    vt.scrollFromBottom(5);
+    renderer.syncNativeScroll(false, 6, true);
+    expect(above.children.length).toBe(1);
+    expect(above.style["transform"]).toBe("translateY(6px)");
+
+    // Scroll back down to bottom (still no PTY output): image canvas is removed.
+    vt.scrollFromBottom(0);
+    renderer.syncNativeScroll(true, 0, true);
+    expect(above.children.length).toBe(0);
+    expect(above.style["transform"]).toBe("");
+    renderer.dispose();
+  } finally {
+    vt.dispose();
+    if (origWindow) Object.defineProperty(globalThis, "window", origWindow);
+    else delete (globalThis as { window?: unknown }).window;
+    if (origImageData) Object.defineProperty(globalThis, "ImageData", origImageData);
+    else delete (globalThis as { ImageData?: unknown }).ImageData;
+  }
+});
+
+test("the cursor stays on its row while a legacy view scrolled back still shows that row", async () => {
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { createElement: (tag: string) => makeElement(tag) },
+  });
+  const vt = await GhosttyVt.create(20, 4);
+  try {
+    vt.resize(20, 4, 8, 16);
+    vt.setScrollback(50);
+    const screen = makeElement("div");
+    const renderer = createRowsRenderer(screen as unknown as HTMLElement, vt, () => ({
+      fontFamily: "monospace",
+      fontSize: 13,
+      minimumContrastRatio: 4.5,
+    }));
+    renderer.fit(20, 4, 8, 16);
+    // Six lines on a four-row screen, then the cursor two rows up: it stands on the screen's second row.
+    vt.write("1\r\n2\r\n3\r\n4\r\n5\r\n6\x1b[2A");
+    renderer.draw(() => null, true, false);
+    const cursor = screen.children[0]!.children[3]!;
+    expect(cursor.style["display"]).toBe("block");
+    expect(cursor.style["top"]).toBe("16px");
+
+    // One row back in the history, the cursor's row is the view's third.
+    vt.scrollFromBottom(1);
+    renderer.draw(() => null, false, false);
+    expect(cursor.style["display"]).toBe("block");
+    expect(cursor.style["top"]).toBe("32px");
+    renderer.dispose();
+  } finally {
+    vt.dispose();
+  }
 });

@@ -1,0 +1,513 @@
+/**
+ * Virtualized browser-native `overflow-y: auto` scroller for local `herdr-core` history on touch devices.
+ *
+ * Keeps a pool of absolute-positioned rows with a large overscan margin above and below the viewport inside
+ * `.ghostty-text`, so the browser's compositor thread drives touch drag and native momentum fling without
+ * blocking on the main thread.
+ *
+ * Rows stay in ascending buffer-line DOM order, with visible viewport rows carrying `.ghostty-row` and
+ * off-screen overscan rows carrying `.ghostty-row-buffer` (identical CSS), preserving `.ghostty-row`
+ * selectors and hit-testing.
+ */
+import { layoutScroll } from "../layoutScroll.ts";
+import { FLING_STOPPED_MS } from "../touchFling.ts";
+import type { GhosttyRun } from "./vt.ts";
+import type { RowSelection } from "./renderer.ts";
+
+/** Off-screen rows pre-rendered above and below the viewport so compositor flings never outrun JS refills. */
+const OVERSCAN = 36;
+/** Refill once the viewport comes within this many rows of the mounted overscan boundary. */
+const REFILL_MARGIN = 18;
+
+interface PooledRow {
+  el: HTMLDivElement;
+  line: number;
+  html: string;
+  selKey: string;
+  visible: boolean;
+}
+
+export interface NativeScrollerHost {
+  readonly container: HTMLElement;
+  readRow(screenY: number): GhosttyRun[] | null;
+  buildRowHtml(runs: GhosttyRun[], selected: readonly [number, number] | null): string;
+  onUserScroll(fromBottom: number, subRow: number): void;
+}
+
+export interface NativeScrollSync {
+  readonly baseY: number;
+  readonly hidden: number;
+  readonly rows: number;
+  readonly cellH: number;
+  readonly fromBottom: number;
+  readonly subRow: number;
+  readonly hadOutput: boolean;
+  readonly selection: RowSelection;
+  /** Viewport rows (0..rows-1) decoded by `vt.frame` on this draw, when available. */
+  readonly frameRows?: ReadonlyMap<number, GhosttyRun[]>;
+  /** True when the caller intentionally moved `fromBottom` (jump to bottom, page key, resize) rather than user scroll. */
+  readonly syncScrollTop: boolean;
+}
+
+export interface NativeScroller {
+  readonly active: boolean;
+  activate(): void;
+  deactivate(): void;
+  reset(): void;
+  sync(state: NativeScrollSync): void;
+  redrawSelection(selection: RowSelection): void;
+  dispose(): void;
+}
+
+const selKeyOf = (sel: readonly [number, number] | null): string => (sel === null ? "null" : `${sel[0]},${sel[1]}`);
+
+export function createNativeScroller(host: NativeScrollerHost): NativeScroller {
+  const { container } = host;
+  const tracksScrollEnd = "onscrollend" in container;
+  const spacer = document.createElement("div");
+  spacer.className = "ghostty-scroll-spacer";
+  spacer.setAttribute("aria-hidden", "true");
+
+  let active = false;
+  let disposed = false;
+  let programmaticTarget: number | null = null;
+  let pinnedTarget: number | null = null;
+  let pinRaf = 0;
+  let userScrolling = false;
+  let lastUserScroll = -Infinity;
+  let layoutEndTop: number | null = null;
+
+  let baseY = 0;
+  let hidden = 0;
+  let rows = 0;
+  let cellH = 0;
+  let totalLines = 0;
+  let spacerHeight = -1;
+  let currentTopLine = 0;
+  let currentFromBottom = 0;
+  let currentSubRow = 0;
+  let renderedStart = 0;
+  let renderedEnd = -1;
+  let lastSelection: RowSelection = () => null;
+
+  const byLine = new Map<number, PooledRow>();
+  const freePool: PooledRow[] = [];
+
+  const selectionForLine = (line: number, topLine: number, subRow: number, selection: RowSelection): readonly [number, number] | null => {
+    const y = line - topLine;
+    return y >= (subRow > 0 ? -1 : 0) && y < rows ? selection(y) : null;
+  };
+
+  const acquireRow = (before: Node | null): PooledRow => {
+    let entry = freePool.pop();
+    if (!entry) {
+      const el = document.createElement("div");
+      el.className = "ghostty-row-buffer";
+      entry = { el, line: -1, html: "", selKey: "null", visible: false };
+    } else if (entry.el.style.display === "none") {
+      entry.el.style.display = "";
+    }
+    if (typeof container.insertBefore === "function") container.insertBefore(entry.el, before);
+    else container.append(entry.el);
+    return entry;
+  };
+
+  const releaseRow = (entry: PooledRow): void => {
+    byLine.delete(entry.line);
+    entry.line = -1;
+    if (entry.visible) {
+      entry.visible = false;
+      entry.el.className = "ghostty-row-buffer";
+    }
+    entry.el.style.display = "none";
+    freePool.push(entry);
+  };
+
+  const clearPool = (): void => {
+    for (const entry of byLine.values()) {
+      entry.line = -1;
+      entry.visible = false;
+      entry.el.className = "ghostty-row-buffer";
+      entry.el.style.display = "none";
+      freePool.push(entry);
+    }
+    byLine.clear();
+    renderedStart = 0;
+    renderedEnd = -1;
+  };
+
+  const paintEntry = (entry: PooledRow, runs: GhosttyRun[] | null, sel: readonly [number, number] | null): void => {
+    const key = selKeyOf(sel);
+    const html = runs ? host.buildRowHtml(runs, sel) : "";
+    entry.selKey = key;
+    if (entry.html !== html) {
+      entry.el.innerHTML = html;
+      entry.html = html;
+    }
+  };
+
+  const setVisibleRange = (topLine: number): void => {
+    currentTopLine = topLine;
+    const visEnd = topLine + rows - 1;
+    for (const entry of byLine.values()) {
+      const vis = entry.line >= topLine && entry.line <= visEnd;
+      if (entry.visible !== vis) {
+        entry.visible = vis;
+        entry.el.className = vis ? "ghostty-row" : "ghostty-row-buffer";
+      }
+    }
+  };
+
+  const ensureWindow = (
+    topLine: number,
+    subRow: number,
+    force: boolean,
+    selection: RowSelection,
+    frameRows?: ReadonlyMap<number, GhosttyRun[]>,
+  ): void => {
+    if (totalLines <= 0 || !(cellH > 0) || rows <= 0) return;
+    const minTop = Math.max(0, topLine - REFILL_MARGIN);
+    const maxBot = Math.min(totalLines - 1, topLine + rows - 1 + REFILL_MARGIN);
+    if (!force && renderedEnd >= renderedStart && renderedStart <= minTop && renderedEnd >= maxBot) {
+      if (currentTopLine !== topLine) setVisibleRange(topLine);
+      return;
+    }
+
+    const wantStart = Math.max(0, topLine - OVERSCAN);
+    const wantEnd = Math.min(totalLines - 1, topLine + rows - 1 + OVERSCAN);
+
+    // 1. Release rows outside [wantStart, wantEnd] first so they are reused without allocations.
+    if (renderedEnd >= renderedStart) {
+      for (const entry of [...byLine.values()]) {
+        if (entry.line < wantStart || entry.line > wantEnd) releaseRow(entry);
+      }
+    }
+
+    // 2. Mount missing rows in exact ascending buffer-line DOM order:
+    //    - prepend new leading rows before the oldest surviving row
+    //    - append new trailing rows after the newest surviving row
+    const firstSurviving = renderedEnd >= renderedStart
+      ? byLine.get(Math.max(wantStart, renderedStart))?.el ?? null
+      : null;
+    // A window that moved down prepends nothing: appending from the old first line would mount the rows just let
+    // go above it again, and the next move up would then mount a second row over each of them.
+    const prependLimit = firstSurviving ? Math.max(wantStart, Math.min(wantEnd + 1, renderedStart)) : wantStart;
+    for (let line = wantStart; line < prependLimit; line++) {
+      const entry = acquireRow(firstSurviving);
+      entry.line = line;
+      entry.el.style.top = `${line * cellH}px`;
+      byLine.set(line, entry);
+      const y = line - topLine;
+      const runs = (y >= 0 && y < rows && frameRows?.get(y)) || host.readRow(hidden + line);
+      paintEntry(entry, runs, selectionForLine(line, topLine, subRow, selection));
+    }
+
+    for (let line = prependLimit; line <= wantEnd; line++) {
+      if (byLine.has(line)) continue;
+      const entry = acquireRow(null);
+      entry.line = line;
+      entry.el.style.top = `${line * cellH}px`;
+      byLine.set(line, entry);
+      const y = line - topLine;
+      const runs = (y >= 0 && y < rows && frameRows?.get(y)) || host.readRow(hidden + line);
+      paintEntry(entry, runs, selectionForLine(line, topLine, subRow, selection));
+    }
+
+    renderedStart = wantStart;
+    renderedEnd = wantEnd;
+    setVisibleRange(topLine);
+  };
+
+  const clearPin = (): void => {
+    pinnedTarget = null;
+    if (pinRaf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(pinRaf);
+    pinRaf = 0;
+  };
+
+  const cancelPinOnGesture = (): void => {
+    if (pinnedTarget !== null) clearPin();
+  };
+
+  const startTouch = (event: TouchEvent): void => {
+    // Claim a fling-stopping touch before Chromium can generate a tap. Its tap can show the
+    // keyboard of the already-focused textarea even when we suppress the compatibility mouse events.
+    if ((userScrolling || performance.now() - lastUserScroll <= FLING_STOPPED_MS) && event.cancelable) event.preventDefault();
+    cancelPinOnGesture();
+  };
+
+  const scrollEnded = (): void => {
+    userScrolling = false;
+    // Layout scroll writes also queue scrollend. If the compositor already moved beyond that
+    // write, do not let its trailing event erase the movement just observed under an incoming touch.
+    if (layoutEndTop === null || layoutEndTop === container.scrollTop) lastUserScroll = -Infinity;
+    layoutEndTop = null;
+  };
+
+  const computeMaxScrollTop = (): number => (
+    container.clientHeight > 0
+      ? Math.max(0, container.scrollHeight - container.clientHeight)
+      : Math.max(0, baseY * cellH)
+  );
+
+  const applyScrollTop = (target: number, instant: boolean): void => {
+    const write = (): void => {
+      const before = container.scrollTop;
+      if (instant && typeof container.scrollTo === "function") {
+        // `scrollTo` with `behavior: "instant"` cancels any active Chromium compositor fling.
+        container.scrollTo({ top: target, behavior: "instant" });
+      } else {
+        container.scrollTop = target;
+      }
+      if (tracksScrollEnd && container.scrollTop !== before) layoutEndTop = container.scrollTop;
+    };
+    // Told as a layout scroll (layoutScroll.ts): the drawer swipe reads a move of its origin it was not told of as
+    // the reader's own scroll and gives the stroke back, so it would not open while output is followed.
+    if (typeof container.dispatchEvent === "function") layoutScroll(container, write);
+    else write();
+  };
+
+  const setScrollTopSilently = (target: number, cancelFling = false): void => {
+    if (!cancelFling && Math.abs(container.scrollTop - target) <= 0.5) return;
+    applyScrollTop(target, cancelFling);
+    const actual = container.scrollTop;
+    programmaticTarget = actual;
+    if (cancelFling) {
+      clearPin();
+      // Chromium can still deliver one in-flight compositor fling delta on the next BeginMainFrame
+      // after an instant `scrollTo`. Hold the programmatic target across two frames unless the user
+      // touches or wheels the scroller, snapping back any stale impl-thread offset delta.
+      if (typeof requestAnimationFrame === "function") {
+        pinnedTarget = actual;
+        pinRaf = requestAnimationFrame(() => {
+          if (disposed || !active || pinnedTarget === null) { pinRaf = 0; return; }
+          if (Math.abs(container.scrollTop - pinnedTarget) > 1) {
+            applyScrollTop(pinnedTarget, true);
+            programmaticTarget = container.scrollTop;
+          }
+          pinRaf = requestAnimationFrame(() => {
+            pinRaf = 0;
+            if (disposed || !active || pinnedTarget === null) return;
+            if (Math.abs(container.scrollTop - pinnedTarget) > 1) {
+              applyScrollTop(pinnedTarget, true);
+              programmaticTarget = container.scrollTop;
+            }
+            pinnedTarget = null;
+          });
+        });
+      }
+    } else if (pinnedTarget !== null) {
+      pinnedTarget = actual;
+    }
+  };
+
+  const onScroll = (): void => {
+    if (!active || disposed || !(cellH > 0) || rows <= 0) return;
+    const st = container.scrollTop;
+    if (pinnedTarget !== null) {
+      if (Math.abs(st - pinnedTarget) <= 1) {
+        programmaticTarget = null;
+        return;
+      }
+      applyScrollTop(pinnedTarget, true);
+      programmaticTarget = container.scrollTop;
+      return;
+    }
+    if (programmaticTarget !== null) {
+      const expected = programmaticTarget;
+      programmaticTarget = null;
+      if (Math.abs(st - expected) <= 1) return;
+    }
+    if (tracksScrollEnd) {
+      userScrolling = true;
+      lastUserScroll = performance.now();
+    }
+    const maxScrollTop = computeMaxScrollTop();
+    const pxAbove = Math.max(0, maxScrollTop - st);
+    let nextFromBottom = Math.floor(pxAbove / cellH);
+    let nextSub = pxAbove - nextFromBottom * cellH;
+    if (nextSub < 0.5) nextSub = 0;
+    else if (cellH - nextSub < 0.5) { nextFromBottom += 1; nextSub = 0; }
+    nextFromBottom = Math.max(0, Math.min(baseY, nextFromBottom));
+    currentFromBottom = nextFromBottom;
+    currentSubRow = nextSub;
+    const topLine = Math.max(0, baseY - nextFromBottom);
+    ensureWindow(topLine, nextSub, false, lastSelection);
+    host.onUserScroll(nextFromBottom, nextSub);
+  };
+
+  if (typeof container.addEventListener === "function") {
+    container.addEventListener("scroll", onScroll, { passive: true });
+    container.addEventListener("scrollend", scrollEnded, { passive: true });
+    container.addEventListener("touchstart", startTouch, { passive: !tracksScrollEnd });
+    container.addEventListener("pointerdown", cancelPinOnGesture, { passive: true });
+    container.addEventListener("wheel", cancelPinOnGesture, { passive: true });
+  }
+
+  return {
+    get active() { return active; },
+    activate() {
+      if (active || disposed) return;
+      active = true;
+      container.textContent = "";
+      container.append(spacer);
+      byLine.clear();
+      freePool.length = 0;
+      spacerHeight = -1;
+      renderedStart = 0;
+      renderedEnd = -1;
+    },
+    deactivate() {
+      if (!active) return;
+      active = false;
+      clearPin();
+      byLine.clear();
+      freePool.length = 0;
+      spacerHeight = -1;
+      renderedStart = 0;
+      renderedEnd = -1;
+      programmaticTarget = null;
+      scrollEnded();
+      lastUserScroll = -Infinity;
+      container.scrollTop = 0;
+    },
+    reset() {
+      if (!active) return;
+      clearPin();
+      clearPool();
+      scrollEnded();
+      lastUserScroll = -Infinity;
+      spacerHeight = -1;
+      baseY = 0;
+      hidden = 0;
+      currentFromBottom = 0;
+      currentSubRow = 0;
+    },
+    sync(state) {
+      if (!active || disposed) return;
+      lastSelection = state.selection;
+      const prevBaseY = baseY;
+      const prevHidden = hidden;
+      const prevFromBottom = currentFromBottom;
+      const prevCellH = cellH;
+      const prevRows = rows;
+      baseY = state.baseY;
+      hidden = state.hidden;
+      rows = state.rows;
+      cellH = state.cellH;
+      currentFromBottom = state.fromBottom;
+      currentSubRow = state.subRow;
+      totalLines = baseY + rows;
+      if (!(cellH > 0) || rows <= 0) return;
+
+      const geometryChanged = prevCellH !== cellH || prevRows !== rows;
+      const pruned = hidden - prevHidden;
+      const nextHeight = totalLines * cellH;
+      if (spacerHeight !== nextHeight) {
+        spacerHeight = nextHeight;
+        spacer.style.height = `${nextHeight}px`;
+      }
+
+      if (geometryChanged || pruned < 0) clearPool();
+
+      // Derive both the mounted overscan window and DOM scrollTop from the same (baseY, fromBottom, subRow) anchor
+      // so output while stopped at a fractional offset or at a capped scrollback never drifts the scrollport blank.
+      const topLine = Math.max(0, baseY - state.fromBottom);
+      const maxScrollTop = computeMaxScrollTop();
+      const wantedScrollTop = state.fromBottom === 0 && state.subRow === 0
+        ? maxScrollTop
+        : Math.max(0, Math.min(maxScrollTop, maxScrollTop - state.fromBottom * cellH - state.subRow));
+      const shouldSyncScrollTop = state.syncScrollTop
+        || geometryChanged
+        || baseY !== prevBaseY
+        || (state.hadOutput && state.fromBottom !== prevFromBottom)
+        || (state.fromBottom === 0 && state.subRow === 0);
+      if (shouldSyncScrollTop) {
+        setScrollTopSilently(wantedScrollTop, state.syncScrollTop || geometryChanged);
+      }
+
+      const poolWasEmpty = renderedEnd < renderedStart;
+      ensureWindow(topLine, state.subRow, geometryChanged || poolWasEmpty, state.selection, state.frameRows);
+
+      // Always apply dirty viewport rows decoded by `vt.frame` (independent of `hadOutput`, so `reset()`
+      // and palette/attribute updates repaint existing pooled rows even with no new PTY write).
+      const paintedByFrame = state.frameRows && state.frameRows.size > 0 && !poolWasEmpty
+        ? new Set<number>()
+        : null;
+      if (state.frameRows && state.frameRows.size > 0 && !poolWasEmpty) {
+        for (const [y, runs] of state.frameRows) {
+          const line = topLine + y;
+          const entry = byLine.get(line);
+          if (!entry) continue;
+          paintEntry(entry, runs, selectionForLine(line, topLine, state.subRow, state.selection));
+          paintedByFrame!.add(line);
+        }
+      }
+
+      // Refresh mounted history/live rows outside the decoded viewport when PTY output may have
+      // scrolled or evicted lines. At the scrollback cap (`hidden > 0`), Ghostty evicts whole pages
+      // so `hidden - prevHidden` can be 0 even when thousands of lines shifted; refresh all mounted
+      // non-viewport rows whenever a capped write scrolled or cleared the screen.
+      if (state.hadOutput && !poolWasEmpty) {
+        const cappedOrCleared = ((hidden > 0 || prevHidden > 0 || baseY < prevBaseY)
+          && (pruned !== 0 || state.fromBottom > 0 || !state.frameRows || state.frameRows.has(0)))
+          || (baseY > 0 && (!state.frameRows || state.frameRows.size >= rows));
+        if (cappedOrCleared) {
+          for (const entry of byLine.values()) {
+            if (paintedByFrame?.has(entry.line)) continue;
+            paintEntry(entry, host.readRow(hidden + entry.line), selectionForLine(entry.line, topLine, state.subRow, state.selection));
+          }
+        } else {
+          const pushedFrom = Math.max(renderedStart, prevBaseY);
+          const pushedTo = Math.min(renderedEnd, baseY - 1);
+          for (let line = pushedFrom; line <= pushedTo; line++) {
+            if (paintedByFrame?.has(line)) continue;
+            const entry = byLine.get(line);
+            if (entry) paintEntry(entry, host.readRow(hidden + line), selectionForLine(line, topLine, state.subRow, state.selection));
+          }
+          if (state.fromBottom > 0) {
+            const liveFrom = Math.max(renderedStart, baseY);
+            const liveTo = Math.min(renderedEnd, totalLines - 1);
+            for (let line = liveFrom; line <= liveTo; line++) {
+              if (paintedByFrame?.has(line)) continue;
+              const entry = byLine.get(line);
+              if (entry) paintEntry(entry, host.readRow(hidden + line), selectionForLine(line, topLine, state.subRow, state.selection));
+            }
+          }
+        }
+      }
+
+      // Sync selection highlights across mounted rows whose selection span changed.
+      for (const entry of byLine.values()) {
+        const sel = selectionForLine(entry.line, topLine, state.subRow, state.selection);
+        if (entry.selKey !== selKeyOf(sel)) {
+          const y = entry.line - topLine;
+          const runs = (y >= 0 && y < rows && state.frameRows?.get(y)) || host.readRow(hidden + entry.line);
+          paintEntry(entry, runs, sel);
+        }
+      }
+    },
+    redrawSelection(selection) {
+      if (!active || disposed) return;
+      lastSelection = selection;
+      for (const entry of byLine.values()) {
+        const sel = selectionForLine(entry.line, currentTopLine, currentSubRow, selection);
+        if (entry.selKey !== selKeyOf(sel)) {
+          paintEntry(entry, host.readRow(hidden + entry.line), sel);
+        }
+      }
+    },
+    dispose() {
+      disposed = true;
+      clearPin();
+      if (typeof container.removeEventListener === "function") {
+        container.removeEventListener("scroll", onScroll);
+        container.removeEventListener("scrollend", scrollEnded);
+        container.removeEventListener("touchstart", startTouch);
+        container.removeEventListener("pointerdown", cancelPinOnGesture);
+        container.removeEventListener("wheel", cancelPinOnGesture);
+      }
+      byLine.clear();
+      freePool.length = 0;
+    },
+  };
+}

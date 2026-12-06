@@ -201,6 +201,34 @@ describe("the row above a view scrolled part of a row", () => {
       vt.dispose();
     }
   });
+
+  it("uses the engine's active OSC 4/104 palette in rowRuns, matching frame()", async () => {
+    const vt = await GhosttyVt.create(20, 4);
+    try {
+      vt.setColors({
+        foreground: "#d4d4d4",
+        background: "#1e1e1e",
+        cursor: "#d4d4d4",
+        ansi: ["#000000", "#cc0000", "#00cc00", "#cccc00", "#0000cc", "#cc00cc", "#00cccc", "#cccccc",
+          "#555555", "#ff0000", "#00ff00", "#ffff00", "#0000ff", "#ff00ff", "#00ffff", "#ffffff"],
+      });
+      vt.setScrollback(50);
+      vt.write("\x1b]4;1;rgb:12/34/56\x07\x1b[31mRED\x1b[0m");
+      let frameFg = null as string | null;
+      vt.frame((y, runs) => { if (y === 0) frameFg = runs[0]?.fg ?? null; });
+      expect(frameFg).toBe("#123456");
+      expect(vt.rowRuns(0)?.[0]?.fg).toBe("#123456");
+
+      // Reset color 1 via OSC 104: both frame() and rowRuns() revert to the theme ANSI red.
+      vt.write("\x1b]104;1\x07");
+      let resetFg = null as string | null;
+      vt.frame((y, runs) => { if (y === 0) resetFg = runs[0]?.fg ?? null; });
+      expect(resetFg).toBe("#cc0000");
+      expect(vt.rowRuns(0)?.[0]?.fg).toBe("#cc0000");
+    } finally {
+      vt.dispose();
+    }
+  });
 });
 
 describe("resize after a program changed its columns", () => {

@@ -917,4 +917,79 @@ describe("the scroll poll's pace while output flows", () => {
     const failing = await readsOver10s(async () => { throw new Error("offline"); });
     expect(failing).toBeGreaterThanOrEqual(10_000 / SCROLL_POLL_BUSY_MS / 2);
   });
+
+  it("does not wake the scroll poll on touch or wheel gestures when the server keeps no scroll position", async () => {
+    answer = async () => null;
+    const disposable = { dispose() {} };
+    const terminalElement = page.window.document.createElement("div");
+    Object.defineProperty(terminalElement, "getClientRects", { configurable: true, value: () => [new page.window.DOMRect(0, 0, 800, 600)] });
+    const terminal = {
+      cols: 80, rows: ROWS, element: terminalElement,
+      buffer: { active: { viewportY: 0, baseY: 0, getLine: () => undefined } },
+      onWriteParsed: (listener: () => void) => { output = listener; return disposable; },
+      onScroll: () => disposable, onRender: () => disposable, onResize: () => disposable,
+    } as unknown as GhosttyTerminal;
+    await page.render(createElement(TerminalViewportTools, {
+      viewportIntent: new ViewportIntentGate(), terminal, paneId: "w1:p1",
+      enabled: true, interactive: true, search: null, onError: () => {},
+    }));
+    // Let the initial mount read (and its initial refresh effect timer) return null so noScroll = true.
+    await act(async () => {
+      jest.advanceTimersByTime(0);
+      for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+    });
+    const afterInitial = reads;
+    // Dispatch repeated touchmove and wheel gestures over 900ms: none should wake the 250ms busy poll.
+    for (let i = 0; i < 9; i++) {
+      await act(async () => {
+        terminalElement.dispatchEvent(new page.window.Event("touchmove"));
+        terminalElement.dispatchEvent(new page.window.Event("wheel"));
+        jest.advanceTimersByTime(100);
+        for (let turn = 0; turn < 5; turn++) await Promise.resolve();
+      });
+    }
+    expect(reads).toBe(afterInitial);
+  });
+
+  it("jumps on a touch taken at its start, with the touchend left unhandled so a keyboard put away stays down", async () => {
+    const disposable = { dispose() {} };
+    const terminalElement = page.window.document.createElement("div");
+    const screen = page.window.document.createElement("div");
+    screen.className = "xterm-screen";
+    terminalElement.appendChild(screen);
+    Object.defineProperty(terminalElement, "getClientRects", { configurable: true, value: () => [new page.window.DOMRect(0, 0, 800, 600)] });
+    let jumps = 0;
+    const terminal = {
+      cols: 80, rows: ROWS, element: terminalElement,
+      // five rows of the terminal's own history are over the view
+      buffer: { active: { viewportY: 5, baseY: 10, getLine: () => undefined } },
+      scrollToBottom: () => { jumps++; },
+      onWriteParsed: () => disposable, onScroll: () => disposable, onRender: () => disposable, onResize: () => disposable,
+    } as unknown as GhosttyTerminal;
+    await page.render(createElement(TerminalViewportTools, {
+      viewportIntent: new ViewportIntentGate(), terminal, paneId: "w1:p1",
+      enabled: true, interactive: true, search: null, onError: () => {},
+    }));
+    await act(async () => {
+      jest.advanceTimersByTime(0);
+      for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+    });
+    const jump = page.one<HTMLButtonElement>(".terminal-jump-bottom");
+
+    const start = new page.window.Event("touchstart", { bubbles: true, cancelable: true });
+    jump.dispatchEvent(start as unknown as Event);
+    expect(start.defaultPrevented).toBe(true);
+    const end = Object.assign(new page.window.Event("touchend", { bubbles: true, cancelable: true }), { changedTouches: [{ clientX: 0, clientY: 0 }] });
+    await act(async () => { jump.dispatchEvent(end as unknown as Event); });
+    expect(jumps).toBe(1);
+    expect(end.defaultPrevented).toBe(false);
+
+    // a touch that began during a fling cannot be taken: its end still jumps and is still left unhandled
+    const flung = new page.window.Event("touchstart", { bubbles: true, cancelable: false });
+    jump.dispatchEvent(flung as unknown as Event);
+    const lifted = Object.assign(new page.window.Event("touchend", { bubbles: true, cancelable: true }), { changedTouches: [{ clientX: 0, clientY: 0 }] });
+    await act(async () => { jump.dispatchEvent(lifted as unknown as Event); });
+    expect(jumps).toBe(2);
+    expect(lifted.defaultPrevented).toBe(false);
+  });
 });

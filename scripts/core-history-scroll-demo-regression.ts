@@ -135,6 +135,59 @@ const holdTouch = async (page: Page): Promise<void> => {
 };
 
 await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: `\n<script>(${installHistoryFixture.toString()})(${JSON.stringify(CLEAR_HISTORY)})</script>` }, async ({ newContext, baseUrl }) => {
+  {
+    const context = await newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    try {
+      await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", defaultView: "terminal", terminalInputMode: "direct" })));
+      const page = await context.newPage();
+      await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.shell)}&view=terminal&server=core`);
+      await appFaces(page);
+      await showsNewest(page);
+      const scroller = page.locator(".pane-frame.is-current .pane-terminal[data-native-scroll] .ghostty-text");
+      const box = await scroller.boundingBox();
+      assert.ok(box, "local history uses the native scroller on a phone");
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 3 };
+      const input = page.locator(".pane-frame.is-current .xterm-helper-textarea");
+      await input.evaluate((node: HTMLTextAreaElement) => {
+        node.focus();
+        const focus = node.focus.bind(node);
+        node.dataset["testRefocus"] = "0";
+        node.dataset["testHandledEnds"] = "0";
+        node.focus = (options) => {
+          node.dataset["testRefocus"] = String(Number(node.dataset["testRefocus"]) + 1);
+          focus(options);
+        };
+        const prevent = TouchEvent.prototype.preventDefault;
+        TouchEvent.prototype.preventDefault = function (this: TouchEvent) {
+          if (this.type === "touchend") node.dataset["testHandledEnds"] = String(Number(node.dataset["testHandledEnds"]) + 1);
+          prevent.call(this);
+        };
+      });
+      const cdp = await context.newCDPSession(page);
+      const down = () => cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+      const up = () => cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      // Deliver the last compositor offset just before the stopping touch reaches the scroller.
+      await scroller.evaluate((node) => {
+        node.addEventListener("touchstart", () => {
+          node.scrollTop -= 80;
+          node.dispatchEvent(new Event("scroll"));
+        }, { capture: true, once: true });
+      });
+      await down();
+      await up();
+      await settled(page);
+      assert.equal(await input.getAttribute("data-test-refocus"), "0", "a tap that stops native scrolling on contact must not refocus the hidden input");
+      assert.equal(await input.getAttribute("data-test-handled-ends"), "0", "the fling-stopping tap still leaves touchend to the browser");
+
+      await input.evaluate((node) => node.blur());
+      await down();
+      await up();
+      assert.equal(await input.evaluate((node) => document.activeElement === node), true, "a plain tap after history settles still focuses the input");
+      console.log("PASS a tap over a moving native scroller does not reopen terminal input");
+    } finally {
+      await context.close();
+    }
+  }
   for (const kind of ["core", "herdr"] as const) {
     const context = await newContext({ viewport: { width: 1280, height: 900 }, hasTouch: true });
     try {
@@ -315,6 +368,24 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
           return { x: rect.left + 10.5 * width, y: rect.top + rect.height / 2 };
         });
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [wide] });
+        await holdTouch(page);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await page.waitForFunction(async () => await navigator.clipboard.readText() === "한", undefined, { timeout: 5000 });
+        // Stopped a fraction of a row above bottom, a long press still maps to the visually shifted row under the finger.
+        await page.evaluate(() => {
+          const scroller = document.querySelector<HTMLElement>(".pane-frame.is-current .ghostty-text")!;
+          const rowH = Number.parseFloat(getComputedStyle(scroller).getPropertyValue("--ghostty-ch")) || 17;
+          scroller.scrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight - Math.round(rowH * 0.65));
+          scroller.dispatchEvent(new Event("scroll"));
+        });
+        await settled(page);
+        await page.evaluate(() => navigator.clipboard.writeText("not fractional"));
+        const shiftedWide = await page.locator(".pane-frame.is-current .ghostty-row", { hasText: "HIST-299 한글ABC" }).evaluate((row) => {
+          const rect = row.getBoundingClientRect();
+          const width = Number.parseFloat(getComputedStyle(row).getPropertyValue("--ghostty-cw"));
+          return { x: rect.left + 10.5 * width, y: rect.top + rect.height / 2 };
+        });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [shiftedWide] });
         await holdTouch(page);
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         await page.waitForFunction(async () => await navigator.clipboard.readText() === "한", undefined, { timeout: 5000 });

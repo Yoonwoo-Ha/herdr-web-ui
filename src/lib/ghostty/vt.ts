@@ -15,8 +15,10 @@ import {
   type GhosttyCursor,
   type GhosttyImage,
   type GhosttyRun,
+  type GhosttyRunCell,
   type Rgb,
   type ScreenPoint,
+  type WrittenColor,
 } from "../../../shared/ghostty/engine.ts";
 
 export {
@@ -95,6 +97,9 @@ function loadModule(): Promise<GhosttyModule> {
   modulePromise.catch(() => { modulePromise = null; });
   return modulePromise;
 }
+
+const HEX_BYTE = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
+const rgbHex = (c: Rgb): string => `#${HEX_BYTE[c[0]]!}${HEX_BYTE[c[1]]!}${HEX_BYTE[c[2]]!}`;
 
 export function rgb(color: string): [number, number, number] | null {
   const hex = /^#([0-9a-f]{6})/i.exec(color.trim())?.[1];
@@ -348,12 +353,51 @@ export class GhosttyVt {
     return this.engine.rowCells(y);
   }
 
+  /**
+   * Decodes one kept row (in screen coordinates, row 0 the oldest) into styled runs using the
+   * engine's active 256-colour palette (including runtime OSC 4/104 changes), without scrolling
+   * the viewport or dirtying the render state.
+   */
+  rowRuns(screenY: number): GhosttyRun[] | null {
+    const cells = this.engine.rowCells(screenY);
+    if (!cells) return null;
+    const palette = this.engine.palette();
+    const resolveColor = (c: WrittenColor | null): string | null => {
+      if (c === null) return null;
+      if (typeof c === "number") return palette[c] ?? null;
+      return rgbHex(c);
+    };
+    const runs: GhosttyRun[] = [];
+    let run: GhosttyRun | null = null;
+    let runCells: GhosttyRunCell[] | null = null;
+    let nextCol = 0;
+    for (let col = 0; col < cells.length; col++) {
+      const cell = cells[col]!;
+      if (cell.width === 0) continue;
+      const fg = resolveColor(cell.fg);
+      const bg = resolveColor(cell.bg);
+      const flags = cell.flags;
+      if (!run || col !== nextCol || run.fg !== fg || run.bg !== bg || run.flags !== flags) {
+        runCells = [];
+        run = { x: col, cells: runCells, fg, bg, flags };
+        runs.push(run);
+      }
+      runCells!.push({ text: cell.text || " ", wide: cell.width === 2 });
+      nextCol = col + cell.width;
+    }
+    return runs;
+  }
+
   rowText(y: number): EngineRowText | null {
     return this.engine.rowText(y);
   }
 
   placedImages(): GhosttyImage[] | null {
     return this.engine.placedImages();
+  }
+
+  refreshPlacedImages(): GhosttyImage[] | null {
+    return this.engine.refreshPlacedImages();
   }
 
   imagePixels(id: number): ImageData | null {

@@ -981,8 +981,8 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   cannot close the settled drawer. Instant automatic chat scrolling announces its actual writes through
   `layoutScroll` and the LegendList patch, including delayed end follows and row adjustments.
   Before a write the gesture checks for an unread native scroll; after it the gesture rebases
-  its origin. Nested writes share that interval. Terminal cursor follows and fit corrections use
-  the same layout notifications. A browser clamp to a shorter end also rebases.
+  its origin. Nested writes share that interval. Terminal cursor follows, fit corrections and a phone's
+  native history following its output use the same layout notifications. A browser clamp to a shorter end also rebases.
   This keeps opening available while an answer streams, including near-end and two-stage follows,
   without excusing a reader's scroll. Smooth scrolling and explicit reader navigation still yield.
   A committed interior opening tells its connected origin to discard pending touch work:
