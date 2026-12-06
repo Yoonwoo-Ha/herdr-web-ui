@@ -43,7 +43,6 @@ export function accountRowsFor(stateDir: string, serverId: () => string | null, 
     rowsByKey: (key) => store()?.rowsByKey(key) ?? [],
     standing: (id) => store()?.standing(id) ?? false,
     access: (id) => store()?.access(id) ?? { refused: "not_listed" },
-    pruneDenied: (evidence, legacyRevoke) => { store()?.pruneDenied(evidence, legacyRevoke); },
     removeRows: (ids, reason, close, durableDeny) => { store()?.removeRows(ids, reason, close, durableDeny); },
     seen: (id) => { store()?.seen(id); },
   } satisfies AccountRowSource & { store(): AccountDeviceStore | null; stop(): void };

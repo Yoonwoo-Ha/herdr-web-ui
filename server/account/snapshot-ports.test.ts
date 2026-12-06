@@ -7,10 +7,7 @@ import type { AccountSnapshotPage } from "../../shared/account-snapshot.ts";
 import { DeviceStore } from "../devices.ts";
 import { AccountDeviceStore } from "./account-devices.ts";
 import { listOrigins } from "./account-devices.test-helpers.ts";
-import { DeviceJournal } from "./device-journal.ts";
 import { PcAccountState } from "./pc-binding.ts";
-import { RemovalEvidence } from "./removal-evidence.ts";
-import { SafetyLog } from "./safety-log.ts";
 import { snapshotPorts } from "./snapshot-ports.ts";
 import { readSnapshot, type PageAnswer } from "./snapshot-read.ts";
 
@@ -27,17 +24,15 @@ async function key(): Promise<Key> {
 
 function pc(dir = mkdtempSync(join(tmpdir(), "s2-24-ports-")), serverId = SERVER) {
   if (!dirs.includes(dir)) dirs.push(dir);
-  const safetyLog = SafetyLog.open(dir);
   const pcAccount = PcAccountState.open(dir);
-  const journal = DeviceJournal.open(dir, () => safetyLog.ensureFile());
-  const devices = new DeviceStore(dir, null, null, { safety: safetyLog, pc: pcAccount, removals: RemovalEvidence.open(dir, safetyLog), journal });
+  const devices = new DeviceStore(dir, null, null, { pc: pcAccount });
   const rows = new AccountDeviceStore(dir, serverId, {
     now: Date.now, admitOrigin: listOrigins(), heldByDevicesJson: () => false, admits: () => true,
-    journal: () => {}, closeSessions: () => {},
+    closeSessions: () => {},
   });
   const ports = snapshotPorts({ devices, pc: pcAccount, serverId: () => serverId,
     lastVersion: () => rows.lastVersion(pcAccount.account()), commitList: snapshot => { rows.commitList(snapshot); } });
-  return { dir, devices, safetyLog, journal, ports };
+  return { dir, devices, ports };
 }
 
 /** A drive member of the account here, admitted now: each one joins after the ones before it. */
@@ -59,12 +54,11 @@ const read = (ports: ReturnType<typeof pc>["ports"], answer: PageAnswer) => read
 
 describe("S2-24 a whole read applied to this PC's real state (G1, T15, T52, T58)", () => {
   test("T52: a forged block in a snapshot page is not applied and raises nothing", async () => {
-    const { devices, safetyLog, ports } = pc();
+    const { devices, ports } = pc();
     const [older, target] = [await member(devices), await member(devices)];
     const good = await block(target.spki, older);
     const forged = { ...good, signature: (await block(older.spki, target)).signature };
     expect(await read(ports, page({ blocks: [forged] }))).toMatchObject({ committed: true });
-    expect(safetyLog.entries()).toHaveLength(0);
     expect(devices.has(target.id)).toBe(true);
   });
 

@@ -104,12 +104,6 @@ export interface MergeRules {
   readonly holdImports?: boolean;
   readonly dropConflictingKeys?: boolean;
   readonly onDropped?: (device: StoredDevice) => void;
-  /**
-   * A closed copy (a row this dir holds as a copy, with no origin of its own) whose twin holds the `pc` origin for the
-   * same key and credential: the row was approved on this PC's screen, and this run reads it so (devices.ts
-   * screenOrigin, #4418). That origin is never written here, so this dir's order never holds the other's numbers.
-   */
-  readonly onScreenApprovedTwin?: (twin: StoredDevice) => void;
   readonly sharedLegacyIdentity?: string;
   readonly moved?: (row: StoredDevice) => StoredDevice;
 }
@@ -177,8 +171,6 @@ export function mergeRegistries(own: Registry | null, other: Registry | null,
     // writes an origin, so this holds with the release flag off too
     const mergedKey = takes ? twin.relay_public_key : device.relay_public_key;
     const origin = keptOrigin(device, twin, mergedKey);
-    if (device.imported && device.origin === undefined && twin.origin?.from === "pc" && device.relay_public_key !== undefined
-      && twin.relay_public_key === device.relay_public_key && twin.token_hash === device.token_hash) rules.onScreenApprovedTwin?.(twin);
     // a key this dir never held is no row of its own here: its one-time legacy pass never stamps it (T50)
     const notOwnKey = mergedKey !== device.relay_public_key;
     const keptMark = takes ? twin.joined_by : own;

@@ -79,13 +79,11 @@ function linkRequired(): Response {
 
 /**
  * Why a join approved on both sides ends with nobody let in, as SESSION_ERROR `auth_failed` says it in its message, when
- * this PC itself keeps the key out (join-verdict.ts). A block or the account's freeze says `list_held_here`, the code
- * every app since 0.5.10 reads as "this PC keeps that device out"; an app that knows none of the others says its
- * general refusal, as before.
+ * this PC itself keeps the key out (join-verdict.ts); an app that knows none of these says its general refusal, as
+ * before.
  */
 const KEPT_OUT_CAUSES: Readonly<Record<KeptOut, string>> = {
-  block: "list_held_here", freeze: "list_held_here", closed: "kept_out_closed", untrusted: "kept_out_untrusted", account_hold: "kept_out_account_hold",
-  account_removed: "kept_out_account_removed", revoked: "kept_out_revoked", locked: "kept_out_locked",
+  closed: "kept_out_closed", untrusted: "kept_out_untrusted", account_hold: "kept_out_account_hold", revoked: "kept_out_revoked",
 };
 
 export interface RelaySessionOptions {

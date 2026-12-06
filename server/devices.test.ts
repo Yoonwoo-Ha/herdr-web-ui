@@ -6,7 +6,7 @@ import type { DevicePairedEvent } from "../shared/protocol.ts";
 import { CODE_TTL_MS, DeviceGoneError, DeviceStore, handleDeviceRequest, newStreamKey, normalizeLabel, PAIRING_LINK_MS, PairingFinishingError, PairingRateLimitedError, PcInAccountError, readDeviceRegistry, sameBrowser, streamCookie, streamKeys } from "./devices.ts";
 import { TestClock } from "./relay/test-helpers.ts";
 import { privateStateFs, privateStateRefusal } from "./private-state.ts";
-import { SafetyLog } from "./account/safety-log.ts";
+import { PcAccountState } from "./account/pc-binding.ts";
 import { RevokeAllIntent } from "./account/revoke-all-intent.ts";
 import { isTaggedNode, parseTailscaleOwner } from "./tailscale.ts";
 
@@ -437,7 +437,7 @@ describe("relay device", () => {
     expect(rollback.sessionRow(live.id)?.role).toBe("watch");
     expect(rollback.list(null).map(row => row.id)).toEqual([live.id, ...held.map(row => row.id)]);
     for (const row of held) expect(rollback.sessionRow(row.id)).toBeNull();
-    expect(new DeviceStore(root, null, null, { safety: SafetyLog.open(root) }).error).not.toBeNull();
+    expect(new DeviceStore(root, null, null, { pc: PcAccountState.open(root) }).error).not.toBeNull();
     expect(readFileSync(path, "utf8")).toBe(bytes);
   });
 

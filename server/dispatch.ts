@@ -858,7 +858,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
 
   if (pathname === "/api/health") {
     setRequestRoute(pathname);
-    const own = ownWindow && devices.screenApprovalActive() ? { own_window: true as const } : {};
+    const own = ownWindow && devices.accountPolicyActive() ? { own_window: true as const } : {};
     const auth: HealthAuth = access.level === "full"
       ? { required: false, authenticated: true, via: access.via, role: access.role, ...(access.via === "token" && bearerMatches(request, token) ? { bearer: true as const } : {}), ...(access.portal ? { portal: access.portal } : {}), ...own }
       // a window refused at the door of a locked PC is told the PC is locked, never offered a pairing it cannot use (T47, N4)

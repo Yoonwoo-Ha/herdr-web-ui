@@ -8,8 +8,6 @@ import { DeviceStore, readDeviceRegistry, type StoredDevice } from "../devices.t
 import { ADMISSION_FILE } from "./admission-order.ts";
 import { deviceStoreRows } from "./device-store-rows.ts";
 import { PcAccountState } from "./pc-binding.ts";
-import { REMOVAL_FILE, RemovalEvidence } from "./removal-evidence.ts";
-import { SafetyLog } from "./safety-log.ts";
 
 const ACCOUNT = "acct_1";
 const REVOKE_ALL_FILE = "revoke-all.json";
@@ -28,8 +26,8 @@ async function key(): Promise<string> {
 }
 
 function store(dir: string): DeviceStore {
-  const safety = SafetyLog.open(dir);
-  return new DeviceStore(dir, null, null, { safety, pc: PcAccountState.open(dir), removals: RemovalEvidence.open(dir, safety) });
+  const pc = PcAccountState.open(dir);
+  return new DeviceStore(dir, null, null, { pc, joinedRows: devices => deviceStoreRows({ stateDir: dir, pc, serverId: () => null }, devices, () => false) });
 }
 
 const rows = (dir: string): StoredDevice[] => {
@@ -78,7 +76,7 @@ describe("finishing a removal before reporting it (P8)", () => {
     const idB2 = pairHere(second, b);
     const idC = pairHere(second, c);
     const sessionB = closes(second, idB2);
-    breakWrites(fresh, REMOVAL_FILE);
+    breakWrites(fresh, "account-tombstones.json");
     expect(() => second.revoke(idB2)).toThrow();
     expect(sessionB.closed).toBe(true);
     expect(second.sessionRow(idB2)).toBeNull();

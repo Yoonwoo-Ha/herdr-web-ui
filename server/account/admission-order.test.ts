@@ -8,7 +8,6 @@ import { mergeRegistries } from "../state-merge.ts";
 import { relayFixture } from "../relay/test-helpers.ts";
 import { ADMISSION_FILE, compareAdmission, isRowOrigin, remoteReach } from "./admission-order.ts";
 import { PcAccountState } from "./pc-binding.ts";
-import { SafetyLog } from "./safety-log.ts";
 
 const dirs: string[] = [];
 const fixtures: ReturnType<typeof relayFixture>[] = [];
@@ -52,7 +51,7 @@ describe("one admission order per PC (origin and admit_no)", () => {
     const dir = stateDir();
     const pc = PcAccountState.open(dir);
     pc.migrate("acct_1", true);
-    const devices = new DeviceStore(dir, null, null, { pc, safety: SafetyLog.open(dir) });
+    const devices = new DeviceStore(dir, null, null, { pc });
     const older = await pairRelay(devices, Date.now() - 1000);
     expect(pc.setServiceStep2Off(true)).toBe(true);
     const browser = devices.pair(devices.startPairing().code, "Opt-out browser", "drive");
@@ -60,7 +59,7 @@ describe("one admission order per PC (origin and admit_no)", () => {
     const id = browser.device.id;
     expect(devices.match(browser.token)?.id).toBe(id);
     expect(pc.setServiceStep2Off(false)).toBe(true);
-    const reopened = new DeviceStore(dir, null, null, { pc: PcAccountState.open(dir), safety: SafetyLog.open(dir) });
+    const reopened = new DeviceStore(dir, null, null, { pc: PcAccountState.open(dir) });
     expect({ olderMemberReachesNewRow: remoteReach(row(dir, older), row(dir, id)),
       cookieMayRevokeOlderMember: reopened.remoteRevoke(id, older) === "allowed" })
       .toEqual({ olderMemberReachesNewRow: true, cookieMayRevokeOlderMember: false });

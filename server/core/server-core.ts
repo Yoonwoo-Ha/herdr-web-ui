@@ -14,7 +14,7 @@ import type { UsageLoginService } from "../usage-login.ts";
 import type { UsageService } from "../usage.ts";
 import { claudeBoxReads, createSubmitText, freeAgentInput, freeClaudeBox } from "./composer.ts";
 import { claudeInputEmpty } from "../claude-input.ts";
-import { type Client, createConnections, send, type SocketData } from "./connections.ts";
+import { type Client, createConnections, type SocketData } from "./connections.ts";
 import { createInputLane } from "./input.ts";
 import { createPendingDelivery } from "./pending.ts";
 import { createPromptWatch } from "./prompt-watch.ts";
@@ -110,7 +110,6 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
     serverBrowser: options.serverBrowserFeature,
     serverBrowserOff: options.serverBrowserOff,
     clients, present, stopped: () => stopped, admit, setRole: (client, mode) => { setRole(client, mode); if (mode === "observe") releaseFit(client); }, watchable: () => capabilities().attach === "pty-cli", terminalHistory: () => capabilities().attach !== "pty-cli", terminalModes: () => capabilities().attach === "hc", watchPane, unwatchPane, end, holdPending, attachments, clientSnapshot, herdrLifetime: currentHerdrLifetime, browserSnapshot, countVisit, drainOutput,
-    notices: { replay: (deviceId) => devices.noticeReplay(deviceId), seen: (deviceId, seq) => devices.noticeSeen(deviceId, seq) },
     // each frame type by name, with the handler of the module that owns it: anything else on a frame object never
     // becomes a frame a client can send, and a type named twice fails the build instead of replacing a handler
     frames: {
@@ -132,13 +131,6 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
       "browser-control": browserControl.frames["browser-control"],
       "browser-input": browserControl.frames["browser-input"],
     },
-  });
-  // a journal entry goes at once to each connected row it concerns (P10); one not connected hears it at its next connect
-  devices.onNotice((entry) => {
-    for (const client of clients) {
-      const notice = client.data.deviceId === undefined ? null : devices.noticeFor(client.data.deviceId, entry);
-      if (notice) send(client, { type: "device-notice", notice });
-    }
   });
   // however a connection ends (closed, revoked, stalled), its socket closes: the tabs it held go back to their agents.
   // Bun's own sockets and a relay session's (server/relay/link.ts, direct.ts) both close through these

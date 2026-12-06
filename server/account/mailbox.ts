@@ -999,16 +999,9 @@ export class AccountMailbox {
           const record = batch[0];
           if (opensAll && isAllow(record)) continue;
           if (opensAll && typeof record === "object" && record !== null && "kind" in record && record.kind === "block") {
-            // applyBlock owns parseSafetyRecord and signature verification. Never ack an unwritten deny.
-            const receipt = await this.options.devices.applyBlock(record, "mailbox");
-            if (receipt.outcome === "refused") {
-              // The verified block is already in the durable safety queue. Do not postpone later records or the read.
-              if (receipt.reason === "unknown_target") continue;
-              // Disk/queue failures also return record_invalid, but leave the PC strict.
-              if (receipt.reason === "record_invalid" && !this.options.devices.failsClosed) continue;
-              throw new Error(`Mailbox block not applied: ${receipt.reason}`);
-            }
-            if (receipt.outcome === "applied") applied++;
+            // a block keeps nobody out any more (#5306): it is refused as record_invalid, and the read goes on unless this
+            // PC fails closed
+            if (this.options.devices.failsClosed) throw new Error("Mailbox block not applied: record_invalid");
             continue;
           }
           // a remove waiting on its signer joins `early` at once, so an add for its key later in the page meets it

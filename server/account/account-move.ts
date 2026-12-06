@@ -6,7 +6,6 @@ import type { RelayIdentity } from "../relay/identity.ts";
 import type { RelayService } from "../relay/service.ts";
 import { AccountServiceRefusal, MAILBOX_PULL_MS, type AccountMailbox } from "./mailbox.ts";
 import { MoveJournalFile, type MoveJournal } from "./account-move-journal.ts";
-import type { SafetyLog } from "./safety-log.ts";
 
 const pending = { state: "pending" } as const;
 type MoveOutcome = AccountMoveAnswer | { readonly error: { readonly code: string; readonly message: string }; readonly status: number };
@@ -22,7 +21,6 @@ type Ports = {
   readonly devices: DeviceStore;
   readonly relay: RelayService;
   readonly mailbox: AccountMailbox;
-  readonly safety: SafetyLog | null;
 };
 
 /**
@@ -74,7 +72,6 @@ export class AccountMove {
     }
     if (binding?.account === into) return moved(into);
     if (!binding) return refuse("not_in_account", "This PC is not in an account");
-    if (this.ports.safety?.state().locked) return refuse("locked", "Unlock this PC on its own screen first");
     if (devices.failsClosed || binding.pending || devices.revokeAllError || mailbox.serviceOff() || !pc) return unavailable();
     // the window's ask after a move given up meanwhile (by a retry of the server's own) answers how it ended
     const ended = this.journal.aborted();
@@ -191,7 +188,6 @@ export class AccountMove {
     }
     if (this.committed(intent)) return this.finish(intent, identity);
     if (devices.standingAccountBinding()?.bind_id !== intent.from.bind_id) return this.abort(intent, "binding_changed");
-    if (this.ports.safety?.state().locked) return pending;
 
     let listing: string | undefined;
     let pass: Record<string, unknown>;
@@ -218,12 +214,12 @@ export class AccountMove {
       throw error;
     }
 
-    if (this.stopped || devices.failsClosed || this.ports.safety?.state().locked) return pending;
+    if (this.stopped || devices.failsClosed) return pending;
     const listingId = listing;
     const changed = await mailbox.commitMove(intent.from.bind_id, () => this.journal.commit(intent, () => {
       const before = devices.standingAccountBinding();
       if (before?.bind_id !== intent.from.bind_id || relay.currentIdentity()?.server_id !== identity.server_id) return "binding_changed";
-      if (this.stopped || devices.failsClosed || this.ports.safety?.state().locked || devices.revokeAllError) return "pending";
+      if (this.stopped || devices.failsClosed || devices.revokeAllError) return "pending";
       // the pass the destination just issued is the one kept: the switch asks for no second one
       relay.adoptPass(pass, intent.into);
       devices.rebindAccount(intent.from.bind_id, { account: intent.into, listing_id: listingId, at: intent.started_at });

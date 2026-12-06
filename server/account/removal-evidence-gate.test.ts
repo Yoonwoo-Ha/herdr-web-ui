@@ -2,12 +2,13 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportAccountKey, type SafetyRecord } from "../../shared/account-records.ts";
+import { exportAccountKey } from "../../shared/account-records.ts";
 import { DeviceStore } from "../devices.ts";
 import { relayConnection, relayDevice, relayFixture } from "../relay/test-helpers.ts";
 import { PcAccountState } from "./pc-binding.ts";
-import { REMOVAL_FILE, RemovalEvidence } from "./removal-evidence.ts";
-import { pcRecordId, SafetyLog } from "./safety-log.ts";
+
+/** Where an older release kept its removal evidence (legacy-state.ts reads it once). */
+const REMOVAL_FILE = "account-removed.json";
 
 const AT = "2026-10-01T00:00:00.000Z";
 const LATER = "2026-10-02T00:00:00.000Z";
@@ -27,21 +28,13 @@ const row = (id: string, k: string, created_at = AT) => ({ id, label: "Phone", r
 const put = (dir: string, file: string, value: unknown) => writeFileSync(join(dir, file), JSON.stringify(value), { mode: 0o600 });
 const tombstones = (list: unknown[]) => ({ v: 1, tombstones: list });
 function open(dir: string) {
-  const log = SafetyLog.open(dir);
-  return new DeviceStore(dir, null, null, { safety: log, pc: PcAccountState.open(dir), removals: RemovalEvidence.open(dir, log) });
+  return new DeviceStore(dir, null, null, { pc: PcAccountState.open(dir) });
 }
 function start(dir: string, sibling?: string) {
   const fixture = relayFixture(false, { stateDir: dir, accountOpensAll: true, ...(sibling ? { siblingStateDir: sibling } : {}) });
   fixtures.push(fixture);
   dirs.splice(dirs.indexOf(dir), 1);
   return fixture.app.context.services.devices;
-}
-
-/** A re-pair of a revoked key here, as S2-08 allows it: a screen confirm that names the standing Revoke (P13). */
-function rePair(devices: DeviceStore, dir: string, k: string, label = "Again"): string {
-  const revokes = (JSON.parse(readFileSync(join(dir, REMOVAL_FILE), "utf8")) as { revokes: { id: string }[] }).revokes;
-  const { codeId } = devices.redeemCode(devices.startPairing().code, "code", k) as { codeId: string };
-  return devices.admitConfirmed({ codeId, key: k, label, source: "screen", unrevokes: revokes.map((r) => r.id) })!.id;
 }
 
 describe("removal evidence holds through crashes, siblings and damaged files (P13, T26, T48, S19)", () => {
@@ -78,94 +71,6 @@ describe("removal evidence holds through crashes, siblings and damaged files (P1
     expect(devices.has("aaaaaaaaaaaaaaaa")).toBe(false);
     expect(devices.isTombstoned(k)).toBe(true);
     expect(existsSync(join(active, REMOVAL_FILE))).toBe(false);
-  });
-
-  test("T26: a stop between a re-pair's row and its unrevoke keeps the row; a stop before the row keeps the Revoke", async () => {
-    const dir = stateDir();
-    const k = await key();
-    const devices = open(dir);
-    const id = devices.pairRelay(devices.startPairing().code, "Phone", k)!.device.id;
-    devices.revoke(id);
-    const revoked = readFileSync(join(dir, REMOVAL_FILE));
-    // the Revoke ends only by a confirm on this PC's screen that names it (P13, S2-08)
-    const revokeId = (JSON.parse(revoked.toString("utf8")) as { revokes: { id: string }[] }).revokes[0]!.id;
-    const { codeId } = devices.redeemCode(devices.startPairing().code, "code", k) as { codeId: string };
-    const again = devices.admitConfirmed({ codeId, key: k, label: "Again", source: "screen", unrevokes: [revokeId] })!.id;
-    // the unrevoke never reached the disk
-    writeFileSync(join(dir, REMOVAL_FILE), revoked, { mode: 0o600 });
-    expect(open(dir).has(again)).toBe(true);
-    const before = stateDir();
-    const other = open(before);
-    const gone = other.pairRelay(other.startPairing().code, "Phone", k)!.device.id;
-    other.revoke(gone);
-    expect(open(before).isTombstoned(k)).toBe(true);
-  });
-
-  test("S19: removal evidence that will not parse, or is of another version, is strict and kept byte for byte", () => {
-    for (const text of ["not json", JSON.stringify({ v: 9, markers: [], revokes: [], unrevokes: [] })]) {
-      const dir = stateDir();
-      writeFileSync(join(dir, REMOVAL_FILE), text, { mode: 0o600 });
-      const devices = open(dir);
-      expect(devices.failsClosed).toBe(true);
-      expect(readFileSync(join(dir, REMOVAL_FILE), "utf8")).toBe(text);
-    }
-  });
-
-  test("S19: a pending tombstone file that cannot be read is strict and kept", () => {
-    const dir = stateDir();
-    writeFileSync(join(dir, "account-tombstones.pending.json"), "not json", { mode: 0o600 });
-    const devices = open(dir);
-    expect(devices.failsClosed).toBe(true);
-    expect(readFileSync(join(dir, "account-tombstones.pending.json"), "utf8")).toBe("not json");
-  });
-
-  test("T26: a pending-only tombstone is written to the tombstone file once taken in, and an old local tombstone imports once", async () => {
-    const dir = stateDir();
-    const k = await key();
-    put(dir, "account-tombstones.pending.json", tombstones([{ key: k, account: "", record_id: "local", removed_at: LATER }]));
-    open(dir);
-    expect(existsSync(join(dir, "account-tombstones.pending.json"))).toBe(false);
-    expect(JSON.stringify(JSON.parse(readFileSync(join(dir, "account-tombstones.json"), "utf8")))).toContain(k);
-    open(dir);
-    expect((JSON.parse(readFileSync(join(dir, REMOVAL_FILE), "utf8")) as { revokes: unknown[] }).revokes).toHaveLength(1);
-  });
-
-  test("S19: removal evidence others can write is not trusted", () => {
-    if (process.platform === "win32") return;
-    const dir = stateDir();
-    open(dir);
-    chmodSync(join(dir, REMOVAL_FILE), 0o666);
-    const devices = open(dir);
-    expect(devices.failsClosed).toBe(true);
-  });
-
-  test("P13, S19: a Revoke made while the tombstone file is damaged stands as evidence, and its row stays out after a stop", async () => {
-    const dir = stateDir();
-    const k = await key();
-    const devices = open(dir);
-    const id = devices.pairRelay(devices.startPairing().code, "Phone", k)!.device.id;
-    const kept = readFileSync(join(dir, "devices.json"));
-    rmSync(join(dir, "account-tombstones.json"), { force: true });
-    mkdirSync(join(dir, "account-tombstones.json"));
-    const damaged = open(dir);
-    expect(damaged.failsClosed).toBe(true);
-    damaged.revoke(id);
-    expect((JSON.parse(readFileSync(join(dir, REMOVAL_FILE), "utf8")) as { revokes: unknown[] }).revokes).toHaveLength(1);
-    // a stop before the row left the registry
-    writeFileSync(join(dir, "devices.json"), kept, { mode: 0o600 });
-    rmSync(join(dir, "account-tombstones.json"), { recursive: true, force: true });
-    const restarted = open(dir);
-    expect(restarted.has(id)).toBe(false);
-    expect((JSON.parse(readFileSync(join(dir, REMOVAL_FILE), "utf8")) as { revokes: { id: string }[] }).revokes).toHaveLength(1);
-  });
-
-  test("P13: a Revoke is imported once: its own id is the one a restart reads it back under", async () => {
-    const dir = stateDir();
-    const devices = open(dir);
-    const id = devices.pairRelay(devices.startPairing().code, "Phone", await key())!.device.id;
-    devices.revoke(id);
-    open(dir);
-    expect((JSON.parse(readFileSync(join(dir, REMOVAL_FILE), "utf8")) as { revokes: unknown[] }).revokes).toHaveLength(1);
   });
 
   function startAt(dir: string, accountOpensAll: boolean) {
@@ -226,19 +131,6 @@ describe("removal evidence holds through crashes, siblings and damaged files (P1
     expect(new DeviceStore(dir).accountError).toBeNull();
   });
 
-  test("P13, rule 1: a Revoke made while the removal evidence cannot be trusted leaves a tombstone, which holds once the evidence file is deleted", async () => {
-    if (process.platform === "win32") return;
-    const dir = stateDir();
-    const k = await key();
-    const devices = open(dir);
-    const id = devices.pairRelay(devices.startPairing().code, "Phone", k)!.device.id;
-    chmodSync(join(dir, REMOVAL_FILE), 0o666);
-    open(dir).revoke(id);
-    rmSync(join(dir, REMOVAL_FILE));
-    const repaired = open(dir);
-    expect(repaired.isTombstoned(k)).toBe(true);
-  });
-
   test("P13, G6: a Revoke made while the removal evidence cannot be trusted keeps its key out at relay sign-in after each repair", async () => {
     if (process.platform === "win32") return;
     const repairs: [string, (path: string, before: Buffer) => void, (path: string, before: Buffer) => void][] = [
@@ -297,7 +189,6 @@ describe("removal evidence holds through crashes, siblings and damaged files (P1
     expect(await signsIn(fixture, device)).toBe(false);
   });
 
-
   test("P13: with the registry blocked, a row whose Revoke fell back to main's tombstone under untrusted evidence is refused at relay sign-in", async () => {
     if (process.platform === "win32") return;
     const dir = stateDir();
@@ -319,21 +210,6 @@ describe("removal evidence holds through crashes, siblings and damaged files (P1
     fixtures.push(fixture);
     dirs.splice(dirs.indexOf(dir), 1);
     expect(await signsIn(fixture, device)).toBe(false);
-  });
-
-  test("T26: a re-pair in the very millisecond of its Revoke is still later than it: a stop before the unrevoke keeps the row", async () => {
-    const dir = stateDir();
-    const k = await key();
-    setSystemTime(new Date("2026-10-01T00:00:00.000Z"));
-    try {
-      const devices = open(dir);
-      const id = devices.pairRelay(devices.startPairing().code, "Phone", k)!.device.id;
-      devices.revoke(id);
-      const revoked = readFileSync(join(dir, REMOVAL_FILE));
-      const again = rePair(devices, dir, k);
-      writeFileSync(join(dir, REMOVAL_FILE), revoked, { mode: 0o600 });
-      expect(open(dir).has(again)).toBe(true);
-    } finally { setSystemTime(); }
   });
 
   test("P13: a Revoke made after the wall clock stepped back is still later than the row it revoked, which stays out after a stop", async () => {
@@ -376,6 +252,18 @@ describe("removal evidence holds through crashes, siblings and damaged files (P1
     expect(await signsIn(fixture, device)).toBe(false);
   });
 
+  test("with Step 2 off, a tombstone blocks alone made keeps nobody out; an account removal's still does", async () => {
+    const dir = stateDir();
+    const [blocked, removed] = await Promise.all([key(), key()]);
+    const at = new Date().toISOString();
+    writeFileSync(join(dir, "account-tombstones.json"), JSON.stringify({ v: 1, tombstones: [
+      { key: blocked, account: "acct_1", record_id: "b1", removed_at: at, records: [{ id: "b1", kind: "block" }] },
+      { key: removed, account: "acct_1", record_id: "r1", removed_at: at, records: [{ id: "r1", kind: "remove" }] },
+    ] }), { mode: 0o600 });
+    const devices = new DeviceStore(dir);
+    expect([devices.isTombstoned(blocked), devices.isTombstoned(removed)]).toEqual([false, true]);
+  });
+
   test("with the flag off, a row a tombstone covers stays out whatever form its times take, as on main", async () => {
     for (const [created, removed] of [["2026-10-01T00:00:00.000Z", "not-a-time"], ["+010000-01-01T00:00:00.000Z", "2026-10-02T00:00:00.000Z"]] as const) {
       const dir = stateDir();
@@ -386,23 +274,4 @@ describe("removal evidence holds through crashes, siblings and damaged files (P1
     }
   });
 
-  test("P13, T61: a removal arriving while the safety log cannot be read is taken in once it can be, outranking the forgets it held", async () => {
-    const dir = stateDir();
-    const k = await key();
-    open(dir);
-    // an old forget of this key's removal in the account, already in the log
-    const forgot = SafetyLog.open(dir).append({ record: { v: 1, id: pcRecordId(), kind: "forget", account: "acct", target: k, signer: "pc", signed_at: AT, signature: "" } as SafetyRecord, got: "pc" });
-    expect(forgot).toMatchObject({ outcome: "applied" });
-    const log = readFileSync(join(dir, "account-log.json"));
-    // the removal arrives while the log cannot be read
-    put(dir, "account-tombstones.json", tombstones([{ key: k, account: "acct", record_id: "r".repeat(32), removed_at: LATER }]));
-    writeFileSync(join(dir, "account-log.json"), "not json", { mode: 0o600 });
-    // a restart: this process keeps one handle per folder, so the old one goes first
-    SafetyLog.open(dir).close();
-    expect(open(dir).failsClosed).toBe(true);
-    SafetyLog.open(dir).close();
-    // repaired: the old forget is read again, and the removal still stands
-    writeFileSync(join(dir, "account-log.json"), log, { mode: 0o600 });
-    expect(open(dir).removedByAccount(k)).toBe(true);
-  });
 });

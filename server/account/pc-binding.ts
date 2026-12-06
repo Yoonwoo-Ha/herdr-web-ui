@@ -564,15 +564,6 @@ export class PcAccountState {
   nextAdmission(): number { return this.doc.next_admit; }
 
   /** A denial or a policy change reached the disk (P14): a decision that noted the old gen does not commit. */
-  /** Whether this PC's removal evidence was on disk once (S19). */
-  evidenceWritten(): boolean { return this.doc.evidence_written === true; }
-
-  /** The removal evidence is on disk: from now on its file missing is damage (S19). Written once. */
-  noteEvidenceWritten(): void {
-    if (this.doc.evidence_written === true || this.problem !== null || this.fresh) return;
-    this.write({ ...this.doc, evidence_written: true });
-  }
-
   raiseGen(): void { this.write({ ...this.doc, gen: this.doc.gen + 1 }); }
 
   /** The first-device fact (T67): the key that bound the PC, and its proved sign-in key or null. */

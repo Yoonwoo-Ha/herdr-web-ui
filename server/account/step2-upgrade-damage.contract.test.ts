@@ -3,8 +3,10 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, readlinkSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../index.ts";
-import { REMOVAL_FILE } from "./removal-evidence.ts";
 import { credentialStatus, hasReleaseFixtures, v057Fixture } from "./step2-upgrade-v057.test-helpers.ts";
+
+/** Where an older release kept its removal evidence (legacy-state.ts reads it once). */
+const REMOVAL_FILE = "account-removed.json";
 
 const root = mkdtempSync(join(tmpdir(), "ovis-upgrade-damage-"));
 let release: Awaited<ReturnType<typeof v057Fixture>>;

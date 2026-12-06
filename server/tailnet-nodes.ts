@@ -4,7 +4,7 @@
  *
  * A node is named by its Tailscale StableNodeID (`tailscale whois`), which survives a key rotation; its hostname is
  * shown only. A paired row records the nodes its own credential arrives from (DeviceStore.noteTailnetNode); removing
- * the row blocks them, in the same step and journalled (DeviceStore.keepOutTailnetNodes). The removal dialog also
+ * the row blocks them, in the same step (DeviceStore.keepOutTailnetNodes). The removal dialog also
  * offers the nodes of the owner's login seen lately, for a phone that only ever came in by its login. Revoke all
  * blocks every node seen so far. The list is private, durable and merged with a sibling state folder like a
  * tombstone: per node the later change (a block, or the Allow that ended it) stands.
@@ -74,8 +74,6 @@ const readNodes = (path: string): StoredTailnetNode[] | null => readPrivateList(
 const readDenials = (path: string): { id: string; at: string }[] | null => readPrivateList(path, "denials", isDenial);
 
 const time = (at: string | null) => at === null ? -Infinity : Date.parse(at);
-/** How far after a block's removal its node block was stamped: the two writes of one apply turn, milliseconds apart. */
-const BLOCK_STAMP_MS = 5_000;
 
 /** One node from two copies: the later block or Allow stands, and the later sighting names it. */
 function mergeNode(a: StoredTailnetNode, b: StoredTailnetNode): StoredTailnetNode {
@@ -154,8 +152,8 @@ export class TailnetNodes {
   get problem(): string | null { return this.failure; }
 
   /**
-   * The nodes the durable denials name (removal evidence: an account record's drop carries its rows' nodes), taken in
-   * at start: a node block that did not land with its drop is written now. An Allow written after a denial stands.
+   * The nodes the durable denials name, taken in at start: a node block that did not land with its drop is written
+   * now. An Allow written after a denial stands.
    */
   takeDenials(denials: readonly { readonly id: string; readonly at: string }[]): void {
     if (this.failure !== null) return;
@@ -170,20 +168,6 @@ export class TailnetNodes {
     for (const [id, at] of due) if (!next.some((own) => own.id === id)) next.push({ id, hostname: id, login: null, seen_at: null, blocked: true, changed_at: at });
     try { this.write(trimmed(next)); }
     catch (error) { this.failClosed(`The Tailscale devices a removal keeps out could not be written (${error instanceof Error ? error.message : String(error)}): no Tailscale login is let in until this PC restarts.`); }
-  }
-
-  /**
-   * The nodes blocks ("Not me") kept out, taken back at start: a block keeps nobody out any more. Only a node whose block
-   * a block wrote (stamped within seconds of it) comes back; one blocked again later, or allowed since, is left as it is.
-   */
-  liftBlockDenials(denials: readonly { readonly id: string; readonly at: string }[]): void {
-    if (this.failure !== null || denials.length === 0) return;
-    const byBlock = (node: StoredTailnetNode) => node.blocked && denials.some(({ id, at }) => id === node.id
-      && Math.abs(time(node.changed_at) - time(at)) <= BLOCK_STAMP_MS);
-    if (!this.nodes.some(byBlock)) return;
-    const changedAt = new Date(this.now()).toISOString();
-    try { this.write(this.nodes.map((node) => byBlock(node) ? { ...node, blocked: false, changed_at: changedAt } : node)); }
-    catch (error) { console.error(`[tailnet-nodes] the Tailscale devices a block kept out could not be let back in: ${error instanceof Error ? error.message : String(error)}`); }
   }
 
   /** Every node is kept out from now on, and every live connection of one ends: a block that should stand did not land. */
@@ -329,7 +313,7 @@ export class TailnetNodes {
 export interface TailnetNodeRows {
   noteTailnetNode(rowId: string, nodeId: string): void;
   tailnetRowsOf(nodeId: string): string[];
-  keepOutTailnetNodes(nodes: readonly { readonly id: string; readonly hostname?: string }[], row?: string | null): string[];
+  keepOutTailnetNodes(nodes: readonly { readonly id: string; readonly hostname?: string }[]): string[];
   allowTailnetNode(id: string): void;
 }
 

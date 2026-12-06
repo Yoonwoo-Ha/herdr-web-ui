@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ACCOUNT_DEVICES_FILE, AccountDeviceStore, type AccountRowPorts } from "./account-devices.ts";
-import { keyOf, listOrigins, nameOf, SERVER, snapshotList } from "./account-devices.test-helpers.ts";
+import { keyOf, listOrigins, SERVER, snapshotList } from "./account-devices.test-helpers.ts";
 
 const DAY = 24 * 60 * 60_000;
 const dirs: string[] = [];
@@ -16,7 +16,6 @@ function machine() {
   const events: string[] = [];
   const guard = { admits: true };
   const ports: AccountRowPorts = {
-    journal: (entry) => { events.push(`journal ${entry.kind} ${nameOf(entry.key)}${entry.reason ? ` ${entry.reason}` : ""}`); },
     closeSessions: (rowId, reason) => { events.push(`close ${rowId} ${reason}`); },
     heldByDevicesJson: () => false,
     admits: () => guard.admits,

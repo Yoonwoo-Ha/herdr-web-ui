@@ -350,10 +350,8 @@ export function createServer(
     ? { boundAccount: pcAccount.account() } : {};
   const moved = (pcAccount?.clears() ?? []).flatMap(({ moved }) =>
     moved && moved.from !== bindingRule.boundAccount ? [{ account: moved.from, at: moved.at }] : []);
-  // the twins, in the sibling folder, of this folder's closed copies that were approved on this PC's screen (#4418)
-  const screenApprovedTwins: StoredDevice[] = [];
   const merge = sibling && !untouched ? mergeSiblingState(stateDir, sibling, undefined, opensAll ? { ...bindingRule, holdImports: false,
-    dropConflictingKeys: true, sharedLegacyIdentity, onScreenApprovedTwin: (twin) => screenApprovedTwins.push(twin),
+    dropConflictingKeys: true, sharedLegacyIdentity,
     ...(moved.length ? { moved: (row: StoredDevice) => moved.reduce(markBeforeMove, row) } : {}) } : {}) : null;
   const siblingLegacyCredential = merge ? merge.legacyCredential : !untouched ? recordedLegacyCredential(stateDir) : undefined;
   const accountBlocked = migrationError ?? accountMerge;
@@ -370,8 +368,6 @@ export function createServer(
   const devices: DeviceStore = new DeviceStore(stateDir, merge?.devicesBlocked ?? pcAccount.strict, accountBlocked, {
     pc: pcAccount, joinedRows: rowsForDevices, siblingLegacyCredential,
     foreignSibling: !!candidate && realStateDirectory(candidate) && !sibling,
-    ...(merge?.devicesBlocked === null && screenApprovedTwins.length > 0 ? { twinScreenOrigin: (row: StoredDevice) => screenApprovedTwins.find(twin =>
-      twin.id === row.id && twin.relay_public_key === row.relay_public_key && twin.token_hash === row.token_hash)?.origin } : {}),
   });
   devices.attachTailnetNodes(tailnetNodes);
   // a join is told to every window of this PC that opens until one of them sees it (server/join-notices.ts)
@@ -386,7 +382,7 @@ export function createServer(
     service: (() => { try { return accountServiceUrl(options.accountService?.url); } catch (error) { return error instanceof Error ? error : new Error(String(error)); } })(), ...(options.accountService?.fetch ? { fetch: options.accountService.fetch } : {}),
   });
   const accountMove = pcAccount === null ? null : AccountMove.open({ stateDir, sibling: sibling ?? null, devices, relay: ovisRelay,
-    mailbox: accountMailbox, safety: null });
+    mailbox: accountMailbox });
   // the machine profile has no open install: from its first answer only the caller on its owner's socket and a device through the relay with its proof get in
   if (options.profile === "machine") devices.closeGate();
   const preferences = new PreferenceStore(stateDir);
@@ -722,10 +718,10 @@ export function createServer(
     try { return openConfirmListener(localConfirms, { stateDir }); }
     catch (error) { console.error(`The local confirm page did not open: ${error instanceof Error ? error.message : String(error)}`); return null; }
   };
-  // Leaving an account does not end its denials. While one stands, the PC's screen still approves exact keys.
-  let confirmListener = devices.screenApprovalActive() ? openConfirms() : null;
+  // While this PC is in an account, or cannot tell whether it is, its screen approves exact keys.
+  let confirmListener = devices.accountPolicyActive() ? openConfirms() : null;
   const syncConfirmListener = () => {
-    if (devices.screenApprovalActive()) confirmListener ??= openConfirms();
+    if (devices.accountPolicyActive()) confirmListener ??= openConfirms();
     else { confirmListener?.stop(); confirmListener = null; }
   };
   const desktopOwner = localConfirms && options.desktopOwner ? desktopOwnerChannel(localConfirms, options.desktopOwner) : null;
@@ -783,13 +779,13 @@ export function createServer(
       // once it is in, the endpoint opens where the setting is on, and every device hears this PC now runs a browser
       start: () => chromeDownload.start().then(() => { followBrowserSetting(); core.featuresChanged(); }),
     },
-    get localConfirms() { return devices.screenApprovalActive() ? localConfirms : undefined; },
-    get pendingRedemptions() { return devices.screenApprovalActive() ? pendingRedemptions : undefined; },
-    get keyProofPairings() { return devices.screenApprovalActive() ? keyProofPairings : undefined; },
-    get askScreenForKey() { return devices.screenApprovalActive() ? askScreen : undefined; },
+    get localConfirms() { return devices.accountPolicyActive() ? localConfirms : undefined; },
+    get pendingRedemptions() { return devices.accountPolicyActive() ? pendingRedemptions : undefined; },
+    get keyProofPairings() { return devices.accountPolicyActive() ? keyProofPairings : undefined; },
+    get askScreenForKey() { return devices.accountPolicyActive() ? askScreen : undefined; },
     tailscaleBinary: options.tailscaleBinary,
     get openConfirmPage() {
-      if (!devices.screenApprovalActive()) return undefined;
+      if (!devices.accountPolicyActive()) return undefined;
       return async () => confirmListener !== null && await (options.openBrowser ?? openOnDesktop)(`http://127.0.0.1:${confirmListener.port}/`);
     },
     get portalStartupResult() { return portalStartupResult; },

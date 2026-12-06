@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportAccountKey, signAccountRecord } from "../../shared/account-records.ts";
 import { mergeAccountState } from "./account-merge.ts";
-import { REMOVAL_FILE } from "./removal-evidence.ts";
+
+/** Where an older release kept its removal evidence (legacy-state.ts reads it once). */
+const REMOVAL_FILE = "account-removed.json";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -16,7 +18,6 @@ function dir(): string {
 const put = (at: string, file: string, value: unknown) => writeFileSync(join(at, file), JSON.stringify(value), { mode: 0o600 });
 
 describe("merging two folders' account state fails closed on what it cannot trust (T28, T48, S19)", () => {
-
 
   test("T41, T48: a waiting signed removal one folder counted is waiting in both after the merge", () => {
     const [active, sibling] = [dir(), dir()];
@@ -48,6 +49,5 @@ describe("merging two folders' account state fails closed on what it cannot trus
     expect(mergeAccountState(active, sibling)).toEqual(expect.stringContaining("conflicting records with the same id"));
     expect(snapshot()).toEqual(before);
   });
-
 
 });

@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { accountDeviceId } from "../../shared/account-records.ts";
 import { FakeAccountService } from "../../shared/account-service-fake.ts";
 import { createServer } from "../index.ts";
+import { writePrivateState } from "../private-state.ts";
 import { rotateRelayIdentity } from "../relay/identity.ts";
 import { bounded, relayConnection } from "../relay/test-helpers.ts";
-import { SafetyLog } from "./safety-log.ts";
 import { ACCOUNT, registerSnapshotPc } from "./listed-pc.test-helpers.ts";
 import { ask, phone } from "./pairing.test-helpers.ts";
 import { credentialStatus, hasReleaseFixtures, v057Fixture } from "./step2-upgrade-v057.test-helpers.ts";
@@ -17,6 +18,14 @@ const available = hasReleaseFixtures();
 let release: Awaited<ReturnType<typeof v057Fixture>>;
 beforeAll(async () => { if (available) release = await v057Fixture(join(root, "release")); }, 30_000);
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+/** A lock of this PC, appended to the release's safety log (`account-log.json`) as that release appends one. */
+function appendReleaseLock(stateDir: string, account: string): void {
+  const path = join(stateDir, "account-log.json");
+  const log = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) as { next: number; entries: unknown[] } : { v: 1, next: 1, base: [], entries: [], waiting: [] };
+  const record = { v: 1, id: randomBytes(16).toString("hex"), kind: "lock", account, target: null, signer: "pc", signed_at: new Date().toISOString(), signature: "" };
+  writePrivateState(path, { ...log, next: log.next + 1, entries: [...log.entries, { n: log.next, got: "pc", record }] });
+}
 
 test.skipIf(!available).each(["lock", "held-key"] as const)(
   "a real release’s %s no longer refuses an eligible phone after upgrade and restart", async policy => {
@@ -64,9 +73,7 @@ test.skipIf(!available).each(["lock", "held-key"] as const)(
       switch (policy) {
         case "lock": {
           await released.stop();
-          const log = SafetyLog.open(stateDir);
-          try { expect(log.appendLock({ account: ACCOUNT }).outcome).toBe("applied"); }
-          finally { log.close(); }
+          appendReleaseLock(stateDir, ACCOUNT);
           // The released server enforces its standing lock, including the old registry teardown.
           released = startRelease();
           break;

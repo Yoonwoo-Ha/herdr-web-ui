@@ -1,4 +1,5 @@
 /** One-time transition from the PC's old account policy to a snapshot cache plus local Revokes. */
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { parseAccountDevicesFile } from "../../shared/account-snapshot.ts";
@@ -6,11 +7,61 @@ import { isAccountKeyEncoding, isIsoTime } from "../../shared/account-records.ts
 import { pairedAfterRemoval, parseTombstones, readDeviceRegistry, type AccountTombstone } from "../devices.ts";
 import { isJsonObject } from "../http.ts";
 import { privateStateRefusal, writePrivateState } from "../private-state.ts";
-import { blockMade, localRevokeId, parseEvidence } from "./removal-evidence.ts";
 
 const RETIRED = ["account-log.json", "account-log-overflowed.json", "account-order.json", "account-held.json",
   "account-enrolling.json", "account-removed.json", "device-journal.json", "account-handed-lifts.json", "account-approval.json", "restamp.json", "restamp-rollback.json",
   "restamp-participant.json", "restamp-folder-id.json", "restamp-done.json", "restamp-refused.json"];
+
+/** A row drop an older release recorded in `account-removed.json`: the admission of the row it ended, and why. */
+interface RowDrop { readonly row: string; readonly admit_no: number; readonly how: "remove" | "block" | "revoke" | "revoke_all"; readonly journalled?: number }
+
+function isRowDrop(value: unknown): value is RowDrop {
+  return typeof value === "object" && value !== null &&
+    "row" in value && typeof value.row === "string" &&
+    "admit_no" in value && typeof value.admit_no === "number" && Number.isSafeInteger(value.admit_no) && value.admit_no > 0 &&
+    "how" in value && (value.how === "remove" || value.how === "block" || value.how === "revoke" || value.how === "revoke_all") &&
+    (!("journalled" in value) || (typeof value.journalled === "number" && Number.isSafeInteger(value.journalled) && value.journalled > 0));
+}
+
+/** Removals an older release kept per marker of `account-removed.json`, before it cut the rest off. */
+const MARKER_REMOVALS_MAX = 8;
+
+interface Removal { readonly id: string; readonly over: readonly string[]; readonly tomb: string; readonly at: string; readonly records?: readonly unknown[]; readonly tailnet_nodes?: readonly string[] }
+interface Marker { readonly key: string; readonly account: string; readonly removals: readonly Removal[] }
+interface Revoke { readonly id: string; readonly key: string; readonly account: string | null; readonly at: string; readonly untrusted_time?: true; readonly legacy_time?: true }
+interface Unrevoke { readonly id: string; readonly revoke: string; readonly at: string; readonly by: string }
+/** An older release's `account-removed.json`: account removals by (key, account), and this PC's Revokes apart. */
+interface RemovalEvidence { v: 1; markers: Marker[]; revokes: Revoke[]; unrevokes: Unrevoke[]; row_drops?: readonly RowDrop[] }
+
+const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
+
+/** The removal evidence `value` holds, or null when it is not an older release's form of it. */
+function parseEvidence(value: unknown): RemovalEvidence | null {
+  if (typeof value !== "object" || value === null) return null;
+  const doc = value as Partial<RemovalEvidence>;
+  if (doc.v !== 1 || !Array.isArray(doc.markers) || !Array.isArray(doc.revokes) || !Array.isArray(doc.unrevokes)) return null;
+  if (doc.row_drops !== undefined && !(Array.isArray(doc.row_drops) && doc.row_drops.every(isRowDrop))) return null;
+  const removalOk = (r: Removal) => typeof r === "object" && r !== null && typeof r.id === "string" && isStrings(r.over) && typeof r.tomb === "string" && typeof r.at === "string" && (r.records === undefined || Array.isArray(r.records)) && (r.tailnet_nodes === undefined || isStrings(r.tailnet_nodes));
+  if (!doc.markers.every((m) => typeof m === "object" && m !== null && typeof m.key === "string" && typeof m.account === "string" && Array.isArray(m.removals) && m.removals.every(removalOk))) return null;
+  if (!doc.revokes.every((r) => typeof r === "object" && r !== null && typeof r.id === "string" && typeof r.key === "string" && (r.account === null || typeof r.account === "string") && typeof r.at === "string" && (r.untrusted_time === undefined || (r.untrusted_time === true && isIsoTime(r.at))) && (r.legacy_time === undefined || r.legacy_time === true))) return null;
+  if (!doc.unrevokes.every((u) => typeof u === "object" && u !== null && typeof u.id === "string" && typeof u.revoke === "string" && typeof u.at === "string" && typeof u.by === "string")) return null;
+  return doc as RemovalEvidence;
+}
+
+/**
+ * Whether a removal or tombstone was made by blocks ("Not me") alone: every record it carries is a block. One that also
+ * carries a signed `remove`, none at all, or as many as an older Ovis kept before cutting the rest off (one cut off may
+ * have been a remove), is an account removal and still stands.
+ */
+export function blockMade(records: readonly unknown[] | undefined): boolean {
+  return records !== undefined && records.length > 0 && records.length < MARKER_REMOVALS_MAX
+    && records.every(record => typeof record === "object" && record !== null && "kind" in record && record.kind === "block");
+}
+
+/** The id of a local Revoke, the same whether it is made here or read back from a tombstone (P13). */
+export function localRevokeId(key: string, account: string, at: string): string {
+  return createHash("sha256").update(`${key}\n${account}\n${at}`).digest("hex").slice(0, 32);
+}
 
 export function realStateDirectory(dir: string): boolean {
   return lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() === true;

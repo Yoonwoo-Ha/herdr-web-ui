@@ -7,7 +7,7 @@ export function deviceStoreRows(state: { stateDir: string; serverId(): string | 
   return accountRowsFor(state.stateDir, state.serverId, {
     closeSessions: id => devices.closeAccountSessions(id),
     heldByDevicesJson: key => devices.holdsLocalKey(key),
-    admits: (key, account) => devices.admitsFromList(key, account) && !removing(key),
+    admits: key => devices.admitsFromList(key) && !removing(key),
     now: Date.now,
     admitOrigin: at => state.pc.admit("remote", "list", null, Date.parse(devices.nextStamp(at))),
   });

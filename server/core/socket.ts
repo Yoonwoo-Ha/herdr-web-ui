@@ -1,7 +1,6 @@
 import type { WebSocketHandler } from "bun";
 import { ACCOUNT_OPENS_ALL_CAPABILITY, accountOpensAll } from "../../shared/account-devices-api.ts";
 import { refuseBlock } from "../account/block-receipt.ts";
-import type { NoticeReplay } from "../../shared/account-devices-api.ts";
 import type { ClientMessage, ClientRole, ServerBrowserFeature, ServerFeature, SessionSnapshot } from "../../shared/protocol.ts";
 import { ConnectionDiagnostics } from "../connection-diagnostics.ts";
 import { faultOf, HerdrError, type HerdrFailureView, LARGE_REPLY_BYTES } from "../herdr/client.ts";
@@ -48,7 +47,7 @@ function watchablePane(paneId: unknown): paneId is string {
   return typeof paneId === "string" && paneId.length <= 256 && paneId.trim() !== "" && !paneId.trim().startsWith("-") && !/[\u0000-\u001f\u007f]/.test(paneId);
 }
 
-export function createSocket({ clients, present, stopped, admit, setRole, watchable, terminalHistory, terminalModes, watchPane, unwatchPane, end, holdPending, attachments, clientSnapshot, herdrLifetime, browserSnapshot, countVisit, drainOutput, frames, herdrFailure, chatLeft, accountEnabled = accountOpensAll(), serverBrowser = () => null, serverBrowserOff = () => false, notices: noticeHandlers }: {
+export function createSocket({ clients, present, stopped, admit, setRole, watchable, terminalHistory, terminalModes, watchPane, unwatchPane, end, holdPending, attachments, clientSnapshot, herdrLifetime, browserSnapshot, countVisit, drainOutput, frames, herdrFailure, chatLeft, accountEnabled = accountOpensAll(), serverBrowser = () => null, serverBrowserOff = () => false }: {
   chatLeft?: () => void;
   herdrFailure?: HerdrFailureView;
   clients: Set<Client>;
@@ -81,10 +80,7 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
   serverBrowser?: () => ServerBrowserFeature | null;
   /** that browser's setting is off: devices read none of its tabs (`server-browser-off`) */
   serverBrowserOff?: () => boolean;
-  /** the device journal's notices for a paired device (server/devices.ts), with OVIS_ACCOUNT_OPENS_ALL on */
-  notices?: { replay(deviceId: string): NoticeReplay | null; seen(deviceId: string, seq: number): void;  };
 }): SocketHandler {
-  const notices = accountEnabled ? noticeHandlers : undefined;
   const websocketDiagnostics = new ConnectionDiagnostics("websocket");
   const connectionFrames = {
     "machine-events"(client: Client, message: Frame<"machine-events">): void {
@@ -187,9 +183,6 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
       if (client.data.browserLive) { client.data.browserLive.open(client); return; }
       clients.add(client);
       sendFeatures(client, featuresOf(client));
-      // what this device has not seen, before anything else on its stream (T57)
-      const replay = client.data.deviceId === undefined ? null : notices?.replay(client.data.deviceId);
-      if (replay) send(client, { type: "device-notice-replay", replay });
       const snapshot = clientSnapshot();
       countVisit(snapshot, { surface: client.data.surface, ingress: client.data.ingress });
       try {
@@ -219,11 +212,8 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
         send(client, { type: "error", code: "invalid_json", message: "message must be JSON" });
         return;
       }
-      if (message.type === "notice-seen") {
-        // an acknowledgement moves this device's `seen` and decides nothing (T57)
-        if (client.data.deviceId !== undefined && Number.isSafeInteger(message.seq)) notices?.seen(client.data.deviceId, message.seq);
-        return;
-      }
+      // an older app's acknowledgement of a notice: this PC keeps no notices, so it decides and records nothing
+      if (message.type === "notice-seen") return;
       if (message.type === "notice-answer") {
         // An older app may acknowledge a retired notification. Only Not me needs a final named receipt.
         if (typeof message.id !== "string" || message.answer !== "not_me" || !Array.isArray(message.blocks) || message.blocks.length > 2) return;

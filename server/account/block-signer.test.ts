@@ -2,16 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportAccountKey, newRecordId, signAccountRecord, type SafetyRecord } from "../../shared/account-records.ts";
+import { exportAccountKey, newRecordId, signAccountRecord } from "../../shared/account-records.ts";
 import { DeviceStore } from "../devices.ts";
 import { loadRelayIdentity } from "../relay/identity.ts";
-import { DeviceJournal } from "./device-journal.ts";
 import { AccountHolds } from "./holds.ts";
 import { AccountMailbox } from "./mailbox.ts";
 import { PcAccountState } from "./pc-binding.ts";
 import { applyAccountRecords } from "./records.ts";
-import { RemovalEvidence } from "./removal-evidence.ts";
-import { pcRecordId, SAFETY_LOG_FILE, SafetyLog } from "./safety-log.ts";
 
 const ACCOUNT = "acct_1";
 const SERVER = "0123456789abcdef0123456789abcdef";
@@ -27,8 +24,7 @@ async function key(): Promise<Key> {
 }
 
 function open(dir: string) {
-  const log = SafetyLog.open(dir);
-  return { log, devices: new DeviceStore(dir, null, null, { safety: log, pc: PcAccountState.open(dir), removals: RemovalEvidence.open(dir, log), journal: DeviceJournal.open(dir, () => log.ensureFile()) }) };
+  return { devices: new DeviceStore(dir, null, null, { pc: PcAccountState.open(dir) }) };
 }
 function pc() {
   const dir = mkdtempSync(join(tmpdir(), "ovis-block-signer-"));
@@ -148,15 +144,12 @@ describe("a block holds only while its signer is a member here (P16, P19, T73)",
   });
 
 
-  test("T73: local signer removal preserves existing local Revokes and locks", async () => {
-    const { devices, log } = pc();
+  test("T73: local signer removal preserves existing local Revokes", async () => {
+    const { devices } = pc();
     const [signer, revoked] = [await member(devices), await member(devices)];
     devices.revoke(revoked.id);
-    const lock = { v: 1, id: pcRecordId(), kind: "lock", account: ACCOUNT, target: null, signer: "pc", signed_at: new Date().toISOString(), signature: "" } as SafetyRecord;
-    log.append({ record: lock, got: "pc" });
     devices.revoke(signer.id);
     expect(devices.isTombstoned(revoked.spki)).toBe(true);
-    expect(log.state().locked).toBe(true);
   });
 
   test("T73: a signed account removal applies to the named key", async () => {
@@ -170,22 +163,6 @@ describe("a block holds only while its signer is a member here (P16, P19, T73)",
     const { devices } = pc();
     const signer = await member(devices);
     expect(devices.revokeAll()).toContain(signer.id);
-  });
-
-  test("T51, seam for S2-25: a failed list write propagates", () => {
-    const { devices } = pc();
-    expect(() => devices.admitListedRows(() => { throw new Error("list write failed"); })).toThrow("list write failed");
-  });
-
-  test("an overflow mark an older Ovis left beside the log, or in it, no longer closes the PC", async () => {
-    const { dir, log } = pc();
-    log.ensureFile();
-    log.close();
-    writeFileSync(join(dir, "account-log-overflowed.json"), "{}", { mode: 0o600 });
-    const marked = JSON.parse(readFileSync(join(dir, SAFETY_LOG_FILE), "utf8"));
-    writeFileSync(join(dir, SAFETY_LOG_FILE), JSON.stringify({ ...marked, overflowed: true }), { mode: 0o600 });
-    const reopened = open(dir);
-    try { expect([reopened.log.strict, reopened.devices.failsClosed]).toEqual([null, false]); } finally { reopened.log.close(); }
   });
 
 });

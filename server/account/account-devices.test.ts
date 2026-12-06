@@ -24,13 +24,12 @@ function fileKeys(dir: string): string[] {
   return (JSON.parse(readFileSync(path, "utf8")) as { devices: { key: string }[] }).devices.map((row) => nameOf(row.key));
 }
 
-/** Ports that record their calls in order, with what the file held at each journal entry. */
+/** Ports that record their calls in order. */
 const clock = { now: Date.UTC(2026, 0, 1) };
 
 function ports(dir: string, over: Partial<AccountRowPorts> = {}) {
   const events: string[] = [];
   const base: AccountRowPorts = {
-    journal: (entry) => { events.push(`journal ${entry.kind} ${nameOf(entry.key)} file=[${fileKeys(dir).join(",")}]`); },
     closeSessions: (rowId, reason) => { events.push(`close ${rowId} ${reason}`); },
     heldByDevicesJson: () => false,
     admits: () => true,
@@ -47,7 +46,7 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
     const store = new AccountDeviceStore(dir, SERVER, p);
     const result = store.commitList(list(["k-1", "k-guarded", "k-paired"]));
     expect(result).toEqual({ admitted: [keyOf("k-1")], dropped: [] });
-    expect(events).toEqual(["journal admit k-1 file=[]"]);
+    expect(events).toEqual([]);
     expect(fileKeys(dir)).toEqual(["k-1"]);
     const [row] = store.rows();
     expect(row).toMatchObject({ key: keyOf("k-1"), no: 1, label: "k-1", state: "live" });
@@ -141,7 +140,7 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
     const [one, two, three] = store.rows();
     const result = store.commitList({ ...list(["k-1", "k-3"], ["k-2"], 2, (name) => name !== "k-3") });
     expect(result).toEqual({ admitted: [], dropped: [keyOf("k-2"), keyOf("k-3")] });
-    // sessions first, then the journal, then the file
+    // sessions first, then the file
     expect(events).toEqual([
       `close ${two!.id} list`, `close ${three!.id} list`,
     ]);
@@ -152,23 +151,8 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
     // named again by a later list: a new row with a new admission and a new hold, whatever its order says
     events.length = 0;
     expect(store.commitList(list(["k-1", "k-2"], [], 3)).admitted).toEqual([keyOf("k-2")]);
-    expect(events).toEqual(["journal admit k-2 file=[k-1]"]);
+    expect(events).toEqual([]);
     expect(store.live(two!.id)).toBe(true);
-  });
-
-  test("T35: a failed drop journal cannot keep omitted rows or their sessions", () => {
-    const dir = stateDir();
-    const closed: string[] = [];
-    const store = new AccountDeviceStore(dir, SERVER, ports(dir, {
-      closeSessions: id => { closed.push(id); },
-      journal: entry => { if (entry.kind === "drop") throw new Error("journal unavailable"); },
-    }).ports);
-    store.commitList(list(["k-1", "k-2", "k-3"]));
-    const omitted = store.rows().filter(row => row.key !== keyOf("k-2")).map(row => row.id);
-
-    store.commitList(list(["k-2"], [], 2));
-    expect({ closed, memory: store.rows().map(row => nameOf(row.key)), disk: fileKeys(dir) })
-      .toEqual({ closed: omitted, memory: ["k-2"], disk: ["k-2"] });
   });
 
   test("T44: clearing binding or resetting identity drops account rows, but the last member leaving does not", () => {
@@ -180,7 +164,7 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
       events.length = 0;
       const ids = store.rows().map((row) => row.id);
       store.clear(reason);
-      expect({ reason, events }).toEqual({ reason, events: [...(reason === "identity_reset" ? [] : ["journal drop k-1 file=[k-1,k-2]", "journal drop k-2 file=[k-1,k-2]"]), `close ${ids[0]} ${reason}`, `close ${ids[1]} ${reason}`] });
+      expect({ reason, events }).toEqual({ reason, events: [`close ${ids[0]} ${reason}`, `close ${ids[1]} ${reason}`] });
       expect(fileKeys(dir)).toEqual([]);
       expect(new AccountDeviceStore(dir, SERVER, p).rows()).toEqual([]);
     }
@@ -228,7 +212,7 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
     expect(readFileSync(join(bad, ACCOUNT_DEVICES_FILE), "utf8")).toBe("{not json");
   });
 
-  test("T34: the store answers Track A's deny path for its rows: by id, by key, and a removal that only persists and journals", () => {
+  test("T34: the store answers Track A's deny path for its rows: by id, by key, and a removal that only persists", () => {
     const dir = stateDir();
     const { events, ports: p } = ports(dir);
     const store = new AccountDeviceStore(dir, SERVER, p);
@@ -240,8 +224,8 @@ describe("S2-25 account-joined rows in their own file (T34, T35, T44, T49)", () 
     expect(store.rowsByKey(keyOf("k-2"))).toEqual([two!]);
     expect(store.rowsByKey(keyOf("k-none"))).toEqual([]);
     store.removeRows([two!.id], "block");
-    // the deny turn already closed the sessions: the store journals and writes, and closes nothing
-    expect(events).toEqual(["journal drop k-2 file=[k-1,k-2]"]);
+    // the deny turn already closed the sessions: the store writes, and closes nothing
+    expect(events).toEqual([]);
     expect(fileKeys(dir)).toEqual(["k-1"]);
     expect(store.row(two!.id)).toBeNull();
   });

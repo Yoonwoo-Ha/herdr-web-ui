@@ -26,12 +26,11 @@ export async function handleRelayRequest(request: Request, pathname: string, con
   // one admission rule (docs/account.md): this PC itself, or a drive account member through the relay
   const remoteApprover = peer.kind === "relay" && context.services.devices.isAccountApproverSession(peer.device.id, peer.key) ? peer.device : null;
   const accountRequired = () => fail("account_required", "Approve pairings on this PC, or from a device linked to your account.", 403);
-  // what keeps the key of a join out if it is approved here, read now: `held_why` (join-verdict.ts), and
-  // `list_held` for a block or a freeze, which apps from 0.5.10 on read
+  // what keeps the key of a join out if it is approved here, read now: `held_why` (join-verdict.ts)
   const heldHere = (key: string | null) => {
     const verdict = key === null ? null : joinVerdict(context.services, key);
     if (verdict?.lets !== "out" || verdict.why === null) return {};
-    return { held_why: verdict.why, ...verdict.why === "block" || verdict.why === "freeze" ? { list_held: true as const } : {} };
+    return { held_why: verdict.why };
   };
   // the answer to an approval here of a join says what keeps it out as the approval was taken (null: nothing)
   const approvedHere = (join: object | undefined, key: string | null) =>
@@ -45,7 +44,7 @@ export async function handleRelayRequest(request: Request, pathname: string, con
   if (pathname === "/api/relay/joins" && request.method === "GET") {
     setRequestRoute("/api/relay/joins");
     if (!own) return fail("own_window_required", "Only this PC's own window lists account joins.", 403);
-    // one whose key this PC itself keeps out says why (`held_why`, join-verdict.ts), and `list_held` still marks a block for an older reader
+    // one whose key this PC itself keeps out says why (`held_why`, join-verdict.ts)
     return reply({ joins: service.approvals.ownJoins().map((join) => ({ ...join, ...heldHere(service.approvals.keyOf(join.id)) })) });
   }
   if (request.method !== "POST") return fail("method_not_allowed", "Use GET for status and POST for relay actions.", 405);

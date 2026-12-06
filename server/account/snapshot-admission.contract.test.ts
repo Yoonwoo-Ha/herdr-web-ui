@@ -1,13 +1,12 @@
 import { expect, spyOn, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { newRecordId, signAccountRecord, signSafetyRecord } from "../../shared/account-records.ts";
 import { ACCOUNT_LISTING_ERRORS, ACCOUNT_OPENS_ALL_FEATURE } from "../../shared/relay-mux.ts";
 import { writePrivateState } from "../private-state.ts";
 import { bounded, relayConnection, relayFixture, TestClock } from "../relay/test-helpers.ts";
-import { SafetyLog } from "./safety-log.ts";
-import { localRevokeId, RemovalEvidence } from "./removal-evidence.ts";
-import { migrateAccountState } from "./legacy-state.ts";
+import { localRevokeId, migrateAccountState } from "./legacy-state.ts";
 import { LISTING_CONFIRMED_MS } from "./mailbox.ts";
 import { ask } from "./pairing.test-helpers.ts";
 import { ACCOUNT, createListedPc } from "./listed-pc.test-helpers.ts";
@@ -99,13 +98,11 @@ test("a legacy strict-mode lock, signed block, hold and account tombstone cannot
     const at = new Date().toISOString();
     const block = await signSafetyRecord({ v: 1, kind: "block", account: ACCOUNT, target: device.publicKey,
       target_no: 2, signer: member.publicKey, signer_no: 1, signed_at: at, nonce: newRecordId() }, member.keys.privateKey);
-    const safety = SafetyLog.open(fixture.stateDir);
-    try {
-      expect(safety.append({ record: block, got: "handed", asof: { signer_no: 1, target_no: 2, after: 2, joined: 2, signer_removed: false } })).toMatchObject({ outcome: "applied" });
-      expect(safety.appendLock({ account: ACCOUNT })).toMatchObject({ outcome: "applied" });
-      expect(safety.inForce.locked).toBe(true);
-      RemovalEvidence.open(fixture.stateDir, safety).ensureFile();
-    } finally { safety.close(); }
+    // an older release's safety log, holding that block and a lock of this PC
+    const lock = { v: 1, id: randomBytes(16).toString("hex"), kind: "lock", account: ACCOUNT, target: null, signer: "pc", signed_at: at, signature: "" };
+    writePrivateState(join(fixture.stateDir, "account-log.json"), { v: 1, next: 3, base: [], waiting: [], entries: [
+      { n: 1, got: "handed", record: block, asof: { signer_no: 1, target_no: 2, after: 2, joined: 2, signer_removed: false } }, { n: 2, got: "pc", record: lock }] });
+    writePrivateState(join(fixture.stateDir, "account-removed.json"), { v: 1, markers: [], revokes: [], unrevokes: [] });
     writePrivateState(join(fixture.stateDir, "account-held.json"), { keys: [device.publicKey], full: false });
     writePrivateState(join(fixture.stateDir, "account-tombstones.json"), { v: 1, tombstones: [{
       account: ACCOUNT, key: device.publicKey, record_id: newRecordId(), removed_at: at }] });

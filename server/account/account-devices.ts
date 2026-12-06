@@ -5,10 +5,8 @@ import { accountDeviceId } from "../../shared/account-records.ts";
 import { accountLabel } from "../../shared/account-asker.ts";
 import type { SnapshotDevice, UsedReport } from "../../shared/account-snapshot.ts";
 import { writePrivateState } from "../private-state.ts";
-import { rowDrop } from "./row-drop-evidence.ts";
-import type { RemovalEvidence } from "./removal-evidence.ts";
-import { CLEARED, loadAccountDevices, type DevicesFile, type AccountRow, type AccountRowPorts, type AccountRowSource, type AccessAnswer, type DropReason, type JournalEntry, type ListCommit } from "./account-device-state.ts";
-export type { AccountRow, AccountRowPorts, AccountRowSource, AccessAnswer, DropReason, JournalEntry, ListCommit } from "./account-device-state.ts";
+import { CLEARED, loadAccountDevices, type DevicesFile, type AccountRow, type AccountRowPorts, type AccountRowSource, type AccessAnswer, type DropReason, type ListCommit } from "./account-device-state.ts";
+export type { AccountRow, AccountRowPorts, AccountRowSource, AccessAnswer, DropReason, ListCommit } from "./account-device-state.ts";
 export { accountRowsFor } from "./account-row-source.ts";
 
 export const ACCOUNT_DEVICES_FILE = "account-devices.json";
@@ -24,19 +22,12 @@ export class AccountDeviceStore implements AccountRowSource {
   private readonly path: string;
   private file: DevicesFile;
   private legacy: boolean;
-  private readonly pendingDrops: JournalEntry[] = [];
   constructor(stateDir: string, private readonly serverId: string, private readonly ports: AccountRowPorts) {
     this.path = join(stateDir, ACCOUNT_DEVICES_FILE);
     const { file, error, foreign, legacy } = loadAccountDevices(this.path, serverId);
     this.legacy = legacy === true;
     this.file = foreign ? CLEARED : { ...file, devices: file.devices.filter(row => !ports.heldByDevicesJson(row.key)) };
-    this.error = error ?? (foreign ? ports.evidence?.strict ?? null : null);
-    if (foreign && this.error === null) {
-      for (const row of file.devices) {
-        const reason = this.recoveryReason(row, file.account, ports.evidence);
-        if (reason !== null) ports.journal?.(this.dropEntry(row, file.account, reason));
-      }
-    }
+    this.error = error;
     if (this.error === null && (foreign || this.file.devices.length !== file.devices.length)) this.write(this.file);
 
   }
@@ -84,31 +75,6 @@ export class AccountDeviceStore implements AccountRowSource {
 
   standing(id: string): boolean {
     return this.row(id)?.state === "live";
-  }
-
-  /** Startup replay: finish the journal before the registry. There are no sessions to close yet. */
-  pruneDenied(evidence: RemovalEvidence, legacyRevoke?: "revoke_all"): void {
-    const { account, devices } = this.file;
-    if (account === null) return;
-    const kept = devices.filter(row => {
-      const reason = this.recoveryReason(row, account, evidence, legacyRevoke);
-      if (reason === null) return true;
-      this.ports.journal?.(this.dropEntry(row, account, reason));
-      return false;
-    });
-    if (kept.length !== devices.length) this.write({ ...this.file, devices: kept });
-  }
-
-  private recoveryReason(row: AccountRow, account: string | null, evidence?: RemovalEvidence, legacyRevoke?: "revoke_all") {
-    const own = evidence?.dropFor(row.id, row.origin.admit_no);
-    if (own) return own.how;
-    const reason = account === null ? null : evidence?.accountRowDrop(row.key, account) ?? null;
-    return reason === "revoke" ? legacyRevoke ?? reason : reason;
-  }
-
-  private dropEntry(row: AccountRow, account: string | null, reason: DropReason): JournalEntry {
-    const drop = reason === "remove" || reason === "block" || reason === "revoke" || reason === "revoke_all" ? rowDrop(row, reason) : undefined;
-    return { kind: "drop", row: row.id, key: row.key, account, no: row.origin.admit_no, reason, drop };
   }
 
   removeRows(ids: readonly string[], reason: DropReason, close?: (id: string) => void, durableDeny?: true): void {
@@ -159,11 +125,6 @@ export class AccountDeviceStore implements AccountRowSource {
     const unchangedVersion = !this.legacy && this.file.account === list.account && this.file.snapshot !== null && this.file.version === list.version;
     const added = unchangedVersion ? [] : eligible.filter(entry => !present.has(entry.key));
     const rows = added.map(entry => this.newRow(entry));
-    for (const [index, row] of rows.entries()) {
-      const entry = added[index]!;
-      this.ports.journal?.({ kind: "admit", key: row.key, row: row.id, account: list.account, no: row.origin.admit_no, label: row.label,
-        two_step: entry.two_step ?? "unknown", ...(entry.provider === undefined ? {} : { provider: entry.provider }) });
-    }
     const devices = [...retained, ...rows];
     this.write({ account: list.account, version: list.version, snapshot: list.snapshot, devices, removed: this.removalsThrough(list) }, true);
     this.legacy = false;
@@ -188,9 +149,6 @@ export class AccountDeviceStore implements AccountRowSource {
   private persistDrops(rows: readonly AccountRow[], reason: DropReason, close?: AccountRowPorts["closeSessions"], durableDeny?: true): string[] {
     if (!rows.length) return [];
     const ids = new Set(rows.map(row => row.id));
-    if (reason === "revoke" || reason === "remove" || reason === "revoke_all" || reason === "block") {
-      this.pendingDrops.push(...rows.map(row => this.dropEntry(row, this.file.account, reason)));
-    }
     try { this.write({ ...this.file, devices: this.file.devices.filter(row => !ids.has(row.id)) }); }
     catch (error) {
       // Revoke/revoke-all and signed removals have their own durable deny. Their recovery needs the old row IDs.
@@ -214,10 +172,6 @@ export class AccountDeviceStore implements AccountRowSource {
   }
 
   private write(next: DevicesFile, complete = false): void {
-    for (let entry = this.pendingDrops[0]; entry; entry = this.pendingDrops[0]) {
-      this.ports.journal?.(entry);
-      this.pendingDrops.shift();
-    }
     // A pre-upgrade hold or expired row is not evidence of current eligibility. Keep its state until a whole read replaces it.
     if ((this.legacy && !complete) || next.devices.some(row => row.state !== "live")) writePrivateState(this.path, { v: 1, server_id: this.serverId, ...next });
     else writePrivateState(this.path, { v: 2, server_id: this.serverId, ...next,
