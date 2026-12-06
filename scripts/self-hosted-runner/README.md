@@ -403,6 +403,7 @@ On the cloud VM runners (`ovis-vm`) `CI_FAST_SELF_HOSTED_LABELS` keeps its own r
 herdr-core live contract runs GitHub-hosted by default: it finished there faster (about 310 s) than on the self-hosted
 PCs (about 330 s) and took a pool slot in every run. `gh variable set CI_HC_LIVE_LABELS --body '["self-hosted","self-hosted-ovis"]'`
 moves it back to the pool (a fork's run stays hosted whatever it says); `gh variable delete CI_HC_LIVE_LABELS` returns it.
+Without that variable, `CI_VM_FIRST` (Cloud VM runners, below) sends it to a free VM instead of GitHub-hosted.
 
 ### The Rust PTY host job
 
@@ -634,6 +635,19 @@ share the VM, the heavy run under `nice`.
   `CONFIG_UNIX_DIAG`, so `ss` there names no Unix socket's peer, and their Codex app server cases
   (`server/codex-processes.test.ts`, `server/tmux-terminal.contract.test.ts`) fail there (run 47041123480). Forks,
   pushes and manual runs never go there by it. `gh variable delete CI_VM_LABELS` stops it.
+- VMs first: with `CI_VM_LABELS` set, `gh variable set CI_VM_FIRST --body true` sends those browser jobs to the VMs
+  whenever they fit, busy pool or not, and herdr-core live contract too instead of GitHub-hosted. They fit while the VM
+  jobs queued or running (started within the hour), with this run's six browser jobs and one herdr-core job, stay at
+  seven or fewer: one run's browser jobs at a time, and of ten VMs two or three stay free for `dori heavy` (whose probe
+  skips a VM with a job and runs on the maintainer PC when none is free). Browser jobs that do not fit, or find the VMs
+  not ready (the freshness and queue checks above), go GitHub-hosted and never to the pool, whose host is the
+  maintainer's PC; so a busy pool no longer overflows to the VMs beyond that limit.
+  The limit is read once per run at Detect changes: two runs routed within seconds of each other can both see room and
+  send twelve jobs; the extra ones wait for a VM. Lower `vm_max` in `scripts/ci-runner-route.sh` if that happens often.
+  The browser parts take about 300 s on a VM against 480 s on the P620 or hosted. A merge queue run counts as a pull
+  request when `CI_QUEUE_SELF_HOSTED` is `true`. Fast checks and Integration
+  tests stay on the pool (`CONFIG_UNIX_DIAG`, above; Integration tests take about 17 minutes on 4 vCPUs).
+  `gh variable delete CI_VM_FIRST` returns to the rule above.
 - Routing everything: `gh variable set CI_LINUX_SELF_HOSTED_LABELS --body '["self-hosted","ovis-vm"]'` moves ci.yml's Linux jobs
   of pull requests and branch pushes to them (main keeps `CI_MAIN_SELF_HOSTED_LABELS`; tag pushes, manual runs and
   relay-deploy's call to ci.yml keep `CI_SELF_HOSTED_LABELS`; pages.yml's and release-validate's calls are always hosted). With `ovis-vm` the browser scripts run as five jobs. A manual run takes

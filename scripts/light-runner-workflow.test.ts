@@ -15,8 +15,9 @@ const ROUTED = "${{ fromJSON(needs.changes.outputs.linux) }}";
 const ROUTED_FAST = "${{ fromJSON(needs.changes.outputs.fast) }}";
 // Integration tests: the Linux jobs' runner, or CI_INTEGRATION_SELF_HOSTED_LABELS' while their queue is short (never a fork's)
 const ROUTED_INTEGRATION = "${{ fromJSON(needs.changes.outputs.integration) }}";
-// herdr-core live contract: GitHub-hosted unless CI_HC_LIVE_LABELS moves it, and a fork stays hosted before it is read
-const HC_LIVE = `\${{ ${FORK_GUARD} || fromJSON(vars.CI_HC_LIVE_LABELS || '"ubuntu-24.04"') }}`;
+// herdr-core live contract: CI_HC_LIVE_LABELS, else the route's hc (the VM runners or hosted), else GitHub-hosted; a fork
+// stays hosted before either is read
+const HC_LIVE = `\${{ ${FORK_GUARD} || fromJSON(vars.CI_HC_LIVE_LABELS || needs.changes.outputs.hc || '"ubuntu-24.04"') }}`;
 // Native Windows install: winvm's runner or windows-latest; the route keeps forks on windows-latest (scripts/ci-runner-route.test.ts)
 const ROUTED_WINDOWS = "${{ fromJSON(needs.changes.outputs.windows) }}";
 // the Rust PTY host: the runners with the Rust toolchain, or hosted (forks always)
@@ -113,6 +114,8 @@ describe("self-hosted runners and fork pull requests", () => {
     expect(changes.steps?.find((step) => step.id === "route")?.env?.["WINVM_READY"]).toBe("${{ github.workflow == 'CI' && vars.CI_WINVM_READY || '' }}");
     expect(changes.steps?.find((step) => step.id === "route")?.env?.["PR_DRAFT"]).toBe("${{ github.event.pull_request.draft }}");
     expect(changes.outputs?.rust).toBe("${{ steps.route.outputs.rust }}");
+    expect(changes.outputs?.hc).toBe("${{ steps.route.outputs.hc }}");
+    expect(changes.steps?.find((step) => step.id === "route")?.env?.["VM_FIRST"]).toBe("${{ github.workflow == 'CI' && vars.CI_VM_FIRST || '' }}");
     expect(changes.steps?.find((step) => step.id === "route")?.env?.["LINUX_LABELS"]).toBe("${{ github.workflow == 'CI' && vars.CI_LINUX_SELF_HOSTED_LABELS || '' }}");
     expect(changes.steps?.find((step) => step.id === "route")?.env?.["VM_LABELS"]).toBe("${{ github.workflow == 'CI' && vars.CI_VM_LABELS || '' }}");
     expect(changes.steps?.find((step) => step.id === "route")?.env?.["VM_SEEN"]).toBe("${{ vars.CI_VM_RUNNER_SEEN }}");
@@ -120,16 +123,21 @@ describe("self-hosted runners and fork pull requests", () => {
     expect(changes.steps?.find((step) => step.id === "route")?.run).toBe('bash scripts/ci-runner-route.sh >> "$GITHUB_OUTPUT"');
   });
 
-  test("herdr-core live contract is GitHub-hosted unless CI_HC_LIVE_LABELS moves it, and a fork never reads it", () => {
+  test("herdr-core live contract follows CI_HC_LIVE_LABELS, then the route's hc, else GitHub-hosted, and a fork never reads either", () => {
     expect(HC_LIVE.indexOf(FORK_GUARD)).toBe(4);
-    const run = (event: string, head: string | null, vars: Record<string, string>) =>
-      evaluateValue(HC_LIVE, { github: { event_name: event, repository: "ovis-sh/ovis", event: head === null ? {} : { pull_request: { head: { repo: { full_name: head } } } } }, vars } as Contexts);
+    const run = (event: string, head: string | null, vars: Record<string, string>, hc?: string) =>
+      evaluateValue(HC_LIVE, { github: { event_name: event, repository: "ovis-sh/ovis", event: head === null ? {} : { pull_request: { head: { repo: { full_name: head } } } } }, vars, needs: { changes: { outputs: hc === undefined ? {} : { hc } } } } as Contexts);
     const moved = { CI_HC_LIVE_LABELS: '["self-hosted","self-hosted-ovis"]' };
+    const vm = '["self-hosted","ovis-vm"]';
     expect(run("pull_request", "ovis-sh/ovis", {})).toBe("ubuntu-24.04");
     expect(run("push", null, {})).toBe("ubuntu-24.04");
     expect(run("pull_request", "ovis-sh/ovis", moved)).toEqual(["self-hosted", "self-hosted-ovis"]);
     expect(run("push", null, moved)).toEqual(["self-hosted", "self-hosted-ovis"]);
     expect(run("pull_request", "someone/fork", moved)).toBe("ubuntu-24.04");
+    expect(run("pull_request", "ovis-sh/ovis", {}, vm)).toEqual(["self-hosted", "ovis-vm"]);
+    expect(run("pull_request", "ovis-sh/ovis", {}, '"ubuntu-24.04"')).toBe("ubuntu-24.04");
+    expect(run("pull_request", "ovis-sh/ovis", moved, vm)).toEqual(["self-hosted", "self-hosted-ovis"]);
+    expect(run("pull_request", "someone/fork", {}, vm)).toBe("ubuntu-24.04");
   });
 
   test("some job uses the light runner expression", () => {
@@ -170,7 +178,7 @@ describe("ci.yml's hosted_only input", () => {
         for (const inputs of [{}, { hosted_only: false }, { hosted_only: null }, { self_hosted_labels: "" }]) {
           for (const [environment, draft] of [["self-hosted", "false"], ["github-hosted", "false"], ["github-hosted", "true"]]) {
             const github = { workflow, event_name: event, ref, repository: "ovis-sh/ovis", event: pullRequest === null ? {} : { pull_request: { draft: draft === "true", head: { repo: { full_name: pullRequest } } } } };
-            const needs = { changes: { outputs: { linux: routedTo, fast: routedTo, integration: routedTo, rust: routedTo, windows, draft, code: "true" } } };
+            const needs = { changes: { outputs: { linux: routedTo, fast: routedTo, integration: routedTo, rust: routedTo, hc: routedTo, windows, draft, code: "true" } } };
             ownRuns.push({ github, vars: variables(vars), inputs, needs, runner: { environment, os: "Linux" } } as Contexts);
           }
         }

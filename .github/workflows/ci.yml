@@ -57,6 +57,7 @@ jobs:
       integration: ${{ steps.route.outputs.integration }}
       windows: ${{ steps.route.outputs.windows }}
       rust: ${{ steps.route.outputs.rust }}
+      hc: ${{ steps.route.outputs.hc }}
       ratchet_base: ${{ steps.ratchet.outputs.base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,6 +90,9 @@ jobs:
           # scripts/self-hosted-runner/rust-heartbeat.sh last saw one online (scripts/ci-runner-route.sh); ci.yml's own runs only
           VM_LABELS: ${{ github.workflow == 'CI' && vars.CI_VM_LABELS || '' }}
           VM_SEEN: ${{ vars.CI_VM_RUNNER_SEEN }}
+          # "true" sends the browser jobs and herdr-core live contract to the VM runners first, while few VM jobs run
+          # (scripts/ci-runner-route.sh); unset keeps the rule above; in ci.yml's own runs only
+          VM_FIRST: ${{ github.workflow == 'CI' && vars.CI_VM_FIRST || '' }}
           # winvm's runner, while it waits for a job (scripts/self-hosted-runner/winvm-runner.sh); in ci.yml's own runs only
           WINVM_READY: ${{ github.workflow == 'CI' && vars.CI_WINVM_READY || '' }}
           # a draft's Native Windows install fails at its first step: it must not take winvm's one round
@@ -333,9 +337,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.server != 'false'
     # GitHub-hosted: it runs there faster than on the self-hosted pool, where it took a slot of every run. The repository
-    # variable CI_HC_LIVE_LABELS (a self-hosted label list) moves it back; fork pull requests stay GitHub-hosted whatever
-    # it says (scripts/light-runner-workflow.test.ts)
-    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(vars.CI_HC_LIVE_LABELS || '"ubuntu-24.04"') }}
+    # variable CI_HC_LIVE_LABELS (a self-hosted label list) moves it back; without it the route's hc (the VM runners while
+    # CI_VM_FIRST is "true" and one is free, scripts/ci-runner-route.sh) or GitHub-hosted. Fork pull requests stay
+    # GitHub-hosted whatever either says (scripts/light-runner-workflow.test.ts)
+    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON(vars.CI_HC_LIVE_LABELS || needs.changes.outputs.hc || '"ubuntu-24.04"') }}
     timeout-minutes: 10
     env:
       HERDR_TEST_MODE: unit
