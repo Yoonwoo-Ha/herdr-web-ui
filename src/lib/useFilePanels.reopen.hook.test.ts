@@ -173,6 +173,35 @@ it("on: keeps the files of the ten panes left last", async () => {
   expect(panels.viewing).toEqual(fileOn("p10"));
 });
 
+it("reopens explicitly closed web, diff and file panels newest first", async () => {
+  await mount(false, false);
+  const file = fileOn("p1");
+  const diff = { machineId: "local", paneId: "p1", directory: "/r", path: "b.md", oldPath: null, scope: "workspace" as const, base: null, head: null, comparison: null };
+  const web = "http://localhost:3000/report";
+  await act(async () => { panels.openFile(file); });
+  await act(async () => { panels.closeFile(); });
+  await act(async () => { panels.openDiff(diff); });
+  await act(async () => { panels.closeDiff(); });
+  // Shift-click opens the panel with the default "open in tab" preference.
+  await act(async () => { panels.openWebPage(web, true, "local"); });
+  expect(panels.webPage).toBe(web);
+  await act(async () => { panels.closeWebPage(); });
+  expect([panels.viewing, panels.diffViewing, panels.webPage]).toEqual([null, null, null]);
+
+  await act(async () => { panels.setFilesOpen(true); });
+  expect(panels.canReopenPanel).toBe(true);
+  await act(async () => { panels.reopenClosedPanel(); });
+  expect(panels.webPage).toBe(web);
+  expect(panels.filesOpen).toBe(false);
+  await act(async () => { window.history.go(-1); });
+  await act(async () => { panels.reopenClosedPanel(); });
+  expect(panels.diffViewing).toEqual(diff);
+  await act(async () => { window.history.go(-1); });
+  await act(async () => { panels.reopenClosedPanel(); });
+  expect(panels.viewing).toEqual(file);
+  expect(panels.canReopenPanel).toBe(false);
+});
+
 it("does not show again a file whose entry the file list goes onto to take for its own", async () => {
   await mount(false);
   await act(async () => { panels.openFile(fileOn("p1")); });

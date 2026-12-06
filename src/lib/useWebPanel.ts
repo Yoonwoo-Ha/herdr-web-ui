@@ -70,8 +70,8 @@ export function useWebPanel({ settings, filePanelAvailable }: { settings: Settin
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
-  const openWebPage = useCallback((uri: string, shiftKey: boolean, machineId: string, takeOver?: () => void) => {
-    if (machineId !== LOCAL_MACHINE || !wantsPanel(settings.webLinks, shiftKey)) return false;
+  const openWebPage = useCallback((uri: string, shiftKey: boolean, machineId: string, takeOver?: () => void, reopening = false) => {
+    if (machineId !== LOCAL_MACHINE || (!reopening && !wantsPanel(settings.webLinks, shiftKey))) return false;
     const url = panelUrl(uri, window.location);
     if (url === null) return false;
     takeOver?.();

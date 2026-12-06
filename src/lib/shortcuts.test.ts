@@ -16,6 +16,14 @@ describe("matchShortcut", () => {
     expect(matchShortcut(keyEvent("k", { metaKey: true }), false)).toBeNull();
   });
 
+  it.each([true, false])("leaves the browser's restore-tab chord unbound by default (Apple: %s)", (apple) => {
+    const browserRestore = keyEvent("t", { metaKey: apple, ctrlKey: !apple });
+    expect(matchShortcut(browserRestore, apple)).toBeNull();
+    expect(shortcutDisplayKeys("reopen-panel", {})).toEqual([]);
+    const overrides = sanitizeShortcutOverrides({ "reopen-panel": "t" }, apple);
+    expect(matchShortcut(browserRestore, apple, overrides)).toBe("reopen-panel");
+  });
+
   it("lists the editable chat quote binding without swallowing it in the terminal", () => {
     const mac = keyEvent("(", { metaKey: true, code: "Digit9" });
     const other = keyEvent("(", { ctrlKey: true, code: "Digit9" });

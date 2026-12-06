@@ -46,6 +46,7 @@ export interface AppActions {
   enableNotifications: (() => void) | null;
   refresh: () => void;
   openFiles: (() => void) | null;
+  reopenPanel?: (() => void) | null;
   openLocalPage: ((url: string) => void) | null;
   searchConversation: (() => void) | null;
   /**

@@ -28,6 +28,8 @@ export const SHORTCUTS = [
   // no default key: ⌘W and Ctrl+W, a terminal app's close, are the browser's own tab close
   { id: "close-pane", label: "Close pane", keys: [] },
   { id: "close-tab", label: "Close tab", keys: [] },
+  // Mod+Shift+T restores browser tabs; leave this action unbound by default.
+  { id: "reopen-panel", label: "Reopen closed panel", keys: [] },
   { id: "previous-pane", label: "Previous pane", keys: ["Mod", "Shift", "ArrowUp"] },
   { id: "next-pane", label: "Next pane", keys: ["Mod", "Shift", "ArrowDown"] },
   { id: "previous-tab", label: "Previous tab", keys: ["Mod", "Shift", "["] },
@@ -294,7 +296,7 @@ export function useShortcuts(actions: AppActions, enabled: boolean): void {
       const closeStep = shortcut === "close-pane" || shortcut === "close-tab" ? closePaneKeyStep(event, modalOpenBesides(null)) : null;
       if (closeStep === "pass") return;
       event.preventDefault();
-      if (event.repeat && (shortcut === "new-tab" || shortcut === "rename-tab" || shortcut === "split-right" || shortcut === "split-down" || shortcut === "zoom-pane")) return;
+      if (event.repeat && (shortcut === "new-tab" || shortcut === "rename-tab" || shortcut === "split-right" || shortcut === "split-down" || shortcut === "zoom-pane" || shortcut === "reopen-panel")) return;
       if (closeStep === "ignore") return;
       const counted = SHORTCUT_ACTIONS[shortcut];
       if (counted) tally(() => actions.counted?.(counted, "shortcut"));
@@ -343,6 +345,9 @@ export function useShortcuts(actions: AppActions, enabled: boolean): void {
           break;
         case "close-tab":
           actions.closeTab?.();
+          break;
+        case "reopen-panel":
+          actions.reopenPanel?.();
           break;
         case "previous-pane":
           actions.selectAdjacentPane(-1);

@@ -733,6 +733,7 @@ const BASE: Record<string, string> = {
   "The clipboard could not be read. Use the keyboard's own paste in the input line.": "클립보드를\u00a0읽지\u00a0못했습니다. 입력창에서\u00a0키보드의\u00a0붙여넣기를\u00a0쓰세요.",
   "Not pasted: the line or the terminal changed meanwhile. Paste again.": "붙여넣지\u00a0못했습니다: 그\u00a0사이\u00a0입력창이나\u00a0터미널이\u00a0바뀌었습니다. 다시\u00a0붙여넣으세요.",
   "Nothing to paste: the clipboard is empty.": "붙여넣을\u00a0내용이\u00a0없습니다: 클립보드가\u00a0비어\u00a0있습니다.",
+  "Reopen closed panel": "닫은 패널 다시 열기",
 };
 
 export const KO_PARTS: Record<string, Record<string, string>> = {

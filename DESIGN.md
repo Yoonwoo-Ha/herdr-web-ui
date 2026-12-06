@@ -1206,6 +1206,9 @@ until then the card's hairline is its edge in light.
   Ctrl+key still reaches the terminal.
 - Close pane (#3286) and Close tab (#3751) have no default key: ⌘W and Ctrl+W close the browser tab, and Record
   refuses them.
+- Reopen closed panel is offered in the Files header and command palette only when a closed file,
+  diff, or web panel is available. It has no default key: Mod+Shift+T is the browser's restore-tab key.
+  Users can assign their own shortcut in Settings.
 - A Markdown task box (`.markdown-task-box`) is a read-only indicator, not a control: the agent's text owns the
   task, so the box is exempt from the target-size floors and a design-gate `target` hit on it is allowlisted.
 - On a touch screen the app's chrome is not selectable and opens no link callout, while the transcript, code,

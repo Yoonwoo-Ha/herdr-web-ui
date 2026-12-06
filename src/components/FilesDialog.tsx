@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { FolderSearch, X } from "lucide-react";
+import { FolderSearch, RotateCcw, X } from "lucide-react";
 
 import "./FilesDialog.css";
 import { DirectoryBrowser } from "./DirectoryBrowser.tsx";
@@ -23,6 +23,7 @@ export interface FilesDialogProps {
   onOpenFile: (path: string) => void;
   onOpenDiff: (comparison: RepoComparison, file: RepoDiffFile) => void;
   onBrowseFolders: (path: string) => void;
+  onReopenPanel?: (() => void) | null;
   onClose: () => void;
   docked?: boolean;
   panelStart?: ReactNode;
@@ -33,7 +34,7 @@ export interface FilesDialogProps {
 
 type Tab = "browse" | "changes" | "pr" | "docs";
 
-export function FilesDialog({ start, paneId, viewing, onOpenFile, onOpenDiff, onBrowseFolders, onClose, docked = false, panelStart, covered = false, machineName, phoneBackOwned = false }: FilesDialogProps) {
+export function FilesDialog({ start, paneId, viewing, onOpenFile, onOpenDiff, onBrowseFolders, onReopenPanel, onClose, docked = false, panelStart, covered = false, machineName, phoneBackOwned = false }: FilesDialogProps) {
   const t = useT();
   const machineId = useMachineId();
   const phone = useMediaQuery("(max-width: 480px)");
@@ -115,6 +116,7 @@ export function FilesDialog({ start, paneId, viewing, onOpenFile, onOpenDiff, on
         })}
       </div>
       {!phone && <button type="button" className="icon-button" aria-label={t("Browse folders in the palette")} title={t("Browse folders in the palette")} onClick={browseFolders}><FolderSearch aria-hidden="true" /></button>}
+      {onReopenPanel && <button type="button" className="icon-button" aria-label={t("Reopen closed panel")} title={t("Reopen closed panel")} onClick={onReopenPanel}><RotateCcw aria-hidden="true" /></button>}
       <button type="button" className="icon-button" aria-label={t("Close files")} title={t("Close files")} onClick={onClose}><X aria-hidden="true" /></button>
     </header>
     <div className="modal-body">
