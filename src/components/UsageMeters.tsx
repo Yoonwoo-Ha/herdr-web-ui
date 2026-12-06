@@ -97,8 +97,9 @@ function CreditsRow({ credits, count }: { credits: UsageCredits; count: UsageCou
 /** an account's limits, one row each with its bar (the popover and Settings → Usage) */
 export function UsageWindowRows({ usage, now, count }: { usage: ProviderUsage; now: number; count: UsageCount }) {
   const t = useT();
+  if (usage.windows.length === 0 && !usage.credits && !usage.resets) return null;
   return (
-    <>
+    <div className="usage-rows" data-usage-count={count}>
       {usage.windows.map((window, index) => {
         const over = startedOver(window, now);
         const reset = formatResetIn(window.resets_at, now);
@@ -127,7 +128,7 @@ export function UsageWindowRows({ usage, now, count }: { usage: ProviderUsage; n
           </div>
         );
       })()}
-    </>
+    </div>
   );
 }
 

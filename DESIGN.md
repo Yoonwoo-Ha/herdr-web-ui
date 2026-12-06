@@ -643,6 +643,9 @@ floor of `--fs-meta` holds at scale 1 and only grows with it.
   note and a page's More settings line start where the rows' content does. On a phone a stacked
   stepper ends on that edge and a row's drawing stays at the end of its name's line
   (`SettingsControls.css`).
+- Plan limits put the label and value on the first line in the sidebar popover and in Settings
+  at 480px or narrower, then the full-width bar and reset caption. Wider Settings keeps the
+  values right-aligned in a reserved numeric column.
 - `markdownStyle` is picked from a row of four miniature preview cards
   under Settings → Appearance → Chat Markdown (following the Theme picker's card strip rather than a
   binary toggle). `editorial` follows Claude and

@@ -1807,7 +1807,7 @@ html:lang(ko) :is(.composer-text, .composer-measure) {
 
 .modal-title,
 .composer-greeting-title,
-.settings-section h3 {
+.settings-section > h3 {
   text-wrap: balance;
 }
 

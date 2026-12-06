@@ -193,6 +193,11 @@
   color: var(--text-strong);
 }
 
+/* When a review column is present, folder counts share the file counts' edge. */
+.repo-changes-list:has(.repo-change-viewed) .repo-change-folder {
+  padding-right: calc(var(--control-h) + var(--space-2));
+}
+
 .repo-change-caret {
   flex: none;
   width: calc(var(--chip-h) + var(--space-1));
@@ -352,6 +357,10 @@
   .repo-change-skeleton,
   .repo-changes-ref {
     min-height: var(--touch-target);
+  }
+
+  .repo-changes-list:has(.repo-change-viewed) .repo-change-folder {
+    padding-right: calc(var(--touch-target) + var(--space-2));
   }
 
   .repo-changes-note {

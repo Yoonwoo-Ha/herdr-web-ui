@@ -1,3 +1,15 @@
+.agent-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  line-height: 0;
+}
+
+.agent-mark svg {
+  display: block;
+}
+
 [data-marks="mono"] .agent-mark .agent-mark-tile {
   display: none;
 }

@@ -14,7 +14,7 @@
   min-width: 0;
 }
 
-.settings-section h3 {
+.settings-section > h3 {
   margin: 0;
   padding: 0 var(--settings-inset);
   color: var(--text-dim);

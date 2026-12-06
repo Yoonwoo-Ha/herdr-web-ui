@@ -306,7 +306,7 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   align-items: center;
   min-width: 0;
   min-height: var(--side-row);
-  padding-right: var(--side-box);
+  padding-right: var(--space-6);
   border-radius: var(--radius-md);
   transition: background-color var(--dur-fast) var(--ease-out);
 }
@@ -414,7 +414,7 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   width: 100%;
   min-width: 0;
   min-height: var(--side-row);
-  padding: 0 var(--side-box) 0 var(--agent-indent);
+  padding: 0 var(--space-6) 0 var(--agent-indent);
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
@@ -433,7 +433,7 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   inset-block: 0;
   right: 0;
   justify-content: center;
-  width: var(--side-box);
+  width: var(--space-6);
 }
 
 .workspace-agent-title,
@@ -805,7 +805,12 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   inset-block: 0;
   right: 0;
   justify-content: center;
-  width: var(--side-box);
+  width: var(--space-6);
+}
+
+.sidebar-pane-meta > .sidebar-status {
+  flex-basis: 100%;
+  width: 100%;
 }
 
 .sidebar-status {
@@ -1036,15 +1041,6 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   line-height: var(--lh-tight);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.machine-workspaces:not(.is-two-line) .workspace-header { padding-right: var(--space-6); }
-
-.machine-workspaces:not(.is-two-line) .workspace-select > .sidebar-pane-meta { width: var(--space-6); }
-
-.machine-workspaces:not(.is-two-line) .workspace-select > .sidebar-pane-meta > .sidebar-status {
-  flex-basis: 100%;
-  width: 100%;
 }
 
 @media (hover: hover) and (pointer: fine) and (min-width: 769px) {
