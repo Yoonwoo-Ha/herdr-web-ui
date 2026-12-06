@@ -632,6 +632,7 @@ export class RelayService {
 
   shutdown(): Promise<void> {
     this.shuttingDown = true;
+    this.approvals.stop();
     return this.disconnect();
   }
 

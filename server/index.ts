@@ -915,6 +915,7 @@ export function createServer(
       accountMove?.stop();
       accountMailbox.stop();
       accountRows?.stop();
+      devices.stop();
       void ovisRelay.shutdown();
       settlePortalStartup({ ok: false, error: new Error("Server stopped before Portal startup cleanup completed") });
       const stoppingMachines = core.stop(() => {

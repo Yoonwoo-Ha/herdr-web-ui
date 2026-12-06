@@ -1,5 +1,6 @@
-import { afterEach, expect, it, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { act, createElement, StrictMode } from "react";
+import { unitHerdrOnly } from "../../../scripts/test-herdr.ts";
 import { bounded, deferred, relayConnection, relayDevice, relayFixture, TestClock } from "../../../server/relay/test-helpers.ts";
 import type { RelaySessionOptions } from "../../../server/relay/session.ts";
 import type { WsStream } from "../../../shared/relay-mux-engine.ts";
@@ -18,6 +19,10 @@ import { LIMITS_V1, MuxProtocolError } from "../../../shared/relay-mux.ts";
 import { RelayResourceTooLargeError } from "./resources.ts";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+let restoreHerdr: (() => void) | undefined;
+beforeAll(() => { restoreHerdr = unitHerdrOnly(); });
+afterAll(() => { restoreHerdr?.(); restoreHerdr = undefined; });
 
 const cleanups: (() => void)[] = [];
 let browserPage: Page | undefined;

@@ -29,10 +29,12 @@ import { forgetSavedPc } from "./updateFlow.ts";
 describe("account enrollment ownership", () => {
   let browser: ReturnType<typeof createShellTestPage>;
   const transports: RelayTransport[] = [];
+  const controllers: ReturnType<typeof createAccountController>[] = [];
   const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   beforeEach(() => { browser = createShellTestPage(); browser.setVisibility("hidden"); });
   afterEach(() => {
     jest.useRealTimers();
+    for (const controller of controllers.splice(0)) controller.dispose();
     for (const transport of transports.splice(0)) transport.close();
     browser.dispose();
     if (savedNavigator) Object.defineProperty(globalThis, "navigator", savedNavigator);
@@ -133,22 +135,26 @@ describe("account enrollment ownership", () => {
       }
     }
     const open = async (target: RelayOffer = offer) => { const transport = target.server_id === offer.server_id ? new Admitted(offer) : new Peer(target); transports.push(transport); return transport; };
-    const controller = () => createAccountController({
-      container: Object.create(null), entryUrl: "https://app.ovis.invalid", renderApp: () => { throw new TypeError("No app here"); },
-      store, accountStore, accountService: "https://account.invalid", accountProviders: ["github"], open,
-      accountFetch: async (input, init) => {
-        const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : String(input)).pathname}`;
-        sends.push({ route, at: Date.now() });
-        const given = await options.accountAnswer?.(route, sends.filter((sent) => sent.route === route).length, init);
-        if (given instanceof Error) throw given;
-        if (given !== undefined) return given;
-        if (route === "POST /v1/signout") signOutAsked.resolve();
-        if (route === options.heldAccount && !accountHeld) { accountHeld = true; accountRequested.resolve(); await accountRelease.promise; }
-        if (init?.method === "PUT") putPcs.push("put");
-        if (options.listed && init?.method === "GET") return Response.json({ pcs: [{ server_id: "a".repeat(32), label: "Unread PC", public_key: null, relay: offer.relay, added_at: new Date().toISOString(), last_seen_at: null }] });
-        return service.fetch(input, init);
-      },
-    }, { active: () => options.viewActive === true, changed: async () => { viewChanged.resolve(); }, outdated: () => new Set() });
+    const controller = () => {
+      const made = createAccountController({
+        container: Object.create(null), entryUrl: "https://app.ovis.invalid", renderApp: () => { throw new TypeError("No app here"); },
+        store, accountStore, accountService: "https://account.invalid", accountProviders: ["github"], open,
+        accountFetch: async (input, init) => {
+          const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : String(input)).pathname}`;
+          sends.push({ route, at: Date.now() });
+          const given = await options.accountAnswer?.(route, sends.filter((sent) => sent.route === route).length, init);
+          if (given instanceof Error) throw given;
+          if (given !== undefined) return given;
+          if (route === "POST /v1/signout") signOutAsked.resolve();
+          if (route === options.heldAccount && !accountHeld) { accountHeld = true; accountRequested.resolve(); await accountRelease.promise; }
+          if (init?.method === "PUT") putPcs.push("put");
+          if (options.listed && init?.method === "GET") return Response.json({ pcs: [{ server_id: "a".repeat(32), label: "Unread PC", public_key: null, relay: offer.relay, added_at: new Date().toISOString(), last_seen_at: null }] });
+          return service.fetch(input, init);
+        },
+      }, { active: () => options.viewActive === true, changed: async () => { viewChanged.resolve(); }, outdated: () => new Set() });
+      controllers.push(made);
+      return made;
+    };
     return {
       controller: controller(), otherController: controller(), store, original, requested, response, answer, open, records, putPcs, links: () => links, renewalRequested, renewalResponse, accountStore, key, service, linked: () => linked,
       accountRequested, accountRelease, signOutAsked, viewChanged: viewChanged.promise, introductions: () => introductions,

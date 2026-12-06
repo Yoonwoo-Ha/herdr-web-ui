@@ -193,6 +193,7 @@ export class OmoStatus {
   private generation = 0;
   private readGeneration = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private stopped = false;
   private ticks = 0;
   private readonly file: OmoFile;
   private readonly background: NonNullable<OmoStatusDeps["background"]>;
@@ -218,6 +219,7 @@ export class OmoStatus {
 
   /** Watches with no browser connected too: web push depends on it. */
   start(): void {
+    this.stopped = false;
     if (this.timer !== null) return;
     const pollMs = this.deps.pollMs ?? 1000;
     const every = Math.max(1, Math.round(this.refreshMs / pollMs));
@@ -232,6 +234,7 @@ export class OmoStatus {
   }
 
   stop(): void {
+    this.stopped = true;
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
     this.generation += 1;
@@ -286,6 +289,7 @@ export class OmoStatus {
   }
 
   async refresh(panes: HerdrPane[]): Promise<void> {
+    if (this.stopped) return;
     const generation = this.generation;
     const key = panes.map((pane) => `${pane.pane_id}\0${pane.agent ?? ""}\0${pane.cwd ?? ""}\0${this.deps.refreshKey?.(pane) ?? ""}`).join("\n");
     if (key === this.refreshedFor && this.now() - this.refreshedAt < this.refreshMs) {
@@ -294,14 +298,14 @@ export class OmoStatus {
     }
     if (this.refreshing) {
       await this.refreshing;
-      if (generation !== this.generation) return;
+      if (this.stopped || generation !== this.generation) return;
       if (this.deps.refreshKey && key !== this.refreshedFor) return this.refresh(panes);
       await this.poll();
       return;
     }
     this.refreshing = (async () => {
       const found = await this.deps.discover(panes);
-      if (generation !== this.generation) return;
+      if (this.stopped || generation !== this.generation) return;
       const cwds = new Map(panes.map((pane) => [pane.pane_id, pane.cwd ?? ""]));
       for (const [paneId, gone] of this.panes) {
         if (found.has(paneId)) continue;
@@ -394,6 +398,7 @@ export class OmoStatus {
   }
 
   poll(): Promise<void> {
+    if (this.stopped) return Promise.resolve();
     const counts = new Map<string, Map<string, number>>();
     const pending: Promise<void>[] = [];
     for (const [paneId, tracked] of this.panes) {

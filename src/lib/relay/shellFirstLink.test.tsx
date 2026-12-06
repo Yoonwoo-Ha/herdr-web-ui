@@ -169,9 +169,10 @@ describe("the admission before a first link", () => {
     const fatal: ((error: Error) => void)[] = [];
     // every wait armed, with how many links had been sent by then: a test moves a faked clock only past one it saw armed
     const timers: { readonly ms: number; readonly links: number }[] = [];
+    const baseTimer = globalThis.setTimeout;
     globalThis.setTimeout = ((...timer: Parameters<typeof setTimeout>) => {
       timers.push({ ms: timer[1] ?? 0, links: sent.length }); changed();
-      return setTimer(...timer);
+      return baseTimer(...timer);
     }) as typeof setTimeout;
     const opened: Admitted[] = [];
     class Admitted extends RelayTransport {
@@ -349,7 +350,7 @@ describe("the admission before a first link", () => {
     it("goes to the account the pairing was confirmed for, though another tab signed in as someone else since", async () => {
       const run = await pairing({ mark: true, listed: true, switchAtPair: true });
       run.admissionGate.resolve();
-      await until(() => readSeenPcs("acct-test").pcs[endpointOf(run.offer)] !== undefined);
+      await until(() => run.apps() === 1 && readSeenPcs("acct-test").pcs[endpointOf(run.offer)] !== undefined);
       expect([readSeenPcs("acct-test").pcs[endpointOf(run.offer)]?.how, readSeenPcs("acct-other").pcs]).toEqual(["added", {}]);
     });
   });
@@ -446,7 +447,7 @@ describe("the admission before a first link", () => {
     run.admissionGate.resolve();
     await run.armed(3_000, 1);
     jest.advanceTimersByTime(3_000);
-    await until(() => run.sent.length === 2);
+    await until(() => run.apps() === 1 && run.sent.length === 2);
     expect(run.pcEvents().filter((event) => event === "pair")).toHaveLength(1);
   });
 
@@ -532,7 +533,7 @@ describe("the admission before a first link", () => {
     run.admissionGate.resolve();
     await run.armed(LINK_RETRY_MAX_MS, 1);
     jest.advanceTimersByTime(LINK_RETRY_MAX_MS);
-    await until(() => run.sent.length === 2);
+    await until(() => run.apps() === 1 && run.sent.length === 2);
   });
 
   // without the mark a link goes as before: once, unless the PC named a wait
@@ -622,6 +623,7 @@ describe("the admission before a first link", () => {
     run.press();
     await until(() => run.posted.length === 1);
     expect(run.events.slice(0, 3)).toEqual(["pressed", "list Bearer access-acct-test", "admission Bearer access-acct-test"]);
+    await until(() => run.apps() === 1);
   });
 
   // another tab signs out of, or into another account than, the one the confirm named while the post is out: no PAIR
@@ -735,6 +737,7 @@ describe("the admission before a first link", () => {
     expect(connecting[0]).not.toHaveProperty("approved");
     expect(connecting.at(-1)).toMatchObject({ kind: "connecting", name: "Desk", approved: true });
     expect(run.pcEvents()[0]).toBe("pair");
+    await until(() => run.apps() === 1);
   });
 
   it("with the mark, keeps the connecting screen and its Cancel while the first link waits for the time the PC named, and opens the PC once it passes", async () => {

@@ -18,7 +18,12 @@ it("signs in on a PC's page of the desktop app through the app, and registers th
   try {
     const before = await store.get("session");
     page.signIn("github");
-    await Promise.race([keyed.promise, new Promise((_, reject) => setTimeout(() => reject(new Error("no key was registered")), 5_000))]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([keyed.promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("no key was registered")), 5_000); })]);
+    } finally {
+      clearTimeout(timer);
+    }
     const session = await store.get("session");
     expect(session?.sign_in_id).not.toBe(before?.sign_in_id);
     expect(opened).toHaveLength(1);

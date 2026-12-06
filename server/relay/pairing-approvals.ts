@@ -93,6 +93,12 @@ export class RelayPairingApprovals {
     this.load();
   }
 
+  /** Cancels the in-memory expiry timer without closing the saved window on disk: for server shutdown. */
+  stop(): void {
+    this.cancelExpiry?.();
+    this.cancelExpiry = undefined;
+  }
+
   /** How many times the window was closed on purpose: a comparison taken before a close is not shown after it (session.ts). */
   get closes(): number { return this.closeCount; }
 

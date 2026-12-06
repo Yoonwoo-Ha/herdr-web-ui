@@ -597,6 +597,7 @@ export class OpencodeSubagentStatus {
   private reads = 0;
   private readonly lastRead = new Map<string, number>();
   private timer: ReturnType<typeof setInterval> | null = null;
+  private stopped = false;
   private readonly now: () => number;
 
   constructor(private readonly deps: OpencodeSubagentDeps) {
@@ -604,12 +605,14 @@ export class OpencodeSubagentStatus {
   }
 
   start(): void {
+    this.stopped = false;
     if (this.timer !== null) return;
     this.timer = setInterval(() => this.poll(), this.deps.pollMs ?? 2000);
     this.timer.unref?.();
   }
 
   stop(): void {
+    this.stopped = true;
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
   }
@@ -642,6 +645,7 @@ export class OpencodeSubagentStatus {
   }
 
   refresh(panes: HerdrPane[], read = this.beginRead()): Promise<void> {
+    if (this.stopped) return Promise.resolve();
     const ids = new Set(panes.map((pane) => pane.pane_id));
     for (const paneId of [...this.lastRead.keys()]) {
       if (ids.has(paneId) || this.newer(paneId, read)) continue;
@@ -682,6 +686,7 @@ export class OpencodeSubagentStatus {
   }
 
   poll(only?: string | ReadonlySet<string>): Promise<void> {
+    if (this.stopped) return Promise.resolve();
     const path = this.deps.store();
     const wanted = (paneId: string): boolean => only === undefined || (typeof only === "string" ? only === paneId : only.has(paneId));
     const states = new Map<string, OpencodeSubagentState>();
@@ -720,8 +725,9 @@ export class OpencodeSubagentStatus {
     const tokens = new Map([...scans].map(([paneId, scan]) => [paneId, { session: scan.sessionId }]));
     for (const [paneId, token] of tokens) this.reading.set(paneId, token);
     try {
-      for (let failed = 0; [...scans.values()].some((scan) => !scan.finished);) {
+      for (let failed = 0; !this.stopped && [...scans.values()].some((scan) => !scan.finished);) {
         await nextTurn();
+        if (this.stopped) return;
         try {
           const read = withStore(path, (db) => {
             for (const scan of scans.values()) if (!scan.finished) scanStep(db, scan);

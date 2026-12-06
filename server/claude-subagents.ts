@@ -1591,6 +1591,7 @@ export class ClaudeSubagentStatus {
   }
 
   refresh(panes: HerdrPane[]): Promise<void> {
+    if (this.stopped) return Promise.resolve();
     const ids = new Set(panes.map((pane) => pane.pane_id));
     for (const paneId of this.panes.keys()) if (!ids.has(paneId)) this.panes.delete(paneId);
     for (const paneId of this.lookups.keys()) if (!ids.has(paneId)) this.lookups.delete(paneId);
@@ -1611,10 +1612,10 @@ export class ClaudeSubagentStatus {
     if (this.refreshing) { this.queued = panes; return this.refreshing; }
     this.refreshing = (async () => {
       try {
-        for (let next: HerdrPane[] | null = panes; next !== null; next = this.queued) {
+        for (let next: HerdrPane[] | null = panes; next !== null && !this.stopped; next = this.queued) {
           this.queued = null;
           await Promise.all(next.map((pane) => this.ensure(pane)));
-          this.poll();
+          if (!this.stopped) this.poll();
         }
       } finally { this.refreshing = null; }
     })();
@@ -1622,6 +1623,7 @@ export class ClaudeSubagentStatus {
   }
 
   async ensure(pane: HerdrPane): Promise<void> {
+    if (this.stopped) return;
     this.observeSession(pane);
     const tracked = this.panes.get(pane.pane_id);
     if (pane.agent !== "claude") {
@@ -1638,13 +1640,13 @@ export class ClaudeSubagentStatus {
     if (!due && tracked && this.now() - tracked.pidAt >= this.refreshMs) {
       tracked.pidAt = this.now();
       const pid = this.deps.pid ? await this.deps.pid(pane).catch(() => null) : null;
-      if (this.lookups.get(pane.pane_id) !== claim) return;
+      if (this.stopped || this.lookups.get(pane.pane_id) !== claim) return;
       again = tracked.startedAt === null || tracked.pid === null || (pid !== null && pid !== tracked.pid);
     }
-    if (!again) return;
+    if (!again || this.stopped) return;
     if (tracked && tracked.key === key && tracked.path === null && this.now() - tracked.at < this.refreshMs) return;
     const found = await this.deps.resolve(pane).catch(() => null);
-    if (this.lookups.get(pane.pane_id) !== claim) return;
+    if (this.stopped || this.lookups.get(pane.pane_id) !== claim) return;
     const current = this.panes.get(pane.pane_id);
     const same = current?.key === key;
     const sameLife = current !== undefined && (same || (!!found && current.path === found.path));

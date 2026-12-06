@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, jest } from "bun:test";
-import { createPcSweep } from "./pcSweep.ts";
+import { createPcSweep as startPcSweep } from "./pcSweep.ts";
 import type { RelayDevice, RelayDeviceStore } from "./device.ts";
 import type { PcFinding as Found, ProbeTarget } from "./pcStatus.ts";
 import { OFFLINE_AFTER_MS } from "../account/myPcs.ts";
@@ -15,7 +15,15 @@ beforeEach(() => {
     removeItem: (key: string) => storage.delete(key),
   } });
 });
+const sweeps: ReturnType<typeof startPcSweep>[] = [];
+const createPcSweep: typeof startPcSweep = (...args) => {
+  const sweep = startPcSweep(...args);
+  sweeps.push(sweep);
+  return sweep;
+};
+
 afterEach(() => {
+  for (const sweep of sweeps.splice(0)) sweep.stop();
   jest.useRealTimers();
   if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
   else Reflect.deleteProperty(globalThis, "localStorage");

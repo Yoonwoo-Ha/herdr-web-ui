@@ -305,6 +305,16 @@ describe("the pairing window across a restart", () => {
     for (const f of files) expect(f.open().closeWindow()).toBe(true);
     expect(g.open().closeWindow()).toBe(false);
   });
+
+  it("stop() cancels the expiry timer without closing the saved window on disk", () => {
+    const f = fixture();
+    let cancelled = 0;
+    const approvals = new RelayPairingApprovals({ path: f.path, now: () => f.clock.at, setTimer: () => () => { cancelled += 1; } });
+    approvals.openWindow(f.clock.at);
+    approvals.stop();
+    expect(cancelled).toBe(1);
+    expect(f.open().windowOpen()).toBe(true);
+  });
 });
 
 describe("what the PC's own windows are told of a waiting request", () => {

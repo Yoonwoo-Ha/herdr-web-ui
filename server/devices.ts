@@ -2037,6 +2037,13 @@ export class DeviceStore {
     this.clock = clock;
   }
 
+  /** Cancels in-memory expiry timers without changing saved state or notifying listeners: for server shutdown. */
+  stop(): void {
+    this.pending?.cancelExpiry?.();
+    if (this.pending) this.pending.cancelExpiry = undefined;
+    for (const row of this.pending?.waiting?.rows.values() ?? []) row.cancel();
+  }
+
   /**
    * Drops the code pending, with nobody told; the rows that waited to link under it go with it. A code made for an
    * account is remembered as ended by `why` (accountPairingState).

@@ -540,10 +540,13 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       return raw;
     };
     const snapshot = remoteHc ? await readRaw() : await readOmoSnapshot(readRaw, omo);
+    if (stopped) return snapshot;
     if (!remoteHc) {
       await gjc.refresh(snapshot.panes);
+      if (stopped) return snapshot;
       for (const pane of snapshot.panes) if (letta.runs(pane.pane_id) && (pane.agent !== "letta" || pane.agent_status !== "unknown")) letta.ended(pane.pane_id);
       await letta.refresh(snapshot.panes);
+      if (stopped) return snapshot;
       for (const pane of snapshot.panes) {
         if ((agentRead.get(pane.pane_id) ?? 0) > read || (paneClosed.get(pane.pane_id) ?? 0) >= read) continue;
         if (pane.agent !== "codex") {
@@ -612,14 +615,14 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       agentRead.set(pane.pane_id, read);
       hearClaude(pane.pane_id, pane.agent, pane.agent_status, false);
     }
-    if (!remoteHc) {
-      void claudeAgents.refresh(named.panes).catch(() => undefined).then(() => plans.refresh(named.panes)).catch(() => undefined);
+    if (!remoteHc && !stopped) {
+      void claudeAgents.refresh(named.panes).catch(() => undefined).then(() => stopped ? undefined : plans.refresh(named.panes)).catch(() => undefined);
       void opencodeAgents.refresh(named.panes, read);
       void taskAgents.refresh(named.panes).catch(() => undefined);
     }
     for (const pane of named.panes) {
       pane.agent_status = launchedAgents.settle(pane.pane_id, pane.agent_status);
-      if (!remoteHc && pane.agent === "claude" && agentNow.get(pane.pane_id) === "claude") claudeAgents.poll(pane.pane_id);
+      if (!remoteHc && !stopped && pane.agent === "claude" && agentNow.get(pane.pane_id) === "claude") claudeAgents.poll(pane.pane_id);
       if (!remoteHc && agentRead.get(pane.pane_id) === read && pane.agent_status === "working" && restingClaude(pane.pane_id, pane.agent, "working") !== "working") restedOnTranscript.add(pane.pane_id);
     }
     options.openCodeState?.reconcile(named.panes, promptCheckpoint);
@@ -916,6 +919,9 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   }
   /** never two reads at once: a slow read skips a tick rather than pile up */
   let cardReading: Promise<void> | null = null;
+  /** the hub stopped: no snapshot refresh or timer starts after stop(), and a read under way drops its follow-up RPCs */
+  let stopped = false;
+  const codexLookTimers = new Set<ReturnType<typeof setTimeout>>();
   /** the hub stopped: no read starts, and one under way finds no pane, so it shows and alerts nothing */
   let cardsStopped = false;
   const cardPane = (pane: HerdrPane): HerdrPane => ({
@@ -990,19 +996,25 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       alert(paneId, alertStatus(status, waitingOn(paneId)));
       notifyToldFailure(paneId);
     };
-    if (agent === "codex" && status === "done" && !ownStatus.wraps(paneId) && codex.turnOf(paneId) !== undefined) {
+    if (!stopped && agent === "codex" && status === "done" && !ownStatus.wraps(paneId) && codex.turnOf(paneId) !== undefined) {
       const turn = codex.turnOf(paneId);
       let timer: ReturnType<typeof setTimeout> | undefined;
-      void Promise.race([codex.rest(paneId), new Promise<void>((resolve) => { timer = setTimeout(resolve, CODEX_LOOK_MS); })])
-        .then(() => { clearTimeout(timer); if (codex.turnOf(paneId) === turn && completions.current(paneId) === status) tell(); });
+      void Promise.race([codex.rest(paneId), new Promise<void>((resolve) => {
+        timer = setTimeout(() => { if (timer !== undefined) codexLookTimers.delete(timer); resolve(); }, CODEX_LOOK_MS);
+        codexLookTimers.add(timer);
+      })])
+        .then(() => {
+          if (timer !== undefined) { clearTimeout(timer); codexLookTimers.delete(timer); }
+          if (!stopped && codex.turnOf(paneId) === turn && completions.current(paneId) === status) tell();
+        });
     } else tell();
     if (claudeFailedNow && status === "idle" && !toldFailures.has(paneId)) claudeFailedAlert(paneId);
     if (claudeEnd === "answered") claudeEnds.settled(paneId);
-    if (tracker === opencodeAgents && opencodeAgents.sessionOf(paneId)?.live !== true) {
+    if (!stopped && tracker === opencodeAgents && opencodeAgents.sessionOf(paneId)?.live !== true) {
       const begun = opencodeAgents.beginRead();
-      void paneGet(paneId).then((pane) => { if (opencodeAgents.ensure(pane, begun)) void opencodeAgents.poll(paneId); }).catch(() => undefined);
+      void paneGet(paneId).then((pane) => { if (!stopped && opencodeAgents.ensure(pane, begun)) void opencodeAgents.poll(paneId); }).catch(() => undefined);
     }
-    if (tracker === taskAgents && taskAgents.stale(paneId)) void paneGet(paneId).then((pane) => taskAgents.track(pane)).catch(() => undefined);
+    if (!stopped && tracker === taskAgents && taskAgents.stale(paneId)) void paneGet(paneId).then((pane) => { if (!stopped) void taskAgents.track(pane); }).catch(() => undefined);
   }
 
   /**
@@ -1355,6 +1367,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   }, { snapshot: async () => {
     const checkpoint = openCodeVerificationCheckpoint();
     const snapshot = await rawSnapshot();
+    if (stopped) return snapshot;
     for (const pane of snapshot.panes) snapshotVerifications.set(pane, checkpoint);
     // Windows reports only the shell even while its agent runs; it supplies no foreground proof.
     if (process.platform !== "win32") {
@@ -1367,10 +1380,11 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
           && shell.test(front.name) && shell.test(front.argv?.[0] ?? front.argv0 ?? front.name);
       };
       await Promise.all(snapshot.panes.map(async (pane) => {
-        if (!verified.has(pane.pane_id) || (pane.agent ? pane.agent !== "opencode" : pane.agent_status !== "unknown")) return;
+        if (stopped || !verified.has(pane.pane_id) || (pane.agent ? pane.agent !== "opencode" : pane.agent_status !== "unknown")) return;
         const info = await paneProcessInfo(pane.pane_id).catch(() => undefined);
         // OpenCode stopped with Ctrl+Z leaves the shell alone in front too, and herdr's label stays: it has not left.
-        if (!shellAlone(info) || await stoppedAgentJob(info.shell_pid, "opencode", { pid: openCodePanePid(pane.pane_id) })) return;
+        if (stopped || !shellAlone(info) || await stoppedAgentJob(info.shell_pid, "opencode", { pid: openCodePanePid(pane.pane_id) })) return;
+        if (stopped) return;
         const again = await paneProcessInfo(pane.pane_id).catch(() => undefined);
         if (shellAlone(again) && again.shell_pid === info.shell_pid) shellSnapshots.add(pane);
       }));
@@ -1422,7 +1436,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   if (!remoteHc) plans.start();
 
   const untrackOpenCode = trackVerifiedOpenCodePanes((paneId) => collector.trackPane(paneId), () => collector.refresh());
-  const tracked = { ...collector, stop() { cardsStopped = true; sidebarTurns.clear(); clearInterval(activityTimer); copilotActivity.stop(); untrackOpenCode(); stopMutes(); stopSubmitted(); stopAnswered(); stopCardTimer(); desktopActivity?.stop(); taskAgents.stop(); stopServed(); collector.stop(); } };
+  const tracked = { ...collector, stop() { stopped = true; cardsStopped = true; for (const timer of codexLookTimers) clearTimeout(timer); codexLookTimers.clear(); sidebarTurns.clear(); clearInterval(activityTimer); copilotActivity.stop(); untrackOpenCode(); stopMutes(); stopSubmitted(); stopAnswered(); stopCardTimer(); desktopActivity?.stop(); taskAgents.stop(); stopServed(); collector.stop(); } };
 
   /**
    * `fresh` is asked of every caller: a wiring that dropped it would make delivery's last checks read an answer up

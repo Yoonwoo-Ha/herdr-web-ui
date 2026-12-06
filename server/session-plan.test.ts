@@ -497,6 +497,14 @@ describe("SessionPlans", () => {
     expect(changes).toEqual([{ done: 0, total: 2, current: null }]);
     expect(plans.planOf(pane("p1", "claude"))?.map((step) => step.label)).toEqual(["Far", "Near"]);
   });
+
+  it("does not start new codex path lookups after stop()", async () => {
+    let lookups = 0;
+    const plans = new SessionPlans({ claudePath: () => null, codexPath: async () => { lookups += 1; return null; }, onChange: () => {} });
+    plans.stop();
+    await plans.refresh([pane("p1", "codex")]);
+    expect(lookups).toBe(0);
+  });
 });
 
 describe("readPlan edges", () => {

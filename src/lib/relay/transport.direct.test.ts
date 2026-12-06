@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { unitHerdrOnly } from "../../../scripts/test-herdr.ts";
 import { startBunRelay } from "../../../relay/bun.ts";
 import { PcAccountState } from "../../../server/account/pc-binding.ts";
 import { createServer } from "../../../server/index.ts";
@@ -17,6 +18,10 @@ import { decodeOffer } from "../../../shared/relay-offer.ts";
 import type { RelayOffer } from "../../../shared/relay-offer.ts";
 import { clearRelayWinners, DIRECT_BUDGET_MS, DIRECT_HEAD_START_MS, openRelayTransport } from "./transport.ts";
 import type { RelayTransport } from "./transport.ts";
+
+let restoreHerdr: (() => void) | undefined;
+beforeAll(() => { restoreHerdr = unitHerdrOnly(); });
+afterAll(() => { restoreHerdr?.(); restoreHerdr = undefined; });
 
 const cleanup: (() => unknown)[] = [];
 afterEach(async () => { clearRelayWinners(); for (const step of cleanup.splice(0).reverse()) await step(); });

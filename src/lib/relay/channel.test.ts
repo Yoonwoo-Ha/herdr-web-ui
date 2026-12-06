@@ -1,4 +1,5 @@
-import { afterEach, expect, it, jest } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, it, jest } from "bun:test";
+import { unitHerdrOnly } from "../../../scripts/test-herdr.ts";
 import { PENDING_MS } from "../../../server/account/pending.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -29,6 +30,10 @@ import { base64url, getDevice } from "./device.ts";
 import { MemoryDeviceStore } from "./device.test.ts";
 import { GLOBAL_RELAY } from "../../../shared/relay-regions.ts";
 import { PING, relayStubs } from "./relayRace.fixture.ts";
+
+let restoreHerdr: (() => void) | undefined;
+beforeAll(() => { restoreHerdr = unitHerdrOnly(); });
+afterAll(() => { restoreHerdr?.(); restoreHerdr = undefined; });
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); jest.useRealTimers(); });
@@ -918,4 +923,36 @@ it("stops waiting for the device store once the attempt is aborted, before any s
   controller.abort();
   expect(await bounded(opening.then(() => null, (error: unknown) => error), 2_000)).toMatchObject({ name: "AbortError" });
   expect(sockets).toBe(0);
+});
+
+it("leaves no handshake retry interval running when aborted before the PC answers", async () => {
+  const live = new Set<unknown>();
+  const { setInterval: realSet, clearInterval: realClear } = globalThis;
+  globalThis.setInterval = ((callback: () => void, ms?: number) => { const id = realSet(callback, ms); live.add(id); return id; }) as typeof setInterval;
+  globalThis.clearInterval = ((id: Parameters<typeof clearInterval>[0]) => { live.delete(id); realClear(id); }) as typeof clearInterval;
+  cleanups.push(() => { globalThis.setInterval = realSet; globalThis.clearInterval = realClear; for (const id of live) realClear(id as never); });
+  const keys = generateKeyPair();
+  const sent = Promise.withResolvers<void>();
+  // a socket whose close() does not fire onclose synchronously (as a browser WebSocket does): the handshake interval
+  // must still stop on abort rather than waiting for onclose
+  const socket: RelaySocket = {
+    binaryType: "arraybuffer", readyState: 1, onmessage: null, onclose: null, onerror: null,
+    send() { sent.resolve(); }, close() {},
+  };
+  const controller = new AbortController();
+  const opening = openRelayChannel(
+    { v: 1, server_id: "a".repeat(32), server_public_key: exportPublicKey(keys.publicKey), code: "123456", relay: "wss://relay.example" },
+    {
+      store: new MemoryDeviceStore(), signal: controller.signal,
+      socket: () => {
+        queueMicrotask(() => socket.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ type: "assigned", connection_id: "b".repeat(32) }) })));
+        return socket;
+      },
+    },
+  );
+  await bounded(sent.promise, 2_000);
+  expect(live.size).toBeGreaterThan(0);
+  controller.abort();
+  expect(await bounded(opening.then(() => null, (error: unknown) => error), 2_000)).toMatchObject({ name: "AbortError" });
+  expect(live.size).toBe(0);
 });

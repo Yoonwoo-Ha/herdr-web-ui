@@ -129,16 +129,19 @@ export class AgentTaskStatus {
   private readonly lifetimes = new Map<string, number>();
   private readonly failed = new Map<string, { agent: TaskAgent; at: Map<string | null, number> }>();
   private timer: ReturnType<typeof setInterval> | null = null;
+  private stopped = false;
   private readonly now: () => number;
 
   constructor(private readonly deps: AgentTaskDeps) { this.now = deps.now ?? Date.now; }
 
   start(): void {
+    this.stopped = false;
     this.timer ??= setInterval(() => this.poll(), POLL_MS);
     this.timer.unref?.();
   }
 
   stop(): void {
+    this.stopped = true;
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
   }
@@ -175,6 +178,7 @@ export class AgentTaskStatus {
   }
 
   async refresh(panes: readonly HerdrPane[]): Promise<void> {
+    if (this.stopped) return;
     const ids = new Set(panes.filter((pane) => isTaskAgent(pane.agent)).map((pane) => pane.pane_id));
     for (const paneId of [...this.panes.keys()]) if (!ids.has(paneId)) this.letGo(paneId);
     for (const kept of [this.failed, this.asked]) for (const paneId of [...kept.keys()]) if (!ids.has(paneId)) kept.delete(paneId);
@@ -182,6 +186,7 @@ export class AgentTaskStatus {
   }
 
   async track(reported: HerdrPane, spaced = false): Promise<void> {
+    if (this.stopped) return;
     const agent = reported.agent;
     if (!isTaskAgent(agent)) return;
     const known = this.panes.get(reported.pane_id);
@@ -206,7 +211,7 @@ export class AgentTaskStatus {
     try { found = await this.deps.resolve({ ...pane, agent }); } catch { found = null; } finally { this.resolving.delete(pane.pane_id); }
     const asked = this.asked.get(pane.pane_id);
     this.asked.delete(pane.pane_id);
-    if (this.lifetimes.get(pane.pane_id) !== lifetime) return;
+    if (this.stopped || this.lifetimes.get(pane.pane_id) !== lifetime) return;
     const current = this.panes.get(pane.pane_id);
     if (found === null) {
       // the process is gone or its session cannot be read: what it ran, a timer too, holds nothing. One

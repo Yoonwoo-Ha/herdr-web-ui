@@ -39,6 +39,7 @@ export class SessionPlans {
   private refreshed = false;
   private readonly looking = new Set<string>();
   private timer: ReturnType<typeof setInterval> | null = null;
+  private stopped = false;
   private readonly now: () => number;
 
   constructor(private readonly deps: SessionPlanDeps) {
@@ -46,12 +47,14 @@ export class SessionPlans {
   }
 
   start(): void {
+    this.stopped = false;
     if (this.timer !== null) return;
     this.timer = setInterval(() => this.poll(), this.deps.pollMs ?? 2000);
     this.timer.unref?.();
   }
 
   stop(): void {
+    this.stopped = true;
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
   }
@@ -75,6 +78,7 @@ export class SessionPlans {
   }
 
   async refresh(panes: HerdrPane[]): Promise<void> {
+    if (this.stopped) return;
     this.wanted.clear();
     this.refreshed = true;
     for (const pane of panes) if (pane.agent === "claude" || pane.agent === "codex" || pane.agent === "omo") this.wanted.set(pane.pane_id, keyOf(pane));
@@ -88,6 +92,7 @@ export class SessionPlans {
   }
 
   async ensure(pane: HerdrPane, asked = false): Promise<void> {
+    if (this.stopped) return;
     if (pane.agent !== "claude" && pane.agent !== "codex" && pane.agent !== "omo") return;
     const key = keyOf(pane);
     if (pane.agent === "omo") {
@@ -106,7 +111,7 @@ export class SessionPlans {
     this.looking.add(pane.pane_id);
     try {
       const path = await this.deps.codexPath(pane).catch(() => null);
-      if (!asked && this.refreshed && this.wanted.get(pane.pane_id) !== key) return;
+      if (this.stopped || (!asked && this.refreshed && this.wanted.get(pane.pane_id) !== key)) return;
       this.track(pane.pane_id, key, path === null ? null : { source: "codex-transcript", path });
     } finally {
       this.looking.delete(pane.pane_id);

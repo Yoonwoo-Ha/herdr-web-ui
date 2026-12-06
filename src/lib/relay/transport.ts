@@ -613,7 +613,11 @@ export class RelayTransport implements Transport {
             if (!settled && (this.stopped || (isFatalRelayError(error, this.options) && !(error instanceof DirectCarrierUnusableError) && !(error instanceof RelayNewSessionsRefusedError)))) { settled = true; endOthers(); reject(error); }
           }).finally(async () => {
             clearTimeout(timer);
-            if (opened && !settled) await Promise.race([freed.promise, new Promise<void>((done) => setTimeout(done, Math.max(0, ends - performance.now())))]);
+            if (opened && !settled) {
+              let waitTimer: ReturnType<typeof setTimeout> | undefined;
+              try { await Promise.race([freed.promise, new Promise<void>((done) => { waitTimer = setTimeout(done, Math.max(0, ends - performance.now())); })]); }
+              finally { clearTimeout(waitTimer); }
+            }
             lane.running--;
             next();
             if (running() === 0) resolve(undefined);

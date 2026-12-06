@@ -1355,3 +1355,19 @@ it("keeps the previous registry intact and the credential valid when a last-seen
   expect(reopened.list(null)[0]?.last_seen_at).toBe(new Date(confirmedAt).toISOString());
   expect(reopened.match(paired.token, confirmedAt + 62_000)).toEqual(paired.device);
 });
+
+it("stop() cancels pending pairing and provisional link expiry timers without notifying listeners", async () => {
+  const root = mkdtempSync(join(dir, "stop-timers-"));
+  const clock = new TestClock();
+  const store = new DeviceStore(root);
+  store.useClock(clock);
+  const ended: string[] = [];
+  store.onPairingEnded((codeId) => ended.push(codeId));
+  const code = store.pairingForNoAccount();
+  const keys = await relayKeys();
+  expect(store.pairRelay(code.code, "Phone", keys.publicKeySpki)).not.toBeNull();
+  expect(clock.tasks.size).toBeGreaterThan(0);
+  store.stop();
+  expect(clock.tasks.size).toBe(0);
+  expect(ended).toEqual([]);
+});
