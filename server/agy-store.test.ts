@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { HerdrPane } from "../shared/protocol.ts";
 import {
   agyFreshSession,
+  agyPaneProcess,
   isAgyProcessName,
   resetWindowsScanCacheForTest,
   resolveAgyStore,
@@ -13,7 +14,9 @@ import {
   windowsHeldPaths,
   windowsHolders,
   windowsLockCandidates,
+  windowsShellAgy,
 } from "./agy-store.ts";
+import type { ProcessRow } from "./windows-processes.ts";
 import * as herdr from "./herdr/client.ts";
 import { withTempDir } from "../shared/fs-test-helpers.ts";
 
@@ -632,5 +635,65 @@ it.skipIf(process.platform !== "linux")("reads a process's locks last, between t
     for (const spy of spies) spy.mockRestore();
     if (held !== null) fs.closeSync(held);
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("resolves a Windows agy.exe child under shell_pid when foreground_processes only reports the shell", async () => {
+  const rows: ProcessRow[] = [
+    { pid: 1001, parent: 500, path: "C:\\Program Files\\PowerShell\\pwsh.exe", commandLine: "pwsh.exe -NoExit", started: 100 },
+    { pid: 1002, parent: 1001, path: "C:\\Windows\\System32\\conhost.exe", commandLine: "conhost.exe", started: 110 },
+    { pid: 1003, parent: 1001, path: "C:\\Users\\oliver\\AppData\\Local\\Google\\agy.exe", commandLine: "\"C:\\Users\\oliver\\AppData\\Local\\Google\\agy.exe\" -c", started: 120 },
+    { pid: 2001, parent: 500, path: "C:\\Program Files\\PowerShell\\pwsh.exe", commandLine: "pwsh.exe -NoExit", started: 100 },
+    { pid: 2002, parent: 2001, path: "C:\\Users\\oliver\\AppData\\Local\\Google\\agy.exe", commandLine: "agy.exe", started: 120 },
+  ];
+  const { answers, restore } = processInfoAnswers();
+  try {
+    answers(() => ({
+      pane_id: "agy-pane",
+      shell_pid: 1001,
+      foreground_processes: [{ pid: 1001, name: "pwsh.exe", argv: ["pwsh.exe", "-NoExit"] }],
+    }));
+    const owner = await agyPaneProcess("agy-pane", "win32", async () => rows);
+    expect(owner?.pid).toBe(1003);
+    expect(owner?.argv?.[0]).toBe("C:\\Users\\oliver\\AppData\\Local\\Google\\agy.exe");
+
+    let nonWindowsTableCalls = 0;
+    answers(() => ({
+      pane_id: "agy-pane",
+      shell_pid: 1001,
+      foreground_processes: [{ pid: 1001, name: "pwsh.exe", argv: ["pwsh.exe"] }],
+    }));
+    expect(await agyPaneProcess("agy-pane", "linux", async () => { nonWindowsTableCalls += 1; return rows; })).toBeNull();
+    expect(nonWindowsTableCalls).toBe(0);
+  } finally {
+    restore();
+  }
+});
+
+it("fails closed when the Windows process table cannot be read or multiple agy.exe run in one shell", async () => {
+  const { answers, restore } = processInfoAnswers();
+  try {
+    expect(await windowsShellAgy(1001, async () => [])).toBeNull();
+
+    answers(() => ({
+      pane_id: "agy-pane",
+      shell_pid: 1001,
+      foreground_processes: [{ pid: 1001, name: "pwsh.exe", argv: ["pwsh.exe"] }],
+    }));
+    expect(await agyPaneProcess("agy-pane", "win32", async () => [])).toBeNull();
+
+    const ambiguousRows: ProcessRow[] = [
+      { pid: 1001, parent: 500, path: "pwsh.exe", commandLine: "pwsh.exe", started: 100 },
+      { pid: 1003, parent: 1001, path: "C:\\bin\\agy.exe", commandLine: "agy.exe", started: 110 },
+      { pid: 1004, parent: 1003, path: "C:\\bin\\agy.exe", commandLine: "agy.exe --worker", started: 120 },
+    ];
+    answers(() => ({
+      pane_id: "agy-pane",
+      shell_pid: 1001,
+      foreground_processes: [{ pid: 1001, name: "pwsh.exe", argv: ["pwsh.exe"] }],
+    }));
+    expect(await agyPaneProcess("agy-pane", "win32", async () => ambiguousRows)).toBeNull();
+  } finally {
+    restore();
   }
 });

@@ -27,6 +27,8 @@ import { tmuxCodexProcess, tmuxWrapper } from "./tmux-terminal.ts";
 import { codexUnixPeer } from "./codex-unix-peer.ts";
 import { descriptorTargets, sameDescriptors, socketInodes } from "./unix-peer.ts";
 import { windowsHeldFile } from "./windows-held-file.ts";
+import { recentProcessTable } from "./gjc-runtime.ts";
+import { descendantProcesses, type ProcessRow } from "./windows-processes.ts";
 
 type RecordValue = Record<string, unknown>;
 const record = (value: unknown): RecordValue => value !== null && typeof value === "object" && !Array.isArray(value) ? value as RecordValue : {};
@@ -2749,11 +2751,31 @@ function theirs(rollouts: string[], paneId: string, claimed: ReadonlySet<string>
   return rollouts.filter((rollout) => !elsewhere.has(rollout) && !claimed.has(rollout));
 }
 
+/**
+ * On Windows, herdr names only the shell (`pwsh.exe`) in `foreground_processes`, so Codex
+ * started inside a shell is resolved from that shell's descendants in the process table.
+ */
+export async function windowsShellCodex(
+  shellPid: number,
+  table: () => Promise<ProcessRow[]> = recentProcessTable,
+): Promise<{ pid: number; argv: string[] }[] | null> {
+  const rows = await table();
+  if (rows.length === 0) return null;
+  return descendantProcesses(rows, shellPid).filter(
+    (entry) => Number.isSafeInteger(entry.pid) && entry.pid > 1 && isCodexExecutable(entry.argv),
+  );
+}
+
 export async function paneCodexProcess(paneId: string, known?: ProcessInfo | null): Promise<{ pid: number; argv?: string[] } | null> {
   return (await codexProcessesOf(paneId, known)).list[0] ?? null;
 }
 
-async function codexProcessesOf(paneId: string, known?: ProcessInfo | null): Promise<{ list: { pid: number; argv?: string[]; argvState?: CodexConversationMode }[]; key: string }> {
+export async function codexProcessesOf(
+  paneId: string,
+  known?: ProcessInfo | null,
+  platform = process.platform,
+  table: () => Promise<ProcessRow[]> = recentProcessTable,
+): Promise<{ list: { pid: number; argv?: string[]; argvState?: CodexConversationMode }[]; key: string }> {
   const processInfo = known !== undefined ? known ?? undefined : await paneProcessInfo(paneId);
   if (tmuxWrapper(processInfo)) {
     const attached = await tmuxCodexProcess(processInfo);
@@ -2763,7 +2785,7 @@ async function codexProcessesOf(paneId: string, known?: ProcessInfo | null): Pro
   // (the cast is the inline result type herdrRpc was given before the typed seam)
   const list = ((processInfo?.foreground_processes ?? []) as { pid: number; argv?: string[] }[])
     .map((foreground) => {
-      if (foreground.argv?.length || process.platform !== "linux") return foreground;
+      if (foreground.argv?.length || platform !== "linux") return foreground;
       // herdr can report only pid/name. Read this process, never infer argv from
       // its name; an exited or inaccessible process provides no binding evidence.
       try {
@@ -2771,6 +2793,15 @@ async function codexProcessesOf(paneId: string, known?: ProcessInfo | null): Pro
       } catch { return foreground; }
     })
     .filter((foreground) => isCodexExecutable(Array.isArray(foreground.argv) ? foreground.argv : []));
+  if (list.length === 0 && platform === "win32") {
+    const shell = processInfo?.shell_pid;
+    if (typeof shell === "number" && Number.isSafeInteger(shell) && shell > 1) {
+      const descendants = await windowsShellCodex(shell, table);
+      if (descendants && descendants.length > 0) {
+        return { list: descendants, key: descendants.map((process) => process.pid).sort((left, right) => left - right).join(",") };
+      }
+    }
+  }
   if (list.length === 0) {
     const nested = await kiroCodexProcess(processInfo);
     // A PID can be reused between reads: the verified births identify the whole nested chain.

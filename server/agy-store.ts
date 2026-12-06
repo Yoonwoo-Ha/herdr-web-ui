@@ -5,6 +5,8 @@ import { basename, dirname, join } from "node:path";
 import { dlopen, FFIType } from "bun:ffi";
 import type { HerdrPane } from "../shared/protocol.ts";
 import { paneProcessInfo } from "./herdr/client.ts";
+import { recentProcessTable } from "./gjc-runtime.ts";
+import { descendantProcesses, forgetWindowsProcessTable, type ProcessRow } from "./windows-processes.ts";
 import { windowsHolders } from "./windows-restart-manager.ts";
 export { windowsHolders, type RestartManagerApi } from "./windows-restart-manager.ts";
 import { agyStartScreenUnused } from "./start-screen.ts";
@@ -76,6 +78,7 @@ export function resetWindowsScanCacheForTest(): void {
   invalidateWindowsScan();
   windowsNegative.clear();
   windowsHeld.clear();
+  forgetWindowsProcessTable();
 }
 
 /**
@@ -238,10 +241,34 @@ export function isAgyProcessName(name: unknown, platform = process.platform): bo
   return name === "agy" || (platform === "darwin" && name === "antigravity");
 }
 
-async function agyPaneProcess(paneId: string): Promise<{ pid: number; argv?: string[] | null } | null> {
+/**
+ * On Windows, herdr names only the shell (`pwsh.exe`) in `foreground_processes`, so an Agy
+ * started inside a shell is resolved from that shell's descendants in the process table.
+ */
+export async function windowsShellAgy(
+  shellPid: number,
+  table: () => Promise<ProcessRow[]> = recentProcessTable,
+): Promise<{ pid: number; argv: string[] }[] | null> {
+  const rows = await table();
+  if (rows.length === 0) return null;
+  return descendantProcesses(rows, shellPid).filter(
+    (entry) => Number.isSafeInteger(entry.pid) && entry.pid > 1 && isAgyProcessName(entry.argv[0], "win32"),
+  );
+}
+
+export async function agyPaneProcess(
+  paneId: string,
+  platform = process.platform,
+  table: () => Promise<ProcessRow[]> = recentProcessTable,
+): Promise<{ pid: number; argv?: string[] | null } | null> {
   const info = await paneProcessInfo(paneId);
-  const owners = (info?.foreground_processes ?? []).filter((p) => isAgyProcessName(p.name) && Number.isSafeInteger(p.pid) && p.pid > 1);
-  return owners.length === 1 ? owners[0]! : null;
+  const owners = (info?.foreground_processes ?? []).filter((p) => isAgyProcessName(p.name, platform) && Number.isSafeInteger(p.pid) && p.pid > 1);
+  if (owners.length > 0) return owners.length === 1 ? owners[0]! : null;
+  if (platform !== "win32") return null;
+  const shell = info?.shell_pid;
+  if (typeof shell !== "number" || !Number.isSafeInteger(shell) || shell <= 1) return null;
+  const descendants = await windowsShellAgy(shell, table);
+  return descendants?.length === 1 ? descendants[0]! : null;
 }
 
 export async function resolveAgyStore(pane: HerdrPane): Promise<AgyStore | null> {
