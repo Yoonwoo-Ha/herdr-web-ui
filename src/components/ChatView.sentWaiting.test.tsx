@@ -101,7 +101,7 @@ test("a send with pasted tabs leaves no waiting copy once Pi's transcript record
 const backgroundLine = "Waiting for background tasks…";
 const activityLine = () => page.container.querySelector(".chat-virtual-footer .chat-activity")?.textContent ?? null;
 
-async function mountBackgroundChat(paneId: string, agent: "claude" | "agy", initial: Partial<ComponentProps<typeof ChatView>>) {
+async function mountBackgroundChat(paneId: string, agent: "claude" | "agy" | "pi", initial: Partial<ComponentProps<typeof ChatView>>) {
   const { promise, resolve } = Promise.withResolvers<void>();
   const render = (props: Partial<ComponentProps<typeof ChatView>>) =>
     page.render(createElement(SettingsProvider, null, createElement(ChatView, {
@@ -131,6 +131,15 @@ test("with no composer under the chat (an observed pane), the transcript's last 
   expect(page.one(".chat-virtual-footer .chat-activity").getAttribute("role")).toBe("status");
   await render({ backgroundWait: false, backgroundWaitLine: true });
   expect(activityLine()).toBeNull();
+});
+
+test("a turn stays at work until the read that holds its answer, so the chat does not shrink under the sent message first", async () => {
+  // herdr's status rests before the answer's read, for any harness: the Working line under the message goes with the answer
+  answer = { source: "pi-transcript", turns: [{ role: "user", ts: "2026-11-09T11:36:00.000Z", parts: [{ kind: "text", text: "Check this" }] }] };
+  const render = await mountBackgroundChat("answer-wait", "pi", { agentStatus: "working" });
+  expect(activityLine()).toBe("Working…");
+  await render({ agentStatus: "done" });
+  expect(activityLine()).toBe("Working…");
 });
 
 test("a settled Antigravity turn waiting in the background no longer looks like foreground work", async () => {

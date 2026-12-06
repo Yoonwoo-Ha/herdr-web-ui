@@ -126,8 +126,9 @@ const BLOCKED_PROMPT_READS = 6;
  */
 const ANSWER_STATUS_LAG_MS = 800;
 /**
- * How long a Claude turn stays "Working…" after herdr's status rests before its answer is read: the
- * transcript trailed the status by up to about 1 s at the turn ends measured (#2550).
+ * How long a turn stays "Working…" after herdr's status rests before its answer is read: a Claude
+ * transcript trailed the status by up to about 1 s at the turn ends measured (#2550), and any harness's
+ * answer arrives a read after it, which a phone's connection stretches.
  */
 const ANSWER_READ_WAIT_MS = 2_000;
 const PROMPT_STALE_READS = 2;
@@ -1535,14 +1536,14 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   const statsView = useRef(Symbol("chat view")).current;
   useEffect(() => { publishSessionStats(machineId, paneId, statsView, stats); }, [machineId, paneId, statsView, stats]);
   useEffect(() => () => publishSessionStats(machineId, paneId, statsView, null), [machineId, paneId, statsView]);
-  // Claude Code's activity is herdr's status, which can rest before a read holds the turn's answer:
+  // Without native activity the chat's is herdr's status, which can rest before a read holds the turn's answer:
   // the turn stays at work until one does. Before paint, so no frame shows it ended with no answer.
   const answerEdge = useRef<{ pane: string; status: AgentStatus | undefined }>({ pane: paneId, status: agentStatus });
   useLayoutEffect(() => {
     const seen = answerEdge.current;
     answerEdge.current = { pane: paneId, status: agentStatus };
     if (seen.pane !== paneId || seen.status !== "working" || (agentStatus !== "idle" && agentStatus !== "done")) return;
-    if (state.conversationSource !== "claude-transcript" || state.activity !== undefined || lastShownTurn === undefined) return;
+    if (state.source !== "conversation" || state.conversationSource === "scrollback" || state.activity !== undefined || lastShownTurn === undefined) return;
     if (lastShownTurn.role === "assistant" && endedOnAnswer(lastShownTurn)) return;
     setAnswerWait({ pane: paneId, page: state.turns });
   }, [paneId, agentStatus]);
