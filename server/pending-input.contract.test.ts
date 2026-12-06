@@ -111,7 +111,14 @@ class Socket {
     while (true) {
       const value = this.seen.slice(from).find(predicate);
       if (value) return value;
-      if (Date.now() >= deadline) throw new Error(`pending frame timeout: ${JSON.stringify(this.seen.slice(-5))}`);
+      // what came while it waited, by type, and the pane statuses: a status the server never told is told apart from a
+      // frame it told late (once on CI the Codex finish after `unknown` never came; ~90 runs on VMs did not repeat it)
+      if (Date.now() >= deadline) {
+        const types = new Map<string, number>();
+        for (const frame of this.seen.slice(from)) types.set(String(frame.type), (types.get(String(frame.type)) ?? 0) + 1);
+        const counted = [...types].map(([type, count]) => `${type}:${count}`).join(" ") || "nothing";
+        throw new Error(`pending frame timeout: ${JSON.stringify(this.seen.slice(-5))}; since the wait: ${counted}; pane statuses: ${JSON.stringify(this.seen.filter((frame) => frame.type === "pane-status").slice(-8))}`);
+      }
       await Bun.sleep(25);
     }
   }
