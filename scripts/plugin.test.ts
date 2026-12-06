@@ -243,13 +243,27 @@ const BRIDGE_HEALTH = { ok: true, auth: { required: false, authenticated: true }
 const APP_HEALTH = { ok: true, herdr: { version: "0.9.3", protocol: 1 }, auth: { required: false, authenticated: true } };
 
 describe("the herdr socket", () => {
+  const cleanSocketEnv = { HERDR_SOCKET: undefined, HERDR_SOCKET_PATH: undefined, OVIS_RUNTIME: undefined } as const;
+
   const socketSeen = async (): Promise<string> => {
     const root = join(scratch, "root");
     mkdirSync(join(root, "server"), { recursive: true });
     writeFileSync(join(root, "server", "managed.ts"), `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(join(scratch, "seen"))}, process.env.HERDR_SOCKET ?? "unset");\n`);
-    await run("start", { HERDR_PLUGIN_ROOT: root, HERDR_SOCKET_PATH: "/herdr/own.sock", PORT: String(quietPort()) });
+    await run("start", { ...cleanSocketEnv, HERDR_PLUGIN_ROOT: root, HERDR_SOCKET_PATH: "/herdr/own.sock", PORT: String(quietPort()) });
     return readFileSync(join(scratch, "seen"), "utf8");
   };
+
+  /** A checkout whose managed.ts serves APP_HEALTH on PORT until stopped, like a running Ovis. */
+  function servingCheckout(health: Record<string, unknown> = APP_HEALTH): string {
+    const root = join(scratch, "serving-root");
+    mkdirSync(join(root, "server"), { recursive: true });
+    writeFileSync(join(root, "server", "managed.ts"), [
+      `const server = Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch: () => Response.json(${JSON.stringify(health)}) });`,
+      `const stop = () => { server.stop(true); process.exit(0); };`,
+      `process.on("SIGTERM", stop); process.on("SIGINT", stop);`,
+    ].join("\n"));
+    return root;
+  }
 
   it("passes herdr's socket on to the server", async () => {
     expect(await socketSeen()).toBe("/herdr/own.sock");
@@ -259,6 +273,246 @@ describe("the herdr socket", () => {
     writeFileSync(join(configDir, ".env"), "HERDR_SOCKET=/named/session.sock\n");
     expect(await socketSeen()).toBe("/named/session.sock");
   });
+
+  it("warns on start when another herdr session already owns the port, and succeeds when the expected session matches", async () => {
+    const root = servingCheckout();
+    const port = String(quietPort());
+    const aliceSocket = join(scratch, ".config", "herdr", "sessions", "alice", "herdr.sock");
+    const bobSocket = join(scratch, ".config", "herdr", "sessions", "bob", "herdr.sock");
+    const defaultSocket = join(scratch, ".config", "herdr", "herdr.sock");
+    const baseEnv = { ...cleanSocketEnv, HERDR_PLUGIN_ROOT: root, OVIS_NATIVE_LAUNCHER: "0", PORT: port };
+    try {
+      const first = await run("start", { ...baseEnv, HERDR_SOCKET_PATH: aliceSocket });
+      expect(first.exitCode, first.err).toBe(0);
+      expect(first.out).toContain(`Ovis listening at http://127.0.0.1:${port}`);
+
+      // Another session's hook (default) must warn clearly instead of printing "Ovis already running".
+      const conflict = await run("start", { ...baseEnv, HERDR_SOCKET_PATH: defaultSocket });
+      expect(conflict.exitCode).toBe(1);
+      expect(conflict.out).not.toContain("already running");
+      expect(conflict.err).toContain(`http://127.0.0.1:${port}`);
+      expect(conflict.err).toContain(`${aliceSocket} (session alice)`);
+      expect(conflict.err).toContain(`${defaultSocket} (default session)`);
+      // Windows' start runs in a hidden console and shows server.log's tail when it fails (scripts/plugin.ps1)
+      expect(readFileSync(join(scratch, "state", "server.log"), "utf8")).toContain(`${aliceSocket} (session alice)`);
+
+      // Same session's hook stays idempotent.
+      const same = await run("start", { ...baseEnv, HERDR_SOCKET_PATH: aliceSocket });
+      expect(same.exitCode, same.err).toBe(0);
+      expect(same.out).toContain(`Ovis already running at http://127.0.0.1:${port}`);
+      expect(same.err).toBe("");
+
+      // Pinning HERDR_SOCKET to alice in plugin config lets another session's hook succeed without conflict.
+      writeFileSync(join(configDir, ".env"), `HERDR_SOCKET=${aliceSocket}\n`);
+      const pinnedMatch = await run("start", { ...baseEnv, HERDR_SOCKET_PATH: bobSocket });
+      expect(pinnedMatch.exitCode, pinnedMatch.err).toBe(0);
+      expect(pinnedMatch.out).toContain(`Ovis already running at http://127.0.0.1:${port}`);
+
+      // Pinning HERDR_SOCKET to default while alice still holds the port warns clearly.
+      writeFileSync(join(configDir, ".env"), `HERDR_SOCKET=${defaultSocket}\n`);
+      const pinnedConflict = await run("start", { ...baseEnv, HERDR_SOCKET_PATH: aliceSocket });
+      expect(pinnedConflict.exitCode).toBe(1);
+      expect(pinnedConflict.out).not.toContain("already running");
+      expect(pinnedConflict.err).toContain(`${aliceSocket} (session alice)`);
+      expect(pinnedConflict.err).toContain(`${defaultSocket} (default session)`);
+    } finally {
+      await run("stop", baseEnv);
+    }
+  }, 30_000);
+
+  it("reports the bound herdr socket and session in status for running and configured instances", async () => {
+    const root = servingCheckout();
+    const port = String(quietPort());
+    const aliceSocket = join(scratch, ".config", "herdr", "sessions", "alice", "herdr.sock");
+    const defaultSocket = join(scratch, ".config", "herdr", "herdr.sock");
+    const baseEnv = { ...cleanSocketEnv, HERDR_PLUGIN_ROOT: root, OVIS_NATIVE_LAUNCHER: "0", PORT: port };
+
+    // Down with HERDR_SOCKET configured in plugin config: status reports the configured socket.
+    writeFileSync(join(configDir, ".env"), `HERDR_SOCKET=${aliceSocket}\n`);
+    const downConfigured = await run("status", baseEnv);
+    expect(downConfigured.exitCode, downConfigured.err).toBe(0);
+    expect(downConfigured.out).toContain(`herdr socket: ${aliceSocket} (session alice, configured)\n`);
+    rmSync(join(configDir, ".env"));
+
+    try {
+      const started = await run("start", { ...baseEnv, HERDR_SOCKET_PATH: aliceSocket });
+      expect(started.exitCode, started.err).toBe(0);
+
+      // Running from a plain shell with no HERDR_SOCKET set: status still reports alice's socket.
+      const plain = await run("status", baseEnv);
+      expect(plain.exitCode, plain.err).toBe(0);
+      expect(plain.out).toContain(`running http://127.0.0.1:${port}`);
+      expect(plain.out).toContain(`herdr socket: ${aliceSocket} (session alice)\n`);
+
+      // Running from another session (default): status shows the actual bound socket and flags the mismatch.
+      const fromDefault = await run("status", { ...baseEnv, HERDR_SOCKET_PATH: defaultSocket });
+      expect(fromDefault.exitCode, fromDefault.err).toBe(0);
+      expect(fromDefault.out).toContain(`herdr socket: ${aliceSocket} (session alice; expected ${defaultSocket} (default session))\n`);
+    } finally {
+      await run("stop", baseEnv);
+    }
+  }, 30_000);
+
+  it("detects the bound socket of a standalone server from its live bridge descriptor without leaking its token", async () => {
+    const aliceSocket = join(scratch, ".config", "herdr", "sessions", "alice", "herdr.sock");
+    const bobSocket = join(scratch, ".config", "herdr", "sessions", "bob", "herdr.sock");
+    const server = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json(APP_HEALTH) });
+    const sleeper = spawn(process.execPath, ["-e", "setInterval(() => {}, 1 << 30)"], { detached: true, stdio: "ignore", windowsHide: true });
+    const secret = "bridge-secret-must-not-leak";
+    try {
+      const reading = readProcessBirth(sleeper.pid!);
+      const bridges = join(scratch, ".config", "herdr-web-ui", "bridges");
+      mkdirSync(bridges, { recursive: true, mode: 0o700 });
+      writeFileSync(join(bridges, "alice.json"), JSON.stringify({
+        managed_remote: false,
+        port: server.port,
+        token: secret,
+        pid: sleeper.pid,
+        ...(reading.state === "identified" ? { birth: reading.birth } : {}),
+        socket_path: aliceSocket,
+        bridge_protocol: 1,
+        bundle_version: "1",
+      }));
+
+      const checked = await run("status", { ...cleanSocketEnv, PORT: String(server.port) });
+      expect(checked.exitCode, checked.err).toBe(0);
+      expect(checked.out).toContain(`herdr socket: ${aliceSocket} (session alice)\n`);
+      expect(checked.out + checked.err).not.toContain(secret);
+
+      const conflict = await run("start", { ...cleanSocketEnv, PORT: String(server.port), HERDR_SOCKET_PATH: bobSocket });
+      expect(conflict.exitCode).toBe(1);
+      expect(conflict.out).not.toContain("already running");
+      expect(conflict.err).toContain(`${aliceSocket} (session alice)`);
+      expect(conflict.err).toContain(`${bobSocket} (session bob)`);
+      expect(conflict.out + conflict.err).not.toContain(secret);
+
+      // A stale bridge descriptor (reused PID with a mismatched birth) must be ignored.
+      writeFileSync(join(bridges, "alice.json"), JSON.stringify({
+        managed_remote: false,
+        port: server.port,
+        token: secret,
+        pid: sleeper.pid,
+        birth: { platform: process.platform, value: process.platform === "linux" ? "00000000-0000-0000-0000-000000000000:1" : "Thu Jan 1 00:00:00 1970" },
+        socket_path: aliceSocket,
+        bridge_protocol: 1,
+        bundle_version: "1",
+      }));
+      const staleStatus = await run("status", { ...cleanSocketEnv, PORT: String(server.port) });
+      expect(staleStatus.exitCode, staleStatus.err).toBe(0);
+      expect(staleStatus.out).not.toContain("herdr socket:");
+      const staleStart = await run("start", { ...cleanSocketEnv, PORT: String(server.port), HERDR_SOCKET_PATH: bobSocket });
+      expect(staleStart.exitCode, staleStart.err).toBe(0);
+      expect(staleStart.out).toContain(`Ovis already running at http://127.0.0.1:${server.port}`);
+    } finally {
+      try { process.kill(sleeper.pid!, "SIGKILL"); } catch {}
+      await server.stop(true);
+    }
+  }, 30_000);
+
+  it("warns at once when another session's Ovis holds the port while its herdr is unreachable", async () => {
+    const aliceSocket = join(scratch, ".config", "herdr", "sessions", "alice", "herdr.sock");
+    const defaultSocket = join(scratch, ".config", "herdr", "herdr.sock");
+    const server = serveOffRealPorts({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request) => new URL(request.url).searchParams.get("scope") === "bridge"
+        ? Response.json(BRIDGE_HEALTH)
+        : Response.json({ error: { code: "connect_failed", message: "herdr socket unreachable" } }, { status: 502 }),
+    });
+    const sleeper = spawn(process.execPath, ["-e", "setInterval(() => {}, 1 << 30)"], { detached: true, stdio: "ignore", windowsHide: true });
+    try {
+      const reading = readProcessBirth(sleeper.pid!);
+      mkdirSync(join(scratch, "state"), { recursive: true });
+      writeFileSync(join(scratch, "state", "server.pid"), `${sleeper.pid}\n`);
+      writeFileSync(join(scratch, "state", "server.owner"), JSON.stringify({
+        pid: sleeper.pid,
+        ...(reading.state === "identified" ? { birth: reading.birth } : { birth_unknown: true }),
+        herdr_socket: aliceSocket,
+        port: server.port,
+      }));
+      const started = Date.now();
+      const conflict = await run("start", { ...cleanSocketEnv, HERDR_PLUGIN_ROOT: scratch, PORT: String(server.port), HERDR_SOCKET_PATH: defaultSocket });
+      expect(conflict.exitCode).toBe(1);
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(conflict.err).toContain(`${aliceSocket} (session alice)`);
+      expect(conflict.err).toContain(`${defaultSocket} (default session)`);
+      expect(conflict.err).not.toContain("cannot reach herdr");
+    } finally {
+      try { process.kill(sleeper.pid!, "SIGKILL"); } catch {}
+      await server.stop(true);
+    }
+  }, 30_000);
+
+  it("does not attribute a server.owner recorded for one port to an Ovis answering on another port", async () => {
+    const aliceSocket = join(scratch, ".config", "herdr", "sessions", "alice", "herdr.sock");
+    const otherPort = quietPort();
+    const server = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json(APP_HEALTH) });
+    const sleeper = spawn(process.execPath, ["-e", "setInterval(() => {}, 1 << 30)"], { detached: true, stdio: "ignore", windowsHide: true });
+    try {
+      const reading = readProcessBirth(sleeper.pid!);
+      mkdirSync(join(scratch, "state"), { recursive: true });
+      writeFileSync(join(scratch, "state", "server.pid"), `${sleeper.pid}\n`);
+      writeFileSync(join(scratch, "state", "server.owner"), JSON.stringify({
+        pid: sleeper.pid,
+        ...(reading.state === "identified" ? { birth: reading.birth } : { birth_unknown: true }),
+        herdr_socket: aliceSocket,
+        port: otherPort === server.port ? otherPort + 1 : otherPort,
+      }));
+      const checked = await run("status", { ...cleanSocketEnv, PORT: String(server.port) });
+      expect(checked.exitCode, checked.err).toBe(0);
+      expect(checked.out).not.toContain(aliceSocket);
+    } finally {
+      try { process.kill(sleeper.pid!, "SIGKILL"); } catch {}
+      await server.stop(true);
+    }
+  }, 30_000);
+
+  it.skipIf(platform() !== "linux")("falls back to /proc/<pid>/environ for an older server.owner record without herdr_socket", async () => {
+    const aliceSocket = join(scratch, ".config", "herdr", "sessions", "alice", "herdr.sock");
+    const defaultSocket = join(scratch, ".config", "herdr", "herdr.sock");
+    const server = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json(APP_HEALTH) });
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1 << 30)"], {
+      detached: true, stdio: "ignore", env: { ...process.env, HERDR_SOCKET: aliceSocket },
+    });
+    try {
+      recordStarted(join(scratch, "state"), child.pid!);
+      const checked = await run("status", { ...cleanSocketEnv, PORT: String(server.port) });
+      expect(checked.exitCode, checked.err).toBe(0);
+      expect(checked.out).toContain(`herdr socket: ${aliceSocket} (session alice)\n`);
+
+      const conflict = await run("start", { ...cleanSocketEnv, PORT: String(server.port), HERDR_SOCKET_PATH: defaultSocket });
+      expect(conflict.exitCode).toBe(1);
+      expect(conflict.out).not.toContain("already running");
+      expect(conflict.err).toContain(`${aliceSocket} (session alice)`);
+      expect(conflict.err).toContain(`${defaultSocket} (default session)`);
+    } finally {
+      try { process.kill(-child.pid!, "SIGKILL"); } catch {}
+      await server.stop(true);
+    }
+  }, 30_000);
+
+  it("does not report a herdr socket or mismatch when Ovis is serving herdr-core", async () => {
+    const aliceSocket = join(scratch, ".config", "herdr", "sessions", "alice", "herdr.sock");
+    const defaultSocket = join(scratch, ".config", "herdr", "herdr.sock");
+    const coreHealth = { ...APP_HEALTH, herdr: { ...APP_HEALTH.herdr, runtime: "herdr-core" } };
+    const root = servingCheckout(coreHealth);
+    const port = String(quietPort());
+    const baseEnv = { ...cleanSocketEnv, HERDR_PLUGIN_ROOT: root, OVIS_NATIVE_LAUNCHER: "0", PORT: port };
+    try {
+      const first = await run("start", { ...baseEnv, HERDR_SOCKET_PATH: aliceSocket });
+      expect(first.exitCode, first.err).toBe(0);
+
+      const checked = await run("status", { ...baseEnv, HERDR_SOCKET_PATH: defaultSocket });
+      expect(checked.exitCode, checked.err).toBe(0);
+      expect(checked.out).not.toContain("herdr socket:");
+
+      const again = await run("start", { ...baseEnv, HERDR_SOCKET_PATH: defaultSocket });
+      expect(again.exitCode, again.err).toBe(0);
+      expect(again.out).toContain(`Ovis already running at http://127.0.0.1:${port}`);
+    } finally {
+      await run("stop", baseEnv);
+    }
+  }, 30_000);
 });
 
 describe.skipIf(process.platform === "win32")("the Rust launcher", () => {

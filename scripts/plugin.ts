@@ -21,6 +21,7 @@
  */
 
 import { mergeEnvLayers } from "../server/legacy-env.ts";
+import { sameSocket } from "../server/herdr/test-session.ts";
 import { acquireOwnerDirectory, guardPath, type OwnerLease } from "../server/owner-guard.ts";
 import { parseBirth, readProcessBirth } from "../server/process-owner.ts";
 import { writeStateDocument } from "../server/state-document.ts";
@@ -34,7 +35,7 @@ import { builtVersion as releaseBuildVersion } from "../server/build-version.ts"
 import { buildVersion } from "../server/app-revision.ts";
 import { version as builtVersion } from "../package.json";
 import { spawn } from "node:child_process";
-import { appendFileSync, chmodSync, closeSync, constants, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, closeSync, constants, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, hostname, platform, uptime } from "node:os";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 
@@ -161,7 +162,8 @@ const givenStateDir = process.env[GIVEN_STATE_DIR_VARIABLE] ?? mergeEnvLayers([p
 // or command it starts reads its own
 const GIVEN_STATE_DIR = givenStateDir === "" ? "" : resolve(givenStateDir);
 delete env[GIVEN_STATE_DIR_VARIABLE];
-const configuredSocket = fileVars.some((vars) => (vars["HERDR_SOCKET"] ?? "") !== "");
+const configuredSocketValue = mergeEnvLayers(fileVars)["HERDR_SOCKET"] ?? "";
+const configuredSocket = configuredSocketValue !== "";
 const PATH_KEY = platform() === "win32" ? Object.keys(env).sort().find(key => key.toLowerCase() === "path") ?? "PATH" : "PATH";
 const APP_STATE_DIR = defaultStateDir(env);
 const PORT_FILE = join(APP_STATE_DIR, "plugin-port");
@@ -323,12 +325,21 @@ async function pairingParts(): Promise<{ qr: (text: string) => string; decodeOff
   return { qr, decodeOffer };
 }
 
+interface AppHealth {
+  readonly engineDown: string | null;
+  readonly devices: AccountDevices | null;
+  readonly tokenRequired: boolean;
+  readonly strict: boolean;
+  readonly relay: string | null;
+  readonly herdrRuntime: string | null;
+}
+
 /**
  * For a machine profile it is asked on the owner socket only: with no socket the plugin may take (ownerDoor), it is
  * null and nothing is sent, since the profile answers its TCP port with liveness only. `devices`: the groups the
  * answer lists to its owner (accountDevicesOf); `tokenRequired`: the app let the request in only with its token.
  */
-async function appHealth(): Promise<{ readonly engineDown: string | null; readonly devices: AccountDevices | null; readonly tokenRequired: boolean; readonly strict: boolean; readonly relay: string | null } | null> {
+async function appHealth(): Promise<AppHealth | null> {
   const door = serverDoor();
   if (machineProfile && door === null) return null;
   try {
@@ -341,6 +352,9 @@ async function appHealth(): Promise<{ readonly engineDown: string | null; readon
     const profile = door === null ? null : body.machine_profile as { runtime_down?: unknown; reason?: unknown } | null | undefined;
     const engine = typeof profile === "object" && profile !== null && typeof profile.runtime_down === "boolean" ? profile : null;
     if ((typeof body.herdr !== "object" || body.herdr === null) && engine === null) return null;
+    const herdrRuntime = typeof (body.herdr as { runtime?: unknown } | null | undefined)?.runtime === "string"
+      ? (body.herdr as { runtime: string }).runtime
+      : null;
     commandDoor = door;
     return {
       engineDown: engine?.runtime_down === true ? (typeof engine.reason === "string" ? engine.reason : "") : null,
@@ -348,6 +362,7 @@ async function appHealth(): Promise<{ readonly engineDown: string | null; readon
       // the PC cannot read its own account state and lets only itself in: this command is then no owner to it either
       strict: (body.auth as { reason?: unknown }).reason === "strict",
       relay: typeof body.relay?.phase === "string" ? body.relay.phase : null,
+      herdrRuntime,
     };
   } catch {
     return null;
@@ -358,16 +373,190 @@ async function health(): Promise<boolean> {
   return (await appHealth()) !== null;
 }
 
-async function appOnPort(): Promise<boolean> {
+async function bridgeHealth(): Promise<{ readonly runtime: string | null } | null> {
   try {
     const response = await fetch(`${origin}/api/health?scope=bridge`, { signal: AbortSignal.timeout(1500) });
-    if (!response.ok) return false;
+    if (!response.ok) return null;
     // another program's JSON can say ok too: only the app's own answer (server/index.ts) counts
-    const body = (await response.json()) as { ok?: unknown; auth?: unknown; bridge_protocol?: unknown };
-    return body.ok === true && Number.isInteger(body.bridge_protocol) && appAuth(body.auth);
+    const body = (await response.json()) as { ok?: unknown; auth?: unknown; bridge_protocol?: unknown; runtime?: unknown };
+    if (body.ok !== true || !Number.isInteger(body.bridge_protocol) || !appAuth(body.auth)) return null;
+    return { runtime: typeof body.runtime === "string" ? body.runtime : null };
   } catch {
-    return false;
+    return null;
   }
+}
+
+async function appOnPort(): Promise<boolean> {
+  return (await bridgeHealth()) !== null;
+}
+
+function isNonHerdrRuntime(runtime: string | null | undefined): boolean {
+  return runtime === "herdr-core" || runtime === "alt-runtime";
+}
+
+function defaultHerdrSocket(vars: Readonly<Record<string, string | undefined>>): string | null {
+  if (platform() === "win32") {
+    const appData = vars["APPDATA"] ?? "";
+    return appData === "" ? null : `${appData}\\herdr\\herdr.sock`;
+  }
+  return `${vars["HOME"] ?? homedir()}/.config/herdr/herdr.sock`;
+}
+
+/** Explicit herdr socket from plugin config or this command's environment (null when none was named or a non-herdr runtime is forced). */
+function explicitHerdrSocket(): { readonly socket: string; readonly configured: boolean } | null {
+  if (isNonHerdrRuntime(env["OVIS_RUNTIME"])) return null;
+  if (configuredSocket) return { socket: configuredSocketValue, configured: true };
+  if ((env["HERDR_SOCKET_PATH"] ?? "") !== "") return { socket: env["HERDR_SOCKET_PATH"]!, configured: false };
+  if ((env["HERDR_SOCKET"] ?? "") !== "") return { socket: env["HERDR_SOCKET"]!, configured: false };
+  return null;
+}
+
+/** The herdr socket this command expects Ovis to serve (config, herdr hook, environment, or default socket). */
+function expectedHerdrSocket(): string | null {
+  if (isNonHerdrRuntime(env["OVIS_RUNTIME"])) return null;
+  return explicitHerdrSocket()?.socket ?? defaultHerdrSocket(env);
+}
+
+/** Session label for a herdr socket path: `"session <name>"`, `"default session"`, or null for a custom socket path. */
+function herdrSessionLabel(socket: string): string | null {
+  const normalized = socket.replace(/^\\\\\.\\pipe\\/i, "");
+  const named = /[/\\]herdr[/\\]sessions[/\\]([a-zA-Z0-9_-]{1,64})[/\\]herdr\.sock$/i.exec(normalized);
+  if (named !== null) return `session ${named[1]}`;
+  if (/[/\\]herdr[/\\]herdr\.sock$/i.test(normalized)) return "default session";
+  return null;
+}
+
+function formatHerdrSocket(socket: string, detail?: string): string {
+  const clean = socket.replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
+  const label = herdrSessionLabel(clean);
+  const notes = [label, detail].filter((part): part is string => part !== null && part !== undefined && part !== "");
+  return notes.length === 0 ? clean : `${clean} (${notes.join(", ")})`;
+}
+
+/** Read an explicit HERDR_SOCKET from a verified Linux server process's environment (fallback for older server.owner records). */
+function readProcHerdrSocket(pid: number): string | null {
+  if (platform() !== "linux") return null;
+  try {
+    const raw = readFileSync(`/proc/${pid}/environ`, "utf8");
+    let socket: string | null = null;
+    let runtime: string | null = null;
+    for (const entry of raw.split("\0")) {
+      const eq = entry.indexOf("=");
+      if (eq <= 0) continue;
+      const key = entry.slice(0, eq);
+      const value = entry.slice(eq + 1);
+      if (key === "HERDR_SOCKET" && value !== "") socket = value;
+      else if (key === "OVIS_RUNTIME" && value !== "") runtime = value;
+    }
+    if (isNonHerdrRuntime(runtime)) return null;
+    return socket;
+  } catch {
+    return null;
+  }
+}
+
+function bridgeRegistryDir(): string {
+  const legacy = join(platform() === "win32" ? homedir() : env["HOME"] || homedir(), ".config", "herdr-web-ui");
+  if (platform() !== "win32") return join(legacy, "bridges");
+  try {
+    if (lstatSync(legacy).isSymbolicLink()) return join(resolve(dirname(legacy), readlinkSync(legacy)), "bridges");
+  } catch {}
+  return join(legacy, "bridges");
+}
+
+function descriptorMatchesLiveProcess(pid: number, recordedBirth: unknown): boolean {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ESRCH" || (code === "EPERM" && platform() !== "win32")) return false;
+  }
+  if (liveProcess(pid) === false) return false;
+  if (recordedBirth === undefined) return true;
+  const birth = parseBirth(recordedBirth);
+  if (birth === null || birth.platform !== process.platform) return false;
+  const now = readProcessBirth(pid);
+  return now.state !== "absent" && (now.state !== "identified" || now.birth.value === birth.value);
+}
+
+/** Bound herdr socket from a live bridge descriptor matching `targetPort` (covers standalone / systemd `ovis-server serve`). */
+function bridgeRegistryHerdrSocket(targetPort: number): string | null {
+  const dir = bridgeRegistryDir();
+  let entries: string[];
+  try { entries = readdirSync(dir); } catch { return null; }
+  const matches = new Map<string, string>();
+  for (const name of entries) {
+    if (!name.endsWith(".json")) continue;
+    const record = profileRecord(join(dir, name)) as { port?: unknown; pid?: unknown; birth?: unknown; socket_path?: unknown } | null;
+    if (typeof record !== "object" || record === null) continue;
+    if (record.port !== targetPort || typeof record.socket_path !== "string" || record.socket_path === "" || typeof record.pid !== "number") continue;
+    if (!descriptorMatchesLiveProcess(record.pid, record.birth)) continue;
+    matches.set(sameSocket(record.socket_path), record.socket_path);
+  }
+  return matches.size === 1 ? [...matches.values()][0]! : null;
+}
+
+/** Bound herdr socket from the plugin's verified server.owner record (or its Linux /proc/<pid>/environ). */
+function ownerHerdrSocket(targetPort: number): string | null {
+  const pid = provedServer();
+  if (pid === null) return null;
+  let owner: { pid?: unknown; herdr_socket?: unknown; port?: unknown } | null;
+  try { owner = JSON.parse(readFileSync(OWNER_FILE, "utf8")) as { pid?: unknown; herdr_socket?: unknown; port?: unknown } | null; } catch { return null; }
+  if (owner?.pid !== pid) return null;
+  if (typeof owner.port === "number" && owner.port !== targetPort) return null;
+  if (typeof owner.herdr_socket === "string" && owner.herdr_socket !== "") return owner.herdr_socket;
+  return readProcHerdrSocket(pid);
+}
+
+/** Bound herdr socket of the server currently serving `targetPort`, when locally verifiable. */
+function runningHerdrSocket(targetPort = port): string | null {
+  return ownerHerdrSocket(targetPort) ?? bridgeRegistryHerdrSocket(targetPort);
+}
+
+/** Warning message when the Ovis already on `origin` serves a different herdr socket than this command expects. */
+function socketConflict(runtime: string | null | undefined): string | null {
+  if (isNonHerdrRuntime(runtime)) return null;
+  settleStateDir();
+  const bound = runningHerdrSocket();
+  const expected = expectedHerdrSocket();
+  if (bound === null || expected === null || sameSocket(bound) === sameSocket(expected)) return null;
+  const settings = CONFIG_FILES.at(-1) ?? join(CONFIG_DIR, "env");
+  const cli = env["OVIS_CLI_NAME"] || "ovis";
+  return `Ovis is already running at ${origin}, but it is bound to ${formatHerdrSocket(bound)} instead of ${formatHerdrSocket(expected)}.\n`
+    + `Stop it first (${cli} stop), pin HERDR_SOCKET in ${settings}, or run a separate instance with its own PORT and OVIS_STATE_DIR.`;
+}
+
+function reportAlreadyRunning(running: AppHealth | null): number {
+  const conflict = socketConflict(running?.herdrRuntime);
+  if (conflict !== null) {
+    // in server.log too: on Windows the start runs in a hidden console, and scripts/plugin.ps1 shows that log's tail
+    mkdirSync(STATE_DIR, { recursive: true });
+    return failStart(conflict);
+  }
+  process.stdout.write(`Ovis already running at ${origin}\n`);
+  return 0;
+}
+
+function statusHerdrSocket(answer: AppHealth | null): string | null {
+  if (isNonHerdrRuntime(answer?.herdrRuntime)) return null;
+  const explicit = explicitHerdrSocket();
+  if (answer !== null) {
+    const bound = runningHerdrSocket();
+    if (bound !== null) {
+      if (explicit !== null && sameSocket(bound) !== sameSocket(explicit.socket)) {
+        const clean = bound.replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
+        const label = herdrSessionLabel(clean);
+        const note = label === null ? `expected ${formatHerdrSocket(explicit.socket)}` : `${label}; expected ${formatHerdrSocket(explicit.socket)}`;
+        return `${clean} (${note})`;
+      }
+      return formatHerdrSocket(bound);
+    }
+    if (explicit?.configured) return formatHerdrSocket(explicit.socket, "configured");
+    return null;
+  }
+  if (explicit !== null) return formatHerdrSocket(explicit.socket, explicit.configured ? "configured" : undefined);
+  return null;
 }
 
 /** The `auth` the app's health answers carry: whether a token is required and whether this request got in. */
@@ -555,17 +744,35 @@ async function settlePort(): Promise<"ready" | "running" | "failed"> {
       origin = originOf(host, port);
     }
     if (await health()) return "running";
+    if (!machineProfile) {
+      const bridge = await bridgeHealth();
+      if (bridge !== null) {
+        const conflict = socketConflict(bridge.runtime);
+        if (conflict !== null) {
+          failStart(conflict);
+          return "failed";
+        }
+      }
+    }
     await Bun.sleep(250);
   }
   // the app holds the port but cannot reach herdr: another port would put a second server beside it (#428). A machine
   // profile answers its TCP port with liveness only, so for one the app found there is another server
-  if (!machineProfile && await appOnPort()) {
-    if (await health()) return "running";
-    const why = await healthError();
-    if (why === null) return "running";
-    const pid = recordedPid();
-    failStart(`Ovis is running at ${origin}${pid === null ? "" : ` (pid ${pid})`} but cannot reach herdr: ${why}. It keeps this port and answers again once herdr is back.`);
-    return "failed";
+  if (!machineProfile) {
+    const bridge = await bridgeHealth();
+    if (bridge !== null) {
+      if (await health()) return "running";
+      const conflict = socketConflict(bridge.runtime);
+      if (conflict !== null) {
+        failStart(conflict);
+        return "failed";
+      }
+      const why = await healthError();
+      if (why === null) return "running";
+      const pid = recordedPid();
+      failStart(`Ovis is running at ${origin}${pid === null ? "" : ` (pid ${pid})`} but cannot reach herdr: ${why}. It keeps this port and answers again once herdr is back.`);
+      return "failed";
+    }
   }
   const settings = CONFIG_FILES.at(-1) ?? join(CONFIG_DIR, "env");
   const blocked = platform() === "win32"
@@ -588,10 +795,8 @@ async function settlePort(): Promise<"ready" | "running" | "failed"> {
 
 async function start(): Promise<number> {
   warnShadowed();
-  if (await health()) {
-    process.stdout.write(`Ovis already running at ${origin}\n`);
-    return 0;
-  }
+  const running = await appHealth();
+  if (running !== null) return reportAlreadyRunning(running);
   if (machineProfile) {
     process.stderr.write("This plugin does not start a machine profile. Start it with OVIS_PROFILE=machine, OVIS_PREVIEW=fleet and OVIS_STATE_DIR naming a folder of its own, running ovis-server serve.\n");
     return 1;
@@ -619,16 +824,11 @@ function followSavedPort(): void {
 
 async function startInTurn(): Promise<number> {
   followSavedPort();
-  if (await health()) {
-    process.stdout.write(`Ovis already running at ${origin}\n`);
-    return 0;
-  }
+  const already = await appHealth();
+  if (already !== null) return reportAlreadyRunning(already);
   const settled = await settlePort();
   if (settled === "failed") return 1;
-  if (settled === "running") {
-    process.stdout.write(`Ovis already running at ${origin}\n`);
-    return 0;
-  }
+  if (settled === "running") return reportAlreadyRunning(await appHealth());
   // a server an earlier start left running (it did not answer in time: herdr was away, say) may
   // have let go of its port for a moment; another server would stop at its supervisor's lock and
   // take over its record, and `stop` would then miss the one that runs
@@ -674,7 +874,7 @@ async function startForm(program: string, args: string[], log: number, logged: n
       PORT: String(port),
       // herdr hands the plugin HERDR_SOCKET_PATH; the server (and the attach it
       // spawns) reads HERDR_SOCKET.
-      ...(env["HERDR_SOCKET_PATH"] !== undefined && !configuredSocket ? { HERDR_SOCKET: env["HERDR_SOCKET_PATH"] } : {}),
+      ...((env["HERDR_SOCKET_PATH"] ?? "") !== "" && !configuredSocket ? { HERDR_SOCKET: env["HERDR_SOCKET_PATH"] } : {}),
     },
   });
   child.unref();
@@ -687,7 +887,13 @@ async function startForm(program: string, args: string[], log: number, logged: n
   }
   try {
     const birth = readProcessBirth(child.pid);
-    writeRecord(OWNER_FILE, `${JSON.stringify({ pid: child.pid, ...(birth.state === "identified" ? { birth: birth.birth } : { birth_unknown: true }) })}\n`);
+    const boundSocket = expectedHerdrSocket();
+    writeRecord(OWNER_FILE, `${JSON.stringify({
+      pid: child.pid,
+      ...(birth.state === "identified" ? { birth: birth.birth } : { birth_unknown: true }),
+      ...(boundSocket !== null ? { herdr_socket: boundSocket } : {}),
+      port,
+    })}\n`);
     writeRecord(PID_FILE, `${child.pid}\n`);
   } catch (error) {
     // a server nothing records would run on unmanaged: `stop` could not find it
@@ -790,7 +996,20 @@ async function launcherHandover(args: readonly string[]): Promise<number> {
     // the old stop signals only a server whose recorded birth it can match
     if (birth.state !== "identified") return await giveUp("its start time could not be read");
     owner = readFileSync(OWNER_FILE, "utf8");
-    writeRecord(OWNER_FILE, `${JSON.stringify({ pid: launcherPid, birth: birth.birth })}\n`);
+    let previousSocket: string | undefined;
+    let previousPort: number | undefined;
+    try {
+      const parsed = JSON.parse(owner) as { herdr_socket?: unknown; port?: unknown };
+      if (typeof parsed.herdr_socket === "string" && parsed.herdr_socket !== "") previousSocket = parsed.herdr_socket;
+      if (typeof parsed.port === "number" && Number.isInteger(parsed.port)) previousPort = parsed.port;
+    } catch {}
+    const handoverSocket = previousSocket ?? expectedHerdrSocket();
+    writeRecord(OWNER_FILE, `${JSON.stringify({
+      pid: launcherPid,
+      birth: birth.birth,
+      ...(handoverSocket !== null ? { herdr_socket: handoverSocket } : {}),
+      port: previousPort ?? port,
+    })}\n`);
     writeRecord(PID_FILE, `${launcherPid}\n`);
     recorded = true;
   } catch (error) {
@@ -1605,6 +1824,8 @@ async function status(args: readonly string[] = []): Promise<number> {
   }
   const version = runningVersion();
   if (version !== null) process.stdout.write(`version: ${version}\n`);
+  const socketLine = statusHerdrSocket(answer);
+  if (socketLine !== null) process.stdout.write(`herdr socket: ${socketLine}\n`);
   process.stdout.write(`config: ${CONFIG_FILES.length === 0 ? `none (settings go in ${join(CONFIG_DIR, "env")})` : CONFIG_FILES.join(", ")}\n`);
   warnShadowed();
   return 0;
