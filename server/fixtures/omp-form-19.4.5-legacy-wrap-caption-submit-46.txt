@@ -1,0 +1,24 @@
+
+       ████████████
+          ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+          ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+          ▒▒  ██                  █
+              ██       v19.4.5
+
+
+ Run the form fixture.
+
+╭─ Ask ──────────────────────────────────────╮
+│ ○ Inspect                                  │
+│   https://example.com/very-long-unbroken-r │
+│   oute-identifier?                         │
+│    Yes   No                                │
+│                                            │
+│ ❯ Submit                                   │
+│                                            │
+│                                            │
+╰────────────────────────────────────────────╯
+
+  ⎋ Working…
+ ❓ 0s > ⬢ Form fixture > 🗑️  …/cwd ▶─8%─┃131K─
+╰─

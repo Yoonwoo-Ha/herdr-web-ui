@@ -1,0 +1,26 @@
+
+                        ████████████
+                           ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                           ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                           ▒▒  ██                  █
+                               ██       v19.4.5
+
+       Tip: Type `/` at the start of your prompt to browse every command
+
+
+ Run the form fixture.
+
+╭─ Ask ────────────────────────────────────────────────────────────────────────╮
+│ Add release notes?                                                           │
+│ ❯ release note                                                               │
+│   │ line one                                                                 │
+│   │ line two                                                                 │
+│   │                                                                          │
+│   │                                                                          │
+│                                                                              │
+│   Submit                                                                     │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Working…
+ ❓ 1s > ⬢ Form fixture > 🗑️  omp-19.4-capture/run-TZPCfx/cwd ▶─8%───────╎┃─131K─
+╰─

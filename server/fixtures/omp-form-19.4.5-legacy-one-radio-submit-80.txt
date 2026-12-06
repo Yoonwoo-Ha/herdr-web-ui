@@ -1,0 +1,26 @@
+
+                        ████████████
+                           ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                           ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                           ▒▒  ██                  █
+                               ██       v19.4.5
+
+    Tip: Bulk data to classify or triage? Say `jevify` in your message — the
+     eval kernel's `judge()` processes the batch and you read only what it
+                       flags — watch it glow as you type
+
+
+ Run the form fixture.
+
+╭─ Ask ────────────────────────────────────────────────────────────────────────╮
+│ ○ Which route?                                                               │
+│    Local — Keeps the s…   Remote — Uses the r…                               │
+│                                                                              │
+│ ❯ Submit                                                                     │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Working…
+ ❓ 1s > ⬢ Form fixture > 🗑️  omp-19.4-capture/run-REVARx/cwd ▶─8%───────╎┃─131K─
+╰─

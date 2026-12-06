@@ -258,6 +258,10 @@ describe("omp 19 Ask form", () => {
     ]);
   });
 
+  // omp 19.4.5's Ask form for legacy `{ questions }` calls, recorded in an isolated omp home with a fake model provider
+  // at 80 columns and (for narrow mid-word wraps) 46 columns.
+  const legacyForm = (name: string): string => readFileSync(new URL(`../fixtures/omp-form-19.4.5-legacy-${name}.txt`, import.meta.url), "utf8");
+  // Synthetic box for malformed or tampered fail-closed screens omp itself would not draw for the matching call.
   const legacyBox = (body: readonly string[], { title = "Ask", width = 64, scrolled = false } = {}): string => [
     `╭─ ${title} ${"─".repeat(Math.max(1, width - title.length - 1))}╮`,
     ...body.map((row, index) => `│ ${row.padEnd(scrolled ? width - 1 : width)}${scrolled ? (index < 2 ? "█" : "│") : ""} │`),
@@ -265,15 +269,7 @@ describe("omp 19 Ask form", () => {
   ].join("\n");
 
   it("verifies one-question legacy ask forms and rejects ambiguous or incomplete screens", () => {
-    const radioScreen = legacyBox([
-      "Which route?",
-      "❯ ○ Local — Keeps the session on this PC.",
-      "  ○ Remote — Uses the remote endpoint.",
-      "  ○ Other: type your own",
-      "",
-      "  Submit",
-    ]);
-    const radio = parseInteractivePrompt("omp", radioScreen);
+    const radio = parseInteractivePrompt("omp", legacyForm("one-radio-80"));
     if (!radio) throw new Error("Expected the one-question legacy radio form to parse");
     expect(radio.steps?.map((step) => [step.label, step.current, step.can_navigate])).toEqual([
       ["Which route?", true, false],
@@ -305,13 +301,7 @@ describe("omp 19 Ask form", () => {
       .toEqual([KEY.down, KEY.down, "ctrl+k", "ctrl+u", PASTE("Custom"), KEY.enter]);
 
     // Focused on Submit for a one-question legacy form: verifies folded question and allows Back or Enter.
-    const submitScreen = legacyBox([
-      "○ Which route?",
-      "   Local — Keeps…   Remote — Uses…",
-      "",
-      "❯ Submit",
-    ]);
-    const submit = parseInteractivePrompt("omp", submitScreen);
+    const submit = parseInteractivePrompt("omp", legacyForm("one-radio-submit-80"));
     if (!submit) throw new Error("Expected the one-question legacy submit screen to parse");
     expect(submit.can_step_back).toBe(true);
     expect(submit.can_step_next).toBeUndefined();
@@ -319,15 +309,7 @@ describe("omp 19 Ask form", () => {
     expect(answerKeys(submit, { option_index: 0 }).flatMap((step) => step.keys ?? [step.text])).toEqual([KEY.enter]);
 
     // One-question checkbox and single-option choice forms also verify cleanly.
-    const multiScreen = legacyBox([
-      "Which targets?",
-      "❯ ☐ Desktop",
-      "  ☐ Phone",
-      "  ☐ Other: type your own",
-      "",
-      "  Submit",
-    ]);
-    const multi = parseInteractivePrompt("omp", multiScreen);
+    const multi = parseInteractivePrompt("omp", legacyForm("one-checkbox-80"));
     if (!multi) throw new Error("Expected the one-question legacy checkbox form to parse");
     const multiBound = ompFormPrompt(multi, [{
       id: "call-1", wait: true,
@@ -337,8 +319,7 @@ describe("omp 19 Ask form", () => {
     expect(answerKeys(multiBound.prompt!, { option_indices: [1] }).flatMap((step) => step.keys ?? [step.text]))
       .toEqual([KEY.down, KEY.space, KEY.enter]);
 
-    const soloScreen = legacyBox(["Confirm?", "❯ ○ Continue", "", "  Submit"]);
-    const solo = parseInteractivePrompt("omp", soloScreen);
+    const solo = parseInteractivePrompt("omp", legacyForm("one-solo-80"));
     if (!solo) throw new Error("Expected the single-option legacy form to parse");
     const soloBound = ompFormPrompt(solo, [{
       id: "call-1", wait: true,
@@ -399,7 +380,7 @@ describe("omp 19 Ask form", () => {
     ]);
 
     // Single-question legacy textarea with snake_case id.
-    const prompt = parseInteractivePrompt("omp", textareaScreen("release note", "Add release notes?"));
+    const prompt = parseInteractivePrompt("omp", legacyForm("textarea-id-80"));
     if (!prompt) throw new Error("Expected the legacy textarea form to parse");
     expect(prompt).toMatchObject({ question: "release note", body: "Add release notes?" });
     const call = [{ id: "call-1", wait: true, args: { questions: [{ id: "release_note", question: "Add release notes?", options: [] }] } }];
@@ -410,41 +391,27 @@ describe("omp 19 Ask form", () => {
       .toEqual(["ctrl+k", "ctrl+u", PASTE("line 1\nline 2"), KEY.enter]);
 
     // Hyphenated/repeated separators in id normalize to single spaces just as omp's #nameLabel does.
-    const dashed = parseInteractivePrompt("omp", textareaScreen("release note v2", "Add release notes?"));
+    const dashed = parseInteractivePrompt("omp", legacyForm("textarea-dashed-80"));
     expect(dashed && ompFormPrompt(dashed, [{ id: "call-1", wait: true, args: { questions: [{ id: "release__note--v2", question: "Add release notes?", options: [] }] } }], "/s.jsonl").unverified).toBeUndefined();
 
     // Omitted id falls back to q<index + 1>.
-    const unnamed = parseInteractivePrompt("omp", textareaScreen("q1", "Add release notes?"));
+    const unnamed = parseInteractivePrompt("omp", legacyForm("textarea-unnamed-80"));
     expect(unnamed && ompFormPrompt(unnamed, [{ id: "call-1", wait: true, args: { questions: [{ question: "Add release notes?", options: [] }] } }], "/s.jsonl").unverified).toBeUndefined();
 
-    // Multi-question legacy form with a folded textarea sibling and Submit row.
+    // Multi-question legacy form with a folded textarea sibling, open textarea, and Submit row.
     const multiQuestions = [
       { id: "route", question: "Which route?", options: [{ label: "Local" }, { label: "Remote" }] },
       { id: "release_note", question: "Add release notes?", options: [] },
     ];
     const multiOpen = [{ id: "call-1", wait: true, args: { questions: multiQuestions } }];
-    const onChoice = parseInteractivePrompt("omp", legacyBox([
-      "Which route?",
-      "❯ ○ Local",
-      "  ○ Remote",
-      "  ○ Other: type your own",
-      "",
-      "○ release note",
-      "  type your answer",
-      "",
-      "  Submit",
-    ], { title: "Ask · 0 of 2 answered" }));
+    const onChoice = parseInteractivePrompt("omp", legacyForm("multi-textarea-choice-80"));
     expect(onChoice && ompFormPrompt(onChoice, multiOpen, "/s.jsonl").unverified).toBeUndefined();
 
-    const onSubmit = parseInteractivePrompt("omp", legacyBox([
-      "✓ Which route?",
-      "   ✓ Local   Remote",
-      "",
-      "○ release note",
-      "  type your answer",
-      "",
-      "❯ Submit",
-    ], { title: "Ask · 1 of 2 answered" }));
+    const onTextarea = parseInteractivePrompt("omp", legacyForm("multi-textarea-open-80"));
+    expect(onTextarea).toMatchObject({ question: "release note", body: "Add release notes?" });
+    expect(onTextarea && ompFormPrompt(onTextarea, multiOpen, "/s.jsonl").unverified).toBeUndefined();
+
+    const onSubmit = parseInteractivePrompt("omp", legacyForm("multi-textarea-submit-80"));
     expect(onSubmit && ompFormPrompt(onSubmit, multiOpen, "/s.jsonl").unverified).toBeUndefined();
 
     // Fail-closed: mismatched question in body, mismatched id label, missing question caption, or folded choice drawn as id.
@@ -481,15 +448,7 @@ describe("omp 19 Ask form", () => {
   });
 
   it("reconciles legacy options whose label starts with Other: as fixed choices", () => {
-    const radioScreen = legacyBox([
-      "Which route?",
-      "❯ ○ Local — Keeps the session here.",
-      "  ○ Remote — Uses the relay.",
-      "  ◉ Other: manual setup — Configure by hand.",
-      "",
-      "  Submit",
-    ]);
-    const radio = parseInteractivePrompt("omp", radioScreen);
+    const radio = parseInteractivePrompt("omp", legacyForm("other-radio-80"));
     if (!radio) throw new Error("Expected the legacy Other: radio form to parse");
     const questions = [{
       question: "Which route?",
@@ -515,29 +474,14 @@ describe("omp 19 Ask form", () => {
     expect(answerKeys(bound.prompt!, { option_index: 2 }).flatMap((step) => step.keys ?? [step.text])).toEqual([KEY.down, KEY.down, KEY.enter]);
 
     // Cursor directly on the fixed Other: row preserves selectedIndex at the last option.
-    const focusedOther = parseInteractivePrompt("omp", legacyBox([
-      "Which route?",
-      "  ○ Local — Keeps the session here.",
-      "  ○ Remote — Uses the relay.",
-      "❯ ◉ Other: manual setup — Configure by hand.",
-      "",
-      "  Submit",
-    ]));
+    const focusedOther = parseInteractivePrompt("omp", legacyForm("other-radio-focused-80"));
     const focusedBound = focusedOther ? ompFormPrompt(focusedOther, open, "/s.jsonl") : null;
     expect(focusedBound?.unverified).toBeUndefined();
     expect(answerKeys(focusedBound!.prompt!, { option_index: 2 }).flatMap((step) => step.keys ?? [step.text])).toEqual([KEY.enter]);
     expect(answerKeys(focusedBound!.prompt!, { option_index: 0 }).flatMap((step) => step.keys ?? [step.text])).toEqual([KEY.up, KEY.up, KEY.enter]);
 
     // Checkbox group with a fixed Other: option keeps its checked state and uses Space, not ctrl+k/ctrl+u.
-    const checkboxScreen = legacyBox([
-      "Which routes?",
-      "❯ ☐ Local",
-      "  ☐ Remote",
-      "  ☑ Other: manual setup",
-      "",
-      "  Submit",
-    ]);
-    const checkbox = parseInteractivePrompt("omp", checkboxScreen);
+    const checkbox = parseInteractivePrompt("omp", legacyForm("other-checkbox-first-checked-80"));
     if (!checkbox) throw new Error("Expected the legacy Other: checkbox form to parse");
     const checkboxBound = ompFormPrompt(checkbox, [{
       id: "call-1", wait: true,
@@ -583,17 +527,7 @@ describe("omp 19 Ask form", () => {
 
   it("verifies long unbroken legacy option labels that wrap mid-word while keeping unwrapped spaces strict", () => {
     const url = "https://example.com/very-long-unbroken-route-identifier";
-    const wrappedScreen = legacyBox([
-      "Which route?",
-      "❯ ○ https://example.com/very-long-unbroken-",
-      "    route-identifier — Keeps the session on",
-      "    this PC.",
-      "  ○ Remote — https://relay.example.com/unbr",
-      "    oken-endpoint-id",
-      "  ○ Other: type your own",
-      "",
-      "  Submit",
-    ], { width: 46 });
+    const wrappedScreen = legacyForm("wrap-46");
     const prompt = parseInteractivePrompt("omp", wrappedScreen);
     if (!prompt) throw new Error("Expected the mid-word wrapped legacy form to parse");
     const questions = [{
@@ -612,16 +546,7 @@ describe("omp 19 Ask form", () => {
     ]);
 
     // Fixed Other: option wrapping mid-word also reconciles cleanly.
-    const wrappedOtherScreen = legacyBox([
-      "Which route?",
-      "❯ ○ Local",
-      "  ○ Remote",
-      "  ○ Other: https://example.com/very-long-un",
-      "    broken-route-identifier",
-      "",
-      "  Submit",
-    ], { width: 46 });
-    const wrappedOther = parseInteractivePrompt("omp", wrappedOtherScreen);
+    const wrappedOther = parseInteractivePrompt("omp", legacyForm("wrap-other-46"));
     const wrappedOtherBound = wrappedOther ? ompFormPrompt(wrappedOther, [{
       id: "call-1", wait: true,
       args: { questions: [{ question: "Which route?", options: [{ label: "Local" }, { label: "Remote" }, { label: `Other: ${url}` }] }] },
@@ -630,20 +555,25 @@ describe("omp 19 Ask form", () => {
     expect(wrappedOtherBound?.prompt?.custom_option_index).toBeNull();
     expect(wrappedOtherBound?.prompt?.options[2]?.label).toBe(`Other: ${url}`);
 
-    // A long unbroken token in the question caption wrapping mid-word also verifies cleanly.
-    const wrappedCaption = parseInteractivePrompt("omp", legacyBox([
-      "Inspect https://example.com/very-long-unbrok",
-      "en-route-identifier?",
-      "❯ ○ Yes",
-      "  ○ No",
-      "  ○ Other: type your own",
-      "",
-      "  Submit",
-    ], { width: 46 }));
-    expect(wrappedCaption && ompFormPrompt(wrappedCaption, [{
+    // A long unbroken token in the question caption wrapping mid-word verifies and restores cleanly, both open and folded on Submit.
+    const captionOpen = [{
       id: "call-1", wait: true,
       args: { questions: [{ question: `Inspect ${url}?`, options: [{ label: "Yes" }, { label: "No" }] }] },
-    }], "/s.jsonl").unverified).toBeUndefined();
+    }];
+    const wrappedCaption = parseInteractivePrompt("omp", legacyForm("wrap-caption-46"));
+    const wrappedCaptionBound = wrappedCaption ? ompFormPrompt(wrappedCaption, captionOpen, "/s.jsonl") : null;
+    expect(wrappedCaptionBound?.unverified).toBeUndefined();
+    expect(wrappedCaptionBound?.prompt?.question).toBe(`Inspect ${url}?`);
+    expect(wrappedCaptionBound?.prompt?.steps?.[0]?.label).toBe(`Inspect ${url}?`);
+
+    const wrappedCaptionSubmitScreen = legacyForm("wrap-caption-submit-46");
+    const wrappedCaptionSubmit = parseInteractivePrompt("omp", wrappedCaptionSubmitScreen);
+    const wrappedCaptionSubmitBound = wrappedCaptionSubmit ? ompFormPrompt(wrappedCaptionSubmit, captionOpen, "/s.jsonl") : null;
+    expect(wrappedCaptionSubmitBound?.unverified).toBeUndefined();
+    expect(wrappedCaptionSubmitBound?.prompt?.answers?.[0]?.question).toBe(`Inspect ${url}?`);
+    expect(wrappedCaptionSubmitBound?.prompt?.steps?.[0]?.label).toBe(`Inspect ${url}?`);
+    const clippedCaptionSubmit = parseInteractivePrompt("omp", wrappedCaptionSubmitScreen.replace("oute-identifier?", "oute-identifie…?"));
+    expect(clippedCaptionSubmit && ompFormPrompt(clippedCaptionSubmit, captionOpen, "/s.jsonl").unverified).toBe(true);
 
     // Fail-closed: unwrapped missing/extra space, changed characters, clipped ellipsis, and whitespace-colliding options.
     const singleLineMissingSpace = parseInteractivePrompt("omp", legacyBox([

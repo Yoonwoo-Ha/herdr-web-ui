@@ -725,26 +725,12 @@ describe("the answer route moves between questions, one key at a time, each seen
       });
     });
 
+    const legacyForm = (name: string): string => readFileSync(new URL(`./fixtures/omp-form-19.4.5-legacy-${name}.txt`, import.meta.url), "utf8");
+
     test("answers and steps through a one-question legacy ask form", async () => {
-      const box = (rows: readonly string[]) => [
-        "╭─ Ask ──────────────────────────────────────────────────╮",
-        ...rows.map((row) => `│ ${row.padEnd(54)} │`),
-        "╰────────────────────────────────────────────────────────╯",
-      ].join("\n");
-      const questionScreen = (cursor: number) => box([
-        "Which route?",
-        `${cursor === 0 ? "❯" : " "} ○ Local — Keeps the session on this PC.`,
-        `${cursor === 1 ? "❯" : " "} ○ Remote — Uses the remote endpoint.`,
-        `${cursor === 2 ? "❯" : " "} ○ Other: type your own`,
-        "",
-        "  Submit",
-      ]);
-      const submitScreen = box([
-        "○ Which route?",
-        "   Local — Keeps…   Remote — Uses…",
-        "",
-        "❯ Submit",
-      ]);
+      const firstScreen = legacyForm("one-radio-80");
+      const downScreen = legacyForm("one-radio-down-80");
+      const submitScreen = legacyForm("one-radio-submit-80");
       const args = {
         questions: [{
           question: "Which route?",
@@ -759,8 +745,8 @@ describe("the answer route moves between questions, one key at a time, each seen
         let cursor = 0;
         pane.onSent = key => {
           if (key === "tab") { onSubmit = true; pane.screen = submitScreen; }
-          if (key === "shift+tab") { onSubmit = false; pane.screen = questionScreen(cursor); }
-          if (key === "down") { cursor += 1; pane.screen = questionScreen(cursor); }
+          if (key === "shift+tab") { onSubmit = false; pane.screen = cursor === 0 ? firstScreen : downScreen; }
+          if (key === "down") { cursor += 1; pane.screen = downScreen; }
           if (key === "enter") pane.screen = "";
         };
         const first = await card();
@@ -776,43 +762,32 @@ describe("the answer route moves between questions, one key at a time, each seen
         const back = await card();
         expect(await move(back.id, { option_index: 1 })).toEqual({ status: 200, code: undefined });
         expect(pane.sent).toEqual(["tab", "shift+tab", "down", "enter"]);
-      }, { screen: questionScreen(0), args });
+      }, { screen: firstScreen, args });
     });
 
     test("submits a multiline draft on a one-question legacy textarea whose id is drawn as the label", async () => {
-      const box = (lines: readonly string[]) => [
-        "╭─ Ask ──────────────────────────────────────────────────╮",
-        "│ Add release notes?                                     │",
-        "│ ❯ release note                                         │",
-        ...Array.from({ length: 4 }, (_, index) => `│   │ ${(lines[index] ?? "").padEnd(48)} │`),
-        "│                                                        │",
-        "│   Submit                                               │",
-        "╰────────────────────────────────────────────────────────╯",
-      ].join("\n");
+      const emptyScreen = legacyForm("textarea-id-80");
+      const pastedScreen = legacyForm("textarea-id-pasted-80");
       const paste = "text:\u001b[200~line one\nline two\u001b[201~";
       const args = { questions: [{ id: "release_note", question: "Add release notes?", options: [] }] };
       await withForm(async pane => {
         pane.onSent = key => {
-          if (key === paste) pane.screen = box(["line one", "line two"]);
+          if (key === paste) pane.screen = pastedScreen;
           if (key === "enter") pane.screen = "";
         };
         const shown = await card();
         expect(await move(shown.id, { custom_text: "line one\nline two" })).toEqual({ status: 200, code: undefined });
         expect(pane.sent).toEqual(["ctrl+k", "ctrl+u", paste, "enter"]);
-      }, { screen: box([" "]), args });
+      }, { screen: emptyScreen, args });
     });
 
     test("selects a fixed legacy Other: checkbox option with Space and Enter instead of typing", async () => {
-      const box = (cursor: number, checked: ReadonlySet<number>) => [
-        "╭─ Ask ──────────────────────────────────────────────────╮",
-        "│ Which routes?                                          │",
-        `${cursor === 0 ? "│ ❯" : "│  "} ${checked.has(0) ? "☑" : "☐"} Local                                              │`,
-        `${cursor === 1 ? "│ ❯" : "│  "} ${checked.has(1) ? "☑" : "☐"} Remote                                             │`,
-        `${cursor === 2 ? "│ ❯" : "│  "} ${checked.has(2) ? "☑" : "☐"} Other: manual setup                                │`,
-        "│                                                        │",
-        "│   Submit                                               │",
-        "╰────────────────────────────────────────────────────────╯",
-      ].join("\n");
+      const frames = [
+        legacyForm("other-checkbox-80"),
+        legacyForm("other-checkbox-down1-80"),
+        legacyForm("other-checkbox-down2-80"),
+      ];
+      const checkedScreen = legacyForm("other-checkbox-checked-80");
       const args = {
         questions: [{
           question: "Which routes?",
@@ -822,20 +797,16 @@ describe("the answer route moves between questions, one key at a time, each seen
       };
       await withForm(async pane => {
         let cursor = 0;
-        const checked = new Set<number>();
         pane.onSent = key => {
-          if (key === "down") { cursor += 1; pane.screen = box(cursor, checked); }
-          if (key === "space") {
-            if (!checked.delete(cursor)) checked.add(cursor);
-            pane.screen = box(cursor, checked);
-          }
+          if (key === "down") { cursor += 1; pane.screen = frames[cursor]!; }
+          if (key === "space") pane.screen = checkedScreen;
           if (key === "enter") pane.screen = "";
         };
         const shown = await card();
         expect(shown.custom_option_index).toBeNull();
         expect(await move(shown.id, { option_indices: [2] })).toEqual({ status: 200, code: undefined });
         expect(pane.sent).toEqual(["down", "down", "space", "enter"]);
-      }, { screen: box(0, new Set()), args });
+      }, { screen: frames[0]!, args });
     });
   });
 

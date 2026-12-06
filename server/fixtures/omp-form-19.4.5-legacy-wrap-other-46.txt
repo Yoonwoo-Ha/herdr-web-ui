@@ -1,0 +1,24 @@
+
+       ████████████
+          ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+          ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+          ▒▒  ██                  █
+              ██       v19.4.5
+
+
+ Run the form fixture.
+
+╭─ Ask ──────────────────────────────────────╮
+│ Which route?                               │
+│ ❯ ○ Local                                  │
+│   ○ Remote                                 │
+│   ○ Other:                                 │
+│     https://example.com/very-long-unbroken │
+│     -route-identifier                      │
+│                                            │
+│   Submit                                   │
+╰────────────────────────────────────────────╯
+
+  ⎋ Working…
+ ❓ 0s > ⬢ Form fixture > 🗑️  …/cwd ▶─8%─┃131K─
+╰─

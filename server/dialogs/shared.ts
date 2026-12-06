@@ -207,6 +207,8 @@ export type ParsedPrompt = InteractivePrompt & {
   ompCall?: string;
   /** The choice group shown in an omp 19 form; rows may run past the scrolled box's edges. */
   ompFormChoices?: OmpFormChoiceWindow;
+  /** Wrapped display rows of each navigable form field label (folded or open) for mid-word wrap matching. */
+  ompFormStepRows?: string[][];
   /** A text or dropdown field whose position in a multi-field form isn't visible. */
   ompFormPositionUnverified?: true;
   /** The uniquely matched radio group in the bound omp form call, stable as the box scrolls. */

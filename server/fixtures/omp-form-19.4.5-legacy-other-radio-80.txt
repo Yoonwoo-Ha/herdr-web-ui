@@ -1,0 +1,25 @@
+
+                        ████████████
+                           ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                           ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                           ▒▒  ██                  █
+                               ██       v19.4.5
+
+    Tip: Turn on `/advisor` to attach a second model that reviews every turn
+                           and quietly injects advice
+
+
+ Run the form fixture.
+
+╭─ Ask ────────────────────────────────────────────────────────────────────────╮
+│ Which route?                                                                 │
+│ ❯ ○ Local — Keeps the session here.                                          │
+│   ○ Remote — Uses the relay.                                                 │
+│   ◉ Other: manual setup — Configure by hand.                                 │
+│                                                                              │
+│   Submit                                                                     │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Working…
+ ❓ 1s > ⬢ Form fixture > 🗑️  omp-19.4-capture/run-83d1tB/cwd ▶─8%───────╎┃─131K─
+╰─

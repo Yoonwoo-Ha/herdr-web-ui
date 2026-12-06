@@ -1,0 +1,27 @@
+
+                        ████████████
+                           ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                           ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                           ▒▒  ██                  █
+                               ██       v19.4.5
+
+     Tip: With default keybindings, Ctrl+D deletes the character under the
+     cursor instead of quitting your draft — see /hotkeys for your exit key
+
+
+ Run the form fixture.
+
+╭─ Ask ────────────────────────────────────────────────────────────────────────╮
+│ Add release notes?                                                           │
+│ ❯ q1                                                                         │
+│   │                                                                          │
+│   │                                                                          │
+│   │                                                                          │
+│   │                                                                          │
+│                                                                              │
+│   Submit                                                                     │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Working…
+ ❓ 0s > ⬢ Form fixture > 🗑️  omp-19.4-capture/run-3Lvxdp/cwd ▶─8%───────╎┃─131K─
+╰─

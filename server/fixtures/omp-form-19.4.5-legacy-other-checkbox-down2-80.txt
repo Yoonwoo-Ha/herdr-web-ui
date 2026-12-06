@@ -1,0 +1,25 @@
+
+                        ████████████
+                           ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                           ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                           ▒▒  ██                  █
+                               ██       v19.4.5
+
+     Tip: `/copy code` grabs the last code block to your clipboard — `/copy
+                    cmd` grabs the last shell/python command
+
+
+ Run the form fixture.
+
+╭─ Ask ────────────────────────────────────────────────────────────────────────╮
+│ Which routes?                                                                │
+│   ☐ Local                                                                    │
+│   ☐ Remote                                                                   │
+│ ❯ ☐ Other: manual setup                                                      │
+│                                                                              │
+│   Submit                                                                     │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Working…
+ ❓ 1s > ⬢ Form fixture > 🗑️  omp-19.4-capture/run-bPms2U/cwd ▶─8%───────╎┃─131K─
+╰─

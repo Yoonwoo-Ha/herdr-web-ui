@@ -2,7 +2,7 @@ import { askedQuestions, type AskedQuestion } from "../shared/askQuestions.ts";
 import type { InteractivePrompt } from "../shared/protocol.ts";
 import { parseInline, parseMarkdown, shownText, type InlineNode, type MarkdownBlock } from "../shared/markdown.ts";
 import { parsedByPublicPrompt, publicPrompt, type ParsedPrompt } from "./dialogs/shared.ts";
-import { bindFormChoiceGroup, bindLegacyFormChoiceGroup } from "./dialogs/omp-form.ts";
+import { bindFormChoiceGroup, bindLegacyFormChoiceGroup, wrappedRowsMatch } from "./dialogs/omp-form.ts";
 import type { OmoAsks } from "./omo-ask.ts";
 
 export function ompOpenCall(open: OmoAsks, session: string): string | null {
@@ -64,19 +64,32 @@ export function ompFormPrompt(prompt: InteractivePrompt, open: OmoAsks, session:
   const steps = parsed.nativeSteps;
   const rawArgs = args as Record<string, unknown>;
   if (!questions || steps?.count !== questions.length + 1 || !parsed.steps
-    || questions.some((each, index) => index !== steps.index && !legacyStepMatches(rawArgs, each, index, parsed.steps![index]?.label ?? ""))) {
+    || questions.some((each, index) => index !== steps.index && !legacyStepMatches(rawArgs, each, index, parsed.steps![index]?.label ?? "", parsed.ompFormStepRows?.[index]))) {
     return { prompt, unverified: true };
   }
-  if (steps.index === questions.length) return { prompt: publicPrompt({ ...parsed, ompCall: call }) };
+  const restoredSteps = parsed.steps.map((step, index) => {
+    const each = questions[index];
+    if (!each) return step;
+    const rows = index === steps.index ? parsed.ompFormChoices?.shown.captionRows : parsed.ompFormStepRows?.[index];
+    return rows && rows.length > 0 && wrappedRowsMatch(rows, each.question) ? { ...step, label: each.question } : step;
+  });
+  if (steps.index === questions.length) {
+    const answers = parsed.answers?.map((entry, index) => {
+      const each = questions[index];
+      const rows = parsed.ompFormStepRows?.[index];
+      return each && rows && rows.length > 0 && wrappedRowsMatch(rows, each.question) ? { ...entry, question: each.question } : entry;
+    });
+    return { prompt: publicPrompt({ ...parsed, ...(answers ? { answers } : {}), steps: restoredSteps, ompCall: call }) };
+  }
   const asked = questions[steps.index];
   if (!asked) return { prompt, unverified: true };
   if (parsed.ompFormChoices) {
     const bound = bindLegacyFormChoiceGroup(parsed, asked, steps.index);
-    return bound && bound !== parsed ? { prompt: publicPrompt({ ...bound, ompCall: call }) } : { prompt, unverified: true };
+    return bound && bound !== parsed ? { prompt: publicPrompt({ ...bound, steps: restoredSteps, ompCall: call }) } : { prompt, unverified: true };
   }
   // a question without options becomes a textarea, never a dropdown
   if (!legacyTextareaMatches(rawArgs, asked, steps.index, parsed)) return { prompt, unverified: true };
-  return { prompt: publicPrompt({ ...parsed, ompCall: call }) };
+  return { prompt: publicPrompt({ ...parsed, steps: restoredSteps, ompCall: call }) };
 }
 
 /** The label omp 19 draws for an optionless legacy question's `<textarea name="...">` (`html-form/parse.ts` `#nameLabel`). */
@@ -87,12 +100,12 @@ function legacyTextareaLabel(args: Record<string, unknown>, index: number): stri
   return id.replace(/[_-]+/gu, " ");
 }
 
-function legacyStepMatches(args: Record<string, unknown>, each: AskedQuestion, index: number, shownLabel: string): boolean {
-  const shown = flat(shownLabel);
-  if (shown === flat(each.question)) return true;
+function legacyStepMatches(args: Record<string, unknown>, each: AskedQuestion, index: number, shownLabel: string, shownRows?: readonly string[]): boolean {
+  const rows = shownRows && shownRows.length > 0 ? shownRows : [shownLabel];
+  if (wrappedRowsMatch(rows, each.question)) return true;
   if (each.options.length > 0) return false;
   const expectedLabel = flat(legacyTextareaLabel(args, index));
-  return expectedLabel !== "" && shown === expectedLabel;
+  return expectedLabel !== "" && wrappedRowsMatch(rows, expectedLabel);
 }
 
 function legacyTextareaMatches(args: Record<string, unknown>, asked: AskedQuestion, index: number, parsed: ParsedPrompt): boolean {

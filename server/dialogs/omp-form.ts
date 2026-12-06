@@ -64,6 +64,7 @@ interface Block {
 interface Folded {
   block: number;
   label: string;
+  rows: string[];
   answered: boolean;
   answer: string | null;
 }
@@ -120,13 +121,14 @@ function foldedField(rows: readonly string[], block: number): Folded | null {
   const summaryAt = rest.length - 1 - (head[1] === "!" ? 1 : 0);
   if (summaryAt < 0) return null;
   const summary = rest[summaryAt]!.replace(NOTE_MARK_RE, "");
-  const label = joined([head[2]!, ...rest.slice(0, summaryAt)]);
+  const labelRows = [head[2]!, ...rest.slice(0, summaryAt)].map((row) => row.trim()).filter(Boolean);
+  const label = labelRows.join(" ");
   // a choice's summary is its option pills, each drawn with a space either side and the chosen ones marked `✓`
   const chosen = summary.startsWith("   ")
     ? summary.trim().split(/ {3}/u).flatMap((pill) => pill.startsWith("✓ ") ? [pill.slice(2)] : []).join(", ")
     : head[1] === "✓" ? summary.trim() : "";
   // a narrow pane cuts the pills at its edge: an answered choice whose chosen pill is past it reads as cut, not unanswered
-  return { block, label, answered: head[1] === "✓", answer: chosen || (head[1] === "✓" ? "…" : null) };
+  return { block, label, rows: labelRows, answered: head[1] === "✓", answer: chosen || (head[1] === "✓" ? "…" : null) };
 }
 
 /** The pasted text omp's field gets: one line for an input, lines kept for a textarea; never a control key. */
@@ -254,7 +256,7 @@ const bare = (text: string): string => text.replace(/\s+/gu, "");
  * Whether wrapped terminal rows match `expected`: spaces inside a row still count, while a wrap break
  * may come from either a dropped space or a mid-word split of a token wider than the pane.
  */
-function wrappedRowsMatch(rows: readonly string[], expected: string): boolean {
+export function wrappedRowsMatch(rows: readonly string[], expected: string): boolean {
   const target = compact(expected);
   let positions = new Set([0]);
   for (const [index, raw] of rows.entries()) {
@@ -298,7 +300,7 @@ export function bindLegacyFormChoiceGroup(parsed: ParsedPrompt, asked: AskedQues
     || shownRows.length !== display.length
     || shownRows.some((rows, index) => !wrappedRowsMatch(rows, display[index]!))) return null;
   const field = choiceCard({
-    labels: asked.options.map((option) => option.label), multi: asked.multi, caption: shown.caption,
+    labels: asked.options.map((option) => option.label), multi: asked.multi, caption: asked.question,
     checked: shownChecks, cursor: shown.cursor, other: fixedOther ? null : shown.other,
   }, null, false);
   const whole = finishPrompt("omp", field.draft, { ...field.internal, responder: "omp-form" });
@@ -515,13 +517,17 @@ function parseOmpForm(screen: string, allowMultilineDraft = false): ParsedPrompt
 
   // the fields as omp lists them, when every one shows: Tab and Shift+Tab move between them
   const labels: { label: CardWords; answered: boolean }[] = [];
+  const stepRows: string[][] = [];
   let current = -1;
   blocks.forEach((_, index) => {
     const fold = folded.find((entry) => entry.block === index);
-    if (fold) labels.push({ label: fold.label, answered: fold.answered });
-    else if (index === focusedBlock && field) {
+    if (fold) {
+      labels.push({ label: fold.label, answered: fold.answered });
+      stepRows.push(fold.rows);
+    } else if (index === focusedBlock && field) {
       current = labels.length;
       labels.push({ label: field.question, answered: false });
+      stepRows.push(field.internal.ompFormChoices?.shown.captionRows ?? []);
     }
   });
   const fields = labels.length;
@@ -546,6 +552,7 @@ function parseOmpForm(screen: string, allowMultilineDraft = false): ParsedPrompt
       ...navigation,
     }, {
       ...nativeSteps,
+      ...(navigable ? { ompFormStepRows: stepRows } : {}),
       responder: "omp-form", menuLabels: ["Submit"], selectedIndex: 0,
       optionSteps: [keySteps([KEY.enter])],
     }, hashed);
@@ -555,6 +562,7 @@ function parseOmpForm(screen: string, allowMultilineDraft = false): ParsedPrompt
   const positionUnverified = box.total !== null && !navigable && field.internal.ompFormChoices === undefined;
   return finishPrompt("omp", { ...field.draft, ...navigation }, {
     ...field.internal, ...nativeSteps, responder: "omp-form",
+    ...(navigable ? { ompFormStepRows: stepRows } : {}),
     ...(positionUnverified ? { ompFormPositionUnverified: true } : {}),
   }, hashed);
 }

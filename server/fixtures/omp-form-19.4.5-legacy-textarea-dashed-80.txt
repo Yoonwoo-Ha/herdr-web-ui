@@ -1,0 +1,26 @@
+
+                        ████████████
+                           ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                           ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                           ▒▒  ██                  █
+                               ██       v19.4.5
+
+     Tip: Use /tan to fork the current conversation into a background agent
+
+
+ Run the form fixture.
+
+╭─ Ask ────────────────────────────────────────────────────────────────────────╮
+│ Add release notes?                                                           │
+│ ❯ release note v2                                                            │
+│   │                                                                          │
+│   │                                                                          │
+│   │                                                                          │
+│   │                                                                          │
+│                                                                              │
+│   Submit                                                                     │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Working…
+ ❓ 0s > ⬢ Form fixture > 🗑️  omp-19.4-capture/run-5i9Jl0/cwd ▶─8%───────╎┃─131K─
+╰─

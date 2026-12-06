@@ -1,0 +1,26 @@
+
+       ████████████
+          ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+          ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+          ▒▒  ██                  █
+              ██       v19.4.5
+
+
+ Run the form fixture.
+
+╭─ Ask ──────────────────────────────────────╮
+│ Which route?                               │
+│ ❯ ○ https://example.com/very-long-unbroken │
+│     -route-identifier — Keeps the session  │
+│     on this PC.                            │
+│   ○ Remote —                               │
+│     https://relay.example.com/unbroken-end │
+│     point-id                               │
+│   ○ Other: type your own                   │
+│                                            │
+│   Submit                                   │
+╰────────────────────────────────────────────╯
+
+  ⎋ Working…
+ ❓ 0s > ⬢ Form fixture > 🗑️  …/cwd ▶─8%─┃131K─
+╰─

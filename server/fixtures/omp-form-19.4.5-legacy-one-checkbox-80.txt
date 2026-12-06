@@ -1,0 +1,25 @@
+
+                        ████████████
+                           ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                           ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                           ▒▒  ██                  █
+                               ██       v19.4.5
+
+    Tip: Hit a Codex rate limit? `/usage reset` spends a saved reset credit
+                       to immediately restore your quota
+
+
+ Run the form fixture.
+
+╭─ Ask ────────────────────────────────────────────────────────────────────────╮
+│ Which targets?                                                               │
+│ ❯ ☐ Desktop                                                                  │
+│   ☐ Phone                                                                    │
+│   ☐ Other: type your own                                                     │
+│                                                                              │
+│   Submit                                                                     │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Working…
+ ❓ 0s > ⬢ Form fixture > 🗑️  omp-19.4-capture/run-ejabRN/cwd ▶─8%───────╎┃─131K─
+╰─

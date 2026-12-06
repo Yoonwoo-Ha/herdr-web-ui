@@ -1,0 +1,30 @@
+
+                        ████████████
+                           ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                           ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                           ▒▒  ██                  █
+                               ██       v19.4.5
+
+     Tip: Drop the word `ultrathink` in your message for harder multi-step
+                 reasoning — watch it glow rainbow as you type
+
+
+ Run the form fixture.
+
+╭─ Ask · 1 of 2 answered ──────────────────────────────────────────────────────╮
+│ ✓ Which route?                                                               │
+│    ✓ Local   Remote                                                          │
+│                                                                              │
+│ Add release notes?                                                           │
+│ ❯ release note                                                               │
+│   │                                                                          │
+│   │                                                                          │
+│   │                                                                          │
+│   │                                                                          │
+│                                                                              │
+│   Submit                                                                     │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Working…
+ ❓ 1s > ⬢ Form fixture > 🗑️  omp-19.4-capture/run-fUOsDV/cwd ▶─8%───────╎┃─131K─
+╰─
