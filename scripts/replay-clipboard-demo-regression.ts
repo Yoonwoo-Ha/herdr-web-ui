@@ -28,6 +28,8 @@ interface Fixture {
   sent: Array<{ type: string; pane_id?: string; mode?: string; socket: number }>;
   sockets: Array<WebSocket & { push(frame: Record<string, unknown>): void }>;
   unrestored: string | null;
+  // when each roster read that carried the unrestored pane's restore_error was answered (performance.now())
+  unrestoredReads: number[];
   hold(paneId: string, steps: Step[]): void;
   release(): void;
   frames(paneId: string, steps: Step[], wait?: boolean): Promise<{ pushed: Array<Step & { offset: number }>; acks: Ack[] }>;
@@ -44,7 +46,7 @@ const reportPath = process.env["REPLAY_CLIPBOARD_REPORT"];
 const report: Record<string, unknown[]> = { "live-copy-after-replay": [], "split-origin": [], "reconnect-replay": [] };
 
 function installReplayFixture(): void {
-  const state = { copies: [], deny: false, acks: [], sent: [], sockets: [], unrestored: null } as unknown as Fixture;
+  const state = { copies: [], deny: false, acks: [], sent: [], sockets: [], unrestored: null, unrestoredReads: [] } as unknown as Fixture;
   const waiters: Array<(ack: Ack) => void> = [];
   const offsets = new Map<string, number>();
   window.replayFixture = state;
@@ -64,6 +66,7 @@ function installReplayFixture(): void {
     if (state.unrestored === null || new URL(href, location.href).pathname !== "/api/machines") return response;
     const body = await response.json() as { machines: Array<{ snapshot?: { panes: Array<{ pane_id: string }> } }> };
     for (const machine of body.machines) if (machine.snapshot) machine.snapshot.panes = machine.snapshot.panes.map((pane) => pane.pane_id === state.unrestored ? { ...pane, restore_error: "held by the fixture" } : pane);
+    state.unrestoredReads.push(Math.round(performance.now()));
     return new Response(JSON.stringify(body), { status: response.status, headers: response.headers });
   };
   // GhosttyTerminal (ghostty/terminal.ts) parses each write from a setTimeout(drainWrites) of its own:
@@ -481,7 +484,22 @@ await withDemoBrowser({ tempPrefix: "herdr-replay-clipboard-demo-", afterTranspo
           state.sockets.at(-1)!.push({ type: "session-changed" });
           document.dispatchEvent(new Event("visibilitychange"));
         }, panes.shell);
-        await page.waitForFunction(([paneId, count]) => window.replayFixture.sent.filter((frame) => frame.type === "detach" && frame.pane_id === paneId).length > count, [panes.shell, detaches] as const);
+        // A merge queue run timed out here once (#5454), and 60 runs on VMs and under load did not repeat it: a timed-out
+        // wait says whether a read carried the restore error, whether the pane drew it, and what the sockets held
+        await page.waitForFunction(([paneId, count]) => window.replayFixture.sent.filter((frame) => frame.type === "detach" && frame.pane_id === paneId).length > count, [panes.shell, detaches] as const)
+          .catch(async (error: unknown) => {
+            const seen = await page.evaluate((paneId) => {
+              const state = window.replayFixture;
+              return {
+                now: Math.round(performance.now()), unrestoredReads: state.unrestoredReads, visibility: document.visibilityState,
+                drawnError: document.querySelector(".pane-frame.is-current .terminal-placeholder-detail")?.textContent ?? null,
+                currentPane: document.querySelector(".pane-frame.is-current")?.getAttribute("data-layout-pane") ?? null,
+                sockets: state.sockets.map((socket) => socket.readyState).join(""),
+                sentTail: state.sent.filter((frame) => frame.pane_id === paneId).slice(-4).map((frame) => `${frame.type}@${frame.socket}`),
+              };
+            }, panes.shell).catch((reason: unknown) => String(reason));
+            throw new Error(`the restore error detaches the pane: ${error instanceof Error ? error.message : String(error)}; page: ${JSON.stringify(seen)}`, { cause: error });
+          });
         const reset = await host.evaluate((element) => ({ mounted: element.isConnected, probe: (element as unknown as { outputProbe(): Probe }).outputProbe() }));
         assert.equal(reset.mounted, true, "the same terminal is reset, not replaced");
         assert.deepEqual({ queued: reset.probe.queued, inFlight: reset.probe.inFlight, retired: reset.probe.retired }, { queued: 0, inFlight: 1, retired: true }, "the reset drops the queued frames and retires the pending one");
