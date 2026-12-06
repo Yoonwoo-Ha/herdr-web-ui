@@ -30,7 +30,7 @@ for (const [protocol, encoding, bytes] of cases) {
     const bin: string[] = [];
     e.term.onBinary((text) => bin.push(text));
     const user: string[] = [];
-    e.term.onUserInput(() => user.push("user"));
+    e.term.onUserInput((mouse) => user.push(mouse ? "mouse" : "typed"));
     const point = { clientX: 22, clientY: 57, ctrlKey: true };
     dispatch(element, "mousedown", { ...point, buttons: 1 });
     dispatch(e.page, "mousemove", { ...point, buttons: 1 });
@@ -40,7 +40,8 @@ for (const [protocol, encoding, bytes] of cases) {
     dispatch(element, "wheel", { ...point, deltaMode: 1, deltaY: 1 });
     expect(bin).toEqual(encoding === "default" ? [...bytes] : []);
     expect(e.sent).toEqual(encoding === "default" ? [] : [...bytes]);
-    expect(user).toHaveLength(bin.length + e.sent.length);
+    // a report is the person's input, but no typing: it must not end a redraw's hold (GhosttyTerminal.noteTyping)
+    expect(user).toEqual(Array(bin.length + e.sent.length).fill("mouse"));
     expect(element.classList.contains("enable-mouse-events")).toBe(protocol !== "none");
   });
 }

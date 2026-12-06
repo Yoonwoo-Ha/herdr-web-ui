@@ -90,7 +90,8 @@ export class TerminalInput {
   private readonly dataEvent = new InputEventEmitter<string>();
   private readonly binaryEvent = new InputEventEmitter<string>();
   private readonly keyEvent = new InputEventEmitter<TerminalKeyEvent>();
-  private readonly userInputEvent = new InputEventEmitter<void>();
+  /** true for a mouse report: the person's own input, but no typing */
+  private readonly userInputEvent = new InputEventEmitter<boolean>();
   private readonly focusEvent = new InputEventEmitter<void>();
   private readonly blurEvent = new InputEventEmitter<void>();
   private _customKeyEventHandler: ((event: KeyboardEvent) => boolean) | undefined;
@@ -140,7 +141,7 @@ export class TerminalInput {
     host.screen.append(this.container);
     this.bindEvents();
     this.mouse = new TerminalMouse(host, this.platform, () => this.focus(), (ev, force) => this.cancel(ev, force),
-      (text) => this.triggerData(text, true), (text) => this.triggerBinary(text),
+      (text) => this.triggerData(text, true, false, true), (text) => this.triggerBinary(text),
       (ev) => this.customWheelHandler?.(ev), this.listeners.signal);
     this.cursorMoved();
   }
@@ -152,7 +153,7 @@ export class TerminalInput {
   public onData(cb: (data: string) => void): InputSubscription { return this.dataEvent.subscribe(cb); }
   public onBinary(cb: (data: string) => void): InputSubscription { return this.binaryEvent.subscribe(cb); }
   public onKey(cb: (event: TerminalKeyEvent) => void): InputSubscription { return this.keyEvent.subscribe(cb); }
-  public onUserInput(cb: () => void): InputSubscription { return this.userInputEvent.subscribe(cb); }
+  public onUserInput(cb: (mouse: boolean) => void): InputSubscription { return this.userInputEvent.subscribe(cb); }
   public onFocus(cb: () => void): InputSubscription { return this.focusEvent.subscribe(cb); }
   public onBlur(cb: () => void): InputSubscription { return this.blurEvent.subscribe(cb); }
 
@@ -240,12 +241,12 @@ export class TerminalInput {
     for (const emitter of [this.dataEvent, this.binaryEvent, this.keyEvent, this.userInputEvent, this.focusEvent, this.blurEvent]) emitter.clear();
   }
 
-  private triggerData(data: string, wasUserInput = false, committed = false): void {
+  private triggerData(data: string, wasUserInput = false, committed = false, mouse = false): void {
     if (this.disableStdin || this.listeners.signal.aborted) return;
     if (wasUserInput) {
       this.host.scrollOnUserInput?.();
       this._composition.noteSent(data, committed);
-      this.userInputEvent.fire();
+      this.userInputEvent.fire(mouse);
     }
     this.dataEvent.fire(data);
   }
@@ -254,7 +255,7 @@ export class TerminalInput {
   private triggerBinary(data: string): void {
     if (this.disableStdin || this.listeners.signal.aborted) return;
     this.host.scrollOnUserInput?.();
-    this.userInputEvent.fire();
+    this.userInputEvent.fire(true);
     this.binaryEvent.fire(data);
   }
 

@@ -155,6 +155,89 @@ test("a redraw that never goes quiet, or never comes, holds the screen no longer
   erased.term.dispose();
 });
 
+/** the longest wait between drawn frames from `from` ms on, counting the wait from `from` to the first frame */
+const longestGap = (t: { since: (ms: number) => { t: number }[] }, from: number, origin: number): number => {
+  let last = origin + from;
+  let longest = 0;
+  for (const frame of t.since(from)) {
+    longest = Math.max(longest, frame.t - last);
+    last = frame.t;
+  }
+  return longest;
+};
+
+test("output that never goes quiet after a resize this terminal sent waits out one cap, then is drawn every frame", async () => {
+  const t = await framedTerminal(136, 48);
+  const origin = performance.now();
+  t.at(0, AGY_SCREEN);
+  t.until(50);
+  t.term.resizeSent();
+  // a streaming agent: a line every 10 ms, for longer than the second a sent resize arms the hold for
+  for (let at = 100; at < 1600; at += 10) t.at(at, `\r\nline ${at}`);
+  t.until(1600);
+  expect(longestGap(t, 100, origin)).toBeLessThanOrEqual(250);
+  expect(longestGap(t, 350, origin)).toBeLessThanOrEqual(40);
+  t.term.dispose();
+});
+
+test("a hold that ends at the cap on a screen still erased ends the second: later output is drawn in the next frame", async () => {
+  const t = await framedTerminal(136, 48);
+  t.at(0, AGY_SCREEN);
+  t.until(50);
+  t.term.resizeSent();
+  t.at(130, AGY_ERASE);
+  t.at(500, "\r\nlater output");
+  t.until(700);
+  const next = t.since(500)[0];
+  expect(next).toBeDefined();
+  expect(next!.t - 500).toBeLessThanOrEqual(16);
+  t.term.dispose();
+});
+
+test("a mouse report while a redraw's hold is open keeps the hold, a key typed does not", async () => {
+  const t = await framedTerminal(136, 48);
+  t.at(0, AGY_SCREEN);
+  t.until(50);
+  t.term.resizeSent();
+  t.at(130, AGY_ERASE);
+  t.until(150);
+  t.term.noteTyping(false);
+  t.until(250);
+  expect(t.since(130).map((frame) => frame.filled)).toEqual([]);
+  t.term.noteTyping();
+  t.until(300);
+  expect(t.since(250)[0]?.filled).toBe(1);
+  t.term.dispose();
+});
+
+test("a key typed while a redraw's hold is open has the program's answer drawn in the next frame", async () => {
+  const t = await framedTerminal(136, 48);
+  const origin = performance.now();
+  t.at(0, AGY_SCREEN);
+  t.until(50);
+  t.term.resizeSent();
+  for (let at = 100; at < 600; at += 10) t.at(at, `\x1b[48;1Hworking ${at}`);
+  t.until(150);
+  t.term.noteTyping();
+  t.until(600);
+  expect(longestGap(t, 150, origin)).toBeLessThanOrEqual(40);
+  t.term.dispose();
+});
+
+test("a scroll while a redraw's hold is open is drawn in the next frame", async () => {
+  const t = await framedTerminal(136, 48);
+  const origin = performance.now();
+  t.at(0, Array.from({ length: 200 }, (_, row) => `history ${row}`).join("\r\n"));
+  t.until(50);
+  t.term.resizeSent();
+  for (let at = 100; at < 600; at += 10) t.at(at, `\r\nline ${at}`);
+  t.until(150);
+  t.term.scrollLines(-20);
+  t.until(600);
+  expect(longestGap(t, 150, origin)).toBeLessThanOrEqual(40);
+  t.term.dispose();
+});
+
 test("a throwing write callback does not strand a reentrant write behind it and releases consumed payloads", async () => {
   const term = new GhosttyTerminal({ cols: 20, rows: 4 });
   // Drive drainWrites directly in failed mode so callbacks run synchronously without browser DOM setup.
