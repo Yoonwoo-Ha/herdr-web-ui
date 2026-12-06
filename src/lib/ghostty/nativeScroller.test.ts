@@ -318,6 +318,43 @@ test("programmatic jump cancels fling and snaps back a stale 1-frame compositor 
   scroller.dispose();
 });
 
+test("a fractional native drag coalesced with capped output keeps its movement", () => {
+  const { scroller, container, userScrolls } = setup({ clientHeight: 320, totalLines: 2100 });
+  const atCap = { baseY: 2000, hidden: 60, rows: 20, cellH: 16, subRow: 0, selection: () => null };
+  scroller.activate();
+  scroller.sync({ ...atCap, fromBottom: 60, hadOutput: false, syncScrollTop: true });
+  container.dispatch("scroll");
+  expect(userScrolls).toEqual([]);
+
+  // One new row advances the cap. Chrome may coalesce this layout scroll and a subsequent
+  // two-device-pixel finger movement into the same event (about 0.76 CSS px on the QA AVD).
+  scroller.sync({ ...atCap, hidden: 61, fromBottom: 61, hadOutput: true, syncScrollTop: false });
+  container.scrollTop -= 0.75;
+  container.dispatch("scroll");
+  expect(userScrolls).toEqual([{ fromBottom: 61, subRow: 0.75 }]);
+  scroller.dispose();
+});
+
+test("a capped native drag does not pick up the browser's rounding of each output layout write", () => {
+  const { scroller, container, userScrolls } = setup({ clientHeight: 325, totalLines: 2100 });
+  let physicalTop = 0;
+  Object.defineProperty(container, "scrollTop", {
+    get: () => physicalTop,
+    set: (top: number) => { physicalTop = Math.floor(top * 2) / 2; },
+  });
+  const cap = { baseY: 2000, hidden: 60, rows: 20, cellH: 16.25, subRow: 0, selection: () => null };
+  scroller.activate();
+  scroller.sync({ ...cap, fromBottom: 60, hadOutput: false, syncScrollTop: true });
+  container.dispatch("scroll");
+  scroller.sync({ ...cap, hidden: 61, fromBottom: 61, hadOutput: true, syncScrollTop: false });
+  // The layout requested a quarter-pixel position that this scrollport could not represent.
+  // Only the next one-pixel compositor displacement belongs in the terminal's scroll state.
+  physicalTop -= 1;
+  container.dispatch("scroll");
+  expect(userScrolls).toEqual([{ fromBottom: 61, subRow: 1 }]);
+  scroller.dispose();
+});
+
 test("PTY output arriving during a programmatic pin updates the pinned bottom target", () => {
   const { scroller, container, lines, userScrolls, flushRaf } = setup({ clientHeight: 320, totalLines: 225, withRaf: true });
   scroller.activate();

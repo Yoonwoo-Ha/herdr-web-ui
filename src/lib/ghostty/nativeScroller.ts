@@ -71,6 +71,7 @@ export function createNativeScroller(host: NativeScrollerHost): NativeScroller {
   let active = false;
   let disposed = false;
   let programmaticTarget: number | null = null;
+  let layoutRemainder = 0;
   let pinnedTarget: number | null = null;
   let pinRaf = 0;
   let userScrolling = false;
@@ -267,10 +268,17 @@ export function createNativeScroller(host: NativeScrollerHost): NativeScroller {
   };
 
   const setScrollTopSilently = (target: number, cancelFling = false): void => {
-    if (!cancelFling && Math.abs(container.scrollTop - target) <= 0.5) return;
+    const interior = target > 0 && target < computeMaxScrollTop();
+    if (!cancelFling && Math.abs(container.scrollTop - target) <= 0.5) {
+      layoutRemainder = interior ? target - container.scrollTop : 0;
+      return;
+    }
     applyScrollTop(target, cancelFling);
     const actual = container.scrollTop;
     programmaticTarget = actual;
+    // Chrome can round each write down to a device pixel. Keep the requested fraction in
+    // the logical scroll position, or the next native drag will adopt the rounding as movement.
+    layoutRemainder = interior ? target - actual : 0;
     if (cancelFling) {
       clearPin();
       // Chromium can still deliver one in-flight compositor fling delta on the next BeginMainFrame
@@ -315,19 +323,21 @@ export function createNativeScroller(host: NativeScrollerHost): NativeScroller {
     if (programmaticTarget !== null) {
       const expected = programmaticTarget;
       programmaticTarget = null;
-      if (Math.abs(st - expected) <= 1) return;
+      // The target was read back after the layout write. A different offset can include a
+      // real compositor drag coalesced into this event, even if it moved less than a CSS pixel.
+      if (st === expected) return;
     }
     if (tracksScrollEnd) {
       userScrolling = true;
       lastUserScroll = performance.now();
     }
     const maxScrollTop = computeMaxScrollTop();
-    const pxAbove = Math.max(0, maxScrollTop - st);
-    let nextFromBottom = Math.floor(pxAbove / cellH);
-    let nextSub = pxAbove - nextFromBottom * cellH;
-    if (nextSub < 0.5) nextSub = 0;
-    else if (cellH - nextSub < 0.5) { nextFromBottom += 1; nextSub = 0; }
-    nextFromBottom = Math.max(0, Math.min(baseY, nextFromBottom));
+    const logicalTop = st <= 0 || st >= maxScrollTop ? st : st + layoutRemainder;
+    const pxAbove = Math.max(0, maxScrollTop - logicalTop);
+    const nextFromBottom = Math.min(baseY, Math.floor(pxAbove / cellH));
+    // Only snap at the edges: rounding a fraction near every interior row boundary
+    // feeds the lost pixels back into subsequent layout writes while the finger is down.
+    const nextSub = pxAbove < 0.5 || nextFromBottom === baseY ? 0 : pxAbove - nextFromBottom * cellH;
     currentFromBottom = nextFromBottom;
     currentSubRow = nextSub;
     const topLine = Math.max(0, baseY - nextFromBottom);
@@ -366,6 +376,7 @@ export function createNativeScroller(host: NativeScrollerHost): NativeScroller {
       renderedStart = 0;
       renderedEnd = -1;
       programmaticTarget = null;
+      layoutRemainder = 0;
       scrollEnded();
       lastUserScroll = -Infinity;
       container.scrollTop = 0;
@@ -375,6 +386,7 @@ export function createNativeScroller(host: NativeScrollerHost): NativeScroller {
       clearPin();
       clearPool();
       scrollEnded();
+      layoutRemainder = 0;
       lastUserScroll = -Infinity;
       spacerHeight = -1;
       baseY = 0;
