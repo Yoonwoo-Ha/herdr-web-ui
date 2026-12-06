@@ -1224,6 +1224,8 @@ The values are the ones in `src/styles.css`.
   so a running agent does not look frozen.
 - Under reduced motion the voice pill swaps its bars for one level bar updated at 4 Hz and drops
   the ring and the morph; the **Recording** label and the timer stay.
+- An endless animation runs on an HTML element, never on an SVG element: Chrome on macOS does not composite
+  SVG transform animations and wakes the main thread every frame (#5481).
 - The chat's working indicator moves only in steps, on `transform` and `opacity`, and the words beside it
   never move. The mark stops while it is off screen or its pane is hidden (`src/lib/visibleAnimation.ts`),
   and under reduced motion every choice is its still drawing.
