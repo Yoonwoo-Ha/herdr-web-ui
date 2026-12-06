@@ -45,13 +45,13 @@ const tool = (command: string): ConversationPart => ({ kind: "tool", name: "Bash
 
 type Folds = { showThinking?: boolean; expandThinking?: boolean; foldWork?: boolean; requestDetails?: boolean };
 
-const render = (parts: ConversationPart[], state: { live: boolean; waiting?: boolean }, role: ConversationTurn["role"] = "assistant", folds: Folds = {}, memory?: ChatRowMemory): string => {
+const render = (parts: ConversationPart[], state: { live: boolean; waiting?: boolean; arrived?: boolean }, role: ConversationTurn["role"] = "assistant", folds: Folds = {}, memory?: ChatRowMemory): string => {
   const turn: ConversationTurn = { role, ts: "2026-01-01T12:00:00Z", end_ts: "2026-01-01T12:01:00Z", parts };
   const languages = Object.getOwnPropertyDescriptor(navigator, "languages");
   Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
   try {
     const chat = createElement(SettingsProvider, { children: createElement(Turn, {
-      paneId: "w1:p1", turn, rowKey: "turn:1", live: state.live, waiting: state.waiting ?? false, showThinking: false, ...folds,
+      paneId: "w1:p1", turn, rowKey: "turn:1", live: state.live, waiting: state.waiting ?? false, arrived: state.arrived ?? false, showThinking: false, ...folds,
     }) });
     return renderToStaticMarkup(memory === undefined ? chat : createElement(ChatRowMemoryContext.Provider, { value: memory, children: chat }));
   } finally {
@@ -385,6 +385,30 @@ describe("an agent turn's folded work, drawn again", () => {
     await remount([tool("ls"), commentary("One shelf."), answer("Checking it.")]);
     expect(opened()).toEqual(["false"]);
   });
+
+  it("marks an answer as arriving once: the row the list draws again is not marked", async () => {
+    const arrived = () => createElement(ChatRowMemoryContext.Provider, { value: memory, children: createElement(SettingsProvider, { children: createElement(Turn, {
+      paneId: "w1:p1", turn: { role: "assistant", ts: "2026-01-01T12:00:00Z", parts: [text("Done.")] }, rowKey: "turn:1", live: false, waiting: false, arrived: true, showThinking: false,
+    }) }) });
+    await page.render(arrived());
+    expect(page.one(".chat-turn-agent").getAttribute("data-fresh")).toBe("true");
+    await page.render(null);
+    await page.render(arrived());
+    expect(page.one(".chat-turn-agent").getAttribute("data-fresh")).toBeNull();
+  });
+
+  it("keeps a streaming reply the list draws again still until more of it streams in", async () => {
+    const streaming = (words: string) => createElement(ChatRowMemoryContext.Provider, { value: memory, children: createElement(SettingsProvider, { children: createElement(Turn, {
+      paneId: "w1:p1", turn: { role: "assistant", ts: "2026-01-01T12:00:00Z", parts: [text(words)] }, rowKey: "turn:1", live: true, waiting: false, arrived: true, showThinking: false,
+    }) }) });
+    await page.render(streaming("First words."));
+    expect(page.one(".markdown").getAttribute("data-streaming")).toBe("true");
+    await page.render(null);
+    await page.render(streaming("First words.\n\nWritten while the reader was away."));
+    expect(page.one(".markdown").getAttribute("data-streaming")).toBeNull();
+    await page.render(streaming("First words.\n\nWritten while the reader was away.\n\nWritten now."));
+    expect(page.one(".markdown").getAttribute("data-streaming")).toBe("true");
+  });
 });
 
 describe("a user message's images", () => {
@@ -642,5 +666,17 @@ describe("turn changed-files summary and patch stats", () => {
     const css = readFileSync(new URL("./ChatView.css", import.meta.url), "utf8");
     const coarseBlocks = [...css.matchAll(/@media\s*\(pointer:\s*coarse\)\s*\{([\s\S]*?\n)\}/g)].map((m) => m[1]!);
     expect(coarseBlocks.some((block) => /\.chat-turn-files-head\b[^}]*min-height:\s*var\(--touch-target\)/.test(block))).toBe(true);
+  });
+
+  it("marks what is new to the reader, and leaves still what was there when the chat opened", () => {
+    // an answer that landed whole after the chat opened fades in as one; one that was there does not
+    expect(render([text("Done.")], { live: false, arrived: true })).toContain('data-fresh="true"');
+    expect(render([text("Done.")], { live: false })).not.toContain('data-fresh="true"');
+    // a reply still streaming fades block by block, never as a whole when it ends
+    const streaming = render([text("Working on it.")], { live: true, arrived: true });
+    expect(streaming).not.toContain('data-fresh="true"');
+    expect(streaming).toContain('data-streaming="true"');
+    // a chat opened mid-reply: the blocks already there stay still
+    expect(render([text("Working on it.")], { live: true })).not.toContain('data-streaming="true"');
   });
 });

@@ -5,6 +5,7 @@ import { BookOpen, Check, CircleDot, Copy, GitBranch, GitCommitHorizontal, GitMe
 import { foldCode, healStreamingMarkdown, mathNestsTooDeep, parseInline, parseMarkdown, type InlineNode, LIST_NUMBER_LIMIT, type ListBlock, type MarkdownBlock } from "../../shared/markdown.ts";
 import { parseCachedMarkdown } from "../lib/markdownCache.ts";
 import { splitStreamingMarkdownBlocks } from "../lib/markdownStreamBlocks.ts";
+import "./MarkdownStream.css";
 import { tableToCsv, tableToMarkdown } from "../lib/tableCopy.ts";
 import { classifyExternalLink, isBareUrlLink, linkHasVisibleText, type ExternalLinkKind } from "../lib/linkMeta.ts";
 import { extractMarkdownAlert, type MarkdownAlertKind } from "../lib/markdownAlerts.ts";
@@ -645,7 +646,7 @@ function Blocks({ blocks }: { blocks: MarkdownBlock[] }) {
  * Memoized block slice for streaming replies: settled prefix blocks use `parseCachedMarkdown` so
  * they never re-parse or remount while the trailing active block streams with `healStreamingMarkdown`.
  * Using one component type keyed by block index keeps each block's DOM node intact when it promotes
- * from active to settled, preserving text selection.
+ * from active to settled, preserving text selection and avoiding a duplicate fade-in.
  */
 const SettledMarkdownBlock = memo(function SettledMarkdownBlock({
   source,
@@ -667,13 +668,20 @@ const SettledMarkdownBlock = memo(function SettledMarkdownBlock({
   return <Blocks blocks={blocks} />;
 });
 
-/** `streaming`: the text is a reply still arriving, its last line drawn as it will read once whole (healStreamingMarkdown). */
-export const Markdown = memo(function Markdown({ children, className, html = false, skills = null, visualizations = false, streaming = false }: {
+/**
+ * `streaming`: the text is a reply still arriving, its last line drawn as it will read once whole
+ * (healStreamingMarkdown), and each block fades in as it is first drawn (MarkdownStream.css).
+ * `seen`: the reader has already seen the text this mounts with (a chat opened mid-reply, a row the
+ * list draws again), so those blocks stay still and only what streams in after them fades.
+ */
+export const Markdown = memo(function Markdown({ children, className, html = false, skills = null, visualizations = false, streaming = false, seen = false }: {
   children: string; className?: string; html?: boolean; skills?: SkillMatcher | null;
-  visualizations?: boolean; streaming?: boolean;
+  visualizations?: boolean; streaming?: boolean; seen?: boolean;
 }) {
   const images = useContext(InlineImagesContext);
   const held = images !== null && images.text === children ? images : null;
+  const seenText = useRef(seen ? children : null);
+  if (seenText.current !== null && seenText.current !== children) seenText.current = null;
 
   // Once a mounted instance renders via block-splitting while streaming, keep that tree shape
   // when streaming finishes so settled text nodes never unmount and drop an active selection.
@@ -698,10 +706,11 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
   // load after its text, and a tree that changed shape then would mount every message again, a decoded image
   // dropping back to its loading slot
   const around = useContext(SkillMatcherContext);
+  const animateStreaming = streaming && seenText.current === null;
   const wrapperClass = className === undefined ? "markdown" : `markdown ${className}`;
   return (
     <SkillMatcherContext.Provider value={skills ?? around}>
-      <div className={wrapperClass}>
+      <div className={wrapperClass} data-streaming={animateStreaming ? "true" : undefined}>
         {useIncremental ? (
           splitBlocks.map((blockSource, index) => (
             <SettledMarkdownBlock

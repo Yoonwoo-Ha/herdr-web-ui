@@ -6,6 +6,8 @@ export interface ChatRowMemory {
   readonly runs: Map<number, string>;
   readonly dormant: Map<number, string>;
   focused?: { readonly key: string };
+  /** the row has been on the page: when the list draws it again, nothing in it arrives a second time */
+  drawn?: true;
 }
 
 export const ChatRowMemoryContext = createContext<ChatRowMemory | null>(null);

@@ -347,6 +347,17 @@
   overflow-wrap: anywhere;
 }
 
+/* a row nobody typed that lands on an open chat fades in as an answer does (MarkdownStream.css) */
+:is(.chat-task-results, .chat-notice, .chat-teammate-messages)[data-fresh="true"] {
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+@starting-style {
+  :is(.chat-task-results, .chat-notice, .chat-teammate-messages)[data-fresh="true"] {
+    opacity: 0;
+  }
+}
+
 @media (pointer: coarse) {
   .chat-task-result-head,
   .chat-task-result-copy,
@@ -361,6 +372,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :is(.chat-task-results, .chat-notice, .chat-teammate-messages)[data-fresh="true"],
   .chat-task-result-head,
   .chat-task-result-caret {
     transition: none;

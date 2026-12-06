@@ -1184,7 +1184,7 @@ The values are the ones in `src/styles.css`.
 | Type | Token | Value | Usage |
 |------|-------|-------|-------|
 | Micro | `--dur-fast` | `120ms` | Hover, active, toggle and control state |
-| Standard | `--dur-base` | `180ms` | Drawer slide; reserved dialog timing token |
+| Standard | `--dur-base` | `180ms` | Drawer slide; the chat's arrival fade; reserved dialog timing token |
 | Pulse | `--dur-pulse` | `1600ms` | Working and reconnecting dots (trough opacity 0.35; text never pulses) |
 | Spin | `--dur-spin` | `1600ms` | One turn of a stepped spinner (the command palette's busy arc); the step count sets the frame rate |
 | Breathe | `--dur-breathe` | `2000ms` | The working dot of a sidebar row and of its tab, and the status badge's Working dot with it (`badge-breathe`, down to `--breathe-min-opacity`): full for 40% of the cycle, six steps down to that opacity (`0.68`), held, six steps back; every dot shares the document clock's phase, so several runs breathe together. It replaced a spinning arc that read as flicker beside the rows |
@@ -1196,15 +1196,22 @@ The values are the ones in `src/styles.css`.
 
 ### Rules
 - Only state changes move: hover/press, the drawer, a phone's sheets, settings switches, working and
-  reconnecting.
+  reconnecting. What arrives in a chat only fades (next).
+- What arrives while a chat is open fades in once: a block of a reply as it streams, and an answer,
+  a task result, a notice or a teammate's message that lands whole. Opacity only over `--dur-base`
+  (`--ease-out`), in the room the content already takes, so nothing moves and the chat stays at its
+  end. Only what is new to the reader fades, as it is first drawn (`@starting-style`): a reply that
+  ends fades nothing, and what was there when the chat opened, a pane switched to and a row the
+  list draws again as the reader scrolls back stay still. A browser without `@starting-style` shows
+  the content at once.
 - From `641px` dialogs and their scrims snap open and closed; they have no entrance or exit
   animation. At `<=640px` they are bottom sheets and move as an iPhone's do (Modal, above): what a
   finger drags follows the finger, and the rest rises and drops.
 - The voice recording waveform is the one surface allowed to draw every frame: only while
   recording, driven by the live microphone level, transform-only (`scaleY` on 7 bars). The pill is
   a state change, not a dialog, so the snap rule above does not apply to it.
-- `prefers-reduced-motion: reduce` removes pulses, drawer/control transitions, sheet rise and drop,
-  smooth chat scrolling and settings toggle motion; a drag still follows the finger. State remains legible without animation.
+- `prefers-reduced-motion: reduce` removes pulses, drawer/control transitions, the chat's arrival fade,
+  sheet rise and drop, smooth chat scrolling and settings toggle motion; a drag still follows the finger. State remains legible without animation.
   One exception: the sidebar's working dot keeps its stepped breath, opacity only and nothing moving,
   so a running agent does not look frozen.
 - Under reduced motion the voice pill swaps its bars for one level bar updated at 4 Hz and drops

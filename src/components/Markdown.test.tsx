@@ -266,3 +266,20 @@ test("code block headers show fence titles alongside the language token", async 
     { primary: "ts", lang: null },
   ]);
 });
+
+test("streaming Markdown marks its blocks to fade in as they are drawn, except the ones a reader has already seen", async () => {
+  const render = (text: string, seen: boolean) => page.render(createElement(SettingsProvider, {
+    children: createElement(Markdown, { children: text, streaming: true, seen }),
+  }));
+  await render("A reply that just began.", false);
+  expect(page.one(".markdown").getAttribute("data-streaming")).toBe("true");
+  await page.render(null);
+
+  // a chat opened mid-reply, or a row the list draws again: what it mounts with stays still
+  await render("Read before.", true);
+  expect(page.one(".markdown").getAttribute("data-streaming")).toBeNull();
+  const first = page.container.querySelector("p");
+  await render("Read before.\n\nNew since.", true);
+  expect(page.one(".markdown").getAttribute("data-streaming")).toBe("true");
+  expect(page.container.querySelector("p")).toBe(first);
+});

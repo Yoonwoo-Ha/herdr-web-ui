@@ -406,6 +406,43 @@ test.each(["extend", "append"] as const)("a streaming delta can %s the live repl
   }
 });
 
+test("an answer is marked as arriving only when it lands after the chat was opened", async () => {
+  function drawRows<Row extends ChatTimelineRow>(props: ChatTimelineProps<Row>) {
+    return <>{props.rows.map((row, index) => <Fragment key={row.key}>{props.renderRow(row, index)}</Fragment>)}</>;
+  }
+  const loader = spyOn(timelineLoader, "useChatTimeline").mockReturnValue(drawRows);
+  const paneId = "arriving-answer";
+  const turns = [
+    { role: "user", ts: "2026-01-01T00:00:00Z", parts: [{ kind: "text", text: "Earlier question" }] },
+    { role: "assistant", ts: "2026-01-01T00:00:01Z", parts: [{ kind: "text", phase: "final_answer", text: "Earlier answer" }] },
+  ];
+  fetchSpy.mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
+    if (!String(input).includes("pane/conversation?")) return Response.json({ commands: [], prompt: null, outcomes: [] });
+    return Response.json({ source: "codex-transcript", history_id: paneId, turns });
+  }, { preconnect: globalThis.fetch.preconnect }));
+  const landed = Promise.withResolvers<void>();
+  const view = (refreshKey: number) => page.render(<SettingsProvider><ChatView paneId={paneId} refreshKey={refreshKey} connected ended={false}
+    agent="codex" agentStatus="idle" onRead={(_pane, read) => { if (read?.turns === 4) landed.resolve(); }} /></SettingsProvider>);
+  const marked = () => [...page.container.querySelectorAll(".chat-turn-agent")].map((node) => node.getAttribute("data-fresh"));
+  try {
+    await view(0);
+    expect(page.container.textContent).toContain("Earlier answer");
+    expect(marked()).toEqual([null]);
+    turns.push(
+      { role: "user", ts: "2026-01-01T00:00:02Z", parts: [{ kind: "text", text: "Another question" }] },
+      { role: "assistant", ts: "2026-01-01T00:00:03Z", parts: [{ kind: "text", phase: "final_answer", text: "New answer" }] },
+    );
+    await view(1);
+    await landed.promise;
+    await act(async () => {});
+    expect(page.container.textContent).toContain("New answer");
+    expect(marked().at(-1)).toBe("true");
+    expect(marked().slice(0, -1)).toEqual([null]);
+  } finally {
+    loader.mockRestore();
+  }
+});
+
 test("hiding ChatView discards an active live-stream overlay so a missed final reset never leaves stale text below the final answer", async () => {
   await loadChatTimeline();
   const prevWindowRaf = page.window.requestAnimationFrame;

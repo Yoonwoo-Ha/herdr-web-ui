@@ -1,0 +1,24 @@
+/*
+ * What arrives while the chat is open fades in once, opacity only, in the room it already takes: a
+ * block of a reply as it streams, and an answer that lands whole. Only an element drawn for the
+ * first time starts from 0 (@starting-style), so text already on the page does not fade again when
+ * its reply ends, and a browser without @starting-style shows the content at once.
+ */
+.markdown[data-streaming="true"] > *,
+.chat-turn-agent[data-fresh="true"] > .markdown {
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+@starting-style {
+  .markdown[data-streaming="true"] > *,
+  .chat-turn-agent[data-fresh="true"] > .markdown {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markdown[data-streaming="true"] > *,
+  .chat-turn-agent[data-fresh="true"] > .markdown {
+    transition: none;
+  }
+}
