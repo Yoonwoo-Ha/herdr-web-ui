@@ -35,7 +35,23 @@ function installMuteFixture(): void {
   const spies = { notifications: [] as { title: string; body?: string; tag?: string }[], oscillators: 0 };
   const documents: SharedPreferences[] = [];
   const patch: RosterPatch = {};
-  const patched = (machines: Machine[]): Machine[] => {
+  // the pane statuses this fixture told the page, kept in every roster it serves as a real server's roster keeps
+  // what it pushed: a roster read after a frame (pane-exited schedules one) must not take the status back
+  const told = new Map<string, Extract<ServerMessage, { type: "pane-status" }>>();
+  const withTold = (machines: Machine[]): Machine[] => machines.map((machine) => {
+    if (!machine.snapshot) return machine;
+    const statusOf = (paneId: string | null | undefined) => paneId ? told.get(`${machine.id}\u0000${paneId}`) : undefined;
+    return { ...machine, snapshot: { ...machine.snapshot,
+      panes: machine.snapshot.panes.map((pane) => {
+        const status = statusOf(pane.pane_id);
+        return status ? { ...pane, agent_status: status.agent_status, ...(status.finish_id === undefined ? {} : { finish_id: status.finish_id }) } : pane;
+      }),
+      agents: machine.snapshot.agents.map((agent) => {
+        const status = statusOf(agent.pane_id);
+        return status ? { ...agent, agent_status: status.agent_status } : agent;
+      }) } };
+  });
+  const shaped = (machines: Machine[]): Machine[] => {
     const local = machines[0];
     if (!local?.snapshot) return machines;
     if (patch.loading) return [{ ...local, snapshot: null }];
@@ -45,6 +61,7 @@ function installMuteFixture(): void {
     if (patch.secondPc) return [...machines, { ...structuredClone(local), id: "pc-2", name: "Laptop", state: patch.secondPc, error: null }];
     return machines;
   };
+  const patched = (machines: Machine[]): Machine[] => withTold(shaped(machines));
   const fetchDemo = window.fetch;
   window.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(input instanceof Request ? input.url : String(input), location.href);
@@ -120,7 +137,10 @@ function installMuteFixture(): void {
   window.muteFixture = {
     documents,
     spies,
-    frame(machineId, message) { inject({ type: "machine-message", machine_id: machineId, message }); },
+    frame(machineId, message) {
+      if (message.type === "pane-status") told.set(`${machineId}\u0000${message.pane_id}`, message);
+      inject({ type: "machine-message", machine_id: machineId, message });
+    },
     async roster(next) {
       Object.assign(patch, next);
       const { machines } = await (await window.fetch("/api/machines")).json();
