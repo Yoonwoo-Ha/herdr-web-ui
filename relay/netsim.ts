@@ -234,7 +234,7 @@ export class SimRelay {
   private readonly rooms = new Map<string, { room: Room<SimSocket>; sockets: Set<SimSocket>; infos: WeakMap<SimSocket, SocketInfo> }>();
   private readonly links = new Set<SimLink>();
 
-  constructor(private readonly enableWarm = true) {}
+  constructor(private readonly enableWarm = true, private readonly onWarmReady?: () => void) {}
 
   private roomFor(serverId: string) {
     let entry = this.rooms.get(serverId);
@@ -244,7 +244,10 @@ export class SimRelay {
       const host: RoomHost<SimSocket> = {
         sockets: () => sockets,
         info: (s) => infos.get(s) ?? null,
-        setInfo: (s, info) => { infos.set(s, info); },
+        setInfo: (s, info) => {
+          infos.set(s, info);
+          if (info.role === "warm" && !info.proof) this.onWarmReady?.();
+        },
         send: (s, frame: Frame) => {
           // Optionally hide `warm` in `sync` to measure cold vs warm socket RTT differences.
           if (!this.enableWarm && typeof frame === "string" && frame.includes('"type":"sync"')) {
@@ -291,11 +294,4 @@ export class SimRelay {
     for (const link of this.links) link.dispose();
     this.links.clear();
   }
-}
-
-export function percentile(values: readonly number[], p: number): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
-  return sorted[index]!;
 }

@@ -8,8 +8,9 @@ import type { Transport } from "../shared/relay-e2ee.ts";
 import type { RelayDevice, RelayDeviceStore } from "../shared/relay-device.ts";
 import type { RelayOffer } from "../shared/relay-offer.ts";
 import { openRelayChannel } from "../shared/relay-channel.ts";
+import { decodeFrame, FrameType } from "../shared/relay-mux.ts";
 import { clearRelayWinners, DIRECT_HEAD_START_MS, openRelayTransport } from "../src/lib/relay/transport.ts";
-import { NETSIM_PROFILES, percentile, SimLink, SimRelay, type NetProfile, type SimSocket } from "./netsim.ts";
+import { NETSIM_PROFILES, SimLink, SimRelay, type NetProfile, type SimSocket } from "./netsim.ts";
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -71,22 +72,19 @@ async function setupRelayPc(profile: NetProfile, enableWarm = true, clock?: Test
   cleanups.push(() => fixture.close());
   const identity = loadRelayIdentity(fixture.stateDir);
   const device = await relayDevice(fixture);
-  const simRelay = new SimRelay(enableWarm);
+  const warmReady = deferred<void>();
+  const simRelay = new SimRelay(enableWarm, warmReady.resolve);
   cleanups.push(() => simRelay.stop());
   const pcLinks: SimLink[] = [];
   const online = deferred<void>();
-  const warmReady = deferred<void>();
-  let warmCount = 0;
+  let dataDials = 0;
   const link = new RelayLink({
     relay: "wss://relay.netsim", identity, services: fixture.app.context.services, port: fixture.app.port,
     ...(clock ? { clock } : {}), ...(wallNow ? { now: wallNow } : {}),
     connect: (url) => {
       const { socket, link: netLink } = simRelay.connect(url, profile);
       pcLinks.push(netLink);
-      if (new URL(url).searchParams.has("warm")) {
-        warmCount++;
-        socket.addEventListener("open", () => { setTimeout(() => warmReady.resolve(), profile.oneWayMs * 3 + 20); });
-      }
+      if (new URL(url).searchParams.has("connection_id")) dataDials++;
       return socket as unknown as WebSocket;
     },
     onState: (phase) => { if (phase === "online") online.resolve(); },
@@ -94,63 +92,65 @@ async function setupRelayPc(profile: NetProfile, enableWarm = true, clock?: Test
   cleanups.push(() => link.stop());
   link.start();
   await bounded(online.promise);
-  if (enableWarm && warmCount > 0) await bounded(warmReady.promise);
+  if (enableWarm) await bounded(warmReady.promise);
   const offer: RelayOffer = { v: 1, server_id: identity.server_id, server_public_key: identity.public_key, relay: "wss://relay.netsim" };
-  return { fixture, identity, device, simRelay, link, offer, pcLinks };
+  return { fixture, identity, device, simRelay, link, offer, pcLinks, get dataDials() { return dataDials; } };
 }
 
 describe("netsim mobile and WAN transport profiles", () => {
-  it("LAN profile: direct carrier wins quickly with zero relay connections opened", async () => {
+  it("LAN profile: direct carrier wins without opening a relay connection", async () => {
     const pc = await setupRelayPc(NETSIM_PROFILES.good5g);
     const directUrl = "ws://10.0.0.7:7319";
     const store = deviceStore(pc.offer, pc.device, [directUrl]);
     let relayDials = 0;
     const directSocket = makeDirectSim(pc.fixture, pc.identity, NETSIM_PROFILES.lan);
-    const started = performance.now();
+    const clock = new TestClock();
     const transport = await bounded(openRelayTransport(pc.offer, {
       store,
       directSocket,
+      clock,
       socket: (url) => { relayDials++; return pc.simRelay.connect(url, NETSIM_PROFILES.good5g).socket; },
     }));
-    const elapsed = performance.now() - started;
     cleanups.push(() => transport.close());
     expect(transport.route).toBe("direct");
+    // Let the simulated LAN handshake finish before expiring the head start.
+    clock.advance(DIRECT_HEAD_START_MS);
     expect(relayDials).toBe(0);
-    expect(elapsed).toBeLessThan(DIRECT_HEAD_START_MS);
   });
 
   it("good 5G profile: a warm socket eliminates data-socket setup RTTs compared to a cold non-warm relay", async () => {
     const cold = await setupRelayPc(NETSIM_PROFILES.good5g, false);
     const warm = await setupRelayPc(NETSIM_PROFILES.good5g, true);
 
-    const coldStart = performance.now();
     const coldCh = await bounded(openRelayChannel(cold.offer, {
       store: deviceStore(cold.offer, cold.device),
       socket: (url) => cold.simRelay.connect(url, NETSIM_PROFILES.good5g, 1).socket,
     }));
-    const coldMs = performance.now() - coldStart;
     cleanups.push(() => coldCh.close());
 
-    const warmStart = performance.now();
     const warmCh = await bounded(openRelayChannel(warm.offer, {
       store: deviceStore(warm.offer, warm.device),
       socket: (url) => warm.simRelay.connect(url, NETSIM_PROFILES.good5g, 1).socket,
     }));
-    const warmMs = performance.now() - warmStart;
     cleanups.push(() => warmCh.close());
 
-    // At 40 ms RTT, avoiding control-notify + data-connect + server-proof saves at least ~2 RTTs (~80 ms).
-    expect(warmMs).toBeLessThan(coldMs - 40);
+    // A fresh data dial costs a socket open and server proof before it can carry the session.
+    expect(cold.dataDials).toBe(1);
+    expect(warm.dataDials).toBe(0);
   });
 
   it("lossy 4G profile: interactive WebSocket echoes stay responsive during a concurrent bulk HTTP download", async () => {
     const bulkBytes = new Uint8Array(256 * 1024).fill(0x41);
+    const pings = Array.from({ length: 6 }, (_, i) => `ping-${i}`);
+    const bulkStarted = deferred<void>();
+    const echoesQueued = deferred<void>();
+    let queuedEchoes = 0;
+    let bulkFrames = 0;
+    const bulkFramesAhead: number[] = [];
     const fixture = relayFixture();
     cleanups.push(() => fixture.close());
     const identity = loadRelayIdentity(fixture.stateDir);
     const device = await relayDevice(fixture);
-    const simRelay = new SimRelay(true);
-    cleanups.push(() => simRelay.stop());
     const offer: RelayOffer = { v: 1, server_id: identity.server_id, server_public_key: identity.public_key, relay: "wss://relay.netsim" };
 
     // Wire a direct-to-session simulated lossy 4G link so we exercise real Noise + MuxEngine 4:1 scheduling.
@@ -170,13 +170,27 @@ describe("netsim mobile and WAN transport profiles", () => {
         daemonKeyPair: { publicKey: importPublicKey(identity.public_key), secretKey: importSecretKey(identity.secret_key) },
         events: { onmessage: (data) => session?.receive(data) },
       }).then((channel) => {
+        const send = channel.send.bind(channel);
+        channel.send = async (data) => {
+          const type = typeof data === "string" ? undefined : decodeFrame(new Uint8Array(data)).type;
+          if (type === FrameType.HTTP_DATA && ++bulkFrames === 1) {
+            // Hold one in-flight frame so the replies and the remaining download contend in the mux.
+            bulkStarted.resolve();
+            await echoesQueued.promise;
+          }
+          if (type === FrameType.WS_DATA) bulkFramesAhead.push(bulkFrames);
+          await send(data);
+        };
         session = new RelaySession({
           channel, services: fixture.app.context.services, port: fixture.app.port, serverId: identity.server_id,
           serverVersion: "0.5.16", minSupportedClient: "0.4.20", routingOverhead: 0, maxWireMessageBytes: 64 * 1024,
           dispatch: async () => new Response(bulkBytes),
           onWs: (stream) => {
             stream.accept();
-            stream.onMessage = (msg) => { stream.send(msg); };
+            stream.onMessage = (msg) => {
+              stream.send(msg);
+              if (++queuedEchoes === pings.length) echoesQueued.resolve();
+            };
           },
         });
       });
@@ -192,20 +206,24 @@ describe("netsim mobile and WAN transport profiles", () => {
     const ws = transport.openSocket("/ws");
     await bounded(new Promise<void>((resolve, reject) => { ws.onopen = () => resolve(); ws.onclose = () => reject(new Error("ws closed")); }));
 
-    // Launch a 256 KiB HTTP bulk download while measuring 6 interactive WS echo round trips.
-    const bulkPromise = transport.fetch("/api/bulk").then((r) => r.arrayBuffer());
-    const echoes: number[] = [];
-    for (let i = 0; i < 6; i++) {
-      const t0 = performance.now();
-      const reply = new Promise<void>((resolve) => { ws.onmessage = () => resolve(); });
-      ws.send(`ping-${i}`);
-      await bounded(reply);
-      echoes.push(performance.now() - t0);
-    }
-    const downloaded = await bounded(bulkPromise);
+    const replies = deferred<void>();
+    const echoes: string[] = [];
+    ws.onmessage = (event) => {
+      echoes.push(String(event.data));
+      if (echoes.length === pings.length) replies.resolve();
+    };
+    const [downloaded] = await bounded(Promise.all([
+      transport.fetch("/api/bulk").then((r) => r.arrayBuffer()),
+      bulkStarted.promise.then(() => {
+        for (const ping of pings) ws.send(ping);
+        return replies.promise;
+      }),
+    ]));
     expect(downloaded.byteLength).toBe(bulkBytes.byteLength);
-    // Even under 5 Mbps lossy 4G bulk transfer, 4:1 interactive scheduling keeps p95 echo well under 1.2 s.
-    expect(percentile(echoes, 95)).toBeLessThan(1_200);
+    expect(echoes).toEqual(pings);
+    // One frame was already in flight; 4:1 scheduling allows at most two more bulk frames ahead of six replies.
+    expect(bulkFramesAhead).toHaveLength(pings.length);
+    expect(Math.max(...bulkFramesAhead)).toBeLessThanOrEqual(3);
     ws.close();
   });
 
@@ -270,35 +288,43 @@ describe("netsim mobile and WAN transport profiles", () => {
   });
 
   it("CGNAT relay-only profile: adaptive relay-winner cache removes the 100 ms direct head start on subsequent opens", async () => {
-    const pc = await setupRelayPc(NETSIM_PROFILES.cgnatRelayOnly, true);
+    const pc = await setupRelayPc(NETSIM_PROFILES.cgnatRelayOnly, false);
     const directUrl = "ws://10.0.0.7:7319";
-    const store = deviceStore(pc.offer, pc.device, [directUrl]);
     const winners = new Set<string>();
     const blackholeDirect = makeDirectSim(pc.fixture, pc.identity, { ...NETSIM_PROFILES.lan, blackhole: true });
 
-    // 1. First open: direct is blackholed behind CGNAT, so relay starts after DIRECT_HEAD_START_MS (100 ms).
-    const t1 = performance.now();
-    const first = await bounded(openRelayTransport(pc.offer, {
-      store, directSocket: blackholeDirect, relayWinners: winners,
-      socket: (url) => pc.simRelay.connect(url, NETSIM_PROFILES.cgnatRelayOnly, 7).socket,
-    }));
-    const firstMs = performance.now() - t1;
-    expect(first.route).toBe("relay");
+    const connect = async () => {
+      // The simulated PC advertises no direct hints; keep the same saved candidate in both races.
+      const store = deviceStore(pc.offer, pc.device, [directUrl]);
+      const clock = new TestClock();
+      const directStarted = deferred<void>();
+      const relayStarts: number[] = [];
+      const opening = openRelayTransport(pc.offer, {
+        store, clock, relayWinners: winners,
+        directSocket: () => {
+          const socket = blackholeDirect();
+          directStarted.resolve();
+          return socket;
+        },
+        openChannel: (offer, options = {}) => {
+          if (options.direct === undefined) relayStarts.push(clock.now());
+          return openRelayChannel(offer, { ...options, store });
+        },
+        socket: (url) => pc.simRelay.connect(url, NETSIM_PROFILES.cgnatRelayOnly, 7).socket,
+      });
+      // Give either race policy enough virtual time to finish, then check when the relay actually started.
+      const transport = await bounded(Promise.all([
+        opening,
+        directStarted.promise.then(() => clock.advance(DIRECT_HEAD_START_MS)),
+      ]).then(([connected]) => connected));
+      cleanups.push(() => transport.close());
+      expect(transport.route).toBe("relay");
+      transport.close();
+      return relayStarts;
+    };
+
+    expect(await connect()).toEqual([DIRECT_HEAD_START_MS]);
     expect(winners.has(pc.offer.server_id)).toBe(true);
-    first.close();
-
-    // Wait briefly for the warm socket replacement to settle on the simulated relay.
-    await new Promise((r) => setTimeout(r, 120));
-
-    // 2. Second open: relay starts at 0 ms simultaneously alongside blackholed direct, saving ~100 ms.
-    const t2 = performance.now();
-    const second = await bounded(openRelayTransport(pc.offer, {
-      store, directSocket: blackholeDirect, relayWinners: winners,
-      socket: (url) => pc.simRelay.connect(url, NETSIM_PROFILES.cgnatRelayOnly, 7).socket,
-    }));
-    const secondMs = performance.now() - t2;
-    cleanups.push(() => second.close());
-    expect(second.route).toBe("relay");
-    expect(secondMs).toBeLessThan(firstMs - 60);
+    expect(await connect()).toEqual([0]);
   });
 });
