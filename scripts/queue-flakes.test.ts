@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ISSUE_AUTHOR } from "./ci-flakes-issue.ts";
-import { ISSUE_TITLE, commentBody, newFlakes, oldestIssue, recordsOf, seenKeys } from "./queue-flakes-issue.ts";
-import { FLAKE_TITLE, MAX_MESSAGE, MAX_WARNINGS, cutName, failedTests, flakeRecord, flakeWarnings, passed, type FlakeRecord } from "./queue-flakes.ts";
+import { ISSUE_TITLE, commentBody, morePastWarnings, newFlakes, oldestIssue, recordsInLog, recordsOf, seenKeys } from "./queue-flakes-issue.ts";
+import { FLAKE_TITLE, MAX_MESSAGE, MAX_WARNINGS, cutName, failedTests, flakeRecord, flakeWarnings, passed, reportFlakes, type FlakeRecord } from "./queue-flakes.ts";
 
 const CI_TESTS = join(import.meta.dir, "ci-tests.ts");
 
@@ -126,13 +126,32 @@ describe("the warnings that carry the records", () => {
     expect(cutName(`${"y".repeat(400)}a`)).not.toBe(cutName(`${"y".repeat(400)}b`));
   });
 
-  it("past GitHub's warnings a step, keeps to MAX_WARNINGS and says in the last how many tests did not fit, and where they are", () => {
+  it("past GitHub's warnings a step, keeps to MAX_WARNINGS, and the tracking issue reads every test from the job's log", () => {
     const records = Array.from({ length: 12 }, (_, file) => flakeRecord("unit", `scripts/f${file}.test.ts`, Array.from({ length: 25 }, (_, n) => long(n)), {}));
-    const messages = flakeWarnings(records, ".ci/queue-flakes/unit.json");
-    expect(messages.length).toBe(MAX_WARNINGS);
-    expect(messages.every((message) => message.length <= MAX_MESSAGE)).toBe(true);
-    const carried = keys(readBack(messages)).length;
-    expect(messages.at(-1)).toBe(`${12 * 25 - carried} more flaky tests did not fit in GitHub's warnings of this step, so the tracking issue lacks them: .ci/queue-flakes/unit.json keeps every record.`);
+    const dir = mkdtempSync(join(tmpdir(), "queue-flakes-test-"));
+    try {
+      const printed: string[] = [];
+      reportFlakes("unit", records, { GITHUB_ACTIONS: "true", CHECK_DIR: dir }, (line) => printed.push(line));
+      const warnings = annotationsIn(printed.join("\n")).filter((annotation) => annotation.title === FLAKE_TITLE);
+      expect(warnings.length).toBe(MAX_WARNINGS);
+      expect(warnings.every(({ message }) => message.length <= MAX_MESSAGE)).toBe(true);
+      const carried = keys(warnings.flatMap((annotation) => recordsOf(annotation).records)).length;
+      expect(warnings.at(-1)!.message).toEndWith(`\novis-flake-more: ${12 * 25 - carried}`);
+      expect(morePastWarnings(warnings)).toBe(true);
+      expect(morePastWarnings(warnings.slice(0, -1))).toBe(false);
+      // the job's log as GitHub serves it: every printed line after the runner's timestamp
+      const log = printed.map((line) => `2026-12-06T02:00:00.0000000Z ${line}`).join("\r\n");
+      const fromLog = recordsInLog(log);
+      expect(fromLog.unreadable).toBe(0);
+      expect(keys(fromLog.records)).toEqual(keys(records.map((record) => ({ ...record, tests: record.tests.map(cutName) }))));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("cuts a long name between characters, never inside one, so its key can always be written", () => {
+    const name = `${"a".repeat(286)}😀${"b".repeat(20)}`;
+    expect(() => encodeURIComponent(cutName(name))).not.toThrow();
   });
 });
 

@@ -11,7 +11,7 @@
 import { parseArgs } from "node:util";
 import { ISSUE_AUTHOR, issueAction, type ListedIssue } from "./ci-flakes-issue.ts";
 import { gh } from "./ci-flakes.ts";
-import { FLAKE_TITLE, RECORD_PREFIX, type FlakeRecord } from "./queue-flakes.ts";
+import { FLAKE_TITLE, MORE_PREFIX, RECORD_PREFIX, type FlakeRecord } from "./queue-flakes.ts";
 
 export const ISSUE_TITLE = "Flaky tests seen in the merge queue";
 const SUITES: readonly string[] = ["unit", "integration", "browser"];
@@ -29,6 +29,20 @@ const textOrNull = (value: unknown): value is string | null => value === null ||
 export function recordsOf(annotation: Annotation): { records: FlakeRecord[]; unreadable: number } {
   if (annotation.title !== FLAKE_TITLE || annotation.message === null) return { records: [], unreadable: 0 };
   const lines = annotation.message.split("\n").filter((candidate) => candidate.startsWith(RECORD_PREFIX));
+  const records = lines.map(recordOf).filter((record): record is FlakeRecord => record !== null);
+  return { records, unreadable: lines.length - records.length };
+}
+
+/** Whether a job's warnings say that more records than they hold are in its log. */
+export const morePastWarnings = (annotations: readonly Annotation[]): boolean =>
+  annotations.some((annotation) => annotation.title === FLAKE_TITLE && (annotation.message ?? "").split("\n").some((line) => line.startsWith(MORE_PREFIX)));
+
+/**
+ * The records a job's log holds: its lines that end in a record line after the runner's timestamp. A warning's own
+ * command line holds its record lines escaped (`%0A`), so none of them is read twice from it.
+ */
+export function recordsInLog(log: string): { records: FlakeRecord[]; unreadable: number } {
+  const lines = [...log.matchAll(new RegExp(`^\\S+ (${RECORD_PREFIX}.*?)\\r?$`, "gm"))].map((match) => match[1]!);
   const records = lines.map(recordOf).filter((record): record is FlakeRecord => record !== null);
   return { records, unreadable: lines.length - records.length };
 }
@@ -119,23 +133,24 @@ async function main(): Promise<void> {
   const records: FlakeRecord[] = [];
   let unreadable = 0;
   for (const job of jobPages.flatMap((page) => page.jobs)) {
-    const pages: Annotation[][] = JSON.parse(await gh(["api", `repos/${repo}/check-runs/${job.id}/annotations?per_page=100`, "--paginate", "--slurp"]));
-    for (const annotation of pages.flat()) {
-      const read = recordsOf(annotation);
+    const annotations = (JSON.parse(await gh(["api", `repos/${repo}/check-runs/${job.id}/annotations?per_page=100`, "--paginate", "--slurp"])) as Annotation[][]).flat();
+    // past what GitHub keeps of the warnings, the job's log holds every record line (a test named twice is commented once)
+    const reads = morePastWarnings(annotations) ? [recordsInLog(await gh(["api", `repos/${repo}/actions/jobs/${job.id}/logs`]))] : annotations.map(recordsOf);
+    for (const read of reads) {
       records.push(...read.records);
       unreadable += read.unreadable;
     }
   }
-  if (unreadable > 0) console.log(`::warning title=Unreadable flake record::${unreadable} record lines in warnings titled "${FLAKE_TITLE}" in run ${run} are in no shape this script reads.`);
+  if (unreadable > 0) console.log(`::warning title=Unreadable flake record::${unreadable} record lines of run ${run} are in no shape this script reads.`);
   if (records.length === 0) {
     console.log(`No flake recorded in run ${run}, attempt ${attempt}.`);
     return;
   }
+  const commentsOf = async (number: number): Promise<IssueComment[]> =>
+    (JSON.parse(await gh(["api", `repos/${repo}/issues/${number}/comments?per_page=100`, "--paginate", "--slurp"])) as IssueComment[][]).flat();
   const open: ListedIssue[][] = JSON.parse(await gh(["api", `repos/${repo}/issues?state=open&per_page=100`, "--paginate", "--slurp"]));
   const action = issueAction(open.flat(), ISSUE_TITLE);
-  let comments: IssueComment[] = [];
-  if (action.kind === "update") comments = (JSON.parse(await gh(["api", `repos/${repo}/issues/${action.number}/comments?per_page=100`, "--paginate", "--slurp"])) as IssueComment[][]).flat();
-  const fresh = newFlakes(records, seenKeys(comments));
+  let fresh = newFlakes(records, seenKeys(action.kind === "update" ? await commentsOf(action.number) : []));
   console.log(`Run ${run}: ${records.length} flake records, ${fresh.length} tests not commented on yet.`);
   if (fresh.length === 0) return;
   if (values["dry-run"]) {
@@ -148,14 +163,17 @@ async function main(): Promise<void> {
   if (action.kind === "create") {
     const created = (JSON.parse(await gh(["api", "-X", "POST", `repos/${repo}/issues`, "--input", "-"], { attempts: 1, input: JSON.stringify({ title: ISSUE_TITLE, body: ISSUE_BODY }) })) as { number: number }).number;
     // another run's reporter may have opened one at the same time: every reporter then comments on the oldest, and
-    // closes its own if that is not the one
+    // closes its own if that is not the one, after reading what the oldest already holds
     const reread: ListedIssue[][] = JSON.parse(await gh(["api", `repos/${repo}/issues?state=open&per_page=100`, "--paginate", "--slurp"]));
     number = oldestIssue(reread.flat(), created);
     if (number !== created) {
       await gh(["api", "-X", "PATCH", `repos/${repo}/issues/${created}`, "--input", "-", "--silent"], { attempts: 1, input: JSON.stringify({ state: "closed", state_reason: "not_planned", body: `${ISSUE_BODY}\n\nOpened at the same time as #${number}, which tracks these flakes.` }) });
       console.log(`Closed #${created}, opened at the same time as #${number}`);
+      fresh = newFlakes(records, seenKeys(await commentsOf(number)));
     }
   }
+  // two reporters that read the issue at the same moment may both comment on one test: a rare repeat that loses nothing,
+  // accepted rather than coordinated
   for (const { record, key, test } of fresh) {
     await gh(["api", "-X", "POST", `repos/${repo}/issues/${number}/comments`, "--input", "-", "--silent"], { attempts: 1, input: JSON.stringify({ body: commentBody(record, key, test, repo) }) });
   }
