@@ -106,6 +106,43 @@ export interface Isolation {
   remove: () => void;
 }
 
+/** Worst-case relative path under an isolated run's parent directory, used to check socket-path room before creating it. */
+const ISOLATE_SOCKET_SUFFIX = join("hwc-000000", "config", "herdr", "sessions", "check-000000-9", "herdr.sock");
+
+/**
+ * Where `isolate()` creates its temporary run directory when no `CHECK_DIR` is set: `base.TMPDIR`
+ * when it is an existing directory short enough for the herdr unix socket, else `/tmp` (short on
+ * macOS, where launchd's default TMPDIR under `/var/folders/...` exceeds SOCKET_PATH_MAX), else `fallback`.
+ */
+export function isolateParent(base: Record<string, string | undefined>, hasTmp: boolean = existsSync("/tmp"), fallback: string = tmpdir()): string {
+  const configured = base["TMPDIR"]?.trim();
+  if (configured) {
+    const candidate = resolve(configured);
+    if (join(candidate, ISOLATE_SOCKET_SUFFIX).length <= SOCKET_PATH_MAX) {
+      try { if (statSync(candidate).isDirectory()) return candidate; } catch { /* fall through */ }
+    }
+  }
+  return hasTmp ? "/tmp" : fallback;
+}
+
+/**
+ * The temp folders a run will write into: `temp` (`tmpdir()`) and, when a herdr-backed run creates
+ * an implicit isolated folder (no `CHECK_DIR`), the parent folder `isolate()` will use.
+ */
+export function tempFolders(
+  env: Record<string, string | undefined>,
+  needsHerdr: boolean,
+  temp: string = tmpdir(),
+  hasTmp: boolean = existsSync("/tmp"),
+): string[] {
+  const dirs = [resolve(temp)];
+  if (needsHerdr && !env["CHECK_DIR"]) {
+    const isolated = resolve(isolateParent(env, hasTmp, temp));
+    if (!dirs.includes(isolated)) dirs.push(isolated);
+  }
+  return dirs;
+}
+
 /**
  * A herdr of the run's own: the environment that points herdr, its plugins and the web UI at one
  * directory, and a session name no other run has.
@@ -113,7 +150,7 @@ export interface Isolation {
 export function isolate(base: Record<string, string | undefined>, kept: string | undefined = base["CHECK_DIR"]): Isolation {
   if (base["HERDR_TEST_LIVE"] === "1") throw new Error("HERDR_TEST_LIVE=1 runs tests in the herdr you work in; unset it for `bun run check`");
   // short on purpose: the session's socket path has to fit a unix socket address
-  const dir = kept ? resolve(kept) : mkdtempSync(join(existsSync("/tmp") ? "/tmp" : tmpdir(), "hwc-"));
+  const dir = kept ? resolve(kept) : mkdtempSync(join(isolateParent(base), "hwc-"));
   const session = `check-${randomBytes(3).toString("hex")}`;
   const config = join(dir, "config");
   for (const path of [config, join(dir, "state"), join(dir, "web-state")]) {
@@ -873,7 +910,7 @@ export const TEMP_FREE_FILES_MIN = 50_000;
  */
 export function tempShortage(dir: string, stat: { files: number | bigint; ffree: number | bigint } | null): string | null {
   if (stat === null || Number(stat.files) === 0 || Number(stat.ffree) >= TEMP_FREE_FILES_MIN) return null;
-  return `${dir} has ${Number(stat.ffree)} free files (inodes) left of ${Number(stat.files)}, fewer than the ${TEMP_FREE_FILES_MIN} a run may need: set TMPDIR to a short folder on a disk with room (mkdir -p "$HOME/.cache/ovis-tmp/<name>" first, delete it when done)`;
+  return `${dir} has ${Number(stat.ffree)} free files (inodes) left of ${Number(stat.files)}, fewer than the ${TEMP_FREE_FILES_MIN} a run may need: set TMPDIR to a short folder on a disk with room (or CHECK_DIR for isolated herdr state; mkdir -p "$HOME/.cache/ovis-tmp/<name>" first, delete it when done)`;
 }
 
 export async function main(groupSeams: GroupSeams & {
@@ -884,10 +921,11 @@ export async function main(groupSeams: GroupSeams & {
   let todo: ReturnType<typeof plan>;
   const args = process.argv.slice(2);
   try { todo = plan(args); } catch (error) { console.error((error as Error).message); process.exit(2); }
-  const temp = tmpdir();
-  const shortage = tempShortage(temp, (() => { try { return statfsSync(temp); } catch { return null; } })());
-  if (shortage) { console.error(`check: ${shortage}`); process.exit(2); }
   const needsHerdr = needsLock(todo);
+  for (const temp of tempFolders(process.env, needsHerdr)) {
+    const shortage = tempShortage(temp, (() => { try { return statfsSync(temp); } catch { return null; } })());
+    if (shortage) { console.error(`check: ${shortage}`); process.exit(2); }
+  }
   const cwd = process.cwd();
   const runId = createRunId();
   const paths = reportPaths(cwd, process.env, runId);

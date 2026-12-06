@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript-api";
 import { fail, lineOf, files as scan, read, repo, stripComments } from "../scripts/source-scan.ts";
 
 function declarationValues(css: string): string[] {
@@ -163,12 +164,123 @@ function designReferences(markdown: string): DesignReference[] {
         found.push({ kind: "path", name: /^(?:lib|components)[/]/.test(path!) ? `src/${path}` : path!, prefix: false, line });
       }
       for (const [, name, star] of span!.matchAll(/(?<![\w-]\s*)(?<![\w-])(--[a-zA-Z][\w-]*)(\*?)/g)) found.push({ kind: "token", name: name!, prefix: star === "*", line });
-      for (const [, compound] of span!.matchAll(/(?:^|[\s(,>+~])((?:\.[a-z][a-z0-9-]*\*?(?:\[[^\]]*\]|::?[\w-]+(?:\([^)]*\))?)*)+)(?=$|[\s,;)>+~{])/g)) {
+      for (const [, compound] of span!.replace(/<[^>\s]+>/g, "@").matchAll(/(?:^|[\s(,>+~])((?:\.[a-z][a-z0-9-]*\*?(?:\[[^\]]*\]|::?[\w-]+(?:\([^)]*\))?)*)+)(?=$|[\s,;)>+~{])/g)) {
         for (const [, name, star] of compound!.replace(/\[[^\]]*\]/g, "").matchAll(/\.([a-z][a-z0-9-]*)(\*?)/g)) found.push({ kind: "class", name: name!, prefix: star === "*", line });
       }
     }
   }
   return found;
+}
+
+const CLASS_TOKEN = /^[a-z][a-z0-9-]*$/;
+const HAS_CLASS_SITE = /\b(?:className|classList|querySelector|querySelectorAll|closest|matches\s*\(|[a-zA-Z0-9_]ClassName)\b|\bclass\s*[:=]/;
+const SELECTOR_CALLS = new Set(["querySelector", "querySelectorAll", "closest", "matches"]);
+const CLASSLIST_CALLS = new Set(["add", "remove", "toggle", "contains", "replace"]);
+
+function addClassWords(into: Set<string>, text: string): void {
+  for (const word of text.trim().split(/\s+/)) if (CLASS_TOKEN.test(word)) into.add(word);
+}
+
+function addSelectorClasses(into: Set<string>, selector: string): void {
+  const cleaned = selector.replace(CSS_STRING, "\"\"").replace(/\[[^\]]*\]/g, "");
+  for (const [, name] of cleaned.matchAll(/\.([a-z][a-z0-9-]*)/g)) into.add(name!);
+}
+
+/** Class selectors defined or referenced in a stylesheet's selector preludes (never declaration properties or values). */
+function cssClasses(css: string): Set<string> {
+  const into = new Set<string>();
+  for (const selector of selectors(css)) addSelectorClasses(into, selector);
+  return into;
+}
+
+/** String values a class-bearing TS/TSX expression can produce, ignoring boolean conditions and comparisons. */
+function classExprStrings(node: ts.Node): string[] {
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return [node.text];
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) return classExprStrings(node.expression);
+  if (ts.isConditionalExpression(node)) return [...classExprStrings(node.whenTrue), ...classExprStrings(node.whenFalse)];
+  if (ts.isBinaryExpression(node)) {
+    const op = node.operatorToken.kind;
+    if (op === ts.SyntaxKind.AmpersandAmpersandToken) return ["", ...classExprStrings(node.right)];
+    if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) return [...classExprStrings(node.left), ...classExprStrings(node.right)];
+    if (op === ts.SyntaxKind.PlusToken) {
+      const left = classExprStrings(node.left), right = classExprStrings(node.right);
+      if (left.length > 0 && right.length > 0 && left.length * right.length <= 32) return left.flatMap((l) => right.map((r) => l + r));
+      return [...left, ...right];
+    }
+    return [];
+  }
+  if (ts.isArrayLiteralExpression(node)) return node.elements.flatMap((el) => classExprStrings(el));
+  if (ts.isTemplateExpression(node)) {
+    const out: string[] = [];
+    let frag = "";
+    const pushLiteral = (lit: string): void => {
+      const match = /^(.*?)([^\s]*)$/s.exec(lit)!;
+      if (match[1]) out.push(match[1]);
+      frag = match[2] ?? "";
+    };
+    pushLiteral(node.head.text);
+    for (const span of node.templateSpans) {
+      const vals = classExprStrings(span.expression);
+      const leadMatch = /^([^\s]*)(.*)$/s.exec(span.literal.text)!;
+      const lead = leadMatch[1]!;
+      const rest = leadMatch[2]!;
+      if (frag !== "") {
+        if (vals.length > 0) {
+          for (const val of vals) out.push(frag + val + (/\s$/.test(val) ? "" : lead));
+          if (lead !== "" && vals.some((val) => /\s$/.test(val))) out.push(lead);
+        } else {
+          out.push(frag);
+        }
+        frag = "";
+      } else if (vals.length > 0) {
+        for (const val of vals) out.push(val + (/\s$/.test(val) ? "" : lead));
+        if (lead !== "" && vals.some((val) => /\s$/.test(val))) out.push(lead);
+      }
+      pushLiteral(rest);
+    }
+    if (frag !== "") out.push(frag);
+    return out;
+  }
+  if (ts.isCallExpression(node)) {
+    if (ts.isPropertyAccessExpression(node.expression) && ["join", "filter", "map", "concat"].includes(node.expression.name.text)) {
+      return classExprStrings(node.expression.expression);
+    }
+    return node.arguments.flatMap((arg) => classExprStrings(arg));
+  }
+  return [];
+}
+
+/** Class names written or queried in a TS/TSX file (JSX/prop className, classList.*, and DOM selector calls only). */
+function tsClasses(file: string, text: string): Set<string> {
+  const into = new Set<string>();
+  if (!HAS_CLASS_SITE.test(text)) return into;
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const visit = (node: ts.Node): void => {
+    if (ts.isJsxAttribute(node) && ts.isIdentifier(node.name) && (node.name.text === "className" || node.name.text === "class" || node.name.text.endsWith("ClassName"))) {
+      if (node.initializer) {
+        if (ts.isStringLiteral(node.initializer)) addClassWords(into, node.initializer.text);
+        else if (ts.isJsxExpression(node.initializer) && node.initializer.expression) {
+          for (const piece of classExprStrings(node.initializer.expression)) addClassWords(into, piece);
+        }
+      }
+    } else if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && (node.name.text === "className" || node.name.text === "class")) {
+      for (const piece of classExprStrings(node.initializer)) addClassWords(into, piece);
+    } else if (ts.isBinaryExpression(node) && (node.operatorToken.kind === ts.SyntaxKind.EqualsToken || node.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken)
+      && ts.isPropertyAccessExpression(node.left) && node.left.name.text === "className") {
+      for (const piece of classExprStrings(node.right)) addClassWords(into, piece);
+    } else if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+      const method = node.expression.name.text;
+      if (CLASSLIST_CALLS.has(method) && ts.isPropertyAccessExpression(node.expression.expression) && node.expression.expression.name.text === "classList") {
+        const args = method === "toggle" ? node.arguments.slice(0, 1) : node.arguments;
+        for (const arg of args) for (const piece of classExprStrings(arg)) addClassWords(into, piece);
+      } else if (SELECTOR_CALLS.has(method) && node.arguments[0]) {
+        for (const piece of classExprStrings(node.arguments[0])) addSelectorClasses(into, piece);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return into;
 }
 
 // Named in DESIGN.md on purpose and not a class, custom property or file of src/: each says why.
@@ -219,10 +331,15 @@ describe("DESIGN.md", () => {
     const properties = new Set<string>();
     for (const file of scan("src/**/*.{css,ts,tsx}").filter((name) => !/\.test\./.test(name))) {
       const text = read(file);
-      const code = file.endsWith(".css") ? [text.replace(/\/\*[\s\S]*?\*\//g, "")] : stripComments(text).match(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\x60(?:[^\x60\\]|\\.)*\x60/g) ?? [];
-      for (const piece of code) {
-        for (const [word] of piece.matchAll(/(?<![\w-])[a-z][a-z0-9-]*/g)) classes.add(word);
-        for (const [word] of piece.matchAll(/(?<![\w-])--[a-zA-Z][\w-]*/g)) properties.add(word);
+      if (file.endsWith(".css")) {
+        for (const name of cssClasses(text)) classes.add(name);
+        for (const [word] of text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/(?<![\w-])--[a-zA-Z][\w-]*/g)) properties.add(word);
+      } else {
+        for (const name of tsClasses(file, text)) classes.add(name);
+        const strings = stripComments(text).match(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\x60(?:[^\x60\\]|\\.)*\x60/g) ?? [];
+        for (const piece of strings) {
+          for (const [word] of piece.matchAll(/(?<![\w-])--[a-zA-Z][\w-]*/g)) properties.add(word);
+        }
       }
     }
     const has = (names: ReadonlySet<string>, { name, prefix }: DesignReference): boolean => prefix ? [...names].some((known) => known.startsWith(name)) : names.has(name);
@@ -235,12 +352,28 @@ describe("DESIGN.md", () => {
       "DESIGN_NAMES_ELSEWHERE lists only names DESIGN.md still uses and src/ does not have: take the others out.");
     // a changed span pattern must not quietly turn this test off
     expect(references.length).toBeGreaterThan(500);
+    // CSS keywords and ordinary prose words must not pass as classes
+    for (const nonClass of ["display", "flex", "color", "solid", "transparent", "undefined", "function"]) {
+      expect(classes.has(nonClass)).toBe(false);
+    }
+  });
+
+  it("collects CSS class selectors and class-bearing TS strings without treating CSS keywords or prose as classes", () => {
+    expect([...cssClasses(".drawer-toggle.is-open, :is(.a, .b)[data-x=\"fake.class\"] { display: flex; color: solid transparent; }")].sort())
+      .toEqual(["a", "b", "drawer-toggle", "is-open"]);
+    expect([...tsClasses("sample.tsx", `
+      const note = "display flex color solid transparent";
+      const el = <div title="undefined function" className={\`icon-button drawer-toggle\${open ? " is-mark" : ""}\`} />;
+      const chip = <span className={\`chip-\${mode === "flex" ? "solid" : "outline"}\`} />;
+      node.classList.toggle("is-active", kind === "display");
+      node.querySelector(".foo-bar > span.baz");
+    `)].sort()).toEqual(["baz", "chip-outline", "chip-solid", "drawer-toggle", "foo-bar", "icon-button", "is-active", "is-mark"]);
   });
 
   it("tells a class, a custom property and a file from a member access, a flag or a file name", () => {
     const span = (code: string): string => `\x60${code}\x60`;
     const named = (markdown: string): string[] => designReferences(markdown).map(({ kind, name, prefix }) => `${kind} ${name}${prefix ? "*" : ""}`);
-    expect(named([".drawer-toggle.is-mark[data-x=\"a.b\"]", ":is(.header-tabs, .browser-tabs)", ".modal*", "window.focus()", ".ZedMono", "logo-dark.png", ".corrupt-<time>"].map(span).join(" ")))
+    expect(named([".drawer-toggle.is-mark[data-x=\"a.b\"]", ":is(.header-tabs, .browser-tabs)", ".modal*", "window.focus()", ".ZedMono", "logo-dark.png", ".corrupt-<time>", "assets/theme-bootstrap-<hash>.js"].map(span).join(" ")))
       .toEqual(["class drawer-toggle", "class is-mark", "class header-tabs", "class browser-tabs", "class modal*"]);
     expect(named(["--accent", "color-mix(in srgb, var(--accent) 9%, var(--bg))", "--syntax-*", "claude --resume"].map(span).join(" ")))
       .toEqual(["token --accent", "token --accent", "token --bg", "token --syntax-*"]);

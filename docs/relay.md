@@ -910,7 +910,8 @@ The phone gives up on a step after 10 seconds without an answer from the relay (
 machine", saying it could not reach the relay), 15 seconds without one from the PC ("Machine offline"; 25 seconds on
 a reconnect, `RECONNECT_PC_ANSWER_MS`), or 10 seconds for the PC to finish admitting it ("Could not reach this
 machine", saying the PC answered but did not finish connecting). A connection that drops later comes back by
-itself, after 1 second and then twice as long each time up to 30 seconds, and at once when the phone
+itself — at once if it had been up for 10 seconds, otherwise after 0.25 seconds and then twice as long each
+time up to 30 seconds (step 2 above) — and at once when the phone
 is back online or the app back in front. Nothing is sent again: a request that was under way fails,
 and text you typed waits as a draft, as after any disconnect.
 

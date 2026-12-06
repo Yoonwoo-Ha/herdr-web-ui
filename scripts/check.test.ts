@@ -3,10 +3,10 @@ import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, rea
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { CI_NODE_MAJOR, TEMP_FREE_FILES_MIN, tempShortage, DESK_WAIT_MS, HOST_LIMITS, MAX_LOCK_PORT, MAX_RUNS_LIMIT, acquire, acquireWaiting, takeTicket, ticketDesk, ticketPorts, applyHostLimits, checkoutIdentity, describeGroup, describeHolders, endGroup, holdFile, isolate, lock, lockPort, maxRuns, needsLock, plan, processStart, sanitizeCommand, slotsDir, takeoverLock, stopSessions, teardown, waitSeconds, warnNodeVersionMismatch } from "./check.ts";
+import { CI_NODE_MAJOR, TEMP_FREE_FILES_MIN, tempFolders, tempShortage, DESK_WAIT_MS, HOST_LIMITS, MAX_LOCK_PORT, MAX_RUNS_LIMIT, acquire, acquireWaiting, takeTicket, ticketDesk, ticketPorts, applyHostLimits, checkoutIdentity, describeGroup, describeHolders, endGroup, holdFile, isolate, isolateParent, lock, lockPort, maxRuns, needsLock, plan, processStart, sanitizeCommand, slotsDir, takeoverLock, stopSessions, teardown, waitSeconds, warnNodeVersionMismatch } from "./check.ts";
 
 const made: string[] = [];
 afterEach(() => { for (const path of made.splice(0)) rmSync(path, { recursive: true, force: true }); });
@@ -121,6 +121,36 @@ describe("temp folder", () => {
     expect(tempShortage("/tmp", { files: 1_048_576, ffree: TEMP_FREE_FILES_MIN })).toBeNull();
     expect(tempShortage("/tmp", { files: 0, ffree: 0 })).toBeNull();
     expect(tempShortage("/tmp", null)).toBeNull();
+  });
+
+  it("honours a short TMPDIR for isolate(), and checks /tmp too when a long TMPDIR falls back to it", () => {
+    const shortDir = mkdtempSync(join(existsSync("/tmp") ? "/tmp" : tmpdir(), "hc-"));
+    const longDir = join(shortDir, "a".repeat(60));
+    mkdirSync(longDir, { recursive: true });
+    try {
+      // Only assert short-path adoption when the host's temp root leaves room for SOCKET_PATH_MAX.
+      if (join(resolve(shortDir), "hwc-000000", "config", "herdr", "sessions", "check-000000-9", "herdr.sock").length <= 100) {
+        expect(isolateParent({ TMPDIR: shortDir }, true, shortDir)).toBe(resolve(shortDir));
+        expect(tempFolders({ TMPDIR: shortDir }, true, shortDir, true)).toEqual([resolve(shortDir)]);
+
+        const isolated = isolate({ TMPDIR: shortDir });
+        try {
+          expect(dirname(isolated.dir)).toBe(resolve(shortDir));
+        } finally {
+          isolated.remove();
+        }
+      }
+
+      // A TMPDIR too long for a unix socket falls back to /tmp for isolate(), so a herdr-backed run
+      // without CHECK_DIR checks both TMPDIR and /tmp, while fast or an explicit CHECK_DIR does not.
+      expect(isolateParent({ TMPDIR: longDir }, true, longDir)).toBe("/tmp");
+      expect(tempFolders({ TMPDIR: longDir }, true, longDir, true)).toEqual([resolve(longDir), resolve("/tmp")]);
+      expect(tempFolders({ TMPDIR: longDir }, false, longDir, true)).toEqual([resolve(longDir)]);
+      expect(tempFolders({ TMPDIR: longDir, CHECK_DIR: shortDir }, true, longDir, true)).toEqual([resolve(longDir)]);
+      expect(isolateParent({ TMPDIR: join(shortDir, "missing") }, true, shortDir)).toBe("/tmp");
+    } finally {
+      rmSync(shortDir, { recursive: true, force: true });
+    }
   });
 });
 

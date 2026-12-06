@@ -59,7 +59,7 @@ Sign in to your Ovis account with GitHub, Google or Apple (your first sign-in ma
 
 - **Add a computer.** On it, open **Settings → PCs & devices → Add a connection → Ovis relay**, sign in and choose **Add this PC to my account** (it turns the relay on too).
 - **Add a phone or another device.** Sign in to the same account on it and open the computer. Nothing to approve: the sign-in lets it in. **Settings → PCs & devices → Manage account → Devices → Disconnect** takes a lost device out of every computer.
-- **Without an account.** Tailscale, your Wi-Fi or SSH work too: the **Tailscale** or **SSH** tab of **Connect a PC** on the phone, or **Add a connection → Tailscale** or **Direct** on the desktop. The Android app reaches a computer over SSH by itself, and can install Ovis there. [Remote PCs →](docs/remote-pcs.md)
+- **Without an account.** Tailscale, your Wi-Fi or SSH work too: the **Tailscale** or **SSH** tab of **Connect a PC** on the phone, or **Add a connection → Tailscale** or **SSH** on the desktop. The Android app reaches a computer over SSH by itself, and can install Ovis there. [Remote PCs →](docs/remote-pcs.md)
 
 ## Features
 

@@ -146,7 +146,8 @@ that PC, once.
 
 Another PC whose Ovis answers at an https address (`tailscale serve`, a reverse proxy) can be added
 by that address, with no SSH and no relay. On that PC, start a pairing (**Settings → PCs & devices →
-Add a connection**) and type the six-digit code it shows here with its address. This PC's server sends that PC
+Add a connection**, under the **Ovis relay** tab — or **SSH** when the relay tab is not offered) and
+type the six-digit code it shows here with its address. This PC's server sends that PC
 only the code and the label `Ovis on <this PC's name>` (`POST /api/devices/pair`), and keeps the
 device token it answers in `<stateDir>/address-pcs/<pc id>.json` (mode `0600`), never in a PC list, a
 log or an answer. That PC lists it under Devices as one more paired device that **drives** it. The

@@ -52,10 +52,10 @@ A task that begins with `/` is refused (`bad_request`): a harness may read it as
 commands, and Copilot's `/allow-all` turns every card off without changing its reported mode.
 
 Settings → Agents → **Let agents call other agents** defaults to `start` on this PC's herdr-core
-(not on Windows). The default policy includes every harness some wire can open for an agent: one with an ACP
-launch, or one whose terminal Ovis can open with its mode held (OmO and omp have only that). A harness that never
-asks is offered but not selected: Prime Agent. The rule is `HARNESS_TOOL_DEFAULT` in `shared/harness-tool.ts`. This
-does not install adapters or bypass launch checks.
+(not on Windows). The default policy includes every harness with an ACP launch or a terminal wire Ovis can open with
+its mode held (OmO and omp have only that), leaving out harnesses that never ask (Prime Agent) and `fap`-wire
+harnesses, which are offered in Settings but not selected by default. The rule is `HARNESS_TOOL_DEFAULT` in
+`shared/harness-tool.ts`. This does not install adapters or bypass launch checks.
 **Agents they may call** shows the installed agents some wire can open for an agent; deselect any you do not want
 called. Appearing in the list does not guarantee a start. Existing saved policies, including
 `view` and `off`, do not change. A driving device can set the policy with `PUT /api/preferences`,
