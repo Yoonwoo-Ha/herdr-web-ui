@@ -14,21 +14,21 @@ interface FakeEl {
   clientHeight: number;
   readonly scrollHeight: number;
   scrollToCalls: Array<{ top: number; behavior?: string }>;
-  listeners: Map<string, Set<() => void>>;
+  listeners: Map<string, Set<(event?: unknown) => void>>;
   get textContent(): string;
   set textContent(value: string);
   append(...nodes: FakeEl[]): void;
   insertBefore(node: FakeEl, before: FakeEl | null): FakeEl;
   setAttribute(name: string, value: string): void;
-  addEventListener(type: string, fn: () => void): void;
-  removeEventListener(type: string, fn: () => void): void;
-  dispatch(type: string): void;
+  addEventListener(type: string, fn: (event?: unknown) => void): void;
+  removeEventListener(type: string, fn: (event?: unknown) => void): void;
+  dispatch(type: string, event?: unknown): void;
   scrollTo(opts: { top: number; behavior?: string }): void;
 }
 
 function makeFakeEl(tagName: string, clientHeight = 0): FakeEl {
   let text = "";
-  const listeners = new Map<string, Set<() => void>>();
+  const listeners = new Map<string, Set<(event?: unknown) => void>>();
   const el: FakeEl = {
     tagName,
     className: "",
@@ -67,16 +67,16 @@ function makeFakeEl(tagName: string, clientHeight = 0): FakeEl {
     setAttribute(name: string, value: string) {
       el.attributes[name] = value;
     },
-    addEventListener(type: string, fn: () => void) {
+    addEventListener(type: string, fn: (event?: unknown) => void) {
       let set = listeners.get(type);
       if (!set) { set = new Set(); listeners.set(type, set); }
       set.add(fn);
     },
-    removeEventListener(type: string, fn: () => void) {
+    removeEventListener(type: string, fn: (event?: unknown) => void) {
       listeners.get(type)?.delete(fn);
     },
-    dispatch(type: string) {
-      for (const fn of [...(listeners.get(type) ?? [])]) fn();
+    dispatch(type: string, event?: unknown) {
+      for (const fn of [...(listeners.get(type) ?? [])]) fn(event);
     },
     scrollTo(opts: { top: number; behavior?: string }) {
       el.scrollToCalls.push(opts);
@@ -100,8 +100,8 @@ afterEach(() => {
   else delete (globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame;
 });
 
-function setup(options: { clientHeight?: number; totalLines?: number; withRaf?: boolean } = {}) {
-  const { clientHeight = 320, totalLines = 220, withRaf = false } = options;
+function setup(options: { clientHeight?: number; totalLines?: number; withRaf?: boolean; scrollEnd?: boolean } = {}) {
+  const { clientHeight = 320, totalLines = 220, withRaf = false, scrollEnd = false } = options;
   Object.defineProperty(globalThis, "document", {
     configurable: true,
     value: { createElement: (tag: string) => makeFakeEl(tag) },
@@ -135,6 +135,8 @@ function setup(options: { clientHeight?: number; totalLines?: number; withRaf?: 
 
   const lines = Array.from({ length: totalLines }, (_, i) => `LINE-${i}`);
   const container = makeFakeEl("div", clientHeight);
+  // a browser that sends scrollend (Chrome) tells the scroller when a fling is over
+  if (scrollEnd) Object.assign(container, { onscrollend: null });
   const userScrolls: Array<{ fromBottom: number; subRow: number }> = [];
   const scroller = createNativeScroller({
     container: container as unknown as HTMLElement,
@@ -316,6 +318,79 @@ test("programmatic jump cancels fling and snaps back a stale 1-frame compositor 
   container.dispatch("scroll");
   expect(userScrolls.at(-1)).toEqual({ fromBottom: 3, subRow: 0 });
   scroller.dispose();
+});
+
+test("a touch on moving history is left to scroll, and only its tap's mouse events and focus are taken", () => {
+  const { scroller, container, userScrolls } = setup({ clientHeight: 320, totalLines: 220, scrollEnd: true });
+  scroller.activate();
+  scroller.sync({ baseY: 200, hidden: 0, rows: 20, cellH: 16, fromBottom: 0, subRow: 0, hadOutput: true, selection: () => null, syncScrollTop: true });
+  // the terminal's input keeps the focus after Back put the soft keyboard away
+  class FakeElement {}
+  class FakeTextArea extends FakeElement {
+    blurs = 0;
+    classList = { contains: () => false };
+    closest = () => null;
+    blur() { this.blurs += 1; }
+  }
+  const field = new FakeTextArea();
+  let keyboard = false;
+  Object.assign(document, { activeElement: field, documentElement: { hasAttribute: (name: string) => name === "data-keyboard" && keyboard } });
+  const names = ["HTMLElement", "HTMLTextAreaElement", "HTMLInputElement"] as const;
+  const saved = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+  Object.assign(globalThis, { HTMLElement: FakeElement, HTMLTextAreaElement: FakeTextArea, HTMLInputElement: class extends FakeElement {} });
+  try {
+    const event = (type: string) => {
+      const made = { type, cancelable: true, defaultPrevented: false, stopped: false,
+        preventDefault() { made.defaultPrevented = true; }, stopPropagation() { made.stopped = true; } };
+      return made;
+    };
+    const tap = (moved: boolean) => {
+      container.dispatch("pointerdown");
+      const start = event("touchstart");
+      container.dispatch("touchstart", start);
+      if (moved) container.dispatch("touchmove");
+      container.dispatch("touchend");
+      const mouse = ["mousedown", "mouseup", "click"].map((type) => {
+        const made = event(type);
+        container.dispatch(type, made);
+        return made;
+      });
+      return { start, mouse };
+    };
+    // a swipe is still gliding: the next stroke stops it and is the browser's to scroll, focus kept
+    container.scrollTop = 3200 - 80;
+    container.dispatch("scroll");
+    expect(userScrolls).toEqual([{ fromBottom: 5, subRow: 0 }]);
+    const swipe = tap(true);
+    expect(swipe.start.defaultPrevented).toBe(false);
+    expect(swipe.mouse.map((made) => made.defaultPrevented || made.stopped)).toEqual([false, false, false]);
+    expect(field.blurs).toBe(0);
+    // a stroke that only stops it is no tap on the terminal, and leaves no field for the tap's keyboard
+    const stop = tap(false);
+    expect(stop.start.defaultPrevented).toBe(false);
+    expect(stop.mouse.map((made) => made.defaultPrevented && made.stopped)).toEqual([true, true, true]);
+    expect(field.blurs).toBe(1);
+    // with the keyboard up the tap cannot raise it: the field keeps its focus and keyboard
+    keyboard = true;
+    const typing = tap(false);
+    expect(typing.mouse.map((made) => made.defaultPrevented && made.stopped)).toEqual([true, true, true]);
+    expect(field.blurs).toBe(1);
+    // once the history rests (the layout write's queued scrollend, then the fling's), a tap is the terminal's again
+    keyboard = false;
+    container.dispatch("scrollend");
+    container.dispatch("scrollend");
+    const plain = tap(false);
+    expect(plain.mouse.map((made) => made.defaultPrevented || made.stopped)).toEqual([false, false, false]);
+    expect(field.blurs).toBe(1);
+    scroller.dispose();
+    for (const type of ["touchmove", "touchend", "mousedown", "mouseup", "click"]) expect(container.listeners.get(type)?.size ?? 0).toBe(0);
+  } finally {
+    names.forEach((name, index) => {
+      const descriptor = saved[index];
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete (globalThis as Record<string, unknown>)[name];
+    });
+  }
 });
 
 test("a fractional native drag coalesced with capped output keeps its movement", () => {

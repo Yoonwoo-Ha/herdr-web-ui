@@ -184,6 +184,35 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       await up();
       assert.equal(await input.evaluate((node) => document.activeElement === node), true, "a plain tap after history settles still focuses the input");
       console.log("PASS a tap over a moving native scroller does not reopen terminal input");
+
+      // A second swipe begun while the first one still glides scrolls as well: its touch was once taken as
+      // the stop of the glide and the stroke scrolled nothing, so every other swipe of a quick series died.
+      const scrollTop = () => scroller.evaluate((node) => node.scrollTop);
+      const swipe = async () => {
+        const at = Date.now() / 1000;
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point], timestamp: at });
+        for (let step = 1; step <= 8; step++) {
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: point.x, y: point.y + step * 30 }], timestamp: at + step * 0.012 });
+        }
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: at + 0.1 });
+      };
+      await input.evaluate((node) => node.focus());
+      await swipe();
+      const lifted = await scrollTop();
+      await page.waitForFunction((from) => (document.querySelector(".pane-frame.is-current .pane-terminal[data-native-scroll] .ghostty-text") as HTMLElement).scrollTop !== from, lifted, { timeout: 5000 });
+      // where the second touch lands: the glide moves on until it does
+      const restsAgain = scroller.evaluate((node) => new Promise<number>((resolve) => {
+        let touchedAt: number | null = null;
+        node.addEventListener("touchstart", () => { touchedAt = node.scrollTop; }, { capture: true, once: true });
+        const end = () => { if (touchedAt !== null) resolve(touchedAt); else node.addEventListener("scrollend", end, { once: true }); };
+        node.addEventListener("scrollend", end, { once: true });
+      }));
+      await swipe();
+      const touchedAt = await restsAgain;
+      const second = touchedAt - await scrollTop();
+      assert.ok(second > 150, `a swipe during the last one's glide scrolls the history (it moved ${second}px from ${touchedAt})`);
+      assert.equal(await input.evaluate((node) => document.activeElement === node), true, "a swipe that stops a glide keeps the input's focus (a hardware keyboard types on)");
+      console.log(`PASS a second swipe during a glide scrolls ${second}px`);
     } finally {
       await context.close();
     }
