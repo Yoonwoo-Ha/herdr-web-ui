@@ -147,6 +147,25 @@ try {
         const side = theme === "dark" ? "Dark theme" : "Light theme";
         const cards = dialog.getByRole("radiogroup", { name: side, exact: true });
         assert.equal(await cards.getByRole("radio", { checked: true }).count(), 1, `one theme checked ${at}`);
+        if (phone) {
+          // a stroke begun on a card's preview scrolls the step, as one begun between the cards does (#5514)
+          const art = cards.locator(".theme-card-art").first();
+          const box = (await art.boundingBox())!;
+          const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+          // the step's scroll is read, and the next step taken, once its fling ends
+          await art.evaluate((el) => { const body = el.closest<HTMLElement & { settled?: Promise<void> }>(".setup-body")!; body.settled = new Promise((done) => { body.addEventListener("scrollend", () => done(), { once: true }); setTimeout(done, 2000); }); });
+          const cdp = await page.context().newCDPSession(page);
+          try {
+            await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+            for (let step = 1; step <= 11; step++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - 150 * step / 11 }] });
+            await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          } finally {
+            await cdp.detach();
+          }
+          const scrolled = await art.evaluate((el) => { const body = el.closest<HTMLElement & { settled?: Promise<void> }>(".setup-body")!; return body.settled!.then(() => body.scrollTop); });
+          assert.ok(scrolled > 50, `a swipe up from a theme preview scrolls the step ${at}, got ${scrolled}`);
+          await art.evaluate((el) => { const body = el.closest<HTMLElement>(".setup-body")!; const reset = new Promise<void>((done) => { body.addEventListener("scrollend", () => done(), { once: true }); setTimeout(done, 2000); }); body.scrollTop = 0; return reset; });
+        }
         assert.equal((await dialog.getByRole("group", { name: "Theme", exact: true }).getByRole("button", { pressed: true }).innerText()).trim(), theme === "dark" ? "Dark" : "Light", `the mode shows ${at}`);
         const paletteBefore = await page.evaluate(() => document.documentElement.dataset["palette"]);
         await cards.getByRole("radio", { checked: true }).focus();

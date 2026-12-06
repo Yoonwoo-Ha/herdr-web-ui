@@ -3461,6 +3461,13 @@ button {
     overscroll-behavior-y: auto;
   }
 
+  /* These boxes clip a theme card's preview and its name, so each is a scroll container: a stroke
+     begun inside one goes on to the theme strip (which still keeps its sideways overscroll) or to the
+     page around the cards, in Settings and in the setup guide. */
+  .modal-scrim :is(.theme-card-art, .theme-card-name) {
+    overscroll-behavior: auto;
+  }
+
   .modal-scrim.is-leaving {
     pointer-events: none;
     animation: scrim-out var(--dur-sheet-out) var(--ease-out) forwards;
