@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { recordDesktopListener } from "../../../server/desktop-listener.ts";
 import { processStartSync } from "../../../shared/desktop-process.ts";
-import { commandState, installCommand, launcherText, PROFILE_LINE, shellPath, writeLauncher, type CommandHost, type LauncherPlaces } from "./terminalCommand.ts";
+import { commandState, installCommand, launcherText, PROFILE_LINE, readMacShellPath, shellPath, writeLauncher, type CommandHost, type LauncherPlaces } from "./terminalCommand.ts";
 
 // these run the launcher with sh and make POSIX links in a real folder: a Windows host has neither, and runs the Windows cases
 const WINDOWS_HOST = process.platform === "win32";
@@ -202,9 +202,32 @@ describe("the launcher on Windows", () => {
 });
 
 describe("shellPath", () => {
+  it("accepts only the framed result of this macOS probe, not shell startup or exit output", () => {
+    const marker = "this-probe";
+    expect(shellPath(`__OVIS_PATH__=/startup\n${marker}=/real path:/other =${marker}\n__OVIS_PATH__=/logout\n`, marker)).toBe("/real path:/other ");
+    expect(shellPath(`__OVIS_PATH__=/startup\n${marker}=/truncated\n__OVIS_PATH__=/logout\n`, marker)).toBeNull();
+  });
+
   it("takes the PATH the login shell printed last, after whatever its profile printed", () => {
     expect(shellPath("Welcome!\n__OVIS_PATH__=/fake\nmore\n__OVIS_PATH__=/a:/b\n")).toBe("/a:/b");
     expect(shellPath("zsh: no job control\n")).toBeNull();
+  });
+});
+
+describe.skipIf(WINDOWS_HOST)("readMacShellPath", () => {
+  it.each([
+    ["printf '__OVIS_PATH__=/logout\\n'", "/opt/homebrew/bin:/user/bin"],
+    ["exit 7", null],
+    ["trap '' TERM; while :; do :; done", null],
+  ] as const)("captures PATH only from a successful probe (%s)", async (after, expected) => {
+    const shell = join(folder(), "login-shell");
+    writeFileSync(shell, `#!/bin/sh
+read -r unused && exit 8
+export PATH=/opt/homebrew/bin:/user/bin
+/bin/sh -c "$2" || exit 9
+${after}
+`, { mode: 0o755 });
+    expect(await readMacShellPath(shell, expected === null ? 500 : 5_000)).toBe(expected);
   });
 });
 

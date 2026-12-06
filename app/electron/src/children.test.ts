@@ -59,39 +59,79 @@ describe("environments", () => {
     expect(coreEnv(base, "/opt/Ovis/ovis")).toMatchObject(base);
   });
 
+  const options = { hc: "/hc", stateDir: "/s", port: 1 };
+  const guiPath = "/usr/bin:/bin:/usr/sbin:/sbin";
+
+  it("gives the macOS server the login shell PATH in its original order", async () => {
+    const base = { PATH: guiPath };
+    const env = await serverEnv(base, { ...options, terminalPath: async () => "/user/bin::relative:/other/bin:.:/usr/bin" }, "darwin");
+    expect(env.PATH).toBe("/user/bin:/other/bin:/usr/bin");
+    expect(base.PATH).toBe(guiPath);
+  });
+
+  it("keeps the inherited macOS PATH if shell resolution fails or yields no absolute directories", async () => {
+    for (const result of [null, "", ":.:relative:"]) {
+      const env = await serverEnv({ PATH: guiPath }, { ...options, terminalPath: async () => result }, "darwin");
+      expect(env.PATH).toBe(guiPath);
+    }
+    const env = await serverEnv({ PATH: guiPath }, { ...options, terminalPath: async () => { throw new Error("shell failed"); } }, "darwin");
+    expect(env.PATH).toBe(guiPath);
+  });
+
+  it.each(["linux", "win32"] as const)("uses the inherited PATH on %s without probing the shell", async (platform) => {
+    let called = false;
+    const env = await serverEnv({ PATH: guiPath }, { ...options, terminalPath: async () => {
+      called = true;
+      return "/user/bin";
+    } }, platform);
+    expect(called).toBe(false);
+    expect(env.PATH).toBe(guiPath);
+  });
+
   it("keeps another AppImage's settings the app was only started under", () => {
     const base = { APPDIR: "/tmp/.mount_Other", APPIMAGE: "/home/u/Other.AppImage", PATH: "/tmp/.mount_Other/usr/bin:/usr/bin", LD_LIBRARY_PATH: "/tmp/.mount_Other/usr/lib" };
     expect(coreEnv(base, "/opt/Ovis/ovis")).toMatchObject(base);
   });
 
-  it("runs the server on herdr-core through the bundled hc, on loopback, in the app's state folder", () => {
-    const env = serverEnv({ PATH: "/bin", HOST: "0.0.0.0", HERDR_PLUGIN_ROOT: "/p", OVIS_MANAGED: "1", HERDR_SOCKET: "/s", OVIS_TOKEN: "t" }, { hc: "/app/bin/herdr-core", stateDir: "/data/server", port: 4321 });
+  it("runs the server on herdr-core through the bundled hc, on loopback, in the app's state folder", async () => {
+    const env = await serverEnv({ PATH: "/bin", HOST: "0.0.0.0", HERDR_PLUGIN_ROOT: "/p", OVIS_MANAGED: "1", HERDR_SOCKET: "/s", OVIS_TOKEN: "t" }, { hc: "/app/bin/herdr-core", stateDir: "/data/server", port: 4321 });
     expect(env).toMatchObject({ PATH: "/bin", OVIS_RUNTIME: "herdr-core", OVIS_HC_BIN: "/app/bin/herdr-core", OVIS_HC_BIN_BUNDLED: "1", OVIS_STATE_DIR: "/data/server", HOST: "127.0.0.1", PORT: "4321", HC_SESSION: "ovis", OVIS_DESKTOP_APP: "1" });
     for (const name of ["HERDR_PLUGIN_ROOT", "OVIS_MANAGED", "HERDR_SOCKET", "OVIS_TOKEN"]) expect(env).not.toHaveProperty(name);
   });
 
-  it("passes the built-in browser's endpoint file only when the app names one, never one it was started with", () => {
+  it("passes the built-in browser's endpoint file only when the app names one, never one it was started with", async () => {
     const inherited = { OVIS_BROWSER_CDP: "/elsewhere/cdp.json" };
-    expect(serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1 })).not.toHaveProperty("OVIS_BROWSER_CDP");
-    expect(serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1, browserDoor: "/app/cdp.json" })).toHaveProperty("OVIS_BROWSER_CDP", "/app/cdp.json");
-    expect(serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1, commandDir: "/app/cli" })).toHaveProperty("OVIS_TERMINAL_COMMAND_DIR", "/app/cli");
+    expect(await serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1 })).not.toHaveProperty("OVIS_BROWSER_CDP");
+    expect(await serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1, browserDoor: "/app/cdp.json" })).toHaveProperty("OVIS_BROWSER_CDP", "/app/cdp.json");
+    expect(await serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1, commandDir: "/app/cli" })).toHaveProperty("OVIS_TERMINAL_COMMAND_DIR", "/app/cli");
   });
 
-  it("passes the own window's secret only when the app made one, never one it was started with", () => {
+  it("passes the own window's secret only when the app made one, never one it was started with", async () => {
     const inherited = { OVIS_WINDOW_SECRET: "from-elsewhere" };
-    expect(serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1 })).not.toHaveProperty("OVIS_WINDOW_SECRET");
-    expect(serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1, windowSecret: "this-launch" })).toHaveProperty("OVIS_WINDOW_SECRET", "this-launch");
+    expect(await serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1 })).not.toHaveProperty("OVIS_WINDOW_SECRET");
+    expect(await serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1, windowSecret: "this-launch" })).toHaveProperty("OVIS_WINDOW_SECRET", "this-launch");
   });
 
-  it("drops a token set under its name from before the rename, which the server would take back", () => {
+  it("drops a token set under its name from before the rename, which the server would take back", async () => {
     const old = legacyName("OVIS_TOKEN")!;
-    const env = serverEnv({ [old]: "t", [legacyName("OVIS_TELEMETRY")!]: "0" }, { hc: "/hc", stateDir: "/s", port: 1 });
+    const env = await serverEnv({ [old]: "t", [legacyName("OVIS_TELEMETRY")!]: "0" }, { hc: "/hc", stateDir: "/s", port: 1 });
     expect(env).not.toHaveProperty(old);
     expect(env).toHaveProperty(legacyName("OVIS_TELEMETRY")!, "0");
   });
 });
 
 describe("withoutInherited", () => {
+  it.if(process.platform !== "win32")("does not use the macOS child's PATH to run the descriptor cleanup", () => {
+    const bin = tempDir();
+    const ran = join(bin, "ran");
+    writeFileSync(join(bin, "ls"), '#!/bin/sh\n: > "$PROBE_RAN"\n', { mode: 0o755 });
+    const [command, args] = withoutInherited("/bin/bash", ["-c", 'printf "%s" "$PATH"'], "/bin/bash", "darwin");
+    const child = spawnSync(command, args, { encoding: "utf8", env: { PATH: bin, PROBE_RAN: ran } });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toBe(bin);
+    expect(existsSync(ran)).toBe(false);
+  });
+
   it.if(process.platform === "linux")("starts a program without the descriptors its parent left open", () => {
     const [command, args] = withoutInherited("ls", ["/proc/self/fd"]);
     // the parent holds fd 9 and 23 open across exec, as Chromium does

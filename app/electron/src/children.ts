@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync, type WriteStream } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, posix } from "node:path";
 import { ovisName } from "../../../server/legacy-env.ts";
 import type { Saved } from "../../../shared/desktop-command-listener.ts";
 import { WINDOW_SECRET_ENV } from "../../../shared/machines.ts";
@@ -62,7 +62,7 @@ export function coreEnv(base: Env, execPath: string = process.execPath): Env {
  * with its state in the app's own folder. A herdr plugin's or supervisor's settings the app was
  * started under are dropped: this server is neither.
  */
-export function serverEnv(base: Env, options: { hc: string; stateDir: string; port: number; browserDoor?: string; commandDir?: string; windowSecret?: string }): Env {
+export async function serverEnv(base: Env, options: { hc: string; stateDir: string; port: number; browserDoor?: string; commandDir?: string; windowSecret?: string; terminalPath?: () => Promise<string | null> }, platform: NodeJS.Platform = process.platform): Promise<Env> {
   const env: Env = {
     ...coreEnv(base),
     OVIS_RUNTIME: "herdr-core",
@@ -84,6 +84,13 @@ export function serverEnv(base: Env, options: { hc: string; stateDir: string; po
   const dropped = new Set(["HERDR_PLUGIN_ROOT", "HERDR_SOCKET", "OVIS_MANAGED", "OVIS_BOOT_ID", "OVIS_TOKEN", ...(options.browserDoor ? [] : ["OVIS_BROWSER_CDP"]), ...(options.windowSecret ? [] : [WINDOW_SECRET_ENV])]);
   // the server would take a dropped setting back from its name before the rename (server/legacy-env.ts)
   for (const name of Object.keys(env)) if (dropped.has(name) || dropped.has(ovisName(name) ?? "")) delete env[name];
+  if (platform === "darwin" && options.terminalPath) {
+    // A GUI launch may have only the system PATH. Keep the shell's search order without searching the working directory.
+    try {
+      const path = (await options.terminalPath())?.split(":").filter(posix.isAbsolute).join(":");
+      if (path) env.PATH = path;
+    } catch { /* keep the inherited PATH if the login shell could not be read */ }
+  }
   return env;
 }
 

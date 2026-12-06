@@ -8,14 +8,15 @@ import { statSync, type WriteStream } from "node:fs";
  * (NixOS) the program starts directly. Windows hands a child only the handles marked inheritable,
  * and has no /bin/bash: there the program always starts directly.
  */
-const CLOSE_INHERITED = `for fd in $(ls /proc/$$/fd 2>/dev/null || ls /dev/fd); do if [ "$fd" -gt 2 ] 2>/dev/null; then eval "exec $fd>&-" 2>/dev/null; fi; done; exec "$@"`;
+const closeInherited = (ls: string) => `for fd in $(${ls} /proc/$$/fd 2>/dev/null || ${ls} /dev/fd); do if [ "$fd" -gt 2 ] 2>/dev/null; then eval "exec $fd>&-" 2>/dev/null; fi; done; exec "$@"`;
 
 export function isFile(path: string): boolean {
   try { return statSync(path).isFile(); } catch { return false; }
 }
 
 export function withoutInherited(command: string, args: string[], bash = "/bin/bash", platform: NodeJS.Platform = process.platform): [string, string[]] {
-  return platform !== "win32" && isFile(bash) ? [bash, ["-c", CLOSE_INHERITED, "ovis", command, ...args]] : [command, args];
+  // macOS hands the child's login-shell PATH through to the server, not to its bootstrap commands.
+  return platform !== "win32" && isFile(bash) ? [bash, ["-c", closeInherited(platform === "darwin" ? "/bin/ls" : "ls"), "ovis", command, ...args]] : [command, args];
 }
 
 /**

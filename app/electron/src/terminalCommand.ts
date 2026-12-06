@@ -1,5 +1,8 @@
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join, posix, win32 } from "node:path";
+import { withoutInherited } from "../../../shared/desktop-process.ts";
 
 /**
  * The `ovis` command of the desktop app: the app's own command line (scripts/plugin.ts, compiled into its server as
@@ -185,9 +188,27 @@ export const READ_TERMINAL_PATH = "[Console]::Out.Write([Environment]::GetEnviro
 /** what a login shell prints for its PATH, after anything its profile prints: `-ilc` reads .zshrc too, where a PATH is often set */
 export const SHELL_PATH_SCRIPT = 'printf "\\n__OVIS_PATH__=%s\\n" "$PATH"';
 
-export function shellPath(output: string): string | null {
-  const line = output.split("\n").reverse().find((entry) => entry.startsWith("__OVIS_PATH__="));
-  return line === undefined ? null : line.slice("__OVIS_PATH__=".length).trim();
+export function shellPath(output: string, marker?: string): string | null {
+  const prefix = `${marker ?? "__OVIS_PATH__"}=`;
+  const suffix = marker === undefined ? "" : `=${marker}`;
+  const line = output.split("\n").reverse().find((entry) => entry.startsWith(prefix) && entry.endsWith(suffix));
+  if (line === undefined) return null;
+  return marker === undefined ? line.slice(prefix.length).trim() : line.slice(prefix.length, -suffix.length);
+}
+
+const MAC_PATH_SCRIPT = '/usr/bin/printf "\\n%s=%s=%s\\n" "$OVIS_PATH_MARKER" "$PATH" "$OVIS_PATH_MARKER"';
+
+export function readMacShellPath(shell: string, timeout = 5_000): Promise<string | null> {
+  if (!posix.isAbsolute(shell)) return Promise.resolve(null);
+  const marker = randomBytes(16).toString("hex");
+  const [program, args] = withoutInherited(shell, ["-ilc", MAC_PATH_SCRIPT]);
+  return new Promise((resolve) => {
+    // A profile may read stdin or ignore SIGTERM. Neither should hold up desktop startup.
+    const child = execFile(program, args, { env: { ...process.env, OVIS_PATH_MARKER: marker }, timeout, killSignal: "SIGKILL" }, (error, stdout) => {
+      resolve(error === null ? shellPath(stdout, marker) : null);
+    });
+    child.stdin?.end();
+  });
 }
 
 // as install.ps1 adds its cmd\ folder: appended to the user's Path as stored, once, keeping its %VAR% entries and its
