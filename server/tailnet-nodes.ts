@@ -356,10 +356,11 @@ export async function tailnetNodeGate(access: Access, input: {
     if (nodes.isBlocked(node.id)) {
       // a row the owner paired after the block lets its node in again, as Allow on the card would (#5022); one paired
       // before it is refused here, not let in only to have every stream it opens ended (onBlocked)
-      // a time that does not parse never counts as after the block
+      // a time that does not parse never counts as after the block; neither does one in the block's own millisecond,
+      // which cannot tell a pairing just before the removal from one just after it, so it stays out
       const since = nodes.blockedAt(node.id);
       const paired = input.rows.pairedAt(access.device.id);
-      const after = since !== null && paired !== undefined && time(paired) >= time(since);
+      const after = since !== null && paired !== undefined && time(paired) > time(since);
       if (!after || input.locked?.() === true) {
         nodes.ask(node);
         return as({ level: "none", reason: "tailnet_blocked" });
