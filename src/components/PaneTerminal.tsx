@@ -1167,7 +1167,7 @@ export function PaneTerminal({
     if (!pane || !term || !socket?.connected || !activeRef.current
         || !presentedRef.current || chatViewRef.current || modalOpen() || observeRef.current || heldRef.current || endedRef.current
         || releasedRef.current || secretRef.current !== null || composingRef.current || compositionCommitPendingRef.current) return false;
-    const reports = mirrorWheelReports(mirroredRef.current === true, agentRef.current, lines, term.cols, term.rows);
+    const reports = mirrorWheelReports(mirroredRef.current === true, agentRef.current, lines, term.cols, term.rows, socket.offersWindowsFit(pane));
     if (reports === null) return false;
     socket.sendInput(pane, reports);
     return true;

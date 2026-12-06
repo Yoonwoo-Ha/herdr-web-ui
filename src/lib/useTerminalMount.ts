@@ -1712,7 +1712,9 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       // xterm.js types Shift+Enter and Ctrl+Enter as plain Enter: Shift+Enter becomes the Alt+Enter
       // newline chord, Ctrl+Enter what modifyOtherKeys makes it (Claude Code's "send now") while
       // the program has asked for that, and stays Enter otherwise. A mirrored pane never hears that
-      // request, so its Ctrl+Enter goes as herdr's key, which herdr encodes as the program asked.
+      // request, so its Ctrl+Enter goes as herdr's key, which herdr encodes as the program asked. A pane on herdr's
+      // Windows control session types the console key record of the real key instead: herdr's key name carries none,
+      // and a program that asked for no keyboard protocol (Claude Code) gets a plain CR from it.
       let enterAs: string | null = null;
       let enterKey: string | null = null;
       const onModifiedEnter = term.onKey(({ key, domEvent: event }) => {
@@ -1722,8 +1724,9 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           || event.isComposing || event.keyCode === 229) return;
         if (event.shiftKey && !event.ctrlKey) enterAs = "\x1b\r";
         else if (event.ctrlKey && !event.shiftKey) {
-          enterKey = mirroredCtrlEnterKey(fixedGridRef.current, modifyOtherKeysRef.current);
-          enterAs = enterKey !== null ? "\r" : ctrlEnterSequence(modifyOtherKeysRef.current);
+          const windows = paneRef.current !== null && socket.offersWindowsFit(paneRef.current);
+          enterKey = mirroredCtrlEnterKey(fixedGridRef.current, modifyOtherKeysRef.current, windows);
+          enterAs = enterKey !== null ? "\r" : ctrlEnterSequence(modifyOtherKeysRef.current, windows);
         }
       });
       // xterm.js types Alt+K as ESC k; a program that asked for modifyOtherKeys level 2 (Pi, gentle-shell) reads only

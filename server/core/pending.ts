@@ -47,6 +47,7 @@ import { captureCodexDelivery, CodexDeliveries, type CodexDeliveryAnchor } from 
 import { codexConsumedReplay, rememberCodexConsumed } from "../codex-consumed.ts";
 import { codexOpenRollout, paneCodexHomePlaced } from "../codex.ts";
 import { RECEIPT_RESUME_ID } from "../../shared/receipt-resume.ts";
+import { WINDOWS_CTRL_ENTER } from "../../shared/herdr-input.ts";
 import { interruptCodexSteering } from "../codex-steering.ts";
 import type { OmoStatus } from "../omo-status.ts";
 import { heldOmoProcess } from "../omo.ts";
@@ -1028,14 +1029,18 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
       const steering = !automatic && beforeEnter.working;
       committing(steering, false, enterMark);
       // Claude Code queues what Enter commits during a turn; Ctrl+Enter sends it now (#737). herdr
-      // encodes the key as the pane asked, and as a plain CR for a program that asked for nothing.
+      // encodes the key as the pane asked, and as a plain CR for a program that asked for nothing. On a native Windows
+      // pane Claude asks for nothing, and herdr's key name carries no key record: the record of the real key goes as text.
       const sentAt = Date.now();
       // the connection to herdr is awaited, and a task may fire meanwhile: the hold is read once more once connected,
       // right before the key's own write. A key refused there was not sent, and its paste is not confirmed. Not seen: a
       // task whose fire Claude has not written by then (the entry reaches the transcript some tens of milliseconds
       // after the task fires), or that fires while herdr hands the key to the pane
       let refused = false;
-      await paneSendKeys(paneId, [steering && beforeEnter.identity.agent === "claude" ? "ctrl+enter" : "Enter"], undefined, () => allowed() && !(refused = resumed()))
+      const steeringClaude = steering && beforeEnter.identity.agent === "claude";
+      await (steeringClaude && lease.sighting.windows === true
+        ? paneSendText(paneId, WINDOWS_CTRL_ENTER, undefined, () => allowed() && !(refused = resumed()))
+        : paneSendKeys(paneId, [steeringClaude ? "ctrl+enter" : "Enter"], undefined, () => allowed() && !(refused = resumed())))
         .catch((error: unknown) => { if (refused) refuseResumed(); throw error; });
       // the screen after its Enter says whether Grok queued the message, also from a Grok read at rest: another client
       // can start a turn before the Enter, and in minimal mode herdr does not tell a running turn. Compared with the

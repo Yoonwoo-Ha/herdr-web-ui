@@ -171,6 +171,13 @@ describe("ctrlEnterSequence", () => {
     expect(ctrlEnterSequence(1)).toBe("\u001b[27;5;13~");
     expect(ctrlEnterSequence(2)).toBe("\u001b[27;5;13~");
   });
+
+  it("types a Windows control session's Ctrl+Enter as the console key record herdr writes for the real key", () => {
+    // VK_RETURN 13, scan code 28, the LF Ctrl+Enter types (10), LEFT_CTRL_PRESSED (8): press, then release
+    expect(ctrlEnterSequence(0, true)).toBe("\u001b[13;28;10;1;8;1_\u001b[13;28;10;0;8;1_");
+    expect(ctrlEnterSequence(2, true)).toBe("\u001b[27;5;13~");
+    expect(ctrlEnterSequence(0, false)).toBeNull();
+  });
 });
 
 describe("altOtherKeySequence", () => {
@@ -207,6 +214,11 @@ describe("mirroredCtrlEnterKey", () => {
   it("leaves an attached pane's Ctrl+Enter to xterm and to what its stream asked for", () => {
     expect(mirroredCtrlEnterKey(false, 0)).toBeNull();
     expect(mirroredCtrlEnterKey(false, 2)).toBeNull();
+  });
+
+  it("does not name a Windows control session's Ctrl+Enter: herdr types the name there as a plain CR", () => {
+    expect(mirroredCtrlEnterKey(true, 0, true)).toBeNull();
+    expect(mirroredCtrlEnterKey(true, 0, false)).toBe("ctrl+enter");
   });
 });
 

@@ -77,4 +77,12 @@ describe("mirrorWheelReports", () => {
   test("sends pi run by a launcher the same reports", () => {
     expect(mirrorWheelReports(true, "gentle-shell", 3, 80, 24)).toBe("\x1b[<64;40;12M");
   });
+
+  test("sends Claude Code on herdr's Windows control session one report per herdr scroll step, and no one else there", () => {
+    expect(mirrorWheelReports(true, "claude", 3, 80, 24, true)).toBe("\x1b[<64;40;12M");
+    expect(mirrorWheelReports(true, "claude", -6, 81, 25, true)).toBe("\x1b[<65;41;13M".repeat(2));
+    for (const agent of [null, undefined, "", "codex", "omo"]) expect(mirrorWheelReports(true, agent, 3, 80, 24, true)).toBeNull();
+    expect(mirrorWheelReports(true, "claude", 0, 80, 24, true)).toBeNull();
+    expect(mirrorWheelReports(false, "claude", 3, 80, 24, true)).toBeNull();
+  });
 });

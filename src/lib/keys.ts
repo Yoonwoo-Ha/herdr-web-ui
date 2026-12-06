@@ -1,3 +1,5 @@
+import { WINDOWS_CTRL_ENTER } from "../../shared/herdr-input.ts";
+
 export type KeyBarKey =
   | "Escape" | "Tab" | "Enter" | "BackTab" | "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight"
   | "Home" | "End" | "PageUp" | "PageDown" | "Backspace" | "Delete" | "Insert"
@@ -187,9 +189,12 @@ export function altOtherKeySequence(event: Pick<KeyboardEvent, "key" | "shiftKey
   return `\u001b[27;${event.shiftKey ? 4 : 3};${code}~`;
 }
 
-/** Ctrl+Enter under modifyOtherKeys, as xterm encodes it; null keeps xterm.js's own CR. */
-export function ctrlEnterSequence(modifyOtherKeys: number): string | null {
-  return modifyOtherKeys > 0 ? "\u001b[27;5;13~" : null;
+/**
+ * Ctrl+Enter under modifyOtherKeys, as xterm encodes it; null keeps xterm.js's own CR. A pane on herdr's
+ * Windows control session (`windows`) takes the console key record herdr writes for the real key instead.
+ */
+export function ctrlEnterSequence(modifyOtherKeys: number, windows = false): string | null {
+  return modifyOtherKeys > 0 ? "\u001b[27;5;13~" : windows ? WINDOWS_CTRL_ENTER : null;
 }
 
 /**
@@ -197,7 +202,9 @@ export function ctrlEnterSequence(modifyOtherKeys: number): string | null {
  * modes (server/mirror.ts), so the browser never learns that the program asked for
  * modifyOtherKeys; herdr holds the pty and encodes `ctrl+enter` in the program's own mode:
  * CSI 27;5;13~ after `CSI > 4;2 m` (Claude Code's "send now"), CR otherwise (herdr 0.9.3).
+ * Never for a pane on herdr's Windows control session (`windows`): herdr's name carries no key record there, so a program
+ * that asked for no keyboard protocol gets the CR, and ctrlEnterSequence types the real key's record instead.
  */
-export function mirroredCtrlEnterKey(mirrored: boolean, modifyOtherKeys: number): string | null {
-  return mirrored && modifyOtherKeys === 0 ? "ctrl+enter" : null;
+export function mirroredCtrlEnterKey(mirrored: boolean, modifyOtherKeys: number, windows = false): string | null {
+  return mirrored && !windows && modifyOtherKeys === 0 ? "ctrl+enter" : null;
 }

@@ -1,18 +1,19 @@
+import { HERDR_MOUSE_SCROLL_LINES } from "../../shared/herdr-input.ts";
 import { labelledAgent } from "../../shared/supported-agents.ts";
 
-/**
- * Lines herdr scrolls a pane per wheel report: its `ui.mouse_scroll_lines` default. The browser
- * cannot read the PC's herdr config, so a changed value only changes how far one report goes.
- */
-export const HERDR_MOUSE_SCROLL_LINES = 3;
+// the value is shared with the server, which hands herdr that many lines per report (server/windows-control.ts)
+export { HERDR_MOUSE_SCROLL_LINES };
 
 /**
  * SGR wheel reports for wheel `lines` (up when positive) over a mirrored pane whose screen herdr keeps no history for, or
  * null when they must not be sent. A mirror carries no mouse modes, so only pi, whose full-screen view reads them, gets them
  * (#1446): a shell would print them as text. `agent` is herdr's label, so a launcher that runs pi counts as pi.
+ * On herdr's Windows control session (`windows`) Claude Code gets them too: that session hands herdr a wheel report as a
+ * wheel (server/windows-control.ts), which herdr routes by the program's own mouse mode, so none is typed as text.
  */
-export function mirrorWheelReports(mirrored: boolean, agent: string | null | undefined, lines: number, cols: number, rows: number): string | null {
-  if (!mirrored || labelledAgent(agent) !== "pi" || lines === 0) return null;
+export function mirrorWheelReports(mirrored: boolean, agent: string | null | undefined, lines: number, cols: number, rows: number, windows = false): string | null {
+  const program = labelledAgent(agent);
+  if (!mirrored || lines === 0 || (program !== "pi" && !(windows && program === "claude"))) return null;
   const steps = Math.max(1, Math.round(Math.abs(lines) / HERDR_MOUSE_SCROLL_LINES));
   return `\x1b[<${lines > 0 ? 64 : 65};${Math.max(1, Math.ceil(cols / 2))};${Math.max(1, Math.ceil(rows / 2))}M`.repeat(steps);
 }

@@ -24,6 +24,8 @@ export interface TerminalSighting {
   readonly origin: unknown;
   readonly pty: unknown;
   readonly claim: unknown;
+  /** a native Windows pane: its attachment carries herdr's Windows control, whether or not this connection holds a control session */
+  readonly windows?: boolean;
   facts(): SightingFacts;
   /** `automatic`: the viewer's terminal made the bytes itself; only a herdr-core stream can tell hc so. */
   write(data: string, automatic?: boolean): boolean | void;
@@ -562,6 +564,7 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
       origin: member ? attachment : undefined,
       pty: member ? lease?.session ?? process : undefined,
       claim,
+      windows: fit !== undefined,
       facts: () => {
         const now = attachments.get(paneId);
         const facts = sightingFacts(seen, { attachment: now, claim: client.data.attached.get(paneId) }, client);

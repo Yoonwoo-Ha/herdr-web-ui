@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, jest, setSystemTime, spyOn } from "bun
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tokenOwner } from "../../shared/browser-cdp-door.ts";
+import { WINDOWS_CTRL_ENTER } from "../../shared/herdr-input.ts";
 import type { HerdrPane } from "../../shared/protocol.ts";
 import { readBrowserToolSetting, builtInBrowserFor, withBrowserTool } from "../agent-launch.ts";
 import * as claudeStore from "../claude-store.ts";
@@ -1668,7 +1669,7 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
     const spies: { mockRestore(): void }[] = [];
     afterEach(() => { for (const spy of spies.splice(0)) spy.mockRestore(); });
 
-    async function delivering(keys: "a stand-in" | "herdr's own client" = "a stand-in") {
+    async function delivering(keys: "a stand-in" | "herdr's own client" = "a stand-in", windows = false) {
       const writes: string[] = [];
       const on: { read?: () => void; paste?: () => void; connect?: () => void; held?: (fresh: boolean) => boolean; front?: { pid: number; name: string; argv: string[] } } = {};
       const asked: boolean[] = [];
@@ -1680,7 +1681,7 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
       let h!: Awaited<ReturnType<typeof workingClaude<Client, unknown>>>;
       const delivery = createPendingDelivery({
         options: { submitDelayMs: 0 }, clients: new Set([client]), attachments: new Map(), serialize, lastTyped: new Map(),
-        sight: () => ({ origin: null, pty: null, claim: null, facts: () => READY, write: (data: string) => { writes.push(data); } }) as never,
+        sight: () => ({ origin: null, pty: null, claim: null, windows, facts: () => READY, write: (data: string) => { writes.push(data); } }) as never,
         submitText: (async () => { throw new Error("no immediate send in this test"); }) as never, authorizeSocket: () => {},
         clientSnapshot: () => h.status.deliverySnapshot(), omo: { sessionOf: () => null },
         queueHeld: (paneId, fresh) => { steps.push(fresh === true ? "hold read now" : "hold as last read"); const held = on.held?.(fresh === true) ?? h.status.queueHeld(paneId, fresh); asked.push(held); return held; },
@@ -1930,6 +1931,26 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
       await flush();
       expect(writes).toEqual(["paste \u001b[200~steer\u001b[201~", "keys ctrl+enter"]);
       expect(results()).toMatchObject([{ id: 17, ok: true }]);
+    });
+
+    it("steers Claude on a native Windows pane with the key record of a real Ctrl+Enter as text: herdr types its name there as a plain CR", async () => {
+      const d = await delivering("a stand-in", true);
+      const { h, writes, steps, submit, flush, results } = d;
+      d.on.paste = () => { delete d.on.paste; h.next(); h.herdrSays({ ...h.pane, agent_status: "working" }); };
+      await submit(17, "steer");
+      await flush();
+      expect(writes).toEqual(["paste \u001b[200~steer\u001b[201~", `paste ${WINDOWS_CTRL_ENTER}`]);
+      expect(steps).not.toContain("keys");
+      expect(results()).toMatchObject([{ id: 17, ok: true }]);
+    });
+
+    it("commits a queued message on a native Windows pane with Enter, as anywhere: only a steer needs the key record", async () => {
+      const d = await delivering("a stand-in", true);
+      const { writes, submit, flush, results } = d;
+      await submit(18, "queued");
+      await flush();
+      expect(writes).toEqual(["paste \u001b[200~queued\u001b[201~", "keys Enter"]);
+      expect(results()).toMatchObject([{ id: 18, ok: true }]);
     });
 
     it.each(HERDR)("leaves a paste uncommitted when the wakeup fires between a queued message's paste and its Enter ($herdr)", async ({ told }) => {
