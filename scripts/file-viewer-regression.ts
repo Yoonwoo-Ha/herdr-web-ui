@@ -1970,6 +1970,15 @@ try {
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     page.on("pageerror", (error) => reportErrors.push(error.message));
+    // The page's own navigations, for a Back that times out to say where it went (one did in CI, run
+    // 47707272237: the app page hid and the report's load never came).
+    const started = Date.now();
+    const navigations: string[] = [];
+    const noteNavigation = (what: string) => navigations.push(`${Date.now() - started} ${what}`);
+    page.on("request", (request) => { if (request.isNavigationRequest() && request.frame() === page.mainFrame()) noteNavigation(`request ${request.url()}`); });
+    page.on("requestfailed", (request) => { if (request.isNavigationRequest()) noteNavigation(`${request.frame() === page.mainFrame() ? "failed" : "frame failed"} ${request.url()} ${request.failure()?.errorText}`); });
+    page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) noteNavigation(`at ${frame.url()}`); });
+    page.on("load", () => noteNavigation("load"));
     await page.addInitScript((fileOpen) => {
       if (window.top !== window) return;
       const settings = JSON.parse(localStorage.getItem("ovis:settings") ?? "{}") as Record<string, unknown>;
@@ -2026,7 +2035,10 @@ try {
         await reaches(row.forward, "Forward");
       }
       for (const [back, expected] of row.backs.entries()) {
-        await page.goBack();
+        noteNavigation(`Back ${back + 1}`);
+        await page.goBack().catch((cause: unknown) => {
+          throw new Error(`${row.name}: Back ${back + 1} did not load; navigations: ${JSON.stringify(navigations)}`, { cause });
+        });
         await reaches(expected, `Back ${back + 1}`);
       }
       for (const [forward, expected] of (row.forwards ?? []).entries()) {
