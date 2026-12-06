@@ -45,6 +45,11 @@ export function appendChatRowSlots(slots: ChatRowSlots, count: number): ChatRowS
   return insertChatRowSlots(slots, slots.rows.length, count);
 }
 
+/** Deterministic key that the next appended row slot will receive (for zero-unmount live streaming overlays). */
+export function nextChatRowSlotKey(slots: ChatRowSlots): string {
+  return JSON.stringify([slots.scope.machineId, slots.scope.paneId, slots.scope.historyId, slots.scope.incarnation, slots.nextSlot]);
+}
+
 /**
  * Where turns were written between turns already shown, by their index in `after`: a notice or a
  * subagent's result Claude Code records while a turn is at work goes before that turn

@@ -36,6 +36,7 @@ import { askOf, tokenContext, type CodexAsk, type ServedStatus, type ServedThrea
 import { modelPage, type CodexModel } from "./codex-models.ts";
 import type { PaneModelState } from "../../shared/pane-model.ts";
 import type { ApprovalDecision, ApprovalHub, ApprovalRequest, ApprovalSource } from "./hub.ts";
+import { publishConversationDelta } from "../conversation-delta.ts";
 
 /** The Codex versions measured with a TUI on its own server: its description's `tested.sdk` (shared/agents/codex.json). */
 const MEASURED = terminalWire("codex")!.tested.sdk!;
@@ -825,6 +826,7 @@ class Connection {
     this.runs = null;
     this.runningTurn = null;
     this.tellTurnEnds(false);
+    publishConversationDelta(this.paneId, { reset: true });
     changed(this.paneId);
   }
 
@@ -840,7 +842,10 @@ class Connection {
   }
 
   /** The pane this server's TUI runs in moved its address (CodexServers.rebind): cards and turns go there from now on. */
-  moveTo(paneId: string): void { this.paneId = paneId; }
+  moveTo(paneId: string): void {
+    if (this.paneId !== paneId) publishConversationDelta(this.paneId, { reset: true });
+    this.paneId = paneId;
+  }
 
   status(): ServedStatus | null {
     return this.thread === null ? null : {
@@ -940,6 +945,24 @@ class Connection {
           this.hub.tellTurn(this.paneId, SOURCE.kind, { turn: "began", prompt: this.turnId });
         }
         if (this.rerouted !== null && this.rerouted.turnId !== this.turnId) { this.rerouted = null; changed(this.paneId); }
+        publishConversationDelta(this.paneId, { reset: true });
+        break;
+      }
+      case "item/agentMessage/delta": {
+        if (threadId === null || threadId !== this.thread || this.subagents.has(threadId)) break;
+        const delta = typeof params["delta"] === "string" ? params["delta"] : "";
+        if (delta === "") break;
+        const itemId = typeof params["itemId"] === "string" ? params["itemId"] : undefined;
+        publishConversationDelta(this.paneId, { kind: "text", delta, ...(itemId !== undefined ? { itemId } : {}) });
+        break;
+      }
+      case "item/reasoning/summaryTextDelta":
+      case "item/reasoning/textDelta": {
+        if (threadId === null || threadId !== this.thread || this.subagents.has(threadId)) break;
+        const delta = typeof params["delta"] === "string" ? params["delta"] : "";
+        if (delta === "") break;
+        const itemId = typeof params["itemId"] === "string" ? params["itemId"] : undefined;
+        publishConversationDelta(this.paneId, { kind: "thinking", delta, ...(itemId !== undefined ? { itemId } : {}) });
         break;
       }
       case "thread/settings/updated": {
@@ -993,6 +1016,7 @@ class Connection {
             this.completed.splice(0, this.completed.length - COMPLETED_KEPT);
             this.tellTurnEnds(true, (wanted) => wanted === id);
           }
+          publishConversationDelta(this.paneId, { reset: true, final: true });
         }
         break;
       }
@@ -1060,6 +1084,7 @@ class Connection {
     this.held.clear();
     this.asks.clear();
     this.tellTurnEnds(false);
+    publishConversationDelta(this.paneId, { reset: true });
     if (this.thread !== null) changed(this.paneId);
     for (const resolve of this.calls.values()) resolve({ error: { message: "closed" }, closed: true });
     this.calls.clear();

@@ -1,13 +1,16 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { act, createElement, type ComponentProps } from "react";
+import { act, createElement, Fragment, type ComponentProps } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 
 import * as i18n from "../lib/i18n.ts";
 import { paneStorageId } from "../../shared/machines.ts";
 import { readChatPosition } from "../lib/chatScrollMemory.ts";
+import type { ConversationDeltaFrame } from "../lib/conversationStream.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { ChatView } from "./ChatView.tsx";
-import { loadChatTimeline } from "./chatTimelineLoader.ts";
+import type { ChatTimelineProps, ChatTimelineRow } from "./ChatTimeline.tsx";
+import * as timelineLoader from "./chatTimelineLoader.ts";
+const { loadChatTimeline } = timelineLoader;
 
 class Scroller {
   clientHeight = 758;
@@ -351,4 +354,131 @@ test("scrolling away captures reading position synchronously before immediate un
   expect(saved).toBeDefined();
   expect(saved?.atEnd).toBe(false);
   expect(saved?.offset).toBe(-26);
+});
+
+test.each(["extend", "append"] as const)("a streaming delta can %s the live reply without changing the timeline data", async (mode) => {
+  let timelineData: readonly ChatTimelineRow[] = [];
+  function observeTimeline<Row extends ChatTimelineRow>(props: ChatTimelineProps<Row>) {
+    timelineData = props.rows;
+    // Mount the actual chat row renderers without relying on virtual measurements in happy-dom.
+    return <>{props.rows.map((row, index) => <Fragment key={row.key}>{props.renderRow(row, index)}</Fragment>)}</>;
+  }
+  const loader = spyOn(timelineLoader, "useChatTimeline").mockReturnValue(observeTimeline);
+  let deltaListener: ((frame: ConversationDeltaFrame) => void) | null = null;
+  const onConversationDelta = (listener: typeof deltaListener) => { deltaListener = listener; };
+  const paneId = `stable-live-row-${mode}`;
+  fetchSpy.mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
+    if (!String(input).includes("pane/conversation?")) return Response.json({ commands: [], prompt: null, outcomes: [] });
+    return Response.json({ source: "codex-transcript", history_id: paneId, turns: [
+      { role: "user", ts: "2026-01-01T00:00:00Z", parts: [{ kind: "text", text: "Earlier question" }] },
+      { role: "assistant", ts: "2026-01-01T00:00:01Z", parts: [{ kind: "text", phase: "final_answer", text: "Earlier answer" }] },
+      { role: "user", ts: "2026-01-01T00:00:02Z", parts: [{ kind: "text", text: "Another question" }] },
+      ...(mode === "extend" ? [{ role: "assistant", ts: "2026-01-01T00:00:03Z", parts: [{ kind: "text", text: "Live reply" }] }] : []),
+    ] });
+  }, { preconnect: globalThis.fetch.preconnect }));
+  const stream = (delta: string) => act(async () => {
+    deltaListener?.({ type: "conversation-delta", pane_id: paneId, kind: "text", delta });
+  });
+  try {
+    await page.render(<SettingsProvider><ChatView paneId={paneId} refreshKey={0} connected ended={false}
+      agent="codex" agentStatus="working" onConversationDelta={onConversationDelta} /></SettingsProvider>);
+    const beforeStream = timelineData;
+    expect(beforeStream).toHaveLength(mode === "extend" ? 4 : 3);
+    await stream("Live reply");
+    expect(page.container.textContent).toContain("Live reply");
+    const before = timelineData;
+    expect(before).toHaveLength(4);
+    await stream(" keeps growing");
+    expect(page.container.textContent).toContain("Live reply keeps growing");
+    expect(timelineData).toBe(before);
+    for (const [index, row] of beforeStream.entries()) expect(timelineData[index]).toBe(row);
+    if (mode === "append") {
+      const removedKey = before.at(-1)?.key;
+      await act(async () => { deltaListener?.({ type: "conversation-delta", pane_id: paneId, reset: true, resync: true }); });
+      expect(timelineData).toHaveLength(3);
+      await act(async () => { deltaListener?.({ type: "conversation-delta", pane_id: paneId, reset: true }); });
+      await stream("A new reply");
+      expect(timelineData).toHaveLength(4);
+      expect(timelineData.at(-1)?.key).not.toBe(removedKey);
+    }
+  } finally {
+    loader.mockRestore();
+  }
+});
+
+test("hiding ChatView discards an active live-stream overlay so a missed final reset never leaves stale text below the final answer", async () => {
+  await loadChatTimeline();
+  const prevWindowRaf = page.window.requestAnimationFrame;
+  const prevGlobalRaf = globalThis.requestAnimationFrame;
+  const runRaf = (cb: FrameRequestCallback) => window.setTimeout(() => cb(performance.now()), 0);
+  Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: runRaf });
+  Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, writable: true, value: runRaf });
+  try {
+    let phase: "running" | "done" = "running";
+    let deltaListener: ((frame: ConversationDeltaFrame) => void) | null = null;
+    const onConversationDelta = (listener: typeof deltaListener) => { deltaListener = listener; };
+
+    let doneFetches = 0;
+    fetchSpy.mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (!url.includes("pane/conversation")) return Response.json({ commands: [], prompt: null, outcomes: [] });
+      if (phase === "done") doneFetches += 1;
+      return Response.json(
+        phase === "running"
+          ? { source: "codex-transcript", history_id: "h-hide", turns: [{ role: "user", ts: "2026-01-01T00:00:00Z", parts: [{ kind: "text", text: "Check" }] }] }
+          : {
+            source: "codex-transcript",
+            history_id: "h-hide",
+            turns: [
+              { role: "user", ts: "2026-01-01T00:00:00Z", parts: [{ kind: "text", text: "Check" }] },
+              { role: "assistant", ts: "2026-01-01T00:00:01Z", end_ts: "2026-01-01T00:00:02Z", parts: [{ kind: "text", phase: "final_answer", text: "Done." }] },
+            ],
+          },
+      );
+    }, { preconnect: globalThis.fetch.preconnect }));
+
+    let readTurns = 0;
+    const finalRead = Promise.withResolvers<void>();
+    const onRead = (_pane: string, info: { turns: number } | null) => {
+      if (info) readTurns = info.turns;
+      if (info?.turns === 2) finalRead.resolve();
+    };
+    const renderView = async (visible: boolean, agentStatus: "working" | "idle", refreshKey = 0) => {
+      await page.render(createElement(SettingsProvider, null, createElement(ChatView, {
+        paneId: "hide-overlay-pane",
+        visible,
+        refreshKey,
+        connected: true,
+        ended: false,
+        agent: "codex",
+        agentStatus,
+        onConversationDelta,
+        onRead,
+      })));
+    };
+
+    await renderView(true, "working", 0);
+    expect(deltaListener).not.toBeNull();
+    await act(async () => {
+      deltaListener?.({ type: "conversation-delta", pane_id: "hide-overlay-pane", kind: "text", delta: "Checking" });
+    });
+    expect(page.container.textContent).toContain("Checking");
+
+    // Hide the tab while Codex finishes without delivering a final reset frame.
+    await renderView(false, "working", 0);
+    expect(deltaListener).toBeNull();
+    phase = "done";
+
+    // Return to the tab: final answer appears and stale "Checking" commentary is gone.
+    await renderView(true, "idle", 1);
+    await finalRead.promise;
+    await act(async () => {});
+    expect(doneFetches).toBeGreaterThanOrEqual(1);
+    expect(readTurns).toBe(2);
+    expect(page.container.textContent).toContain("Done.");
+    expect(page.container.textContent).not.toContain("Checking");
+  } finally {
+    Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: prevWindowRaf });
+    Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, writable: true, value: prevGlobalRaf });
+  }
 });

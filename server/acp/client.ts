@@ -13,6 +13,7 @@ import { AcpHistory } from "./history.ts";
 import { KeeperRequests } from "./requests.ts";
 import { KeeperAnswers, type AnswerOutcome } from "./answers.ts";
 import { KeeperQuestions } from "./questions.ts";
+import type { ConversationDeltaEvent } from "../conversation-delta.ts";
 
 import { KeeperDisconnected, approval, parseLine, record, text, type AcpApproval, type AcpTurn, type AnnouncedToolCall, type Message, type Row } from "./messages.ts";
 
@@ -90,6 +91,7 @@ export class KeeperClient {
   /** the keeper's ids of the `session/set_config_option` requests any client sent that the agent has not answered yet */
   private readonly configChanges = new Set<unknown>();
   private readonly listeners = new Set<() => void>();
+  private readonly deltaListeners = new Set<(event: ConversationDeltaEvent) => void>();
   private readonly waiting = new Set<() => void>();
   private readonly connectTo: (path: string) => Socket;
 
@@ -127,6 +129,16 @@ export class KeeperClient {
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
+  }
+
+  /** Called for live streaming text/thinking deltas and turn lifecycle resets (never during replay). */
+  onDelta(listener: (event: ConversationDeltaEvent) => void): () => void {
+    this.deltaListeners.add(listener);
+    return () => { this.deltaListeners.delete(listener); };
+  }
+
+  private emitDelta(event: ConversationDeltaEvent): void {
+    for (const listener of [...this.deltaListeners]) listener(event);
   }
 
   /** The permission requests nobody answered yet, oldest first. */
@@ -210,6 +222,7 @@ export class KeeperClient {
 
   /** The connection ended: this connection's requests get no answer now (the keeper answers the connection that sent them). */
   private dropped(): void {
+    if (this.client !== null) this.emitDelta({ reset: true });
     this.client = null;
     this.requests.dropped();
   }
@@ -265,6 +278,7 @@ export class KeeperClient {
     const previousSession = this.history.session;
     this.history.observe(entry, Buffer.byteLength(line) + 1);
     if (previousSession !== this.history.session) {
+      if (this.connected) this.emitDelta({ reset: true });
       this.approvals.clear();
       this.toolCalls.clear();
       this.questions.clear();
@@ -300,6 +314,7 @@ export class KeeperClient {
           this.usage = null;
           this.prompts.add(message.id);
           this.turn = { running: true, stopReason: null, text: "", error: null };
+          if (this.connected) this.emitDelta({ reset: true });
           return true;
         }
         return false;
@@ -374,7 +389,17 @@ export class KeeperClient {
         this.sessionMode = update.currentModeId;
         return true;
       }
-      const chunk = text(record(update?.["content"])?.["text"]);
+      const rawChunk = record(update?.["content"])?.["text"];
+      if (this.connected && this.turn?.running) {
+        if (update?.["sessionUpdate"] === "agent_message_chunk" && typeof rawChunk === "string" && rawChunk !== "") {
+          this.emitDelta({ kind: "text", delta: rawChunk });
+        } else if (update?.["sessionUpdate"] === "agent_thought_chunk" && typeof rawChunk === "string" && rawChunk !== "") {
+          this.emitDelta({ kind: "thinking", delta: rawChunk });
+        } else if (update?.["sessionUpdate"] === "tool_call") {
+          this.emitDelta({ reset: true, final: true });
+        }
+      }
+      const chunk = text(rawChunk);
       if (update?.["sessionUpdate"] !== "agent_message_chunk" || chunk === null || this.turn === null || !this.turn.running) return false;
       this.turn = { ...this.turn, text: this.turn.text + chunk };
       return true;
@@ -385,6 +410,7 @@ export class KeeperClient {
     const total = record(message.result?.usage)?.totalTokens;
     if (typeof total === "number" && Number.isSafeInteger(total) && total >= 0) this.usage = { ...this.usage, tokens: total };
     this.turn = { running: this.prompts.size > 0, stopReason, text: this.turn?.text ?? "", error: error === null ? null : text(error["message"]) ?? "error" };
+    if (this.connected) this.emitDelta({ reset: true, final: true });
     return true;
   }
 
@@ -416,7 +442,10 @@ export class KeeperClient {
       case "_keeper/agent_exit":
         this.agentGone = method === "_keeper/agent_exit";
         this.prompts.clear();
-        if (this.turn?.running) this.turn = { ...this.turn, running: false };
+        if (this.turn?.running) {
+          this.turn = { ...this.turn, running: false };
+          if (this.connected) this.emitDelta({ reset: true });
+        }
         return true;
       case "_keeper/resolved": {
         if (id === null) return false;

@@ -4,7 +4,7 @@ import { RECEIPT_RESUME_ID } from "../../shared/receipt-resume.ts";
 import { ConversationMonitor } from "../conversation-monitor.ts";
 import { CoreAttachSession } from "../herdr-core/attach-session.ts";
 import { type SightingFacts, sightingFacts } from "../input-guard.ts";
-import { OUTPUT_HARD_BYTES, OUTPUT_HIGH_BYTES, OUTPUT_STALL_MS, OutputWindow, ReplayBuffer, wireBytes } from "../output-window.ts";
+import { OUTPUT_HARD_BYTES, OUTPUT_HIGH_BYTES, OUTPUT_LOW_BYTES, OUTPUT_STALL_MS, OutputWindow, ReplayBuffer, wireBytes } from "../output-window.ts";
 import { OutputZstd } from "../output-zstd.ts";
 import { offersZstd, TERMINAL_ZSTD_MIN_BYTES } from "../../shared/terminal-zstd.ts";
 import { backlog, broadcastMessage, type Client, connectionOf, send } from "./connections.ts";
@@ -62,6 +62,7 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
   const retiringAttachments = new Map<string, Promise<void>>();
   // A viewer that gave up its claim still owns any input its attach is draining.
   const drainingAttachments = new Map<string, { readonly owner: Client; readonly process: PtyAttachment["process"] | WindowsControl }>();
+  const dirtyPreviews = new WeakMap<Client, Set<string>>();
 
   function follows(client: Client, paneId: string): boolean {
     return !connectionOf(client).closing && client.readyState === WebSocket.OPEN
@@ -74,14 +75,40 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
     }
   }
 
+  function clearDirtyPreview(client: Client, paneId: string): boolean {
+    const dirty = dirtyPreviews.get(client);
+    if (!dirty?.has(paneId)) return true;
+    if (follows(client, paneId) && send(client, { type: "conversation-delta", pane_id: paneId, reset: true, resync: true }, () => {}) === 0) return false;
+    dirty.delete(paneId);
+    return true;
+  }
+
+  function notifyConversationDelta(frame: Extract<ServerMessage, { type: "conversation-delta" }>): void {
+    for (const client of clients) {
+      if (!follows(client, frame.pane_id)) continue;
+      if (!clearDirtyPreview(client, frame.pane_id)) continue;
+      // Best effort, including the encoded frame in the budget. A dropped chunk must not
+      // leave a prefix that a later suffix (or final reset) could make look like a whole answer.
+      if (backlog(client) < OUTPUT_LOW_BYTES && send(client, frame, () => {}) !== 0) continue;
+      let dirty = dirtyPreviews.get(client);
+      if (!dirty) dirtyPreviews.set(client, dirty = new Set());
+      dirty.add(frame.pane_id);
+      clearDirtyPreview(client, frame.pane_id);
+    }
+  }
+
   const conversations = new ConversationMonitor((paneId, signature) => {
     transcriptChanged?.(paneId);
     notifyConversation(paneId, signature);
   }, options.codexHome, options.devinDbPath, options.opencodeDb, options.hermesHome, options.grokHome, options.museData);
 
   function releaseConversation(paneId: string): void {
-    for (const client of clients) if (follows(client, paneId)) return;
-    conversations.unwatch(paneId);
+    let followed = false;
+    for (const client of clients) {
+      if (follows(client, paneId)) followed = true;
+      else dirtyPreviews.get(client)?.delete(paneId);
+    }
+    if (!followed) conversations.unwatch(paneId);
   }
 
   function reconcileOutput(paneId: string): void {
@@ -508,6 +535,7 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
   }
 
   function dropClaims(client: Client): void {
+    dirtyPreviews.delete(client);
     client.data.attached.clear();
     client.data.conversationInterests.clear();
     const followed = [...client.data.conversationWatches];
@@ -564,6 +592,9 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
 
   function drainOutput(client: Client): void {
     for (const paneId of client.data.attached.keys()) reconcileOutput(paneId);
+    for (const paneId of dirtyPreviews.get(client) ?? []) {
+      if (!clearDirtyPreview(client, paneId)) break;
+    }
   }
 
   const terminalFrames = {
@@ -799,5 +830,5 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
   };
 
   const views: ReadonlyMap<string, AttachmentView> = attachments;
-  return { attachments: views, conversations, notifyConversation, reconcileOutput, closeAttachment, closeAttachments, paneMoved, detachClaimed, dropClaims, releaseFit, sight, poke, drainOutput, terminalFrames };
+  return { attachments: views, conversations, notifyConversation, notifyConversationDelta, reconcileOutput, closeAttachment, closeAttachments, paneMoved, detachClaimed, dropClaims, releaseFit, sight, poke, drainOutput, terminalFrames };
 }

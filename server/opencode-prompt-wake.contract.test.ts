@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { HerdrPane } from "../shared/protocol.ts";
 import * as herdr from "./herdr/client.ts";
 import { closeOpenCodeNative, onOpenCodePromptChange, openCodePaneService } from "./opencode-native.ts";
+import { onConversationDelta, resetConversationDeltasForTest, type ConversationDeltaMessage } from "./conversation-delta.ts";
 import { forgetOpenCodeService, openCodeServiceOptions } from "./opencode-service.ts";
 import recording from "./fixtures/opencode-permission-2.2.2.json";
 import forms from "./fixtures/opencode-form-2.2.2.json";
@@ -200,5 +201,42 @@ describe("OpenCode 2.2.2 permission and question form events wake the prompt wat
     replaced.send(stream, recording.events.at(-1), recording.events[0]);
     await woken.reach(1);
     expect(woken.seen).toEqual(["p_first"]);
+  });
+
+  it("preserves buffered conversation deltas when reverifying the same session binding, and resets when the session changes", async () => {
+    const { service, stream } = await verified("reverify-deltas");
+    const deltas: ConversationDeltaMessage[] = [];
+    let arrived = Promise.withResolvers<void>();
+    const stopDeltas = onConversationDelta((frame) => {
+      if (frame.pane_id !== "p_first") return;
+      deltas.push(frame);
+      arrived.resolve();
+    });
+    listeners.push(() => {
+      stopDeltas();
+      resetConversationDeltasForTest();
+    });
+
+    service.send(stream, {
+      type: "message.part.delta",
+      data: { sessionID: first, field: "text", partID: "part_1", delta: "Streaming " },
+    });
+    // Reverify the identical pane/session/service/pid binding while the token is still buffered.
+    expect(await openCodePaneService(pane("p_first", first))).not.toBeNull();
+    service.send(stream, {
+      type: "message.part.delta",
+      data: { sessionID: first, field: "text", partID: "part_1", delta: "reply" },
+    });
+    await within(arrived.promise, "the coalesced delta frame");
+    expect(deltas).toEqual([
+      { type: "conversation-delta", pane_id: "p_first", kind: "text", delta: "Streaming reply", item_id: "part_1" },
+    ]);
+
+    deltas.length = 0;
+    arrived = Promise.withResolvers<void>();
+    // Switching the pane to a different session must emit a reset frame.
+    expect(await openCodePaneService(pane("p_first", second))).not.toBeNull();
+    await within(arrived.promise, "the session-change reset frame");
+    expect(deltas).toEqual([{ type: "conversation-delta", pane_id: "p_first", reset: true }]);
   });
 });

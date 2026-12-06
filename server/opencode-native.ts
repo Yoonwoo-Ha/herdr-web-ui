@@ -17,6 +17,7 @@ import { skillTokens, type PromptPiece } from "./opencode-skill-attach.ts";
 import { AGENT_SOURCES } from "./skills/index.ts";
 import { commandSendFrom, noteCommandEvidence } from "./prompt.ts";
 import type { CommandSend } from "./outcome.ts";
+import { publishConversationDelta, type ConversationDeltaEvent } from "./conversation-delta.ts";
 
 type Stream = { key: string; connected: boolean; close(): void };
 let stream: Stream | null = null;
@@ -191,6 +192,38 @@ function wakePanes(key: string, sessionID?: string): void {
   }
 }
 
+function deltaFromOpenCodeEvent(event: OpenCodeEvent): ConversationDeltaEvent | null {
+  if (event.type === "session.execution.started") return { reset: true };
+  if (event.type === "session.execution.succeeded" || event.type === "session.execution.failed" || event.type === "session.execution.interrupted") {
+    return { reset: true, final: true };
+  }
+  if (event.type === "message.part.delta") {
+    const delta = event.data.delta;
+    if (typeof delta !== "string" || delta === "") return null;
+    const field = typeof event.data.field === "string" ? event.data.field : undefined;
+    const partType = typeof event.data.partType === "string" ? event.data.partType
+      : typeof event.data.type === "string" ? event.data.type : undefined;
+    const kind = field === "reasoning" || field === "thinking" || partType === "reasoning" || partType === "thinking"
+      ? "thinking"
+      : field === undefined || field === "text" || partType === "text" ? "text" : null;
+    if (kind === null) return null;
+    const itemId = typeof event.data.partID === "string" ? event.data.partID
+      : typeof event.data.messageID === "string" ? event.data.messageID : undefined;
+    return { kind, delta, ...(itemId !== undefined ? { itemId } : {}) };
+  }
+  return null;
+}
+
+function forwardOpenCodeDelta(key: string, event: OpenCodeEvent): void {
+  const sessionID = event.data.sessionID;
+  if (typeof sessionID !== "string") return;
+  const delta = deltaFromOpenCodeEvent(event);
+  if (delta === null) return;
+  for (const [paneId, entry] of verifiedPanes) {
+    if (entry.key === key && entry.sessionID === sessionID) publishConversationDelta(paneId, delta);
+  }
+}
+
 function ensureStream(service: OpenCodeService): Stream {
   const key = JSON.stringify(service.config);
   if (stream?.key === key) return stream;
@@ -204,12 +237,17 @@ function ensureStream(service: OpenCodeService): Stream {
     onClose: () => {
       catalogs.clear();
       next.connected = false;
+      for (const [paneId, entry] of verifiedPanes) {
+        if (entry.key === key) publishConversationDelta(paneId, { reset: true });
+      }
       // a compaction's end may have gone by while the stream was down: a later one is not this send's
       for (let index = watches.length - 1; index >= 0; index--) if (watches[index]!.compact !== undefined) watches.splice(index, 1);
     },
     onEvent: (event) => {
       onEvent(event);
-      if (stream !== next || !PROMPT_EVENTS.has(event.type)) return;
+      if (stream !== next) return;
+      forwardOpenCodeDelta(key, event);
+      if (!PROMPT_EVENTS.has(event.type)) return;
       const sessionID = promptEventSession(event);
       if (typeof sessionID === "string") wakePanes(key, sessionID);
     },
@@ -256,7 +294,7 @@ export function releaseOpenCodePane(paneId: string, checkpoint = Infinity): void
   for (const verification of inFlightByPane.get(paneId) ?? []) { verification.cancelled = true; inFlight.delete(verification); }
   inFlightByPane.delete(paneId);
   for (const { handed } of paneTrackers.values()) handed.delete(paneId);
-  verifiedPanes.delete(paneId);
+  if (verifiedPanes.delete(paneId)) publishConversationDelta(paneId, { reset: true });
   if (verifiedPanes.size === 0) stopRecheck();
   for (let index = watches.length - 1; index >= 0; index--) if (watches[index]!.paneId === paneId) watches.splice(index, 1);
   if (stream && ![...verifiedPanes.values()].some((entry) => entry.key === stream!.key)) {
@@ -318,7 +356,10 @@ export async function openCodePaneService(pane: Pick<HerdrPane, "agent" | "agent
   }
   if (paneId === undefined || superseded) return { service: service!, sessionID };
   const live = ensureStream(service!);
+  const previous = verifiedPanes.get(paneId);
+  const bindingChanged = previous !== undefined && (previous.sessionID !== sessionID || previous.key !== live.key || previous.pid !== pid);
   verifiedPanes.delete(paneId);
+  if (bindingChanged) publishConversationDelta(paneId, { reset: true });
   verifiedPanes.set(paneId, { sessionID, key: live.key, until: Date.now() + PANE_VERIFIED_MS, generation: ++verificationGeneration, pid, started: verification.started });
   for (const [track, { handed }] of paneTrackers) handOver(track, handed, paneId);
   scheduleRecheck();

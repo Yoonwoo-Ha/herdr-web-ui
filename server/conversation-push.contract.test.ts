@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ClientMessage, ConversationResponse, ServerMessage } from "../shared/protocol.ts";
 import { ConversationMonitor } from "./conversation-monitor.ts";
+import { publishConversationDelta } from "./conversation-delta.ts";
 import { forgetTranscriptState } from "./conversation.ts";
 import { createServer } from "./index.ts";
 import { herdrRpc, sessionSnapshot, workspaceClose, workspaceCreate } from "./herdr/client.ts";
@@ -494,6 +495,38 @@ describe("native conversation invalidation", () => {
     a.ws.close();
     b.ws.close();
   }, 45_000);
+
+  it("delivers live conversation-delta frames only to clients watching that pane", async () => {
+    const watcher = await connect();
+    const terminalOnly = await connect();
+    attach(watcher);
+    watch(watcher);
+    attach(terminalOnly);
+    await barrier(watcher);
+    await barrier(terminalOnly);
+
+    const afterWatcher = watcher.frames.length;
+    const afterTerminal = terminalOnly.frames.length;
+    publishConversationDelta(paneId, { kind: "text", delta: "Streamed " });
+    publishConversationDelta(paneId, { kind: "text", delta: "live!" });
+    publishConversationDelta(paneId, { reset: true, final: true });
+
+    const deltaFrame = await watcher.waitFor(
+      (frame) => frame.type === "conversation-delta" && frame.pane_id === paneId && frame.delta === "Streamed live!",
+      afterWatcher,
+    );
+    const resetFrame = await watcher.waitFor(
+      (frame) => frame.type === "conversation-delta" && frame.pane_id === paneId && frame.reset === true && frame.final === true,
+      afterWatcher,
+    );
+    expect(deltaFrame.type).toBe("conversation-delta");
+    expect(resetFrame.type).toBe("conversation-delta");
+
+    await barrier(terminalOnly);
+    expect(terminalOnly.frames.slice(afterTerminal).some((frame) => frame.type === "conversation-delta")).toBe(false);
+    watcher.ws.close();
+    terminalOnly.ws.close();
+  }, 20_000);
 
   it("releases native interest when the owned pane ends and refuses a stale enable", async () => {
     const socket = await connect();

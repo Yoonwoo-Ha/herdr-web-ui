@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState, type MutableRefOb
 import { afterRead, greetingMemory, rememberGreeting, type ChatRead } from "./greeting.ts";
 import { paneStorageId } from "../../shared/machines.ts";
 import type { AgentStatus, ConversationMetadata, InteractivePrompt } from "../../shared/protocol.ts";
+import type { ConversationDeltaFrame } from "./conversationStream.ts";
 import type { TypedAnswer } from "./promptAnswer.ts";
 import type { HerdrSocket } from "./ws.ts";
 import type { StillOpen } from "./paneTerminalShared.ts";
@@ -31,6 +32,10 @@ export function useChatCallbacks(deps: ChatCallbacksDeps) {
   const chatOutputRef = useRef<(() => void) | null>(null);
   const onTerminalOutput = useCallback((listener: (() => void) | null) => {
     chatOutputRef.current = listener;
+  }, []);
+  const chatDeltaRef = useRef<((frame: ConversationDeltaFrame) => void) | null>(null);
+  const onConversationDelta = useCallback((listener: ((frame: ConversationDeltaFrame) => void) | null) => {
+    chatDeltaRef.current = listener;
   }, []);
   const [chatSent, setChatSent] = useState(0);
   const [chatUnsent, setChatUnsent] = useState(0);
@@ -97,5 +102,5 @@ export function useChatCallbacks(deps: ChatCallbacksDeps) {
       && previous.value?.context?.window === value?.context?.window ? previous : { pane, value });
   }, []);
 
-  return { conversationPushes, setConversationPushes, onConversationWatch, chatOutputRef, onTerminalOutput, chatSent, setChatSent, chatUnsent, setChatUnsent, chatMetadata, redrawGreeting, onChatRead, greetingRoom, setGreetingRoom, greetingRef, chatPrompt, promptRefresh, setPromptRefresh, chatSuggestion, chatRestored, pendingAnswer, setPendingAnswer, promptDock, setPromptDock, onPromptAnswered, clearPendingAnswer, onChatPrompt, onChatMetadata, onChatSuggestion, onChatRestored };
+  return { conversationPushes, setConversationPushes, onConversationWatch, chatOutputRef, onTerminalOutput, chatDeltaRef, onConversationDelta, chatSent, setChatSent, chatUnsent, setChatUnsent, chatMetadata, redrawGreeting, onChatRead, greetingRoom, setGreetingRoom, greetingRef, chatPrompt, promptRefresh, setPromptRefresh, chatSuggestion, chatRestored, pendingAnswer, setPendingAnswer, promptDock, setPromptDock, onPromptAnswered, clearPendingAnswer, onChatPrompt, onChatMetadata, onChatSuggestion, onChatRestored };
 }

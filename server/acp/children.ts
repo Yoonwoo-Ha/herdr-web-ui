@@ -18,6 +18,7 @@ import { hasQuestionForms } from "./question-form.ts";
 import { keeperRunning } from "./keeper-process.ts";
 import { acpKeeperBin } from "./keeper-bin.ts";
 import { resolveHarness, type OwnDaemon } from "../agent-tools/harnesses.ts";
+import { publishConversationDelta } from "../conversation-delta.ts";
 
 type AcpHcMethod = "terminal.run" | "terminal.kill" | "terminal.list" | "terminal.label" | "machine.exec";
 /** The hc calls the registry makes (HcConnection, or a test's stand-in). */
@@ -170,6 +171,7 @@ export class AcpChildren {
   }
 
   private readonly children = new Map<string, AcpChild>();
+  private readonly deltaStops = new Map<string, () => void>();
   private readonly opening = new Map<string, string | undefined>();
 
   constructor(private readonly dir: string, private readonly options: AcpChildrenOptions = {}) {}
@@ -293,6 +295,9 @@ export class AcpChildren {
 
   private add(child: AcpChild): AcpChild {
     this.children.set(child.id, child);
+    this.deltaStops.get(child.id)?.();
+    const offDelta = child.client.onDelta((event) => publishConversationDelta(child.terminal, event));
+    this.deltaStops.set(child.id, offDelta);
     let state = child.client.status;
     let plan = child.client.history.plan;
     let hold = child.client.holdGeneration;
@@ -308,6 +313,8 @@ export class AcpChildren {
       }
       if (!child.client.keeperGone) return;
       off();
+      offDelta();
+      this.deltaStops.delete(child.id);
       this.children.delete(child.id);
       if (!keeperRunning(child.root)) void this.removeRoot(child.root);
     });
@@ -399,6 +406,8 @@ export class AcpChildren {
     const { client } = child;
     this.cancelTurn(id);
     await this.end(child.terminal, child.root);
+    this.deltaStops.get(id)?.();
+    this.deltaStops.delete(id);
     client.close();
     if (this.children.get(id) === child) this.children.delete(id);
   }
@@ -427,6 +436,8 @@ export class AcpChildren {
 
   /** The server stops: its clients close, and the keepers go on with their turns. */
   close(): void {
+    for (const stop of this.deltaStops.values()) stop();
+    this.deltaStops.clear();
     for (const child of this.children.values()) child.client.close();
     this.children.clear();
   }

@@ -26,6 +26,39 @@ const { createTerminalRegistry } = await import("./terminals.ts");
 
 afterEach(() => mock.restore());
 
+it("drops a failed conversation delta without closing the socket and resets the preview before the next delta", () => {
+  const frames: ServerMessage[] = [];
+  const closed: (number | undefined)[] = [];
+  let accept = true;
+  const client = {
+    data: connectionData({ deviceId: undefined, readOnly: true }), readyState: WebSocket.OPEN,
+    getBufferedAmount: () => 0,
+    send: (text: string) => {
+      if (!accept) return 0;
+      frames.push(JSON.parse(text));
+      return text.length;
+    },
+    close(code?: number) { closed.push(code); },
+  };
+  const registry = createTerminalRegistry({
+    options: {}, clients: new Set([client]), stopped: () => false, terminalAttach: async () => true,
+    holdFor: 0, heldRetry: 0, retryFor: 0, relookupFor: 0,
+    holdPending() {}, holdPendingPane() {}, attached() {}, inputReady() {}, end() {},
+  });
+  const pane = "watched";
+  client.data.conversationWatches.add(pane);
+  const delta = (text: string) => ({ type: "conversation-delta", pane_id: pane, kind: "text", delta: text } as const);
+  registry.notifyConversationDelta(delta("first"));
+  accept = false;
+  registry.notifyConversationDelta(delta("missed"));
+  accept = true;
+  registry.drainOutput(client);
+  expect(closed).toEqual([]);
+  expect(frames).toEqual([delta("first"), { type: "conversation-delta", pane_id: pane, reset: true, resync: true }]);
+  registry.notifyConversationDelta(delta("next"));
+  expect(frames.at(-1)).toEqual(delta("next"));
+});
+
 async function join({ readOnly = false, ready, recovering, times = 1, receiptResumeId, verifyResume, replayPrefix, retained = "retained screen" }: { readOnly?: boolean; ready: boolean; recovering?: boolean; times?: number; receiptResumeId?: string; verifyResume?: (id: string | undefined) => void; replayPrefix?: string; retained?: string }): Promise<ServerMessage[]> {
   const frames: ServerMessage[] = [];
   const client = {
