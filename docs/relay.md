@@ -1466,8 +1466,9 @@ plugin ([native-app.md](native-app.md#direct-on-the-same-network)); a browser st
   being reported as a lost carrier. The reconnect of a planned switch (below) does not open the
   relay early: the carrier the probe just proved gets its whole 1.5 s first. While the relay carries it, it probes them (a socket, `assigned` and
   the Noise handshake to the pinned key, closed before `HELLO`, so the PC holds no session) after
-  each admission (at most every 5 minutes, the next one due even across a reconnect), on `online`
-  and when the page comes back to the foreground; once one proves to be the PC, no request is under
+  each admission (at most every 5 minutes, the next one due even across a reconnect), on `online`,
+  when the network's type changes (`navigator.connection`, such as a phone that joins a Wi-Fi: at once,
+  then at most every 10 s) and when the page comes back to the foreground; once one proves to be the PC, no request is under
   way (uploads still being read included) and no WebSocket sent anything for 3 s, it closes the
   relay channel and the reconnect lands on that carrier, which nobody is told of as a lost carrier. A
   stream is never moved: the switch is a reconnect like any other. A failure before the PC answers

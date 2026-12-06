@@ -75,6 +75,19 @@ const RERACE_MARGIN_MS = 20;
  * a race also counts opening the socket, which could otherwise send the reconnect straight back.
  */
 const RERACE_HEAD_START_MS = 300;
+/**
+ * A change of the network's type (Wi-Fi joined or left: `navigator.connection`, which Android's WebView and Chrome have)
+ * re-probes the PC's direct carriers at once, at most this often: changes inside the wait probe once when it ends. A
+ * phone that walks onto the PC's Wi-Fi with the app open fires no `online` (it never went offline), and would otherwise
+ * stay on the relay until the next probe, five minutes or more away.
+ */
+export const NETWORK_REPROBE_MIN_MS = 10_000;
+
+interface NetworkInformationLike extends EventTarget { readonly type?: string }
+
+function networkInformation(): NetworkInformationLike | undefined {
+  return (globalThis.navigator as { connection?: NetworkInformationLike } | undefined)?.connection;
+}
 
 
 function deferred(): { readonly promise: Promise<void>; readonly resolve: () => void; readonly reject: (error: unknown) => void } {
@@ -298,6 +311,20 @@ export class RelayTransport implements Transport {
       void this.connect().catch((error: unknown) => this.failed(error));
     }
   };
+  private networkType: string | undefined;
+  private networkProbedAt = -Infinity;
+  private cancelNetworkProbe: (() => void) | undefined;
+  /** Only the type counts: the estimates beside it (effectiveType, downlink, rtt) change all the time on one network. */
+  private readonly networkChanged = (): void => {
+    const type = networkInformation()?.type;
+    if (this.stopped || type === this.networkType) return;
+    this.networkType = type;
+    if (this.cancelNetworkProbe) return;
+    const timers = this.options.clock ?? clock;
+    const probe = (): void => { this.cancelNetworkProbe = undefined; this.networkProbedAt = timers.now(); this.networkBack(); };
+    const wait = this.networkProbedAt + NETWORK_REPROBE_MIN_MS - timers.now();
+    if (wait <= 0) probe(); else this.cancelNetworkProbe = timers.setTimeout(probe, wait);
+  };
   private readonly networkBack = (): void => {
     // a network change may have brought the device back onto the PC's LAN or Tailscale: give direct its head start again
     this.relayWinners.delete(this.offer.server_id);
@@ -355,6 +382,9 @@ export class RelayTransport implements Transport {
     globalThis.addEventListener?.("online", this.networkBack);
     globalThis.addEventListener?.("pageshow", this.restored);
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.wake);
+    const network = networkInformation();
+    this.networkType = network?.type;
+    network?.addEventListener?.("change", this.networkChanged);
   }
 
   private armWake(): void {
@@ -1046,6 +1076,9 @@ export class RelayTransport implements Transport {
     this.options.signal?.removeEventListener("abort", this.aborted);
     globalThis.removeEventListener?.("online", this.networkBack);
     globalThis.removeEventListener?.("pageshow", this.restored);
+    networkInformation()?.removeEventListener?.("change", this.networkChanged);
+    this.cancelNetworkProbe?.();
+    this.cancelNetworkProbe = undefined;
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.wake);
   }
 }

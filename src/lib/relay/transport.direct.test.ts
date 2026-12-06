@@ -16,7 +16,7 @@ import type { RelayDevice, RelayDeviceStore } from "../../../shared/relay-device
 import { MuxProtocolError } from "../../../shared/relay-mux.ts";
 import { decodeOffer } from "../../../shared/relay-offer.ts";
 import type { RelayOffer } from "../../../shared/relay-offer.ts";
-import { clearRelayWinners, DIRECT_BUDGET_MS, DIRECT_HEAD_START_MS, openRelayTransport } from "./transport.ts";
+import { clearRelayWinners, DIRECT_BUDGET_MS, DIRECT_HEAD_START_MS, NETWORK_REPROBE_MIN_MS, openRelayTransport } from "./transport.ts";
 import type { RelayTransport } from "./transport.ts";
 
 let restoreHerdr: (() => void) | undefined;
@@ -564,6 +564,55 @@ describe("probing again", () => {
     const moved = pc.opened();
     clock.advance(5 * 60_000);
     expect((await moved).direct).toBeDefined();
+    await routeBecomes(transport, "direct");
+  });
+});
+
+describe("a change of network type", () => {
+  it("probes the direct carriers again at once when the phone joins a Wi-Fi, then at most every NETWORK_REPROBE_MIN_MS", async () => {
+    // Android's WebView and Chrome tell the network's type; walking onto the PC's Wi-Fi with the app open fires no `online`
+    const network = Object.assign(new EventTarget(), { type: "cellular" });
+    Object.defineProperty(globalThis.navigator, "connection", { value: network, configurable: true });
+    cleanup.push(() => { Reflect.deleteProperty(globalThis.navigator, "connection"); });
+    const pc = await pcFixture();
+    const clock = new TestClock();
+    let reachable = false;
+    let sockets = 0;
+    let probed = deferred<void>();
+    const socketFor = (url: string): WebSocket => {
+      sockets++;
+      const socket = new WebSocket(reachable ? url.replace(`ws://${LAN}:`, "ws://127.0.0.1:") : "ws://127.0.0.1:1/v1/ws?v=1");
+      socket.addEventListener("close", () => probed.resolve());
+      return socket;
+    };
+    const transport = await transportFor(pc, new MemoryStore(), pc.offer, { directSocket: socketFor, clock });
+    // the probe after connecting found no direct carrier: the relay carries it, and the next timed probe is 5 min away
+    await bounded(probed.promise);
+    expect(transport.route).toBe("relay");
+    const settle = async (): Promise<void> => { for (let turn = 0; turn < 20; turn++) await Promise.resolve(); };
+    const change = (type: string): void => { network.type = type; network.dispatchEvent(new Event("change")); };
+    // an estimate that changed on the same network is no change
+    let before = sockets;
+    network.dispatchEvent(new Event("change"));
+    await settle();
+    expect(sockets).toBe(before);
+    // joined a Wi-Fi: probed at once (this one is not the PC's)
+    probed = deferred<void>();
+    change("wifi");
+    await bounded(probed.promise);
+    expect(sockets).toBeGreaterThan(before);
+    // the wake also probed the relay carrier: its PONG (a probe out is shared) is in before the clock moves on
+    await bounded((transport as unknown as { channel: RelayChannel }).channel.mux.measure());
+    // left it and joined the PC's within the wait: no probe yet, one when the wait ends, which moves to the direct carrier
+    reachable = true;
+    before = sockets;
+    change("cellular");
+    change("wifi");
+    await settle();
+    expect(sockets).toBe(before);
+    const moved = pc.opened();
+    clock.advance(NETWORK_REPROBE_MIN_MS);
+    expect((await bounded(moved)).direct).toBeDefined();
     await routeBecomes(transport, "direct");
   });
 });
