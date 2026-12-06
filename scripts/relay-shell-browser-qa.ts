@@ -725,8 +725,12 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       await a.goto(`${APP}/`);
       await a.reload();
       await a.locator('[data-view="my-pcs"]').waitFor();
-      // a PC this device is not let into yet is On like any other: its own page asks for the approval
-      await pcLink(a, "Mac mini").locator(".relay-add-saved-note", { hasText: /^On$/ }).waitFor();
+      // a PC this device is not let into yet is said of like any other, never Needs approval (its own page asks for that):
+      // Seen recently once the account heard from it, nothing before, On only from a check
+      await pcLink(a, "Mac mini").waitFor();
+      const macWord = pcLink(a, "Mac mini").locator(".my-pc-state");
+      const said = await macWord.count() === 0 ? null : await macWord.textContent();
+      assert.ok(said === null || said === "Seen recently" || said === "On", `Mac mini's word on My PCs: ${said}`);
       assert.equal(await front(a).getByText("Needs approval").count(), 0, "My PCs never says Needs approval");
       const sheetNew = await joinFromFront(a, "Mac mini", pc2.id, "new");
       await settledSheet(a);

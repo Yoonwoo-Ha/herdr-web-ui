@@ -21,6 +21,8 @@ import { CarrierDownError, type EventSourceLike, type Transport, type WebSocketL
 export const MAX_OPEN = 3;
 /** A folded PC's session ends this long after it was folded: unfolding it again meanwhile opens nothing. */
 export const FOLD_CLOSE_MS = 120_000;
+/** how often a list in sight reads the account's PCs again (useAccountOtherPcs) */
+export const ACCOUNT_REREAD_MS = 60_000;
 /** A session that does not open is tried again after these waits (a phone back on a slow network) before its link returns. */
 export const RETRY_MS = [2_000, 6_000] as const;
 
@@ -444,7 +446,9 @@ const NO_ACCOUNT_PCS: readonly AccountOtherPc[] = [];
 /**
  * The account's PCs with no pairing on this device (OtherPcs.accountPcs): read as the page opens, the list folded away
  * too (the PC whose pane is shown may be one of them), then again each time the list comes into sight and when the
- * account's PCs or the sign-in change, or the window is back (another tab may have signed out).
+ * account's PCs or the sign-in change, or the window is back (another tab may have signed out), and each
+ * ACCOUNT_REREAD_MS while the list is in sight in a shown window, as the front page reads its directory: the account's
+ * word that a PC is off (no pull for 15 minutes) is never older than that on a list left open.
  */
 export function useAccountOtherPcs(pcs: OtherPcs | null, shown: boolean): readonly AccountOtherPc[] {
   const rows = useSyncExternalStore(pcs?.subscribe ?? noSubscription, pcs?.accountPcs ?? (() => NO_ACCOUNT_PCS));
@@ -453,6 +457,11 @@ export function useAccountOtherPcs(pcs: OtherPcs | null, shown: boolean): readon
     if (pcs === null || (read.current && !shown)) return;
     read.current = true;
     void pcs.readAccount();
+  }, [pcs, shown]);
+  useEffect(() => {
+    if (pcs === null || !shown) return;
+    const timer = setInterval(() => { if (document.visibilityState === "visible") void pcs.readAccount(); }, ACCOUNT_REREAD_MS);
+    return () => clearInterval(timer);
   }, [pcs, shown]);
   useEffect(() => {
     if (pcs === null) return;

@@ -1,6 +1,7 @@
 /**
  * A second device of the account, signed in, finds the account's PCs it is not in yet on My PCs (the front page a PC was left for),
- * each noted On like any other PC (never Needs approval: its own page asks for that), and joins one from that PC's own page: m1-box, which the directory heard from, asks to
+ * m1-box noted Seen recently (the account heard from it) and desk2 with no word (never heard from), never On by the account's word
+ * alone nor Needs approval (its own page asks for that), and joins one from that PC's own page: m1-box, which the directory heard from, asks to
  * join (the join sheet); desk2, never seen and new in the account, takes the number its own screen shows (the new
  * sheet). Escape leaves the sheet for the front page. The shell is the real build on https://app.ovis.sh (routed
  * here), the account service the in-memory fake with the directory answered here and no device-key route (404, as one
@@ -120,10 +121,10 @@ try {
         };
         const link = (label: string) => page.locator("a.relay-add-saved-pc").filter({ hasText: label });
         await front();
-        const notes = { m1: await link("m1-box").locator(".relay-add-saved-note").innerText(), desk2: await link("desk2").locator(".relay-add-saved-note").innerText() };
+        const notes = { m1: await link("m1-box").locator(".relay-add-saved-note").innerText(), desk2: await link("desk2").locator(".my-pc-state").count() };
         await shot("front");
-        const on = translate(language, "On|pc state");
-        if (notes.m1 !== on || notes.desk2 !== on) fail(`${name}: notes ${JSON.stringify(notes)}, want "${on}" on both`);
+        const seen = translate(language, "Seen recently|pc state");
+        if (notes.m1 !== seen || notes.desk2 !== 0) fail(`${name}: notes ${JSON.stringify(notes)}, want "${seen}" on m1-box and no word on desk2`);
         if (await page.getByText(translate(language, "Needs approval"), { exact: true }).count() !== 0) fail(`${name}: My PCs says Needs approval`);
 
         /** The PC's own page from its row: its join sheet, one press from asking; Escape leaves it for the front page. */
@@ -145,7 +146,7 @@ try {
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
         if (overflow) fail(`${name}: the page scrolls sideways`);
         if (errors.length > 0) fail(`${name}: ${errors.slice(0, 3).join("; ")}`);
-        console.log(`PASS ${name}: My PCs lists m1-box and desk2 as On, never Needs approval; m1-box's own page (seen by the directory) offers the join sheet, desk2's (never seen) the new one, and Escape leaves each for the front page`);
+        console.log(`PASS ${name}: My PCs lists m1-box as Seen recently and desk2 with no word, never On by the account alone nor Needs approval; m1-box's own page (seen by the directory) offers the join sheet, desk2's (never seen) the new one, and Escape leaves each for the front page`);
       } finally {
         await closeMarked(context);
       }

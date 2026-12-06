@@ -12,7 +12,7 @@ import { ShellPcs } from "../../components/ShellPcs.tsx";
 import { openPage } from "../page.fixture.ts";
 import { accountOpenablePcs } from "../relay/pcPick.ts";
 import { SettingsProvider } from "../settings.ts";
-import { AWAY_KEEP_MS, OPEN_RETRY_MS, readKeyPcs, useDesktopKeyPcs, type DesktopKeyPcs, type KeyPcsDeps } from "./desktopPcs.ts";
+import { AWAY_KEEP_MS, OPEN_RETRY_MS, RECHECK_MS, readKeyPcs, useDesktopKeyPcs, type DesktopKeyPcs, type KeyPcsDeps } from "./desktopPcs.ts";
 import { AccountService } from "./service.ts";
 import { beginSignIn, finishSignIn, signInReturn } from "./signin.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT } from "./myPcs.ts";
@@ -493,6 +493,50 @@ it("checks a PC whose open failed again by itself as its retry times come, past 
     await bounded(arrived[1]!.promise, 5_000);
     expect({ opens, checks: checks() }).toEqual({ opens: 2, checks: 3 });
   }, [], (check) => check === 2 ? Promise.resolve(off) : undefined).finally(() => { timers.mockRestore(); });
+});
+
+it("reads the account's PCs and checks each again every minute while the list is shown, never in a hidden window", async () => {
+  const { deps } = await desktopSignedIn("desk-minute", "fresh");
+  const page = openPage();
+  const probed = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let probes = 0;
+  const load = async (): Promise<KeyPcsDeps> => ({ ...deps, openable: () => [office], check: async () => {
+    probed[probes++]?.resolve();
+    return { kind: "offline", reason: "pc", at: 0 } as const;
+  } });
+  function Probe() { return createElement(ShellPcs, useDesktopKeyPcs("links", true, load, [])); }
+  // the minute's timer, run by the test; every other timer runs as it would
+  const minute: (() => void)[] = [];
+  const original = globalThis.setInterval;
+  const intervals = spyOn(globalThis, "setInterval").mockImplementation(((callback: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms !== RECHECK_MS) return original(callback, ms, ...rest);
+    minute.push(callback);
+    return 1e9 + minute.length;
+  }) as unknown as typeof setInterval);
+  const start = Date.now();
+  let now = 0;
+  const clock = spyOn(Date, "now").mockImplementation(() => start + now);
+  let hidden = false;
+  Object.defineProperty(page.window.document, "hidden", { get: () => hidden });
+  try {
+    await page.render(createElement(SettingsProvider, null, createElement(Probe)));
+    await bounded(probed[0]!.promise, 5_000);
+    expect(minute).toHaveLength(1);
+    hidden = true;
+    now = 30_000;
+    await act(async () => { minute[0]!(); });
+    expect(probes).toBe(1);
+    // the timer's tick comes a little before a whole minute past the first check (that read took longer): it checks anyway
+    hidden = false;
+    now = RECHECK_MS - 1_000;
+    await act(async () => { minute[0]!(); });
+    await bounded(probed[1]!.promise, 5_000);
+    expect(probes).toBe(2);
+  } finally {
+    await page.close();
+    intervals.mockRestore();
+    clock.mockRestore();
+  }
 });
 
 describe("an open retry over time (a clock of the test's own)", () => {

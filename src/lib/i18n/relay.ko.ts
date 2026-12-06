@@ -6,6 +6,7 @@ export const RELAY_KO: Record<string, string> = {
   "Ovis cannot use the camera. Allow it in the phone's Settings, under Apps, Ovis, Permissions.": "Ovis가 카메라를 쓸 수 없어요. 휴대폰 설정의 앱 → Ovis → 권한에서 허용하세요.",
   "Removed|pc state": "빠짐",
   "On|pc state": "켜짐",
+  "Seen recently|pc state": "최근 접속",
   "Update needed|pc state": "업데이트 필요",
   "In use now|pc state": "지금 사용 중",
   "Forget {name}": "{name} 지우기",

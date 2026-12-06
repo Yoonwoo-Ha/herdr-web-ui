@@ -99,7 +99,7 @@ export type CheckedPc = "online" | "off";
 
 /** A relay PC of My PCs: this phone's own pairing (`saved`, by a QR or a code), or one of the account's. */
 export interface RelayTabPc {
-  readonly server_id: string; readonly name?: string | undefined; readonly status?: "online" | "off" | "update" | "removed" | undefined; readonly saved: boolean;
+  readonly server_id: string; readonly name?: string | undefined; readonly status?: "online" | "seen" | "off" | "update" | "removed" | undefined; readonly saved: boolean;
 }
 
 /**
@@ -107,8 +107,9 @@ export interface RelayTabPc {
  * join) that are not among them, so a PC both paired here and in the account is listed once, as this phone's. What this
  * device knows itself comes before the account's word: a pairing's saved Ovis too old, or what its last check found
  * (`status`, RelayShell); an account PC's check that settled (`checked`). Then the account: too old needs an update, off
- * is off, and any other account PC is on, whether or not this phone is let into it yet (its own page asks for that), as
- * is a pairing of this phone's that the directory lists (one it does not list, it says nothing of). One
+ * is off, and one it heard from in the last 15 minutes was seen recently, never on: only a check says on, which is what
+ * the sidebar's rows go by too. That holds whether or not this phone is let into it yet (its own page asks for that), and
+ * for a pairing of this phone's that the directory lists; one the account never heard from, or does not list, gets no word. One
  * that turned this phone away as removed (`removed`, shellState removedPcs) says so, never on, until this phone opens it
  * again, and is left out once forgotten from the list. While the account cannot be read now (`unread`: no internet, or
  * the account service down), its word is no longer said: a PC is on or off only by this device's own check. `known`:
@@ -116,12 +117,13 @@ export interface RelayTabPc {
  */
 export function relayTabPcs(devices: readonly SavedPc[], account: readonly MyPc[] | null, removed: Readonly<Record<string, RemovedPcMark>> = {}, checked: ReadonlyMap<string, CheckedPc> = new Map(), { known = [], unread = false }: { readonly known?: readonly KnownPc[] | undefined; readonly unread?: boolean } = {}): RelayTabPc[] {
   const listed = new Map((account ?? []).map((pc) => [pc.server_id, pc]));
+  const heard = (pc: MyPc): RelayTabPc["status"] => unread ? undefined : pc.state === "offline" ? "off" : pc.last_seen_at !== null ? "seen" : undefined;
   const own = devices.map((device): RelayTabPc => {
     const row = listed.get(device.server_id);
-    return { server_id: device.server_id, name: device.name, status: device.status ?? (row?.state === "needs-update" ? "update" : unread ? undefined : row?.state === "offline" ? "off" : row?.listed ? "online" : undefined), saved: true };
+    return { server_id: device.server_id, name: device.name, status: device.status ?? (row?.state === "needs-update" ? "update" : row?.listed ? heard(row) : undefined), saved: true };
   });
   const more = (account ?? []).filter((pc) => !pc.paired && pc.join !== undefined && !own.some((row) => row.server_id === pc.server_id) && removed[pc.server_id] !== "hidden")
-    .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, status: removed[pc.server_id] === "removed" ? "removed" : pc.state === "needs-update" ? "update" : checked.get(pc.server_id) ?? (unread ? undefined : pc.state === "offline" ? "off" : "online"), saved: false }));
+    .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, status: removed[pc.server_id] === "removed" ? "removed" : pc.state === "needs-update" ? "update" : checked.get(pc.server_id) ?? heard(pc), saved: false }));
   const rows = [...own, ...more];
   const kept = known.filter((pc) => !rows.some((row) => row.server_id === pc.server_id) && removed[pc.server_id] !== "hidden")
     .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, status: removed[pc.server_id] === "removed" ? "removed" : undefined, saved: false }));
@@ -129,7 +131,7 @@ export function relayTabPcs(devices: readonly SavedPc[], account: readonly MyPc[
 }
 
 /** What a row of My PCs says of its PC after its name: the account's word for it, or that this is the PC in use now. */
-type PcWord = "online" | "off" | "update" | "removed" | "in-use";
+type PcWord = "online" | "seen" | "off" | "update" | "removed" | "in-use";
 
 const WORD_DOT: Partial<Record<PcWord, StatusDotState>> = { online: "ready", off: "offline", update: "needs-you" };
 
@@ -192,7 +194,7 @@ function PcRow({ pc, editing = false, asking, onAsk, onKeep }: { readonly pc: Ph
   const others = editing ? [] : pc.others ?? [];
   const tagOf = usePcWayWord();
   const tag = [...new Set((pc.ways ?? [{ way: pc.way }]).map((line) => line.way))].map(tagOf).join(" · ");
-  const word = pc.word === undefined ? null : { online: t("On|pc state"), off: t("Off|pc state"), update: t("Update needed|pc state"), removed: t("Removed|pc state"), "in-use": t("In use now|pc state") }[pc.word];
+  const word = pc.word === undefined ? null : { online: t("On|pc state"), seen: t("Seen recently|pc state"), off: t("Off|pc state"), update: t("Update needed|pc state"), removed: t("Removed|pc state"), "in-use": t("In use now|pc state") }[pc.word];
   const dot = pc.word === undefined ? undefined : WORD_DOT[pc.word];
   const inside = (
     <>
@@ -316,7 +318,10 @@ export type PcShow = "all" | "on" | "off";
 /** My PCs past this many PCs offers a search by name (and on a wide screen the On and Off chips) */
 const SEARCH_PAST = 8;
 
-/** The rows of My PCs whose name holds `query`, in any case, and that `show` keeps; a row with no state word only under All. */
+/**
+ * The rows of My PCs whose name holds `query`, in any case, and that `show` keeps; a row with no state word only under All,
+ * as is one only Seen recently: On is what a check found, the account's word alone may be up to 15 minutes old.
+ */
 export function pcsShown<T extends { readonly name: string; readonly word?: string | undefined }>(rows: readonly T[], query: string, show: PcShow): T[] {
   const wanted = query.trim().toLowerCase();
   const kept = (word: string | undefined): boolean => show === "all" || (show === "on" ? word === "online" || word === "in-use" : word === "off");
