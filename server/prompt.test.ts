@@ -1,6 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { omoEditorRows } from "./dialogs/omo.ts";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +13,7 @@ import { gjcCustomEditorMatches } from "./dialogs/fallback.ts";
 import { ompCustomEditorMatches } from "./dialogs/omp.ts";
 import { ANSI_RE, parsedByPublicPrompt, type TypedEditorAnswer } from "./dialogs/shared.ts";
 import { hermesLauncherArgv } from "./fixtures/hermes-installed-launcher.ts";
+import * as recordCards from "./record-cards.ts";
 
 const EARLIER_BRIDGE_CARD_ID = "cb779b7d598a";
 
@@ -4784,6 +4785,8 @@ describe("an answer and the menu it was made for", () => {
     /** a Hermes pane's Hermes is suspended behind its shell (Ctrl+Z): herdr still names the pane hermes, its foreground is the shell */
     hermesStopped?: boolean;
     hermesArgv?: readonly string[];
+    /** told of each look at the pane's foreground (pane.process_info), before it is answered */
+    onProcessInfo?: () => void;
   }
 
   async function withPane(agent: string, status: string, screen: string, run: (pane: Pane) => Promise<void>): Promise<void> {
@@ -4822,13 +4825,17 @@ describe("an answer and the menu it was made for", () => {
           if (once) return void setTimeout(() => answer({ read: { text: once.text } }), once.delay);
           return void setTimeout(() => answer({ read: { text: request.params.source === "visible" && pane.visibleScreen !== undefined ? pane.visibleScreen : request.params.format === "ansi" ? pane.viewport ?? pane.screen : pane.screen } }), pane.readDelay ?? 0);
         }
-        if (request.method === "pane.process_info") return answer({ process_info: { foreground_processes: pane.omo?.live ? [{ pid: pane.omo.pid, argv: ["omo"] }]
-          : pane.agent === "omp" ? [pane.ompStopped ? { pid: 4100, argv: ["/bin/bash"] } : { pid: 4242, argv: ["omp"] }]
-          : pane.agent === "pi" ? [pane.piGone ? { pid: 4100, argv: ["/bin/bash"] } : { pid: 4343, argv: ["node", "/usr/local/bin/pi"] }]
-          : pane.agent === "hermes" ? [pane.hermesStopped ? { pid: 4100, argv: ["/bin/zsh"] } : { pid: 4444, argv: pane.hermesArgv ?? ["/usr/local/bin/hermes"] }]
-          // a Codex pane runs Codex: its rollout is read only while one does
-          : pane.agent === "codex" ? [{ pid: 2147483647, argv: ["/usr/bin/codex"] }] : [] } });
-        if (request.method === "pane.get") return answer({ pane: { pane_id: "p_1" } });
+        if (request.method === "pane.process_info") {
+          pane.onProcessInfo?.();
+          return answer({ process_info: { foreground_processes: pane.omo?.live ? [{ pid: pane.omo.pid, argv: ["omo"] }]
+            : pane.agent === "omp" ? [pane.ompStopped ? { pid: 4100, argv: ["/bin/bash"] } : { pid: 4242, argv: ["omp"] }]
+            : pane.agent === "pi" ? [pane.piGone ? { pid: 4100, argv: ["/bin/bash"] } : { pid: 4343, argv: ["node", "/usr/local/bin/pi"] }]
+            : pane.agent === "hermes" ? [pane.hermesStopped ? { pid: 4100, argv: ["/bin/zsh"] } : { pid: 4444, argv: pane.hermesArgv ?? ["/usr/local/bin/hermes"] }]
+            : pane.agent === "kiro" ? [{ pid: 4545, argv: ["kiro-cli", "chat"] }]
+            // a Codex pane runs Codex: its rollout is read only while one does
+            : pane.agent === "codex" ? [{ pid: 2147483647, argv: ["/usr/bin/codex"] }] : [] } });
+        }
+        if (request.method === "pane.get") return answer({ pane: { pane_id: "p_1", agent: pane.agent, agent_status: pane.status } });
         if (request.method === "agent.get" && pane.agentUnanswered) return;
         if (request.method === "agent.get") return answer({ agent: pane.rollout ? { agent_session: { kind: "path", value: pane.rollout } } : {} });
         if (request.method !== "pane.send_keys" && request.method !== "pane.send_text") throw new Error(`unexpected fixture RPC: ${request.method}`);
@@ -5862,6 +5869,55 @@ Enter to select · ↑/↓ to navigate · Esc to cancel
       pane.onSent = () => { pane.piGone = true; };
       expect(await answer(prompt.id, { option_index: 2 })).toEqual({ status: 409, code: "prompt_changed" });
       expect(pane.sent).toEqual(["down"]);
+    });
+  });
+
+  test("sends pi's dialog no key when pi was not in front at the key's own look, though it was again by the read after it", async () => {
+    await withPane("pi", "idle", dialog("Allow dangerous command?", ALLOW, 0), async (pane) => {
+      const prompt = (await card())!;
+      const beforeKey = async (): Promise<void> => {
+        pane.piGone = true;
+        pane.onRead = () => { pane.piGone = false; };
+      };
+      expect(await answer(prompt.id, { option_index: 0 }, { beforeKey })).toEqual({ status: 409, code: "prompt_changed" });
+      expect(pane.sent).toEqual([]);
+    });
+  });
+
+  test("sends pi's dialog no key when pi left the front after the read right before it", async () => {
+    await withPane("pi", "idle", dialog("Allow dangerous command?", ALLOW, 0), async (pane) => {
+      const prompt = (await card())!;
+      // the read right before the key looks at the foreground once; the next look is the last before the key
+      const beforeKey = async (): Promise<void> => {
+        pane.onRead = () => {
+          let looks = 0;
+          pane.onProcessInfo = () => { if (++looks === 2) pane.piGone = true; };
+        };
+      };
+      expect(await answer(prompt.id, { option_index: 0 }, { beforeKey })).toEqual({ status: 409, code: "prompt_changed" });
+      expect(pane.sent).toEqual([]);
+      pane.piGone = false;
+      pane.onRead = undefined;
+      pane.onProcessInfo = undefined;
+      const again = (await card())!;
+      expect(await answer(again.id, { option_index: 0 }, { beforeKey: async () => undefined })).toEqual({ status: 200, code: undefined });
+      expect(pane.sent).toEqual(["enter"]);
+    });
+  });
+
+  test("answers dsh-tui's question only while herdr reports dsh waiting on its user", async () => {
+    const dsh = (name: string) => readFileSync(new URL(`./fixtures/dsh-question-0.20.0-${name}.txt`, import.meta.url), "utf8");
+    await withPane("dsh-tui", "blocked", dsh("q1"), async (pane) => {
+      pane.onSent = (key) => { if (key === "down") pane.screen = dsh("q1-down"); };
+      const prompt = (await card())!;
+      expect(prompt.kind).toBe("question");
+      // herdr no longer reports dsh waiting at the key's own look: dsh died under the answer, its panel still drawn
+      expect(await answer(prompt.id, { option_index: 1 }, { beforeKey: async () => { pane.status = "idle"; } })).toEqual({ status: 409, code: "prompt_changed" });
+      expect(pane.sent).toEqual([]);
+      pane.status = "blocked";
+      const again = (await card())!;
+      expect(await answer(again.id, { option_index: 1 }, { beforeKey: async () => undefined })).toEqual({ status: 200, code: undefined });
+      expect(pane.sent).toEqual(["down", "enter"]);
     });
   });
 
@@ -7615,6 +7671,74 @@ Enter to select · ↑/↓ to navigate · Esc to cancel
         if (!line!.includes(`pane=${JSON.stringify(forged)} prompt_matched=false outcome=`)) throw new Error(`unexpected log line: ${line}`);
       });
     } finally { console.log = originalLog; }
+  });
+
+  // Kiro V3's approval bound to the request its messages.jsonl holds open: after the record lookup right before the
+  // key, the live screen is read again and the bound file itself is checked
+  describe("Kiro's approval bound to its session record", () => {
+    const kiroApproval = (cursor: number) => [
+      "─".repeat(71),
+      " Echo KIRO_DENY_TEST requires approval",
+      " shell → echo KIRO_DENY_TEST",
+      "",
+      ...["Allow once", "Deny once", "Create allow rule to approve future similar actions", "Create deny rule to block future similar actions"]
+        .map((label, index) => ` ${index === cursor ? "❯" : " "} ${label}`),
+      "─".repeat(71),
+      " esc to close · ↑↓ to navigate · ↵ to select · Tab to edit",
+      "",
+    ].join("\n");
+    const pendingLine = JSON.stringify({ payload: { type: "pending_interaction", interactionType: "tool_approval", toolCallId: "tool-1",
+      _meta: { kiro: { askId: "ask-1", consent: { capability: "shell" }, command: "echo KIRO_DENY_TEST" } } } });
+    const resolvedLine = JSON.stringify({ payload: { type: "interaction_resolved", toolCallId: "tool-1", _meta: { kiro: { askId: "ask-1" } } } });
+
+    async function withKiroRecord(run: (pane: Pane, record: { file: string; lookups: () => number; onLookup: (look: (n: number) => void) => void }) => Promise<void>): Promise<void> {
+      await withPane("kiro", "blocked", kiroApproval(0), async (pane) => {
+        const file = join(pane.root, "messages.jsonl");
+        writeFileSync(file, `${pendingLine}\n`);
+        const { dev, ino } = statSync(file, { bigint: true });
+        const id = `${file}\0${dev}:${ino}\0tool-1\0ask-1`;
+        let lookups = 0;
+        let look = (_n: number): void => undefined;
+        const records = spyOn(recordCards, "recordRequest").mockImplementation(async (_pane, agent) => {
+          if (agent !== "kiro") return null;
+          look(++lookups);
+          return { id, command: "echo KIRO_DENY_TEST" };
+        });
+        pane.onSent = (key) => { if (key === "down") pane.screen = kiroApproval(1); };
+        try { await run(pane, { file, lookups: () => lookups, onLookup: (next) => { look = next; } }); } finally { records.mockRestore(); }
+      });
+    }
+
+    test("answers while the record still holds the request open", async () => {
+      await withKiroRecord(async (pane) => {
+        const shown = await card();
+        expect(shown?.body).toBe("echo KIRO_DENY_TEST");
+        expect(await answer(shown!.id, { option_index: 1 })).toEqual({ status: 200, code: undefined });
+        expect(pane.sent).toEqual(["down", "enter"]);
+      });
+    });
+
+    test("sends no key once the record file says the request was answered", async () => {
+      await withKiroRecord(async (pane, record) => {
+        const shown = await card();
+        expect(shown?.body).toBe("echo KIRO_DENY_TEST");
+        appendFileSync(record.file, `${resolvedLine}\n`);
+        expect(await answer(shown!.id, { option_index: 0 })).toEqual({ status: 409, code: "prompt_changed" });
+        expect(pane.sent).toEqual([]);
+      });
+    });
+
+    test("sends no key when the cursor moved during the record lookup right before it", async () => {
+      await withKiroRecord(async (pane, record) => {
+        const shown = await card();
+        expect(shown?.body).toBe("echo KIRO_DENY_TEST");
+        const before = record.lookups();
+        // the answer's first read and the read before its key each bind the card; the next lookup is the check right before the key
+        record.onLookup((n) => { if (n === before + 3) pane.screen = kiroApproval(1); });
+        expect(await answer(shown!.id, { option_index: 0 })).toEqual({ status: 409, code: "prompt_changed" });
+        expect(pane.sent).toEqual([]);
+      });
+    });
   });
 });
 

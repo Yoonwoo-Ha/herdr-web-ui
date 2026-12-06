@@ -697,6 +697,10 @@ function contentId(prompt: InteractivePrompt | null): string | undefined {
 }
 
 const formsAnswered = new Map<string, number>();
+function formAnswered(paneId: string): void {
+  formsAnswered.set(paneId, Date.now());
+  if (formsAnswered.size > 64) formsAnswered.delete(formsAnswered.keys().next().value!);
+}
 const FORM_SETTLE_MS = 3_000;
 /** each pane's folder trust last answered, and when: drawn a moment more after its keys, it is not asked again */
 const trustsAnswered = new Map<string, { content: string; at: number }>();
@@ -1858,12 +1862,10 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
   let answerLog: { paneId: string; matched: boolean; record?: RecordOutcome } | null = null;
   /** the answering listeners told of this answer, to be told its end */
   const answering: ((delivered: boolean) => void)[] = [];
-  /** keys for this answer went to the pane: also where something after them failed */
-  let delivered = false;
+  /** how the answer went to the agent once it was delivered, null before: also where something after it failed */
+  let delivered: AnswerWay | null = null;
   /** the card it matched is one the agent waits on */
   let waitedOn = false;
-  /** how the answer went to the agent, once delivered */
-  let way: AnswerWay = "screen";
   let answerEnded: ((way: AnswerWay | null) => void) | undefined;
   /** tells the answer's end once */
   const endAnswer = (ended: AnswerWay | null): void => { const told = answerEnded; answerEnded = undefined; told?.(ended); };
@@ -1918,6 +1920,12 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
       waitedOn = waitingKindOf(prompt) !== undefined;
 
       const parsedPrompt = parsedByPublicPrompt.get(prompt);
+      /** the answer went to the agent with no key: a command the chat sent that opened this card has that as its evidence */
+      const deliveredNatively = (): void => {
+        delivered = "native";
+        const sent = chatSent.get(body.pane_id)?.commands.at(-1);
+        if (sent?.dialogId === prompt.id) noteCommandEvidence(body.pane_id, sent.id, { kind: "native", at: Date.now() });
+      };
       // before each key: the look the key needs (beforeKey), then, for an omp card read under an open ask call, that
       // call is still the pane's one open call: omp asking again since the last read takes none of this card's keys
       const ompCall = agent === "omp" ? parsedPrompt?.ompCall : undefined;
@@ -2000,8 +2008,7 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
       const questionAnswer = heldQuestion !== undefined && showsHeldQuestion(prompt, heldQuestion) ? heldQuestionAnswer(prompt, body) : null;
       if (questionAnswer !== null) {
         if (request.signal.aborted || !options.approvals!.answerQuestion(body.pane_id, approvalDialog(prompt)!, heldId!, questionAnswer)) return promptChanged();
-        delivered = true;
-        way = "native";
+        delivered = "native";
         askingEnded(body.pane_id);
         form.still = sameContent(contentId(prompt));
         return jsonResponse({ ok: true });
@@ -2023,12 +2030,8 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
         if (!config) return jsonResponse({ error: { code: "service_unavailable", message: "OpenCode service is not available. Your answer has not been sent." } }, 502);
         const replied = await replyOpenCodePermission(config, sessionID, requestID, decision, deadline);
         if (replied.ok) {
-          delivered = true;
-          way = "native";
-          const sent = chatSent.get(body.pane_id)?.commands.at(-1);
-          if (sent?.dialogId === prompt.id) noteCommandEvidence(body.pane_id, sent.id, { kind: "native", at: Date.now() });
-          formsAnswered.set(body.pane_id, Date.now());
-          if (formsAnswered.size > 64) formsAnswered.delete(formsAnswered.keys().next().value!);
+          deliveredNatively();
+          formAnswered(body.pane_id);
           if (askings.get(body.pane_id) === asking) askingEnded(body.pane_id);
           // answered: no read listing it from before the reply shows it again
           const entry = openCodeState.entries.get(body.pane_id);
@@ -2156,18 +2159,14 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
         if (!(await stillBound())) return promptChanged();
         const replyResult = await replyOpenCodeForm(config, openCodeForm.sessionID, openCodeForm.formId, draft.answers, deadline);
         if (replyResult.ok) {
-          delivered = true;
-          way = "native";
-          const sent = chatSent.get(body.pane_id)?.commands.at(-1);
-          if (sent?.dialogId === prompt.id) noteCommandEvidence(body.pane_id, sent.id, { kind: "native", at: Date.now() });
+          deliveredNatively();
           // Only clean up this asking: another form/session may already have replaced it.
           if (openCodeState.entries.get(body.pane_id) === state && state.revision === openCodeForm.revision) {
             state.draft = undefined;
             state.form = null;
             state.listed = null;
             state.revision++;
-            formsAnswered.set(body.pane_id, Date.now());
-            if (formsAnswered.size > 64) formsAnswered.delete(formsAnswered.keys().next().value!);
+            formAnswered(body.pane_id);
             if (askings.get(body.pane_id) === asking) askingEnded(body.pane_id);
           }
           return jsonResponse({ ok: true });
@@ -2185,48 +2184,16 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
       }
 
       /**
-       * Once a key may have been pressed (its write went out, or its reply never came) the move ends this asking on
-       * whatever exit it takes, so an unchanged drawing reads as a new asking; a failure proven to come before the write
-       * (cancelled, unreachable) does not.
+       * A move to another of a form's questions, under an asking of its own, each key seen before the next. Once a key may
+       * have been pressed (its write went out, or its reply never came) the move ends this asking on whatever exit it
+       * takes, so an unchanged drawing reads as a new asking; a failure proven to come before the write (cancelled,
+       * unreachable) does not.
        */
-      const moveKeys = (active: () => boolean) => {
-        let pressed = false;
-        const left = (): number => Math.max(0, deadlineAt - Date.now());
-        return {
-          pressed: (): boolean => pressed,
-          send: async (key: string, from: (shown: ParsedPrompt) => boolean): Promise<void> => {
-            const inTime = (): boolean => active() && Date.now() < deadlineAt;
-            if (!inTime()) throw new MoveLapsed();
-            const { sending } = await verifyThenSend(deadline, deadlineAt, deadlineAt,
-              (shown) => shown !== null && from(shown) && inTime(),
-              () => ({ sending: paneSendKeys(body.pane_id, [key], undefined, inTime) })).catch((error: unknown) => {
-              throw error instanceof KeyRefused ? new MoveLapsed() : error;
-            });
-            sending.catch(() => undefined);
-            let sent: boolean;
-            try { sent = await Promise.race([sending.then(() => true), Bun.sleep(left()).then(() => false)]); }
-            catch (error) {
-              const before = error instanceof HerdrError && (error.code === "cancelled" || error.code === "connect_failed");
-              if (!before) pressed = true;
-              throw error instanceof HerdrError && error.code === "cancelled" ? new MoveLapsed() : error;
-            }
-            pressed = true;
-            if (!sent) throw new MoveLapsed();
-          },
-          read: async (): Promise<Awaited<ReturnType<typeof readPrompt>> | null> => {
-            if (!active()) return null;
-            const reading = readPrompt(body.pane_id, options.codexHome, options.openCodeStateDir, openCodeState, deadline);
-            reading.catch(() => undefined);
-            const live = await Promise.race([reading, Bun.sleep(left()).then(() => null)]);
-            return live && active() ? live : null;
-          },
-        };
-      };
-
-      if (parsedPrompt?.nativeSteps && (body.step_back === true || body.step_next === true || body.step_index !== undefined)) {
-        const target = nativeStepTarget(parsedPrompt, body);
-        if (typeof target === "string") return badRequest("invalid_answer", target);
-        if (!draftKept(parsedPrompt, body.draft)) return badRequest("invalid_answer", "Submit or clear edits before switching questions.");
+      const moveBetweenQuestions = async (navigate: (move: {
+        active: () => boolean;
+        send: (key: string, from: (shown: ParsedPrompt) => boolean) => Promise<void>;
+        read: () => Promise<Awaited<ReturnType<typeof readPrompt>> | null>;
+      }) => Promise<ParsedPrompt | null>): Promise<Response> => {
         const prior = askings.get(body.pane_id);
         if (!prior || prior.content === null) return promptChanged();
         const asking: Asking = { content: prior.content, n: askingCount += 1, queued: prior.queued };
@@ -2234,18 +2201,37 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
         const active = (): boolean => !deadline.aborted && askings.get(body.pane_id) === asking && asking.content !== null;
         answersUnderWay.add(body.pane_id);
         answerTurns.set(body.pane_id, (answerTurns.get(body.pane_id) ?? 0) + 1);
-        const keys = moveKeys(active);
+        let pressed = false;
+        const left = (): number => Math.max(0, deadlineAt - Date.now());
+        const send = async (key: string, from: (shown: ParsedPrompt) => boolean): Promise<void> => {
+          const inTime = (): boolean => active() && Date.now() < deadlineAt;
+          if (!inTime()) throw new MoveLapsed();
+          const { sending } = await verifyThenSend(deadline, deadlineAt, deadlineAt,
+            (shown) => shown !== null && from(shown) && inTime(),
+            () => ({ sending: paneSendKeys(body.pane_id, [key], undefined, inTime) })).catch((error: unknown) => {
+            throw error instanceof KeyRefused ? new MoveLapsed() : error;
+          });
+          sending.catch(() => undefined);
+          let sent: boolean;
+          try { sent = await Promise.race([sending.then(() => true), Bun.sleep(left()).then(() => false)]); }
+          catch (error) {
+            const before = error instanceof HerdrError && (error.code === "cancelled" || error.code === "connect_failed");
+            if (!before) pressed = true;
+            throw error instanceof HerdrError && error.code === "cancelled" ? new MoveLapsed() : error;
+          }
+          pressed = true;
+          if (!sent) throw new MoveLapsed();
+        };
+        const read = async (): Promise<Awaited<ReturnType<typeof readPrompt>> | null> => {
+          if (!active()) return null;
+          const reading = readPrompt(body.pane_id, options.codexHome, options.openCodeStateDir, openCodeState, deadline);
+          reading.catch(() => undefined);
+          const live = await Promise.race([reading, Bun.sleep(left()).then(() => null)]);
+          return live && active() ? live : null;
+        };
         let done = false;
         try {
-          const moved = await navigateNativeSteps(parsedPrompt, target, {
-            deadline: deadlineAt, active,
-            send: keys.send,
-            read: async () => {
-              const live = await keys.read();
-              const shown = live && !live.inputUnverified && live.prompt ? parsedByPublicPrompt.get(live.prompt) ?? null : null;
-              return shown?.agent === parsedPrompt.agent ? shown : null;
-            },
-          });
+          const moved = await navigate({ active, send, read });
           if (!moved) return promptChanged();
           done = true;
           if (askings.get(body.pane_id) === asking) asking.content = moved.id;
@@ -2256,20 +2242,30 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
         } finally {
           answersUnderWay.delete(body.pane_id);
           answerTurns.set(body.pane_id, (answerTurns.get(body.pane_id) ?? 0) + 1);
-          if (!done && keys.pressed()) askingEnded(body.pane_id);
+          if (!done && pressed) askingEnded(body.pane_id);
         }
+      };
+
+      if (parsedPrompt?.nativeSteps && (body.step_back === true || body.step_next === true || body.step_index !== undefined)) {
+        const target = nativeStepTarget(parsedPrompt, body);
+        if (typeof target === "string") return badRequest("invalid_answer", target);
+        if (!draftKept(parsedPrompt, body.draft)) return badRequest("invalid_answer", "Submit or clear edits before switching questions.");
+        return await moveBetweenQuestions(({ active, send, read }) => navigateNativeSteps(parsedPrompt, target, {
+          deadline: deadlineAt, active, send,
+          read: async () => {
+            const live = await read();
+            const shown = live && !live.inputUnverified && live.prompt ? parsedByPublicPrompt.get(live.prompt) ?? null : null;
+            return shown?.agent === parsedPrompt.agent ? shown : null;
+          },
+        }));
       }
 
       if (parsedPrompt?.responder === "pi-ask-user" && parsedPrompt.piAskUser) {
         const { response, answered } = await answerPiAskUser(body.pane_id, parsedPrompt, body, deadline);
         if (response.ok) askingEnded(body.pane_id);
         if (answered) {
-          delivered = true;
-          way = "native";
-          const sent = chatSent.get(body.pane_id)?.commands.at(-1);
-          if (sent?.dialogId === prompt.id) noteCommandEvidence(body.pane_id, sent.id, { kind: "native", at: Date.now() });
-          formsAnswered.set(body.pane_id, Date.now());
-          if (formsAnswered.size > 64) formsAnswered.delete(formsAnswered.keys().next().value!);
+          deliveredNatively();
+          formAnswered(body.pane_id);
         }
         return response;
       }
@@ -2298,39 +2294,16 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
             return badRequest("invalid_answer", "Submit or clear edits before switching questions.");
           }
         }
-        const prior = askings.get(body.pane_id);
-        if (!prior || prior.content === null) return promptChanged();
-        const asking: Asking = { content: prior.content, n: askingCount += 1, queued: prior.queued };
-        askings.set(body.pane_id, asking);
-        const active = (): boolean => !deadline.aborted && askings.get(body.pane_id) === asking && asking.content !== null;
-        answersUnderWay.add(body.pane_id);
-        answerTurns.set(body.pane_id, (answerTurns.get(body.pane_id) ?? 0) + 1);
-        const keys = moveKeys(active);
-        let done = false;
-        try {
-          const moved = await navigatePiAsk(parsedPrompt, target, {
-            deadline: deadlineAt, active,
-            send: keys.send,
-            read: async () => {
-              const live = await keys.read();
-              if (!live) return null;
-              const ours = claude ? live.agent === "claude"
-                : live.agent === "pi" && (live.status === "blocked" || live.status === "idle" && parsedPrompt.responder.startsWith("pi-questionnaire-"));
-              return !live.inputUnverified && ours && live.prompt ? parsedByPublicPrompt.get(live.prompt) ?? null : null;
-            },
-          }, claude ? (shown) => shown.claudeTabs : undefined);
-          if (!moved) return promptChanged();
-          done = true;
-          if (askings.get(body.pane_id) === asking) asking.content = moved.id;
-          return jsonResponse({ ok: true });
-        } catch (error) {
-          if (error instanceof KeyRefused) return promptChanged();
-          throw error;
-        } finally {
-          answersUnderWay.delete(body.pane_id);
-          answerTurns.set(body.pane_id, (answerTurns.get(body.pane_id) ?? 0) + 1);
-          if (!done && keys.pressed()) askingEnded(body.pane_id);
-        }
+        return await moveBetweenQuestions(({ active, send, read }) => navigatePiAsk(parsedPrompt, target, {
+          deadline: deadlineAt, active, send,
+          read: async () => {
+            const live = await read();
+            if (!live) return null;
+            const ours = claude ? live.agent === "claude"
+              : live.agent === "pi" && (live.status === "blocked" || live.status === "idle" && parsedPrompt.responder.startsWith("pi-questionnaire-"));
+            return !live.inputUnverified && ours && live.prompt ? parsedByPublicPrompt.get(live.prompt) ?? null : null;
+          },
+        }, claude ? (shown) => shown.claudeTabs : undefined));
       }
 
       // Yes or No on a card built on a held hook request is that request's answer, with no key. Any other option goes as
@@ -2340,8 +2313,7 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
       if (decision !== null && parsedPrompt !== undefined) {
         // the request left since the read: no key either, as the dialog now on the screen may be another command's
         if (!options.approvals!.answer(body.pane_id, approvalDialog(prompt)!, heldId!, decision)) return promptChanged();
-        delivered = true;
-        way = "native";
+        delivered = "native";
         askingEnded(body.pane_id);
         form.still = parsedPrompt.responder === "claude-approval" ? claudeStepStill(parsedPrompt) : sameContent(contentId(prompt));
         return jsonResponse({ ok: true });
@@ -2353,8 +2325,7 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
       const served = agent === "codex" && parsedPrompt !== undefined ? answerServed(body.pane_id, parsedPrompt, body) : null;
       if (served === "gone") return promptChanged();
       if (served === "sent") {
-        delivered = true;
-        way = "native";
+        delivered = "native";
         askingEnded(body.pane_id);
         form.still = sameContent(contentId(prompt));
         return jsonResponse({ ok: true });
@@ -2373,11 +2344,9 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
         const omoData = await answerOmoPending(await omoPaneSocket(pane), parsedPrompt, body, () => !deadline.aborted, deadlineAt);
         if (omoData === "gone") return promptChanged();
         if (omoData === "sent") {
-          delivered = true;
-          way = "native";
+          delivered = "native";
           // as the keys' answer marks it, so the widget closing is not read as an unknown screen meanwhile
-          formsAnswered.set(body.pane_id, Date.now());
-          if (formsAnswered.size > 64) formsAnswered.delete(formsAnswered.keys().next().value!);
+          formAnswered(body.pane_id);
           askingEnded(body.pane_id);
           form.still = sameContent(contentId(prompt));
           return jsonResponse({ ok: true });
@@ -2775,8 +2744,7 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
           }
         }
         answered = true;
-        delivered = true;
-        way = readFromRecord(parsed) ? "record" : "screen";
+        delivered = readFromRecord(parsed) ? "record" : "screen";
         // a card showing its record's command: whether that request closed is looked at after the pane's turn
         if (committed && parsedPrompt?.record !== undefined) form.record = { agent, id: parsedPrompt.record.id };
         const sent = chatSent.get(body.pane_id)?.commands.at(-1);
@@ -2813,8 +2781,7 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
       if (responder === "omo-question" || responder === "omo-review" || responder === "omo-typing" || responder === "omo-pending"
         || responder === "pi-ask-question" || responder === "pi-ask-submit"
         || responder === "pi-questionnaire-question" || responder === "pi-questionnaire-submit") {
-        formsAnswered.set(body.pane_id, Date.now());
-        if (formsAnswered.size > 64) formsAnswered.delete(formsAnswered.keys().next().value!);
+        formAnswered(body.pane_id);
       }
       // A model list closes, or opens its next list, a moment after its key: the same wait, so
       // the card's read right after the answer does not get the list just answered once more
@@ -2834,14 +2801,14 @@ async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer
     const closing = form.record === undefined ? null : recordSettled(body.pane_id, form.record.agent, form.record.id);
     if (form.still !== undefined) await formMovedOn(body.pane_id, form.still, options.codexHome, options.openCodeStateDir);
     if (closing !== null) log.record = await closing;
-    endAnswer(response.ok && delivered ? way : null);
-    for (const told of answering.splice(0)) told(waitedOn && response.ok && delivered);
+    endAnswer(response.ok ? delivered : null);
+    for (const told of answering.splice(0)) told(waitedOn && response.ok && delivered !== null);
     await logAnswer(log, response);
     return response;
   } catch (error) {
     // keys that reached the pane are an answer even when something after them failed
-    endAnswer(delivered ? way : null);
-    for (const told of answering.splice(0)) told(waitedOn && delivered);
+    endAnswer(delivered);
+    for (const told of answering.splice(0)) told(waitedOn && delivered !== null);
     const response = errorResponse(error);
     if (answerLog !== null) await logAnswer(answerLog, response);
     return response;

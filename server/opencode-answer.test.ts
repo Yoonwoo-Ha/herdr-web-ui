@@ -12,6 +12,11 @@ import type { OpenCodeFormInfo } from "./opencode-service.ts";
 const deferred = <T>() => Promise.withResolvers<T>();
 let serial = 0;
 
+const refusal = async (response: Response): Promise<{ status: number; code?: string; message?: string }> => {
+  const { error } = await response.json() as { error?: { code: string; message: string } };
+  return { status: response.status, code: error?.code, message: error?.message };
+};
+
 async function fixture(run: (f: {
   forms: OpenCodeFormInfo[];
   session: string | null;
@@ -459,6 +464,73 @@ describe("OpenCode answer ordering", () => {
     });
   });
 
+  it("moves back only to an earlier step, and never back from the first", async () => {
+    await fixture(async (f) => {
+      expect(await refusal(await f.answer(await f.read(), { step_back: true }))).toEqual({
+        status: 400, code: "invalid_answer", message: "Cannot step back from the first step.",
+      });
+      expect((await f.answer(await f.read(), { custom_text: "first" })).status).toBe(200);
+      const second = await f.read();
+      for (const step_index of [1, 2, -1, 0.5]) {
+        expect(await refusal(await f.answer(second, { step_index }))).toEqual({
+          status: 400, code: "invalid_answer", message: "Invalid step index to step back to.",
+        });
+      }
+      expect((await f.answer(second, { step_index: 0 })).status).toBe(200);
+      expect((await f.read()).default_custom_text).toBe("first");
+      expect(f.replies).toEqual([]);
+    });
+  });
+
+  it("refuses an option outside the question's own", async () => {
+    await fixture(async (f) => {
+      f.forms[0]!.fields = [{ key: "q0", type: "select", custom: true, options: [{ value: "a", label: "A" }, { value: "b", label: "B" }] }];
+      const single = await f.read();
+      for (const option_index of [2, 5, -1, 0.5]) {
+        expect(await refusal(await f.answer(single, { option_index }))).toEqual({
+          status: 400, code: "invalid_answer", message: "A valid option index is required.",
+        });
+      }
+      f.forms[0]!.fields = [{ key: "q0", type: "multiselect", options: [{ value: "a", label: "A" }, { value: "b", label: "B" }] }];
+      const multi = await f.read();
+      for (const option_indices of [[0, 2], [-1], [0.5]]) {
+        expect(await refusal(await f.answer(multi, { option_indices }))).toEqual({
+          status: 400, code: "invalid_answer", message: "An option index is outside the displayed range.",
+        });
+      }
+      expect(f.replies).toEqual([]);
+    });
+  });
+
+  it("sends nothing when the service is gone by the last step's reply", async () => {
+    await fixture(async (f) => {
+      f.forms[0]!.fields.length = 1;
+      const prompt = await f.read();
+      f.listing = async () => { rmSync(f.serviceFile); return Response.json(f.forms); };
+      expect(await refusal(await f.answer(prompt, { custom_text: "answered" }))).toEqual({
+        status: 502, code: "service_unavailable", message: "OpenCode service is not available.",
+      });
+      expect(f.replies).toEqual([]);
+      expect(f.counted.ways).toEqual([null]);
+    });
+  });
+
+  it("drops the form's saved answers when OpenCode says it was settled meanwhile", async () => {
+    await fixture(async (f) => {
+      expect((await f.answer(await f.read(), { custom_text: "first" })).status).toBe(200);
+      f.replying = async () => new Response(null, { status: 409 });
+      expect(await refusal(await f.answer(await f.read(), { custom_text: "second" }))).toEqual({
+        status: 409, code: "prompt_changed", message: "The form has already been settled.",
+      });
+      expect(f.replies).toEqual([{ answer: { q0: "first", q1: "second" } }]);
+      expect(f.counted.ways.at(-1)).toBeNull();
+      f.replying = undefined;
+      const again = await f.read();
+      expect(again.default_custom_text).toBeUndefined();
+      expect(again.can_step_back).toBeFalsy();
+    });
+  });
+
   it("saves unsent edits on backward navigation", async () => {
     await fixture(async (f) => {
       expect((await f.answer(await f.read(), { custom_text: "first" })).status).toBe(200);
@@ -617,6 +689,21 @@ describe("OpenCode permission card", () => {
       const prompt = await f.read();
       expect((await f.answer(prompt, { option_index: 1 })).status).toBe(409);
       expect(f.permissionReplies).toHaveLength(1);
+    });
+  });
+
+  it("reports a reply OpenCode refused for another reason as failed, not delivered", async () => {
+    await fixture(async (f) => {
+      f.forms = [];
+      f.permissions = [asked("webfetch")];
+      f.permissionReply = () => new Response(null, { status: 500 });
+      const prompt = await f.read();
+      expect(await refusal(await f.answer(prompt, { option_index: 0 }))).toEqual({
+        status: 502, code: "reply_failed", message: "Failed to reply to OpenCode's permission request (HTTP 500).",
+      });
+      expect(f.permissionReplies).toHaveLength(1);
+      expect(f.counted.ways).toEqual([null]);
+      expect((await f.read()).id).toBe(prompt.id);
     });
   });
 

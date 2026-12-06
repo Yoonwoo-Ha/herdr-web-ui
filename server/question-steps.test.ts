@@ -504,6 +504,22 @@ describe("the answer route moves between questions, one key at a time, each seen
     });
   });
 
+  test("omp: a call asked again once Other opened for typing takes none of the answer's text", async () => {
+    const rows = ["Red", "Blue", "Other (type your own)"];
+    const at = (cursor: number) => omp(0).replace(/│ [❯ ] ○ (Red|Blue|Other \(type your own\)) │/gu, (_, label: string) => `│ ${rows.indexOf(label) === cursor ? "❯" : " "} ○ ${label} │`);
+    await withPane("omp", at(0), async pane => {
+      let cursor = 0;
+      pane.onSent = (key) => {
+        if (key === "down") pane.screen = at(cursor = Math.min(rows.length - 1, cursor + 1));
+        if (key === "enter") pane.ompCall?.("asked-again");
+      };
+      const prompt = await card();
+      expect(prompt.custom_option_index).toBe(2);
+      expect(await move(prompt.id, { custom_text: "Teal" })).toEqual({ status: 409, code: "prompt_changed" });
+      expect(pane.sent).toEqual(["down", "down", "enter"]);
+    });
+  });
+
   test("omp: a call the screen does not draw neither binds the card nor changes its id", async () => {
     await withPane("omp", omp(0), async pane => {
       pane.ompCall?.("ahead", "question");
