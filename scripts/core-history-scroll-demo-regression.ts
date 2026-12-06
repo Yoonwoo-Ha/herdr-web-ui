@@ -200,16 +200,24 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       await swipe();
       const lifted = await scrollTop();
       await page.waitForFunction((from) => (document.querySelector(".pane-frame.is-current .pane-terminal[data-native-scroll] .ghostty-text") as HTMLElement).scrollTop !== from, lifted, { timeout: 5000 });
-      // where the second touch lands: the glide moves on until it does
-      const restsAgain = scroller.evaluate((node) => new Promise<number>((resolve) => {
-        let touchedAt: number | null = null;
-        node.addEventListener("touchstart", () => { touchedAt = node.scrollTop; }, { capture: true, once: true });
-        const end = () => { if (touchedAt !== null) resolve(touchedAt); else node.addEventListener("scrollend", end, { once: true }); };
-        node.addEventListener("scrollend", end, { once: true });
-      }));
+      // Where the second touch lands (the glide moves on until it does) and where its stroke comes to rest: the
+      // scrollend after its touchend, not the one of the glide that the touch stops. The listeners are in place
+      // before that touch is sent: the touch does not wait for a script still on its way to the page.
+      await scroller.evaluate((node) => {
+        node.addEventListener("touchstart", () => {
+          node.dataset["testTouchedAt"] = String(node.scrollTop);
+          node.addEventListener("touchend", () => {
+            node.addEventListener("scrollend", () => { node.dataset["testRestedAt"] = String(node.scrollTop); }, { once: true });
+          }, { capture: true, once: true });
+        }, { capture: true, once: true });
+      });
       await swipe();
-      const touchedAt = await restsAgain;
-      const second = touchedAt - await scrollTop();
+      await page.waitForFunction(() => document.querySelector<HTMLElement>(".pane-frame.is-current .pane-terminal[data-native-scroll] .ghostty-text")?.dataset["testRestedAt"] !== undefined, null, { timeout: 10000 }).catch(async (cause: unknown) => {
+        const seen = await scroller.evaluate((node) => ({ touchedAt: node.dataset["testTouchedAt"] ?? null, scrollTop: node.scrollTop }));
+        throw new Error(`a swipe during the last one's glide did not come to rest: ${JSON.stringify(seen)}`, { cause });
+      });
+      const touchedAt = Number(await scroller.getAttribute("data-test-touched-at"));
+      const second = touchedAt - Number(await scroller.getAttribute("data-test-rested-at"));
       assert.ok(second > 150, `a swipe during the last one's glide scrolls the history (it moved ${second}px from ${touchedAt})`);
       assert.equal(await input.evaluate((node) => document.activeElement === node), true, "a swipe that stops a glide keeps the input's focus (a hardware keyboard types on)");
       console.log(`PASS a second swipe during a glide scrolls ${second}px`);
