@@ -570,10 +570,6 @@
   color: var(--text-strong);
   letter-spacing: -0.01em;
 }
-[data-markdown-style="editorial"] .chat-turn-agent .markdown .markdown-h2 {
-  padding-bottom: var(--space-1);
-  border-bottom: var(--hairline) solid color-mix(in srgb, var(--border-strong) 55%, transparent);
-}
 [data-markdown-style="editorial"] .chat-turn-agent .markdown :is(.markdown-h4, .markdown-h5) {
   color: color-mix(in srgb, var(--text-strong) 80%, var(--text-dim));
 }
@@ -900,9 +896,10 @@ ol.markdown-list {
 }
 
 .markdown hr {
-  margin: var(--space-4) 0;
+  width: 32%;
+  margin: var(--space-4) auto;
   border: 0;
-  border-top: var(--hairline) solid var(--border);
+  border-top: var(--hairline) solid color-mix(in srgb, var(--border) 50%, transparent);
 }
 
 .markdown-code {
@@ -1125,7 +1122,8 @@ ol.markdown-list {
 .markdown th,
 .markdown td {
   padding: var(--space-2);
-  border: var(--hairline) solid var(--border);
+  border: 0;
+  border-bottom: var(--hairline) solid color-mix(in srgb, var(--border) 65%, transparent);
   overflow-wrap: normal;
   text-align: left;
 }

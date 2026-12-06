@@ -649,7 +649,7 @@ floor of `--fs-meta` holds at scale 1 and only grows with it.
 - `markdownStyle` is picked from a row of four miniature preview cards
   under Settings → Appearance → Chat Markdown (following the Theme picker's card strip rather than a
   binary toggle). `editorial` follows Claude and
-  Linear's restrained typography (neutral headings with a hairline rule under `h2`, single-accent
+  Linear's restrained typography (neutral headings with no rule under them, single-accent
   tints on bullets while ordered numbers keep the text color, one blockquote rail/wash however deep
   the quote, and non-file inline code pills in `--text-strong`, never a mix of two text colors, so an
   imported theme keeps it readable); `tinted` adds soft
