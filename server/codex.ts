@@ -21,7 +21,7 @@ import { kiroCodexProcess, kiroNested, kiroWrapper } from "./kiro-terminal.ts";
 import { resolveAgent } from "./pane-context.ts";
 import { FOOTER } from "./codex-steering.ts";
 import { codexStartScreenUnused } from "./start-screen.ts";
-import { servedConversations } from "./approvals/codex.ts";
+import { launchFolder, servedConversations } from "./approvals/codex.ts";
 import { codexAppServerSocket, type CodexConversationMode, isCodexExecutable, optionValue } from "./codex-executable.ts";
 import { tmuxCodexProcess, tmuxWrapper } from "./tmux-terminal.ts";
 import { codexUnixPeer } from "./codex-unix-peer.ts";
@@ -3274,7 +3274,8 @@ type RolloutDescriptorProof = { readonly path: string; readonly identity: string
  * The rollout the Codex app server beside a pane's TUI holds, with the identity of the held file. A TUI on
  * `codex --remote unix://<socket>` holds no rollout: the server its launcher started beside it does
  * (server/approvals/codex.ts). That server is the TUI's own when it is the TUI's sibling under the launcher or its child, its
- * command line names the socket the TUI names, and the kernel shows that TUI is its sole connected client.
+ * command line names the socket the TUI names, and the kernel shows that TUI is its sole connected client (on a kernel
+ * that names no peers, that the server has one client and Ovis launched it for this TUI: codexUnixPeer).
  * null when no such server is proven: the lookup goes on as before. "unproven" when it is, but does not say which
  * conversation the TUI shows: it holds more or other than one rollout and that thread's write flock (a /new not
  * written yet, a resume), or its descriptors or its birth changed while they were read. Linux only.
@@ -3318,7 +3319,7 @@ async function ownServerRollout(codexProcesses: readonly { pid: number; argv?: s
     // 0.171 makes the socket a link to the one it listens on (serverSocket)
     socketFile = realpathSync(socket);
     lockFolder = join(realpathSync(home), "thread-writer-locks");
-    peer = await codexUnixPeer({ path: socketFile, server: socketInodes(before), tui: socketInodes(tuiBefore) });
+    peer = await codexUnixPeer({ path: socketFile, server: socketInodes(before), tui: socketInodes(tuiBefore), launched: launchFolder(nodePath.dirname(socket)) });
     table = readFileSync("/proc/locks", "utf8");
   } catch { return "unproven"; }
   if (peer === null) return "unproven";

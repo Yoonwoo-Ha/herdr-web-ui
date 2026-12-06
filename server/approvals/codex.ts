@@ -344,6 +344,22 @@ export function privateChain(folders: readonly { uid: number; mode: number }[], 
   return true;
 }
 
+/**
+ * Whether `dir` is a folder Ovis wrote for one Codex launch (CodexServers.launch): its name, this account's alone, with
+ * the launcher in it. It outlives an Ovis restart while that launch's Codex runs; the launcher removes it when it ends.
+ */
+export function launchFolder(dir: string): boolean {
+  const uid = process.getuid?.();
+  try {
+    const folder = lstatSync(dir);
+    const program = lstatSync(join(dir, "launch"));
+    return basename(dir).startsWith(LAUNCH_PREFIX) && folder.isDirectory() && folder.uid === uid && (folder.mode & 0o777) === 0o700
+      && program.isFile() && program.uid === uid;
+  } catch {
+    return false;
+  }
+}
+
 /** `folder` as the kernel resolves it, when only this account can rename what is in it (privateChain), else null. */
 export function privateFolder(folder: string): string | null {
   try {
