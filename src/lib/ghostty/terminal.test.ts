@@ -1,5 +1,6 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
 import { GhosttyTerminal } from "./terminal.ts";
+import { GhosttyVt } from "./vt.ts";
 
 interface MinimalEl {
   style: Record<string, string>;
@@ -18,6 +19,140 @@ afterEach(() => {
   else delete (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame;
   if (originalCaf) Object.defineProperty(globalThis, "cancelAnimationFrame", originalCaf);
   else delete (globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame;
+  jest.useRealTimers();
+});
+
+/**
+ * A terminal with a real engine whose drawn frames are recorded as the number of rows they showed with text, at 60 Hz
+ * frames of the fake clock: `at(ms, data)` writes as the server's frames come, `until(ms)` runs the clock and the frames.
+ */
+async function framedTerminal(cols: number, rows: number) {
+  jest.useFakeTimers();
+  const frames = new Map<number, FrameRequestCallback>();
+  let nextFrame = 1;
+  Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: (callback: FrameRequestCallback) => { frames.set(nextFrame, callback); return nextFrame++; } });
+  Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: (id: number) => { frames.delete(id); } });
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { hidden: false, addEventListener() {}, removeEventListener() {} } });
+  const term = new GhosttyTerminal({ cols, rows });
+  const vt = await GhosttyVt.create(cols, rows);
+  const filled = (): number => {
+    let count = 0;
+    for (let y = 0; y < rows; y++) if (vt.rowText(vt.history().scrollback + y)?.codes.some((code) => code > 32)) count++;
+    return count;
+  };
+  const drawn: { t: number; filled: number }[] = [];
+  const priv = term as unknown as { vt: GhosttyVt; renderer: unknown; pending: boolean; selection: unknown };
+  priv.vt = vt;
+  // the selection asks for a frame whenever output is parsed, as terminalSelection's refresh does
+  priv.selection = { refresh: () => term.refresh(), drawnSelection: () => null, clearSelection() {}, dispose() {} };
+  priv.renderer = { draw: () => { drawn.push({ t: performance.now(), filled: filled() }); return true; }, shift() {}, fit() {}, restyle() {}, dispose() {} };
+  priv.pending = false;
+  const start = performance.now();
+  return {
+    term, drawn,
+    at: (ms: number, data: string) => { setTimeout(() => term.write(data), ms - (performance.now() - start)); },
+    until(ms: number) {
+      while (performance.now() - start < ms) {
+        jest.advanceTimersByTime(16);
+        const due = [...frames.values()];
+        frames.clear();
+        for (const callback of due) callback(performance.now());
+      }
+    },
+    since: (ms: number) => drawn.filter((frame) => frame.t - start >= ms),
+  };
+}
+
+/** agy's screen: a banner, a prompt box and a footer, 13 rows, the cursor on the last */
+const AGY_SCREEN = Array.from({ length: 13 }, (_, row) => `agy row ${row}`).join("\r\n");
+/**
+ * What agy 1.5.25 wrote after a resize (term-input-flicker lane, evidence/resize-flash.json): a synchronized update
+ * that erases its screen and closes before the redraw, a clear outside any, and the redraw ~150 ms later
+ */
+const AGY_ERASE = "\x1b[?2026h\x1b[?25l\x1b[0 q\r\x1b[12A\x1b[J\x1b[A\x1b[115C\x1b[38;2;95;99;104mGemini 4 Neon · xhigh\r\x1b[m\x1b[?2026l";
+const AGY_CLEAR = "\x1b[2J\x1b[3J\x1b[H";
+const AGY_REDRAW = Array.from({ length: 9 }, (_, row) => `agy redrawn ${row}`).join("\r\n");
+
+test("after a resize this terminal sent, a redraw the program writes in parts is drawn whole, never its cleared screen", async () => {
+  const t = await framedTerminal(136, 48);
+  t.at(0, AGY_SCREEN);
+  t.until(50);
+  expect(t.drawn.at(-1)?.filled).toBe(13);
+  t.term.resizeSent();
+  // the answer comes a round trip later (80 ms), its parts as agy wrote them
+  t.at(130, AGY_ERASE);
+  t.at(270, AGY_CLEAR);
+  t.at(280, AGY_REDRAW);
+  t.until(600);
+  expect(t.since(50).map((frame) => frame.filled).filter((filled) => filled < 9)).toEqual([]);
+  expect(t.drawn.at(-1)?.filled).toBe(9);
+  t.term.dispose();
+});
+
+test("the program's redraw in parts after the multiplexer's own repaint of the old screen is drawn whole too", async () => {
+  const t = await framedTerminal(136, 48);
+  t.at(0, AGY_SCREEN);
+  t.until(50);
+  t.term.resizeSent();
+  // herdr draws the old screen again for the new size first (lib/inputRow.ts FrameGate), then the program redraws
+  t.at(110, `\x1b[H${AGY_SCREEN}`);
+  t.at(160, AGY_ERASE);
+  t.at(300, AGY_CLEAR);
+  t.at(310, AGY_REDRAW);
+  t.until(600);
+  expect(t.since(50).map((frame) => frame.filled).filter((filled) => filled < 9)).toEqual([]);
+  expect(t.drawn.at(-1)?.filled).toBe(9);
+  t.term.dispose();
+});
+
+test("a redraw written whole after a resize this terminal sent is drawn once output is quiet for a frame", async () => {
+  const t = await framedTerminal(136, 48);
+  t.at(0, AGY_SCREEN);
+  t.until(50);
+  t.term.resizeSent();
+  t.at(130, `${AGY_CLEAR}${AGY_REDRAW}`);
+  t.until(400);
+  const shown = t.since(130)[0];
+  expect(shown?.filled).toBe(9);
+  expect(shown!.t - 130).toBeLessThanOrEqual(40);
+  t.term.dispose();
+});
+
+test("output with no resize sent before it is drawn in the next frame, a cleared screen too", async () => {
+  const t = await framedTerminal(136, 48);
+  t.at(0, AGY_SCREEN);
+  t.until(50);
+  t.at(130, AGY_ERASE);
+  t.until(170);
+  const next = t.since(130)[0];
+  expect(next?.filled).toBe(1);
+  expect(next!.t - 130).toBeLessThanOrEqual(16);
+  t.term.dispose();
+});
+
+test("a redraw that never goes quiet, or never comes, holds the screen no longer than the cap", async () => {
+  const t = await framedTerminal(136, 48);
+  t.at(0, AGY_SCREEN);
+  t.until(50);
+  t.term.resizeSent();
+  // a line every 10 ms from 100 ms on: output never quiet for a frame
+  for (let at = 100; at < 600; at += 10) t.at(at, `\r\nline ${at}`);
+  t.until(600);
+  const firstAfter = t.since(100)[0];
+  expect(firstAfter).toBeDefined();
+  expect(firstAfter!.t - 100).toBeLessThanOrEqual(250);
+
+  const erased = await framedTerminal(136, 48);
+  erased.at(0, AGY_SCREEN);
+  erased.until(50);
+  erased.term.resizeSent();
+  erased.at(130, AGY_ERASE);
+  erased.until(600);
+  const shown = erased.since(130)[0];
+  expect(shown?.filled).toBe(1);
+  expect(shown!.t - 130).toBeLessThanOrEqual(250);
+  t.term.dispose();
+  erased.term.dispose();
 });
 
 test("a throwing write callback does not strand a reentrant write behind it and releases consumed payloads", async () => {

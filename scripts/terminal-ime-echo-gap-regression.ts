@@ -10,6 +10,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CDPSession, Page } from "playwright-core";
 import { herdrRpc } from "../server/herdr/client.ts";
+import { delayInbound } from "./delay-inbound.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { shownRows } from "./shown-rows.ts";
 
@@ -19,33 +20,8 @@ interface Frame { t: number; rows: string; echo: string }
 interface EchoGap { commits: number[]; frames: Frame[]; recording: boolean }
 declare global { interface Window { echoGap: EchoGap } }
 
-/** Every message the page's sockets receive is handed on `delay` ms late, in order. */
-function delayInbound(delay: number): void {
-  const Real = window.WebSocket;
-  const late = new WeakMap<EventListenerOrEventListenerObject, EventListener>();
-  const wrap = (listener: EventListenerOrEventListenerObject): EventListener => {
-    let wrapped = late.get(listener);
-    if (!wrapped) {
-      wrapped = function (this: WebSocket, event: Event) {
-        setTimeout(() => typeof listener === "function" ? listener.call(this, event) : listener.handleEvent(event), delay);
-      };
-      late.set(listener, wrapped);
-    }
-    return wrapped;
-  };
-  class Delayed extends Real {
-    override addEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void {
-      if (listener) super.addEventListener(type, type === "message" ? wrap(listener) : listener, options);
-    }
-    override removeEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions): void {
-      if (listener) super.removeEventListener(type, type === "message" ? late.get(listener) ?? listener : listener, options);
-    }
-    override set onmessage(listener: ((event: MessageEvent) => void) | null) {
-      super.onmessage = listener ? wrap(listener as EventListener) as (event: MessageEvent) => void : null;
-    }
-    override get onmessage(): ((event: MessageEvent) => void) | null { return super.onmessage; }
-  }
-  window.WebSocket = Delayed;
+/** The commits and frames recorded, from the first page load on. */
+function recordCommits(): void {
   const state: EchoGap = window.echoGap = { commits: [], frames: [], recording: false };
   document.addEventListener("compositionend", () => { if (state.recording) state.commits.push(performance.now()); }, true);
 }
@@ -101,7 +77,10 @@ await withLiveBrowser({ tempPrefix: "ovis-ime-echo-gap-" }, async ({ root, origi
     viewport: { width: 1280, height: 900 },
     settings: { language: "en", terminalInputMode: "direct" },
     url: `${origin}/?pane=${encodeURIComponent(pane)}`,
-    beforeGoto: async (_page, context) => { await context.addInitScript(delayInbound, ECHO_DELAY_MS); },
+    beforeGoto: async (_page, context) => {
+      await context.addInitScript(delayInbound, ECHO_DELAY_MS);
+      await context.addInitScript(recordCommits);
+    },
   }, async ({ page, context }) => {
     const rows = shownRows();
     await page.locator(rows).first().waitFor({ timeout: 30_000 });

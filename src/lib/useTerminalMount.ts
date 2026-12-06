@@ -2584,6 +2584,11 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         if (!pane || releasedRef.current) return;
         if (deferAttach(pane)) socket.detach(pane);
       });
+      // a size the pty has already (a window coming back with nobody else sizing the pane) is no resize: nothing to hold for
+      const offResizeSent = socket.onResizeSent((pane, cols, rows) => {
+        const shared = sharedGridRef.current;
+        if (pane === paneRef.current && (shared?.cols !== cols || shared.rows !== rows)) term.resizeSent();
+      });
       releaseRef.current = () => { if (queueHeld) release(); };
       const onWatchedResize = term.onResize(({ cols, rows }) => {
         const current = paneRef.current;
@@ -2865,6 +2870,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         fittedRef.current = () => {};
         deferAttachRef.current = () => false;
         offBeforeReplay();
+        offResizeSent();
         onWatchedResize.dispose();
         window.removeEventListener("focus", back);
         window.removeEventListener("blur", leave);

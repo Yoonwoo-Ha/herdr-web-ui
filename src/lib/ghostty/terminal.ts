@@ -80,6 +80,13 @@ const TRACKING_NAME = { none: "none", x10: "x10", normal: "vt200", button: "drag
 const WRITE_BUDGET_MS = 12;
 /** how long a synchronized update may hold the screen before it is shown anyway (xterm's limit) */
 const SYNC_HOLD_MS = 1000;
+/**
+ * how long the program's redraw after a resize this terminal sent may hold the screen, from its first output (resizeSent):
+ * agy 1.5.25 erases its screen, then redraws about 150 ms later
+ */
+const REDRAW_HOLD_MS = 200;
+/** output quiet this long ends a redraw's hold: one 60 Hz frame */
+const REDRAW_QUIET_MS = 17;
 /** a scroll that goes further than this many rows at once (a mouse wheel's notch) glides there over a few frames */
 const GLIDE_PAST_ROWS = 3;
 /** the part of a glide left after each 60 Hz frame */
@@ -163,6 +170,13 @@ export class GhosttyTerminal {
   private selectionLayer: HTMLElement | undefined;
   private drawnSelectionKey: string | null = "";
   private holdTimer: ReturnType<typeof setTimeout> | null = null;
+  /** until when each burst of output opens a redraw's hold, after a resize this terminal sent (resizeSent) */
+  private redrawArmed = 0;
+  /** when an open redraw's hold ends anyway, or 0 with none open */
+  private redrawEnds = 0;
+  /** the rows with text the screen had when the resize was sent */
+  private redrawRows = 0;
+  private redrawTimer: ReturnType<typeof setTimeout> | null = null;
   private restarts = 0;
   private broken = false;
   /** the pictures were turned off inside a sequence: they are cleared once the stream is between sequences */
@@ -434,7 +448,54 @@ export class GhosttyTerminal {
         this.holdTimer = null;
         try { this.vt?.releaseHold(); } catch (error) { this.fail(error); }
       }, SYNC_HOLD_MS);
-    } else this.schedule(true);
+    } else if (!this.holdingRedraw()) this.schedule(true);
+  }
+
+  /**
+   * This terminal asked the program for a new size (the mount sent a resize): what the program writes next is its redraw,
+   * which may come in parts. agy closes a synchronized update that erased its screen, clears it, and redraws ~150 ms
+   * later, so a viewer would see a nearly empty frame. For a second, each burst of output opens a hold, as a synchronized
+   * update holds, until output has been quiet for a frame on a screen not erased, at most REDRAW_HOLD_MS: herdr's own
+   * repaint of the old screen comes first and goes quiet before the program erases. A resize another viewer sent holds
+   * nothing here.
+   */
+  resizeSent(): void {
+    this.redrawArmed = performance.now() + SYNC_HOLD_MS;
+    this.redrawRows = this.filledRows();
+  }
+
+  /** whether a redraw's hold keeps the output just parsed from being drawn; output keeps it open */
+  private holdingRedraw(): boolean {
+    const now = performance.now();
+    if (this.redrawEnds === 0) {
+      if (now > this.redrawArmed) return false;
+      this.redrawEnds = now + REDRAW_HOLD_MS;
+    }
+    if (this.redrawTimer !== null) clearTimeout(this.redrawTimer);
+    this.redrawTimer = null;
+    if (now >= this.redrawEnds) { this.redrawEnds = 0; return false; }
+    this.redrawTimer = setTimeout(() => this.redrawQuiet(), REDRAW_QUIET_MS);
+    return true;
+  }
+
+  /** quiet for a frame: the redraw is drawn, unless the screen is erased (under a quarter of its rows) before the cap */
+  private redrawQuiet(): void {
+    const left = this.redrawEnds - performance.now();
+    this.redrawTimer = left > 0 && this.filledRows() * 4 < this.redrawRows ? setTimeout(() => this.redrawQuiet(), left) : null;
+    if (this.redrawTimer !== null) return;
+    this.redrawEnds = 0;
+    if (!this.syncOutputMode()) this.schedule(true);
+  }
+
+  private filledRows(): number {
+    const vt = this.vt;
+    if (!vt) return 0;
+    let filled = 0;
+    try {
+      const top = this.screenTop();
+      for (let y = 0; y < this.rows; y++) if (vt.rowText(top + y)?.codes.some((code) => code > 32)) filled++;
+    } catch (error) { this.fail(error); }
+    return filled;
   }
 
   /**
@@ -572,7 +633,7 @@ export class GhosttyTerminal {
     // the program's mouse and cursor modes may have changed: the input layer follows them now, as xterm's does
     this.inputLayer?.cursorMoved();
     this.onWriteParsedEmitter.fire();
-    if (!this.syncOutputMode()) this.schedule();
+    if (!this.syncOutputMode() && !this.holdingRedraw()) this.schedule();
   }
 
   private syncOutputMode(): boolean {
@@ -902,6 +963,8 @@ export class GhosttyTerminal {
   private draw(): void {
     const { vt, renderer } = this;
     if (!vt || !renderer || this.disposed || this.failed !== null) return;
+    // a redraw's hold keeps the last frame whatever asks for one (the selection asks on every write): its end draws
+    if (this.redrawEnds !== 0) return;
     const began = performance.now();
     // a flood's frame is told what it cost once the browser laid it out, in the task after this frame
     if (this.pace.drawing(began)) setTimeout(() => { if (!this.disposed) this.pace.drawn(performance.now() - began); });
@@ -1039,6 +1102,7 @@ export class GhosttyTerminal {
     this.cancelFrame?.();
     this.stopGlide();
     if (this.holdTimer !== null) clearTimeout(this.holdTimer);
+    if (this.redrawTimer !== null) clearTimeout(this.redrawTimer);
     this.writes.length = 0;
     this.writeHead = 0;
     if (this.draining !== null) clearTimeout(this.draining);

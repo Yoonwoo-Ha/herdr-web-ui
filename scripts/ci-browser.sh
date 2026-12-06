@@ -66,6 +66,7 @@ run_script scripts/sticky-modifiers-regression.ts
 run_script scripts/terminal-early-keys-demo-regression.ts
 run_script scripts/terminal-arrows-clicks-regression.ts
 run_script scripts/terminal-ime-echo-gap-regression.ts
+run_script scripts/terminal-resize-redraw-regression.ts
 run_script scripts/terminal-viewport-regression.ts
 run_script scripts/omo-question-wheel-regression.ts
 run_script scripts/mirror-scroll-demo-regression.ts
