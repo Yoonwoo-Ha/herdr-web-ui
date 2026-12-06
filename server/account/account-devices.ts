@@ -22,6 +22,12 @@ export class AccountDeviceStore implements AccountRowSource {
   private readonly path: string;
   private file: DevicesFile;
   private legacy: boolean;
+  /**
+   * The day any PC of the account last used each key, as the newest whole read gave it: shown, never trusted, and kept
+   * in memory only (account-devices.json holds no such field, which an older Ovis reading the file would refuse), so
+   * after a start it waits for the first read.
+   */
+  private accountDays = new Map<string, string>();
   constructor(stateDir: string, private readonly serverId: string, private readonly ports: AccountRowPorts) {
     this.path = join(stateDir, ACCOUNT_DEVICES_FILE);
     const { file, error, foreign, legacy } = loadAccountDevices(this.path, serverId);
@@ -52,6 +58,8 @@ export class AccountDeviceStore implements AccountRowSource {
     for (const row of list.removed) if ((seen.get(row.key)?.no ?? 0) < row.no) seen.set(row.key, row);
     return [...seen.values()];
   }
+
+  accountUsedDay(key: string): string | null { return this.accountDays.get(key) ?? null; }
 
   lastVersion(account: string | null): number | null { return account !== null && this.file.account === account ? this.file.version : null; }
 
@@ -109,6 +117,7 @@ export class AccountDeviceStore implements AccountRowSource {
    */
   commitList(list: ListCommit): { admitted: string[]; dropped: string[] } {
     this.usable();
+    this.accountDays = new Map(list.devices.flatMap(entry => entry.last_used_day === undefined ? [] : [[entry.key, entry.last_used_day] as const]));
     const removed = new Set(list.removed.map(entry => entry.key));
     const eligible = list.devices.filter(entry => entry.eligible && !removed.has(entry.key)
       && !this.ports.heldByDevicesJson(entry.key) && this.ports.admits(entry.key, list.account));

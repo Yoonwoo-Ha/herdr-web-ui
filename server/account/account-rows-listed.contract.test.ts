@@ -61,6 +61,17 @@ test("the PC's own window sees how an account-joined row's session reaches it, b
   expect(rows.find(row => row.id === pc.member.id)?.connection).toBeUndefined();
 });
 
+test("an account-joined row this PC never saw used is last seen on the day the account says another PC used it", async () => {
+  const { fixture, device, service } = await listedPc();
+  const rowOf = async () => (await ownList(fixture.app.port)).find(row => row.id === device.id);
+  expect((await rowOf())?.last_seen_at).toBeNull();
+  service.reportUsedDay("acct_1", device.publicKey, "2026-12-05");
+  expect(await fixture.app.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
+  expect((await rowOf())?.last_seen_at).toBe("2026-12-05T00:00:00.000Z");
+  // the PC's own day this key last signed in stays its own, kept for its report to the account
+  expect(fixture.app.context.services.accountRows?.row(device.id)?.last_signin_day).toBeNull();
+});
+
 test("device list still shows a snapshot-admitted key after 61 days without use", async () => {
   const { fixture, device } = await listedPc();
   const clock = spyOn(Date, "now").mockReturnValue(Date.now() + 61 * 86_400_000);

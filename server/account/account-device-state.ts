@@ -18,6 +18,8 @@ export interface AccountRowSource {
   account?(): string | null;
   observedRemoval?(key: string): string | undefined;
   rememberRemoved?(list: ListCommit): void;
+  /** The day any PC of the account last used `key`, as the newest whole read said; null when it named none. */
+  accountUsedDay?(key: string): string | null;
   rows(): readonly AccountRow[];
   /** Reset the cursor when the PC leaves its binding; a later add starts a new snapshot history. */
   forgetBinding?(): void;

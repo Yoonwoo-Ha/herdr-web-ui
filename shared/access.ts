@@ -142,7 +142,10 @@ export interface PairedDevice {
   /** Whether this device is a phone/tablet or another computer, recorded at pairing; absent on older records and servers. */
   readonly kind?: DeviceKind;
   readonly created_at: string;
-  /** on a row `through_account`: the start (UTC) of the day it was last used here, the finest this PC keeps for one */
+  /**
+   * on a row `through_account`: the start (UTC) of the day it was last used, here or on any PC of the account as the
+   * account's newest read said, the finest a PC keeps for one
+   */
   readonly last_seen_at: string | null;
   /** the device this request came from */
   readonly current: boolean;

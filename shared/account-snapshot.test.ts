@@ -37,6 +37,8 @@ describe("account snapshot pages (device table P6, G1)", () => {
     ["recognized values", { two_step: "set", provider: "google" }, { two_step: "set", provider: "google" }],
     ["missing values", {}, { two_step: "unknown" }],
     ["unrecognized values", { two_step: "garbage", provider: "garbage" }, { two_step: "unknown" }],
+    ["the account's last used day", { last_used_day: "2026-12-05" }, { two_step: "unknown", last_used_day: "2026-12-05" }],
+    ["a last used day that is no day", { last_used_day: "2026-13-45" }, { two_step: "unknown" }],
   ] as const)("a device entry normalizes %s without refusing the page", (_scenario, fields, normalized) => {
     const device = { key: older.spki, no: 1, eligible: true, label: "Phone" };
     expect(parseSnapshotPage({ ...page(), devices: [{ ...device, ...fields }] }).devices).toEqual([{ ...device, ...normalized }]);

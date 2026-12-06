@@ -224,6 +224,8 @@ export class FakeAccountService {
   requestPlace: AccountPlace = { country: null, city: null };
   linkPageAcceptsLabelAndOs = true;
   private readonly registries = new Map<string, Registry>();
+  /** each key's last used day by `account\0key`, as account_devices.last_used_day keeps it */
+  private readonly usedDays = new Map<string, string>();
   private readonly snapshots = new Map<string, SnapshotState>();
   /** OVIS_ACCOUNT_OPENS_ALL at the service: off, the snapshot and safety-record routes do not exist. */
   opensAll = false;
@@ -679,6 +681,12 @@ export class FakeAccountService {
     registry.devices.set(key, { no, label, eligible, removed: false });
     registry.version += 1;
     return no;
+  }
+
+  /** As a PC's `used` report on page 0 would: the day any PC of the account last used `key`, which snapshots name. */
+  reportUsedDay(account: string, key: string, day: string): void {
+    const device = this.registry(account).devices.get(key);
+    if (device) this.usedDays.set(`${account}\0${key}`, day);
   }
 
   /** Device table T36 (service effect): the key leaves the list and keeps its `no` in `removed`. */
@@ -1479,7 +1487,10 @@ export class FakeAccountService {
       const eligible = (device: { readonly no: number; readonly eligible: boolean; readonly removed: boolean }) => device.eligible && !device.removed && !this.frozen(registry, device.no);
       state = {
         snapshot: randomHex(16), account, server_id: serverId, version: registry.version, methods_version: registry.methods_version,
-        devices: entries.filter(([, d]) => !d.removed).map(([key, device]) => ({ key, no: device.no, eligible: eligible(device), label: device.label })),
+        devices: entries.filter(([, d]) => !d.removed).map(([key, device]) => {
+          const day = this.usedDays.get(`${account}\0${key}`);
+          return { key, no: device.no, eligible: eligible(device), label: device.label, ...(day === undefined ? {} : { last_used_day: day }) };
+        }),
         removed: entries.filter(([, d]) => d.removed).map(([key, { no }]) => ({ key, no })),
         blocks: [...registry.blocks], lifts: [...registry.lifts], freezes: [...registry.freezes],
       };

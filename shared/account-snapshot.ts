@@ -23,6 +23,8 @@ function fail(message: string): never {
 export interface SnapshotDevice {
   readonly key: string; readonly no: number; readonly eligible: boolean; readonly label: string;
   readonly two_step?: "set" | "unknown"; readonly provider?: "google" | "github" | "apple";
+  /** the latest UTC day (`YYYY-MM-DD`) any PC of the account reported the key used, where one did; it admits nothing */
+  readonly last_used_day?: string;
 }
 /** Device table P6, P21: a removed key keeps its `no`, with no end date. */
 export interface SnapshotRemoved { readonly key: string; readonly no: number }
@@ -124,10 +126,12 @@ export function parseSnapshotPage(value: unknown): AccountSnapshotPage {
   check(Number.isSafeInteger(page.page) && (page.page as number) >= 0, "Invalid page");
   check(typeof page.last === "boolean", "Invalid last");
   const devices = list(page.devices, "devices", SNAPSHOT_PAGE_MAX, (entry): SnapshotDevice => {
-    const { key, no, eligible, label, provider, two_step } = object(entry, ["key", "no", "eligible", "label"], "A device", { optional: ["two_step", "provider"] });
+    const { key, no, eligible, label, provider, two_step, last_used_day } = object(entry, ["key", "no", "eligible", "label"], "A device", { optional: ["two_step", "provider", "last_used_day"] });
     if (!isAccountKeyEncoding(key) || !isOrder(no) || typeof eligible !== "boolean" || !isLabel(label)) fail("Invalid device");
     return { key, no, eligible, label, two_step: two_step === "set" ? "set" : "unknown",
-      ...(provider === "google" || provider === "github" || provider === "apple" ? { provider } : {}) };
+      ...(provider === "google" || provider === "github" || provider === "apple" ? { provider } : {}),
+      // shown, never trusted: a day that does not read as one is left out, and the rest of the entry stands
+      ...(isDay(last_used_day) ? { last_used_day } : {}) };
   });
   list(page.removed, "removed", SNAPSHOT_PAGE_MAX, (entry) => {
     const removed = object(entry, ["key", "no"], "A removed key");

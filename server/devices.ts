@@ -1449,11 +1449,15 @@ export class DeviceStore {
       && !this.devices.some((d) => d.id === row.id || d.relay_public_key === row.key);
   }
 
-  /** An account-joined row as GET /api/devices and PATCH /api/devices/:id answer it: last seen by the day this PC keeps. */
+  /**
+   * An account-joined row as GET /api/devices and PATCH /api/devices/:id answer it: last seen on the later of the day this
+   * PC keeps and the day any PC of the account last used it, as the account's newest read said.
+   */
   private joinedAsPaired(row: AccountRow, currentId: string | null): PairedDevice {
     const kind = inferDeviceKind(row.label);
+    const day = [row.last_signin_day, this.joinedRows?.accountUsedDay?.(row.key) ?? null].filter((each): each is string => each !== null).sort().at(-1);
     return { id: row.id, label: row.label, role: "drive", ...(kind === undefined ? {} : { kind }), created_at: row.confirmed_at,
-      last_seen_at: row.last_signin_day === null ? null : `${row.last_signin_day}T00:00:00.000Z`,
+      last_seen_at: day === undefined ? null : `${day}T00:00:00.000Z`,
       current: row.id === currentId, via_relay: true, through_account: true };
   }
 
