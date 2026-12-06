@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HerdrPane, InteractivePrompt } from "../shared/protocol.ts";
 
-import { answerKeys, claudeBoxRows, hermesInputDraft, isHermesForeground, claudeClearableDraft, claudeInputBoxText, claudeInputDraft, claudeInputEmpty, historyEndShowsLive, viewportShowsLive, removedInvisible, noteSubmitted, codexQuestionsCollapsed, codexQueuedPrompt, handlePromptRequest, openOmoAsks, parseClaudeSuggestion, parseFallbackPrompt, parseInteractivePrompt, pendingOmoAsk, promptWaitEnded, claudeRestoredDraft, lastChatSubmitted, piListsTemplate, piRunsCommand, OpenCodePromptState, shownPromptText, onPromptAnswering, waitingKindOf } from "./prompt.ts";
+import { answerKeys, claudeBoxRows, hermesInputDraft, isHermesForeground, claudeClearableDraft, claudeInputBoxText, claudeInputDraft, claudeInputEmpty, historyEndShowsLive, viewportShowsLive, removedInvisible, noteSubmitted, codexQuestionsCollapsed, codexQueuedPrompt, handlePromptRequest, openOmoAsks, parseClaudeSuggestion, parseFallbackPrompt, parseInteractivePrompt, pendingOmoAsk, promptWaitEnded, claudeRestoredDraft, lastChatSubmitted, piListsTemplate, piRunsCommand, OpenCodePromptState, shownPromptText, onPromptAnswering, waitingCard, waitingKindOf } from "./prompt.ts";
 import { rememberPaneCommands } from "./commands.ts";
 import { agentPickerWaits, registry } from "./dialogs/registry.ts";
 import { gjcCustomEditorMatches } from "./dialogs/fallback.ts";
@@ -5636,11 +5636,45 @@ ${omoRule}
 
   test("tells no listener an answer to a picker the user opened was delivered to a card the agent waits on", async () => {
     await withPane("claude", "idle", claudeModelList(1), async () => {
-      const told: string[] = [];
-      const stop = onPromptAnswering((paneId) => (delivered) => { told.push(`${paneId} ${String(delivered)}`); });
+      const told: [string, boolean, string | undefined][] = [];
+      const stop = onPromptAnswering((paneId) => (delivered, asking) => { told.push([paneId, delivered, asking]); });
       try {
         expect(await answer((await card())!.id, { option_index: 1 })).toEqual({ status: 200, code: undefined });
-        expect(told).toEqual(["p_1 false"]);
+        expect(told).toEqual([["p_1", false, undefined]]);
+      } finally { stop(); }
+    });
+  });
+
+  test("shares per-asking identity between onPromptAnswering and waitingCard while keeping duplicate answers refused and later askings distinct", async () => {
+    await withPane("codex", "blocked", menu(RESUME), async (pane) => {
+      const first = (await card())!;
+      const delivered: [boolean, string | undefined][] = [];
+      const stop = onPromptAnswering(() => (ok, asking) => { delivered.push([ok, asking]); });
+      try {
+        const snap = { pane_id: "p_1", workspace_id: "w1", tab_id: "w1:t1", agent: "codex", agent_status: "working" as const, cwd: pane.root } as never;
+        const readOpts = { openCodeState: new OpenCodePromptState(), ompLookups: new Map() };
+        const before = await waitingCard(snap, [snap], readOpts);
+        expect(before?.asking).toBeDefined();
+        expect(await answer(first.id, { option_index: 0 })).toEqual({ status: 200, code: undefined });
+        expect(delivered).toEqual([[true, before!.asking]]);
+        // While the answered card is still tearing down on screen, waitingCard recognizes the exact same asking
+        const tearingDown = await waitingCard(snap, [snap], readOpts);
+        expect(tearingDown?.asking).toBe(before!.asking);
+        // A duplicate POST with the old prompt_id is still refused, and reading the card anew mints a distinct asking
+        expect(await answer(first.id, { option_index: 0 })).toEqual({ status: 409, code: "prompt_changed" });
+        const second = (await card())!;
+        expect(second.id).not.toBe(first.id);
+        const afterNewRead = await waitingCard(snap, [snap], readOpts);
+        expect(afterNewRead?.asking).toBeDefined();
+        expect(afterNewRead?.asking).not.toBe(before!.asking);
+        // An empty screen read also clears teardown matching so a subsequent identical screen mints a new asking
+        expect(await answer(second.id, { option_index: 0 })).toEqual({ status: 200, code: undefined });
+        pane.screen = "Working…\n";
+        expect(await waitingCard(snap, [snap], readOpts)).toBeNull();
+        pane.screen = menu(RESUME);
+        const afterEmpty = await waitingCard(snap, [snap], readOpts);
+        expect(afterEmpty?.asking).toBeDefined();
+        expect(afterEmpty?.asking).not.toBe(afterNewRead!.asking);
       } finally { stop(); }
     });
   });

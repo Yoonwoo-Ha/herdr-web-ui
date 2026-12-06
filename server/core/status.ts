@@ -47,7 +47,7 @@ import { ownStatuses } from "../own-status.ts";
 import type { OrderSequence } from "../order-sequence.ts";
 import type { PendingInputs } from "../pending-input.ts";
 import type { PreferenceStore } from "../preferences.ts";
-import { currentPrompt, type OmpLookups, onChatSubmitted, onPromptAnswering, promptWaitEnded, waitingCard } from "../prompt.ts";
+import { currentPrompt, forgetPromptAsking, type OmpLookups, onChatSubmitted, onPromptAnswering, promptWaitEnded, waitingCard } from "../prompt.ts";
 import { OpenCodePromptState } from "../opencode-prompt.ts";
 import { type AlertTiming, createPushService, defaultStateDir } from "../push.ts";
 import { SessionPlans } from "../session-plan.ts";
@@ -1027,15 +1027,20 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     cardReading = run;
     return run;
   }
-  // an answer from a card is its wait's, the one the pane is in as the answer begins: once it was delivered to a card the
-  // agent waits on, and where that wait (or another wait on the pane) is active, the pane is read right away (or queued
-  // as a follow-up behind an in-flight tick) so the first read after delivery without a card ends it. When no wait exists
-  // on the pane, do not trigger an immediate read that would catch the just-answered card still tearing down on screen.
+  // an answer from a card carries both the wait the pane was in as the answer began and the per-asking identity that it
+  // matched (`server/prompt.ts`). Once delivered to a card the agent waits on on herdr-core:
+  // - if that wait (or a wait begun in flight for the same asking) is active, mark it answered and trigger a read right
+  //   away (or queue a follow-up behind an in-flight tick) so the first post-delivery read without a card ends it;
+  // - if no wait exists yet, record the answered asking for this pane lifetime so a subsequent periodic `cardTick`
+  //   seeing that same asking still tearing down starts no spurious wait or blocked alert, without letting it affect any
+  //   later asking in the same words.
   const stopAnswered = onPromptAnswering((paneId) => {
     const wait = cards.generation(paneId);
-    return (delivered) => {
-      if (!delivered) return;
-      if (wait !== undefined) cards.answer(paneId, wait);
+    const beganAsking = cards.askingOf(paneId);
+    const lifetime = cardRoster.lifetime(paneId);
+    return (delivered, asking) => {
+      if (!delivered || cardsStopped || capabilities().agents !== "reported") return;
+      cards.answer(paneId, wait, asking, lifetime, beganAsking);
       if (cards.waiting(paneId)) void cardTick(new Set([paneId]), true);
     };
   });
@@ -1266,6 +1271,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     sidebarTurns.vacated(paneId);
     copilotActivity.forget(paneId);
     cards.forget(paneId);
+    forgetPromptAsking(paneId);
     lastPanes?.delete(paneId);
     paneClosed.set(paneId, opencodeAgents.beginRead());
     codex.working(paneId, false);

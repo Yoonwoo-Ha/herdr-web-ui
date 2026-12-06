@@ -1061,3 +1061,223 @@ describe("regression guards for #4228 follow-ups", () => {
     expect(typed.some((entry) => entry.includes("queued over resting card"))).toBe(true);
   });
 });
+
+describe("per-asking identity matching between card waits and answers (#4228)", () => {
+  const codexSession = (value: string) => pane("codex", "working", { agent_session: { agent: "codex", kind: "id", source: "test", value } });
+  const approval = "Would you like to run the following command?\n\n$ rm -rf junk\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n\nPress enter to confirm or esc to cancel\n";
+  const otherApproval = "Would you like to run the following command?\n\n$ git status\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n\nPress enter to confirm or esc to cancel\n";
+  const codexComposer = "› Ask Codex to do anything\n  GPT-6-Astra default fast · main · Context 100% left\n  ← for agents · ? for shortcuts\n";
+
+  async function readPageCard(): Promise<InteractivePrompt> {
+    const getUrl = new URL("http://127.0.0.1/api/pane/prompt?pane_id=t1");
+    return ((await (await handlePromptRequest(new Request(getUrl), getUrl))!.json()) as { prompt: InteractivePrompt }).prompt;
+  }
+
+  async function postPageAnswer(promptId: string): Promise<number> {
+    const postUrl = new URL("http://127.0.0.1/api/pane/prompt/answer");
+    return (await handlePromptRequest(new Request(postUrl, {
+      method: "POST",
+      body: JSON.stringify({ pane_id: "t1", prompt_id: promptId, option_index: 0 }),
+    }), postUrl))!.status;
+  }
+
+  it("recognizes an already-answered asking when a periodic cardTick arrives after answer-before-first-sighting and emits no blocked alert", async () => {
+    serving(true);
+    const h = await started(pane("codex", "working"));
+    const sent = pushHears(h);
+    let currentScreen = approval;
+    spies.push(
+      spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: currentScreen }) as never),
+      spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined as never),
+      spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: "t1", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }] } as never),
+    );
+    // Page reads and answers the card before any periodic cardTick has sighted it
+    const card = await readPageCard();
+    expect(await postPageAnswer(card.id)).toBe(200);
+    // Periodic cardTick arrives while the answered card is still tearing down on screen
+    await h.status.cardTick();
+    expect(h.status.cards.waiting("t1")).toBe(false);
+    expect(sent()).toBe(0);
+    expect(h.alerts).not.toContain("blocked");
+    // Once the card leaves the screen, subsequent ticks stay clear
+    currentScreen = codexComposer;
+    await h.status.cardTick();
+    expect(h.status.cards.waiting("t1")).toBe(false);
+    expect(sent()).toBe(0);
+  });
+
+  it("recognizes an already-answered asking when a periodic cardTick overlaps delivery before first sighting", async () => {
+    serving(true);
+    const h = await started(pane("codex", "working"));
+    const sent = pushHears(h);
+    const tickEntered = Promise.withResolvers<void>();
+    const releaseTick = Promise.withResolvers<void>();
+    const realWaitingCard = prompt.waitingCard;
+    let firstTick = true;
+    spies.push(
+      spyOn(herdr, "paneRead").mockResolvedValue({ text: approval } as never),
+      spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined as never),
+      spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: "t1", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }] } as never),
+      spyOn(prompt, "waitingCard").mockImplementation(async (...args) => {
+        const result = await realWaitingCard(...args);
+        if (firstTick) {
+          firstTick = false;
+          tickEntered.resolve();
+          await releaseTick.promise;
+        }
+        return result;
+      }),
+    );
+    const card = await readPageCard();
+    // Periodic cardTick reads the card before the answer is delivered, then stalls until after delivery
+    const tick = h.status.cardTick();
+    await tickEntered.promise;
+    expect(await postPageAnswer(card.id)).toBe(200);
+    releaseTick.resolve();
+    await tick;
+    expect(h.status.cards.waiting("t1")).toBe(false);
+    expect(sent()).toBe(0);
+    expect(h.alerts).not.toContain("blocked");
+  });
+
+  it("marks a wait begun while an answer-before-first-sighting is in flight as answered once delivery completes", async () => {
+    serving(true);
+    const h = await started(pane("codex", "working"));
+    const sent = pushHears(h);
+    let currentScreen = approval;
+    const sendingKey = Promise.withResolvers<void>();
+    const releaseKey = Promise.withResolvers<void>();
+    spies.push(
+      spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: currentScreen }) as never),
+      spyOn(herdr, "paneSendKeys").mockImplementation(async () => { sendingKey.resolve(); await releaseKey.promise; }),
+      spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: "t1", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }] } as never),
+    );
+    const card = await readPageCard();
+    // Answer starts with no wait active yet
+    const answering = postPageAnswer(card.id);
+    await sendingKey.promise;
+    // Periodic cardTick runs while the answer is in flight and starts a wait for this exact asking
+    await h.status.cardTick();
+    expect(h.status.cards.waiting("t1")).toBe(true);
+    expect(sent()).toBe(1);
+    // Delivery finishes and the screen clears: the first post-delivery empty read ends the wait immediately
+    currentScreen = codexComposer;
+    releaseKey.resolve();
+    expect(await answering).toBe(200);
+    await h.status.cardTick();
+    expect(h.status.cards.waiting("t1")).toBe(false);
+    expect(sent()).toBe(1);
+  });
+
+  it("does not suppress or end a later new asking in the exact same words after an earlier pre-sighting answer", async () => {
+    serving(true);
+    // Case A: page reads the new identical asking (distinct prompt_id) before the next cardTick
+    const h1 = await started(pane("codex", "working"));
+    const sent1 = pushHears(h1);
+    let screen1 = approval;
+    spies.push(
+      spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: screen1 }) as never),
+      spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined as never),
+      spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: "t1", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }] } as never),
+    );
+    const first = await readPageCard();
+    expect(await postPageAnswer(first.id)).toBe(200);
+    // Agent asks again in the exact same words; page reads the new asking and gets a new prompt_id
+    const second = await readPageCard();
+    expect(second.id).not.toBe(first.id);
+    await h1.status.cardTick();
+    expect(h1.status.cards.waiting("t1")).toBe(true);
+    expect(sent1()).toBe(1);
+    // A single mid-repaint empty read does not end the new asking's wait
+    screen1 = codexComposer;
+    await h1.status.cardTick();
+    expect(h1.status.cards.waiting("t1")).toBe(true);
+    // Second empty read ends it normally
+    await h1.status.cardTick();
+    expect(h1.status.cards.waiting("t1")).toBe(false);
+    h1.status.collector.stop();
+
+    // Case B: empty cardTick between the answered asking and the new identical asking
+    const h2 = await started(pane("codex", "working"));
+    const sent2 = pushHears(h2);
+    screen1 = approval;
+    const first2 = await readPageCard();
+    expect(await postPageAnswer(first2.id)).toBe(200);
+    screen1 = codexComposer;
+    await h2.status.cardTick();
+    expect(h2.status.cards.waiting("t1")).toBe(false);
+    screen1 = approval;
+    await h2.status.cardTick();
+    expect(h2.status.cards.waiting("t1")).toBe(true);
+    expect(sent2()).toBe(1);
+    screen1 = codexComposer;
+    await h2.status.cardTick();
+    expect(h2.status.cards.waiting("t1")).toBe(true);
+    h2.status.collector.stop();
+
+    // Case C: session changes after the pre-sighting answer and the new session asks in the exact same words
+    const h3 = await started(codexSession("one"));
+    const sent3 = pushHears(h3);
+    screen1 = approval;
+    const first3 = await readPageCard();
+    expect(await postPageAnswer(first3.id)).toBe(200);
+    h3.herdrSays(codexSession("two"));
+    await h3.snapshot();
+    await h3.status.cardTick();
+    expect(h3.status.cards.waiting("t1")).toBe(true);
+    expect(sent3()).toBe(1);
+    screen1 = codexComposer;
+    await h3.status.cardTick();
+    expect(h3.status.cards.waiting("t1")).toBe(true);
+  });
+
+  it("starts a fresh unanswered wait when an identical asking replaces an already-answered active wait before an empty read", async () => {
+    serving(true);
+    const h = await started(pane("codex", "working"));
+    const sent = pushHears(h);
+    let currentScreen = approval;
+    spies.push(
+      spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: currentScreen }) as never),
+      spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined as never),
+      spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: "t1", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }] } as never),
+    );
+    await h.status.cardTick();
+    expect(h.status.cards.waiting("t1")).toBe(true);
+    expect(sent()).toBe(1);
+    const first = await readPageCard();
+    expect(await postPageAnswer(first.id)).toBe(200);
+    // Before an empty read occurs, the agent asks again in the exact same words and the page sights the new asking
+    const second = await readPageCard();
+    expect(second.id).not.toBe(first.id);
+    await h.status.cardTick();
+    expect(h.status.cards.waiting("t1")).toBe(true);
+    expect(sent()).toBe(2);
+    // One empty repaint must NOT end the second asking's wait
+    currentScreen = codexComposer;
+    await h.status.cardTick();
+    expect(h.status.cards.waiting("t1")).toBe(true);
+  });
+
+  it("ends the previous card's wait without starting a new wait when an unread replacement card was already answered", async () => {
+    serving(true);
+    const h = await started(pane("codex", "working"));
+    const sent = pushHears(h);
+    let currentScreen = approval;
+    spies.push(
+      spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: currentScreen }) as never),
+      spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined as never),
+      spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: "t1", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }] } as never),
+    );
+    await h.status.cardTick();
+    expect(h.status.cards.waiting("t1")).toBe(true);
+    expect(sent()).toBe(1);
+    // Distinct card B replaces card A before any cardTick sees B, and the user answers card B
+    currentScreen = otherApproval;
+    const cardB = await readPageCard();
+    expect(await postPageAnswer(cardB.id)).toBe(200);
+    // cardTick sees card B still tearing down: ends card A's wait and starts no spurious wait for card B
+    await h.status.cardTick();
+    expect(h.status.cards.waiting("t1")).toBe(false);
+    expect(sent()).toBe(1);
+  });
+});
