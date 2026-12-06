@@ -205,6 +205,9 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       await splitRight(page, right);
       const kept = (await half(page, "right").locator(".pane-terminal").elementHandle())!;
       await half(page, "right").locator(`.pane-frame[data-layout-pane="${right}"]`).getByRole("log").waitFor();
+      // The chat log shows without the half's terminal connection, which opens its socket only once its own
+      // mount has set up, possibly after the log: wait for that socket itself.
+      if (sockets.length < 2) await page.waitForEvent("websocket", { predicate: () => sockets.length >= 2, timeout: 10_000 });
       assert.equal(sockets.length, 2, "the second half opens a second socket to the PC");
       await half(page, "left").getByRole("button", { name: "Close this half", exact: true }).click();
       await page.waitForFunction(() => document.querySelectorAll(".pane-slot").length === 1);

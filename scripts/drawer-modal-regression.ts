@@ -189,18 +189,46 @@ try {
   // Observe the browser's real events after the drawer's capture listener: a claimed move is
   // cancelled before it reaches the pane. A diagonal stroke must remain the browser's to scroll.
   const observeMoves = () => page.evaluate(() => {
-    const moves: { trusted: boolean; cancelled: boolean; drawerMoved: boolean; x: number }[] = [];
+    const moves: { trusted: boolean; cancelled: boolean; cancelable: boolean; drawerMoved: boolean; x: number }[] = [];
     Object.assign(window, { drawerTouchMoves: moves });
     document.addEventListener("touchmove", (event) => {
-      moves.push({ trusted: event.isTrusted, cancelled: event.defaultPrevented, x: event.touches[0]?.clientX ?? 0,
+      moves.push({ trusted: event.isTrusted, cancelled: event.defaultPrevented, cancelable: event.cancelable, x: event.touches[0]?.clientX ?? 0,
         drawerMoved: (document.getElementById("workspace-drawer")?.style.transform ?? "") !== "" });
     }, { capture: true, passive: true });
   });
   await observeMoves();
-  const moves = () => page.evaluate(() => (window as unknown as { drawerTouchMoves: { trusted: boolean; cancelled: boolean; drawerMoved: boolean; x: number }[] }).drawerTouchMoves.splice(0));
+  // moves() hands a stroke's moves to the check and keeps a copy for a timed-out wait to report (named below)
+  const moves = () => page.evaluate(() => {
+    const seen = window as unknown as { drawerTouchMoves: { trusted: boolean; cancelled: boolean; drawerMoved: boolean; x: number }[]; drawerLastStroke?: unknown[] };
+    seen.drawerLastStroke = seen.drawerTouchMoves.slice();
+    return seen.drawerTouchMoves.splice(0);
+  });
   console.log("PASS edge opening and closing");
+  // A merge queue run timed out on one of the native scrolling waits below once (#5454), and ~150 runs under
+  // load did not repeat it: a timed-out wait says which one it was and what the page held then.
+  const named = (label: string) => async (error: unknown): Promise<never> => {
+    const snapshot = page.evaluate(() => {
+      const view = document.querySelector<HTMLElement>(".chat-view");
+      const sheet = document.getElementById("workspace-drawer");
+      const box = sheet?.getBoundingClientRect();
+      const at = (x: number, y: number) => { const hit = document.elementFromPoint(x, y); return hit ? `${hit.tagName}.${hit.className}` : null; };
+      type Move = { cancelled: boolean; cancelable: boolean; drawerMoved: boolean; x: number };
+      const seen = window as unknown as { drawerTouchMoves?: Move[]; drawerLastStroke?: Move[] };
+      const summary = (list: Move[] | undefined) => list && { count: list.length, cancelled: list.filter((move) => move.cancelled).length,
+        uncancelable: list.filter((move) => !move.cancelable).length, drawerMoved: list.filter((move) => move.drawerMoved).length, x: list.map((move) => Math.round(move.x)).join(",") };
+      return {
+        scroll: view && { top: view.scrollTop, height: view.scrollHeight, client: view.clientHeight, overflowY: getComputedStyle(view).overflowY, inline: view.style.cssText },
+        drawer: sheet && { className: sheet.className, left: box?.left, right: box?.right, transform: sheet.style.transform },
+        hitAt170x240: at(170, 240), hitAt170x330: at(170, 330),
+        moves: summary(seen.drawerTouchMoves), lastStroke: summary(seen.drawerLastStroke),
+      };
+    }).catch((reason: unknown) => String(reason));
+    // a page that no longer answers still lets the original failure through
+    const state = await Promise.race([snapshot, Bun.sleep(5_000).then(() => "the page did not answer within 5 s")]);
+    throw new Error(`${label}: ${error instanceof Error ? error.message : String(error)}; page: ${JSON.stringify(state)}`, { cause: error });
+  };
   await swipe(170, 370);
-  await page.locator("#workspace-drawer.is-open[aria-modal='true']").waitFor();
+  await page.locator("#workspace-drawer.is-open[aria-modal='true']").waitFor().catch(named("a mid-screen swipe opens the drawer"));
   assert.equal(await ringless(), true, "a drawer opened from mid-screen keeps its modal focus");
   const openingMoves = await moves();
   assert.ok(openingMoves.some((move) => move.trusted && move.drawerMoved), "a decided native interior swipe takes hold of the drawer");
@@ -210,10 +238,10 @@ try {
   await swipe(300, 10);
   await page.locator("#workspace-drawer:not(.is-open)").waitFor({ state: "attached" });
   await moves();
-  await page.waitForFunction(() => (document.querySelector(".chat-view")?.scrollTop ?? 0) > 0);
+  await page.waitForFunction(() => (document.querySelector(".chat-view")?.scrollTop ?? 0) > 0).catch(named("the chat has scrolled content before the turning stroke"));
   const scrollBefore = await page.locator(".chat-view").evaluate((node) => node.scrollTop);
   assert.ok(scrollBefore > 0, "the demo transcript has earlier content to scroll to");
-  await page.waitForFunction(() => document.getElementById("workspace-drawer")!.getBoundingClientRect().right <= 0.5);
+  await page.waitForFunction(() => document.getElementById("workspace-drawer")!.getBoundingClientRect().right <= 0.5).catch(named("the drawer is off screen before the turning stroke"));
   // A flat first move must not steal a later vertical scroll (maintainer review point 1).
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 170, y: 240 }] });
   for (const [x, y] of [[190, 242], [192, 300], [195, 360], [200, 430]] as const) {
@@ -223,7 +251,7 @@ try {
   const turningMoves = await moves();
   assert.ok(turningMoves.some((move) => move.trusted), "the turning stroke produces native moves");
   assert.ok(turningMoves.every((move) => !move.cancelled && !move.drawerMoved), "a flat-to-vertical stroke never belongs to the drawer");
-  await page.waitForFunction((before) => (document.querySelector(".chat-view")?.scrollTop ?? before) < before, scrollBefore);
+  await page.waitForFunction((before) => (document.querySelector(".chat-view")?.scrollTop ?? before) < before, scrollBefore).catch(named("the flat-to-vertical stroke scrolls the chat"));
   assert.equal(await drawer.getAttribute("aria-modal"), null, "the turning stroke leaves the drawer closed");
   await page.locator(".chat-view").evaluate((node) => { node.scrollTop = node.scrollHeight; });
   const diagonalBefore = await page.locator(".chat-view").evaluate((node) => node.scrollTop);
@@ -232,7 +260,7 @@ try {
   const diagonalMoves = await moves();
   assert.ok(diagonalMoves.some((move) => move.trusted), "the diagonal test dispatched native touch moves");
   assert.ok(diagonalMoves.every((move) => !move.cancelled), "a diagonal stroke is not cancelled by the drawer");
-  await page.waitForFunction((before) => (document.querySelector(".chat-view")?.scrollTop ?? before) < before, diagonalBefore);
+  await page.waitForFunction((before) => (document.querySelector(".chat-view")?.scrollTop ?? before) < before, diagonalBefore).catch(named("the diagonal stroke scrolls the chat"));
   console.log("PASS native direction changes and chat scrolling");
   // A delayed successful send receipt follows a scrollback chat with asynchronous smooth
   // scrolling. Once the touch ended, that automatic movement must not close the drawer.
@@ -303,6 +331,9 @@ try {
     assert.equal(await page.locator(".chat-view").evaluate((node) => node.scrollTop), before, "bending upward after 56px cannot scroll behind the held drawer");
     assert.equal(await drawer.getAttribute("aria-modal"), "true", "the held drawer does not disappear under the finger");
     await cdp.send("Input.dispatchTouchEvent", { type: ending, touchPoints: [] });
+    // The drawer's touchend/touchcancel listener is passive, so the browser can answer the dispatch before the
+    // page has run it: wait for the stroke's lock to be released, then compare what it restored.
+    await page.waitForFunction(() => (document.querySelector(".chat-view") as HTMLElement).style.getPropertyValue("overflow-y") !== "hidden");
     assert.deepEqual(await page.locator(".chat-view").evaluate((node) => {
       const style = (node as HTMLElement).style;
       return ["overflow-x", "overflow-y"].map((property) => [style.getPropertyValue(property), style.getPropertyPriority(property)]);
