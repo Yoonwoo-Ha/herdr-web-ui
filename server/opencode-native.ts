@@ -197,6 +197,13 @@ function deltaFromOpenCodeEvent(event: OpenCodeEvent): ConversationDeltaEvent | 
   if (event.type === "session.execution.succeeded" || event.type === "session.execution.failed" || event.type === "session.execution.interrupted") {
     return { reset: true, final: true };
   }
+  if (event.type === "session.text.delta" || event.type === "session.reasoning.delta") {
+    const { assistantMessageID, ordinal, delta } = event.data;
+    if (typeof delta !== "string" || delta === "" || typeof assistantMessageID !== "string" || assistantMessageID === ""
+      || typeof ordinal !== "number" || !Number.isSafeInteger(ordinal) || ordinal < 0) return null;
+    // OpenCode 2.4.5 repeats the part's ordinal for every fragment of that part.
+    return { kind: event.type === "session.text.delta" ? "text" : "thinking", delta, itemId: `${assistantMessageID}:${ordinal}` };
+  }
   if (event.type === "message.part.delta") {
     const delta = event.data.delta;
     if (typeof delta !== "string" || delta === "") return null;

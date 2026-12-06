@@ -1,0 +1,24 @@
+{
+  "opencode": "2.4.5",
+  "note": "Trimmed isolated GET /api/event recordings. The short and math answers used the live gateway; the reasoning replay used an isolated scripted model stream to make OpenCode emit reasoning. IDs and working directories are replaced.",
+  "events": [
+    {"type":"session.execution.started","data":{"sessionID":"ses_live"},"created":1796597735746},
+    {"type":"session.text.delta","data":{"sessionID":"ses_live","assistantMessageID":"msg_short","ordinal":0,"delta":"OPEN CODE SHORT"},"created":1796597738596,"directory":"/work/proj"},
+    {"type":"session.execution.succeeded","data":{"sessionID":"ses_live"},"created":1796597738604},
+    {"type":"session.execution.started","data":{"sessionID":"ses_live"},"created":1796597741011},
+    {"type":"session.tool.input.started","data":{"sessionID":"ses_live","assistantMessageID":"msg_read","id":"call_read","name":"read"},"created":1796597746355,"directory":"/work/proj"},
+    {"type":"session.tool.input.ended","data":{"sessionID":"ses_live","assistantMessageID":"msg_read","id":"call_read","text":"{\"path\":\"matrix-probe.txt\"}"},"created":1796597746432,"directory":"/work/proj"},
+    {"type":"session.text.started","data":{"sessionID":"ses_live","assistantMessageID":"msg_math","ordinal":0},"created":1796597750607,"directory":"/work/proj"},
+    {"type":"session.text.delta","data":{"sessionID":"ses_live","assistantMessageID":"msg_math","ordinal":0,"delta":"## Why the sum of the first 40 odd"},"created":1796597750709,"directory":"/work/proj"},
+    {"type":"session.text.delta","data":{"sessionID":"ses_live","assistantMessageID":"msg_math","ordinal":0,"delta":" positive integers is a square\n\nThe first 40 odd positive integers are\n\n$$1, 3, 5, \\dots, 79$$\n\nsince the"},"created":1796597750895,"directory":"/work/proj"},
+    {"type":"session.execution.succeeded","data":{"sessionID":"ses_live"},"created":1796597754134},
+    {"type":"session.execution.started","data":{"sessionID":"ses_probe"},"created":1796598299612},
+    {"type":"session.reasoning.delta","data":{"sessionID":"ses_probe","assistantMessageID":"msg_reasoning","ordinal":0,"delta":"An odd number adds a new border."},"created":1796598299904,"directory":"/work/proj"},
+    {"type":"session.reasoning.delta","data":{"sessionID":"ses_probe","assistantMessageID":"msg_reasoning","ordinal":0,"delta":" A square grows by that border."},"created":1796598300048,"directory":"/work/proj"},
+    {"type":"session.tool.input.started","data":{"sessionID":"ses_probe","assistantMessageID":"msg_reasoning","id":"call_probe","name":"read"},"created":1796598300098,"directory":"/work/proj"},
+    {"type":"session.tool.input.ended","data":{"sessionID":"ses_probe","assistantMessageID":"msg_reasoning","id":"call_probe","text":"{\"path\":\"matrix-probe.txt\"}"},"created":1796598300700,"directory":"/work/proj"},
+    {"type":"session.text.delta","data":{"sessionID":"ses_probe","assistantMessageID":"msg_proof","ordinal":0,"delta":"The square grows by adding a border. "},"created":1796598300979,"directory":"/work/proj"},
+    {"type":"session.text.delta","data":{"sessionID":"ses_probe","assistantMessageID":"msg_proof","ordinal":0,"delta":"MATH REASONING DONE"},"created":1796598301125,"directory":"/work/proj"},
+    {"type":"session.execution.succeeded","data":{"sessionID":"ses_probe"},"created":1796598301330}
+  ]
+}
