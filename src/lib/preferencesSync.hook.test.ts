@@ -1916,8 +1916,186 @@ describe("preferences sync real send path", () => {
     });
     await windows(3);
     expect(bodies.length).toBe(before);
-    await act(async () => { client.resubscribed(); });
+    await act(async () => { client.resubscribed(); client.receive(store.get()); });
     await send();
     expect([bodies.length, store.get().settings.showThinking]).toEqual([before + 1, !DEFAULT_SETTINGS.showThinking]);
+  });
+
+  it.each(["pagehide", "visibilitychange"] as const)("sends and carries a first edit followed by %s before React renders", async (type) => {
+    const client = await open();
+    if (type === "visibilitychange") Object.defineProperty(page.window.document, "visibilityState", { configurable: true, value: "hidden" });
+
+    await act(async () => {
+      client.update({ darkTheme: "gruvbox" });
+      leavePage(type);
+    });
+
+    expect(keepalives).toEqual([true]);
+    expect(bodies.map((body) => body.settings.darkTheme)).toEqual(["gruvbox"]);
+    expect(store.get().settings.darkTheme).toBe("gruvbox");
+    expect(JSON.parse(page.window.sessionStorage.getItem("ovis:preferences-unsent")!).settings).toMatchObject({ darkTheme: "gruvbox" });
+    await windows(3);
+    expect(bodies).toHaveLength(1);
+  });
+
+  function replaceStore(): PreferenceStore {
+    rmSync(dir, { recursive: true, force: true });
+    dir = mkdtempSync(join(tmpdir(), "herdr-sync-hook-"));
+    store = new PreferenceStore(dir);
+    return store;
+  }
+
+  it("adopts a replacement store with a new state_id at a lower or equal revision without looping PUTs", async () => {
+    for (let index = 0; index < 4; index += 1) store.set({ settings: { showThinking: index % 2 === 0 } });
+    store.set({ settings: { darkTheme: "gruvbox" } });
+    expect(store.get().revision).toBe(5);
+    const firstId = store.get().state_id;
+    const client = await open();
+    expect(client.settings.darkTheme).toBe("gruvbox");
+
+    const nextStore = replaceStore();
+    nextStore.set({ settings: { darkTheme: "catppuccin" } });
+    expect(nextStore.get().revision).toBe(1);
+    expect(nextStore.get().state_id).not.toBe(firstId);
+
+    await act(async () => { client.receive(nextStore.get()); });
+    expect(client.settings.darkTheme).toBe("catppuccin");
+    await windows(3);
+    expect(bodies).toEqual([]);
+
+    nextStore.subscribe((doc) => { for (const entry of clients) entry.receive(doc); });
+    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
+    await windows(8);
+    expect(bodies).toHaveLength(1);
+    expect(nextStore.get().revision).toBe(2);
+    expect(nextStore.get().settings.darkTheme).toBe("tokyo-night");
+
+    // Equal revision on another replacement store is also adopted immediately.
+    const thirdStore = replaceStore();
+    thirdStore.set({ settings: { showThinking: true } });
+    thirdStore.set({ settings: { darkTheme: "kanagawa" } });
+    expect(thirdStore.get().revision).toBe(2);
+    await act(async () => { client.receive(thirdStore.get()); });
+    expect(client.settings.darkTheme).toBe("kanagawa");
+  });
+
+  it("adopts a replacement store from a save answer at a lower revision with a new state_id in one PUT", async () => {
+    for (let index = 0; index < 4; index += 1) store.set({ settings: { showThinking: index % 2 === 0 } });
+    store.set({ settings: { darkTheme: "gruvbox" } });
+    const client = await open();
+
+    const nextStore = replaceStore();
+    nextStore.set({ settings: { darkTheme: "catppuccin" } });
+    nextStore.subscribe((doc) => { for (const entry of clients) entry.receive(doc); });
+
+    await act(async () => { client.update({ darkTheme: "tokyo-night" }); });
+    await windows(8);
+    expect(bodies).toHaveLength(1);
+    expect(nextStore.get().revision).toBe(2);
+    expect(nextStore.get().settings.darkTheme).toBe("tokyo-night");
+  });
+
+  it("adopts a replacement store's state_id and reconciles on a 409 conflict without looping", async () => {
+    for (let index = 0; index < 4; index += 1) store.set({ settings: { showThinking: index % 2 === 0 }, pins: ["local:w1:p1"] });
+    store.set({ settings: { darkTheme: "gruvbox" }, pins: ["local:w1:p1"] });
+    const client = await open();
+
+    const nextStore = replaceStore();
+    nextStore.set({ settings: { darkTheme: "catppuccin" }, pins: ["local:w1:p2"] });
+    beforeConditionalPut = () => undefined;
+
+    await act(async () => { setSidebarPins(["local:w1:p1", "local:w1:p3"]); });
+    await windows(4);
+
+    expect(bodies.map((body) => body.expected_revision)).toEqual([5, 1]);
+    expect(nextStore.get().revision).toBe(2);
+    expect(nextStore.get().pins).toEqual(["local:w1:p2", "local:w1:p3"]);
+    expect(currentSidebarPins()).toEqual(["local:w1:p2", "local:w1:p3"]);
+    expect(client.settings.darkTheme).toBe("catppuccin");
+    expect(client.saveError).toBeNull();
+  });
+
+  it("ignores a stale old-store document held behind a 409 from a replacement store and keeps a newer replacement-store one", async () => {
+    for (let index = 0; index < 4; index += 1) store.set({ settings: { showThinking: index % 2 === 0 }, pins: ["local:w1:p1"] });
+    const oldStore = store;
+    const oldDir = dir;
+    oldStore.set({ settings: { darkTheme: "gruvbox" }, pins: ["local:w1:p1"] });
+    const client = await open();
+    clients.length = 0;
+
+    dir = mkdtempSync(join(tmpdir(), "herdr-sync-hook-"));
+    const nextStore = store = new PreferenceStore(dir);
+    try {
+      nextStore.set({ settings: { darkTheme: "catppuccin" }, pins: ["local:w1:p2"] });
+      const gate = Promise.withResolvers<void>();
+      oldStore.set({ settings: { darkTheme: "kanagawa" }, pins: ["local:w1:old"] });
+      refusing = async () => {
+        const conflict = await handlePreferencesRequest(new Request("http://x/api/preferences", { method: "PUT", body: JSON.stringify(bodies.at(-1)) }), nextStore);
+        refusing = null;
+        beforeConditionalPut = () => undefined;
+        await gate.promise;
+        return conflict;
+      };
+
+      await act(async () => { setSidebarPins(["local:w1:p1", "local:w1:p3"]); });
+      await windows();
+      expect(bodies.map((body) => body.expected_revision)).toEqual([5]);
+
+      // A stale higher-revision doc from the old store arrives while the 409 is in flight, then a newer doc from the replacement store.
+      nextStore.set({ settings: { darkTheme: "tokyo-night" }, pins: ["local:w1:p2", "local:w1:p4"] });
+      await act(async () => {
+        client.receive(oldStore.get());
+        client.receive(nextStore.get());
+        gate.resolve();
+      });
+      await windows(4);
+
+      expect(bodies.map((body) => body.expected_revision)).toEqual([5, 2]);
+      expect(nextStore.get().revision).toBe(3);
+      expect(nextStore.get().pins).toEqual(["local:w1:p2", "local:w1:p4", "local:w1:p3"]);
+      expect(client.settings.darkTheme).toBe("tokyo-night");
+      expect(client.saveError).toBeNull();
+    } finally {
+      rmSync(oldDir, { recursive: true, force: true });
+    }
+  });
+
+  it("waits for a reopened stream's opening document before starting the send wait", async () => {
+    store.set({ settings: { darkTheme: "tokyo-night" } });
+    const client = await open();
+    refuse = unwritable();
+    await act(async () => { client.update({ darkTheme: "gruvbox" }); });
+    await send();
+    expect(bodies).toHaveLength(1);
+    expect(client.saveError).not.toBeNull();
+
+    await act(async () => { client.disconnected(); });
+    clients.splice(clients.indexOf(client), 1);
+    store.set({ settings: { darkTheme: "catppuccin" } });
+
+    await act(async () => { client.resubscribed(); });
+    await longWait();
+    expect(bodies).toHaveLength(1);
+    expect(store.get().settings.darkTheme).toBe("catppuccin");
+
+    clients.push(client);
+    await act(async () => { client.receive(store.get()); });
+    await longWait();
+    expect(client.settings.darkTheme).toBe("catppuccin");
+    expect(store.get().settings.darkTheme).toBe("catppuccin");
+    expect(client.saveError).toBeNull();
+    expect(bodies).toHaveLength(1);
+  });
+
+  // an account-joined device's stream (server/core/connections.ts localRoster) carries no preferences document
+  it("sends an unrefused edit made while disconnected when the reopened stream carries no opening document", async () => {
+    const client = await open();
+    clients.splice(clients.indexOf(client), 1);
+    await act(async () => { client.disconnected(); });
+    await act(async () => { client.update({ darkTheme: "gruvbox" }); });
+    await act(async () => { client.resubscribed(); });
+    await send();
+    expect(bodies).toHaveLength(1);
+    expect(store.get().settings.darkTheme).toBe("gruvbox");
   });
 });

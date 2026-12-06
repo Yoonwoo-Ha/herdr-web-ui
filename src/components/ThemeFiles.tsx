@@ -33,6 +33,11 @@ export function ThemeFiles({ onImported }: { onImported: (sides: readonly Mode[]
   const { settings, update } = useSettings();
   const t = useT();
   const picker = useRef<HTMLInputElement>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [status, setStatus] = useState<{ text: string; failed: boolean } | null>(null);
   const custom = settings.customThemes;
 
@@ -49,7 +54,8 @@ export function ThemeFiles({ onImported }: { onImported: (sides: readonly Mode[]
     const fail = (error: ThemeFileError | "full", key?: string): void => setStatus({ text: refusal(t, error, key), failed: true });
     if (file.size > MAX_THEME_FILE_BYTES) return fail("too-large");
     let text: string;
-    try { text = await file.text(); } catch { return fail("not-a-theme"); }
+    try { text = await file.text(); } catch { if (mounted.current) fail("not-a-theme"); return; }
+    if (!mounted.current) return;
     const result = readThemeFile(text, file.name.replace(/\.[^.]+$/, ""));
     if ("error" in result) return fail(result.error, result.key);
     const { theme } = result;

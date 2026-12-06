@@ -59,6 +59,8 @@ export interface Local { settings: Settings; pins: readonly string[]; muted: rea
 
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+const replacedStore = (known: string | undefined, incoming: string | undefined): boolean =>
+  known !== undefined && incoming !== undefined && incoming !== known;
 
 export function preferencesChange(base: Baseline, local: Local): PreferencesChange | null {
   const now = sharedSettings(local.settings);
@@ -208,6 +210,7 @@ export interface PreferencesSync {
   paused: boolean;
   retrying: boolean;
   retry(): void;
+  /** the event stream opened or reopened: a refused change waits until its opening document arrives in `receive` */
   resubscribed(): void;
   disconnected(): void;
   /** the browser gave up on the event stream (EventSource CLOSED, App opens a new one): a change nobody refused stops waiting for it; a refused one waits for `resubscribed` or `retry` */
@@ -228,6 +231,7 @@ export function usePreferencesSync(enabled: boolean): PreferencesSync {
   const stored = useRef(loadSharedPins());
   const base = useRef<Baseline>({ settings: sharedSettings(own()), pins: stored.current?.pins ?? null, muted: null, tabLabels: {} });
   const revision = useRef(0);
+  const stateId = useRef<string | undefined>(undefined);
   const loadedRef = useRef(false);
   const [loaded, setLoaded] = useState(false);
   const [none, setNone] = useState(false);
@@ -242,6 +246,11 @@ export function usePreferencesSync(enabled: boolean): PreferencesSync {
   const failures = useRef(0);
   const conflicts = useRef(0);
   const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
+  const setPausedState = useCallback((value: boolean) => {
+    pausedRef.current = value;
+    setPaused(value);
+  }, []);
   const [retrying, setRetrying] = useState(false);
   const retryTimer = useRef<number | undefined>(undefined);
   // the send wait: what ends it (nothing left unsent, the stream lost) cancels it at once, not at the next render, so a
@@ -255,6 +264,8 @@ export function usePreferencesSync(enabled: boolean): PreferencesSync {
   const [streamLost, setStreamLost] = useState(false);
   const streamLostRef = useRef(false);
   const streamClosed = useRef(false);
+  const [awaitingDocument, setAwaitingDocument] = useState(false);
+  const awaitingDocumentRef = useRef(false);
   const userRetry = useRef(false);
   const outlives = useRef<string | null>(null);
   const [, setTaken] = useState(0);
@@ -268,9 +279,9 @@ export function usePreferencesSync(enabled: boolean): PreferencesSync {
     window.clearTimeout(pauseTimer.current);
     userRetry.current = false;
     setSaveError(null);
-    setPaused(false);
+    setPausedState(false);
     setRetrying(false);
-  }, []);
+  }, [setPausedState]);
   // Nothing unsent ends what a refusal left behind, the wait for its retry included: the next render sets up the wait
   // an edit made after this needs. False while something is unsent.
   const rest = useCallback((): boolean => {
@@ -299,7 +310,8 @@ export function usePreferencesSync(enabled: boolean): PreferencesSync {
   }, []);
 
   const absorb = useCallback((remote: SharedPreferences, restart = false) => {
-    if (off.current || (!restart && loadedRef.current && remote.revision <= revision.current)) return;
+    const replaced = loadedRef.current && replacedStore(stateId.current, remote.state_id);
+    if (off.current || (!restart && !replaced && loadedRef.current && remote.revision <= revision.current)) return;
     const local = here();
     const before = carried.current;
     carried.current = null;
@@ -311,11 +323,12 @@ export function usePreferencesSync(enabled: boolean): PreferencesSync {
       }
     }
     revision.current = remote.revision;
+    if (restart || remote.state_id !== undefined) stateId.current = remote.state_id;
     const kept = stored.current;
-    const startedOver = kept !== null && (remote.revision < kept.revision || (kept.stateId !== undefined && remote.state_id !== undefined && remote.state_id !== kept.stateId));
+    const startedOver = kept !== null && (remote.revision < kept.revision || replacedStore(kept.stateId, remote.state_id));
     if (!loadedRef.current && startedOver) base.current = { ...base.current, pins: null };
     const taken = takePreferences(base.current, local, remote, inFlight.current, readOnly.current, refused.current);
-    base.current = !loadedRef.current && remote.pins === undefined ? { ...taken.base, pins: null } : taken.base;
+    base.current = (!loadedRef.current || replaced || restart) && remote.pins === undefined ? { ...taken.base, pins: null } : taken.base;
     saveSharedPins(base.current.pins === null ? null : { pins: [...base.current.pins], revision: remote.revision, ...(remote.state_id === undefined ? {} : { stateId: remote.state_id }) });
     // Taken at once, as the stores below are: the next document, answer or edit is judged against it before React draws it.
     // Each of the four tells `quiet` as it lands. A list not in yet is still this tab's old one, which differs from the
@@ -330,10 +343,29 @@ export function usePreferencesSync(enabled: boolean): PreferencesSync {
     quiet();
   }, [here, quiet, update]);
 
+  const resume = useCallback(() => {
+    if (off.current || readOnly.current) return;
+    failures.current = 0;
+    conflicts.current = 0;
+    window.clearTimeout(pauseTimer.current);
+    setPausedState(false);
+    setAttempt((count) => count + 1);
+  }, [setPausedState]);
+
   const receive = useCallback((remote: SharedPreferences) => {
-    if (inFlight.current === null) { absorb(remote); return; }
-    if (held.current === null || remote.revision > held.current.revision) held.current = remote;
-  }, [absorb]);
+    if (inFlight.current === null) absorb(remote);
+    else if (held.current === null) held.current = remote;
+    else if (replacedStore(held.current.state_id, remote.state_id)) {
+      if (remote.state_id !== stateId.current) held.current = remote;
+    } else if (remote.revision > held.current.revision) {
+      held.current = remote;
+    }
+    if (awaitingDocumentRef.current) {
+      awaitingDocumentRef.current = false;
+      setAwaitingDocument(false);
+      resume();
+    }
+  }, [absorb, resume]);
 
   const settled = useCallback(() => {
     inFlight.current = null;
@@ -354,14 +386,6 @@ export function usePreferencesSync(enabled: boolean): PreferencesSync {
     return () => { cancelled = true; window.clearTimeout(retry); };
   }, [enabled, loaded, loadAttempt, receive]);
 
-  const resume = useCallback(() => {
-    if (off.current || readOnly.current) return;
-    failures.current = 0;
-    conflicts.current = 0;
-    window.clearTimeout(pauseTimer.current);
-    setPaused(false);
-    setAttempt((count) => count + 1);
-  }, []);
   const retry = useCallback(() => {
     if (off.current || readOnly.current) return;
     if (inFlight.current === null && preferencesChange(base.current, here()) === null) { standDown(); return; }
@@ -374,24 +398,115 @@ export function usePreferencesSync(enabled: boolean): PreferencesSync {
     streamLostRef.current = false;
     streamClosed.current = false;
     setStreamLost(false);
-    resume();
+    // only a refused change waits for the opening document (a newer save made elsewhere wins over it): an
+    // account-joined device's stream carries none (server/core/connections.ts localRoster), so the rest goes now
+    awaitingDocumentRef.current = refused.current !== null;
+    setAwaitingDocument(awaitingDocumentRef.current);
+    if (!awaitingDocumentRef.current) { resume(); return; }
+    window.clearTimeout(retryTimer.current);
+    if (!userRetry.current) window.clearTimeout(sendTimer.current);
   }, [resume]);
   const disconnected = useCallback(() => {
     streamLostRef.current = true;
     streamClosed.current = false;
+    awaitingDocumentRef.current = false;
     setStreamLost(true);
+    setAwaitingDocument(false);
     window.clearTimeout(retryTimer.current);
     if (!userRetry.current) window.clearTimeout(sendTimer.current);
   }, []);
   const closed = useCallback(() => {
     streamLostRef.current = false;
     streamClosed.current = true;
+    awaitingDocumentRef.current = false;
     setStreamLost(false);
+    setAwaitingDocument(false);
     window.clearTimeout(retryTimer.current);
     if (refused.current !== null && !userRetry.current) window.clearTimeout(sendTimer.current);
     // nothing refused: what is unsent no longer waits for the stream, and a wait a loss just before ended is set up again
     else setAttempt((count) => count + 1);
   }, []);
+
+  const sendNow = useCallback((keepalive: boolean): void => {
+    // what is unsent when it goes, not when this wait began: a document or an edit since then counts, drawn or not
+    const body = preferencesChange(base.current, here());
+    if (body === null) return;
+    window.clearTimeout(sendTimer.current);
+    window.clearTimeout(retryTimer.current);
+    const manual = userRetry.current;
+    userRetry.current = false;
+    inFlight.current = body;
+    outlives.current = keepalive ? JSON.stringify(body) : null;
+    savePreferences(withExpectedRevision(body, revision.current), keepalive).then((saved) => {
+      refused.current = null;
+      // An older server silently drops new names. Acknowledge exactly what was sent, not
+      // today's local value: an edit made while the request was in flight still goes next.
+      for (const key of SHARED_SETTING_KEYS) {
+        if (key in body.settings && !(key in saved.settings)) base.current.settings[key] = body.settings[key];
+      }
+      if (body.muted_panes !== undefined && saved.muted_panes === undefined) { base.current.muted = null; setPaneMutes(null); }
+      if (body.tab_labels !== undefined && Object.keys(body.tab_labels).length > 0 && saved.tab_labels === undefined && saved.settings.autoTabNames !== false) base.current.tabLabels = null;
+      absorb(saved);
+      settled();
+      failures.current = 0;
+      conflicts.current = 0;
+      setRetrying(false);
+      if (preferencesChange(base.current, here()) === null) {
+        userRetry.current = false;
+        setSaveError(null);
+      }
+      setAttempt((count) => count + 1);
+    }).catch((error: unknown) => {
+      if (error instanceof PreferencesConflictError) {
+        const arrived = held.current;
+        held.current = null;
+        inFlight.current = null;
+        if (!live.current) return;
+        refused.current = null;
+        const restart = error.current.revision < revision.current || replacedStore(stateId.current, error.current.state_id);
+        const takeArrived = arrived !== null && arrived.revision > error.current.revision
+          && (!restart || (arrived.state_id !== undefined && !replacedStore(error.current.state_id, arrived.state_id) && arrived.state_id !== stateId.current));
+        // A conflict did not accept our write. Rebase against the old baseline, not the sent list.
+        absorb(takeArrived ? arrived : error.current, restart);
+        if (rest()) return;
+        if (++conflicts.current <= MAX_CONFLICT_RETRIES) {
+          userRetry.current ||= manual;
+          setAttempt((count) => count + 1);
+        } else {
+          userRetry.current = false;
+          setSaveError(userErrorMessage(error));
+          setRetrying(false);
+          setPausedState(true);
+          const pausedFailures = PAUSE_AFTER + conflicts.current - MAX_CONFLICT_RETRIES - 1;
+          pauseTimer.current = window.setTimeout(() => setPausedState(false), pausedWait(pausedFailures));
+        }
+        return;
+      }
+      const status = error instanceof ApiError ? error.status : null;
+      // before a document held behind this save is read: a device that cannot write takes it whole, and a
+      // refused value gives way to a newer one saved elsewhere
+      if (status === 403) readOnly.current = true;
+      else if (status !== 404) refused.current = body;
+      settled();
+      if (status === 403) {
+        standDown();
+      } else if (status === 404) {
+        off.current = true;
+        standDown();
+      } else if (!rest()) {
+        const next = userErrorMessage(error);
+        setSaveError((before) => before !== null && before.message === next.message && before.detail === next.detail ? before : next);
+        failures.current += 1;
+        if (userRetry.current && failures.current < PAUSE_AFTER) { setAttempt((count) => count + 1); return; }
+        userRetry.current = false;
+        setRetrying(false);
+        if (failures.current >= PAUSE_AFTER) {
+          setPausedState(true);
+          if (live.current) pauseTimer.current = window.setTimeout(() => setPausedState(false), pausedWait(failures.current));
+        } else if (live.current && !streamLostRef.current && !streamClosed.current && !awaitingDocumentRef.current) retryTimer.current = window.setTimeout(() => setAttempt((count) => count + 1), RETRY_MS);
+      }
+    });
+  }, [absorb, here, rest, setPausedState, settled, standDown]);
 
   // against this tab's settings as of now, not the ones this render draws: the baseline beside them is as of now too
   const change = loaded ? preferencesChange(base.current, { settings: own(), pins, muted, tabLabels }) : null;
@@ -402,124 +517,57 @@ export function usePreferencesSync(enabled: boolean): PreferencesSync {
   useEffect(() => {
     if (!enabled) return;
     live.current = true;
-    return () => { live.current = false; window.clearTimeout(retryTimer.current); window.clearTimeout(pauseTimer.current); };
+    return () => {
+      live.current = false;
+      window.clearTimeout(sendTimer.current);
+      window.clearTimeout(retryTimer.current);
+      window.clearTimeout(pauseTimer.current);
+    };
   }, [enabled]);
   useEffect(() => {
-    if (!enabled || !loaded || off.current || readOnly.current || paused || pending === null) return;
+    if (!enabled) return;
     // a reload or a closed tab ends the send wait below with the page (#2374), and a phone may kill a hidden
-    // one: what is unsent goes now, in a request that outlives the page. While a change is on its way (its
-    // request may not outlive the page), what is unsent goes beside it without a precondition:
-    // the first write can have advanced the revision while its answer is still on the way.
-    let timer: number | undefined;
+    // one: what is unsent goes now, in a request that outlives the page. Kept attached while sync is active so
+    // an edit made just before pagehide/visibilitychange (before React renders) still flushes and carries. While
+    // a change is on its way (its request may not outlive the page), what is unsent goes beside it without a
+    // precondition: the first write can have advanced the revision while its answer is still on the way.
     const leaving = (event: Event): void => {
       if (event.type === "visibilitychange" && document.visibilityState !== "hidden") return;
-      // what is unsent as the page goes: `pending` is as of the render that set this up, and an edit since may not be drawn
+      if (!loadedRef.current || off.current || readOnly.current || pausedRef.current) return;
+      // what is unsent as the page goes: an edit since the last render may not be drawn yet
       const unsent = preferencesChange(base.current, here());
       if (unsent === null) return;
-      if (inFlight.current !== null || timer === undefined) {
+      if (inFlight.current !== null) {
         const going = JSON.stringify(unsent);
         if (outlives.current === going) return;
         outlives.current = going;
         carry({ revision: revision.current, settings: unsent.settings });
-        const body = inFlight.current === null ? withExpectedRevision(unsent, revision.current) : unsent;
-        savePreferences(body, true).catch(() => undefined);
+        savePreferences(unsent, true).catch(() => undefined);
         return;
       }
-      window.clearTimeout(timer);
+      if ((streamLostRef.current || awaitingDocumentRef.current || (streamClosed.current && refused.current !== null)) && !userRetry.current) return;
+      window.clearTimeout(sendTimer.current);
+      window.clearTimeout(retryTimer.current);
       carry({ revision: revision.current, settings: unsent.settings });
       sendNow(true);
     };
-    const listen = (): (() => void) => {
-      window.addEventListener("pagehide", leaving);
-      document.addEventListener("visibilitychange", leaving);
-      return () => { window.removeEventListener("pagehide", leaving); document.removeEventListener("visibilitychange", leaving); };
+    window.addEventListener("pagehide", leaving);
+    document.addEventListener("visibilitychange", leaving);
+    return () => {
+      window.removeEventListener("pagehide", leaving);
+      document.removeEventListener("visibilitychange", leaving);
     };
-    if (inFlight.current !== null) return listen();
-    if ((streamLost || (streamClosed.current && refused.current !== null)) && !userRetry.current) return;
-    const sendNow = (keepalive: boolean): void => {
-      // what is unsent when it goes, not when this wait began: a document or an edit since then counts, drawn or not
-      const body = preferencesChange(base.current, here());
-      if (body === null) return;
-      const manual = userRetry.current;
-      userRetry.current = false;
-      inFlight.current = body;
-      outlives.current = keepalive ? JSON.stringify(body) : null;
-      savePreferences(withExpectedRevision(body, revision.current), keepalive).then((saved) => {
-        refused.current = null;
-        // An older server silently drops new names. Acknowledge exactly what was sent, not
-        // today's local value: an edit made while the request was in flight still goes next.
-        for (const key of SHARED_SETTING_KEYS) {
-          if (key in body.settings && !(key in saved.settings)) base.current.settings[key] = body.settings[key];
-        }
-        if (body.muted_panes !== undefined && saved.muted_panes === undefined) { base.current.muted = null; setPaneMutes(null); }
-        if (body.tab_labels !== undefined && Object.keys(body.tab_labels).length > 0 && saved.tab_labels === undefined && saved.settings.autoTabNames !== false) base.current.tabLabels = null;
-        absorb(saved);
-        settled();
-        failures.current = 0;
-        conflicts.current = 0;
-        setRetrying(false);
-        if (preferencesChange(base.current, here()) === null) {
-          userRetry.current = false;
-          setSaveError(null);
-        }
-        setAttempt((count) => count + 1);
-      }).catch((error: unknown) => {
-        if (error instanceof PreferencesConflictError) {
-          const arrived = held.current;
-          held.current = null;
-          inFlight.current = null;
-          if (!live.current) return;
-          refused.current = null;
-          const restart = error.current.revision < revision.current;
-          // A conflict did not accept our write. Rebase against the old baseline, not the sent list.
-          absorb(!restart && arrived !== null && arrived.revision > error.current.revision ? arrived : error.current, restart);
-          if (rest()) return;
-          if (++conflicts.current <= MAX_CONFLICT_RETRIES) {
-            userRetry.current ||= manual;
-            setAttempt((count) => count + 1);
-          } else {
-            userRetry.current = false;
-            setSaveError(userErrorMessage(error));
-            setRetrying(false);
-            setPaused(true);
-            const pausedFailures = PAUSE_AFTER + conflicts.current - MAX_CONFLICT_RETRIES - 1;
-            pauseTimer.current = window.setTimeout(() => setPaused(false), pausedWait(pausedFailures));
-          }
-          return;
-        }
-        const status = error instanceof ApiError ? error.status : null;
-        // before a document held behind this save is read: a device that cannot write takes it whole, and a
-        // refused value gives way to a newer one saved elsewhere
-        if (status === 403) readOnly.current = true;
-        else if (status !== 404) refused.current = body;
-        settled();
-        if (status === 403) {
-          standDown();
-        } else if (status === 404) {
-          off.current = true;
-          standDown();
-        } else if (!rest()) {
-          const next = userErrorMessage(error);
-          setSaveError((before) => before !== null && before.message === next.message && before.detail === next.detail ? before : next);
-          failures.current += 1;
-          if (userRetry.current && failures.current < PAUSE_AFTER) { setAttempt((count) => count + 1); return; }
-          userRetry.current = false;
-          setRetrying(false);
-          if (failures.current >= PAUSE_AFTER) {
-            setPaused(true);
-            if (live.current) pauseTimer.current = window.setTimeout(() => setPaused(false), pausedWait(failures.current));
-          } else if (live.current && !streamLostRef.current && !streamClosed.current) retryTimer.current = window.setTimeout(() => setAttempt((count) => count + 1), RETRY_MS);
-        }
-      });
-    };
-    timer = sendTimer.current = window.setTimeout(() => sendNow(false), SEND_AFTER_MS);
-    const unlisten = listen();
+  }, [enabled, here, sendNow]);
+  useEffect(() => {
+    if (!enabled || !loaded || off.current || readOnly.current || paused || pending === null) return;
+    if (inFlight.current !== null) return;
+    if ((streamLost || awaitingDocument || (streamClosed.current && refused.current !== null)) && !userRetry.current) return;
+    const timer = sendTimer.current = window.setTimeout(() => sendNow(false), SEND_AFTER_MS);
     return () => {
       window.clearTimeout(timer);
       window.clearTimeout(retryTimer.current);
-      unlisten();
     };
-  }, [enabled, loaded, paused, streamLost, pending, attempt, absorb, settled, standDown, here, rest]);
+  }, [enabled, loaded, paused, streamLost, awaitingDocument, pending, attempt, sendNow]);
 
   return { receive, saveError, paused, retrying, retry, resubscribed, disconnected, closed, known: loaded || none };
 }
