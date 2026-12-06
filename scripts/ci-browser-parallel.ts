@@ -8,6 +8,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { QUARANTINE, QUARANTINE_MAX_DAYS, type QuarantineEntry } from "./ci-browser-quarantine.ts";
+import { flakeRecord, passesOnRetry, reportFlakes, workflowData } from "./queue-flakes.ts";
 
 const repo = join(import.meta.dir, "..");
 const FAILURE_TAIL_LINES = 400;
@@ -201,9 +202,6 @@ export function failureSite(log: string): { site: string | null; message: string
 const failureDetail = (result: ScriptResult): string =>
   [result.site, result.stop ? stopReport(result.message!, result.stop) : result.message].filter(Boolean).join(": ");
 
-const workflowData = (message: string): string =>
-  message.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
-
 export function scriptOutcome(code: number, secondRun: boolean): "pass" | "flaky" | "fail" {
   if (code !== 0) return "fail";
   return secondRun ? "flaky" : "pass";
@@ -225,6 +223,12 @@ export function quarantineNote(status: QuarantineStatus): string {
   if (status.state === "quarantined") return `It is quarantined until ${status.entry.until} (#${status.entry.issue}), so it does not fail the lane.`;
   if (status.state === "ended") return `Its quarantine ran out after ${status.entry.until}, so it fails the lane: fix the race in the script or the app, or move its end date in QUARANTINE in scripts/ci-browser-quarantine.ts, at most ${QUARANTINE_MAX_DAYS} days ahead.`;
   return `It is not quarantined, so it fails the lane: fix the race in the script or the app, or give it an entry in QUARANTINE in scripts/ci-browser-quarantine.ts with an issue about it and an end date at most ${QUARANTINE_MAX_DAYS} days ahead.`;
+}
+
+/** What a script that passed only on its second run means for the lane: in a merge queue run it never fails it (scripts/queue-flakes.ts). */
+export function secondRunNote(status: QuarantineStatus, queueRun: boolean): string {
+  if (!queueRun || status.state === "quarantined") return quarantineNote(status);
+  return "In a merge queue run that does not fail the lane: it is recorded so that it gets fixed (scripts/queue-flakes.ts).";
 }
 
 class ChromiumSetupError extends Error {
@@ -520,8 +524,10 @@ async function main(): Promise<void> {
   if (baseEvidenceDir) mkdirSync(baseEvidenceDir, { recursive: true });
 
   const retry = process.env.BROWSER_RETRY !== "0";
+  const queueRun = passesOnRetry();
   const today = new Date().toISOString().slice(0, 10);
   const quarantine = (script: string): QuarantineStatus => quarantineStatus(script, QUARANTINE, today);
+  const note = (script: string): string => secondRunNote(quarantine(script), queueRun);
   const timeoutSeconds = scriptTimeoutSeconds(process.env.BROWSER_SCRIPT_TIMEOUT_SECONDS);
   const queue = process.env.BROWSER_ORDER === "listed" ? [...scripts] : longestFirst(scripts, timings);
   const untimed = scripts.filter((script) => !Number.isFinite(timings[script]));
@@ -582,7 +588,7 @@ async function main(): Promise<void> {
       }
       results.push(result);
       const failure = outcome === "fail" ? ` exit=${result.code}, log ${log}`
-        : outcome === "flaky" ? `, failed once: ${result.firstLog}; ${quarantine(script).state === "quarantined" ? "quarantined" : "not quarantined, so the lane fails"}` : "";
+        : outcome === "flaky" ? `, failed once: ${result.firstLog}; ${quarantine(script).state === "quarantined" ? "quarantined" : queueRun ? "a merge queue run, so it does not fail the lane" : "not quarantined, so the lane fails"}` : "";
       console.log(`[worker-${workerId}] ${outcome.toUpperCase()} ${script} (${result.seconds.toFixed(1)}s)${failure}`);
       lock.active--;
     }
@@ -600,7 +606,8 @@ async function main(): Promise<void> {
 
   const ordered = scripts.map((s) => results.find((r) => r.script === s)!).filter(Boolean);
   const flaky = ordered.filter((r) => scriptOutcome(r.code, r.firstLog !== undefined) === "flaky");
-  const unexcused = flaky.filter((r) => quarantine(r.script).state !== "quarantined");
+  const notQuarantined = flaky.filter((r) => quarantine(r.script).state !== "quarantined");
+  const unexcused = queueRun ? [] : notQuarantined;
   for (const result of ordered) {
     const outcome = scriptOutcome(result.code, result.firstLog !== undefined);
     const status = outcome === "flaky" && unexcused.includes(result) ? "!" : { pass: " ", flaky: "~", fail: "!" }[outcome];
@@ -621,7 +628,7 @@ async function main(): Promise<void> {
     passed,
     total: results.length,
     flaky: flaky.map((r) => r.script),
-    notQuarantined: unexcused.map((r) => r.script),
+    notQuarantined: notQuarantined.map((r) => r.script),
     scripts: ordered.map(({ script, seconds, code, log, firstLog, site, message, stop }) => ({
       script, seconds, code, log, ...(firstLog ? { firstLog } : {}),
       ...(site ? { site } : {}), ...(message ? { message } : {}), ...(stop ? { stop } : {}),
@@ -636,16 +643,17 @@ async function main(): Promise<void> {
     console.log(shown.join("\n"));
   };
 
+  // first: GitHub keeps only a step's first 10 warnings, and the records are what the tracking issue reads
+  if (queueRun) reportFlakes("browser", notQuarantined.map((r) => flakeRecord("browser", r.script, [])));
   for (const result of flaky) {
     const detail = failureDetail(result);
-    const status = quarantine(result.script);
-    console.log(`\n${"=".repeat(80)}\nFLAKY ${result.script}: failed, then passed when run again; first log: ${result.firstLog}${detail ? `; ${detail}` : ""}. ${quarantineNote(status)}`);
+    console.log(`\n${"=".repeat(80)}\nFLAKY ${result.script}: failed, then passed when run again; first log: ${result.firstLog}${detail ? `; ${detail}` : ""}. ${note(result.script)}`);
     tail(result.firstLog!);
-    const level = status.state === "quarantined" ? "warning" : "error";
-    if (process.env.GITHUB_ACTIONS) console.log(`::${level} title=Flaky browser script::${workflowData(`${result.script}${detail ? `: ${detail}` : ""} failed once and passed when run again. Its first log is ${basename(result.firstLog!)} in the browser-logs artifact. ${quarantineNote(status)}`)}`);
+    const level = unexcused.includes(result) ? "error" : "warning";
+    if (process.env.GITHUB_ACTIONS) console.log(`::${level} title=Flaky browser script::${workflowData(`${result.script}${detail ? `: ${detail}` : ""} failed once and passed when run again. Its first log is ${basename(result.firstLog!)} in the browser-logs artifact. ${note(result.script)}`)}`);
   }
   if (flaky.length > 0 && process.env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Flaky browser scripts\n\nFailed once, passed when run again:\n\n${flaky.map((r) => `- \`${r.script}\`${failureDetail(r) ? `: ${failureDetail(r)}` : ""} (first log \`${basename(r.firstLog!)}\`). ${quarantineNote(quarantine(r.script))}`).join("\n")}\n`);
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Flaky browser scripts\n\nFailed once, passed when run again:\n\n${flaky.map((r) => `- \`${r.script}\`${failureDetail(r) ? `: ${failureDetail(r)}` : ""} (first log \`${basename(r.firstLog!)}\`). ${note(r.script)}`).join("\n")}\n`);
   }
 
   for (const result of failed) {

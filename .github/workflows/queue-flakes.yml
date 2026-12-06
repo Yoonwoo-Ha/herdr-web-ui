@@ -1,0 +1,43 @@
+name: Merge queue flakes
+# Once a merge queue run of CI has ended: the tests that failed and then passed when run again there, which did not fail
+# their job (scripts/queue-flakes.ts), raised into one tracking issue, one comment per test the first time it is seen
+# (scripts/queue-flakes-issue.ts). A job of its own holds the issues: write token, so no test job gets one. It reads the
+# run's warnings, never its artifacts, and as a workflow_run it runs main's copy of this file and of the script, never
+# the queued pull request's.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+permissions:
+  contents: read
+# one group per CI run, never one for all: GitHub keeps one waiting run a group and cancels the one it replaces, which
+# would drop that run's flakes. Two runs that end together may then both comment on a test both saw, which loses nothing.
+concurrency:
+  group: queue-flakes-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+jobs:
+  record:
+    name: Record merge queue flakes
+    if: github.event.workflow_run.event == 'merge_group'
+    # GitHub-hosted: it needs gh and Bun only, and holds issues: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+        with:
+          cache: none
+      - name: Raise the run's flakes into the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: bun scripts/queue-flakes-issue.ts --repo "$REPO" --run "$RUN_ID" --attempt "$RUN_ATTEMPT"

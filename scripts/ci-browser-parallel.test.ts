@@ -565,32 +565,63 @@ describe("browser flake quarantine", () => {
     expect(wrong).toEqual([]);
   });
 
-  it("fails the lane when a script that is not quarantined passes only on its second run", async () => {
+  /** The lane over one script that is not quarantined, whose stand-in fails its first run and passes after, or fails both. */
+  async function flakyLane(event: string, failsTwice = false, actions = false) {
     const script = serialBrowserScripts().find((name) => !(name in QUARANTINE))!;
     const name = script.replace(/^scripts\//, "").replace(/\.ts$/, "");
     const dir = mkdtempSync(join(tmpdir(), "browser-parallel-test-"));
     const bin = join(dir, "bin");
     mkdirSync(bin);
     writeFileSync(join(bin, "bash"), '#!/bin/sh\nprintf "/stub/chrome\\\\n"\n', { mode: 0o755 });
-    writeFileSync(join(bin, "bun"), `#!/bin/sh\nif [ "$1" = scripts/demo-build.ts ]; then exit 0; fi\nif [ -e ${dir}/ran ]; then echo "PASS on the second run"; exit 0; fi\ntouch ${dir}/ran\necho "AssertionError: a stub race"\nexit 1\n`, { mode: 0o755 });
+    writeFileSync(join(bin, "bun"), `#!/bin/sh\nif [ "$1" = scripts/demo-build.ts ]; then exit 0; fi\nif [ -e ${dir}/ran ] && [ -z "${failsTwice ? "twice" : ""}" ]; then echo "PASS on the second run"; exit 0; fi\ntouch ${dir}/ran\necho "AssertionError: a stub race"\nexit 1\n`, { mode: 0o755 });
     try {
       const child = Bun.spawn([process.execPath, "scripts/ci-browser-parallel.ts"], {
         cwd: join(import.meta.dir, ".."),
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, BROWSER_SCRIPTS: script, BROWSER_EXCLUDE: "", BROWSER_SHARD: "", BROWSER_RETRY: "", CHECK_DIR: dir, GITHUB_ACTIONS: "", GITHUB_STEP_SUMMARY: "" },
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, BROWSER_SCRIPTS: script, BROWSER_EXCLUDE: "", BROWSER_SHARD: "", BROWSER_RETRY: "", CHECK_DIR: dir, GITHUB_ACTIONS: actions ? "true" : "", GITHUB_STEP_SUMMARY: "", GITHUB_EVENT_NAME: event, GITHUB_RUN_ID: "", RUNNER_NAME: "", GITHUB_JOB: "" },
         stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 15_000,
       });
       const [text, , code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-      expect(code).toBe(1);
-      expect(text).toContain(`FLAKY ${script} (`);
-      expect(text).toContain("It is not quarantined, so it fails the lane");
-      expect(parseLaneLog(text)).toEqual([{ script, outcome: "flaky", site: null, message: "AssertionError: a stub race" }]);
-      const summary = JSON.parse(readFileSync(join(dir, "browser-logs", "summary.json"), "utf8"));
-      expect(summary.flaky).toEqual([script]);
-      expect(summary.notQuarantined).toEqual([script]);
-      expect(existsSync(join(dir, "browser-logs", `${name}.attempt-1.log`))).toBe(true);
+      const record = join(dir, "queue-flakes", "browser.json");
+      return {
+        script, code, text,
+        summary: JSON.parse(readFileSync(join(dir, "browser-logs", "summary.json"), "utf8")),
+        retried: existsSync(join(dir, "browser-logs", `${name}.attempt-1.log`)),
+        records: existsSync(record) ? JSON.parse(readFileSync(record, "utf8")).records : null,
+      };
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  }
+
+  it("fails a pull request's lane when a script that is not quarantined passes only on its second run", async () => {
+    const { script, code, text, summary, retried, records } = await flakyLane("pull_request");
+    expect(code).toBe(1);
+    expect(text).toContain(`FLAKY ${script} (`);
+    expect(text).toContain("It is not quarantined, so it fails the lane");
+    expect(parseLaneLog(text)).toEqual([{ script, outcome: "flaky", site: null, message: "AssertionError: a stub race" }]);
+    expect(summary.flaky).toEqual([script]);
+    expect(summary.notQuarantined).toEqual([script]);
+    expect(retried).toBe(true);
+    expect(records).toBeNull();
+  });
+
+  it("passes a merge queue run's lane over such a script, and records it in a warning ahead of the lane's own", async () => {
+    const { script, code, text, summary, records } = await flakyLane("merge_group", false, true);
+    expect(code).toBe(0);
+    // GitHub keeps a step's first 10 warnings: the record, which the tracking issue reads, comes first
+    expect(text.indexOf("::warning title=Flaky test in the merge queue::")).toBeGreaterThan(-1);
+    expect(text.indexOf("::warning title=Flaky test in the merge queue::")).toBeLessThan(text.indexOf("::warning title=Flaky browser script::"));
+    expect(text).toContain("In a merge queue run that does not fail the lane");
+    expect(parseLaneLog(text)).toEqual([{ script, outcome: "flaky", site: null, message: "AssertionError: a stub race" }]);
+    expect(summary.notQuarantined).toEqual([script]);
+    expect(records).toEqual([{ suite: "browser", file: script, tests: [], run: null, runner: null, job: null }]);
+  });
+
+  it("fails a merge queue run's lane over a script that fails its second run too", async () => {
+    const { script, code, text, records } = await flakyLane("merge_group", true);
+    expect(code).toBe(1);
+    expect(text).toContain(`FAILED ${script} (exit 1, twice)`);
+    expect(records).toBeNull();
   });
 });
 

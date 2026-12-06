@@ -81,10 +81,10 @@ export interface ListedIssue {
 
 export type IssueAction = { readonly kind: "create" } | { readonly kind: "update"; readonly number: number };
 
-/** Update the oldest open issue titled ISSUE_TITLE exactly that ISSUE_AUTHOR opened, or create one when there is none. */
-export function issueAction(open: readonly ListedIssue[]): IssueAction {
+/** Update the oldest open issue titled `title` exactly that ISSUE_AUTHOR opened, or create one when there is none. */
+export function issueAction(open: readonly ListedIssue[], title = ISSUE_TITLE): IssueAction {
   const [number] = open
-    .filter((issue) => issue.pull_request === undefined && issue.title === ISSUE_TITLE && issue.user?.login === ISSUE_AUTHOR)
+    .filter((issue) => issue.pull_request === undefined && issue.title === title && issue.user?.login === ISSUE_AUTHOR)
     .map((issue) => issue.number).sort((a, b) => a - b);
   return number === undefined ? { kind: "create" } : { kind: "update", number };
 }

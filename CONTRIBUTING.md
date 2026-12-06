@@ -51,7 +51,10 @@ Neither command updates itself; only `bun run start` and the plugin run the upda
   `fix(chat): keep the finished turn finished after Send`.
 - `main` merges through a merge queue: a PR whose checks pass joins it, and the queue runs the
   required checks again on top of `main` and the PRs ahead of it before it merges. A PR need not be
-  up to date with `main`.
+  up to date with `main`. In the queue's run alone, a test file that fails and then passes when run
+  again alone, or a browser script that passes on its second run, does not fail its job: it is
+  recorded on the "Flaky tests seen in the merge queue" issue so that it gets fixed. A PR's own run
+  stays strict.
 - CI on a fork's PR waits until a maintainer approves the run. That approval is not a review.
 
 ## Checks

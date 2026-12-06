@@ -116,6 +116,7 @@ jobs:
           path: |
             .ci/report.json
             .ci/**/*.log
+            .ci/queue-flakes/*.json
             .ci/browser-evidence/**/*.png
             .ci/browser-evidence/**/*.json
             .ci/browser-evidence/**/*.zip

@@ -816,6 +816,9 @@ describe("ci.yml", () => {
     "scripts/self-hosted-runner/job-started.sh",
     "scripts/build-cache.test.ts", "scripts/check-report.test.ts", "scripts/check.test.ts", "scripts/pr-title.test.ts", "scripts/self-hosted-runner.test.ts",
     "scripts/self-hosted-runner/hook-test-harness.sh",
+    // only a merge_group run lets a test that passes when run again pass its job; main's push run and a Release run
+    // are both strict, so one may stand for the other
+    "scripts/queue-flakes.ts", "scripts/queue-flakes.test.ts", "scripts/ci-browser-parallel.test.ts",
   ];
 
   it("reads the event from the runner's environment only where a push run may differ from Release's own", () => {
