@@ -7,8 +7,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page, Request } from "playwright-core";
-import { herdrRpc, tabCreate } from "../server/herdr/client.ts";
+import { herdrRpc, paneRead, tabCreate } from "../server/herdr/client.ts";
 import { PANE_DRAG_TYPE } from "../src/lib/split.ts";
+import { waitUntil } from "./browser-page.ts";
 import { runMoreItem } from "./header-more.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 
@@ -154,8 +155,17 @@ async function checkFiles(page: Page, shots: string, label: string, phone: boole
 }
 
 async function paintStartupMenu(pane: string): Promise<void> {
-  await herdrRpc("pane.send_text", { pane_id: pane, text: "printf '\\033[2J\\033[HDo you trust the contents of this directory?\\n\\n› 1. Yes, continue\\n  2. No, quit\\n\\n  Press enter to continue\\n'; read -r qa_answer" });
-  await herdrRpc("pane.send_keys", { pane_id: pane, keys: ["Enter"] });
+  await herdrRpc("pane.send_input", {
+    pane_id: pane,
+    text: "printf '\\033[2J\\033[HDo you trust the contents of this directory?\\n\\n› 1. Yes, continue\\n  2. No, quit\\n\\n  Press enter to continue\\n'; read -r qa_answer",
+    keys: ["enter"],
+  });
+  // Wait for printf to clear the screen and paint the menu so /api/pane/prompt never parses
+  // an echoed command line alongside an earlier run's menu rows (producing a transient prompt id).
+  await waitUntil(async () => {
+    const { text } = await paneRead({ paneId: pane, source: "visible" });
+    return text.includes("Press enter to continue") && !text.includes("qa_answer");
+  }, "startup menu painted", 10_000);
 }
 
 async function checkPrompt(page: Page, shots: string, label: string, failure: "abort" | "500" | "non-json"): Promise<void> {
@@ -278,6 +288,8 @@ await withLiveBrowser({
         await herdrRpc("pane.report_agent", { pane_id: paneB, source: "manual", agent: "codex", state: "idle" });
         for (const failure of ["abort", "500", "non-json"] as const) await checkPrompt(page, shots, label, failure);
         await herdrRpc("pane.send_keys", { pane_id: paneB, keys: ["Enter"] });
+        await herdrRpc("pane.send_input", { pane_id: paneB, text: "printf '\\033[2J\\033[H'", keys: ["enter"] });
+        await waitUntil(async () => !(await paneRead({ paneId: paneB, source: "visible" })).text.includes("Yes, continue"), "startup menu cleared", 10_000);
         await page.locator(".prompt-card").waitFor({ state: "hidden" });
       });
     }

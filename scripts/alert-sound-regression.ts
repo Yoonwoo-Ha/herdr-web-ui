@@ -202,10 +202,14 @@ export async function checkAlertSound(browser: Browser, origin: string): Promise
       second.on("pageerror", (error) => errors.push(error.message));
       await second.goto(`${origin}/?pane=${encodeURIComponent(openPane)}`);
       await second.locator(".conn-live").waitFor();
-      // A header gesture unlocks audio without typing into any terminal.
+      // A header gesture unlocks audio without typing into any terminal. Wait for the lazy
+      // Settings dialog to mount and run its effects (focus + Escape listener) before closing it.
       await second.getByRole("button", { name: "Settings", exact: true }).click();
+      const secondSettings = second.getByRole("dialog", { name: "Settings" });
+      await secondSettings.waitFor();
+      await second.waitForFunction(() => document.querySelector(".settings-dialog")?.contains(document.activeElement) ?? false);
       await second.keyboard.press("Escape");
-      await second.getByRole("dialog", { name: "Settings" }).waitFor({ state: "detached" });
+      await secondSettings.waitFor({ state: "detached" });
       const tabs = [page, second];
       const counts = () => Promise.all(tabs.map(async (tab) => (await chimes(tab)).length));
       const heard = async () => (await counts()).reduce((sum, count) => sum + count, 0);

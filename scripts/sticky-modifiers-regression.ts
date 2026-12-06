@@ -65,6 +65,9 @@ try {
       ? "Meta+Shift+Comma" : "Control+Shift+Comma";
     const ctrl = page.locator('[data-key="Control"]');
     await until(async () => !(await ctrl.isDisabled()), "terminal input ready");
+    // Wait for herdr's initial attach screen (which emits \x1b[?2004h ahead of the visible rows)
+    // to render before turning bracketed paste off, so it cannot re-enable it afterward.
+    await page.locator(".ghostty-text").filter({ hasText: `PROBE READY ${mode}` }).waitFor();
     // Herdr's screen stream enables bracketed paste; exercise xterm with it disabled too.
     ws!.send(JSON.stringify({ type: "pty-data", pane_id: pane, data: BRACKETED_PASTE_OFF }));
     const input = page.locator(".xterm-helper-textarea");

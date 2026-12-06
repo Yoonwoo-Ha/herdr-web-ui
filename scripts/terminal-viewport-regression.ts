@@ -68,13 +68,23 @@ await withLiveBrowser({ tempPrefix: "herdr-viewport-browser-" }, async ({ root: 
     const pageRows = (await paneScrollInfo(paneId))!.viewport_rows - 1;
     for (let attempt = 0; ; attempt++) {
       assert.ok(attempt < 10, "the client pages once it has read the pane's metrics");
-      const sent = page.waitForRequest((request) => request.url().endsWith("/api/pane/scroll") && request.method() === "POST", { timeout: 3000 }).then(() => true, () => false);
+      const ack = page.waitForResponse((response) => response.url().endsWith("/api/pane/scroll") && response.request().method() === "POST", { timeout: 3000 }).then(() => true, () => false);
       await page.keyboard.press("ControlOrMeta+Shift+PageUp");
-      if (await sent) break;
+      if (await ack) break;
     }
     await waitUntil(async () => (await paneScrollInfo(paneId))!.offset_from_bottom === pageRows, "the global shortcut pages by native rows minus one", 10000);
+    // Wait for PageDown's HTTP ACK and the post-scroll metrics read so the next PageUp starts
+    // with idle, fresh scroll metrics rather than racing an in-flight write or stale-metrics hold.
+    let pageDownAcked = false;
+    const pageDownAck = page.waitForResponse((response) => response.url().endsWith("/api/pane/scroll") && response.request().method() === "POST")
+      .then((response) => { pageDownAcked = true; return response; });
+    const settledAfterDown = page.waitForResponse(async (response) => pageDownAcked
+      && response.url().includes("/api/pane/scroll?") && response.request().method() === "GET" && response.status() === 200
+      && ((await response.json()) as { scroll: { offset_from_bottom: number } | null }).scroll?.offset_from_bottom === 0);
     await page.keyboard.press("ControlOrMeta+Shift+PageDown");
+    assert.equal((await pageDownAck).status(), 200);
     await waitUntil(async () => (await paneScrollInfo(paneId))!.offset_from_bottom === 0, "the opposite shortcut returns to the native bottom", 10000);
+    await settledAfterDown;
 
     const pagingRelease = Promise.withResolvers<void>();
     let holdFirstPage = true;
@@ -85,6 +95,10 @@ await withLiveBrowser({ tempPrefix: "herdr-viewport-browser-" }, async ({ root: 
       }
       await route.continue();
     };
+    const accumulatedAck = page.waitForResponse(async (response) => response.url().endsWith("/api/pane/scroll")
+      && response.request().method() === "POST" && response.status() === 200
+      && ((await response.json()) as { scroll: { offset_from_bottom: number } | null }).scroll?.offset_from_bottom === pageRows * 3);
+    void accumulatedAck.catch(() => {});
     await page.route("**/api/pane/scroll", holdPaging);
     try {
       await page.keyboard.press("ControlOrMeta+Shift+PageUp");
@@ -92,18 +106,23 @@ await withLiveBrowser({ tempPrefix: "herdr-viewport-browser-" }, async ({ root: 
       await page.keyboard.press("ControlOrMeta+Shift+PageUp");
       await page.keyboard.press("ControlOrMeta+Shift+PageUp");
     } finally { pagingRelease.resolve(); }
+    await accumulatedAck;
     await waitUntil(async () => (await paneScrollInfo(paneId))!.offset_from_bottom === pageRows * 3, "repeat paging accumulates against the pending preview", 10000);
     await page.unroute("**/api/pane/scroll", holdPaging);
+    const afterAckDown = page.waitForResponse((response) => response.url().endsWith("/api/pane/scroll") && response.request().method() === "POST");
     await page.keyboard.press("ControlOrMeta+Shift+PageDown");
+    assert.equal((await afterAckDown).status(), 200);
     await waitUntil(async () => (await paneScrollInfo(paneId))!.offset_from_bottom === pageRows * 2, "paging after the ACK starts at its acknowledged offset", 10000);
     await pageToEdge(-1);
 
+    const settingsDialog = page.getByRole("dialog", { name: "Settings" });
     {
       await page.keyboard.press("ControlOrMeta+Shift+Comma");
       await openSettingsPage(page, "Shortcuts");
       await page.keyboard.press("ControlOrMeta+Shift+PageUp");
       assert.equal((await paneScrollInfo(paneId))!.offset_from_bottom, 0, "Settings blocks the pane's paging control");
       await page.keyboard.press("Escape");
+      await settingsDialog.waitFor({ state: "detached" });
       await page.locator(".xterm-helper-textarea").evaluate((node: HTMLTextAreaElement) => node.focus());
       const expected = Math.max(1, (await paneScrollInfo(paneId))!.viewport_rows - 1);
       await page.keyboard.press("ControlOrMeta+Shift+PageUp");
@@ -116,6 +135,7 @@ await withLiveBrowser({ tempPrefix: "herdr-viewport-browser-" }, async ({ root: 
     await page.getByRole("combobox", { name: "Scroll pane down", exact: true }).selectOption("off");
     await page.getByRole("combobox", { name: "Scroll pane up", exact: true }).selectOption("PageDown");
     await page.keyboard.press("Escape");
+    await settingsDialog.waitFor({ state: "detached" });
     await page.locator(".xterm-helper-textarea").evaluate((node: HTMLTextAreaElement) => node.focus());
     await page.keyboard.press("ControlOrMeta+Shift+PageDown");
     await waitUntil(async () => (await paneScrollInfo(paneId))!.offset_from_bottom === pageRows, "a rebound global PageDown pages up only once", 10000);
@@ -124,6 +144,7 @@ await withLiveBrowser({ tempPrefix: "herdr-viewport-browser-" }, async ({ root: 
     await page.getByRole("combobox", { name: "Scroll pane up", exact: true }).selectOption("PageUp");
     await page.getByRole("combobox", { name: "Scroll pane down", exact: true }).selectOption("PageDown");
     await page.keyboard.press("Escape");
+    await settingsDialog.waitFor({ state: "detached" });
     await pageToEdge(-1);
     assert.equal(terminalInput.length, inputsBeforePaging, "paging and settings never send input to the terminal program");
 
