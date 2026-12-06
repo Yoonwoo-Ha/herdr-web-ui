@@ -660,7 +660,8 @@ floor of `--fs-meta` holds at scale 1 and only grows with it.
   built-in fonts, never in place of them: the terminal's (after the bundled Symbols Nerd Font Mono,
   which only draws icons) and `--font-ui` in the chat's prose (as `--font-chat`).
 - Composer Enter behavior and folded thinking visibility are preferences, not typography tokens.
-- Attach long pastes is off by default and applies only on this device. When enabled, pastes of
+- Attach long pastes is on by default and applies only on this device; a device can turn it off in
+  Settings and keeps that choice. When enabled, pastes of
   1,500 characters or 25 lines become a text attachment. The note above the composer offers **Paste
   as text** even if the upload fails; there is no new control in the empty composer.
 - Composer images open the existing image viewer. With more than one image, a scrollable thumbnail

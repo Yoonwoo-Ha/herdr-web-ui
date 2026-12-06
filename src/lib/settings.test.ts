@@ -524,7 +524,7 @@ describe("saved theme migration", () => {
   });
 
   it("keeps device-only toggles in their own keys, out of an old tab's whole-record save", () => {
-    for (const [key, stored, initial] of [["expandThinking", "ovis:expand-thinking", false], ["foldWork", "ovis:fold-work", true], ["filesPanel", "ovis:files-panel", false], ["composerAttachLongPaste", "ovis:composer-attach-long-paste", false]] as const) {
+    for (const [key, stored, initial] of [["expandThinking", "ovis:expand-thinking", false], ["foldWork", "ovis:fold-work", true], ["filesPanel", "ovis:files-panel", false], ["composerAttachLongPaste", "ovis:composer-attach-long-paste", true]] as const) {
       expect(loadSettings()[key]).toBe(initial);
       saveSettings(sanitizeSettings({ [key]: !initial }));
       expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty(key);
@@ -538,6 +538,13 @@ describe("saved theme migration", () => {
       records.set(stored, "not json");
       expect(loadSettings()[key]).toBe(initial);
     }
+  });
+
+  it("attaches long pastes on a device that never chose, and keeps an explicit off", () => {
+    expect(loadSettings().composerAttachLongPaste).toBe(true);
+    expect(sanitizeSettings({}).composerAttachLongPaste).toBe(true);
+    records.set("ovis:composer-attach-long-paste", "false");
+    expect(loadSettings().composerAttachLongPaste).toBe(false);
   });
 
   it("keeps Reuse tab for external links in its own key, out of an old tab's whole-record save", () => {

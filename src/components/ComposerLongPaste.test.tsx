@@ -29,7 +29,7 @@ beforeEach(() => {
   spyOn(paneLifetimes.paneStorage, "setItem").mockImplementation((key, value) => { data.set(key, value); });
   spyOn(paneLifetimes.paneStorage, "removeItem").mockImplementation((key) => { data.delete(key); });
   spyOn(settingsModule, "useSettings").mockImplementation(() => ({
-    settings: { ...settingsModule.DEFAULT_SETTINGS, showUsage: false, ...(optIn ? { composerAttachLongPaste: true } : {}) },
+    settings: { ...settingsModule.DEFAULT_SETTINGS, showUsage: false, composerAttachLongPaste: optIn },
     resolvedLanguage: "en",
   }) as ReturnType<typeof settingsModule.useSettings>);
   spyOn(commandsModule, "usePaneCommands").mockReturnValue([]);
@@ -102,7 +102,7 @@ it("attaches a long paste as a text file chip and restores inline text when 'Pas
 it.each([
   [true, "short snippet\nsecond line"],
   [false, "x".repeat(1_500)],
-] as const)("leaves paste to the browser with opt-in %s for this input", async (enabled, text) => {
+] as const)("leaves paste to the browser with the setting %s for this input", async (enabled, text) => {
   optIn = enabled;
   const uploaded: File[] = [];
   await page.render(
