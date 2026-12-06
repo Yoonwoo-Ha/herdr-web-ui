@@ -1099,6 +1099,8 @@ Component-level implementation details live in `src/components/` and Git history
 - **Collapse work** (`foldWork`, Settings → Chat → Conversation) defaults to on (#5358): a live turn starts
   folded to one borderless line showing the pulsing indicator, active tool icon and step, and elapsed time,
   opening automatically only when work waits on the user.
+- Live elapsed labels in chat and background work share a one-second clock that stops while the page
+  is hidden. In live regions, announce state changes without repeating the elapsed label every second.
 - Work blocks (`.work-block`, `.work-row`) are boxless: expanding one reveals a `1px` vertical timeline rail,
   borderless semantic tool icons, directory/basename path contrast, and compact `+N -M` diff stats
   (`.work-row-diffstat`). Command rows merge the `$` header and output into one console well (`.chat-cmd-shell`).

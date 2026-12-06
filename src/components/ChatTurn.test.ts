@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, jest, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -10,9 +10,35 @@ import type { ConversationPart, ConversationTurn } from "../../shared/protocol.t
 import { ChatRowMemoryContext, type ChatRowMemory } from "../lib/chatRowState.tsx";
 import { SettingsProvider } from "../lib/settings.ts";
 import { imageMention } from "../lib/compose.ts";
-import { ImageViewerContext } from "./ChatWork.tsx";
+import { ImageViewerContext, PendingWorkHead } from "./ChatWork.tsx";
 import { OpenFileContext } from "../lib/filePaths.ts";
 import { Turn } from "./ChatTurn.tsx";
+
+describe("live elapsed time", () => {
+  it("counts in the pending work header without adding the ticks to its live announcement", async () => {
+    const page = openPage();
+    jest.useFakeTimers();
+    let now = 0;
+    const clock = spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      await page.render(createElement(SettingsProvider, { children: createElement(PendingWorkHead, { title: "Working…" }) }));
+      const status = page.one('[role="status"]');
+      now = 2000;
+      await act(async () => { jest.advanceTimersByTime(1000); });
+      const elapsed = status.querySelector(".work-block-elapsed");
+      expect(elapsed?.textContent).toBe("· 2s");
+      expect(elapsed?.getAttribute("aria-hidden")).toBe("true");
+      expect(status.querySelector(".work-block-title")?.textContent).toBe("Working…");
+      now = 3000;
+      await act(async () => { jest.advanceTimersByTime(1000); });
+      expect(elapsed?.textContent).toBe("· 3s");
+    } finally {
+      clock.mockRestore();
+      jest.useRealTimers();
+      await page.close();
+    }
+  });
+});
 
 const text = (value: string): ConversationPart => ({ kind: "text", text: value });
 const tool = (command: string): ConversationPart => ({ kind: "tool", name: "Bash", summary: command, input: JSON.stringify({ command }), output: "" });

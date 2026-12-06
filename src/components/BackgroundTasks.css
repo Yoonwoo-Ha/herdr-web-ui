@@ -33,6 +33,7 @@
   border-radius: var(--radius-pill);
   background: currentColor;
   animation: pulse var(--dur-pulse) var(--ease-pulse) infinite;
+  animation-play-state: var(--visible-animation-state, running);
 }
 
 .bg-tasks-toggle svg {
@@ -381,3 +382,5 @@ a.bg-task-open {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+.pane-frame.is-hidden .bg-tasks-dot { animation-play-state: paused; }

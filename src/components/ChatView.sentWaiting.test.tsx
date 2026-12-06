@@ -163,3 +163,15 @@ test("interactive background wait row opens the tasks drawer on click without du
   expect(page.container.querySelector(".chat-activity-line.is-interactive")).toBeNull();
   expect(activityLine()).toBe(backgroundLine);
 });
+
+test.each([true, false])("native thinking shows elapsed in its status only without a work block (work block: %s)", async (withWork) => {
+  answer = { source: "claude-transcript", activity: "thinking", turns: [{ role: "assistant", ts: new Date(Date.now() - 5_000).toISOString(), parts: [
+    ...(withWork ? [{ kind: "tool" as const, name: "Bash", summary: "cat result.txt", input: "", output: "" }] : []),
+    { kind: "text", text: "A partial answer" },
+  ] }] };
+  await mountBackgroundChat(`live-elapsed-${withWork}`, "claude", { agentStatus: "working" });
+  const footer = page.one(".chat-virtual-footer .chat-activity-line");
+  expect(footer.querySelector(".chat-activity-text")?.textContent).toBe("Thinking…");
+  if (withWork) expect(footer.textContent).toBe("Thinking…");
+  else expect(footer.textContent).toMatch(/Thinking…· [1-9]\d*s/);
+});

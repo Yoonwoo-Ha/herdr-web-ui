@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import { createPortal } from "react-dom";
 import { Brain, Check, ChevronDown, ChevronRight, Circle, CircleAlert, CircleCheck, CircleDot, CircleSlash, Copy, FilePenLine, FilePlus2, FileText, GitBranch, Globe, ListChecks, LoaderCircle, Search, SquareTerminal, Wrench, type LucideProps } from "lucide-react";
 
@@ -13,7 +13,7 @@ import type { GalleryImage } from "../lib/imageViewer.ts";
 import { imageMentionTokens, toolGalleryImage, userMessageImages } from "../lib/chatImages.ts";
 import { uploadedImagesChanged, uploadedImagesRevision } from "../lib/uploadedImages.ts";
 import { labelsUpload } from "../lib/imageLabels.ts";
-import { formatWorkDuration, todoGroups, visibleWorkParts, workFailed, workSummary, type TodoAttempt, type TodoGroup, type ToolPart as ToolPartType } from "../lib/workBlocks.ts";
+import { formatWorkElapsed, todoGroups, visibleWorkParts, workFailed, workSummary, type TodoAttempt, type TodoGroup, type ToolPart as ToolPartType } from "../lib/workBlocks.ts";
 import { phaseRows, planRows, taskRows, todoRows, type ChecklistRow } from "../lib/checklist.ts";
 import { isTodoTool, parseTodoAnswer, todoCallSummary, todoSnapshot, type TodoItem, type TodoStatus } from "../lib/todos.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
@@ -35,6 +35,8 @@ import { sendUserFileCall } from "../lib/sendUserFile.ts";
 import { LINE_IMAGES_SHOWN, LINE_IMAGES_SHOWN_TOUCH, lineImages, linePictures, previewPlace, workImages, type WorkImage } from "../lib/workImages.ts";
 import type { ConversationPart } from "../../shared/protocol.ts";
 import { useT } from "../lib/i18n.ts";
+import { useLiveElapsedRef } from "../lib/liveClock.ts";
+import { useVisibleAnimation } from "../lib/visibleAnimation.ts";
 import { useResourceUrl } from "../lib/useResourceUrl.ts";
 
 export const ChatPaneContext = createContext<string | null>(null);
@@ -563,9 +565,12 @@ function ThinkingRow({ text, stateKey, defaultOpen }: { text: string; stateKey: 
   </div>;
 }
 
-export function PendingWorkHead({ title, className = "", reserved = false }: { title: string; className?: string; reserved?: boolean }) {
-  return <div className={`work-block is-live is-pending ${className}`} role="status" aria-hidden={reserved || undefined}>
-    <div className="work-block-head"><span className="work-row-caret" aria-hidden="true" /><span className="work-block-title">{title}</span></div>
+export function PendingWorkHead({ title, className = "", reserved = false, startedAt = null }: { title: string; className?: string; reserved?: boolean; startedAt?: string | null }) {
+  const visibleRef = useVisibleAnimation(!reserved);
+  return <div ref={visibleRef} className={`work-block is-live is-pending ${className}`} role="status" aria-hidden={reserved || undefined}>
+    <div className="work-block-head"><span className="work-row-caret" aria-hidden="true" /><span className="work-block-title">{title}</span>
+      {!reserved && <ElapsedBadge startTs={startedAt} />}
+    </div>
   </div>;
 }
 
@@ -584,20 +589,19 @@ export function turnWork(parts: ConversationPart[], rowKey: string): TurnWork {
   };
 }
 
-function ElapsedBadge({ startTs }: { startTs: string | null }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (startTs === null) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [startTs]);
-  const elapsed = startTs === null ? null : formatWorkDuration(startTs, new Date(now).toISOString());
-  return elapsed !== null ? <span className="work-block-elapsed">· {elapsed}</span> : null;
+const liveElapsedLabel = (ms: number): string => ms < 1000 ? "" : `· ${formatWorkElapsed(Math.round(ms / 1000))}`;
+
+export function ElapsedBadge({ startTs }: { startTs: string | null }) {
+  const [mountedAt] = useState(Date.now);
+  const parsed = startTs === null ? NaN : Date.parse(startTs);
+  const ref = useLiveElapsedRef(Number.isFinite(parsed) ? parsed : mountedAt, liveElapsedLabel);
+  // A per-second mutation must not change the live announcement or the disclosure button's name.
+  return <span ref={ref} className="work-block-elapsed" aria-hidden="true" />;
 }
 
 export function WorkBlockView({ paneId, parts, work, memoryKey, duration, startedAt = null, live, waiting, defaultOpen, showThinking, expandThinking, pendingHead }: { paneId: string; parts: ConversationPart[]; work: TurnWork; memoryKey: string; duration: string | null; startedAt?: string | null; live: boolean; waiting: boolean; defaultOpen: boolean; showThinking: boolean; expandThinking: boolean; pendingHead: boolean }) {
   const t = useT();
+  const visibleRef = useVisibleAnimation();
   const [chosenOpen, setOpen] = useChatRowToggle(memoryKey, null);
   const open = chosenOpen ?? defaultOpen;
   // reading or working inside the block is a choice to keep it: the fold at the end of the turn
@@ -618,11 +622,11 @@ export function WorkBlockView({ paneId, parts, work, memoryKey, duration, starte
   const ActiveStepIcon = activeStepKind === null ? null : TOOL_ICONS[activeStepKind];
   const activeStepRunning = activeStep !== null && activeStep.state === "pending" && !activeStep.error;
   const visible = visibleWorkParts(parts, showThinking);
-  if (visible.length === 0) return live && !waiting && pendingHead ? <PendingWorkHead title={t("Working…")} /> : null;
+  if (visible.length === 0) return live && !waiting && pendingHead ? <PendingWorkHead title={t("Working…")} startedAt={startedAt} /> : null;
   const summary = workSummary(parts);
   const failed = workFailed(parts);
   const title = waiting ? t("Needs you") : live ? t("Working…") : duration !== null ? t("Worked for {duration}", { duration }) : t("Worked");
-  return <section className={`work-block${live ? " is-live" : ""}${waiting ? " is-waiting" : ""}${open ? "" : " is-folded"}`}>
+  return <section ref={visibleRef} className={`work-block${live ? " is-live" : ""}${waiting ? " is-waiting" : ""}${open ? "" : " is-folded"}`}>
     <div className="work-block-line">
       <button type="button" className="work-block-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="work-row-caret" aria-hidden="true">{open ? <ChevronDown /> : <ChevronRight />}</span>
@@ -632,7 +636,7 @@ export function WorkBlockView({ paneId, parts, work, memoryKey, duration, starte
           <span className={`work-block-active-icon is-${activeStepKind}`} aria-hidden="true">{activeStepRunning ? <LoaderCircle className="work-row-spinner" /> : <ActiveStepIcon />}</span>
           <span className="work-block-active-text">{activeStepText}</span>
         </span>}
-        <ElapsedBadge startTs={live && !waiting ? startedAt : null} />
+        {live && !waiting && <ElapsedBadge startTs={startedAt} />}
         {summary.length > 0 && <span className="work-block-summary">· {summary}</span>}
         {/* its own span: the counts before it are cut on a narrow screen, a failure never is */}
         {failed > 0 && <span className="work-block-failed">· {t("{n} failed", { n: failed })}</span>}

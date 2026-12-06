@@ -1245,6 +1245,7 @@ ol.markdown-list {
 
 .work-row-spinner {
   animation: chat-tool-spin var(--dur-spin) steps(8) infinite;
+  animation-play-state: var(--visible-animation-state, running);
 }
 
 @keyframes chat-tool-spin {
@@ -1277,6 +1278,8 @@ ol.markdown-list {
   white-space: nowrap;
 }
 
+.work-block-elapsed:empty { display: none; }
+
 .work-block-elapsed {
   flex: none;
   color: var(--text-dim);
@@ -1300,6 +1303,7 @@ ol.markdown-list {
   border-radius: var(--radius-pill);
   background: var(--status-working);
   animation: pulse var(--dur-pulse) var(--ease-pulse) infinite;
+  animation-play-state: var(--visible-animation-state, running);
 }
 
 .work-block.is-live.is-waiting .work-block-title {
@@ -2249,6 +2253,7 @@ button.chat-turn-file-btn:focus-visible {
   border-radius: var(--radius-pill);
   background: var(--status-working);
   animation: pulse var(--dur-pulse) var(--ease-pulse) infinite;
+  animation-play-state: var(--visible-animation-state, running);
 }
 
 /* Kept-alive hidden panes keep their DOM mounted. */
