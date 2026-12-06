@@ -555,6 +555,23 @@ export async function processClaudeProjectName(
 }
 
 /**
+ * Whether `/proc/<pid>/status` shows that `pid` runs solely as this user (all four Uid fields
+ * match, ruling out setuid and other users' processes) and was started directly by a hinted
+ * process whose environment was read (#5103: non-dumpable sandbox supervisors such as `nono`).
+ */
+async function sameUidHintedChild(proc: string, pid: number, hintedPids: ReadonlySet<number>): Promise<boolean> {
+  const uid = process.getuid?.();
+  if (uid === undefined || hintedPids.size === 0) return false;
+  let status: string;
+  try { status = await readFile(join(proc, String(pid), "status"), "utf8"); } catch { return false; }
+  const ppid = /^PPid:[ \t]+(\d+)[ \t]*$/m.exec(status);
+  const uids = /^Uid:[ \t]+(\d+)[ \t]+(\d+)[ \t]+(\d+)[ \t]+(\d+)[ \t]*$/m.exec(status);
+  if (ppid === null || uids === null) return false;
+  const own = String(uid);
+  return hintedPids.has(Number(ppid[1])) && uids.slice(1, 5).every((field) => field === own);
+}
+
+/**
  * The store of a Claude the pane's processes cannot show (#3931): a sandbox wrapper such as
  * `bwrap --new-session` runs it in a session of its own, outside the pane's job. herdr's agent hint,
  * HERDR_AGENT=claude, marks the foreground processes the wrapper put in front of it, and their
@@ -563,12 +580,14 @@ export async function processClaudeProjectName(
  * not the executable or the script it runs. For Node, also check its script. Only the whole
  * foreground job counts, not herdr-core's leader alone.
  * An unreadable live process may carry the hint and another store. Refuse to guess if we found
- * any hinted wrapper, or if the caller already expected a wrapper in the job.
+ * any hinted wrapper, or if the caller already expected a wrapper in the job — except a
+ * non-dumpable child whose `/proc/<pid>/status` shows all four UIDs are ours and whose `PPid` is
+ * a hinted process that was read (#5103).
  */
 export async function hintedClaudeSource(processes: readonly { pid?: number | null }[], { proc = "/proc", requireReadable = true } = {}): Promise<(SourceRead & { pids: readonly number[] }) | null> {
   if (process.platform !== "linux") return null;
   const reads: { pid: number; read: SourceRead }[] = [];
-  let unread: number | null = null;
+  const unread: number[] = [];
   for (const { pid } of processes) {
     if (typeof pid !== "number") continue;
     const processDir = join(proc, String(pid));
@@ -576,7 +595,7 @@ export async function hintedClaudeSource(processes: readonly { pid?: number | nu
     try { environ = await readFile(join(processDir, "environ"), "utf8"); } catch { /* read as empty */ }
     // read empty: gone, or not ours to read, which may hide the hint and another store
     if (environ === "") {
-      if (processAlive(pid)) unread ??= pid;
+      if (processAlive(pid)) unread.push(pid);
       continue;
     }
     if (!environ.split("\0").includes("HERDR_AGENT=claude")) continue;
@@ -588,7 +607,12 @@ export async function hintedClaudeSource(processes: readonly { pid?: number | nu
     }
     reads.push({ pid, read: await environSource(environ) });
   }
-  if (unread !== null && (requireReadable || reads.length > 0)) throw new AmbiguousClaudeStore(unread);
+  if (unread.length > 0 && (requireReadable || reads.length > 0)) {
+    const hintedPids = new Set(reads.map(({ pid }) => pid));
+    for (const pid of unread) {
+      if (!await sameUidHintedChild(proc, pid, hintedPids)) throw new AmbiguousClaudeStore(pid);
+    }
+  }
   const first = reads[0];
   if (first === undefined) return null;
   const differs = reads.find(({ read }) => read.source.state === "unreadable" || JSON.stringify(read) !== JSON.stringify(first.read));
