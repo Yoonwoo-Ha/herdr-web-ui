@@ -210,6 +210,9 @@ try {
             await page.waitForFunction((loading) => ![...document.querySelectorAll(".settings-body [role='status']")].some((node) => loading.includes(node.textContent?.trim() ?? "")),
               [label("Loading…")]);
             if (name === "Appearance" && process.env.UI_EVIDENCE_DIR) await page.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, `select-arrows-${width}-${language}.png`), animations: "disabled" });
+            // Until a Models row's model list is read (GET /api/agents/models) it is a box to type in; the list makes it a
+            // select, which the arrow check and the picking below both need
+            if (name === "Models") await page.locator(".settings-body:not([hidden]) [data-section='agent-models'] select#settings-claude-launch-model").waitFor();
             await checkSelectArrows(page);
             // the accounts no agent signs in to are Usage's (Other accounts); an agent's own are in its row on Agents
             if (name === "Usage") await page.locator(".usage-accounts-row").first().waitFor();
