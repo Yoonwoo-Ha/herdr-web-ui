@@ -493,6 +493,119 @@ describe("a user message's images", () => {
   });
 });
 
+describe("work log disclosure", () => {
+  let page: Page;
+  let resizeObserver: PropertyDescriptor | undefined;
+  beforeEach(() => {
+    page = openPage();
+    resizeObserver = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: page.window.ResizeObserver });
+  });
+  afterEach(async () => {
+    try { await page.close(); }
+    finally {
+      if (resizeObserver) Object.defineProperty(globalThis, "ResizeObserver", resizeObserver);
+      else Reflect.deleteProperty(globalThis, "ResizeObserver");
+    }
+  });
+
+  const notice: ConversationTurn = { role: "assistant", ts: null, parts: [{ kind: "notice", source: "async-result", text: "The build completed.\nSee the full output." }] };
+  const draw = (turn: ConversationTurn = notice) => page.render(createElement(SettingsProvider, { children: createElement("section", null,
+    createElement("p", { id: "outside" }, "Selected text outside the row"),
+    createElement(Turn, { paneId: "w1:p1", turn, rowKey: "work-log", live: false, waiting: false, showThinking: false }),
+  ) }));
+  const select = (selector: string) => {
+    const node = page.window.document.querySelector(selector);
+    if (!node) throw new Error(`No selection target: ${selector}`);
+    const selection = page.window.getSelection()!;
+    selection.selectAllChildren(node);
+    expect(selection.isCollapsed).toBe(false);
+  };
+  const click = (button: HTMLButtonElement, detail: number) => {
+    button.dispatchEvent(new page.window.MouseEvent("click", { bubbles: true, detail }) as unknown as Event);
+  };
+  const pointerDown = (button: HTMLButtonElement) => {
+    button.dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true }) as unknown as Event);
+  };
+
+  it("allows keyboard activation with an unrelated text selection", async () => {
+    await draw();
+    select("#outside");
+    const head = page.one<HTMLButtonElement>(".chat-notice > button");
+    head.focus();
+    await act(async () => { click(head, 0); });
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    expect(page.container.querySelector("pre")?.textContent).toContain("See the full output.");
+    await act(async () => { click(head, 0); });
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("keeps a head drag selected but opens on the first pointer click with selection elsewhere", async () => {
+    await draw();
+    const head = page.one<HTMLButtonElement>(".chat-notice > button");
+    await act(async () => { pointerDown(head); select(".chat-task-result-title"); click(head, 1); });
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    expect(page.window.getSelection()?.toString()).toBe("Background result delivered");
+    select("#outside");
+    await act(async () => { pointerDown(head); page.window.getSelection()?.removeAllRanges(); click(head, 1); });
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+  });
+  it("shows full task output on demand and reports a failed copy without losing the row", async () => {
+    const result = "Command exited with code 1.\nCommand output:\nFixture failure.\nMore details.";
+    const task: ConversationTurn = { role: "assistant", ts: null, parts: [{ kind: "task_result", tasks: [{
+      id: "copy", title: "bun test", result, status: "failed", agent: "command", duration_ms: 1000,
+      model: null, turns: null, tool_calls: null, tokens: null,
+    }] }] };
+    const write = spyOn(clipboard, "copyText").mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    try {
+      await draw(task);
+      const head = page.one<HTMLButtonElement>(".chat-task-result-head");
+      expect(head.textContent).toContain("Fixture failure.");
+      expect(page.container.textContent).not.toContain("More details.");
+      await act(async () => { click(head, 0); });
+      expect(head.getAttribute("aria-expanded")).toBe("true");
+      expect(page.container.querySelector("pre")?.textContent).toContain("More details.");
+      const copy = page.one<HTMLButtonElement>('[aria-label="Copy output"]');
+      await act(async () => { copy.click(); });
+      expect(write).toHaveBeenLastCalledWith(result);
+      expect(page.one('[role="alert"]').textContent).toContain("Couldn't copy");
+      await act(async () => { copy.click(); });
+      expect(page.container.querySelector('[role="alert"]')).toBeNull();
+      await act(async () => { click(head, 0); });
+      expect(head.getAttribute("aria-expanded")).toBe("false");
+    } finally { write.mockRestore(); }
+  });
+
+  it("shows a compact notice and teammate preview before their full delivery is opened", async () => {
+    await draw();
+    expect(page.one(".chat-notice .chat-task-result-preview").textContent).toBe("The build completed.");
+    expect(page.container.textContent).not.toContain("See the full output.");
+    await draw({ role: "user", ts: null, parts: [{ kind: "text", text: '<teammate-message teammate_id="reviewer" summary="Checked the build">Full teammate reply</teammate-message>' }] });
+    expect(page.one(".chat-teammate-preview").textContent).toBe("Checked the build");
+    expect(page.container.textContent).not.toContain("Full teammate reply");
+    await act(async () => { click(page.one(".chat-teammate-message > button"), 0); });
+    expect(page.one(".chat-teammate-message .markdown").textContent).toContain("Full teammate reply");
+  });
+});
+
+describe("completed background work", () => {
+  it("summarizes a mixed batch and previews a failed command without its boilerplate", () => {
+    const failed = {
+      id: "cmd", title: "bun test", agent: "command", status: "failed" as const,
+      result: "Command exited with code 1.\nCommand output:\nA regression failed.\nStack trace details.",
+      duration_ms: 1000, model: null, turns: null, tool_calls: null, tokens: null,
+    };
+    const done = { ...failed, id: "agent", title: "Review the diff", agent: "reviewer", status: "completed" as const, result: "Two checks passed.", duration_ms: 2000 };
+    const html = render([{ kind: "task_result", tasks: [failed, done] }], { live: false }).replaceAll("<!-- -->", "");
+    expect(html).toContain("A regression failed.");
+    expect(html).not.toContain("Stack trace details.");
+    expect(html).toContain("exit 1");
+    expect(html).toContain("1 done");
+    expect(html).toContain("1 failed");
+    expect(html).toContain("3s");
+  });
+});
+
 describe("turn changed-files summary and patch stats", () => {
   it("avoids running lineDiff on live turns or turns without an answer, and computes it once settled", () => {
     const editTool: ConversationPart = {

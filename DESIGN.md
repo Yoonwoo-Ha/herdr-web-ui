@@ -1104,6 +1104,9 @@ Component-level implementation details live in `src/components/` and Git history
 - Work blocks (`.work-block`, `.work-row`) are boxless: expanding one reveals a `1px` vertical timeline rail,
   borderless semantic tool icons, directory/basename path contrast, and compact `+N -M` diff stats
   (`.work-row-diffstat`). Command rows merge the `$` header and output into one console well (`.chat-cmd-shell`).
+- Completed background tasks, notices, and teammate deliveries use frameless disclosure rows with a kind
+  icon and a one-line outcome preview. Failed commands show an exit-code chip; task batches show outcome
+  counts and total known duration. Expanded rows scroll with the chat, not in a separate vertical pane.
 - Assistant turns open with a quiet agent avatar and label header (`.chat-agent-head`, hidden from assistive
   tech and omitted on clipboard copy), and settled turns that modified files end with a collapsed changed-files
   summary bar (`.chat-turn-files`, with `.chat-turn-files-head` keeping `--touch-target` on coarse pointers)
