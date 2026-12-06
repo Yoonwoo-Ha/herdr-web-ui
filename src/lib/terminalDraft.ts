@@ -60,7 +60,10 @@ export function writeTerminalDraft(owner: string, text: string): void {
 }
 
 // keys an earlier release stored, for panes this page may never open
-if (typeof window !== "undefined") paneLifetimes.forgetLineKeys();
+if (typeof window !== "undefined") {
+  paneLifetimes.forgetLineKeys();
+  paneLifetimes.forgetUncheckedHeldInput();
+}
 
 // another herdr took the PC's pane IDs: its lines are read again from where they now are
 paneLifetimes.onRetire((machineId) => {

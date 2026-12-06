@@ -1,3 +1,4 @@
+import { HELD_RECORD_VERSION } from "./draft.ts";
 import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 import { paneStorageId, type Machine } from "../../shared/machines.ts";
 import { deviceBusy, deviceInUse, followsHerdrFocus, movingHerdrFocus, movingHerdrFocusOn, OWN_MOVE_HOLD_MS, unsentDraft, type PaneDrafts } from "./followFocus.ts";
@@ -165,7 +166,7 @@ describe("an unsent message on the pane this device has open", () => {
   });
 
   it("keeps a pane whose terminal held what was typed while it was disconnected", () => {
-    data.set(`ovis:terminal-draft:${paneStorageId("local", "w9:p3")}`, JSON.stringify({ text: "echo ", at: Date.now() }));
+    data.set(`ovis:terminal-draft:${paneStorageId("local", "w9:p3")}`, JSON.stringify({ text: "echo ", at: Date.now(), v: HELD_RECORD_VERSION }));
     expect(unsentDraft(pane("w9:p3"))).toBe(true);
   });
 

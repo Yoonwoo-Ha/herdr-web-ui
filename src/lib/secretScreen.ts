@@ -88,11 +88,32 @@ export function throttledReads(gapMs: number, timers: ReadTimers = pageTimers): 
   };
 }
 
-export function createSecretScreen(term: Parameters<typeof screenRows>[0] & { readonly cols: number }, cursorKnown: () => boolean): { read: (pane: string, settled?: boolean | "reflow") => string | null; idle: () => boolean } {
+export function createSecretScreen(term: Parameters<typeof screenRows>[0] & { readonly cols: number }, cursorKnown: () => boolean): { read: (pane: string, settled?: boolean | "reflow") => string | null; peek: () => string | null; idle: () => boolean } {
   let seen: Asking | null = null;
   let seenOn: string | null = null;
   let active: string | null = null;
+  const screen = (): { lines: string[]; starts: number[]; buffer: ReturnType<typeof screenRows> } => {
+    const lines: string[] = [];
+    const starts: number[] = [];
+    const buffer = screenRows(term);
+    // the screen only: a prompt is on its last lines, and a herdr-core pane's history (syncHistory) would
+    // cost every output frame a pass over its 2,000 lines
+    for (let row = buffer.baseY; row < buffer.length; row++) {
+      const line = buffer.getLine(row);
+      // As wide as the terminal and no wider: on the alternate screen, which herdr's attach draws on, a row keeps
+      // the cells of a wider grid past the new edge, and herdr's redraw for a narrower one does not clear them
+      const text = line?.translateToString(!buffer.getLine(row + 1)?.isWrapped, 0, term.cols) ?? "";
+      if (line?.isWrapped && lines.length) lines[lines.length - 1] += text;
+      else { lines.push(text); starts.push(row); }
+    }
+    return { lines, starts, buffer };
+  };
   return {
+    /**
+     * The masked prompt the screen's text ends in, if any, judged by the text alone: nothing seen is kept or changed, so
+     * a screen caught in the middle of a redraw cannot make a prompt read later look answered.
+     */
+    peek: (): string | null => secretPrompt(withoutStars(screen().lines).join("\n"), term.cols),
     /**
      * No prompt seen and none asking: what the next screens hold decides nothing that an earlier one of them could change,
      * so its reads may be skipped (throttledReads). Once a prompt is seen, every screen is read: whether it was answered is
@@ -101,19 +122,7 @@ export function createSecretScreen(term: Parameters<typeof screenRows>[0] & { re
     idle: (): boolean => seen === null && active === null,
     read(pane: string, settled: boolean | "reflow" = true): string | null {
       if (pane !== seenOn) { seen = null; active = null; seenOn = pane; }
-      const lines: string[] = [];
-      const starts: number[] = [];
-      const buffer = screenRows(term);
-      // the screen only: a prompt is on its last lines, and a herdr-core pane's history (syncHistory) would
-      // cost every output frame a pass over its 2,000 lines
-      for (let row = buffer.baseY; row < buffer.length; row++) {
-        const line = buffer.getLine(row);
-        // As wide as the terminal and no wider: on the alternate screen, which herdr's attach draws on, a row keeps
-        // the cells of a wider grid past the new edge, and herdr's redraw for a narrower one does not clear them
-        const text = line?.translateToString(!buffer.getLine(row + 1)?.isWrapped, 0, term.cols) ?? "";
-        if (line?.isWrapped && lines.length) lines[lines.length - 1] += text;
-        else { lines.push(text); starts.push(row); }
-      }
+      const { lines, starts, buffer } = screen();
       const asked = withoutStars(lines);
       const prompt = secretPrompt(asked.join("\n"), term.cols);
       const dismisses = settled === true || (settled === "reflow" && active !== null && printedPast(asked, active, term.cols));

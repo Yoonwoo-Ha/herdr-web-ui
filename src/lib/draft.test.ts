@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { applyToDraft, draftIsEmpty, DRAFT_TTL_MS, EMPTY_DRAFT, holdBefore, restoreDraft } from "./draft.ts";
+import { applyToDraft, draftIsEmpty, DRAFT_TTL_MS, EMPTY_DRAFT, HELD_RECORD_VERSION, holdBefore, restoreDraft } from "./draft.ts";
 
 describe("holdBefore", () => {
   it("holds typing a connection lost unconfirmed ahead of what was typed after it, each chunk folded as typed (#2587)", () => {
@@ -154,7 +154,8 @@ it("holds multi-codepoint IME commits without splitting a surrogate at the limit
 
 describe("restoreDraft", () => {
   const now = 1_800_000_000_000;
-  const record = (at: number) => JSON.stringify({ text: "hunter2", truncated: false, at });
+  const v = HELD_RECORD_VERSION;
+  const record = (at: number) => JSON.stringify({ text: "hunter2", truncated: false, at, v });
 
   it("restores a draft written inside the TTL", () => {
     expect(restoreDraft(record(now - 1000), now)).toEqual({ text: "hunter2", truncated: false, leftOut: false });
@@ -164,34 +165,31 @@ describe("restoreDraft", () => {
     expect(restoreDraft(record(now - DRAFT_TTL_MS - 1), now)).toEqual(EMPTY_DRAFT);
   });
 
-  it("keeps an undated record, written before the TTL existed: an update must not lose held input", () => {
-    expect(restoreDraft(JSON.stringify({ text: "hunter2", truncated: false, leftOut: false }), now)).toEqual({ text: "hunter2", truncated: false, leftOut: false });
+  it("restores nothing of a record without the stamp: an earlier release may have held a password typed at a masked prompt", () => {
+    expect(restoreDraft(JSON.stringify({ text: "hunter2", truncated: false, leftOut: false }), now)).toEqual(EMPTY_DRAFT);
+    expect(restoreDraft(JSON.stringify({ text: "hunter2", truncated: false, at: now }), now)).toEqual(EMPTY_DRAFT);
+    expect(restoreDraft(JSON.stringify({ text: "ls", droppedSpecial: 3, at: now }), now)).toEqual(EMPTY_DRAFT);
+    expect(restoreDraft(JSON.stringify({ text: "hunter2", truncated: false, at: now, v: v - 1 }), now)).toEqual(EMPTY_DRAFT);
   });
 
   it("holds nothing for a missing, malformed or hand-edited record", () => {
     expect(restoreDraft(null, now)).toEqual(EMPTY_DRAFT);
     expect(restoreDraft("not json", now)).toEqual(EMPTY_DRAFT);
-    expect(restoreDraft(JSON.stringify({ text: 7, truncated: false, at: now }), now)).toEqual(EMPTY_DRAFT);
-    expect(restoreDraft(JSON.stringify({ text: "a", truncated: false, at: "soon" }), now)).toEqual(EMPTY_DRAFT);
+    expect(restoreDraft(JSON.stringify({ text: 7, truncated: false, at: now, v }), now)).toEqual(EMPTY_DRAFT);
+    expect(restoreDraft(JSON.stringify({ text: "a", truncated: false, at: "soon", v }), now)).toEqual(EMPTY_DRAFT);
   });
 
   it("reads a flag it does not recognise as no loss told, and keeps the text", () => {
-    expect(restoreDraft(JSON.stringify({ text: "a", truncated: "yes", at: now }), now)).toEqual({ text: "a", truncated: false, leftOut: false });
+    expect(restoreDraft(JSON.stringify({ text: "a", truncated: "yes", at: now, v }), now)).toEqual({ text: "a", truncated: false, leftOut: false });
   });
 
   it("keeps a loss it told, and forgets it with the text", () => {
-    expect(restoreDraft(JSON.stringify({ text: "ls", truncated: true, at: now - DRAFT_TTL_MS - 1 }), now)).toEqual(EMPTY_DRAFT);
-    expect(restoreDraft(JSON.stringify({ text: "ls", truncated: true, at: now }), now)).toEqual({ text: "ls", truncated: true, leftOut: false });
+    expect(restoreDraft(JSON.stringify({ text: "ls", truncated: true, at: now - DRAFT_TTL_MS - 1, v }), now)).toEqual(EMPTY_DRAFT);
+    expect(restoreDraft(JSON.stringify({ text: "ls", truncated: true, at: now, v }), now)).toEqual({ text: "ls", truncated: true, leftOut: false });
   });
 
   it("keeps a left-out line break it told, and reads any other value as none", () => {
-    expect(restoreDraft(JSON.stringify({ text: "ls", truncated: false, leftOut: true, at: now }), now)).toEqual({ text: "ls", truncated: false, leftOut: true });
-    expect(restoreDraft(JSON.stringify({ text: "ls", truncated: false, leftOut: 1, at: now }), now)).toEqual({ text: "ls", truncated: false, leftOut: false });
-  });
-
-  it("keeps the text of a record an earlier version wrote, and nothing but a count it held", () => {
-    const legacy = JSON.stringify({ text: "ls", droppedSpecial: 3, at: now });
-    expect(restoreDraft(legacy, now)).toEqual({ text: "ls", truncated: false, leftOut: false });
-    expect(restoreDraft(JSON.stringify({ text: "", droppedSpecial: 3, at: now }), now)).toEqual(EMPTY_DRAFT);
+    expect(restoreDraft(JSON.stringify({ text: "ls", truncated: false, leftOut: true, at: now, v }), now)).toEqual({ text: "ls", truncated: false, leftOut: true });
+    expect(restoreDraft(JSON.stringify({ text: "ls", truncated: false, leftOut: 1, at: now, v }), now)).toEqual({ text: "ls", truncated: false, leftOut: false });
   });
 });

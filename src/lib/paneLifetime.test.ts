@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { Machine } from "../../shared/machines.ts";
 import type { HerdrPane, SessionSnapshot } from "../../shared/protocol.ts";
 import { ComposerDraftStore } from "./composerDraft.ts";
-import { DRAFT_TTL_MS } from "./draft.ts";
+import { DRAFT_TTL_MS, HELD_RECORD_VERSION } from "./draft.ts";
 import { PaneLifetimes, UNSENT_UNDO_WINDOW_MS, type UndoTimers } from "./paneLifetime.ts";
 import { PendingMessageStore } from "./pendingMessages.ts";
 import { messageWithComments } from "./replyComments.ts";
@@ -121,7 +121,7 @@ describe("pane state per herdr lifetime", () => {
     first.observe([pc("local", "herdr-a")], title);
     first.paneStorage.setItem(DRAFT, "for the old pane");
     first.paneStorage.setItem("ovis:view:w1:p1", "chat");
-    first.paneStorage.setItem("ovis:terminal-draft:w1:p1", JSON.stringify({ text: "echo ", at: 1_000 }));
+    first.paneStorage.setItem("ovis:terminal-draft:w1:p1", JSON.stringify({ text: "echo ", at: 1_000, v: HELD_RECORD_VERSION }));
     first.paneStorage.setItem(`ovis:composer-sending:${DRAFT}`, JSON.stringify({ sent: "x", at: 1_000 }));
     storage.setItem("ovis:terminal-line:remote:pc2:w1%3Ap1", "another PC's line");
     const reloaded = page(storage);
@@ -185,7 +185,7 @@ describe("pane state per herdr lifetime", () => {
     leaving.observe([pc("local", undefined), pc("pc2", undefined)], title);
     leaving.paneStorage.setItem(DRAFT, "typed under an older bridge");
     leaving.paneStorage.setItem("ovis:terminal-line:w1:p1", "git status");
-    leaving.paneStorage.setItem(HELD, JSON.stringify({ text: "echo ", at: 1_000 }));
+    leaving.paneStorage.setItem(HELD, JSON.stringify({ text: "echo ", at: 1_000, v: HELD_RECORD_VERSION }));
     leaving.carry();
     expect(storage.getItem(DRAFT)).toBeNull();
 
@@ -424,8 +424,8 @@ describe("pane state per herdr lifetime", () => {
     const carried = (): string => storage.getItem("ovis:pane-carried:") ?? "";
     const leaving = page(storage);
     leaving.observe([pc("local", undefined), pc("pc2", undefined)], title);
-    leaving.paneStorage.setItem("ovis:terminal-draft:w1:p1", JSON.stringify({ text: "typed a day ago", at: 1_000 - DRAFT_TTL_MS - 1 }));
-    leaving.paneStorage.setItem("ovis:terminal-draft:remote:pc2:w1%3Ap1", JSON.stringify({ text: "typed just now", at: 1_000 }));
+    leaving.paneStorage.setItem("ovis:terminal-draft:w1:p1", JSON.stringify({ text: "typed a day ago", at: 1_000 - DRAFT_TTL_MS - 1, v: HELD_RECORD_VERSION }));
+    leaving.paneStorage.setItem("ovis:terminal-draft:remote:pc2:w1%3Ap1", JSON.stringify({ text: "typed just now", at: 1_000, v: HELD_RECORD_VERSION }));
     leaving.carry();
     expect(carried()).not.toContain("typed a day ago");
     expect(carried()).toContain("typed just now");
@@ -592,7 +592,7 @@ describe("pane state per herdr lifetime", () => {
     expect(stale.unsent().map(({ text }) => text)).toEqual(["for herdr-b's pane"]);
   });
 
-  it("sends text an earlier release stored, for a herdr nothing proves, to recovery, and keeps its lenses", () => {
+  it("sends text an earlier release stored, for a herdr nothing proves, to recovery, but not its unstamped held input, and keeps its lenses", () => {
     const storage = new MemoryStorage();
     storage.setItem(DRAFT, "typed before this release");
     storage.setItem("ovis:view:w1:p1", "chat");
@@ -604,13 +604,14 @@ describe("pane state per herdr lifetime", () => {
     expect(storage.getItem(`ovis:composer-sending:${DRAFT}`)).toBeNull();
     expect(lifetimes.paneStorage.getItem("ovis:view:w1:p1")).toBe("chat");
     expect(storage.getItem("ovis:pane-lifetime:local")).toBe("herdr-a");
-    expect(lifetimes.unsent().map(({ kind, text }) => `${kind}:${text}`).sort()).toEqual(["held:echo ", "message:typed before this release"]);
+    // held input an earlier release stored may be a password typed at a masked prompt: it is not kept for recovery
+    expect(lifetimes.unsent().map(({ kind, text }) => `${kind}:${text}`).sort()).toEqual(["message:typed before this release"]);
     const reloaded = page(storage);
     reloaded.observe([pc("local", "herdr-a")], title);
     reloaded.paneStorage.setItem(DRAFT, "typed after");
     page(storage).observe([pc("local", "herdr-a")], title);
     expect(storage.getItem(DRAFT)).toBe("typed after");
-    expect(reloaded.unsent()).toHaveLength(2);
+    expect(reloaded.unsent()).toHaveLength(1);
   });
 
   it("gives the panes of a snapshot naming no herdr none of the stored state, gives the proven state back once that herdr is named again, and leaves what was typed meanwhile to recovery", () => {

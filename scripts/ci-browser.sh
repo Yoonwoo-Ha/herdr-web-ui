@@ -145,6 +145,7 @@ run_script scripts/composer-send-demo-regression.ts
 run_script scripts/composer-draft-demo-regression.ts
 run_script scripts/chat-working-line-demo-regression.ts
 run_script scripts/replay-clipboard-demo-regression.ts
+run_script scripts/idle-secret-demo-regression.ts
 run_script scripts/prompt-card-lifetime-browser-qa.ts
 run_script scripts/sidebar-activity-demo-regression.ts
 run_script scripts/sidebar-filter-demo-regression.ts

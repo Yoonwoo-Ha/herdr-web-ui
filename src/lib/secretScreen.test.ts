@@ -40,6 +40,18 @@ describe("read off libghostty's screen", () => {
     } finally { term.dispose(); }
   });
 
+  test("peek finds a prompt by the screen's text alone and keeps nothing: a prompt whose cursor it caught still asks once the cursor goes below it", async () => {
+    const term = await attached(80);
+    const screen = createSecretScreen(term, () => true);
+    try {
+      // `echo "Password:"; read -s`: caught mid-redraw with the cursor on the prompt, then drawn with it on the line below
+      await parse(term, frame(80, ["$ ./login", "Password: ", "", ""], [1, 10]));
+      expect(screen.peek()).toBe("Password:");
+      await parse(term, frame(80, ["$ ./login", "Password: ", "", ""], [2, 0]));
+      expect(screen.read("a")).toBe("Password:");
+    } finally { term.dispose(); }
+  });
+
   test("a prompt asks while the cursor is on its line, and is answered once the cursor has left it", async () => {
     const term = await attached(80);
     const screen = createSecretScreen(term, () => true);

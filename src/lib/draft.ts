@@ -18,24 +18,31 @@ const MAX_DRAFT_CHARS = 1024;
  * How long held input stays in the browser profile once it has been written there. The draft is
  * kept so a reload in the middle of a disconnect does not lose what the user typed; a day is far
  * longer than that, and short enough that text typed at a password prompt is not left lying
- * about afterwards. A record without a timestamp was written before the TTL existed: it is kept,
- * so an update in the middle of a disconnect loses nothing, and it is dated as it is restored.
+ * about afterwards.
  */
 export const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 
-interface StoredDraft extends InputDraft { at: number }
+/**
+ * Held input written since the masked-prompt fix carries this stamp (its storage record, and its Recover unsent record).
+ * A record without it comes from a release that could hold a password typed at a masked prompt: it restores nothing, so
+ * no page reads it back and writes it again under the stamp, and it is taken out of storage on load (paneLifetime.ts
+ * forgetUncheckedHeldInput).
+ */
+export const HELD_RECORD_VERSION = 2;
+
+interface StoredDraft extends InputDraft { at: number; v?: number }
 
 /**
- * The draft a stored record restores, or the empty one: malformed and expired records read as
- * nothing held, so a hand-edited or stale entry cannot put text back on screen.
+ * The draft a stored record restores, or the empty one: malformed, expired and unstamped records read as
+ * nothing held, so a hand-edited, stale or unchecked entry cannot put text back on screen.
  */
 export function restoreDraft(raw: string | null, now: number): InputDraft {
   if (raw === null) return EMPTY_DRAFT;
   let value: unknown;
   try { value = JSON.parse(raw); } catch { return EMPTY_DRAFT; }
   if (typeof value !== "object" || value === null) return EMPTY_DRAFT;
-  const { text, truncated, leftOut, at } = value as Partial<StoredDraft>;
-  if (typeof text !== "string") return EMPTY_DRAFT;
+  const { text, truncated, leftOut, at, v } = value as Partial<StoredDraft>;
+  if (typeof text !== "string" || v !== HELD_RECORD_VERSION) return EMPTY_DRAFT;
   if (at !== undefined && (typeof at !== "number" || !Number.isFinite(at) || now - at > DRAFT_TTL_MS)) return EMPTY_DRAFT;
   return { text, truncated: truncated === true, leftOut: leftOut === true };
 }

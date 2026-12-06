@@ -1,6 +1,7 @@
 import { expect, it } from "bun:test";
 import { paneStorageId, type Machine } from "../../shared/machines.ts";
 import { composerDraftKey, composerDrafts } from "./composerDraft.ts";
+import { HELD_RECORD_VERSION } from "./draft.ts";
 import { paneLifetimes } from "./paneLifetime.ts";
 import { acknowledgeTerminalDraft, readTerminalDraft, setTerminalDraftSending, terminalDraftSending, terminalDraftVersion, writeTerminalDraft } from "./terminalDraft.ts";
 
@@ -178,3 +179,49 @@ it("counts a line a herdr replacement took away, typed or not, so a paste that w
   expect(terminalDraftVersion("retire:w1:p1")).not.toBe(typed);
   expect(terminalDraftVersion("retire:w1:p2")).not.toBe(empty);
 });
+
+it("takes held terminal input without the stamp out of storage on every load, recovery and carried records too, and keeps stamped input", () => withStorage((data) => {
+  herdr("held", "held-herdr");
+  const pane = paneStorageId("held", "w1:p1");
+  const stamped = (text: string) => JSON.stringify({ text, truncated: false, leftOut: false, at: Date.now(), v: HELD_RECORD_VERSION });
+  const unstamped = (text: string) => JSON.stringify({ text, truncated: false, leftOut: false, at: Date.now() });
+  data.set("ovis:terminal-draft:" + pane, unstamped("hunter2"));
+  const keptDraft = stamped("echo held-once");
+  data.set("ovis:terminal-draft:" + paneStorageId("held", "w1:p7"), keptDraft);
+  data.set("ovis:unsent:old-held", JSON.stringify({ machine_id: "held", pane_id: "w1:p2", kind: "held", text: "hunter2", at: 1 }));
+  data.set("ovis:unsent:new-held", JSON.stringify({ machine_id: "held", pane_id: "w1:p8", kind: "held", text: "make lint", at: 1, v: HELD_RECORD_VERSION }));
+  data.set("ovis:unsent:old-line", JSON.stringify({ machine_id: "held", pane_id: "w1:p3", kind: "line", text: "make test", at: 1 }));
+  data.set("ovis:pane-carried:", JSON.stringify({ ["ovis:terminal-draft:" + paneStorageId("held", "w1:p4")]: unstamped("hunter2"), ["ovis:terminal-line:" + paneStorageId("held", "w1:p5")]: "make release" }));
+  data.set("ovis:pane-carried:relay", JSON.stringify({ ["ovis:terminal-draft:" + paneStorageId("held", "w1:p6")]: unstamped("hunter2") }));
+  paneLifetimes.forgetUncheckedHeldInput();
+  expect([...data.values()].some((value) => value.includes("hunter2"))).toBe(false);
+  expect(data.get("ovis:terminal-draft:" + paneStorageId("held", "w1:p7"))).toBe(keptDraft);
+  expect(data.has("ovis:unsent:new-held")).toBe(true);
+  expect(data.has("ovis:unsent:old-line")).toBe(true);
+  expect(data.get("ovis:pane-carried:")).toBe(JSON.stringify({ ["ovis:terminal-line:" + paneStorageId("held", "w1:p5")]: "make release" }));
+  expect(data.has("ovis:pane-carried:relay")).toBe(false);
+  // an unstamped record a tab of an earlier release writes back later goes at the next load too
+  data.set("ovis:terminal-draft:" + pane, unstamped("hunter2"));
+  paneLifetimes.forgetUncheckedHeldInput();
+  expect(data.has("ovis:terminal-draft:" + pane)).toBe(false);
+}));
+
+it("stamps held input it keeps for recovery, so the load-time sweep leaves it", () => withStorage((data) => {
+  herdr("stamp", "stamp-herdr");
+  paneLifetimes.keep("stamp", "w1:p1", "held", "make release");
+  const record = [...data.entries()].find(([key]) => key.startsWith("ovis:unsent:"));
+  expect(record).toBeDefined();
+  expect(JSON.parse(record![1]).v).toBe(HELD_RECORD_VERSION);
+  paneLifetimes.forgetUncheckedHeldInput();
+  expect(data.has(record![0])).toBe(true);
+}));
+
+it("keeps the stamp of a held recovery record a discard undoes, so the next load keeps it", () => withStorage((data) => {
+  herdr("undo", "undo-herdr");
+  const id = paneLifetimes.keep("undo", "w1:p1", "held", "make release");
+  expect(id).not.toBeNull();
+  paneLifetimes.discard(id!);
+  expect(paneLifetimes.restore(id!)).toBe(true);
+  paneLifetimes.forgetUncheckedHeldInput();
+  expect(paneLifetimes.unsent().some((item) => item.id === id && item.text === "make release")).toBe(true);
+}));
