@@ -16,6 +16,8 @@ import { fromBase64Url, toBase64Url } from "./relay-pair-sas.ts";
 import { deriveServerId, proofKey, serverChallenge, verifyServerProof } from "./relay-server-proof.ts";
 import { RELAY_PASS_LIFETIME_S, RELAY_PASS_REFRESH_S, RELAY_PASS_SKEW_S, signRelayPass } from "./relay-pass.ts";
 import { isKeyOnCurve, verifyInviteRedeem } from "./pc-invite.ts";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
 export const CHALLENGE_TTL_MS = 60_000;
 /** How long a PC's own leave (POST /v1/pcs/{server_id}/leave) keeps a PUT without its proof from listing it again. */
@@ -238,6 +240,8 @@ export class FakeAccountService {
    * (`listing_admitted`). Off: a service from before the field, which omits it.
    */
   saysListingAdmitted = true;
+  /** A mailbox pull that asks `with_snapshot_version` gets one (account#100). Off: an older service, which names none. */
+  snapshotVersions = true;
   /**
    * The one-press admit asks a used account's sign-in for two-step (`two_step_required`), as the service did until
    * 2026-11-23. Off, the service since: such an admit is logged as exempt instead.
@@ -1443,9 +1447,23 @@ export class FakeAccountService {
         ? { listing_id: named, ...(this.saysListingAdmitted ? { listing_admitted: named !== null && entry?.admitted_at != null && taken?.taken === true && taken.listing === named } : {}) } : {};
       const context = body.with_approval_requests === true ? { approval_requests: this.waitingApprovals(body.account).filter(r => r.server_id === challenge.server_id).slice(0,100)
         .map(({ request, os, country, city, at }) => ({ request, os, country, city, created_at: at })) } : {};
-      return json({ ...listing, ...context, records: rest.slice(0, MAILBOX_PAGE).map(({ seq, record }) => ({ seq, record })), more: rest.length > MAILBOX_PAGE, admissions, quiet_admissions: quiet });
+      const version = this.snapshotVersions && body.with_snapshot_version === true ? { snapshot_version: this.snapshotVersion(challenge.server_id, body.account) } : {};
+      return json({ ...listing, ...context, ...version, records: rest.slice(0, MAILBOX_PAGE).map(({ seq, record }) => ({ seq, record })), more: rest.length > MAILBOX_PAGE, admissions, quiet_admissions: quiet });
     }
     return problem(404, "not_found", "Unknown request");
+  }
+
+  /**
+   * As the service's (account src/snapshot-state.ts): a digest of what this PC's snapshot read and listing check would
+   * see, so it moves whenever they would answer differently: the account's devices and records, the PC's listing but its
+   * pull stamp, its one-press admission, whether the account still exists, and Step 2.
+   */
+  private snapshotVersion(serverId: string, account: string): string {
+    const registry = this.registry(account);
+    const { last_seen_at: _pulled, ...listing } = this.directories.get(account)?.get(serverId) ?? {};
+    const seen = { opensAll: this.opensAll, gone: this.deletedAccounts.has(account), admission: this.pcAdmissions.get(box(serverId, account)) ?? null, listing,
+      registry: { ...registry, devices: [...registry.devices].sort(([, a], [, b]) => a.no - b.no) } };
+    return bytesToHex(sha256(utf8ToBytes(JSON.stringify(seen)))).slice(0, 32);
   }
 
   /**

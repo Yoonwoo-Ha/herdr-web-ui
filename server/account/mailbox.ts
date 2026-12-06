@@ -158,6 +158,15 @@ type CompletionScope = { readonly account: string; readonly listing_id: string }
 
 /** How long one positive answer for this PC's listing lets its account's devices in without asking again. */
 export const LISTING_CONFIRMED_MS = 60_000;
+/** The longest a pull skips the whole read while the service's `snapshot_version` stays the same: past it, a pull reads anyway. */
+export const SNAPSHOT_RECHECK_MS = 60 * 60_000;
+const SNAPSHOT_VERSION = /^[0-9a-f]{32}$/;
+
+/** A mailbox answer's `snapshot_version`; undefined when it names none, as a service from before the field. */
+function snapshotVersion(mailbox: Record<string, unknown>): string | undefined {
+  const version = mailbox.snapshot_version;
+  return typeof version === "string" && SNAPSHOT_VERSION.test(version) ? version : undefined;
+}
 /**
  * The account service's word on this PC's listing: `unreachable` when it gave none (so nothing was decided), `readd`
  * when an older binding could name no listing and was cleared for it, `refused` for every other end.
@@ -258,6 +267,10 @@ export class AccountMailbox {
   private listingFailed: { readonly key: string; readonly seq: number } | null = null;
   private listingChecks = 0;
   private listingCheck: { readonly key: string; readonly verdict: Promise<ListingVerdict> } | null = null;
+  /** The `snapshot_version` the pull under way read on its first mailbox page; undefined when it failed or named none. */
+  private drainedVersion: string | undefined;
+  /** The last pull's whole read that committed: the version its mailbox named, for which PC state, and when. */
+  private wholeRead: { readonly key: string; readonly version: string; readonly at: number; readonly wallAt: number } | null = null;
 
   constructor(private readonly options: AccountMailboxOptions) {
     this.completion = readCompletion(options.completionPath);
@@ -324,13 +337,47 @@ export class AccountMailbox {
   pull(): Promise<number> {
     this.pulling ??= this.exclusively(async () => {
       const applied = await this.drain();
-      // the listing this pull's own mailbox named: a read rests on no other
-      const read = await this.readSnapshotNow(this.drainedListing);
-      const adds = applied + read.adds;
+      let adds = applied;
+      if (!this.unchangedSinceWholeRead(applied)) {
+        const version = this.drainedVersion;
+        // the listing this pull's own mailbox named: a read rests on no other
+        const read = await this.readSnapshotNow(this.drainedListing);
+        adds += read.adds;
+        const key = this.wholeReadKey();
+        this.wholeRead = read.outcome?.committed && version !== undefined && key !== null && this.error === null
+          ? { key, version, at: this.options.devices.waitClock().now(), wallAt: Date.now() } : null;
+      }
       await this.sendCompletion();
       return adds;
     }).finally(() => { this.pulling = undefined; });
     return this.pulling;
+  }
+
+  /** What a whole read was made for here: a pull for another account, binding, listing, generation or waiting queue reads again. */
+  private wholeReadKey(): string | null {
+    const { devices } = this.options;
+    const account = devices.account();
+    let identity: RelayIdentity | undefined;
+    try { identity = this.options.identity(); } catch { return null; }
+    if (account === null || !identity) return null;
+    return [account, identity.server_id, devices.serviceBinding() ?? "", devices.linkBinding() ?? "", devices.serviceListing() ?? "",
+      devices.gen(), this.pending.length].join("\0");
+  }
+
+  /**
+   * Whether this pull may skip the snapshot read and the listing check: its whole mailbox was read without an error and
+   * applied nothing, it named the `snapshot_version` the last committed whole read did, for the same PC state, and that
+   * read is less than SNAPSHOT_RECHECK_MS old on both clocks. The service's version moves on anything those reads would
+   * show, so they would commit the same again. A service that names no version is read every pull, as before.
+   */
+  private unchangedSinceWholeRead(applied: number): boolean {
+    const kept = this.wholeRead;
+    const version = this.drainedVersion;
+    if (kept === null || version === undefined || applied > 0 || this.error !== null || this.drainedAt === null) return false;
+    const age = this.options.devices.waitClock().now() - kept.at;
+    const wallAge = Date.now() - kept.wallAt;
+    return kept.version === version && kept.key === this.wholeReadKey()
+      && age >= 0 && age < SNAPSHOT_RECHECK_MS && wallAge >= 0 && wallAge < SNAPSHOT_RECHECK_MS;
   }
 
   /** The account the last snapshot read was told no longer exists (`account_gone`), until a read of it commits. */
@@ -958,6 +1005,7 @@ export class AccountMailbox {
 
   private async drain(): Promise<number> {
     this.drainedListing = undefined;
+    this.drainedVersion = undefined;
     const account = this.options.devices.account();
     let identity: RelayIdentity | undefined;
     try { identity = this.options.identity(); } catch (error) {
@@ -987,8 +1035,9 @@ export class AccountMailbox {
       await retry();
       for (let page = 0; ; page++) {
         const seq = page === 0 && linked !== null ? ++this.listingChecks : null;
-        const { entries, waiting, listing } = await this.page(identity, account, ack);
+        const { entries, waiting, listing, version } = await this.page(identity, account, ack);
         if (seq !== null && linked !== null) this.drainedListing = { binding: linked, account, listing, seq };
+        if (page === 0) this.drainedVersion = version;
         for (const admission of waiting) admissions.set(scope(account, identity.server_id, admission.key), Date.parse(admission.at));
         if (entries.length === 0) { complete = true; break; }
         if (page === MAX_PAGES) break;
@@ -1101,8 +1150,8 @@ export class AccountMailbox {
     return page === null ? { snapshot_gone: true } : { page };
   }
 
-  private async page(identity: RelayIdentity, account: string, ack: number | null): Promise<{ entries: { seq: number; record: unknown }[]; waiting: { key: string; at: string }[]; listing: string | null | undefined; admitted: boolean | undefined }> {
-    const mailbox = (await this.proved(identity, "/v1/pc/mailbox", { account, ack, with_listing_id: true }))!;
+  private async page(identity: RelayIdentity, account: string, ack: number | null): Promise<{ entries: { seq: number; record: unknown }[]; waiting: { key: string; at: string }[]; listing: string | null | undefined; admitted: boolean | undefined; version: string | undefined }> {
+    const mailbox = (await this.proved(identity, "/v1/pc/mailbox", { account, ack, with_listing_id: true, with_snapshot_version: true }))!;
     const records = mailbox.records;
     if (!Array.isArray(records) || !records.every((entry) => typeof entry === "object" && entry !== null && Number.isSafeInteger((entry as { seq?: unknown }).seq))) {
       throw new Error("The account service sent a malformed mailbox");
@@ -1110,6 +1159,6 @@ export class AccountMailbox {
     const admissions = Array.isArray(mailbox.admissions) ? mailbox.admissions : [];
     const waiting = admissions.filter((a): a is { key: string; at: string } => typeof a === "object" && a !== null
       && isAccountKeyEncoding((a as { key?: unknown }).key) && typeof (a as { at?: unknown }).at === "string" && !Number.isNaN(Date.parse((a as { at: string }).at)));
-    return { entries: records as { seq: number; record: unknown }[], waiting, listing: namedListing(mailbox), admitted: listingAdmitted(mailbox) };
+    return { entries: records as { seq: number; record: unknown }[], waiting, listing: namedListing(mailbox), admitted: listingAdmitted(mailbox), version: snapshotVersion(mailbox) };
   }
 }
