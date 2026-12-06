@@ -5,10 +5,13 @@ import * as codex from "../codex.ts";
 import * as served from "../approvals/codex.ts";
 import * as conversation from "../conversation.ts";
 import { handlers, hub, root } from "./status.fake.ts";
+import { HERDR_CORE, serveRuntime } from "../runtime/capabilities.ts";
 
 // codex-cli 0.167.0 at its usage limit, as recorded: the turn's end carries the error, and no answer
 const failed = readFileSync(join(import.meta.dir, "..", "fixtures", "codex-usage-limit-0.167.0-rollout.jsonl"), "utf8");
 const running = `${failed.trimEnd().split("\n").slice(0, -1).join("\n")}\n`;
+// codex-cli 0.174.0 once its stream retries ran out (a response it could not parse), as recorded: the turn's end carries the error
+const streamFailed = readFileSync(join(import.meta.dir, "..", "fixtures", "codex-stream-error-0.174.0-rollout.jsonl"), "utf8");
 const answered = `${JSON.stringify({ type: "event_msg", timestamp: "2026-11-12T05:56:00.000Z", payload: { type: "task_complete", last_agent_message: "Done", error: null } })}\n`;
 const pane = (status: string) => ({ pane_id: "w1:p1", workspace_id: "w1", tab_id: "w1:t1", agent: "codex", agent_status: status, cwd: root });
 
@@ -72,6 +75,24 @@ describe("a Codex pane whose turn ended in an error", () => {
       expect(h.pending.current("w1:p1")).toBe("idle");
       expect((await h.status.deliverySnapshot()).panes[0]?.agent_status).toBe("idle");
     } finally { h.restore(); }
+  });
+
+  // herdr-core passes on only what a program reports, and reads a Codex whose turn failed `unknown`, not DONE (#5419)
+  it("reads the failure of a turn herdr-core leaves at codex/unknown, and lets the queue go", async () => {
+    const h = codexHub(streamFailed);
+    serveRuntime(HERDR_CORE);
+    try {
+      h.herdrSays(pane("working"));
+      handlers.onStatus("w1:p1", "working", "codex");
+      h.herdrSays(pane("unknown"));
+      handlers.onStatus("w1:p1", "unknown", "codex");
+      await h.looked();
+      expect(h.last().status).toBe("idle");
+      expect(h.lastFailed()).toBe(true);
+      expect(h.failures).toEqual(["w1:p1"]);
+      expect(h.pending.current("w1:p1")).toBe("idle");
+      expect((await h.status.deliverySnapshot()).panes[0]?.agent_status).toBe("idle");
+    } finally { serveRuntime(null); h.restore(); }
   });
 
   it("does not re-alert the same served turn after an in-flight working read outlasts herdr's done event", async () => {

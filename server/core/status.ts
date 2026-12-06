@@ -482,6 +482,13 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   });
   /** herdr calls a Codex at rest DONE, idle or `unknown` (codex/unknown at rest, server/completion.ts) */
   const atRest = (status: AgentStatus): boolean => status === "done" || status === "idle" || status === "unknown";
+  /**
+   * A Codex turn's end to look for in its rollout: herdr's DONE, and on herdr-core also `unknown`, which it reads for a
+   * Codex whose turn ended on an error (Codex 0.174.0 after its stream retries ran out), and which the completion
+   * tracker takes for no finish there (reportedOnly): without the look, such a pane read `unknown` for good and its
+   * queued message was never sent.
+   */
+  const codexTurnOver = (status: AgentStatus): boolean => status === "done" || (status === "unknown" && capabilities().agents === "reported");
   const claudeFailed = new Set<string>();
   const claudeEnds = new ClaudeTurnEnds({
     session: (paneId) => claudeAgents.sessionOf(paneId),
@@ -562,7 +569,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
         }
         if (pane.agent_status === "working" && codex.failedBefore(pane.pane_id, codexRead)) codex.working(pane.pane_id, true);
         codex.noteSession(pane);
-        if (atRest(pane.agent_status) && (pane.agent_status === "done" || codex.failed(pane.pane_id)
+        if (atRest(pane.agent_status) && (codexTurnOver(pane.agent_status) || codex.failed(pane.pane_id)
           || (codex.unsettled(pane.pane_id) && completions.current(pane.pane_id) === "done"))
           && !ownStatus.wraps(pane.pane_id)) void codex.rest(pane.pane_id, snapshot);
       }
@@ -1069,7 +1076,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       alert(paneId, alertStatus(status, waitingOn(paneId)));
       notifyToldFailure(paneId);
     };
-    if (!stopped && agent === "codex" && status === "done" && !ownStatus.wraps(paneId) && codex.turnOf(paneId) !== undefined) {
+    if (!stopped && agent === "codex" && codexTurnOver(status) && !ownStatus.wraps(paneId) && codex.turnOf(paneId) !== undefined) {
       const turn = codex.turnOf(paneId);
       let timer: ReturnType<typeof setTimeout> | undefined;
       void Promise.race([codex.rest(paneId), new Promise<void>((resolve) => {

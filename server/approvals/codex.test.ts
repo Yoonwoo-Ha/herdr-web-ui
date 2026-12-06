@@ -136,7 +136,7 @@ describe("the command a card shows", () => {
   });
 
   // the same approval recorded from each later Codex measured, its TUI on its own server (read-only sandbox, on-request)
-  it.each(["0.172.0", "0.173.0"])("comes the same way from Codex %s's request, and answers it the same way", (version) => {
+  it.each(["0.172.0", "0.173.0", "0.174.0"])("comes the same way from Codex %s's request, and answers it the same way", (version) => {
     const recorded = JSON.parse(readFileSync(join(import.meta.dir, "..", "fixtures", `codex-app-server-approval-${version}.json`), "utf8")) as typeof RECORDED;
     expect(codexCard(recorded.method, recorded.params)).toEqual({ command: "touch ovis-probe.txt", description: `${String(recorded.params["reason"])}\nin /home/user/work`, dialog: "command" });
     expect(codexAnswer(recorded.method, recorded.params, "allow")).toEqual({ decision: "accept" });
@@ -192,12 +192,13 @@ describe("which launches run on their own server", () => {
     expect(supportsCodexServer("0.171.0")).toBe(true);
     expect(supportsCodexServer("0.172.0")).toBe(true);
     expect(supportsCodexServer("0.173.0")).toBe(true);
+    expect(supportsCodexServer("0.174.0")).toBe(true);
     expect(supportsCodexServer("0.168.9")).toBe(false);
-    expect(supportsCodexServer("0.174.0")).toBe(false);
+    expect(supportsCodexServer("0.175.0")).toBe(false);
     // read as the server's initialize names it: a suffix neither lets a version through nor keeps one out
-    expect(supportsCodexServer("0.174.0+vendor")).toBe(false);
-    expect(supportsCodexServer("0.175.0-alpha.6")).toBe(false);
-    expect(supportsCodexServer("0.173.0-alpha.5")).toBe(true);
+    expect(supportsCodexServer("0.175.0+vendor")).toBe(false);
+    expect(supportsCodexServer("0.176.0-alpha.6")).toBe(false);
+    expect(supportsCodexServer("0.174.0-alpha.5")).toBe(true);
     expect(serverArgs(["--sandbox", "read-only", "--ask-for-approval", "on-request", "--model", "gpt-6", "-c", "model_reasoning_effort=high", "--", "hi -c x"]))
       .toEqual({ server: ["-c", "model_reasoning_effort=high"], tui: ["--sandbox", "read-only", "--ask-for-approval", "on-request", "--model", "gpt-6", "-c", "model_reasoning_effort=high", "--", "hi -c x"] });
     expect(serverArgs(["--config=a=1", "--enable", "x"])?.server).toEqual(["--config", "a=1", "--enable", "x"]);
@@ -213,12 +214,12 @@ describe("which launches run on their own server", () => {
     const warned = spyOn(console, "warn").mockImplementation(() => {});
     cleanups.push(() => warned.mockRestore());
     // versions no other run of this process has launched: the log names each once per process
-    const older = `0.168.${randomInt(1_000, 1_000_000)}`, newer = `0.174.${randomInt(1_000, 1_000_000)}`;
+    const older = `0.168.${randomInt(1_000, 1_000_000)}`, newer = `0.175.${randomInt(1_000, 1_000_000)}`;
     expect(servers.launch("w1:p1", ["--model", "m"], older)).toBeNull();
     expect(servers.launch("w1:p1", ["--model", "m"], newer)).toBeNull();
     expect(servers.launch("w1:p1", ["--model", "m"], `${newer}-alpha.1`)).toBeNull();
     expect(warned.mock.calls.map(([line]) => String(line).match(/Codex (\S+) is outside/)?.[1])).toEqual([older, newer]);
-    expect(servers.launch("w1:p1", ["--model", "m"], "0.173.0")).not.toBeNull();
+    expect(servers.launch("w1:p1", ["--model", "m"], "0.174.0")).not.toBeNull();
     expect(servers.launch("w1:p1", ["resume", "x"], "0.171.0")).toBeNull();
     expect(servers.launch("w1:p1", ["--model", "m"], null)).toBeNull();
     const program = servers.launch("w1:p1", ["--model", "m"], "0.171.0")!;
@@ -1442,7 +1443,7 @@ describe("Ovis on the pane's Codex server", () => {
   it("leaves a server of a version not measured to the TUI and the screen", async () => {
     const warned = spyOn(console, "warn").mockImplementation(() => {});
     cleanups.push(() => warned.mockRestore());
-    const version = `0.174.${randomInt(1_000, 1_000_000)}`;
+    const version = `0.175.${randomInt(1_000, 1_000_000)}`;
     const { hub, codex } = launched(version);
     await codex.connected;
     await codex.closed;

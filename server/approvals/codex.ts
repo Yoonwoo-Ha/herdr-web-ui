@@ -11,7 +11,8 @@
  * Ovis connects to the same server (CodexServers) and subscribes to each thread once it runs (`thread/resume`, which
  * also brings back any request already waiting). Codex sends an approval to every subscribed client, the TUI draws its
  * own dialog for it, and whichever answers first wins: the server tells both with `serverRequest/resolved`, which
- * releases the card's held request, and a later answer is ignored (measured on 0.169.0, 0.171.0, 0.172.0 and 0.173.0). The held request
+ * releases the card's held request, and a later answer is ignored (measured on 0.169.0, 0.171.0, 0.172.0 and 0.173.0; on 0.174.0
+ * the request, Ovis's answer from its card with the TUI on the server, and `serverRequest/resolved`). The held request
  * goes through the approval hub (hub.ts `hold`): its card is the dialog the screen reader finds (dialogs/codex.ts),
  * with the command as Codex runs it, its `/bin/bash -lc` taken off, where the screen may have cut or wrapped it.
  * A turn's end comes from `turn/completed` (servedTurnEnd; ServedTurn for the chat queue), a subagent's aside. What the
@@ -55,7 +56,7 @@ const toldOutside = new Set<string>();
 function tellOutside(version: string): void {
   if (toldOutside.has(version)) return;
   toldOutside.add(version);
-  console.warn(`codex server: Codex ${version} is outside the versions measured (${MEASURED.from} up to ${MEASURED.below}); its approvals and turn ends are read from the screen`);
+  console.warn(`codex server: Codex ${version} is outside the versions measured (${MEASURED.from} and later, below ${MEASURED.below}); its approvals and turn ends are read from the screen`);
 }
 
 /** How long the server may take to come up before Ovis stops waiting for it (the launcher waits 8 s). */
