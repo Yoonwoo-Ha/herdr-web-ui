@@ -424,7 +424,7 @@ export class PendingMessageStore {
       const pane = paneStateKey(PREFIX + owner);
       if (pane?.machineId !== machineId) continue;
       const kept = rows.filter((message) => message.serverOwned);
-      if (this.unsaved.has(owner)) this.lifetimes.keepAll(machineId, pane.paneId, "pending", rows.filter((message) => !message.serverOwned).map((message) => ({ text: message.text, agentOnly: message.agent_only === true })));
+      if (this.unsaved.has(owner)) this.lifetimes.keepAll(machineId, pane.paneId, "pending", rows.filter((message) => !message.serverOwned).map((message) => ({ text: message.text, agentOnly: message.agent_only === true, messageId: message.id })));
       let durable = new Set<string>();
       try { durable = new Set(this.restored(this.storage().getItem(PREFIX + owner)).map((message) => message.id)); } catch {}
       for (const [key, record] of [...this.recovery]) {
@@ -577,7 +577,7 @@ export class PendingMessageStore {
     // reuse (#2172). The row's own record: discarding the row takes no other tab's copy of the same words
     const pane = paneStateKey(PREFIX + owner);
     if (pane === null || this.lifetimes.stored(pane.machineId) && !this.unsaved.has(owner)) return;
-    const kept = this.lifetimes.keep(pane.machineId, pane.paneId, "pending", text, true);
+    const kept = this.lifetimes.keep(pane.machineId, pane.paneId, "pending", text, true, false, id);
     if (kept !== null) this.recovery.set(`${owner}\0${id}`, kept);
   }
   /** Hide only an uncertain display copy. Its exact ID cannot reappear or become a retry. */

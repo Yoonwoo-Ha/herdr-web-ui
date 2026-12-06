@@ -26,7 +26,7 @@ test("queue recovery preserves the multiplicity of identical rows refused by sto
     lifetimes.onRetire((machineId) => queue.forget(machineId));
     lifetimes.observe([machine("before")]);
     const text = `retry task ${value}`;
-    const kept = lifetimes.keep("local", "w1:p1", "pending", text);
+    const kept = lifetimes.keep("local", "w1:p1", "pending", text, false, false, "row-0");
     for (let row = 0; row < count; row++) {
       queue.accept("w1:p1", { id: `row-${row}`, request_id: row + 1, text, state: "held", created_at: "2026-11-28T00:00:00Z" }, null);
     }

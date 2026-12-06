@@ -36,7 +36,7 @@ export class MessageQueueStore {
     for (const [owner, messages] of [...this.queues]) {
       const pane = paneStateKey(`ovis:queue:${owner}`);
       if (pane?.machineId !== machineId) continue;
-      if (this.unsaved.has(owner)) paneLifetimes.keepAll(machineId, pane.paneId, "pending", messages.map((message) => ({ text: message.text, agentOnly: false })));
+      if (this.unsaved.has(owner)) paneLifetimes.keepAll(machineId, pane.paneId, "pending", messages.map((message) => ({ text: message.text, agentOnly: false, messageId: message.id })));
       this.queues.delete(owner);
       this.saved.delete(owner);
       this.unsaved.delete(owner);

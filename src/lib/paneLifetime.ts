@@ -23,7 +23,7 @@ import { serverIdOfPath } from "./shellMode.ts";
  */
 export type UnsentKind = "message" | "line" | "held" | "pending";
 /** `agent_only`: a message box's draft that was for an agent alone (#511), which goes back into a box as one */
-export interface UnsentText { id: string; machine_id: string; pane_id: string; pane_title?: string; kind: UnsentKind; text: string; at: number; agent_only?: true }
+export interface UnsentText { id: string; machine_id: string; pane_id: string; pane_title?: string; kind: UnsentKind; text: string; at: number; agent_only?: true; message_id?: string }
 
 export const CARD_TEXT_PREFIX = "ovis:card-text:";
 export const REPLY_COMMENTS_PREFIX = "ovis:reply-comments:";
@@ -72,10 +72,20 @@ function parseUnsent(id: string, raw: string | null): UnsentText | null {
   try {
     const value: unknown = JSON.parse(raw ?? "null");
     if (typeof value !== "object" || value === null) return null;
-    const { machine_id, pane_id, pane_title, kind, text, at, agent_only } = value as Partial<UnsentText>;
+    const { machine_id, pane_id, pane_title, kind, text, at, agent_only, message_id } = value as Partial<UnsentText>;
     if (typeof machine_id !== "string" || typeof pane_id !== "string" || typeof text !== "string" || typeof at !== "number"
       || (kind !== "message" && kind !== "line" && kind !== "held" && kind !== "pending")) return null;
-    return { id, machine_id, pane_id, ...(typeof pane_title === "string" && pane_title ? { pane_title } : {}), kind, text, at, ...(agent_only === true ? { agent_only } : {}) };
+    return {
+      id,
+      machine_id,
+      pane_id,
+      ...(typeof pane_title === "string" && pane_title ? { pane_title } : {}),
+      kind,
+      text,
+      at,
+      ...(agent_only === true ? { agent_only } : {}),
+      ...(typeof message_id === "string" && message_id ? { message_id } : {}),
+    };
   } catch { return null; }
 }
 
@@ -88,7 +98,7 @@ function storedText(key: string, value: string | null): string | null {
   } catch { return null; }
 }
 
-interface Unsent { text: string; agentOnly: boolean }
+interface Unsent { text: string; agentOnly: boolean; messageId?: string }
 
 /**
  * The text a stored pane-state value holds: held input keeps only its printable text, a message list each
@@ -106,7 +116,12 @@ function texts(kind: UnsentKind, value: string | null, now: number, marked = fal
     const dismissed = new Set(Array.isArray(listed) ? listed as unknown[] : []);
     return messages.flatMap((message) => typeof message === "object" && message !== null && "text" in message && typeof message.text === "string"
       && !("id" in message && dismissed.has(message.id))
-      ? [{ text: message.text, agentOnly: "agent_only" in message && message.agent_only === true }] : []);
+      ? [{
+          text: message.text,
+          agentOnly: "agent_only" in message && message.agent_only === true,
+          ...("id" in message && typeof message.id === "string" && message.id ? { messageId: message.id } : {}),
+        }]
+      : []);
   } catch { return [{ text: value ?? "", agentOnly: false }]; }
 }
 
@@ -356,10 +371,10 @@ export class PaneLifetimes {
    * `own`: a record of its own, never one already kept for the same words, so whoever discards it
    * takes no other tab's or earlier page's copy with it.
    */
-  keep(machineId: string, paneId: string, kind: UnsentKind, text: string, own = false, agentOnly = false): string | null {
+  keep(machineId: string, paneId: string, kind: UnsentKind, text: string, own = false, agentOnly = false, messageId?: string): string | null {
     let storage: Storage | null = null;
     try { storage = this.storage(); } catch {}
-    const [id] = this.archive(storage, machineId, paneId, kind, [{ text, agentOnly }], this.titles.get(machineId) ?? new Map(), own);
+    const [id] = this.archive(storage, machineId, paneId, kind, [{ text, agentOnly, ...(messageId ? { messageId } : {}) }], this.titles.get(machineId) ?? new Map(), own);
     this.notify();
     return id ?? null;
   }
@@ -378,20 +393,34 @@ export class PaneLifetimes {
   private archive(storage: Storage | null, machineId: string, paneId: string, kind: UnsentKind, values: readonly Unsent[], titles: ReadonlyMap<string, string>, own = false): string[] {
     const title = titles.get(paneId);
     const ids: string[] = [];
-    // a record kept before this call stands for one of these texts at most: two messages with the same words keep two (#3990)
+    // a record kept before this call stands for one of these texts at most: two messages with the same words keep two (#3990).
+    // When a message carries its own ID, only a record with that same ID matches it, so identical text across herdr lifetimes stays distinct (#4144).
     const earlier = own ? [] : [...this.unsent()];
-    for (const { text, agentOnly } of values) {
+    for (const { text, agentOnly, messageId } of values) {
       if (text.trim() === "") continue;
       // the input line's key is never written down, by an earlier release's storage either (#2523)
       if (kind === "line" && looksLikeKey(text)) continue;
-      const same = earlier.findIndex((item) => item.machine_id === machineId && item.pane_id === paneId && item.kind === kind && item.text === text && (item.agent_only === true) === agentOnly);
-      if (same >= 0) { ids.push(earlier.splice(same, 1)[0]!.id); continue; }
-      const record: UnsentText = { id: this.newId(), machine_id: machineId, pane_id: paneId, ...(title && title !== paneId ? { pane_title: title } : {}), kind, text, at: this.now(), ...(agentOnly ? { agent_only: true as const } : {}) };
+      const msgId = messageId || undefined;
+      const same = earlier.findIndex((item) => item.machine_id === machineId && item.pane_id === paneId && item.kind === kind
+        && item.text === text && (item.agent_only === true) === agentOnly && (item.message_id ?? undefined) === msgId);
+      if (same >= 0) { ids.push(msgId === undefined ? earlier.splice(same, 1)[0]!.id : earlier[same]!.id); continue; }
+      const record: UnsentText = {
+        id: this.newId(),
+        machine_id: machineId,
+        pane_id: paneId,
+        ...(title && title !== paneId ? { pane_title: title } : {}),
+        kind,
+        text,
+        at: this.now(),
+        ...(agentOnly ? { agent_only: true as const } : {}),
+        ...(msgId ? { message_id: msgId } : {}),
+      };
       const { id, ...stored } = record;
       try {
         if (storage === null) throw new Error("no storage");
         storage.setItem(UNSENT_PREFIX + id, JSON.stringify(stored));
       } catch { this.pageUnsent = [...this.pageUnsent, record]; }
+      if (!own && msgId !== undefined) earlier.push(record);
       this.unsentCache = null;
       ids.push(record.id);
     }

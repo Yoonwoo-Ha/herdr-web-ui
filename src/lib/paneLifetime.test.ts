@@ -303,7 +303,7 @@ describe("pane state per herdr lifetime", () => {
     const pending = new PendingMessageStore(() => lifetimes.paneStorage, lifetimes);
     lifetimes.onRetire((machineId) => pending.forget(machineId));
     lifetimes.observe([pc("local", "herdr-a")], title);
-    const kept = lifetimes.keep("local", "w1:p1", "pending", "yes");
+    const kept = lifetimes.keep("local", "w1:p1", "pending", "yes", false, false, "one");
     storage.refuse = "ovis:pending:";
     pending.accept("w1:p1", { id: "one", request_id: 1, text: "yes", state: "held", created_at: "2026-11-28T00:00:00Z" }, null);
     pending.accept("w1:p1", { id: "two", request_id: 2, text: "yes", state: "held", created_at: "2026-11-28T00:00:01Z" }, null);
@@ -312,6 +312,111 @@ describe("pane state per herdr lifetime", () => {
     expect(pending.read("w1:p1")).toEqual([]);
     expect(lifetimes.unsent().map(({ kind, text }) => `${kind}:${text}`)).toEqual(["pending:yes", "pending:yes"]);
     expect(lifetimes.unsent().map(({ id }) => id)).toContain(kept!);
+  });
+
+  it("keeps identical held messages from separate herdr lifetimes distinct on a reused pane ID (#4144)", () => {
+    const storage = new MemoryStorage();
+    const lifetimes = page(storage);
+    const pending = new PendingMessageStore(() => lifetimes.paneStorage, lifetimes);
+    lifetimes.onRetire((machineId) => pending.forget(machineId));
+    lifetimes.observe([pc("local", "herdr-a")], title);
+    pending.accept("w1:p1", { id: "msg-1", request_id: 1, text: "yes", state: "held", created_at: "2026-12-01T00:00:00Z" }, null);
+    lifetimes.observe([pc("local", "herdr-b")], title);
+    expect(lifetimes.unsent().map(({ kind, text }) => `${kind}:${text}`)).toEqual(["pending:yes"]);
+    const [first] = lifetimes.unsent();
+
+    pending.accept("w1:p1", { id: "msg-2", request_id: 2, text: "yes", state: "held", created_at: "2026-12-01T00:01:00Z" }, null);
+    lifetimes.observe([pc("local", "herdr-c")], title);
+    expect(lifetimes.unsent().map(({ kind, text }) => `${kind}:${text}`)).toEqual(["pending:yes", "pending:yes"]);
+    expect(lifetimes.unsent().map(({ id }) => id)).toContain(first!.id);
+    expect(lifetimes.unsent().map(({ message_id }) => message_id).sort()).toEqual(["msg-1", "msg-2"]);
+  });
+
+  it("keeps identical queued messages in ovis:queue from separate herdr lifetimes distinct on a reused pane ID (#4144)", () => {
+    const storage = new MemoryStorage();
+    const lifetimes = page(storage);
+    lifetimes.observe([pc("local", "herdr-a")], title);
+    lifetimes.paneStorage.setItem("ovis:queue:w1:p1", JSON.stringify({ version: 1, messages: [{ id: "q-1", text: "yes" }] }));
+    lifetimes.observe([pc("local", "herdr-b")], title);
+    lifetimes.paneStorage.setItem("ovis:queue:w1:p1", JSON.stringify({ version: 1, messages: [{ id: "q-2", text: "yes" }] }));
+    lifetimes.observe([pc("local", "herdr-c")], title);
+    expect(lifetimes.unsent().map(({ kind, text }) => `${kind}:${text}`)).toEqual(["pending:yes", "pending:yes"]);
+    expect(lifetimes.unsent().map(({ message_id }) => message_id).sort()).toEqual(["q-1", "q-2"]);
+  });
+
+  it("keeps identical held messages from separate herdr lifetimes distinct when storage refuses pending writes (#4144)", () => {
+    const storage = new MemoryStorage();
+    const lifetimes = page(storage);
+    const pending = new PendingMessageStore(() => lifetimes.paneStorage, lifetimes);
+    lifetimes.onRetire((machineId) => pending.forget(machineId));
+    lifetimes.observe([pc("local", "herdr-a")], title);
+    storage.refuse = "ovis:pending:";
+    pending.accept("w1:p1", { id: "msg-1", request_id: 1, text: "yes", state: "held", created_at: "2026-12-01T00:00:00Z" }, null);
+    lifetimes.observe([pc("local", "herdr-b")], title);
+    expect(lifetimes.unsent()).toHaveLength(1);
+
+    pending.accept("w1:p1", { id: "msg-2", request_id: 2, text: "yes", state: "held", created_at: "2026-12-01T00:01:00Z" }, null);
+    lifetimes.observe([pc("local", "herdr-c")], title);
+    expect(lifetimes.unsent().map(({ kind, text }) => `${kind}:${text}`)).toEqual(["pending:yes", "pending:yes"]);
+    expect(lifetimes.unsent().map(({ message_id }) => message_id).sort()).toEqual(["msg-1", "msg-2"]);
+  });
+
+  it("still deduplicates duplicate recovery deliveries of the same held message ID while keeping distinct lifetimes apart (#4144)", () => {
+    const storage = new MemoryStorage();
+    const firstTab = page(storage);
+    const secondTab = page(storage);
+    const firstPending = new PendingMessageStore(() => firstTab.paneStorage, firstTab);
+    const secondPending = new PendingMessageStore(() => secondTab.paneStorage, secondTab);
+    firstTab.onRetire((machineId) => firstPending.forget(machineId));
+    secondTab.onRetire((machineId) => secondPending.forget(machineId));
+    firstTab.observe([pc("local", "herdr-a")], title);
+    secondTab.observe([pc("local", "herdr-a")], title);
+    const sameRow = { id: "msg-1", request_id: 1, text: "yes", state: "held" as const, created_at: "2026-12-01T00:00:00Z" };
+    firstPending.accept("w1:p1", sameRow, null);
+    // Second tab holds an unsaved copy of the same message ID when herdr is replaced.
+    storage.refuse = "ovis:pending:";
+    secondPending.accept("w1:p1", sameRow, null);
+    storage.refuse = null;
+    firstTab.observe([pc("local", "herdr-b")], title);
+    secondTab.observe([pc("local", "herdr-b")], title);
+    expect(firstTab.unsent().map(({ kind, text, message_id }) => ({ kind, text, message_id }))).toEqual([
+      { kind: "pending", text: "yes", message_id: "msg-1" },
+    ]);
+
+    // A carried unconfirmed copy with the same words keeps its own record and dedupes on carry retirement without touching msg-1.
+    const leaving = page(storage);
+    const leavingPending = new PendingMessageStore(() => leaving.paneStorage, leaving);
+    leaving.observe([pc("local", undefined)], title);
+    leavingPending.keepUnconfirmed("w1:p1", "yes");
+    leaving.carry();
+    const back = page(storage);
+    back.observe([pc("local", undefined)], title);
+    expect(back.unsent().map(({ kind, text }) => `${kind}:${text}`)).toEqual(["pending:yes", "pending:yes"]);
+    expect(back.unsent().some((item) => item.message_id === "msg-1")).toBe(true);
+    expect(back.unsent().some((item) => item.message_id?.startsWith("unconfirmed:"))).toBe(true);
+  });
+
+  it("does not let a pre-existing recovery record without a message ID swallow held messages from later lifetimes, and preserves message_id across discard undo (#4144)", () => {
+    const storage = new MemoryStorage();
+    storage.setItem("ovis:unsent:legacy", JSON.stringify({ machine_id: "local", pane_id: "w1:p1", kind: "pending", text: "yes", at: 1 }));
+    const lifetimes = page(storage);
+    const pending = new PendingMessageStore(() => lifetimes.paneStorage, lifetimes);
+    lifetimes.onRetire((machineId) => pending.forget(machineId));
+    lifetimes.observe([pc("local", "herdr-a")], title);
+    pending.accept("w1:p1", { id: "msg-1", request_id: 1, text: "yes", state: "held", created_at: "2026-12-01T00:00:00Z" }, null);
+    lifetimes.observe([pc("local", "herdr-b")], title);
+    expect(lifetimes.unsent()).toHaveLength(2);
+
+    // Discarding and restoring via undo preserves message_id so a duplicate delivery still deduplicates.
+    const tagged = lifetimes.unsent().find((item) => item.message_id === "msg-1")!;
+    lifetimes.discard(tagged.id);
+    expect(lifetimes.restore(tagged.id)).toBe(true);
+    lifetimes.keepAll("local", "w1:p1", "pending", [
+      { text: "yes", agentOnly: false, messageId: "msg-1" },
+      { text: "yes", agentOnly: false, messageId: "msg-1" },
+    ]);
+    expect(lifetimes.unsent()).toHaveLength(2);
+    expect(lifetimes.unsent().find((item) => item.id === tagged.id)?.message_id).toBe("msg-1");
   });
 
   it("keeps no held input past its age in the carry, when the page leaves or when the next one takes it", () => {
