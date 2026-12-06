@@ -1180,6 +1180,7 @@ ol.markdown-list {
 @media (hover: hover) {
   .work-block-head:hover,
   .work-row-head:hover {
+    --work-shimmer-surface: var(--bg-hover);
     background: var(--bg-hover);
     color: var(--text);
   }
@@ -1427,6 +1428,51 @@ ol.markdown-list {
     transform: rotate(72deg) scale(0.92);
     opacity: 0.84;
   }
+}
+
+/* The shimmer: a soft band of the colour under the working words (the chat's background, or the
+   head's while a pointer hovers it) slides across them, so it fades the letters it passes and draws
+   nothing on the empty page around them. The band is a box
+   as wide as the words, its light drawn in its middle, and only its transform moves, which the
+   compositor runs without the main thread; the words clip it (overflow: clip keeps their width).
+   The pass takes 24 steps, about 14 looks a second: smooth, the compositor drew at every refresh
+   while it moved and Chrome took about 3 points more CPU than with the Wool alone on a MacBook Air
+   M1; stepped, about as much as the Wool alone (#5507). */
+:where(.work-block.is-live:not(.is-waiting)) .work-block-title-text,
+.chat-activity-text {
+  position: relative;
+  overflow: clip;
+}
+
+:where(.work-block.is-live:not(.is-waiting)) .work-block-title-text::after,
+.chat-activity-text::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 36%, color-mix(in srgb, var(--work-shimmer-surface, var(--surface-canvas)) 72%, transparent) 50%, transparent 64%);
+  transform: translateX(-100%);
+  animation: work-shimmer var(--dur-shimmer) steps(24, end) infinite;
+  animation-play-state: var(--visible-animation-state, running);
+  will-change: transform;
+  pointer-events: none;
+}
+
+@keyframes work-shimmer {
+  0% { transform: translateX(-100%); }
+  60%,
+  100% { transform: translateX(100%); }
+}
+
+:root[data-working-style="minimal"] .work-block-title-text::after,
+:root[data-working-style="minimal"] .chat-activity-text::after,
+:root[data-working-style="dot"] .work-block-title-text::after,
+:root[data-working-style="dot"] .chat-activity-text::after {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .work-block-title-text::after,
+  .chat-activity-text::after { display: none; }
 }
 
 .work-block.is-live .work-block-title::before {
@@ -2489,6 +2535,8 @@ button.chat-turn-file-btn:focus-visible {
 [hidden] .work-wool-p4,
 [hidden] .work-block-spark,
 [hidden] .chat-activity-spark,
+[hidden] .work-block-title-text::after,
+[hidden] .chat-activity-text::after,
 .pane-frame.is-hidden .chat-activity-dot,
 .pane-frame.is-hidden .work-row-spinner,
 .pane-frame.is-hidden .work-block.is-live .work-block-title::before,
@@ -2497,7 +2545,9 @@ button.chat-turn-file-btn:focus-visible {
 .pane-frame.is-hidden .work-wool-p3,
 .pane-frame.is-hidden .work-wool-p4,
 .pane-frame.is-hidden .work-block-spark,
-.pane-frame.is-hidden .chat-activity-spark {
+.pane-frame.is-hidden .chat-activity-spark,
+.pane-frame.is-hidden .work-block-title-text::after,
+.pane-frame.is-hidden .chat-activity-text::after {
   animation-play-state: paused;
 }
 
@@ -2521,6 +2571,7 @@ button.chat-turn-file-btn:focus-visible {
 
 .work-block.is-pending .work-block-head,
 .work-block.is-pending .work-block-head:hover {
+  --work-shimmer-surface: var(--surface-canvas);
   background: transparent;
   cursor: default;
 }
@@ -2681,6 +2732,8 @@ button.chat-turn-file-btn:focus-visible {
   .work-block-spark,
   .chat-activity-spark,
   .work-row-spinner { animation: none; }
+  .work-block-title-text::after,
+  .chat-activity-text::after { display: none; }
 }
 
 .todo-list ul {

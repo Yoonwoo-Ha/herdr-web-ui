@@ -357,7 +357,8 @@ await withDemoBrowser({ tempPrefix: "herdr-working-line-demo-", afterTransport: 
   await context.close();
 
   // Settings → Appearance → Working indicator, each choice on a turn at work: the head keeps its counts, its
-  // words hold still, and what moves beside them moves in steps (DESIGN.md, Motion & Interaction)
+  // words hold still, the mark beside them moves, and with a moving mark a band of light slides over the words by its
+  // transform alone (DESIGN.md, Motion & Interaction)
   for (const style of WORKING_STYLES) {
     const device = await newContext({ viewport: { width: 1280, height: 800 } });
     try {
@@ -375,10 +376,17 @@ await withDemoBrowser({ tempPrefix: "herdr-working-line-demo-", afterTransport: 
       const seen = await head.evaluate((node) => {
         const endless = (within: Element): Animation[] => within.getAnimations({ subtree: true }).filter((animation) => animation.effect?.getComputedTiming().iterations === Infinity);
         // the mark stands in the title, before its words; a running step's spinner stands after them
-        const mark = endless(node.querySelector(".work-block-title")!);
+        const inWords = (animation: Animation) => ((animation.effect as KeyframeEffect).target as Element | null)?.closest(".work-block-title-text") !== null;
+        const title = endless(node.querySelector(".work-block-title")!);
+        const mark = title.filter((animation) => !inWords(animation));
+        const shimmer = title.filter(inWords).map((animation) => {
+          const effect = animation.effect as KeyframeEffect;
+          return { pseudo: effect.pseudoElement, moves: [...new Set(effect.getKeyframes().flatMap((key) => Object.keys(key).filter((name) => !["offset", "computedOffset", "easing", "composite"].includes(name))))] };
+        });
         return {
           counts: node.querySelector(".work-block-summary")?.getBoundingClientRect().width ?? 0,
           mark: mark.length,
+          shimmer,
           drawings: mark.filter((animation) => (animation.effect as KeyframeEffect).target instanceof SVGElement).map((animation) => (animation as CSSAnimation).animationName),
           ends: [...new Set(mark.map((animation) => { const timing = animation.effect!.getComputedTiming(); return `${String(timing.delay)}/${String(timing.duration)}`; }))],
           moving: endless(node).map((animation) => {
@@ -399,7 +407,10 @@ await withDemoBrowser({ tempPrefix: "herdr-working-line-demo-", afterTransport: 
       assert.deepEqual(seen.drawings, [], `${style}: what moves in the mark is a box around its drawing, not the SVG element itself`);
       // the page listens for animation events, so every iteration that ends wakes the main thread to fire them
       assert.ok(seen.ends.length <= 1, `${style}: the mark's animations end each iteration together, one wake of the main thread for them all (delay/duration: ${seen.ends.join(", ")})`);
-      console.log(`PASS ${style}: the working head keeps its counts, its words hold still and ${still ? "nothing moves beside them" : "its mark moves"}`);
+      // a band of the page's colour slides over the words while a mark moves; Minimal and Dot keep the words plain
+      const shimmered = style === "wool" || style === "spark";
+      assert.deepEqual(seen.shimmer, shimmered ? [{ pseudo: "::after", moves: ["transform"] }] : [], `${style}: ${shimmered ? "one band slides over the words, by its transform alone" : "nothing slides over the words"}`);
+      console.log(`PASS ${style}: the working head keeps its counts, its words hold still, ${still ? "nothing moves beside them" : "its mark moves"} and ${shimmered ? "a band slides over them" : "nothing slides over them"}`);
     } finally {
       await device.close();
     }

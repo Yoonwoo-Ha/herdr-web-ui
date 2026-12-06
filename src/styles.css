@@ -227,6 +227,8 @@
      turn of the Spark, which looks the same again after it */
   --dur-wool: 1800ms;
   --dur-spark: 2400ms;
+  /* one pass of the light across the working words, and the rest before the next (ChatView.css) */
+  --dur-shimmer: 2800ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   /* the pulse jumps between its two looks: a smooth one has the browser draw a new frame at
@@ -4017,6 +4019,7 @@ time {
     --dur-breathe: 0s;
     --dur-wool: 0s;
     --dur-spark: 0s;
+    --dur-shimmer: 0s;
     --dur-sheet: 0s;
     --dur-sheet-out: 0s;
   }

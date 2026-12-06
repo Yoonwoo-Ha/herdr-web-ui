@@ -1122,7 +1122,9 @@ Component-level implementation details live in `src/components/` and Git history
   billow one after another; Spark is a ten-ray sunburst that turns; Dot is the blinking dot the chat drew
   before; Minimal draws no mark. The words, the live counts and the elapsed time are the same in every
   choice, and the mark is hidden from assistive tech. Wool and Spark are drawn in `--accent`, Dot in
-  `--status-working`.
+  `--status-working`. With Wool or Spark a soft band of the chat's background slides across the working
+  words once a pass (`--dur-shimmer`), fading the letters it crosses and drawing nothing around them
+  (owner, 2026-12-06).
 - What runs beside the answer is the composer's one chip to say (`.bg-tasks-toggle`, its `data-state`): the
   working tint while the agent works, the blocked tint while it asks, a neutral fill with a still dot once the
   agent rests and tasks go on, and no fill while nothing runs and no plan step is left, whatever the agent does.
@@ -1205,6 +1207,7 @@ The values are the ones in `src/styles.css`.
 | Breathe | `--dur-breathe` | `2000ms` | The working dot of a sidebar row and of its tab, and the status badge's Working dot with it (`badge-breathe`, down to `--breathe-min-opacity`): full for 40% of the cycle, six steps down to that opacity (`0.68`), held, six steps back; every dot shares the document clock's phase, so several runs breathe together. It replaced a spinning arc that read as flicker beside the rows |
 | Wool | `--dur-wool` | `1800ms` | One billow of the Wool working indicator (Chat, above): each puff takes six steps up and six back, a quarter of the cycle ahead of the puff before it, so every step of the four falls on the same moment, about seven looks a second |
 | Spark | `--dur-spark` | `2400ms` | A fifth of a turn of the Spark working indicator in sixteen steps, swelling and dimming a little on the way; the sunburst looks the same again after it, so the loop never jumps |
+| Shimmer | `--dur-shimmer` | `2800ms` | One pass of the band across the working words in 24 steps (60% of the cycle, about 14 looks a second), then a rest |
 | Easing | `--ease-out` | `cubic-bezier(0.2, 0, 0, 1)` | Finite transitions |
 | Pulse easing | `--ease-pulse` | `steps(2, jump-none)` | Endless working and reconnecting dots: two looks a cycle, about one drawn frame a second |
 | Spring easing | `--ease-spring` | `cubic-bezier(0.32, 0.72, 0, 1)` | Voice recording pill enter (180ms, scale 0.96->1 + opacity, from the mic button) and exit (120ms); a phone's sheet rising and springing back |
@@ -1239,7 +1242,8 @@ The values are the ones in `src/styles.css`.
   that sweep with the smooth SVG Wool cost about +2 W for the whole Mac over the dot. So an endless
   animation is measured before it ships, and moves an HTML box by `transform` or `opacity` where it can.
 - The chat's working indicator moves on `transform` and `opacity`, and the words beside it
-  never move. The mark stops while it is off screen or its pane is hidden (`src/lib/visibleAnimation.ts`),
+  never move: the shimmer is an `::after` box the words clip (`overflow: clip`), and only its
+  `transform` moves. The mark stops while it is off screen or its pane is hidden (`src/lib/visibleAnimation.ts`),
   and under reduced motion every choice is its still drawing.
 - What moves in a mark is an HTML box with its drawing standing still inside: the span around each puff of
   the Wool, the span around the Spark. Chrome moves a box by itself, on a layer of its own, but not an SVG
