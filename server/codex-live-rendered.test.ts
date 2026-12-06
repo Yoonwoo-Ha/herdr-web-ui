@@ -59,3 +59,39 @@ describe("whole rendered assistant messages during a tool run", () => {
     expect(matchCodexTranscript(screen("확인했습니다."), [candidate("short", "**확인했습니다.**")])).toBeNull();
   });
 });
+
+describe("collapsed Codex tool summaries", () => {
+  const progress = "I will inspect the saved conversation and compare its messages with the terminal output before changing the matcher.";
+  const collapsed = (summary: string, text = progress) => [
+    "› Investigate the missing chat",
+    `• ${text}`,
+    summary,
+    "      wrapped-command-argument",
+    "",
+    "• Working (4s • esc to interrupt)",
+    "",
+    "› Ask Codex to do anything",
+  ].join("\n");
+
+  it("binds complete commentary before a collapsed tool summary", () => {
+    // as Codex 0.174 draws them during a run: one call shows its own label, a search group "⌕", an opened group "▾"
+    for (const summary of ["▸ Running inspect-records", "▸ Ran inspect-records", "▸ Edited codex.ts", "▸ 4 tool calls · Running inspect-records",
+      "▸ Ran 5 commands", "⌕ Searched codex collapsed summary", "▾ 4 tool calls · Ran inspect-records"]) {
+      expect(matchCodexTranscript(collapsed(`    ${summary}`), [candidate("own", progress)])).toBe("own");
+    }
+  });
+
+  it("does not count the collapsed summary or its wrapped rows as an answer", () => {
+    const quoted = `    ▸ 4 tool calls · ${progress}`;
+    expect(matchCodexTranscript(collapsed(quoted, "Checking."), [candidate("other", progress)])).toBeNull();
+    expect(matchCodexTranscript(collapsed("    ▸ 4 tool calls · Ran inspect-records", "Checking.").replace("wrapped-command-argument", progress), [candidate("other", progress)])).toBeNull();
+  });
+
+  it("preserves ambiguity, partial-message rejection and ordinary triangle text", () => {
+    const summary = "    ▸ 4 tool calls · Ran inspect-records";
+    expect(matchCodexTranscript(collapsed(summary), [candidate("own", progress), candidate("other", progress)])).toBeNull();
+    expect(matchCodexTranscript(collapsed(summary, progress.slice(12)), [candidate("own", progress)])).toBeNull();
+    // a triangle in the answer itself wraps at the answer's own two-space indent: still answer text
+    expect(matchCodexTranscript(collapsed("  ▸ additional answer text"), [candidate("own", progress)])).toBeNull();
+  });
+});

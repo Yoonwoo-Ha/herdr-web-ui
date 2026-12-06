@@ -1062,7 +1062,11 @@ function codexScreenParts(screen: string): { prompt: boolean; tool?: true; text:
     const prompt = /^(?:[\u203a\u00bb]|\s*\u21b3(?:\s|$))/.test(line);
     // "You ran": a shell command the user ran from the composer, as Codex 0.163 titles it. An answer that
     // starts with one of these words is taken for a call too: telling them apart could show another's chat
-    const tool = !prompt && (/^\s+\u2514(?:\s|$)/.test(line) || CODEX_TOOL_CALL.test(line));
+    // Codex 0.174 folds the calls below commentary into one indented row behind a disclosure arrow ("\u25b8", "\u25be" when
+    // opened, "\u2315" when the last call searched): "4 tool calls \u00b7 Ran x", "Ran 5 commands", or one call's own label
+    // ("Running x", "Edited a.ts", an MCP tool's name), four spaces in where an answer wraps at two. That row and the
+    // rows it wraps onto belong to the tool.
+    const tool = !prompt && (/^\s+\u2514(?:\s|$)/.test(line) || /^ {4,}[\u25b8\u25be\u2315] \S/.test(line) || CODEX_TOOL_CALL.test(line));
     if (prompt || tool) parts.push({ prompt, ...(tool ? { tool } : {}), text: line });
     else if (last !== undefined && (last.prompt || last.tool) && /^(?:\s|$)/.test(line)) last.text += `\n${line}`;
     else if (last !== undefined && !last.prompt && !last.tool) last.text += `\n${line}`;
