@@ -189,11 +189,19 @@ try {
   // Observe the browser's real events after the drawer's capture listener: a claimed move is
   // cancelled before it reaches the pane. A diagonal stroke must remain the browser's to scroll.
   const observeMoves = () => page.evaluate(() => {
-    const moves: { trusted: boolean; cancelled: boolean; cancelable: boolean; drawerMoved: boolean; x: number }[] = [];
-    Object.assign(window, { drawerTouchMoves: moves });
+    const moves: { trusted: boolean; cancelled: boolean; cancelable: boolean; drawerMoved: boolean; x: number; y: number; touches: number; t: number }[] = [];
+    // the chat's scroll positions as they change, for a timed-out wait to report which way a stroke moved it
+    const scrolls: number[][] = [];
+    Object.assign(window, { drawerTouchMoves: moves, chatScrolls: scrolls });
     document.addEventListener("touchmove", (event) => {
-      moves.push({ trusted: event.isTrusted, cancelled: event.defaultPrevented, cancelable: event.cancelable, x: event.touches[0]?.clientX ?? 0,
-        drawerMoved: (document.getElementById("workspace-drawer")?.style.transform ?? "") !== "" });
+      moves.push({ trusted: event.isTrusted, cancelled: event.defaultPrevented, cancelable: event.cancelable, x: event.touches[0]?.clientX ?? 0, y: event.touches[0]?.clientY ?? 0,
+        touches: event.touches.length, t: Math.round(event.timeStamp), drawerMoved: (document.getElementById("workspace-drawer")?.style.transform ?? "") !== "" });
+    }, { capture: true, passive: true });
+    document.addEventListener("scroll", (event) => {
+      const view = event.target;
+      if (!(view instanceof HTMLElement) || !view.matches(".chat-view")) return;
+      scrolls.push([Math.round(event.timeStamp), Math.round(view.scrollTop), view.scrollHeight]);
+      if (scrolls.length > 40) scrolls.shift();
     }, { capture: true, passive: true });
   });
   await observeMoves();
@@ -212,15 +220,18 @@ try {
       const sheet = document.getElementById("workspace-drawer");
       const box = sheet?.getBoundingClientRect();
       const at = (x: number, y: number) => { const hit = document.elementFromPoint(x, y); return hit ? `${hit.tagName}.${hit.className}` : null; };
-      type Move = { cancelled: boolean; cancelable: boolean; drawerMoved: boolean; x: number };
-      const seen = window as unknown as { drawerTouchMoves?: Move[]; drawerLastStroke?: Move[] };
+      type Move = { cancelled: boolean; cancelable: boolean; drawerMoved: boolean; x: number; y: number; touches: number; t: number };
+      const seen = window as unknown as { drawerTouchMoves?: Move[]; drawerLastStroke?: Move[]; chatScrolls?: number[][] };
+      // each move as time:x,y,touches (a touch left over from an earlier stroke shows as touches 2)
       const summary = (list: Move[] | undefined) => list && { count: list.length, cancelled: list.filter((move) => move.cancelled).length,
-        uncancelable: list.filter((move) => !move.cancelable).length, drawerMoved: list.filter((move) => move.drawerMoved).length, x: list.map((move) => Math.round(move.x)).join(",") };
+        uncancelable: list.filter((move) => !move.cancelable).length, drawerMoved: list.filter((move) => move.drawerMoved).length,
+        moves: list.map((move) => `${move.t}:${Math.round(move.x)},${Math.round(move.y)},${move.touches}`).join(" ") };
       return {
         scroll: view && { top: view.scrollTop, height: view.scrollHeight, client: view.clientHeight, overflowY: getComputedStyle(view).overflowY, inline: view.style.cssText },
         drawer: sheet && { className: sheet.className, left: box?.left, right: box?.right, transform: sheet.style.transform },
         hitAt170x240: at(170, 240), hitAt170x330: at(170, 330),
         moves: summary(seen.drawerTouchMoves), lastStroke: summary(seen.drawerLastStroke),
+        scrolls: (seen.chatScrolls ?? []).map(([t, top, height]) => `${t}:${top}/${height}`).join(" "),
       };
     }).catch((reason: unknown) => String(reason));
     // a page that no longer answers still lets the original failure through
@@ -242,6 +253,19 @@ try {
   const scrollBefore = await page.locator(".chat-view").evaluate((node) => node.scrollTop);
   assert.ok(scrollBefore > 0, "the demo transcript has earlier content to scroll to");
   await page.waitForFunction(() => document.getElementById("workspace-drawer")!.getBoundingClientRect().right <= 0.5).catch(named("the drawer is off screen before the turning stroke"));
+  // Where the turn at the top of the chat sits on screen. A stroke that scrolls up moves it down. scrollTop alone does
+  // not tell: scrolling up near the start loads older turns (LOAD_OLDER_PX in ChatView), which are put above with the
+  // chat kept where it was, so scrollTop grows by their height, and on a loaded runner that can land before a check sees
+  // the scroll (scrollTop ended above where it began, the turns 179px taller)
+  const topRow = () => page.evaluate(() => {
+    const view = document.querySelector<HTMLElement>(".chat-view")!;
+    const top = view.getBoundingClientRect().top;
+    const row = [...view.querySelectorAll<HTMLElement>("[data-chat-row]")].filter((node) => node.getBoundingClientRect().bottom > top)
+      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
+    return row?.dataset.chatRow === undefined ? null : { key: row.dataset.chatRow, offset: row.getBoundingClientRect().top - top };
+  });
+  const rowBefore = await topRow();
+  assert.ok(rowBefore !== null, "a turn is at the top of the chat before the turning stroke");
   // A flat first move must not steal a later vertical scroll (maintainer review point 1).
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 170, y: 240 }] });
   for (const [x, y] of [[190, 242], [192, 300], [195, 360], [200, 430]] as const) {
@@ -251,7 +275,11 @@ try {
   const turningMoves = await moves();
   assert.ok(turningMoves.some((move) => move.trusted), "the turning stroke produces native moves");
   assert.ok(turningMoves.every((move) => !move.cancelled && !move.drawerMoved), "a flat-to-vertical stroke never belongs to the drawer");
-  await page.waitForFunction((before) => (document.querySelector(".chat-view")?.scrollTop ?? before) < before, scrollBefore).catch(named("the flat-to-vertical stroke scrolls the chat"));
+  await page.waitForFunction(({ key, offset }) => {
+    const view = document.querySelector<HTMLElement>(".chat-view");
+    const row = view?.querySelector<HTMLElement>(`[data-chat-row="${CSS.escape(key)}"]`);
+    return view !== null && view !== undefined && row !== null && row !== undefined && row.getBoundingClientRect().top - view.getBoundingClientRect().top > offset + 1;
+  }, rowBefore).catch(named(`the flat-to-vertical stroke scrolls the chat (scrollTop ${scrollBefore}, top turn ${rowBefore.key} at ${Math.round(rowBefore.offset)} before it)`));
   assert.equal(await drawer.getAttribute("aria-modal"), null, "the turning stroke leaves the drawer closed");
   await page.locator(".chat-view").evaluate((node) => { node.scrollTop = node.scrollHeight; });
   const diagonalBefore = await page.locator(".chat-view").evaluate((node) => node.scrollTop);
