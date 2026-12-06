@@ -157,6 +157,7 @@ describe("direct carrier", () => {
     const fixture = relayFixture(false, { stateDir: holder.stateDir, relay: service });
     cleanup.push(() => fixture.close(), () => service.shutdown());
     service.start();
+    await service.setDirect(false);
     // With direct off and relay in error, offer is still refused as relay_offline
     const base = `http://127.0.0.1:${fixture.app.port}`;
     const offlineResp = await fetch(`${base}/api/relay/offer`, { method: "POST", headers: { origin: base, "x-herdr-update": "1" } });
@@ -362,21 +363,21 @@ describe("direct connections setting", () => {
     writeFileSync(choice(stateDir), text);
   };
 
-  it("is off on a new install, and kept on once turned on", async () => {
+  it("is on on a new install, and kept off once turned off", async () => {
     const fixture = relayFixture();
     cleanup.push(() => fixture.close());
     const service = new RelayService({ stateDir: fixture.stateDir, direct: { addresses: () => [] } });
-    expect(service.status().direct).toEqual({ on: false, carriers: [] });
+    expect(service.status().direct).toEqual({ on: true, carriers: [] });
     // reading the default records no choice
     expect(existsSync(choice(fixture.stateDir))).toBe(false);
-    // When it is turned on
-    await service.setDirect(true);
-    // Then it says so, and a new start reads it back
-    expect(JSON.parse(readFileSync(choice(fixture.stateDir), "utf8"))).toEqual({ on: true });
-    expect(new RelayService({ stateDir: fixture.stateDir, direct: {} }).status().direct?.on).toBe(true);
+    // When it is turned off
     await service.setDirect(false);
+    // Then it says so, and a new start reads it back
     expect(JSON.parse(readFileSync(choice(fixture.stateDir), "utf8"))).toEqual({ on: false });
     expect(new RelayService({ stateDir: fixture.stateDir, direct: {} }).status().direct?.on).toBe(false);
+    await service.setDirect(true);
+    expect(JSON.parse(readFileSync(choice(fixture.stateDir), "utf8"))).toEqual({ on: true });
+    expect(new RelayService({ stateDir: fixture.stateDir, direct: {} }).status().direct?.on).toBe(true);
   });
 
   it("keeps a choice saved before the default changed: turned on stays on, turned off stays off", () => {
@@ -389,13 +390,13 @@ describe("direct connections setting", () => {
     expect(new RelayService({ stateDir: fixture.stateDir, direct: {} }).status().direct?.on).toBe(false);
   });
 
-  it("is off on an install that only ever had the old default, which saved no choice", () => {
+  it("is on on an install that never touched the switch, which saved no choice", () => {
     const fixture = relayFixture();
     cleanup.push(() => fixture.close());
     // an install that ran the relay before (its identity and relay state on disk) and never touched the switch
     loadRelayIdentity(fixture.stateDir);
     writeFileSync(join(fixture.stateDir, "relay", "state.json"), '{"enabled":true}');
-    expect(new RelayService({ stateDir: fixture.stateDir, direct: {} }).status().direct?.on).toBe(false);
+    expect(new RelayService({ stateDir: fixture.stateDir, direct: {} }).status().direct?.on).toBe(true);
     expect(existsSync(choice(fixture.stateDir))).toBe(false);
   });
 
@@ -641,7 +642,7 @@ describe("direct connections with the relay", () => {
     return { fixture, service, offer, port, relay };
   }
 
-  it("bind no listener on a PC that never turned them on: the relay alone carries its devices", async () => {
+  it("listen on a PC that never chose, and bind nothing once turned off: the relay alone carries its devices", async () => {
     const free = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
     const preferredPort = free.port;
     free.stop(true);
@@ -651,8 +652,12 @@ describe("direct connections with the relay", () => {
       const socket = new WebSocket(`ws://127.0.0.1:${preferredPort}/v1/ws?v=1`);
       try { await opened(socket); return true; } catch { return false; } finally { socket.close(); }
     };
-    // Then nothing listens on the direct port, /api/health names no listener, and a phone that offers to take
-    // direct carriers is told none
+    // A PC that never touched the switch listens on its direct port
+    expect(service.status().direct?.carriers).toEqual([`ws://10.0.0.7:${preferredPort}`]);
+    expect(await listening()).toBe(true);
+    // When the owner turns them off, nothing listens on the direct port, /api/health names no listener, and a phone that
+    // offers to take direct carriers is told none
+    await service.setDirect(false);
     expect(service.status().direct).toEqual({ on: false, carriers: [] });
     expect(await listening()).toBe(false);
     const health = await (await fetch(`http://127.0.0.1:${fixture.app.port}/api/health`)).json() as { direct_exposure?: unknown };
@@ -663,7 +668,7 @@ describe("direct connections with the relay", () => {
     } }));
     cleanup.push(() => channel.close());
     expect(channel.directCarriers).toEqual([]);
-    // When the owner turns them on, the same PC listens there
+    // When the owner turns them on again, the same PC listens there
     await service.setDirect(true);
     expect(service.status().direct?.carriers).toEqual([`ws://10.0.0.7:${preferredPort}`]);
     expect(await listening()).toBe(true);

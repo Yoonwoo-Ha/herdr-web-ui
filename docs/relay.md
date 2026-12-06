@@ -1400,8 +1400,8 @@ encrypt end to end whichever relay passes the frames on, and each relay sees wha
 
 ## Direct on the same network
 
-Off unless the PC's owner turns on **Direct connection** (below): until then a connection through the
-relay stays on the relay, and the PC listens on none of the addresses here. While the relay and the
+On unless the PC's owner turns off **Direct connection** (below): while it is off a connection through
+the relay stays on the relay, and the PC listens on none of the addresses here. While the relay and the
 switch are both on, the PC also listens on its private IPv4 addresses (RFC 1918 and link-local,
 port 7319, or another one when that is taken): the one its default route leaves from first, then the
 others, leaving out container, VM and VPN adapters, at most four for the same channel without the relay
@@ -1493,10 +1493,11 @@ plugin ([native-app.md](native-app.md#direct-on-the-same-network)); a browser st
   listener to a client that got in (`direct_exposure`, a field of its own: a 0.4.x app takes any
   `lan_exposure` for an open server), and the app's banner says it in paired-only words. The open-server warning (`lanExposed`) is about the main listener
   only; starting the relay closes the pairing gate, so it never applies while this listener runs.
-- **Off unless turned on.** `POST /api/relay/direct` with `{ "on": true }` turns it on and
+- **On unless turned off.** `POST /api/relay/direct` with `{ "on": true }` turns it on and
   `{ "on": false }` off, kept in `relay/direct.json`, which only that switch writes: no file is no
-  choice and counts as off, as does a file that cannot be read. So a PC that only ever had the
-  earlier default (on) has it off after the update, and one whose owner turned it on keeps it on. `GET /api/relay` says whether it is on and where it listens. Addresses are
+  choice and counts as on (a phone that reaches the PC on its Wi-Fi or over Tailscale needs no relay);
+  a file that cannot be read counts as off. So a PC whose owner never touched the switch listens, and
+  one whose owner turned it off stays off. `GET /api/relay` says whether it is on and where it listens. Addresses are
   read again every 30 s, and the listener follows them on the same port. On Windows the first
   bind of a network address shows Windows' own firewall prompt; declining it leaves the relay as
   the only way in.

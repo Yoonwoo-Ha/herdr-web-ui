@@ -173,7 +173,7 @@ export class RelayService {
   private directStarting: Promise<void> = Promise.resolve();
   /** signed-in sessions over the relay links and the direct carriers alike, against one set of limits */
   private readonly signedIn = new SignedInSessions();
-  /** whether direct connections are on, read once from `relay/direct.json`: off unless turned on */
+  /** whether direct connections are on, read once from `relay/direct.json`: on unless turned off */
   private directOn: boolean | undefined;
 
   constructor(private readonly options: RelayServiceOptions) {
@@ -428,13 +428,14 @@ export class RelayService {
 
   private directEnabled(): boolean {
     if (this.directOn === undefined) {
-      // only a person's choice is ever written (setDirect), so no file is no choice: off, for a new install and for one
-      // that only had the old default (on). A choice that cannot be read is taken as off, so a damaged file never opens
-      // the network
+      // only a person's choice is ever written (setDirect), so no file is no choice: on, as a phone that reaches this PC
+      // on its Wi-Fi or over Tailscale needs no relay (a direct socket runs the same RelaySession as a relay one: Noise
+      // against the key the phone pinned at pairing, then the device's own key or a one-use QR code, direct.ts). A
+      // choice that cannot be read is taken as off, so a damaged file never opens the network
       let text: string | undefined;
       try { text = readFileSync(this.directPath(), "utf8"); }
       catch (error) { if (!(isJsonObject(error) && error.code === "ENOENT")) text = ""; }
-      if (text === undefined) this.directOn = false;
+      if (text === undefined) this.directOn = true;
       else {
         let saved: unknown;
         try { saved = JSON.parse(text); } catch { saved = null; }
