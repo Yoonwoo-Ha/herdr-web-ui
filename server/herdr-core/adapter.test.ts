@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, jest, setSystemTime, spyOn } from "bun:test";
-import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { HerdrError, herdrRpc, paneGet, paneProcessInfo, paneRead, paneSendKeys, paneSendText, sessionSnapshot, subscribeEvents, type EventFrame, paneClose, paneMoveBeside, paneMoveToNewTab, tabClose, tabCreate, tabMove, tabRename, workspaceClose, workspaceCreate, workspaceRename, agentManifests, agentPrompt, agentStart, ping, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
@@ -16,6 +17,8 @@ import type { HerdrPane } from "../../shared/protocol.ts";
 import type { ProcessRow } from "../windows-processes.ts";
 import { type HcTerminal, LAYOUT_DOC } from "./snapshot.ts";
 import { hermesLauncherArgv } from "../fixtures/hermes-installed-launcher.ts";
+import { opencodeRootSessions, opencodeSessionsTitled } from "../opencode.ts";
+import { OPENCODE_LAST_SEEN_SOURCE } from "../../shared/opencode-session.ts";
 
 type Handler = (params: Record<string, unknown>) => unknown;
 
@@ -136,7 +139,7 @@ for (const method of ["call", "open"] as const) {
     }
   });
 }
-async function setup(terminals: HcTerminal[], extra: Record<string, Handler> = {}, observeSeen?: SeenObserver, machine?: string, pc: Pick<AdapterOptions, "platform" | "processTable" | "terminalEnv"> = {}) {
+async function setup(terminals: HcTerminal[], extra: Record<string, Handler> = {}, observeSeen?: SeenObserver, machine?: string, pc: Pick<AdapterOptions, "platform" | "processTable" | "terminalEnv" | "opencodeRoots" | "opencodeTitled"> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ovis-hc-"));
   const socket = join(dir, "herdr.sock");
   const cores: FakeCore[] = [];
@@ -871,6 +874,63 @@ it("asks for a fresh snapshot when a report's kind, message or progress changes,
     expect(await session()).toBeNull();
     t1.status = opencode("idle");
     expect(await session()).toBeNull();
+  });
+
+  // OpenCode 2.4.5 titles no session: its terminal title stays the plain "OpenCode" (recorded: fixtures/opencode-hc-2.4.5.json)
+  it("binds an OpenCode 2.4.5 pane under its plain title to the newest untitled top-level session its terminal named (#5423)", async () => {
+    const recorded = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/opencode-hc-2.4.5.json"), "utf8")) as {
+      session: { id: string; directory: string; time_created: number };
+      terminal: Pick<HcTerminal, "title" | "status" | "records">[];
+    };
+    const dir = mkdtempSync(join(tmpdir(), "ovis-opencode-245-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const path = join(dir, "opencode.db");
+    const db = new Database(path);
+    db.run("CREATE TABLE session_v2 (id text PRIMARY KEY, project_id text NOT NULL, parent_id text, slug text NOT NULL, directory text NOT NULL, title text, version text NOT NULL, time_created integer NOT NULL, time_updated integer NOT NULL)");
+    const row = (id: string, title: string | null, parent: string | null = null) =>
+      db.run("INSERT INTO session_v2 VALUES (?, 'p', ?, ?, ?, ?, '2.4.5', ?, ?)", [id, parent, id, recorded.session.directory, title, recorded.session.time_created, recorded.session.time_created]);
+    const first = recorded.session.id;
+    row(first, null);
+    const [working, resting, asking, answered] = recorded.terminal as [HcTerminal, HcTerminal, HcTerminal, HcTerminal];
+    const t1 = terminal("t1", { ...working });
+    const { socket } = await setup([t1], {}, undefined, undefined, { opencodeRoots: (ids) => opencodeRootSessions(path, ids), opencodeTitled: (title) => opencodeSessionsTitled(path, title) });
+    const session = async () => {
+      const bound = (await sessionSnapshot(socket)).panes[0]!.agent_session;
+      return bound ? `${bound.value} ${bound.source}` : null;
+    };
+    const show = (state: HcTerminal) => { t1.title = state.title; t1.status = state.status; t1.records = state.records ?? {}; };
+    const busy = { app: "opencode", state: "working" };
+    // nothing proves an untitled session is the one on screen (a record names the family shown; at rest there is none):
+    // it is only the session last seen there, through work, rest, a permission ask and its answer. Chat reads the home
+    // screen over it, and no command is sent to it (opencode-last-seen.test.ts)
+    for (const state of [working, resting, asking, answered]) {
+      show(state);
+      expect(await session()).toBe(`${first} ${OPENCODE_LAST_SEEN_SOURCE}`);
+    }
+    // a second session in the same pane, untitled like every 2.4.5 session, while its first turn runs
+    row("ses_second", "New session - 2026-12-06T00:30:00.000Z");
+    t1.records = { ses_second: busy };
+    expect(await session()).toBe(`ses_second ${OPENCODE_LAST_SEEN_SOURCE}`);
+    // a subagent's session is never bound: the newest top-level one stays
+    row("ses_child", null, "ses_second");
+    t1.records = { ses_child: busy };
+    expect(await session()).toBe(`ses_second ${OPENCODE_LAST_SEEN_SOURCE}`);
+    // several records at once (OpenCode's tabs on) bind none, at work and at rest, until one alone is named again
+    t1.records = { [first]: busy, ses_second: busy };
+    expect(await session()).toBeNull();
+    t1.records = {};
+    expect(await session()).toBeNull();
+    t1.records = { ses_second: busy };
+    expect(await session()).toBe(`ses_second ${OPENCODE_LAST_SEEN_SOURCE}`);
+    // the newest one has a title of its own: were it on screen its title would show, so the plain title shows none of them
+    row("ses_titled", "Fix the build");
+    t1.records = { ses_titled: busy };
+    expect(await session()).toBeNull();
+    // and once its title shows, the titled rule binds it
+    t1.title = "OC | Fix the build";
+    t1.records = {};
+    expect(await session()).toBe("ses_titled herdr:opencode");
+    db.close();
   });
 
   it("keeps an OpenCode pane's named sessions in its label, so a pane resting through a restart of Ovis still shows its session", async () => {

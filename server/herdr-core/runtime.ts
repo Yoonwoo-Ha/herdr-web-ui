@@ -15,7 +15,8 @@ import { herdrSocketPath } from "../herdr/client.ts";
 import { BUNDLED_PROBE_TIMEOUT_MS, findHc, type FoundHc } from "./discovery.ts";
 import { adapterAddress } from "./pipe.ts";
 import { platformProcesses, ResumeReports } from "./resume-report.ts";
-import { opencodeDatabasePath, opencodeSessionsTitled } from "../opencode.ts";
+import { opencodeDatabasePath, opencodeRootSessions, opencodeSessionsTitled, opencodeTabsOn } from "../opencode.ts";
+import { processEnvironment } from "../letta-store.ts";
 import { HERDR_CORE, serveRuntime } from "../runtime/capabilities.ts";
 import type { RuntimeName } from "../../shared/machines.ts";
 
@@ -253,7 +254,7 @@ export async function startRuntime(stateDir: string, find: (onRefused?: (bin: st
   const acp = hcMachine() === null ? new AcpChildren(join(stateDir, "acp"), { hc }) : null;
   const adapter = await startHerdrCoreAdapter(hc, adapterAddress(unix ? stateDir : realpathSync.native(stateDir), platform), (address, turn, labels) => coreSeenMarker().observe(address, turn, labels),
     // another machine's OpenCode keeps its sessions there: none of its panes is bound to one here
-    hcMachine() !== null ? { otherMachine: true } : { acp, opencodeTitled: (title) => opencodeSessionsTitled(opencodeDatabasePath(), title), terminalEnv: terminalEnvFor(hc, reading, hcEnv() ?? process.env, coreEnvironment, unix ? join(stateDir, "shell") : undefined) });
+    hcMachine() !== null ? { otherMachine: true } : { acp, opencodeTitled: (title) => opencodeSessionsTitled(opencodeDatabasePath(), title), opencodeRoots: (ids, pid) => opencodeTabsOn((pid === null ? null : processEnvironment(pid)) ?? process.env) ? [] : opencodeRootSessions(opencodeDatabasePath(), ids), terminalEnv: terminalEnvFor(hc, reading, hcEnv() ?? process.env, coreEnvironment, unix ? join(stateDir, "shell") : undefined) });
   if (unix) chmodSync(adapter.socketPath, 0o600);
   // how its Claude or Codex comes back after hc lost a kept terminal, read off this PC's processes: another machine's are not here
   const processes = hcMachine() === null ? platformProcesses(platform) : null;

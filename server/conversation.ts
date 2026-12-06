@@ -38,6 +38,7 @@ import { isKiroChatProcess, resolveKiroTranscript, kiroConversation, kiroToolOut
 import { authorizedTranscript } from "./transcript-store.ts";
 
 import type { ConversationMetadata, ConversationTurn, HerdrPane, SessionSnapshot } from "../shared/protocol.ts";
+import { OPENCODE_LAST_SEEN_SOURCE } from "../shared/opencode-session.ts";
 import { agentGet, herdrSocketPath, paneProcessInfo, paneRead, paneScrollInfo, sessionSnapshot, type ProcessInfo } from "./herdr/client.ts";
 import { resolveAgent } from "./pane-context.ts";
 import { followServedThread, servedStatus } from "./approvals/codex.ts";
@@ -90,7 +91,7 @@ import { CLAUDE_IMAGE_REF, claudeImageType, claudeResultText, createClaudeTransc
 import { POLL_TOOL, REPL_TOOL, replDeliveries, replDispatched, replOutput, virtualCallOutput } from "./claude-code-mode.ts";
 import { forgetSubagents, lineNotifications, subagentDetails, type SubagentDetail } from "./claude-subagents.ts";
 import { launchedAgents } from "./launched-agents.ts";
-import { readsStartScreen, startScreenMetadata } from "./start-screen.ts";
+import { opencodeStartScreenUnused, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
 import { commandTranscriptRecords, PI_EVIDENCE_TYPES, type CommandTranscriptRecord } from "./outcome.ts";
 import { type ClaudeBranch, claudeForks, followClaudeBranch, type PromptChain, turnStarts } from "./transcript-turns.ts";
 import { copilotSetAside } from "./copilot.ts";
@@ -2205,6 +2206,13 @@ async function resolveTranscript(pane: HerdrPane, cwd: string, codexHome?: strin
     if (agent === "opencode") {
       const session = opencodeSessionId(pane);
       if (session === null) throw new ConversationUnavailable("no_session_id");
+      // the session only last seen there, while the pane shows OpenCode's home screen (`/new` at rest): none (#5423). The
+      // visible screen is read as it is: herdr-core reports no scroll geometry, and history scrolled into view never ends
+      // in the home screen's empty composer
+      if (pane.agent_session?.source === OPENCODE_LAST_SEEN_SOURCE) {
+        const screen = await paneRead({ paneId: pane.pane_id, source: "visible", format: "text", timeoutMs: 2_000 }).then((read) => read.text, () => "");
+        if (opencodeStartScreenUnused(screen)) throw new ConversationUnavailable("no_session_id");
+      }
       const path = opencodeDb ?? opencodeDatabasePath();
       if (path === null) throw new ConversationUnavailable("no_session_path");
       return { source: "opencode-transcript", path, session };
@@ -2383,7 +2391,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
         if (fresh !== null) return await notBegun("agy-transcript", fresh, startScreenMetadata("agy-transcript", text));
       }
       // an OpenCode at its home screen, which herdr reports no session for until the first prompt (#3600)
-      if (pane.agent === "opencode" && pane.agent_session == null && error.message === "no_session_id" && page.before === undefined && page.since === undefined && page.from === undefined && pane.agent_status !== "working" && pane.agent_status !== "blocked") {
+      if (pane.agent === "opencode" && (pane.agent_session == null || pane.agent_session.source === OPENCODE_LAST_SEEN_SOURCE) && error.message === "no_session_id" && page.before === undefined && page.since === undefined && page.from === undefined && pane.agent_status !== "working" && pane.agent_status !== "blocked") {
         const fresh = await opencodeFreshSession(pane, await bottomViewport(paneId), opencodeDb ?? opencodeDatabasePath());
         if (fresh !== null) return await notBegun("opencode-transcript", fresh, { model: null, reasoning_effort: null }, true);
       }

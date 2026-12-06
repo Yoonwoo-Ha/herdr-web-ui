@@ -1,6 +1,7 @@
 import nodePath from "node:path";
 import { AGENT_CATALOG, CATALOG_PLATFORMS, type CatalogPlatform } from "../shared/agent-catalog.ts";
 import type { AgentSessionInfo, AgentStatus } from "../shared/herdr-api.generated.ts";
+import { OPENCODE_LAST_SEEN_SOURCE } from "../shared/opencode-session.ts";
 
 /**
  * Today herdr-core's snapshot names its panes here (herdr's TUI names its own); sessions and status
@@ -169,21 +170,39 @@ export function titleStatus(agent: string | null, title: string | null | undefin
   return LETTA_BUSY_TITLE.test(title) ? "working" : "idle";
 }
 
+/** OpenCode's terminal title for a session without a title of its own, and on its home screen (its `app.tsx`). */
+export const OPENCODE_UNTITLED_TITLE = "OpenCode";
+
 export interface SessionFacts {
   /** the sessions the agent named as busy while it ran here (OpenCode's OSC 7501 records), the newest last */
   named?: readonly string[];
   titled?: readonly string[];
+  /**
+   * only while the terminal title is OpenCode's plain `OpenCode` (a session without a title, or its home screen): the named
+   * sessions that are top-level ones in the store, in `named`'s order, each with whether it has no title of its own
+   */
+  untitledShown?: readonly { id: string; untitled: boolean }[];
+  /** the sessions the terminal's OpenCode records name right now (snapshot.ts `opencodeRecords`) */
+  pending?: readonly string[];
 }
 
 /**
  * The conversation a pane's agent shows, in herdr's report shape so every resolver reads one form;
  * null when the facts do not settle it. OpenCode: a record names a busy tab, not the one on screen,
- * so the session is the one it named that alone carries the terminal's title.
+ * so the session is the one it named that alone carries the terminal's title. Under the plain `OpenCode` title (OpenCode
+ * 2.4.5 titles no session, so every one of its sessions shows that way) it is the newest top-level session the terminal
+ * named, while that one has no title: a titled one on screen would put its title there instead (#5423). Nothing proves
+ * that session is the one on screen (a record names the family of the session shown, root first, and none at rest, when
+ * the TUI may have moved to another), so it is bound as the session last seen there (`OPENCODE_LAST_SEEN_SOURCE`): read
+ * for Chat, never sent a command. Several records at once (OpenCode's tabs on) name no one.
  */
 export function paneSession(agent: string | null, facts: SessionFacts): AgentSessionInfo | null {
   if (agent !== "opencode") return null;
   const titled = facts.titled ?? [];
-  return titled.length === 1 && (facts.named ?? []).includes(titled[0]!) ? { agent: "opencode", source: "herdr:opencode", kind: "id", value: titled[0]! } : null;
+  if (titled.length === 1 && (facts.named ?? []).includes(titled[0]!)) return { agent: "opencode", source: "herdr:opencode", kind: "id", value: titled[0]! };
+  const newest = facts.untitledShown?.at(-1);
+  if ((facts.pending ?? []).length > 1 || !newest?.untitled) return null;
+  return { agent: "opencode", source: OPENCODE_LAST_SEEN_SOURCE, kind: "id", value: newest.id };
 }
 
 /**

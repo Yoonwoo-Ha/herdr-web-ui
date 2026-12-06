@@ -25,9 +25,11 @@ import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
 import type { ConversationMetadata, ConversationPart, ConversationTurn, HerdrPane, SkillActivity } from "../shared/protocol.ts";
+import { OPENCODE_LAST_SEEN_SOURCE } from "../shared/opencode-session.ts";
 import { paneProcessInfo } from "./herdr/client.ts";
 import { processStartIdentity, processStartLowerBound } from "./process-start.ts";
 import { opencodeSkillInvocation } from "./skill-invocations/opencode.ts";
+import { parseJsonc, readConfigText } from "./skills/walk.ts";
 import { opencodeStartScreenUnused } from "./start-screen.ts";
 import { trimOutput } from "./tool-output.ts";
 import { MAX_TURNS, OMO_TASK_RESULT_MAX, toolSummary } from "./transcript-records.ts";
@@ -58,10 +60,36 @@ export function opencodeDatabasePath(env: Record<string, string | undefined> = p
   return named ? resolve(data, named) : join(data, "opencode.db");
 }
 
+/** The session a pane's OpenCode shows, or last showed (`OPENCODE_LAST_SEEN_SOURCE`): what Chat reads. */
 export function opencodeSessionId(pane: Pick<HerdrPane, "agent_session">): string | null {
   const session = pane.agent_session;
-  if (session?.agent !== "opencode" || session.source !== "herdr:opencode" || session.kind !== "id" || !SESSION_ID.test(session.value)) return null;
+  if (session?.agent !== "opencode" || (session.source !== "herdr:opencode" && session.source !== OPENCODE_LAST_SEEN_SOURCE) || session.kind !== "id" || !SESSION_ID.test(session.value)) return null;
   return session.value;
+}
+
+/** The session a pane's OpenCode shows now, never only the one last seen there: the one a command or an answer may go to. */
+export function opencodeSessionOnScreen(pane: Pick<HerdrPane, "agent_session">): string | null {
+  return pane.agent_session?.source === "herdr:opencode" ? opencodeSessionId(pane) : null;
+}
+
+/**
+ * Whether OpenCode 2's TUI keeps its session tabs on, run with this environment: `tabs.mode` in its `cli.json`, with
+ * `OPENCODE_CLI_CONFIG_CONTENT` laid over it, is "on", or its default "auto" outside herdr and hc (no `HERDR_ENV=1`,
+ * no `HC_TERMINAL_ID`), as 2.4.5 decides it. A part OpenCode cannot parse leaves its defaults, so it does here too.
+ */
+export function opencodeTabsOn(env: Record<string, string | undefined> = process.env, home = env["HOME"] || homedir()): boolean {
+  // each layer's older `enabled` is read as its `mode` before the layers merge, as OpenCode's config does
+  const modeOf = (read: () => string): unknown => {
+    try {
+      const tabs = record(record(parseJsonc(read())).tabs);
+      return tabs.mode ?? (tabs.enabled === undefined ? undefined : tabs.enabled ? "on" : "off");
+    } catch { return undefined; }
+  };
+  const overlay = env["OPENCODE_CLI_CONFIG_CONTENT"];
+  const mode = (overlay === undefined ? undefined : modeOf(() => overlay))
+    ?? modeOf(() => readConfigText(join(env["XDG_CONFIG_HOME"] || join(home, ".config"), "opencode", "cli.json"), 65_536))
+    ?? "auto";
+  return mode === "on" || (mode === "auto" && env["HERDR_ENV"] !== "1" && !env["HC_TERMINAL_ID"]);
 }
 
 /** Flags an OpenCode TUI may be started with and still open no session; any other (`-c`, `-s`, `--prompt`, `--server`) may open one. */
@@ -783,6 +811,34 @@ export function opencodeSessionsTitled(path: string | null, terminalTitle: strin
       const rows = db.query<{ id: string; title: unknown }, [string, string]>(`SELECT id, title FROM ${table} WHERE substr(title, 1, length(?)) = ?`).all(start, start);
       return rows.flatMap((row) => typeof row.title === "string" && opencodeTerminalTitle(row.title) === terminalTitle ? [row.id] : []);
     }, 0) ?? [];
+  } catch (error) {
+    if (unusable(error) || busy(error)) return [];
+    throw error;
+  }
+}
+
+/** The title OpenCode shows for a session nobody titled, which its TUI treats as none (2.4.5 titles no session at all). */
+const DEFAULT_TITLE = /^(?:New session|Child session) - \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/**
+ * Of these sessions, in their order, the ones the store holds as top-level sessions (no parent), each with whether it
+ * has no title of its own, so its TUI shows it under the plain `OpenCode` terminal title. Read by id, never by text.
+ */
+export function opencodeRootSessions(path: string | null, ids: readonly string[]): { id: string; untitled: boolean }[] {
+  const wanted = ids.filter((id) => SESSION_ID.test(id));
+  if (path === null || wanted.length === 0) return [];
+  try {
+    const rows = withStore(path, (db) => {
+      const flavor = storeFlavor(db);
+      if (flavor === "unknown") return [];
+      const table = flavor === "v1" ? "session" : "session_v2";
+      return db.query<{ id: string; title: unknown }, string[]>(`SELECT id, title FROM ${table} WHERE parent_id IS NULL AND id IN (${wanted.map(() => "?").join(", ")})`).all(...wanted);
+    }, 0) ?? [];
+    const untitled = new Map<string, boolean>(rows.map((row) => [row.id, typeof row.title !== "string" || row.title === "" || DEFAULT_TITLE.test(row.title)]));
+    return wanted.flatMap((id) => {
+      const flag = untitled.get(id);
+      return flag === undefined ? [] : [{ id, untitled: flag }];
+    });
   } catch (error) {
     if (unusable(error) || busy(error)) return [];
     throw error;

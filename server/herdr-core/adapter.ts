@@ -12,7 +12,7 @@ import { jobProcessesBelow } from "../foreground-job.ts";
 import { PAINT_END } from "./attach-session.ts";
 import { type HcConnection, HcError, HcReplyError } from "./connection.ts";
 import { foreignLayout, OVIS_LAYOUT_DOC, type PaneDirection } from "./layout-doc.ts";
-import { isCmdProcess, isHermesInstalledLauncher, paneSession } from "../agent-identity.ts";
+import { isCmdProcess, isHermesInstalledLauncher, OPENCODE_UNTITLED_TITLE, paneSession } from "../agent-identity.ts";
 import { AGENT_CATALOG } from "../../shared/agent-catalog.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE } from "../../shared/submit-outcome.ts";
 import { BROWSER_CDP_ENV } from "../../shared/browser-tools.ts";
@@ -99,6 +99,11 @@ export interface AdapterOptions {
   otherMachine?: boolean;
   /** the OpenCode sessions whose terminal title this is (opencode.ts `opencodeSessionsTitled`); unset, no OpenCode pane shows a session */
   opencodeTitled?: (terminalTitle: string) => readonly string[];
+  /**
+   * of these OpenCode sessions, the store's top-level ones in this order, each with whether it has no title (opencode.ts
+   * `opencodeRootSessions`); none while the OpenCode in front (`pid`, when hc names it) keeps its tabs on
+   */
+  opencodeRoots?: (ids: readonly string[], pid: number | null) => readonly { id: string; untitled: boolean }[];
   /** the PC this server runs on; a test names another */
   platform?: NodeJS.Platform;
   /** this PC's process table, read afresh within `timeoutMs` each time; a test stands in for it */
@@ -185,15 +190,21 @@ export async function startHerdrCoreAdapter(hc: HcConnection, socketPath: string
   // one that rests through a restart of Ovis still shows its session; an empty entry is a terminal
   // seen without OpenCode, whose label is cleared and never read again.
   const sessions = new Map<string, string[]>();
+  // terminals whose last records named several sessions at once (OpenCode's tabs on): none of them is known to be on
+  // screen until a single one is named again
+  const severalNamed = new Set<string>();
   const sessionLabels = sessionLabeler(hc);
   const noteSession = (address: string, status: HcStatus | null | undefined, records: unknown, labels: Readonly<Record<string, string>> | undefined): readonly string[] => {
     const kept = labels?.[OPENCODE_SESSIONS_LABEL] ?? "";
     if (agentOfStatus(status) !== "opencode") {
       sessions.set(address, []);
+      severalNamed.delete(address);
       sessionLabels.label(address, kept, []);
       return [];
     }
     const pending = opencodeRecords(records);
+    if (pending.length > 1) severalNamed.add(address);
+    else if (pending.length === 1) severalNamed.delete(address);
     const before = sessions.get(address) ?? kept.split(" ").filter((id) => id !== "");
     const named = [...before.filter((id) => !pending.includes(id)), ...pending].slice(-NAMED_SESSIONS);
     sessions.set(address, named);
@@ -204,13 +215,15 @@ export async function startHerdrCoreAdapter(hc: HcConnection, socketPath: string
   const sessionOf: SessionOf = (terminal) => {
     const named = noteSession(terminal.address, terminal.status, terminal.records, terminal.labels);
     const titled = named.length === 0 || !terminal.title || !options.opencodeTitled ? [] : options.opencodeTitled(terminal.title);
-    return paneSession(agentOfStatus(terminal.status), { named, titled });
+    const untitledShown = named.length === 0 || terminal.title !== OPENCODE_UNTITLED_TITLE || !options.opencodeRoots || severalNamed.has(terminal.address) ? undefined : options.opencodeRoots(named, terminal.foreground?.pid ?? null);
+    return paneSession(agentOfStatus(terminal.status), { named, titled, pending: opencodeRecords(terminal.records), ...(untitledShown ? { untitledShown } : {}) });
   };
   const forgetTurns = (live: ReadonlySet<string>) => {
     for (const address of firstTurns.keys()) if (!live.has(address)) firstTurns.delete(address);
     for (const address of sessions.keys()) {
       if (live.has(address)) continue;
       sessions.delete(address);
+      severalNamed.delete(address);
       sessionLabels.forget(address);
     }
   };

@@ -2,6 +2,7 @@ import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, us
 import { Bell, ChevronDown, Eye, Plus, CircleHelp, Ellipsis, FolderOpen, Globe, Link, Menu, MessageCircle, MessageSquare, PanelLeft, PanelsTopLeft, Search, SquareTerminal, Target, TextSearch, X } from "lucide-react";
 
 import type { HerdrPane, PaneDirection } from "../shared/protocol.ts";
+import { OPENCODE_LAST_SEEN_SOURCE } from "../shared/opencode-session.ts";
 import { authenticate, createTab, declinePendingKey, movePaneBeside, moveTabToWorkspace, paneSessionKey, shareSeen, swapPaneWith } from "./lib/api.ts";
 import { openGroupItems, useGroupClosedWhenEmpty, useMoreMenu } from "./lib/moreMenu.ts";
 import { layoutActions } from "./lib/layoutActions.ts";
@@ -1317,6 +1318,7 @@ export function App() {
                         agent={item?.agent ?? null}
                         agentStatus={item?.agent_status}
                         agentSession={item ? paneSessionKey(item) : null}
+                        agentSessionLastSeen={item?.agent_session?.source === OPENCODE_LAST_SEEN_SOURCE}
                         acpChild={item?.acp_child === true}
                         acpHold={item?.acp_hold}
                         backgroundTasks={item?.background_tasks ?? 0}

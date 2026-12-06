@@ -467,6 +467,24 @@ test.each([
   expect(parseFallbackPrompt(agent, after.replace(from, to)).id).not.toBe(parseFallbackPrompt(agent, before).id);
 });
 
+// OpenCode 2.4.5 turns the spinner of the tool call its permission dialog asks about above the dialog (#5423)
+test("keeps OpenCode's fallback card while its tool call's spinner turns, and not once the call changes", () => {
+  const [before, after] = ["a", "b"].map((frame) => recorded(`opencode-permission-2.4.5-${frame}`)) as [string, string];
+  expect(after).not.toBe(before);
+  expect(parseFallbackPrompt("opencode", after).id).toBe(parseFallbackPrompt("opencode", before).id);
+  expect(parseFallbackPrompt("opencode", after.replace("⠦ echo matrix", "⠦ rm -rf")).id).not.toBe(parseFallbackPrompt("opencode", before).id);
+});
+
+test("answers OpenCode's fallback card with Esc after its spinner turned (#5423)", async () => {
+  await withPane("opencode", "blocked", recorded("opencode-permission-2.4.5-a"), async (pane) => {
+    const prompt = (await card())!;
+    expect(labels(prompt)).toContain("Esc");
+    pane.screen = recorded("opencode-permission-2.4.5-b");
+    expect(await answer(prompt.id, { option_index: labels(prompt).indexOf("Esc") })).toEqual({ status: 200, code: undefined });
+    expect(pane.sent).toEqual(["esc"]);
+  });
+});
+
 // two tool calls at once draw two tool rows, each with its own spinner frame
 test.each([
   ["maki", "\u280f bash> List directory contents", "\u280b read> Read notes.txt"],

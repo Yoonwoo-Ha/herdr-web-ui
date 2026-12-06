@@ -99,7 +99,8 @@ function readBounded(path: string, bytes: number): string | null {
   } catch { return null; } finally { closeSync(fd); }
 }
 
-function processEnvironment(pid: number): Env | null {
+/** A process's environment on Linux and macOS; null where it cannot be read. */
+export function processEnvironment(pid: number): Env | null {
   if (process.platform === "linux") {
     try {
       const bytes = readFileSync(`/proc/${pid}/environ`);

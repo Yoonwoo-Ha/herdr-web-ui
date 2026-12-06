@@ -1,0 +1,66 @@
+{
+  "opencode": "2.4.5",
+  "hc": "0.1.18",
+  "recorded": "hc get of an isolated hc terminal running OpenCode 2.4.5 (model dsapi/deepseek-v4.1-flash) through a reply, a shell command's permission ask and Esc, and its store's session_v2 row afterwards; directory replaced. OpenCode 2.4.5 titled no session and its terminal title stayed OpenCode throughout (#5423).",
+  "session": {
+    "id": "ses_db742ce65ffeE0cqaIO78a5Ld1",
+    "parent_id": null,
+    "title": null,
+    "directory": "/home/user/project",
+    "time_created": 1796516688299
+  },
+  "terminal": [
+    {
+      "when": "first reply under way",
+      "title": "OpenCode",
+      "status": {
+        "app": "opencode",
+        "state": "working",
+        "title": "New session - 2026-12-06T00:24:48.299Z"
+      },
+      "records": {
+        "ses_db742ce65ffeE0cqaIO78a5Ld1": {
+          "app": "opencode",
+          "state": "working",
+          "title": "New session - 2026-12-06T00:24:48.299Z"
+        }
+      }
+    },
+    {
+      "when": "at rest after it",
+      "title": "OpenCode",
+      "status": {
+        "app": "opencode",
+        "state": "idle"
+      }
+    },
+    {
+      "when": "asking to run a shell command",
+      "title": "OpenCode",
+      "status": {
+        "app": "opencode",
+        "kind": "permission",
+        "msg": "Permission needs input",
+        "state": "blocked",
+        "title": "New session - 2026-12-06T00:24:48.299Z"
+      },
+      "records": {
+        "ses_db742ce65ffeE0cqaIO78a5Ld1": {
+          "app": "opencode",
+          "kind": "permission",
+          "msg": "Permission needs input",
+          "state": "blocked",
+          "title": "New session - 2026-12-06T00:24:48.299Z"
+        }
+      }
+    },
+    {
+      "when": "at rest after Esc",
+      "title": "OpenCode",
+      "status": {
+        "app": "opencode",
+        "state": "idle"
+      }
+    }
+  ]
+}

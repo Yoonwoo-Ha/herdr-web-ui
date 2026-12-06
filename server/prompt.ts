@@ -1070,6 +1070,7 @@ async function readKnownPrompt(
   // v1's own question prompt is read off the screen below (dialogs/opencode.ts, #1386), and the fallback card stands
   // for what no reader knows
   native: if (agent === "opencode") {
+    // a card answers the one request it shows, by its id: also for a session only last seen in the pane (#5423)
     const sessionID = opencodeSessionId(pane);
     if (!sessionID) break native;
     const state = openCodeState.begin(paneId, sessionID);

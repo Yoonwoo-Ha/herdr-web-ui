@@ -161,6 +161,8 @@ const WAITING_LINES: Readonly<Record<string, readonly WaitingLine[]>> = {
   ],
   // "⠋ Using Shell (ls -la)"
   kimi: [{ pattern: new RegExp(`^${BRAILLE_SPINNER} (Using \\S+ \\(.*\\))$`, "u"), steady: "<spinner> $1", each: true }],
+  // the tool call its permission dialog asks about, above it, its spinner turning: "┃  ⠧ echo matrix > denied.txt" (OpenCode 2.4.5)
+  opencode: [{ pattern: new RegExp(`^(┃ +)${BRAILLE_SPINNER} (\\S.*)$`, "u"), steady: "$1<spinner> $2", each: true }],
   // "🌖 Checking with you · 50s · ↑ 11.3k · ↓ 18 tokens", its moon turning
   "dsh-tui": [{ pattern: new RegExp(`^[\\u{1F311}-\\u{1F318}] (\\S(?:.*\\S)?) · ${ELAPSED} · ↑ [\\d.,]+[kKmM]? · ↓ [\\d.,]+[kKmM]? tokens$`, "u"), steady: "<moon> $1 · <time> · <tokens>" }],
 };

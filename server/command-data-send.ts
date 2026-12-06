@@ -9,7 +9,7 @@ import { servedPlan, servedStatus, servedTurn, servesCommands } from "./approval
 import { paneProcessRoots } from "./conversation.ts";
 import { HerdrError, paneGet } from "./herdr/client.ts";
 import { omoControlCall, omoControlSocket } from "./omo-control.ts";
-import { opencodeSessionId } from "./opencode.ts";
+import { opencodeSessionOnScreen } from "./opencode.ts";
 import { openCodePaneService } from "./opencode-native.ts";
 import { compactOpenCodeSession, openCodePermissionsRead, runOpenCodeCommand } from "./opencode-service.ts";
 import type { CommandSend } from "./outcome.ts";
@@ -82,9 +82,10 @@ export async function sendCommandAsData(pane: HerdrPane, route: CommandDataRoute
   if (route.agent === "omo") return await omoEffort(pane, route.level, mayWrite);
   if (process.platform === "win32") return null;
   const bound = await openCodePaneService(pane, undefined, openCodeStateDir);
-  // only the 2.x API measured; and only the session the pane shows now, not one an older check bound
-  if (!bound || !openCodePermissionsRead(bound.service.version) || bound.sessionID !== opencodeSessionId(pane)) return null;
-  if (opencodeSessionId(await paneGet(pane.pane_id)) !== bound.sessionID) return null;
+  // only the 2.x API measured; and only the session the pane shows now, not one an older check bound nor one only last
+  // seen there (an untitled OpenCode 2.4.5 session at rest): that command is typed into the terminal instead
+  if (!bound || !openCodePermissionsRead(bound.service.version) || bound.sessionID !== opencodeSessionOnScreen(pane)) return null;
+  if (opencodeSessionOnScreen(await paneGet(pane.pane_id)) !== bound.sessionID) return null;
   const at = Date.now();
   const answer = route.kind === "compact"
     ? await compactOpenCodeSession(bound.service.config, bound.sessionID, mayWrite)
