@@ -660,6 +660,12 @@ floor of `--fs-meta` holds at scale 1 and only grows with it.
   built-in fonts, never in place of them: the terminal's (after the bundled Symbols Nerd Font Mono,
   which only draws icons) and `--font-ui` in the chat's prose (as `--font-chat`).
 - Composer Enter behavior and folded thinking visibility are preferences, not typography tokens.
+- Attach long pastes is off by default and applies only on this device. When enabled, pastes of
+  1,500 characters or 25 lines become a text attachment. The note above the composer offers **Paste
+  as text** even if the upload fails; there is no new control in the empty composer.
+- Composer images open the existing image viewer. With more than one image, a scrollable thumbnail
+  strip sits below the caption and marks the current image. Files without an image preview stay in
+  the attachment row and do not appear in the viewer. Remove stays separate from Preview.
 - File viewer: `wrapCode` (wrap long lines instead of scrolling sideways; default off),
   `diffStyle`: `unified` (default) or `split` for a repository diff, set by the diff viewer's own
   Unified and Split switch (a phone draws one column whatever it says, and the viewer says so). The

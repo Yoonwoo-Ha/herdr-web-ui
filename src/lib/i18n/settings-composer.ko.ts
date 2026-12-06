@@ -4,6 +4,8 @@
  * so a key lives in only one of them; its header lists the settings files and the register.
  */
 export const SETTINGS_COMPOSER_KO: Record<string, string> = {
+  "Attach long pastes": "긴 붙여넣기를 파일로 첨부",
+  "On this device, paste 1,500 or more characters or 25 or more lines as a text file. Paste as text puts it back in the message box.": "이 기기에서 1,500자 이상 또는 25줄 이상을 붙여넣으면 텍스트 파일로 첨부합니다. ‘텍스트로 붙여넣기’를 누르면 입력창에 글이 들어갑니다.",
   "Paste and send button": "붙여넣고 보내기 버튼",
   "A button in the empty message box sends the text copied on this device as a message.": "빈 입력창의 버튼으로 이 기기에서 복사한 글을 메시지로 보냅니다.",
 

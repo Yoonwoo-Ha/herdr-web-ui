@@ -523,8 +523,8 @@ describe("saved theme migration", () => {
     expect(loadSettings().composerPasteSend).toBe(false);
   });
 
-  it("keeps Expand thinking, Collapse work and Files beside the pane in keys of their own, out of an old tab's whole-record save", () => {
-    for (const [key, stored, initial] of [["expandThinking", "ovis:expand-thinking", false], ["foldWork", "ovis:fold-work", true], ["filesPanel", "ovis:files-panel", false]] as const) {
+  it("keeps device-only toggles in their own keys, out of an old tab's whole-record save", () => {
+    for (const [key, stored, initial] of [["expandThinking", "ovis:expand-thinking", false], ["foldWork", "ovis:fold-work", true], ["filesPanel", "ovis:files-panel", false], ["composerAttachLongPaste", "ovis:composer-attach-long-paste", false]] as const) {
       expect(loadSettings()[key]).toBe(initial);
       saveSettings(sanitizeSettings({ [key]: !initial }));
       expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty(key);

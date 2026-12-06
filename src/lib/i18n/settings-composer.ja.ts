@@ -4,6 +4,8 @@
  * so a key lives in only one of them; its header lists the settings files and the register.
  */
 export const SETTINGS_COMPOSER_JA: Record<string, string> = {
+  "Attach long pastes": "長い貼り付けをファイルにする",
+  "On this device, paste 1,500 or more characters or 25 or more lines as a text file. Paste as text puts it back in the message box.": "このデバイスでは、1,500 文字以上または 25 行以上の貼り付けをテキストファイルとして添付します。「テキストとして貼り付け」で入力欄に戻せます。",
   "Paste and send button": "貼り付けて送信ボタン",
   "A button in the empty message box sends the text copied on this device as a message.": "空の入力欄のボタンで、このデバイスでコピーしたテキストをメッセージとして送ります。",
 

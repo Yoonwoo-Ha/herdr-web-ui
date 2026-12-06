@@ -1667,6 +1667,12 @@ async function route(url: URL, method: string, init: RequestInit | undefined, in
   }
   if (path === "/api/pane/side-question") return json({ answer: SIDE_QUESTION_ANSWER, via: "fork", thread: "demo" } satisfies SideQuestionAnswer);
   if (path === "/api/pane/side-question/close") return json({ ok: true });
+  if (path === "/api/pane/image" && method === "POST") {
+    const body = await bodyOf(init, input);
+    const rawName = typeof body["name"] === "string" && body["name"].trim() !== "" ? body["name"].trim() : "pasted-file.png";
+    const safeName = rawName.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 80) || "pasted-file.txt";
+    return json({ path: `.ovis/${safeName}` });
+  }
   // the demo's agents are recordings, with no session to take a model change: each pill stays display-only, as for a pane without a data path
   if (path === "/api/pane/model") return error("no_model_control", "This pane's agent takes no model change from here", 404);
   if (path === "/api/pane/background-agent") {

@@ -4,6 +4,8 @@
  * so a key lives in only one of them; its header lists the settings files and the register.
  */
 export const SETTINGS_COMPOSER_ZH: Record<string, string> = {
+  "Attach long pastes": "将长文本粘贴为附件",
+  "On this device, paste 1,500 or more characters or 25 or more lines as a text file. Paste as text puts it back in the message box.": "在此设备上，粘贴 1,500 个字符或 25 行及以上的文本时，将其作为文本文件附加。选择“粘贴为文本”可将内容放回消息框。",
   "Paste and send button": "粘贴并发送按钮",
   "A button in the empty message box sends the text copied on this device as a message.": "空输入框中的按钮会把在此设备上复制的文本作为消息发送。",
 

@@ -62,6 +62,9 @@ export function ChatPage() {
             {touch && chip(Sparkles, t("Suggestion"), settings.suggestionChip, (suggestionChip) => update({ suggestionChip }))}
           </span>
         </SettingsRow>
+        <SettingsRow icon={ClipboardPaste} label={t("Attach long pastes")} description={t("On this device, paste 1,500 or more characters or 25 or more lines as a text file. Paste as text puts it back in the message box.")} reset={["composerAttachLongPaste"]}>
+          <Toggle label={t("Attach long pastes")} checked={settings.composerAttachLongPaste} onChange={(composerAttachLongPaste) => update({ composerAttachLongPaste })} />
+        </SettingsRow>
       </SettingsGroup>
 
       <SettingsGroup title={t("Quick replies")} section="quick-replies">

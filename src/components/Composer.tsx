@@ -65,6 +65,7 @@ import {
 } from "../lib/compose.ts";
 import { composerLabelDraw } from "../lib/composerLabelFit.ts";
 import { composerFull, formatChars, pasteOverflow } from "../lib/composerLength.ts";
+import { countPasteLines, createPastedTextFile, shouldAttachLongPaste } from "../lib/composerLongPaste.ts";
 import { normalizeComposerImageFile } from "../lib/composerImageMime.ts";
 import { ImageLabels, imageLabel, labelsUpload, type BoxEdit } from "../lib/imageLabels.ts";
 import { paneStatus } from "../lib/status.ts";
@@ -77,8 +78,10 @@ import { enterSendsOn, quickReplyButtons, useSettings } from "../lib/settings.ts
 import { composerUsage, formatPercent, formatResetIn, HIGH_PERCENT, isCurrent, meterPercent, meterText, planForPane, recordedNote, statusWindows, usageName, useUsage, windowLabel } from "../lib/usage.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { Artifacts } from "./Artifacts.tsx";
+import { ImageLightbox } from "./ImageLightbox.tsx";
 import { OmpBtw } from "./OmpBtw.tsx";
 import { SideQuestions } from "./SideQuestions.tsx";
+import type { GalleryImage } from "../lib/imageViewer.ts";
 import { sideQuestionOf, sideQuestions } from "../lib/sideQuestions.ts";
 import { BackgroundTasks } from "./BackgroundTasks.tsx";
 import { MicButton, VoiceRecordingPill, useDictation } from "./VoiceInput.tsx";
@@ -152,7 +155,10 @@ type Attachment = {
   leftOut: string | null;
 };
 
-type UploadFailure = { attachment: Attachment; failure: UserFailure };
+type PastedAttachmentNote = { readonly pastedAttachment: Attachment; readonly text: string; readonly place: number; readonly lines: number; readonly chars: number };
+type UploadFailure = { attachment: Attachment; failure: UserFailure; readonly pastedFallback?: PastedAttachmentNote };
+type TooLargePasteNote = { readonly attachment: Attachment; readonly message: string; readonly pastedFallback: PastedAttachmentNote };
+type ComposerNote = string | DraftRefusal | UploadFailure | TooLargePasteNote | PastedAttachmentNote;
 
 /** The browser's undo or redo that made the box's input, if one did. */
 function undone(event: Event): BoxEdit["history"] {
@@ -321,6 +327,7 @@ export function Composer({
     for (const id of ids) {
       placed.current.delete(id);
       places.current.delete(id);
+      pastedTexts.current.delete(id);
       removedAttachments.current.add(id);
       releasePreview(id);
     }
@@ -426,8 +433,11 @@ export function Composer({
   const highlightedSearchKey = useRef<string | null>(null);
   const [menuDismissed, setMenuDismissed] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [previewAttachmentId, setPreviewAttachmentId] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [note, setNote] = useState<string | DraftRefusal | UploadFailure | null>(null);
+  const [note, setNote] = useState<ComposerNote | null>(null);
+  const pastedTextCount = useRef(0);
+  const pastedTexts = useRef(new Map<number, PastedAttachmentNote>());
   // the card's own refusal (a reply that is none of its options) is about that card: it goes once the card is answered
   // or another takes its place, and one that comes back after that is not shown. Any other note stays
   const openCard = useRef(card);
@@ -463,6 +473,24 @@ export function Composer({
   const terminalTyped = useMemo(() => typedTerminalCommand(commands, text), [commands, text]);
   const uploading = attachments.some((attachment) => attachment.state === "uploading");
   const roomless = attachments.find((attachment) => attachment.state === "no-room");
+  const previewAttachments = useMemo(
+    () => attachments.filter((attachment) => attachment.previewUrl !== ""),
+    [attachments],
+  );
+  const previewGallery = useMemo<GalleryImage[]>(
+    () => previewAttachments.map((attachment) => ({
+      src: attachment.previewUrl,
+      name: attachment.file.name,
+      file: attachment.file.name,
+    })),
+    [previewAttachments],
+  );
+  const previewIndex = previewAttachmentId === null
+    ? -1
+    : previewAttachments.findIndex((attachment) => attachment.id === previewAttachmentId);
+  useEffect(() => {
+    if (previewAttachmentId !== null && previewIndex < 0) setPreviewAttachmentId(null);
+  }, [previewAttachmentId, previewIndex]);
   const agentLabel = agentDisplayLabel(agent);
   const offered = connected && answerHint === null && suggestion !== null ? suggestion : null;
   const offlineSentence = t(connectedBefore ? "Reconnecting…" : "Connecting…");
@@ -1025,12 +1053,14 @@ export function Composer({
             setAttachments((current) =>
               current.map((item) => (item.id === attachment.id ? { ...item, state: "error" } : item)),
             );
+            const pastedFallback = pastedTexts.current.get(attachment.id);
             if (error instanceof AttachmentTooLargeError) {
-              setNote(attachment.leftOut ? `${error.message} ${attachment.leftOut}` : error.message);
+              const message = attachment.leftOut ? `${error.message} ${attachment.leftOut}` : error.message;
+              setNote(pastedFallback !== undefined ? { attachment, message, pastedFallback } : message);
               return;
             }
             const failure = uploadFailure(error);
-            setNote({ attachment, failure });
+            setNote(pastedFallback !== undefined ? { attachment, failure, pastedFallback } : { attachment, failure });
           },
         )
         .finally(() => {
@@ -1047,9 +1077,9 @@ export function Composer({
 
   /** `place`: where in the text the paste, pick or drop was made, which its paths go to */
   const uploadImages = useCallback(
-    (incoming: readonly File[], place: number) => {
+    (incoming: readonly File[], place: number): readonly Attachment[] => {
       const images = incoming.slice(0, ATTACH_LIMIT);
-      if (images.length === 0) return;
+      if (images.length === 0) return [];
 
       const leftOut = images.length < incoming.length
         ? t("Only the first {count} of {total} files were taken.", { count: images.length, total: incoming.length })
@@ -1073,6 +1103,7 @@ export function Composer({
       setNote(leftOut);
       uploadQueue.current.push(...added);
       pumpUploads();
+      return added;
     },
     [pumpUploads, syncPlaces, t],
   );
@@ -1085,7 +1116,7 @@ export function Composer({
   }, [machineId, paneId, uploadImages, viewOnly]);
 
   const retryUpload = useCallback((attachment: Attachment) => {
-    setNote(null);
+    setNote(pastedTexts.current.get(attachment.id) ?? null);
     setAttachments((current) => current.map((item) => (item.id === attachment.id ? { ...item, state: "uploading" } : item)));
     unfinished.current.add(attachment.id);
     uploadQueue.current.push(attachment);
@@ -1099,9 +1130,12 @@ export function Composer({
     removedAttachments.current.add(attachment.id);
     places.current.delete(attachment.id);
     placed.current.delete(attachment.id);
+    pastedTexts.current.delete(attachment.id);
     releasePreview(attachment.id);
     setAttachments((current) => current.filter((item) => item.id !== attachment.id));
-    setNote((current) => typeof current === "object" && current !== null && "failure" in current && current.attachment.id === attachment.id ? null : current);
+    setNote((current) => typeof current === "object" && current !== null
+      && ((("failure" in current || "message" in current) && current.attachment.id === attachment.id) || ("pastedAttachment" in current && current.pastedAttachment.id === attachment.id))
+      ? null : current);
     if (inserted) {
       setText((current) => {
         const { text: next, edit } = removeMention(current, inserted, [...placed.current.values()]);
@@ -1184,6 +1218,7 @@ export function Composer({
           releasePreview(id);
           places.current.delete(id);
           placed.current.delete(id);
+          pastedTexts.current.delete(id);
         }
         forgetErased();
         movePlaces({ start: 0, removed: sent.length, inserted: 0 }, rest);
@@ -1455,10 +1490,66 @@ export function Composer({
     [acceptSuggestion, agentStatus, carried.length, choices, connected, holdShortcutEnabled, menuDismissed, menuOpen, mobile, offered, onAbort, selectCompletion, selectedIndex, send, sendBeside, setTextAndCaret, enterSends, trigger, waitingAnswer],
   );
 
+  const pasteAttachmentAsText = useCallback((entry: PastedAttachmentNote) => {
+    syncPlaces(textRef.current);
+    const placedNow = placed.current.get(entry.pastedAttachment.id);
+    const pendingPlace = places.current.get(entry.pastedAttachment.id);
+    const insertAt = placedNow === undefined ? pendingPlace ?? entry.place
+      : removeMention(textRef.current, placedNow, [...placed.current.values()]).edit.start;
+    removeAttachment(entry.pastedAttachment);
+    const current = textRef.current;
+    const at = Math.min(Math.max(0, insertAt), current.length);
+    const budget = Math.max(0, MAX_COMPOSER_CHARS - drafted(current).length);
+    const over = Math.max(0, entry.text.length - budget);
+    const chunk = entry.text.slice(0, budget);
+    const next = current.slice(0, at) + chunk + current.slice(at);
+    setTextAndCaret(next, at + chunk.length);
+    if (over > 0) {
+      setNote(t("{count} characters of the paste did not fit: a message holds {max}.", { count: formatChars(over), max: formatChars(MAX_COMPOSER_CHARS) }));
+    } else {
+      setNote(null);
+    }
+    textareaRef.current?.focus();
+  }, [drafted, removeAttachment, setTextAndCaret, syncPlaces, t]);
+
   const onPaste = useCallback(
     (event: ClipboardEvent<HTMLTextAreaElement>) => {
       const box = event.currentTarget;
-      const over = pasteOverflow(box.value, box.selectionStart, box.selectionEnd, event.clipboardData.getData("text"), MAX_COMPOSER_CHARS);
+      const images = Array.from(event.clipboardData.items)
+        .filter((item) => item.kind === "file")
+        .map((item) => item.getAsFile())
+        .filter((file): file is File => file !== null);
+      if (images.length > 0) {
+        event.preventDefault();
+        void uploadImages(images, placeHere());
+        return;
+      }
+      const pasted = event.clipboardData.getData("text");
+      if (settings.composerAttachLongPaste && !viewOnly && !secretUp?.() && shouldAttachLongPaste(pasted)) {
+        event.preventDefault();
+        const selected = readSelection();
+        const start = composingRef.current ? compositionStart.current : selected.start;
+        const end = composingRef.current ? start : selected.end;
+        if (end > start) {
+          const current = textRef.current;
+          setTextAndCaret(current.slice(0, start) + current.slice(end), start);
+        }
+        const file = createPastedTextFile(pasted, ++pastedTextCount.current);
+        const [attached] = uploadImages([file], start);
+        if (attached) {
+          const entry: PastedAttachmentNote = {
+            pastedAttachment: attached,
+            text: pasted,
+            place: start,
+            lines: countPasteLines(pasted),
+            chars: pasted.length,
+          };
+          pastedTexts.current.set(attached.id, entry);
+          setNote(entry);
+        }
+        return;
+      }
+      const over = pasteOverflow(box.value, box.selectionStart, box.selectionEnd, pasted, MAX_COMPOSER_CHARS);
       if (over > 0) {
         // the box cuts the paste itself; the change event it fires would clear a note, so this one is kept for it
         const cut = t("{count} characters of the paste did not fit: a message holds {max}.", { count: formatChars(over), max: formatChars(MAX_COMPOSER_CHARS) });
@@ -1466,15 +1557,8 @@ export function Composer({
         setNote(cut);
         setTimeout(() => { pasteCutNote.current = null; }, 0);
       }
-      const images = Array.from(event.clipboardData.items)
-        .filter((item) => item.kind === "file")
-        .map((item) => item.getAsFile())
-        .filter((file): file is File => file !== null);
-      if (images.length === 0) return;
-      event.preventDefault();
-      void uploadImages(images, placeHere());
     },
-    [placeHere, t, uploadImages],
+    [placeHere, readSelection, secretUp, setTextAndCaret, settings.composerAttachLongPaste, t, uploadImages, viewOnly],
   );
 
   const onDrop = useCallback(
@@ -1519,6 +1603,9 @@ export function Composer({
     : hint === "near-limit" ? composerFull(outgoing.length, MAX_COMPOSER_CHARS) ? t("{max}-character limit", { max: formatChars(MAX_COMPOSER_CHARS) }) : t("{count} characters left", { count: MAX_COMPOSER_CHARS - outgoing.length })
     : hint === "uploading" ? t("Uploading file…") : offlineSentence;
   const failed = note !== null && typeof note === "object" && "failure" in note ? note : null;
+  const pastedNote = note !== null && typeof note === "object" && "pastedAttachment" in note ? note : null;
+  const pastedTile = pastedNote === null ? undefined : attachments.find(({ id }) => id === pastedNote.pastedAttachment.id);
+  const pastedFallback = failed?.pastedFallback;
   const failedReason = failed === null ? null : failureReason(failed.failure);
   const shownDetail = failed === null ? null
     : failed.failure.cause !== null || (failed.failure.detail !== null && failedReason !== failed.failure.detail)
@@ -1526,6 +1613,13 @@ export function Composer({
       : null;
   const noteLine = note === null ? null : typeof note === "string" ? note : "failure" in note
     ? [failedReason === null ? t("{name} could not be attached", { name: note.attachment.file.name }) : t("{name} could not be attached: {reason}", { name: note.attachment.file.name, reason: failedReason }), note.attachment.leftOut].filter((part) => part !== null).join(" ")
+    : "message" in note ? note.message
+    : "pastedAttachment" in note
+      ? pastedTile === undefined ? null
+        : pastedTile.state === "uploading" ? t("Uploading file…")
+        : note.lines === 1
+          ? t("Attached 1 line ({chars} chars) as {name}.", { chars: formatChars(note.chars), name: pastedTile.file.name })
+          : t("Attached {lines} lines ({chars} chars) as {name}.", { lines: formatChars(note.lines), chars: formatChars(note.chars), name: pastedTile.file.name })
     : note.note;
   useLayoutEffect(fitStatus, [fitStatus, agent, shownModel, shownEffort, paneModel.state !== null, metadata?.permission_mode,
     metadata?.context?.window, mobile, usageCaption, usage?.problem, hintText, dictation.shown, backgroundTasks,
@@ -1595,8 +1689,8 @@ export function Composer({
 
       {/* why the message in the box did not go: on the box's top edge, read with it, its one way on beside it */}
       {note !== null && noteLine !== null && (
-        <div className="composer-note" role="alert">
-          <TriangleAlert className="composer-note-icon" aria-hidden="true" />
+        <div className={`composer-note${pastedNote !== null ? " is-info" : ""}`} role={pastedNote !== null ? "status" : "alert"}>
+          {pastedNote !== null ? <FileText className="composer-note-icon" aria-hidden="true" /> : <TriangleAlert className="composer-note-icon" aria-hidden="true" />}
           <div className="composer-note-text">
             {noteLine}
             {failed !== null && (failed.failure.advice !== null || shownDetail !== null) && <details className="composer-note-details">
@@ -1608,7 +1702,14 @@ export function Composer({
           {/* the draft named above, never what has replaced it since: the server checks; a box it could
               not tell empty, sent over only in the same Claude terminal the refusal was for */}
           {typeof note === "object" && ("failure" in note
-            ? offersRetry(note.failure) && <button type="button" className="composer-note-action" disabled={!connected} onClick={() => retryUpload(note.attachment)}>{t("Try again")}</button>
+            ? (offersRetry(note.failure) || pastedFallback !== undefined) && <div className="composer-note-actions">
+              {offersRetry(note.failure) && <button type="button" className="composer-note-action" disabled={!connected} onClick={() => retryUpload(note.attachment)}>{t("Try again")}</button>}
+              {pastedFallback !== undefined && <button type="button" className="composer-note-action" onClick={() => pasteAttachmentAsText(pastedFallback)}>{t("Paste as text")}</button>}
+            </div>
+            : "message" in note
+              ? <button type="button" className="composer-note-action" onClick={() => pasteAttachmentAsText(note.pastedFallback)}>{t("Paste as text")}</button>
+            : "pastedAttachment" in note
+              ? <button type="button" className="composer-note-action" onClick={() => pasteAttachmentAsText(note)}>{t("Paste as text")}</button>
             : <div className="composer-note-actions">
               {"draft" in note && <button type="button" className="composer-note-action" disabled={!connected || sending} onClick={() => sendDraft(note.draft)}>{t("Send it")}</button>}
               <button type="button" className="composer-note-action" disabled={!connected || uploading || roomless !== undefined || sending || (text.trim().length === 0 && carried.length === 0)}
@@ -1755,22 +1856,57 @@ export function Composer({
 
         {attachments.length > 0 && (
           <div className="composer-attachments" aria-label={t("Attached files")}>
-            {attachments.map((attachment) => (
-              <div className={`composer-attachment is-${attachment.state}`} key={attachment.id}>
-                {attachment.previewUrl ? <img src={attachment.previewUrl} alt={attachment.file.name} />
-                  : <span className="composer-attachment-file" title={attachment.file.name}><FileText aria-hidden="true" /><span>{attachment.file.name}</span></span>}
-                <span className="composer-attachment-state">
-                  {/* a tile that failed or has no room shows the glyph alone: the line above or below the box
-                      already says what happened, once */}
-                  {attachment.state === "no-room" || attachment.state === "error"
-                    ? <><TriangleAlert aria-hidden="true" /><span className="visually-hidden">{t(attachment.state === "error" ? "Failed" : "No room")}</span></>
-                    : t(attachment.state === "uploading" ? "Uploading" : "Attached")}
-                </span>
-                <button type="button" aria-label={t("Remove {file}", { file: attachment.file.name })} onClick={() => removeAttachment(attachment)}>
-                  <X aria-hidden="true" />
-                </button>
-              </div>
-            ))}
+            {attachments.map((attachment) => {
+              const ready = attachment.state === "ready";
+              const attachedWord = t("Attached");
+              return (
+                <div
+                  className={`composer-attachment is-${attachment.state}`}
+                  data-kind={attachment.previewUrl ? "image" : "file"}
+                  key={attachment.id}
+                >
+                  {attachment.previewUrl ? (
+                    <button
+                      type="button"
+                      className="composer-attachment-preview"
+                      aria-label={ready
+                        ? `${t("Preview {file}", { file: attachment.file.name })} (${attachedWord})`
+                        : t("Preview {file}", { file: attachment.file.name })}
+                      title={ready ? `${attachment.file.name} · ${attachedWord}` : attachment.file.name}
+                      onClick={() => setPreviewAttachmentId(attachment.id)}
+                    >
+                      <img src={attachment.previewUrl} alt={attachment.file.name} />
+                    </button>
+                  ) : (
+                    <span
+                      className="composer-attachment-file"
+                      title={ready ? `${attachment.file.name} · ${attachedWord}` : attachment.file.name}
+                      aria-label={ready ? `${attachment.file.name} (${attachedWord})` : attachment.file.name}
+                    >
+                      <FileText aria-hidden="true" />
+                      <span>{attachment.file.name}</span>
+                    </span>
+                  )}
+                  {!ready && (
+                    <span className="composer-attachment-state">
+                      {/* a tile that failed or has no room shows the glyph alone: the line above or below the box
+                          already says what happened, once */}
+                      {attachment.state === "no-room" || attachment.state === "error"
+                        ? <><TriangleAlert aria-hidden="true" /><span className="visually-hidden">{t(attachment.state === "error" ? "Failed" : "No room")}</span></>
+                        : t("Uploading")}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="composer-attachment-remove"
+                    aria-label={t("Remove {file}", { file: attachment.file.name })}
+                    onClick={() => removeAttachment(attachment)}
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -1959,6 +2095,14 @@ export function Composer({
       </div>
       {/* above the whole composer: inside the surface it would cover the text being dictated */}
       {dictation.shown && <VoiceRecordingPill dictation={dictation} align="start" />}
+      {previewIndex >= 0 && (
+        <ImageLightbox
+          images={previewGallery}
+          index={previewIndex}
+          filmstrip
+          onClose={() => setPreviewAttachmentId(null)}
+        />
+      )}
     </div>
   );
 }
