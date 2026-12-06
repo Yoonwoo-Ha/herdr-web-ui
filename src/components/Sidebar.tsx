@@ -29,7 +29,7 @@ import { rosterPanes } from "../lib/dagPane.ts";
 import { useSidebarActivity } from "../lib/sidebarActivity.tsx";
 import { filterWorkspaceGroups, machineFilter } from "../lib/sidebarFilter.ts";
 import { useSidebarFilter } from "../lib/sidebarFilterContext.ts";
-import { shownSidebarLists, useSettings } from "../lib/settings.ts";
+import { showsWorkspaceTree, useSettings } from "../lib/settings.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { SHEET_QUERY } from "../lib/sheets.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
@@ -251,7 +251,7 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
   const twoLine = settings.sidebarRows === "two";
   // Settings → Appearance → Agents under workspaces, and always with the sidebar switch's Workspaces: that list alone
   // would show no agent at all, where Better Sidebar's Spaces tab lists what runs under each space
-  const agentTree = settings.sidebarAgentTree || shownSidebarLists(settings) === "workspaces";
+  const agentTree = showsWorkspaceTree(settings);
   const machineId = useMachineId();
   const pressPane = useContext(PanePressContext);
   // what the PC's herdr answers for its workspaces (lib/machineContext.tsx): herdr-core has no worktrees, and
@@ -487,8 +487,9 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
   // in tab/pane order to keep them reachable (#3884). A workspace without agents stays a direct-select leaf row.
   const workspaceWorkers = (workspace: WorkspaceInfo, workspacePanes: readonly PaneInfo[]): SidebarAgent[] => {
     if (!agentTree) return [];
-    const agents = agentRows.filter((entry) => entry.pane.workspace_id === workspace.workspace_id && (filtered === null || filtered.panes.has(entry.pane.pane_id)));
-    if (agents.length === 0) return [];
+    const workspaceAgents = agentRows.filter((entry) => entry.pane.workspace_id === workspace.workspace_id);
+    if (workspaceAgents.length === 0) return [];
+    const agents = filtered === null ? workspaceAgents : workspaceAgents.filter((entry) => filtered.panes.has(entry.pane.pane_id));
     const shells = workspacePanes.filter((candidate) => !agentByPane.has(candidate.pane_id) && (filtered === null || filtered.panes.has(candidate.pane_id)));
     if (shells.length === 0) return agents;
     const tabCount = snapshot?.tabs.length ?? 0;

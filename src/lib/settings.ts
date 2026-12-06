@@ -78,6 +78,16 @@ export function shownSidebarLists(settings: Pick<Settings, "sidebarListSwitch" |
   return settings.sidebarListSwitch && !(settings.sidebarAgentTree && settings.sidebarHideAgentsList) ? settings.sidebarLists : null;
 }
 
+/**
+ * Whether the workspaces list shows child rows (agents and sibling shells) under each workspace
+ * that has agents: Settings → Appearance → Agents under workspaces, or the sidebar switch's
+ * Workspaces view, except while the switch hides the workspaces list under Agents.
+ */
+export function showsWorkspaceTree(settings: Pick<Settings, "sidebarListSwitch" | "sidebarLists" | "sidebarAgentTree" | "sidebarHideAgentsList">): boolean {
+  const lists = shownSidebarLists(settings);
+  return lists !== "agents" && (settings.sidebarAgentTree || lists === "workspaces");
+}
+
 export interface Settings {
   terminalInputMode: "auto" | "line" | "direct";
   keyBarExtras: KeyBarExtra[];

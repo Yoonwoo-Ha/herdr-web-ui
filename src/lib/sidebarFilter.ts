@@ -2,9 +2,10 @@
  * A row is matched by the palette's fuzzy matcher (lib/paletteSearch.ts), its membership alone
  * and never its rank, on the labels the row shows: the PC's name; a workspace's name and the
  * branch its row says; an agent row's title, its agent's kind and name, and the tab name its
- * context line says. A shell has no row of its own, so its title is not searched. Nothing hidden
- * is searched: no working directory, no transcript, no
- * environment, no token value, no id.
+ * context line says; and, when the workspace tree is shown under workspaces that have agents,
+ * a sibling shell row's title and tab name. A shell without a row of its own (tree off, or a
+ * shell-only workspace) is not searched. Nothing hidden is searched: no working directory, no
+ * transcript, no environment, no token value, no id.
  *
  * The idea, a row that survives when it, a header over it or a row under it matches, is adapted
  * from agent-of-empires' sidebar filter (THIRD_PARTY_NOTICES.md); its substring matcher, facets
@@ -74,6 +75,7 @@ export function workspaceLabels(workspace: Pick<WorkspaceInfo, "label">, branch:
 
 export function paneLabels(pane: HerdrPane, entry: SidebarAgent | undefined, workspaceTabs: readonly TabInfo[], t: Translate): string[] {
   const agent = entry?.agent ?? null;
+  const tab = entry ? entry.tab : workspaceTabs.find((candidate) => candidate.tab_id === pane.tab_id);
   const labels = [
     shownPaneTitle(pane, agent?.title),
     entry?.canonicalAgent,
@@ -81,7 +83,7 @@ export function paneLabels(pane: HerdrPane, entry: SidebarAgent | undefined, wor
     agent?.name,
     agent?.display_agent,
     pane.display_agent,
-    entry ? agentTabName(entry.tab, workspaceTabs, t) : null,
+    agentTabName(tab, workspaceTabs, t),
   ];
   return [...new Set(labels.flatMap((label) => {
     const text = nonblank(label);
@@ -89,7 +91,7 @@ export function paneLabels(pane: HerdrPane, entry: SidebarAgent | undefined, wor
   }))];
 }
 
-function filterMachine(query: string, machine: FilterMachine, selection: SidebarSelection, t: Translate, branches: ReadonlyMap<string, string> | undefined, named: boolean, count: { matches: number }): MachineFilter {
+function filterMachine(query: string, machine: FilterMachine, selection: SidebarSelection, t: Translate, branches: ReadonlyMap<string, string> | undefined, named: boolean, agentTree: boolean, count: { matches: number }): MachineFilter {
   const matched = named && matchesQuery(query, machine.name);
   if (matched) count.matches += 1;
   const onThisPc = selection.machineId === machine.id;
@@ -106,6 +108,7 @@ function filterMachine(query: string, machine: FilterMachine, selection: Sidebar
     }
     const head = (workspaceId: string): string => headOf.get(workspaceId) ?? workspaceId;
     const agentByPane = new Map(sidebarAgents(snapshot).map((entry) => [entry.pane.pane_id, entry]));
+    const agentWorkspaces = new Set([...agentByPane.values()].map((entry) => entry.pane.workspace_id));
     const tabsByWorkspace = new Map<string, TabInfo[]>();
     for (const tab of snapshot.tabs) tabsByWorkspace.set(tab.workspace_id, [...(tabsByWorkspace.get(tab.workspace_id) ?? []), tab]);
     const selectedPaneId = onThisPc ? selection.paneId : null;
@@ -116,8 +119,9 @@ function filterMachine(query: string, machine: FilterMachine, selection: Sidebar
     }
     const ownPanes = new Set<string>();
     for (const pane of roster) {
-      if (!agentByPane.has(pane.pane_id)) continue;
-      if (paneLabels(pane, agentByPane.get(pane.pane_id), tabsByWorkspace.get(pane.workspace_id) ?? [], t).some((label) => matchesQuery(query, label))) ownPanes.add(pane.pane_id);
+      const entry = agentByPane.get(pane.pane_id);
+      if (entry === undefined && !(agentTree && agentWorkspaces.has(pane.workspace_id))) continue;
+      if (paneLabels(pane, entry, tabsByWorkspace.get(pane.workspace_id) ?? [], t).some((label) => matchesQuery(query, label))) ownPanes.add(pane.pane_id);
     }
     count.matches += ownWorkspaces.size + ownPanes.size;
     for (const workspace of snapshot.workspaces) {
@@ -146,26 +150,38 @@ function filterMachine(query: string, machine: FilterMachine, selection: Sidebar
   return { shown: matched || onThisPc || workspaces.size > 0 || panes.size > 0 || snapshot === null, matched, workspaces, matchedWorkspaces, revealedWorkspaces, panes, matchedPanes };
 }
 
-export function sidebarFilter(query: string, machines: readonly FilterMachine[], selection: SidebarSelection, t: Translate, branches: SidebarBranchLabels = new Map(), unnamed: ReadonlySet<string> = new Set()): SidebarFilter {
+export function sidebarFilter(query: string, machines: readonly FilterMachine[], selection: SidebarSelection, t: Translate, branches: SidebarBranchLabels = new Map(), unnamed: ReadonlySet<string> = new Set(), agentTree = false): SidebarFilter {
   if (query.trim().length === 0) return query === "" ? NO_FILTER : { ...NO_FILTER, query };
   const count = { matches: 0 };
   const byMachine = new Map<string, MachineFilter>();
-  for (const machine of machines) byMachine.set(machine.id, filterMachine(query, machine, selection, t, branches.get(machine.id), !unnamed.has(machine.id), count));
+  for (const machine of machines) byMachine.set(machine.id, filterMachine(query, machine, selection, t, branches.get(machine.id), !unnamed.has(machine.id), agentTree, count));
   return { query, active: true, machines: byMachine, matches: count.matches };
 }
 
 /**
- * PC names, workspace names and the branches their rows say, and the title each agent row shows;
- * never a path, a transcript or an id.
+ * PC names, workspace names and the branches their rows say, the title each agent row shows, and
+ * when the workspace tree is shown, the title each sibling shell row shows; never a path, a
+ * transcript or an id.
  */
-export function filterSuggestions(machines: readonly FilterMachine[], branches: SidebarBranchLabels = new Map(), unnamed: ReadonlySet<string> = new Set()): string[] {
+export function filterSuggestions(machines: readonly FilterMachine[], branches: SidebarBranchLabels = new Map(), unnamed: ReadonlySet<string> = new Set(), agentTree = false): string[] {
   const labels = new Set<string>();
   for (const machine of machines) {
     if (!unnamed.has(machine.id)) labels.add(machine.name);
     for (const workspace of machine.snapshot?.workspaces ?? []) for (const label of workspaceLabels(workspace, branches.get(machine.id)?.get(workspace.workspace_id))) labels.add(label);
-    for (const entry of sidebarAgents(machine.snapshot)) {
+    const snapshot = machine.snapshot;
+    const agents = sidebarAgents(snapshot);
+    for (const entry of agents) {
       const title = shownPaneTitle(entry.pane, entry.agent?.title);
       if (title !== null) labels.add(title);
+    }
+    if (agentTree && snapshot) {
+      const agentPaneIds = new Set(agents.map((entry) => entry.pane.pane_id));
+      const agentWorkspaces = new Set(agents.map((entry) => entry.pane.workspace_id));
+      for (const pane of rosterPanes(snapshot.panes)) {
+        if (agentPaneIds.has(pane.pane_id) || !agentWorkspaces.has(pane.workspace_id)) continue;
+        const title = shownPaneTitle(pane, undefined);
+        if (title !== null) labels.add(title);
+      }
     }
   }
   return [...labels].filter((label) => label.trim() !== "");

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { act, createElement } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 
-import { HC_OTHER_WORKSPACE_ID } from "../../shared/machines.ts";
+import { HC_OTHER_WORKSPACE_ID, type Machine } from "../../shared/machines.ts";
 import type { SessionSnapshot, WorkspaceInfo } from "../../shared/protocol.ts";
 import type { AppActions } from "../lib/actions.ts";
 import { AppLayoutContext, appLayoutOf, type LayoutOffer, ReorderContext } from "../lib/machineContext.tsx";
@@ -15,6 +15,7 @@ import { inactiveSidebarFilter, type SidebarFilter } from "../lib/sidebarFilter.
 import { SidebarFilterProvider } from "../lib/sidebarFilterContext.ts";
 import { currentSidebarPins, setSidebarPins } from "../lib/sidebarPins.ts";
 import { ReorderCoordinator } from "../lib/workspaceOrder.ts";
+import { MachineSidebar } from "./MachineSidebar.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 
 const TUI = appLayoutOf({ version: "0.9.5", protocol: 22 });
@@ -517,11 +518,101 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
         };
         await draw(snapshot, TUI, true, { actions: spying, selectedPaneId: "api:claude", filter: workspaceFilter });
         expect(agentsUnder("api")).toEqual(["api:claude", "api:codex", "api:shell"]);
+
+        // filter matching only a sibling shell pane still renders that shell row and unfolds its workspace (#5438)
+        page.window.localStorage.setItem("ovis:workspace-agents-folded:local", JSON.stringify(["api"]));
+        const shellOnlyMatchFilter: SidebarFilter = {
+          query: "zsh", active: true, matches: 1,
+          machines: new Map([["local", { shown: true, matched: false, workspaces: new Set(["api", "ops"]), matchedWorkspaces: new Set<string>(), revealedWorkspaces: new Set(["api"]), panes: new Set(["api:shell", "ops:shell"]), matchedPanes: new Set(["api:shell"]) }]]),
+        };
+        await draw(snapshot, TUI, true, { actions: spying, selectedPaneId: "ops:shell", filter: shellOnlyMatchFilter });
+        expect(agentsUnder("api")).toEqual(["api:shell"]);
+        expect(page.one('li[data-agent-pane="api:shell"]').classList.contains("is-filter-context")).toBe(false);
+        expect(agentsUnder("ops")).toEqual([]);
       } finally {
         fetch.mockRestore();
       }
     });
   }
+
+  it("filters non-agent shell rows in MachineSidebar when the workspace tree is shown and excludes them otherwise (#5438)", async () => {
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
+    const activity = { seqs: () => new Map<string, number>(), status: () => undefined };
+    const api: WorkspaceInfo = { ...workspace("api"), label: "checkout-api", active_tab_id: "api:t2", tab_count: 2, pane_count: 2 };
+    const ops = workspace("ops");
+    const snapshot: SessionSnapshot = {
+      protocol: 22, version: "test", workspaces: [api, ops], layouts: [], agents: [],
+      tabs: [
+        { tab_id: "api:t1", workspace_id: "api", label: "1", number: 1, pane_count: 1, focused: false, agent_status: "idle" },
+        { tab_id: "api:t2", workspace_id: "api", label: "release", number: 2, pane_count: 1, focused: true, agent_status: "idle" },
+        { tab_id: "ops:t1", workspace_id: "ops", label: "ops-tab", number: 1, pane_count: 1, focused: true, agent_status: "idle" },
+      ],
+      panes: [
+        { pane_id: "api:claude", workspace_id: "api", tab_id: "api:t1", terminal_id: "t1", revision: 1, focused: false, agent: "claude", agent_status: "idle", label: "Idempotent payments" },
+        { pane_id: "api:shell", workspace_id: "api", tab_id: "api:t2", terminal_id: "t2", revision: 1, focused: true, agent_status: "idle", label: "Tag v1.4.0" },
+        { pane_id: "ops:shell", workspace_id: "ops", tab_id: "ops:t1", terminal_id: "t3", revision: 1, focused: true, agent_status: "idle", label: "Deploy scripts" },
+      ],
+    };
+    const machine = { id: "local", kind: "local", name: "Desk", enabled: true, state: "connected", snapshot, error: null, action_required: null, remote_ovis: null } as unknown as Machine;
+    const frames: FrameRequestCallback[] = [];
+    Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; } });
+    const mountSidebar = async (stored: Record<string, string>) => {
+      await page.render(null);
+      frames.length = 0;
+      page.window.localStorage.clear();
+      page.window.localStorage.setItem("ovis:sidebar-filter-shown", "true");
+      for (const [key, value] of Object.entries(stored)) page.window.localStorage.setItem(key, value);
+      await page.render(createElement(SettingsProvider, null, createElement(ReorderContext.Provider, { value: new ReorderCoordinator() },
+        createElement(MachineSidebar, {
+          machines: [machine], selectedMachineId: "local", selectedPaneId: "ops:shell", activity, actions,
+          appLayout: () => TUI, onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
+        }))));
+      await act(async () => { for (const frame of frames.splice(0)) frame(0); });
+    };
+    const filterField = () => page.one<HTMLInputElement>(".sidebar-filter-input");
+    const emptyMessage = () => [...page.container.querySelectorAll(".sidebar-filter-empty")].map((el) => el.textContent?.trim()).filter(Boolean);
+    const suggestionValues = () => [...page.container.querySelectorAll<HTMLOptionElement>(".sidebar-filter datalist option")].map((option) => option.value);
+
+    try {
+      const treeConfigs: Record<string, string>[] = [
+        { "ovis:sidebar-agent-tree": "true" },
+        { "ovis:sidebar-agent-tree": "false", "ovis:sidebar-list-switch": "true", "ovis:sidebar-lists": JSON.stringify("workspaces") },
+      ];
+      for (const stored of treeConfigs) {
+        await mountSidebar(stored);
+        expect(suggestionValues()).toContain("Tag v1.4.0");
+        expect(suggestionValues()).not.toContain("Deploy scripts");
+
+        await page.type(filterField(), "Tag v1.4.0");
+        expect(agentsUnder("api")).toEqual(["api:shell"]);
+        expect(emptyMessage()).toEqual([]);
+
+        await page.type(filterField(), "release");
+        expect(agentsUnder("api")).toEqual(["api:shell"]);
+        expect(emptyMessage()).toEqual([]);
+
+        // shell-only workspace pane title stays unsearched even with the tree on
+        await page.type(filterField(), "Deploy scripts");
+        expect(agentsUnder("api")).toEqual([]);
+        expect(agentsUnder("ops")).toEqual([]);
+        expect(emptyMessage()[0]).toContain("No workspaces or agents match");
+      }
+
+      // Tree off: shell rows are not shown, so filtering by shell title or tab name reports no match.
+      await mountSidebar({ "ovis:sidebar-agent-tree": "false", "ovis:sidebar-list-switch": "false" });
+      expect(suggestionValues()).not.toContain("Tag v1.4.0");
+      await page.type(filterField(), "Tag v1.4.0");
+      expect(emptyMessage()[0]).toContain("No workspaces or agents match");
+
+      // Agents-only switch view hides the workspace tree even if sidebarAgentTree is on.
+      await mountSidebar({ "ovis:sidebar-agent-tree": "true", "ovis:sidebar-list-switch": "true", "ovis:sidebar-lists": JSON.stringify("agents") });
+      expect(suggestionValues()).not.toContain("Tag v1.4.0");
+      await page.type(filterField(), "Tag v1.4.0");
+      expect(emptyMessage()[0]).toContain("No agents match");
+    } finally {
+      fetch.mockRestore();
+    }
+  });
 
   it("lets a TUI PC's rows be dragged and moved with Alt+arrows", async () => {
     const coordinator = await draw(roster([workspace("a"), workspace("b")]), TUI);
