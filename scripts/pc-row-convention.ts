@@ -13,7 +13,8 @@ const FIELDS = new Set(["kind", "reason", "previous"]);
 const GATES = new Set(["pcReachability", "pcOpenability", "accountOpenablePcs", "accountOtherRows"]);
 const ACCOUNT_ROW = "src/lib/account/myPcs.ts";
 const ACCOUNT_READERS = new Set([ACCOUNT_ROW, "src/lib/relay/pcOpenability.ts"]);
-const pcSurfaces = (): string[] => files("{src/components,src/lib/relay,src/lib/account}/**/*.{ts,tsx}")
+// one glob per directory: Bun.Glob matches nothing for a brace set whose entries hold a "/" ({src,server}/** is fine)
+export const pcSurfaces = (): string[] => ["src/components", "src/lib/relay", "src/lib/account"].flatMap((dir) => files(`${dir}/**/*.{ts,tsx}`))
   .filter((file) => !file.includes(".test.")).map((file) => file.replaceAll("\\", "/"));
 
 /** Inspect the read, not how its result gets compared: this also covers switches, includes and destructuring. */

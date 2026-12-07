@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { demoLaunchCounts, demoLaunches, directContextCounts, directContexts } from "./direct-contexts.ts";
 import { fixedSleepCounts, fixedSleeps, markedWaitCounts, markedWaits, turnWaitCounts, turnWaitFiles, turnWaits } from "./fixed-sleeps.ts";
-import { pcRowOffenders } from "./pc-row-convention.ts";
+import { pcRowOffenders, pcSurfaces } from "./pc-row-convention.ts";
 import { fail, files, importClosure, lineOf, read, repo, stripComments } from "./source-scan.ts";
 
 const SOURCES = [...files("{src,server,shared,scripts,site,telemetry,integrations}/**/*.{ts,tsx,mjs,js}"), "vite.config.ts"];
@@ -26,6 +26,11 @@ const specifiers = (file: string): { specifier: string; at: string }[] =>
 it("PC lists render pcRow and browser modules do not inspect account admission flags", () => {
   fail(pcRowOffenders(), "Render pcRow's word, dot and open result in components. Use pcOpenability instead of inspecting MyPc.accountOpen directly.");
 }, 30_000);
+
+it("checks the PC surfaces in every directory the PC row rule names", () => {
+  // a glob that matches nothing makes the rule above pass on any code
+  expect(pcSurfaces()).toEqual(expect.arrayContaining(["src/components/ShellPcs.tsx", "src/lib/relay/shell.tsx", "src/lib/account/desktopPcs.ts"]));
+});
 
 it("reports direct and computed MyPc.accountOpen reads but not a chosen Attempt key or row write", () => {
   const dir = mkdtempSync(join(tmpdir(), "ovis-pc-row-"));
