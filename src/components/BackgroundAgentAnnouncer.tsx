@@ -1,3 +1,4 @@
+import { machineOnline } from "../lib/relay/pcSession.ts";
 import { useEffect, useRef, useState } from "react";
 import { paneStorageId, type Machine } from "../../shared/machines.ts";
 import type { AgentStatus } from "../../shared/protocol.ts";
@@ -23,7 +24,7 @@ export function BackgroundAgentAnnouncer({ machines, openMachineId, openPaneId }
     const next = new Map<string, PaneState>();
     const lines: string[] = [];
     for (const machine of machines) {
-      if (machine.state !== "connected" || !machine.snapshot) continue;
+      if (!machineOnline(machine) || !machine.snapshot) continue;
       const { panes, workspaces, finish_epoch: epoch } = machine.snapshot;
       for (const pane of panes) {
         if (!pane.agent || pane.restore_error) continue;

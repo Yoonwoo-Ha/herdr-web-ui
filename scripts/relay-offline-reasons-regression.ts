@@ -1,10 +1,10 @@
 /**
- * Machine offline and Could not reach this machine, where they belong (measurement nc0, step S2: every PC off, the phone's
+ * Off and Could not reach this machine, where they belong (measurement nc0, step S2: every PC off, the phone's
  * list still read "pc-a · Open · Ready"). Two real PCs the account heard from five minutes ago, so the account alone calls
  * both Ready, both paired on this device:
  *
  * - pc-a is stopped while the page is open. This device's own check of it then finds nobody at the relay: its row on Add
- *   a PC (the front page) is noted Off, and opening it ends on a screen headed Machine offline, with Try again.
+ *   a PC (the front page) is noted Off, and opening it ends on a screen headed Off, with Try again.
  * - the relay goes out of this device's reach (every socket to it closes before the relay assigns it). Opening m1-box
  *   ends on a screen headed Could not reach this machine, with Try again; once the relay is back, Try again reaches m1-box.
  *
@@ -327,13 +327,13 @@ try {
           await shot("back-reached");
 
           assert.equal(offlineNote, off, `${tag}: stopped pc-a's row on My PCs is noted Off`);
-          assert.deepEqual(offlineOpen, { title: t("Machine offline"), retry: 1 }, `${tag}: Open anyway ends on Machine offline with Try again`);
+          assert.deepEqual(offlineOpen, { title: off, retry: 1 }, `${tag}: Open anyway ends on Off with Try again`);
           assert.deepEqual(unreachableOpen, { title: t("Could not reach this machine"), retry: 1 }, `${tag}: with the relay out of reach, Open ends on Could not reach this machine with Try again`);
           assert.ok(reached !== "pc-offline", `${tag}: once the relay is back, Try again reaches m1-box (${reached})`);
           assert.ok(offlineScroll <= 0 && unreachableScroll <= 0, `${tag}: the front page does not scroll sideways (${offlineScroll}, ${unreachableScroll} px)`);
           assert.deepEqual(errors, [], `${tag}: no page error`);
           await closeMarked(context);
-          return `PASS ${tag}: stopped pc-a is noted Off on My PCs and Open ends on Machine offline with Try again; with the relay out of reach Open on m1-box ends on Could not reach this machine, and Try again reaches it once the relay is back (${reached})`;
+          return `PASS ${tag}: stopped pc-a is noted Off on My PCs and Open ends on Off with Try again; with the relay out of reach Open on m1-box ends on Could not reach this machine, and Try again reaches it once the relay is back (${reached})`;
         }
       }
 

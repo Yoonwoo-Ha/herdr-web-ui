@@ -26,18 +26,18 @@ export function routeWords(route: DeviceRoute, relay: string | undefined, t: Tra
  * One row's connection: state first, then the way and the round trip, as Tailscale's status reads
  * ("active; direct"). The way is about speed only: every way carries the same end-to-end channel.
  */
-export function ConnectionLine({ state, reason = null }: { state: LineState; reason?: string | null }) {
+export function ConnectionLine({ state, reason = null, word, dot = GLYPH[state.kind] }: { state: LineState; word?: string; dot?: StatusDotState | null; reason?: string | null }) {
   const t = useT();
   return (
     <span className="connection-line" data-connection={state.kind}>
       <span className="connection-status">
-        <StatusDot state={GLYPH[state.kind]} size="inline" />
+        {dot && <StatusDot state={dot} size="inline" />}
         {/* one run of text beside the dot, so a narrow row wraps it between words, never inside one */}
         <span className="connection-text">
           {state.kind === "connected" || state.kind === "answered" ? <>
-            {state.kind === "connected" ? (state.here ? t("Connected to this PC now") : t("Connected")) : t("Answers")} · {routeWords(state.route, state.relay, t)}
+            {word ?? (state.kind === "connected" ? (state.here ? t("Connected to this PC now") : t("Connected")) : t("Answers"))} · {routeWords(state.route, state.relay, t)}
             {state.rttMs !== null && <> · <span className={state.rttMs > SLOW_MS ? "connection-slow" : undefined}>{t("{n} ms", { n: state.rttMs })}</span></>}
-          </> : state.kind === "checking" ? t("Connecting…") : state.text}
+          </> : word ?? (state.kind === "checking" ? t("Connecting…") : state.text)}
         </span>
       </span>
       {reason !== null && state.kind === "offline" && <span className="connection-reason">{reason}</span>}

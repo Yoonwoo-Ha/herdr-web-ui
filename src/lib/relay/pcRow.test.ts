@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import type { MyPc } from "../account/myPcs.ts";
 import { pcRow } from "./pcRow.ts";
 
-it("keeps a live answer on screen during recheck without admitting a newly listed PC", () => {
+it("keeps the live finding during recheck but displays a newly listed PC as held", () => {
   const pc: MyPc = {
     server_id: "desk", name: "Desk", paired: false, offline: true, outdated: false,
     linked: false, listed: true, joined: true, accountOpen: true, last_seen_at: "2026-12-01",
@@ -10,8 +10,9 @@ it("keeps a live answer on screen during recheck without admitting a newly liste
   };
   const row = pcRow({ pc, probe: { kind: "checking", previous: { kind: "answered", route: "lan", rttMs: 8 } },
     here: { devices: [], fresh: true, keyed: true } });
-  expect(row.word).toBe("on");
-  expect(row.dot).toBe("ready");
+  expect(row.word).toBe("held");
+  expect(row.dot).toBe("needs-you");
+  expect(row.answer?.route).toBe("lan");
   expect(row.checking).toBe(true);
   expect(row.open).toEqual({ open: false, reason: "new_pc" });
 });
@@ -37,4 +38,12 @@ it("keeps a paired PC this device saw too old on Update though a check answers, 
   expect(pcRow({ pc, probe })).toMatchObject({ word: "update", dot: "needs-you", off: false });
   expect(pcRow({ pc, probe: { kind: "offline", reason: "pc" } }).word).toBe("update");
   expect(pcRow({ pc, savedOutdated: false, probe }).word).toBe("on");
+});
+
+it("holds an unreadable window ahead of a live answer and a failed session, but never holds an existing pairing", () => {
+  const facts = { probe: { kind: "answered", route: "lan", rttMs: 8 }, canAdd: true } as const;
+  const pc = { new_until_unreadable: true } as const;
+  expect(pcRow({ ...facts, pc, failure: "pc-unresponsive" })).toMatchObject({ word: "held", actions: { add: false } });
+  expect(pcRow({ ...facts, pc: { ...pc, paired: true } }).word).toBe("on");
+  expect(pcRow({ ...facts, pc: { ...pc, outdated: true } }).word).toBe("update");
 });

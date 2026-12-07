@@ -29,10 +29,10 @@ export function nameTails(pcs: readonly NamedPc[]): ReadonlyMap<string, string> 
   for (const same of byName.values()) {
     const ids = same.filter((pc): pc is NamedPc & { readonly serverId: string } => typeof pc.serverId === "string" && pc.serverId !== "");
     // one PC drawn twice (a PC this PC watches, also this device's own row) is one PC, not two of one name
-    const distinct = new Set(ids.map((pc) => pc.serverId)).size + same.filter((pc) => !pc.serverId).length;
-    if (distinct < 2 || ids.length === 0) continue;
+    const distinct = new Set(ids.map((pc) => pc.serverId)).size;
+    if (distinct < 2) continue;
     let length = SHORTEST;
-    while (length < LONGEST && new Set(ids.map((pc) => pc.serverId.slice(0, length))).size < new Set(ids.map((pc) => pc.serverId)).size) length += 1;
+    while (length < LONGEST && new Set(ids.map((pc) => pc.serverId.slice(0, length))).size < distinct) length += 1;
     for (const pc of ids) tails.set(pc.key, pc.serverId.slice(0, length));
   }
   return tails;

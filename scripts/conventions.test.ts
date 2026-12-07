@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, posix } from "node:path";
+import { join, posix, relative } from "node:path";
 import { demoLaunchCounts, demoLaunches, directContextCounts, directContexts } from "./direct-contexts.ts";
 import { fixedSleepCounts, fixedSleeps, markedWaitCounts, markedWaits, turnWaitCounts, turnWaitFiles, turnWaits } from "./fixed-sleeps.ts";
 import { pcRowOffenders, pcSurfaces } from "./pc-row-convention.ts";
@@ -24,7 +24,7 @@ const specifiers = (file: string): { specifier: string; at: string }[] =>
   specifiersIn(stripComments(read(file))).map(({ specifier, line }) => ({ specifier, at: `${file}:${line}: ${specifier}` }));
 
 it("PC lists render pcRow and browser modules do not inspect account admission flags", () => {
-  fail(pcRowOffenders(), "Render pcRow's word, dot and open result in components. Use pcOpenability instead of inspecting MyPc.accountOpen directly.");
+  fail(pcRowOffenders(), "Render pcRow's word, dot and open result in components; do not word Machine.state or interpret PcStatus. Use pcOpenability instead of inspecting MyPc.accountOpen directly.");
 }, 30_000);
 
 it("checks the PC surfaces in every directory the PC row rule names", () => {
@@ -51,6 +51,48 @@ it("reports direct and computed MyPc.accountOpen reads but not a chosen Attempt 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}, 30_000);
+
+it("rejects a component wording a picked machine state while allowing an unrelated state", () => {
+  const dir = mkdtempSync(join(repo, ".pc-word-"));
+  const file = "src/components/Screen.tsx";
+  const parent = join(dir, "src/components");
+  try {
+    mkdirSync(parent, { recursive: true });
+    const machines = relative(parent, join(repo, "shared/machines.ts")).replaceAll("\\", "/");
+    writeFileSync(join(dir, file), `import type { Machine } from "./${machines}";
+export const text = (pc: Pick<Machine, "state">) => pc.state === "connected" ? "Online" : "Offline";
+export const other = (job: {state: string}) => job.state;`);
+    expect(pcRowOffenders([file], dir)).toEqual([`${file}:2: pc.state`]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}, 30_000);
+
+const stateWordFixtures: [string, string, string][] = [
+  ["session adapter", "const word = pcSession(m).state;", "pcSession(m).state"],
+  ["machine-state table", "type Words = Record<State, string>;", "State"],
+  ["const-key lookup", 'const k = "state"; const word = m[k];', "m[k]"],
+  ["generic getter", 'const word = get(m, "state");', 'get(m, "state")'],
+  ["translated comparison", 'const word = m.state === "connected" ? t("Online") : t("Offline");', "m.state"],
+  ["indirect comparison", 'const up = m.state === "connected"; const word = up ? "Online" : "Offline";', "m.state"],
+  ["rendered comparison", 'const badge = m.state === "connected" ? <b>On</b> : <i>Off</i>;', "m.state"],
+];
+it.each(stateWordFixtures)("rejects a %s wording fixture even in a behaviour reader", (_, body, read) => {
+  const dir = mkdtempSync(join(repo, ".pc-rule-"));
+  const file = "src/components/MachineSidebar.tsx";
+  const parent = join(dir, "src/components");
+  try {
+    mkdirSync(parent, { recursive: true });
+    const from = (name: string) => relative(parent, join(repo, name)).replaceAll("\\", "/");
+    const preamble = [
+      `import type { Machine, MachineState as State } from "${from("shared/machines.ts")}";`,
+      `import { machineOnline, pcSession } from "${from("src/lib/relay/pcSession.ts")}";`,
+      "declare const m: Machine, t: (s: string) => string;",
+      "const get = <T, K extends keyof T>(obj: T, k: K) => obj[k];",
+      "const enabled = machineOnline(m);",
+    ];
+    writeFileSync(join(dir, file), [...preamble, body].join("\n"));
+    expect(pcRowOffenders([file], dir)).toEqual([`${file}:${preamble.length + 1}: ${read}`]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 30_000);
 
 describe("imports", () => {

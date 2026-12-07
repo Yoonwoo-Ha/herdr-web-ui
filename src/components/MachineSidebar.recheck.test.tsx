@@ -5,6 +5,7 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import type { Machine } from "../../shared/machines.ts";
 import type { AppActions } from "../lib/actions.ts";
 import { SettingsProvider } from "../lib/settings.ts";
+import { PagePcs } from "./PagePcs.tsx";
 import { MachineSidebar } from "./MachineSidebar.tsx";
 import { RECHECK_HOLD_MS } from "./MachineOffLine.tsx";
 import { getTransport, setTransport } from "../lib/transport.ts";
@@ -180,8 +181,8 @@ it("offers no Check again for a connected PC or an off PC of the relay, and to a
   expect(recheckButtons()).toHaveLength(0);
   expect(page.container.querySelectorAll('[class="machine-off"]')).toHaveLength(0);
   // the relay took the connection and nothing answered in time: it cannot be reached, and may be off, no more
-  expect(page.one('[class^="machine-dot"]').getAttribute("title")).toBe("The PC is not answering");
-  expect(page.one('[class="machine-state visually-hidden"]').textContent).toBe("The PC is not answering");
+  expect(page.one('[class^="machine-dot"]').getAttribute("title")).toBe("Off · The relay answered, but the PC did not.");
+  expect(page.one('[class="machine-state visually-hidden"]').textContent).toBe("Off · The relay answered, but the PC did not.");
   await page.render(null);
   await mount([local, sshPc({})], true);
   expect(recheckButtons()).toHaveLength(0);
@@ -212,7 +213,7 @@ it("tells a lost relay carrier as a mark beside the PC's own name that opens why
     await page.render(null);
     // the reconnect found the relay, and nobody there for the PC: #4909's words for it
     setTransport({ ...transport, unreached: "pc" });
-    expect(await open()).toEqual(["The PC is not answering", "The PC is not answering"]);
+    expect(await open()).toEqual(["Off", "Off"]);
     expect(note()).toBe("The relay answered, but the PC did not. Checked 2 min ago.");
     await act(async () => { [...page.container.ownerDocument.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent?.includes("Retry"))!.click(); });
     expect(retried).toBe(1);
@@ -253,7 +254,7 @@ it("opens a PC's menu from the button a screen reader reads, and leaves a Tailsc
   expect(header.querySelector("[data-way]")).toBeNull();
   laidOut();
   await act(async () => { header.querySelector<HTMLButtonElement>(".machine-menu-reader")!.click(); });
-  expect(document.querySelector(".machine-menu-state")?.textContent).toBe("Connected \u00b7 Direct connection");
+  expect(document.querySelector(".machine-menu-state")?.textContent).toBe("On \u00b7 Direct connection");
   expect(header.querySelector(".machine-title")!.getAttribute("aria-haspopup")).toBeNull();
 });
 
@@ -284,10 +285,10 @@ it("says on the desktop's link row why an account PC that answers could not be o
     pcs: [{ server_id: officeId, name: "Office" }], status: new Map([[officeId, { kind: "answered", route: "relay", rttMs: 3 } as const]]),
     failures, accountOff: new Set(), recheck: (serverId) => { asked.push(serverId); }, signInAgain: null,
   });
-  const draw = (failures: DesktopKeyPcs["failures"]) => page.render(createElement(SettingsProvider, null, createElement(MachineSidebar, {
+  const draw = (failures: DesktopKeyPcs["failures"]) => page.render(<SettingsProvider><PagePcs shown desktop={keyPcs(failures)}>{createElement(MachineSidebar, {
     machines: [local], selectedMachineId: "local", selectedPaneId: null, activity, actions,
-    onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {}, desktopKeyPcs: keyPcs(failures),
-  })));
+    onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
+  })}</PagePcs></SettingsProvider>);
   const row = () => page.container.querySelector(`a[href="/s/${officeId}/"]`)?.closest("li") ?? null;
   const said = () => ({ state: row()?.getAttribute("data-pc-state") ?? null, reason: row()?.querySelector(".shell-pc-reason")?.textContent ?? null,
     checkAgain: row()?.querySelector("button.shell-pc-check")?.textContent ?? null });

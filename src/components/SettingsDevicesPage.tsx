@@ -1,3 +1,6 @@
+import { machineOnline, pcSession } from "../lib/relay/pcSession.ts";
+import { CheckOpenAgain, usePagePcRow } from "./PagePcs.tsx";
+import { pcWordText } from "./relayPcState.tsx";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Download, EyeOff, Pencil, Plug, Plus, RefreshCw, Trash2, Unplug } from "lucide-react";
 
@@ -31,7 +34,7 @@ import { HostedAccountGroup } from "./AccountHead.tsx";
 import { useHostedSignIn } from "../lib/account/hostedSignIn.ts";
 import { AccountPcRows, NameTail, NoAccountPcHint } from "./AccountPcs.tsx";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
-import { machineStatusDot, manageActions, STATE_WORD } from "./MachineSidebar.tsx";
+import { machineStatusDot, manageActions } from "./MachineSidebar.tsx";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
 import { StatusDot } from "./StatusDot.tsx";
 import { pcWay, usePcWayWord } from "../lib/pcWay.ts";
@@ -390,12 +393,15 @@ export function MyPcRow({ machine, outside, items, rename = null, tail, selected
   const [why, setWhy] = useState(false);
   const managed = items.length > 0 && rename === null;
   // the runtime only once the PC said which: an older one says nothing, and is not taken for herdr TUI
-  const runtime = machine.state === "connected" && machine.runtime !== undefined ? [machine.runtime === "herdr-core" ? "herdr-core" : "herdr TUI", machine.herdr?.version].filter(Boolean).join(" ") : null;
+  const pageRow = usePagePcRow();
+  const row = pageRow(machine.relay?.server_id ?? machine.server_id, { session: pcSession(machine) });
+  const online = machineOnline(machine) && row.failure === undefined && !row.off;
+  const runtime = online && machine.runtime !== undefined ? [machine.runtime === "herdr-core" ? "herdr-core" : "herdr TUI", machine.herdr?.version].filter(Boolean).join(" ") : null;
   return (
     <>
-    <li className={`devices-row${machine.state === "connected" ? "" : " is-away"}${managed ? " has-press-menu" : ""}${selected ? " is-orbit-selected" : ""}`} data-way={way ?? undefined} data-machine={machine.id}
+    <li className={`devices-row${online ? "" : " is-away"}${managed ? " has-press-menu" : ""}${selected ? " is-orbit-selected" : ""}`} data-way={way ?? undefined} data-machine={machine.id}
       {...(managed ? { ...pressMenu, title: t("Right-click or press and hold for its menu") } : {})}>
-      <StatusDot state={machineStatusDot(machine)} size="inline" />
+      <StatusDot state={machineStatusDot(machine, row)} size="inline" />
       <div className="devices-name">
         {rename !== null
           ? <input className="input devices-pc-rename" defaultValue={machine.name} maxLength={100} autoFocus aria-label={t("Rename {name}", { name: machine.name })} spellCheck={false} autoComplete="off"
@@ -407,9 +413,10 @@ export function MyPcRow({ machine, outside, items, rename = null, tail, selected
             onBlur={() => rename(null)} />
           : <span className="settings-label">{machine.name}<NameTail tail={tail} /><span className="devices-kind">{way === null ? "PC" : wayWord(way)}</span>
             {outside && <button type="button" className="devices-kind is-outside" aria-expanded={why} onClick={() => setWhy(!why)}>{t("Outside the account")}</button>}</span>}
-        <span className="settings-description">{runtime ?? t(STATE_WORD[machine.state])}</span>
+        <span className="settings-description">{runtime ?? pcWordText(row.word, t)}</span>
         {why && <span className="settings-description devices-outside-why">{t("Sign in to this account in that PC's own Ovis, and it is reached through the relay instead.")}</span>}
       </div>
+      <CheckOpenAgain retry={row.retryOpen} />
       {managed && <div className="devices-actions">
         <button ref={menuButton} type="button" className="btn btn-ghost devices-row-menu" aria-haspopup="menu" aria-expanded={menu !== null}
           onClick={(event) => setMenu({ anchor: event.currentTarget, point: undefined })}>{t("Manage {name}", { name: machine.name })}</button>

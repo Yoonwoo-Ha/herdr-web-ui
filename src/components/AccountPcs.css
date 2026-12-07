@@ -126,11 +126,12 @@
   overflow-wrap: anywhere;
 }
 
+.relay-shell-pcs > li > .shell-pc-check { margin-block-end: var(--space-2); }
+
 .account-pc-join {
   width: 100%;
   background: none;
   border: 0;
-  border-bottom: var(--hairline) solid var(--border);
   font: inherit;
   text-align: start;
   cursor: pointer;

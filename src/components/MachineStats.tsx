@@ -1,3 +1,4 @@
+import { machineOnline } from "../lib/relay/pcSession.ts";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
 import type { Machine } from "../../shared/machines.ts";
 import type { SystemDisk, SystemReport } from "../../shared/system.ts";
@@ -84,7 +85,7 @@ export function PcLoadStatus({ machine, active = true }: { machine: Machine | nu
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
-  const enabled = active && machine !== null && machine.state === "connected" && machine.kind !== "hc";
+  const enabled = active && machine !== null && machineOnline(machine) && machine.kind !== "hc";
   const retryKey = machine ? `${machine.state}:${machine.source_boot_id ?? ""}:${machine.herdr?.version ?? ""}` : "";
   const { report, unavailable } = useSystemStats(machine?.id ?? "local", enabled, retryKey);
   const line = enabled && !unavailable && report !== null ? formatPcLoad(t, report) : null;

@@ -18,8 +18,4 @@ export const DASHBOARD_ZH: Record<string, string> = {
   "Approve on {name}": "在 {name} 上批准",
   "The PC decides who gets in, not the account": "由电脑决定谁能进入，而不是账户",
   "This device can open {name}": "此设备可以打开 {name}",
-  "The relay turned this device away. Wait a minute, then check again.": "中继拒绝了此设备的连接。请等一分钟后再检查。",
-  "Last seen {when}.": "上次在线：{when}。",
-  "Checked {when}.": "检查于：{when}。",
-  "This device could not reach the relay. Check this device's network.": "此设备无法连接中继。请检查此设备的网络。",
 };

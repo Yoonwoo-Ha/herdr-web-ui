@@ -54,7 +54,6 @@ function labelMapUses(): [key: string, file: string][] {
   const value = /^\s+\w+: "([^"]*)",?$/gm;
   return [
     ...grab("lib/status.ts", "STATUS_WORD", value),
-    ...grab("components/MachineSidebar.tsx", "STATE_WORD", value),
     ...grab("components/Composer.tsx", "SOURCE_LABEL", value),
     ...grab("../shared/portal.ts", "PORTAL_AUTH_PROBLEMS", value),
     ...grab("components/ThemeCard.tsx", "THEME_NAMES", /^\s+"?[\w-]+"?: "([^"]*)",?$/gm),
@@ -83,7 +82,6 @@ describe.each([["Korean", KO, /연결|접속/], ["Japanese", JA, /接続/], ["Ch
 describe.each(Object.entries(DICTIONARIES))("%s state words", (_name, dictionary) => {
   it.each([
     ["Ready", "Ready · not in the account yet"],
-    ["Offline", "Offline · {when}"],
   ])("reuses the %p word inside %p", (word, composed) => {
     expect(dictionary[composed]).toBeString();
     expect(dictionary[composed]).toContain(dictionary[word]!);
@@ -92,10 +90,10 @@ describe.each(Object.entries(DICTIONARIES))("%s state words", (_name, dictionary
 
 describe.each([["Korean", KO, ["업데이트", "갱신"]], ["Japanese", JA, ["アップデート", "更新"]], ["Chinese", ZH, ["更新", "升级"]]] as const)("%s update journey", (_name, dictionary, synonyms) => {
   it("names the update with one word", () => {
-    const term = synonyms.find((word) => dictionary["Update needed"]?.includes(word));
+    const term = synonyms.find((word) => dictionary["Update needed|pc state"]?.includes(word));
     expect(term).toBeString();
     const journey = [
-      "Update needed",
+      "Update needed|pc state",
       "Update Ovis on {name}",
       "Update the app",
       "{name} needs a newer version of this app.",
@@ -156,7 +154,7 @@ const PART_FILES: Record<string, string[]> = {
   updates: ["components/UpdateControls.tsx", "lib/updateProgress.ts"],
   palette: ["components/CommandPalette.tsx"],
   setup: ["components/AddAgentPanel.tsx", "components/AgentTile.tsx", "components/AgentsSettings.tsx", "components/SettingsAgentTopics.tsx", "components/AgentCallsRows.tsx"],
-  relay: ["components/RelayShell.tsx", "components/RelayShellScreens.tsx", "components/NoPcOnline.tsx", "components/RelayAddPc.tsx", "components/ConnectStart.tsx", "components/AccountPcs.tsx", "lib/relay/shell.tsx", "lib/relay/accountController.ts", "components/relayFailureText.ts"],
+  relay: ["components/relayPcState.tsx", "components/RelayShell.tsx", "components/RelayShellScreens.tsx", "components/NoPcOnline.tsx", "components/RelayAddPc.tsx", "components/ConnectStart.tsx", "components/AccountPcs.tsx", "lib/relay/shell.tsx", "lib/relay/accountController.ts", "components/relayFailureText.ts"],
   guide: ["components/SetupGuide.tsx", "components/SetupGuideResume.tsx", "components/RelayOnlyWarning.tsx"],
   dashboard: ["components/AddPcSheet.tsx", "components/relayPcState.tsx"],
   "runtime-move": ["components/RuntimeMove.tsx", "components/RuntimeMoveViews.tsx", "lib/runtimeMove.ts"],

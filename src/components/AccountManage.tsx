@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { accountLabel } from "../../shared/account-asker.ts";
 import type { PairedDevice } from "../../shared/protocol.ts";
@@ -19,6 +19,7 @@ import { NameTail, signInOfAccount } from "./AccountPcs.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { RegisteredDevices } from "./RegisteredDevices.tsx";
 import type { Shown } from "../lib/account/hostedSignIn.ts";
+import { pcWordText } from "./relayPcState.tsx";
 import { StatusDot } from "./StatusDot.tsx";
 import { pcRemovalFailure, usePcRemoval } from "./usePcRemoval.tsx";
 
@@ -209,20 +210,9 @@ function AccountPcs({ account, watching, settling }: { readonly account: string;
         {pcs === null ? <li className="account-manage-row account-manage-dim" role="status">{t("Loading…")}</li>
           : pcs === "failed" ? <li className="account-manage-row account-manage-dim" role="alert">{t("PCs could not be loaded.")}</li>
           : pcs.map((pc) => {
-            // Until the first pull, only Manage counts from when the PC was added for Remove.
-            const offline = accountSilentSince(pc.last_seen_at ?? pc.added_at, now);
-            const row = pcRow({ pc: { offline, listed: true, last_seen_at: pc.last_seen_at } });
-            const promptHere = removal.promptFor === pc.server_id && removal.prompt !== null;
-            return (
-              <li key={pc.server_id} className={promptHere ? "account-manage-row account-manage-row-prompt" : "account-manage-row"} data-pc-id={pc.server_id}>
-                <StatusDot state={row.dot ?? "ready"} />
-                <span className="visually-hidden">{row.word === "off" ? t("Offline") : t("Online")}</span>
-                <span className="account-manage-name account-manage-pc"><span>{pc.label}</span><NameTail tail={tails.get(pc.server_id)} /></span>
-                {/* a PC in use lists itself again on its next pull: only an offline one is offered, whatever its age */}
-                {offline && !watching && !settling && <button type="button" className="btn account-head-btn" data-action="remove-pc" onClick={() => ask(pc, pc.label)}>{t("Remove")}</button>}
-                {promptHere && <div className="account-manage-prompt">{removal.prompt}</div>}
-              </li>
-            );
+            const prompt = removal.promptFor === pc.server_id ? removal.prompt : null;
+            return <DirectoryPcRow key={pc.server_id} pc={pc} now={now} tail={tails.get(pc.server_id)} prompt={prompt}
+              onRemove={watching || settling ? undefined : () => ask(pc, pc.label)} />;
           })}
         {Array.isArray(pcs) && unconfirmed.map((pc) => {
           const promptHere = removal.promptFor === pc.server_id && removal.prompt !== null;
@@ -258,4 +248,19 @@ function AccountPcs({ account, watching, settling }: { readonly account: string;
       )}
     </section>
   );
+}
+
+/** Only Manage counts from addition until the first check-in when deciding whether removal is offered. */
+export function DirectoryPcRow({ pc, now, tail, prompt, onRemove }: { pc: DirectoryPc; now: number; tail?: string | undefined; prompt: ReactNode; onRemove?: (() => void) | undefined }) {
+  const t = useT();
+  const offline = accountSilentSince(pc.last_seen_at ?? pc.added_at, now);
+  const row = pcRow({ pc: { ...pc, offline, listed: true } });
+  const dot = row.dot ?? (row.word === "seen" ? "ready" : undefined);
+  return <li className={prompt ? "account-manage-row account-manage-row-prompt" : "account-manage-row"} data-pc-id={pc.server_id}>
+    {dot && <StatusDot state={dot} />}
+    <span className="visually-hidden">{pcWordText(row.word, t)}</span>
+    <span className="account-manage-name account-manage-pc"><span>{pc.label}</span><NameTail tail={tail} /></span>
+    {offline && onRemove && <button type="button" className="btn account-head-btn" data-action="remove-pc" onClick={onRemove}>{t("Remove")}</button>}
+    {prompt && <div className="account-manage-prompt">{prompt}</div>}
+  </li>;
 }

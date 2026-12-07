@@ -18,8 +18,4 @@ export const DASHBOARD_KO: Record<string, string> = {
   "Approve on {name}": "{name}에서 승인",
   "The PC decides who gets in, not the account": "누가 들어올지는 계정이 아니라 PC가 정합니다",
   "This device can open {name}": "이 기기에서 {name} 열기 가능",
-  "The relay turned this device away. Wait a minute, then check again.": "릴레이가 이 기기의 연결을 거절했습니다. 1분 뒤 다시 확인하세요.",
-  "Last seen {when}.": "{when} 마지막으로 확인되었습니다.",
-  "Checked {when}.": "{when} 확인했습니다.",
-  "This device could not reach the relay. Check this device's network.": "이 기기에서 릴레이에 연결하지 못했습니다. 이 기기의 네트워크를 확인하세요.",
 };

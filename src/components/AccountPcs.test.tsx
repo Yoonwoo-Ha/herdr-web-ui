@@ -187,7 +187,7 @@ describe("listedPcStateText", () => {
   });
 
   it("keeps what the directory itself knows", () => {
-    expect(listedPcStateText(pc({ outdated: true }), t as never)).toBe("Update Ovis on it");
+    expect(listedPcStateText(pc({ outdated: true }), t as never)).toBe("Update needed|pc state");
     expect(listedPcStateText(pc({ offline: true }), t as never)).toBe(accountPcStateText(pc({ offline: true }), t as never));
     expect(listedPcStateText(pc({ paired: true, linked: true }), t as never)).toBe("Ready");
   });

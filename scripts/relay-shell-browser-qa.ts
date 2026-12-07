@@ -1142,7 +1142,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       assert.equal(await state(page, "connecting").count(), 1, "still connecting 1 ms before the PC's deadline");
       await page.clock.runFor(1);
       await state(page, "pc-offline").waitFor();
-      await page.getByRole("heading", { name: "Machine offline" }).waitFor();
+      await page.getByRole("heading", { name: "Off", exact: true }).waitFor();
       assert.notEqual(await saved(page, ID), null, "an offline PC keeps the phone's key");
       await shot(page, "pc-offline");
       await startPcRelay();

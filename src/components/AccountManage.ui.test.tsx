@@ -268,7 +268,7 @@ describe("Manage account's devices and PCs", () => {
     waiting = [{ server_id: "c".repeat(32), label: "Stranger", public_key: null, relay: null, added_at: ago(60 * 24), last_seen_at: null, unconfirmed: true, listing_id: "l1" }] as Service.DirectoryPc[];
     try {
       const root = await mount();
-      expect(rows(root, "account-pcs")).toEqual(["OnlineDesk", "OfflineDead boxRemove", "Stranger · Not added: listed with a sign-in codeRemove"]);
+      expect(rows(root, "account-pcs")).toEqual(["Seen recentlyDesk", "OffDead boxRemove", "Stranger · Not added: listed with a sign-in codeRemove"]);
       await act(async () => { one(one(root, "[data-unconfirmed-pc-row]"), "button").click(); });
       expect(textOf(dialog(root))).toContain("Stranger was listed in your account with a sign-in code and never added.");
       await act(async () => { await press(root, "Remove"); });
@@ -286,12 +286,12 @@ describe("Manage account's devices and PCs", () => {
     own = false;
     waiting = [{ server_id: "c".repeat(32), label: "Stranger", public_key: null, relay: null, added_at: ago(5), last_seen_at: null, unconfirmed: true }] as Service.DirectoryPc[];
     const root = await mount();
-    expect(rows(root, "account-pcs")).toEqual(["OnlineDesk", "OfflineDead boxRemove"]);
+    expect(rows(root, "account-pcs")).toEqual(["Seen recentlyDesk", "OffDead boxRemove"]);
   });
 
   it("offers Remove on an offline PC whatever its age, never on one heard from lately, and removes it after one confirm", async () => {
     const root = await mount();
-    expect(rows(root, "account-pcs")).toEqual(["OnlineDesk", "OfflineDead boxRemove"]);
+    expect(rows(root, "account-pcs")).toEqual(["Seen recentlyDesk", "OffDead boxRemove"]);
     await act(async () => { action(root, "remove-pc").click(); });
     expect(textOf(dialog(root))).toContain("Remove Dead box from your account?");
     await act(async () => { press(root, "Remove"); });
@@ -305,13 +305,13 @@ describe("Manage account's devices and PCs", () => {
       { server_id: "c".repeat(32), label: "Laptop", public_key: null, relay: null, added_at: ago(60), last_seen_at: ago(2) },
     ] as Service.DirectoryPc[];
     const root = await mount();
-    expect(rows(root, "account-pcs")).toEqual(["OnlineDesk · 0105", "OfflineDesk · 29c6Remove", "OnlineLaptop"]);
+    expect(rows(root, "account-pcs")).toEqual(["Seen recentlyDesk · 0105", "OffDesk · 29c6Remove", "Seen recentlyLaptop"]);
     await act(async () => { action(root, "remove-pc").click(); });
     expect(textOf(dialog(root))).toContain("Remove Desk · 29c6 from your account?");
     // a list read while the confirm is up, with that PC renamed, does not change the PC the confirm names
     pcs = [pcs[0]!, { ...pcs[1]!, label: "Lab" }, pcs[2]!];
     await act(async () => { window.dispatchEvent(new Event(ACCOUNT_PCS_CHANGED_EVENT)); });
-    expect(rows(root, "account-pcs")).toEqual(["OnlineDesk", "OfflineLabRemove", "OnlineLaptop"]);
+    expect(rows(root, "account-pcs")).toEqual(["Seen recentlyDesk", "OffLabRemove", "Seen recentlyLaptop"]);
     expect(textOf(dialog(root))).toContain("Remove Desk · 29c6 from your account?");
   });
 
@@ -397,7 +397,7 @@ it("PCR-1: a removal that wants a fresh sign-in closes the confirm, shows Sign i
     const root = await openSheet({ ...hosted(async () => ({ left: true, message: null })), offered: async () => [],
       methods: async () => ({ identities: [{ provider: "google", added_at: ago(60 * 24 * 30) }, { provider: "github", added_at: ago(60), how: "email", deniable_until: until }], history: [] }) } as ReturnType<typeof hosted>);
     await act(async () => {});
-    expect(rows(root, "account-pcs")).toEqual(["OnlineDesk", "OfflineDead box"]);
+    expect(rows(root, "account-pcs")).toEqual(["Seen recentlyDesk", "OffDead box"]);
     expect(root.querySelector('button[data-action="sign-out-everywhere"]')).toBeNull();
     expect(root.querySelector('button[data-action="delete-account"]')).toBeNull();
   });
@@ -492,7 +492,7 @@ it("PCR-1: a removal that wants a fresh sign-in closes the confirm, shows Sign i
       // no PC answers here: the sheet asks none for its devices, and offers this device's own row
       expect(deviceReads).toBe(0);
       expect(rows(root, "account-devices")).toEqual(["This deviceDisconnect"]);
-      expect(rows(root, "account-pcs")).toEqual(["OnlineDesk", "OfflineDead boxRemove"]);
+      expect(rows(root, "account-pcs")).toEqual(["Seen recentlyDesk", "OffDead boxRemove"]);
       await act(async () => { action(root, "remove-pc").click(); });
       await act(async () => { press(root, "Remove"); });
       expect(calls).toEqual([`remove ${"b".repeat(32)}`]);

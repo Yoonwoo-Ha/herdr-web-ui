@@ -525,7 +525,7 @@ it.each(["relay", "refused"] as const)("folds a PC whose check ended with %s onc
     await bounded(ended.promise);
     await act(async () => {});
     const row = () => page.one(`a[href="/s/${office.server_id}/"]`).closest("li");
-    expect(row()?.getAttribute("data-pc-state")).toBe("unknown");
+    expect(row()?.getAttribute("data-pc-state")).toBe("failed");
     await setDirectory([{ ...office, off: true }], ACCOUNT_PCS_CHANGED_EVENT);
     expect(row()?.getAttribute("data-pc-state")).toBe("off");
   }, [], () => { const found = Promise.resolve({ kind: "offline", reason, at: 0 } as const); void found.then(() => ended.resolve()); return found; });

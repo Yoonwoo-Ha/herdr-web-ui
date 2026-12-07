@@ -83,8 +83,8 @@ const cases: readonly (readonly [string, PcFinding, boolean, { readonly state: s
   ["the PC answered though the account has not heard from it lately", { kind: "answered", route: "relay", rttMs: 3 }, true, { state: "on", checkAgain: false }],
   ["the relay had nobody for it", { kind: "offline", reason: "pc", at: 1 }, false, { state: "off", checkAgain: true }],
   ["this device's relay failed while the account calls it off", { kind: "offline", reason: "relay", at: 1 }, true, { state: "off", checkAgain: true }],
-  ["this device's relay failed", { kind: "offline", reason: "relay", at: 1 }, false, { state: "unknown", checkAgain: true }],
-  ["the relay turned this device away", { kind: "offline", reason: "refused", at: 1 }, false, { state: "unknown", checkAgain: true }],
+  ["this device's relay failed", { kind: "offline", reason: "relay", at: 1 }, false, { state: "failed", checkAgain: true }],
+  ["the relay turned this device away", { kind: "offline", reason: "refused", at: 1 }, false, { state: "failed", checkAgain: true }],
 ];
 
 for (const [name, list] of Object.entries(surfaces)) {
@@ -95,6 +95,13 @@ for (const [name, list] of Object.entries(surfaces)) {
     await held.asked;
     await act(async () => { held.answer(found); });
     await act(async () => {});
+    // The hosted sweep retains no negative finding on the first path failure. Its next one publishes the failure.
+    if (name === "hosted" && expected.state === "failed") {
+      expect(said()).toEqual({ state: "unknown", checkAgain: true });
+      await act(async () => { row()!.querySelector<HTMLButtonElement>(".shell-pc-check")!.click(); });
+      expect(held.checks()).toBe(2);
+      await act(async () => { held.answer(found); });
+    }
     expect(said()).toEqual(expected);
   });
 }
@@ -214,4 +221,18 @@ it("checks this device's own pairings after a while even when the account's read
     await asked.promise;
     expect(checked).toEqual([home.server_id]);
   } finally { jest.useRealTimers(); }
+});
+
+const sessionLink = (status: PcFinding, failure: "pc-unresponsive" | "needs-update") => page!.render(createElement(SettingsProvider, null, createElement(ShellPcs, {
+    pcs: [office], status: new Map([[office.server_id, status]]), failures: new Map([[office.server_id, failure]]), accountOff: new Set<string>(), recheck: () => {},
+  })));
+it("shows a definitive off check instead of a kept session failure", async () => {
+  page = openPage();
+  await sessionLink({ kind: "offline", reason: "pc", at: 1 }, "pc-unresponsive");
+  expect([said(), row()?.querySelector(".shell-pc-reason")?.textContent]).toEqual([{ state: "off", checkAgain: true }, undefined]);
+});
+it("can recheck a version failure on a link that answered its probe", async () => {
+  page = openPage();
+  await sessionLink({ kind: "answered", route: "relay", rttMs: 3 }, "needs-update");
+  expect(said()).toEqual({ state: "update", checkAgain: true });
 });

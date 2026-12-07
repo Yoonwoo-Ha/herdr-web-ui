@@ -1,6 +1,9 @@
 import type { Translate } from "../lib/i18n.ts";
 import type { RelayFailure } from "../lib/relay/shellState.ts";
 
+import { pcRow } from "../lib/relay/pcRow.ts";
+import { pcWordText } from "./relayPcState.tsx";
+
 export function relayFailureDetail(detail: string | null | undefined): string | null {
   if (detail == null || detail === "" || /^The relay closed the connection \(\d+\)$/.test(detail)) return null;
   return detail;
@@ -29,11 +32,11 @@ export function relayFailureText(t: Translate, failure: RelayFailure, name: stri
     case "pair-unavailable": return { title: t("{name} is not taking new devices right now", { name }), copy: t("Its link may have run out (it works for 10 minutes), or it may be paused after too many tries or busy with other devices. Copy a new link on the PC, or wait a few minutes."), detail: filtered, retry: false };
     case "new-devices-refused": return { title: t("{name} cannot add new devices right now", { name }), copy: t("Its Ovis account is past its relay limit, so the relay lets no new device in. Devices already added still connect. Check the account in Settings on the PC, or try again later."), detail: filtered, retry: true };
     case "not-added-yet": return { title: t("{name} has not added this device yet", { name }), copy: t("It adds the devices of your account a few minutes after they join. Try again in a moment."), detail: filtered, retry: true };
-    case "pc-offline": return { title: t("Machine offline"), copy: t("Could not connect to {name} through the relay. Check that {name} is on and running Ovis, then try again.", { name }), detail: filtered, retry: true };
-    case "pc-unresponsive": return { title: t("Could not reach this machine"), copy: t("{name} answered but did not finish connecting in time. It may be busy or restarting. Try again; if it keeps happening, restart Ovis on {name}.", { name }), detail: filtered, retry: true };
-    case "relay-unreachable": return { title: t("Could not reach this machine"), copy: t("This device could not reach the relay. Check this device's network, then try again."), detail: filtered, retry: true };
-    case "relay-refused": return { title: t("Could not reach this machine"), copy: t("The relay turned this device away. Wait a minute, then try again."), detail: filtered, retry: true };
-    case "needs-update": return { title: t("Update needed"), copy: t("{name} and this app speak different versions of the relay protocol. Update Ovis on the PC, then try again.", { name }), detail: filtered, retry: true };
+    case "pc-offline": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("Could not connect to {name} through the relay. Check that {name} is on and running Ovis, then try again.", { name }), detail: filtered, retry: true };
+    case "pc-unresponsive": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("{name} answered but did not finish connecting in time. It may be busy or restarting. Try again; if it keeps happening, restart Ovis on {name}.", { name }), detail: filtered, retry: true };
+    case "relay-unreachable": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("This device could not reach the relay. Check this device's network, then try again."), detail: filtered, retry: true };
+    case "relay-refused": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("The relay turned this device away. Wait a minute, then try again."), detail: filtered, retry: true };
+    case "needs-update": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("{name} and this app speak different versions of the relay protocol. Update Ovis on the PC, then try again.", { name }), detail: filtered, retry: true };
     case "revoked": return { title: t("This device was removed from {name}", { name }), copy: t("Its pairing was revoked on the PC, so this device's key for it is gone. To pair again, scan a new QR code on the PC."), detail: filtered, retry: false };
     case "identity-changed": return { title: t("{name} has a new identity", { name }), copy: t("The PC's relay key is not the one this device paired with, so the saved pairing cannot be trusted. Forget it, then pair again from a new QR code on the PC."), detail: filtered, retry: false };
     case "code-expired": return { title: t("That pairing code no longer works"), copy: t("The code was wrong, used up or expired. Scan a new QR code on the PC."), detail: filtered, retry: false };

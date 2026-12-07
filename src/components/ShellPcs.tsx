@@ -15,6 +15,7 @@ import type { createPcSweep as createPcSweepType } from "../lib/relay/pcSweep.ts
 import type { PcOpenReason } from "../lib/relay/pcPick.ts";
 import type { RelayFailure } from "../lib/relay/shellState.ts";
 import { pcOpenReasonText } from "./pcOpenReasonText.ts";
+import { pcWordText } from "./relayPcState.tsx";
 import { relayFailureText } from "./relayFailureText.ts";
 import { StatusDot } from "./StatusDot.tsx";
 
@@ -141,8 +142,8 @@ export function useShellPcs(on: boolean, shown: boolean, load: () => Promise<She
 }
 
 /** What a row of `view` says of its PC: this device's check of it and the account's word, as every list says it. */
-export function rowReach(view: Pick<ShellPcsView, "status" | "accountOff">, serverId: string): PcRow {
-  return pcRow({ probe: view.status.get(serverId), pc: { offline: view.accountOff.has(serverId) } });
+export function rowReach(view: Pick<ShellPcsView, "status" | "accountOff">, serverId: string, failure?: RelayFailure, openReason?: PcOpenReason): PcRow {
+  return pcRow({ probe: view.status.get(serverId), pc: { offline: view.accountOff.has(serverId) }, failure, openReason, canRecheck: true });
 }
 
 /**
@@ -161,35 +162,26 @@ export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, re
   return (
     <ul className="shell-pcs" aria-label={t("Other PCs")}>
       {pcs.map((pc) => {
-        const { word, dot, off, checking } = rowReach({ status, accountOff }, pc.server_id);
-        // a first check under way with nothing known yet spins; a re-check keeps what the last one said
-        const spinning = word === "checking";
-        const name = pc.name ?? t("Unnamed PC");
-        // not opened by the account key here, and why: no session is tried for it, so no session failure is its word
         const held = reasons?.get(pc.server_id);
-        const holdWhy = held === undefined ? null : pcOpenReasonText(t, held, name);
-        // answered its check, but its session failed (no roster in time, turned away): that, not the check, is the row's word
-        const failure = off || holdWhy !== null ? undefined : failures?.get(pc.server_id);
-        const why = holdWhy ?? (failure === undefined ? null : relayFailureText(t, failure, name));
-        // off, a check that settled nothing (the relay could not be reached or turned this device away), or failed: Check again
-        const retry = failure !== undefined || (word !== "on" && !spinning);
+        const { word, dot, checking, actions, failure } = rowReach({ status, accountOff }, pc.server_id, failures?.get(pc.server_id), held);
+        const name = pc.name ?? t("Unnamed PC");
+        const text = pcWordText(word, t);
+        const why = held !== undefined ? pcOpenReasonText(t, held, name) : failure ? relayFailureText(t, failure, name) : null;
         return (
-          <li key={pc.server_id} className="shell-pc" data-pc-reason={held} data-pc-state={failure !== undefined ? "failed" : word}>
+          <li key={pc.server_id} className="shell-pc" data-pc-reason={held} data-pc-state={word}>
             <a className="shell-pc-open" href={serverScopePath(pc.server_id)}>
               <span className="sidebar-mark" aria-hidden="true"><Monitor /></span>
               <span className="shell-pc-name">{name}</span>
               {tails?.get(`pc:${pc.server_id}`) !== undefined && <span className="machine-kind">· {tails.get(`pc:${pc.server_id}`)}</span>}
-              {dot && (spinning || (word === "on" && why === null)) && <StatusDot state={dot} size="inline" />}
+              {dot && why === null && <StatusDot state={dot} size="inline" />}
             </a>
-            {(retry || why !== null) && (
-              <span className="shell-pc-off">
-                {[
-                  off && <span key="off">{t("Off|pc state")}</span>,
-                  why !== null && <span key="why" className="shell-pc-reason" title={why.copy}>{why.title}</span>,
-                  retry && <button key="check" type="button" className="btn shell-pc-check" aria-busy={checking || undefined} onClick={() => recheck(pc.server_id)}>{t("Check again")}</button>,
-                ].filter((part) => part !== false).flatMap((part, index) => index === 0 ? [part] : [<span key={`dot-${index}`} aria-hidden="true">·</span>, part])}
-              </span>
-            )}
+            <span className="shell-pc-off">
+              {[
+                why?.title !== text && <span key="state">{text}</span>,
+                why !== null && <span key="why" className="shell-pc-reason" title={why.copy}>{why.title}</span>,
+                actions.recheck && <button key="check" type="button" className="btn shell-pc-check" aria-busy={checking || undefined} onClick={() => recheck(pc.server_id)}>{t("Check again")}</button>,
+              ].filter((part) => part !== false).flatMap((part, index) => index === 0 ? [part] : [<span key={`dot-${index}`} aria-hidden="true">·</span>, part])}
+            </span>
           </li>
         );
       })}

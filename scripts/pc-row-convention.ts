@@ -18,16 +18,21 @@ export const pcSurfaces = (): string[] => ["src/components", "src/lib/relay", "s
   .filter((file) => !file.includes(".test.")).map((file) => file.replaceAll("\\", "/"));
 
 /** Inspect the read, not how its result gets compared: this also covers switches, includes and destructuring. */
-export function pcRowOffenders(surfaces: readonly string[] = pcSurfaces()): string[] {
-  const program = ts.createProgram(surfaces.map((file) => resolve(repo, file)), {
+export function pcRowOffenders(surfaces: readonly string[] = pcSurfaces(), sourceRoot = repo): string[] {
+  const program = ts.createProgram(surfaces.map((file) => resolve(sourceRoot, file)), {
     target: ts.ScriptTarget.Latest, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
     jsx: ts.JsxEmit.ReactJSX, strict: true, noEmit: true, skipLibCheck: true,
   });
   const checker = program.getTypeChecker();
+  const owner = (decl: ts.Declaration) => relative(repo, decl.getSourceFile().fileName).replaceAll("\\", "/");
+  const machineStateType = (symbol: ts.Symbol | undefined): boolean => {
+    if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+    return symbol?.name === "MachineState" && symbol.declarations?.some(decl => owner(decl) === "shared/machines.ts") === true;
+  };
   const offenders: string[] = [];
   for (const file of surfaces) {
     const component = file.startsWith("src/components/");
-    const source = program.getSourceFile(resolve(repo, file));
+    const source = program.getSourceFile(resolve(sourceRoot, file));
     if (!source) throw new Error(`Missing PC surface source: ${file}`);
     const report = (node: ts.Node) => {
       const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
@@ -36,22 +41,27 @@ export function pcRowOffenders(surfaces: readonly string[] = pcSurfaces()): stri
     const field = (receiver: ts.Node, name: string, node: ts.Node) => {
       // Includes a gate taken from a namespace or destructured under another name.
       if (component && GATES.has(name)) { report(node); return; }
-      if (name !== "accountOpen" && !(component && FIELDS.has(name))) return;
+      if (name !== "accountOpen" && !(component && (name === "state" || FIELDS.has(name)))) return;
       const type = checker.getNonNullableType(checker.getTypeAtLocation(receiver));
       const forbidden = (type.isUnion() ? type.types : [type]).some((part) => part.getProperty(name)?.declarations?.some((decl) => {
-        const owner = relative(repo, decl.getSourceFile().fileName).replaceAll("\\", "/");
-        // The shell legitimately reads Attempt.accountOpen, a key already chosen by the gate, not MyPc.accountOpen.
-        if (name === "accountOpen") return owner === ACCOUNT_ROW && !ACCOUNT_READERS.has(file);
-        return READERS.has(owner) && READERS.get(owner) !== file;
+        const path = owner(decl);
+        // Attempt.accountOpen is a key already chosen by the gate, not a directory admission flag.
+        if (name === "accountOpen") return path === ACCOUNT_ROW && !ACCOUNT_READERS.has(file);
+        if (name === "state" && path === "src/lib/relay/pcSession.ts") return true;
+        if (name === "state" && path === "shared/machines.ts" && ts.isInterfaceDeclaration(decl.parent) && decl.parent.name.text === "Machine") {
+          // The stats retry key invalidates a fetch; it is never shown.
+          if (file === "src/components/MachineStats.tsx" && ts.isTemplateSpan(node.parent) && ts.isConditionalExpression(node.parent.parent.parent)
+            && ts.isVariableDeclaration(node.parent.parent.parent.parent) && node.parent.parent.parent.parent.name.getText(source) === "retryKey") return false;
+          return true;
+        }
+        return FIELDS.has(name) && READERS.has(path) && READERS.get(path) !== file;
       }));
       if (forbidden) report(node);
     };
     const elementField = (receiver: ts.Node, key: ts.Expression, node: ts.Node): void => {
       if (ts.isStringLiteralLike(key)) { field(receiver, key.text, node); return; }
       const type = checker.getTypeAtLocation(key);
-      if ((type.isUnion() ? type.types : [type]).some((part) => part.isStringLiteral() && part.value === "accountOpen")) {
-        field(receiver, "accountOpen", node);
-      }
+      for (const part of type.isUnion() ? type.types : [type]) if (part.isStringLiteral()) field(receiver, part.value, node);
     };
     function visit(node: ts.Node): void {
       if (ts.isPropertyAccessExpression(node)) field(node.expression, node.name.text, node);
@@ -61,6 +71,10 @@ export function pcRowOffenders(surfaces: readonly string[] = pcSurfaces()): stri
         if (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) field(node.parent, key.text, node);
         else if (ts.isComputedPropertyName(key)) elementField(node.parent, key.expression, node);
       }
+      if (component && file !== "src/components/relayPcState.tsx" && ts.isTypeReferenceNode(node) && machineStateType(checker.getSymbolAtLocation(node.typeName))) report(node.typeName);
+      if (component && file !== "src/components/relayPcState.tsx" && ts.isImportTypeNode(node) && node.qualifier && machineStateType(checker.getSymbolAtLocation(node.qualifier))) report(node.qualifier);
+      // A generic property getter can return the same MachineState without reading a property at the call site.
+      if (component && ts.isCallExpression(node) && machineStateType(checker.getTypeAtLocation(node).aliasSymbol)) report(node);
       if (component && ts.isImportSpecifier(node) && !node.isTypeOnly && !node.parent.parent.isTypeOnly && GATES.has((node.propertyName ?? node.name).text)) report(node);
       if (component && ts.isCallExpression(node) && ts.isIdentifier(node.expression) && GATES.has(node.expression.text)) report(node.expression);
       ts.forEachChild(node, visit);

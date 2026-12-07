@@ -9,6 +9,9 @@ import { pcAccountStatus } from "../lib/account/join.ts";
 import { ACCOUNT_SESSION_EVENT } from "../lib/account/store.ts";
 import { apiFetch } from "../lib/api-request-id.ts";
 import { fetchRelay } from "../lib/api.ts";
+import { CheckOpenAgain, usePagePcRow } from "./PagePcs.tsx";
+import { StatusDot } from "./StatusDot.tsx";
+import { pcWordText } from "./relayPcState.tsx";
 import { useT } from "../lib/i18n.ts";
 import type { AccountPcEntry } from "../lib/api.ts";
 import { serverScopePath } from "../lib/shellMode.ts";
@@ -175,7 +178,9 @@ function JoinedAccountPcs({ account, reads, machines, onAdded, onListed, onRows,
   // only a PC being added stands in for this device's own link to it (ShellPcs.tsx): one that is outdated, off,
   // declined or failed leaves that link where it was, so an update never costs a phone the way to a PC it drives
   const readyToAdd = (pc: ListedAccountPc) => tried.get(pc.server_id) !== targetSig(pc) && !declined(pc);
-  const adding = waiting.filter((pc) => accountPcs.stateOf(pc.server_id) === "ready" && (accountPcs.pairing?.server_id === pc.server_id || (autoLink && readyToAdd(pc))));
+  const pageRow = usePagePcRow();
+  const addable = (pc: ListedAccountPc) => pageRow(pc.server_id, { pc, accountCheck: { state: accountPcs.stateOf(pc.server_id), adding: false }, canAdd: true }).actions.add;
+  const adding = waiting.filter((pc) => addable(pc) && (accountPcs.pairing?.server_id === pc.server_id || (autoLink && readyToAdd(pc))));
   const listed = adding.map((pc) => pc.server_id).join("\n");
   useEffect(() => {
     onListed?.(listed === "" ? [] : listed.split("\n"));
@@ -196,7 +201,7 @@ function JoinedAccountPcs({ account, reads, machines, onAdded, onListed, onRows,
       return new Map([...current].filter(([id]) => accountPcs.stateOf(id) !== undefined || failures.has(id) || accountPcs.pairing?.server_id === id));
     });
   }, [accountPcs, failures]);
-  const next = joined && autoLink && accountPcs.pairing === null ? waiting.find((pc) => accountPcs.stateOf(pc.server_id) === "ready" && readyToAdd(pc)) : undefined;
+  const next = joined && autoLink && accountPcs.pairing === null ? waiting.find((pc) => addable(pc) && readyToAdd(pc)) : undefined;
   const nextSig = next === undefined ? undefined : targetSig(next);
   useEffect(() => {
     if (next === undefined || nextSig === undefined) return;
@@ -226,31 +231,31 @@ function JoinedAccountPcs({ account, reads, machines, onAdded, onListed, onRows,
  * One PC of the account not in this app yet, as a PC group's header with where it is under it. `opens`: this device keeps
  * its own link to it, which the row stands in for while the PC is added, so its name opens it as that link would.
  */
-function AccountPcRow({ pc, tail, hidden, declined, failedWith, opens, onAdd, pcs: { stateOf, pairing } }: { pc: ListedAccountPc; /** the start of its relay ID, where another PC listed has its name */ tail: string | undefined; hidden: boolean; /** a member declined it, in this browser, for this listing */ declined: boolean; /** why its last add failed, until it is tried anew */ failedWith: string | undefined; opens: boolean; onAdd: (() => void) | undefined; pcs: AccountPcs }) {
+export function AccountPcRow({ pc, tail, hidden, declined, failedWith, opens, onAdd, pcs: { stateOf, pairing } }: { pc: ListedAccountPc; /** the start of its relay ID, where another PC listed has its name */ tail: string | undefined; hidden: boolean; /** a member declined it, in this browser, for this listing */ declined: boolean; /** why its last add failed, until it is tried anew */ failedWith: string | undefined; opens: boolean; onAdd: (() => void) | undefined; pcs: AccountPcs }) {
   const t = useT();
   const state = stateOf(pc.server_id);
   const adding = pairing?.server_id === pc.server_id;
   const failed = !adding && failedWith !== undefined;
   const refused = !adding && !failed && declined;
-  const away = state === "offline" || state === "unreachable" || state === "outdated" || failed || refused;
-  const ready = onAdd !== undefined && state === "ready" && !adding;
-  // where it is, beside its name only: the words are the dot's tooltip and what a screen reader hears
-  const words = failed ? failedWith : refused ? t("Not approved") : state === "unreachable" ? t("Can't reach the PC")
-    : state === undefined ? t("Checking…") : state === "offline" ? t("The PC is not answering") : state === "outdated" ? t("Update Ovis on that PC") : ready ? t("Online") : t("Connecting…");
+  const pageRow = usePagePcRow();
+  const row = pageRow(pc.server_id, { pc, accountCheck: { state, adding }, canAdd: onAdd !== undefined && !declined });
+  const away = row.dot === "offline" || row.dot === "failed" || row.dot === "needs-you" || failed || refused;
+  const words = [pcWordText(row.word, t), failed ? failedWith : refused ? t("Not approved") : undefined].filter(Boolean).join(" · ");
   return (
-    <section hidden={hidden && !adding} className={`machine-group account-pc-group${away ? " is-offline" : ""}`} aria-label={t("PC {name}", { name: pc.name })} data-pc-state={state ?? "checking"}>
+    <section hidden={hidden && !adding} className={`machine-group account-pc-group${away ? " is-offline" : ""}`} aria-label={t("PC {name}", { name: pc.name })} data-pc-state={row.failure ? row.word : state ?? "checking"}>
       <header className="machine-header">
         <div className="machine-title">
           <span className="sidebar-mark" aria-hidden="true"><Monitor /></span>
           {opens ? <a className="machine-name" title={pc.name} href={serverScopePath(pc.server_id)}>{pc.name}</a>
             : <span className="machine-name" title={pc.name}>{pc.name}</span>}
           {tail !== undefined && <span className="machine-kind">· {tail}</span>}
-          <span className={`machine-dot is-${away ? "disconnected" : ready ? "connected" : "connecting"}`} title={words} aria-hidden="true" />
+          {row.dot && <span className="account-pc-dot" title={words}><StatusDot state={row.dot} size="inline" /></span>}
         </div>
       </header>
-      <p className="machine-state visually-hidden" role={failed ? "alert" : "status"}>{words}</p>
-      {ready && !declined && <div className="account-pc-line">
-        <button type="button" className="btn account-pc-add" disabled={pairing !== null} onClick={onAdd}>{t("Add to this PC")}</button>
+      <p className={row.retryOpen ? "machine-state" : "machine-state visually-hidden"} role={failed ? "alert" : "status"}>{words}</p>
+      {(row.retryOpen || row.actions.add) && <div className="account-pc-line">
+        <CheckOpenAgain retry={row.retryOpen} />
+        {row.actions.add && <button type="button" className="btn account-pc-add" disabled={pairing !== null} onClick={onAdd}>{t("Add to this PC")}</button>}
       </div>}
     </section>
   );

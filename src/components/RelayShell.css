@@ -536,13 +536,14 @@
   border-top: var(--hairline) solid var(--border);
 }
 
+.relay-shell-pcs > li { border-bottom: var(--hairline) solid var(--border); }
+
 .relay-shell-pc {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-height: var(--touch-target);
   padding: var(--space-2) 0;
-  border-bottom: var(--hairline) solid var(--border);
   color: var(--text-strong);
   font-size: var(--fs-md);
   font-weight: var(--fw-medium);

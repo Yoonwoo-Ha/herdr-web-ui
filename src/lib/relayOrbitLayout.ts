@@ -1,3 +1,4 @@
+import { machineStateText } from "../components/relayPcState.tsx";
 /**
  * Radial orbit layout and spring physics for the PCs & devices connection map.
  * Orbit geometry and rubber-band/spring motion adapted from GOAT's FleetGraph
@@ -9,7 +10,7 @@ import type { PairedDevice } from "../../shared/access.ts";
 import type { Machine } from "../../shared/machines.ts";
 import type { HerdrPane, RelayStatus } from "../../shared/protocol.ts";
 import { routeWords } from "../components/ConnectionLine.tsx";
-import { machineStatusDot, STATE_WORD } from "../components/MachineSidebar.tsx";
+import { machineStatusDot } from "../components/MachineSidebar.tsx";
 import { isOrbitPc, orbitCounts, orbitDeviceConnected } from "../components/RelayOrbitMap.tsx";
 import type { StatusDotState } from "../components/StatusDot.tsx";
 import { fallbackInitial } from "./agentMark.ts";
@@ -287,7 +288,7 @@ export function buildOrbitModel({
           : machine.kind === "hc"
             ? "hc"
             : "unknown";
-    const words = connected && way !== null ? pcWayWord(way, t) : t(STATE_WORD[machine.state]);
+    const words = connected && way !== null ? pcWayWord(way, t) : machineStateText(machine, t);
     const { agents, working, blocked } = connected ? extractAgents(machine.snapshot?.panes) : { agents: [], working: 0, blocked: 0 };
     nodes.push({
       id: `machine:${machine.id}`,

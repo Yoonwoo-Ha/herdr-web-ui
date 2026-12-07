@@ -1,3 +1,4 @@
+import { machineOnline, machineSessionEnded } from "../lib/relay/pcSession.ts";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowDownAZ, ArrowDownUp, ArrowDownZA, BellOff, ChevronDown, ChevronRight, Clock, ClockArrowDown, ClockArrowUp, Ellipsis, Hourglass, Layers, Lock, Pin, Rows3, Terminal, X } from "lucide-react";
 
@@ -325,8 +326,8 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     return { pinned: roster.pinned.filter(kept), rest: roster.rest.filter(kept) };
   }, [roster, filter]);
   const rows = useMemo(() => [...split.pinned, ...split.rest], [split]);
-  const parts = useMemo(() => splitBackgroundRows(split.rest, ({ machine, entry }) => machine.state === "connected" ? activity.status(machine.id, entry.pane) : undefined, allRows), [split, activity, allRows]);
-  const rowStatus = useCallback(({ machine, entry }: AgentRow) => machine.state === "connected" ? activity.status(machine.id, entry.pane) : undefined, [activity]);
+  const parts = useMemo(() => splitBackgroundRows(split.rest, ({ machine, entry }) => machineOnline(machine) ? activity.status(machine.id, entry.pane) : undefined, allRows), [split, activity, allRows]);
+  const rowStatus = useCallback(({ machine, entry }: AgentRow) => machineOnline(machine) ? activity.status(machine.id, entry.pane) : undefined, [activity]);
   const byState = useCallback((list: readonly AgentRow[]) => groupAgentRows(list, {
     sort: settings.agentGroupSort,
     status: rowStatus,
@@ -485,7 +486,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
   }, [pinned]);
   const [menu, setMenu] = useState<PinMenu | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const menuRow = menu === null ? undefined : rows.find(({ machine, entry }) => machine.state !== "disconnected" && machine.state !== "error" && sidebarPinKey(machine.id, entry.pane.pane_id) === menu.key);
+  const menuRow = menu === null ? undefined : rows.find(({ machine, entry }) => !machineSessionEnded(machine) && sidebarPinKey(machine.id, entry.pane.pane_id) === menu.key);
   useEffect(() => {
     if (menu && (menuRow === undefined || !menu.anchor.isConnected)) setMenu(null);
   }, [menu, menuRow]);
@@ -500,7 +501,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
   const pickAnchor = useRef<string | null>(null);
   // the agents the question names, as they were when it was asked: the list loses each one as herdr closes it
   const [closingPicks, setClosingPicks] = useState<readonly AgentRow[] | null>(null);
-  const pickable = (row: AgentRow): boolean => !watching && row.machine.state === "connected" && row.machine.view_only !== true && !locked.has(rowKey(row));
+  const pickable = (row: AgentRow): boolean => !watching && machineOnline(row.machine) && row.machine.view_only !== true && !locked.has(rowKey(row));
   const pickedRows = rows.filter((row) => picks.has(rowKey(row)) && pickable(row));
   const clearPicks = (): void => {
     pickAnchor.current = null;
@@ -585,7 +586,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
   const describe = (row: AgentRow) => {
     const { machine, entry } = row;
     const { pane, workspace, tab, agent, agentLabel } = entry;
-    const online = machine.state === "connected";
+    const online = machineOnline(machine);
     const name = agent?.name?.trim() || null;
     const kindLabel = name !== null && agentLabel === name ? entry.canonicalAgent ?? agent?.title?.trim() ?? null : agentLabel;
     const tabs = workspaceTabs(row);
@@ -788,7 +789,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     </li>;
   };
 
-  const loading = machines.length === 0 || machines.some((machine) => machine.state === "connected" && machine.snapshot === null);
+  const loading = machines.length === 0 || machines.some((machine) => machineOnline(machine) && machine.snapshot === null);
   // the empty list's line is a live region that is in the list from its first render, clipped while empty (never
   // display: none), and its words land a frame after it (lib/useAnnouncedText.ts)
   const shownEmpty = useAnnouncedText(rows.length === 0 && !filter.active ? (loading ? t("Loading agents…") : t("No agents running")) : null);
@@ -888,7 +889,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     return [close, ...rest.map((item, index) => index === 0 ? { ...item, divider: true } : item)];
   };
   const withTabItems = (row: AgentRow | undefined, own: RowMenuItem[]): RowMenuItem[] => {
-    if (row === undefined || tabActions === undefined || row.machine.state !== "connected") return own;
+    if (row === undefined || tabActions === undefined || !machineOnline(row.machine)) return own;
     const { machine, entry } = row;
     const target = { machineId: machine.id, paneId: entry.pane.pane_id };
     const tabPanes = (machine.snapshot?.panes ?? []).filter((pane) => pane.tab_id === entry.pane.tab_id);

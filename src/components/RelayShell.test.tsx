@@ -180,10 +180,10 @@ describe("the front page's account part", () => {
     ] as const);
     const html = render({ ...props({ kind: "list", devices: [device("a".repeat(32), "home"), device("b".repeat(32), "office"), device("c".repeat(32), "laptop")] }), scoped: false, pcStatus, onCheckPcs: none });
     const text = html.replace(/<[^>]+>/g, "");
-    expect(text).toContain("homeAnswers · Same Wi-Fi, direct · 9 ms");
-    expect(text).toContain("officeAnswers · Seoul relay · 148 ms");
+    expect(text).toContain("homeOn · Same Wi-Fi, direct · 9 ms");
+    expect(text).toContain("officeOn · Seoul relay · 148 ms");
     expect(html).toContain('<span class="connection-slow">148 ms</span>');
-    expect(text).toContain("laptopMachine offlineThe relay answered, but the PC did not. Checked just now.");
+    expect(text).toContain("laptopOffThe relay answered, but the PC did not. Checked just now.");
     // the title and the action on its list are one line's two ends; the list follows that line
     expect(html).toMatch(/<div class="relay-shell-head"><h1[^>]*>Your PCs<\/h1><div class="relay-shell-check"><button [^>]*>Check now<\/button><\/div><\/div><ul class="relay-shell-pcs">/);
     expect(text).not.toContain("Connected");
@@ -405,7 +405,7 @@ describe("the hosted front page", () => {
       const offline = { kind: "failed", failure: "pc-offline", name: "Mac mini", detail: "The relay closed the connection (0)" } as const;
       await mount({ ...props({ ...offline, server_id: ids.mini }), onRetry: () => { retried += 1; }, sheetJoin: { mode: "join", server_id: ids.mini } });
       expect(dialog().getAttribute("data-add-pc-phase")).toBe("failed");
-      expect(textOf(dialog())).toContain("Machine offline");
+      expect(textOf(dialog())).toContain("Off");
       expect(textOf(dialog())).not.toContain("The relay closed the connection (0)");
       await act(async () => { button("Try again").click(); });
       expect(retried).toBe(1);
@@ -413,7 +413,7 @@ describe("the hosted front page", () => {
       for (const state of [{ ...offline, server_id: ids.desk }, offline]) {
         await mount({ ...props(state), sheetJoin: { mode: "join", server_id: ids.mini } });
         expect(dialogs()).toHaveLength(0);
-        expect(textOf(element("h1"))).toBe("Machine offline");
+        expect(textOf(element("h1"))).toBe("Off");
         expect(textOf(document.body)).not.toContain("The relay closed the connection (0)");
         await browser.render(null);
       }

@@ -72,12 +72,11 @@ function useRetryIn(at: number | null): number | null {
 
 /**
  * A PC that does not answer, on its sidebar row: one word for its state, why under it, and Check again (the
- * account's PCs list and Needs you say the same, relayPcState.tsx). `off`: nothing answered for the PC;
- * `unreachable`: it could not be reached, so it may be on. Without `onCheck` (a device that only watches) the
+ * account's PCs list and Needs you say the same, relayPcState.tsx). The caller supplies the row word. Without `onCheck` (a device that only watches) the
  * row explains and offers nothing. `retryAt`: when the server tries it again on its own (retryDeadline), said as
  * the time left, so nobody presses Check again only to wait.
  */
-export function MachineOffLine({ state, reason, title, retryAt, checking, failure = null, onCheck, returnFocus }: { state: "off" | "unreachable"; reason: string | null; title?: string; retryAt?: number | null; checking: boolean; failure?: string | null; onCheck?: () => void; returnFocus?: () => HTMLElement | null }) {
+export function MachineOffLine({ word, reason, title, retryAt, checking, failure = null, onCheck, returnFocus }: { word: string; reason: string | null; title?: string; retryAt?: number | null; checking: boolean; failure?: string | null; onCheck?: () => void; returnFocus?: () => HTMLElement | null }) {
   const t = useT();
   const retryIn = useRetryIn(retryAt ?? null);
   const button = useRef<HTMLButtonElement>(null);
@@ -88,8 +87,8 @@ export function MachineOffLine({ state, reason, title, retryAt, checking, failur
   return <div className="machine-off">
     <div className="machine-off-words">
       <p className="machine-state is-off" role="status" title={title}>
-        <span className="machine-state-word">{state === "off" ? t("The PC is not answering") : t("Could not reach this machine")}</span>
-        {reason !== null && <span className="machine-state-detail">{reason}</span>}
+        <span className="machine-state-word">{word}</span>
+        {reason !== null && <span className="machine-state-detail"><span className="visually-hidden"> · </span>{reason}</span>}
       </p>
       {/* outside the status: read when the reader comes to it, not out loud every second */}
       {retryIn !== null && <p className="machine-state-detail machine-retry-in">{t("Trying again in {n} s", { n: retryIn })}</p>}

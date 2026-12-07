@@ -9,6 +9,8 @@
   line-height: var(--lh-tight);
 }
 
+.account-pc-dot { display: inline-flex; margin-inline-start: var(--space-2); }
+
 @media (pointer: coarse) {
   .account-pc-add {
     min-height: var(--touch-target);

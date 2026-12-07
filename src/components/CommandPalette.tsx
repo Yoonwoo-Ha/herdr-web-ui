@@ -1,3 +1,4 @@
+import { machineOnline } from "../lib/relay/pcSession.ts";
 import { tally } from "../lib/usageCounters.ts";
 import type { TelemetryAction } from "../../shared/telemetry.ts";
 import { moveDestinations } from "../lib/layoutTargets.ts";
@@ -123,7 +124,7 @@ function storeRecent(recent: RecentPane[]): RecentPane[] {
 
 interface BranchInventory { signature: string; branches: ReadonlyMap<string, WorkspaceBranch> }
 function PaletteBranchReader({ machine, onChange }: { machine: Machine; onChange(machineId: string, inventory: BranchInventory): void }) {
-  const { branches } = useWorktreeBranches(machine.snapshot, machine.state === "connected");
+  const { branches } = useWorktreeBranches(machine.snapshot, machineOnline(machine));
   const signature = worktreeWorkspaceSignature(machine.snapshot?.workspaces ?? []);
   useEffect(() => { onChange(machine.id, { signature, branches }); }, [machine.id, signature, branches, onChange]);
   return null;
@@ -381,7 +382,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines, onS
   const counts = useMemo(() => {
     const total = statusCounts([]);
     for (const machine of machines) {
-      if (machine.state !== "connected") continue;
+      if (!machineOnline(machine)) continue;
       const part = statusCounts(machine.snapshot?.panes ?? [], (pane) => statusOf(machine.id, pane));
       for (const status of STATUS_FILTERS) total[status] += part[status];
     }
@@ -674,7 +675,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines, onS
   let rowIndex = 0;
   return (
     <div className="modal-scrim palette-scrim" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      {!watching && machines.filter((machine) => machine.state === "connected").map((machine) => <MachineContext.Provider key={machine.id} value={machine.id}><PaletteBranchReader machine={machine} onChange={onInventory} /></MachineContext.Provider>)}
+      {!watching && machines.filter((machine) => machineOnline(machine)).map((machine) => <MachineContext.Provider key={machine.id} value={machine.id}><PaletteBranchReader machine={machine} onChange={onInventory} /></MachineContext.Provider>)}
       <section ref={surface} className="menu command-palette" role="dialog" aria-modal="true" aria-label={t("Command palette")} onKeyDown={onSurfaceKeyDown} onFocus={onSurfaceFocus}>
         <div className="palette-search">
           <input ref={inputRef} className="input" type="search" value={query} placeholder={t("Search panes and actions…")} aria-label={t("Search panes and actions")} aria-controls="palette-results" aria-activedescendant={itemCount ? `palette-item-${activeIndex}` : undefined} onKeyDown={onInputKeyDown} onChange={(event) => { setQuery(event.target.value); setSelection(NO_SELECTION); }} />

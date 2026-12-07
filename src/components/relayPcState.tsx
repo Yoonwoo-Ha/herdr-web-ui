@@ -1,6 +1,29 @@
 import type { Translate } from "../lib/i18n.ts";
 import { lastSeen } from "../lib/lastSeen.ts";
-import type { PcRow } from "../lib/relay/pcRow.ts";
+import { pcSession } from "../lib/relay/pcSession.ts";
+import { pcRow, type PcRow, type PcRowWord } from "../lib/relay/pcRow.ts";
+
+export function pcWordText(word: PcRowWord | "in-use", t: Translate): string {
+  switch (word) {
+    case "on": return t("On|pc state");
+    case "disconnected": return t("Disconnected");
+    case "off": return t("Off|pc state");
+    case "seen": return t("Seen recently|pc state");
+    case "checking": return t("Checking…");
+    case "unknown": return t("Unknown|pc state");
+    case "update": return t("Update needed|pc state");
+    case "removed": return t("Removed|pc state");
+    case "connecting": return t("Connecting…");
+    case "reconnecting": return t("Reconnecting…");
+    case "failed": return t("Could not reach this machine");
+    case "held": return t("New PC");
+    case "in-use": return t("In use now|pc state");
+  }
+}
+
+export function machineStateText(machine: Parameters<typeof pcSession>[0], t: Translate): string {
+  return pcWordText(pcRow({ session: pcSession(machine) }).word, t);
+}
 
 function checkedAt(at: number | undefined, t: Translate, now?: number): string | null {
   return at === undefined ? null : t("Checked {when}.", { when: lastSeen(new Date(at).toISOString(), now) });
@@ -31,5 +54,5 @@ export function outOfReachReason(row: Pick<PcRow, "reach" | "checkedAt">, seen: 
 /** An established carrier's reconnect is a transport observation, not a directory or sweep finding. */
 export function carrierLostWords(found: "pc" | "relay" | undefined, at: number, t: Translate, now?: number): { word: string; reason: string | null } {
   const reach = found === "pc" ? { kind: "off", reason: "pc" } as const : { kind: "unknown", reason: found ?? "unchecked" } as const;
-  return { word: found === "pc" ? t("The PC is not answering") : t("Could not reach this machine"), reason: outOfReachReason({ reach, checkedAt: at }, null, t, now) };
+  return { word: pcWordText(pcRow({ failure: found === "pc" ? "pc-offline" : "relay-unreachable" }).word, t), reason: outOfReachReason({ reach, checkedAt: at }, null, t, now) };
 }

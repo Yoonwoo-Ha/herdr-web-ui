@@ -4,7 +4,7 @@ import type { PairedDevice } from "../../shared/access.ts";
 import type { Machine } from "../../shared/machines.ts";
 import type { HerdrPane, RelayStatus } from "../../shared/protocol.ts";
 import { GLOBAL_RELAY, SEOUL_RELAY } from "../../shared/relay-regions.ts";
-import { machineStatusDot, STATE_WORD } from "../components/MachineSidebar.tsx";
+import { machineStatusDot } from "../components/MachineSidebar.tsx";
 import { orbitCounts } from "../components/RelayOrbitMap.tsx";
 import { translate } from "./i18n.ts";
 import {
@@ -269,8 +269,10 @@ describe("buildOrbitModel", () => {
     expect(new Set(Object.values(drawn))).toEqual(new Set(["ready", "checking", "failed", "offline", "needs-you"]));
 
     const words = Object.fromEntries(model.nodes.map((node) => [node.targetId, node.subtitle]));
-    for (const pc of pcs.filter((pc) => pc.state !== "connected")) expect(words[pc.id]).toBe(t(STATE_WORD[pc.state]));
-    expect([words["ok"], words["core"], words["legacy"]]).toEqual(["SSH", "Connected", "Connected"]);
+    expect(words).toMatchObject({ starting: "Connecting…", retry: "Reconnecting…", refused: "Could not reach this machine",
+      // a session that merely ended says nothing of the PC: Disconnected, as its list row says, never Off
+      broken: "Could not reach this machine", off: "Disconnected", "old-bridge": "Update needed", signin: "Reconnecting…", conflict: "Disconnected", saved: "Disconnected", setup: "Disconnected" });
+    expect([words["ok"], words["core"], words["legacy"]]).toEqual(["SSH", "On", "On"]);
 
     const byId = (id: string) => model.nodes.find((node) => node.targetId === id)!;
     expect([byId("core").route, byId("legacy").route]).toEqual(["hc", "direct"]);

@@ -1,3 +1,4 @@
+import { machineOnline } from "../lib/relay/pcSession.ts";
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Maximize2 } from "lucide-react";
 
@@ -102,7 +103,7 @@ export function orbitDeviceConnected(device: PairedDevice): boolean {
 export function orbitCounts(machines: readonly Machine[], devices: readonly PairedDevice[]): { readonly connected: number; readonly total: number } {
   const pcs = machines.filter(isOrbitPc);
   return {
-    connected: devices.filter(orbitDeviceConnected).length + pcs.filter((machine) => machine.state === "connected").length,
+    connected: devices.filter(orbitDeviceConnected).length + pcs.filter((machine) => machineOnline(machine)).length,
     total: devices.length + pcs.length,
   };
 }

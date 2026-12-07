@@ -9,7 +9,7 @@ import { useT } from "../i18n.ts";
 import { deviceOs } from "../phone.ts";
 
 /** One of the account's PCs as the sidebar lists it. */
-export type AccountPcRow = AccountPcEntry & { readonly new_until?: string | null };
+export type AccountPcRow = AccountPcEntry & { readonly new_until?: string | null; readonly new_until_unreadable?: true };
 
 /** The account as this list uses it: its PCs that a device can pair with (key and relay from the directory), and the admission that vouches for this PC. */
 export interface AccountPcsSource {
@@ -39,7 +39,8 @@ export function signedInAccount(service: Pick<AccountService, "session" | "forSi
       const pcs = myPcs(listed, [], { now: accountNow() }).flatMap((pc): AccountPcRow[] => {
         // A directory entry alone cannot accept another device. Its first Add has a separate request card.
         if (pc.joined !== true || pc.join === undefined) return [];
-        return [{ server_id: pc.server_id, name: pc.name, ...pc.join, ...(pc.new_until == null ? {} : { new_until: pc.new_until }) }];
+        return [{ server_id: pc.server_id, name: pc.name, ...pc.join, ...(pc.new_until == null ? {} : { new_until: pc.new_until }),
+          ...(pc.new_until_unreadable ? { new_until_unreadable: true as const } : {}) }];
       });
       return { account: session.account, pcs };
     },

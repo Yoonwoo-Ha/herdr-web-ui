@@ -526,6 +526,8 @@ it("draws each PC in the state its row of the list shows", async () => {
     { id: "starting", state: "connecting" },
     { id: "retry", state: "reconnecting" },
     { id: "refused", state: "reconnecting", error: "ssh: connect to host 10.0.0.9 port 22: Connection refused" },
+    { id: "off", state: "disconnected" },
+    { id: "manual", state: "disconnected", enabled: false },
     { id: "broken", state: "error" },
     { id: "old-bridge", state: "disconnected", action_required: "update_bridge" },
     { id: "signin", state: "reconnecting", action_required: "windows_login" },
@@ -537,9 +539,20 @@ it("draws each PC in the state its row of the list shows", async () => {
       <ul>{pcs.map((machine) => <MyPcRow key={machine.id} machine={machine} outside={false} items={[]} />)}</ul>
     </SettingsProvider>,
   );
+  await openMap(); // the inline map stops at eight nodes
   const inList = Object.fromEntries(pcs.map((pc) => [pc.id, document.querySelector(`li[data-machine="${pc.id}"] .status-dot`)?.getAttribute("data-state")]));
-  const inMap = Object.fromEntries(pcs.map((pc) => [pc.id, document.querySelector(`[data-orbit-node="machine:${pc.id}"] .relay-orbit-status`)?.getAttribute("data-state")]));
+  const inMap = Object.fromEntries(pcs.map((pc) => [pc.id, dialog()?.querySelector(`[data-orbit-node="machine:${pc.id}"] .relay-orbit-status`)?.getAttribute("data-state")]));
   expect(inMap).toEqual(inList);
+  expect(inMap).toMatchObject({ refused: "failed", off: "offline" });
+  // the map names each PC's state with the word its list row says, one word per fact (a connected PC is named by its way)
+  for (const pc of pcs.filter((pc) => pc.state !== "connected")) {
+    const listWord = document.querySelector(`li[data-machine="${pc.id}"] .settings-description`)?.textContent;
+    expect(dialog()?.querySelector(`[data-orbit-node="machine:${pc.id}"]`)?.getAttribute("aria-label")).toBe(`${pc.id}, ${listWord}`);
+  }
+  // a session that merely ended is not a PC found off
+  for (const [id, word] of [["refused", "Could not reach this machine"], ["old-bridge", "Update needed"], ["off", "Disconnected"], ["manual", "Disconnected"]]) {
+    expect(dialog()?.querySelector(`[data-orbit-node="machine:${id}"]`)?.getAttribute("aria-label")).toBe(`${id}, ${word}`);
+  }
   // the rows are not all in one state, so the comparison above covers each dot the list draws
   expect(new Set(Object.values(inList))).toEqual(new Set(["ready", "checking", "failed", "offline", "needs-you"]));
 });

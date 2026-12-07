@@ -1068,8 +1068,17 @@ Component-level implementation details live in `src/components/` and Git history
   Ready and Background, and Korean 작업 중 and 준비됨 (owner, 2026-12-04, over 실행, 대기 and 쉬는 중).
 - On a phone, Add PC's sidebar lists every PC of the account, so a phone is never sent to a list of PCs to pick
   from (owner, 2026-12-03, as the Codex app and T3 Code keep every project in the sidebar).
-- A reachable account PC not linked to this PC shows **Online** in its status and one **Add to this PC** button
-  beneath its name. Checking and unavailable rows keep their status; a press starts the existing linking flow.
+- A reachable account PC not linked to this PC shows **On** in its status and one **Add to this PC** button
+  beneath its name. **On** requires an answer or live session; a directory heartbeat alone says **Seen recently**.
+  Lists, the sidebar tree, and the PC failure page use **Off** for the same finding. A held, unpaired PC says **New PC**
+  before a successful check can label it On; Add is not offered while held. Pairing and route details are separate.
+  A list on a page that holds no session to a PC words only what its check found; it does not inherit another page’s failed open.
+  Only rows whose word is **Off** go under **n PCs off**. A failed PC stays visible with its reason and Check again.
+  A PC away for a reason other than being off (unreachable, refused, or unresponsive) has a failed dot,
+  not the muted off dot; the quiet relay row keeps the actionable reason in its tooltip and accessible status.
+  On a server-managed relay PC that is unreachable, refused or unresponsive, **Check again** asks the server to retry its connection.
+  A disconnected session says **Disconnected**, not Off: losing a session does not establish that the PC is off. My PCs distinguishes
+  same-named PCs by their short relay IDs only when the IDs are known and different.
 - Each visible PC after the first, and the folded **n PCs off** row, opens with a `--border` hairline that takes
   no space of its own, so a PC's row reads as the head of its workspaces: a folded PC still meets the next with no
   gap, and an open PC's workspaces end with a `--space-2` gap (issue 2617, #5345).
@@ -1085,7 +1094,7 @@ Component-level implementation details live in `src/components/` and Git history
   while it answers its checks. A pairing saved here is no reason: the account key opens the account's PCs first, and a
   finished pairing opens only a PC that does not take the account's way (an older Ovis).
 - A connected other PC whose roster is read every few seconds rather than pushed (its PC ended or refused the event
-  stream to this device) draws its dot as a `--hairline` ring of `--status-done`, with "Connected · updated every 5 s"
+  stream to this device) draws its dot as a `--hairline` ring of `--status-done`, with "On · updated every 5 s"
   (the poll interval) as its tooltip; a PC on the live stream draws no dot, as before.
 
 ### The list switch atop the sidebar
