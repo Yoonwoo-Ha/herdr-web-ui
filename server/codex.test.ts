@@ -759,6 +759,15 @@ describe("Codex rollout resolution", () => {
     expect(matchCodexTranscript(recordedScreen, [said("moved-on", ...turn("t3", asked, recordedAnswer), ...turn("t4", "A later question", "A later answer, long enough to be looked for on a screen."))])).toBeNull();
     expect(matchCodexTranscript(recordedScreen, [said("unfinished", message("assistant", recordedAnswer))])).toBeNull();
     expect(matchCodexTranscript(recordedScreen, [said("unasked", message("assistant", recordedAnswer), event({ type: "task_complete", turn_id: "u", last_agent_message: recordedAnswer }))])).toBeNull();
+    // With document links enabled, Codex 0.174 shows the label of a local Markdown file on its own.
+    const document = (target: string) => `${recordedAnswer} Read [the notes](${target}).`;
+    const shownDocument = done(`${recordedAnswer} Read the notes.`, footer, `────────────\n${idle.replace("\n\n", "\n────────────\n")}`);
+    const linked = said("linked", ...turn("doc1", asked, document("</project/field notes.md>")));
+    expect(matchCodexTranscript(shownDocument, [linked])).toBe("linked");
+    expect(matchCodexTranscript(shownDocument, [linked, said("other-file", ...turn("doc2", asked, document("/other/notes.md")))])).toBeNull();
+    expect(matchCodexTranscript(shownDocument, [linked, said("plain", ...turn("plain", asked, `${recordedAnswer} Read the notes.`))])).toBeNull();
+    expect(matchCodexTranscript(shownDocument, [said("web", ...turn("web", asked, document("https://example.org/notes.md")))])).toBeNull();
+    expect(matchCodexTranscript(shownDocument, [said("query", ...turn("query", asked, document("/notes.md?x")))])).toBeNull();
     const rendered = said("own-bold", ...turn("r1", asked, recordedAnswer.replace("31 Frostwake", "**31 Frostwake**")));
     expect(matchCodexTranscript(recordedScreen, [rendered, said("plain-twin", ...turn("r2", asked, recordedAnswer))])).toBeNull();
     const coded = said("own-code", ...turn("r3", asked, recordedAnswer.replace("31 Frostwake", "`31 Frostwake`")));
@@ -1441,6 +1450,20 @@ describe("a Codex pane whose last answer is shorter than 64 letters and digits (
 
   it("binds the one conversation whose last finished turn the screen shows footed", () => {
     expect(footedShortTranscript(shortAnswerScreen(prompt, "ok"), candidates, owners)).toBe(path);
+  });
+
+  it("matches the finished turn above a bordered Codex 0.174 composer", () => {
+    const rule = "─".repeat(80);
+    const mark = "› Ask Codex to do anything";
+    const screen = shortAnswerScreen(prompt, "ok").replace(mark, [rule, mark, rule].join("\n"));
+    expect(footedShortTranscript(screen, candidates, owners)).toBe(path);
+    expect(footedShortTranscript(screen, [...candidates, { path: other, text: shortTurn("t2", prompt, "ok") }], both)).toBeNull();
+    expect(footedShortTranscript(screen.replace(mark, "› Draft message"), candidates, owners)).toBeNull();
+    expect(footedShortTranscript(screen.replace(rule, "Something else"), candidates, owners)).toBeNull();
+    // #5552: under the bordered composer the conversation's title wraps the model row too
+    const titled = screen.replace("  GPT-6-Luna low · /tmp/proj · Reply with one word", "  GPT-6-Luna low · /tmp/proj · Describe five mountain\n  hiking topics");
+    expect(titled).toContain("\n  hiking topics");
+    expect(footedShortTranscript(titled, candidates, owners)).toBe(path);
   });
 
   it("binds past a Stop hook's message between the answer and its footer", () => {

@@ -1515,6 +1515,8 @@ See [Access and safety](#access-and-safety) for who can connect to the app.
 <summary><b>An agent is missing from the chat, or shows only terminal text.</b></summary>
 
 The chat needs the agent's own session file. Check that the agent runs in a herdr pane on this PC (or on an added PC) and has already written its first message. Agents without a native reader always get the terminal-text view, and the Terminal view always works.
+
+On Linux or WSL, several Codex panes can share one background server. If Ovis cannot tell which conversation a pane shows, use **Terminal** for that running session. For a new conversation with Codex 0.174, open a shell in a new herdr pane and run `codex --no-daemon`. That Codex process keeps its own transcript open, which lets Ovis identify it after the first message. The flag applies to that launch only and takes it outside the shared background server.
 </details>
 
 <details>

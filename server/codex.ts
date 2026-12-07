@@ -1131,11 +1131,12 @@ function completedRowsMatch(answer: string, screen: string): boolean {
 }
 
 /** Codex repeats a bare URL's destination even when its label is already that URL. */
-function codexShownText(nodes: InlineNode[]): string | null {
+function codexShownText(nodes: InlineNode[], documentLabels?: ReadonlySet<string>): string | null {
   const rendered = (node: InlineNode): InlineNode => {
     if (node.type === "link" || node.type === "file") {
       const label = shownText(node.children);
       const target = node.type === "link" ? node.href : node.written ?? node.path;
+      if (node.type === "file" && label?.trim() && documentLabels?.has(target)) return { type: "text", value: label };
       if (label === target) return { type: "text", value: `${label} (${target})` };
     }
     if (node.type === "strong" || node.type === "em" || node.type === "del") return { ...node, children: node.children.map(rendered) };
@@ -1144,28 +1145,28 @@ function codexShownText(nodes: InlineNode[]): string | null {
   return shownText(nodes.map(rendered), true);
 }
 
-function completedAnswerMatches(answer: string, screen: string): boolean {
+function completedAnswerMatches(answer: string, screen: string, documentLabels?: ReadonlySet<string>): boolean {
   if (completedRowsMatch(answer, screen)) return true;
   const words: string[] = [];
   let table = false;
   for (const block of parseMarkdown(answer)) {
     if (block.type === "paragraph") {
       for (const line of block.lines) {
-        const text = codexShownText(line);
+        const text = codexShownText(line, documentLabels);
         if (text === null) return false;
         words.push(text);
       }
     } else if (block.type === "table") {
       table = true;
       for (const row of [block.header, ...block.rows]) {
-        const cells = row.map(codexShownText);
+        const cells = row.map((cell) => codexShownText(cell, documentLabels));
         if (cells.some((cell) => cell === null)) return false;
         words.push(cells.join(" "));
       }
     } else if (block.type === "list" && block.ordered) {
       for (const [index, item] of block.items.entries()) {
         if (item.checked !== undefined || item.blocks?.length) return false;
-        const text = codexShownText(item.content);
+        const text = codexShownText(item.content, documentLabels);
         if (text === null) return false;
         words.push(`${(block.start ?? 1) + index}. ${text}`);
       }
@@ -1173,6 +1174,15 @@ function completedAnswerMatches(answer: string, screen: string): boolean {
   }
   const shown = table ? screen.split("\n").filter((line) => !/^[ \t─━]+$/.test(line)).join("\n") : screen;
   return completedRowsMatch(words.join(" "), shown);
+}
+
+// Codex 0.174 can open a Markdown document from its label. On a finished turn with its prompt in
+// view, compare the full rendering with the paths shown, then with those document targets hidden.
+function footedAnswerMatches(answer: string, screen: string): boolean {
+  if (completedAnswerMatches(answer, screen)) return true;
+  const labels = new Set(cutAtLinkTargets(answer).map(({ target }) => target.replace(/^<(.*)>$/u, "$1"))
+    .filter((path) => /^(?:\/(?!\/)|[A-Za-z]:[\\/])[^?#\x00-\x1f\x7f]*\.(?:md|markdown)$/iu.test(path) && Buffer.byteLength(path) <= 4096));
+  return labels.size > 0 && completedAnswerMatches(answer, screen, labels);
 }
 
 // Codex wraps notices at the pane width, including in the middle of a word. Match only the complete notice.
@@ -1199,8 +1209,12 @@ function idleTurnFooter(lines: readonly string[]): number | null {
   // the composer's mark is "»" at Ultra reasoning effort (Codex 0.164 on)
   const composer = rows.length - 1 - [...rows].reverse().findIndex(({ line }) => /^[\u203a\u00bb]/.test(line));
   if (composer >= rows.length || !/^[\u203a\u00bb](?:\s+Ask Codex to do anything)?$/.test(rows[composer]!.line.trim())) return null;
+  // Codex 0.174 draws the input box with matching top and bottom rules when its background is unset.
+  const at = rows[composer]!.at;
+  const top = lines[at - 1]?.trimEnd();
+  const bordered = top !== undefined && /^─+$/.test(top) && lines[at + 1]?.trimEnd() === top;
   const status: { line: string; at: number }[] = [];
-  for (const row of rows.slice(composer + 1)) {
+  for (const row of rows.slice(composer + (bordered ? 2 : 1))) {
     // a conversation's title ends the model row, and the pane wraps it onto the rows right under it, indented as it is (#5552)
     const last = status.at(-1);
     const indent = (line: string) => line.length - line.trimStart().length;
@@ -1209,7 +1223,7 @@ function idleTurnFooter(lines: readonly string[]): number | null {
     } else status.push({ ...row });
   }
   if (status.length === 0 || status.length > 4 || !status.every(({ line }) => FOOTER.test(line.trim()))) return null;
-  let before = composer - 1;
+  let before = composer - (bordered ? 2 : 1);
   const notices = new Set<string>();
   for (let count = 0; count < 3; count++) {
     let removed = false;
@@ -1715,7 +1729,7 @@ function turnsOf(candidate: { path: string; text: string }): ConversationTurn[] 
 interface FootedTurn { path: string; asked: string; answer: string; askedElsewhere: (unread: boolean) => boolean }
 
 function footedTurnOwner(footed: { text: string; prompts: readonly string[] }, candidates: { path: string; text: string }[], displays: readonly string[], footerOwners: ReadonlySet<string> | null,
-  fits: (answer: string) => boolean = (answer) => alnum(answer) === alnum(footed.text)): FootedTurn | null {
+  fits: (answer: string) => boolean = (answer) => alnum(answer) === alnum(footed.text) || (answer.includes("](") && footedAnswerMatches(answer, footed.text))): FootedTurn | null {
   if (candidates.some((candidate) => toldOf(candidate).footerEnded || finishedOf(candidate).some(endsInTurnFooter))) return null;
   const readings = footed.prompts.map(alnum);
   if (readings.length === 0) return null;
@@ -1736,7 +1750,7 @@ function footedTurnOwner(footed: { text: string; prompts: readonly string[] }, c
     if (prompts.length === 0 && users.length === 0) return unread || unfinishedOf(candidate) && [lastAnswer].some((answer) => {
       if (answer === undefined) return false;
       const found = answerAnchor(answer);
-      return found === null || displays.some((display) => display.includes(found.anchor)) || completedAnswerMatches(answer, footed.text);
+      return found === null || displays.some((display) => display.includes(found.anchor)) || footedAnswerMatches(answer, footed.text);
     });
     if (last !== null && prompts.at(-1) === last.asked) return users.length > 0 && endsAsShown(users.join(""));
     return prompts.some((asked) => endsAsShown(alnum(asked))) || users.some((_, at) => endsAsShown(users.slice(0, at + 1).join("")));
@@ -1772,7 +1786,7 @@ export function matchCodexTranscript(screen: string, candidates: { path: string;
   const footed = blocks ? null : footedAnswer(screen.slice(Math.max(0, screen.lastIndexOf("OpenAI Codex (v"))));
   const turn = footed === null ? null : footedTurnOwner(footed, candidates, displays, footerOwners);
   const footedOwner = turn !== null && footed!.prompts.includes(collapsed(turn.asked)) && !turn.askedElsewhere(false)
-    && (collapsed(turn.answer) === collapsed(footed!.text) || !turn.askedElsewhere(true) && completedAnswerMatches(turn.answer, footed!.text)) ? turn.path : null;
+    && (collapsed(turn.answer) === collapsed(footed!.text) || !turn.askedElsewhere(true) && footedAnswerMatches(turn.answer, footed!.text)) ? turn.path : null;
   let shown: Said[] | undefined;
   const givenElsewhere = (index: number, { anchor, words }: Anchor) => (shown ??= parsed.map((turns, at) =>
     said.get(candidates[at]!.path) ?? { text: answersOf(turns).flatMap(saidText).join(""), ends: [] }))
@@ -1782,7 +1796,7 @@ export function matchCodexTranscript(screen: string, candidates: { path: string;
   for (const [index, candidate] of candidates.entries()) {
     if (candidate.path === footedOwner && answersOf(parsed[index]!).some((text) => {
       const substantial = normalizeDisplay(text);
-      return substantial.length >= 64 && new Set(substantial).size >= 12 && completedAnswerMatches(text, footed!.text);
+      return substantial.length >= 64 && new Set(substantial).size >= 12 && footedAnswerMatches(text, footed!.text);
     })) matching.add(candidate.path);
     const anchors = answersOf(parsed[index]!.slice(-100)).slice(-8).flatMap((text) => {
       const found = answerAnchor(text);
@@ -1792,7 +1806,7 @@ export function matchCodexTranscript(screen: string, candidates: { path: string;
           // completed-turn footer exists yet. A whole rendered message is the
           // same substantial evidence as a whole plain one, never just a suffix.
           || renderedBlocks.some((block) => block.letters.includes(found.anchor) && completedAnswerMatches(text, block.text))
-          || (candidate.path === footedOwner && completedAnswerMatches(text, footed!.text))) ? [found] : [];
+          || (candidate.path === footedOwner && footedAnswerMatches(text, footed!.text))) ? [found] : [];
     });
     if (anchors.length === 0) continue;
     if (!scrutinized.has(candidate.path) || anchors.some((anchor) => !givenElsewhere(index, anchor))) matching.add(candidate.path);
