@@ -3,7 +3,7 @@ import { Bell, ChevronDown, Eye, Plus, CircleHelp, Ellipsis, FolderOpen, Globe, 
 
 import type { HerdrPane, PaneDirection } from "../shared/protocol.ts";
 import { OPENCODE_LAST_SEEN_SOURCE } from "../shared/opencode-session.ts";
-import { authenticate, createTab, declinePendingKey, movePaneBeside, moveTabToWorkspace, paneSessionKey, shareSeen, swapPaneWith } from "./lib/api.ts";
+import { authenticate, createTab, declinePendingKey, movePaneBeside, moveTabToWorkspace, moveWorkspace, paneSessionKey, shareSeen, swapPaneWith } from "./lib/api.ts";
 import { openGroupItems, useGroupClosedWhenEmpty, useMoreMenu } from "./lib/moreMenu.ts";
 import { layoutActions } from "./lib/layoutActions.ts";
 import { displayPaneTitle, storedBackgroundFolded, storedWorktreeCollapsed, tabPaneTitle } from "./components/Sidebar.tsx";
@@ -70,6 +70,7 @@ import { rosterPanes } from "./lib/dagPane.ts";
 import { adjacentTabPane, adjacentWorkspacePane, numberedTabPane, drawnWorkspaceRows, sidebarWorkspaceSteps, type ViewedPane } from "./lib/adjacentTarget.ts";
 import { lastViewedPane, rememberViewedPane } from "./lib/lastViewedPane.ts";
 import { currentSidebarPins, movedSidebarPins, pinnedWorkspaceIds } from "./lib/sidebarPins.ts";
+import { sortWorkspacesByName } from "./lib/workspaceOrder.ts";
 import { liveGroupKeys, movedAgentGroup } from "./lib/namedAgentGroups.ts";
 import { ReorderContext } from "./lib/machineContext.tsx";
 import { pcLoadOn, shownSidebarLists, useSettings } from "./lib/settings.ts";
@@ -759,6 +760,12 @@ export function App() {
         else setSidebarCollapsed((collapsed) => !collapsed);
       },
       openSidebarFilter,
+      sortWorkspacesByName: auth?.role === "watch" ? null : (machineId) => {
+        const roster = machinesRef.current.find((machine) => machine.id === machineId);
+        if (roster?.snapshot == null || roster.state !== "connected" || roster.view_only === true) return;
+        sortWorkspacesByName(reorderCoordinator, machineId, roster.snapshot.workspaces, pinnedWorkspaceIds(currentSidebarPins(), machineId), (move) => moveWorkspace(move.workspaceId, move.insertIndex, machineId))
+          .catch((err: unknown) => moveRefused(err));
+      },
       toggleTheme: () => updateSettings({ theme: resolvedTheme === "dark" ? "light" : "dark" }),
       lock: canSignOut ? lock : null,
       enableNotifications: bell.run === enableNotifications ? () => void enableNotifications() : null,

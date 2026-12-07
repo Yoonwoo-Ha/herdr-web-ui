@@ -31,7 +31,6 @@ export const SETTINGS_LAYOUT_KO: Record<string, string> = {
   "Experimental": "실험 기능",
   "Start a replaced server again": "다른 PC의 교체된 서버 다시 시작",
   "{count} changed": "{count}개 바꿈",
-  "By state": "상태별",
   "Hidden": "숨김",
   "Folded": "접어서",
   "Expanded": "펼쳐서",

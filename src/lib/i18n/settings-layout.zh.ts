@@ -31,7 +31,6 @@ export const SETTINGS_LAYOUT_ZH: Record<string, string> = {
   "Experimental": "实验功能",
   "Start a replaced server again": "重新启动被替换的服务器",
   "{count} changed": "已更改 {count} 项",
-  "By state": "按状态",
   "Hidden": "隐藏",
   "Folded": "折叠",
   "Expanded": "展开",

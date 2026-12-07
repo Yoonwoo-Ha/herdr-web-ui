@@ -409,6 +409,13 @@ const BASE: Record<string, string> = {
   "The unsent text is still not kept. Copy it or clear it, then reload.": "未发送的文字仍未保留。请复制或清除后再重新加载。",
   "Name": "名称",
   "Recent": "最近",
+  "Waiting first": "等待的优先",
+  "Workspaces": "工作区顺序",
+  "Activity": "按活动",
+  "Within a state": "同一状态内",
+  "Longest wait": "按等待时长",
+  "By state": "按状态",
+  "Sort workspaces by name": "按名称排序工作区",
   "Needs you": "需回应",
 
   "Copy": "复制",

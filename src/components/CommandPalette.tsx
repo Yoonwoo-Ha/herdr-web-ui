@@ -3,7 +3,7 @@ import type { TelemetryAction } from "../../shared/telemetry.ts";
 import { moveDestinations } from "../lib/layoutTargets.ts";
 import { useAppLayout, MachineContext, useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { Bell, Columns2, CornerLeftUp, Folder, FolderInput, FolderOpen, FolderSearch, GitBranch, Globe, History, ListFilter, LoaderCircle, Maximize2, MessageSquarePlus, Minimize2, Monitor, PanelLeft, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Rows2, Settings, SunMoon, SwitchCamera, TextSearch, X } from "lucide-react";
+import { ArrowDownAZ, Bell, Columns2, CornerLeftUp, Folder, FolderInput, FolderOpen, FolderSearch, GitBranch, Globe, History, ListFilter, LoaderCircle, Maximize2, MessageSquarePlus, Minimize2, Monitor, PanelLeft, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Rows2, Settings, SunMoon, SwitchCamera, TextSearch, X } from "lucide-react";
 
 import "./CommandPalette.css";
 
@@ -305,7 +305,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines, onS
   // the mode the zoom item names, never a toggle (lib/layoutMap.ts): herdr focuses the pane and
   // then sets the tab's flag, so a toggle on a pane other than the one shown alone would unzoom the tab
   const zoom = tabLayout !== undefined && selectedPaneId !== null ? zoomMode(tabLayout, selectedPaneId) : null;
-  const { rename: renameOffered, move: moveOffered, worktrees: worktreesOffered } = useAppLayout();
+  const { rename: renameOffered, move: moveOffered, arrange: arrangeOffered, worktrees: worktreesOffered } = useAppLayout();
   const historyOffered = useSessionHistoryOffered(online);
   const splitPane = actions.splitPane;
   const zoomPane = actions.zoomPane;
@@ -317,6 +317,8 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines, onS
   const startsWorktrees = selectedWorkspaceInfo !== undefined && (selectedWorkspaceInfo.worktree ? !selectedWorkspaceInfo.worktree.is_linked_worktree : repositoryWorkspaces.has(selectedWorkspaceInfo.workspace_id));
   const worktreeHere = online && actions.openWorktree !== undefined && worktreesOffered && !watching && startsWorktrees;
   const historyHere = online && selectedPaneId !== null && historyOffered && !watching;
+  // herdr's workspace order by name (App.tsx), on the open PC where Ovis arranges its workspaces and this device drives
+  const sortWorkspaces = online && !watching && arrangeOffered && (snapshot?.workspaces.length ?? 0) > 1 ? actions.sortWorkspacesByName : null;
 
   const paletteActions = useMemo<PaletteAction[]>(() => [
     { id: "new", label: t("New workspace"), icon: MessageSquarePlus, shortcut: "new-session", run: actions.openNewSession },
@@ -341,6 +343,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines, onS
     ...(actions.searchConversation ? [{ id: "search-conversation", label: t("Search conversation"), icon: TextSearch, run: actions.searchConversation }] : []),
     { id: "sidebar", label: t("Toggle sidebar"), icon: PanelLeft, shortcut: "toggle-sidebar", run: actions.toggleSidebar },
     { id: "filter-sidebar", label: t("Filter workspaces and agents"), icon: ListFilter, run: actions.openSidebarFilter },
+    ...(sortWorkspaces !== null ? [{ id: "sort-workspaces", label: t("Sort workspaces by name"), icon: ArrowDownAZ, run: () => sortWorkspaces(machineId) }] satisfies PaletteAction[] : []),
     { id: "theme", label: t("Toggle theme"), icon: SunMoon, run: actions.toggleTheme },
     { id: "settings", label: t("Settings"), icon: Settings, shortcut: "settings", run: actions.openSettings },
     { id: "add-pc", label: t("Add PC"), icon: Monitor, run: () => actions.openAddPc() },
@@ -350,7 +353,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines, onS
     ...(online ? [{ id: "browse-folders", label: t("Browse folders"), icon: FolderSearch, keepOpen: true, run: () => browseTo(browseStart ?? home ?? "~") }] : []),
     ...(actions.openLocalPage ? [{ id: "local-page", label: t("Open a page on this PC…"), icon: Globe, keepOpen: true, run: () => { setQuery("localhost:"); setFilter("all"); setSelection(NO_SELECTION); inputRef.current?.focus(); } }] : []),
     { id: "refresh", label: t("Refresh"), icon: RefreshCw, run: actions.refresh },
-  ], [actions, overDialog, surface, splitPane, zoomPane, tabPanes, zoom, view, t, selectedPaneId, tabShown, renameOffered, worktreeHere, historyHere, online, browseTo, browseStart, home]);
+  ], [actions, overDialog, surface, splitPane, zoomPane, tabPanes, zoom, view, t, selectedPaneId, tabShown, renameOffered, worktreeHere, historyHere, sortWorkspaces, machineId, online, browseTo, browseStart, home]);
 
   const settingsActions = useMemo(() => {
     const icons = new Map(settingsPages.map(({ id, icon }) => [id, icon]));

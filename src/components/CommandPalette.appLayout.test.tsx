@@ -116,6 +116,20 @@ describe("the command palette on a PC the Herdr app lays out", () => {
     expect(await rows(APP_CORE, "p3", ">move tab")).toEqual([]);
   });
 
+  it("lists Sort workspaces by name on a connected PC whose workspaces Ovis arranges, for a device that drives", async () => {
+    const sorted: string[] = [];
+    const sorting = (offer: LayoutOffer) => actionsOf(offer, { sortWorkspacesByName: (machineId: string) => { sorted.push(machineId); } });
+    expect(await rows(TUI, "p1", ">sort workspaces", sorting(TUI), snapshot, true)).toEqual(["Sort workspaces by name"]);
+    expect(await rows(OVIS_CORE, "p1", ">sort workspaces", sorting(OVIS_CORE), snapshot, true)).toEqual(["Sort workspaces by name"]);
+    expect(await rows(APP_CORE, "p1", ">sort workspaces", sorting(APP_CORE), snapshot, true)).toEqual([]);
+    expect(await rows(TUI, "p1", ">sort workspaces", sorting(TUI), snapshot, false)).toEqual([]);
+    expect(await rows(TUI, "p1", ">sort workspaces", actionsOf(TUI, { sortWorkspacesByName: null }), snapshot, true)).toEqual([]);
+    expect(await rows(TUI, "p1", ">sort workspaces", sorting(TUI), { ...snapshot, workspaces: snapshot.workspaces.slice(0, 1) }, true)).toEqual([]);
+    await rows(TUI, "p1", ">sort workspaces", sorting(TUI), snapshot, true);
+    await act(async () => { page.one<HTMLElement>('[class="menu-item-main"]').closest("button")!.click(); });
+    expect(sorted).toEqual(["local"]);
+  });
+
   it("lists a core PC's rename, split, zoom and move rows where Ovis keeps its layout", async () => {
     const listed = await rows(OVIS_CORE, "p1", ">");
     for (const row of LAYOUT_ROWS) expect(listed).toContain(row);

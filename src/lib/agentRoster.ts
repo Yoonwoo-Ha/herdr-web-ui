@@ -15,6 +15,8 @@ export interface AgentRow { machine: Machine; entry: SidebarAgent }
 
 export interface AgentRosterOptions {
   byActivity: boolean;
+  /** Activity the other way: an agent that needs you still first, then the oldest change first */
+  reverse?: boolean;
   seqs(machineId: string): ReadonlyMap<string, number>;
   pinned: readonly string[];
 }
@@ -27,16 +29,42 @@ export interface AgentRosterOptions {
  * right under their agent.
  */
 export function agentRoster(machines: readonly Machine[], options: AgentRosterOptions): { pinned: AgentRow[]; rest: AgentRow[] } {
+  const byActivity = options.reverse ? oldestFirst : activityOrder;
   const rows = machines.flatMap((machine) => {
     const agents = sidebarAgents(machine.snapshot);
-    return nestHelpers(options.byActivity ? activityOrder(agents, (entry) => entry.pane, options.seqs(machine.id)) : agents).map((entry): AgentRow => ({ machine, entry }));
+    return nestHelpers(options.byActivity ? byActivity(agents, (entry) => entry.pane, options.seqs(machine.id)) : agents).map((entry): AgentRow => ({ machine, entry }));
   });
   const keyOf = ({ machine, entry }: AgentRow): string => sidebarPinKey(machine.id, entry.pane.pane_id);
   if (!options.byActivity || new Set(rows.map((row) => row.machine.id)).size < 2) return splitPinnedRows(rows, options.pinned, keyOf);
   const changedAt = new Map(rows.flatMap((row) => row.entry.pane.changed_at === undefined ? [] : [[keyOf(row), row.entry.pane.changed_at] as const]));
-  const ordered = nestRows(activityOrder(rows, (row) => ({ pane_id: keyOf(row), agent_status: row.entry.pane.agent_status }), changedAt),
+  const ordered = nestRows(byActivity(rows, (row) => ({ pane_id: keyOf(row), agent_status: row.entry.pane.agent_status }), changedAt),
     keyOf, ({ machine, entry }) => entry.pane.parent_pane_id === undefined ? undefined : sidebarPinKey(machine.id, entry.pane.parent_pane_id));
   return splitPinnedRows(ordered, options.pinned, keyOf);
+}
+
+/** activityOrder the other way: blocked first, then the oldest change first; a row with no change yet stays after the dated ones, as it does there */
+export function oldestFirst<T>(rows: readonly T[], paneOf: (row: T) => Pick<SidebarAgent["pane"], "pane_id" | "agent_status">, seqs: ReadonlyMap<string, number>): T[] {
+  return rows
+    .map((row, index) => {
+      const pane = paneOf(row);
+      return { row, index, rank: knownStatus(pane.agent_status) === "blocked" ? 0 : 1, seq: seqs.get(pane.pane_id) };
+    })
+    .sort((a, b) => a.rank - b.rank || (a.seq === undefined ? 1 : 0) - (b.seq === undefined ? 1 : 0) || (a.seq ?? 0) - (b.seq ?? 0) || a.index - b.index)
+    .map((entry) => entry.row);
+}
+
+/**
+ * Agent rows ordered by the title each draws (`name`), A to Z or Z to A, ties in the order given; a helper stays
+ * right under its agent.
+ */
+export function nameOrder(rows: readonly AgentRow[], name: (row: AgentRow) => string, reverse: boolean): AgentRow[] {
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+  const sign = reverse ? -1 : 1;
+  const sorted = rows.map((row, index) => ({ row, index, name: name(row) }))
+    .sort((a, b) => collator.compare(a.name, b.name) * sign || a.index - b.index)
+    .map((entry) => entry.row);
+  return nestRows(sorted, ({ machine, entry }) => sidebarPinKey(machine.id, entry.pane.pane_id),
+    ({ machine, entry }) => entry.pane.parent_pane_id === undefined ? undefined : sidebarPinKey(machine.id, entry.pane.parent_pane_id));
 }
 
 /**

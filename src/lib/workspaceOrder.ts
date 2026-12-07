@@ -1,6 +1,7 @@
 import type { WorkspaceMoved } from "../../shared/protocol.ts";
 import { isBackgroundRole, ROLE_TOKEN } from "../../shared/pane-tokens.ts";
 import { movedTabOrder } from "./tabOrder.ts";
+import { worktreeGroups as groupWorktrees } from "../../shared/worktree-groups.ts";
 export { worktreeGroups } from "../../shared/worktree-groups.ts";
 
 /**
@@ -377,4 +378,34 @@ export function placeBlock(order: readonly string[], block: readonly string[], a
   if (at.length === 0) return [...order];
   const edge = side === "before" ? Math.min(...at) : Math.max(...at) + 1;
   return [...rest.slice(0, edge), ...block, ...rest.slice(edge)];
+}
+
+interface NamedWorkspace { workspace_id: string; label: string; worktree?: { is_linked_worktree: boolean; repo_key: string } | null }
+
+/**
+ * A PC's workspace order sorted by name, for herdr to keep (Sort workspaces by name), so herdr's own sidebar shows
+ * the order Ovis does. The pinned ones lead, in the order they were pinned, as the sidebar draws them; the others
+ * follow A to Z. A repository's worktree workspaces stay right under the workspace they hang from, A to Z among
+ * themselves, so the tree is the same after.
+ */
+export function nameSortedOrder<W extends NamedWorkspace>(ordered: readonly W[], pinnedIds: readonly string[]): string[] {
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+  const byName = (a: W, b: W): number => collator.compare(a.label, b.label);
+  const pinRank = (group: { workspace: W }): number => {
+    const at = pinnedIds.indexOf(group.workspace.workspace_id);
+    return at < 0 ? pinnedIds.length : at;
+  };
+  return groupWorktrees(ordered)
+    .sort((a, b) => pinRank(a) - pinRank(b) || (pinRank(a) === pinnedIds.length ? byName(a.workspace, b.workspace) : 0))
+    .flatMap((group) => [group.workspace, ...[...group.children].sort(byName)].map((workspace) => workspace.workspace_id));
+}
+
+/**
+ * Sort workspaces by name on one PC: the same herdr `workspace.move`s a drag sends, through the same coordinator
+ * (Sidebar.tsx reorderWorkspaces), from the order the sidebar draws now. Nothing is sent when it is sorted already.
+ */
+export function sortWorkspacesByName<W extends NamedWorkspace>(coordinator: ReorderCoordinator, machineId: string, workspaces: readonly W[], pinnedIds: readonly string[], move: (step: WorkspaceMove) => Promise<WorkspaceMoved | void>): Promise<void> {
+  const byId = new Map(workspaces.map((workspace) => [workspace.workspace_id, workspace]));
+  const current = coordinator.order(machineId, workspaces.map((workspace) => workspace.workspace_id));
+  return coordinator.reorder(machineId, current, nameSortedOrder(current.flatMap((id) => byId.get(id) ?? []), pinnedIds), move);
 }

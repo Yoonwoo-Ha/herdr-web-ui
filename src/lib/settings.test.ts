@@ -368,6 +368,15 @@ describe("saved theme migration", () => {
     expect(sanitizeSettings({ agentGroups: "on", agentGroupSort: "oldest" })).toMatchObject({ agentGroups: false, agentGroupSort: "wait" });
   });
 
+  it("keeps the Agents list's header sort on this device, in a key of its own, out of an old tab's whole-record save", () => {
+    expect(loadSettings().agentSort).toEqual({ by: "order", reverse: false });
+    saveSettings(sanitizeSettings({ agentSort: { by: "name", reverse: true } }));
+    expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty("agentSort");
+    oldSaveSettings({ ...readOld(), terminalFontSize: 18 });
+    expect(loadSettings()).toMatchObject({ agentSort: { by: "name", reverse: true }, terminalFontSize: 18 });
+    expect(SETTING_SCOPE.agentSort).toBe("device");
+  });
+
   it("keeps the speech recognition in its own key, out of an old tab's whole-record save", () => {
     expect(loadSettings().voiceEngine).toBe("auto");
     saveSettings(sanitizeSettings({ voiceEngine: "browser" }));

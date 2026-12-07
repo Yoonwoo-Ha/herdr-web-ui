@@ -240,7 +240,7 @@ await withDemoBrowser({ tempPrefix: "ovis-sidebar-heads-", prefix: "/", afterTra
           // the keyboard's way to the menu: Shift+F10 in the header, Escape gives the focus back to the title
           await page.keyboard.press("Shift+F10");
           await page.locator(".row-menu").waitFor();
-          assert.deepEqual(await menuItems(page), ["new"], `${label}: this PC's menu holds New workspace alone`);
+          assert.deepEqual(await menuItems(page), ["new", "sort-workspaces"], `${label}: this PC's menu holds New workspace and Sort workspaces by name`);
           await page.keyboard.press("Escape");
           await page.locator(".row-menu").waitFor({ state: "detached" });
           assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("machine-title") && document.activeElement.closest("section.machine-group")?.getAttribute("aria-label")), "PC Laptop", `${label}: closing the menu gives the focus back to the title`);
@@ -357,7 +357,7 @@ await withDemoBrowser({ tempPrefix: "ovis-sidebar-heads-", prefix: "/", afterTra
         assert.equal(await page.locator(".row-sheet").count(), 1, `${label}: ${pc}'s menu is a sheet on a phone`);
         assert.equal((await pcHeader(page, pc)).expanded, false, `${label}: the held press leaves ${pc} folded`);
         const items = await menuItems(page);
-        if (pc === "Laptop") assert.deepEqual(items, ["new"], `${label}: this PC's menu holds New workspace alone`);
+        if (pc === "Laptop") assert.deepEqual(items, ["new", "sort-workspaces"], `${label}: this PC's menu holds New workspace and Sort workspaces by name`);
         else assert.equal(items[0], "new", `${label}: ${pc}'s menu starts with New workspace (${items.join(", ")})`);
         await page.locator('.row-sheet [data-item="new"]').tap();
         const dialog = page.locator(".new-session-modal");

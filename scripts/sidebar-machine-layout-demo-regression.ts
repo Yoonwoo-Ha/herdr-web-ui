@@ -265,7 +265,7 @@ async function withScenario(browser: Awaited<ReturnType<typeof chromium.launch>>
     assert.deepEqual(await host.locator(".machine-header").locator(":is(button, [role='button'], [tabindex]):not(.visually-hidden)").evaluateAll((controls) => controls.map((control) => control.classList[0])), ["machine-title", "machine-new"], `${scenario.name} local host's header has no control but its title and its New workspace +`);
     assert.ok((await host.locator(".machine-kind").textContent() ?? "").trim().length > 0, `${scenario.name} local host has a localized kind label`);
     const hostTitle = await openMenu(page, host, scenario);
-    assert.deepEqual(await pcMenuItems(surface(page)), ["new"], `${scenario.name} local host's menu holds New workspace alone`);
+    assert.deepEqual(await pcMenuItems(surface(page)), ["new", "sort-workspaces"], `${scenario.name} local host's menu holds New workspace and Sort workspaces by name`);
     await closeWithEscape(page, hostTitle, scenario);
 
     // a PC herdr manages keeps herdr's limits: its setup, its bridge update and its place here, and the hint says where the rest is

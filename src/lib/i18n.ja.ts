@@ -404,6 +404,13 @@ const BASE: Record<string, string> = {
   "The unsent text is still not kept. Copy it or clear it, then reload.": "未送信のテキストはまだ保持されていません。コピーするか消してから再読み込みしてください。",
   "Name": "名前",
   "Recent": "最近",
+  "Waiting first": "応答待ちを先頭",
+  "Workspaces": "ワークスペース順",
+  "Activity": "アクティビティ順",
+  "Within a state": "同じ状態の中で",
+  "Longest wait": "待ち時間順",
+  "By state": "状態別",
+  "Sort workspaces by name": "ワークスペースを名前順に並べ替え",
   "Needs you": "応答待ち",
 
   "Copy": "コピー",

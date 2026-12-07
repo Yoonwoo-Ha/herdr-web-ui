@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { BellOff, ChevronDown, ChevronRight, Ellipsis, Lock, Pin, Terminal, X } from "lucide-react";
+import { ArrowDownAZ, ArrowDownUp, ArrowDownZA, BellOff, ChevronDown, ChevronRight, Clock, ClockArrowDown, ClockArrowUp, Ellipsis, Hourglass, Layers, Lock, Pin, Rows3, Terminal, X } from "lucide-react";
 
 import type { Machine } from "../../shared/machines.ts";
 import { paneStorageId } from "../../shared/machines.ts";
@@ -9,7 +9,7 @@ import { currentAgentRowTokens, subscribeAgentRowTokens } from "../lib/agentRowT
 import { useT } from "../lib/i18n.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { useEdgeFades } from "../lib/useEdgeFades.ts";
-import { AGENT_GROUPS, agentFamilies, agentGroup, agentRoster, groupAgentRows, splitBackgroundRows, type AgentGroup, type AgentRow } from "../lib/agentRoster.ts";
+import { AGENT_GROUPS, agentFamilies, agentGroup, agentRoster, groupAgentRows, nameOrder, splitBackgroundRows, type AgentGroup, type AgentRow } from "../lib/agentRoster.ts";
 import { reportedSince, stampState, stateSince } from "../lib/agentStateSince.ts";
 import { useAgentStateStamps } from "../lib/useAgentStateSince.ts";
 import { knownStatus } from "../lib/status.ts";
@@ -18,7 +18,7 @@ import { paneMuteKey } from "../lib/paneMutes.ts";
 import { agentContext, agentTabName, paneMark, titleOnlyNamesAgent } from "../lib/sidebarAgents.ts";
 import { agentName } from "../lib/runtimeMove.ts";
 import { customTabLabel } from "../lib/tabName.ts";
-import { useSettings } from "../lib/settings.ts";
+import { useSettings, type Settings } from "../lib/settings.ts";
 import { SHEET_QUERY } from "../lib/sheets.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { useSidebarActivity } from "../lib/sidebarActivity.tsx";
@@ -252,6 +252,39 @@ function initialFold(): boolean {
   } catch {}
   return window.matchMedia?.(DRAWER_QUERY).matches === true;
 }
+/**
+ * The Agents list head's sort menu: Settings → Agents order's choices (its shared order, or this device's By state
+ * with Within a state), Name, and which way Name or Activity runs. Checked items say what is chosen now.
+ */
+export function agentSortItems(settings: Settings, update: (patch: Partial<Settings>) => void, t: (key: string) => string): RowMenuItem[] {
+  const byName = !settings.agentGroups && settings.agentSort.by === "name";
+  const current = settings.agentGroups ? "state" : byName ? "name" : settings.agentOrder;
+  const keepWay = settings.agentSort.reverse;
+  const order = (agentOrder: Settings["agentOrder"]) => () => update({ agentOrder, agentGroups: false, agentSort: { by: "order", reverse: keepWay } });
+  const items: RowMenuItem[] = [
+    { id: "order-waiting", label: t("Waiting first"), icon: Hourglass, checked: current === "waiting", run: order("waiting") },
+    { id: "order-workspace", label: t("Workspaces"), icon: Layers, checked: current === "workspace", run: order("workspace") },
+    { id: "order-activity", label: t("Activity"), icon: Clock, checked: current === "activity", run: order("activity") },
+    { id: "order-name", label: t("Name"), icon: ArrowDownAZ, checked: current === "name", run: () => update({ agentGroups: false, agentSort: { by: "name", reverse: keepWay } }) },
+    { id: "order-state", label: t("By state"), icon: Rows3, checked: current === "state", run: () => update({ agentGroups: true }) },
+  ];
+  if (current === "state") {
+    const within = (agentGroupSort: Settings["agentGroupSort"], label: string, icon: RowMenuItem["icon"], divider = false): RowMenuItem =>
+      ({ id: `within-${agentGroupSort}`, label, hint: t("Within a state"), icon, divider, checked: settings.agentGroupSort === agentGroupSort, run: () => update({ agentGroupSort }) });
+    items.push(within("wait", t("Longest wait"), Hourglass, true), within("recent", t("Recent"), Clock), within("name", t("Name"), ArrowDownAZ));
+  }
+  const way = (reverse: boolean) => () => update({ agentSort: { ...settings.agentSort, reverse } });
+  if (current === "name") items.push(
+    { id: "way-forward", label: t("A to Z"), icon: ArrowDownAZ, divider: true, checked: !keepWay, run: way(false) },
+    { id: "way-reverse", label: t("Z to A"), icon: ArrowDownZA, checked: keepWay, run: way(true) },
+  );
+  if (current === "activity") items.push(
+    { id: "way-forward", label: t("Newest first"), icon: ClockArrowDown, divider: true, checked: !keepWay, run: way(false) },
+    { id: "way-reverse", label: t("Oldest first"), icon: ClockArrowUp, checked: keepWay, run: way(true) },
+  );
+  return items;
+}
+
 /** `workspaces`: Move to workspace… turned the menu into its second level, the workspaces the tab can go to */
 interface PinMenu { key: string; anchor: HTMLElement; point?: { x: number; y: number }; previousFocus?: HTMLElement | null; workspaces?: boolean }
 
@@ -262,7 +295,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
   const listId = givenListId ?? ownListId;
   const [collapsed, setCollapsed] = useState(initialFold);
   const [backgroundCollapsed, setBackgroundCollapsed] = useState(initialBackgroundFold);
-  const { settings } = useSettings();
+  const { settings, update: updateSettings } = useSettings();
   const pressPane = useContext(PanePressContext);
   // pins, locks, mutes and named groups, shared with the host tree's agent rows (agentOwnMenu.ts)
   const ownMenu = useAgentOwnMenu(machines, watching);
@@ -274,8 +307,16 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
   // the pinned rows stand first, in the order they were pinned (lib/agentRoster.ts)
   // Settings → Agents order's By state, or the list alone (the switch's Agents)
   const stateGroups = settings.agentGroups || alone;
-  const byActivity = settings.agentOrder === "activity" && !stateGroups;
-  const roster = useMemo(() => agentRoster(machines, { byActivity, seqs: activity.seqs, pinned }), [machines, byActivity, activity, pinned]);
+  // the header's Name (AgentSort): the rows by the title each draws, in place of Agents order's own
+  const byName = settings.agentSort.by === "name" && !stateGroups;
+  const byActivity = settings.agentOrder === "activity" && !stateGroups && !byName;
+  const waitingFirst = settings.agentOrder === "waiting" && !byName;
+  const reverse = settings.agentSort.reverse;
+  const oneLineTitles = settings.sidebarRows === "one";
+  const roster = useMemo(() => {
+    const ordered = agentRoster(machines, { byActivity, reverse: byActivity && reverse, seqs: activity.seqs, pinned });
+    return byName ? { pinned: ordered.pinned, rest: nameOrder(ordered.rest, (row) => agentRowTitle(row, oneLineTitles).drawn, reverse) } : ordered;
+  }, [machines, byActivity, byName, reverse, oneLineTitles, activity, pinned]);
   const allRows = useMemo(() => [...roster.pinned, ...roster.rest], [roster]);
   const { filter } = useSidebarFilter();
   const split = useMemo(() => {
@@ -303,7 +344,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
   }, [groupNames, settings.agentGroupOf, stateGroups, alone, parts, allRows, byState]);
   const groups = useMemo(() => !stateGroups || named !== null ? null : byState(parts.people), [stateGroups, named, parts, byState]);
   const compact = settings.sidebarRows === "one";
-  const restingFold = compact && settings.agentOrder === "waiting";
+  const restingFold = compact && waitingFirst;
   const [restingOpen, setRestingOpen] = useState(() => { try { return window.localStorage.getItem(RESTING_OPEN_KEY) === "1"; } catch { return false; } });
   const toggleResting = (): void => {
     setRestingOpen(!restingOpen);
@@ -311,10 +352,10 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
   };
   const waits = useCallback((row: AgentRow) => rowStatus(row) === "blocked", [rowStatus]);
   const people = useMemo(() => {
-    if (settings.agentOrder !== "waiting" || groups !== null || named !== null) return parts.people;
+    if (!waitingFirst || groups !== null || named !== null) return parts.people;
     const families = agentFamilies(parts.people);
     return [...families.filter((family) => family.some(waits)), ...families.filter((family) => !family.some(waits))].flat();
-  }, [settings.agentOrder, groups, named, parts, waits]);
+  }, [waitingFirst, groups, named, parts, waits]);
   const stamps = useAgentStateStamps();
   useEffect(() => { setNow(Date.now()); }, [stamps]);
   const [pointerIn, setPointerIn] = useState(false);
@@ -349,7 +390,8 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
   const folded = alone ? false : filter.active ? filterFold ?? (collapsed && rows.length === 0) : collapsed;
   const backgroundFolded = filter.active ? backgroundFilterFold ?? false : backgroundCollapsed;
   const restingShown = filter.active ? restingFilterOpen ?? true : restingOpen;
-  const readerKey = [filter.query, restingShown, selectedMachineId, selectedPaneId, ...pinned].join("\n");
+  // a sort chosen from the list's head lets go of the hold: its pointer and focus are in the list as it is chosen
+  const readerKey = [filter.query, restingShown, selectedMachineId, selectedPaneId, settings.agentOrder, settings.agentGroups, settings.agentGroupSort, settings.agentSort.by, settings.agentSort.reverse, ...pinned].join("\n");
   const held = useRef<{ readerKey: string; order: readonly string[]; groups: ReadonlyMap<string, AgentGroup>; states: ReadonlyMap<string, AgentGroup>; active: ReadonlySet<string> } | null>(null);
   // the pointer or a finger on the list holds every row where it stands; the keyboard's focus holds the flat list only,
   // as a focused row that moves to a folded state group hands its focus to that group's heading
@@ -864,6 +906,8 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
       t,
     })];
   };
+  const [sortMenu, setSortMenu] = useState<HTMLElement | null>(null);
+  const closeSortMenu = useCallback(() => setSortMenu(null), []);
   return <section ref={sectionRef} onPointerEnter={() => setPointerIn(true)} onPointerLeave={() => setPointerIn(false)} onTouchEnd={holdAfterTouch} onTouchCancel={holdAfterTouch} onFocus={(event) => { setFocusIn(true); heldFocus.current = event.target; }} onBlur={(event) => { forgetFocus(event.target); if (!(typeof Node === "function" && event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setFocusIn(false); }} className={`agents-sidebar${folded ? " is-collapsed" : ""}${rows.length === 0 ? " is-empty" : ""}${oneLine ? " is-one-line is-compact" : ""}`} aria-label={t("Agents")}>
     {!alone && <button type="button" className="agent-section-toggle sidebar-section-label" aria-expanded={!folded} aria-controls={listId} onClick={() => {
       if (filter.active) { setFilterFold(!folded); return; }
@@ -874,6 +918,9 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
       <span>{t("Agents")}</span>
       {allRows.length > 0 && !compact && <span className="agent-section-count">{allRows.length}</span>}
     </button>}
+    {/* the list's sort, the choices of Settings → Agents order with Name and a direction: at the end of the list's head (DESIGN.md) */}
+    {!alone && <button type="button" className="sidebar-row-action agent-sort-toggle" aria-label={t("Sort agents")} title={t("Sort agents")} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={sortMenu !== null}
+      onClick={(event) => setSortMenu(sortMenu === null ? event.currentTarget : null)}><ArrowDownUp aria-hidden="true" /></button>}
     <div ref={listRef} className="agent-list-contents" id={listId} hidden={folded}>
       <p className={shownEmpty === null ? "visually-hidden" : "agent-empty"} role="status">{shownEmpty}</p>
       {rows.length > 0 && <>
@@ -907,6 +954,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
       body={pickedCloseBody(closingPicks)}
       confirmLabel={t("Close")} onClose={() => setClosingPicks(null)} onConfirm={closePicked} />}
     {ownMenu.stopError !== null && <p className="sidebar-inline-error" role="alert">{ownMenu.stopError}</p>}
+    {sortMenu && <RowMenu anchor={sortMenu} title={t("Sort agents")} items={agentSortItems(settings, updateSettings, t)} onClose={closeSortMenu} />}
     {menu?.workspaces && menuRow && tabActions && <RowMenu key="workspaces" anchor={menu.anchor} point={menu.point} restoreFocusTo={menu.previousFocus} title={t("Move {tab} to", { tab: describe(menuRow).title })} onClose={closeMenu}
       header={<span className="row-menu-target"><span className="row-menu-target-name">{t("Move {tab} to", { tab: describe(menuRow).title })}</span></span>}
       items={agentTabMoveItems(moveTargets(menuRow), (workspaceId) => { void tabActions.moveTabToWorkspace({ machineId: menuRow.machine.id, tabId: menuRow.entry.pane.tab_id, workspaceId, notice: true }).catch(() => undefined); })} />}

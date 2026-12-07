@@ -31,7 +31,6 @@ export const SETTINGS_LAYOUT_JA: Record<string, string> = {
   "Experimental": "試験的な機能",
   "Start a replaced server again": "置き換えたサーバーを再起動",
   "{count} changed": "{count} 件変更",
-  "By state": "状態別",
   "Hidden": "非表示",
   "Folded": "折りたたみ",
   "Expanded": "展開",

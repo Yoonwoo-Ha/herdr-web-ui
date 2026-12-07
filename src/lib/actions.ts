@@ -40,6 +40,12 @@ export interface AppActions {
   connectPc: (machine: Machine, update?: boolean) => void;
   toggleSidebar: () => void;
   openSidebarFilter: () => void;
+  /**
+   * Sort workspaces by name: herdr's own workspace order on the PC rewritten once, A to Z with the pinned ones first
+   * (lib/workspaceOrder.ts nameSortedOrder), so herdr's sidebar shows it too. null on a watching device; the caller
+   * offers it only where the PC's layout lets Ovis arrange workspaces (LayoutOffer `arrange`)
+   */
+  sortWorkspacesByName: ((machineId: string) => void) | null;
   toggleTheme: () => void;
   /** Sign out of token/device authentication; null for automatic local/Tailscale access. */
   lock: (() => Promise<void>) | null;

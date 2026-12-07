@@ -1052,6 +1052,11 @@ Component-level implementation details live in `src/components/` and Git history
   puts Close N agents first in that row's own menu, and a row outside the pick keeps its menu.
 - Longest wait, the default order within a state, puts the oldest `state_change_seq` first, as herdr's agent
   view does (#2015).
+- The Agents list's head ends in a sort button (`.agent-sort-toggle`) that opens Settings → Agents order's choices
+  plus Name and a direction for Name and Activity, as the Codex and Claude apps sort their thread lists (#5544). A
+  choice applies at once, though the pointer and focus that chose it hold the list's rows in place otherwise. A
+  workspace order by name is written to herdr once (Sort workspaces by name), never kept as a view of its own, so
+  herdr's own sidebar shows the same order.
 - Panes a launcher tags `role=background` stand under a folded Background agents heading at the list's end,
   as the Codex app keeps background and subagent work in a box at the bottom of its sidebar (#1369); an
   untagged pane stays where it is, and Background workspaces apart does the same for workspaces (#770).

@@ -24,6 +24,15 @@
   cursor: pointer;
 }
 
+/* the list's sort stands at the end of its head, over the head's own button, which keeps its room for it */
+.agents-sidebar:has(> .agent-sort-toggle) { position: relative; }
+.agents-sidebar:has(> .agent-sort-toggle) > .agent-section-toggle { padding-right: var(--side-action); }
+.agents-sidebar > .agent-sort-toggle {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--side-gutter);
+}
+
 .agent-section-caret {
   flex: none;
   width: var(--space-4);

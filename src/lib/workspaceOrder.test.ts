@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import type { WorkspaceMoved } from "../../shared/protocol.ts";
 import { SnapshotRequests } from "./snapshotRequests.ts";
 import { movedTabOrder } from "./tabOrder.ts";
-import { placeBlock, ReorderCoordinator, workspaceMoves, worktreeGroups, type OrderRosterEntry, type RosterSource, type WorkspaceMove } from "./workspaceOrder.ts";
+import { nameSortedOrder, placeBlock, sortWorkspacesByName, ReorderCoordinator, workspaceMoves, worktreeGroups, type OrderRosterEntry, type RosterSource, type WorkspaceMove } from "./workspaceOrder.ts";
 
 const start = ["X", "A", "a1", "a2", "a3", "B", "b1", "C"];
 
@@ -882,5 +882,41 @@ describe("ReorderCoordinator", () => {
     (await moves.next()).resolve({ ok: true, order_epoch: "E2", moved_seq: 10 });
     await late;
     expect(coordinator.state("local").floors).toEqual({});
+  });
+});
+
+describe("Sort workspaces by name", () => {
+  const named = (id: string, label: string, repoKey?: string, linked = false) => ({ ...space(id, repoKey, linked), label });
+  test("puts the pinned ones first in their pinned order, then the rest A to Z, numbers by value", () => {
+    const ordered = [named("1", "web"), named("2", "api 10"), named("3", "Docs"), named("4", "api 9"), named("5", "zeta")];
+    expect(nameSortedOrder(ordered, ["5", "3"])).toEqual(["5", "3", "4", "2", "1"]);
+  });
+
+  test("keeps a repository's worktrees right under it, sorted among themselves, so the tree is the same after", () => {
+    const ordered = [named("Z", "zoo", "z"), named("z2", "zoo-b", "z", true), named("z1", "zoo-a", "z", true), named("A", "alpha")];
+    const next = nameSortedOrder(ordered, []);
+    expect(next).toEqual(["A", "Z", "z1", "z2"]);
+    expect(shape(next.map((id) => ordered.find((workspace) => workspace.workspace_id === id)!))).toEqual([["A", []], ["Z", ["z1", "z2"]]]);
+  });
+
+  test("sends herdr the moves a drag sends, through the coordinator, from the order the sidebar draws", async () => {
+    const coordinator = new ReorderCoordinator();
+    const workspaces = [named("w3", "gamma"), named("w1", "alpha"), named("w2", "beta")];
+    const sent: WorkspaceMove[] = [];
+    let herdr = workspaces.map((workspace) => workspace.workspace_id);
+    await sortWorkspacesByName(coordinator, "local", workspaces, ["w3"], async (move) => { sent.push(move); herdr = movedTabOrder(herdr, move.workspaceId, move.insertIndex) ?? herdr; });
+    // pinned first, then A to Z: already so, so herdr is sent nothing
+    expect(herdr).toEqual(["w3", "w1", "w2"]);
+    expect(sent).toEqual([]);
+    await sortWorkspacesByName(coordinator, "local", workspaces, [], async (move) => { sent.push(move); herdr = movedTabOrder(herdr, move.workspaceId, move.insertIndex) ?? herdr; });
+    expect(herdr).toEqual(["w1", "w2", "w3"]);
+    expect(sent.length).toBeGreaterThan(0);
+  });
+
+  test("herdr's moves for it end at the sorted order, and an order already sorted sends none", () => {
+    const ordered = [named("c", "c"), named("a", "a"), named("b", "b")];
+    const next = nameSortedOrder(ordered, []);
+    expect(replay(ordered.map((workspace) => workspace.workspace_id), next)).toEqual(["a", "b", "c"]);
+    expect(workspaceMoves(next, nameSortedOrder(next.map((id) => ordered.find((workspace) => workspace.workspace_id === id)!), []))).toEqual([]);
   });
 });

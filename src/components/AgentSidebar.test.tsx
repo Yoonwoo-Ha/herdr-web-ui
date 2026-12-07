@@ -1111,6 +1111,79 @@ describe("AgentSidebar fold memory", () => {
     expect(await order("activity")).toEqual(await order("workspace"));
   });
 
+  it("sorts the list from its head: the Settings choices, Name A to Z or Z to A, and Activity either way, all kept as Settings keeps them", async () => {
+    stored.set("ovis:settings", JSON.stringify({ agentOrder: "workspace", sidebarRows: "two" }));
+    const seqs = new Map([["w1C:p1", 3], ["w1D:p1", 1], ["w1E:p1", 5], ["w1F:p1", 2]]);
+    const activity = { seqs: () => seqs, status: (_machineId: string, pane: { agent_status?: AgentStatus }) => pane.agent_status };
+    await page.render(<SettingsProvider><SidebarActivityProvider value={activity}>
+      <SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
+        <AgentSidebar machines={roster()} selectedMachineId="local" selectedPaneId={null} stateWord={(machine) => machine.state} onSelect={() => {}} />
+      </SidebarFilterProvider>
+    </SidebarActivityProvider></SettingsProvider>);
+    const order = () => all("li[data-pane]").map((node) => node.dataset.pane ?? "");
+    const sortButton = () => one(".agent-sort-toggle");
+    const items = () => all(".row-menu button[data-item]");
+    const choose = async (id: string) => {
+      await act(async () => { sortButton().click(); });
+      await act(async () => { one(`.row-menu button[data-item="${id}"]`).click(); });
+    };
+    expect(sortButton().getAttribute("aria-label")).toBe("Sort agents");
+    expect(sortButton().getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { sortButton().click(); });
+    expect(sortButton().getAttribute("aria-expanded")).toBe("true");
+    expect(items().map((item) => item.getAttribute("data-item"))).toEqual(["order-waiting", "order-workspace", "order-activity", "order-name", "order-state"]);
+    expect(items().filter((item) => item.getAttribute("aria-checked") === "true").map((item) => item.getAttribute("data-item"))).toEqual(["order-workspace"]);
+    await act(async () => { sortButton().click(); });
+    const workspaceOrder = order();
+
+    // Name: the titles the rows draw, A to Z, then Z to A
+    await choose("order-name");
+    expect(order()).toEqual(["w1D:p1", "w1C:p1", "w1F:p1", "w1E:p1"]);
+    expect(JSON.parse(stored.get("ovis:agent-sort") ?? "null")).toEqual({ by: "name", reverse: false });
+    await act(async () => { sortButton().click(); });
+    expect(items().map((item) => item.getAttribute("data-item")).slice(-2)).toEqual(["way-forward", "way-reverse"]);
+    await act(async () => { one('.row-menu button[data-item="way-reverse"]').click(); });
+    expect(order()).toEqual(["w1E:p1", "w1F:p1", "w1C:p1", "w1D:p1"]);
+
+    // Activity: the agent that needs you (w1D) first either way, then the oldest change first, or the latest; the
+    // shared Agents order is what changes, and the way chosen for Name is kept
+    await choose("order-activity");
+    expect(JSON.parse(stored.get("ovis:settings") ?? "{}").agentOrder).toBe("activity");
+    expect(order()).toEqual(["w1D:p1", "w1F:p1", "w1C:p1", "w1E:p1"]);
+    await choose("way-forward");
+    expect(order()).toEqual(["w1D:p1", "w1E:p1", "w1C:p1", "w1F:p1"]);
+
+    // By state is Settings' own: Within a state's choices follow it, and Workspaces puts herdr's order back
+    await choose("order-state");
+    expect(stored.get("ovis:agent-groups")).toBe("true");
+    await act(async () => { sortButton().click(); });
+    expect(items().map((item) => item.getAttribute("data-item")).slice(-3)).toEqual(["within-wait", "within-recent", "within-name"]);
+    await act(async () => { one('.row-menu button[data-item="within-name"]').click(); });
+    expect(JSON.parse(stored.get("ovis:agent-group-sort") ?? "null")).toBe("name");
+    await choose("order-workspace");
+    expect(stored.get("ovis:agent-groups")).toBe("false");
+    expect(order()).toEqual(workspaceOrder);
+  });
+
+  it("applies a sort chosen from the list's head at once, though the pointer and the focus that chose it are in the list (#3439's hold)", async () => {
+    stored.set("ovis:settings", JSON.stringify({ agentOrder: "workspace", sidebarRows: "two" }));
+    await page.render(<SettingsProvider><SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
+      <AgentSidebar machines={roster()} selectedMachineId="local" selectedPaneId={null} stateWord={(machine) => machine.state} onSelect={() => {}} />
+    </SidebarFilterProvider></SettingsProvider>);
+    const order = () => all("li[data-pane]").map((node) => node.dataset.pane ?? "");
+    const sortButton = () => one(".agent-sort-toggle");
+    // a real click: the pointer is over the list and the menu hands the focus back to the sort button
+    await act(async () => { pointer(one("section"), "pointerover"); sortButton().focus(); });
+    const workspaceOrder = order();
+    await act(async () => { sortButton().click(); });
+    await act(async () => { one('.row-menu button[data-item="order-name"]').click(); });
+    await act(async () => { sortButton().focus(); });
+    expect(order()).toEqual(["w1D:p1", "w1C:p1", "w1F:p1", "w1E:p1"]);
+    await act(async () => { sortButton().click(); });
+    await act(async () => { one('.row-menu button[data-item="order-workspace"]').click(); });
+    expect(order()).toEqual(workspaceOrder);
+  });
+
   it("a resting row that starts to wait while the pointer or focus is in the list shows through the closed resting line in its place, and moves up once they leave (#3439)", async () => {
     stored.set("ovis:settings", JSON.stringify({ agentOrder: "waiting" }));
     const withStatuses = (overrides: Record<string, AgentStatus>) => roster().map((machine) => ({

@@ -402,6 +402,13 @@ const BASE: Record<string, string> = {
   "The unsent text is still not kept. Copy it or clear it, then reload.": "보내지 않은 글을 아직 보관하지 못했어요. 복사하거나 지운 뒤 새로 고치세요.",
   "Name": "이름",
   "Recent": "최근",
+  "Waiting first": "응답 필요 먼저",
+  "Workspaces": "워크스페이스순",
+  "Activity": "활동순",
+  "Within a state": "같은 상태 안에서",
+  "Longest wait": "오래 기다린 순",
+  "By state": "상태별",
+  "Sort workspaces by name": "워크스페이스 이름순 정렬",
   "Needs you": "응답 필요",
 
   "Copy": "복사",

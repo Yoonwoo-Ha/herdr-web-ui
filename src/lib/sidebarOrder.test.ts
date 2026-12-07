@@ -3,6 +3,7 @@ import type { AgentStatus, HerdrPane, SessionSnapshot } from "../../shared/proto
 import machines from "../../site/demo/fixtures/machines.json";
 import { activityOrder, isSeenDone, liveSeqs, newSeqMemory, shownStatus, stateSeqs } from "./sidebarOrder.ts";
 import { DEFAULT_SETTINGS, sanitizeSettings } from "./settings.ts";
+import { oldestFirst } from "./agentRoster.ts";
 import { applyPaneStatus } from "./snapshot.ts";
 
 const template = machines.machines[0]!.snapshot!;
@@ -137,4 +138,18 @@ it("defaults to Waiting first, keeps a saved Workspaces or Activity order, and a
   expect(sanitizeSettings({ agentOrder: "workspace" })).toMatchObject({ agentOrder: "workspace" });
   expect(sanitizeSettings({ agentOrder: "activity" })).toMatchObject({ agentOrder: "activity" });
   expect(sanitizeSettings({ agentOrder: "recent" })).toMatchObject({ agentOrder: "waiting" });
+});
+
+it("runs Activity the other way with a blocked agent still first and the rows with no change yet still last", () => {
+  const panes = [pane("old", "idle"), pane("new", "idle"), pane("none", "idle"), pane("blocked", "blocked")];
+  const seqs = new Map([["old", 1], ["new", 9], ["blocked", 5]]);
+  expect(activityOrder(panes, (p) => p, seqs).map((p) => p.pane_id)).toEqual(["blocked", "new", "old", "none"]);
+  expect(oldestFirst(panes, (p) => p, seqs).map((p) => p.pane_id)).toEqual(["blocked", "old", "new", "none"]);
+});
+
+it("keeps the header's sort Agents order's own and A to Z until chosen, and accepts only a known one", () => {
+  expect(DEFAULT_SETTINGS.agentSort).toEqual({ by: "order", reverse: false });
+  expect(sanitizeSettings({ agentSort: { by: "name", reverse: true } }).agentSort).toEqual({ by: "name", reverse: true });
+  expect(sanitizeSettings({ agentSort: { by: "size", reverse: "yes" } }).agentSort).toEqual({ by: "order", reverse: false });
+  expect(sanitizeSettings({ agentSort: "name" }).agentSort).toEqual({ by: "order", reverse: false });
 });
