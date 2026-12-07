@@ -661,7 +661,7 @@ const BASE: Record<string, string> = {
   "Light": "ライト",
   "System": "システム",
   "No answer": "応答なし",
-  "Machine offline": "マシンがオフライン",
+  "The relay answered, but the PC did not.": "リレーには届きましたが、PC が応答しませんでした。",
   "Could not reach this machine": "このマシンに接続できません",
   "The PC is not answering": "PC が応答しません",
   "Trying again in {n} s": "{n} 秒後にもう一度試します",

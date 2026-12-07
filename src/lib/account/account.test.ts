@@ -578,7 +578,7 @@ describe("My PCs", () => {
 
   it("marks a listed PC this device is not paired with as needing approval, and keeps a paired PC the account does not list", () => {
     const rows = myPcs([{ server_id: PC_B, label: "nuc", added_at: recent, last_seen_at: recent, new_until: null, admitted_at: null, public_key: null, relay: null }], [paired(PC_A, "p620")], { now });
-    expect(rows.map(({ name, state, listed }) => [name, state, listed])).toEqual([["p620", "paired", false], ["nuc", "needs-approval", true]]);
+    expect(rows.map(({ name, paired, offline, outdated, listed }) => [name, paired, offline, outdated, listed])).toEqual([["p620", true, false, false, false], ["nuc", false, false, false, true]]);
   });
 
   it("calls a PC offline once it stops coming by the service, and never one it has not seen", () => {
@@ -586,7 +586,7 @@ describe("My PCs", () => {
       { server_id: PC_A, label: "p620", added_at: recent, last_seen_at: stale, new_until: null, admitted_at: null, public_key: null, relay: null },
       { server_id: PC_B, label: "nuc", added_at: recent, last_seen_at: null, new_until: null, admitted_at: null, public_key: null, relay: null },
     ], [paired(PC_A, "p620"), paired(PC_B, "nuc")], { now });
-    expect(rows.map(({ name, state }) => [name, state])).toEqual([["nuc", "paired"], ["p620", "offline"]]);
+    expect(rows.map(({ name, paired, offline }) => [name, paired, offline])).toEqual([["nuc", true, false], ["p620", true, true]]);
   });
 
   it("offers to compare digits with a listed PC only when its key is the one its id comes from", async () => {
@@ -620,7 +620,7 @@ describe("My PCs", () => {
 
   it("says a PC needs an update when its Ovis has no accounts", () => {
     const rows = myPcs([], [paired(PC_A, "p620")], { now, outdated: new Set([PC_A]) });
-    expect(rows[0]?.state).toBe("needs-update");
+    expect(rows[0]?.outdated).toBe(true);
   });
 
   it("names a paired PC by its own name, never the directory's label, even when it has none", () => {
@@ -650,8 +650,8 @@ describe("the account service's clock", () => {
     try {
       const pulled = new Date(Date.now() - 21 * 60_000).toISOString();
       const row = { server_id: PC_A, label: "nuc", added_at: pulled, last_seen_at: pulled, new_until: null, admitted_at: null, public_key: null, relay: null };
-      expect(myPcs([row], [], { now: Date.now() })[0]?.state).toBe("offline");
-      expect(myPcs([row], [], { now: accountNow() })[0]?.state).toBe("needs-approval");
+      expect(myPcs([row], [], { now: Date.now() })[0]?.offline).toBe(true);
+      expect(myPcs([row], [], { now: accountNow() })[0]?.offline).toBe(false);
     } finally {
       // the offset is the page's: a list from a service that tells no time puts this device's clock back for what follows
       await (await listedWith(null)).listPcs();

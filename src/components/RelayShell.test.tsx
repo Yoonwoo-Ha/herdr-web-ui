@@ -29,9 +29,12 @@ const render = (shown: RelayShellProps): string => {
   }
   return renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(RelayShell, shown) }));
 };
+const pc = (server_id: string, name: string, facts: Partial<MyPc> = {}): MyPc => ({
+  server_id, name, offline: false, outdated: false, paired: false, linked: false, listed: true, last_seen_at: null, added_at: null, ...facts,
+});
+
 describe("the front page's account part", () => {
   // the dashboard is a page opened on purpose, by its address: a front page with none is Add a PC
-  const pc = (server_id: string, name: string, state: "paired" | "needs-approval" | "offline" | "needs-update", paired = state === "paired") => ({ server_id, name, state, last_seen_at: null, added_at: null, listed: true, paired, linked: paired });
 
   it("offers GitHub alone until the service is set up for Apple", () => {
     const html = render({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
@@ -100,7 +103,7 @@ describe("the front page's account part", () => {
 
   it("returns to Connect a PC after sign-out when nothing is saved here, and stays on My PCs when something is", () => {
     const devices = [saved("a".repeat(32), "p620"), saved("b".repeat(32), "nuc")];
-    const signedIn = render({ ...props({ kind: "list", devices, account: { kind: "signed-in", provider: "github", error: null, pcs: [pc("a".repeat(32), "p620", "paired")] } }), scoped: false, onSignIn: none });
+    const signedIn = render({ ...props({ kind: "list", devices, account: { kind: "signed-in", provider: "github", error: null, pcs: [pc("a".repeat(32), "p620", { paired: true, linked: true })] } }), scoped: false, onSignIn: none });
     expect(viewOf(signedIn)).toBe("my-pcs");
     expect(shownOf(signedIn)).not.toContain("Continue with GitHub");
     const after = render({ ...props({ kind: "list", devices, account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
@@ -129,7 +132,7 @@ describe("the front page's account part", () => {
     const outdated = Object.assign(saved("a".repeat(32), "old-desk"), { observed_version: { version: "0.4.0", outdated: true } });
     const pcStatus = new Map([["a".repeat(32), { kind: "answered", route: "relay", rttMs: 40 }], ["c".repeat(32), { kind: "offline", reason: "pc" }], ["d".repeat(32), { kind: "answered", route: "relay", rttMs: 40 }]] as const);
     // desk's heartbeat is recent, but the relay just found it off; attic's heartbeat is old, but it just answered
-    const account = { kind: "signed-in" as const, provider: "github" as const, error: null, pcs: [{ ...pc("c".repeat(32), "desk", "needs-approval"), join }, { ...pc("d".repeat(32), "attic", "offline"), join }] };
+    const account = { kind: "signed-in" as const, provider: "github" as const, error: null, pcs: [{ ...pc("c".repeat(32), "desk"), join }, { ...pc("d".repeat(32), "attic", { offline: true }), join }] };
     const html = render({ ...props({ kind: "list", devices: [outdated], account }), scoped: false, onSignIn: none, pcStatus });
     expect(rowsOf(html)).toEqual([[`/s/${"a".repeat(32)}/`, "old-desk Relay Update needed"], [`/s/${"c".repeat(32)}/`, "desk Relay Off"], [`/s/${"d".repeat(32)}/`, "attic Relay On"]]);
     // signed out the same: the saved version is this device's own word
@@ -142,7 +145,7 @@ describe("the front page's account part", () => {
     const pcStatus = new Map([["a".repeat(32), { kind: "answered", route: "relay", rttMs: 40 }], ["b".repeat(32), { kind: "offline", reason: "pc" }]] as const);
     const join = { server_public_key: "k", relay: "wss://relay.example" };
     // a row with no way to join (no key or relay in the directory) is no link: its page would open on nothing
-    const account = { kind: "signed-in" as const, provider: "github" as const, error: null, pcs: [pc("a".repeat(32), "p620", "paired"), { ...pc("c".repeat(32), "desk", "needs-approval"), join }, { ...pc("d".repeat(32), "attic", "offline"), join }, { ...pc("f".repeat(32), "old-box", "needs-update"), join }, pc("e".repeat(32), "keyless", "needs-approval")] };
+    const account = { kind: "signed-in" as const, provider: "github" as const, error: null, pcs: [pc("a".repeat(32), "p620", { paired: true, linked: true }), { ...pc("c".repeat(32), "desk"), join }, { ...pc("d".repeat(32), "attic", { offline: true }), join }, { ...pc("f".repeat(32), "old-box", { outdated: true }), join }, pc("e".repeat(32), "keyless")] };
     const html = render({ ...props({ kind: "list", devices, account }), scoped: false, onSignIn: none, pcStatus });
     expect(html).not.toContain("keyless");
     const failed = render({ ...props({ kind: "list", devices, account: { ...account, error: "The account service did not answer." } }), scoped: false, onSignIn: none, onRefreshAccount: none });
@@ -199,16 +202,15 @@ describe("the front page's account part", () => {
 });
 
 describe("the hosted front page", () => {
-  const pc = (server_id: string, name: string, state: MyPc["state"], over: Partial<MyPc> = {}): MyPc => ({ server_id, name, state, last_seen_at: null, added_at: null, listed: true, paired: state === "paired", linked: true, ...over });
   const device = (server_id: string, name: string, relay: string) => ({ server_id, server_public_key: "k", relay, name, device_id: "0".repeat(16), label: "Phone" }) as unknown as Extract<RelayShellProps["state"], { kind: "list" }>["devices"][number];
   const AP = "wss://relay-ap.ovis.sh";
   const GLOBAL = "wss://relay.ovis.sh";
   const ids = { desk: "a".repeat(32), mac: "b".repeat(32), mini: "c".repeat(32), home: "d".repeat(32) };
   const four = (): MyPc[] => [
-    pc(ids.desk, "Desk PC", "paired", { last_seen_at: new Date().toISOString() }),
-    pc(ids.mac, "MacBook", "paired", { listed: false, linked: false }),
-    pc(ids.mini, "Mac mini", "needs-approval", { added_at: new Date().toISOString(), join: { server_public_key: "k", relay: AP } }),
-    pc(ids.home, "Home server", "offline", { paired: true, last_seen_at: new Date(Date.now() - 20 * 3_600_000).toISOString() }),
+    pc(ids.desk, "Desk PC", { paired: true, linked: true, last_seen_at: new Date().toISOString() }),
+    pc(ids.mac, "MacBook", { paired: true, listed: false, linked: false }),
+    pc(ids.mini, "Mac mini", { added_at: new Date().toISOString(), join: { server_public_key: "k", relay: AP } }),
+    pc(ids.home, "Home server", { offline: true, paired: true, linked: true, last_seen_at: new Date(Date.now() - 20 * 3_600_000).toISOString() }),
   ];
   const devices = () => [device(ids.desk, "Desk PC", AP), device(ids.mac, "MacBook", AP), device(ids.home, "Home server", GLOBAL)];
   const signedIn = (pcs: MyPc[] | null, extra: Partial<RelayShellProps> = {}): RelayShellProps => ({ ...props({ kind: "list", devices: devices(), account: { kind: "signed-in", provider: "github", error: null, pcs } }), scoped: false, onSignIn: none, ...extra });
@@ -1872,7 +1874,7 @@ describe("the hosted front page", () => {
       await withApp(async () => {
         app([{ name: "HerdrShell", methods: ["getState", "open", "forget"] }], (method) =>
           method === "getState" ? { saved: ["https://desk.tail1e211e.ts.net", "http://127.0.0.1:41234"], names: { "http://127.0.0.1:41234": "lab-linux" } } : {});
-        const mac = pc(ids.mac, "hasang-uui-MacBookPro", "paired", { paired: false, linked: false, last_seen_at: new Date().toISOString(), join: { server_public_key: "k", relay: AP } });
+        const mac = pc(ids.mac, "hasang-uui-MacBookPro", { paired: false, linked: false, last_seen_at: new Date().toISOString(), join: { server_public_key: "k", relay: AP } });
         await mount({ ...props({ kind: "empty", account: { kind: "signed-in", provider: "github", error: null, pcs: [mac] } }), scoped: false, onSignIn: none });
         const reasons = () => all("[data-kept]").filter(shown).map((node) => [node.getAttribute("data-kept"), textOf(node)]);
         expect(reasons()).toEqual([]);
@@ -1885,7 +1887,7 @@ describe("the hosted front page", () => {
     });
 
     it("claims no account PC is on while the account cannot be read", async () => {
-      const mac = pc(ids.mac, "hasang-uui-MacBookPro", "paired", { paired: false, linked: false, last_seen_at: new Date().toISOString(), join: { server_public_key: "k", relay: AP } });
+      const mac = pc(ids.mac, "hasang-uui-MacBookPro", { paired: false, linked: false, last_seen_at: new Date().toISOString(), join: { server_public_key: "k", relay: AP } });
       const page = (error: string | null) => ({ ...props({ kind: "empty", account: { kind: "signed-in", provider: "github", error, pcs: [mac] } }), scoped: false, onSignIn: none });
       await mount(page(null));
       expect(rowTexts()).toEqual([["relay", "hasang-uui-MacBookProRelaySeen recently"]]);
@@ -1957,7 +1959,7 @@ describe("the hosted front page", () => {
         // an account PC + Tailscale address: the account's way says so, the address is forgotten on its own
         called = app([{ name: "HerdrShell", methods: ["getState", "open", "forget"] }], (method) =>
           method === "getState" ? { saved: [tail], names: {}, ids: { [tail]: ids.mac } } : {});
-        const mac = pc(ids.mac, "hasang-uui-MacBookPro", "paired", { paired: false, linked: false, last_seen_at: new Date().toISOString(), join: { server_public_key: "k", relay: AP } });
+        const mac = pc(ids.mac, "hasang-uui-MacBookPro", { paired: false, linked: false, last_seen_at: new Date().toISOString(), join: { server_public_key: "k", relay: AP } });
         await mount({ ...props({ kind: "empty", account: { kind: "signed-in", provider: "github", error: null, pcs: [mac] } }), scoped: false, onSignIn: none });
         await forgetPcs();
         expect(lines()).toEqual([["relay", "Relay", "Account PC"], ["tailscale", "Tailscalemacbookpro.tail1e211e.ts.net:17317", "Forget"]]);
@@ -2325,7 +2327,7 @@ describe("#16: the one plain screen a phone waits on after its sign-in", () => {
 
 describe("#16 sweep, folded into My PCs: a signed-in front page with nothing on or nothing yet is My PCs, never a page of its own", () => {
   const id = "a".repeat(32);
-  const mac = { server_id: id, name: "Mac", state: "offline" as const, last_seen_at: null, added_at: null, listed: true, paired: false, linked: false, join: { server_public_key: "k", relay: "wss://relay.example" } };
+  const mac = { server_id: id, name: "Mac", offline: true, outdated: false, last_seen_at: null, added_at: null, listed: true, paired: false, linked: false, join: { server_public_key: "k", relay: "wss://relay.example" } };
   const rows = (html: string) => [...html.matchAll(/<a class="relay-add-saved-pc" href="[^"]+">([\s\S]*?)<\/a>/g)].map(([, inner]) => inner!.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").trim().replace(/\s+/g, " "));
   const signedIn = (pcs: MyPc[]) => ({ kind: "signed-in" as const, provider: "github" as const, error: null, pcs });
   const plain = (html: string): string | null => /data-approval-wait="([^"]+)"/.exec(html)?.[1] ?? null;

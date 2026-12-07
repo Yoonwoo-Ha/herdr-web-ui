@@ -141,26 +141,28 @@ describe("CheckPcsButton", () => {
   });
 });
 
+const pc = (facts: Partial<MyPc> = {}): MyPc => ({
+  server_id: "a".repeat(32), name: "Desk", last_seen_at: null, added_at: null,
+  listed: true, paired: false, linked: false, outdated: false, offline: false, ...facts,
+});
+
 describe("AccountPcList", () => {
-  const pc = (server_id: string, name: string, state: MyPc["state"], paired = state === "paired"): MyPc => ({
-    server_id,
-    name,
-    state,
-    last_seen_at: "2026-11-08T00:00:00Z",
-    added_at: null,
-    listed: true,
-    paired,
-    linked: paired,
+  it("says a paired PC this device saw too old needs an update though a check answers", () => {
+    const desk = pc({ paired: true, outdated: true });
+    const status = new Map<string, PcStatus>([[desk.server_id, { kind: "answered", route: "lan", rttMs: 8 }]]);
+    const html = render(createElement(AccountPcList, { pcs: [desk], status }));
+    expect(html).toContain('data-pc-state="update"');
+    expect(html).not.toContain('data-connection="answered"');
   });
 
   it("renders the shared StatusDot inline glyph for each PC state instead of a custom dot span", () => {
     const html = render(
       createElement(AccountPcList, {
         pcs: [
-          pc("a".repeat(32), "Ready PC", "paired"),
-          pc("b".repeat(32), "Approval PC", "needs-approval", false),
-          pc("c".repeat(32), "Update PC", "needs-update", true),
-          pc("d".repeat(32), "Offline PC", "offline", false),
+          pc({ paired: true, linked: true }),
+          pc({ server_id: "b".repeat(32) }),
+          pc({ server_id: "c".repeat(32), outdated: true, paired: true }),
+          pc({ server_id: "d".repeat(32), offline: true }),
         ],
       }),
     );
@@ -173,21 +175,20 @@ describe("AccountPcList", () => {
 
 describe("listedPcStateText", () => {
   const t = (key: string) => key;
-  const pc = (state: MyPc["state"], paired: boolean, joined = true): MyPc => ({ server_id: "a".repeat(32), name: "Desk", state, last_seen_at: null, added_at: null, listed: true, paired, linked: paired, ...(joined ? { joined: true as const } : {}) });
 
   it("says a listed PC is in the account where no pairing can tell whether it waits for an approval", () => {
-    expect(listedPcStateText(pc("needs-approval", false), t as never)).toBe("In your account");
-    expect(accountPcStateText(pc("needs-approval", false), t as never)).toBe("Needs approval");
+    expect(listedPcStateText(pc({ joined: true }), t as never)).toBe("In your account");
+    expect(accountPcStateText(pc({ joined: true }), t as never)).toBe("Needs approval");
   });
 
   // r14b: an SSH add refused for an old sign-in left the PC listed, and this list already said it was in the account
   it("never says in your account for a PC that is only listed or admitted: it has not taken its place there", () => {
-    expect(listedPcStateText(pc("needs-approval", false, false), t as never)).toBe("Waiting to be added");
+    expect(listedPcStateText(pc(), t as never)).toBe("Waiting to be added");
   });
 
   it("keeps what the directory itself knows", () => {
-    expect(listedPcStateText(pc("needs-update", false), t as never)).toBe("Update Ovis on it");
-    expect(listedPcStateText(pc("offline", false), t as never)).toBe(accountPcStateText(pc("offline", false), t as never));
-    expect(listedPcStateText(pc("paired", true), t as never)).toBe("Ready");
+    expect(listedPcStateText(pc({ outdated: true }), t as never)).toBe("Update Ovis on it");
+    expect(listedPcStateText(pc({ offline: true }), t as never)).toBe(accountPcStateText(pc({ offline: true }), t as never));
+    expect(listedPcStateText(pc({ paired: true, linked: true }), t as never)).toBe("Ready");
   });
 });

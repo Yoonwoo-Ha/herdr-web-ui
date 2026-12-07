@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { demoLaunchCounts, demoLaunches, directContextCounts, directContexts } from "./direct-contexts.ts";
 import { fixedSleepCounts, fixedSleeps, markedWaitCounts, markedWaits, turnWaitCounts, turnWaitFiles, turnWaits } from "./fixed-sleeps.ts";
+import { pcRowOffenders } from "./pc-row-convention.ts";
 import { fail, files, importClosure, lineOf, read, repo, stripComments } from "./source-scan.ts";
 
 const SOURCES = [...files("{src,server,shared,scripts,site,telemetry,integrations}/**/*.{ts,tsx,mjs,js}"), "vite.config.ts"];
@@ -21,6 +22,10 @@ const specifiersIn = (code: string): { specifier: string; line: number }[] =>
 
 const specifiers = (file: string): { specifier: string; at: string }[] =>
   specifiersIn(stripComments(read(file))).map(({ specifier, line }) => ({ specifier, at: `${file}:${line}: ${specifier}` }));
+
+it("PC lists render pcRow instead of interpreting a probe or deciding admission", () => {
+  fail(pcRowOffenders(), "Pass the PC facts to pcRow in src/lib/relay/pcRow.ts. Render its word, dot and open result; do not interpret PcStatus or call the reach/open gates in a component.");
+}, 30_000);
 
 describe("imports", () => {
   it("name relative modules with their extension and never use the @shared alias, nor a root path in browser code", () => {

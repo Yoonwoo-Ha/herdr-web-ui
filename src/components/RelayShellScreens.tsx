@@ -11,6 +11,7 @@ import { serverScopePath } from "../lib/shellMode.ts";
 import { describeUpdate } from "../lib/updateProgress.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { followUnlessOffline } from "../lib/useOffline.ts";
+import { pcRow } from "../lib/relay/pcRow.ts";
 import { AccountSignIn, CheckPcsButton, PcStatusLine } from "./AccountPcs.tsx";
 import { JoinWait } from "./JoinWait.tsx";
 import { KeyId } from "./KeyId.tsx";
@@ -258,7 +259,7 @@ export function RelayShellCardContent({ props, other = null }: RelayShellCardCon
                   <a className="relay-shell-pc" href={serverScopePath(device.server_id)} onClick={followUnlessOffline(serverScopePath(device.server_id), () => {})}>
                     <span className="account-pc-text">
                       <span className="relay-shell-pc-name">{device.name ?? t("Unnamed PC")}</span>
-                      {status && <PcStatusLine status={status} />}
+                      {status && <PcStatusLine row={pcRow({ probe: status })} />}
                     </span>
                     <ChevronRight className="relay-shell-pc-glyph" aria-hidden="true" />
                   </a>

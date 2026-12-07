@@ -7,7 +7,7 @@ import type { Machine } from "../../shared/machines.ts";
 import { useT } from "../lib/i18n.ts";
 import { serverIdOfPath, serverScopePath } from "../lib/shellMode.ts";
 import type { AccountOtherPc } from "../lib/relay/otherPcs.ts";
-import { pcReachability, type PcReachability } from "../lib/relay/pcReachability.ts";
+import { pcRow, type PcRow } from "../lib/relay/pcRow.ts";
 import type { PcStatus, ProbeTarget } from "../lib/relay/pcStatus.ts";
 import type { RelayDeviceStore, ShellDeviceStore } from "../lib/relay/device.ts";
 import type { createPcSweep as createPcSweepType } from "../lib/relay/pcSweep.ts";
@@ -140,14 +140,9 @@ export function useShellPcs(on: boolean, shown: boolean, load: () => Promise<She
   };
 }
 
-/** What a row says of its PC: a re-check keeps what the last one found, so Check again stays where the focus is. */
-export function shownOf(status: PcStatus | undefined): PcStatus | undefined {
-  return status?.kind === "checking" ? status.previous ?? status : status;
-}
-
 /** What a row of `view` says of its PC: this device's check of it and the account's word, as every list says it. */
-export function rowReach(view: Pick<ShellPcsView, "status" | "accountOff">, serverId: string): PcReachability {
-  return pcReachability({ probe: view.status.get(serverId), accountOff: view.accountOff.has(serverId) });
+export function rowReach(view: Pick<ShellPcsView, "status" | "accountOff">, serverId: string): PcRow {
+  return pcRow({ probe: view.status.get(serverId), pc: { offline: view.accountOff.has(serverId) } });
 }
 
 /**
@@ -167,10 +162,9 @@ export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, re
   return (
     <ul className="shell-pcs" aria-label={t("Other PCs")}>
       {pcs.map((pc) => {
-        const { reach, checking } = rowReach({ status, accountOff }, pc.server_id);
-        const off = reach.kind === "off";
+        const { word, dot, off, checking } = rowReach({ status, accountOff }, pc.server_id);
         // a first check under way with nothing known yet spins; a re-check keeps what the last one said
-        const spinning = checking && reach.kind === "unknown" && reach.reason === "unchecked";
+        const spinning = word === "checking";
         const name = pc.name ?? t("Unnamed PC");
         // not opened by the account key here, and why: no session is tried for it, so no session failure is its word
         const held = reasons?.get(pc.server_id);
@@ -179,16 +173,15 @@ export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, re
         const failure = off || holdWhy !== null ? undefined : failures?.get(pc.server_id);
         const why = holdWhy ?? (failure === undefined ? null : relayFailureText(t, failure, name));
         // off, a check that settled nothing (the relay could not be reached or turned this device away), or failed: Check again
-        const retry = failure !== undefined || (reach.kind !== "on" && !spinning);
+        const retry = failure !== undefined || (word !== "on" && !spinning);
         const forgettable = held === "unfinished_pairing" && forget !== undefined;
         return (
-          <li key={pc.server_id} className="shell-pc" data-pc-reason={held} data-pc-state={failure !== undefined ? "failed" : reach.kind === "on" ? "on" : off ? "off" : spinning ? "checking" : "unknown"}>
+          <li key={pc.server_id} className="shell-pc" data-pc-reason={held} data-pc-state={failure !== undefined ? "failed" : word}>
             <a className="shell-pc-open" href={serverScopePath(pc.server_id)}>
               <span className="sidebar-mark" aria-hidden="true"><Monitor /></span>
               <span className="shell-pc-name">{name}</span>
               {tails?.get(`pc:${pc.server_id}`) !== undefined && <span className="machine-kind">· {tails.get(`pc:${pc.server_id}`)}</span>}
-              {reach.kind === "on" && why === null && <StatusDot state="ready" size="inline" />}
-              {spinning && <StatusDot state="checking" size="inline" />}
+              {dot && (spinning || (word === "on" && why === null)) && <StatusDot state={dot} size="inline" />}
             </a>
             {(retry || why !== null) && (
               <span className="shell-pc-off">

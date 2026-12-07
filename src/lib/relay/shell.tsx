@@ -39,6 +39,7 @@ import { AccountPcError } from "../account/join.ts";
 import { refusalOf } from "./firstLink.ts";
 import { CHECK_GAP_MS, createPcSweep, directoryRelayHint } from "./pcSweep.ts";
 import type { PcFinding, ProbeTarget } from "./pcStatus.ts";
+import { accountLaunchOff } from "./pcOpenability.ts";
 import { accountOpenablePcs, keepLaunchTried, lastFirst, launchTried, openablePcs, pcOpenability } from "./pcPick.ts";
 import { PAGE_LEAVING_EVENT } from "../paneLifetime.ts";
 import { createUpdateFlow, loadObservedVersions, observedVersions, reloadPage, freshShellNext, forgetSavedPc } from "./updateFlow.ts";
@@ -220,7 +221,7 @@ function launchOrder(devices: readonly RelayDevice[], opens: boolean, signedIn =
  * this device may sign in to by the account's key is not asked: its sheet waits for the press that opens it that way.
  */
 export function accountLaunchPcs(pcs: readonly MyPc[]): (MyPc & { readonly join: NonNullable<MyPc["join"]> })[] {
-  const open = pcs.filter((pc): pc is MyPc & { readonly join: NonNullable<MyPc["join"]> } => !pc.paired && pc.join !== undefined && pc.state !== "offline");
+  const open = pcs.filter((pc): pc is MyPc & { readonly join: NonNullable<MyPc["join"]> } => !pc.paired && pc.join !== undefined && !accountLaunchOff(pc));
   const last = lastPc();
   const seen = (pc: MyPc): number => pc.last_seen_at === null ? 0 : Date.parse(pc.last_seen_at);
   return [...open].sort((a, b) => Number(b.server_id === last) - Number(a.server_id === last) || seen(b) - seen(a));

@@ -418,7 +418,7 @@ it("PCR-1: with an account service from before, a removal from a sign-in older t
     expect(listed?.unconfirmed).toBeUndefined();
     expect(Date.parse(listed!.new_until!)).toBe(now + PC_NEW_MS);
     expect(isNewAccountPc(listed!)).toBe(true);
-    const row: MyPc = { server_id: PC, name: LABEL, state: "needs-approval", last_seen_at: new Date(now).toISOString(), added_at: listed!.added_at, new_until: listed!.new_until,
+    const row: MyPc = { server_id: PC, name: LABEL, offline: false, outdated: false, last_seen_at: new Date(now).toISOString(), added_at: listed!.added_at, new_until: listed!.new_until,
       listed: true, paired: false, linked: false, accountOpen: true, join: { server_public_key: "k", relay: "wss://relay.ovis.sh" } };
     expect(accountOpenablePcs([row], { account: ACCOUNT, devices: [], fresh: true })).toEqual([]);
     // the card is done: nothing more is asked here

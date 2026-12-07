@@ -10,7 +10,7 @@ const RELAY = "wss://relay.example";
 /** An account PC this device may open by the account key: trusted, confirmed, past its new window, nothing saved here. */
 function accountPc(over: Partial<MyPc> = {}): MyPc {
   return {
-    server_id: ID, name: "Desk", state: "needs-approval", last_seen_at: new Date().toISOString(), added_at: new Date(Date.now() - 864e5).toISOString(),
+    server_id: ID, name: "Desk", offline: false, outdated: false, last_seen_at: new Date().toISOString(), added_at: new Date(Date.now() - 864e5).toISOString(),
     new_until: null, listed: true, joined: true, paired: false, linked: false, join: { server_public_key: KEY, relay: RELAY }, accountOpen: true, ...over,
   };
 }
@@ -25,7 +25,7 @@ const open = { fresh: true, keyed: true };
 describe("pcOpenability: the one rule for opening an account PC by the account key, with the reason it may not", () => {
   it("opens a trusted, confirmed PC past its new window that nothing here saved, by the key and relay its row carries", () => {
     expect(pcOpenability(accountPc(), { devices: [], ...open })).toEqual({ open: true, target: { server_id: ID, server_public_key: KEY, relay: RELAY, name: "Desk" } });
-    expect(pcOpenability(accountPc({ state: "offline" }), { devices: [], ...open })).toEqual({ open: true, target: { server_id: ID, server_public_key: KEY, relay: RELAY, name: "Desk", off: true } });
+    expect(pcOpenability(accountPc({ offline: true }), { devices: [], ...open })).toEqual({ open: true, target: { server_id: ID, server_public_key: KEY, relay: RELAY, name: "Desk", off: true } });
   });
 
   it.each<[string, () => Promise<{ pc: MyPc; devices: RelayDevice[]; fresh?: boolean; keyed?: boolean }>, PcOpenReason]>([
@@ -72,7 +72,7 @@ describe("accountOtherRows: the account's PCs the sidebar lists beside this devi
   });
 
   it("opens none by the account key from rows a failed read kept, and says why", () => {
-    expect(accountOtherRows([accountPc({ state: "offline" })], { devices: [], fresh: false, keyed: true }))
+    expect(accountOtherRows([accountPc({ offline: true })], { devices: [], fresh: false, keyed: true }))
       .toEqual([{ server_id: ID, name: "Desk", relay: RELAY, server_public_key: KEY, open: false, off: true, reason: "stale_read" }]);
   });
 

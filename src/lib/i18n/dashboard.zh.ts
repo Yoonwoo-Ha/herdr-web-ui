@@ -20,7 +20,6 @@ export const DASHBOARD_ZH: Record<string, string> = {
   "This device can open {name}": "此设备可以打开 {name}",
   "The relay turned this device away. Wait a minute, then check again.": "中继拒绝了此设备的连接。请等一分钟后再检查。",
   "Last seen {when}.": "上次在线：{when}。",
-  "The relay answered, but the PC did not.": "已连到中继，但 PC 没有应答。",
   "Checked {when}.": "检查于：{when}。",
   "This device could not reach the relay. Check this device's network.": "此设备无法连接中继。请检查此设备的网络。",
 };

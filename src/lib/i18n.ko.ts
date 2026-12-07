@@ -659,7 +659,7 @@ const BASE: Record<string, string> = {
   "Light": "밝게",
   "System": "시스템",
   "No answer": "응답 없음",
-  "Machine offline": "머신 오프라인",
+  "The relay answered, but the PC did not.": "릴레이에는 닿았지만 PC가 응답하지 않았습니다.",
   "Could not reach this machine": "이 머신에 연결할 수 없음",
   "The PC is not answering": "PC가 응답하지 않습니다",
   "Trying again in {n} s": "{n}초 뒤 다시 시도합니다",

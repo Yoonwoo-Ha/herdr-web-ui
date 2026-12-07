@@ -15,7 +15,7 @@ describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", (
   });
 
   // an account PC the account's key opens: trusted, confirmed, past its new window, nothing saved on this device
-  const row: MyPc = { server_id: "a".repeat(32), name: "Desk", state: "needs-approval", last_seen_at: new Date().toISOString(), added_at: new Date(Date.now() - 864e5).toISOString(),
+  const row: MyPc = { server_id: "a".repeat(32), name: "Desk", offline: false, outdated: false, last_seen_at: new Date().toISOString(), added_at: new Date(Date.now() - 864e5).toISOString(),
     new_until: null, listed: true, joined: true, paired: false, linked: false, join: { server_public_key: "server-key", relay: "wss://relay.example" }, accountOpen: true };
   const signedIn = (error: string | null): ShellAccount => ({
     state: { kind: "signed-in", provider: "github", pcs: [row], error }, signedInAs: { account: "acct" },

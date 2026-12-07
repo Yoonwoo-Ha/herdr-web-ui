@@ -2253,15 +2253,15 @@ describe("the hosted shell's front page", () => {
     const transport = new Admitted(offer);
     const front = mountFor({ store, accountStore, accountService: SERVICE, accountProviders: ["github"], accountFetch: async () => Response.json({ pcs: [] }) });
     await mountRelayShell(front);
-    expect(account().pcs?.[0]?.state).toBe("paired");
+    expect(account().pcs?.[0]).toMatchObject({ paired: true, offline: false, outdated: false });
     await mountRelayShell(mountFor({ store, entryUrl: `https://app.ovis.sh/s/${offer.server_id}/`, shellVersion: "1.0.0", open: async () => transport }));
     await mountRelayShell(front);
-    expect(account().pcs?.[0]?.state).toBe("needs-update");
+    expect(account().pcs?.[0]).toMatchObject({ paired: true, outdated: true });
     transport.version = "1.0.0";
     await mountRelayShell(mountFor({ store, entryUrl: `https://app.ovis.sh/s/${offer.server_id}/`, shellVersion: "1.0.0", open: async () => transport,
       renderApp: () => ({ render() {}, unmount() {} }), pendingPush: { get: async () => undefined, clear: async () => {} } }));
     await mountRelayShell(front);
-    expect(account().pcs?.[0]?.state).toBe("paired");
+    expect(account().pcs?.[0]).toMatchObject({ paired: true, offline: false, outdated: false });
     transport.close();
   });
 

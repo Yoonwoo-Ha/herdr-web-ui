@@ -94,7 +94,7 @@ it("tells this PC, a PC it reaches and the account's PCs of one name apart by th
   const machines = spyOn(Api, "fetchMachines").mockResolvedValue([]);
   const here = { ...ssh, id: "local", kind: "local", name: "Desk", server_id: `0105${"a".repeat(28)}` } as Machine;
   const reached = { ...ssh, name: "Desk", server_id: `29c6${"b".repeat(28)}` } as Machine;
-  const listed = (server_id: string, name: string): MyPc => ({ server_id, name, state: "needs-approval", last_seen_at: null, added_at: null, listed: true, joined: true, paired: false, linked: false });
+  const listed = (server_id: string, name: string): MyPc => ({ server_id, name, offline: false, outdated: false, last_seen_at: null, added_at: null, listed: true, joined: true, paired: false, linked: false });
   await page.render(createElement(SettingsProvider, null, createElement(MyPcRows, { machines: [here, reached], account: "acct", accountPcs: [listed(`77ab${"c".repeat(28)}`, "desk"), listed("d".repeat(32), "Laptop")],
     accountReachable: false, onAccountChanged: () => {}, relayKey: "", watching: false, onSetup: () => {} })));
   expect([...document.querySelectorAll(".settings-label")].map((label) => label.textContent)).toEqual(["Desk · 0105This PC", "Desk · 29c6SSH", "desk · 77abPC", "LaptopPC"]);

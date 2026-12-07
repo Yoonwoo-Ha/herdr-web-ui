@@ -666,7 +666,7 @@ const BASE: Record<string, string> = {
   "Light": "浅色",
   "System": "跟随系统",
   "No answer": "无响应",
-  "Machine offline": "机器离线",
+  "The relay answered, but the PC did not.": "已连到中继，但 PC 没有应答。",
   "Could not reach this machine": "无法连接此机器",
   "The PC is not answering": "电脑没有应答",
   "Trying again in {n} s": "{n} 秒后重试",

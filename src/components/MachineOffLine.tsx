@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Machine } from "../../shared/machines.ts";
 import { useT } from "../lib/i18n.ts";
-import { outOfReachWord } from "./relayPcState.tsx";
 import { secondsLeft } from "./RelayPairingPrompt.tsx";
 import "./Machines.css";
 
@@ -89,7 +88,7 @@ export function MachineOffLine({ state, reason, title, retryAt, checking, failur
   return <div className="machine-off">
     <div className="machine-off-words">
       <p className="machine-state is-off" role="status" title={title}>
-        <span className="machine-state-word">{state === "off" ? t("The PC is not answering") : outOfReachWord("unreachable", t)}</span>
+        <span className="machine-state-word">{state === "off" ? t("The PC is not answering") : t("Could not reach this machine")}</span>
         {reason !== null && <span className="machine-state-detail">{reason}</span>}
       </p>
       {/* outside the status: read when the reader comes to it, not out loud every second */}

@@ -11,7 +11,7 @@ import { RelayPairingPrompt } from "./RelayPairingPrompt.tsx";
 import { relayFailureDetail, relayFailureText } from "./relayFailureText.ts";
 
 const SERVER_ID = "b".repeat(32);
-const pcOf = (over: Partial<MyPc> = {}): MyPc => ({ server_id: SERVER_ID, name: "desk2", state: "needs-approval", last_seen_at: null, added_at: new Date().toISOString(), listed: true, paired: false, linked: false, join: { server_public_key: "k", relay: "wss://relay.example" }, ...over });
+const pcOf = (over: Partial<MyPc> = {}): MyPc => ({ server_id: SERVER_ID, name: "desk2", offline: false, outdated: false, last_seen_at: null, added_at: new Date().toISOString(), listed: true, paired: false, linked: false, join: { server_public_key: "k", relay: "wss://relay.example" }, ...over });
 const LIST: RelayShellState = { kind: "list", devices: [], account: { kind: "signed-in", provider: "github", error: null, pcs: [] } };
 
 describe("the Add-a-PC sheet", () => {
@@ -217,7 +217,7 @@ describe("the Add-a-PC sheet", () => {
   });
 
   it("walks a local pairing with digits, PC approval, and refusal", async () => {
-    const unrelated = pcOf({ server_id: "a".repeat(32), name: "Work MacBook", state: "paired", paired: true });
+    const unrelated = pcOf({ server_id: "a".repeat(32), name: "Work MacBook", paired: true });
     const pc = pcOf({ added_at: new Date(Date.now() - 15 * 60_000).toISOString() });
     const stateWithPcs: RelayShellState = { kind: "list", devices: [], account: { kind: "signed-in", provider: "github", error: null, pcs: [unrelated, pc] } };
     await mount(props("join", pc, stateWithPcs));

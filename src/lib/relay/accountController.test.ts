@@ -215,7 +215,7 @@ describe("the hosted shell's front page", () => {
     await mountRelayShell(mountFor({ accountService: SERVICE, accountProviders: ["github"], accountStore, accountFetch, store: deviceStore([paired]) }));
     await until(() => reads === 1 && rendered.length > 0 && account().pcs !== null, "the first read drawn");
     expect(rows()).toBe(3);
-    expect(account().pcs!.map((pc) => [pc.name, pc.state])).toEqual([["Desk PC", "paired"], ["Mac mini", "needs-approval"], ["nuc", "needs-approval"]]);
+    expect(account().pcs!.map((pc) => [pc.name, pc.paired, pc.offline, pc.outdated])).toEqual([["Desk PC", true, false, false], ["Mac mini", false, false, false], ["nuc", false, false, false]]);
 
     visible("hidden");
     jest.advanceTimersByTime(180_000);
@@ -253,7 +253,7 @@ describe("the hosted shell's front page", () => {
       await until(() => reads === read && last().state !== drawnBefore, `failed read ${read} drawn`);
     }
     // ten minutes of failed reads: nothing new is known of the PCs, so no row ages past what the account last confirmed
-    expect(account().pcs!.map((pc) => [pc.name, pc.state])).toEqual([["Desk PC", "paired"], ["Mac mini", "needs-approval"], ["nuc", "needs-approval"]]);
+    expect(account().pcs!.map((pc) => [pc.name, pc.paired, pc.offline, pc.outdated])).toEqual([["Desk PC", true, false, false], ["Mac mini", false, false, false], ["nuc", false, false, false]]);
     answer = ok;
 
     visible("hidden");

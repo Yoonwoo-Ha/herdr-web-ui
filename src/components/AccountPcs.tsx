@@ -4,17 +4,18 @@ import "./AccountPcs.css";
 import { useEffect, useEffectEvent, useState } from "react";
 import { ChevronRight } from "lucide-react";
 
-import { ACCOUNT_PCS_CHANGED_EVENT, isNewAccountPc, type MyPc, type MyPcState } from "../lib/account/myPcs.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT, isNewAccountPc, type MyPc } from "../lib/account/myPcs.ts";
 import { SignedOutError, type AccountService } from "../lib/account/service.ts";
 import type { AccountProvider, AccountSession } from "../lib/account/store.ts";
 import { useT } from "../lib/i18n.ts";
 import { lastSeen } from "../lib/lastSeen.ts";
 import { nameTails } from "../lib/pcNames.ts";
+import { pcRow, type PcRow } from "../lib/relay/pcRow.ts";
 import type { PcStatus } from "../lib/relay/pcStatus.ts";
 import { serverScopePath } from "../lib/shellMode.ts";
 import { ConnectionLine } from "./ConnectionLine.tsx";
-import { outOfReachReason, outOfReachWord } from "./relayPcState.tsx";
-import { StatusDot, type StatusDotState } from "./StatusDot.tsx";
+import { outOfReachReason } from "./relayPcState.tsx";
+import { StatusDot } from "./StatusDot.tsx";
 
 export const PROVIDER_NAMES: Record<AccountProvider, string> = { github: "GitHub", google: "Google", apple: "Apple" };
 
@@ -132,22 +133,12 @@ export function AccountSignIn({
 }
 
 
-export function pcStateWord(state: MyPcState, t: ReturnType<typeof useT>): string {
-  switch (state) {
-    case "paired": return t("Ready");
-    case "needs-approval": return t("Needs approval");
-    case "offline": return t("Offline");
-    case "needs-update": return t("Update Ovis on it");
-  }
-}
-
-export function accountPcStateText(pc: MyPc, t: ReturnType<typeof useT>): string {
-  switch (pc.state) {
-    // a pairing from before the account: removing this device through the account does not reach it yet
-    case "paired": return pc.linked ? pcStateWord("paired", t) : t("Ready · not in the account yet");
-    case "offline": return t("Offline · {when}", { when: lastSeen(pc.last_seen_at) });
-    default: return pcStateWord(pc.state, t);
-  }
+/** With no live finding, the account list describes the pairing, not an unobserved connection. */
+export function accountPcStateText(pc: MyPc, t: ReturnType<typeof useT>, row = pcRow({ pc })): string {
+  if (row.word === "update") return t("Update Ovis on it");
+  if (row.word === "off") return t("Offline · {when}", { when: lastSeen(pc.last_seen_at) });
+  if (!pc.paired) return t("Needs approval");
+  return pc.linked ? t("Ready") : t("Ready · not in the account yet");
 }
 
 /**
@@ -156,8 +147,8 @@ export function accountPcStateText(pc: MyPc, t: ReturnType<typeof useT>): string
  * its place there (`joined`), that it waits to be added while it is only listed or admitted, and keeps
  * only what the directory itself knows (offline, an update needed).
  */
-export function listedPcStateText(pc: MyPc, t: ReturnType<typeof useT>): string {
-  if (pc.state !== "needs-approval" || pc.paired) return accountPcStateText(pc, t);
+export function listedPcStateText(pc: MyPc, t: ReturnType<typeof useT>, row = pcRow({ pc })): string {
+  if (row.word === "update" || row.word === "off" || pc.paired) return accountPcStateText(pc, t, row);
   return pc.joined === true ? t("In your account") : t("Waiting to be added");
 }
 
@@ -185,14 +176,15 @@ export function AccountPcRows({ pcs, onChanged, tails }: { readonly pcs: readonl
     window.addEventListener(ACCOUNT_PCS_CHANGED_EVENT, changed);
     return () => window.removeEventListener(ACCOUNT_PCS_CHANGED_EVENT, changed);
   }, []);
-  return pcs.map((pc) => (
-    <li key={pc.server_id} className={pc.state === "paired" || pc.state === "needs-approval" ? "devices-row" : "devices-row is-away"} data-pc-state={pc.state}>
+  return pcs.map((pc) => {
+    const row = pcRow({ pc });
+    return <li key={pc.server_id} className={row.word === "off" || row.word === "update" ? "devices-row is-away" : "devices-row"} data-pc-state={row.word}>
       <div className="devices-name">
         <span className="settings-label">{pc.name}<NameTail tail={tails?.get(pc.server_id)} /><span className="devices-kind">{isNewAccountPc(pc) ? t("New PC") : "PC"}</span></span>
-        <span className="settings-description">{listedPcStateText(pc, t)}</span>
+        <span className="settings-description">{listedPcStateText(pc, t, row)}</span>
       </div>
-    </li>
-  ));
+    </li>;
+  });
 }
 
 export function NoAccountPcHint({ provider }: { readonly provider: AccountProvider }) {
@@ -200,26 +192,17 @@ export function NoAccountPcHint({ provider }: { readonly provider: AccountProvid
   return <p className="settings-hint account-no-pc" role="note">{t("No PC in this account yet. Signed in with {provider}: each way of signing in is a separate Ovis account until you link them.", { provider: PROVIDER_NAMES[provider] })}</p>;
 }
 
-function statusDotOf(state: MyPcState): StatusDotState {
-  switch (state) {
-    case "paired": return "ready";
-    case "needs-approval":
-    case "needs-update": return "needs-you";
-    case "offline": return "offline";
-  }
-}
-
-export function PcStatusLine({ status, lastSeenAt = null }: { readonly status: PcStatus; readonly lastSeenAt?: string | null }) {
+export function PcStatusLine({ row, lastSeenAt = null }: { readonly row: PcRow; readonly lastSeenAt?: string | null }) {
   const t = useT();
-  if (status.kind === "answered") return <ConnectionLine state={{ kind: "answered", route: status.route, ...(status.relay === undefined ? {} : { relay: status.relay }), rttMs: status.rttMs }} />;
-  if (status.kind === "checking") return <ConnectionLine state={{ kind: "checking" }} />;
-  const away = status.reason === "pc" ? "offline" : "unreachable";
-  return <ConnectionLine state={{ kind: "offline", text: outOfReachWord(away, t) }} reason={outOfReachReason({ displayState: away, last_seen_at: lastSeenAt, check: status }, t)} />;
+  if (row.answer) return <ConnectionLine state={row.answer} />;
+  if (row.firstCheck) return <ConnectionLine state={{ kind: "checking" }} />;
+  const text = row.word === "off" ? t("Machine offline") : t("Could not reach this machine");
+  return <ConnectionLine state={{ kind: "offline", text }} reason={outOfReachReason(row, lastSeenAt, t)} />;
 }
 
 export function CheckPcsButton({ status, onCheck }: { readonly status: ReadonlyMap<string, PcStatus>; readonly onCheck: () => void }) {
   const t = useT();
-  const checking = [...status.values()].some((one) => one.kind === "checking");
+  const checking = [...status.values()].some((probe) => pcRow({ probe }).checking);
   return (
     <div className="relay-shell-check">
       <button
@@ -242,17 +225,18 @@ export function AccountPcList({ pcs, onJoin, status }: { readonly pcs: readonly 
   return (
     <ul className="relay-shell-pcs">
       {pcs.map((pc) => {
-        const pcStatus = status?.get(pc.server_id);
+        const probe = status?.get(pc.server_id);
+        const row = pcRow({ pc, probe });
         const body = (
           <span className="account-pc-text">
             <span className="relay-shell-pc-name">{pc.name}<NameTail tail={tails.get(pc.server_id)} /></span>
-            {pc.paired && pcStatus
-              ? <PcStatusLine status={pcStatus} lastSeenAt={pc.last_seen_at} />
-              : <span className="account-pc-state"><StatusDot state={statusDotOf(pc.state)} size="inline" />{accountPcStateText(pc, t)}</span>}
+            {probe && row.word !== "update"
+              ? <PcStatusLine row={row} lastSeenAt={pc.last_seen_at} />
+              : <span className="account-pc-state"><StatusDot state={row.dot ?? (pc.paired ? "ready" : "needs-you")} size="inline" />{accountPcStateText(pc, t, row)}</span>}
           </span>
         );
         return (
-          <li key={pc.server_id} data-pc-state={pc.state}>
+          <li key={pc.server_id} data-pc-state={row.word}>
             {pc.paired
               ? <a className="relay-shell-pc" href={serverScopePath(pc.server_id)}>{body}<ChevronRight className="relay-shell-pc-glyph" aria-hidden="true" /></a>
               : pc.join && onJoin
