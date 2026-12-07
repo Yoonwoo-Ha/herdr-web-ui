@@ -33,6 +33,11 @@
   padding-bottom: calc(var(--space-3) + var(--space-5));
 }
 
+/* A waiting copy is spaced like the recorded row that takes its place, so the swap moves nothing. */
+.chat-virtual-footer .chat-sent-waiting-list {
+  padding-bottom: var(--space-3);
+}
+
 .chat-virtual-header {
   padding-top: calc(var(--chat-edge) + var(--header-over, 0px));
 }
