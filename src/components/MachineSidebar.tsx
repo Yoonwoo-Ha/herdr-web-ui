@@ -1,8 +1,6 @@
 import { tally } from "../lib/usageCounters.ts";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDownAZ, ChevronDown, ChevronRight, Download, EyeOff, Pencil, Plug, Plus, RefreshCw, Search, Settings, Trash2, Unplug, X } from "lucide-react";
-import { ACCOUNT_PCS_CHANGED_EVENT } from "../lib/account/myPcs.ts";
-import { forgetUnfinishedPairing } from "../lib/relay/updateFlow.ts";
 import { OWN_UPDATE_OFFER, pairedPc, type Machine, type MachineState, type MachineUpdate, type RemoteOvis } from "../../shared/machines.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { AppLayoutContext, FULL_LAYOUT, MachineContext, type LayoutOffer } from "../lib/machineContext.tsx";
@@ -155,12 +153,6 @@ export function MachineSidebar(props: Props) {
   const accountLinks = new Set(accountPcs.flatMap((pc) => pc.open ? [] : [pc.server_id]));
   // why each of those does not open by the account key (pcOpenability): its link row says it
   const accountReasons = useMemo(() => new Map(accountPcs.flatMap((pc) => pc.reason === undefined ? [] : [[pc.server_id, pc.reason] as const])), [accountPcs]);
-  // a pairing here that never finished holds back the account's way: forgotten, the account's rule alone decides
-  const forgetPairing = useCallback((serverId: string) => {
-    // only a pairing still unfinished, in one write transaction: one finished since (its page in another tab) stands
-    void forgetUnfinishedPairing(serverId).then((forgot) => { if (forgot) window.dispatchEvent(new Event(ACCOUNT_PCS_CHANGED_EVENT)); },
-      (error: unknown) => { console.warn("Ovis: the unfinished pairing could not be forgotten", error instanceof Error ? error.name : error); });
-  }, []);
   // the page lists these PCs itself: the PC-side add of the account's PCs (SidebarAccountPcs) leaves them to it, and
   // its rows being added never stand in for them
   const listedHere = relayPage ? [] : accountRows;
@@ -400,7 +392,7 @@ export function MachineSidebar(props: Props) {
     <Fragment key="other-pcs">
       {!props.watching && <SidebarAccountPcs machines={ownListed} hidden={filter.active} onAdded={props.actions.connectPc} onListed={setAccountRows} onRows={setAccountShown} tails={tails} openable={ownLinks} byKey={ownWays} />}
       <p className={loadingWords === null ? "visually-hidden" : "tree-state"} role="status">{loadingWords}</p>
-      <ShellPcs {...shellPcs} pcs={otherLinks} tails={tails} failures={failures} reasons={accountReasons} forget={forgetPairing} />
+      <ShellPcs {...shellPcs} pcs={otherLinks} tails={tails} failures={failures} reasons={accountReasons} />
       {!agentsOnly && keyPcs?.signInAgain && <DesktopSignInAgain key={keyPcs.signInAgain.sign_in_id} session={keyPcs.signInAgain} />}
     </Fragment>,
     offCount > 0 && <div key="offline-pcs" className="machine-header is-compact">
@@ -410,7 +402,7 @@ export function MachineSidebar(props: Props) {
       </button>
     </div>,
     ...offMachines.map((machine) => group(machine, offMachines, !offShown)),
-    <div key="offline-links" hidden={!offShown}>{offLinks.length > 0 && <ShellPcs {...shellPcs} pcs={offLinks} tails={tails} failures={failures} reasons={accountReasons} forget={forgetPairing} />}</div>,
+    <div key="offline-links" hidden={!offShown}>{offLinks.length > 0 && <ShellPcs {...shellPcs} pcs={offLinks} tails={tails} failures={failures} reasons={accountReasons} />}</div>,
     // the hosted app's PC page lists every PC here, so adding one is here too, not on a list of PCs to pick from
     addExit === "shell" && !filter.active && <button key="add-pc" type="button" className="machine-new-row machine-add-pc" onClick={() => { props.closeDrawer?.(); void openAddPc("shell"); }}>
       <span className="sidebar-mark" aria-hidden="true"><Plus /></span><span className="machine-new-row-label">{t("Add PC")}</span>

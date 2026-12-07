@@ -602,6 +602,23 @@ describe("My PCs", () => {
     expect(listed(other)?.join).toBeUndefined();
   });
 
+  // change 8: the account key opens a PC first, a pairing saved here or not; the pairing stays its fallback
+  it("gives a PC paired here the account's route for the account key, only when its key is the one its id comes from, and never a join card", async () => {
+    const { deriveServerId } = await import("../../../shared/relay-server-proof.ts");
+    const { generateKeyPair } = await import("../../../shared/relay-e2ee.ts");
+    const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const real = generateKeyPair().publicKey;
+    const id = deriveServerId(real);
+    const row = (key: Uint8Array, registered: boolean) => myPcs([{ server_id: id, label: "nuc", added_at: recent, last_seen_at: recent, new_until: null, admitted_at: null, public_key: hex(key), relay: "wss://relay.example" }], [paired(id, "p620")], { now, registered })[0];
+    const opened = row(real, true);
+    expect({ paired: opened?.paired, name: opened?.name, relay: opened?.accountRoute?.relay, accountOpen: opened?.accountOpen, join: opened?.join })
+      .toEqual({ paired: true, name: "p620", relay: "wss://relay.example", accountOpen: true, join: undefined });
+    // a sign-in with no key registered: the route, but nothing the account key opens
+    expect(row(real, false)?.accountOpen).toBeUndefined();
+    // a directory that hands out another key for this id gets no account route
+    expect(row(generateKeyPair().publicKey, true)?.accountRoute).toBeUndefined();
+  });
+
   // docs/account.md, "Adding a PC over SSH": a listing or an admission alone never shows as added
   it("counts a listed PC as in the account only once it completed its add or came by as the account's PC", () => {
     const row = (fields: { last_seen_at: string | null; completed_at?: string | null; admitted_at?: string | null }) =>

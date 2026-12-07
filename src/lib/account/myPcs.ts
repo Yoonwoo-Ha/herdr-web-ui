@@ -89,6 +89,12 @@ export interface MyPc {
    * so the directory cannot point this device at another PC (docs/account.md, rule 6).
    */
   readonly join?: { readonly server_public_key: string; readonly relay: string };
+  /**
+   * For a PC this device is paired with: the route the account lists for it, on the same terms as `join` (the key its id
+   * is derived from), which the account key opens first (change 8, pcOpenability); the pairing is the fallback. Not a
+   * join: nothing offers to pair again with a PC already paired.
+   */
+  readonly accountRoute?: { readonly server_public_key: string; readonly relay: string };
 }
 
 function joinedOf(pc: DirectoryPc | undefined): Pick<MyPc, "joined"> {
@@ -105,7 +111,8 @@ export function myPcs(directory: readonly DirectoryPc[], paired: readonly RelayD
     listed.delete(device.server_id);
     const lastSeen = entry?.last_seen_at ?? null;
     const enrollment = enrollmentOf(device, options.account);
-    rows.push({ server_id: device.server_id, name: pcName({ serverId: device.server_id, pairingName: device.name ?? null }), offline: accountSilentSince(lastSeen, options.now), outdated: options.outdated?.has(device.server_id) === true, last_seen_at: lastSeen, added_at: entry?.added_at ?? null, ...(entry === undefined ? {} : { new_until: entry.new_until, ...(entry.new_until_unreadable ? { new_until_unreadable: true as const } : {}) }), listed: entry !== undefined, ...joinedOf(entry), paired: true, linked: enrollment !== "pending" && enrollment !== "failed" && entry !== undefined && device.public_spki === options.accountKey && device.account !== undefined && device.account === (options.account ?? device.account), ...(enrollment ? { enrollment } : {}) });
+    const accountRoute = entry === undefined ? undefined : joinRoute(entry);
+    rows.push({ server_id: device.server_id, name: pcName({ serverId: device.server_id, pairingName: device.name ?? null }), offline: accountSilentSince(lastSeen, options.now), outdated: options.outdated?.has(device.server_id) === true, last_seen_at: lastSeen, added_at: entry?.added_at ?? null, ...(entry === undefined ? {} : { new_until: entry.new_until, ...(entry.new_until_unreadable ? { new_until_unreadable: true as const } : {}) }), listed: entry !== undefined, ...joinedOf(entry), paired: true, linked: enrollment !== "pending" && enrollment !== "failed" && entry !== undefined && device.public_spki === options.accountKey && device.account !== undefined && device.account === (options.account ?? device.account), ...(enrollment ? { enrollment } : {}), ...(accountRoute ? { accountRoute, ...(options.registered ? { accountOpen: true as const } : {}) } : {}) });
   }
   for (const pc of listed.values()) {
     const join = joinRoute(pc);

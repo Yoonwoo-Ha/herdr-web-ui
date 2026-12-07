@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { fakeIndexedDB } from "../indexedDB.fake.ts";
 import { MuxProtocolError, RELAY_PROTOCOL } from "../../../shared/relay-mux.ts";
 import { RelayTransport } from "./transport.ts";
-import { createUpdateFlow, forgetUnfinishedPairing, loadObservedVersions, observedVersions } from "./updateFlow.ts";
+import { createUpdateFlow, loadObservedVersions, observedVersions } from "./updateFlow.ts";
 import type { Attempt, RelayShellState } from "./shellState.ts";
 import { getTransport, nativeTransport, setTransport } from "../transport.ts";
 import { isValidElement, type ReactNode } from "react";
@@ -12,7 +11,7 @@ import { forgetSavedPc, mountRelayShell, type RelayShellMount } from "./shell.ts
 import { exportPublicKey, generateKeyPair } from "../../../shared/relay-e2ee.ts";
 import { deriveServerId } from "../../../shared/relay-server-proof.ts";
 import { encodeOffer } from "../../../shared/relay-offer.ts";
-import { indexedDeviceStore, observedVersionOf, type RelayDevice, type RelayDeviceStore, type ShellDeviceStore, type SavedDevice } from "./device.ts";
+import { observedVersionOf, type RelayDevice, type RelayDeviceStore, type ShellDeviceStore, type SavedDevice } from "./device.ts";
 
 const storageKeys = ["localStorage", "sessionStorage"] as const;
 const descriptors = [...storageKeys, "window"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
@@ -293,25 +292,4 @@ it.each(["settings", "shell"] as const)("clears only the forgotten PC's admitted
     const kept = fixture.devices.get(otherId);
     expect(kept && observedVersionOf(kept)).toEqual({ version: "0.0.2", outdated: true });
   } finally { opened.close(); fixture.browser.dispose(); }
-});
-
-describe("forgetting a pairing here that never finished (the sidebar's Forget pairing)", () => {
-  const indexed = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  afterEach(() => { if (indexed) Object.defineProperty(globalThis, "indexedDB", indexed); else Reflect.deleteProperty(globalThis, "indexedDB"); });
-  const saved = async (serverId: string, deviceId: string | null): Promise<RelayDevice> => {
-    const key = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-    return { server_id: serverId, server_public_key: "k", relay: "wss://relay.example", device_id: deviceId, private_key: key.privateKey, public_spki: "spki", label: "Phone" };
-  };
-
-  it("forgets one still unfinished, never one that finished since, and nothing that is gone", async () => {
-    Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: fakeIndexedDB().factory });
-    const [unfinished, finished] = ["a".repeat(32), "b".repeat(32)];
-    for (const device of [await saved(unfinished, null), await saved(finished, null)]) await indexedDeviceStore.update(device.server_id, () => device);
-    // its page in another tab finished this pairing after the row was drawn
-    await indexedDeviceStore.update(finished, (current) => ({ ...current!, device_id: "admitted" }));
-    expect(await forgetUnfinishedPairing(unfinished)).toBe(true);
-    expect(await forgetUnfinishedPairing(finished)).toBe(false);
-    expect(await forgetUnfinishedPairing("c".repeat(32))).toBe(false);
-    expect((await indexedDeviceStore.list()).map((device) => [device.server_id, device.device_id])).toEqual([[finished, "admitted"]]);
-  });
 });

@@ -1,4 +1,6 @@
 /** Device-plane decisions only. No key, clock, timer, session or roster belongs to the hub. */
+import { AccountOpenUnsupportedError } from "../../../shared/relay-channel.ts";
+import { MuxProtocolError } from "../../../shared/relay-mux.ts";
 import type { MyPc } from "../account/myPcs.ts";
 import { pcOpenability, type AccountTarget, type PcOpenHere } from "./pcOpenability.ts";
 import type { RelayFailure } from "./shellState.ts";
@@ -18,7 +20,11 @@ export function pcProbeWait(now: number, last: number): number {
 }
 
 type Identified = { readonly server_id: string };
-/** Only eligible routes enter an open decision. A saved row also wins in display lists containing links. */
+/**
+ * One row per PC for the lists (display and launch): a saved row wins over the account's, since its PC's own page opens
+ * it. Opening goes the other way (change 8): the account key first, the finished pairing as the fallback
+ * (otherPcsShell, the PC's own page in shell.tsx).
+ */
 export function pcOpenOrder<S extends Identified, A extends Identified>(saved: readonly S[], account: readonly A[]): (S | A)[] {
   const seen = new Set<string>();
   return [...saved, ...account].filter(({ server_id }) => {
@@ -26,6 +32,23 @@ export function pcOpenOrder<S extends Identified, A extends Identified>(saved: r
     seen.add(server_id);
     return true;
   });
+}
+
+/** The PC's answers that turn a sign-in key down, as opposed to a session that failed (a timeout, an exhausted resource). */
+const KEY_REFUSALS: ReadonlySet<string> = new Set(["auth_failed", "auth_revoked", "held", "not_listed", "admission"]);
+
+/**
+ * change 8: whether a finished pairing here takes over an open the account key made first, once: the PC turned the account
+ * key down (an old PC without the account's way, or a refusal at sign-in), so it opens the way it opened before. A PC
+ * that could not be reached, or a session that failed, is not that: the account key's own retry goes on.
+ */
+export function pairingTakesOver(error: unknown): boolean {
+  return error instanceof AccountOpenUnsupportedError || keyRefused(error);
+}
+
+/** Whether the PC turned a sign-in key down (KEY_REFUSALS), whichever way the key came. */
+export function keyRefused(error: unknown): boolean {
+  return error instanceof MuxProtocolError && KEY_REFUSALS.has(error.code);
 }
 
 export function accountOpenablePcs(pcs: readonly MyPc[], here: Omit<PcOpenHere, "keyed"> & { readonly account: string }): AccountTarget[] {

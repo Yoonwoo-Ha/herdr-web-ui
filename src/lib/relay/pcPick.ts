@@ -19,15 +19,16 @@ export function openablePcs(devices: readonly RelayDevice[]): RelayDevice[] {
 /**
  * The account's PCs a list shows beside this device's own pairings (OtherPcs): each that finished joining the account,
  * with a key and relay its id vouches for, and that no pairing here lists already. `open` and `reason` are
- * pcOpenability's: a row that does not open says why (a pairing here that never finished among them, which no longer
- * hides that the account's way is held back).
+ * pcOpenability's: a row that does not open says why. A pairing here that never finished lists nothing of its own, so its
+ * PC is listed here, and the account key opens it (change 8).
  */
 export function accountOtherRows(pcs: readonly MyPc[], here: PcOpenHere): AccountOtherPc[] {
   return pcs.flatMap((pc): AccountOtherPc[] => {
     if (pc.joined !== true || pc.join === undefined) return [];
-    const { open: openability } = pcRow({ pc, here });
     // a pairing here lists it already (this device's own rows), an introduced one too
-    if (!openability.open && (openability.reason === "paired_here" || openability.reason === "introduced_only")) return [];
+    const saved = here.devices.find((device) => device.server_id === pc.server_id);
+    if (pc.paired || (saved !== undefined && saved.device_id !== null)) return [];
+    const { open: openability } = pcRow({ pc, here });
     const row = { server_id: pc.server_id, name: pc.name, relay: pc.join.relay, server_public_key: pc.join.server_public_key, off: accountLaunchOff(pc) };
     return [openability.open ? { ...row, open: true } : { ...row, open: false, reason: openability.reason }];
   });

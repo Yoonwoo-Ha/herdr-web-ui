@@ -149,13 +149,12 @@ export function rowReach(view: Pick<ShellPcsView, "status" | "accountOff">, serv
  * The rows: each opens its PC; one that is off (rowReach) reads Off, with Check again, and one no check settled offers
  * Check again alone. One the sidebar could not open as a tree (`failures`, OtherPcs.failures) says why, with Check again,
  * whatever its check found. An account PC this device may not open by the account key (`reasons`, pcOpenability) says that
- * instead, and one whose pairing here never finished offers to forget that pairing (`forget`); a tap on the row still
- * opens its page, which asks to pair again. `tails`: the start of a PC's relay ID by `pc:<server_id>`, where another PC
+ * instead; a tap on the row still opens its page. `tails`: the start of a PC's relay ID by `pc:<server_id>`, where another PC
  * listed has its name (lib/pcNames.ts).
  */
-export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, reasons, forget }: ShellPcsView & {
+export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, reasons }: ShellPcsView & {
   readonly tails?: ReadonlyMap<string, string>; readonly failures?: ReadonlyMap<string, RelayFailure>;
-  readonly reasons?: ReadonlyMap<string, PcOpenReason>; readonly forget?: (serverId: string) => void;
+  readonly reasons?: ReadonlyMap<string, PcOpenReason>;
 }) {
   const t = useT();
   if (pcs.length === 0) return null;
@@ -174,7 +173,6 @@ export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, re
         const why = holdWhy ?? (failure === undefined ? null : relayFailureText(t, failure, name));
         // off, a check that settled nothing (the relay could not be reached or turned this device away), or failed: Check again
         const retry = failure !== undefined || (word !== "on" && !spinning);
-        const forgettable = held === "unfinished_pairing" && forget !== undefined;
         return (
           <li key={pc.server_id} className="shell-pc" data-pc-reason={held} data-pc-state={failure !== undefined ? "failed" : word}>
             <a className="shell-pc-open" href={serverScopePath(pc.server_id)}>
@@ -188,7 +186,6 @@ export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, re
                 {[
                   off && <span key="off">{t("Off|pc state")}</span>,
                   why !== null && <span key="why" className="shell-pc-reason" title={why.copy}>{why.title}</span>,
-                  forgettable && <button key="forget" type="button" className="btn shell-pc-check" data-action="forget-pairing" onClick={() => forget?.(pc.server_id)}>{t("Forget pairing")}</button>,
                   retry && <button key="check" type="button" className="btn shell-pc-check" aria-busy={checking || undefined} onClick={() => recheck(pc.server_id)}>{t("Check again")}</button>,
                 ].filter((part) => part !== false).flatMap((part, index) => index === 0 ? [part] : [<span key={`dot-${index}`} aria-hidden="true">·</span>, part])}
               </span>

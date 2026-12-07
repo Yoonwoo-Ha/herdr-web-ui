@@ -9,18 +9,20 @@ import type { RelaySocket } from "./channel.ts";
 import { indexedDeviceStore } from "./device.ts";
 import { OtherPcs, type AccountOtherPc, type OtherPcsDeps } from "./otherPcs.ts";
 import { accountOpenablePcs, accountOtherRows } from "./pcPick.ts";
-import { pcOpenOrder } from "./pcHub.ts";
+import { pairingTakesOver } from "./pcHub.ts";
 import type { ProbeTarget } from "./pcStatus.ts";
 import { offerOf, type AccountView } from "./shellState.ts";
 import { openRelayTransport } from "./transport.ts";
 
 /**
- * The hosted app's list of other PCs (otherPcs.ts) on the page of a PC: each opens with this device's saved pairing as
- * the PC's own page would, on the same carriers (the phone apps' direct sockets included), and follows that PC's own
- * machine events over that session. The account's PCs this device has no pairing for are listed too (`account`, the
- * shell's account controller), each opened through the account key as its own page would open it.
+ * The hosted app's list of other PCs (otherPcs.ts) on the page of a PC: each opens as the PC's own page would, on the
+ * same carriers (the phone apps' direct sockets included), and follows that PC's own machine events over that session.
+ * The account's PCs this device has no pairing for are listed too (`account`, the shell's account controller). One the
+ * account key opens (pcOpenability) opens by it first, a pairing saved here or not (change 8); a finished pairing here is
+ * the fallback for a PC that turns the account key down (pairingTakesOver), tried once, and the only way for the rest.
+ * `open`: the shell's own (`mount.open`), the relay transport by default.
  */
-export function shellOtherPcs({ label, directSocket, directTailnet, account }: { label: string; directSocket?: ((url: string) => RelaySocket) | undefined; directTailnet?: (() => boolean) | undefined; account?: ShellAccount | undefined }): OtherPcs {
+export function shellOtherPcs({ label, directSocket, directTailnet, account, open = openRelayTransport }: { label: string; directSocket?: ((url: string) => RelaySocket) | undefined; directTailnet?: (() => boolean) | undefined; account?: ShellAccount | undefined; open?: typeof openRelayTransport }): OtherPcs {
   const direct = directSocket ? { directSocket, ...(directTailnet ? { directTailnet } : {}) } : {};
   // the account's PCs as the newest read found them: the rows, and the ones the account's key opens, by the account read
   let accountRows: readonly AccountOtherPc[] = [];
@@ -36,11 +38,19 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account }: {
       const opens = byAccount.get(serverId), key = account?.openKey ?? null;
       const accountWay = opens !== undefined && key !== null && key.account === opens.account && account?.signedInAs?.account === opens.account
         ? { ...opens.target, key } : undefined;
-      const [way] = pcOpenOrder(device !== undefined && device.device_id !== null ? [device] : [], accountWay ? [accountWay] : []);
-      if (!way) throw new Error("not paired on this device");
-      if ("device_id" in way) return openRelayTransport(offerOf(way), { store: indexedDeviceStore, label, signal, onFatal: fatal, ...direct });
-      const offer = { v: 1 as const, server_id: serverId, server_public_key: way.server_public_key, relay: way.relay, ...(way.name ? { name: way.name } : {}) };
-      return openRelayTransport(offer, { store: withAccountDevice(indexedDeviceStore, accountDevice(offer, way.key.key)), accountOpensAll: true, label, signal, onFatal: fatal, ...direct });
+      const paired = device !== undefined && device.device_id !== null ? device : undefined;
+      const byPairing = () => {
+        if (paired === undefined) throw new Error("not paired on this device");
+        return open(offerOf(paired), { store: indexedDeviceStore, label, signal, onFatal: fatal, ...direct });
+      };
+      if (accountWay === undefined) return byPairing();
+      const offer = { v: 1 as const, server_id: serverId, server_public_key: accountWay.server_public_key, relay: accountWay.relay, ...(accountWay.name ? { name: accountWay.name } : {}) };
+      try {
+        return await open(offer, { store: withAccountDevice(indexedDeviceStore, accountDevice(offer, accountWay.key.key)), accountOpensAll: true, label, signal, onFatal: fatal, ...direct });
+      } catch (error) {
+        if (paired !== undefined && pairingTakesOver(error)) return byPairing();
+        throw error;
+      }
     },
     events: (machineId, transport, events) => {
       let self: Machine | undefined;

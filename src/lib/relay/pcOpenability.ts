@@ -22,9 +22,9 @@ export function isNewAccountPc(pc: { readonly new_until?: string | null | undefi
 export type AccountTarget = ProbeTarget & { readonly off?: true };
 
 /**
- * Why this device may not open one of the account's PCs by the account key, first that holds in this order:
- * - `paired_here`: a finished pairing here opens it, its own way;
- * - `unfinished_pairing`: a pairing here never finished (no device id): finish it, or forget it, before the account opens it;
+ * Why this device may not open one of the account's PCs by the account key, first that holds in this order. A pairing
+ * saved here is no reason (change 8): the account key opens the account's PCs first, and a finished pairing is only the
+ * fallback for a PC that does not take the account's way (an old PC: AccountOpenUnsupportedError).
  * - `introduced_only`: only an account introduction saved it here (security-triage condition 3: nothing this device did
  *   not choose opens by itself);
  * - `no_key`: this sign-in has no account key registered;
@@ -35,7 +35,7 @@ export type AccountTarget = ProbeTarget & { readonly off?: true };
  * - `new_pc`: inside its 24 hours in the account, as the account service says (`new_until`), or a window that does not
  *   parse (fails closed).
  */
-export type PcOpenReason = "paired_here" | "unfinished_pairing" | "introduced_only" | "no_key" | "stale_read" | "not_trusted" | "unconfirmed" | "new_pc";
+export type PcOpenReason = "introduced_only" | "no_key" | "stale_read" | "not_trusted" | "unconfirmed" | "new_pc";
 
 export type PcOpenability = { readonly open: true; readonly target: AccountTarget } | { readonly open: false; readonly reason: PcOpenReason };
 
@@ -52,14 +52,14 @@ export function accountLaunchOff(pc: Pick<MyPc, "offline" | "outdated">): boolea
  */
 export function pcOpenability(pc: MyPc, here: PcOpenHere): PcOpenability {
   const saved = here.devices.find((device) => device.server_id === pc.server_id);
-  if (pc.paired || (saved !== undefined && saved.device_id !== null && saved.introduced_at === undefined)) return { open: false, reason: "paired_here" };
-  if (saved !== undefined && saved.device_id === null) return { open: false, reason: "unfinished_pairing" };
-  if (saved !== undefined) return { open: false, reason: "introduced_only" };
+  if (saved !== undefined && saved.introduced_at !== undefined) return { open: false, reason: "introduced_only" };
   if (!here.keyed) return { open: false, reason: "no_key" };
   if (!here.fresh) return { open: false, reason: "stale_read" };
-  if (pc.join === undefined || pc.accountOpen !== true) return { open: false, reason: "not_trusted" };
+  // a PC this device is not paired with carries its route as `join`, one it is paired with as `accountRoute` (myPcs)
+  const route = pc.join ?? pc.accountRoute;
+  if (route === undefined || pc.accountOpen !== true) return { open: false, reason: "not_trusted" };
   if (pc.last_seen_at === null) return { open: false, reason: "unconfirmed" };
   if (isNewAccountPc(pc)) return { open: false, reason: "new_pc" };
   // checked by the key and relay its row carries, which myPcs kept only when the key is the one its id names
-  return { open: true, target: { server_id: pc.server_id, server_public_key: pc.join.server_public_key, relay: pc.join.relay, name: pc.name, ...(accountLaunchOff(pc) ? { off: true as const } : {}) } };
+  return { open: true, target: { server_id: pc.server_id, server_public_key: route.server_public_key, relay: route.relay, name: pc.name, ...(accountLaunchOff(pc) ? { off: true as const } : {}) } };
 }

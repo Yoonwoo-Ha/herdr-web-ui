@@ -1077,12 +1077,11 @@ Component-level implementation details live in `src/components/` and Git history
   tries wait 10, 20 and 30 seconds, then it goes back to its link row, which says why in one muted line (the failure's
   own title, its copy in the tooltip) beside **Check again**, in place of the green dot its check alone would draw.
   Only Check again offers it as a tree again: it answers its checks, so a newer check says nothing new.
-- An account PC this device may not open by the account key (pcOpenability: a pairing here that never finished, no
-  account key on this sign-in, a read of the account that failed, one not yet approved for this device, one that never
-  checked in with the account, a PC new in the account) says why in the same muted line, ahead of any session failure,
-  with no green dot and no Check again while it answers its checks. A pairing that never finished adds **Forget
-  pairing**, which forgets only that pairing and only while it is still unfinished; a tap on the row opens its page,
-  which asks to pair again.
+- An account PC this device may not open by the account key (pcOpenability: no account key on this sign-in, a read of
+  the account that failed, one not yet approved for this device, one that never checked in with the account, a PC new
+  in the account) says why in the same muted line, ahead of any session failure, with no green dot and no Check again
+  while it answers its checks. A pairing saved here is no reason: the account key opens the account's PCs first, and a
+  finished pairing opens only a PC that does not take the account's way (an older Ovis).
 - A connected other PC whose roster is read every few seconds rather than pushed (its PC ended or refused the event
   stream to this device) draws its dot as a `--hairline` ring of `--status-done`, with "Connected · updated every 5 s"
   (the poll interval) as its tooltip; a PC on the live stream draws no dot, as before.

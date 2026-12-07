@@ -3,7 +3,11 @@ import type { MyPc } from "../account/myPcs.ts";
 import type { SignInKey } from "../account/store.ts";
 import { fakeIndexedDB } from "../indexedDB.fake.ts";
 import { openPage } from "../page.fixture.ts";
+import { AccountOpenUnsupportedError } from "../../../shared/relay-channel.ts";
+import { indexedDeviceStore, type RelayDevice } from "./device.ts";
+import { otherPcId } from "./otherPcs.ts";
 import { shellOtherPcs, type ShellAccount } from "./otherPcsShell.ts";
+import type { RelayTransportOptions } from "./transport.ts";
 
 describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", () => {
   const indexed = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
@@ -33,5 +37,54 @@ describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", (
 
   it("opens none by the account key from the rows a failed read kept, and says why", async () => {
     expect(await listed("The account service could not be reached.")).toEqual([{ server_id: row.server_id, name: "Desk", relay: "wss://relay.example", server_public_key: "server-key", open: false, off: false, reason: "stale_read" }]);
+  });
+
+  // change 8: the account key first for the account's PCs; a finished pairing here is the fallback for a PC that does not take it
+  describe("which way a tree opens", () => {
+    const saved = async (deviceId: string | null): Promise<RelayDevice> => {
+      const key = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+      return { server_id: row.server_id, server_public_key: "server-key", relay: "wss://relay.example", device_id: deviceId, private_key: key.privateKey, public_spki: "fixture", label: "Phone", name: "Desk" };
+    };
+    // what the myPcs read makes of a PC a finished pairing here lists: the pairing's row, with the account's route for the key
+    const pairedRow: MyPc = { ...row, paired: true, join: undefined, accountRoute: { server_public_key: "server-key", relay: "wss://relay.example" } };
+    /** Each open the tree asks for, by the way it went (the account key or the pairing's own row); the last one asked ends the test's opens. */
+    const opens = async (pc: MyPc, device: RelayDevice, refuse: (accountKey: boolean) => Error, expected: number) => {
+      await indexedDeviceStore.update(device.server_id, () => device);
+      const asked: { accountKey: boolean; row: string | null | undefined }[] = [];
+      const done = Promise.withResolvers<void>();
+      // the account's sign-in key this device signs in with (accountDevice reads it)
+      const signInKey = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"])).privateKey;
+      const openKey = { account: "acct", sign_in_id: "s1", no: 1, key: { private_key: signInKey, public_spki: "account-spki" } } as unknown as SignInKey;
+      const pcs = shellOtherPcs({
+        label: "test", account: { ...signedIn(null), openKey, state: { kind: "signed-in", provider: "github", pcs: [pc], error: null } },
+        open: async (offer, options?: RelayTransportOptions) => {
+          const accountKey = options?.accountOpensAll === true;
+          asked.push({ accountKey, row: (await options?.store?.get(offer.server_id))?.device_id });
+          if (asked.length === expected) done.resolve();
+          throw refuse(accountKey);
+        },
+      });
+      try {
+        await pcs.readAccount();
+        pcs.setCandidates([{ server_id: row.server_id, name: "Desk", relay: "wss://relay.example" }]);
+        pcs.setInUse(otherPcId(row.server_id));
+        await Promise.race([done.promise, new Promise((_, fail) => setTimeout(() => fail(new Error(`asked ${JSON.stringify(asked)}`)), 3_000))]);
+        return asked;
+      } finally { pcs.dispose(); }
+    };
+    const stop = (): Error => new RangeError("stop after observing the open");
+
+    it("opens a PC a finished pairing here lists by the account key first", async () => {
+      expect(await opens(pairedRow, await saved("paired"), stop, 1)).toEqual([{ accountKey: true, row: expect.stringMatching(/./) }]);
+    });
+
+    it("opens it by its finished pairing here, once, when the PC does not take the account's way (an old PC)", async () => {
+      const asked = await opens(pairedRow, await saved("paired"), (accountKey) => accountKey ? new AccountOpenUnsupportedError() : stop(), 2);
+      expect(asked).toEqual([{ accountKey: true, row: expect.stringMatching(/./) }, { accountKey: false, row: "paired" }]);
+    });
+
+    it("opens a PC whose pairing here never finished by the account key", async () => {
+      expect(await opens(row, await saved(null), stop, 1)).toEqual([{ accountKey: true, row: expect.stringMatching(/./) }]);
+    });
   });
 });

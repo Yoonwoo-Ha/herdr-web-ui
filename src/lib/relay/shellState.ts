@@ -271,6 +271,18 @@ export interface Attempt {
   /** the sign-in the confirm before this pairing was drawn for: the pairing uses its account key and joins its account, and no other's */
   signIn?: AccountSession;
   readonly accountOpen?: SignInKey;
+  /**
+   * change 8: the attempt of the pairing saved here (one that never finished), for an account sign-in made first on its
+   * PC: tried once instead when the PC turns the account key down (pcHub pairingTakesOver)
+   */
+  readonly pairingAfter?: Attempt;
+  /**
+   * change 8: this account sign-in follows the finished pairing here that its PC turned down (`error`, on `attempt`): tried
+   * once, and if it does not open the PC either, that pairing's own refusal is what the page shows and acts on
+   */
+  readonly pairingRefused?: { readonly error: unknown; readonly attempt: Attempt };
+  /** change 8: the account key was tried once after this pairing was turned down: it is not tried again */
+  readonly accountTried?: true;
   /** this attempt came back from a refusal that told it to come by the key from before: it is not sent round again */
   readonly retriedAccountOpen?: true;
   /** this attempt is the one more try after the PC could have read this device's sign-in from the account (D5) */

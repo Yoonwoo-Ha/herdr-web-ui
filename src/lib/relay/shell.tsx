@@ -40,6 +40,7 @@ import { refusalOf } from "./firstLink.ts";
 import { CHECK_GAP_MS, createPcSweep, directoryRelayHint } from "./pcSweep.ts";
 import type { PcFinding, ProbeTarget } from "./pcStatus.ts";
 import { accountLaunchOff } from "./pcOpenability.ts";
+import { keyRefused, pairingTakesOver } from "./pcHub.ts";
 import { accountOpenablePcs, keepLaunchTried, lastFirst, launchTried, openablePcs, pcOpenability } from "./pcPick.ts";
 import { PAGE_LEAVING_EVENT } from "../paneLifetime.ts";
 import { createUpdateFlow, loadObservedVersions, observedVersions, reloadPage, freshShellNext, forgetSavedPc } from "./updateFlow.ts";
@@ -777,8 +778,10 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const accountTargets = (devices: readonly RelayDevice[], skip: readonly string[]): ProbeTarget[] => {
     const view = account.state, signIn = account.signedInAs;
     if (view?.kind !== "signed-in" || view.pcs === null || signIn === undefined) return [];
-    // rows a failed read kept open nothing by the account key (pcOpenability `stale_read`)
-    return accountOpenablePcs(view.pcs, { account: signIn.account, devices, fresh: view.error === null }).filter((pc) => !skip.includes(pc.server_id));
+    // rows a failed read kept open nothing by the account key (pcOpenability `stale_read`). A PC saved here, its pairing
+    // finished or not, is left to the saved path as before: a launch never opens one whose pairing never finished
+    return accountOpenablePcs(view.pcs, { account: signIn.account, devices, fresh: view.error === null })
+      .filter((pc) => !skip.includes(pc.server_id) && !devices.some((device) => device.server_id === pc.server_id));
   };
   /** Every PC a launch may open, saved ones and the account's, the one opened last first. */
   const candidates = (devices: readonly RelayDevice[]): LaunchTarget[] => {
@@ -961,6 +964,30 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const failed = async (error: unknown, attempt: Attempt): Promise<void> => {
     if (last !== attempt) return;
     comparison = null;
+    // change 8: a PC that turns the account key down (an old PC, or a refusal at sign-in) opens by the pairing saved here
+    // instead, once: the way it opened before, never a wait for the account, a removal or a join
+    if (attempt.pairingAfter !== undefined && pairingTakesOver(error)) {
+      await connect(attempt.pairingAfter);
+      return;
+    }
+    // the account key tried after a finished pairing was turned down: whatever it met, that pairing's refusal is the word
+    if (attempt.pairingRefused !== undefined) {
+      const { error: refusedWith, attempt: pairing } = attempt.pairingRefused;
+      last = pairing;
+      await failed(refusedWith, pairing);
+      return;
+    }
+    // change 8: a finished pairing here that its PC turns down (an old saved pairing it no longer knows, one it took back,
+    // or holds) tries the account key once, when the one rule opens the PC by it, before the page says why
+    if (attempt.paired && attempt.accountOpen === undefined && attempt.code === false && attempt.fresh !== true && attempt.accountTried !== true
+      && attempt.accountless !== true && attempt.signIn === undefined && keyRefused(error)) {
+      const byKey = await accountAfterRefusal(attempt.offer.server_id);
+      if (last !== attempt) return;
+      if (byKey !== null) {
+        await connect({ ...byKey, pairingRefused: { error, attempt: { ...attempt, accountTried: true } } });
+        return;
+      }
+    }
     const refusal = attempt.paired ? openRefusalOf(error, attempt.accountOpen !== undefined) : null;
     // a PC answers a key it does not list with a bare auth_failed (server/relay/session.ts): after a press on a new PC's
     // sheet, that is the account's way refused too, and the join follows; this device was never in, so nothing is removed.
@@ -1212,6 +1239,12 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     opening = null;
     comparison = null;
     markRemovedPc(attempt.offer.server_id, null);
+    // change 8: the account key opened a PC that had turned this device's pairing down as revoked: that pairing is
+    // forgotten, as the refusal would have done; the PC is not marked removed, it just let this device in
+    const refusedBefore = attempt.pairingRefused;
+    if (refusedBefore !== undefined && forgetsDevice(failureOf(refusedBefore.error, { code: false, paired: true, compared: false, codeless: false }))) {
+      void forgetRow(refusedBefore.attempt).catch(() => undefined);
+    }
     // the PC admitted this phone: a pairing code is spent, and every later attempt (Try again on
     // the update screen included) signs with the saved device key instead of pairing again
     const { code, ...saved } = attempt.offer;
@@ -1292,7 +1325,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     keepConfirmedSignIn(null);
     keepRelayHint(attempt.offer.server_id, null);
     // the sidebar's other PCs, each on a session of its own (otherPcs.ts): their requests leave this PC's carrier
-    const others = shellOtherPcs({ label, directSocket, directTailnet, account });
+    const others = shellOtherPcs({ label, directSocket, directTailnet, account, open });
     installOtherPcs(others);
     setTransport(routedTransport(opened, others));
     shell?.unmount(); shell = null;
@@ -1605,6 +1638,55 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     if (provider !== undefined && await stillWanted()) start(provider, stillWanted);
   };
   /**
+   * change 8: the account's own way into a PC of the account whose pairing here never finished, made first when the one
+   * rule (pcOpenability) opens it by the account key, with that pairing's attempt after it (pairingAfter). Such a pairing
+   * has nothing to open at once (it would ask to pair again), so the page reads the account first, as for a PC with no
+   * pairing (openUnpaired). A finished pairing opens its PC's page at once and never waits on the account (#16, C3 pin 1);
+   * the account key goes first for it where the account's read is already in hand (otherPcsShell, desktopPcs). Null to
+   * resume the pairing as before: signed out, no account key here, a read that failed, or a PC the account key may not
+   * open (one inside its 24 hours, unconfirmed, or not trusting this key).
+   */
+  const accountFirst = async (saved: RelayDevice, pairing: Attempt): Promise<Attempt | null> => {
+    if (!account.enabled) return null;
+    show({ kind: "connecting", name: saved.name ?? null });
+    if (!await readAccountWithin()) return null;
+    const way = accountWayNow(saved.server_id, saved);
+    return way === null ? null : { ...way, pairingAfter: pairing };
+  };
+  /**
+   * A read of the account made now and answered, waited for at most ACCOUNT_READ_WAIT_MS (fixed wait: see there): true
+   * once it ended. reread waits out a read already under way and then reads again, so the rows the one rule is asked
+   * about next are this read's, whose failure they carry (`stale_read`), never an earlier snapshot a read in flight was
+   * about to replace. False for a read that hung or threw: nothing then opens by the account key.
+   */
+  const readAccountWithin = async (): Promise<boolean> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), ACCOUNT_READ_WAIT_MS); });
+    try { return await Promise.race([account.reread().then(() => true, () => false), late]); } finally { clearTimeout(timer); }
+  };
+  /**
+   * change 8: the account's own way into a PC whose finished pairing here it just turned down, from a read of the account
+   * made now (fixed wait: see ACCOUNT_READ_WAIT_MS; a hung read leaves the pairing's refusal to show). Null when the one
+   * rule does not open it by the account key.
+   */
+  const accountAfterRefusal = async (serverId: string): Promise<Attempt | null> => {
+    if (!account.enabled || !await readAccountWithin()) return null;
+    return accountWayNow(serverId, await store.get(serverId));
+  };
+  /**
+   * The account's own way into `serverId` by the one rule (pcOpenability), from the account's read held now, with the row
+   * saved here for it: a sign-in with this device's registered key. Null when that rule does not open it by the key.
+   */
+  const accountWayNow = (serverId: string, saved: RelayDevice | undefined): Attempt | null => {
+    const view = account.state, openKey = account.openKey;
+    if (view?.kind !== "signed-in" || view.pcs === null || openKey === null) return null;
+    const row = view.pcs.find((pc) => pc.server_id === serverId);
+    const way = row === undefined ? null : pcOpenability(row, { devices: saved === undefined ? [] : [saved], fresh: view.error === null, keyed: true });
+    if (way === null || !way.open) return null;
+    const { server_id, server_public_key, relay, name } = way.target;
+    return { offer: { v: 1, server_id, server_public_key, relay, ...(name === undefined ? {} : { name }) }, code: false, paired: true, accountOpen: openKey };
+  };
+  /**
    * A PC's own page that this device has no pairing for: a PC of the account that needs this device approved joins
    * right here, on a screen of its own, and never the list (which only the tabs open). Signed out, the page asks for a
    * sign-in first (its link may name the provider: the QR code a PC in an account shows on Add a connection), and
@@ -1654,7 +1736,11 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       const signIn = now !== undefined && now.sign_in_id === named?.sign_in_id ? now : undefined;
       const accountless = deviceOnly === saved.server_id || (named !== null && signIn === undefined);
       const relayHint = directoryRelayHint(saved.relay, saved.relays, keptRelayHint(saved.server_id) ?? undefined);
-      await connect({ offer: offerOf(saved), code: false, paired: saved.device_id !== null, retryEnrollment: enrollmentOf(saved) === "failed", ...(relayHint === undefined ? {} : { extraRelays: [relayHint] }), ...(accountless ? { accountless: true } : signIn ? { signIn } : {}) });
+      const pairing: Attempt = { offer: offerOf(saved), code: false, paired: saved.device_id !== null, retryEnrollment: enrollmentOf(saved) === "failed", ...(relayHint === undefined ? {} : { extraRelays: [relayHint] }), ...(accountless ? { accountless: true } : signIn ? { signIn } : {}) };
+      // a pairing this load goes on with under a sign-in of its own, or none, is that pairing's alone
+      const first = saved.device_id !== null || accountless || named !== null ? null : await accountFirst(saved, pairing);
+      if (entries !== loaded) return;
+      await connect(first ?? pairing);
     }
     return;
   }

@@ -28,9 +28,19 @@ describe("pcOpenability: the one rule for opening an account PC by the account k
     expect(pcOpenability(accountPc({ offline: true }), { devices: [], ...open })).toEqual({ open: true, target: { server_id: ID, server_public_key: KEY, relay: RELAY, name: "Desk", off: true } });
   });
 
+  // change 8: the account key first for the account's PCs, a pairing saved here or not
+  it("opens a PC a finished pairing here also opens by the account key, by the route the account vouches for", async () => {
+    const paired = accountPc({ paired: true, join: undefined, accountRoute: { server_public_key: KEY, relay: RELAY } });
+    expect(pcOpenability(paired, { devices: [await saved()], ...open })).toEqual({ open: true, target: { server_id: ID, server_public_key: KEY, relay: RELAY, name: "Desk" } });
+  });
+
+  it("opens a PC whose pairing here never finished by the account key: that pairing no longer holds it back", async () => {
+    expect(pcOpenability(accountPc(), { devices: [await saved({ device_id: null })], ...open })).toEqual({ open: true, target: { server_id: ID, server_public_key: KEY, relay: RELAY, name: "Desk" } });
+  });
+
   it.each<[string, () => Promise<{ pc: MyPc; devices: RelayDevice[]; fresh?: boolean; keyed?: boolean }>, PcOpenReason]>([
-    ["a finished pairing here opens it its own way", async () => ({ pc: accountPc(), devices: [await saved()] }), "paired_here"],
-    ["a pairing here that never finished (no device id)", async () => ({ pc: accountPc(), devices: [await saved({ device_id: null })] }), "unfinished_pairing"],
+    ["a PC paired here whose account row has no key its id vouches for", async () => ({ pc: accountPc({ paired: true, join: undefined }), devices: [await saved()] }), "not_trusted"],
+    ["a PC paired here inside its 24 hours in the account", async () => ({ pc: accountPc({ paired: true, join: undefined, accountRoute: { server_public_key: KEY, relay: RELAY }, new_until: new Date(Date.now() + 3_600_000).toISOString() }), devices: [await saved()] }), "new_pc"],
     ["a row only an account introduction saved", async () => ({ pc: accountPc(), devices: [await saved({ introduced_at: Date.now() })] }), "introduced_only"],
     ["this device has no account key registered", async () => ({ pc: accountPc(), devices: [], keyed: false }), "no_key"],
     ["the account's last read failed (its rows are the ones kept from before)", async () => ({ pc: accountPc(), devices: [], fresh: false }), "stale_read"],
@@ -44,9 +54,10 @@ describe("pcOpenability: the one rule for opening an account PC by the account k
     expect(pcOpenability(pc, { devices, fresh, keyed })).toEqual({ open: false, reason });
   });
 
-  it("says the first reason in a fixed order: what is saved here, then this device's key, then the read, then the PC's own state", async () => {
+  it("says the first reason in a fixed order: an introduction saved here, then this device's key, then the read, then the PC's own state", async () => {
     const all = accountPc({ accountOpen: undefined, last_seen_at: null, new_until: new Date(Date.now() + 3_600_000).toISOString() });
-    expect(pcOpenability(all, { devices: [await saved({ device_id: null })], fresh: false, keyed: false })).toEqual({ open: false, reason: "unfinished_pairing" });
+    expect(pcOpenability(all, { devices: [await saved({ introduced_at: Date.now() })], fresh: false, keyed: false })).toEqual({ open: false, reason: "introduced_only" });
+    expect(pcOpenability(all, { devices: [await saved({ device_id: null })], fresh: false, keyed: false })).toEqual({ open: false, reason: "no_key" });
     expect(pcOpenability(all, { devices: [], fresh: false, keyed: false })).toEqual({ open: false, reason: "no_key" });
     expect(pcOpenability(all, { devices: [], fresh: false, keyed: true })).toEqual({ open: false, reason: "stale_read" });
     expect(pcOpenability(all, { devices: [], fresh: true, keyed: true })).toEqual({ open: false, reason: "not_trusted" });
@@ -60,9 +71,9 @@ describe("pcOpenability: the one rule for opening an account PC by the account k
 });
 
 describe("accountOtherRows: the account's PCs the sidebar lists beside this device's own pairings", () => {
-  it("lists a PC whose pairing here never finished, with its reason, instead of a row that silently never opens", async () => {
+  it("lists a PC whose pairing here never finished as one the account key opens", async () => {
     expect(accountOtherRows([accountPc()], { devices: [await saved({ device_id: null })], fresh: true, keyed: true }))
-      .toEqual([{ server_id: ID, name: "Desk", relay: RELAY, server_public_key: KEY, open: false, off: false, reason: "unfinished_pairing" }]);
+      .toEqual([{ server_id: ID, name: "Desk", relay: RELAY, server_public_key: KEY, open: true, off: false }]);
   });
 
   it("leaves out a PC a finished pairing here lists already, and one that never joined the account", async () => {

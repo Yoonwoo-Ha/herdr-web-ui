@@ -11,7 +11,8 @@ export const noDevices: ShellDeviceStore = {
   async update(_id, change) { return change(undefined); },
 };
 
-export async function setup(now: () => number = Date.now, accessTokenTtlS?: number) {
+/** `intercept`: what a test does with one request to the account service before (or instead of) answering it. */
+export async function setup(now: () => number = Date.now, accessTokenTtlS?: number, intercept?: (path: string, answer: () => Promise<Response>) => Promise<Response>) {
   const fake = new FakeAccountService(now, accessTokenTtlS);
   fake.signInAs("github", "acct_1");
   const store = memoryAccountStore();
@@ -19,6 +20,10 @@ export async function setup(now: () => number = Date.now, accessTokenTtlS?: numb
   const accountFetch: typeof fake.fetch = async (input, init) => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
+    if (intercept !== undefined) return intercept(path, () => answer(request, path, input, init));
+    return answer(request, path, input, init);
+  };
+  const answer = async (request: Request, path: string, input: Parameters<typeof fake.fetch>[0], init: Parameters<typeof fake.fetch>[1]): Promise<Response> => {
     if (path === "/v1/devices/challenge") return Response.json({ challenge_id: "challenge-1", challenge: "device-key" });
     if (path === "/v1/devices") {
       const { key } = await request.json();
