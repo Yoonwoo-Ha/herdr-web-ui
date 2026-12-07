@@ -1393,7 +1393,7 @@ describe("relay pass", () => {
     await w.control(await passSaying(false));
     const stranger = await clientOf(w);
     expect(stranger.socket.closedWith).toBeNull();
-    expect(stranger.socket.json(0)).toEqual({ type: "assigned", connection_id: stranger.id });
+    expect(stranger.socket.json(0)).toEqual({ type: "assigned", connection_id: stranger.id, pc_online: true });
     setSystemTime(new Date(T0 + HANDSHAKE_MS));
     await w.box.room.alarm();
     expect(stranger.socket.closedWith).toEqual({ code: CLOSE.TRY_AGAIN, reason: "the server did not answer in time" });
@@ -1428,7 +1428,7 @@ describe("relay pass", () => {
     expect(control.closedWith).toBeNull();
     expect(control.json(0)).toEqual({ type: "sync", connection_ids: [], warm: expect.any(String), relay_pass: { state: "missing", enforce_at: "2027-01-01T00:00:00.000Z", mode: "grace" } });
     const client = await w.open("role=client");
-    expect(client.json(0)).toEqual({ type: "assigned", connection_id: expect.any(String), relay_pass: { state: "missing", enforce_at: "2027-01-01T00:00:00.000Z", mode: "grace" } });
+    expect(client.json(0)).toEqual({ type: "assigned", connection_id: expect.any(String), pc_online: true, relay_pass: { state: "missing", enforce_at: "2027-01-01T00:00:00.000Z", mode: "grace" } });
     // the alarm comes at the date, and from then the sockets let in without a pass go, the client with its PC
     expect(w.fake.state.alarm).not.toBeNull();
     const { connection_id } = client.json(0) as { connection_id: string };
@@ -1560,6 +1560,23 @@ describe("relay pass", () => {
     w.fake.keepalive.set(warm, new Date(lapse));
     await w.box.room.alarm();
     expect(warm.closedWith).toEqual({ code: 4402, reason: "relay pass expired" });
+  });
+});
+
+describe("a client's assigned frame says whether the PC is connected", () => {
+  test("pc_online is true only while a proven control socket is in the room", async () => {
+    const fake = fakeState();
+    const room = new RelayRoom(fake.state);
+    const online = async () => (await connect(room, fake, "role=client")).json(0)["pc_online"];
+    expect(await online()).toBe(false);
+    // a PC socket still answering its challenge proves nothing yet
+    const proving = await connect(room, fake, `role=server&${proof()}`);
+    expect(await online()).toBe(false);
+    room.webSocketMessage(proving, answerChallenge(proving.sent[0]!, PC, null)!);
+    expect(proving.closedWith).toBeNull();
+    expect(await online()).toBe(true);
+    closeFromFar(room, proving);
+    expect(await online()).toBe(false);
   });
 });
 

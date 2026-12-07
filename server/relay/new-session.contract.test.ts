@@ -250,8 +250,8 @@ test("a client that only knows the server_id learns nothing of the limit: a wron
   expect(await guesser.error).toBe("auth_failed");
   expect((await guesser.closed).code).not.toBe(RELAY_NEW_SESSIONS_CLOSE);
   expect(f.newSessionFrames()).toEqual([]);
-  // the relay told neither of them anything but its connection id: nothing of the pass
-  for (const client of [squatter, guesser]) expect(client.fromRelay.map((frame) => Object.keys(JSON.parse(frame) as object))).toEqual([["type", "connection_id"]]);
+  // the relay told neither of them anything but its connection id and whether the PC is connected: nothing of the pass
+  for (const client of [squatter, guesser]) expect(client.fromRelay.map((frame) => Object.keys(JSON.parse(frame) as object))).toEqual([["type", "connection_id", "pc_online"]]);
   expect(squatter.socket.readyState).toBe(WebSocket.OPEN);
 });
 

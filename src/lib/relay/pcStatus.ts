@@ -27,6 +27,11 @@ export type PcFinding = Exclude<PcStatus, { kind: "checking" }>;
 /** Every direct carrier together gets this long, as a connection gives them (transport.ts DIRECT_BUDGET_MS). */
 export const DIRECT_PROBE_MS = 1_500;
 export const RELAY_PROBE_MS = 8_000;
+/**
+ * How long the last relay is still given once it says no PC is connected (`pc_online: false`): a PC that lost its
+ * socket when the relay restarted is usually back within it. Any earlier relay that says so is left at once.
+ */
+export const OFFLINE_GRACE_MS = 2_000;
 
 export interface PcCheckSockets {
   readonly relay: (url: string) => RelaySocket;
@@ -55,8 +60,9 @@ export async function checkPc(device: ProbeTarget, sockets: PcCheckSockets, prob
   const candidates = relayCandidates([device.relay], device.relays);
   let allSilent = candidates.length > 0;
   let refused = false;
-  for (const relay of candidates) {
-    const found: PcProbe = await probe(offer, { relay }, sockets.relay, RELAY_PROBE_MS);
+  for (const [index, relay] of candidates.entries()) {
+    const offlineGraceMs = index === candidates.length - 1 ? OFFLINE_GRACE_MS : 0;
+    const found: PcProbe = await probe(offer, { relay, offlineGraceMs }, sockets.relay, RELAY_PROBE_MS);
     if (found.kind === "answered") return { kind: "answered", route: "relay", relay, rttMs: found.ms };
     if (found.kind !== "silent") {
       allSilent = false;

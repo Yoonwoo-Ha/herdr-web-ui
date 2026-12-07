@@ -740,10 +740,12 @@ export async function probeDirect(offer: RelayOffer, direct: string, socketFor: 
  * connection and no PC answered in time (`silent`: offline, for a relay), the relay turned this device away
  * (`refused`: a close of RELAY_REFUSALS before it assigned the connection), or the carrier failed with nothing said (`unreachable`: no assignment,
  * an error or a dropped socket; a relay's HTTP 429 before the upgrade looks the same to a browser).
+ * `offlineGraceMs` (relays only): once the relay's `assigned` says no PC is connected (`pc_online: false`), the probe
+ * waits only this long more for one before it is `silent`; a relay that says nothing of the PC gets the full `ms`.
  */
 export type PcProbe = { readonly kind: "answered"; readonly ms: number } | { readonly kind: "silent" } | { readonly kind: "refused" } | { readonly kind: "unreachable" };
 
-export function probePc(offer: RelayOffer, via: { readonly direct: string } | { readonly relay: string }, socketFor: (url: string) => RelaySocket, ms: number, signal?: AbortSignal): Promise<PcProbe> {
+export function probePc(offer: RelayOffer, via: { readonly direct: string } | { readonly relay: string; readonly offlineGraceMs?: number }, socketFor: (url: string) => RelaySocket, ms: number, signal?: AbortSignal): Promise<PcProbe> {
   const unreachable: PcProbe = { kind: "unreachable" };
   if (signal?.aborted) return Promise.resolve(unreachable);
   if ("direct" in via ? !isDirectCarrier(via.direct) : !isWssOrigin(via.relay) || typeof offer.server_id !== "string" || !SERVER_ID_PATTERN.test(offer.server_id)) return Promise.resolve(unreachable);
@@ -760,10 +762,12 @@ export function probePc(offer: RelayOffer, via: { readonly direct: string } | { 
     let secure: SecureChannel | undefined;
     let settled = false;
     let assignedAt: number | undefined;
+    let graceTimer: ReturnType<typeof setTimeout> | undefined;
     const settle = (answer: PcProbe): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(graceTimer);
       signal?.removeEventListener("abort", aborted);
       secure?.close(4000, "probe done");
       // a handshake that never finished keeps retrying until its carrier says it closed
@@ -800,6 +804,10 @@ export function probePc(offer: RelayOffer, via: { readonly direct: string } | { 
       if (typeof value !== "object" || value === null || !("type" in value) || value.type !== "assigned") { settle(unreachable); return; }
       const started = performance.now();
       assignedAt = started;
+      if ("relay" in via && via.offlineGraceMs !== undefined && "pc_online" in value && value.pc_online === false) {
+        if (via.offlineGraceMs <= 0) { failed(); return; }
+        graceTimer = setTimeout(failed, via.offlineGraceMs);
+      }
       // a handshake to another key is no answer from the PC: nothing is known of it
       void openClientSecureChannel(transport, {
         daemonPublicKeyB64: offer.server_public_key,

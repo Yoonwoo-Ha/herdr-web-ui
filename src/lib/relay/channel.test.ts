@@ -356,6 +356,40 @@ it("tells a probe's PC that never came from a relay that turned this device away
   }).toEqual({ nobody: "silent", pcGone: "silent", busyBefore: "refused", policy: "refused", dropped: "unreachable", failed: "unreachable", unassigned: "unreachable" });
 });
 
+it("ends a relay probe within its offline grace once the relay says no PC is connected, and only then", async () => {
+  jest.useFakeTimers();
+  const offer = { v: 1 as const, server_id: "12".repeat(16), server_public_key: exportPublicKey(generateKeyPair().publicKey), relay: "wss://relay.example" };
+  // how long, in fake time, the probe ran before it settled, and what it found; null if still waiting at 8 s
+  const timed = async (via: Parameters<typeof probePc>[1], assigned: Record<string, unknown>) => {
+    const socket = new SilentSocket();
+    let found: Awaited<ReturnType<typeof probePc>> | null = null;
+    void probePc(offer, via, () => socket, 8_000).then((probe) => { found = probe; });
+    socket.deliver(JSON.stringify({ type: "assigned", connection_id: "ef".repeat(16), ...assigned }));
+    for (let ms = 0; ms <= 8_000; ms += 250) {
+      await flush();
+      if (found !== null) return { ms, kind: (found as { kind: string }).kind };
+      jest.advanceTimersByTime(250);
+    }
+    return null;
+  };
+  const relay = offer.relay;
+  expect({
+    skipped: await timed({ relay, offlineGraceMs: 0 }, { pc_online: false }),
+    lastCandidate: await timed({ relay, offlineGraceMs: 2_000 }, { pc_online: false }),
+    pcThere: await timed({ relay, offlineGraceMs: 0 }, { pc_online: true }),
+    oldRelay: await timed({ relay, offlineGraceMs: 0 }, {}),
+    noGraceAsked: await timed({ relay }, { pc_online: false }),
+    direct: await timed({ direct: "ws://192.168.0.9:7319" }, { pc_online: false }),
+  }).toEqual({
+    skipped: { ms: 0, kind: "silent" },
+    lastCandidate: { ms: 2_000, kind: "silent" },
+    pcThere: { ms: 8_000, kind: "silent" },
+    oldRelay: { ms: 8_000, kind: "silent" },
+    noGraceAsked: { ms: 8_000, kind: "silent" },
+    direct: { ms: 8_000, kind: "silent" },
+  });
+});
+
 it("calls the PC offline when the relay assigned the connection but nothing answered within PC_ANSWER_MS", async () => {
   jest.useFakeTimers();
   const socket = new SilentSocket();

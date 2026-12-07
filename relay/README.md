@@ -62,7 +62,11 @@ ambiguous `invalid or expired server proof`, with its normal backoff. Only a con
 reports the reason in relay status. An invalid or out-of-order first challenge is closed by
 the PC with `4000` and retried. Refusing a data socket does not stop the control link.
 
-- A client's first frame is `{"type":"assigned","connection_id":"<32 hex>"}`, its random 128-bit id.
+- A client's first frame is `{"type":"assigned","connection_id":"<32 hex>","pc_online":<bool>}`, its random
+  128-bit id. `pc_online` says whether a proven control socket of the PC is connected right now (a PC
+  socket still answering its challenge does not count). It tells nobody more than they already learn
+  by waiting: a client with no PC connected is closed after 30 s anyway (below). The app reads it to
+  stop waiting on a relay that has no PC; older relays send no `pc_online`, and older apps ignore it.
 - The control socket hears `{"type":"sync","connection_ids":[...],"warm":"<32 hex>"}` when it opens
   (the clients still waiting for a data socket; `warm` says this relay takes a warm socket and
   names this control socket's generation, new for each one),

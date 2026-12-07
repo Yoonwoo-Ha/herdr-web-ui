@@ -1,9 +1,9 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, jest } from "bun:test";
 
 import type { PcProbe, RelaySocket } from "../../../shared/relay-channel.ts";
 import type { RelayDevice } from "../../../shared/relay-device.ts";
 import { exportPublicKey, generateKeyPair } from "../../../shared/relay-e2ee.ts";
-import { checkPc, sweepOf } from "./pcStatus.ts";
+import { checkPc, OFFLINE_GRACE_MS, RELAY_PROBE_MS, sweepOf, type PcFinding } from "./pcStatus.ts";
 import { keyIdOf } from "./shellState.ts";
 
 const socket = (() => { throw new Error("unused"); }) as (url: string) => RelaySocket;
@@ -73,6 +73,38 @@ describe("checking a saved PC", () => {
       .toEqual({ kind: "offline", reason: "relay", at: expect.any(Number) });
     expect(await checkPc(device(), { relay: socket }, probes({ "wss://relay-ap.ovis.sh": { kind: "refused" }, "wss://relay.ovis.sh": { kind: "silent" } }).probe))
       .toEqual({ kind: "offline", reason: "refused", at: expect.any(Number) });
+  });
+
+  it("moves past a relay that says the PC is not connected at once, and gives the last relay a short grace", async () => {
+    jest.useFakeTimers();
+    try {
+      // each relay assigns the connection and says what it knows of the PC; nothing ever answers the handshake
+      const run = async (assigned: Record<string, unknown>) => {
+        const opened: string[] = [];
+        const relaySocket = (url: string): RelaySocket => {
+          opened.push(new URL(url).origin.replace("https:", "wss:"));
+          const fake: RelaySocket = {
+            binaryType: "arraybuffer", readyState: 1, onmessage: null, onclose: null, onerror: null,
+            send: () => {}, close: () => {},
+          };
+          queueMicrotask(() => fake.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ type: "assigned", connection_id: "ef".repeat(16), ...assigned }) })));
+          return fake;
+        };
+        let found: PcFinding | null = null;
+        void checkPc(device({ server_public_key: exportPublicKey(generateKeyPair().publicKey) }), { relay: relaySocket }).then((finding) => { found = finding; });
+        for (let ms = 0; ms <= 2 * RELAY_PROBE_MS; ms += 250) {
+          for (let i = 0; i < 20; i++) await Promise.resolve();
+          if (found !== null) return { ms, found: (found as PcFinding).kind, opened };
+          jest.advanceTimersByTime(250);
+        }
+        return { ms: null, opened };
+      };
+      expect(await run({ pc_online: false })).toEqual({ ms: OFFLINE_GRACE_MS, found: "offline", opened: ["wss://relay-ap.ovis.sh", "wss://relay.ovis.sh"] });
+      // an older relay says nothing of the PC: each relay gets its full wait, as before
+      expect(await run({})).toEqual({ ms: 2 * RELAY_PROBE_MS, found: "offline", opened: ["wss://relay-ap.ovis.sh", "wss://relay.ovis.sh"] });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

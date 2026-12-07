@@ -429,7 +429,8 @@ export class Room<S extends object> {
     this.setDeadline(socket, info, now + (controlled ? HANDSHAKE_MS : OFFLINE_WAIT_MS));
     const pass = this.host.pass;
     const notice = pass && pass.policy.mode !== "off" && !this.authorized(now) ? { relay_pass: passNotice(pass.policy, "missing") } : {};
-    this.host.send(socket, JSON.stringify({ type: "assigned", connection_id: connectionId, ...notice }));
+    // whether a proven PC control socket is here now: what a client would otherwise learn only by waiting out OFFLINE_WAIT_MS
+    this.host.send(socket, JSON.stringify({ type: "assigned", connection_id: connectionId, pc_online: controlled, ...notice }));
     const generation = peers.find((peer) => peer.info.role === "control")?.info.generation;
     let warm = generation ? peers.find((peer) => peer.info.role === "warm" && peer.info.generation === generation) : undefined;
     // one the PC stopped keeping alive may be gone on its side (half-open): the client is announced instead
