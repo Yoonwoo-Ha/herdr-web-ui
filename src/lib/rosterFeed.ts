@@ -1,6 +1,6 @@
 import type { MachineEventsFallback } from "../../shared/protocol.ts";
-import { keepEventStream, type EventStreamHandlers } from "./eventStream.ts";
-import { keepMachineEvents, ROSTER_POLL_MS, type MachineEventHandlers, type MachineEventSocket } from "./machineEventStream.ts";
+import { keepEventStream } from "./eventStream.ts";
+import { keepMachineEvents, ROSTER_POLL_MS, type MachineEventHandlers, type MachineEventSocket, type RosterReadHandlers } from "./machineEventStream.ts";
 
 export { ROSTER_POLL_MS };
 import type { Transport } from "./transport.ts";
@@ -51,7 +51,7 @@ export function keepRosterFeed(socket: MachineEventSocket, source: RosterSource,
  * ended the events (`use: "poll"`) is never asked for the stream: the reads begin at once. `polling` is told each time the
  * reads start or stop standing in for the stream, so a header can say the roster is read, not pushed.
  */
-export function keepStreamOrReads(source: RosterSource, handlers: EventStreamHandlers & { polling?(on: boolean): void },
+export function keepStreamOrReads(source: RosterSource, handlers: RosterReadHandlers & { polling?(on: boolean): void },
   // never optional: a caller that drops what the PC named would knock on the refused stream again
   use: MachineEventsFallback | undefined, every = ROSTER_POLL_MS, schedule = (run: () => void, ms: number): (() => void) => { const timer = setInterval(run, ms); return () => clearInterval(timer); },
   pause?: RosterReadPause): () => void {
@@ -69,12 +69,16 @@ export function keepStreamOrReads(source: RosterSource, handlers: EventStreamHan
     const mine = round;
     if (reading === mine) return;
     reading = mine;
+    const ticket = handlers.ledger?.begin();
     const machines = await readRoster(source);
     if (reading === mine) reading = undefined;
-    if (mine !== round) return;
-    if (!Array.isArray(machines)) { if (read) { reads(false); handlers.lost(); } return; }
+    if (mine !== round || !Array.isArray(machines)) {
+      if (ticket !== undefined) handlers.ledger?.end(ticket);
+      if (mine === round && read) { reads(false); handlers.lost(); }
+      return;
+    }
     if (!read) { reads(true); handlers.opened(); }
-    handlers.message(new MessageEvent("message", { data: JSON.stringify({ type: "machines", machines }) }));
+    handlers.message(new MessageEvent("message", { data: JSON.stringify({ type: "machines", machines }) }), ticket);
   };
   const endPoll = (): void => { stopPoll?.(); stopPoll = undefined; reads(false); round += 1; };
   // shown again while the reads stand in for the stream: one at once, as the page's own poll does

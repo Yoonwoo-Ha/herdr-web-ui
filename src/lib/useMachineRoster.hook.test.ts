@@ -189,7 +189,7 @@ describe("roster and health polling beside the event stream", () => {
       await dropCarrier();
       await advance(10_000);
       expect(carrierLost).not.toBeNull();
-      // on a busy PC every read is overtaken by the PC's own news (SnapshotRequests), and this read still fails: the
+      // on a busy PC every read is overtaken by the PC's own news (RosterLedger), and this read still fails: the
       // roster that came over the carrier is proof enough it is back
       await stream("opened");
       expect(carrierLost).not.toBeNull();
@@ -400,8 +400,8 @@ describe("roster and health polling beside the event stream", () => {
     expect(shownRemote()?.version).toBe("newer");
   });
 
-  it("keeps a pane status that came while a PC's full read was out, and reads that PC in full again", async () => {
-    const { remote, fullReads, answer, unreadable, shownRemote } = recoveryFixture();
+  it("keeps a pane status that came while a PC's full read was out on top of that read, which ends the PC's recovery", async () => {
+    const { remote, fullReads, unreadable, shownRemote } = recoveryFixture();
     await stream("opened");
     await stream([local(), remote("pushed")]);
     await stream([local(), unreadable]);
@@ -411,15 +411,13 @@ describe("roster and health polling beside the event stream", () => {
       message: { type: "pane-status", pane_id: "r1", agent_status: "working", finish_epoch: "e", finish_id: 1 } }) })); });
     expect(shownRemote()?.panes[0]?.agent_status).toBe("working");
     await act(async () => { fullReads[0]!.resolve(); });
+    expect(shownRemote()?.version).toBe("full read");
     expect(shownRemote()?.panes[0]?.agent_status).toBe("working");
-    await advance(500);
-    expect(fullReads).toHaveLength(2);
-    answer.machine = remote("read again", "working");
-    await act(async () => { fullReads[1]!.resolve(); });
-    expect(shownRemote()?.version).toBe("read again");
+    await advance(5_000);
+    expect(fullReads).toHaveLength(1);
   });
 
-  it("ends a PC's recovery when a pane status comes during every full read: the third is shown, the newest status on top", async () => {
+  it("shows a PC's first full read with the pane statuses that came while it was out on top, and the ones after it", async () => {
     const { remote, fullReads, answer, unreadable, shownRemote } = recoveryFixture();
     const status = (agent_status: string, finish_id: number) => act(async () => {
       source.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ type: "machine-message", machine_id: "remote",
@@ -428,18 +426,17 @@ describe("roster and health polling beside the event stream", () => {
     await stream("opened");
     await stream([local(), remote("pushed")]);
     await stream([local(), unreadable]);
-    for (const [index, agentStatus] of ["working", "blocked", "done"].entries()) {
-      await advance(500);
-      expect(fullReads).toHaveLength(index + 1);
-      await status(agentStatus, index + 1);
-      answer.machine = remote(`read ${index + 1}`);
-      await act(async () => { fullReads[index]!.resolve(); });
-    }
-    expect(shownRemote()?.version).toBe("read 3");
-    expect(shownRemote()?.panes[0]?.agent_status).toBe("done");
-    await status("idle", 4);
+    await advance(500);
+    expect(fullReads).toHaveLength(1);
+    await status("working", 1);
+    await status("blocked", 2);
+    answer.machine = remote("read 1");
+    await act(async () => { fullReads[0]!.resolve(); });
+    expect(shownRemote()?.version).toBe("read 1");
+    expect(shownRemote()?.panes[0]?.agent_status).toBe("blocked");
+    await status("idle", 3);
     await advance(5_000);
-    expect(fullReads).toHaveLength(3);
+    expect(fullReads).toHaveLength(1);
     expect(shownRemote()?.panes[0]?.agent_status).toBe("idle");
   });
 

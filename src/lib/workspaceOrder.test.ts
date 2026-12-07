@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { WorkspaceMoved } from "../../shared/protocol.ts";
-import { SnapshotRequests } from "./snapshotRequests.ts";
+import type { Machine } from "../../shared/machines.ts";
+import { RosterLedger } from "./rosterLedger.ts";
 import { movedTabOrder } from "./tabOrder.ts";
 import { nameSortedOrder, placeBlock, sortWorkspacesByName, ReorderCoordinator, workspaceMoves, worktreeGroups, type OrderRosterEntry, type RosterSource, type WorkspaceMove } from "./workspaceOrder.ts";
 
@@ -708,16 +709,19 @@ describe("ReorderCoordinator", () => {
 
   test("old proof SSE cannot invalidate retirement protection after immediate load", async () => {
     const asks = verifier();
-    const requests = new SnapshotRequests();
+    const ledger = new RosterLedger();
+    const rows = (roster: OrderRosterEntry[]) => roster as unknown as Machine[];
     let answerLoad: (value: OrderRosterEntry[]) => void = () => {};
     const coordinator = new ReorderCoordinator({ verify: asks.verify, onSettled: () => {
       const started = coordinator.loadStarted();
-      void requests.read(() => new Promise<OrderRosterEntry[]>((resolve) => { answerLoad = resolve; }), (roster) => coordinator.roster(roster, { kind: "load", started }));
+      const ticket = ledger.begin();
+      answerLoad = (roster) => { if (ledger.answer(rows(roster), ticket) !== null) coordinator.roster(roster, { kind: "load", started }); };
     } });
     const seen = commits(coordinator, "local", () => O);
     await dragged(coordinator, mover(), { ok: true, order_epoch: "E2", moved_seq: 1 });
-    requests.invalidate();
-    coordinator.roster([entry("local", O, "E1", 3, { source_boot_id: "E1" })], event);
+    const pushed = [entry("local", O, "E1", 3, { source_boot_id: "E1" })];
+    ledger.answer(rows(pushed));
+    coordinator.roster(pushed, event);
     answerLoad([entry("local", O, "E1", 3)]);
     await flush();
     (await asks.next()).resolve(null);

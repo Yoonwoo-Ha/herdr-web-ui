@@ -5,6 +5,8 @@ import { collapsedKey } from "../../components/MachineHeader.tsx";
 import { accountDevice, withAccountDevice } from "../account/accountDevice.ts";
 import type { SignInKey } from "../account/store.ts";
 import { keepRosterFeed } from "../rosterFeed.ts";
+import { RosterLedger } from "../rosterLedger.ts";
+import { machineWithPaneStatus } from "../snapshot.ts";
 import { currentSurface } from "../telemetrySurface.ts";
 import { HerdrSocket } from "../ws.ts";
 import type { RelaySocket } from "./channel.ts";
@@ -61,29 +63,35 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
       return opened;
     },
     events: (machineId, transport, events) => {
-      let self: Machine | undefined;
-      // rosters taken so far: a full read begun before the latest one is older than it, and is dropped
-      let taken = 0;
+      // that PC's rows as shown, its pane statuses on them: every roster of the feed goes through `ledger` onto them
+      let shown: Machine[] = [];
+      const ledger = new RosterLedger();
       const socket = new HerdrSocket(`${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/ws?machine_id=${encodeURIComponent(machineId)}&surface=${currentSurface()}`);
-      const machines = (list: readonly Machine[]): void => {
-        taken += 1;
-        self = list.find((machine) => machine.id === "local") ?? self;
-        events.machines(list);
-      };
       const stop = keepRosterFeed(socket, transport, {
+        ledger,
         opened: () => events.live(true), lost: () => events.live(false), closed: () => events.live(false), polling: events.polling,
-        message: (payload) => {
-          if (payload.type === "machines") machines(payload.machines);
-          else if (payload.type === "machine-message") events.message(payload);
+        message: (payload, _kept, answer) => {
+          if (payload.type === "machines" && answer !== undefined) {
+            shown = answer.over(shown);
+            events.machines(shown);
+          } else if (payload.type === "machine-message") {
+            const status = payload.message;
+            if (status.type === "pane-status") shown = shown.map((machine) => machine.id === payload.machine_id ? machineWithPaneStatus(machine, status) : machine);
+            events.message(payload);
+          }
         },
-        previous: (id) => (id === "local" ? self : undefined),
+        previous: (id) => shown.find((machine) => machine.id === id),
         // a pushed roster this page could not read in full: that PC's own full read takes its place
         unreadable: () => {
-          const begun = taken;
+          const ticket = ledger.begin();
           void transport.fetch("/api/machines").then(async (response) => {
             const read = response.ok ? ((await response.json()) as { machines: Machine[] }).machines : null;
-            if (read !== null && taken === begun) machines(read);
-          }).catch(() => undefined);
+            const answer = read === null ? null : ledger.answer(read, ticket);
+            if (read === null) ledger.end(ticket);
+            if (answer === null) return;
+            shown = answer.over(shown);
+            events.machines(shown);
+          }).catch(() => { ledger.end(ticket); });
         },
       }, { schedule: (run, ms) => { const timer = window.setInterval(run, ms); return () => window.clearInterval(timer); } });
       return () => { stop(); socket.close(); };

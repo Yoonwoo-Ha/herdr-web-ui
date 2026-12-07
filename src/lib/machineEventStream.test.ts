@@ -119,6 +119,46 @@ it("reads the roster once per notice from a PC that offers it, once more for a n
   expect(shown).toEqual([["A"], ["B"]]);
 });
 
+it("puts the pane statuses told while a notice's read was out on top of its roster, which the PC may have read before them: plan, agent and turn state", async () => {
+  const listeners = new Set<(message: ServerMessage) => void>();
+  const socket: MachineEventSocket = {
+    machineEventsAvailable: true, machineEventsNotify: true, outputStopped: false, connect: () => {}, setMachineEvents: () => {},
+    on: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    onDisconnect: () => () => {},
+  };
+  const tell = (message: ServerMessage): void => { for (const listener of [...listeners]) listener(message); };
+  const reads: ((machines: unknown) => void)[] = [];
+  const shown: unknown[] = [];
+  const noop = (): void => {};
+  const stop = keepMachineEvents(socket, {
+    opened: noop, lost: noop, closed: noop, previous: () => undefined, unreadable: noop,
+    message: (event, _kept, answer) => {
+      if (event.type !== "machines" || answer === undefined) return;
+      const { plan, agent_status, turn_failed } = answer.over([])[0]!.snapshot!.panes[0]!;
+      shown.push({ plan, agent_status, turn_failed });
+    },
+    read: () => new Promise((resolve) => { reads.push(resolve); }),
+  }, () => () => {});
+  const pane = (plan: { done: number; total: number; current: string }) => ({ pane_id: "p1", agent_status: "working", plan });
+  const roster = (plan: { done: number; total: number; current: string }) => [{ id: "local", name: "PC", kind: "local", enabled: true, state: "connected", error: null,
+    snapshot: { workspaces: [], tabs: [], panes: [pane(plan)], agents: [], focused_pane_id: null } }];
+  const settled = async (): Promise<void> => { await Promise.resolve(); await Promise.resolve(); };
+  const status = (done: number, current: string) => ({ type: "machine-event", event: { type: "machine-message", machine_id: "local",
+    message: { type: "pane-status", pane_id: "p1", agent_status: "done", turn_failed: true, plan: { done, total: 3, current } } } }) as unknown as ServerMessage;
+  tell({ type: "machines-changed", revision: 1 } as ServerMessage);
+  // the step moves on while the read is out, and the PC had answered it from before
+  tell(status(2, "Verify"));
+  reads[0]!(roster({ done: 1, total: 3, current: "Build" }));
+  await settled();
+  expect(shown).toEqual([{ plan: { done: 2, total: 3, current: "Verify" }, agent_status: "done", turn_failed: true }]);
+  // the next read carries none of the statuses told during the one before it
+  tell({ type: "machines-changed", revision: 2 } as ServerMessage);
+  reads[1]!(roster({ done: 3, total: 3, current: "Ship" }));
+  await settled();
+  expect(shown[1]).toEqual({ plan: { done: 3, total: 3, current: "Ship" }, agent_status: "working", turn_failed: undefined });
+  stop();
+});
+
 it("asks a PC that offers no notice for the roster itself, as before", () => {
   const subscriptions: [boolean, boolean][] = [];
   const socket: MachineEventSocket = {
