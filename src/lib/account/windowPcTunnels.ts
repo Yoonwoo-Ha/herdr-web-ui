@@ -25,6 +25,12 @@ export const AWAY_KEEP_MS = 10 * 60_000;
 /** An open's last outcome in one signs stream: a failed one waits for a newer answered check, a refused one for a roster change. */
 type OpenAttempt = Exclude<WindowOffer, { state: "pending" }> | { readonly state: "pending"; readonly abort: AbortController };
 
+interface PairingRead {
+  readonly id: string;
+  /** A failed read waits for a new directory. Otherwise the read is in flight or has spent the try. */
+  failedDirectory?: readonly AccountTarget[];
+}
+
 interface WindowSignIn {
   readonly enabled: boolean;
   readonly publicKey: string | undefined;
@@ -76,7 +82,7 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
     if (!enabled || !pageShown || publicKey === undefined || store === undefined) return;
     const lifetime = new AbortController();
     const previouslyOffered = new Set<string>();
-    const triedPairings = new Map<string, string>();
+    const triedPairings = new Map<string, PairingRead>();
     let retry: ReturnType<typeof setTimeout> | undefined;
     let retries = 0;
     const connect = async () => {
@@ -213,7 +219,7 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
                 const serverId = pcServerId(machine);
                 return serverId === undefined ? [] : [serverId];
               }));
-              for (const [serverId, id] of triedPairings) {
+              for (const [serverId, { id }] of triedPairings) {
                 const row = saved.get(serverId);
                 if (row?.id === id && row.pairing_refused || !row && listedWindowIds.has(serverId)) continue;
                 triedPairings.delete(serverId);
@@ -235,15 +241,21 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
               }
               for (const pc of pcs) closed.delete(pc.server_id);
               // Saved pairings connect on the server, independently of the directory and the probe.
-              // Only a typed refusal asks for a new account read, once for that registration.
+              // Only a typed refusal asks for a new account read. A successful read spends the try for that registration.
               for (const [serverId, row] of saved) {
-                if (!row.pairing_refused || triedPairings.has(serverId)) continue;
-                triedPairings.set(serverId, row.id);
+                const last = triedPairings.get(serverId);
+                if (!row.pairing_refused || last && (last.failedDirectory === undefined || last.failedDirectory === pcs)) continue;
+                const pairing: PairingRead = { id: row.id };
+                triedPairings.set(serverId, pairing);
                 void (async () => {
                   let timer: ReturnType<typeof setTimeout> | undefined;
+                  let readSucceeded = false;
                   try {
-                    const late = new Promise<readonly AccountTarget[]>(resolve => { timer = setTimeout(() => resolve([]), ACCOUNT_READ_WAIT_MS); });
-                    const fresh = (await Promise.race([reread(), late])).find(pc => pc.server_id === serverId);
+                    const late = new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), ACCOUNT_READ_WAIT_MS); });
+                    const directory = await Promise.race([reread(), late]);
+                    if (directory === undefined) return;
+                    readSucceeded = true;
+                    const fresh = directory.find(pc => pc.server_id === serverId);
                     if (!fresh || await keyNow() === null || signal.aborted) return;
                     const now = findings.current;
                     if (!now.listed.some(pc => pc.id === row.id && pc.pairing_refused) ||
@@ -271,7 +283,10 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
                     }
                   } catch {
                     // The saved row keeps the pairing's refusal, including when a PC lacks account-opens-all.
-                  } finally { clearTimeout(timer); }
+                  } finally {
+                    if (!readSucceeded) pairing.failedDirectory = findings.current.targets;
+                    clearTimeout(timer);
+                  }
                 })();
               }
               const wanted = pcOpenSlots({ adapter: "desktop", directory: pcs }, (pc) => !saved.has(pc.server_id) && windowCanOffer(attempts.get(pc.server_id), {
