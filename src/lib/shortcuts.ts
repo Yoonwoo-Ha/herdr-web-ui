@@ -7,6 +7,7 @@ import { inDesktopApp, inMacApp } from "./nativeApp.ts";
 import type { AppActions } from "./actions.ts";
 import type { TelemetryAction } from "../../shared/telemetry.ts";
 import { tally } from "./usageCounters.ts";
+import { closePickedAgents } from "./agentPicks.ts";
 
 export const SHORTCUTS = [
   { id: "palette", label: "Command palette", keys: ["Mod", "Shift", "K"] },
@@ -341,7 +342,8 @@ export function useShortcuts(actions: AppActions, enabled: boolean): void {
           actions.toggleZoom?.();
           break;
         case "close-pane":
-          actions.closePane?.();
+          // agents picked in the Agents list are what the key closes then, after one question (AgentSidebar.tsx)
+          if (!closePickedAgents()) actions.closePane?.();
           break;
         case "close-tab":
           actions.closeTab?.();

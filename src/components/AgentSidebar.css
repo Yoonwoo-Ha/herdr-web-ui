@@ -610,3 +610,12 @@
 }
 
 .agents-sidebar:not(.is-one-line) .agent-item[data-state-own]:not([data-depth]) .agent-row > .agent-row-state { grid-area: state; }
+
+/* rows Cmd/Ctrl-click and Shift-click picked to close together (#5545): the tinted lift of a chosen key; a right-click
+   on one of them closes them all (AgentSidebar.tsx withPickItems) */
+.agent-item.is-picked { --row-fill: var(--accent-tint); background: var(--accent-tint); }
+.agent-item.is-picked .agent-title { color: var(--text-strong); }
+
+@media (forced-colors: active) {
+  .agent-item.is-picked { outline: var(--hairline) solid Highlight; outline-offset: calc(var(--hairline) * -1); }
+}

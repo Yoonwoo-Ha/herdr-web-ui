@@ -1047,6 +1047,9 @@ Component-level implementation details live in `src/components/` and Git history
 
 - Search lives in the command palette; the roster keeps only a label filter that narrows the lists in place by
   the rows' words and holds no state, approved by the maintainer in #1043 against a palette-only design.
+- Cmd/Ctrl-click and Shift-click pick Agents list rows (`.agent-item.is-picked`, the accent tint) to close together, as
+  Finder and the Codex app's thread list pick (#5545). The pick draws no bar of its own: a right-click on a picked row
+  puts Close N agents first in that row's own menu, and a row outside the pick keeps its menu.
 - Longest wait, the default order within a state, puts the oldest `state_change_seq` first, as herdr's agent
   view does (#2015).
 - Panes a launcher tags `role=background` stand under a folded Background agents heading at the list's end,

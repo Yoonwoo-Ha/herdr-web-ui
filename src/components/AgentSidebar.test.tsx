@@ -1369,3 +1369,186 @@ describe("AgentSidebar fold memory", () => {
     expect(drawnEntries()).toEqual(["w1D:p1", paneId, "RESTING"]);
   });
 });
+
+describe("AgentSidebar picks agents to close together (#5545)", () => {
+  let closed: string[];
+  let refused: Set<string>;
+  let selected: string[];
+
+  beforeEach(() => {
+    installPage();
+    closed = [];
+    refused = new Set();
+    selected = [];
+    // every row in sight, in herdr's order
+    page.window.localStorage.setItem("ovis:settings", JSON.stringify({ agentOrder: "workspace", sidebarRows: "two" }));
+    Object.defineProperty(page.window, "matchMedia", { configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
+    spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : String(input), "http://localhost/");
+      if (pathname !== "/api/pane/close" || init?.method !== "POST") return new Response(null, { status: 404 });
+      const { pane_id } = JSON.parse(String(init.body)) as { pane_id: string };
+      if (refused.has(pane_id)) return Response.json({ error: { code: "internal", message: "no" } }, { status: 500 });
+      closed.push(pane_id);
+      return Response.json({ ok: true });
+    }, { preconnect: globalThis.fetch.preconnect }));
+  });
+
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    await act(async () => { setSidebarPins([]); });
+    await closePage();
+  });
+
+  const view = (watching = false, machines = roster()) => <SettingsProvider>
+    <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={null} watching={watching} stateWord={(machine) => machine.state} onSelect={(_machine, pane) => { selected.push(pane); }} />
+  </SettingsProvider>;
+  const click = (pane: string, modifiers: { ctrlKey?: boolean; shiftKey?: boolean } = {}) => act(async () => {
+    rowOf(pane).querySelector(".agent-select")!.dispatchEvent(new page.window.MouseEvent("click", { bubbles: true, ...modifiers }));
+  });
+  const picked = () => all(".agent-item.is-picked").map((item) => item.getAttribute("data-pane"));
+  const said = () => all('.visually-hidden[role="status"]').map(label).filter(Boolean);
+  // the row's own menu, as a right-click opens it, and its Close of the pick
+  const rightClick = (pane: string) => act(async () => {
+    rowOf(pane).dispatchEvent(new page.window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 12, clientY: 12 }));
+  });
+  const menuItems = () => all(".row-menu button[data-item]").map((item) => item.getAttribute("data-item"));
+  const closeFromMenu = async (pane: string) => {
+    await rightClick(pane);
+    await act(async () => { one('.row-menu button[data-item="close-picked"]').click(); });
+  };
+  const escape = () => act(async () => { page.window.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape" })); });
+
+  it("Ctrl-click picks and unpicks a row without opening it, and a plain click opens the row and drops the pick", async () => {
+    await page.render(view());
+    await click("w1C:p1", { ctrlKey: true });
+    await click("w1E:p1", { ctrlKey: true });
+    expect(picked()).toEqual(["w1C:p1", "w1E:p1"]);
+    expect(selected).toEqual([]);
+    expect(said()).toContain("2 selected");
+    await click("w1C:p1", { ctrlKey: true });
+    expect(picked()).toEqual(["w1E:p1"]);
+    await click("w1D:p1");
+    expect(picked()).toEqual([]);
+    expect(said()).not.toContain("1 selected");
+    expect(selected).toEqual(["w1D:p1"]);
+  });
+
+  it("Shift-click picks every row drawn between the last picked one and the clicked one, passing over a pinned agent", async () => {
+    setSidebarPins(["local:w1E:p1"]);
+    await page.render(view());
+    const drawn = all(".agent-item:not([hidden])").map((item) => item.getAttribute("data-pane"));
+    expect(drawn).toEqual(["w1E:p1", "w1C:p1", "w1D:p1", "w1F:p1"]);
+    await click("w1C:p1", { ctrlKey: true });
+    await click("w1F:p1", { shiftKey: true });
+    expect(picked()).toEqual(["w1C:p1", "w1D:p1", "w1F:p1"]);
+    // a pinned agent joins when it is the row clicked
+    await click("w1E:p1", { shiftKey: true });
+    expect(picked()).toEqual(["w1E:p1", "w1C:p1", "w1D:p1", "w1F:p1"]);
+  });
+
+  it("asks once, then closes each picked pane through Close pane's call, and Escape drops the pick without asking", async () => {
+    await page.render(view());
+    await click("w1D:p1", { ctrlKey: true });
+    await click("w1F:p1", { ctrlKey: true });
+    await closeFromMenu("w1F:p1");
+    expect(label(one(".confirm-dialog .modal-title"))).toBe("Close 2 agents?");
+    expect(closed).toEqual([]);
+    await act(async () => { one(".confirm-dialog .btn-danger").click(); });
+    expect(closed).toEqual(["w1D:p1", "w1F:p1"]);
+    expect(all(".confirm-dialog")).toHaveLength(0);
+    expect(picked()).toEqual([]);
+
+    await click("w1C:p1", { ctrlKey: true });
+    await escape();
+    expect(picked()).toEqual([]);
+    expect(closed).toEqual(["w1D:p1", "w1F:p1"]);
+  });
+
+  it("keeps the agents that did not close picked and says so", async () => {
+    refused.add("w1F:p1");
+    await page.render(view());
+    await click("w1D:p1", { ctrlKey: true });
+    await click("w1F:p1", { ctrlKey: true });
+    await closeFromMenu("w1D:p1");
+    await act(async () => { one(".confirm-dialog .btn-danger").click(); });
+    expect(closed).toEqual(["w1D:p1"]);
+    expect(label(one(".confirm-error"))).toBe("Some agents were not closed. Try again.");
+    expect(picked()).toEqual(["w1F:p1"]);
+  });
+
+  it("drops the pick on Escape, and the Close pane shortcut asks to close the pick only while there is one", async () => {
+    const { closePickedAgents } = await import("../lib/agentPicks.ts");
+    await page.render(view());
+    expect(closePickedAgents()).toBe(false);
+    await click("w1C:p1", { ctrlKey: true });
+    await act(async () => { expect(closePickedAgents()).toBe(true); });
+    expect(label(one(".confirm-dialog .modal-title"))).toBe("Close 1 agent?");
+    await act(async () => { one(".confirm-dialog .btn:not(.btn-danger)").click(); });
+    await act(async () => { page.window.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape" })); });
+    expect(picked()).toEqual([]);
+    expect(closePickedAgents()).toBe(false);
+  });
+
+  it("picks from the keyboard as from the pointer: Ctrl+Enter toggles the focused row, Shift+Enter picks up to it", async () => {
+    await page.render(view());
+    const key = (pane: string, modifiers: { ctrlKey?: boolean; shiftKey?: boolean }) => act(async () => {
+      rowOf(pane).querySelector(".agent-select")!.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...modifiers }));
+    });
+    await key("w1C:p1", { ctrlKey: true });
+    expect(picked()).toEqual(["w1C:p1"]);
+    await key("w1F:p1", { shiftKey: true });
+    expect(picked()).toEqual(["w1C:p1", "w1D:p1", "w1E:p1", "w1F:p1"]);
+    await key("w1D:p1", { ctrlKey: true });
+    expect(picked()).toEqual(["w1C:p1", "w1E:p1", "w1F:p1"]);
+    expect(selected).toEqual([]);
+  });
+
+  it("says in the one question what a single close asks about apart: agents at work or waiting, and workspaces that close", async () => {
+    await page.render(view());
+    const body = async (panes: string[]) => {
+      for (const pane of panes) await click(pane, { ctrlKey: true });
+      await closeFromMenu(panes[0]!);
+      const asked = label(one(".confirm-dialog .confirm-body"));
+      await act(async () => { one(".confirm-dialog .btn:not(.btn-danger)").click(); });
+      await escape();
+      return asked;
+    };
+    // w1C works and w1D waits; every fixture workspace has the one pane
+    expect(await body(["w1C:p1", "w1D:p1", "w1E:p1"])).toBe("Their panes close and the terminals in them end. 2 of them are working or waiting for you. 3 workspaces close with them, as their last panes go.");
+    expect(await body(["w1E:p1"])).toBe("Their panes close and the terminals in them end. 1 workspace closes with them, as its last pane goes.");
+    const shared = roster().map((machine) => ({ ...machine, snapshot: machine.snapshot && { ...machine.snapshot,
+      panes: machine.snapshot.panes.map((pane) => ({ ...pane, workspace_id: "w1C" })) } }));
+    await page.render(view(false, shared));
+    expect(await body(["w1F:p1"])).toBe("Their panes close and the terminals in them end.");
+    expect(closed).toEqual([]);
+  });
+
+  it("picks nothing on a watching device or a PC this one only views: a modified click opens the row as before", async () => {
+    await page.render(view(true));
+    await click("w1C:p1", { ctrlKey: true });
+    expect(picked()).toEqual([]);
+    expect(selected).toEqual(["w1C:p1"]);
+    await page.render(view(false, roster().map((machine) => ({ ...machine, view_only: true }))));
+    await click("w1D:p1", { ctrlKey: true });
+    expect(picked()).toEqual([]);
+    await rightClick("w1D:p1");
+    expect(menuItems()).not.toContain("close-picked");
+  });
+
+  it("puts Close of the whole pick first in a picked row's right-click menu, and leaves the menu of a row outside the pick as it was", async () => {
+    await page.render(view());
+    await rightClick("w1E:p1");
+    const before = menuItems();
+    expect(before).not.toContain("close-picked");
+    await escape();
+    await click("w1D:p1", { ctrlKey: true });
+    await click("w1F:p1", { ctrlKey: true });
+    await rightClick("w1E:p1");
+    expect(menuItems()).toEqual(before);
+    await escape();
+    await rightClick("w1D:p1");
+    expect(menuItems()[0]).toBe("close-picked");
+    expect(label(one('.row-menu button[data-item="close-picked"]'))).toBe("Close 2 agents");
+    expect(picked()).toEqual(["w1D:p1", "w1F:p1"]);
+  });
+});
