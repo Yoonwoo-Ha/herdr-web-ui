@@ -10,7 +10,7 @@ import { HerdrSocket } from "../ws.ts";
 import type { RelaySocket } from "./channel.ts";
 import { indexedDeviceStore } from "./device.ts";
 import { OtherPcs, ROSTER_POLL_MS, type AccountOtherPc, type OtherPcsDeps, type OtherPcTransport } from "./otherPcs.ts";
-import { accountOpenablePcs } from "./pcPick.ts";
+import { accountOpenablePcs, accountOtherRows } from "./pcPick.ts";
 import type { ProbeTarget } from "./pcStatus.ts";
 import { offerOf, type AccountView } from "./shellState.ts";
 import { openRelayTransport } from "./transport.ts";
@@ -96,11 +96,10 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account }: {
             if (account.signedInAs?.account !== signedIn.account) clear();
             return;
           }
-          const saved = new Set(devices.filter((device) => device.device_id !== null).map((device) => device.server_id));
-          byAccount = new Map(key === null ? [] : accountOpenablePcs(view.pcs, { account: signedIn.account, devices }).map((target) => [target.server_id, { target, account: signedIn.account }]));
-          // a PC of the account that finished joining it, with a key and relay its id vouches for; a pairing here lists it already
-          accountRows = view.pcs.flatMap((pc) => pc.paired || pc.joined !== true || pc.join === undefined || saved.has(pc.server_id) ? []
-            : [{ server_id: pc.server_id, name: pc.name, relay: pc.join.relay, server_public_key: pc.join.server_public_key, open: byAccount.has(pc.server_id), off: pc.state === "offline" }]);
+          // the rows a failed read kept are listed, and none of them opens by the account key (pcOpenability `stale_read`)
+          const fresh = view.error === null;
+          byAccount = new Map(key === null ? [] : accountOpenablePcs(view.pcs, { account: signedIn.account, devices, fresh }).map((target) => [target.server_id, { target, account: signedIn.account }]));
+          accountRows = accountOtherRows(view.pcs, { devices, fresh, keyed: key !== null });
           rowsFor = signedIn.account;
         },
       },

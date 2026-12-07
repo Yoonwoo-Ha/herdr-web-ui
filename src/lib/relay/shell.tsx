@@ -39,7 +39,7 @@ import { AccountPcError } from "../account/join.ts";
 import { refusalOf } from "./firstLink.ts";
 import { CHECK_GAP_MS, createPcSweep, directoryRelayHint } from "./pcSweep.ts";
 import type { PcFinding, ProbeTarget } from "./pcStatus.ts";
-import { accountOpenablePcs, keepLaunchTried, lastFirst, launchTried, openablePcs } from "./pcPick.ts";
+import { accountOpenablePcs, keepLaunchTried, lastFirst, launchTried, openablePcs, pcOpenability } from "./pcPick.ts";
 import { PAGE_LEAVING_EVENT } from "../paneLifetime.ts";
 import { createUpdateFlow, loadObservedVersions, observedVersions, reloadPage, freshShellNext, forgetSavedPc } from "./updateFlow.ts";
 export type { RelayShellMount } from "./shellState.ts";
@@ -685,7 +685,9 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     if (account.signedInAs?.account !== item.owner || view?.kind !== "signed-in") return undefined;
     const row = view.pcs?.find((pc) => pc.server_id === item.server_id && !pc.paired && pc.join !== undefined);
     if (row?.join === undefined) return undefined;
-    if (item.openable && (row.accountOpen !== true || row.last_seen_at === null || isNewAccountPc(row))) return undefined;
+    // still opens by the account key, by the one rule (pcOpenability); a PC saved here never became such a candidate
+    // (accountTargets left it out), so no saved rows are asked about again
+    if (item.openable && !pcOpenability(row, { devices: [], fresh: view.error === null, keyed: true }).open) return undefined;
     const candidate: ProbeTarget = { server_id: row.server_id, server_public_key: row.join.server_public_key, relay: row.join.relay, name: row.name };
     return account.directory.some((pc) => matchesDirectoryTarget(pc, candidate)) ? candidate : undefined;
   };
@@ -754,7 +756,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const accountTargets = (devices: readonly RelayDevice[], skip: readonly string[]): ProbeTarget[] => {
     const view = account.state, signIn = account.signedInAs;
     if (view?.kind !== "signed-in" || view.pcs === null || signIn === undefined) return [];
-    return accountOpenablePcs(view.pcs, { account: signIn.account, devices }).filter((pc) => !skip.includes(pc.server_id));
+    // rows a failed read kept open nothing by the account key (pcOpenability `stale_read`)
+    return accountOpenablePcs(view.pcs, { account: signIn.account, devices, fresh: view.error === null }).filter((pc) => !skip.includes(pc.server_id));
   };
   /** Every PC a launch may open, saved ones and the account's, the one opened last first. */
   const candidates = (devices: readonly RelayDevice[]): LaunchTarget[] => {

@@ -2005,6 +2005,26 @@ describe("the hosted shell's front page", () => {
       expect(browser.sessionStore.has("ovis-launch-join")).toBe(false);
     });
 
+    it("pcOpenability stale_read: Check again opens no account-only PC by the account key from the rows a failed read of the account kept", async () => {
+      launch();
+      const row = accountRow();
+      let failing = false, on = false;
+      const went: string[] = [];
+      await mountRelayShell(mountFor({ store: deviceStore([]), navigate: (path) => { went.push(path); }, ...await registeredSignIn(),
+        accountFetch: async (input) => new URL(String(input)).pathname !== "/v1/pcs" ? new Response(null, { status: 404 }) : failing ? new Response(null, { status: 503 }) : Response.json({ pcs: [row] }),
+        checkPc: async () => on ? { kind: "answered", route: "relay", relay: AP, rttMs: 20 } : { kind: "offline", reason: "pc" } }));
+      await until(() => rendered.length > 0 && ["list", "empty"].includes(last().state.kind), "the front page");
+      expect(went).toEqual([]);
+      // the account's PCs are read again and that read fails: the rows from before stay listed, with the error
+      failing = true;
+      await last().onRefreshAccount?.();
+      await until(() => { const state = last().state; return (state.kind === "list" || state.kind === "empty") && state.account?.kind === "signed-in" && state.account.error !== null; }, "the failed read");
+      on = true;
+      last().onFindPc?.();
+      await drain();
+      expect(went).not.toContain(`/s/${row.server_id}/`);
+    });
+
     it("t13r: a launch opens an account-only PC whose listing is confirmed and whose new window has passed, through its own page", async () => {
       const row = accountRow();
       const { went, asked } = await accountOnlyLaunch(row);

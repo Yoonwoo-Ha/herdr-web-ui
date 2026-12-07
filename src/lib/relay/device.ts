@@ -18,9 +18,10 @@ export interface RelayDeviceStore extends SharedRelayDeviceStore {
 export interface ShellDeviceStore extends RelayDeviceStore {
   /**
    * Forgets a PC only while its saved record is still the row `deviceId`, read and deleted in one write transaction:
-   * a Forget or a newer pairing made since (another tab) stands. True when it forgot it.
+   * a Forget or a newer pairing made since (another tab) stands. `null`: a pairing that never finished, and only while
+   * it still has not. True when it forgot it.
    */
-  removeRow(serverId: string, deviceId: string): Promise<boolean>;
+  removeRow(serverId: string, deviceId: string | null): Promise<boolean>;
 }
 
 export function enrollmentOf(device: RelayDevice, account?: string): EnrollmentState | undefined {

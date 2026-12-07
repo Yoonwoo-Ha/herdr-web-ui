@@ -13,6 +13,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { HerdrIdentity, Machine, MachineEvent } from "../../../shared/machines.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT } from "../account/myPcs.ts";
+import type { PcOpenReason } from "./pcPick.ts";
 import { ACCOUNT_SESSION_EVENT } from "../account/store.ts";
 import { machineWithPaneStatus } from "../snapshot.ts";
 import { CarrierDownError, type EventSourceLike, type Transport, type WebSocketLike } from "../transport.ts";
@@ -81,6 +82,8 @@ export interface AccountOtherPc {
   readonly server_public_key: string;
   readonly open: boolean;
   readonly off: boolean;
+  /** why it does not open by the account key (pcOpenability), on a row that does not */
+  readonly reason?: PcOpenReason;
 }
 
 /** A session to one PC: what routedTransport sends that PC's requests through. */
@@ -617,7 +620,7 @@ export function useAccountPcsSettled(pcs: OtherPcs | null): boolean {
 }
 
 function sameAccountPc(a: AccountOtherPc, b: AccountOtherPc): boolean {
-  return a.server_id === b.server_id && a.name === b.name && a.relay === b.relay && a.server_public_key === b.server_public_key && a.open === b.open && a.off === b.off;
+  return a.server_id === b.server_id && a.name === b.name && a.relay === b.relay && a.server_public_key === b.server_public_key && a.open === b.open && a.off === b.off && a.reason === b.reason;
 }
 
 function sameRow(a: Machine, b: Machine): boolean {

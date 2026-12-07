@@ -11,7 +11,9 @@ import { pcReachability, type PcReachability } from "../lib/relay/pcReachability
 import type { PcStatus, ProbeTarget } from "../lib/relay/pcStatus.ts";
 import type { RelayDeviceStore, ShellDeviceStore } from "../lib/relay/device.ts";
 import type { createPcSweep as createPcSweepType } from "../lib/relay/pcSweep.ts";
+import type { PcOpenReason } from "../lib/relay/pcPick.ts";
 import type { RelayFailure } from "../lib/relay/shellState.ts";
+import { pcOpenReasonText } from "./pcOpenReasonText.ts";
 import { relayFailureText } from "./relayFailureText.ts";
 import { StatusDot } from "./StatusDot.tsx";
 
@@ -151,10 +153,15 @@ export function rowReach(view: Pick<ShellPcsView, "status" | "accountOff">, serv
 /**
  * The rows: each opens its PC; one that is off (rowReach) reads Off, with Check again, and one no check settled offers
  * Check again alone. One the sidebar could not open as a tree (`failures`, OtherPcs.failures) says why, with Check again,
- * whatever its check found. `tails`: the start of a PC's relay ID by `pc:<server_id>`, where another PC listed has its
- * name (lib/pcNames.ts).
+ * whatever its check found. An account PC this device may not open by the account key (`reasons`, pcOpenability) says that
+ * instead, and one whose pairing here never finished offers to forget that pairing (`forget`); a tap on the row still
+ * opens its page, which asks to pair again. `tails`: the start of a PC's relay ID by `pc:<server_id>`, where another PC
+ * listed has its name (lib/pcNames.ts).
  */
-export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures }: ShellPcsView & { readonly tails?: ReadonlyMap<string, string>; readonly failures?: ReadonlyMap<string, RelayFailure> }) {
+export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, reasons, forget }: ShellPcsView & {
+  readonly tails?: ReadonlyMap<string, string>; readonly failures?: ReadonlyMap<string, RelayFailure>;
+  readonly reasons?: ReadonlyMap<string, PcOpenReason>; readonly forget?: (serverId: string) => void;
+}) {
   const t = useT();
   if (pcs.length === 0) return null;
   return (
@@ -165,13 +172,17 @@ export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures }: 
         // a first check under way with nothing known yet spins; a re-check keeps what the last one said
         const spinning = checking && reach.kind === "unknown" && reach.reason === "unchecked";
         const name = pc.name ?? t("Unnamed PC");
+        // not opened by the account key here, and why: no session is tried for it, so no session failure is its word
+        const held = reasons?.get(pc.server_id);
+        const holdWhy = held === undefined ? null : pcOpenReasonText(t, held, name);
         // answered its check, but its session failed (no roster in time, turned away): that, not the check, is the row's word
-        const failure = off ? undefined : failures?.get(pc.server_id);
-        const why = failure === undefined ? null : relayFailureText(t, failure, name);
+        const failure = off || holdWhy !== null ? undefined : failures?.get(pc.server_id);
+        const why = holdWhy ?? (failure === undefined ? null : relayFailureText(t, failure, name));
         // off, a check that settled nothing (the relay could not be reached or turned this device away), or failed: Check again
-        const retry = why !== null || (reach.kind !== "on" && !spinning);
+        const retry = failure !== undefined || (reach.kind !== "on" && !spinning);
+        const forgettable = held === "unfinished_pairing" && forget !== undefined;
         return (
-          <li key={pc.server_id} className="shell-pc" data-pc-state={why !== null ? "failed" : reach.kind === "on" ? "on" : off ? "off" : spinning ? "checking" : "unknown"}>
+          <li key={pc.server_id} className="shell-pc" data-pc-reason={held} data-pc-state={failure !== undefined ? "failed" : reach.kind === "on" ? "on" : off ? "off" : spinning ? "checking" : "unknown"}>
             <a className="shell-pc-open" href={serverScopePath(pc.server_id)}>
               <span className="sidebar-mark" aria-hidden="true"><Monitor /></span>
               <span className="shell-pc-name">{name}</span>
@@ -179,12 +190,14 @@ export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures }: 
               {reach.kind === "on" && why === null && <StatusDot state="ready" size="inline" />}
               {spinning && <StatusDot state="checking" size="inline" />}
             </a>
-            {retry && (
+            {(retry || why !== null) && (
               <span className="shell-pc-off">
-                {off && <span>{t("Off|pc state")}</span>}
-                {why !== null && <span className="shell-pc-reason" title={why.copy}>{why.title}</span>}
-                {(off || why !== null) && <span aria-hidden="true">·</span>}
-                <button type="button" className="btn shell-pc-check" aria-busy={checking || undefined} onClick={() => recheck(pc.server_id)}>{t("Check again")}</button>
+                {[
+                  off && <span key="off">{t("Off|pc state")}</span>,
+                  why !== null && <span key="why" className="shell-pc-reason" title={why.copy}>{why.title}</span>,
+                  forgettable && <button key="forget" type="button" className="btn shell-pc-check" data-action="forget-pairing" onClick={() => forget?.(pc.server_id)}>{t("Forget pairing")}</button>,
+                  retry && <button key="check" type="button" className="btn shell-pc-check" aria-busy={checking || undefined} onClick={() => recheck(pc.server_id)}>{t("Check again")}</button>,
+                ].filter((part) => part !== false).flatMap((part, index) => index === 0 ? [part] : [<span key={`dot-${index}`} aria-hidden="true">·</span>, part])}
               </span>
             )}
           </li>

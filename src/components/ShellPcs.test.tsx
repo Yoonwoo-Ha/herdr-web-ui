@@ -129,6 +129,25 @@ it("says why a PC that answers its checks could not be opened in the sidebar, an
   expect({ ...said(), reason: row()?.querySelector(".shell-pc-reason") ?? null }).toEqual({ state: "on", checkAgain: false, reason: null });
 });
 
+it("says why an account PC does not open by the account key, over a session failure, and offers to forget a pairing that never finished", async () => {
+  page = openPage();
+  const forgotten: string[] = [];
+  const view = (reason: "unfinished_pairing" | "new_pc") => createElement(SettingsProvider, null, createElement(ShellPcs, {
+    pcs: [{ server_id: office.server_id, name: office.name }], status: new Map([[office.server_id, { kind: "answered", route: "relay", rttMs: 3 } as const]]),
+    accountOff: new Set<string>(), failures: new Map([[office.server_id, "pc-unresponsive" as const]]), recheck: () => {},
+    reasons: new Map([[office.server_id, reason]]), forget: (serverId: string) => { forgotten.push(serverId); },
+  }));
+  const shown = () => ({ reason: row()?.getAttribute("data-pc-reason") ?? null, says: row()?.querySelector(".shell-pc-reason")?.textContent ?? null,
+    forget: row()?.querySelector("button[data-action=forget-pairing]") !== null, checkAgain: [...row()?.querySelectorAll("button.shell-pc-check") ?? []].some((button) => button.textContent === "Check again") });
+  await page.render(view("unfinished_pairing"));
+  // no session is tried for it, so the session failure is not its word; it answers its check, so no Check again
+  expect(shown()).toEqual({ reason: "unfinished_pairing", says: "Pairing not finished", forget: true, checkAgain: false });
+  await act(async () => { row()!.querySelector<HTMLButtonElement>("button[data-action=forget-pairing]")!.click(); });
+  expect(forgotten).toEqual([office.server_id]);
+  await page.render(view("new_pc"));
+  expect(shown()).toEqual({ reason: "new_pc", says: "New PC", forget: false, checkAgain: false });
+});
+
 it("never checks the PC whose page this is, which the page is connecting to", async () => {
   const other = generateKeyPair();
   const studio = { server_id: deriveServerId(other.publicKey), server_public_key: exportPublicKey(other.publicKey), relay: office.relay, name: "Studio" };

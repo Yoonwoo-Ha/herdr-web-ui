@@ -181,7 +181,6 @@ export const RELAY_JA: Record<string, string> = {
   "Open {host}": "{host} を開く",
   "More ways to open {name}": "{name}を別の方法で開く",
   "{name} is not ready to connect": "{name} はまだ接続できません",
-  "New PC": "新しいPC",
   "Your sign-in changed while this was asked. Nothing was removed.": "確認している間にサインインが変わりました。何も外していません。",
   "Waiting to be added": "追加待ち",
   "No PC matches.": "一致する PC はありません。",

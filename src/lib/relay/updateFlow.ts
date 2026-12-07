@@ -8,7 +8,7 @@ import { relaySkew, reloadOnce } from "./skew.ts";
 import type { ReloadMemory } from "./skew.ts";
 import type { Attempt, PcUpdate, RelayShellState } from "./shellState.ts";
 import type { RelayTransport } from "./transport.ts";
-import { indexedDeviceStore, observedVersionOf, type ObservedVersion, type RelayDeviceStore, type SavedDevice } from "./device.ts";
+import { indexedDeviceStore, observedVersionOf, type ObservedVersion, type RelayDeviceStore, type SavedDevice, type ShellDeviceStore } from "./device.ts";
 
 export type { ObservedVersion } from "./device.ts";
 
@@ -102,6 +102,19 @@ export async function forgetSavedPc(serverId: string, store: RelayDeviceStore = 
   const versions = new Map(observed);
   versions.delete(serverId);
   observed = versions;
+}
+
+/**
+ * Forgets a pairing here that never finished (no device id), read and deleted in one write transaction: a pairing that
+ * finished since (its page in another tab) stands. True when it forgot it. Nothing else of the PC is kept for such a
+ * row: it never opened, so no relay hint, sign-in or enrollment of an opened PC was saved for it.
+ */
+export async function forgetUnfinishedPairing(serverId: string, store: ShellDeviceStore = indexedDeviceStore): Promise<boolean> {
+  if (!await store.removeRow(serverId, null)) return false;
+  const versions = new Map(observed);
+  versions.delete(serverId);
+  observed = versions;
+  return true;
 }
 
 export function createUpdateFlow(shellVersion: string, view: {
