@@ -56,6 +56,11 @@ import { addressBootId, addressOrigin, AddressPcError, AddressPcRefused, checkAd
 const RELAY_FOUND_MS = 10 * 60_000;
 /** the account service keeps an admission for 10 minutes: a key made for another PC of the account waits no longer */
 const ACCOUNT_PC_MS = 10 * 60_000;
+/** shared across every tab viewing this PC: cap automatic status checks well below the relay's 30 connections/min limit */
+export const ACCOUNT_PC_CHECK_WINDOW_MS = 60_000;
+export const ACCOUNT_PC_CHECKS_PER_WINDOW = 8;
+const ACCOUNT_PC_NEGATIVE_CACHE_MS = 1_000;
+const ACCOUNT_PC_CHECK_CACHE_MAX = 128;
 const WINDOW_PC_GRACE_MS = 15_000;
 const WEB_FORWARDS_PER_MACHINE = 8;
 
@@ -85,14 +90,16 @@ interface WebForwards {
   tail: Promise<unknown>;
 }
 
-export type AccountPcFailure = "invalid" | "added" | "self" | "outdated" | "offline" | "gone" | "busy" | "refused" | "declined" | "unanswered" | "cancelled";
+export type AccountPcFailure = "invalid" | "added" | "self" | "outdated" | "offline" | "throttled" | "gone" | "busy" | "refused" | "declined" | "unanswered" | "cancelled";
 
 /** A key this PC made for another PC of the account (startAccountPc), in memory only, and its comparison while one runs. */
 type HeldAccountPc = { offer: RelayOffer; key: RelayPcKey; id: string; name: string; at: number; running?: { comparison: AbortController; done: Promise<void> } };
 export class AccountPcError extends Error {
-  constructor(readonly failure: AccountPcFailure, message: string, options?: ErrorOptions) {
+  readonly retryAfterMs: number | undefined;
+  constructor(readonly failure: AccountPcFailure, message: string, options?: ErrorOptions & { readonly retryAfterMs?: number }) {
     super(message, options);
     this.name = "AccountPcError";
+    this.retryAfterMs = options?.retryAfterMs;
   }
 }
 
@@ -476,6 +483,12 @@ export class MachineManager {
   private accountPcs = new Map<string, HeldAccountPc>();
   /** the random tickets only the asking window gets, each good for one comparison of the key it names */
   private accountPcTickets = new Map<string, HeldAccountPc>();
+  /** in-flight account PC support checks, coalesced across tabs by target tuple */
+  private readonly accountPcChecksInFlight = new Map<string, Promise<VouchedSupport>>();
+  /** short-lived support check results shared across tabs so duplicate retries do not reopen relay sockets */
+  private readonly accountPcCheckCache = new Map<string, { readonly state: VouchedSupport; readonly at: number }>();
+  /** timestamps of new relay probes started inside ACCOUNT_PC_CHECK_WINDOW_MS across all clients */
+  private readonly accountPcCheckStarts: number[] = [];
   private readonly openingWindowPcs = new Map<string, { readonly abort: AbortController; readonly opened: Promise<Machine> }>();
   /** each challenge with the window key it was issued for: only a signature by that key answers it */
   private readonly windowChallenges = new Map<string, { readonly challenge: WindowChallenge; readonly key: string; readonly nonce: Uint8Array; answer(signature: string): void }>();
@@ -2927,13 +2940,58 @@ export class MachineManager {
     return opened;
   }
 
-  async checkAccountPcs(pcs: unknown): Promise<{ server_id: string; state: VouchedSupport }[]> {
+  private rememberAccountPcCheck(key: string, state: VouchedSupport): void {
+    if (this.stopped) return;
+    this.accountPcCheckCache.delete(key);
+    this.accountPcCheckCache.set(key, { state, at: this.now() });
+    while (this.accountPcCheckCache.size > ACCOUNT_PC_CHECK_CACHE_MAX) {
+      const oldest = this.accountPcCheckCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.accountPcCheckCache.delete(oldest);
+    }
+  }
+
+  private checkAccountPc(offer: RelayOffer, mode: "status" | "add" = "status"): Promise<{ readonly state: VouchedSupport; readonly retry_after_ms?: number }> {
+    const key = `${offer.server_id}\n${offer.server_public_key}\n${offer.relay}`;
+    const running = this.accountPcChecksInFlight.get(key);
+    if (running !== undefined) return running.then((state) => ({ state }));
+    const now = this.now();
+    const cached = this.accountPcCheckCache.get(key);
+    if (cached !== undefined) {
+      const negative = cached.state === "offline" || cached.state === "unreachable";
+      const maxAge = negative ? ACCOUNT_PC_NEGATIVE_CACHE_MS : ACCOUNT_PC_CHECK_WINDOW_MS;
+      if (now - cached.at >= maxAge) this.accountPcCheckCache.delete(key);
+      // An explicit Add checks again after a failed probe, but still shares the in-flight check and rate limit.
+      else if (!negative || mode === "status") return Promise.resolve({ state: cached.state });
+    }
+    while (this.accountPcCheckStarts.length > 0 && now - this.accountPcCheckStarts[0]! >= ACCOUNT_PC_CHECK_WINDOW_MS) {
+      this.accountPcCheckStarts.shift();
+    }
+    if (this.accountPcCheckStarts.length >= ACCOUNT_PC_CHECKS_PER_WINDOW) {
+      const oldest = this.accountPcCheckStarts[0]!;
+      const retry_after_ms = Math.max(1, ACCOUNT_PC_CHECK_WINDOW_MS - (now - oldest));
+      return Promise.resolve({ state: "unreachable", retry_after_ms });
+    }
+    this.accountPcCheckStarts.push(now);
+    const pending = vouchedSupport(offer, this.relaySocket ? { socket: this.relaySocket } : {}).then((state) => {
+      this.rememberAccountPcCheck(key, state);
+      return state;
+    }).finally(() => {
+      if (this.accountPcChecksInFlight.get(key) === pending) this.accountPcChecksInFlight.delete(key);
+    });
+    this.accountPcChecksInFlight.set(key, pending);
+    return pending.then((state) => ({ state }));
+  }
+
+  async checkAccountPcs(pcs: unknown): Promise<{ server_id: string; state: VouchedSupport; retry_after_ms?: number }[]> {
     if (this.stopped) throw new Error("Server stopping");
     if (!Array.isArray(pcs) || pcs.length > 32) throw new AccountPcError("invalid", "Expected the account's PCs");
     const offers = pcs.map((pc) => this.accountPcOffer(pc).offer);
     // as long as a device waits for a PC (PC_ANSWER_MS): a busy PC answers late, and a PC that does not answer is not known to be off
-    return Promise.all(offers.map(async (offer) => ({ server_id: offer.server_id,
-      state: await vouchedSupport(offer, this.relaySocket ? { socket: this.relaySocket } : {}) })));
+    return Promise.all(offers.map(async (offer) => {
+      const result = await this.checkAccountPc(offer);
+      return { server_id: offer.server_id, state: result.state, ...(result.retry_after_ms === undefined ? {} : { retry_after_ms: result.retry_after_ms }) };
+    }));
   }
 
   /**
@@ -2946,7 +3004,8 @@ export class MachineManager {
     const { offer, name } = this.accountPcOffer(pc);
     if (offer.server_id === this.serverId?.()) throw new AccountPcError("self", "That is this PC.");
     if (this.relayServerIds().has(offer.server_id)) throw new AccountPcError("added", "That PC is already added.");
-    const support = await vouchedSupport(offer, this.relaySocket ? { socket: this.relaySocket } : {});
+    const { state: support, retry_after_ms: retryAfterMs } = await this.checkAccountPc(offer, "add");
+    if (retryAfterMs !== undefined) throw new AccountPcError("throttled", "Too many checks right now. Try again shortly.", { retryAfterMs });
     if (support === "outdated") throw new AccountPcError("outdated", "Update Ovis on that PC first.");
     if (support === "offline") throw new AccountPcError("offline", "That PC is not on the relay now.");
     if (support === "unreachable") throw new AccountPcError("offline", "That PC could not be reached just now. Try again.");
@@ -3093,6 +3152,9 @@ export class MachineManager {
     this.cancelWindowExpiry?.();
     for (const { abort } of this.openingWindowPcs.values()) abort.abort();
     this.openingWindowPcs.clear();
+    this.accountPcChecksInFlight.clear();
+    this.accountPcCheckCache.clear();
+    this.accountPcCheckStarts.length = 0;
     for (const id of this.jobs.keys()) this.cancelJob(id);
     this.installer.stop();
     for (const runtime of this.machines.values()) { runtime.ownJob?.abort.abort(); this.disconnect(runtime); }

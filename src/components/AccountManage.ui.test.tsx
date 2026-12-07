@@ -323,9 +323,12 @@ describe("Manage account's devices and PCs", () => {
     expect(textOf(one(dialog(root), '[role="alert"]'))).toBe("Dead box could not be removed. Try again.");
   });
 
-it("PCR-1: a removal that wants a fresh sign-in closes the confirm, and Sign in again removes that PC with the fresh sign-in", async () => {
+it("PCR-1: a removal that wants a fresh sign-in closes the confirm, shows Sign in again inline on that PC's row, and removes that PC with the fresh sign-in", async () => {
     refuseStale = true;
     const signInsAgain: string[] = [];
+    const scrolled: string[] = [];
+    const savedScroll = page.window.HTMLElement.prototype.scrollIntoView;
+    page.window.HTMLElement.prototype.scrollIntoView = function () { scrolled.push(this.getAttribute("data-pc-removal") ?? ""); };
     keepShellAccount({ signOut() {}, signOutEverywhere: async () => null, leave: async () => ({ left: true, message: null }), deleteAccount: async () => null,
       freshSignIn: async (from) => { signInsAgain.push(from.account); return { ...SESSION, sign_in_id: "fresh" } as Store.AccountSession; } });
     try {
@@ -333,14 +336,18 @@ it("PCR-1: a removal that wants a fresh sign-in closes the confirm, and Sign in 
       await act(async () => { action(root, "remove-pc").click(); });
       await act(async () => { press(root, "Remove"); });
       expect([...root.querySelectorAll('[role="alertdialog"]')]).toHaveLength(0);
-      expect(textOf(one(root, `[data-pc-removal="${"b".repeat(32)}"]`))).toContain("Sign in again to remove it: your sign-in is more than ten minutes old.");
+      const pcRow = one(root, `li[data-pc-id="${"b".repeat(32)}"]`);
+      const prompt = one(pcRow, `[data-pc-removal="${"b".repeat(32)}"]`);
+      expect(textOf(prompt)).toContain("Sign in again to remove it: your sign-in is more than ten minutes old.");
+      expect(scrolled).toContain("b".repeat(32));
       expect(calls).toEqual([]);
-      const again = [...root.querySelectorAll("button")].find((node) => textOf(node) === "Sign in again")!;
+      const again = [...pcRow.querySelectorAll("button")].find((node) => textOf(node) === "Sign in again")!;
       await act(async () => { again.click(); });
       expect(signInsAgain).toEqual(["acct"]);
       expect(calls).toEqual([`remove ${"b".repeat(32)}`]);
       expect(root.querySelectorAll('[data-pc-removal]')).toHaveLength(0);
     } finally {
+      page.window.HTMLElement.prototype.scrollIntoView = savedScroll;
       keepShellAccount(null);
     }
   });

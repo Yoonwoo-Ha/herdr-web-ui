@@ -4,7 +4,7 @@ import type { PcProbe, RelaySocket } from "../../../shared/relay-channel.ts";
 import type { RelayDevice } from "../../../shared/relay-device.ts";
 import type { RelayOffer } from "../../../shared/relay-offer.ts";
 import { isTailnetCarrier } from "../../../shared/relay-mux.ts";
-import { relayFallback } from "../../../shared/relay-regions.ts";
+import { relayCandidates } from "../../../shared/relay-regions.ts";
 import { keyIdOf } from "./shellState.ts";
 
 export type PcStatus =
@@ -19,7 +19,7 @@ export type PcStatus =
   | { readonly kind: "offline"; readonly reason: "pc" | "refused" | "relay"; readonly at?: number };
 
 /** What a check needs of a PC: a saved pairing, or an account PC's directory row (its verified key and relay). */
-export type ProbeTarget = Pick<RelayDevice, "server_id" | "server_public_key" | "relay" | "direct" | "name">;
+export type ProbeTarget = Pick<RelayDevice, "server_id" | "server_public_key" | "relay" | "relays" | "direct" | "name">;
 
 /** A finished check's result. */
 export type PcFinding = Exclude<PcStatus, { kind: "checking" }>;
@@ -52,15 +52,16 @@ export async function checkPc(device: ProbeTarget, sockets: PcCheckSockets, prob
     const found = await probe(offer, { direct }, sockets.direct!, Math.max(0, deadline - Date.now()) / (carriers.length - index));
     if (found.kind === "answered") return { kind: "answered", route: isTailnetCarrier(direct) ? "tailscale" : "lan", rttMs: found.ms };
   }
-  let relay = device.relay;
-  let found: PcProbe = await probe(offer, { relay }, sockets.relay, RELAY_PROBE_MS);
-  const fallback = relayFallback(relay);
-  if (found.kind !== "answered" && fallback !== null) {
-    const first: PcProbe = found;
-    found = await probe(offer, { relay: fallback }, sockets.relay, RELAY_PROBE_MS);
-    if (found.kind === "answered") relay = fallback;
-    else if (first.kind === "silent" && found.kind === "silent") found = first;
+  const candidates = relayCandidates([device.relay], device.relays);
+  let allSilent = candidates.length > 0;
+  let refused = false;
+  for (const relay of candidates) {
+    const found: PcProbe = await probe(offer, { relay }, sockets.relay, RELAY_PROBE_MS);
+    if (found.kind === "answered") return { kind: "answered", route: "relay", relay, rttMs: found.ms };
+    if (found.kind !== "silent") {
+      allSilent = false;
+      if (found.kind === "refused") refused = true;
+    }
   }
-  return found.kind === "answered" ? { kind: "answered", route: "relay", relay, rttMs: found.ms }
-    : { kind: "offline", reason: found.kind === "silent" ? "pc" : found.kind === "refused" ? "refused" : "relay", at: Date.now() };
+  return { kind: "offline", reason: allSilent ? "pc" : refused ? "refused" : "relay", at: Date.now() };
 }

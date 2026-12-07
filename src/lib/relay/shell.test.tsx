@@ -10,7 +10,7 @@ import { beginSignIn } from "../account/signin.ts";
 import { memoryAccountStore, newKey, type AccountStore } from "../account/store.ts";
 import { nativeTransport, setTransport } from "../transport.ts";
 import type { RelayDevice, ShellDeviceStore } from "./device.ts";
-import { ACCOUNT_READ_WAIT_MS, ACCOUNT_STEPS_WAIT_MS, mountRelayShell, type RelayShellMount } from "./shell.tsx";
+import { ACCOUNT_READ_WAIT_MS, ACCOUNT_STEPS_WAIT_MS, DIRECTORY_HINT_WAIT_MS, mountRelayShell, type RelayShellMount } from "./shell.tsx";
 import { pcHeld, setPcNewness } from "./newPcHere.ts";
 import { RelayTransport, type RelayTransportOptions } from "./transport.ts";
 import { RelayAdmissionTimeoutError, RelayPcOfflineError } from "./channel.ts";
@@ -2334,5 +2334,552 @@ describe("the hosted shell's front page", () => {
     expect((await arriveWith(undefined)).sheetJoin).toBeNull();
     expect((await arriveWith({ mode: "add", server_id: pc.server_id })).sheetJoin).toBeNull();
     expect((await arriveWith("{not json")).sheetJoin).toBeNull();
+  });
+
+  it("sweeps joined account PCs on the front page even with no local pairings, and redraws account rows immediately after Forget", async () => {
+    browser.sessionStore.set("ovis-front-chosen", "1");
+    const row = accountRow({ label: "Cursor Box", last_seen_at: new Date().toISOString() });
+    const asked: string[] = [];
+    const { accountStore } = await registeredSignIn();
+    await mountRelayShell(mountFor({
+      store: deviceStore([]),
+      accountStore,
+      accountService: SERVICE,
+      accountProviders: ["github"],
+      accountFetch: directoryOf([row]),
+      checkPc: async (device) => { asked.push(device.server_id); return { kind: "answered", route: "relay", relay: device.relay, rttMs: 14 }; },
+    }));
+    await until(() => last().pcStatus?.get(row.server_id)?.kind === "answered", "account PC probed on front page");
+    expect(asked).toEqual([row.server_id]);
+
+    // forgetting a locally paired PC that is still in the account redraws paired: false right away instead of hiding it until refresh
+    const key = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+    const saved: RelayDevice = { server_id: row.server_id, server_public_key: exportPublicKey(Uint8Array.from(row.public_key.match(/../g)!, (p) => parseInt(p, 16))), name: row.label, relay: row.relay, device_id: "paired", private_key: key.privateKey, public_spki: "fixture", label: "Phone" };
+    const store = deviceStore([saved]);
+    rendered = [];
+    await mountRelayShell(mountFor({
+      store,
+      accountStore,
+      accountService: SERVICE,
+      accountProviders: ["github"],
+      accountFetch: directoryOf([row]),
+      checkPc: async (device) => ({ kind: "answered", route: "relay", relay: device.relay, rttMs: 14 }),
+    }));
+    const isPaired = (want: boolean): boolean => {
+      const s = last().state;
+      return (s.kind === "list" || s.kind === "empty") && s.account?.kind === "signed-in" && s.account.pcs?.some((pc) => pc.server_id === row.server_id && pc.paired === want) === true;
+    };
+    await until(() => last().state.kind === "list" && isPaired(true), "paired account PC drawn");
+    last().onForgetSaved?.(row.server_id);
+    await until(() => last().state.kind === "empty" && isPaired(false), "account row redrawn as unpaired after Forget");
+    expect(isPaired(false)).toBe(true);
+  });
+
+  it("drops queued directory launch probes and discards their results when signed out mid-launch", async () => {
+    const rows = Array.from({ length: 3 }, (_, index) => accountRow({ label: `Acct PC ${index}`, last_seen_at: new Date().toISOString() }));
+    const { accountStore } = await registeredSignIn();
+    const probed: string[] = [];
+    const pending: ReturnType<typeof Promise.withResolvers<Awaited<ReturnType<NonNullable<RelayShellMount["checkPc"]>>>>>[] = [];
+    const went: string[] = [];
+    const mounted = mountRelayShell(mountFor({
+      store: deviceStore([]),
+      accountStore,
+      accountService: SERVICE,
+      accountProviders: ["github"],
+      accountFetch: directoryOf(rows),
+      navigate: (path) => { went.push(path); },
+      checkPc: async (device) => {
+        probed.push(device.server_id);
+        const p = Promise.withResolvers<Awaited<ReturnType<NonNullable<RelayShellMount["checkPc"]>>>>();
+        pending.push(p);
+        return p.promise;
+      },
+    }));
+    await until(() => pending.length === 2, "first two launch directory probes in flight");
+    // Sign out while the first two directory probes are running and the third is queued
+    shellAccountActions()?.signOut();
+    pending[0]!.resolve({ kind: "offline", reason: "pc", at: Date.now() });
+    pending[1]!.resolve({ kind: "answered", route: "relay", relay: AP, rttMs: 11 });
+    await mounted;
+    await until(() => {
+      const s = last().state;
+      return s.kind === "empty" && s.account?.kind === "signed-out";
+    }, "signed-out empty page after mid-launch sign-out");
+    expect(probed).toHaveLength(2);
+    expect(last().pcStatus?.size ?? 0).toBe(0);
+    expect(went).toEqual([]);
+  });
+
+  it("passes an eligible Ovis directory relay hint from the front page and on direct scoped open without overriding authenticated or self-hosted relays", async () => {
+    browser.sessionStore.set("ovis-front-chosen", "1");
+    const row = accountRow({ label: "Seoul Box", relay: AP, last_seen_at: new Date().toISOString() });
+    const server_public_key = exportPublicKey(Uint8Array.from(row.public_key.match(/../g)!, (p) => parseInt(p, 16)));
+    const ec = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+    const savedGlobal: RelayDevice = { server_id: row.server_id, server_public_key, name: row.label, relay: "wss://relay.ovis.sh", device_id: "paired", private_key: ec.privateKey, public_spki: "fixture", label: "Phone" };
+    const { accountStore } = await registeredSignIn();
+
+    // 1. Front page sweeps saved global pairing using Seoul directory hint and records the tab hint
+    await mountRelayShell(mountFor({
+      store: deviceStore([savedGlobal]),
+      accountStore,
+      accountService: SERVICE,
+      accountProviders: ["github"],
+      accountFetch: directoryOf([row]),
+      checkPc: async () => ({ kind: "answered", route: "relay", relay: AP, rttMs: 12 }),
+    }));
+    await until(() => last().pcStatus?.get(row.server_id)?.kind === "answered", "front page answered on Seoul");
+
+    // 2. Scoped open carries the eligible Ovis relay hint into openRelayTransport options
+    const seenExtra: (readonly string[] | undefined)[] = [];
+    await mountRelayShell(mountFor({
+      entryUrl: `https://app.ovis.sh/s/${row.server_id}/`,
+      store: deviceStore([savedGlobal]),
+      open: async (_offer, options) => { seenExtra.push(options?.extraRelays); throw new RelayPcOfflineError(); },
+    }));
+    expect(seenExtra).toEqual([[AP]]);
+
+    // 3. Direct scoped open in a fresh tab (no sessionStorage hint) falls back once to the signed-in directory hint
+    browser.sessionStore.clear();
+    const directCalls: (readonly string[] | undefined)[] = [];
+    await mountRelayShell(mountFor({
+      entryUrl: `https://app.ovis.sh/s/${row.server_id}/`,
+      store: deviceStore([savedGlobal]),
+      accountStore,
+      accountService: SERVICE,
+      accountProviders: ["github"],
+      accountFetch: directoryOf([row]),
+      open: async (_offer, options) => { directCalls.push(options?.extraRelays); throw new RelayPcOfflineError(); },
+    }));
+    expect(directCalls).toEqual([undefined, [AP]]);
+
+    // 4. Authenticated saved.relays is preserved and never overridden with a directory hint
+    browser.sessionStore.clear();
+    const authedSaved: RelayDevice = { ...savedGlobal, relays: ["wss://relay.ovis.sh"] };
+    const authedCalls: (readonly string[] | undefined)[] = [];
+    await mountRelayShell(mountFor({
+      entryUrl: `https://app.ovis.sh/s/${row.server_id}/`,
+      store: deviceStore([authedSaved]),
+      accountStore,
+      accountService: SERVICE,
+      accountProviders: ["github"],
+      accountFetch: directoryOf([row]),
+      open: async (_offer, options) => { authedCalls.push(options?.extraRelays); throw new RelayPcOfflineError(); },
+    }));
+    expect(authedCalls).toEqual([undefined]);
+
+    // 5. Self-hosted saved relay never gets an Ovis directory relay hint
+    browser.sessionStore.clear();
+    const selfSaved: RelayDevice = { ...savedGlobal, relay: "wss://self.example" };
+    const selfCalls: (readonly string[] | undefined)[] = [];
+    await mountRelayShell(mountFor({
+      entryUrl: `https://app.ovis.sh/s/${row.server_id}/`,
+      store: deviceStore([selfSaved]),
+      accountStore,
+      accountService: SERVICE,
+      accountProviders: ["github"],
+      accountFetch: directoryOf([row]),
+      open: async (_offer, options) => { selfCalls.push(options?.extraRelays); throw new RelayPcOfflineError(); },
+    }));
+    expect(selfCalls).toEqual([undefined]);
+  });
+
+  it("does not let an overlapping directory refresh restore paired: true after forgetSaved completes", async () => {
+    browser.sessionStore.set("ovis-front-chosen", "1");
+    const row = accountRow({ label: "Overlap Box", last_seen_at: new Date().toISOString() });
+    const server_public_key = exportPublicKey(Uint8Array.from(row.public_key.match(/../g)!, (p) => parseInt(p, 16)));
+    const ec = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+    const saved: RelayDevice = { server_id: row.server_id, server_public_key, name: row.label, relay: row.relay, device_id: "paired", private_key: ec.privateKey, public_spki: "fixture", label: "Phone" };
+    const base = deviceStore([saved]);
+    let holdNextList = false;
+    const listEntered = Promise.withResolvers<void>();
+    const listGate = Promise.withResolvers<void>();
+    const store: ShellDeviceStore = {
+      ...base,
+      async list() {
+        const snapshot = await base.list();
+        if (holdNextList) {
+          holdNextList = false;
+          listEntered.resolve();
+          await listGate.promise;
+        }
+        return snapshot;
+      },
+    };
+    const { accountStore } = await registeredSignIn();
+    await mountRelayShell(mountFor({
+      store,
+      accountStore,
+      accountService: SERVICE,
+      accountProviders: ["github"],
+      accountFetch: directoryOf([row]),
+      checkPc: async () => ({ kind: "answered", route: "relay", relay: row.relay, rttMs: 10 }),
+    }));
+    const rowState = () => {
+      const s = last().state;
+      return (s.kind === "list" || s.kind === "empty") && s.account?.kind === "signed-in" ? s.account.pcs?.find((pc) => pc.server_id === row.server_id) : undefined;
+    };
+    await until(() => rowState()?.paired === true, "initial paired account row");
+
+    // Start an overlapping refresh that pauses right after capturing the pre-Forget store.list() snapshot
+    holdNextList = true;
+    const refreshing = last().onRefreshAccount?.();
+    await listEntered.promise;
+    // Forget the saved pairing while the refresh is holding the stale snapshot
+    last().onForgetSaved?.(row.server_id);
+    await until(() => rowState()?.paired === false, "redraw after forgetSaved shows unpaired row");
+    // Resume the overlapping refresh: it must re-read devices and keep paired: false
+    listGate.resolve();
+    await refreshing;
+    await drain();
+    expect(last().state.kind).toBe("empty");
+    expect(rowState()?.paired).toBe(false);
+  });
+
+  it("times out or cancels a stalled directory hint lookup on scoped open so failure and launch failover are never blocked", async () => {
+    const row = accountRow({ label: "Stalled Dir Box", relay: AP, last_seen_at: new Date().toISOString() });
+    const server_public_key = exportPublicKey(Uint8Array.from(row.public_key.match(/../g)!, (p) => parseInt(p, 16)));
+    const ec = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+    const savedGlobal: RelayDevice = { server_id: row.server_id, server_public_key, name: row.label, relay: "wss://relay.ovis.sh", device_id: "paired", private_key: ec.privateKey, public_spki: "fixture", label: "Phone" };
+    const { accountStore } = await registeredSignIn();
+    const stalled = Promise.withResolvers<Response>();
+    const went: string[] = [];
+    let openCalls = 0;
+    let dirAsked = false;
+    // Simulate a launch landing on the saved PC page while GET /v1/pcs hangs indefinitely
+    browser.sessionStore.set("ovis-launched-pc", row.server_id);
+    jest.useFakeTimers();
+    try {
+      const mounted = mountRelayShell(mountFor({
+        entryUrl: `https://app.ovis.sh/s/${row.server_id}/`,
+        store: deviceStore([savedGlobal]),
+        accountStore,
+        accountService: SERVICE,
+        accountProviders: ["github"],
+        navigate: (path) => { went.push(path); },
+        accountFetch: async () => { dirAsked = true; return stalled.promise; },
+        open: async () => { openCalls += 1; throw new RelayPcOfflineError(); },
+      }));
+      await until(() => dirAsked, "directory hint lookup started");
+      expect(went).toEqual([]);
+      // Advancing past DIRECTORY_HINT_WAIT_MS unblocks launch failover instead of stalling on Connecting
+      jest.advanceTimersByTime(DIRECTORY_HINT_WAIT_MS);
+      await mounted;
+      expect(went).toEqual(["/"]);
+      expect(openCalls).toBe(1);
+      // Late directory resolution after timeout must not retry or touch the page
+      stalled.resolve(Response.json({ pcs: [row] }));
+      await drain();
+      expect(openCalls).toBe(1);
+    } finally {
+      jest.useRealTimers();
+    }
+
+    // Cancelling during a stalled hint lookup aborts immediately without waiting for DIRECTORY_HINT_WAIT_MS
+    const stalledCancel = Promise.withResolvers<Response>();
+    let cancelOpenCalls = 0;
+    let cancelDirAsked = false;
+    const cancelNav: string[] = [];
+    const mountedCancel = mountRelayShell(mountFor({
+      entryUrl: `https://app.ovis.sh/s/${row.server_id}/`,
+      store: deviceStore([savedGlobal]),
+      accountStore,
+      accountService: SERVICE,
+      accountProviders: ["github"],
+      navigate: (path) => { cancelNav.push(path); },
+      accountFetch: async () => { cancelDirAsked = true; return stalledCancel.promise; },
+      open: async () => { cancelOpenCalls += 1; throw new RelayPcOfflineError(); },
+    }));
+    await until(() => cancelDirAsked, "cancel test directory hint lookup started");
+    last().onCancel();
+    await mountedCancel;
+    expect(cancelNav).toEqual(["/"]);
+    stalledCancel.resolve(Response.json({ pcs: [row] }));
+    await drain();
+    expect(cancelOpenCalls).toBe(1);
+
+    // 3. Stalling or rejecting store.get inside the hint lookup is also bounded by DIRECTORY_HINT_WAIT_MS and never rejects mount
+    let getCalls = 0;
+    const baseStore = deviceStore([savedGlobal]);
+    const stalledGetStore: ShellDeviceStore = {
+      ...baseStore,
+      async get(id) {
+        getCalls += 1;
+        // 1st get is scoped entry load, 2nd is connect() row lookup, 3rd is failed() hint lookup
+        if (getCalls === 3) return new Promise(() => {});
+        return baseStore.get(id);
+      },
+    };
+    jest.useFakeTimers();
+    try {
+      const mountedStalledGet = mountRelayShell(mountFor({
+        entryUrl: `https://app.ovis.sh/s/${row.server_id}/`,
+        store: stalledGetStore,
+        accountStore,
+        accountService: SERVICE,
+        accountProviders: ["github"],
+        open: async () => { throw new RelayPcOfflineError(); },
+      }));
+      await until(() => getCalls === 3, "hint lookup store.get reached");
+      jest.advanceTimersByTime(DIRECTORY_HINT_WAIT_MS);
+      await mountedStalledGet;
+      expect(last().state.kind).toBe("failed");
+    } finally {
+      jest.useRealTimers();
+    }
+
+    let rejectGetCalls = 0;
+    const rejectingGetStore: ShellDeviceStore = {
+      ...baseStore,
+      async get(id) {
+        rejectGetCalls += 1;
+        if (rejectGetCalls === 3) throw new DOMException("IDB error", "UnknownError");
+        return baseStore.get(id);
+      },
+    };
+    await mountRelayShell(mountFor({
+      entryUrl: `https://app.ovis.sh/s/${row.server_id}/`,
+      store: rejectingGetStore,
+      accountStore,
+      accountService: SERVICE,
+      accountProviders: ["github"],
+      open: async () => { throw new RelayPcOfflineError(); },
+    }));
+    expect(last().state.kind).toBe("failed");
+
+    // 4. After a stalled directory GET times out and aborts its signal, pressing Retry issues a fresh directory GET
+    const signals: (AbortSignal | undefined)[] = [];
+    let dirCalls = 0;
+    const seenRetryExtra: (readonly string[] | undefined)[] = [];
+    jest.useFakeTimers();
+    try {
+      const mountedRetry = mountRelayShell(mountFor({
+        entryUrl: `https://app.ovis.sh/s/${row.server_id}/`,
+        store: deviceStore([savedGlobal]),
+        accountStore,
+        accountService: SERVICE,
+        accountProviders: ["github"],
+        accountFetch: async (_input, init) => {
+          dirCalls += 1;
+          signals.push(init?.signal ?? undefined);
+          if (dirCalls === 1) return new Promise(() => {});
+          return Response.json({ pcs: [row] });
+        },
+        open: async (_offer, options) => {
+          seenRetryExtra.push(options?.extraRelays);
+          throw new RelayPcOfflineError();
+        },
+      }));
+      await until(() => dirCalls === 1, "first stalled directory GET issued");
+      jest.advanceTimersByTime(DIRECTORY_HINT_WAIT_MS);
+      await mountedRetry;
+      expect(signals[0]?.aborted).toBe(true);
+      expect(last().state.kind).toBe("failed");
+    } finally {
+      jest.useRealTimers();
+    }
+    last().onRetry();
+    await until(() => seenRetryExtra.length === 3, "Retry issued fresh directory GET and retried with Seoul hint");
+    expect(dirCalls).toBe(2);
+    expect(seenRetryExtra).toEqual([undefined, undefined, [AP]]);
+  });
+
+  it("skips a directory candidate removed during Check again instead of navigating to its scoped URL", async () => {
+    browser.sessionStore.set("ovis-front-chosen", "1");
+    const removedRow = accountRow({ label: "Soon Removed", relay: AP, last_seen_at: new Date().toISOString() });
+    const keptRow = accountRow({ label: "Still Listed", relay: AP, last_seen_at: new Date().toISOString() });
+    let holdNextPcs: ReturnType<typeof Promise.withResolvers<Response>> | null = null;
+    let pcsHeld = false;
+    const { accountStore } = await registeredSignIn();
+    const probes = new Map<string, ReturnType<typeof Promise.withResolvers<Awaited<ReturnType<NonNullable<RelayShellMount["checkPc"]>>>>>>();
+    let probeInitial = true;
+    const went: string[] = [];
+    await mountRelayShell(mountFor({
+      store: deviceStore([]),
+      accountStore,
+      accountService: SERVICE,
+      accountProviders: ["github"],
+      accountFetch: async (input) => {
+        const path = new URL(String(input)).pathname;
+        if (path === "/v1/pcs") {
+          if (holdNextPcs !== null) {
+            const gate = holdNextPcs;
+            holdNextPcs = null;
+            pcsHeld = true;
+            return gate.promise;
+          }
+          return Response.json({ pcs: [removedRow, keptRow] });
+        }
+        return Response.json({ error: { code: "not_found" } }, { status: 404 });
+      },
+      navigate: (path) => { went.push(path); },
+      checkPc: async (device) => {
+        if (probeInitial) return { kind: "offline", reason: "pc", at: Date.now() };
+        const p = Promise.withResolvers<Awaited<ReturnType<NonNullable<RelayShellMount["checkPc"]>>>>();
+        probes.set(device.server_id, p);
+        return p.promise;
+      },
+    }));
+    await until(() => last().pcStatus?.get(removedRow.server_id)?.kind === "offline", "initial sweep finished");
+
+    // Start a pending directory refresh while on the front page, then press Check again
+    const pcsGate = Promise.withResolvers<Response>();
+    holdNextPcs = pcsGate;
+    const refreshing = last().onRefreshAccount?.();
+    await until(() => pcsHeld, "pending directory refresh started");
+
+    probeInitial = false;
+    last().onFindPc?.();
+    await until(() => probes.has(removedRow.server_id) && probes.has(keptRow.server_id), "both Check again probes running");
+
+    // Complete the pending directory refresh removing the first candidate, then settle both probes
+    pcsGate.resolve(Response.json({ pcs: [keptRow] }));
+    await refreshing;
+    probes.get(removedRow.server_id)!.resolve({ kind: "answered", route: "relay", relay: AP, rttMs: 10 });
+    probes.get(keptRow.server_id)!.resolve({ kind: "answered", route: "relay", relay: AP, rttMs: 12 });
+    await until(() => went.length > 0, "navigated to remaining candidate");
+    // Must skip the removed PC and navigate to the still-listed candidate instead
+    expect(went).toEqual([`/s/${keptRow.server_id}/`]);
+  });
+
+  it("re-probes the replacement relay when a Check again directory PC moves relays mid-flight", async () => {
+    const { accountStore } = await registeredSignIn();
+    const movedRow = accountRow({ label: "Relay Moved", relay: "wss://relay.ovis.sh", last_seen_at: new Date().toISOString() });
+    let holdMovedPcs: ReturnType<typeof Promise.withResolvers<Response>> | null = null;
+    let movedPcsHeld = false;
+    const movedProbes = new Map<string, ReturnType<typeof Promise.withResolvers<Awaited<ReturnType<NonNullable<RelayShellMount["checkPc"]>>>>>>();
+    let movedInitial = true;
+    const movedWent: string[] = [];
+    browser.sessionStore.set("ovis-front-chosen", "1");
+    await mountRelayShell(mountFor({
+      store: deviceStore([]),
+      accountStore,
+      accountService: SERVICE,
+      accountProviders: ["github"],
+      accountFetch: async (input) => {
+        const path = new URL(String(input)).pathname;
+        if (path === "/v1/pcs") {
+          if (holdMovedPcs !== null) {
+            const gate = holdMovedPcs; holdMovedPcs = null; movedPcsHeld = true;
+            return gate.promise;
+          }
+          return Response.json({ pcs: [movedRow] });
+        }
+        return Response.json({ error: { code: "not_found" } }, { status: 404 });
+      },
+      navigate: (path) => { movedWent.push(path); },
+      checkPc: async (device) => {
+        if (movedInitial) return { kind: "offline", reason: "pc", at: Date.now() };
+        const p = Promise.withResolvers<Awaited<ReturnType<NonNullable<RelayShellMount["checkPc"]>>>>();
+        movedProbes.set(`${device.server_id}@${device.relay}`, p);
+        return p.promise;
+      },
+    }));
+    await until(() => last().pcStatus?.get(movedRow.server_id)?.kind === "offline", "movedRow initial sweep finished");
+    const movedGate = Promise.withResolvers<Response>();
+    holdMovedPcs = movedGate;
+    const movedRefresh = last().onRefreshAccount?.();
+    await until(() => movedPcsHeld, "pending relay-move refresh started");
+    movedInitial = false;
+    last().onFindPc?.();
+    await until(() => movedProbes.has(`${movedRow.server_id}@wss://relay.ovis.sh`), "initial global probe started");
+    // Directory moves the single reachable PC from global to Seoul before its global probe settles
+    movedGate.resolve(Response.json({ pcs: [{ ...movedRow, relay: AP }] }));
+    await movedRefresh;
+    movedProbes.get(`${movedRow.server_id}@wss://relay.ovis.sh`)!.resolve({ kind: "offline", reason: "pc", at: Date.now() });
+    // Stale global offline result must be discarded and a replacement Seoul probe started automatically
+    await until(() => movedProbes.has(`${movedRow.server_id}@${AP}`), "replacement Seoul probe started");
+    expect(movedWent).toEqual([]);
+    movedProbes.get(`${movedRow.server_id}@${AP}`)!.resolve({ kind: "answered", route: "relay", relay: AP, rttMs: 11 });
+    await until(() => movedWent.length > 0, "navigated to moved PC after replacement Seoul probe answered");
+    expect(movedWent).toEqual([`/s/${movedRow.server_id}/`]);
+  });
+
+  it("reconsiders an initially offline saved PC on cold launch once directory supplies a Seoul hint, keeps regional fallback after a global answer, and re-probes directory route after Forget", async () => {
+    const row = accountRow({ label: "Seoul Box", relay: AP, last_seen_at: new Date().toISOString() });
+    const server_public_key = exportPublicKey(Uint8Array.from(row.public_key.match(/../g)!, (p) => parseInt(p, 16)));
+    const ec = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+    const savedGlobal: RelayDevice = { server_id: row.server_id, server_public_key, name: row.label, relay: "wss://relay.ovis.sh", device_id: "paired", private_key: ec.privateKey, public_spki: "fixture", label: "Phone" };
+    const { accountStore } = await registeredSignIn();
+
+    // 1. Cold launch: saved global check finishes offline BEFORE directory resolves with Seoul hint.
+    //    Once directory resolves, cold launch MUST re-probe on Seoul and navigate into the PC instead of showing noneOnline!
+    browser.sessionStore.clear();
+    const dirGate = Promise.withResolvers<Response>();
+    const went: string[] = [];
+    const seenRelays: (readonly string[] | undefined)[] = [];
+    let dirRequested = false;
+    const coldMount = mountRelayShell(mountFor({
+      store: deviceStore([savedGlobal]),
+      accountStore,
+      accountService: SERVICE,
+      accountProviders: ["github"],
+      accountFetch: async (input) => {
+        const path = new URL(String(input)).pathname;
+        if (path === "/v1/pcs") { dirRequested = true; return dirGate.promise; }
+        return new Response(null, { status: 404 });
+      },
+      navigate: (path) => { went.push(path); },
+      checkPc: async (device) => {
+        seenRelays.push(device.relays);
+        if (device.relays?.includes(AP)) return { kind: "answered", route: "relay", relay: AP, rttMs: 11 };
+        return { kind: "offline", reason: "pc", at: Date.now() };
+      },
+    }));
+    await until(() => dirRequested && seenRelays.length === 1 && last().state.kind === "connecting", "cold launch waiting on directory after global offline");
+    expect(seenRelays).toEqual([undefined]);
+    dirGate.resolve(Response.json({ pcs: [row] }));
+    await coldMount;
+    await until(() => went.length === 1, "cold launch navigated after directory Seoul hint");
+    expect(seenRelays).toEqual([undefined, ["wss://relay.ovis.sh", AP]]);
+    expect(went).toEqual([`/s/${row.server_id}/`]);
+
+    // 2. Answering on global MUST NOT erase the eligible Seoul fallback hint from the directory
+    localStorage.clear();
+    browser.sessionStore.clear();
+    browser.sessionStore.set("ovis-launched", "1");
+    browser.sessionStore.set("ovis-front-chosen", "1");
+    rendered = [];
+    await mountRelayShell(mountFor({
+      store: deviceStore([savedGlobal]),
+      accountStore,
+      accountService: SERVICE,
+      accountProviders: ["github"],
+      accountFetch: directoryOf([row]),
+      checkPc: async () => ({ kind: "answered", route: "relay", relay: "wss://relay.ovis.sh", rttMs: 15 }),
+    }));
+    await until(() => last().pcStatus?.get(row.server_id)?.kind === "answered", "answered on global relay");
+    const extraOnOpen: (readonly string[] | undefined)[] = [];
+    await mountRelayShell(mountFor({
+      entryUrl: `https://app.ovis.sh/s/${row.server_id}/`,
+      store: deviceStore([savedGlobal]),
+      open: async (_offer, options) => { extraOnOpen.push(options?.extraRelays); throw new RelayPcOfflineError(); },
+    }));
+    expect(extraOnOpen).toEqual([[AP]]);
+
+    // 3. Forgetting an offline saved global-only pairing MUST clear its saved status and probe the remaining Seoul directory row
+    localStorage.clear();
+    browser.sessionStore.clear();
+    browser.sessionStore.set("ovis-launched", "1");
+    browser.sessionStore.set("ovis-front-chosen", "1");
+    rendered = [];
+    const savedGlobalOnly: RelayDevice = { ...savedGlobal, relays: ["wss://relay.ovis.sh"] };
+    const store = deviceStore([savedGlobalOnly]);
+    const forgetProbed: string[] = [];
+    await mountRelayShell(mountFor({
+      store,
+      accountStore,
+      accountService: SERVICE,
+      accountProviders: ["github"],
+      accountFetch: directoryOf([row]),
+      checkPc: async (device) => {
+        forgetProbed.push(device.relay);
+        if (device.relay === AP) return { kind: "answered", route: "relay", relay: AP, rttMs: 9 };
+        return { kind: "offline", reason: "pc", at: Date.now() };
+      },
+    }));
+    await until(() => last().pcStatus?.get(row.server_id)?.kind === "offline", "initial saved global-only offline");
+    last().onForgetSaved?.(row.server_id);
+    await until(() => last().pcStatus?.get(row.server_id)?.kind === "answered", "directory Seoul row answered after Forget");
+    expect(forgetProbed).toEqual(["wss://relay.ovis.sh", AP]);
   });
 });

@@ -205,6 +205,8 @@ function AccountPcs({ account, watching, settling }: { readonly account: string;
   const tails = nameTails((Array.isArray(pcs) ? [...pcs, ...unconfirmed] : []).map((pc) => ({ key: pc.server_id, name: accountLabel(pc.label), serverId: pc.server_id })));
   // the confirm keeps the name its row had when pressed: a list read meanwhile does not change which PC it names
   const ask = (pc: DirectoryPc, label: string) => setAsked({ pc, name: tailedName(label, tails.get(pc.server_id)) });
+  const shownRemoval = removal.promptFor !== null && Array.isArray(pcs)
+    && (pcs.some((pc) => pc.server_id === removal.promptFor) || unconfirmed.some((pc) => pc.server_id === removal.promptFor));
   return (
     <section className="account-manage-part" aria-label={t("PCs")}>
       <h3 className="account-manage-h">{t("PCs")}</h3>
@@ -213,26 +215,32 @@ function AccountPcs({ account, watching, settling }: { readonly account: string;
           : pcs === "failed" ? <li className="account-manage-row account-manage-dim" role="alert">{t("PCs could not be loaded.")}</li>
           : pcs.map((pc) => {
             const off = offlinePc(pc, now);
+            const promptHere = removal.promptFor === pc.server_id && removal.prompt !== null;
             return (
-              <li key={pc.server_id} className="account-manage-row" data-pc-id={pc.server_id}>
+              <li key={pc.server_id} className={promptHere ? "account-manage-row account-manage-row-prompt" : "account-manage-row"} data-pc-id={pc.server_id}>
                 <StatusDot state={off ? "offline" : "ready"} />
                 <span className="visually-hidden">{off ? t("Offline") : t("Online")}</span>
                 <span className="account-manage-name account-manage-pc"><span>{pc.label}</span><NameTail tail={tails.get(pc.server_id)} /></span>
                 {/* a PC in use lists itself again on its next pull: only an offline one is offered, whatever its age */}
                 {off && !watching && !settling && <button type="button" className="btn account-head-btn" data-action="remove-pc" onClick={() => ask(pc, pc.label)}>{t("Remove")}</button>}
+                {promptHere && <div className="account-manage-prompt">{removal.prompt}</div>}
               </li>
             );
           })}
-        {Array.isArray(pcs) && unconfirmed.map((pc) => (
-          <li key={pc.server_id} className="account-manage-row" data-pc-id={pc.server_id} data-unconfirmed-pc-row="">
-            <StatusDot state="needs-you" />
-            <span className="account-manage-name account-manage-pc"><span>{accountLabel(pc.label)}</span><NameTail tail={tails.get(pc.server_id)} /><span className="settings-hint" data-pc-note=""> · {t("Not added: listed with a sign-in code")}</span></span>
-            {/* removed by its listing's ID only, so a listing replaced or added meanwhile is never the one removed */}
-            {!watching && typeof pc.listing_id === "string" && <button type="button" className="btn account-head-btn" data-action="remove-pc" onClick={() => ask(pc, accountLabel(pc.label))}>{t("Remove")}</button>}
-          </li>
-        ))}
+        {Array.isArray(pcs) && unconfirmed.map((pc) => {
+          const promptHere = removal.promptFor === pc.server_id && removal.prompt !== null;
+          return (
+            <li key={pc.server_id} className={promptHere ? "account-manage-row account-manage-row-prompt" : "account-manage-row"} data-pc-id={pc.server_id} data-unconfirmed-pc-row="">
+              <StatusDot state="needs-you" />
+              <span className="account-manage-name account-manage-pc"><span>{accountLabel(pc.label)}</span><NameTail tail={tails.get(pc.server_id)} /><span className="settings-hint" data-pc-note=""> · {t("Not added: listed with a sign-in code")}</span></span>
+              {/* removed by its listing's ID only, so a listing replaced or added meanwhile is never the one removed */}
+              {!watching && typeof pc.listing_id === "string" && <button type="button" className="btn account-head-btn" data-action="remove-pc" onClick={() => ask(pc, accountLabel(pc.label))}>{t("Remove")}</button>}
+              {promptHere && <div className="account-manage-prompt">{removal.prompt}</div>}
+            </li>
+          );
+        })}
       </ul>
-      {removal.prompt !== null && <p className="settings-condition">{removal.prompt}</p>}
+      {removal.prompt !== null && !shownRemoval && <p className="settings-condition">{removal.prompt}</p>}
       {asked !== null && (
         <ConfirmDialog title={t("Remove {name} from your account?", { name: asked.name })}
           body={asked.pc.unconfirmed === true

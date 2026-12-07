@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { shellAccountActions, type FreshSignIn } from "../lib/account/hostedSignIn.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT } from "../lib/account/myPcs.ts";
@@ -49,6 +49,10 @@ export function usePcRemoval(service: Pick<AccountService, "forSignIn">, removed
   const t = useT();
   const here = useSignInAgainHere();
   const [asked, setAsked] = useState<Asked | null>(null);
+  const promptRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (asked !== null) promptRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [asked?.serverId, asked?.step]);
   const shell = shellAccountActions();
   const fresh: FreshSignIn | undefined = shell !== null ? shell.freshSignIn
     : here === undefined ? undefined : (from, blocked) => here(from, { signal: new AbortController().signal, wanted: () => true, blocked });
@@ -85,7 +89,7 @@ export function usePcRemoval(service: Pick<AccountService, "forSignIn">, removed
 
   const offers = asked !== null && (fresh !== undefined || leaving !== undefined);
   const prompt = asked === null ? null : (
-    <span className="pc-removal-sign-in" data-pc-removal={asked.serverId}>
+    <span ref={promptRef} className="pc-removal-sign-in" data-pc-removal={asked.serverId}>
       <span className="account-error" role="alert">
         {asked.step === "failed" ? t("The PC could not be removed. Try again.")
           : asked.step === "signing-in" ? t("Finish signing in in your browser.")

@@ -858,21 +858,25 @@ export class AccountService {
    * the QR or digits path stays (G5). A sign-in registers one key; another key for it is refused (T40). `label` is
    * the name the account's lists and the PCs' notices show for the key; without one the service names it "Device {no}".
    */
-  async registerDeviceKey(key: { readonly private_key: CryptoKey; readonly public_spki: string }, label?: string): Promise<{ no: number; key: string } | null> {
+  async registerDeviceKey(key: { readonly private_key: CryptoKey; readonly public_spki: string }, label?: string, signal?: AbortSignal): Promise<{ no: number; key: string } | null> {
+    signal?.throwIfAborted();
     const started = await this.snapshot();
+    signal?.throwIfAborted();
     const account = this.forSnapshot(started);
     let issued: unknown;
-    try { issued = await account.call("POST", "/v1/devices/challenge", {}); }
+    try { issued = await account.call("POST", "/v1/devices/challenge", {}, signal); }
     catch (error) {
+      signal?.throwIfAborted();
       if (error instanceof AccountServiceError && error.status === 404) return null;
       throw error;
     }
     if (!isRecord(issued) || typeof issued.challenge_id !== "string" || typeof issued.challenge !== "string") throw new AccountServiceError(502, "invalid_answer", "The account service sent no challenge");
     const bytes = registerSigningBytes(started.session.account, key.public_spki, issued.challenge_id, issued.challenge);
     const signature = toBase64Url(new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key.private_key, bytes)));
+    signal?.throwIfAborted();
     const name = accountLabel(label ?? "");
     const os = issued.accepts_os === true && typeof navigator !== "undefined" ? deviceOs(navigator.userAgent, navigator.maxTouchPoints) : null;
-    const body = await account.call("POST", "/v1/devices", { challenge_id: issued.challenge_id, key: key.public_spki, signature, ...(name === "" ? {} : { label: name }), ...(os ? { os } : {}) });
+    const body = await account.call("POST", "/v1/devices", { challenge_id: issued.challenge_id, key: key.public_spki, signature, ...(name === "" ? {} : { label: name }), ...(os ? { os } : {}) }, signal);
     if (!isRecord(body) || !Number.isSafeInteger(body.no) || body.key !== key.public_spki) throw new AccountServiceError(502, "invalid_answer", "The account service answered for another key");
     return { no: body.no as number, key: key.public_spki };
   }

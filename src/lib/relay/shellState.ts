@@ -295,6 +295,10 @@ export interface Attempt {
   codeTyped?: true;
   /** the account the pairing was prepared under, which the confirm named when it named one: what the device's record of this act goes to */
   recordFor?: string;
+  /** eligible Ovis relay hints (from the account directory or an answered probe) raced before AUTH_OK saves authenticated relays */
+  readonly extraRelays?: readonly string[];
+  /** this saved-PC attempt already consulted the account directory once for an eligible Ovis relay hint after failing */
+  readonly retriedDirectoryHint?: true;
 }
 
 

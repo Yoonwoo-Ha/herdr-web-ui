@@ -55,6 +55,25 @@ describe("checking a saved PC", () => {
   it("passes a relay's refusal on as a refusal, not as a relay this device could not reach", async () => {
     expect(await checkPc(device({ relay: "wss://relay.example" }), { relay: socket }, probes({ "wss://relay.example": { kind: "refused" } }).probe)).toEqual({ kind: "offline", reason: "refused", at: expect.any(Number) });
   });
+
+  it("probes Ovis relay hints when the saved relay is global, and never trades a self-hosted relay", async () => {
+    const regional = probes({ "wss://relay.ovis.sh": { kind: "silent" }, "wss://relay-ap.ovis.sh": { kind: "answered", ms: 19 } });
+    expect(await checkPc(device({ relay: "wss://relay.ovis.sh", relays: ["wss://relay-ap.ovis.sh", "wss://relay.ovis.sh"] }), { relay: socket }, regional.probe))
+      .toEqual({ kind: "answered", route: "relay", relay: "wss://relay-ap.ovis.sh", rttMs: 19 });
+    expect(regional.asked).toEqual(["wss://relay.ovis.sh", "wss://relay-ap.ovis.sh"]);
+
+    const selfHosted = probes({ "wss://relay.example": { kind: "silent" }, "wss://relay-ap.ovis.sh": { kind: "answered", ms: 10 } });
+    expect(await checkPc(device({ relay: "wss://relay.example", relays: ["wss://relay-ap.ovis.sh"] }), { relay: socket }, selfHosted.probe))
+      .toEqual({ kind: "offline", reason: "pc", at: expect.any(Number) });
+    expect(selfHosted.asked).toEqual(["wss://relay.example"]);
+  });
+
+  it("does not report a PC offline when the first relay was unreachable or refused and the fallback was silent", async () => {
+    expect(await checkPc(device(), { relay: socket }, probes({ "wss://relay-ap.ovis.sh": { kind: "unreachable" }, "wss://relay.ovis.sh": { kind: "silent" } }).probe))
+      .toEqual({ kind: "offline", reason: "relay", at: expect.any(Number) });
+    expect(await checkPc(device(), { relay: socket }, probes({ "wss://relay-ap.ovis.sh": { kind: "refused" }, "wss://relay.ovis.sh": { kind: "silent" } }).probe))
+      .toEqual({ kind: "offline", reason: "refused", at: expect.any(Number) });
+  });
 });
 
 describe("the PCs one sweep checks", () => {

@@ -226,6 +226,23 @@
   border-bottom: var(--hairline) solid var(--border);
 }
 
+.account-manage-row-prompt {
+  flex-wrap: wrap;
+  padding-bottom: var(--space-2);
+}
+
+.account-manage-prompt {
+  flex: 1 0 100%;
+}
+
+.pc-removal-sign-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
+}
+
 .account-device-meta {
   display: block;
   color: var(--text-dim);

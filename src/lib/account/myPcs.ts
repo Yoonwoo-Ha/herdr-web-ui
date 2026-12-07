@@ -5,6 +5,7 @@
  */
 import type { RelayDevice } from "../relay/device.ts";
 import { enrollmentOf, type EnrollmentState } from "../relay/device.ts";
+import type { ProbeTarget } from "../relay/pcStatus.ts";
 import { exportPublicKey } from "../../../shared/relay-e2ee.ts";
 import { keyIdOf } from "../relay/shellState.ts";
 import type { DirectoryPc } from "./service.ts";
@@ -14,6 +15,22 @@ function joinRoute(pc: DirectoryPc): MyPc["join"] {
   const bytes = Uint8Array.from(pc.public_key.match(/../g) ?? [], (pair) => parseInt(pair, 16));
   const server_public_key = exportPublicKey(bytes);
   return keyIdOf(server_public_key) === pc.server_id ? { server_public_key, relay: pc.relay } : undefined;
+}
+
+/** Verified joined PCs from the account directory for live relay probing and Ovis relay hints. */
+export function directoryProbeTargets(directory: readonly DirectoryPc[]): ProbeTarget[] {
+  return directory.flatMap((pc) => {
+    if (pc.completed_at == null && pc.last_seen_at === null) return [];
+    const route = joinRoute(pc);
+    return route === undefined ? [] : [{ server_id: pc.server_id, server_public_key: route.server_public_key, relay: route.relay, name: pc.label }];
+  });
+}
+
+/** Whether a directory entry still carries the exact server_id, pinned public key, and relay of `target`. */
+export function matchesDirectoryTarget(pc: DirectoryPc, target: Pick<ProbeTarget, "server_id" | "server_public_key" | "relay">): boolean {
+  if (pc.server_id !== target.server_id) return false;
+  const route = joinRoute(pc);
+  return route !== undefined && route.server_public_key === target.server_public_key && route.relay === target.relay;
 }
 
 export const NEW_PC_MS = 10 * 60_000;

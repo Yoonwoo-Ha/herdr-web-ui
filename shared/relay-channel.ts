@@ -198,6 +198,12 @@ export interface RelayChannelOptions {
   /** Optional client channel (`control` stays open past a metered relay byte cap within its control bucket). */
   readonly channel?: "control";
   /**
+   * Additional eligible Ovis relay hints (e.g. from the account directory or an answered probe) included in
+   * `relayCandidates` when the saved device has no authenticated AUTH_OK relay list yet. Never trades a
+   * self-hosted relay or overrides `stored.relays`.
+   */
+  readonly extraRelays?: readonly string[];
+  /**
    * Told, before any Noise message, the relays this attempt could use and the one it goes through: null when a race
    * found none of them answering.
    */
@@ -265,7 +271,10 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
   options.signal?.throwIfAborted();
   const socketFor = options.socket ?? ((address: string) => new WebSocket(address));
   const first = options.carrier ?? offer.relay;
-  const candidates = direct === undefined && options.race === true ? relayCandidates([first, offer.relay], stored.relays) : [first];
+  const allowed = direct === undefined
+    ? relayCandidates([first, offer.relay, ...(options.race === true ? (options.extraRelays ?? []) : [])], stored.relays)
+    : [first];
+  const candidates = direct === undefined && options.race === true ? allowed : [allowed[0] ?? first];
   let raced: RacedRelay | undefined;
   if (candidates.length > 1) {
     try { raced = await raceRelays(offer.server_id, candidates, socketFor, ASSIGNMENT_MS, options.signal, options.raceHeadStartMs, options.channel); }
@@ -816,7 +825,7 @@ export function orderDirectRoutes(carriers: readonly string[], worked?: string):
  * failure may speak for the relay (one frozen with the page does not). `candidates`: the relays the first attempt could
  * have used; `missed`: the one it went through where the PC did not answer, when the second attempt opened.
  */
-export async function openRelayChannelWithFallback<O extends Pick<RelayChannelOptions, "carrier" | "race" | "onRelay">>(
+export async function openRelayChannelWithFallback<O extends Pick<RelayChannelOptions, "carrier" | "race" | "onRelay" | "extraRelays">>(
   offer: RelayOffer, options: O, open: (offer: RelayOffer, options: O) => Promise<RelayChannel>, first = offer.relay,
   mayFallBack: () => boolean = () => true,
 ): Promise<{ channel: RelayChannel; relay: string; candidates: readonly string[]; missed?: string }> {
@@ -836,6 +845,21 @@ export async function openRelayChannelWithFallback<O extends Pick<RelayChannelOp
       : tried.relay === null ? null : tried.candidates.find((relay) => relay !== tried.relay);
     if (!next) throw error;
     const missed = tried?.relay ?? first;
-    return { channel: await attempt(next, { ...options, race: false }), relay: next, candidates: tried?.candidates ?? [first, next], missed };
+    let fallbackTold: { readonly relay: string | null; readonly candidates: readonly string[] } | undefined;
+    const channel = await attempt(next, {
+      ...options,
+      race: false,
+      onRelay: (chosen: string | null, candidates: readonly string[]) => {
+        fallbackTold = { relay: chosen, candidates };
+        options.onRelay?.(chosen, candidates);
+      },
+    });
+    const used = fallbackTold?.relay ?? next;
+    return {
+      channel,
+      relay: used,
+      candidates: tried?.candidates ?? [first, used],
+      ...(used === missed ? {} : { missed }),
+    };
   }
 }

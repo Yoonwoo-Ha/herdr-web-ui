@@ -80,10 +80,12 @@ function JoinedAccountPcs({ account, reads, machines, onAdded, onListed, onRows,
   }, [account, reads]);
   const accountPcs = useAccountPcs({ machines, source, enabled: joined, expect: account, refresh: reads, onAdded });
   const waiting = accountPcs.pcs?.filter((pc) => accountPcs.added(pc.server_id) === undefined && byKey?.has(pc.server_id) !== true) ?? [];
-  // each PC is added on its own once. A member's Deny is kept in this browser per account, asking PC and PC, across page loads, until
-  // the account lists that PC anew; one that failed for a passing reason gets one more try when the window comes back;
-  // any other is asked again once the account lists something new. A read of the list that failed changes nothing.
-  const [tried, setTried] = useState<ReadonlySet<string>>(new Set());
+  // each PC is added on its own once per target tuple (key + relay + new_until). A member's Deny is kept in this
+  // browser per account, asking PC and PC, across page loads, until the account lists that PC anew; one that failed
+  // for a passing reason gets one more try when the window comes back; any other is asked again once the account lists
+  // something new. A read of the list that failed changes nothing.
+  const targetSig = (pc: ListedAccountPc): string => `${pc.server_public_key}\n${pc.relay}\n${pc.new_until ?? ""}`;
+  const [tried, setTried] = useState<ReadonlyMap<string, string>>(new Map());
   const [, noteDecline] = useState(0);
   const passing = useRef(new Set<string>());
   const retried = useRef(new Set<string>());
@@ -137,7 +139,7 @@ function JoinedAccountPcs({ account, reads, machines, onAdded, onListed, onRows,
       if (!live || read !== account) return;
       const back = [...signedOut.current];
       signedOut.current.clear();
-      setTried((current) => new Set([...current].filter((serverId) => !back.includes(serverId))));
+      setTried((current) => new Map([...current].filter(([serverId]) => !back.includes(serverId))));
       setFailures((current) => new Map([...current].filter(([serverId]) => !back.includes(serverId))));
     }, () => undefined);
     return () => { live = false; };
@@ -147,43 +149,61 @@ function JoinedAccountPcs({ account, reads, machines, onAdded, onListed, onRows,
     const again = [...passing.current];
     passing.current.clear();
     for (const serverId of again) retried.current.add(serverId);
-    setTried((current) => new Set([...current].filter((serverId) => !again.includes(serverId))));
+    setTried((current) => new Map([...current].filter(([serverId]) => !again.includes(serverId))));
     setFailures((current) => new Map([...current].filter(([serverId]) => !again.includes(serverId))));
   }, [reads]);
-  const listing = accountPcs.pcs?.map((pc) => `${pc.server_id}:${pc.new_until ?? ""}`).join("\n") ?? "";
-  const lastListing = useRef("");
+  // Track the exact listing (including empty `""` vs unread `null`) so removing and re-adding the only PC with the
+  // same tuple still resets `tried` and `failures` and retries Add once any prior pairing settles.
+  const listing = accountPcs.pcs === null ? null : accountPcs.pcs.map((pc) => `${pc.server_id}:${targetSig(pc)}`).join("\n");
+  const lastListing = useRef<string | null>(null);
   useEffect(() => {
-    if (listing === "" || listing === lastListing.current) return;
+    if (listing === null || listing === lastListing.current) return;
     lastListing.current = listing;
     retried.current.clear();
-    setTried(new Set());
+    setTried(new Map());
     setFailures(new Map());
   }, [listing]);
   // the relay back on after it was off is a new look at every PC but a declined one, as a new listing is
   const wasJoined = useRef(false);
   useEffect(() => {
-    if (joined && !wasJoined.current && lastListing.current !== "") {
+    if (joined && !wasJoined.current && lastListing.current !== null && lastListing.current !== "") {
       retried.current.clear();
-      setTried(new Set());
+      setTried(new Map());
       setFailures(new Map());
     }
     wasJoined.current = joined;
   }, [joined]);
   // only a PC being added stands in for this device's own link to it (ShellPcs.tsx): one that is outdated, off,
   // declined or failed leaves that link where it was, so an update never costs a phone the way to a PC it drives
-  const readyToAdd = (pc: ListedAccountPc) => !tried.has(pc.server_id) && !declined(pc);
+  const readyToAdd = (pc: ListedAccountPc) => tried.get(pc.server_id) !== targetSig(pc) && !declined(pc);
   const adding = waiting.filter((pc) => accountPcs.stateOf(pc.server_id) === "ready" && (accountPcs.pairing?.server_id === pc.server_id || readyToAdd(pc)));
   const listed = adding.map((pc) => pc.server_id).join("\n");
   useEffect(() => {
     onListed?.(listed === "" ? [] : listed.split("\n"));
     return () => onListed?.([]);
   }, [listed, onListed]);
-  const next = accountPcs.pairing === null ? waiting.find((pc) => accountPcs.stateOf(pc.server_id) === "ready" && readyToAdd(pc)) : undefined;
+  // A PC deferred back to Checking… (e.g. startAccountPc hit the server's probe window) was neither added nor failed:
+  // clear its `tried` mark so it automatically retries Add once its deferred check confirms it is ready again.
   useEffect(() => {
-    if (next === undefined) return;
-    setTried((current) => new Set(current).add(next.server_id));
+    setTried((current) => {
+      let release = false;
+      for (const [id] of current) {
+        if (accountPcs.stateOf(id) === undefined && !failures.has(id) && accountPcs.pairing?.server_id !== id) {
+          release = true;
+          break;
+        }
+      }
+      if (!release) return current;
+      return new Map([...current].filter(([id]) => accountPcs.stateOf(id) !== undefined || failures.has(id) || accountPcs.pairing?.server_id === id));
+    });
+  }, [accountPcs, failures]);
+  const next = accountPcs.pairing === null ? waiting.find((pc) => accountPcs.stateOf(pc.server_id) === "ready" && readyToAdd(pc)) : undefined;
+  const nextSig = next === undefined ? undefined : targetSig(next);
+  useEffect(() => {
+    if (next === undefined || nextSig === undefined) return;
+    setTried((current) => new Map(current).set(next.server_id, nextSig));
     void accountPcs.add(next);
-  }, [next?.server_id]);
+  }, [next?.server_id, nextSig]);
   // what it draws, told the sidebar once per change of the rows themselves
   const shownRows = JSON.stringify(waiting.map((pc) => ({ server_id: pc.server_id, name: pc.name })));
   useEffect(() => {
