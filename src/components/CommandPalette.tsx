@@ -312,7 +312,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines, onS
   const selectedPane = snapshot?.panes.find((pane) => pane.pane_id === selectedPaneId);
   const browseStart = selectedPane && panePath(selectedPane) ? panePath(selectedPane) : null;
   const tabShown = selectedPane !== undefined;
-  const { repositoryWorkspaces } = useRepositoryWorkspaces({ machineId, snapshot, online, watching, offered: worktreesOffered, listWorktrees: api.listWorktrees });
+  const { repositoryWorkspaces } = useRepositoryWorkspaces({ machineId, snapshot, online, watching, offered: worktreesOffered, listWorktrees: api.listWorktrees, readWorktreeInventory: api.readWorktreeInventory });
   const selectedWorkspaceInfo = snapshot?.workspaces.find((workspace) => workspace.workspace_id === selectedPane?.workspace_id);
   const startsWorktrees = selectedWorkspaceInfo !== undefined && (selectedWorkspaceInfo.worktree ? !selectedWorkspaceInfo.worktree.is_linked_worktree : repositoryWorkspaces.has(selectedWorkspaceInfo.workspace_id));
   const worktreeHere = online && actions.openWorktree !== undefined && worktreesOffered && !watching && startsWorktrees;

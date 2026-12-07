@@ -635,17 +635,22 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
 
   it("asks a TUI PC which unmarked rows are repositories, and a core PC not at all", async () => {
     const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => {
-      requested.push(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-      return Response.json({ error: "not_found" }, { status: 404 });
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      requested.push(url);
+      const notCheckout = { status: 404, code: "not_git_worktree", message: "not a git worktree" };
+      return url.startsWith("/api/worktree/inventory?")
+        ? Response.json({ entries: new URL(url, "http://pc").searchParams.getAll("workspace_id").map((id) => ({ workspace_id: id, error: notCheckout })) })
+        : Response.json({ error: "not_found" }, { status: 404 });
     }, { preconnect: globalThis.fetch.preconnect }));
+    const asked = () => requested.filter((url) => /^\/api\/worktree\/(list|inventory)\?/.test(url));
     try {
       await draw(roster([workspace("a"), workspace("b")]), TUI, true);
-      expect(requested.filter((url) => url.includes("/api/worktree/list?")).sort()).toEqual(["/api/worktree/list?workspace_id=a", "/api/worktree/list?workspace_id=b"]);
+      expect(asked()).toEqual(["/api/worktree/inventory?workspace_id=a&workspace_id=b"]);
       await page.render(null);
 
       requested = [];
       await draw(roster([workspace("a"), workspace("b")]), APP_CORE, true);
-      expect(requested.filter((url) => url.includes("/api/worktree/list?"))).toEqual([]);
+      expect(asked()).toEqual([]);
     } finally {
       fetch.mockRestore();
     }

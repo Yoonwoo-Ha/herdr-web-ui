@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, StrictMode } from "react";
 import { openPage, type Page } from "./page.fixture.ts";
 
-import type { SessionSnapshot, WorkspaceInfo } from "../../shared/protocol.ts";
+import type { SessionSnapshot, WorkspaceInfo, WorktreeInventory, WorktreeListing } from "../../shared/protocol.ts";
 import { ApiError } from "./api.ts";
 import { useRepositoryWorkspaces, worktreesStartHere } from "./repositoryWorkspaces.ts";
 
@@ -16,7 +16,31 @@ describe("useRepositoryWorkspaces", () => {
   let shown: ReadonlySet<string> = new Set();
   let drawn: { lifetime: string | undefined; shown: string[]; startsWorktrees: boolean }[] = [];
   let pending: { id: string; answer: () => void; refuse: (error: unknown) => void }[] = [];
-  const listWorktrees = (id: string) => new Promise<unknown>((resolve, reject) => { pending.push({ id, answer: () => resolve({ worktrees: [] }), refuse: reject }); });
+  // the PC's answer for one workspace, whether asked alone or in an inventory read
+  const question = (id: string) => new Promise<{ refused?: ApiError }>((resolve) => {
+    pending.push({ id, answer: () => resolve({}), refuse: (error) => resolve({ refused: error as ApiError }) });
+  });
+  const listing = { source: { repo_key: "r", repo_name: "r", repo_root: "/r", source_checkout_path: "/r", source_workspace_id: null }, worktrees: [] } satisfies WorktreeListing;
+  let alone = 0;
+  let reads: string[][] = [];
+  // a PC from before GET /api/worktree/inventory answers it not_found (api.ts routeMissing)
+  let inventoryRoute = true;
+  const listWorktrees = async (id: string): Promise<unknown> => {
+    alone++;
+    const { refused } = await question(id);
+    if (refused) throw refused;
+    return listing;
+  };
+  const readWorktreeInventory = async (ids: readonly string[]): Promise<WorktreeInventory> => {
+    reads.push([...ids]);
+    if (!inventoryRoute) throw new ApiError("worktree/inventory", 404, "not found", "not_found");
+    const answers = await Promise.all(ids.map(question));
+    return { entries: ids.map((id, index) => {
+      const refused = answers[index]?.refused;
+      return refused ? { workspace_id: id, error: { status: refused.status, code: refused.code ?? "", message: refused.message } } : { workspace_id: id, listing };
+    }) };
+  };
+  const settle = async () => { await act(async () => { for (let turn = 0; turn < 10; turn++) await Promise.resolve(); }); };
   const answer = async (only?: string) => {
     const now = pending.filter((question) => only === undefined || question.id === only);
     pending = pending.filter((question) => !now.includes(question));
@@ -31,7 +55,7 @@ describe("useRepositoryWorkspaces", () => {
   const asked = () => pending.map((question) => question.id).sort();
 
   function Reader({ online, roster = snapshot }: { online: boolean; roster?: SessionSnapshot }) {
-    shown = useRepositoryWorkspaces({ machineId: "pc", snapshot: roster, online, watching: false, offered: true, listWorktrees }).repositoryWorkspaces;
+    shown = useRepositoryWorkspaces({ machineId: "pc", snapshot: roster, online, watching: false, offered: true, listWorktrees, readWorktreeInventory }).repositoryWorkspaces;
     drawn.push({ lifetime: roster.herdr_lifetime, shown: [...shown].sort(), startsWorktrees: worktreesStartHere("pc", unmarked("w2"), roster.herdr_lifetime) });
     return null;
   }
@@ -45,6 +69,9 @@ describe("useRepositoryWorkspaces", () => {
     shown = new Set();
     drawn = [];
     pending = [];
+    alone = 0;
+    reads = [];
+    inventoryRoute = true;
   });
 
   afterEach(async () => { await page.close(); });
@@ -66,10 +93,68 @@ describe("useRepositoryWorkspaces", () => {
     expect([...shown].sort()).toEqual(["w1", "w2"]);
   });
 
-  it("shows each answer as it comes, while another question is still out", async () => {
+  it("shows each answer as it comes, while another question is still out, on a PC asked one workspace at a time", async () => {
+    inventoryRoute = false;
     await page.render(<Reader online />);
+    await settle();
     await answer("w1");
     expect([...shown]).toEqual(["w1"]);
+  });
+
+  it("asks a big PC in reads of up to 64 workspaces, one read at a time, never one workspace each (#5570)", async () => {
+    const many = Array.from({ length: 150 }, (_, index) => unmarked(`w${String(index).padStart(3, "0")}`));
+    await page.render(<Reader online roster={{ ...snapshot, workspaces: many } as SessionSnapshot} />);
+    expect(reads.map((read) => read.length)).toEqual([64]);
+    await answerAll();
+    expect(reads.map((read) => read.length)).toEqual([64, 64]);
+    await answerAll();
+    expect(reads.map((read) => read.length)).toEqual([64, 64, 22]);
+    await answerAll();
+    expect(shown.size).toBe(150);
+    expect(alone).toBe(0);
+  });
+
+  it("keeps a herdr's answers while its PC is away and back, so a reconnect asks nothing again (#5570)", async () => {
+    await page.render(<Reader online roster={herdr("a")} />);
+    await answerAll();
+    expect([...shown].sort()).toEqual(["w1", "w2"]);
+    await page.render(<Reader online={false} roster={herdr("a")} />);
+    await page.render(<Reader online roster={herdr("a")} />);
+    await settle();
+    expect(asked()).toEqual([]);
+    expect(reads).toHaveLength(1);
+    expect([...shown].sort()).toEqual(["w1", "w2"]);
+  });
+
+  it("asks again, when the PC is back with the same herdr, what was still out when it left", async () => {
+    await page.render(<Reader online roster={herdr("a")} />);
+    expect(reads).toEqual([["w1", "w2"]]);
+    await page.render(<Reader online={false} roster={herdr("a")} />);
+    await page.render(<Reader online roster={herdr("a")} />);
+    expect(reads).toEqual([["w1", "w2"], ["w1", "w2"]]);
+    // the read from before it left fails late: no failure of the PC now, so it holds nothing back
+    const before = pending.slice(0, 2);
+    pending = pending.slice(2);
+    await act(async () => { for (const question of before) question.refuse(closed()); for (let turn = 0; turn < 10; turn++) await Promise.resolve(); });
+    await answerAll();
+    expect([...shown].sort()).toEqual(["w1", "w2"]);
+  });
+
+  it("asks a PC without the inventory route one workspace at a time, four at once, and keeps knowing it has none", async () => {
+    inventoryRoute = false;
+    const ten = Array.from({ length: 10 }, (_, index) => unmarked(`w${index}`));
+    await page.render(<Reader online roster={{ ...snapshot, workspaces: ten } as SessionSnapshot} />);
+    await settle();
+    expect(asked()).toEqual(["w0", "w1", "w2", "w3"]);
+    await answerAll();
+    expect(asked()).toEqual(["w4", "w5", "w6", "w7"]);
+    await answerAll();
+    await answerAll();
+    expect(shown.size).toBe(10);
+    await page.render(<Reader online roster={{ ...snapshot, workspaces: [...ten, unmarked("w10")] } as SessionSnapshot} />);
+    await settle();
+    expect(asked()).toEqual(["w10"]);
+    expect(reads).toHaveLength(1);
   });
 
   it("asks again after a connection herdr closed before answering, which is no refusal", async () => {
@@ -158,8 +243,7 @@ describe("useRepositoryWorkspaces", () => {
     await refuse("w1", closed());
     await page.render(<Reader online={false} roster={herdr("a")} />);
     await page.render(<Reader online roster={herdr("a")} />);
-    expect(asked()).toEqual(["w1", "w2"]);
-    await answer("w2");
+    expect(asked()).toEqual(["w1"]);
     await refuse("w1", closed());
     await page.render(<Reader online roster={herdr("b")} />);
     expect(asked()).toEqual(["w1", "w2"]);

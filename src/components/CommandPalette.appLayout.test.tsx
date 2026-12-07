@@ -151,7 +151,7 @@ describe("the command palette on a PC the Herdr app lays out", () => {
 
   const checkout = (linked: boolean): SessionSnapshot => ({ ...snapshot, workspaces: [{ ...workspace("w1", 1), worktree: { repo_key: "r", repo_name: "r", repo_root: "/r", checkout_path: linked ? "/r-wt" : "/r", is_linked_worktree: linked } }, workspace("w2", 1)] });
   const workspaceRows = ["New worktree", "Open worktree…", "Earlier sessions…"];
-  const answering = () => spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => String(input).includes("worktree/list")
+  const answering = () => spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => /worktree\/(list|inventory)/.test(String(input))
     ? Response.json({ error: { code: "not_a_repository", message: "not a repository" } }, { status: 400 })
     : Response.json({ plugins: [] }), globalThis.fetch));
 
@@ -179,7 +179,11 @@ describe("the command palette on a PC the Herdr app lays out", () => {
   });
 
   it("lists them for a repository's folder herdr did not mark, as the sidebar's row menu does once git answers for it", async () => {
-    const fetched = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => String(input).includes("workspace_id=w1")
+    const notRepository = { status: 400, code: "not_a_repository", message: "not a repository" };
+    const fetched = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => String(input).includes("worktree/inventory")
+      ? Response.json({ entries: new URL(String(input), "http://pc").searchParams.getAll("workspace_id")
+        .map((id) => id === "w1" ? { workspace_id: id, listing: { worktrees: [] } } : { workspace_id: id, error: notRepository }) })
+      : String(input).includes("workspace_id=w1")
       ? Response.json({ worktrees: [] })
       : Response.json({ error: { code: "not_a_repository", message: "not a repository" } }, { status: 400 }), globalThis.fetch));
     try {

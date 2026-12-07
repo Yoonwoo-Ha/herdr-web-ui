@@ -2,16 +2,21 @@
  * Which workspaces a worktree can start from, as the sidebar's row menu and the palette offer New
  * worktree and Open worktree…: a repository's main checkout. herdr marks only a workspace it opened
  * as a worktree. One made on a repository's folder has no `worktree`, and it is where the first
- * worktree starts: each is asked once whether git answers for it. A refusal (4xx) is an answer and
- * is kept; a failure to ask is not, so that workspace keeps what was known of it and is asked again
- * when the set changes (its order is no change) or the PC comes back. The answers are per PC and
- * shared by every reader of that PC (the sidebar, the palette, App), so each asks git once and all
- * offer the same items. They are one herdr's: a snapshot of another reads none of them.
+ * worktree starts: each is asked once whether git answers for it, in reads of up to 64 workspaces
+ * (GET /api/worktree/inventory, one read at a time), so a PC of hundreds of workspaces is asked a
+ * dozen times, not once per workspace (#5570); a PC from before that route is asked one workspace at a
+ * time, a few at once. A refusal (4xx) is an answer and is kept; a failure to ask is not, so that
+ * workspace keeps what was known of it and is asked again when the set changes (its order is no
+ * change) or the PC comes back. The answers are per PC and shared by every reader of that PC (the
+ * sidebar, the palette, App), so each asks git once and all offer the same items. They are one
+ * herdr's: a snapshot of another reads none of them, and a PC away and back with the same herdr keeps
+ * them, so a reconnect asks only what failed.
  */
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
-import type { SessionSnapshot, WorkspaceInfo } from "../../shared/protocol.ts";
-import { ApiError } from "./api.ts";
+import type { SessionSnapshot, WorkspaceInfo, WorktreeInventory } from "../../shared/protocol.ts";
+import { ApiError, routeMissing } from "./api.ts";
+import { inventoryReads } from "./worktreeBranches.ts";
 
 const answers = new Map<string, Map<string, boolean>>();
 const asking = new Map<string, Promise<void>>();
@@ -23,7 +28,18 @@ const lifetimes = new Map<string, string | undefined>();
 const NOT_ANSWERED = new Set(["closed", "socket_error", "bad_frame", "cancelled"]);
 const readers = new Map<string, number>();
 const unanswered = new Map<string, { asked: string; ids: Set<string> }>();
+/** PCs whose bridge is from before GET /api/worktree/inventory (#2661): asked one workspace at a time, as long as their answers are kept */
+const oneByOne = new Set<string>();
+/** how many one-workspace questions such a PC is asked at once */
+const ONE_BY_ONE_AT_ONCE = 4;
+/** how often each PC was away and back with its answers kept: a question from before is asked again, and its failure is no failure now */
+const aways = new Map<string, number>();
 const NONE: ReadonlySet<string> = new Set();
+
+interface Asker {
+  listWorktrees(workspace: string): Promise<unknown>;
+  readWorktreeInventory(workspaces: readonly string[]): Promise<WorktreeInventory>;
+}
 
 function told(): void {
   for (const listener of [...listeners]) listener();
@@ -52,25 +68,65 @@ export function worktreesStartHere(machineId: string, workspace: WorkspaceInfo, 
 function dropAnswers(machineId: string): void {
   answers.delete(machineId);
   unanswered.delete(machineId);
+  oneByOne.delete(machineId);
   rounds.set(machineId, (rounds.get(machineId) ?? 0) + 1);
 }
 
-function ask(machineId: string, workspaceId: string, listWorktrees: (workspace: string) => Promise<unknown>): Promise<void> {
+/** Asks git about the PC's workspaces `ids`, none of them twice at once. */
+function ask(machineId: string, ids: readonly string[], api: Asker): void {
   const round = rounds.get(machineId) ?? 0;
-  const key = `${machineId}\n${round}\n${workspaceId}`;
-  const running = asking.get(key);
-  if (running) return running;
+  const away = aways.get(machineId) ?? 0;
+  const keyOf = (id: string): string => `${machineId}\n${round}\n${away}\n${id}`;
+  const fresh = ids.filter((id) => !asking.has(keyOf(id)));
+  if (fresh.length === 0) return;
   const current = (): boolean => (rounds.get(machineId) ?? 0) === round;
-  const kept = (answer: boolean): void => { if (current()) answersOf(machineId).set(workspaceId, answer); };
-  const question = listWorktrees(workspaceId).then(
-    () => kept(true),
-    (error: unknown) => {
-      if (error instanceof ApiError && error.status < 500 && !NOT_ANSWERED.has(error.code ?? "")) kept(false);
-      else if (current()) unanswered.get(machineId)?.ids.add(workspaceId);
-    },
-  ).finally(() => { if (asking.get(key) === question) asking.delete(key); });
-  asking.set(key, question);
-  return question;
+  const unasked = (left: readonly string[]): void => {
+    if (current() && (aways.get(machineId) ?? 0) === away) for (const id of left) unanswered.get(machineId)?.ids.add(id);
+  };
+  const answered = (id: string, refusal?: unknown): void => {
+    if (!current()) return;
+    if (refusal === undefined) answersOf(machineId).set(id, true);
+    else if (refusal instanceof ApiError && refusal.status < 500 && !NOT_ANSWERED.has(refusal.code ?? "")) answersOf(machineId).set(id, false);
+    else unasked([id]);
+  };
+  const question = (async (): Promise<void> => {
+    let left = fresh;
+    if (!oneByOne.has(machineId)) {
+      for (const read of inventoryReads(fresh)) {
+        if (!current()) return;
+        let inventory: WorktreeInventory;
+        try { inventory = await api.readWorktreeInventory(read); }
+        catch (error) {
+          if (!routeMissing(error)) { unasked(left); return; }
+          if (current()) oneByOne.add(machineId);
+          break;
+        }
+        const entries = new Map(inventory.entries.map((entry) => [entry.workspace_id, entry]));
+        for (const id of read) {
+          const entry = entries.get(id);
+          if (!entry) unasked([id]);
+          else answered(id, "listing" in entry ? undefined : new ApiError("worktree/list", entry.error.status, entry.error.message, entry.error.code));
+        }
+        told();
+        left = left.slice(read.length);
+      }
+      if (!oneByOne.has(machineId)) return;
+    }
+    const queue = [...left];
+    await Promise.all(Array.from({ length: Math.min(ONE_BY_ONE_AT_ONCE, queue.length) }, async () => {
+      for (let id = queue.shift(); id !== undefined && current(); id = queue.shift()) {
+        try {
+          await api.listWorktrees(id);
+          answered(id);
+        } catch (error) {
+          answered(id, error);
+        }
+        told();
+      }
+    }));
+  })();
+  for (const id of fresh) asking.set(keyOf(id), question);
+  void question.finally(() => { for (const id of fresh) if (asking.get(keyOf(id)) === question) asking.delete(keyOf(id)); });
 }
 
 /**
@@ -78,13 +134,14 @@ function ask(machineId: string, workspaceId: string, listWorktrees: (workspace: 
  * to this device (a watching device is refused the listing, #2250; a PC the Herdr app lays out has
  * none). `notCheckout` keeps a later refusal (a folder that stopped being a checkout, #2726).
  */
-export function useRepositoryWorkspaces({ machineId, snapshot, online, watching, offered, listWorktrees }: {
+export function useRepositoryWorkspaces({ machineId, snapshot, online, watching, offered, listWorktrees, readWorktreeInventory }: {
   machineId: string;
   snapshot: SessionSnapshot | null | undefined;
   online: boolean;
   watching: boolean;
   offered: boolean;
-  listWorktrees: (workspace: string) => Promise<unknown>;
+  listWorktrees: Asker["listWorktrees"];
+  readWorktreeInventory: Asker["readWorktreeInventory"];
 }): { repositoryWorkspaces: ReadonlySet<string>; notCheckout: (workspaceId: string) => void } {
   const unmarked = [...new Set((snapshot?.workspaces ?? []).filter((workspace) => !workspace.worktree).map((workspace) => workspace.workspace_id))].sort().join("\n");
   const asked = !online || unmarked === "" || watching || !offered ? null : unmarked;
@@ -109,7 +166,14 @@ export function useRepositoryWorkspaces({ machineId, snapshot, online, watching,
   }, [machineId]);
   useEffect(() => {
     if (asked === null) {
-      dropAnswers(machineId);
+      // away with the same herdr: its answers stay, and what failed or was still out is asked again when it is back;
+      // else start over
+      if (!online && offered && !watching && lifetime !== undefined && lifetimes.get(machineId) === lifetime) {
+        aways.set(machineId, (aways.get(machineId) ?? 0) + 1);
+        unanswered.delete(machineId);
+      } else {
+        dropAnswers(machineId);
+      }
       told();
       return;
     }
@@ -117,13 +181,14 @@ export function useRepositoryWorkspaces({ machineId, snapshot, online, watching,
     lifetimes.set(machineId, lifetime);
     const known = answersOf(machineId);
     const ids = asked.split("\n");
-    for (const id of [...known.keys()]) if (!ids.includes(id)) known.delete(id);
+    const listed = new Set(ids);
+    for (const id of [...known.keys()]) if (!listed.has(id)) known.delete(id);
     let record = unanswered.get(machineId);
     if (record?.asked !== asked) unanswered.set(machineId, record = { asked, ids: new Set() });
     const failed = record.ids;
     told();
-    for (const id of ids.filter((id) => !known.has(id) && !failed.has(id))) void ask(machineId, id, listWorktrees).then(told);
-  }, [machineId, asked, lifetime, listWorktrees]);
+    ask(machineId, ids.filter((id) => !known.has(id) && !failed.has(id)), { listWorktrees, readWorktreeInventory });
+  }, [machineId, asked, lifetime, listWorktrees, readWorktreeInventory]);
   const notCheckout = useCallback((workspaceId: string) => {
     answersOf(machineId).set(workspaceId, false);
     told();
