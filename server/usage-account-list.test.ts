@@ -299,3 +299,148 @@ it("reads usage after a Settings change only with Plan limits on, and only once 
   expect(searches).toBe(2);
 });
 
+it("keeps a legacy removed Grok slot key removed after upgrade and restores it cleanly", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ovis-account-list-"));
+  roots.push(root);
+  const stateDir = join(root, "state");
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(join(stateDir, "usage-removed.json"), JSON.stringify({ accounts: ["grok:default"] }));
+  const placeKey = (await import("./usage.ts")).legacyGrokPlaceKey("grok:default")!;
+  const stub = {
+    async report(): Promise<UsageReport> {
+      return { providers: [{ id: "grok", key: placeKey, account: null, plan: null, windows: [], problem: null, checked_at: null }] };
+    },
+    cachedReport(): UsageReport {
+      return { providers: [{ id: "grok", key: placeKey, account: null, plan: null, windows: [], problem: null, checked_at: null }] };
+    },
+  };
+  const list = new UsageAccountList(stateDir, stub);
+  const before = await list.reportWithStatus();
+  expect(before.removedReadable).toBe(true);
+  expect(before.report.providers).toEqual([]);
+  expect(before.report.removed?.map((a) => a.key)).toEqual([placeKey]);
+
+  list.restore(placeKey);
+  const after = await list.reportWithStatus();
+  expect(after.report.providers.map((a) => a.key)).toEqual([placeKey]);
+  expect(after.report.removed).toBeUndefined();
+});
+
+it("keeps a legacy removed workspace-only Codex key removed across sibling and future homes when restoring one home", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ovis-account-list-"));
+  roots.push(root);
+  const stateDir = join(root, "state");
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(join(stateDir, "usage-removed.json"), JSON.stringify({ accounts: ["codex:ws-shared"] }));
+  const placeA = "codex@0123456789aa";
+  const placeB = "codex@0123456789bb";
+  const placeC = "codex@0123456789cc";
+  let discovered = [placeA, placeB];
+  const makeStub = () => ({
+    async report(): Promise<UsageReport> {
+      return { providers: discovered.map((key) => ({ id: "codex" as const, key, account: null, plan: null, windows: [], problem: null, checked_at: null })) };
+    },
+    cachedReport(): UsageReport {
+      return { providers: discovered.map((key) => ({ id: "codex" as const, key, account: null, plan: null, windows: [], problem: null, checked_at: null })) };
+    },
+    legacyAliases(): ReadonlyMap<string, string> {
+      return new Map(discovered.map((key) => [key, "codex:ws-shared"]));
+    },
+  });
+
+  const list = new UsageAccountList(stateDir, makeStub());
+  const before = await list.reportWithStatus();
+  expect(before.removedReadable).toBe(true);
+  expect(before.report.providers).toEqual([]);
+  expect(before.report.removed?.map((a) => a.key)).toEqual([placeA, placeB]);
+  expect(list.peerExcludedKeys()?.has(placeA)).toBe(true);
+  expect(list.peerExcludedKeys()?.has(placeB)).toBe(true);
+
+  // Restoring placeA MUST leave sibling placeB excluded AND keep the legacy cover for future homes
+  list.restore(placeA);
+  const afterRestoreA = await list.reportWithStatus();
+  expect(afterRestoreA.report.providers.map((a) => a.key)).toEqual([placeA]);
+  expect(afterRestoreA.report.removed?.map((a) => a.key)).toEqual([placeB]);
+  expect(list.peerExcludedKeys()?.has(placeA)).toBe(false);
+  expect(list.peerExcludedKeys()?.has(placeB)).toBe(true);
+
+  // A third home discovered later in the same workspace stays excluded across restarts
+  discovered = [placeA, placeB, placeC];
+  const restarted = new UsageAccountList(stateDir, makeStub());
+  const afterThird = await restarted.reportWithStatus();
+  expect(afterThird.report.providers.map((a) => a.key)).toEqual([placeA]);
+  expect(afterThird.report.removed?.map((a) => a.key)).toEqual([placeB, placeC]);
+  expect(restarted.peerExcludedKeys()?.has(placeC)).toBe(true);
+
+  // Removing placeA again puts it back into removed cleanly
+  const del = await restarted.handle(new Request("http://127.0.0.1/api/usage/accounts", {
+    method: "DELETE",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ account: placeA }),
+  }));
+  expect(del.status).toBe(204);
+  const afterRemoveAgain = await restarted.reportWithStatus();
+  expect(afterRemoveAgain.report.providers).toEqual([]);
+  expect(afterRemoveAgain.report.removed?.map((a) => a.key)).toEqual([placeA, placeB, placeC]);
+});
+
+it("marks peer eligibility unreliable across restarts and routine removals until the corrupt backup is cleared", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ovis-account-list-"));
+  roots.push(root);
+  const stateDir = join(root, "state");
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(join(stateDir, "usage-removed.json"), "{not-json");
+  const stub = {
+    async report(): Promise<UsageReport> {
+      return {
+        providers: [
+          { id: "claude", key: "claude:acct-1", account: "a@b.c", plan: null, windows: [], problem: null, checked_at: null },
+          { id: "claude", key: "claude:acct-2", account: "b@b.c", plan: null, windows: [], problem: null, checked_at: null },
+        ],
+      };
+    },
+    cachedReport(): UsageReport {
+      return {
+        providers: [
+          { id: "claude", key: "claude:acct-1", account: "a@b.c", plan: null, windows: [], problem: null, checked_at: null },
+          { id: "claude", key: "claude:acct-2", account: "b@b.c", plan: null, windows: [], problem: null, checked_at: null },
+        ],
+      };
+    },
+  };
+  const first = new UsageAccountList(stateDir, stub);
+  const r1 = await first.reportWithStatus();
+  // Local recovery still lists the accounts, while peer sync eligibility stays unreliable
+  expect(r1.report.providers.map((a) => a.key)).toEqual(["claude:acct-1", "claude:acct-2"]);
+  expect(r1.removedReadable).toBe(false);
+  expect(first.peerExcludedKeys()).toBeNull();
+
+  // Even after a server restart (fresh instance seeing missing usage-removed.json + .corrupt-* backup), stays unreliable
+  const restarted = new UsageAccountList(stateDir, stub);
+  expect((await restarted.reportWithStatus()).removedReadable).toBe(false);
+  expect(restarted.cachedReportWithStatus().removedReadable).toBe(false);
+  expect(restarted.peerExcludedKeys()).toBeNull();
+
+  // Removing an unrelated account writes a valid usage-removed.json, yet corruption protection MUST stay active
+  // while the quarantined .corrupt-* backup remains on disk
+  const del = await restarted.handle(new Request("http://127.0.0.1/api/usage/accounts", {
+    method: "DELETE",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ account: "claude:acct-2" }),
+  }));
+  expect(del.status).toBe(204);
+  expect((await restarted.reportWithStatus()).removedReadable).toBe(false);
+  expect(restarted.peerExcludedKeys()).toBeNull();
+  const restartedAfterDelete = new UsageAccountList(stateDir, stub);
+  expect((await restartedAfterDelete.reportWithStatus()).removedReadable).toBe(false);
+  expect(restartedAfterDelete.peerExcludedKeys()).toBeNull();
+
+  // Only explicitly clearing the quarantined .corrupt-* backup restores peer reliability
+  const backups = readdirSync(stateDir).filter((name) => name.startsWith("usage-removed.json.corrupt-"));
+  expect(backups.length).toBeGreaterThan(0);
+  for (const name of backups) rmSync(join(stateDir, name));
+  expect((await restartedAfterDelete.reportWithStatus()).removedReadable).toBe(true);
+  expect(restartedAfterDelete.peerExcludedKeys()).toEqual(new Set(["claude:acct-2"]));
+});
+
+

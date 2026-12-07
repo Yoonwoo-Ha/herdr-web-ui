@@ -58,10 +58,16 @@ export interface UsageContext {
   now(): number;
 }
 
-interface Account {
+export interface UsageAccount {
   id: string;
   label: string | null;
+  /** Previous identifier for matching hidden/removed preferences after an identity becomes issuer-scoped. */
+  legacyId?: string;
+  /** When true, key by credential place (`id@hash`) so workspace-only or ambiguous claims stay local. */
+  localOnly?: true;
 }
+
+type Account = UsageAccount;
 
 interface SignIn {
   token: string;
@@ -106,7 +112,7 @@ export interface UsageProvider {
   signIns(ctx: UsageContext): Promise<Found[]>;
   /** A token-free reading matched to this sign-in; checked before endpoint expiry/backoff gates. */
   readLocal?(ctx: UsageContext, signIn: SignIn): Reading | null;
-  read(ctx: UsageContext, signIn: SignIn): Promise<Reading | null>;
+  read(ctx: UsageContext, signIn: SignIn, knownAccount?: Account | null): Promise<Reading | null>;
   /** Drop what the provider kept of its reads, as its sign-ins are looked up anew (UsageService.invalidate). */
   forget?(ctx: UsageContext): void;
   /**
@@ -392,9 +398,9 @@ const claude: UsageProvider = {
     const local = readStatusline(ctx.home, ctx.now());
     if (!local?.account || local.account.id !== signIn.account?.id) return null;
     const windows = claudeStatuslineWindows(local);
-    // a window that names no reset cannot be told to have started over: only a reading moments old counts for it; one
-    // whose window has started over never does
-    const current = !local.turnedOver && (windows.every((window) => window.resets_at !== null) || ctx.now() - local.readAt < FRESH_MS);
+    // Only a recently drawn status line stands in ahead of the usage endpoint: an older capture can
+    // lag behind usage on other machines for hours, so it only falls back when the endpoint cannot answer.
+    const current = !local.turnedOver && ctx.now() - local.readAt < FRESH_MS;
     return windows.length > 0 ? { plan: signIn.plan ?? null, windows, checkedAt: local.readAt, current } : null;
   },
   async read(ctx, signIn) {
@@ -433,10 +439,18 @@ function codexSignIn(source: string | null): SignIn | null {
   const auth = record(claims["https://api.openai.com/auth"]);
   const workspace = text(tokens["account_id"]) ?? text(auth["chatgpt_account_id"]);
   const email = text(record(claims["https://api.openai.com/profile"])["email"]) ?? text(jwtClaims(text(tokens["id_token"]) ?? "")["email"]);
-  // limits are per person in a workspace: the same email in a team workspace is another plan
+  // limits are per person in a workspace: the same email in a team workspace is another plan.
+  // Only a verified person-and-workspace identity (`chatgpt_account_user_id`, or both `user` and `workspace`)
+  // is shared across PCs; workspace-only, user-only, or email-only credentials stay place-keyed (`localOnly`)
+  // while keeping their pre-upgrade `id` so persisted hidden/removed exclusions still match on upgrade.
   const user = text(auth["chatgpt_user_id"]) ?? text(auth["user_id"]);
-  const id = text(auth["chatgpt_account_user_id"]) ?? (user || workspace ? [user, workspace].filter(Boolean).join("__") : email);
-  return { token, expiresAt: jwtExpiry(token), plan: text(auth["chatgpt_plan_type"]), chatgptAccount: workspace, account: id ? { id, label: email } : null };
+  const accountUser = text(auth["chatgpt_account_user_id"]);
+  const legacyId = accountUser ?? (user || workspace ? [user, workspace].filter(Boolean).join("__") : email);
+  const verifiedShared = Boolean(accountUser || (user && workspace));
+  const account: Account | null = legacyId
+    ? { id: legacyId, label: email, ...(verifiedShared ? {} : { localOnly: true as const }) }
+    : null;
+  return { token, expiresAt: jwtExpiry(token), plan: text(auth["chatgpt_plan_type"]), chatgptAccount: workspace, account };
 }
 
 function codexWindow(value: unknown, now: number, scope: string | null = null): UsageWindow | null {
@@ -720,8 +734,10 @@ const grok: UsageProvider = {
     return Object.entries(record(parseJson(readText(join(ctx.home, ".grok", "auth.json"))))).flatMap(([source, entry]): Found[] => {
       const value = record(entry);
       const token = text(value["key"]);
-      const id = text(value["user_id"]) ?? text(value["principal_id"]) ?? source;
-      return token ? [{ source, token, expiresAt: epochMs(value["expires_at"] ?? value["expires"]), account: { id, label: text(value["email"]) } }] : [];
+      // Only a provider-assigned account ID (`user_id` or `principal_id`) identifies the account across PCs;
+      // a local slot name such as `default` stays place-keyed (`grok@<hash>`) so unrelated users never collide.
+      const id = text(value["user_id"]) ?? text(value["principal_id"]);
+      return token ? [{ source, token, expiresAt: epochMs(value["expires_at"] ?? value["expires"]), account: id ? { id, label: text(value["email"]) } : null }] : [];
     });
   },
   async read(ctx, signIn) {
@@ -867,16 +883,20 @@ function opencodeOauth(entry: Json, row: { id: string | null; label: string | nu
   const token = text(entry["access"]);
   if (!token) return null;
   const metadata = record(entry["metadata"]);
+  const accountIdPart = text(metadata["accountID"]);
   const org = text(metadata["orgID"]);
-  const id = [text(metadata["accountID"]), org].filter(Boolean).join("__") || row.id;
+  const id = [accountIdPart, org].filter(Boolean).join("__") || row.id;
   const server = (text(metadata["server"]) ?? OPENCODE_CONSOLE).replace(/^https:\/\/console\.opencode\.ai(?=\/|$)/, OPENCODE_CONSOLE);
   const origin = URL.parse(server)?.origin;
   const publicConsole = origin === OPENCODE_ORIGIN;
   // Console account and workspace IDs are local to their issuer. Keep non-public server names out of reports.
   const accountId = id && !publicConsole ? `${createHash("sha256").update(origin ?? server).digest("hex")}:${id}` : id;
+  // Require both a person accountID and orgID before treating an OpenCode sign-in as cross-PC shared;
+  // org-only (`wrk_1`) or local SQLite row IDs (`cred_a`) stay local-only so distinct members never collide.
+  const verifiedShared = Boolean(accountIdPart && org);
   return {
     token, expiresAt: number(entry["expires"]), opencodeOrg: publicConsole ? org : null,
-    account: accountId ? { id: accountId, label: text(metadata["email"]) ?? row.label } : null,
+    account: accountId ? { id: accountId, label: text(metadata["email"]) ?? row.label, ...(!verifiedShared ? { localOnly: true } : {}) } : null,
   };
 }
 
@@ -1021,7 +1041,7 @@ function devinSignIn(source: string | null): SignIn | null {
   const credentials = record(parsed);
   const token = text(credentials["windsurf_api_key"]);
   if (!token) return null;
-  if (!Object.hasOwn(credentials, "api_server_url")) return { token, expiresAt: null };
+  if (!Object.hasOwn(credentials, "api_server_url")) return { token, expiresAt: null, devinServer: DEVIN_API_SERVER };
   const base = text(credentials["api_server_url"]);
   // URL parsing alone treats https:///tenant as a host, not a missing authority.
   if (base === null || !/^https:\/\/[^/\\?#\s]/i.test(base)) return null;
@@ -1047,10 +1067,15 @@ function devinWindow(planStatus: Json, remainingKey: string, resetKey: string, s
  * The account a GetUserStatus answer names: the user id keys the row (it survives an email change),
  * the email labels it.
  */
-function devinAccount(user: Json): Account | null {
+function devinAccount(user: Json, issuer: string | undefined): Account | null {
   const email = text(user["email"]);
-  const id = text(user["userId"]) ?? email;
-  return id === null ? null : { id, label: email ?? text(user["name"]) };
+  const userId = text(user["userId"]);
+  const legacyId = userId ?? email;
+  if (legacyId === null) return null;
+  const label = email ?? text(user["name"]);
+  if (!issuer || !userId) return { id: legacyId, legacyId, label, localOnly: true };
+  const scope = createHash("sha256").update(issuer).digest("hex");
+  return { id: `${scope}:${userId}`, legacyId, label };
 }
 
 const devin: UsageProvider = {
@@ -1093,7 +1118,7 @@ const devin: UsageProvider = {
     return {
       plan: text(planInfo["planName"]), windows,
       credits: micros === null ? null : { kind: "balance", balance: micros / 1_000_000, unlimited: false, currency: "USD" },
-      account: devinAccount(user),
+      account: devinAccount(user, signIn.devinServer),
     };
   },
 };
@@ -1255,6 +1280,8 @@ interface Entry {
   holder: string;
   /** when the endpoint was last asked for this account: beside a status line that stands in, once per STALE_MS (#4908) */
   askedAt: number | null;
+  /** pre-upgrade key (e.g. `grok:default` or `codex:<workspace>`) for a now place-keyed local-only credential */
+  legacyKey?: string;
   gone?: true;
 }
 
@@ -1274,9 +1301,12 @@ export class UsageService {
     this.searches.delete(provider);
     this.providers.find((each) => each.id === provider)?.forget?.(this.ctx);
     // the hidden list as it is now: hiding an account starts no report, so the last report's may not name it yet
-    const skipped = this.skipped();
+    const skipped = expandSkipped(this.skipped());
     for (const [source, entry] of this.entries) {
       if (source.startsWith(`${provider}|`) && !(entry.usage && skipped.has(entry.usage.key))) this.entries.delete(source);
+    }
+    for (const key of this.refusals.keys()) {
+      if (key.startsWith(`${provider}:`) || key.startsWith(`${provider}#`)) this.refusals.delete(key);
     }
   }
   statusline(): StatuslineInstallState {
@@ -1305,11 +1335,17 @@ export class UsageService {
   private readonly searches = new Map<UsageProviderId, Search>();
   private readonly entries = new Map<string, Entry>();
   private readonly backoffs = new Map<string, number>();
+  /** When a 403 refusal to a non-expired token fell back to a local status line, wait STALE_MS before auto-reprobing. */
+  private readonly refusals = new Map<string, number>();
   private pending: Promise<UsageReport> | null = null;
   private pendingRefresh = false;
   private readonly records = new Map<RecordedSource, { readAt: number; readings: RecordedReading[] }>();
   private skipped: () => ReadonlySet<string> = () => new Set();
+  private legacyExempt: () => ReadonlySet<string> = () => new Set();
   private lastSkipped: ReadonlySet<string> = new Set();
+  private lastExempt: ReadonlySet<string> = new Set();
+  /** Maps discovered place-keyed local-only keys (`grok@<hash>`, `codex@<hash>`) to their pre-upgrade `id:legacy` keys. */
+  private readonly aliases = new Map<string, string>();
   /**
    * The hidden accounts whose kept reading was evicted (#3391), by key: their provider, whose sign-in held them
    * (holderOf) and their name. Only the reading goes: a sign-in that names no account is known as hidden again by its
@@ -1332,12 +1368,46 @@ export class UsageService {
   }
 
   /**
+   * Synchronous snapshot of readings already held in memory, without discovering credentials or
+   * contacting any provider. Used by peer sync when a cold collection exceeds its fast-reply budget.
+   */
+  cachedReport(): UsageReport {
+    const now = this.ctx.now();
+    const byKey = new Map<string, ProviderUsage>();
+    for (const provider of this.providers) {
+      for (const source of this.searches.get(provider.id)?.sources ?? []) {
+        const usage = this.entries.get(source)?.usage ?? null;
+        if (!usage) continue;
+        const held = byKey.get(usage.key);
+        if (!held || (held.problem !== null && usage.problem === null)) byKey.set(usage.key, usage);
+      }
+    }
+    return { server_time: new Date(now).toISOString(), providers: [...byKey.values()] };
+  }
+
+  /**
    * A provider whose every listed account is among `keys` is not searched again: hiding or removing an
    * account must stop reading its credentials, not only showing them (#3333). Its last numbers stay, so it
    * can be shown or restored. An account without the plan is never listed, so it cannot hold a provider
    * back; a provider not searched yet is searched once, whatever `keys` names, so a new account is still found.
    */
-  skipAccounts(keys: () => ReadonlySet<string>): void { this.skipped = keys; }
+  skipAccounts(keys: () => ReadonlySet<string>, legacyExempt?: () => ReadonlySet<string>): void {
+    this.skipped = keys;
+    this.legacyExempt = legacyExempt ?? (() => new Set());
+  }
+
+  /** Maps discovered place-keyed local-only keys (`grok@<hash>`, `codex@<hash>`, `opencode@<hash>`) to their legacy pre-upgrade keys. */
+  legacyAliases(): ReadonlyMap<string, string> { return this.aliases; }
+
+  private isSkippedKey(key: string, legacyKey: string | undefined, skipped: ReadonlySet<string>, exempt: ReadonlySet<string>): boolean {
+    if (skipped.has(key)) return true;
+    return legacyKey !== undefined && !exempt.has(key) && skipped.has(legacyKey);
+  }
+
+  private isSkippedEntry(usage: ProviderUsage | null, legacyKey: string | undefined, skipped: ReadonlySet<string>, exempt: ReadonlySet<string>): boolean {
+    if (usage === null) return false;
+    return this.isSkippedKey(usage.key, legacyKey, skipped, exempt);
+  }
 
   private async collect(refresh: boolean): Promise<UsageReport> {
     const now = this.ctx.now();
@@ -1345,23 +1415,38 @@ export class UsageService {
     const apiKey = this.providers.some((provider) => provider.id === "antigravity") && await antigravityUsesApiKey(this.ctx);
     if (apiKey) this.invalidate("antigravity");
     const providers = apiKey ? this.providers.filter((provider) => provider.id !== "antigravity") : this.providers;
-    const skipped = this.skipped();
+    const skipped = expandSkipped(this.skipped());
+    const exempt = new Set(this.legacyExempt());
     // an account shown again is looked up and read anew now, its provider's last search no longer standing for it;
     // the provider's other accounts keep their readings, so one still hidden is not read for it
     const shownAgain = new Set([...this.lastSkipped].filter((key) => !skipped.has(key)));
     for (const [source, entry] of this.entries) {
-      if (entry.usage && shownAgain.has(entry.usage.key)) { this.searches.delete(entry.usage.id); this.entries.delete(source); }
+      if (entry.usage === null) continue;
+      const wasSkipped = this.isSkippedEntry(entry.usage, entry.legacyKey, this.lastSkipped, this.lastExempt);
+      const nowSkipped = this.isSkippedEntry(entry.usage, entry.legacyKey, skipped, exempt);
+      if (wasSkipped && !nowSkipped) {
+        this.searches.delete(entry.usage.id);
+        this.entries.delete(source);
+      }
     }
     // one whose kept reading was dropped (#3391) is known by its key alone, never by a prefix: a Hub account's key
     // starts with its provider's id too, and must not send a fully hidden provider to its credentials
     for (const [key, { provider }] of this.dropped) {
-      if (shownAgain.has(key)) this.searches.delete(provider);
-      if (!skipped.has(key)) this.dropped.delete(key);
+      const legacy = this.aliases.get(key);
+      const nowSkipped = this.isSkippedKey(key, legacy, skipped, exempt);
+      if (shownAgain.has(key) || !nowSkipped) this.searches.delete(provider);
+      if (!nowSkipped) this.dropped.delete(key);
     }
     this.lastSkipped = skipped;
+    this.lastExempt = exempt;
     const usages = await Promise.all(providers.map((provider) => {
-      const listed = (this.searches.get(provider.id)?.sources ?? []).flatMap((source) => this.entries.get(source)?.usage ?? []);
-      return listed.length > 0 && listed.every((usage) => skipped.has(usage.key)) ? listed : this.collectProvider(provider, now, refresh);
+      const entries = (this.searches.get(provider.id)?.sources ?? []).flatMap((source) => {
+        const entry = this.entries.get(source);
+        return entry?.usage ? [entry] : [];
+      });
+      return entries.length > 0 && entries.every((entry) => this.isSkippedEntry(entry.usage, entry.legacyKey, skipped, exempt))
+        ? entries.map((entry) => entry.usage!)
+        : this.collectProvider(provider, now, refresh);
     }));
     const byKey = new Map<string, ProviderUsage>();
     for (const usage of usages.flat()) {
@@ -1406,26 +1491,28 @@ export class UsageService {
     // a hidden account its sign-in names keeps its last reading wherever it is found now, so its credentials are not used (#3333)
     const keptFor = (signIn: Found): Entry | undefined => {
       const ours = (source: string) => source.startsWith(`${provider.id}|`);
-      // one that names no account is the hidden one whose sign-in it holds, wherever that reading is kept, so the
+      // one that names no shared account is the hidden one whose sign-in it holds, wherever that reading is kept, so the
       // order sign-ins are judged in cannot read it before its old place lets the reading go
-      if (!signIn.account) {
+      if (!signIn.account || signIn.account.localOnly) {
         if ("locked" in signIn) return undefined;
         const holder = holderOf(signIn);
-        return [...this.entries].find(([source, entry]) => ours(source) && entry.holder === holder && entry.usage !== null && this.lastSkipped.has(entry.usage.key))?.[1];
+        return [...this.entries].find(([source, entry]) => ours(source) && entry.holder === holder && this.isSkippedEntry(entry.usage, entry.legacyKey, this.lastSkipped, this.lastExempt))?.[1];
       }
       const key = accountKey(provider.id, signIn.account, signIn.source);
       if (!this.lastSkipped.has(key)) return undefined;
       return [...this.entries].find(([source, entry]) => ours(source) && entry.usage?.key === key)?.[1];
     };
     // which hidden account a sign-in is, from the hidden list alone, never from whether a reading of it is kept: the key
-    // it names, or, for one that names none, the holder of a hidden reading evicted before (dropped)
-    const hiddenAs = (signIn: Found): { key: string; account: string | null } | undefined => {
+    // it names, a legacy pre-upgrade key for a now place-keyed local-only credential, or the holder of an evicted reading
+    const hiddenAs = (signIn: Found): { key: string; account: string | null; legacyKey?: string } | undefined => {
       if ("locked" in signIn) return undefined;
-      // only a sign-in that names its account is that account by its key: one that names none is keyed by its place,
-      // which another sign-in found there does not make the hidden one (#3425 keeps the rest of that gap)
-      if (signIn.account) {
-        const own = accountKey(provider.id, signIn.account, signIn.source);
+      const own = accountKey(provider.id, signIn.account, signIn.source);
+      const legacy = legacyKeyOf(provider.id, signIn);
+      if (legacy !== null && own !== legacy) this.aliases.set(own, legacy);
+      if (signIn.account && !signIn.account.localOnly) {
         if (this.lastSkipped.has(own)) return { key: own, account: signIn.account.label };
+      } else if (legacy !== null && this.isSkippedKey(own, legacy, this.lastSkipped, this.lastExempt)) {
+        return { key: own, account: signIn.account?.label ?? null, legacyKey: legacy };
       }
       const holder = holderOf(signIn);
       const evicted = [...this.dropped].find(([, drop]) => drop.provider === provider.id && drop.holder === holder);
@@ -1433,25 +1520,37 @@ export class UsageService {
     };
     const read = await Promise.all(found.map(async (signIn): Promise<[string, Entry]> => {
       const source = `${provider.id}|${signIn.source}`;
+      const legacy = legacyKeyOf(provider.id, signIn);
+      const ownPlace = accountKey(provider.id, signIn.account, signIn.source);
+      if (legacy !== null && ownPlace !== legacy) this.aliases.set(ownPlace, legacy);
       const kept = keptFor(signIn);
-      if (kept) return [source, { usage: kept.usage, readAt: kept.readAt, nextAt: kept.nextAt, holder: kept.holder, askedAt: kept.askedAt }];
+      if (kept) return [source, { usage: kept.usage, readAt: kept.readAt, nextAt: kept.nextAt, holder: kept.holder, askedAt: kept.askedAt, ...(kept.legacyKey ? { legacyKey: kept.legacyKey } : {}) }];
       const entry = this.entries.get(source);
       // Reuse a reading only for the same holder, including during its Retry-After.
       // Hidden or removed accounts keep their last reading without using their credentials (#3333).
-      const key = entry?.usage?.key;
-      const hidden = key !== undefined && this.lastSkipped.has(key);
-      const current = entry !== undefined && entry.holder === holderOf(signIn) &&
+      const hidden = this.isSkippedEntry(entry?.usage ?? null, entry?.legacyKey ?? legacy ?? undefined, this.lastSkipped, this.lastExempt);
+      const locked = "locked" in signIn;
+      const sameHolder = entry !== undefined && entry.holder === holderOf(signIn);
+      // A temporarily locked keychain is an unreadable credential, not a confirmed replacement: keep the prior
+      // account identity, numbers, and holder unless the place explicitly names a different account.
+      const lockedSamePlace = locked && entry !== undefined && (!signIn.account || entry.usage?.key === ownPlace);
+      const current = (sameHolder || (lockedSamePlace && hidden)) &&
         // a forced refresh reads a rate-limited one again too: its backoff keeps the endpoint unasked, and a status-line
         // reading that came meanwhile can stand in
         (hidden || (now < entry.nextAt && !forced));
-      if (current) return [source, { usage: entry.usage, readAt: entry.readAt, nextAt: entry.nextAt, holder: entry.holder, askedAt: entry.askedAt }];
+      if (current) return [source, { usage: entry.usage, readAt: entry.readAt, nextAt: entry.nextAt, holder: entry.holder, askedAt: entry.askedAt, ...(entry.legacyKey ? { legacyKey: entry.legacyKey } : {}) }];
       if (hidden && entry?.usage) this.dropped.set(entry.usage.key, { provider: provider.id, holder: entry.holder, account: entry.usage.account });
       // a hidden account with no reading kept (evicted, or never read by this server) is listed unread, never read
       const as = hiddenAs(signIn);
       if (as !== undefined) {
-        return [source, { usage: { id: provider.id, key: as.key, account: as.account, plan: "locked" in signIn ? null : signIn.plan ?? null, windows: [], problem: null, checked_at: null }, readAt: now, nextAt: now, holder: holderOf(signIn), askedAt: null }];
+        return [source, { usage: { id: provider.id, key: as.key, account: as.account, plan: "locked" in signIn ? null : signIn.plan ?? null, windows: [], problem: null, checked_at: null }, readAt: now, nextAt: now, holder: holderOf(signIn), askedAt: null, ...(as.legacyKey ? { legacyKey: as.legacyKey } : {}) }];
       }
-      return [source, await this.read(provider, signIn, hidden ? null : entry?.usage ?? null, hidden ? null : entry?.askedAt ?? null, now)];
+      // Drop prior identity and numbers when the credential holder changed (e.g. a different token in an unnamed home like Kimi),
+      // while preserving prior identity, reading, and holder across a temporarily locked keychain.
+      const reuseEntry = !hidden && (sameHolder || lockedSamePlace);
+      const next = await this.read(provider, signIn, reuseEntry ? entry.usage : null, reuseEntry ? entry.askedAt : null, now, forced, lockedSamePlace ? entry.holder : undefined);
+      const nextLegacy = legacy ?? (next.usage ? this.aliases.get(next.usage.key) : undefined) ?? (lockedSamePlace ? entry?.legacyKey : undefined);
+      return [source, nextLegacy !== undefined ? { ...next, legacyKey: nextLegacy } : next];
     }));
     // only a search that completed drops the places it did not find, a hidden one kept past invalidate (no search) included;
     // a hidden account it did not name (gone, or a lookup that failed) keeps one reading for one such search, so it is not
@@ -1462,35 +1561,38 @@ export class UsageService {
       for (const [source, entry] of this.entries) {
         if (!source.startsWith(`${provider.id}|`) || read.some(([found]) => found === source)) continue;
         const key = entry.usage?.key;
-        if (key !== undefined && this.lastSkipped.has(key) && !named.has(key) && entry.gone !== true) {
+        const entrySkipped = this.isSkippedEntry(entry.usage, entry.legacyKey, this.lastSkipped, this.lastExempt);
+        if (key !== undefined && entrySkipped && !named.has(key) && entry.gone !== true) {
           named.add(key);
           entry.gone = true;
           continue;
         }
-        if (key !== undefined && this.lastSkipped.has(key) && !named.has(key)) this.dropped.set(key, { provider: provider.id, holder: entry.holder, account: entry.usage?.account ?? null });
+        if (key !== undefined && entrySkipped && !named.has(key)) this.dropped.set(key, { provider: provider.id, holder: entry.holder, account: entry.usage?.account ?? null });
         this.entries.delete(source);
       }
       for (const key of named) this.dropped.delete(key);
     }
     for (const [source, entry] of read) this.entries.set(source, entry);
     const sources = read.map(([source]) => source);
-    const timed = read.filter(([, entry]) => !(entry.usage && this.lastSkipped.has(entry.usage.key)));
+    const timed = read.filter(([, entry]) => !this.isSkippedEntry(entry.usage, entry.legacyKey, this.lastSkipped, this.lastExempt));
     this.searches.set(provider.id, { readAt: now, nextAt: Math.min(now + FRESH_MS, ...timed.map(([, entry]) => entry.nextAt)), sources });
     return usages(sources);
   }
 
-  private async read(provider: UsageProvider, found: Found, previous: ProviderUsage | null, previousAskedAt: number | null, now: number): Promise<Entry> {
+  private async read(provider: UsageProvider, found: Found, previous: ProviderUsage | null, previousAskedAt: number | null, now: number, forced = false, lockedHolder?: string): Promise<Entry> {
     // an account is known by its id; one the sign-in does not name, by where it was found (hashed:
     // the key reaches the browser, the credential's path must not)
     const identity = (account: Account | null | undefined) => {
       const known = account ?? found.account ?? null;
-      return { key: accountKey(provider.id, known, found.source), account: known?.label ?? null };
+      const key = accountKey(provider.id, known, found.source);
+      if (known?.legacyId) this.aliases.set(key, `${provider.id}:${known.legacyId}`);
+      return { key, account: known?.label ?? null };
     };
     // the last numbers stay, named by what went wrong since - unless the place now holds another
     // account's sign-in: those numbers and that name were someone else's
     const kept = previous !== null && (!found.account || previous.key === identity(null).key) ? previous : null;
     let askedAt = kept ? previousAskedAt : null;
-    const settle = (usage: ProviderUsage | null, wait: number): Entry => ({ usage, readAt: now, nextAt: now + wait, holder: holderOf(found), askedAt });
+    const settle = (usage: ProviderUsage | null, wait: number): Entry => ({ usage, readAt: now, nextAt: now + wait, holder: lockedHolder ?? holderOf(found), askedAt });
     const keep = (problem: UsageProblem, plan: string | null, wait: number, more: Pick<ProviderUsage, "failure" | "statusline_offer"> = {}) => settle({
       id: provider.id, ...(kept ? { key: kept.key, account: kept.account } : identity(null)),
       plan: kept?.plan ?? plan, windows: kept?.windows ?? [], ...extras(kept ?? {}), problem, ...more, checked_at: kept?.checked_at ?? null,
@@ -1498,20 +1600,48 @@ export class UsageService {
     if ("locked" in found) return keep("locked", null, FRESH_MS);
     const signIn: SignIn = found;
     const local = provider.readLocal?.(this.ctx, signIn) ?? null;
-    const fromLocal = (reading: Reading, endpoint: { windows: readonly UsageWindow[]; resets?: UsageResets | null; credits?: UsageCredits | null } | null = kept): Entry => {
-      // what the status line is not handed (a model's own week, extra usage) is as the endpoint last gave it
-      const named = (window: UsageWindow) => reading.windows.some((own) => own.kind === window.kind && own.scope === window.scope);
-      const others = (endpoint?.windows ?? []).filter((window) => !named(window) && (window.resets_at === null || Date.parse(window.resets_at) > now));
-      const resets = [...reading.windows, ...others].flatMap((window) => window.resets_at === null ? [] : [Date.parse(window.resets_at)]);
-      // read again by the time the reading is too old to count (STALE_MS) or a window it shows starts over
-      const until = [...resets, (reading.checkedAt ?? now) + STALE_MS].map((at) => at - now);
-      return settle({ id: provider.id, ...identity(reading.account), plan: reading.plan ?? signIn.plan ?? null,
-        windows: [...reading.windows, ...others], ...extras(endpoint ?? {}), problem: null, checked_at: new Date(reading.checkedAt ?? now).toISOString() }, Math.min(FRESH_MS, ...until));
+    const localAt = local?.checkedAt ?? now;
+    const keptAt = kept?.checked_at ? Date.parse(kept.checked_at) : NaN;
+    const windowObservedAt = (window: UsageWindow, parentAt: number): number => {
+      const own = window.checked_at ? Date.parse(window.checked_at) : NaN;
+      return Number.isFinite(own) ? own : parentAt;
     };
-    // the numbers Claude's own status line drew, while they still describe every window, win; the endpoint is asked beside
-    // them only once per STALE_MS, for what the line is not handed (a model's own week, extra usage: #4908)
-    const current = local?.current ? local : null;
-    if (current && askedAt !== null && now - askedAt < STALE_MS) return fromLocal(current);
+    const fromLocal = (reading: Reading, endpoint: { windows: readonly UsageWindow[]; resets?: UsageResets | null; credits?: UsageCredits | null; checked_at?: string | null } | null = kept): Entry => {
+      const readingAt = reading.checkedAt ?? now;
+      const endpointAt = endpoint?.checked_at ? Date.parse(endpoint.checked_at) : NaN;
+      // what the status line is not handed (a model's own week, extra usage) is as the endpoint last gave it;
+      // keep an older endpoint window's own observation time when the status line is newer
+      const named = (window: UsageWindow) => reading.windows.some((own) => own.kind === window.kind && own.scope === window.scope);
+      const others = (endpoint?.windows ?? [])
+        .filter((window) => !named(window) && (window.resets_at === null || Date.parse(window.resets_at) > now))
+        .map((window): UsageWindow => {
+          if (window.checked_at !== undefined) return window;
+          return Number.isFinite(endpointAt) && endpointAt < readingAt
+            ? { ...window, checked_at: new Date(endpointAt).toISOString() }
+            : window;
+        });
+      const resets = [...reading.windows, ...others].flatMap((window) => window.resets_at === null ? [] : [Date.parse(window.resets_at)]);
+      // read again by the time a current capture ages past FRESH_MS, a fallback ages past STALE_MS, or a window starts over
+      const expiry = readingAt + (reading.current ? FRESH_MS : STALE_MS);
+      const until = [...resets, expiry].map((at) => Math.max(1_000, at - now));
+      return settle({ id: provider.id, ...identity(reading.account), plan: reading.plan ?? signIn.plan ?? null,
+        windows: [...reading.windows, ...others], ...extras(endpoint ?? {}), problem: null, checked_at: new Date(readingAt).toISOString() }, Math.min(FRESH_MS, ...until));
+    };
+    // Never let an older local status line regress a newer reading already held from the live endpoint.
+    // Check recency per window so an older overlapping window never disqualifies an unrelated missing window.
+    const windowRegressesKept = (window: UsageWindow): boolean => {
+      if (kept === null || !Number.isFinite(keptAt)) return false;
+      const prior = kept.windows.find((held) => held.kind === window.kind && held.scope === window.scope);
+      return prior !== undefined && windowObservedAt(prior, keptAt) > localAt;
+    };
+    const localRegressesKept = local !== null && local.windows.some(windowRegressesKept);
+    const canStandIn = local !== null && !localRegressesKept && !(Number.isFinite(keptAt) && keptAt > localAt);
+    // A status line drawn within FRESH_MS skips the endpoint while the endpoint was asked within STALE_MS
+    // (for what the line is not handed: a model's own week, extra usage: #4908), unless the user forced a refresh.
+    const current = canStandIn && local.current ? local : null;
+    if (current && !forced && askedAt !== null && now - askedAt < STALE_MS) return fromLocal(current);
+    // A fresh status line can supplement any missing window from a partial live response whose own observation is not regressed.
+    const supplement = local !== null && local.current ? local : null;
     // Claude's endpoint could not give the limits but its status line can stand in: offered only where it can be turned
     // on (never on Windows, never once it is on), and only for the sign-in in the config directory the switch changes:
     // another one's status line is not wrapped
@@ -1520,29 +1650,56 @@ export class UsageService {
       const statusline = this.statusline();
       return statusline.supported && !statusline.installed && this.switchesConfigOf(found.source) ? { statusline_offer: true } : {};
     };
-    const fallback = current ?? (local !== null && !(kept?.checked_at && Date.parse(kept.checked_at) > (local.checkedAt ?? now)) ? local : null);
+    const fallback = canStandIn ? local : null;
     if (signIn.expiresAt !== null && signIn.expiresAt <= now) return fallback ? fromLocal(fallback) : keep("expired", signIn.plan ?? null, RETRY_MS);
-    const backoff = found.account ? `${provider.id}:${found.account.id}` : `${provider.id}#${createHash("sha256").update(signIn.token).digest("hex")}`;
+    const backoff = found.account && !found.account.localOnly ? `${provider.id}:${found.account.id}` : `${provider.id}#${createHash("sha256").update(signIn.token).digest("hex")}`;
     const until = this.backoffs.get(backoff);
     // looked at again within FRESH_MS though the backoff runs longer: a status-line reading may come meanwhile, and the
     // backoff still keeps the endpoint unasked
     if (until !== undefined && now < until) return fallback ? fromLocal(fallback) : keep("rate_limited", signIn.plan ?? null, Math.min(until - now, FRESH_MS), offer());
     this.backoffs.delete(backoff);
+    // On a network where the endpoint refuses a live token with 403, keep falling back to the status line for STALE_MS
+    // without hammering the endpoint on every poll; an explicit refresh still probes again.
+    const refusedUntil = this.refusals.get(backoff);
+    if (fallback && !forced && refusedUntil !== undefined && now < refusedUntil) return fromLocal(fallback);
+    const keptAccount: Account | null = kept && kept.key.startsWith(`${provider.id}:`)
+      ? { id: kept.key.slice(provider.id.length + 1), label: kept.account }
+      : null;
     askedAt = now;
     try {
-      const reading = await provider.read(this.ctx, signIn);
-      if (current) return fromLocal(current, reading ?? kept);
-      if (reading === null) return settle(null, FRESH_MS);
+      const reading = await provider.read(this.ctx, signIn, keptAccount);
+      this.refusals.delete(backoff);
+      if (reading === null) return current ? fromLocal(current, kept) : settle(null, FRESH_MS);
+      // A live 200 response from the endpoint is always at least as fresh as a prior local status line, so its windows win.
+      // Only supplement windows the live response omitted with a fresh (`supplement`) status line, checking recency per
+      // missing window and stamping each with its own older observation time so consecutive live reads still advance `checked_at`.
+      if (reading.windows.length === 0) {
+        if (current) return fromLocal(current, reading);
+        if (supplement && !localRegressesKept) return fromLocal(supplement, reading);
+      }
+      const present = (window: UsageWindow) => reading.windows.some((own) => own.kind === window.kind && own.scope === window.scope);
+      const supplementAt = supplement?.checkedAt ?? now;
+      const missing = supplement
+        ? supplement.windows
+            .filter((window) => !present(window) && !windowRegressesKept(window))
+            .map((window): UsageWindow => supplementAt < now ? { ...window, checked_at: new Date(supplementAt).toISOString() } : window)
+        : [];
+      const windows = missing.length > 0 ? [...missing, ...reading.windows] : reading.windows;
+      const upcoming = missing.length > 0
+        ? [...windows.flatMap((window) => window.resets_at === null ? [] : [Date.parse(window.resets_at)]), supplementAt + FRESH_MS].filter((at) => Number.isFinite(at) && at > now)
+        : [];
+      const wait = Math.min(FRESH_MS, ...upcoming.map((at) => Math.max(1_000, at - now)));
       return settle({
-        id: provider.id, ...identity(reading.account), plan: reading.plan ?? signIn.plan ?? null, windows: reading.windows, ...extras(reading), problem: null, checked_at: new Date(now).toISOString(),
-      }, FRESH_MS);
+        id: provider.id, ...identity(reading.account), plan: reading.plan ?? signIn.plan ?? null, windows, ...extras(reading), problem: null, checked_at: new Date(now).toISOString(),
+      }, wait);
     } catch (error) {
       const wait = Math.max(RETRY_MS, error instanceof UsageHttpError ? error.retryAfterMs ?? FRESH_MS : 0);
       if (error instanceof UsageHttpError && error.status === 429) this.backoffs.set(backoff, now + wait);
+      const refused = error instanceof UsageHttpError && error.status === 403 && (signIn.expiresAt === null || signIn.expiresAt > now);
+      if (refused && fallback) this.refusals.set(backoff, now + STALE_MS);
       if (fallback) return fromLocal(fallback);
       if (error instanceof UsageHttpError && (error.status === 401 || error.status === 403)) {
         // a 403 for a token that has not expired is a refusal, not an expiry: the status line can stand in
-        const refused = error.status === 403 && (signIn.expiresAt === null || signIn.expiresAt > now);
         return keep("expired", signIn.plan ?? null, RETRY_MS, refused ? offer() : {});
       }
       if (error instanceof UsageHttpError && error.status === 429) return keep("rate_limited", signIn.plan ?? null, Math.min(wait, FRESH_MS), offer());
@@ -1569,13 +1726,41 @@ function standingIn(own: ProviderUsage, record: RecordedUsage): ProviderUsage {
 
 /** Whose sign-in a place holds: the account it names, else its token, hashed (kept in memory only, never reported). */
 function holderOf(found: Found): string {
-  if (found.account) return `account:${found.account.id}`;
-  return "locked" in found ? "locked" : `token:${createHash("sha256").update(found.token).digest("hex")}`;
+  if (found.account && !found.account.localOnly) return `account:${found.account.id}`;
+  if ("locked" in found) return "locked";
+  const credential = found.devinServer ? JSON.stringify([found.devinServer, found.token]) : found.token;
+  return `token:${createHash("sha256").update(credential).digest("hex")}`;
 }
 
-/** The key an account is listed by: its id, or, for a sign-in that names none, where it was found, hashed. */
+/** The key an account is listed by: its id, or, for a sign-in that names none (or is local-only), where it was found, hashed. */
 function accountKey(id: UsageProviderId, account: Account | null | undefined, source: string): string {
-  return account ? `${id}:${account.id}` : `${id}@${createHash("sha256").update(source).digest("hex").slice(0, 12)}`;
+  return account && !account.localOnly ? `${id}:${account.id}` : `${id}@${createHash("sha256").update(source).digest("hex").slice(0, 12)}`;
+}
+
+/** Pre-upgrade key for a credential that switched to a local place key (`grok:<slot>` or `codex:<workspace|user|email>`). */
+function legacyKeyOf(id: UsageProviderId, found: Found): string | null {
+  if (found.account?.localOnly) return `${id}:${found.account.id}`;
+  if (id === "grok" && !found.account) return `grok:${found.source}`;
+  return null;
+}
+
+/**
+ * Before ID-less Grok slots became place-keyed (`grok@<hash>`), they were keyed as `grok:<slot>`.
+ * Maps a legacy `grok:<slot>` key to its current place key so upgraded hidden and removed lists still match.
+ */
+export function legacyGrokPlaceKey(key: string): string | null {
+  if (!key.startsWith("grok:") || key.startsWith("grok:cliproxy:")) return null;
+  const slot = key.slice("grok:".length);
+  return slot.length > 0 ? accountKey("grok", null, slot) : null;
+}
+
+function expandSkipped(raw: ReadonlySet<string>): Set<string> {
+  const expanded = new Set<string>(raw);
+  for (const key of raw) {
+    const place = legacyGrokPlaceKey(key);
+    if (place !== null) expanded.add(place);
+  }
+  return expanded;
 }
 
 /**
@@ -1691,10 +1876,47 @@ export async function homeSignIn(ctx: UsageContext, provider: "claude" | "codex"
   };
 }
 
-export async function handleUsageRequest(request: Request, url: URL, service: Pick<UsageService, "report">): Promise<Response> {
+export interface UsageRequestPeerOptions {
+  readonly peerSync?: {
+    merge(
+      report: UsageReport,
+      options?: {
+        readonly refresh?: boolean;
+        readonly includeWindowPcs?: boolean;
+        readonly isEnabled?: () => boolean;
+        readonly excludedKeys?: () => ReadonlySet<string> | null;
+      },
+    ): Promise<UsageReport>;
+  };
+  readonly includeWindowPcs?: boolean;
+  readonly isEnabled?: () => boolean;
+  readonly excludedKeys?: () => ReadonlySet<string> | null;
+  readonly onReport?: (report: UsageReport) => void;
+}
+
+export async function handleUsageRequest(
+  request: Request,
+  url: URL,
+  service: Pick<UsageService, "report"> & { reportWithStatus?(refresh?: boolean): Promise<{ readonly report: UsageReport; readonly removedReadable: boolean }> },
+  peer?: UsageRequestPeerOptions,
+): Promise<Response> {
   if (request.method !== "GET") return jsonResponse({ error: { code: "method_not_allowed", message: "Use GET /api/usage" } }, 405, { allow: "GET" });
   const known = knownUsageProviders(url.searchParams);
-  const { providers, removed, ...report } = await service.report(url.searchParams.get("refresh") === "1");
+  const refresh = url.searchParams.get("refresh") === "1";
+  const fetched = service.reportWithStatus
+    ? await service.reportWithStatus(refresh)
+    : { report: await service.report(refresh), removedReadable: true };
+  peer?.onReport?.(fetched.report);
+  const enabledNow = peer?.isEnabled ? peer.isEnabled() : true;
+  const merged = peer?.peerSync && fetched.removedReadable && enabledNow
+    ? await peer.peerSync.merge(fetched.report, {
+      refresh,
+      includeWindowPcs: peer.includeWindowPcs,
+      isEnabled: peer.isEnabled,
+      excludedKeys: peer.excludedKeys,
+    })
+    : fetched.report;
+  const { providers, removed, ...report } = merged;
   const visibleRemoved = removed?.filter(({ id }) => known.has(id));
   return jsonResponse({
     ...report,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ProviderUsage, StatuslineState, UsageCredits, UsageProviderId, UsageRecorded, UsageRecorder, UsageReport, UsageWindow } from "../../shared/protocol.ts";
-import { RECORDED_STALE_AFTER_MS } from "../../shared/usage.ts";
+import { isSharedUsageKey, RECORDED_STALE_AFTER_MS } from "../../shared/usage.ts";
 import { ApiError, fetchStatusline, fetchUsage, setStatusline } from "./api.ts";
 import type { UsageCount, UsageGlance } from "./settings.ts";
 import { currentLocale, t } from "./i18n.ts";
@@ -137,7 +137,8 @@ export function agedReport(held: HeldReport, since: number): UsageReport {
 export function recordedNote(usage: ShownUsage, now: number): readonly string[] | null {
   const readOn = usage.readOn === undefined ? [] : [t("Read on {pc}, {when}", { pc: usage.readOn.pc, when: lastSeen(new Date(usage.readOn.at).toISOString(), now) })];
   if (!usage.recorded) return readOn.length > 0 ? readOn : null;
-  const by = t("Recorded by {tool}, {when}", { tool: recorderName(usage.recorded.by), when: lastSeen(usage.checked_at, now) });
+  const recordedAt = usage.checkedAtOnDevice !== undefined ? new Date(usage.checkedAtOnDevice).toISOString() : usage.checked_at;
+  const by = t("Recorded by {tool}, {when}", { tool: recorderName(usage.recorded.by), when: lastSeen(recordedAt, now) });
   return [...readOn, by, ...(usage.recorded.stale ? [t("It may have changed since.")] : [])];
 }
 
@@ -149,8 +150,8 @@ export function isSignIn(usage: ProviderUsage): boolean {
   return usage.recorded?.signed_in !== false;
 }
 
-export function isCurrent(usage: ProviderUsage): boolean {
-  return usage.recorded ? !usage.recorded.stale : usage.problem === null;
+export function isCurrent(usage: ShownUsage): boolean {
+  return usage.recorded ? !usage.recorded.stale : usage.problem === null || usage.readOn !== undefined;
 }
 
 /**
@@ -178,6 +179,11 @@ export function meterText(window: UsageWindow, count: UsageCount): string {
  */
 export function startedOver(window: UsageWindow, now: number): boolean {
   return window.resets_at !== null && Date.parse(window.resets_at) <= now;
+}
+
+/** Label for a window whose reset time passed since it was read (keeps the translation key in the usage dictionary part). */
+export function resetSinceReadText(): string {
+  return t("Reset since last read");
 }
 
 /** the reset as a date and time on this device's clock and in its language */
@@ -239,8 +245,12 @@ export function moveInOrder(shown: readonly string[], saved: readonly string[], 
  * An account's numbers as this device last saw them from any PC (#usage-sync): the same account signed in on several PCs
  * is read by each on its own schedule and path, so each PC's page would show its own numbers. `readOn` names the PC a
  * reading shown on another PC's page was made on, and when on this device's clock (`checked_at` is on the PC's, for aging).
+ * `checkedAtOnDevice` holds `checked_at` translated onto this device's clock so relative timestamps stay free of PC clock skew.
  */
-export type ShownUsage = ProviderUsage & { readonly readOn?: { readonly pc: string; readonly at: number } };
+export type ShownUsage = ProviderUsage & {
+  readonly readOn?: { readonly pc: string; readonly at: number };
+  readonly checkedAtOnDevice?: number;
+};
 
 /** The PC this page is, as its health names it: its relay ID and name. Null until known, or where the PC has no relay ID. */
 export interface UsagePc { readonly id: string; readonly name: string }
@@ -278,7 +288,10 @@ function writeStored(key: string, value: Record<string, unknown>): void {
 }
 
 /** Only an account the PC names by its provider's account ID is the same account on another PC: one keyed by its place (`id@hash`) is not. */
-const sharedKey = (usage: ProviderUsage): boolean => usage.key.startsWith(`${usage.id}:`) && !isHubAccount(usage);
+const sharedKey = isSharedUsageKey;
+
+const hasNumbers = (usage: Pick<ProviderUsage, "windows" | "resets" | "credits">): boolean =>
+  usage.windows.length > 0 || usage.resets !== undefined || usage.credits !== undefined;
 
 /** When a reading was made, on this device's clock: its age as the PC saw it, back from when the device heard it. */
 function readAtOnDevice(held: HeldReport, checkedAt: string): number {
@@ -288,14 +301,97 @@ function readAtOnDevice(held: HeldReport, checkedAt: string): number {
   return Number.isFinite(age) ? held.heardAt.wall - Math.max(0, age) : read;
 }
 
-/** Keeps this PC's readings of shared accounts that are newer than the ones the device holds. */
+function normalizeStoredWindows(held: HeldReport, windows: readonly UsageWindow[]): UsageWindow[] {
+  return windows.map((window) => {
+    if (window.checked_at === undefined) return window;
+    const at = readAtOnDevice(held, window.checked_at);
+    return Number.isFinite(at) ? { ...window, checked_at: new Date(at).toISOString() } : window;
+  });
+}
+
+function deviceWindowAt(window: UsageWindow, parentDeviceAt: number, translate?: (iso: string) => number): number {
+  if (window.checked_at === undefined) return parentDeviceAt;
+  const parsed = translate ? translate(window.checked_at) : Date.parse(window.checked_at);
+  return Number.isFinite(parsed) ? (Number.isFinite(parentDeviceAt) ? Math.min(parsed, parentDeviceAt) : parsed) : parentDeviceAt;
+}
+
+function mergeStoredWindows(
+  primary: readonly UsageWindow[],
+  primaryAt: number,
+  secondary: readonly UsageWindow[],
+  secondaryAt: number,
+  now: number,
+  formatAt: (deviceAt: number) => string,
+  primaryTranslate?: (iso: string) => number,
+  secondaryTranslate?: (iso: string) => number,
+): { readonly windows: readonly UsageWindow[]; readonly changed: boolean } {
+  const winKey = (w: UsageWindow) => `${w.kind}|${w.scope ?? ""}`;
+  const bestByKey = new Map<string, { readonly window: UsageWindow; readonly at: number; readonly fromSecondary: boolean }>();
+  const order: string[] = [];
+  for (const w of primary) {
+    const k = winKey(w);
+    bestByKey.set(k, { window: w, at: deviceWindowAt(w, primaryAt, primaryTranslate), fromSecondary: false });
+    order.push(k);
+  }
+  for (const w of secondary) {
+    const k = winKey(w);
+    const at = deviceWindowAt(w, secondaryAt, secondaryTranslate);
+    const current = bestByKey.get(k);
+    if (current === undefined) {
+      if (w.resets_at !== null && Date.parse(w.resets_at) <= now) continue;
+      bestByKey.set(k, { window: w, at, fromSecondary: true });
+      order.push(k);
+    } else if (at > current.at) {
+      bestByKey.set(k, { window: w, at, fromSecondary: true });
+    }
+  }
+  let changed = false;
+  const windows = order.map((k): UsageWindow => {
+    const entry = bestByKey.get(k)!;
+    if (entry.fromSecondary) changed = true;
+    const { checked_at: _old, ...plain } = entry.window;
+    return Number.isFinite(primaryAt) && Number.isFinite(entry.at) && entry.at < primaryAt
+      ? { ...plain, checked_at: formatAt(entry.at) }
+      : plain;
+  });
+  return { windows, changed };
+}
+
+/** Keeps this PC's own native readings of shared accounts that are newer than the ones the device holds. */
 export function rememberReadings(held: HeldReport, pc: UsagePc, now = Date.now()): void {
   const kept = readStored<KeptReading>(READINGS_KEY);
   for (const usage of held.report.providers) {
-    if (!sharedKey(usage) || usage.checked_at === null) continue;
+    // Never store peer-borrowed server readings (`read_on`) or peer-derived individual windows in browser storage,
+    // so revoking or disabling a peer on the server cannot be undone by a cached copy in localStorage.
+    if (!sharedKey(usage) || usage.checked_at === null || usage.read_on !== undefined) continue;
+    const nativeWindows = usage.windows.filter((window) => window.read_on === undefined);
+    if (!hasNumbers({ ...usage, windows: nativeWindows })) continue;
     const at = readAtOnDevice(held, usage.checked_at);
+    if (!Number.isFinite(at)) continue;
+    const normalizedWindows = normalizeStoredWindows(held, nativeWindows);
     const before = kept[usage.key];
-    if (before === undefined || before.pc === pc.id || before.at <= at) kept[usage.key] = { pc: pc.id, name: pc.name, at, usage: { id: usage.id, plan: usage.plan, windows: usage.windows, ...(usage.resets ? { resets: usage.resets } : {}), ...(usage.credits ? { credits: usage.credits } : {}), ...(usage.recorded ? { recorded: usage.recorded } : {}) } };
+    // Never overwrite a newer reading with an older one, even from the same PC (e.g. after a restart or fallback).
+    if (before === undefined || before.at <= at) {
+      const mergedWindows = before !== undefined
+        ? mergeStoredWindows(normalizedWindows, at, before.usage.windows, before.at, now, (ms) => new Date(ms).toISOString()).windows
+        : normalizedWindows;
+      kept[usage.key] = {
+        pc: pc.id,
+        name: pc.name,
+        at,
+        usage: {
+          id: usage.id, plan: usage.plan, windows: mergedWindows,
+          ...(usage.resets ? { resets: usage.resets } : {}),
+          ...(usage.credits ? { credits: usage.credits } : {}),
+          ...(usage.recorded ? { recorded: usage.recorded } : {}),
+        },
+      };
+    } else if (before.at > at) {
+      const merged = mergeStoredWindows(before.usage.windows, before.at, normalizedWindows, at, now, (ms) => new Date(ms).toISOString());
+      if (merged.changed) {
+        kept[usage.key] = { ...before, usage: { ...before.usage, windows: merged.windows } };
+      }
+    }
   }
   const recent = Object.entries(kept).filter(([, reading]) => now - reading.at <= KEPT_FOR_MS).sort(([, a], [, b]) => b.at - a.at).slice(0, KEPT_READINGS);
   writeStored(READINGS_KEY, Object.fromEntries(recent));
@@ -303,43 +399,109 @@ export function rememberReadings(held: HeldReport, pc: UsagePc, now = Date.now()
 
 /**
  * The record note a borrowed reading shows: the other PC's tool and age, but whether this PC holds a sign-in of the
- * account stays this PC's own (isSignIn, the remove dialog). A record-only row here stays record-only.
+ * account stays this PC's own (isSignIn, the remove dialog). A record-only row here stays record-only; a signed-in PC
+ * borrowing another PC's live API reading drops its own local recorder tag.
  */
 function borrowedRecord(own: ProviderUsage, other: KeptUsage): { recorded: UsageRecorded } | null {
   const signedIn = own.recorded?.signed_in ?? true;
   if (other.recorded) return { recorded: { ...other.recorded, signed_in: signedIn } };
-  return own.recorded ? { recorded: { ...own.recorded, stale: false } } : null;
+  return own.recorded?.signed_in === false ? { recorded: { ...own.recorded, stale: false } } : null;
 }
 
 /**
  * The report with each shared account's numbers swapped for a newer reading another PC made of the same account, so
- * every PC's page shows the account's latest numbers. This PC's own problem with its sign-in stays its own.
+ * every PC's page shows the account's latest numbers (from peer-PC server sync via `read_on`, or from this device's
+ * browser storage when `pc` is known). This PC's own problem with its sign-in stays its own.
  */
-export function sharedReport(report: UsageReport, held: HeldReport, pc: UsagePc): UsageReport {
-  const kept = readStored<KeptReading>(READINGS_KEY);
+export function sharedReport(report: UsageReport, held: HeldReport, pc: UsagePc | null): UsageReport {
+  const kept = pc === null ? {} : readStored<KeptReading>(READINGS_KEY);
+  const toPcClockIso = (deviceAt: number): string => {
+    const pcMs = held.serverTime === undefined ? deviceAt : Date.parse(held.serverTime) - (held.heardAt.wall - deviceAt);
+    return new Date(pcMs).toISOString();
+  };
   const providers = report.providers.map((usage): ShownUsage => {
-    const other = kept[usage.key];
-    if (!sharedKey(usage) || other === undefined || other.pc === pc.id || other.usage.id !== usage.id) return usage;
-    if (usage.checked_at !== null && readAtOnDevice(held, usage.checked_at) >= other.at) return usage;
-    // on the PC's clock, as every other time in its report
-    const checkedAt = held.serverTime === undefined ? other.at : Date.parse(held.serverTime) - (held.heardAt.wall - other.at);
-    const { resets: _resets, credits: _credits, recorded: _recorded, ...own } = usage;
+    const ownAt = usage.checked_at === null ? null : readAtOnDevice(held, usage.checked_at);
+    const stored = pc !== null && sharedKey(usage) ? kept[usage.key] : undefined;
+    const eligibleStored = stored !== undefined && stored.usage.id === usage.id && hasNumbers(stored.usage) ? stored : undefined;
+    const samePc = eligibleStored !== undefined && eligibleStored.pc === pc!.id;
+    if (eligibleStored !== undefined && (ownAt === null || ownAt < eligibleStored.at)) {
+      const mergedWindows = ownAt !== null && Number.isFinite(ownAt) && usage.windows.length > 0
+        ? mergeStoredWindows(
+          eligibleStored.usage.windows,
+          eligibleStored.at,
+          usage.windows,
+          ownAt,
+          held.heardAt.wall,
+          toPcClockIso,
+          undefined,
+          (iso) => readAtOnDevice(held, iso),
+        ).windows
+        : eligibleStored.usage.windows.map(({ checked_at, ...w }) =>
+          checked_at !== undefined && Date.parse(checked_at) < eligibleStored.at
+            ? { ...w, checked_at: toPcClockIso(Date.parse(checked_at)) }
+            : w,
+        );
+      const { resets: _resets, credits: _credits, recorded: _recorded, read_on: _readOn, ...own } = usage;
+      return {
+        ...own, plan: eligibleStored.usage.plan ?? usage.plan, windows: mergedWindows, checked_at: toPcClockIso(eligibleStored.at),
+        ...(eligibleStored.usage.resets ? { resets: eligibleStored.usage.resets } : {}), ...(eligibleStored.usage.credits ? { credits: eligibleStored.usage.credits } : {}),
+        ...(borrowedRecord(usage, eligibleStored.usage) ?? {}),
+        ...(samePc ? {} : { readOn: { pc: eligibleStored.name, at: eligibleStored.at } }),
+        checkedAtOnDevice: eligibleStored.at,
+      };
+    }
+    let nextWindows = usage.windows;
+    if (eligibleStored !== undefined && ownAt !== null && Number.isFinite(ownAt) && usage.windows.length > 0) {
+      const merged = mergeStoredWindows(
+        usage.windows,
+        ownAt,
+        eligibleStored.usage.windows,
+        eligibleStored.at,
+        held.heardAt.wall,
+        toPcClockIso,
+        (iso) => readAtOnDevice(held, iso),
+      );
+      if (merged.changed) nextWindows = merged.windows;
+    }
+    const serverReadOn = usage.read_on !== undefined && ownAt !== null && Number.isFinite(ownAt) ? { pc: usage.read_on, at: ownAt } : undefined;
+    const deviceAt = ownAt !== null && Number.isFinite(ownAt) && held.serverTime !== undefined ? ownAt : undefined;
+    if (nextWindows === usage.windows && serverReadOn === undefined && deviceAt === undefined) return usage;
     return {
-      ...own, plan: other.usage.plan ?? usage.plan, windows: other.usage.windows, checked_at: new Date(checkedAt).toISOString(),
-      ...(other.usage.resets ? { resets: other.usage.resets } : {}), ...(other.usage.credits ? { credits: other.usage.credits } : {}),
-      ...(borrowedRecord(usage, other.usage) ?? {}), readOn: { pc: other.name, at: other.at },
+      ...usage,
+      ...(nextWindows !== usage.windows ? { windows: nextWindows } : {}),
+      ...(serverReadOn !== undefined ? { readOn: serverReadOn } : {}),
+      ...(deviceAt !== undefined ? { checkedAtOnDevice: deviceAt } : {}),
     };
   });
   return providers.some((usage, index) => usage !== report.providers[index]) ? { ...report, providers } : report;
 }
 
+const sameShownReport = (a: UsageReport, b: UsageReport): boolean => {
+  if (a === b) return true;
+  if (a.providers.length !== b.providers.length || JSON.stringify(a.removed) !== JSON.stringify(b.removed) || JSON.stringify(a.missing_commands) !== JSON.stringify(b.missing_commands)) return false;
+  return a.providers.every((left, index) => {
+    const right = b.providers[index] as ShownUsage;
+    const prev = left as ShownUsage;
+    if (prev.readOn?.pc !== right.readOn?.pc) return false;
+    if ((prev.readOn === undefined) !== (right.readOn === undefined)) return false;
+    if (prev.readOn && right.readOn && Math.abs(prev.readOn.at - right.readOn.at) >= 1_000) return false;
+    if ((prev.checkedAtOnDevice === undefined) !== (right.checkedAtOnDevice === undefined)) return false;
+    if (prev.checkedAtOnDevice !== undefined && right.checkedAtOnDevice !== undefined && Math.abs(prev.checkedAtOnDevice - right.checkedAtOnDevice) >= 1_000) return false;
+    const { readOn: _lr, checkedAtOnDevice: _lc, ...l } = prev;
+    const { readOn: _rr, checkedAtOnDevice: _rc, ...r } = right;
+    return JSON.stringify(l) === JSON.stringify(r);
+  });
+};
+
 export function useUsage(enabled: boolean) {
   const pc = useUsagePc();
   const [held, setHeld] = useState<HeldReport | null>(null);
   const [loading, setLoading] = useState(false);
+  const [storageVersion, setStorageVersion] = useState(0);
   const [silence, setSilence] = useState<{ readonly since: number; readonly at: DeviceTime; readonly from: DeviceTime }>(() => { const opened = deviceTime(); return { since: 0, at: opened, from: opened }; });
   const visible = usePageVisible();
   const generation = useRef(0);
+  const lastReport = useRef<UsageReport | null>(null);
 
   const load = useCallback(async (refresh: boolean) => {
     const current = ++generation.current;
@@ -354,7 +516,7 @@ export function useUsage(enabled: boolean) {
   }, []);
 
   useEffect(() => {
-    if (!enabled) { generation.current++; setHeld(null); setLoading(false); return; }
+    if (!enabled) { generation.current++; setHeld(null); setLoading(false); lastReport.current = null; return; }
     if (!visible) return;
     void load(false);
     const timer = setInterval(() => void load(false), POLL_MS);
@@ -368,12 +530,24 @@ export function useUsage(enabled: boolean) {
     return () => window.removeEventListener("herdr-usage-changed", changed);
   }, [enabled, load]);
 
+  useEffect(() => {
+    if (!enabled) return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === READINGS_KEY) setStorageVersion((version) => version + 1);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [enabled]);
+
   const refresh = useCallback(() => { if (enabled) void load(true); }, [enabled, load]);
   useEffect(() => { if (held !== null && pc !== null) rememberReadings(held, pc); }, [held, pc]);
   const report = useMemo(() => {
-    if (held === null) return null;
-    return agedReport(pc === null ? held : { ...held, report: sharedReport(held.report, held, pc) }, silence.since);
-  }, [held, silence.since, pc]);
+    if (held === null) { lastReport.current = null; return null; }
+    const next = agedReport({ ...held, report: sharedReport(held.report, held, pc) }, silence.since);
+    if (lastReport.current !== null && sameShownReport(lastReport.current, next)) return lastReport.current;
+    lastReport.current = next;
+    return next;
+  }, [held, silence.since, pc, storageVersion]);
   return { report, loading, refresh };
 }
 

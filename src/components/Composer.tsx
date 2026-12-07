@@ -75,7 +75,7 @@ import { useFacesArrived } from "../lib/fontFaces.ts";
 import { activeTrigger, applyCompletion, type ActiveTrigger } from "../lib/mentions.ts";
 import { resolveComposerMenuActiveItemId } from "../lib/composerMenuHighlight.ts";
 import { enterSendsOn, quickReplyButtons, useSettings } from "../lib/settings.ts";
-import { composerUsage, formatPercent, formatResetIn, HIGH_PERCENT, isCurrent, meterPercent, meterText, planForPane, recordedNote, statusWindows, usageName, useUsage, windowLabel } from "../lib/usage.ts";
+import { composerUsage, formatPercent, formatResetIn, HIGH_PERCENT, isCurrent, meterPercent, meterText, planForPane, recordedNote, resetSinceReadText, startedOver, statusWindows, usageName, useUsage, windowLabel } from "../lib/usage.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { Artifacts } from "./Artifacts.tsx";
 import { ImageLightbox } from "./ImageLightbox.tsx";
@@ -236,7 +236,20 @@ export function Composer({
     [usageEnabled, usageReport, kind, settings.usageOrder, settings.usageHidden, metadata?.provider],
   );
   const usageWindows = useMemo(() => (usage === undefined ? [] : statusWindows(usage)), [usage]);
-  const usageLimit = usageWindows[0];
+  const [usageNow, setUsageNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!usageEnabled || usageWindows.length === 0) return;
+    const now = Date.now();
+    // Schedule a wake-up at the soonest upcoming reset deadline (plus a 30s fallback for relative reset countdowns)
+    // so an unchanged report object still drops expired percentages once resets_at passes.
+    const nextReset = usageWindows
+      .map((window) => window.resets_at === null ? NaN : Date.parse(window.resets_at))
+      .filter((at) => Number.isFinite(at) && at > now)
+      .reduce<number | null>((soonest, at) => soonest === null || at < soonest ? at : soonest, null);
+    const delay = nextReset === null ? 30_000 : Math.min(30_000, Math.max(0, nextReset - now));
+    const timer = setTimeout(() => setUsageNow(Date.now()), delay);
+    return () => clearTimeout(timer);
+  }, [usageEnabled, usageWindows, usageNow]);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const measurementRef = useRef<HTMLTextAreaElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -1596,17 +1609,19 @@ export function Composer({
   // a pane whose agent names nothing yet still shows the pill where there is something to say of its model (a read that
   // failed, or why it is picked in its terminal) or something to pick (its agent listed choices)
   const modelShown = Boolean(shownModel || shownEffort || paneModel.trouble || paneModel.state);
-  const { usageDetail, usageCaption, usageRecorded, usageAccessible } = useMemo(() => {
-    const now = Date.now();
+  const { usageActiveLimit, usageDetail, usageCaption, usageRecorded, usageAccessible } = useMemo(() => {
+    const now = usageNow;
+    const activeLimit = usageWindows.find((window) => !startedOver(window, now));
     const detail = usageWindows.map((window) => {
       const reset = formatResetIn(window.resets_at, now);
+      if (startedOver(window, now)) return `${windowLabel(window)} — · ${resetSinceReadText()}`;
       return `${windowLabel(window)} ${meterText(window, settings.usageCount)}${reset ? ` · ${t("Resets in {time}", { time: reset })}` : ""}`;
     }).join("\n");
-    const caption = usageLimit === undefined ? "" : `${usageLimit.kind === "session" ? "5h" : windowLabel(usageLimit)} ${formatPercent(meterPercent(usageLimit, settings.usageCount))}`;
+    const caption = activeLimit === undefined ? "" : `${activeLimit.kind === "session" ? "5h" : windowLabel(activeLimit)} ${formatPercent(meterPercent(activeLimit, settings.usageCount))}`;
     const recorded = usage === undefined ? null : recordedNote(usage, now);
     const accessible = usage === undefined ? "" : `${t("Subscription usage")}: ${usageName(usage)}, ${recorded ? `${recorded.join(", ")}, ` : ""}${detail.replaceAll("\n", ", ")}`;
-    return { usageDetail: detail, usageCaption: caption, usageRecorded: recorded, usageAccessible: accessible };
-  }, [usageWindows, usageLimit, usage, settings.usageCount, resolvedLanguage, t]);
+    return { usageActiveLimit: activeLimit, usageDetail: detail, usageCaption: caption, usageRecorded: recorded, usageAccessible: accessible };
+  }, [usageWindows, usage, usageNow, settings.usageCount, resolvedLanguage, t]);
   const hintText = hint === null ? null
     : hint === "no-room" ? t("{max}-character limit · {count} over", { max: formatChars(MAX_COMPOSER_CHARS), count: formatChars(roomless?.missing ?? 0) })
     : hint === "near-limit" ? composerFull(outgoing.length, MAX_COMPOSER_CHARS) ? t("{max}-character limit", { max: formatChars(MAX_COMPOSER_CHARS) }) : t("{count} characters left", { count: MAX_COMPOSER_CHARS - outgoing.length })
@@ -2052,8 +2067,8 @@ export function Composer({
                   <span className="composer-reasoning-dot" aria-hidden="true">·</span>{t("Plan mode")}
                 </span>)}
               {metadata?.context && <ContextRing context={metadata.context} pressable={mobile} />}
-              {usage !== undefined && isCurrent(usage) && usageLimit !== undefined && <span
-                className={`composer-usage${usageLimit.used_percent >= HIGH_PERCENT ? " is-high" : ""}${usage.recorded ? " is-recorded" : ""}`}
+              {usage !== undefined && isCurrent(usage) && usageActiveLimit !== undefined && <span
+                className={`composer-usage${usageActiveLimit.used_percent >= HIGH_PERCENT ? " is-high" : ""}${usage.recorded ? " is-recorded" : ""}`}
                 title={`${usageName(usage)}${usageRecorded ? `\n${usageRecorded.join("\n")}` : ""}\n${usageDetail}`}
               >
                 <span aria-hidden="true">{usageCaption}</span>

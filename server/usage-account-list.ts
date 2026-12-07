@@ -1,9 +1,16 @@
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { UsageReport } from "../shared/protocol.ts";
 import { badRequest, isJsonObject, jsonResponse } from "./http.ts";
 import { OwnerGuardReleaseFailed, withOwnerGuard } from "./owner-guard.ts";
 import { readStateDocument, setAsideDamaged, writeStateDocument } from "./state-document.ts";
-import type { UsageService } from "./usage.ts";
+import { legacyGrokPlaceKey, type UsageService } from "./usage.ts";
+
+export interface PartitionedUsageReport {
+  readonly report: UsageReport;
+  /** False when `usage-removed.json` could not be read, so removed accounts could not be filtered out. */
+  readonly removedReadable: boolean;
+}
 
 /**
  * Accounts removed from Ovis, not signed out of their CLIs. Only public account keys are saved;
@@ -11,31 +18,66 @@ import type { UsageService } from "./usage.ts";
  * sign-in of that account brings it back; token refreshes and server restarts do not.
  */
 export class UsageAccountList {
+  private readonly dir: string;
   private readonly path: string;
+  private readonly shownPath: string;
 
-  constructor(stateDir: string, private readonly usage: Pick<UsageService, "report">, private readonly changed: () => void = () => {}) {
+  constructor(stateDir: string, private readonly usage: Pick<UsageService, "report"> & Partial<Pick<UsageService, "cachedReport" | "legacyAliases">>, private readonly changed: () => void = () => {}) {
+    this.dir = stateDir;
     this.path = join(stateDir, "usage-removed.json");
+    this.shownPath = join(stateDir, "usage-legacy-shown.json");
   }
 
-  private read(): string[] {
+  legacyAliases(): ReadonlyMap<string, string> {
+    return this.usage.legacyAliases ? this.usage.legacyAliases() : new Map();
+  }
+
+  private hasCorruptBackup(): boolean {
+    try {
+      return readdirSync(this.dir).some((name) => name.startsWith("usage-removed.json.corrupt-"));
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code !== "ENOENT";
+    }
+  }
+
+  private readWithStatus(): { keys: string[]; restored: string[]; reliable: boolean } {
     const document = readStateDocument(this.path);
-    if (document.kind === "missing") return [];
+    const corrupt = this.hasCorruptBackup();
+    if (document.kind === "missing") return { keys: [], restored: [], reliable: !corrupt };
     if (document.kind === "json" && isJsonObject(document.value)) {
       const keys = document.value["accounts"];
-      if (Array.isArray(keys) && keys.every((key): key is string => typeof key === "string" && key.length > 0)) return keys;
+      const restoredRaw = document.value["restored"];
+      const validKeys = Array.isArray(keys) && keys.every((key): key is string => typeof key === "string" && key.length > 0);
+      const validRestored = restoredRaw === undefined
+        || (Array.isArray(restoredRaw) && restoredRaw.every((key): key is string => typeof key === "string" && key.length > 0));
+      if (validKeys && validRestored) {
+        // Keep peer eligibility unreliable while any quarantined corrupt backup remains on disk,
+        // even after routine removals write a new usage-removed.json.
+        return { keys, restored: restoredRaw ?? [], reliable: !corrupt };
+      }
     }
     const aside = setAsideDamaged(this.path);
     console.error(`${this.path} is not a list of removed accounts; it was set aside as ${aside}, and every account is listed again`);
-    return [];
+    return { keys: [], restored: [], reliable: false };
   }
 
-  private change(next: (held: string[]) => string[]): void {
+  private read(): { keys: string[]; restored: string[] } {
+    const { keys, restored } = this.readWithStatus();
+    return { keys, restored };
+  }
+
+  private change(next: (held: { keys: string[]; restored: string[] }) => { keys: string[]; restored: string[] }): void {
     let released: OwnerGuardReleaseFailed | null = null;
     try {
       withOwnerGuard(this.path, () => {
         const held = this.read();
-        const changed = next(held);
-        if (changed.length !== held.length) writeStateDocument(this.path, JSON.stringify({ accounts: changed }), false);
+        const updated = next(held);
+        const sameKeys = updated.keys.length === held.keys.length && updated.keys.every((k, i) => k === held.keys[i]);
+        const sameRestored = updated.restored.length === held.restored.length && updated.restored.every((k, i) => k === held.restored[i]);
+        if (!sameKeys || !sameRestored) {
+          const payload = updated.restored.length > 0 ? { accounts: updated.keys, restored: updated.restored } : { accounts: updated.keys };
+          writeStateDocument(this.path, JSON.stringify(payload), false);
+        }
       });
     } catch (error) {
       // a guard not let go cleanly may follow a list already written: what depends on the list still hears of it (#3426)
@@ -47,26 +89,142 @@ export class UsageAccountList {
     if (released !== null) throw released;
   }
 
+  private readLegacyShownRaw(): string[] {
+    const document = readStateDocument(this.shownPath);
+    if (document.kind === "json" && isJsonObject(document.value)) {
+      const keys = document.value["accounts"];
+      if (Array.isArray(keys) && keys.every((key): key is string => typeof key === "string" && key.length > 0)) return keys;
+    }
+    return [];
+  }
+
+  /** Place keys explicitly un-hidden by the user even though a one-to-many legacy key remains in `usageHidden`. */
+  legacyShown(): string[] {
+    try { return withOwnerGuard(this.shownPath, () => this.readLegacyShownRaw()); }
+    catch { return []; }
+  }
+
+  markLegacyShown(key: string): void {
+    try {
+      withOwnerGuard(this.shownPath, () => {
+        const held = this.readLegacyShownRaw();
+        if (!held.includes(key)) writeStateDocument(this.shownPath, JSON.stringify({ accounts: [...held, key] }), false);
+      });
+    } catch { /* fail closed: legacy key still covers it */ }
+  }
+
+  clearLegacyShown(key: string): void {
+    try {
+      withOwnerGuard(this.shownPath, () => {
+        const held = this.readLegacyShownRaw();
+        const next = held.filter((item) => item !== key);
+        if (next.length !== held.length) writeStateDocument(this.shownPath, JSON.stringify({ accounts: next }), false);
+      });
+    } catch { /* ignore */ }
+  }
+
   removed(): string[] {
-    return withOwnerGuard(this.path, () => this.read());
+    return withOwnerGuard(this.path, () => this.read().keys);
+  }
+
+  /** Place keys explicitly restored from a one-to-many legacy removal entry (e.g. `codex:<workspace>`). */
+  removedRestored(): string[] {
+    return withOwnerGuard(this.path, () => this.read().restored);
   }
 
   restore(key: string): void {
-    this.change((held) => held.filter((account) => account !== key));
+    const alias = this.legacyAliases().get(key);
+    const isOneToOneGrok = alias !== undefined && legacyGrokPlaceKey(alias) === key;
+    const placeMatch = /^(codex|opencode)@[0-9a-f]{12}$/.exec(key);
+    this.change(({ keys, restored }) => {
+      const nextKeys = keys.filter((account) => account !== key && legacyGrokPlaceKey(account) !== key);
+      // For one-to-many legacy keys (e.g. `codex:<workspace>`, `opencode:<org>`), keep the legacy entry so
+      // sibling and future credential homes remain excluded, and record an explicit per-place restore exception.
+      // If called on a cold server before discovery populated `legacyAliases`, detect a matching provider legacy cover.
+      const coldLegacyCover = alias === undefined && placeMatch !== null
+        && nextKeys.some((account) => account.startsWith(`${placeMatch[1]}:`) && !account.startsWith(`${placeMatch[1]}:cliproxy:`));
+      const coveredByLegacy = (alias !== undefined && !isOneToOneGrok && nextKeys.includes(alias)) || coldLegacyCover;
+      const nextRestored = coveredByLegacy
+        ? (restored.includes(key) ? restored : [...restored, key])
+        : restored.filter((account) => account !== key);
+      return { keys: nextKeys, restored: nextRestored };
+    });
+  }
+
+  async reportWithStatus(refresh = false): Promise<PartitionedUsageReport> {
+    return this.partitionWithStatus(await this.usage.report(refresh));
+  }
+
+  /** Cached in-memory report without discovering credentials or querying providers, along with removal-list readability. */
+  cachedReportWithStatus(): PartitionedUsageReport {
+    return this.partitionWithStatus(this.usage.cachedReport ? this.usage.cachedReport() : { providers: [] });
   }
 
   async report(refresh = false): Promise<UsageReport> {
-    const report = await this.usage.report(refresh);
-    let removed: Set<string>;
+    return (await this.reportWithStatus(refresh)).report;
+  }
+
+  /** Cached in-memory report without discovering credentials or querying providers. */
+  cachedReport(): UsageReport {
+    return this.cachedReportWithStatus().report;
+  }
+
+  /**
+   * Returns keys excluded from peer usage sync (removed + hidden, with legacy Grok and Codex expansion),
+   * or `null` when the removal list cannot be read reliably (I/O error or quarantined corrupt backup present).
+   */
+  peerExcludedKeys(hidden?: unknown): ReadonlySet<string> | null {
+    let status: { keys: string[]; restored: string[]; reliable: boolean };
+    try { status = withOwnerGuard(this.path, () => this.readWithStatus()); }
+    catch { return null; }
+    if (!status.reliable) return null;
+    const removedSet = new Set(status.keys);
+    const restoredSet = new Set(status.restored);
+    const hiddenSet = new Set(Array.isArray(hidden) ? hidden.filter((key): key is string => typeof key === "string") : []);
+    const shownSet = new Set(this.legacyShown());
+    const excluded = new Set<string>();
+    const addDirect = (key: string) => {
+      excluded.add(key);
+      const legacyGrok = legacyGrokPlaceKey(key);
+      if (legacyGrok !== null) excluded.add(legacyGrok);
+    };
+    for (const key of removedSet) addDirect(key);
+    for (const key of hiddenSet) addDirect(key);
+    for (const [placeKey, alias] of this.legacyAliases()) {
+      const removedByLegacy = removedSet.has(alias) && !restoredSet.has(placeKey);
+      const hiddenByLegacy = hiddenSet.has(alias) && !shownSet.has(placeKey);
+      if (removedByLegacy || hiddenByLegacy) excluded.add(placeKey);
+    }
+    return excluded;
+  }
+
+  private partitionWithStatus(report: UsageReport): PartitionedUsageReport {
+    let status: { keys: string[]; restored: string[]; reliable: boolean };
     // under the guard too: a damaged file is set aside only while no other server can have replaced it
-    try { removed = new Set(this.removed()); }
+    try { status = withOwnerGuard(this.path, () => this.readWithStatus()); }
     catch (error) {
       console.warn("Could not read the removed accounts list", error instanceof Error ? error.message : String(error));
-      return report;
+      return { report, removedReadable: false };
     }
-    const listed = report.providers.filter((account) => !removed.has(account.key));
-    const hidden = report.providers.filter((account) => removed.has(account.key));
-    return { ...report, providers: listed, ...(hidden.length > 0 ? { removed: hidden } : {}) };
+    const removed = new Set<string>(status.keys);
+    const restored = new Set<string>(status.restored);
+    for (const key of status.keys) {
+      const legacy = legacyGrokPlaceKey(key);
+      if (legacy !== null) removed.add(legacy);
+    }
+    const aliases = this.legacyAliases();
+    const isRemoved = (key: string): boolean => {
+      if (removed.has(key)) return true;
+      if (restored.has(key)) return false;
+      const alias = aliases.get(key);
+      return alias !== undefined && removed.has(alias);
+    };
+    const listed = report.providers.filter((account) => !isRemoved(account.key));
+    const hidden = report.providers.filter((account) => isRemoved(account.key));
+    return {
+      report: { ...report, providers: listed, ...(hidden.length > 0 ? { removed: hidden } : {}) },
+      removedReadable: status.reliable,
+    };
   }
 
   /** DELETE removes a listed account from Ovis; POST restores a removed one. */
@@ -85,7 +243,10 @@ export class UsageAccountList {
     }
     const report = await this.usage.report();
     if (!report.providers.some((account) => account.key === key)) return jsonResponse({ error: { code: "account_not_found", message: "This PC no longer lists that account" } }, 404);
-    this.change((held) => held.includes(key) ? held : [...held, key]);
+    this.change(({ keys, restored }) => ({
+      keys: keys.includes(key) ? keys : [...keys, key],
+      restored: restored.filter((account) => account !== key),
+    }));
     return new Response(null, { status: 204 });
   }
 }

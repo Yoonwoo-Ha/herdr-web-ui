@@ -152,7 +152,7 @@ describe("the report the usage hook hands on", () => {
 describe("an account signed in on two PCs", () => {
   let page: Page;
   let hook: ReturnType<typeof useUsage> | null;
-  let answer: { percent: number; readAt: number; serverTime: number; recorded?: UsageRecorded };
+  let answer: { percent: number; readAt: number; serverTime: number; recorded?: UsageRecorded; readOn?: string; windows?: { kind: "session"; scope: null; used_percent: number; resets_at: null; starts_at: null }[] };
   let answered: Set<() => void>;
 
   beforeEach(() => {
@@ -163,8 +163,8 @@ describe("an account signed in on two PCs", () => {
     answered = new Set();
     spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => { try { return Response.json({
       server_time: new Date(answer.serverTime).toISOString(),
-      providers: [{ id: "claude", key: "claude:acct-1", account: "me@example.com", plan: "max", problem: null, checked_at: new Date(answer.readAt).toISOString(), ...(answer.recorded ? { recorded: answer.recorded } : {}),
-        windows: [{ kind: "session", scope: null, used_percent: answer.percent, resets_at: null, starts_at: null }] }],
+      providers: [{ id: "claude", key: "claude:acct-1", account: "me@example.com", plan: "max", problem: null, checked_at: new Date(answer.readAt).toISOString(), ...(answer.recorded ? { recorded: answer.recorded } : {}), ...(answer.readOn ? { read_on: answer.readOn } : {}),
+        windows: answer.windows ?? [{ kind: "session", scope: null, used_percent: answer.percent, resets_at: null, starts_at: null }] }],
     } satisfies UsageReport); } finally { for (const listener of [...answered]) listener(); } }, { preconnect: globalThis.fetch.preconnect }));
   });
 
@@ -209,5 +209,61 @@ describe("an account signed in on two PCs", () => {
     await openOn({ id: "pc-b", name: "Laptop" });
     const usage = hook?.report?.providers[0];
     expect([usage?.windows[0]?.used_percent, usage?.recorded?.by, usage && isSignIn(usage)]).toEqual([70, "omp", true]);
+  });
+
+  it("drops a signed-in PC's local recorder tag when borrowing a newer live reading, and never regresses stored readings", async () => {
+    const now = Date.now();
+    answer = { percent: 82, readAt: now - 1 * MINUTE, serverTime: now };
+    await openOn({ id: "pc-a", name: "Desk" });
+    // an older or empty answer from the same PC must not overwrite Desk's newer 82% in localStorage
+    answer = { percent: 12, readAt: now - 30 * MINUTE, serverTime: now };
+    await openOn({ id: "pc-a", name: "Desk" });
+    answer = { percent: 0, readAt: now, serverTime: now, windows: [] };
+    await openOn({ id: "pc-a", name: "Desk" });
+    // Laptop (signed in, standing in with omp) borrows Desk's live 82% without being mislabeled as recorded by omp
+    answer = { percent: 15, readAt: now - 20 * MINUTE, serverTime: now, recorded: { by: "omp", stale: true, signed_in: true } };
+    await openOn({ id: "pc-b", name: "Laptop" });
+    const usage = hook?.report?.providers[0] as ShownUsage | undefined;
+    expect([usage?.windows[0]?.used_percent, usage?.readOn?.pc, usage?.recorded]).toEqual([82, "Desk", undefined]);
+  });
+
+  it("surfaces server-synced read_on even when the page has no relay server_id (pc === null), and updates live on storage events", async () => {
+    const now = Date.now();
+    setUsagePc(null);
+    answer = { percent: 64, readAt: now - 2 * MINUTE, serverTime: now, readOn: "Workstation" };
+    function Probe() { hook = useUsage(true); return null; }
+    const heard = new Promise<void>((resolve) => { const done = () => { answered.delete(done); resolve(); }; answered.add(done); });
+    await page.render(createElement(Probe, { key: ++opened }));
+    await act(async () => { await heard; });
+    const first = hook?.report?.providers[0] as ShownUsage | undefined;
+    expect([first?.windows[0]?.used_percent, first?.readOn?.pc]).toEqual([64, "Workstation"]);
+
+    // switching to a known PC and simulating another browser tab updating localStorage updates immediately via storage event
+    answer = { percent: 25, readAt: now - 10 * MINUTE, serverTime: now };
+    await openOn({ id: "pc-b", name: "Laptop" });
+    expect(shown()).toEqual([25, undefined]);
+    page.window.localStorage.setItem("ovis.usage.readings", JSON.stringify({
+      "claude:acct-1": { pc: "pc-a", name: "Desk", at: now - 5_000, usage: { id: "claude", plan: "max", windows: [{ kind: "session", scope: null, used_percent: 93, resets_at: null, starts_at: null }] } },
+    }));
+    await act(async () => {
+      page.window.dispatchEvent(new page.window.StorageEvent("storage", { key: "ovis.usage.readings" }));
+    });
+    expect(shown()).toEqual([93, "Desk"]);
+  });
+
+  it("propagates a fresher reading immediately to a sibling tab open to the same PC without marking readOn", async () => {
+    const now = Date.now();
+    answer = { percent: 12, readAt: now - 10 * MINUTE, serverTime: now };
+    await openOn({ id: "pc-a", name: "Desk" });
+    expect(shown()).toEqual([12, undefined]);
+
+    // Sibling tab on the SAME PC refreshes and writes 88% to localStorage
+    page.window.localStorage.setItem("ovis.usage.readings", JSON.stringify({
+      "claude:acct-1": { pc: "pc-a", name: "Desk", at: now - 1_000, usage: { id: "claude", plan: "max", windows: [{ kind: "session", scope: null, used_percent: 88, resets_at: null, starts_at: null }] } },
+    }));
+    await act(async () => {
+      page.window.dispatchEvent(new page.window.StorageEvent("storage", { key: "ovis.usage.readings" }));
+    });
+    expect(shown()).toEqual([88, undefined]);
   });
 });

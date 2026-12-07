@@ -75,11 +75,12 @@ import type { AccountIntroductions } from "./account/introductions.ts";
 import type { RelayService } from "./relay/service.ts";
 import { handleTelemetryRequest, visitSurface } from "./telemetry.ts";
 import type { TelemetryIngress } from "../shared/telemetry.ts";
-import { handleStatuslineRequest, handleUsageRequest } from "./usage.ts";
+import { handleStatuslineRequest, handleUsageRequest, legacyGrokPlaceKey } from "./usage.ts";
 import { handleSystemRequest, type SystemSampler } from "./system-stats.ts";
 import { handleUserFontsRequest } from "./user-fonts.ts";
 import { USER_FONTS_PATH } from "../shared/user-fonts.ts";
 import type { UsageAccountList } from "./usage-account-list.ts";
+import type { PeerUsageSync } from "./usage-peer.ts";
 import { handleVoiceRequest } from "./voice.ts";
 import { handleMemoryRequest } from "./memory/routes.ts";
 import { BRIDGE_PROTOCOL } from "../shared/machines.ts";
@@ -154,6 +155,7 @@ export interface RequestServices {
   readonly usageLogin: UsageLoginService;
   readonly usage: UsageService;
   readonly usageAccounts: UsageAccountList;
+  readonly peerUsageSync?: PeerUsageSync;
   readonly systemSampler: SystemSampler | null;
   /** the state folder's fonts/, served to every device that may read this PC (server/user-fonts.ts) */
   readonly fontsDir: string;
@@ -281,7 +283,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   // the same server runs the move to herdr-core here for the person on its side (docs/runtime-move.md,
   // "On another PC"); each move route still asks for the app's own header and no query (updateRequestAllowed)
   const bridgeMovePath = RUNTIME_MOVE_ROUTE.test(pathname);
-  const bridgePath = pathname === "/api/bridge" || pathname === "/api/session" || pathname === SESSION_HISTORY_PATH || pathname === SESSION_RESUME_PATH || pathname === "/api/agents" || pathname === "/api/agent-catalog" || pathname === INSTALL_PATH || pathname === SIGN_IN_PATH || pathname === "/api/agent/rename" || pathname === "/api/agent/commands" || pathname === "/api/integrations" || (pathname === "/api/system" && request.method === "GET") || pathname === "/api/usage/statusline" || pathname === "/api/plugins/actions" || pathname === "/api/plugin/action" || pathname.startsWith("/api/pane/") || pathname.startsWith("/api/workspace/") || pathname.startsWith("/api/worktree/") || pathname.startsWith("/api/tab/") || (request.method === "GET" && (pathname.startsWith("/api/browser/tabs") || pathname.startsWith("/api/browser/results") || pathname === LIVE_PATH || pathname === BROWSER_STEPS || pathname === SERVER_BROWSER_OWN)) || ((request.method === "PUT" || request.method === "POST") && (SERVER_BROWSER_FILES.test(pathname) || SERVER_BROWSER_FRONT.test(pathname))) || pathname === "/api/layout/ratio" || pathname.startsWith("/api/fs/") || pathname === "/ws" || bridgeUpdatePath || bridgeMovePath;
+  const bridgePath = pathname === "/api/bridge" || pathname === "/api/session" || pathname === SESSION_HISTORY_PATH || pathname === SESSION_RESUME_PATH || pathname === "/api/agents" || pathname === "/api/agent-catalog" || pathname === INSTALL_PATH || pathname === SIGN_IN_PATH || pathname === "/api/agent/rename" || pathname === "/api/agent/commands" || pathname === "/api/integrations" || (pathname === "/api/system" && request.method === "GET") || (pathname === "/api/usage/peer" && request.method === "POST") || pathname === "/api/usage/statusline" || pathname === "/api/plugins/actions" || pathname === "/api/plugin/action" || pathname.startsWith("/api/pane/") || pathname.startsWith("/api/workspace/") || pathname.startsWith("/api/worktree/") || pathname.startsWith("/api/tab/") || (request.method === "GET" && (pathname.startsWith("/api/browser/tabs") || pathname.startsWith("/api/browser/results") || pathname === LIVE_PATH || pathname === BROWSER_STEPS || pathname === SERVER_BROWSER_OWN)) || ((request.method === "PUT" || request.method === "POST") && (SERVER_BROWSER_FILES.test(pathname) || SERVER_BROWSER_FRONT.test(pathname))) || pathname === "/api/layout/ratio" || pathname.startsWith("/api/fs/") || pathname === "/ws" || bridgeUpdatePath || bridgeMovePath;
   const ip = relayPeer === undefined ? ctx.requestIP(request) : null;
   const loopback = ip !== null && isLoopbackAddress(ip.address);
   const forwarded = relayPeer === undefined && cameThroughProxy(request.headers);
@@ -464,9 +466,15 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   const ownLink = relayPeer?.provisional === true && request.method === "POST" && pathname === "/api/account/link";
   // a FAP call (POST /api/fap) answers a watching device its view calls itself and refuses it the rest (AgentToolHub.device)
   const fapCall = pathname === "/api/fap";
+  // a vouched peer PC connects with role "watch" for panes, yet is an authenticated peer PC for POST /api/usage/peer
+  // only when the current relay session proved the row's registered key (never an unproved generic digit comparison)
+  const vouchedPeerDevice = ctx.peer.kind === "relay" && access.level === "full" && access.device !== undefined && devices.isVouchedPeerPcSession(access.device.id, ctx.peer.key)
+    ? access.device
+    : null;
+  const peerUsageSync = request.method === "POST" && pathname === "/api/usage/peer" && vouchedPeerDevice !== null;
   // asking an agent for its models starts it on the PC: a watching device asks none, here or through this PC
   const modelList = /^\/api\/(?:machines\/[^/]+\/)?agents\/models$/.test(pathname);
-  if (readOnly && (modelList || fileRead || directoryListing || repositoryDiff || pullRequest || sessionHistory || commandRows || paneFiles || pluginRun || worktreeList || pairingDigits || mutating && !ownPreferences && !ownLink && !fapCall)) {
+  if (readOnly && (modelList || fileRead || directoryListing || repositoryDiff || pullRequest || sessionHistory || commandRows || paneFiles || pluginRun || worktreeList || pairingDigits || mutating && !ownPreferences && !ownLink && !fapCall && !peerUsageSync)) {
     setRequestRoute("watch-refusal");
     return jsonResponse({ error: { code: "read_only", message: "this device can only watch" } }, 403);
   }
@@ -786,7 +794,96 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
 
   if (pathname === "/api/system") { setRequestRoute(pathname); return handleSystemRequest(request, ctx.services.systemSampler); }
   if (pathname === USER_FONTS_PATH || pathname.startsWith(`${USER_FONTS_PATH}/`)) return handleUserFontsRequest(request, pathname, ctx.services.fontsDir, url.search);
-  if (pathname === "/api/usage") { setRequestRoute(pathname); return handleUsageRequest(request, url, ctx.services.usageAccounts); }
+  if (pathname === "/api/usage") {
+    setRequestRoute(pathname);
+    return handleUsageRequest(request, url, ctx.services.usageAccounts, {
+      peerSync: ctx.services.peerUsageSync,
+      includeWindowPcs: windowCredential,
+      isEnabled: () => preferences.get().settings.showUsage === true,
+      excludedKeys: () => ctx.services.usageAccounts.peerExcludedKeys(preferences.get().settings.usageHidden),
+      onReport: (report) => {
+        const currentHidden = preferences.get().settings.usageHidden;
+        if (!Array.isArray(currentHidden) || currentHidden.length === 0) return;
+        const grokPlaces = new Set(report.providers.filter((provider) => provider.id === "grok" && provider.key.startsWith("grok@")).map((provider) => provider.key));
+        const aliases = ctx.services.usageAccounts.legacyAliases();
+        const legacyToPlaces = new Map<string, string[]>();
+        for (const provider of report.providers) {
+          const alias = aliases.get(provider.key);
+          if (alias === undefined || legacyGrokPlaceKey(alias) === provider.key) continue;
+          const list = legacyToPlaces.get(alias);
+          if (list) list.push(provider.key);
+          else legacyToPlaces.set(alias, [provider.key]);
+        }
+        if (grokPlaces.size === 0 && legacyToPlaces.size === 0) return;
+        const shownExceptions = new Set(ctx.services.usageAccounts.legacyShown());
+        let migrated = false;
+        const nextHidden: string[] = [];
+        const seenHidden = new Set<string>();
+        const pushHidden = (key: string) => {
+          if (!seenHidden.has(key)) { seenHidden.add(key); nextHidden.push(key); }
+        };
+        for (const key of currentHidden) {
+          if (typeof key !== "string") continue;
+          const grokPlace = legacyGrokPlaceKey(key);
+          if (grokPlace !== null && grokPlaces.has(grokPlace)) {
+            migrated = true;
+            pushHidden(grokPlace);
+            continue;
+          }
+          // Preserve one-to-many legacy workspace/org keys so sibling and future homes stay covered,
+          // and expand every currently discovered place unless explicitly un-hidden.
+          pushHidden(key);
+          for (const placeKey of legacyToPlaces.get(key) ?? []) {
+            if (!shownExceptions.has(placeKey) && !seenHidden.has(placeKey)) {
+              migrated = true;
+              pushHidden(placeKey);
+            }
+          }
+        }
+        if (migrated) {
+          try { preferences.set({ settings: { usageHidden: nextHidden } }); } catch {}
+        }
+      },
+    });
+  }
+  if (pathname === "/api/usage/peer") {
+    setRequestRoute(pathname);
+    if (request.method !== "POST") return jsonResponse({ error: { code: "method_not_allowed", message: "Use POST /api/usage/peer" } }, 405, { allow: "POST" });
+    // Managed SSH / hc bridges authenticate with the single-purpose bearer written into their descriptor (`bridgeOnly`).
+    const managedBridgeAuthorized = options.bridgeOnly === true && relayPeer === undefined && ctx.lanHttps !== true && bearerMatches(request, token);
+    const verifiedPeerPc = bridgeAuthorized || managedBridgeAuthorized
+      ? { senderId: "bridge", canPublish: true }
+      : vouchedPeerDevice !== null
+        ? { senderId: `device:${vouchedPeerDevice.id}`, canPublish: true }
+        : access.level === "full" && !readOnly && access.device !== undefined
+          ? { senderId: `device:${access.device.id}`, canPublish: false }
+          : null;
+    if (verifiedPeerPc === null) {
+      return jsonResponse({ error: { code: "forbidden", message: "Only an authenticated peer connection can exchange usage readings" } }, 403);
+    }
+    if (request.headers.get("x-herdr-machine") !== "1") {
+      return jsonResponse({ error: { code: "invalid_machine_request", message: "Use peer usage sync from a connected PC" } }, 403);
+    }
+    // Bilateral explicit opt-in everywhere: Plan limits (`showUsage === true`) must be explicitly enabled
+    // on this server (including managed SSH/hc bridges, whose state dir is independent of any standalone app).
+    const peerSyncEnabled = () => preferences.get().settings.showUsage === true;
+    return ctx.services.peerUsageSync
+      ? ctx.services.peerUsageSync.handleSync(request, {
+        senderId: verifiedPeerPc.senderId,
+        canPublish: verifiedPeerPc.canPublish,
+        isEnabled: peerSyncEnabled,
+        excludedKeys: () => ctx.services.usageAccounts.peerExcludedKeys(preferences.get().settings.usageHidden),
+        report: async (refresh) => {
+          const { report, removedReadable } = await ctx.services.usageAccounts.reportWithStatus(refresh);
+          return { report, peerEligible: removedReadable };
+        },
+        cachedReport: () => {
+          const { report, removedReadable } = ctx.services.usageAccounts.cachedReportWithStatus();
+          return { report, peerEligible: removedReadable };
+        },
+      })
+      : jsonResponse({ boot_id: ctx.services.bootId, enabled: false, ...(verifiedPeerPc.canPublish ? {} : { can_publish: false }), matched: [], accepted: [], readings: [] }, 200, { "cache-control": "no-store" });
+  }
   if (pathname === "/api/usage/accounts") { setRequestRoute(pathname); return ctx.services.usageAccounts.handle(request); }
   // on or off only: the server decides what is installed and where (server/statusline-install.ts)
   if (pathname === "/api/usage/statusline") { setRequestRoute(pathname); return handleStatuslineRequest(request, usage); }

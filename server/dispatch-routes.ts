@@ -41,6 +41,7 @@ export const DISPATCH_MUTATIONS = {
     "/api/runtime/move", "/api/runtime/move/install", "/api/runtime/move/stop", "/api/runtime/move/stop-all",
     "/api/updates/install", "/api/updates/check", "/api/updates/cancel", "/api/herdr/update",
     "/api/account/lock", "/api/account/unlock", "/api/account/forget", "/api/account/confirm", "/api/account/confirm-page", "/api/account/leave",
+    "/api/usage/peer",
     "/api/auth", "/api/portal/start", "/api/portal/stop", "/api/portal/invite",
     ...Object.values(TAILSCALE_CONTROLS),
     ...MEMORY_POSTS,

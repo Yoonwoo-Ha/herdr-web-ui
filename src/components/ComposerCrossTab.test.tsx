@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
+import { afterEach, beforeEach, expect, it, jest, mock, setSystemTime, spyOn } from "bun:test";
 import { act, Profiler } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { Composer, type ComposerProps } from "./Composer.tsx";
@@ -299,5 +299,54 @@ it("does not re-render a kept-alive sibling Composer when typing into another pa
     composerDrafts.set(keyB, "", "replace");
     formatResetSpy.mockRestore();
     recordedSpy.mockRestore();
+  }
+});
+
+it("clears an expired usage pill across a reset boundary even while the usage report object stays unchanged", async () => {
+  const start = Date.parse("2026-12-07T12:00:00Z");
+  jest.useFakeTimers();
+  setSystemTime(new Date(start));
+  const usageReport = {
+    providers: [{
+      id: "claude" as const,
+      key: "claude:acct",
+      account: "user@example.com",
+      plan: "max",
+      problem: null,
+      checked_at: new Date(start - 60_000).toISOString(),
+      windows: [{ kind: "session" as const, scope: null, used_percent: 88, resets_at: new Date(start + 5_000).toISOString(), starts_at: null }],
+    }],
+  };
+  const settingsSpy = spyOn(settingsModule, "useSettings").mockImplementation(() => ({
+    settings: { ...settingsModule.DEFAULT_SETTINGS, showUsage: true, showQuickReplies: false, shortcutOverrides },
+    resolvedLanguage: "en",
+  }) as ReturnType<typeof settingsModule.useSettings>);
+  const usageSpy = spyOn(usageModule, "useUsage").mockReturnValue({ report: usageReport, loading: false, refresh: () => {} });
+  try {
+    await page.render(
+      <Composer
+        paneId="w1:p-reset"
+        active={true}
+        agent="claude"
+        agentStatus="idle"
+        connected={true}
+        autoFocus={false}
+        onSend={() => true}
+        onAbort={() => {}}
+        onUploadImage={async () => ""}
+      />,
+    );
+    expect(page.container.querySelector(".composer-usage")).not.toBeNull();
+    // Advance past resets_at while keeping the exact same usageReport object reference
+    await act(async () => {
+      setSystemTime(new Date(start + 5_500));
+      jest.advanceTimersByTime(5_500);
+    });
+    expect(page.container.querySelector(".composer-usage")).toBeNull();
+  } finally {
+    settingsSpy.mockRestore();
+    usageSpy.mockRestore();
+    jest.useRealTimers();
+    setSystemTime();
   }
 });

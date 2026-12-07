@@ -163,7 +163,13 @@ export function UsagePage({ watching }: { watching: boolean }) {
   const { settings } = useSettings();
   const usage = useUsage(settings.showUsage);
   const providers: readonly ShownUsage[] = settings.showUsage ? usage.report?.providers ?? [] : [];
-  const now = Date.now();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!settings.showUsage) return;
+    setNow(Date.now());
+    const tick = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(tick);
+  }, [settings.showUsage]);
   return (
     <SettingsBare.Provider value="rows">
       <PlanLimits watching={watching} />

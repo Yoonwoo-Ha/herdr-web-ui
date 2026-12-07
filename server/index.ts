@@ -12,7 +12,7 @@ import { createCore, type SocketData } from "./core/index.ts";
 import { ClientConnectionLog } from "./client-connection-log.ts";
 import { RequestLog } from "./request-log.ts";
 import { RelayReceiptIds } from "./machine-relay.ts";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { OrderSequence } from "./order-sequence.ts";
 import { readHerdrProfiles, type HerdrMachineProfile } from "./herdr-profiles.ts";
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -96,6 +96,7 @@ import { CLIProxyService } from "./cliproxy.ts";
 import { CLIProxyRoutes } from "./cliproxy-routes.ts";
 import { UsageLoginService } from "./usage-login.ts";
 import { UsageAccountList } from "./usage-account-list.ts";
+import { PeerUsageSync } from "./usage-peer.ts";
 import { VoiceService } from "./voice.ts";
 import { hostname as hostName, networkInterfaces } from "node:os";
 import { projectKeyOf } from "./memory/project-key.ts";
@@ -219,6 +220,7 @@ export function createServer(
     windowSecret?: string;
     telemetry?: Telemetry;
     usage?: UsageService;
+    peerUsageSync?: PeerUsageSync;
     system?: SystemSampler | null;
     /** Tests supply an isolated proxy service, never a user's configured instance. */
     cliProxy?: CLIProxyService;
@@ -501,6 +503,18 @@ export function createServer(
   usageLogin.persistTo(stateDir);
   const usage = options.usage ?? new UsageService(undefined, undefined, (refresh, skipped) => cliProxy.report(refresh, skipped));
   const usageAccounts = new UsageAccountList(stateDir, usage, () => cliProxy.hiddenChanged());
+  const peerUsageSync = options.peerUsageSync ?? new PeerUsageSync({
+    peers: () => (machines?.list() ?? []).flatMap((machine) => {
+      if (machine.id === LOCAL_MACHINE || !machine.enabled || machine.state !== "connected") return [];
+      const endpoint = machines!.endpoint(machine.id);
+      if (!endpoint) return [];
+      return [{ id: machine.id, name: machine.name, endpoint, windowOnly: machines!.ownWindowDrives(machine.id) }];
+    }),
+    knownPeerIds: () => new Set((machines?.list() ?? []).filter((machine) => machine.id !== LOCAL_MACHINE && machine.enabled).map((machine) => machine.id)),
+    localName: () => machines?.list().find((machine) => machine.id === LOCAL_MACHINE)?.name ?? hostName(),
+    clientId: () => serverIdNow() ?? createHash("sha256").update(stateDir).digest("hex").slice(0, 32),
+    bootId,
+  });
   const hiddenAccounts = (hidden: unknown): Set<string> => new Set(Array.isArray(hidden) ? hidden.filter((key): key is string => typeof key === "string") : []);
   // an account hidden in Settings (the shared usageHidden) or removed from Ovis has its sign-in looked up no more (#3333)
   let removedReadable = true;
@@ -509,7 +523,45 @@ export function createServer(
     try { removed = usageAccounts.removed(); removedReadable = true; } catch { removedReadable = false; }
     return new Set([...hiddenAccounts(preferences.get().settings.usageHidden), ...removed]);
   };
-  usage.skipAccounts(skippedAccounts);
+  const hasLegacyProviderCover = (keys: ReadonlySet<string>, provider: string): boolean => {
+    const prefix = `${provider}:`;
+    const hubPrefix = `${provider}:cliproxy:`;
+    for (const key of keys) {
+      if (key.startsWith(prefix) && !key.startsWith(hubPrefix)) return true;
+    }
+    return false;
+  };
+  const legacySkipExceptions = (): ReadonlySet<string> => {
+    const hidden = hiddenAccounts(preferences.get().settings.usageHidden);
+    let removed = new Set<string>();
+    let restored = new Set<string>();
+    try {
+      removed = new Set(usageAccounts.removed());
+      restored = new Set(usageAccounts.removedRestored());
+    } catch { /* fail closed: no exceptions while removed list cannot be read */ }
+    const shown = new Set(usageAccounts.legacyShown());
+    const aliases = usageAccounts.legacyAliases();
+    const exempt = new Set<string>();
+    for (const placeKey of new Set([...restored, ...shown])) {
+      const alias = aliases.get(placeKey);
+      if (alias !== undefined) {
+        if ((!removed.has(alias) || restored.has(placeKey)) && (!hidden.has(alias) || shown.has(placeKey))) {
+          exempt.add(placeKey);
+        }
+        continue;
+      }
+      // On a cold server restart before first discovery populates `aliases`, check whether either list still holds
+      // a legacy cover for this place's provider so restored/un-hidden places are polled on the very first report.
+      const placeMatch = /^(codex|opencode)@[0-9a-f]{12}$/.exec(placeKey);
+      if (placeMatch === null) continue;
+      const provider = placeMatch[1]!;
+      const clearedRemoved = !hasLegacyProviderCover(removed, provider) || restored.has(placeKey);
+      const clearedHidden = !hasLegacyProviderCover(hidden, provider) || shown.has(placeKey);
+      if (clearedRemoved && clearedHidden) exempt.add(placeKey);
+    }
+    return exempt;
+  };
+  usage.skipAccounts(skippedAccounts, legacySkipExceptions);
   cliProxy.skipAccounts(skippedAccounts, () => removedReadable);
   // an account shown again is looked up now, not at the browser's next poll; hiding one needs no read,
   // and with Plan limits off nothing is read at all (gh auth token included)
@@ -517,6 +569,19 @@ export function createServer(
   preferences.subscribe((next) => {
     const before = usageHidden;
     usageHidden = hiddenAccounts(next.settings.usageHidden);
+    const aliases = usageAccounts.legacyAliases();
+    for (const key of before) {
+      if (!usageHidden.has(key)) {
+        const alias = aliases.get(key);
+        const placeMatch = alias === undefined ? /^(codex|opencode)@[0-9a-f]{12}$/.exec(key) : null;
+        if ((alias !== undefined && usageHidden.has(alias)) || (placeMatch !== null && hasLegacyProviderCover(usageHidden, placeMatch[1]!))) {
+          usageAccounts.markLegacyShown(key);
+        }
+      }
+    }
+    for (const key of usageHidden) {
+      if (!before.has(key)) usageAccounts.clearLegacyShown(key);
+    }
     if (before.size !== usageHidden.size || [...before].some((key) => !usageHidden.has(key)) || cliProxy.hiddenUnsaved()) cliProxy.hiddenChanged();
     if (!next.settings.showUsage || ![...before].some((key) => !usageHidden.has(key))) return;
     usage.report().catch((error: unknown) => console.warn("usage: could not be read after the hidden accounts changed", error instanceof Error ? error.message : String(error)));
@@ -769,7 +834,7 @@ export function createServer(
       switchRuntime: () => { const answer = options.runtimeService!.request("herdr-core"); return answer.ok ? null : answer.message; },
       ...(options.herdrCoreInstaller ? { installer: options.herdrCoreInstaller } : {}),
     }) : null,
-    options, relay: ovisRelay, relayReceiptIds: new RelayReceiptIds(), hostname, token, windowSecret, bridgeToken, bootId, devices, joins, accountMailbox, accountIntroductions: new AccountIntroductions(Date.now, join(stateDir, "account-introductions.json")), accountHolds, accountRows, preferences, herdrSidebar, identityOf, serveOnly, tailnetNodes, whoisNode: (address: string) => tailnet.node(address), portalGuards, shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, acp, cliProxyRoutes, usageLogin, usage, usageAccounts, systemSampler, fontsDir: join(stateDir, "fonts"), voice, memory, browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, portalStartup,
+    options, relay: ovisRelay, relayReceiptIds: new RelayReceiptIds(), hostname, token, windowSecret, bridgeToken, bootId, devices, joins, accountMailbox, accountIntroductions: new AccountIntroductions(Date.now, join(stateDir, "account-introductions.json")), accountHolds, accountRows, preferences, herdrSidebar, identityOf, serveOnly, tailnetNodes, whoisNode: (address: string) => tailnet.node(address), portalGuards, shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, acp, cliProxyRoutes, usageLogin, usage, usageAccounts, peerUsageSync, systemSampler, fontsDir: join(stateDir, "fonts"), voice, memory, browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, portalStartup,
     accountMove,
     serverBrowser,
     ownBrowsers: () => ownBrowsersStatus(ownBrowsers(process.platform, process.env), agentBrowserChoice(preferences.get().settings.agentBrowser), serverBrowser.attached?.id ?? null),

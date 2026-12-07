@@ -241,32 +241,76 @@ describe("kimi usage provider", () => {
     expect(recovered.providers[0]!.windows).toHaveLength(4);
   });
 
-  it("keeps the account's identity and last numbers when the profile request fails transiently", async () => {
+  it("keeps the account's identity and fresh /usages numbers when the profile request fails transiently after identity is known", async () => {
     signInKimi();
     replies.set(KIMI_USAGE, usageReply());
     replies.set(KIMI_ME, { body: { user_id: "u-1", nickname: "Kimi Fan" } });
     const service = new UsageService(context(), [kimiUsage]);
     const first = await service.report();
     expect(first.providers[0]).toMatchObject({ key: "kimi:u-1", account: "Kimi Fan", problem: null });
-    now += 6 * 60_000; // past FRESH_MS: the sign-in is read anew
+    now += 6 * 60_000; // past FRESH_MS: the sign-in is read anew with higher usage while /me returns 500
+    replies.set(KIMI_USAGE, { body: { usages: { limit_5h: { used_ratio: 0.55 } } } });
     replies.set(KIMI_ME, { status: 500 });
-    const degraded = await service.report();
-    expect(degraded.providers).toMatchObject([{ id: "kimi", key: "kimi:u-1", account: "Kimi Fan", problem: "failed" }]);
-    expect(degraded.providers[0]!.windows).toHaveLength(4);
+    const recovered = await service.report();
+    expect(recovered.providers[0]).toMatchObject({ id: "kimi", key: "kimi:u-1", account: "Kimi Fan", problem: null });
+    expect(recovered.providers[0]!.windows[0]?.used_percent).toBe(55);
   });
 
-  it.each([401, 403, 408])("keeps the account's identity and last numbers when the profile request is refused with %i", async (status) => {
+  it.each([401, 403, 408])("keeps the account's identity and fresh /usages numbers when /me is refused with %i after identity is known", async (status) => {
     signInKimi();
     replies.set(KIMI_USAGE, usageReply());
     replies.set(KIMI_ME, { body: { user_id: "u-1", nickname: "Kimi Fan" } });
     const service = new UsageService(context(), [kimiUsage]);
     const first = await service.report();
     expect(first.providers[0]).toMatchObject({ key: "kimi:u-1", account: "Kimi Fan", problem: null });
-    now += 6 * 60_000; // past FRESH_MS: the sign-in is read anew
+    now += 6 * 60_000;
+    replies.set(KIMI_USAGE, { body: { usages: { limit_5h: { used_ratio: 0.72 } } } });
     replies.set(KIMI_ME, { status });
-    const degraded = await service.report();
-    // not "expired": /usages just answered, so the sign-in is fine
-    expect(degraded.providers).toMatchObject([{ id: "kimi", key: "kimi:u-1", account: "Kimi Fan", problem: "failed" }]);
-    expect(degraded.providers[0]!.windows).toHaveLength(4);
+    const recovered = await service.report();
+    // /usages just answered 200 and identity is already known: preserve identity and fresh usage
+    expect(recovered.providers[0]).toMatchObject({ id: "kimi", key: "kimi:u-1", account: "Kimi Fan", problem: null });
+    expect(recovered.providers[0]!.windows[0]?.used_percent).toBe(72);
+  });
+
+  it.each([401, 403, 408, 500])("fails a first read when /me answers %i before the account identity is known", async (status) => {
+    signInKimi();
+    replies.set(KIMI_USAGE, usageReply());
+    replies.set(KIMI_ME, { status });
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      const first = await new UsageService(context(), [kimiUsage]).report();
+      // not "expired": /usages just answered, so the sign-in is fine; fail rather than freezing a place-keyed entry
+      expect(first.providers).toMatchObject([{ id: "kimi", problem: "failed", windows: [] }]);
+    } finally { console.warn = warn; }
+  });
+
+  it("drops the prior Kimi identity when a different token replaces the credential file and /me fails", async () => {
+    const dir = join(home, ".kimi-code");
+    write(join(dir, "credentials", "kimi-code.json"), { access_token: "token-account-a", expires_at: NOW / 1000 + HOUR / 1000 });
+    replies.set(KIMI_USAGE, { body: { usages: { limit_5h: { used_ratio: 0.25 } } } });
+    replies.set(KIMI_ME, { body: { user_id: "u-a", nickname: "Alice" } });
+    const service = new UsageService(context(), [kimiUsage]);
+    const first = await service.report();
+    expect(first.providers[0]).toMatchObject({ key: "kimi:u-a", account: "Alice", problem: null, windows: [{ used_percent: 25 }] });
+
+    // A different account's token replaces the credential file; /usages returns 82% while /me fails repeatedly
+    now += 6 * 60_000;
+    write(join(dir, "credentials", "kimi-code.json"), { access_token: "token-account-b", expires_at: now / 1000 + HOUR / 1000 });
+    replies.set(KIMI_USAGE, { body: { usages: { limit_5h: { used_ratio: 0.82 } } } });
+    replies.set(KIMI_ME, { status: 500 });
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      const rotated = await service.report();
+      expect(rotated.providers[0]).toMatchObject({ id: "kimi", problem: "failed", windows: [] });
+      expect(rotated.providers[0]?.key).not.toBe("kimi:u-a");
+      expect(rotated.providers[0]?.account).toBeNull();
+      // repeated failure must still never associate the new token with Alice
+      now += 60_000;
+      const again = await service.report();
+      expect(again.providers[0]).toMatchObject({ id: "kimi", problem: "failed", windows: [] });
+      expect(again.providers[0]?.key).not.toBe("kimi:u-a");
+    } finally { console.warn = warn; }
   });
 });

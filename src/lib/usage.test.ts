@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { ProviderUsage, UsageWindow } from "../../shared/protocol.ts";
-import { agedReport, canSignInAgain, composerUsage, creditsText, formatPercent, formatResetIn, glanceWindow, goneBy, heldReport, isCurrent, isSignIn, meterPercent, meterText, moveInOrder, orderProviders, planForPane, providerForAgent, recordedBy, recordedNote, statusWindows, tightestWindow, usageName, windowLabel, type DeviceTime, type HeldReport } from "./usage.ts";
+import { agedReport, canSignInAgain, composerUsage, creditsText, formatPercent, formatResetIn, glanceWindow, goneBy, heldReport, isCurrent, isSignIn, meterPercent, meterText, moveInOrder, orderProviders, planForPane, providerForAgent, recordedBy, recordedNote, rememberReadings, sharedReport, statusWindows, tightestWindow, usageName, windowLabel, type DeviceTime, type HeldReport } from "./usage.ts";
 
 const NOW = Date.parse("2026-09-29T12:00:00Z");
 const window = (used_percent: number, kind: UsageWindow["kind"] = "week", scope: string | null = null): UsageWindow => ({ kind, scope, used_percent, resets_at: null, starts_at: null });
@@ -154,13 +154,24 @@ describe("usage meters", () => {
 
   const withProblem = (problem: ProviderUsage["problem"], recorded?: ProviderUsage["recorded"]): ProviderUsage => ({ ...provider("claude", [window(40)]), problem, ...(recorded ? { recorded } : {}) });
 
-  it("takes a number as what is used now when the server read it without a problem, or a tool still records it", () => {
+  it("takes a number as what is used now when the server read it without a problem, a tool still records it, or a peer PC supplied a live reading", () => {
     expect(isCurrent(withProblem(null))).toBe(true);
     expect(isCurrent(withProblem("expired"))).toBe(false);
+    expect(isCurrent({ ...withProblem("expired"), readOn: { pc: "Desk", at: NOW } })).toBe(true);
     expect(isCurrent(withProblem(null, { by: "omp", stale: false, signed_in: false }))).toBe(true);
     expect(isCurrent(withProblem(null, { by: "omp", stale: true, signed_in: false }))).toBe(false);
     expect(isCurrent(withProblem("expired", { by: "omp", stale: false, signed_in: true }))).toBe(true);
     expect(isCurrent(withProblem("rate_limited", { by: "omp", stale: true, signed_in: true }))).toBe(false);
+  });
+
+  it("formats recordedNote using checkedAtOnDevice when the PC clock is skewed from the browser", () => {
+    const skewed = {
+      ...provider("claude", [window(40)]),
+      checked_at: new Date(NOW + 60 * 60_000).toISOString(),
+      checkedAtOnDevice: NOW - 4 * 60_000,
+      recorded: { by: "omp" as const, stale: false, signed_in: false },
+    };
+    expect(recordedNote(skewed, NOW)).toEqual(["Recorded by Oh My Pi, 4 min ago"]);
   });
 
   it("takes an account as a sign-in of this PC's unless it is known from another tool's record alone", () => {
@@ -220,5 +231,204 @@ describe("usage meters", () => {
     expect(windowLabel(window(1, "week", "Sonnet"))).toBe("Weekly · Sonnet");
     expect(windowLabel(window(1, "month", "Premium"))).toBe("Monthly · Premium");
     expect(windowLabel(window(1, "month", "Cursor models"))).toBe("Monthly · Cursor models");
+  });
+
+  it("merges fresher individual windows across PCs in both parent-timestamp orderings regardless of clock skew", () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const records = new Map<string, string>();
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: (key: string) => records.get(key) ?? null,
+          setItem: (key: string, value: string) => { records.set(key, value); },
+        },
+      },
+    });
+    try {
+      const MINUTE = 60_000;
+      const HOUR = 60 * MINUTE;
+      const desk = { id: "pc-desk", name: "Desk" };
+      const laptop = { id: "pc-laptop", name: "Laptop" };
+      const deskSkew = +HOUR;
+      const laptopSkew = -HOUR;
+
+      // Case 1: Laptop parent is NEWEST (NOW), with stale supplemental session (NOW - 5m) and fresh week/Fable (NOW).
+      // Desk parent is OLDER (NOW - 2m), with fresher session (NOW - 2m) and older week/Fable (NOW - 2m).
+      const deskHeld = heldReport(null, {
+        server_time: new Date(NOW + deskSkew).toISOString(),
+        providers: [{
+          id: "claude",
+          key: "claude:acct-1",
+          account: "me@example.com",
+          plan: "max",
+          problem: null,
+          checked_at: new Date(NOW + deskSkew - 2 * MINUTE).toISOString(),
+          windows: [
+            { kind: "session", scope: null, used_percent: 55, resets_at: new Date(NOW + 2 * HOUR).toISOString(), starts_at: null },
+            { kind: "week", scope: "Fable", used_percent: 40, resets_at: new Date(NOW + 48 * HOUR).toISOString(), starts_at: null },
+          ],
+        }],
+      }, { wall: NOW, running: 0 });
+      const laptopHeld = heldReport(null, {
+        server_time: new Date(NOW + laptopSkew).toISOString(),
+        providers: [{
+          id: "claude",
+          key: "claude:acct-1",
+          account: "me@example.com",
+          plan: "max",
+          problem: null,
+          checked_at: new Date(NOW + laptopSkew).toISOString(),
+          windows: [
+            { kind: "session", scope: null, used_percent: 20, resets_at: new Date(NOW + 2 * HOUR).toISOString(), starts_at: null, checked_at: new Date(NOW + laptopSkew - 5 * MINUTE).toISOString() },
+            { kind: "week", scope: "Fable", used_percent: 80, resets_at: new Date(NOW + 48 * HOUR).toISOString(), starts_at: null },
+          ],
+        }],
+      }, { wall: NOW, running: 0 });
+
+      // Store Desk first, then view Laptop (ownAt > other.at): Laptop keeps week/Fable=80% and upgrades session to Desk's 55% (at NOW-2m on Laptop's clock)
+      rememberReadings(deskHeld, desk, NOW);
+      const onLaptop = sharedReport(laptopHeld.report, laptopHeld, laptop).providers[0]!;
+      expect(onLaptop.windows.map((w) => [w.kind, w.scope, w.used_percent])).toEqual([
+        ["session", null, 55],
+        ["week", "Fable", 80],
+      ]);
+      expect(onLaptop.windows[0]?.checked_at).toBe(new Date(NOW + laptopSkew - 2 * MINUTE).toISOString());
+
+      // Case 2: Store Laptop first (newer parent NOW with stale session NOW-5m), then view Desk (other.at > ownAt):
+      // Desk borrows Laptop's week/Fable=80% AND preserves its own fresher session=55% (at NOW-2m on Desk's clock)
+      records.clear();
+      rememberReadings(laptopHeld, laptop, NOW);
+      const onDesk = sharedReport(deskHeld.report, deskHeld, desk).providers[0]!;
+      expect(onDesk.windows.map((w) => [w.kind, w.scope, w.used_percent])).toEqual([
+        ["session", null, 55],
+        ["week", "Fable", 80],
+      ]);
+      expect(onDesk.windows[0]?.checked_at).toBe(new Date(NOW + deskSkew - 2 * MINUTE).toISOString());
+
+      // Also verify rememberReadings preserves the fresher session=55% even when storing the older Desk snapshot after Laptop
+      rememberReadings(deskHeld, desk, NOW);
+      const stored = JSON.parse(records.get("ovis.usage.readings") ?? "{}") as Record<string, { usage: { windows: UsageWindow[] } }>;
+      expect(stored["claude:acct-1"]?.usage.windows.map((w) => [w.kind, w.scope, w.used_percent])).toEqual([
+        ["session", null, 55],
+        ["week", "Fable", 80],
+      ]);
+    } finally {
+      if (original) Object.defineProperty(globalThis, "window", original);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  });
+
+  it("never caches peer-derived server readings or peer-merged windows in browser storage so server eviction is permanent", () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const records = new Map<string, string>();
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: (key: string) => records.get(key) ?? null,
+          setItem: (key: string, value: string) => { records.set(key, value); },
+        },
+      },
+    });
+    try {
+      const MINUTE = 60_000;
+      const HOUR = 60 * MINUTE;
+      const pcA = { id: "pc-a", name: "PC A" };
+      const pcC = { id: "pc-c", name: "PC C" };
+
+      // Case 1: PC A serves a peer-borrowed reading (85%, read_on: "PC B") -> must NOT be written to localStorage
+      const borrowedFromB = heldReport(null, {
+        server_time: new Date(NOW).toISOString(),
+        providers: [{
+          id: "claude",
+          key: "claude:acct-1",
+          account: "me@example.com",
+          plan: "max",
+          problem: null,
+          read_on: "PC B",
+          checked_at: new Date(NOW - MINUTE).toISOString(),
+          windows: [{ kind: "session", scope: null, used_percent: 85, resets_at: new Date(NOW + 2 * HOUR).toISOString(), starts_at: null }],
+        }],
+      }, { wall: NOW, running: 0 });
+      rememberReadings(borrowedFromB, pcA, NOW);
+      expect(JSON.parse(records.get("ovis.usage.readings") ?? "{}")).toEqual({});
+
+      // After PC A evicts PC B and falls back to its older local reading (15%), neither PC A nor PC C resurrects 85%
+      const localA = heldReport(null, {
+        server_time: new Date(NOW).toISOString(),
+        providers: [{
+          id: "claude",
+          key: "claude:acct-1",
+          account: "me@example.com",
+          plan: "max",
+          problem: null,
+          checked_at: new Date(NOW - 20 * MINUTE).toISOString(),
+          windows: [{ kind: "session", scope: null, used_percent: 15, resets_at: new Date(NOW + 2 * HOUR).toISOString(), starts_at: null }],
+        }],
+      }, { wall: NOW, running: 0 });
+      rememberReadings(localA, pcA, NOW);
+      const localC = heldReport(null, {
+        server_time: new Date(NOW).toISOString(),
+        providers: [{
+          id: "claude",
+          key: "claude:acct-1",
+          account: "me@example.com",
+          plan: "max",
+          problem: null,
+          checked_at: new Date(NOW - 30 * MINUTE).toISOString(),
+          windows: [{ kind: "session", scope: null, used_percent: 10, resets_at: new Date(NOW + 2 * HOUR).toISOString(), starts_at: null }],
+        }],
+      }, { wall: NOW, running: 0 });
+      expect(sharedReport(localA.report, localA, pcA).providers[0]?.windows[0]?.used_percent).toBe(15);
+      expect(sharedReport(localC.report, localC, pcC).providers[0]?.windows[0]?.used_percent).toBe(15);
+
+      // Case 2: PC A serves a locally-parented reading with ONE peer-merged window (`read_on: "PC B"`) ->
+      // only PC A's native window is stored; the peer-derived window is never cached or resurrected
+      records.clear();
+      const hybridA = heldReport(null, {
+        server_time: new Date(NOW).toISOString(),
+        providers: [{
+          id: "claude",
+          key: "claude:acct-1",
+          account: "me@example.com",
+          plan: "max",
+          problem: null,
+          checked_at: new Date(NOW).toISOString(),
+          windows: [
+            { kind: "session", scope: null, used_percent: 60, resets_at: new Date(NOW + 2 * HOUR).toISOString(), starts_at: null, checked_at: new Date(NOW - 2 * MINUTE).toISOString(), read_on: "PC B" },
+            { kind: "week", scope: "Fable", used_percent: 80, resets_at: new Date(NOW + 48 * HOUR).toISOString(), starts_at: null },
+          ],
+        }],
+      }, { wall: NOW, running: 0 });
+      rememberReadings(hybridA, pcA, NOW);
+      const storedHybrid = JSON.parse(records.get("ovis.usage.readings") ?? "{}") as Record<string, { usage: { windows: UsageWindow[] } }>;
+      expect(storedHybrid["claude:acct-1"]?.usage.windows.map((w) => [w.kind, w.scope, w.used_percent])).toEqual([
+        ["week", "Fable", 80],
+      ]);
+      // When PC A evicts PC B and reverts to its local session (20% at NOW-5m), localStorage must NOT reintroduce 60%
+      const revertedA = heldReport(null, {
+        server_time: new Date(NOW).toISOString(),
+        providers: [{
+          id: "claude",
+          key: "claude:acct-1",
+          account: "me@example.com",
+          plan: "max",
+          problem: null,
+          checked_at: new Date(NOW).toISOString(),
+          windows: [
+            { kind: "session", scope: null, used_percent: 20, resets_at: new Date(NOW + 2 * HOUR).toISOString(), starts_at: null, checked_at: new Date(NOW - 5 * MINUTE).toISOString() },
+            { kind: "week", scope: "Fable", used_percent: 80, resets_at: new Date(NOW + 48 * HOUR).toISOString(), starts_at: null },
+          ],
+        }],
+      }, { wall: NOW, running: 0 });
+      expect(sharedReport(revertedA.report, revertedA, pcA).providers[0]?.windows.map((w) => [w.kind, w.used_percent])).toEqual([
+        ["session", 20],
+        ["week", 80],
+      ]);
+    } finally {
+      if (original) Object.defineProperty(globalThis, "window", original);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
   });
 });

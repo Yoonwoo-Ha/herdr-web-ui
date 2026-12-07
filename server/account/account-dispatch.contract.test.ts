@@ -102,7 +102,7 @@ test("R1-R10: every mutation registered by dispatch has an action or a proven ha
 });
 
 test("R5, R6, R8: registered relay controls, introductions, the confirm page and the Tailscale controls refuse account-joined callers at their handler guards", async () => {
-  const { rows, device, request } = await listedDispatcher();
+  const { rows, device, request, ctx } = await listedDispatcher();
   expect(rows.access(device.id)).toEqual({ ok: true });
   for (const path of [...Object.values(RELAY_CONTROLS), "/api/account/introduce", "/api/account/confirm-page", ...Object.values(TAILSCALE_CONTROLS)]) {
     const response = await request("POST", path);
@@ -110,6 +110,16 @@ test("R5, R6, R8: registered relay controls, introductions, the confirm page and
     const code = path === RELAY_CONTROLS.pairing || path === "/api/account/introduce" ? "account_required" : "local_required";
     expect(await response?.json(), path).toMatchObject({ error: { code } });
   }
+  const peerPush = await handleRequest(new Request("https://relay.ovis.invalid/api/usage/peer", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-herdr-machine": "1" },
+    body: JSON.stringify({
+      pc: "Phone",
+      accounts: [{ id: "claude", key_hash: "a".repeat(64), reading: { obs_id: "obs-phone-push", origin_pc: "Phone", age_ms: 1000, plan: null, windows: [{ kind: "session", scope: null, used_percent: 99, resets_at: null, starts_at: null }] } }],
+    }),
+  }), ctx);
+  expect(peerPush?.status).toBe(403);
+  expect(await peerPush?.json()).toMatchObject({ error: { code: "forbidden" } });
   for (const method of ["PUT", "DELETE"]) {
     const response = await request(method, "/api/alerts/webhook");
     expect(response?.status).toBe(403);

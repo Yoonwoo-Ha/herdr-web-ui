@@ -1,9 +1,44 @@
 /** The usage providers clients before Devin know. */
 const LEGACY_USAGE_PROVIDER_IDS = ["claude", "codex", "cursor", "copilot", "grok", "antigravity", "opencode"] as const;
-const USAGE_PROVIDER_IDS = [...LEGACY_USAGE_PROVIDER_IDS, "devin", "kimi"] as const;
+export const USAGE_PROVIDER_IDS = [...LEGACY_USAGE_PROVIDER_IDS, "devin", "kimi"] as const;
 
 /** The subscriptions whose plan limits GET /api/usage can read from a CLI's own sign-in. */
 export type UsageProviderId = typeof USAGE_PROVIDER_IDS[number];
+
+/**
+ * Only an account named by its provider's unique person-scoped account ID can be matched across PCs:
+ * place-keyed (`id@hash`), hub (`id:cliproxy:...`), workspace-only Codex keys without a user+workspace
+ * pair (`codex:<user>__<workspace>`), and org/row-only OpenCode keys without an account+org pair
+ * (`opencode:[<consoleHash>:]<account>__<org>`) stay local.
+ */
+export function isSharedUsageKey(usage: Pick<ProviderUsage, "id" | "key">): boolean {
+  if (!usage.key.startsWith(`${usage.id}:`) || usage.key.startsWith(`${usage.id}:cliproxy:`)) return false;
+  if (usage.id === "devin") return /^devin:[0-9a-f]{64}:.+$/u.test(usage.key);
+  if (usage.id === "codex") {
+    const rest = usage.key.slice("codex:".length);
+    const sep = rest.indexOf("__");
+    return sep > 0 && sep + 2 < rest.length;
+  }
+  if (usage.id === "opencode") {
+    const rest = usage.key.slice("opencode:".length);
+    const pair = rest.includes(":") ? rest.slice(rest.lastIndexOf(":") + 1) : rest;
+    const sep = pair.indexOf("__");
+    return sep > 0 && sep + 2 < pair.length;
+  }
+  return true;
+}
+
+/**
+ * Subset of shared keys safe to advertise in peer discovery hashes: excludes guessable usernames
+ * (`copilot:<login>`) and email-derived identifiers (`devin:<email>`) so an unmatched peer cannot
+ * probe or link low-entropy identities outside the intersection.
+ */
+export function isPeerDiscoverableUsageKey(usage: Pick<ProviderUsage, "id" | "key">): boolean {
+  if (!isSharedUsageKey(usage)) return false;
+  if (usage.id === "copilot") return false;
+  const rest = usage.key.slice(usage.id.length + 1);
+  return !rest.includes("@");
+}
 
 export function knownUsageProviders(query: URLSearchParams): ReadonlySet<UsageProviderId> {
   const providers = query.get("providers");
@@ -24,6 +59,16 @@ export interface UsageWindow {
   readonly resets_at: string | null;
   /** ISO 8601 time this window began counting; null when the provider states neither it nor the window's length */
   readonly starts_at: string | null;
+  /**
+   * ISO 8601 time this window was observed, set only when it comes from an older source than
+   * `ProviderUsage.checked_at` (for example, a supplemental status-line window beside a live read).
+   */
+  readonly checked_at?: string;
+  /**
+   * Display name of the peer PC that supplied this individual window when `ProviderUsage.read_on`
+   * is unset (so browser storage never caches peer-derived windows as this PC's native readings).
+   */
+  readonly read_on?: string;
 }
 
 /** One-off resets of a plan's limits that the account can still use, as the provider lists them (Codex). */
@@ -122,6 +167,78 @@ export interface ProviderUsage {
    * that on (POST /api/usage/statusline) can stand in. Absent otherwise.
    */
   readonly statusline_offer?: true;
+  /**
+   * Present when this server substituted a newer reading of the same account from a connected peer PC.
+   * Names that PC; `checked_at` is already translated onto this PC's clock. Absent when read on this PC
+   * itself, and from older servers.
+   */
+  readonly read_on?: string;
+}
+
+/** One usage window exchanged between peer PCs; carries clock-skew-free `age_ms` only when older than the observation. */
+export interface PeerUsageWindow extends Omit<UsageWindow, "checked_at"> {
+  readonly age_ms?: number;
+}
+
+/** One numeric usage observation exchanged between connected peer PCs; carries no tokens, emails, or raw keys. */
+export interface PeerUsageObservation {
+  /** Stable opaque ID minted when the originating PC made this observation; preserved verbatim across hops. */
+  readonly obs_id: string;
+  /** Name of the PC where this observation originated. */
+  readonly origin_pc: string;
+  /** How old this observation was when sent, in ms (clock-skew free). */
+  readonly age_ms: number;
+  /** Milliseconds from observation to the origin's last confirmation. Relays preserve this offset. */
+  readonly confirmed_after_ms?: number;
+  readonly plan: string | null;
+  readonly windows: readonly PeerUsageWindow[];
+  readonly resets?: UsageResets;
+  readonly credits?: UsageCredits;
+  readonly recorded?: Pick<UsageRecorded, "by" | "stale">;
+}
+
+/** One shared account offered by a peer PC, keyed by an opaque SHA-256 hash (`key_hash`) so emails never cross the wire. */
+export interface PeerUsageOffer {
+  readonly id: UsageProviderId;
+  readonly key_hash: string;
+  /** Observation ID the sender already holds for this confirmed matched account (echo suppression when `reading` is omitted). */
+  readonly have_obs_id?: string;
+  /** The same relative confirmation offset, for the observation named by `have_obs_id`. */
+  readonly confirmed_after_ms?: number;
+  /** Present only after the receiver confirms `key_hash` in `matched` for its current `boot_id`. */
+  readonly reading?: PeerUsageObservation;
+}
+
+/** POST /api/usage/peer request: a connected peer PC offers opaque shared-account hashes and any confirmed observations. */
+export interface PeerUsageSyncRequest {
+  readonly pc: string;
+  /** Persistent opaque client ID for distinct bridge callers so a one-way receiver retires only the restarted client's prior boot. */
+  readonly client_id?: string;
+  /** Sender's current boot ID so a receiver can evict this peer's pushed readings if it later opts out, restarts, or is removed. */
+  readonly boot_id?: string;
+  readonly accounts: readonly PeerUsageOffer[];
+  readonly refresh?: boolean;
+}
+
+/** One matched shared account returned by POST /api/usage/peer (intersection only). */
+export interface PeerUsageMatch {
+  readonly id: UsageProviderId;
+  readonly key_hash: string;
+  readonly reading: PeerUsageObservation;
+}
+
+/** POST /api/usage/peer response: opaque intersection hashes, acceptance receipts, readings, boot ID, and opt-in / warming flags. */
+export interface PeerUsageSyncResponse {
+  readonly boot_id: string;
+  readonly enabled: boolean;
+  /** False when the caller's credential is authorized for read-only opaque pull only (never publishing into shared peer cache). */
+  readonly can_publish?: boolean;
+  readonly warming?: boolean;
+  /** Hashes from the request's `accounts` that this receiver also holds. */
+  readonly matched: readonly string[];
+  /** Hashes whose offered `reading` was retained/superseded, or whose `have_obs_id` is still held by this receiver. */
+  readonly accepted: readonly string[];
+  readonly readings: readonly PeerUsageMatch[];
 }
 
 /** GET and POST /api/usage/statusline: whether Claude's limits are read from its status line on this PC. */

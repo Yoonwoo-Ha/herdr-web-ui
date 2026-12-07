@@ -1977,6 +1977,23 @@ export class DeviceStore {
   /** Whether `id` is an account-joined row (S2-26): its every route goes through accountRowMay. */
   isAccountRow(id: string): boolean { return !this.devices.some((d) => d.id === id) && (this.joinedRows?.row(id) ?? null) !== null; }
 
+  /**
+   * Whether `id` is a vouched peer PC AND the current relay session proved that row's registered key
+   * (non-empty `sessionKey` matching `row.relay_public_key`); an unproved generic digit comparison
+   * reusing an existing vouched row never inherits publish rights.
+   */
+  isVouchedPeerPcSession(id: string, sessionKey: string): boolean {
+    if (sessionKey === "") return false;
+    const row = this.devices.find((d) => d.id === id);
+    return row !== undefined
+      && row.role === "watch"
+      && row.relay_public_key === sessionKey
+      && row.member_approved_in !== undefined
+      && row.origin?.how === "digits"
+      && row.account_add === undefined
+      && row.account === undefined;
+  }
+
   /** The account rows' store ends the sessions of a row it dropped (P8 step 3 for a list drop, T35). */
   closeAccountSessions(id: string): void {
     const listeners = this.revocations.get(id);

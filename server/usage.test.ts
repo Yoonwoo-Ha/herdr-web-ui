@@ -259,7 +259,7 @@ describe("providers", () => {
     ]);
   });
 
-  it("uses only the captured account's local limits, falling back for other or unknown accounts", async () => {
+  it("uses only the captured account's local limits when falling back or between endpoint asks, never for other or unknown accounts", async () => {
     write(join(home, ".claude", ".credentials.json"), { claudeAiOauth: { accessToken: "personal", expiresAt: NOW + HOUR } });
     write(join(home, ".claude.json"), { oauthAccount: { accountUuid: "personal" } });
     write(join(home, ".claude-work", ".credentials.json"), { claudeAiOauth: { accessToken: "work", expiresAt: NOW + HOUR } });
@@ -267,12 +267,16 @@ describe("providers", () => {
     const path = join(home, ".herdr", "statusline-last.json");
     write(path, { _herdr: { account: { id: "work" } }, rate_limits: { five_hour: { used_percentage: 17 } } });
     utimesSync(path, new Date(NOW), new Date(NOW));
-    replies.set(CLAUDE_USAGE, { body: { five_hour: { utilization: 42 } } });
-    const report = await new UsageService(context(), only("claude")).report();
-    expect(report.providers.map((usage) => [usage.key, usage.windows[0]?.used_percent])).toEqual([["claude:personal", 42], ["claude:work", 17]]);
-    // the work account is asked too, for what its line is not handed, and its line's numbers win
+    replies.set(CLAUDE_USAGE, { status: 403, body: { error: { message: "Request not allowed" } } });
+    const refused = await new UsageService(context(), only("claude")).report();
+    // only the matched work account takes its local status line; personal stays expired
+    expect(refused.providers.map((usage) => [usage.key, usage.problem, usage.windows[0]?.used_percent])).toEqual([
+      ["claude:personal", "expired", undefined],
+      ["claude:work", null, 17],
+    ]);
     expect(requests.map((request) => (request.init.headers as Record<string, string>)["authorization"])).toEqual(["Bearer personal", "Bearer work"]);
     requests.length = 0;
+    replies.set(CLAUDE_USAGE, { body: { five_hour: { utilization: 42 } } });
     write(path, { rate_limits: { five_hour: { used_percentage: 99 } } });
     utimesSync(path, new Date(NOW), new Date(NOW));
     expect((await new UsageService(context(), only("claude")).report()).providers.map((usage) => usage.windows[0]?.used_percent)).toEqual([42, 42]);
@@ -297,10 +301,11 @@ describe("providers", () => {
     const path = join(home, ".herdr", "statusline-last.json");
     write(path, { _herdr: { account: { id: "a" } }, rate_limits: { five_hour: { used_percentage: 99, resets_at: (NOW + 60_000) / 1000 } } });
     utimesSync(path, new Date(NOW), new Date(NOW));
-    replies.set(CLAUDE_USAGE, { body: { five_hour: { utilization: 1 } } });
+    replies.set(CLAUDE_USAGE, { status: 500 });
     const service = new UsageService(context(), only("claude"));
     expect((await service.report()).providers[0]?.windows[0]?.used_percent).toBe(99);
     expect(requests).toHaveLength(1);
+    replies.set(CLAUDE_USAGE, { body: { five_hour: { utilization: 1 } } });
     now += 60_000;
     expect((await service.report()).providers[0]?.windows[0]?.used_percent).toBe(1);
     expect(requests).toHaveLength(2);
@@ -321,7 +326,7 @@ describe("providers", () => {
     expect(requests).toEqual([]);
   });
 
-  it("takes a capture hours old over the endpoint while its windows stand, and asks the endpoint once one started over", async () => {
+  it("prefers the live endpoint over an hours-old capture, and falls back to the capture when the endpoint refuses", async () => {
     write(join(home, ".claude", ".credentials.json"), { claudeAiOauth: { accessToken: "k", expiresAt: NOW + HOUR } });
     write(join(home, ".claude.json"), { oauthAccount: { accountUuid: "a" } });
     const path = join(home, ".herdr", "statusline-last.json");
@@ -333,17 +338,18 @@ describe("providers", () => {
       utimesSync(path, new Date(taken), new Date(taken));
     };
     capture(NOW + HOUR);
-    replies.set(CLAUDE_USAGE, { body: { five_hour: { utilization: 42 } } });
-    const [standing] = (await new UsageService(context(), only("claude")).report()).providers;
-    // the endpoint is asked beside it, for what the line is not handed, and the line's numbers win
-    expect(standing).toMatchObject({ problem: null, checked_at: new Date(taken).toISOString(), windows: [{ used_percent: 17 }, { used_percent: 30 }] });
+    replies.set(CLAUDE_USAGE, { body: { five_hour: { utilization: 42 }, seven_day: { utilization: 55 } } });
+    // an hours-old capture does not override a live 200 answer (e.g. after activity on another PC)
+    const [live] = (await new UsageService(context(), only("claude")).report()).providers;
+    expect(live).toMatchObject({ problem: null, checked_at: new Date(NOW).toISOString(), windows: [{ used_percent: 42 }, { used_percent: 55 }] });
     expect(requests).toHaveLength(1);
-    // its five hours have started over: the endpoint is asked, and refused, the week the capture still holds stands in
-    capture(NOW - 60_000);
-    const [answered] = (await new UsageService(context(), only("claude")).report()).providers;
-    expect(answered).toMatchObject({ problem: null, checked_at: new Date(NOW).toISOString(), windows: [{ used_percent: 42 }] });
-    expect(requests).toHaveLength(2);
+    // when the endpoint refuses, the hours-old capture still stands in with both standing windows
     replies.set(CLAUDE_USAGE, { status: 403, body: { error: { message: "Request not allowed" } } });
+    const [standing] = (await new UsageService(context(), only("claude")).report()).providers;
+    expect(standing).toMatchObject({ problem: null, checked_at: new Date(taken).toISOString(), windows: [{ used_percent: 17 }, { used_percent: 30 }] });
+    expect(requests).toHaveLength(2);
+    // once its five hours have started over, only the standing week falls back on 403
+    capture(NOW - 60_000);
     const [refused] = (await new UsageService(context(), only("claude")).report()).providers;
     expect(refused).toMatchObject({ problem: null, checked_at: new Date(taken).toISOString(), windows: [{ used_percent: 30 }] });
     expect(requests).toHaveLength(3);
@@ -353,6 +359,60 @@ describe("providers", () => {
     utimesSync(path, new Date(NOW - 60_000), new Date(NOW - 60_000));
     expect((await new UsageService(context(), only("claude")).report()).providers[0]?.windows[0]?.used_percent).toBe(42);
     expect(requests).toHaveLength(4);
+  });
+
+  it("lets an explicit refresh bypass a fresh status line and never regresses a newer live reading to an older capture", async () => {
+    write(join(home, ".claude", ".credentials.json"), { claudeAiOauth: { accessToken: "k", expiresAt: NOW + 8 * HOUR } });
+    write(join(home, ".claude.json"), { oauthAccount: { accountUuid: "a" } });
+    const path = join(home, ".herdr", "statusline-last.json");
+    replies.set(CLAUDE_USAGE, { body: { five_hour: { utilization: 20, resets_at: new Date(NOW + 4 * HOUR).toISOString() } } });
+    const service = new UsageService(context(), only("claude"));
+    expect((await service.report()).providers[0]?.windows[0]?.used_percent).toBe(20);
+    expect(requests).toHaveLength(1);
+    // a new status line is drawn on this PC at NOW + 5m: fresh (< FRESH_MS), so automatic poll skips the endpoint
+    now += FRESH_MS;
+    const drawnAt = now;
+    write(path, { _herdr: { account: { id: "a" } }, rate_limits: { five_hour: { used_percentage: 35, resets_at: (now + 3 * HOUR) / 1000 } } });
+    utimesSync(path, new Date(drawnAt), new Date(drawnAt));
+    expect((await service.report()).providers[0]?.windows[0]?.used_percent).toBe(35);
+    expect(requests).toHaveLength(1);
+    // meanwhile another PC burns usage to 82%; manual refresh past MIN_REFRESH_MS asks the endpoint and takes 82%
+    now += MIN_REFRESH_MS;
+    replies.set(CLAUDE_USAGE, { body: { five_hour: { utilization: 82, resets_at: new Date(now + 3 * HOUR).toISOString() } } });
+    expect((await service.report(true)).providers[0]?.windows[0]?.used_percent).toBe(82);
+    expect(requests).toHaveLength(2);
+    // even if a subsequent live ask fails, the older status line (drawnAt < checked_at) never overwrites 82%
+    now += FRESH_MS;
+    replies.set(CLAUDE_USAGE, { status: 500 });
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      const kept = (await service.report()).providers[0];
+      expect(kept).toMatchObject({ problem: "failed", windows: [{ used_percent: 82 }] });
+    } finally { console.warn = warn; }
+  });
+
+  it("throttles automatic endpoint probes to once per STALE_MS when a 403 network falls back to a status line", async () => {
+    write(join(home, ".claude", ".credentials.json"), { claudeAiOauth: { accessToken: "k", expiresAt: NOW + 24 * HOUR } });
+    write(join(home, ".claude.json"), { oauthAccount: { accountUuid: "a" } });
+    const path = join(home, ".herdr", "statusline-last.json");
+    write(path, { _herdr: { account: { id: "a" } }, rate_limits: { five_hour: { used_percentage: 25, resets_at: (NOW + 4 * HOUR) / 1000 } } });
+    utimesSync(path, new Date(NOW - 10 * 60_000), new Date(NOW - 10 * 60_000));
+    replies.set(CLAUDE_USAGE, { status: 403, body: { error: { message: "Request not allowed" } } });
+    const service = new UsageService(context(), only("claude"));
+    expect((await service.report()).providers[0]).toMatchObject({ problem: null, windows: [{ used_percent: 25 }] });
+    expect(requests).toHaveLength(1);
+    // subsequent polls over the next hour keep serving the fallback without hammering the 403 endpoint
+    for (let step = 0; step < 6; step++) {
+      now += FRESH_MS;
+      expect((await service.report()).providers[0]).toMatchObject({ problem: null, windows: [{ used_percent: 25 }] });
+    }
+    expect(requests).toHaveLength(1);
+    // an explicit refresh past MIN_REFRESH_MS still probes to detect network recovery
+    now += MIN_REFRESH_MS;
+    replies.set(CLAUDE_USAGE, { body: { five_hour: { utilization: 61, resets_at: new Date(NOW + 4 * HOUR).toISOString() } } });
+    expect((await service.report(true)).providers[0]).toMatchObject({ problem: null, windows: [{ used_percent: 61 }] });
+    expect(requests).toHaveLength(2);
   });
 
   it("shows a status-line reading that comes during a 429's backoff, without asking the endpoint, and keeps the offer meanwhile", async () => {
@@ -382,7 +442,7 @@ describe("providers", () => {
     expect(requests).toHaveLength(1);
   });
 
-  it("reads again when a capture grows too old, and keeps what only the endpoint gives beside it", async () => {
+  it("reads again when a fallback capture grows too old, and keeps what only the endpoint gives beside it", async () => {
     write(join(home, ".claude", ".credentials.json"), { claudeAiOauth: { accessToken: "k", expiresAt: NOW + 8 * HOUR } });
     write(join(home, ".claude.json"), { oauthAccount: { accountUuid: "a" } });
     replies.set(CLAUDE_USAGE, { body: { seven_day: { utilization: 20, resets_at: new Date(NOW + 48 * HOUR).toISOString() }, seven_day_opus: { utilization: 100, resets_at: new Date(NOW + 48 * HOUR).toISOString() },
@@ -391,17 +451,20 @@ describe("providers", () => {
     await service.report();
     const path = join(home, ".herdr", "statusline-last.json");
     write(path, { _herdr: { account: { id: "a" } }, rate_limits: { seven_day: { used_percentage: 17, resets_at: (NOW + 48 * HOUR) / 1000 } } });
-    now += FRESH_MS;
+    // six hours later the capture was taken 1 minute after the initial read (newer than kept.checked_at, 5h59m old now)
+    now += 6 * HOUR;
     const taken = now - (6 * HOUR - 60_000);
     utimesSync(path, new Date(taken), new Date(taken));
+    replies.set(CLAUDE_USAGE, { status: 500 });
     const [merged] = (await service.report()).providers;
     expect(merged!.windows.map((window) => [window.scope, window.used_percent])).toEqual([[null, 17], ["Opus", 100]]);
     expect(merged!.credits).toMatchObject({ kind: "spend", used: 13.21 });
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(2);
     // a minute later the capture is six hours old: no longer a reading, so the endpoint is asked though FRESH_MS has not passed
+    replies.set(CLAUDE_USAGE, { body: { seven_day: { utilization: 20, resets_at: new Date(NOW + 48 * HOUR).toISOString() } } });
     now += 61_000;
     expect((await service.report()).providers[0]!.windows[0]!.used_percent).toBe(20);
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(3);
   });
 
   it("asks the endpoint beside a fresh status line for a model's own week, once and again once STALE_MS has passed (#4908)", async () => {
@@ -415,23 +478,25 @@ describe("providers", () => {
       } });
       utimesSync(path, new Date(now), new Date(now));
     };
-    const fable = (percent: number): Reply => ({ body: { five_hour: { utilization: 99 }, seven_day: { utilization: 99 },
+    const fable = (percent: number, fiveHour = 17): Reply => ({ body: { five_hour: { utilization: fiveHour }, seven_day: { utilization: 64 },
       limits: [{ kind: "weekly_scoped", percent, resets_at: new Date(NOW + 96 * HOUR).toISOString(), scope: { model: { display_name: "Fable" } } }] } });
-    replies.set(CLAUDE_USAGE, fable(79));
+    replies.set(CLAUDE_USAGE, fable(79, 99));
     capture(17);
     const service = new UsageService(context(), only("claude"));
     const windows = async () => (await service.report()).providers[0]!.windows.map((window) => [window.scope, window.used_percent]);
-    // the line's numbers win for the five hours and the week; the endpoint gives the model's own week
-    expect(await windows()).toEqual([[null, 17], [null, 64], ["Fable", 79]]);
+    // when the endpoint answers 200, its live five-hour and weekly numbers win alongside the model's own week
+    expect(await windows()).toEqual([[null, 99], [null, 64], ["Fable", 79]]);
     expect(requests).toHaveLength(1);
+    // once a fresh capture is drawn within FRESH_MS, the endpoint stays unasked for STALE_MS while keeping Fable
     now += FRESH_MS;
     capture(18);
     expect(await windows()).toEqual([[null, 18], [null, 64], ["Fable", 79]]);
     expect(requests).toHaveLength(1);
+    // once STALE_MS has passed, the endpoint is asked again for all limits including Fable
     now = NOW + STALE_MS;
     capture(19);
-    replies.set(CLAUDE_USAGE, fable(81));
-    expect(await windows()).toEqual([[null, 19], [null, 64], ["Fable", 81]]);
+    replies.set(CLAUDE_USAGE, fable(81, 22));
+    expect(await windows()).toEqual([[null, 22], [null, 64], ["Fable", 81]]);
     expect(requests).toHaveLength(2);
   });
 
@@ -450,6 +515,65 @@ describe("providers", () => {
     now += 60_000;
     expect(await scopes()).toEqual([null, null]);
     expect(requests).toHaveLength(1);
+  });
+
+  it("keeps a supplemental status-line window's older timestamp while advancing live checked_at across consecutive partial Claude refreshes", async () => {
+    write(join(home, ".claude", ".credentials.json"), { claudeAiOauth: { accessToken: "k", expiresAt: NOW + 24 * HOUR } });
+    write(join(home, ".claude.json"), { oauthAccount: { accountUuid: "a" } });
+    const path = join(home, ".herdr", "statusline-last.json");
+    const statuslineAt = NOW - 2 * 60_000;
+    write(path, { _herdr: { account: { id: "a" } }, rate_limits: { five_hour: { used_percentage: 20, resets_at: (NOW + HOUR) / 1000 } } });
+    utimesSync(path, new Date(statuslineAt), new Date(statuslineAt));
+    const service = new UsageService(context(), only("claude"));
+
+    // First live read omits five_hour -> supplemented from the 2-minute-old status line with its own checked_at
+    replies.set(CLAUDE_USAGE, { body: { limits: [{ kind: "weekly_scoped", percent: 40, resets_at: new Date(NOW + 48 * HOUR).toISOString(), scope: { model: { display_name: "Fable" } } }] } });
+    const first = (await service.report()).providers[0]!;
+    expect(first.checked_at).toBe(new Date(NOW).toISOString());
+    expect(first.windows.map((w) => [w.scope, w.used_percent, w.checked_at])).toEqual([
+      [null, 20, new Date(statuslineAt).toISOString()],
+      ["Fable", 40, undefined],
+    ]);
+
+    // Second forced live refresh 30s later changes Fable 40% -> 80% with the same unchanged status-line capture
+    now += 30_000;
+    replies.set(CLAUDE_USAGE, { body: { limits: [{ kind: "weekly_scoped", percent: 80, resets_at: new Date(NOW + 48 * HOUR).toISOString(), scope: { model: { display_name: "Fable" } } }] } });
+    const second = (await service.report(true)).providers[0]!;
+    expect(second.checked_at).toBe(new Date(now).toISOString());
+    expect(second.checked_at).not.toBe(first.checked_at);
+    expect(second.windows.map((w) => [w.scope, w.used_percent, w.checked_at])).toEqual([
+      [null, 20, new Date(statuslineAt).toISOString()],
+      ["Fable", 80, undefined],
+    ]);
+  });
+
+  it("keeps a fresh supplemental session window on the second partial Claude refresh even when the status line also holds an older overlapping week window", async () => {
+    write(join(home, ".claude", ".credentials.json"), { claudeAiOauth: { accessToken: "k", expiresAt: NOW + 24 * HOUR } });
+    write(join(home, ".claude.json"), { oauthAccount: { accountUuid: "a" } });
+    const path = join(home, ".herdr", "statusline-last.json");
+    const statuslineAt = NOW - 60_000;
+    write(path, { _herdr: { account: { id: "a" } }, rate_limits: {
+      five_hour: { used_percentage: 25, resets_at: (NOW + HOUR) / 1000 },
+      seven_day: { used_percentage: 30, resets_at: (NOW + 48 * HOUR) / 1000 },
+    } });
+    utimesSync(path, new Date(statuslineAt), new Date(statuslineAt));
+    const service = new UsageService(context(), only("claude"));
+
+    replies.set(CLAUDE_USAGE, { body: { seven_day: { utilization: 40, resets_at: new Date(NOW + 48 * HOUR).toISOString() } } });
+    const first = (await service.report()).providers[0]!;
+    expect(first.windows.map((w) => [w.kind, w.used_percent, w.checked_at])).toEqual([
+      ["session", 25, new Date(statuslineAt).toISOString()],
+      ["week", 40, undefined],
+    ]);
+
+    now += 30_000;
+    replies.set(CLAUDE_USAGE, { body: { seven_day: { utilization: 80, resets_at: new Date(NOW + 48 * HOUR).toISOString() } } });
+    const second = (await service.report(true)).providers[0]!;
+    expect(second.checked_at).toBe(new Date(now).toISOString());
+    expect(second.windows.map((w) => [w.kind, w.used_percent, w.checked_at])).toEqual([
+      ["session", 25, new Date(statuslineAt).toISOString()],
+      ["week", 80, undefined],
+    ]);
   });
 
   it("names what a failed Claude read ran into, and offers the status line for it and for a 429", async () => {
@@ -672,6 +796,54 @@ describe("providers", () => {
     ]);
   });
 
+  it("keeps workspace-only Codex credentials without a user ID place-keyed so different team members never collide", async () => {
+    const tokenFor = (email: string) => jwt({ exp: NOW / 1000 + 3600, "https://api.openai.com/auth": { chatgpt_plan_type: "team" }, "https://api.openai.com/profile": { email } });
+    write(join(home, ".codex", "auth.json"), { tokens: { access_token: tokenFor("alice@team.test"), account_id: "ws-shared" } });
+    write(join(home, ".codex-bob", "auth.json"), { tokens: { access_token: tokenFor("bob@team.test"), account_id: "ws-shared" } });
+    replies.set(CODEX_USAGE, codexReply());
+    const report = await new UsageService(context(), only("codex")).report();
+    expect(report.providers).toHaveLength(2);
+    expect(report.providers.map((u) => u.account).sort()).toEqual(["alice@team.test", "bob@team.test"]);
+    expect(new Set(report.providers.map((u) => u.key)).size).toBe(2);
+    for (const usage of report.providers) {
+      expect(usage.key).toMatch(/^codex@[0-9a-f]{12}$/);
+    }
+  });
+
+  it("preserves the last known Codex account and reading when macOS Keychain temporarily locks, yet replaces it on a real switch", async () => {
+    const codexCred = (user: string, email: string) => JSON.stringify({
+      tokens: {
+        access_token: jwt({ exp: NOW / 1000 + 3600, "https://api.openai.com/auth": { chatgpt_plan_type: "plus", chatgpt_account_user_id: `${user}__acct-1` }, "https://api.openai.com/profile": { email } }),
+        account_id: "acct-1",
+      },
+    });
+    keychain.set("Codex Auth|", { status: "found", value: codexCred("user-1", "alice@example.com") });
+    replies.set(CODEX_USAGE, { body: { plan_type: "plus", rate_limit: { primary_window: { used_percent: 42, limit_window_seconds: 18000, reset_at: NOW / 1000 + 3600 } } } });
+    const service = new UsageService(context("darwin"), only("codex"));
+
+    const first = (await service.report()).providers[0]!;
+    expect(first).toMatchObject({ key: "codex:user-1__acct-1", account: "alice@example.com", problem: null, windows: [{ used_percent: 42 }] });
+
+    // Keychain locks temporarily: preserve account identity, reading, and original timestamp with problem: "locked"
+    now += FRESH_MS;
+    keychain.set("Codex Auth|", { status: "locked" });
+    const locked = (await service.report()).providers[0]!;
+    expect(locked).toMatchObject({
+      key: "codex:user-1__acct-1",
+      account: "alice@example.com",
+      problem: "locked",
+      windows: [{ used_percent: 42 }],
+      checked_at: first.checked_at,
+    });
+
+    // Keychain unlocks holding a different account: drops Alice's numbers cleanly
+    now += FRESH_MS;
+    keychain.set("Codex Auth|", { status: "found", value: codexCred("user-2", "bob@example.com") });
+    replies.set(CODEX_USAGE, { body: { plan_type: "pro", rate_limit: { primary_window: { used_percent: 9, limit_window_seconds: 18000, reset_at: NOW / 1000 + 3600 } } } });
+    const unlocked = (await service.report()).providers[0]!;
+    expect(unlocked).toMatchObject({ key: "codex:user-2__acct-1", account: "bob@example.com", problem: null, windows: [{ used_percent: 9 }] });
+  });
+
   it("finds a second Claude account in a ~/.claude-* config dir, named by its .claude.json", async () => {
     const credentials = (token: string) => JSON.stringify({ claudeAiOauth: { accessToken: token, expiresAt: NOW + HOUR } });
     const dir = join(home, ".claude-work");
@@ -843,13 +1015,25 @@ describe("providers", () => {
     expect((await new UsageService(context(), only("copilot")).report()).providers).toEqual([]);
   });
 
-  it("reads Grok's credit period, a missing percent being zero", async () => {
+  it("reads Grok's credit period, keeping a slot without user_id or principal_id place-keyed", async () => {
     write(join(home, ".grok", "auth.json"), { default: { key: "g", expires_at: new Date(NOW + HOUR).toISOString() } });
     replies.set("https://cli-chat-proxy.grok.com/v1/billing?format=credits", { body: {
       config: { currentPeriod: { type: "USAGE_PERIOD_TYPE_WEEKLY", start: "2026-09-25T00:00:00Z", end: "2026-10-02T00:00:00Z" } },
     } });
     const [usage] = (await new UsageService(context(), only("grok")).report()).providers;
+    expect(usage!.key).toMatch(/^grok@[0-9a-f]{12}$/);
     expect(usage!.windows).toEqual([{ kind: "week", scope: null, used_percent: 0, resets_at: "2026-10-02T00:00:00.000Z", starts_at: "2026-09-25T00:00:00.000Z" }]);
+  });
+
+  it("keeps a previously hidden legacy Grok slot key unread after upgrading to place keys", async () => {
+    write(join(home, ".grok", "auth.json"), { default: { key: "g", expires_at: new Date(NOW + HOUR).toISOString() } });
+    replies.set("https://cli-chat-proxy.grok.com/v1/billing?format=credits", { body: { config: { creditUsagePercent: 55, currentPeriod: { type: "USAGE_PERIOD_TYPE_WEEKLY" } } } });
+    const service = new UsageService(context(), only("grok"));
+    service.skipAccounts(() => new Set(["grok:default"]));
+    const [usage] = (await service.report()).providers;
+    expect(requests).toHaveLength(0);
+    expect(usage).toMatchObject({ id: "grok", windows: [], checked_at: null, problem: null });
+    expect(usage!.key).toMatch(/^grok@[0-9a-f]{12}$/);
   });
 
   it("reads every Grok account signed in", async () => {
@@ -1385,6 +1569,7 @@ describe("providers", () => {
   // Devin CLI keeps one sign-in in credentials.toml, with a Windsurf-family key the
   // seat-management endpoint takes inside the request's metadata envelope.
   const DEVIN_STATUS = "https://server.codeium.com/exa.seat_management_pb.SeatManagementService/GetUserStatus";
+  const devinPublicKey = `devin:${createHash("sha256").update("https://server.codeium.com").digest("hex")}:user-1`;
 
   function signInDevin(extra = "", dir = join(home, ".local", "share", "devin")) {
     write(join(dir, "credentials.toml"), `windsurf_api_key = "devin-session-token$test"\n${extra}`);
@@ -1404,7 +1589,7 @@ describe("providers", () => {
     }));
     const [usage] = (await new UsageService(context("linux"), only("devin")).report()).providers;
     expect(usage).toEqual({
-      id: "devin", key: "devin:user-1", account: "me@example.com", plan: "Pro", problem: null,
+      id: "devin", key: devinPublicKey, account: "me@example.com", plan: "Pro", problem: null,
       windows: [
         { kind: "day", scope: null, used_percent: 32, resets_at: "2026-11-27T08:00:00.000Z", starts_at: "2026-11-26T08:00:00.000Z" },
         { kind: "week", scope: null, used_percent: 89, resets_at: "2026-11-29T08:00:00.000Z", starts_at: "2026-11-22T08:00:00.000Z" },
@@ -1429,6 +1614,30 @@ describe("providers", () => {
     replies.set("https://seat.example.com/tenant/api/exa.seat_management_pb.SeatManagementService/GetUserStatus", devinReply({ weeklyQuotaRemainingPercent: 50 }));
     const [usage] = (await new UsageService(context("linux"), only("devin")).report()).providers;
     expect(usage).toMatchObject({ id: "devin", windows: [{ kind: "week", used_percent: 50 }] });
+  });
+
+  it("names Devin accounts by both issuer path and user across credential locations", async () => {
+    const readTenant = async (tenant: string, location: string) => {
+      const issuer = `https://seat.example.com/${tenant}`;
+      const data = join(home, location);
+      signInDevin(`api_server_url = "${issuer}/"`, join(data, "devin"));
+      replies.set(`${issuer}/exa.seat_management_pb.SeatManagementService/GetUserStatus`, devinReply({}));
+      const service = new UsageService({ ...context("linux"), env: { XDG_DATA_HOME: data } }, only("devin"));
+      const [row] = (await service.report()).providers;
+      return row!.key;
+    };
+    const first = await readTenant("one", "first");
+    expect(await readTenant("two", "second")).not.toBe(first);
+    expect(await readTenant("one", "third")).toBe(first);
+  });
+
+  it("keeps Devin's email-only identity local and honors its previous removal key", async () => {
+    signInDevin();
+    replies.set(DEVIN_STATUS, devinReply({}, { userId: null }));
+    const service = new UsageService(context("linux"), only("devin"));
+    const [row] = (await service.report()).providers;
+    expect(row?.key).toMatch(/^devin@[0-9a-f]{12}$/);
+    expect(service.legacyAliases().get(row!.key)).toBe("devin:me@example.com");
   });
 
   it.each(['"http://seat.example.com"', '"garbage"', '""', '"https://"', '"https:///tenant"', "123"])("never sends the Devin key with an unusable configured endpoint: %s", async (endpoint) => {
@@ -1523,7 +1732,7 @@ describe("providers", () => {
     signInDevin();
     replies.set(DEVIN_STATUS, devinReply({ planInfo: { planName: "Pro" } }));
     const [usage] = (await new UsageService(context("linux"), only("devin")).report()).providers;
-    expect(usage).toMatchObject({ id: "devin", key: "devin:user-1", account: "me@example.com", plan: "Pro", windows: [], problem: null });
+    expect(usage).toMatchObject({ id: "devin", key: devinPublicKey, account: "me@example.com", plan: "Pro", windows: [], problem: null });
   });
 
   it("lists no Devin account without a key, whatever else the credentials file says", async () => {
@@ -2252,5 +2461,81 @@ describe("accounts across reads (review fixes)", () => {
     } }, only("copilot"));
     const keys = (await service.report()).providers.map((u) => u.key).sort();
     expect(keys).toEqual(["copilot:alice", "copilot:bob"]);
+  });
+
+  it("keeps a workspace-only Codex credential local-only while honoring its legacy codex:<workspace> skip key before polling", async () => {
+    write(join(home, ".codex", "auth.json"), {
+      tokens: {
+        access_token: jwt({ exp: NOW / 1000 + HOUR / 1000, "https://api.openai.com/auth": { chatgpt_plan_type: "team", chatgpt_account_id: "ws-shared" } }),
+        account_id: "ws-shared",
+        refresh_token: "r",
+      },
+    });
+    replies.set(CODEX_USAGE, codexReply());
+    const service = new UsageService(context(), only("codex"));
+    service.skipAccounts(() => new Set(["codex:ws-shared"]));
+    const skippedReport = await service.report();
+    expect(requests).toEqual([]);
+    expect(skippedReport.providers).toHaveLength(1);
+    const placeKey = skippedReport.providers[0]!.key;
+    expect(placeKey).toMatch(/^codex@[0-9a-f]{12}$/);
+    expect(skippedReport.providers[0]!.windows).toEqual([]);
+    expect(service.legacyAliases().get(placeKey)).toBe("codex:ws-shared");
+
+    // Once un-skipped, the place-scoped account reads normally without claiming a shared user identity
+    service.skipAccounts(() => new Set());
+    now += FRESH_MS;
+    const activeReport = await service.report(true);
+    expect(requests).toHaveLength(1);
+    expect(activeReport.providers[0]?.key).toBe(placeKey);
+    expect(activeReport.providers[0]?.windows.length).toBeGreaterThan(0);
+  });
+
+  it("keeps org-only and row-only OpenCode OAuth sign-ins local-only so distinct organization members never collide", async () => {
+    const dir = join(home, ".local", "share", "opencode");
+    const setupDb = (metadata: Record<string, unknown> | null, token: string, rowId = "cred_row_1") => {
+      rmSync(dir, { recursive: true, force: true });
+      mkdirSync(dir, { recursive: true });
+      const db = new Database(join(dir, "opencode.db"));
+      db.exec("create table session_v2 (id text primary key); create table credential (id text primary key, integration_id text, label text, active integer, time_created integer, value text)");
+      db.query("insert into credential (id, integration_id, label, active, time_created, value) values (?, 'opencode', ?, 1, 1, ?)")
+        .run(rowId, "Work", JSON.stringify({ type: "oauth", access: token, expires: NOW + HOUR, metadata }));
+      db.close();
+    };
+    const { isSharedUsageKey, isPeerDiscoverableUsageKey } = await import("../shared/usage.ts");
+    replies.set("https://opencode.ai/zen/go/v1/usage", { body: { usage: { weekly: { percent: 15 } } } });
+
+    // Member 1: orgID present, accountID missing -> MUST be place-scoped (`opencode@...`), never shared `opencode:wrk_1`
+    setupDb({ orgID: "wrk_1", email: "alice@example.com" }, "oc_alice");
+    const svc1 = new UsageService(context("linux"), only("opencode"));
+    const [alice] = (await svc1.report()).providers;
+    expect(alice?.key).toMatch(/^opencode@[0-9a-f]{12}$/);
+    expect(alice?.account).toBe("alice@example.com");
+    expect(isSharedUsageKey(alice!)).toBe(false);
+    expect(isPeerDiscoverableUsageKey(alice!)).toBe(false);
+    expect(svc1.legacyAliases().get(alice!.key)).toBe("opencode:wrk_1");
+
+    // Member 2: different email, same orgID, accountID missing -> also place-scoped & non-shared
+    setupDb({ orgID: "wrk_1", email: "bob@example.com" }, "oc_bob");
+    const svc2 = new UsageService(context("linux"), only("opencode"));
+    const [bob] = (await svc2.report()).providers;
+    expect(bob?.key).toMatch(/^opencode@[0-9a-f]{12}$/);
+    expect(isSharedUsageKey(bob!)).toBe(false);
+    expect(isPeerDiscoverableUsageKey(bob!)).toBe(false);
+
+    // Row-id-only credential (no accountID, no orgID) -> also place-scoped & non-shared
+    setupDb(null, "oc_row", "cred_local_only");
+    const svc3 = new UsageService(context("linux"), only("opencode"));
+    const [rowOnly] = (await svc3.report()).providers;
+    expect(rowOnly?.key).toMatch(/^opencode@[0-9a-f]{12}$/);
+    expect(isSharedUsageKey(rowOnly!)).toBe(false);
+
+    // Verified person-in-org credential (both accountID and orgID) -> shared `opencode:acc_1__wrk_1`
+    setupDb({ accountID: "acc_1", orgID: "wrk_1", email: "alice@example.com" }, "oc_verified");
+    const svc4 = new UsageService(context("linux"), only("opencode"));
+    const [verified] = (await svc4.report()).providers;
+    expect(verified?.key).toBe("opencode:acc_1__wrk_1");
+    expect(isSharedUsageKey(verified!)).toBe(true);
+    expect(isPeerDiscoverableUsageKey(verified!)).toBe(true);
   });
 });

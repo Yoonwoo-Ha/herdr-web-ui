@@ -7,7 +7,7 @@ import type { ProviderUsage, UsageCredits, UsageWindow } from "../../shared/prot
 import { useT, type Translate } from "../lib/i18n.ts";
 import { useSettings, type UsageCount, type UsageGlance } from "../lib/settings.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
-import { canSignInAgain, creditsText, formatPercent, formatResetAt, formatResetIn, glanceWindow, HIGH_PERCENT, meterPercent, meterText, orderProviders, PROVIDER_MARK, PROVIDER_NAME, recordedNote, startedOver, usageName, useStatuslineSwitch, useUsage, windowLabel } from "../lib/usage.ts";
+import { canSignInAgain, creditsText, formatPercent, formatResetAt, formatResetIn, glanceWindow, HIGH_PERCENT, meterPercent, meterText, orderProviders, PROVIDER_MARK, PROVIDER_NAME, recordedNote, startedOver, usageName, useStatuslineSwitch, useUsage, windowLabel, type ShownUsage } from "../lib/usage.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { UsageSignInAgain } from "./UsageLocalLogin.tsx";
 import { UsageSignInDialog } from "./UsageSignInDialog.tsx";
@@ -65,11 +65,11 @@ function otherHigh(usage: ProviderUsage, shown: UsageWindow | null, now: number)
   return usage.windows.find((window) => window !== shown && level(window, now) === " is-high") ?? null;
 }
 
-function Chip({ usage, count, glance, now }: { usage: ProviderUsage; count: UsageCount; glance: UsageGlance; now: number }) {
+function Chip({ usage, count, glance, now }: { usage: ShownUsage; count: UsageCount; glance: UsageGlance; now: number }) {
   const window = glanceWindow(usage, glance);
   const value = shownPercent(window, count, now);
   return (
-    <span className={`usage-chip${level(window, now)}${usage.problem && !usage.recorded ? " has-problem" : ""}${usage.recorded ? " is-recorded" : ""}${usage.recorded?.stale ? " is-stale" : ""}`}>
+    <span className={`usage-chip${level(window, now)}${usage.problem && !usage.recorded && !usage.readOn ? " has-problem" : ""}${usage.recorded ? " is-recorded" : ""}${usage.recorded?.stale ? " is-stale" : ""}`}>
       <AgentMark agent={PROVIDER_MARK[usage.id]} size={14} />
       <span className="usage-chip-value">{window && !startedOver(window, now) ? formatPercent(value) : "—"}</span>
       <span className="usage-chip-bar" style={{ "--fill": `${value}%` } as CSSProperties} />

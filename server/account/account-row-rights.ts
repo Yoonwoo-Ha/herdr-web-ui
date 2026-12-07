@@ -103,6 +103,8 @@ const ROUTES: Readonly<Record<string, RowAction>> = {
   "PUT /api/cliproxy": { action: "drive" },
   "PUT /api/voice/config": { action: "drive" },
   "DELETE /api/usage/accounts": { action: "drive" },
+  // Account-joined rows may only perform read-only opaque pulls on /api/usage/peer (handler refuses any push with 403).
+  "POST /api/usage/peer": { action: "read" },
   "DELETE /api/cliproxy": { action: "drive" },
   "DELETE /api/cliproxy/login": { action: "drive" },
   "POST /api/auth": { action: "local_control" },

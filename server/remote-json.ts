@@ -17,6 +17,8 @@ export const REMOTE_LIMITS = {
   proxy: 64 * MiB,
   /** a watching device's pane/prompt, parsed here so its hidden fields can be removed */
   watchedPrompt: MiB,
+  /** another PC's GET /api/usage?local=1 answer for peer-PC usage synchronization */
+  usage: 256 * KiB,
 } as const;
 
 /** Fixed messages: neither carries the URL, the token or any of the answer. */
@@ -27,7 +29,7 @@ export class RemoteResponseInvalid extends Error {
   constructor() { super("The other PC's answer could not be read"); this.name = "RemoteResponseInvalid"; }
 }
 
-export async function discard(response: Response): Promise<void> {
+export async function discard(response: Pick<Response, "body">): Promise<void> {
   await response.body?.cancel().catch(() => {});
 }
 
@@ -36,7 +38,7 @@ export async function discard(response: Response): Promise<void> {
  * before reading; otherwise the bytes are counted as they stream in (after any decompression),
  * whatever the header says, and the stream is cancelled as soon as they pass the limit.
  */
-export async function readCapped(response: Response, limit: number): Promise<Uint8Array<ArrayBuffer>> {
+export async function readCapped(response: Pick<Response, "headers" | "body">, limit: number): Promise<Uint8Array<ArrayBuffer>> {
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > limit) { await discard(response); throw new RemoteResponseTooLarge(); }
   if (!response.body) return new Uint8Array(0);

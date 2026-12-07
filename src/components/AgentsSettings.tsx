@@ -21,7 +21,7 @@ import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { useSettings } from "../lib/settings.ts";
 import { browserHolders, builtInBrowserForAgents, inDesktopApp, useServerBrowser } from "../lib/desktopBrowser.ts";
 import { openSetupGuide } from "../lib/setupGuide.ts";
-import { canSignInAgain, glanceWindow, isHubAccount, isSignIn, meterText, moveInOrder, orderProviders, PROVIDER_MARK, PROVIDER_NAME, recordedBy, recordedNote, usageName, useStatuslineSwitch, useUsage, windowLabel } from "../lib/usage.ts";
+import { canSignInAgain, glanceWindow, isHubAccount, isSignIn, meterText, moveInOrder, orderProviders, PROVIDER_MARK, PROVIDER_NAME, recordedBy, recordedNote, startedOver, usageName, useStatuslineSwitch, useUsage, windowLabel, type ShownUsage } from "../lib/usage.ts";
 import { userErrorMessage, type UserError } from "../lib/userError.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { AgentTile } from "./AgentTile.tsx";
@@ -317,12 +317,15 @@ function ProviderAccounts({ id, providers, removed, onLocalLogin, onFollow }: { 
   // none signed in: the count beside Accounts says 0, and its Add account is the way on
   return <>{ordered.length === 0 ? null : <ol className="agents-accounts" aria-label={PROVIDER_NAME[id]}>
     {ordered.map((usage, index) => {
+      const shown = usage as ShownUsage;
+      const now = Date.now();
       const name = usageName(usage);
       const hidden = settings.usageHidden.includes(usage.key);
       // another tool's record is no sign-in Ovis holds: its row names that tool, and its status says how long ago it
       // read, as an old record once the tool stopped.
       const recordOnly = !isSignIn(usage);
-      const age = usage.recorded ? [...(usage.recorded.stale ? [t("Old record")] : []), lastSeen(usage.checked_at)] : [];
+      const recordedAt = shown.checkedAtOnDevice !== undefined ? new Date(shown.checkedAtOnDevice).toISOString() : usage.checked_at;
+      const age = usage.recorded ? [...(usage.recorded.stale ? [t("Old record")] : []), lastSeen(recordedAt, now)] : [];
       const status = recordOnly ? age.join(" · ") : usage.problem === null ? t("Signed in") : {
         expired: t("Expired"), failed: t("Failed"), rate_limited: t("Failed"), locked: t("Failed"),
       }[usage.problem];
@@ -331,14 +334,14 @@ function ProviderAccounts({ id, providers, removed, onLocalLogin, onFollow }: { 
         recordedBy(usage) ?? (isHubAccount(usage) ? t("Hub") : t("This PC")),
         ...(recordOnly ? [] : age),
         usage.plan,
-        limit ? `${windowLabel(limit)} ${meterText(limit, settings.usageCount)}` : null,
+        limit && !startedOver(limit, now) ? `${windowLabel(limit)} ${meterText(limit, settings.usageCount)}` : null,
       ].filter((fact): fact is string => Boolean(fact));
       return <li key={usage.key} className={`usage-accounts-row${hidden ? " is-hidden" : ""}`}>
         <div className="usage-account-identity">
           <span className="usage-accounts-account" title={usage.account ?? undefined}>{usage.account ?? PROVIDER_NAME[id]}</span>
           <span className="usage-account-meta">
             <span>{facts.map((fact, nth) => <Fragment key={nth}>{nth > 0 && " "}<span className="usage-account-fact">{fact}{nth < facts.length - 1 && " ·"}</span></Fragment>)}</span>
-            <span className={`usage-account-status${usage.problem ? " has-problem" : ""}${recordOnly ? " is-recorded" : ""}`} title={recordedNote(usage, Date.now())?.join("\n")}>{status}</span>
+            <span className={`usage-account-status${usage.problem ? " has-problem" : ""}${recordOnly ? " is-recorded" : ""}`} title={recordedNote(shown, now)?.join("\n")}>{status}</span>
           </span>
           {onLocalLogin && canSignInAgain(usage) && <UsageSignInAgain usage={usage} onStarted={onLocalLogin} onFollow={onFollow} />}
         </div>
