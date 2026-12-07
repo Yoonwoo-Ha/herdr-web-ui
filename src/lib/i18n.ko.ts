@@ -563,6 +563,7 @@ const BASE: Record<string, string> = {
   "This PC stopped waiting after 30 minutes.": "30분이 지나 이 PC가 기다리기를 멈췄습니다.",
   "Keep waiting": "계속 기다리기",
   "Not finished yet: the device that added this PC is still setting it up. If it stopped, open this PC on that device and choose Try again.": "아직 끝나지 않았습니다. 이 PC를 추가한 기기가 설정을 마무리하는 중입니다. 멈췄다면 그 기기에서 이 PC를 열고 다시 시도를 누르세요.",
+  "Another PC in your account is already called {name}. Give this PC a name of its own.": "계정에 이미 {name}(이)라는 PC가 있습니다. 이 PC에 다른 이름을 붙이세요.",
   "This PC could not be listed in your account. Try again.": "이 PC를 계정에 올리지 못했습니다. 다시 시도하세요.",
   "Sign in on this PC to add it again": "이 PC에서 다시 로그인해야 추가할 수 있어요",
   "This PC may not have been listed in your account. Try again.": "이 PC가 계정에 올라가지 않았을 수 있습니다. 다시 시도하세요.",

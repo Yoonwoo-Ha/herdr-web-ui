@@ -98,6 +98,16 @@ describe("the desktop app's own key to the account's PCs", () => {
     expect(pcs.map((pc) => [pc.name, pc.off])).toEqual([["Fresh", undefined], ["Stale", true]]);
   });
 
+  it("keeps a PC inside its 24 hours closed though the account service's clock says the window is over (condition 3 takes no service clock)", async () => {
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const pair = generateKeyPair();
+    const fresh = { server_id: deriveServerId(pair.publicKey), label: "Fresh", added_at: ago(60_000), last_seen_at: ago(60_000), public_key: bytesToHex(pair.publicKey),
+      relay: "wss://relay.ovis.sh", new_until: new Date(Date.now() + 30 * 60_000).toISOString(), admitted_at: ago(60_000), admitted_before_you: true };
+    const { deps } = await desktopSignedIn("desk-window", "fresh", () => [fresh], () => Date.now() + 60 * 60_000);
+    const read = await readKeyPcs({ ...deps, openable: accountOpenablePcs }, "Ovis Desktop (Mac)");
+    expect(read).toMatchObject({ kind: "listed", pcs: [] });
+  });
+
   it("signed out, nothing is asked", async () => {
     const { deps, registered } = await desktopSignedIn("desk-out", "fresh");
     await deps.store.set("session", undefined);

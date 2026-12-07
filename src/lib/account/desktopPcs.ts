@@ -17,7 +17,7 @@ import { usePageVisible } from "../visibility.ts";
 import { backoffDelay } from "../ws.ts";
 import { accountDevice } from "./accountDevice.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT, myPcs } from "./myPcs.ts";
-import { AccountServiceError, indexedAccountService, SIGN_IN_AGAIN_CODES, type AccountService } from "./service.ts";
+import { accountNow, AccountServiceError, indexedAccountService, SIGN_IN_AGAIN_CODES, type AccountService } from "./service.ts";
 import { signInKey } from "./signInKey.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type AccountSession, type AccountStore } from "./store.ts";
 
@@ -74,8 +74,8 @@ export async function readKeyPcs(deps: Omit<KeyPcsDeps, "check">, label: string)
     }
   }
   const [listed, devices] = await Promise.all([deps.service.forSignIn(session).listPcs(), deps.devices()]);
-  const now = Date.now();
-  return { kind: "listed", publicKey: key.key.public_spki, pcs: deps.openable(myPcs(listed, devices, { now, account: session.account, registered: true }), { account: session.account, devices }) };
+  // the off word is judged by the service's clock; the new-PC window takes no clock at all (pcPick.ts, condition 3)
+  return { kind: "listed", publicKey: key.key.public_spki, pcs: deps.openable(myPcs(listed, devices, { now: accountNow(), account: session.account, registered: true }), { account: session.account, devices }) };
 }
 
 const loadDeps = async (): Promise<KeyPcsDeps> => {

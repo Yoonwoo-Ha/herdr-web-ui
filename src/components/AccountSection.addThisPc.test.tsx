@@ -234,6 +234,21 @@ describe("AddThisPc", () => {
     };
   }
 
+  test("asks for a name of its own when another PC of the account is already called this, lists nothing until then, then lists it under the name given", async () => {
+    listedNow = [OTHER_SERVER];
+    const renderer = await mount();
+    await press(renderer, "Add this PC to my account");
+    expect(puts).toEqual([]);
+    const field = renderer.querySelector<HTMLInputElement>("form input");
+    expect(field?.value).toBe("desk");
+    expect(renderer.querySelector("form label")?.textContent).toContain("already called desk");
+    expect(renderer.querySelector<HTMLButtonElement>('form button[type="submit"]')?.disabled).toBe(true);
+    await page.type(field!, "desk at home");
+    await press(renderer, "Add this PC to my account");
+    expect(puts).toEqual([`${ACCOUNT}/${SERVER}`]);
+    expect(words(renderer)).toContain("choose Add on desk at home");
+  });
+
   test("after the press it says what to do on any signed-in device, and keeps the wait for a reload", async () => {
     const renderer = await waitingFrom();
     expect(words(renderer)).toContain("On another device of your account, choose Add on desk.");

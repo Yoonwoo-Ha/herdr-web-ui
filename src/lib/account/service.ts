@@ -134,6 +134,26 @@ export const PC_ADD_FRESH_MS = 9 * 60_000;
 interface PcAddProof { readonly challenge_id: string; readonly signature: string }
 
 /**
+ * The account service's clock against this device's, in ms to add to Date.now(), as its last PC list said (`now`,
+ * seconds, the clock that decides its rows' times); null while the last list came from a service that tells none.
+ */
+let serviceClockOffset: number | null = null;
+
+function noteServiceClock(body: unknown): void {
+  const now = isRecord(body) ? body.now : undefined;
+  serviceClockOffset = typeof now === "number" && Number.isSafeInteger(now) && now > 0 ? now * 1000 - Date.now() : null;
+}
+
+/**
+ * The account service's time now, to judge its PC list by (a PC off after OFFLINE_AFTER_MS without a pull, and Remove
+ * on it): its rows' times are its own clock's, which a device clock that is off by minutes would misread. This
+ * device's clock while no list said the service's (an older service).
+ */
+export function accountNow(): number {
+  return Date.now() + (serviceClockOffset ?? 0);
+}
+
+/**
  * `retryAfterMs`: the wait the answer's `retry-after` named (a 429's), or null without one. `reason`: the one word the
  * refusal adds to its code, where it has one, never its message.
  */
@@ -545,6 +565,7 @@ export class AccountService {
     const body = await this.call("GET", "/v1/pcs", undefined, signal, again);
     const pcs = isRecord(body) && Array.isArray(body.pcs) ? body.pcs : null;
     if (pcs === null) throw new AccountServiceError(502, "invalid_answer", "The account service sent no PC list");
+    noteServiceClock(body);
     // a row the service marks unconfirmed is never the account's here, whatever asked for it
     return pcs.map(parsePc).filter((pc): pc is DirectoryPc => pc !== null && pc.unconfirmed !== true);
   }

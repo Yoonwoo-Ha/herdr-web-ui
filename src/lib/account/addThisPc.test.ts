@@ -435,3 +435,68 @@ test("one press from a sign-in days old is refused as before: sign-in-again, aft
     expect(signedIn.fake.requests.filter((line) => line.endsWith("/admit"))).toHaveLength(1);
   } finally { f.restore(); }
 });
+
+
+/** This PC's pairing link names it "desk"; the account lists `others` (this PC's id is handed to `others` so a listing of its own can be among them). */
+async function namedListing(others: (serverId: string) => readonly { readonly server_id: string; readonly label: string }[]) {
+  const keys = generateKeyPair();
+  const publicKey = exportPublicKey(keys.publicKey);
+  const serverId = deriveServerId(importPublicKey(publicKey));
+  const answer = async (input: RequestInfo | URL): Promise<Response> => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path === "/api/account/status") return Response.json({ account: null });
+    if (path === "/api/relay/link") return Response.json({ url: encodeOffer({ v: 1, server_id: serverId, server_public_key: publicKey, relay: "wss://relay.ovis.sh", name: "desk" }, "https://app.ovis.sh") });
+    if (path === "/api/account/pc-proof") return Response.json({ error: { code: "not_found" } }, { status: 404 });
+    return new Response(null, { status: 204 });
+  };
+  setTransport({ ...nativeTransport, fetch: answer });
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
+  const labels: string[] = [];
+  const now = new Date().toISOString();
+  const service = {
+    listPcs: async () => others(serverId).map((pc) => ({ ...pc, listing_id: `l-${pc.server_id}`, added_at: now, completed_at: now, last_seen_at: null })),
+    putPc: async (_id: string, entry: { readonly label: string }) => { labels.push(entry.label); }, deletePc: async () => {},
+    session: async () => ({ account: "acct_1" }), forSignIn() { return this; },
+  } as unknown as AccountService;
+  return { serverId, publicKey, service, labels, restore: () => fetchSpy.mockRestore() };
+}
+
+const elsewhere = "e".repeat(32);
+
+test("Add this PC asks for a name of its own when another PC of the account goes by this one, and lists nothing", async () => {
+  const listing = await namedListing(() => [{ server_id: elsewhere, label: " Desk" }]);
+  try {
+    await expect(listThisPc(listing.service, { relistMs: 540_000 })).rejects.toMatchObject({ name: "PcNameTaken", taken: "desk" });
+    expect(listing.labels).toEqual([]);
+  } finally { listing.restore(); }
+});
+
+test("Add this PC lists the PC under the name the person gave it", async () => {
+  const listing = await namedListing(() => [{ server_id: elsewhere, label: "desk" }]);
+  try {
+    expect((await listThisPc(listing.service, { relistMs: 540_000, name: "desk at home" })).name).toBe("desk at home");
+    expect(listing.labels).toEqual(["desk at home"]);
+  } finally { listing.restore(); }
+});
+
+test("Add this PC takes this PC's own listing of its name for no other PC", async () => {
+  const listing = await namedListing((serverId) => [{ server_id: serverId, label: "desk" }]);
+  try {
+    expect((await listThisPc(listing.service, { relistMs: 540_000 })).name).toBe("desk");
+  } finally { listing.restore(); }
+});
+
+test("a QR code's listing beside the code, which asks nothing, tells this PC from another of its name by the start of its id", async () => {
+  const listing = await namedListing(() => [{ server_id: elsewhere, label: "desk" }]);
+  try {
+    await listOfferedPc(listing.service, { v: 1, server_id: listing.serverId, server_public_key: listing.publicKey, relay: "wss://relay.ovis.sh", name: "desk", code: "123456" }, "acct_1");
+    expect(listing.labels).toEqual([`desk · ${listing.serverId.slice(0, 4)}`]);
+  } finally { listing.restore(); }
+});
+
+test("Add this PC takes a name another PC of the account shows the same, a direction mark or doubled space aside, for taken", async () => {
+  const listing = await namedListing(() => [{ server_id: elsewhere, label: "de\u202Esk" }]);
+  try {
+    await expect(listThisPc(listing.service, { relistMs: 540_000 })).rejects.toMatchObject({ name: "PcNameTaken" });
+  } finally { listing.restore(); }
+});

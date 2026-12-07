@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { Machine } from "../../../shared/machines.ts";
-import { AccountService, SignedOutError } from "./service.ts";
+import { accountNow, AccountService, SignedOutError } from "./service.ts";
 import { indexedAccountStore } from "./store.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT, myPcs } from "./myPcs.ts";
 import { ApiError, checkAccountPcs, pairAccountPc, startAccountPc, type AccountPcEntry, type AccountPcState } from "../api.ts";
@@ -36,7 +36,7 @@ export function signedInAccount(service: Pick<AccountService, "session" | "forSi
       bound = service.forSignIn(session);
       listedFor = session.account;
       const listed = await bound.listPcs();
-      const pcs = myPcs(listed, [], { now: Date.now() }).flatMap((pc): AccountPcRow[] => {
+      const pcs = myPcs(listed, [], { now: accountNow() }).flatMap((pc): AccountPcRow[] => {
         // A directory entry alone cannot accept another device. Its first Add has a separate request card.
         if (pc.joined !== true || pc.join === undefined) return [];
         return [{ server_id: pc.server_id, name: pc.name, ...pc.join, ...(pc.new_until == null ? {} : { new_until: pc.new_until }) }];

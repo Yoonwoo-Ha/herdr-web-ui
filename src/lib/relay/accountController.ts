@@ -6,7 +6,7 @@ import { dropKnownPcs, keepKnownPcs, knownPcs } from "../account/knownPcs.ts";
 import { myPcs } from "../account/myPcs.ts";
 import { trySignInKey } from "../account/signInKey.ts";
 import { desktopAccount, desktopSignIn, DesktopSignInNotWanted } from "../account/desktop.ts";
-import { AccountService, AccountServiceError, AccountServiceUnreachableError, accountProvidersOf, indexedAccountService, offeredProviders, sameSignIn, shellAccountServiceOf, SignedOutError } from "../account/service.ts";
+import { accountNow, AccountService, AccountServiceError, AccountServiceUnreachableError, accountProvidersOf, indexedAccountService, offeredProviders, sameSignIn, shellAccountServiceOf, SignedOutError } from "../account/service.ts";
 import type { DirectoryPc } from "../account/service.ts";
 import { indexedAccountStore } from "../account/store.ts";
 import { beginSignIn, redeemSignIn, SignInError, takePendingSignIn, type SignInPurpose } from "../account/signin.ts";
@@ -265,7 +265,7 @@ export function createAccountController(mount: RelayShellMount, view: {
         // Now verified that `session` is still the current stored session: any stale retry for an older session can go.
         if (pendingFreshRegistration !== null && !sameSignIn(pendingFreshRegistration.session, still)) pendingFreshRegistration = null;
         directory = listed;
-        const at = Date.now();
+        const at = accountNow();
         const projection = { accountKey: key.public_spki, account: session.account, registered: openKey !== null };
         listedFor = { epoch, projection, at, openKey };
         accountView = { kind: "signed-in", provider: session.provider, error: null, pcs: myPcs(listed, devices, { now: at, ...projection, outdated: view.outdated() }) };
@@ -334,7 +334,7 @@ export function createAccountController(mount: RelayShellMount, view: {
     const devices = await latestDevices(() => epoch === generation);
     if (devices === null) return;
     if (accountView?.kind === "signed-in" && accountView.pcs !== null && listedFor?.epoch === generation) {
-      const now = Date.now();
+      const now = accountNow();
       accountView = { ...accountView, pcs: myPcs(directory, devices, { now, ...listedFor.projection, outdated: view.outdated() }) };
     }
     await changed();

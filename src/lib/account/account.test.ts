@@ -5,7 +5,7 @@ import { DEVICE_CODE_TTL_S, FakeAccountService, WEB_REDIRECT } from "../../../sh
 import { startDeviceSignIn, startLinkPageSignIn } from "./deviceSignIn.ts";
 import type { RelayDevice } from "../relay/device.ts";
 import { myPcs, OFFLINE_AFTER_MS } from "./myPcs.ts";
-import { accountProvidersOf, AccountService, AccountServiceError, AccountServiceUnreachableError, accountServiceOf, pcAccountServiceOf, shellAccountServiceOf, SignedOutError } from "./service.ts";
+import { accountNow, accountProvidersOf, AccountService, AccountServiceError, AccountServiceUnreachableError, accountServiceOf, pcAccountServiceOf, shellAccountServiceOf, SignedOutError } from "./service.ts";
 import { beginSignIn, finishOwnSignIn, finishSignIn, SignInError, signInReturn } from "./signin.ts";
 import { memoryAccountStore, memoryLock, type AccountStore } from "./store.ts";
 import { desktopProviders } from "./desktop.ts";
@@ -628,5 +628,41 @@ describe("My PCs", () => {
     expect(rows[0]?.name).toBe("p620");
     const { name: _unnamed, ...nameless } = paired(PC_A, "p620");
     expect(myPcs([{ server_id: PC_A, label: "renamed by anyone", added_at: recent, last_seen_at: recent, new_until: null, admitted_at: null, public_key: null, relay: null }], [nameless], { now })[0]?.name).toBe(PC_A.slice(0, 8));
+  });
+});
+
+describe("the account service's clock", () => {
+  /** The fake service, whose PC lists also say the service's time (`now`, in seconds) as `serviceAt` gives it, or none. */
+  async function listedWith(serviceAt: (() => number) | null): Promise<AccountService> {
+    const service = serviceWithSignIn();
+    const { store } = await signIn(service);
+    const fetch = async (input: Request | string | URL, init?: RequestInit): Promise<Response> => {
+      const answer = await service.fetch(input, init);
+      if (serviceAt === null || new URL(String(input instanceof Request ? input.url : input)).pathname !== "/v1/pcs") return answer;
+      return Response.json({ ...(await answer.json()) as object, now: Math.floor(serviceAt() / 1000) }, { status: answer.status });
+    };
+    return new AccountService({ store, fetch });
+  }
+
+  it("judges a PC off by the service's clock once its list says it: a device clock 20 minutes fast calls no PC off that pulled a minute ago", async () => {
+    const client = await listedWith(() => Date.now() - 20 * 60_000);
+    await client.listPcs();
+    try {
+      const pulled = new Date(Date.now() - 21 * 60_000).toISOString();
+      const row = { server_id: PC_A, label: "nuc", added_at: pulled, last_seen_at: pulled, new_until: null, admitted_at: null, public_key: null, relay: null };
+      expect(myPcs([row], [], { now: Date.now() })[0]?.state).toBe("offline");
+      expect(myPcs([row], [], { now: accountNow() })[0]?.state).toBe("needs-approval");
+    } finally {
+      // the offset is the page's: a list from a service that tells no time puts this device's clock back for what follows
+      await (await listedWith(null)).listPcs();
+    }
+  });
+
+  it("goes back to this device's clock when a list from a service that tells no time comes", async () => {
+    await (await listedWith(() => Date.now() - 20 * 60_000)).listPcs();
+    await (await listedWith(null)).listPcs();
+    const before = Date.now();
+    const now = accountNow();
+    expect(now >= before && now <= Date.now()).toBe(true);
   });
 });

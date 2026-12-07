@@ -8,7 +8,8 @@ import { useCallback, useContext, useEffect, useEffectEvent, useRef, useState } 
 import { Check } from "lucide-react";
 
 import type { AccountLimits } from "../../shared/protocol.ts";
-import { AddPcWaitOver, addInOnePress, closeAddWindow, keepAddPcWaiting, listedInAccount, listThisPc, onAddPcWaiting, pagePc, pcAnswers, readAddPcWaiting, reopenAddWindow, thisPcInNoAccount, thisPcMembership, type AddPcWaiting, type OnePress, type ListedPc } from "../lib/account/addThisPc.ts";
+import { PcNameForm } from "./PcNameForm.tsx";
+import { AddPcWaitOver, PcNameTaken, addInOnePress, closeAddWindow, keepAddPcWaiting, listedInAccount, listThisPc, onAddPcWaiting, pagePc, pcAnswers, readAddPcWaiting, reopenAddWindow, thisPcInNoAccount, thisPcMembership, type AddPcWaiting, type OnePress, type ListedPc } from "../lib/account/addThisPc.ts";
 import { deleteAccount, holdingSessionStore, installSignInAgain } from "../lib/account/deleteAccount.ts";
 import { availableFrom, settlingUntil, useSettlingDeadline } from "../lib/account/methodSettling.ts";
 import { desktopAccount, desktopProviders, desktopSignIn, type DesktopAccountBridge } from "../lib/account/desktop.ts";
@@ -17,7 +18,7 @@ import { startDeviceSignIn, startLinkPageSignIn, type DeviceSignInProvider } fro
 import { AccountPcError, within } from "../lib/account/join.ts";
 import { myPcs, type MyPc } from "../lib/account/myPcs.ts";
 import { addOwnSignInMethod, ownSignIn, ownWindowSignIn, pcServiceHere, useOwnWindowRedirect } from "../lib/account/ownWindow.ts";
-import { AccountService, AccountServiceError, DEVICE_PROVIDERS, indexedAccountService, offeredProviders, sameSignIn, SignedOutError, type AccountIdentityList, type DeviceProvider, type OfferedProviders } from "../lib/account/service.ts";
+import { accountNow, AccountService, AccountServiceError, DEVICE_PROVIDERS, indexedAccountService, offeredProviders, sameSignIn, SignedOutError, type AccountIdentityList, type DeviceProvider, type OfferedProviders } from "../lib/account/service.ts";
 import { SignInError, type SignInPurpose } from "../lib/account/signin.ts";
 import { trySignInKey } from "../lib/account/signInKey.ts";
 import { indexedAccountStore, type AccountProvider, type AccountSession, type AccountStore } from "../lib/account/store.ts";
@@ -122,6 +123,8 @@ type AddThisPcState =
   | { kind: "hidden" }
   | { kind: "offer" }
   | { kind: "adding" }
+  /** another PC of the account goes by this PC's name (`taken`): the person names this one, then the listing goes on as `as` would have */
+  | { kind: "name-taken"; taken: string; as: string | null }
   /**
    * that listing found the relay off: one button turns it on and lists, under `account` (the sign-in that just
    * finished) and no other; `error`: why the last press did neither
@@ -513,8 +516,9 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
         // was stopped (here or in another copy) while the listing was on its way
         const wait = mark === null ? undefined : { serverId: mark.serverId, account: mark.account, running: (): boolean => live && !withdrawn() };
         const flying = shared && relistOnItsWay?.until === until ? relistOnItsWay : null;
+        // listed again under the name it was listed under, which may be one the person gave it
         const listed = flying?.listed ?? listThisPc(accountService(), {
-          relistMs: RELIST_MS, for: wait, opened: (id) => { windowId = id; },
+          relistMs: RELIST_MS, for: wait, opened: (id) => { windowId = id; }, ...(mark === null ? {} : { name: mark.name }),
         });
         // its request for the window may reach the PC only after this attempt was given up for getting no answer in
         // time, and after Stop waiting closed the window: closed once more when the listing itself is over, and
@@ -603,7 +607,7 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
    * `ADDING_MS` (the button again) or when its screen goes, and a relay that is off is offered with one button,
    * never started. The window such an attempt opened is closed again when nobody comes to wait on it.
    */
-  const add = (as: string | null = null): void => {
+  const add = (as: string | null = null, chosenName?: string): void => {
     const mine = ++attempt.current;
     const began = ++starts.current;
     const current = (): boolean => attempt.current === mine;
@@ -627,6 +631,7 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
       const { name, serverId, account, membership } = await listThisPc(accountService(), {
         relistMs: RELIST_MS,
         opened: (id) => { windowId = id; },
+        ...(chosenName === undefined ? {} : { name: chosenName }),
         ...(as === null ? {} : { as: { account: as, running: current, writing: () => { writing = true; } } }),
       });
       if (!current()) return null;
@@ -667,6 +672,8 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
       console.warn("Ovis: this PC was not listed in the account", error instanceof Error ? error.name : error);
       // nobody waits on the window a listing no press began opened
       closeOpened();
+      // nothing was listed: the person names this PC, and the same listing goes on with that name
+      if (error instanceof PcNameTaken) { setState({ kind: "name-taken", taken: error.taken, as }); return; }
       // another sign-in, or none, is stored than the one that just finished here: nothing was listed, and the button lists under that one
       if (as !== null && error instanceof AddPcWaitOver) { setState({ kind: "offer" }); return; }
       const relayOff = error instanceof ApiError && error.code === "relay_off";
@@ -876,6 +883,8 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
     <div className="settings-item account-add-pc">
       {state.kind === "adding" ? (
         <p className="settings-description" role="status">{t("Signed in. Adding this PC to your account…")}</p>
+      ) : state.kind === "name-taken" ? (
+        <PcNameForm key={state.taken} taken={state.taken} onName={(name) => add(state.as, name)} onCancel={() => setState({ kind: "offer" })} />
       ) : state.kind === "relay-off" ? (
         <>
           {/* the one press turns the relay on too: the button says only what it is for, and where no sentence may stand
@@ -1083,7 +1092,7 @@ export function AccountSection({ onAccount, recheck = 0, opensAll, withdrawn, si
       if (loads.current !== generation) return;
       if (lists === null) { void read(); return; }
       const { pcs, methods } = lists;
-      setView((current) => ({ ...signedIn, pcs: myPcs(pcs, [], { now: Date.now() }), methods, limits: current.kind === "signed-in" && current.account === session.account ? current.limits : null, error: null }));
+      setView((current) => ({ ...signedIn, pcs: myPcs(pcs, [], { now: accountNow() }), methods, limits: current.kind === "signed-in" && current.account === session.account ? current.limits : null, error: null }));
     } catch (error) {
       // a sign-in that ended is none that just finished: one stored again later (another tab) adds nothing by itself
       if (error instanceof SignedOutError) {

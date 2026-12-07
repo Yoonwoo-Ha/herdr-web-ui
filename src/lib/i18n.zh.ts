@@ -570,6 +570,7 @@ const BASE: Record<string, string> = {
   "This PC stopped waiting after 30 minutes.": "已过 30 分钟，此电脑已停止等待。",
   "Keep waiting": "继续等待",
   "Not finished yet: the device that added this PC is still setting it up. If it stopped, open this PC on that device and choose Try again.": "尚未完成：添加这台电脑的设备仍在设置中。如果它停止了，请在那台设备上打开这台电脑并选择“重试”。",
+  "Another PC in your account is already called {name}. Give this PC a name of its own.": "你的账户中已有名为 {name} 的电脑。请为这台电脑另起一个名字。",
   "This PC could not be listed in your account. Try again.": "无法将此电脑列入你的账号。请重试。",
   "Sign in on this PC to add it again": "请在这台电脑上重新登录后再添加",
   "This PC may not have been listed in your account. Try again.": "此电脑可能尚未列入你的账号。请重试。",

@@ -4,7 +4,7 @@ import { accountLabel } from "../../shared/account-asker.ts";
 import type { PairedDevice } from "../../shared/protocol.ts";
 import { removeFromAccount } from "../lib/account/leave.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT, OFFLINE_AFTER_MS } from "../lib/account/myPcs.ts";
-import { AccountService, sameSignIn, type DirectoryPc } from "../lib/account/service.ts";
+import { accountNow, AccountService, sameSignIn, type DirectoryPc } from "../lib/account/service.ts";
 import { indexedAccountStore, type AccountSession } from "../lib/account/store.ts";
 import { fetchDevices } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
@@ -200,7 +200,7 @@ function AccountPcs({ account, watching, settling }: { readonly account: string;
     window.addEventListener(ACCOUNT_PCS_CHANGED_EVENT, changed);
     return () => { window.removeEventListener(ACCOUNT_PCS_CHANGED_EVENT, changed); };
   }, [read]);
-  const now = Date.now();
+  const now = accountNow();
   // two PCs of one name are told apart by the start of their relay IDs (lib/pcNames.ts), in their rows and in Remove's confirm
   const tails = nameTails((Array.isArray(pcs) ? [...pcs, ...unconfirmed] : []).map((pc) => ({ key: pc.server_id, name: accountLabel(pc.label), serverId: pc.server_id })));
   // the confirm keeps the name its row had when pressed: a list read meanwhile does not change which PC it names
