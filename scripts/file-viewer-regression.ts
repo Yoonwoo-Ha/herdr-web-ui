@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium, errors as playwrightErrors, type BrowserContext, type Locator, type Page } from "playwright-core";
+import { chromium, errors as playwrightErrors, type BrowserContext, type Locator, type Page, type Request } from "playwright-core";
 import { createServer } from "../server/index.ts";
 import { forgetPageMedia, PAGE_MEDIA_LIFETIME_MS, pageFileHooks, pageMediaResponse } from "../server/file-view.ts";
 import { herdrRpc, workspaceClose, workspaceCreate } from "../server/herdr/client.ts";
@@ -148,10 +148,12 @@ async function withoutWorker(context: BrowserContext): Promise<BrowserContext> {
 }
 
 const root = mkdtempSync(join(tmpdir(), "ovis-file-back-"));
-const reportServer = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(
+// when each request reached the report server (epoch ms), for a Back that times out on it to say whether it arrived
+const reportArrivals: { at: number; what: string }[] = [];
+const reportServer = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => (reportArrivals.push({ at: Date.now(), what: `${request.method} ${new URL(request.url).pathname} ${request.headers.get("sec-fetch-dest") ?? ""}` }), new Response(
   '<!doctype html><h1>Same-host report</h1><a href="#details">Report details</a><section id="details">Details</section>',
   { headers: { "content-type": "text/html; charset=utf-8" } },
-) });
+)) });
 const reportUrl = `http://127.0.0.1:${reportServer.port}/report`;
 const codexHome = join(root, "codex-home");
 const thread = "01a0c7a1-56d9-7e20-9f08-f7a2d973bc11";
@@ -1975,7 +1977,8 @@ try {
     const started = Date.now();
     const navigations: string[] = [];
     const noteNavigation = (what: string) => navigations.push(`${Date.now() - started} ${what}`);
-    page.on("request", (request) => { if (request.isNavigationRequest() && request.frame() === page.mainFrame()) noteNavigation(`request ${request.url()}`); });
+    let lastRequest: Request | undefined;
+    page.on("request", (request) => { if (request.isNavigationRequest() && request.frame() === page.mainFrame()) { lastRequest = request; noteNavigation(`request ${request.url()}`); } });
     page.on("requestfailed", (request) => { if (request.isNavigationRequest()) noteNavigation(`${request.frame() === page.mainFrame() ? "failed" : "frame failed"} ${request.url()} ${request.failure()?.errorText}`); });
     page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) noteNavigation(`at ${frame.url()}`); });
     page.on("load", () => noteNavigation("load"));
@@ -2037,7 +2040,9 @@ try {
       for (const [back, expected] of row.backs.entries()) {
         noteNavigation(`Back ${back + 1}`);
         await page.goBack().catch((cause: unknown) => {
-          throw new Error(`${row.name}: Back ${back + 1} did not load; navigations: ${JSON.stringify(navigations)}`, { cause });
+          // whether the report server saw the request, and whether its response reached the browser (timing: all -1 until one does)
+          const arrived = reportArrivals.filter(({ at }) => at >= started).map(({ at, what }) => `${at - started} ${what}`);
+          throw new Error(`${row.name}: Back ${back + 1} did not load; navigations: ${JSON.stringify(navigations)}; the report server saw: ${JSON.stringify(arrived)}; the last request's timing: ${JSON.stringify(lastRequest?.timing())}`, { cause });
         });
         await reaches(expected, `Back ${back + 1}`);
       }
