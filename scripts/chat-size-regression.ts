@@ -729,10 +729,14 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
             for (const deliver of heldReady.splice(0)) deliver();
             await waitWire("in", "input-ready", readies + 1);
           };
+          // the line the pane's shell ends on, as herdr has it
+          const lastLine = async (): Promise<string> => (await paneRead({ paneId: first })).text.trimEnd().split("\n").at(-1)?.trimEnd() ?? "";
           if (scenario === "idle-secret") {
-            // the command line does not spell the prompt: only the prompt itself puts "Password:" on screen
+            // the command line does not spell the prompt: only the prompt itself puts "Password:" on screen, and it is
+            // the last line only while it asks (text left on the shell's line would make the command print it instead)
             await paneSendText(first, "read -s -p \"$(printf 'Pass%s: ' word)\" x");
             await paneSendKeys(first, ["Enter"]);
+            await waitUntil(async () => await lastLine() === "Password:", "the masked prompt asks on the pane's last line", 10_000);
             const drawn = (): Promise<boolean> => idlePage.evaluate((shown) => document.querySelector(shown)?.textContent?.includes("Password:") ?? false, shownRows());
             const promptDeadline = Date.now() + 10_000;
             while (!(await drawn()) && Date.now() < promptDeadline) await page.clock.runFor(100);
@@ -800,6 +804,9 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
           await page.waitForFunction((from) => (window as unknown as { frames_: Frame[] }).frames_.slice(from)
             .some((f) => f.dir === "out" && f.type === "input"), start, { timeout: 10_000 });
           assert.deepEqual(await typedOut(), ["echo held-once"], "the held keys go once, when the user sends them");
+          // herdr's Enter goes by its own way: it runs the line once the sent keys are on it, or it would leave them for
+          // the next case's command
+          await waitUntil(async () => (await lastLine()).endsWith("echo held-once"), "the sent keys are on the pane's line", 10_000);
           await paneSendKeys(first, ["Enter"]);
           console.log(`PASS inactive attach lifecycle: ${scenario}`);
           continue;
