@@ -1,4 +1,4 @@
-import { describe, expect, it, spyOn } from "bun:test";
+import { describe, expect, it, setSystemTime, spyOn } from "bun:test";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { act, createElement } from "react";
 import type { Machine } from "../../../shared/machines.ts";
@@ -63,6 +63,25 @@ describe("the desktop app's own key to the account's PCs", () => {
     listed = [older];
     await deps.store.set("session", undefined);
     expect(await read()).toEqual({ kind: "signed-out" });
+  });
+
+  it.each([
+    ["48 hours ahead", 48 * 3_600_000],
+    ["48 hours behind", -48 * 3_600_000],
+  ])("never opens by key a PC the account still lists inside its 24 hours, with this device's clock %s; once the account says it passed, opens it", async (_case, shift) => {
+    const pair = generateKeyPair();
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const fresh = { server_id: deriveServerId(pair.publicKey), label: "New desk", added_at: ago(3_600_000), last_seen_at: ago(60_000), public_key: bytesToHex(pair.publicKey),
+      relay: "wss://relay.ovis.sh", new_until: new Date(Date.now() + 3_600_000).toISOString(), admitted_at: ago(3_600_000) };
+    let listed: unknown[] = [fresh];
+    const { deps } = await desktopSignedIn(`desk-clock-${shift}`, "fresh", () => listed);
+    const read = () => readKeyPcs({ ...deps, openable: accountOpenablePcs }, "Ovis Desktop (Mac)");
+    setSystemTime(new Date(Date.now() + shift));
+    try {
+      expect(await read()).toMatchObject({ kind: "listed", pcs: [] });
+      listed = [{ ...fresh, new_until: null }];
+      expect(await read()).toMatchObject({ kind: "listed", pcs: [{ server_id: fresh.server_id, name: "New desk" }] });
+    } finally { setSystemTime(); }
   });
 
   it("marks a PC the account has not heard from for 15 minutes off, and one heard from lately not", async () => {

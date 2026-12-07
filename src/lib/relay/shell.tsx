@@ -91,7 +91,8 @@ function launchJoinFor(serverId: string): boolean {
 /**
  * A PC's new window (new_until, in ms) as this browser last read it from the account's PCs, by PC: a load that opens the PC
  * before it reads them (a launch reopening it) still holds its sessions from any selection made without a tap (#16, C3).
- * An older build kept `:before-you` after the time, which the read leaves aside.
+ * Signed in, only a read of the account's PCs that answered ends it (newnessOf), never this device's clock; with no
+ * sign-in to ask, its time does, as before. An older build kept `:before-you` after the time, which the read leaves aside.
  */
 const NEW_PC = "ovis-new-pc:";
 function keepNewPc(serverId: string, known: { readonly until: number } | null): void {
@@ -364,7 +365,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       else show({ ...shown, account: withRefusal(account.state) });
       return;
     }
-    if (app !== null && last !== null) setPcNewness(heldOf(last));
+    if (app !== null && last !== null) setPcNewness(heldOf(last), recheckNewness);
     if (app === null && shown?.kind === "confirm") show(confirmOf(shown.offer));
     // a launch waiting on its card for the account's PCs goes on once they are read
     else if (frontUp() || (accountLaunch && app === null && !left && launchCard !== null && shown === launchCard)) { if (sheetJoin && shown) show(shown); else await showFront(); }
@@ -648,7 +649,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       // a PC new in the account that this device may sign in to by the account's key gets its sheet and is asked nothing:
       // the person's one press opens it that way (pressedAccountOpen), where a join asked by itself would wait, on a PC no
       // device is in yet, for its own window's Allow. Its page opens nothing by itself, a reload included
-      if (pc !== null && isNewAccountPc(pc, Date.now()) && accountOpenOf(pc) !== null) {
+      if (pc !== null && isNewAccountPc(pc) && accountOpenOf(pc) !== null) {
         newnessOf(pc.server_id);
         left = true; joinPc(pc, { sheet: "join", alone: true }); return;
       }
@@ -684,7 +685,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     if (account.signedInAs?.account !== item.owner || view?.kind !== "signed-in") return undefined;
     const row = view.pcs?.find((pc) => pc.server_id === item.server_id && !pc.paired && pc.join !== undefined);
     if (row?.join === undefined) return undefined;
-    if (item.openable && (row.accountOpen !== true || row.last_seen_at === null || isNewAccountPc(row, Date.now()))) return undefined;
+    if (item.openable && (row.accountOpen !== true || row.last_seen_at === null || isNewAccountPc(row))) return undefined;
     const candidate: ProbeTarget = { server_id: row.server_id, server_public_key: row.join.server_public_key, relay: row.join.relay, name: row.name };
     return account.directory.some((pc) => matchesDirectoryTarget(pc, candidate)) ? candidate : undefined;
   };
@@ -753,7 +754,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const accountTargets = (devices: readonly RelayDevice[], skip: readonly string[]): ProbeTarget[] => {
     const view = account.state, signIn = account.signedInAs;
     if (view?.kind !== "signed-in" || view.pcs === null || signIn === undefined) return [];
-    return accountOpenablePcs(view.pcs, { account: signIn.account, devices, now: Date.now() }).filter((pc) => !skip.includes(pc.server_id));
+    return accountOpenablePcs(view.pcs, { account: signIn.account, devices }).filter((pc) => !skip.includes(pc.server_id));
   };
   /** Every PC a launch may open, saved ones and the account's, the one opened last first. */
   const candidates = (devices: readonly RelayDevice[]): LaunchTarget[] => {
@@ -900,7 +901,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
    */
   const pressedAccountOpen = (serverId: string): Attempt | null => {
     const pc = rowToJoin(serverId);
-    const open = pc !== undefined && isNewAccountPc(pc, Date.now()) ? accountOpenOf(pc) : null;
+    const open = pc !== undefined && isNewAccountPc(pc) ? accountOpenOf(pc) : null;
     return open === null ? null : { ...open, pressed: true };
   };
   /** The PC's relay key as this device's record of its PCs names it (account/seenPcs.ts). */
@@ -1147,6 +1148,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
           transport = null;
           app?.unmount();
           app = null;
+          // nothing of the PC is shown any more: its hold, and the read of the account it would ask for, go with it
+          setPcNewness(null);
           installOtherPcs(null);
           updates.cancel();
           void failed(error, last);
@@ -1197,14 +1200,18 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     // only a read that answered says how new it is: the rows a failed read keeps carry no window
     if (view?.kind === "signed-in" && view.pcs !== null && view.error === null) {
       const row = view.pcs.find((pc) => pc.server_id === serverId);
-      const known: { readonly until: number } | null = row === undefined || !isNewAccountPc(row, Date.now()) ? null
-        // a window that does not parse may still be open: held for the longest a window lasts
+      // `until` only says when to ask the account again (newPcHere.ts): a window that does not parse is asked about after
+      // the longest a window lasts
+      const known: { readonly until: number } | null = row === undefined || !isNewAccountPc(row) ? null
         : { until: row.new_until_unreadable === true ? Date.now() + 86_400_000 : Date.parse(row.new_until ?? "") };
       keepNewPc(serverId, known);
       return known;
     }
     const kept = keptNewPc(serverId);
-    return kept !== null && kept.until > Date.now() ? kept : null;
+    // signed in (or not known yet), only a read that answers ends it, whatever this device's clock says of its time (fails
+    // closed). With no sign-in to ask (signed out, or no account service here) nothing could answer: it ends by its time
+    if (kept === null || (account.enabled && account.state?.kind !== "signed-out")) return kept;
+    return kept.until > Date.now() ? kept : null;
   };
   /**
    * What the opened PC's page holds (C3 pin 1, #16): its new window as read or kept, and "unknown" while a sign-in's PCs are
@@ -1218,16 +1225,23 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     // signed in, it is held until a read of the account's PCs answers: one that fails holds it still (fail closed)
     return !accountRead || view?.kind === "signing-in" || (view?.kind === "signed-in" && (view.pcs === null || view.error !== null)) ? "unknown" : null;
   };
+  /**
+   * Reads the account's PCs again to learn whether the opened PC is still new there (enterApp, and when its window ends
+   * on this device's clock): only the account's answer releases it. A read that fails holds it, and asks again a minute on.
+   */
+  const readNewness = (): Promise<void> => account.load(null).then(() => undefined, () => undefined)
+    .then(() => { if (app !== null && last !== null) setPcNewness(heldOf(last), recheckNewness); });
+  const recheckNewness = (): void => { newnessRead = readNewness(); };
   /** the account read the opened PC asked for to learn how new it is (enterApp) */
   let newnessRead: Promise<void> = Promise.resolve();
   const enterApp = (opened: RelayTransport, attempt: Attempt): void => {
     if (launchJoinFor(attempt.offer.server_id)) keepLaunchJoin(null);
-    // C3 pin 1 (#16): a PC new in the account opens with nothing of it selected (accountChanged reads it again). Signed in
-    // with the account's PCs not read yet and no window kept here (an approved device signing in again, whose launch opened
-    // the PC before the read landed), it is held until they are read, which this asks for
+    // C3 pin 1 (#16): a PC new in the account opens with nothing of it selected (accountChanged reads it again). Held, by
+    // a window kept here or with the account's PCs not read yet (an approved device signing in again, whose launch opened
+    // the PC before the read landed), it stays held until they are read again, which this asks for
     const held = heldOf(attempt);
-    setPcNewness(held);
-    if (held === "unknown") newnessRead = account.load(null).then(() => setPcNewness(heldOf(attempt)), () => undefined);
+    setPcNewness(held, recheckNewness);
+    if (held !== null) newnessRead = account.load(null).then(() => setPcNewness(heldOf(attempt), recheckNewness), () => undefined);
     rememberPc(attempt.offer.server_id);
     keepLaunchTried([]);
     // opened here: a PC an introduction alone saved is now one this device chose, which a later launch may reopen
@@ -1574,7 +1588,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     // a PC new in the account that no device is in yet takes the number its own screen shows, as the dashboard's Add
     // does; any other asks a device already in to approve. The account's own way in, refused, falls back the same way
     const fresh = joinable !== undefined && newPcs([joinable], Date.now()).length > 0;
-    const open = joinable === undefined || isNewAccountPc(joinable, Date.now()) ? null : accountOpenOf(joinable);
+    const open = joinable === undefined || isNewAccountPc(joinable) ? null : accountOpenOf(joinable);
     if (open !== null) {
       await connect(open);
     } else if (joinable !== undefined) {

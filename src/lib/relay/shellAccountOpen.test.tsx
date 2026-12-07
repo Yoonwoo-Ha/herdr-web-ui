@@ -145,7 +145,7 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
     const { state } = current();
     if (state.kind !== "empty" || state.account?.kind !== "signed-in" || state.account.pcs === null) throw new TypeError("Missing signed-in directory");
     const row = state.account.pcs[0];
-    return row?.accountOpen === true && !isNewAccountPc(row, Date.now()) ? "open" : "join";
+    return row?.accountOpen === true && !isNewAccountPc(row) ? "open" : "join";
   };
   /** The join sheet on screen once this page read the account's PCs: what a press acts on, as on the page the PC's own load put it up on. */
   const sheetRead = (): Promise<void> => settled(() => props?.state.kind === "confirm" && props.state.account === "listed");

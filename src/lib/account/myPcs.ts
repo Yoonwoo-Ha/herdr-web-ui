@@ -36,11 +36,14 @@ export function matchesDirectoryTarget(pc: DirectoryPc, target: Pick<ProbeTarget
 export const NEW_PC_MS = 10 * 60_000;
 export const ACCOUNT_PCS_CHANGED_EVENT = "ovis:account-pcs-changed";
 
-/** A one-press admission has its own lifetime, independent of the pairing-window freshness. */
-export function isNewAccountPc(pc: { readonly new_until?: string | null | undefined; readonly new_until_unreadable?: true }, now: number): boolean {
+/**
+ * A one-press admission has its own lifetime, independent of the pairing-window freshness. The account service sends
+ * `new_until` only while its own clock is inside the window (account src/pc-view.ts), so a window it sent is open: this
+ * device's clock, which may run fast, never ends one. A list read longer ago holds until it is read again (fails closed).
+ */
+export function isNewAccountPc(pc: { readonly new_until?: string | null | undefined; readonly new_until_unreadable?: true }): boolean {
   // a window that does not parse may still be open: every caller fails closed (security-triage condition 3)
-  if (pc.new_until_unreadable === true) return true;
-  return pc.new_until != null && !(Date.parse(pc.new_until) <= now);
+  return pc.new_until_unreadable === true || pc.new_until != null;
 }
 
 export function invitationEndsAt(pc: Pick<MyPc, "invited_at" | "added_at">): number | null {
@@ -49,7 +52,7 @@ export function invitationEndsAt(pc: Pick<MyPc, "invited_at" | "added_at">): num
 }
 
 export function newPcs(pcs: readonly MyPc[], now: number): MyPc[] {
-  return pcs.filter((pc) => pc.state === "needs-approval" && pc.join !== undefined && pc.last_seen_at === null && (invitationEndsAt(pc) ?? -Infinity) > now && !isNewAccountPc(pc, now));
+  return pcs.filter((pc) => pc.state === "needs-approval" && pc.join !== undefined && pc.last_seen_at === null && (invitationEndsAt(pc) ?? -Infinity) > now && !isNewAccountPc(pc));
 }
 
 /** The PC pulls its mailbox every five minutes while it belongs to the account; three missed pulls and it is called off. */

@@ -417,10 +417,10 @@ it("PCR-1: with an account service from before, a removal from a sign-in older t
     expect(listed?.server_id).toBe(PC);
     expect(listed?.unconfirmed).toBeUndefined();
     expect(Date.parse(listed!.new_until!)).toBe(now + PC_NEW_MS);
-    expect(isNewAccountPc(listed!, now)).toBe(true);
+    expect(isNewAccountPc(listed!)).toBe(true);
     const row: MyPc = { server_id: PC, name: LABEL, state: "needs-approval", last_seen_at: new Date(now).toISOString(), added_at: listed!.added_at, new_until: listed!.new_until,
       listed: true, paired: false, linked: false, accountOpen: true, join: { server_public_key: "k", relay: "wss://relay.ovis.sh" } };
-    expect(accountOpenablePcs([row], { account: ACCOUNT, devices: [], now })).toEqual([]);
+    expect(accountOpenablePcs([row], { account: ACCOUNT, devices: [] })).toEqual([]);
     // the card is done: nothing more is asked here
     expect(buttons()).toEqual([]);
     // One press, with no number compared and no QR code scanned, proves nothing about whose PC it is: the account

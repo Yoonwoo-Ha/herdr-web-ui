@@ -75,7 +75,7 @@ export async function readKeyPcs(deps: Omit<KeyPcsDeps, "check">, label: string)
   }
   const [listed, devices] = await Promise.all([deps.service.forSignIn(session).listPcs(), deps.devices()]);
   const now = Date.now();
-  return { kind: "listed", publicKey: key.key.public_spki, pcs: deps.openable(myPcs(listed, devices, { now, account: session.account, registered: true }), { account: session.account, devices, now }) };
+  return { kind: "listed", publicKey: key.key.public_spki, pcs: deps.openable(myPcs(listed, devices, { now, account: session.account, registered: true }), { account: session.account, devices }) };
 }
 
 const loadDeps = async (): Promise<KeyPcsDeps> => {

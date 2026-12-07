@@ -97,7 +97,7 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account }: {
             return;
           }
           const saved = new Set(devices.filter((device) => device.device_id !== null).map((device) => device.server_id));
-          byAccount = new Map(key === null ? [] : accountOpenablePcs(view.pcs, { account: signedIn.account, devices, now: Date.now() }).map((target) => [target.server_id, { target, account: signedIn.account }]));
+          byAccount = new Map(key === null ? [] : accountOpenablePcs(view.pcs, { account: signedIn.account, devices }).map((target) => [target.server_id, { target, account: signedIn.account }]));
           // a PC of the account that finished joining it, with a key and relay its id vouches for; a pairing here lists it already
           accountRows = view.pcs.flatMap((pc) => pc.paired || pc.joined !== true || pc.join === undefined || saved.has(pc.server_id) ? []
             : [{ server_id: pc.server_id, name: pc.name, relay: pc.join.relay, server_public_key: pc.join.server_public_key, open: byAccount.has(pc.server_id), off: pc.state === "offline" }]);

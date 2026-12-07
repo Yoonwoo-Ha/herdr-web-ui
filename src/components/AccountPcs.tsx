@@ -177,7 +177,7 @@ export function NameTail({ tail }: { readonly tail: string | undefined }) {
 }
 
 /** The account's PCs in a PC's own Settings list, one row each; an offline one is removed in Manage account. `tails`: by relay ID. */
-export function AccountPcRows({ pcs, onChanged, now = Date.now(), tails }: { readonly pcs: readonly MyPc[]; readonly onChanged: () => void; readonly now?: number; readonly tails?: ReadonlyMap<string, string> }) {
+export function AccountPcRows({ pcs, onChanged, tails }: { readonly pcs: readonly MyPc[]; readonly onChanged: () => void; readonly tails?: ReadonlyMap<string, string> }) {
   const t = useT();
   const refresh = useEffectEvent(onChanged);
   useEffect(() => {
@@ -188,7 +188,7 @@ export function AccountPcRows({ pcs, onChanged, now = Date.now(), tails }: { rea
   return pcs.map((pc) => (
     <li key={pc.server_id} className={pc.state === "paired" || pc.state === "needs-approval" ? "devices-row" : "devices-row is-away"} data-pc-state={pc.state}>
       <div className="devices-name">
-        <span className="settings-label">{pc.name}<NameTail tail={tails?.get(pc.server_id)} /><span className="devices-kind">{isNewAccountPc(pc, now) ? t("New PC") : "PC"}</span></span>
+        <span className="settings-label">{pc.name}<NameTail tail={tails?.get(pc.server_id)} /><span className="devices-kind">{isNewAccountPc(pc) ? t("New PC") : "PC"}</span></span>
         <span className="settings-description">{listedPcStateText(pc, t)}</span>
       </div>
     </li>
