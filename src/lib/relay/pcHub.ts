@@ -1,5 +1,6 @@
 /** Device-plane decisions only. No key, clock, timer, session or roster belongs to the hub. */
 import { AccountOpenUnsupportedError } from "../../../shared/relay-channel.ts";
+import type { Machine } from "../../../shared/machines.ts";
 import { keyRefused } from "../../../shared/relay-mux.ts";
 export { keyRefused } from "../../../shared/relay-mux.ts";
 import type { MyPc } from "../account/myPcs.ts";
@@ -12,6 +13,12 @@ export const ACCOUNT_READ_WAIT_MS = 8_000;
 export const PAGE_SLOTS = 3;
 export const PAGE_RETRIES = [2_000, 6_000] as const;
 export const WINDOW_RETRY_MS = 10_000;
+/**
+ * How long an open PC has to bring a good roster (rosterUsable) before it has failed as `pc-unresponsive`, on either
+ * adapter: the page waits one more of it on each of its tries (otherPcs), the window once, and only Check again opens
+ * it anew.
+ */
+export const NO_ROSTER_MS = 10_000;
 
 export function probeInSight(shown: boolean, hidden: boolean): boolean {
   return shown && !hidden;
@@ -69,17 +76,29 @@ export function pcOpenSlots<T>(demand: Demand<T>, eligible: (pc: T) => boolean):
   return slots;
 }
 
+/**
+ * Whether a PC's roster lets it be shown as a tree: its own entry (`local`) is connected. A PC whose herdr is away or hung
+ * still sends its roster, its own entry carrying the error: that is no roster, and it fails at the roster deadline as one
+ * that sends none (no-roster deadline: otherPcs NO_ROSTER_MS, the window's in windowPcTunnels).
+ */
+export function rosterUsable(self: Pick<Machine, "state"> | null | undefined): boolean {
+  return self?.state === "connected";
+}
+
 /** A page PC that exhausted its roster/admission deadlines answers probes all the same; only a press re-offers it.
  * A window open deadline is not a roster deadline: a newer answered check may get past the PC's join hold. */
 export function reofferOnEvidence(adapter: "page" | "desktop", reason: RelayFailure | undefined, newer: boolean): boolean {
   return newer && (adapter === "desktop" || reason !== "pc-unresponsive");
 }
 
-/** A window's "already listed" is a roster fact, not a relay refusal. An ordinary failure needs a new answered check. */
+/**
+ * A window's "already listed" is a roster fact, not a relay refusal. An ordinary failure needs a new answered check; one
+ * that opened and brought no good roster in time (`roster`) answers its checks all the same, so only Check again.
+ */
 export type WindowOffer =
   | { readonly state: "pending" }
   | { readonly state: "opened" }
-  | { readonly state: "failed"; readonly answered: number; readonly reason: RelayFailure | undefined }
+  | { readonly state: "failed"; readonly answered: number; readonly reason: RelayFailure | undefined; readonly roster?: true }
   | { readonly state: "refused"; readonly roster: string };
 
 export function windowCanOffer(last: WindowOffer | undefined, facts: { readonly answered: number; readonly roster: string; readonly reached: boolean }): boolean {
@@ -87,7 +106,7 @@ export function windowCanOffer(last: WindowOffer | undefined, facts: { readonly 
   switch (last?.state) {
     case undefined: return true;
     case "opened": case "pending": return false;
-    case "failed": return reofferOnEvidence("desktop", last.reason, facts.answered > last.answered);
+    case "failed": return last.roster !== true && reofferOnEvidence("desktop", last.reason, facts.answered > last.answered);
     case "refused": return facts.roster !== last.roster;
   }
 }

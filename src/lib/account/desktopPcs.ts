@@ -91,7 +91,7 @@ export interface DesktopKeyPcs {
  * `links`: a fallback page can list other PCs but cannot open them on its server. `shown` only gates probes.
  * `listed`: the window's roster; a PC refused as already listed there is offered again once it changes.
  */
-export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: () => Promise<KeyPcsDeps> = loadDeps, listed: readonly Pick<Machine, "id" | "relay" | "server_id" | "pairing_refused">[] = []): DesktopKeyPcs {
+export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: () => Promise<KeyPcsDeps> = loadDeps, listed: readonly Pick<Machine, "id" | "relay" | "server_id" | "state" | "pairing_refused">[] = []): DesktopKeyPcs {
   const [targets, setTargets] = useState<readonly AccountTarget[]>([]);
   const [publicKey, setPublicKey] = useState<string | undefined>(undefined);
   const [signInAgain, setSignInAgain] = useState<AccountSession | null>(null);
@@ -221,7 +221,7 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
     for (const pc of targets) check(pc, (!document.hidden && dueRetries.current.delete(pc.server_id)) || minute);
   }, [on, targets, shown]);
 
-  const failureReasons = useWindowPcTunnels({ enabled: on === true, publicKey, store: deps.current?.store, reread: async () => {
+  const tunnels = useWindowPcTunnels({ enabled: on === true, publicKey, store: deps.current?.store, reread: async () => {
     if (!deps.current) return [];
     const read = await readKeyPcs(deps.current, thisDeviceLabel());
     return read.kind === "listed" && read.publicKey === publicKey ? read.pcs : [];
@@ -238,9 +238,14 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
   return {
     pcs,
     status,
-    failures: failureReasons,
+    failures: tunnels.failures,
     accountOff,
-    recheck: (serverId) => { const pc = targets.find((target) => target.server_id === serverId); if (pc !== undefined && visible.current) check(pc, true); },
+    recheck: (serverId) => {
+      // a PC whose roster did not come answers its checks all the same: the press offers it again, beside a new check
+      tunnels.retry(serverId);
+      const pc = targets.find((target) => target.server_id === serverId);
+      if (pc !== undefined && visible.current) check(pc, true);
+    },
     signInAgain,
   };
 }

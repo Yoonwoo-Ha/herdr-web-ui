@@ -9,6 +9,7 @@ import { deriveServerId } from "../../../shared/relay-server-proof.ts";
 import { bounded } from "../../../server/relay/test-helpers.ts";
 import { ShellPcs } from "../../components/ShellPcs.tsx";
 import { openPage } from "../page.fixture.ts";
+import { NO_ROSTER_MS } from "../relay/pcHub.ts";
 import { accountOpenablePcs } from "../relay/pcPick.ts";
 import type { PcFinding } from "../relay/pcStatus.ts";
 import { SettingsProvider } from "../settings.ts";
@@ -122,7 +123,7 @@ const office = { server_id: "b".repeat(32), server_public_key: "pinned-key", rel
 const relayApi = "/api/machines/relay/account";
 /** every URL the hook asked for in the current withDesktopLink */
 const requested: string[] = [];
-type Roster = readonly Pick<Machine, "id" | "relay" | "server_id">[];
+type Roster = readonly (Pick<Machine, "id" | "relay" | "server_id"> & Partial<Pick<Machine, "state">>)[];
 
 async function withDesktopLink(answer: (path: string, init: RequestInit | undefined) => Response | Promise<Response>, run: (fixture: {
   readonly store: AccountStore;
@@ -147,7 +148,8 @@ async function withDesktopLink(answer: (path: string, init: RequestInit | undefi
   }, { preconnect: globalThis.fetch.preconnect }));
   let hook: DesktopKeyPcs | undefined;
   function Probe({ roster }: { roster: Roster }) {
-    hook = useDesktopKeyPcs(true, true, load, roster);
+    // a roster entry that does not say otherwise brought a good roster
+    hook = useDesktopKeyPcs(true, true, load, roster.map((machine) => ({ state: "connected" as const, ...machine })));
     return createElement(ShellPcs, hook);
   }
   const setRoster = (roster: Roster) => page.render(createElement(SettingsProvider, null, createElement(Probe, { roster })));
@@ -769,6 +771,63 @@ it("aborts an in-flight open and closes on the server when the PC leaves the acc
     await bounded(reopened.promise, 5_000);
     expect(openCount).toBe(2);
   });
+});
+
+it("fails an opened PC whose first roster brings no good entry in time (its herdr away), closes it, says why on its link, opens it again on Check again, and leaves a reconnect after a good roster to the server", async () => {
+  // the roster deadline's timers, run by the test; every other timer runs as it would
+  const deadlines = new Map<number, () => void>();
+  let nextTimer = 2e9;
+  const armed = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let armedCount = 0;
+  const original = globalThis.setTimeout, originalClear = globalThis.clearTimeout;
+  const timers = spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms !== NO_ROSTER_MS) return original(callback, ms, ...rest);
+    deadlines.set(++nextTimer, callback);
+    armed[armedCount++]?.resolve();
+    return nextTimer;
+  }) as unknown as typeof setTimeout);
+  const clears = spyOn(globalThis, "clearTimeout").mockImplementation(((id?: number) => { if (!deadlines.delete(id as number)) originalClear(id); }) as typeof clearTimeout);
+  const deadlineComes = () => act(async () => { for (const [id, expire] of [...deadlines]) { deadlines.delete(id); expire(); } });
+  const opens = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let openCount = 0;
+  const closed = Promise.withResolvers<unknown>();
+  let closes = 0;
+  const window = { id: `account-${office.server_id}`, relay: { server_id: office.server_id, relay: office.relay } };
+  await withDesktopLink((path, init) => {
+    if (path === `${relayApi}/signs`) return signs((send) => send({ ready: true }));
+    if (path === `${relayApi}/open` && init?.method === "POST") {
+      opens[openCount++]?.resolve();
+      return Response.json({ machine: { id: window.id } });
+    }
+    if (path === `${relayApi}/close` && init?.method === "POST") {
+      closes++;
+      closed.resolve(JSON.parse(String(init.body)));
+      return Response.json({ ok: true });
+    }
+    return new Response(null, { status: 404 });
+  }, async ({ page, setRoster, recheck }) => {
+    const link = () => page.window.document.querySelector(".shell-pc")?.getAttribute("data-pc-state");
+    await bounded(opens[0]!.promise, 5_000);
+    // the server lists the PC, but its herdr is away: its own entry carries the error, never a good roster
+    await setRoster([{ ...window, state: "reconnecting" }, { id: "local", state: "connected" }]);
+    await bounded(armed[0]!.promise, 5_000);
+    await deadlineComes();
+    expect(await bounded(closed.promise, 5_000)).toEqual({ server_id: office.server_id });
+    expect(link()).toBe("failed");
+    expect(openCount).toBe(1);
+    // Check again offers it once more; this time its first roster is good, which ends the wait for it
+    await setRoster([{ id: "local", state: "connected" }]);
+    await act(async () => { recheck(); });
+    await bounded(opens[1]!.promise, 5_000);
+    expect(openCount).toBe(2);
+    await bounded(armed[1]!.promise, 5_000);
+    await setRoster([{ ...window, state: "connected" }, { id: "local", state: "connected" }]);
+    expect({ deadlines: deadlines.size, link: link() }).toEqual({ deadlines: 0, link: "on" });
+    // past it, the window PC's state is the server's connection to the PC (a laptop waking): the server reconnects it
+    await setRoster([{ ...window, state: "reconnecting" }, { id: "local", state: "connected" }]);
+    await deadlineComes();
+    expect({ deadlines: deadlines.size, armed: armedCount, closes }).toEqual({ deadlines: 0, armed: 2, closes: 1 });
+  }, [], () => Promise.resolve(answered)).finally(() => { timers.mockRestore(); clears.mockRestore(); });
 });
 
 it("closes a window PC still in the server roster when the account no longer lists it", async () => {

@@ -18,21 +18,21 @@ import { ACCOUNT_SESSION_EVENT } from "../account/store.ts";
 import { machineWithPaneStatus } from "../snapshot.ts";
 import { CarrierDownError, type EventSourceLike, type Transport, type WebSocketLike } from "../transport.ts";
 import { failureOf, type RelayFailure } from "./shellState.ts";
-import { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, pcOpenSlots, pcRetryDelay, reofferOnEvidence } from "./pcHub.ts";
-export { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, PAGE_RETRIES as RETRY_MS } from "./pcHub.ts";
+import { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, NO_ROSTER_MS, pcOpenSlots, pcRetryDelay, reofferOnEvidence, rosterUsable } from "./pcHub.ts";
+export { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, PAGE_RETRIES as RETRY_MS, NO_ROSTER_MS } from "./pcHub.ts";
 
 /** A folded PC's session ends this long after it was folded: unfolding it again meanwhile opens nothing. */
 export const FOLD_CLOSE_MS = 120_000;
 /**
- * A session open this long with no roster from its PC has failed, as one that did not open has: it is closed, its slot
+ * A session open NO_ROSTER_MS with no roster from its PC has failed, as one that did not open has: it is closed, its slot
  * given back, and tried again as RETRY_MS says, each try waiting one NO_ROSTER_MS longer (10, 20, 30 s), so a big
- * roster on a slow link still gets through on a later try. Only the first roster is waited for: a PC that sent one
+ * roster on a slow link still gets through on a later try. A roster whose own entry is not connected (herdr away or hung
+ * on the PC: rosterUsable) is no roster: it waits as none does, also when a good one turns so. A PC that sent a good one
  * stays greyed while its session reconnects. A PC that failed so answers its checks all the same: only Check again
  * (retry) offers it as a tree again, never a newer check or account read.
+ *
+ * NoRosterError: a session that opened but brought no roster within NO_ROSTER_MS: the PC answered and did not finish connecting.
  */
-export const NO_ROSTER_MS = 10_000;
-
-/** A session that opened but brought no roster within NO_ROSTER_MS: the PC answered and did not finish connecting. */
 class NoRosterError extends Error {
   constructor() { super("no roster within the deadline"); this.name = "NoRosterError"; }
 }
@@ -380,10 +380,13 @@ export class OtherPcs {
       if (this.connections.get(machineId) !== connection) { transport.close(); return; }
       connection.transport = transport;
       // an open session the PC sends nothing over holds a slot for good: it fails as one that did not open
-      connection.cancelRoster = this.deps.setTimeout(() => {
-        connection.cancelRoster = null;
-        if (connection.self === null) failed(new NoRosterError(), false);
-      }, NO_ROSTER_MS * ((this.retries.get(machineId)?.count ?? 0) + 1));
+      const awaitRoster = () => {
+        connection.cancelRoster ??= this.deps.setTimeout(() => {
+          connection.cancelRoster = null;
+          if (this.connections.get(machineId) === connection && !rosterUsable(connection.self)) failed(new NoRosterError(), false);
+        }, NO_ROSTER_MS * ((this.retries.get(machineId)?.count ?? 0) + 1));
+      };
+      awaitRoster();
       void transport.fetch("/api/health").then(async (response) => {
         if (!response.ok) return;
         const health = (await response.json()) as { herdr?: HerdrIdentity; auth?: { role?: string } };
@@ -398,9 +401,11 @@ export class OtherPcs {
         machines: (machines) => {
           const self = machines.find((machine) => machine.id === "local");
           if (self === undefined || this.connections.get(machineId) !== connection) return;
-          connection.cancelRoster?.(); connection.cancelRoster = null;
-          // a session counts as opened once its PC's roster came, not when it merely opened: one that never sends one fails for good after RETRY_MS
-          this.retries.delete(machineId);
+          // a session counts as opened once its PC's good roster came, not when it merely opened: one that never sends one fails for good after RETRY_MS
+          if (rosterUsable(self)) {
+            connection.cancelRoster?.(); connection.cancelRoster = null;
+            this.retries.delete(machineId);
+          } else awaitRoster();
           connection.self = self;
           connection.fresh = true;
           this.lastSelf.set(machineId, self);

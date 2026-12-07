@@ -50,7 +50,7 @@ it.each(["open", "key refused", "new_pc", "unconfirmed", "not_trusted", "stale_r
     const page = openPage();
     let recheck = () => {};
     function Probe({ refusal }: { refusal: boolean }) {
-      const machine = { ...saved, ...(refusal ? { pairing_refused: true as const } : {}) };
+      const machine = { ...saved, state: "connected" as const, ...(refusal ? { pairing_refused: true as const } : {}) };
       const view = useDesktopKeyPcs(true, true, load, [machine]);
       recheck = () => view.recheck(row.server_id);
       return null;

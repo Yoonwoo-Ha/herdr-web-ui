@@ -119,6 +119,47 @@ it("closes a session that sends no roster in time, tries twice more with longer 
   } finally { warn.mockRestore(); }
 });
 
+// herdr on the PC is away (its socket gone: 502) or hung: the PC's server still sends its roster, its own entry carrying the error
+const herdrAway: Machine = { ...desk, state: "error", error: "Remote herdr unavailable (502)" };
+
+it("fails a session whose PC sends only a roster with an error as one that sends none, and leaves the PC to its link with the reason", async () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { pcs, sessions, attached, advance, row } = silentSessions();
+    for (const [index, wait] of [NO_ROSTER_MS, 2 * NO_ROSTER_MS, 3 * NO_ROSTER_MS].entries()) {
+      await attached(index);
+      sessions[index]!.events!.live(true);
+      sessions[index]!.events!.machines([herdrAway]);
+      await advance(wait - 1);
+      expect(sessions[index]!.closed).toBe(0);
+      await advance(1);
+      expect(sessions[index]!.closed).toBe(1);
+      if (index < RETRY_MS.length) await advance(RETRY_MS[index]!);
+    }
+    expect({ sessions: sessions.length, row: row(), failure: pcs.failure("pc1") }).toEqual({ sessions: 3, row: undefined, failure: "pc-unresponsive" });
+  } finally { warn.mockRestore(); }
+});
+
+it("gives a PC whose roster turns to an error the same deadline, and keeps it when the roster is good again in time", async () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { pcs, sessions, attached, advance } = silentSessions();
+    await attached(0);
+    const events = sessions[0]!.events!;
+    events.live(true);
+    events.machines([desk]);
+    // herdr hangs after the tree was shown: the roster turns to an error, and the deadline starts again
+    events.machines([herdrAway]);
+    await advance(NO_ROSTER_MS - 1);
+    events.machines([desk]);
+    await advance(NO_ROSTER_MS);
+    expect({ closed: sessions[0]!.closed, failure: pcs.failure("pc1") }).toEqual({ closed: 0, failure: undefined });
+    events.machines([herdrAway]);
+    await advance(NO_ROSTER_MS);
+    expect(sessions[0]!.closed).toBe(1);
+  } finally { warn.mockRestore(); }
+});
+
 it("counts tries afresh once a session brought its roster, and forgets a try left waiting when the row is folded", async () => {
   const warn = spyOn(console, "warn").mockImplementation(() => {});
   try {

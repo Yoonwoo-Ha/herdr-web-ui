@@ -4,7 +4,7 @@ import { isWindowPc, pcServerId, type Machine } from "../../../shared/machines.t
 import { sign } from "../../../shared/relay-device.ts";
 import { fromBase64Url } from "../../../shared/relay-pair-sas.ts";
 import { accountPcSigns, answerAccountPcSign, ApiError, closeAccountPc, openAccountPc } from "../api.ts";
-import { ACCOUNT_READ_WAIT_MS, pcOpenSlots, pcRetryDelay, windowCanOffer, type WindowOffer } from "../relay/pcHub.ts";
+import { ACCOUNT_READ_WAIT_MS, NO_ROSTER_MS, pcOpenSlots, pcRetryDelay, rosterUsable, windowCanOffer, type WindowOffer } from "../relay/pcHub.ts";
 import type { AccountTarget } from "../relay/pcPick.ts";
 import { pcRow } from "../relay/pcRow.ts";
 import type { PcStatus } from "../relay/pcStatus.ts";
@@ -34,7 +34,7 @@ interface WindowSignIn {
 interface WindowList {
   readonly targets: readonly AccountTarget[];
   readonly status: ReadonlyMap<string, PcStatus>;
-  readonly listed: readonly Pick<Machine, "id" | "relay" | "server_id" | "pairing_refused">[];
+  readonly listed: readonly Pick<Machine, "id" | "relay" | "server_id" | "state" | "pairing_refused">[];
 }
 interface WindowChecks {
   readonly answered: ReadonlyMap<string, number>;
@@ -42,19 +42,35 @@ interface WindowChecks {
   readonly retry: (pc: AccountTarget) => void;
 }
 
-export function useWindowPcTunnels({ enabled, publicKey, store, reread }: WindowSignIn, { targets, status, listed }: WindowList, checks: WindowChecks): ReadonlyMap<string, RelayFailure> {
+export interface WindowPcTunnels {
+  readonly failures: ReadonlyMap<string, RelayFailure>;
+  /** Check again on a PC whose roster did not come: offered once more, as the page's retry does */
+  readonly retry: (serverId: string) => void;
+}
+
+/** The window PC the server lists for `serverId`, by the roster the window shows. */
+function listedWindowPc(listed: WindowList["listed"], serverId: string): WindowList["listed"][number] | undefined {
+  return listed.find((machine) => isWindowPc(machine.id) && pcServerId(machine) === serverId);
+}
+
+export function useWindowPcTunnels({ enabled, publicKey, store, reread }: WindowSignIn, { targets, status, listed }: WindowList, checks: WindowChecks): WindowPcTunnels {
   const [failureReasons, setFailureReasons] = useState<ReadonlyMap<string, RelayFailure>>(new Map());
+  const pressed = useRef<((serverId: string) => void) | null>(null);
   // Electron hides the window on Close (to the tray), and another app over it reads hidden too: the server drops its
   // PCs once the page has been hidden for AWAY_KEEP_MS
   const pageShown = usePageVisible(AWAY_KEEP_MS);
   const roster = listed.map((machine) => `${machine.id}:${pcServerId(machine) ?? ""}:${machine.pairing_refused === true}`).sort().join(" ");
+  // which window PCs bring a good roster: an opened PC that does not within NO_ROSTER_MS has failed
+  const usable = listed.flatMap((machine) => isWindowPc(machine.id) && rosterUsable(machine) ? [machine.id] : []).sort().join(" ");
 
   const findings = useRef({ targets, status, roster, listed });
   const offerAnswered = useRef<(() => void) | null>(null);
+  const rosterSeen = useRef<(() => void) | null>(null);
   useEffect(() => {
     findings.current = { targets, status, roster, listed };
     offerAnswered.current?.();
-  }, [targets, status, roster]);
+    rosterSeen.current?.();
+  }, [targets, status, roster, usable]);
   useEffect(() => {
     if (!enabled || !pageShown || publicKey === undefined || store === undefined) return;
     const lifetime = new AbortController();
@@ -85,6 +101,45 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
         return next;
       });
       const openRetries = new Map<string, ReturnType<typeof setTimeout>>();
+      // an opened PC's roster deadline: a window PC with no good roster (its herdr away or hung, or none listed) by then
+      // fails as `pc-unresponsive`, is closed on the server, and waits for Check again (pcHub windowCanOffer). Only each
+      // open's first roster is waited for: after it, the window PC's state is the server's connection to the PC (a
+      // laptop waking, the PC restarting Ovis), which the server reconnects on its own (`rostered`)
+      const rosterDeadlines = new Map<string, ReturnType<typeof setTimeout>>();
+      const rostered = new Set<string>();
+      const rosterCame = (serverId: string): boolean => rosterUsable(listedWindowPc(findings.current.listed, serverId));
+      const forgetRoster = (serverId: string): void => {
+        clearTimeout(rosterDeadlines.get(serverId));
+        rosterDeadlines.delete(serverId);
+        rostered.delete(serverId);
+      };
+      const awaitRoster = (): void => {
+        for (const [serverId, attempt] of attempts) {
+          const waiting = rosterDeadlines.get(serverId);
+          if (attempt.state === "opened" && rosterCame(serverId)) rostered.add(serverId);
+          if (attempt.state !== "opened" || rostered.has(serverId)) {
+            clearTimeout(waiting);
+            rosterDeadlines.delete(serverId);
+            continue;
+          }
+          if (waiting !== undefined) continue;
+          rosterDeadlines.set(serverId, setTimeout(() => {
+            rosterDeadlines.delete(serverId);
+            if (signal.aborted || attempts.get(serverId)?.state !== "opened" || rosterCame(serverId)) return;
+            attempts.set(serverId, { state: "failed", answered: checks.answered.get(serverId) ?? 0, reason: "pc-unresponsive", roster: true });
+            reasonFor(serverId, "pc-unresponsive");
+            void closeAccountPc(serverId, requestSignal()).catch(() => {
+              // an older server without /close keeps it listed: its group stays, the link row says why all the same
+            });
+          }, NO_ROSTER_MS));
+        }
+      };
+      const press = (serverId: string): void => {
+        if (attempts.get(serverId)?.state !== "failed") return;
+        attempts.delete(serverId);
+        retried(serverId);
+        offerAnswered.current?.();
+      };
       const retried = (serverId: string): void => {
         reasonFor(serverId);
         failures.delete(serverId);
@@ -143,6 +198,7 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
                 const last = attempts.get(serverId);
                 if (last?.state === "pending") last.abort.abort();
                 attempts.delete(serverId);
+                forgetRoster(serverId);
                 previouslyOffered.delete(serverId);
                 retried(serverId);
                 if ((last?.state !== "refused" || listedWindowIds.has(serverId)) && !closed.has(serverId)) {
@@ -175,9 +231,12 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
                     try {
                       await openAccountPc(fresh, publicKey, requestSignal(abort.signal), row.id);
                       if (attempts.get(serverId) === attempt) {
+                        // the key tunnel this fallback opened waits for its first good roster as any open does
+                        forgetRoster(serverId);
                         attempts.set(serverId, { state: "opened" });
                         previouslyOffered.add(serverId);
                         retried(serverId);
+                        awaitRoster();
                       }
                     } finally {
                       if (attempts.get(serverId) === attempt) {
@@ -199,6 +258,7 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
                 const openAbort = new AbortController();
                 const attempt: OpenAttempt = { state: "pending", abort: openAbort };
                 attempts.set(pc.server_id, attempt);
+                forgetRoster(pc.server_id);
                 previouslyOffered.add(pc.server_id);
                 // The roster alone replaces a link: a refusal or failed request leaves the link in place until a retry opens it.
                 void openAccountPc(pc, publicKey, requestSignal(openAbort.signal)).then(
@@ -212,6 +272,7 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
                     }
                     attempts.set(pc.server_id, { state: "opened" });
                     retried(pc.server_id);
+                    awaitRoster();
                   },
                   (error: unknown) => {
                     if (signal.aborted || attempts.get(pc.server_id) !== attempt) return;
@@ -231,6 +292,8 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
                 );
               }
             };
+            rosterSeen.current = awaitRoster;
+            pressed.current = press;
             offerAnswered.current();
             continue;
           }
@@ -251,6 +314,10 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
         if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return;
       } finally {
         connection.abort();
+        for (const timer of rosterDeadlines.values()) clearTimeout(timer);
+        // a newer stream may be ready already (the effect ran again): only this stream's own callbacks go
+        if (rosterSeen.current === awaitRoster) rosterSeen.current = null;
+        if (pressed.current === press) pressed.current = null;
         if (!lifetime.signal.aborted) setFailureReasons(new Map());
         // a retry the stream's end cut short is checked when the list is read again (a sign-in, the window shown again)
         for (const [serverId, timer] of openRetries) { clearTimeout(timer); checks.due.add(serverId); }
@@ -267,5 +334,5 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
     };
   }, [enabled, pageShown, publicKey, store]);
 
-  return failureReasons;
+  return { failures: failureReasons, retry: (serverId) => pressed.current?.(serverId) };
 }
