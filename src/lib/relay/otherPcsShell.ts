@@ -1,15 +1,13 @@
 import type { Machine } from "../../../shared/machines.ts";
-import type { MachineEventsFallback } from "../../../shared/protocol.ts";
 import { collapsedKey } from "../../components/MachineHeader.tsx";
 import { accountDevice, withAccountDevice } from "../account/accountDevice.ts";
 import type { SignInKey } from "../account/store.ts";
-import { keepEventStream, type EventStreamHandlers } from "../eventStream.ts";
-import { keepMachineEvents } from "../machineEventStream.ts";
+import { keepRosterFeed } from "../rosterFeed.ts";
 import { currentSurface } from "../telemetrySurface.ts";
 import { HerdrSocket } from "../ws.ts";
 import type { RelaySocket } from "./channel.ts";
 import { indexedDeviceStore } from "./device.ts";
-import { OtherPcs, ROSTER_POLL_MS, type AccountOtherPc, type OtherPcsDeps, type OtherPcTransport } from "./otherPcs.ts";
+import { OtherPcs, type AccountOtherPc, type OtherPcsDeps } from "./otherPcs.ts";
 import { accountOpenablePcs, accountOtherRows } from "./pcPick.ts";
 import type { ProbeTarget } from "./pcStatus.ts";
 import { offerOf, type AccountView } from "./shellState.ts";
@@ -50,8 +48,8 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account }: {
         self = list.find((machine) => machine.id === "local") ?? self;
         events.machines(list);
       };
-      const stop = keepMachineEvents(socket, {
-        opened: () => events.live(true), lost: () => events.live(false), closed: () => events.live(false),
+      const stop = keepRosterFeed(socket, transport, {
+        opened: () => events.live(true), lost: () => events.live(false), closed: () => events.live(false), polling: events.polling,
         message: (payload) => {
           if (payload.type === "machines") machines(payload.machines);
           else if (payload.type === "machine-message") events.message(payload);
@@ -65,7 +63,7 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account }: {
             if (read !== null && taken === begun) machines(read);
           }).catch(() => undefined);
         },
-      }, (callbacks, use) => keepRosterFeed(transport, { ...callbacks, polling: events.polling }, use));
+      }, { schedule: (run, ms) => { const timer = window.setInterval(run, ms); return () => window.clearInterval(timer); } });
       return () => { stop(); socket.close(); };
     },
     hidden: () => document.visibilityState === "hidden",
@@ -108,59 +106,6 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account }: {
   return new OtherPcs(deps);
 }
 
-
-/**
- * The machine event stream of another PC's row, or its roster read in its place: a PC ends the socket's machine events once
- * its roster outgrows what it queues for a slow carrier, and refuses the stream to a device the account let in
- * (local_only, server/account/dispatch-rights.ts), whose one roster read there is GET /api/machines. From the stream's
- * first failure until it opens, that read is made every ROSTER_POLL_MS and told as the stream's roster. A PC that named
- * that read when it ended the events (`use: "poll"`) is never asked for the stream: the reads begin at once.
- * `polling` is told each time the reads start or stop standing in for the stream, so the row can say it is read, not pushed.
- */
-export function keepRosterFeed(transport: Pick<OtherPcTransport, "fetch" | "openEventSource">, handlers: EventStreamHandlers & { polling?(on: boolean): void },
-  // never optional: a caller that drops what the PC named would knock on the refused stream again
-  use: MachineEventsFallback | undefined, every = ROSTER_POLL_MS, schedule = (run: () => void, ms: number): (() => void) => { const timer = setInterval(run, ms); return () => clearInterval(timer); }): () => void {
-  let stopped = false;
-  let stopPoll: (() => void) | undefined;
-  // each run of reads, from a refusal of the stream to its opening or the end: a read answered after its run is dropped
-  let round = 0;
-  let reading: number | undefined;
-  // the reads stand in for the stream: what they found is what the row is told, not each failed retry of the stream
-  let read = false;
-  const reads = (on: boolean): void => { if (read === on) return; read = on; handlers.polling?.(on); };
-  const poll = async (): Promise<void> => {
-    const mine = round;
-    if (reading === mine) return;
-    reading = mine;
-    let machines: unknown;
-    try {
-      const response = await transport.fetch("/api/machines?compact_agents=1");
-      if (response.ok) machines = ((await response.json()) as { machines?: unknown }).machines;
-    } catch { machines = undefined; } finally { if (reading === mine) reading = undefined; }
-    if (mine !== round) return;
-    if (!Array.isArray(machines)) { if (read) { reads(false); handlers.lost(); } return; }
-    if (!read) { reads(true); handlers.opened(); }
-    handlers.message(new MessageEvent("message", { data: JSON.stringify({ type: "machines", machines }) }));
-  };
-  const endPoll = (): void => { stopPoll?.(); stopPoll = undefined; reads(false); round += 1; };
-  if (use === "poll") {
-    stopPoll = schedule(() => { void poll(); }, every);
-    void poll();
-    return () => { stopped = true; endPoll(); };
-  }
-  const stopStream = keepEventStream("/api/machines/events?compact_agents=1", {
-    ...handlers,
-    opened: () => { endPoll(); handlers.opened(); },
-    lost: () => { if (!read) handlers.lost(); },
-    closed: () => {
-      if (!read) handlers.closed();
-      if (stopPoll || stopped) return;
-      stopPoll = schedule(() => { void poll(); }, every);
-      void poll();
-    },
-  }, (url) => transport.openEventSource(url));
-  return () => { stopped = true; endPoll(); stopStream(); };
-}
 
 /** What the list reads of the shell's account controller (accountController.ts). */
 export interface ShellAccount {

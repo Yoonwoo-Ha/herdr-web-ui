@@ -4,7 +4,7 @@ import type { DevicePairedEvent, DeviceRemovedEvent, Machine, MachineEvent, Pend
 import type { ServerMessage } from "../../shared/protocol.ts";
 import { ApiError, authenticate, fetchMachines, observePaneSessions, paneSessionEvents, paneSessionsMoving, verifySourceBoot } from "./api.ts";
 import { passingFolder, recentDirectories } from "./recent-directories.ts";
-import { keepMachineEvents } from "./machineEventStream.ts";
+import { keepRosterFeed } from "./rosterFeed.ts";
 import { MachineSessionRegistry } from "./machineSession.ts";
 import { receiveSeen } from "./seenFinishes.ts";
 import { withPairedNotice } from "./pairedNotices.ts";
@@ -25,7 +25,7 @@ import { pruneWaitingSends } from "./sentWaiting.ts";
 import { paneLifetimes } from "./paneLifetime.ts";
 import { displayPaneTitle } from "../components/Sidebar.tsx";
 import { useHeaderConnection, type HeaderConnection } from "./headerConnection.ts";
-import { CarrierDownError } from "./transport.ts";
+import { CarrierDownError, getTransport } from "./transport.ts";
 import type { usePreferencesSync } from "./preferencesSync.ts";
 import type { useAlertSignals } from "./useAlertSignals.ts";
 
@@ -542,7 +542,8 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
       observePaneSessions([row], readAfter);
       reorderCoordinator.roster(withOtherPcs(pageRoster(machinesRef.current)), { kind: "event" });
     });
-    const stop = keepMachineEvents(machineSessions.get("local").socket, {
+    // the same feed as another PC's row: the socket's events, then the stream, then the roster read in their place
+    const stop = keepRosterFeed(machineSessions.get("local").socket, getTransport(), {
       opened: () => { flushPaneStatuses(); onRosterStream("opened"); preferencesResubscribedRef.current(); },
       // lost (the browser reconnects by itself): a shared-settings save waits for that instead of retrying
       lost: () => { flushPaneStatuses(); onRosterStream("lost"); preferencesDisconnectedRef.current(); },
@@ -560,6 +561,17 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
         const { machines: waiting, told } = recovery.current;
         for (const id of machineIds) if (!waiting.has(id)) waiting.set(id, { entered: told.get(id) ?? 0, dropped: 0, held: [] });
         scheduleRefetch(true);
+      },
+    }, {
+      schedule: (run, ms) => { const timer = window.setInterval(run, ms); return () => window.clearInterval(timer); },
+      // the reads that stand in for the stream pause with the page's own polls, and catch up when it is shown
+      pause: {
+        hidden: pageHidden,
+        onShown: (run) => {
+          const shown = (): void => { if (!pageHidden()) run(); };
+          document.addEventListener("visibilitychange", shown);
+          return () => document.removeEventListener("visibilitychange", shown);
+        },
       },
     });
     return () => {

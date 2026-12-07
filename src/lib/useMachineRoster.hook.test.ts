@@ -469,7 +469,22 @@ describe("roster and health polling beside the event stream", () => {
     expect(counts()).toEqual([2, 2, 2]);
   });
 
-  for (const failure of ["lost", "closed", "away", "missing"] as const) {
+  it("reads the roster at once and every five seconds through the feed when the stream is closed, its own reads slowed to the backstop", async () => {
+    await healthyStream();
+    await advance(1_000);
+    reads.length = 0;
+    // the page's own read and the feed's first, at once; then the feed's every five seconds, which stand in for the
+    // stream (one feed: rosterFeed.ts), and the page's read and health check every thirty
+    await stream("closed");
+    expect(counts()).toEqual([2, 1, 1]);
+    await advance(5_000);
+    expect(counts()).toEqual([3, 1, 1]);
+    await advance(25_000);
+    expect(counts()).toEqual([9, 2, 2]);
+    expect(said).toBeNull();
+  });
+
+  for (const failure of ["lost", "away", "missing"] as const) {
     it(`reads immediately and every five seconds when the stream is ${failure}`, async () => {
       await healthyStream();
       await advance(1_000);
@@ -478,7 +493,7 @@ describe("roster and health polling beside the event stream", () => {
       await advance(5_000);
       expect(counts()).toEqual([2, 2, 2]);
       await stream("opened");
-      if (failure === "lost" || failure === "closed") {
+      if (failure === "lost") {
         await advance(5_000);
         expect(counts()).toEqual([3, 3, 3]);
       }
@@ -513,9 +528,10 @@ describe("roster and health polling beside the event stream", () => {
     await onSocket({ type: "machine-event", event: { type: "machines", machines: [local()] } satisfies MachineEvent } as ServerMessage);
     reads.length = 0;
     await onSocket({ type: "machine-events-ended", use: "poll" } as ServerMessage);
-    expect(counts()).toEqual([1, 1, 1]);
+    expect(counts()).toEqual([2, 1, 1]);
+    // the feed's reads every five seconds, beside the page's own read and health check every thirty
     await advance(60_000);
-    expect(counts()).toEqual([13, 13, 13]);
+    expect(counts()).toEqual([16, 3, 3]);
     expect(streams).toBe(0);
   });
 
@@ -575,6 +591,14 @@ describe("roster and health polling beside the event stream", () => {
     expect(said).toBe("connected");
   });
 
+  it("says nothing of a stream the PC turns away while its roster reads work in its place", async () => {
+    await healthyStream();
+    // refused for good (an account's device on a PC from before it named the roster read): the reads take over
+    await stream("closed");
+    await advance(15_000);
+    expect(said).toBeNull();
+  });
+
   it("says the same of the local terminal socket when it carries the roster's events", async () => {
     socketEvents = true;
     await onSocket({ type: "features", features: ["machine-events"] } as ServerMessage);
@@ -603,6 +627,21 @@ describe("roster and health polling beside the event stream", () => {
     reads.length = 0;
     await advance(30_000);
     expect(counts()).toEqual([1, 1, 1]);
+  });
+
+  it("reads nothing through the feed while hidden either, and reads at once when shown", async () => {
+    await healthyStream();
+    reads.length = 0;
+    visibility = "hidden";
+    await act(async () => { page.window.document.dispatchEvent(new page.window.Event("visibilitychange")); });
+    // the stream is refused while the page is hidden: the reads that stand in for it wait for the page too
+    await stream("closed");
+    await advance(60_000);
+    expect(counts()).toEqual([0, 0, 0]);
+    visibility = "visible";
+    await act(async () => { page.window.document.dispatchEvent(new page.window.Event("visibilitychange")); });
+    // the page's own catch-up and the feed's first read
+    expect(counts()).toEqual([2, 1, 1]);
   });
 
   it("polls nothing hidden, catches up once on return and removes its timer on unmount", async () => {

@@ -23,7 +23,8 @@ import { SidebarFilterProvider, useSidebarFilter } from "../lib/sidebarFilterCon
 import { UsageMeters } from "./UsageMeters.tsx";
 import { SidebarAccountPcs } from "./SidebarAccountPcs.tsx";
 import { otherPcRows, rowReach, ShellPcs, shownOf, unlistedShellPcs, useShellPcs } from "./ShellPcs.tsx";
-import { currentOtherPcs, otherPcServer, ROSTER_POLL_MS, useAccountOtherPcs, useAccountPcsSettled, useOtherPcFailures } from "../lib/relay/otherPcs.ts";
+import { currentOtherPcs, otherPcServer, useAccountOtherPcs, useAccountPcsSettled, useOtherPcFailures } from "../lib/relay/otherPcs.ts";
+import { ROSTER_POLL_MS } from "../lib/rosterFeed.ts";
 import { DesktopSignInAgain } from "./DesktopSignInAgain.tsx";
 import type { DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
 import { nameTails, tailedName } from "../lib/pcNames.ts";

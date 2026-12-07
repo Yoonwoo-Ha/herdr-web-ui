@@ -35,8 +35,6 @@ export const RETRY_MS = [2_000, 6_000] as const;
  * (retry) offers it as a tree again, never a newer check or account read.
  */
 export const NO_ROSTER_MS = 10_000;
-/** How often a row reads its PC's roster while the PC turns its event stream away (otherPcsShell.ts keepRosterFeed). */
-export const ROSTER_POLL_MS = 5_000;
 
 /** A session that opened but brought no roster within NO_ROSTER_MS: the PC answered and did not finish connecting. */
 class NoRosterError extends Error {
