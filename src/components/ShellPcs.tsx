@@ -1,19 +1,33 @@
 import "./ShellPcs.css";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Monitor } from "lucide-react";
 
 import type { Machine } from "../../shared/machines.ts";
 import { useT } from "../lib/i18n.ts";
 import { serverIdOfPath, serverScopePath } from "../lib/shellMode.ts";
-import type { PcStatus } from "../lib/relay/pcStatus.ts";
+import type { AccountOtherPc } from "../lib/relay/otherPcs.ts";
+import { pcReachability, type PcReachability } from "../lib/relay/pcReachability.ts";
+import type { PcStatus, ProbeTarget } from "../lib/relay/pcStatus.ts";
 import type { RelayDeviceStore, ShellDeviceStore } from "../lib/relay/device.ts";
 import type { createPcSweep as createPcSweepType } from "../lib/relay/pcSweep.ts";
 import { StatusDot } from "./StatusDot.tsx";
 
-/** `account`: one of the account's PCs this device has no pairing for (relay/otherPcs.ts AccountOtherPc), which no check of this device's runs for */
-interface ShellPc { readonly server_id: string; readonly name: string | null; readonly relay?: string; readonly account?: true }
-interface Sweep { readonly status: ReadonlyMap<string, PcStatus>; readonly check: () => Promise<void>; readonly checkOne: (serverId: string) => Promise<void>; readonly stop: () => void }
+interface ShellPc { readonly server_id: string; readonly name: string | null; readonly relay?: string }
+interface Sweep { readonly status: ReadonlyMap<string, PcStatus>; readonly check: () => Promise<void>; readonly checkOne: (serverId: string, where?: "front" | "back") => Promise<void>; readonly stop: () => void }
+
+/** A list of other PCs: its rows, what this device's checks found of each, the ones the account has not heard from lately, and Check again. */
+export interface ShellPcsView {
+  readonly pcs: readonly ShellPc[];
+  readonly status: ReadonlyMap<string, PcStatus>;
+  readonly accountOff: ReadonlySet<string>;
+  readonly recheck: (serverId: string) => void;
+}
+
+const NO_ACCOUNT_PCS: readonly AccountOtherPc[] = [];
+
+/** How long the first sweep waits for the account's PCs: a read that hangs never holds back this device's own pairings. */
+export const ACCOUNT_WAIT_MS = 5_000;
 
 /** What the sidebar's list reads and checks with: this device's pairings, the front page's sweep and the key's id. */
 export interface ShellPcsDeps {
@@ -58,43 +72,67 @@ export function otherPcRows<T extends { readonly server_id: string }>(saved: rea
 }
 
 /**
- * The other PCs this device is paired with, for the hosted app's sidebar: each opens on its own page, which connects
- * with the key this device holds for it, as a tap on it in the front page's list did. They are checked by the front
- * page's own sweep (pcSweep.ts: a minute apart across every tab of the app, a few at a time, so the relay never turns a
- * real connection away for them), and only while the list is in sight (`shown`). `on`: only the hosted app on a PC's
+ * The other PCs of the hosted app's sidebar: this device's own pairings, then the account's PCs it has no pairing for
+ * (`account`, OtherPcs.accountPcs). Each opens on its own page, which connects with the key this device holds for it or
+ * with the account's key, as a tap on it in the front page's list did. They are checked by the front page's own sweep
+ * (pcSweep.ts: a minute apart across every tab of the app, a few at a time, so the relay never turns a real connection
+ * away for them), the account's PCs by the keys and relays their rows carry, and only while the list is in sight
+ * (`shown`). `account` is null until the account's PCs were read once: the first sweep waits for them (at most
+ * ACCOUNT_WAIT_MS), so it takes them in its minute too. Never the PC of this page, which the page is connecting to. `on`: only the hosted app on a PC's
  * page has such a list.
  */
-export function useShellPcs(on: boolean, shown: boolean, load: () => Promise<ShellPcsDeps> = loadDeps): { readonly pcs: readonly ShellPc[]; readonly status: ReadonlyMap<string, PcStatus>; readonly recheck: (serverId: string) => void } {
-  const [pcs, setPcs] = useState<readonly ShellPc[]>([]);
+export function useShellPcs(on: boolean, shown: boolean, load: () => Promise<ShellPcsDeps> = loadDeps, account: readonly AccountOtherPc[] | null = NO_ACCOUNT_PCS): ShellPcsView {
+  const [here] = useState(() => serverIdOfPath(window.location.pathname));
+  const [saved, setSaved] = useState<readonly ShellPc[]>([]);
+  const [ready, setReady] = useState(false);
   const [, redraw] = useState(0);
   const sweep = useRef<Sweep | null>(null);
   const visible = useRef(shown);
   visible.current = shown;
   const forget = useRef<(serverId: string) => Promise<boolean>>(async () => false);
+  // a pairing here lists its PC already
+  const fromAccount = useMemo(() => (account ?? NO_ACCOUNT_PCS).filter((pc) => pc.server_id !== here && !saved.some((own) => own.server_id === pc.server_id)), [account, saved, here]);
+  const accountTargets = useRef<readonly ProbeTarget[]>([]);
+  accountTargets.current = fromAccount.map((pc) => ({ server_id: pc.server_id, server_public_key: pc.server_public_key, relay: pc.relay, name: pc.name }));
   useEffect(() => {
     if (!on) return;
     let gone = false;
-    const here = serverIdOfPath(window.location.pathname);
     void load().then(async ({ store, createPcSweep, keyIdOf }) => {
       const others = { ...store, list: async () => shellPcRows(await store.list(), here, keyIdOf) };
       const devices = await others.list();
       if (gone) return;
-      setPcs(devices.map((device) => ({ server_id: device.server_id, name: device.name ?? null, relay: device.relay })));
-      sweep.current = createPcSweep(others, { active: () => !gone && visible.current, redraw: () => { if (!gone) redraw((n) => n + 1); } }, { pauseOutOfSight: true });
+      setSaved(devices.map((device) => ({ server_id: device.server_id, name: device.name ?? null, relay: device.relay })));
+      sweep.current = createPcSweep(others, { active: () => !gone && visible.current, redraw: () => { if (!gone) redraw((n) => n + 1); } }, { pauseOutOfSight: true, extraTargets: () => accountTargets.current });
       // a PC forgotten in another tab since: its row goes instead of being checked
       forget.current = async (serverId) => {
         if ((await store.get(serverId)) !== undefined || gone) return false;
-        setPcs((rows) => rows.filter((row) => row.server_id !== serverId));
+        setSaved((rows) => rows.filter((row) => row.server_id !== serverId));
         return true;
       };
-      if (visible.current) void sweep.current.check();
+      setReady(true);
     }).catch((error: unknown) => { console.warn("Ovis: this device's other PCs could not be read", error); });
-    return () => { gone = true; sweep.current?.stop(); sweep.current = null; };
-  }, [on, load]);
-  useEffect(() => { if (shown) void sweep.current?.check(); }, [shown]);
+    return () => { gone = true; sweep.current?.stop(); sweep.current = null; setReady(false); };
+  }, [on, load, here]);
+  // shown, read, and the account's word in: a sweep, or the next one where this minute's is taken (a PC the account
+  // lists since included)
+  const accountRead = account !== null;
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!ready || accountRead) return;
+    const timer = setTimeout(() => setWaited(true), ACCOUNT_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [ready, accountRead]);
+  const accountIds = fromAccount.map((pc) => pc.server_id).join(" ");
+  useEffect(() => { if (shown && ready && (accountRead || waited)) void sweep.current?.check(); }, [shown, ready, accountRead, waited, accountIds]);
+  const accountOff = useMemo(() => new Set(fromAccount.flatMap((pc) => pc.off ? [pc.server_id] : [])), [fromAccount]);
+  const pcs = useMemo(() => [...saved, ...fromAccount.map((pc) => ({ server_id: pc.server_id, name: pc.name, relay: pc.relay }))], [saved, fromAccount]);
   return {
-    pcs, status: sweep.current?.status ?? new Map(),
-    recheck: (serverId) => { void forget.current(serverId).then((forgotten) => { if (!forgotten) void sweep.current?.checkOne(serverId); }); },
+    pcs, status: sweep.current?.status ?? new Map(), accountOff,
+    recheck: (serverId) => {
+      // an account PC has no pairing here to have been forgotten: it is checked by the key and relay its row carries
+      if (accountTargets.current.some((pc) => pc.server_id === serverId)) { void sweep.current?.checkOne(serverId); return; }
+      void forget.current(serverId).then((forgotten) => { if (!forgotten) void sweep.current?.checkOne(serverId); });
+    },
   };
 }
 
@@ -103,41 +141,43 @@ export function shownOf(status: PcStatus | undefined): PcStatus | undefined {
   return status?.kind === "checking" ? status.previous ?? status : status;
 }
 
-export function shellPcOff(status: PcStatus | undefined): boolean {
-  const shown = shownOf(status);
-  return shown?.kind === "offline" && shown.reason === "pc";
+/** What a row of `view` says of its PC: this device's check of it and the account's word, as every list says it. */
+export function rowReach(view: Pick<ShellPcsView, "status" | "accountOff">, serverId: string): PcReachability {
+  return pcReachability({ probe: view.status.get(serverId), accountOff: view.accountOff.has(serverId) });
 }
 
-/** The rows: each opens its PC; one the relay found with nobody there reads Off, with Check again, and one no check settled offers Check again alone. */
-/** `tails`: the start of a PC's relay ID by `pc:<server_id>`, where another PC listed has its name (lib/pcNames.ts) */
-export function ShellPcs({ pcs, status, recheck, tails }: ReturnType<typeof useShellPcs> & { readonly tails?: ReadonlyMap<string, string> }) {
+/**
+ * The rows: each opens its PC; one that is off (rowReach) reads Off, with Check again, and one no check settled offers
+ * Check again alone. `tails`: the start of a PC's relay ID by `pc:<server_id>`, where another PC listed has its name
+ * (lib/pcNames.ts).
+ */
+export function ShellPcs({ pcs, status, accountOff, recheck, tails }: ShellPcsView & { readonly tails?: ReadonlyMap<string, string> }) {
   const t = useT();
   if (pcs.length === 0) return null;
   return (
     <ul className="shell-pcs" aria-label={t("Other PCs")}>
       {pcs.map((pc) => {
-        const now = status.get(pc.server_id), shown = shownOf(now);
-        const off = shellPcOff(now);
-        // a check that settled nothing (the relay could not be reached or turned this device away, which the sweep keeps
-        // no finding for) or none yet: Check again, without calling the PC off. The account's word on a PC is read again
-        // with the account, not checked here
-        const retry = pc.account !== true && (shown === undefined || shown.kind === "offline");
+        const { reach, checking } = rowReach({ status, accountOff }, pc.server_id);
+        const off = reach.kind === "off";
+        // a first check under way with nothing known yet spins; a re-check keeps what the last one said
+        const spinning = checking && reach.kind === "unknown" && reach.reason === "unchecked";
+        // off, or a check that settled nothing (the relay could not be reached or turned this device away): Check again
+        const retry = reach.kind !== "on" && !spinning;
         const name = pc.name ?? t("Unnamed PC");
         return (
-          <li key={pc.server_id} className="shell-pc" data-pc-state={shown?.kind === "answered" ? "on" : off ? "off" : shown?.kind === "checking" ? "checking" : "unknown"}>
+          <li key={pc.server_id} className="shell-pc" data-pc-state={reach.kind === "on" ? "on" : off ? "off" : spinning ? "checking" : "unknown"}>
             <a className="shell-pc-open" href={serverScopePath(pc.server_id)}>
               <span className="sidebar-mark" aria-hidden="true"><Monitor /></span>
               <span className="shell-pc-name">{name}</span>
               {tails?.get(`pc:${pc.server_id}`) !== undefined && <span className="machine-kind">· {tails.get(`pc:${pc.server_id}`)}</span>}
-              {shown?.kind === "answered" && <StatusDot state="ready" size="inline" />}
-              {shown?.kind === "checking" && <StatusDot state="checking" size="inline" />}
+              {reach.kind === "on" && <StatusDot state="ready" size="inline" />}
+              {spinning && <StatusDot state="checking" size="inline" />}
             </a>
-            {/* in the off fold an account PC is only its muted name: Off is for a screen reader, the fold says it */}
-            {(retry || off) && (
-              <span className={retry ? "shell-pc-off" : "visually-hidden"}>
+            {retry && (
+              <span className="shell-pc-off">
                 {off && <span>{t("Off|pc state")}</span>}
-                {off && retry && <span aria-hidden="true">·</span>}
-                {retry && <button type="button" className="btn shell-pc-check" aria-busy={now?.kind === "checking" || undefined} onClick={() => recheck(pc.server_id)}>{t("Check again")}</button>}
+                {off && <span aria-hidden="true">·</span>}
+                <button type="button" className="btn shell-pc-check" aria-busy={checking || undefined} onClick={() => recheck(pc.server_id)}>{t("Check again")}</button>
               </span>
             )}
           </li>

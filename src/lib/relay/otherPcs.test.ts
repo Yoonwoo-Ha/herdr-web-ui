@@ -1,7 +1,7 @@
 import { expect, it, spyOn } from "bun:test";
 import { act, createElement } from "react";
 import { openPage } from "../page.fixture.ts";
-import { ACCOUNT_REREAD_MS, useAccountOtherPcs, type OtherPcs } from "./otherPcs.ts";
+import { ACCOUNT_REREAD_MS, OtherPcs, useAccountOtherPcs } from "./otherPcs.ts";
 
 it("reads the account's PCs again each minute while the list is in sight in a shown window, and stops once it is out of sight", async () => {
   let reads = 0;
@@ -38,4 +38,22 @@ it("reads the account's PCs again each minute while the list is in sight in a sh
     set.mockRestore();
     clear.mockRestore();
   }
+});
+
+it("tells its subscribers once the account's PCs were first read, an empty read and a failed one too, so a list waiting on them goes on", async () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    for (const fails of [false, true]) {
+      const pcs = new OtherPcs({
+        open: async () => { throw new Error("no session in this test"); }, events: () => () => {}, hidden: () => false, onVisibility: () => () => {},
+        setTimeout: () => () => {}, storage: null, foldKey: (machineId) => machineId,
+        account: { rows: () => [], read: async () => { if (fails) throw new Error("the account service did not answer"); } },
+      });
+      let told = 0;
+      pcs.subscribe(() => { told += 1; });
+      expect(pcs.accountSettled()).toBe(false);
+      await pcs.readAccount();
+      expect({ settled: pcs.accountSettled(), told }).toEqual({ settled: true, told: 1 });
+    }
+  } finally { warn.mockRestore(); }
 });

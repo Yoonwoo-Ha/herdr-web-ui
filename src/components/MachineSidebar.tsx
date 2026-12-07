@@ -20,11 +20,10 @@ import { filterSuggestions, machineFilter, sidebarFilter, type SidebarBranchLabe
 import { SidebarFilterProvider, useSidebarFilter } from "../lib/sidebarFilterContext.ts";
 import { UsageMeters } from "./UsageMeters.tsx";
 import { SidebarAccountPcs } from "./SidebarAccountPcs.tsx";
-import { otherPcRows, ShellPcs, shellPcOff, shownOf, unlistedShellPcs, useShellPcs } from "./ShellPcs.tsx";
-import { currentOtherPcs, otherPcServer, useAccountOtherPcs } from "../lib/relay/otherPcs.ts";
-import type { PcStatus } from "../lib/relay/pcStatus.ts";
+import { otherPcRows, rowReach, ShellPcs, shownOf, unlistedShellPcs, useShellPcs } from "./ShellPcs.tsx";
+import { currentOtherPcs, otherPcServer, useAccountOtherPcs, useAccountPcsSettled } from "../lib/relay/otherPcs.ts";
 import { DesktopSignInAgain } from "./DesktopSignInAgain.tsx";
-import { ACCOUNT_OFF, type DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
+import type { DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { RowMenu, rowMenuAnchor, type RowMenuItem } from "./RowMenu.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
@@ -135,7 +134,6 @@ export function MachineSidebar(props: Props) {
   const listShown = drawerWidth ? props.drawerOpen === true : true;
   // a PC's page of the hosted app, in a browser or inside the phone apps: the other PCs this device is paired with are its own
   const relayPage = useMemo(() => shellMode() === "relay" && serverIdOfPath(window.location.pathname) !== null, []);
-  const pagePcs = useShellPcs(relayPage, listShown);
   const [addExit] = useState(() => addPcExit({ nativeApp: inNativeApp(), relayShell: shellMode() === "relay", pathname: window.location.pathname }));
   const keyPcs = props.desktopKeyPcs;
   const listedPcs = props.allMachines ?? props.machines;
@@ -144,36 +142,37 @@ export function MachineSidebar(props: Props) {
   const [accountRows, setAccountRows] = useState<readonly string[]>([]);
   const [others] = useState(currentOtherPcs);
   // the account's PCs this device has no pairing for, after its own pairings: opened by the account key where it holds,
-  // links otherwise, and off where the account has not heard from them lately
+  // links otherwise, checked as the pairings are, and off where no check found them and the account has not heard from them lately
   const accountPcs = useAccountOtherPcs(relayPage ? others : null, listShown);
-  const ownPcs = [...pagePcs.pcs, ...accountPcs.filter((pc) => !pagePcs.pcs.some((own) => own.server_id === pc.server_id)).map((pc) => ({ server_id: pc.server_id, name: pc.name, relay: pc.relay, account: true as const }))];
+  const accountSettled = useAccountPcsSettled(relayPage ? others : null);
+  const pagePcs = useShellPcs(relayPage, listShown, undefined, accountSettled ? accountPcs : null);
   const accountLinks = new Set(accountPcs.flatMap((pc) => pc.open ? [] : [pc.server_id]));
-  const ownStatus = new Map<string, PcStatus>([...pagePcs.status, ...accountPcs.flatMap((pc) => pc.off && !pagePcs.status.has(pc.server_id) ? [[pc.server_id, ACCOUNT_OFF] as const] : [])]);
   // the page lists these PCs itself: the PC-side add of the account's PCs (SidebarAccountPcs) leaves them to it, and
   // its rows being added never stand in for them
   const listedHere = relayPage ? [] : accountRows;
   // every render: the front page's sweep changes its findings in place. The list does nothing for an unchanged set
   useEffect(() => {
     if (!relayPage) return;
-    others?.setCandidates(unlistedShellPcs(ownPcs, ownListed, listedHere).flatMap((pc) => {
-      const check = shownOf(ownStatus.get(pc.server_id));
-      return pc.relay === undefined || shellPcOff(check) || accountLinks.has(pc.server_id) ? [] : [{ server_id: pc.server_id, name: pc.name, relay: pc.relay, check }];
+    others?.setCandidates(unlistedShellPcs(pagePcs.pcs, ownListed, listedHere).flatMap((pc) => {
+      const check = shownOf(pagePcs.status.get(pc.server_id));
+      return pc.relay === undefined || rowReach(pagePcs, pc.server_id).reach.kind === "off" || accountLinks.has(pc.server_id) ? [] : [{ server_id: pc.server_id, name: pc.name, relay: pc.relay, check }];
     }));
   });
   const [accountShown, setAccountShown] = useState<readonly { readonly server_id: string; readonly name: string }[]>([]);
   const byKey = useMemo(() => new Set(keyPcs?.pcs.map((pc) => pc.server_id)), [keyPcs?.pcs]);
-  const ownWays = new Set([...byKey, ...(relayPage ? ownPcs.map((pc) => pc.server_id) : [])]);
+  const ownWays = new Set([...byKey, ...(relayPage ? pagePcs.pcs.map((pc) => pc.server_id) : [])]);
   const shellPcs = {
-    pcs: otherPcRows(ownPcs, keyPcs?.pcs ?? [], listedPcs, listedHere, serverIdOfPath(window.location.pathname)),
-    status: new Map([...(keyPcs?.status ?? []), ...ownStatus]),
+    pcs: otherPcRows(pagePcs.pcs, keyPcs?.pcs ?? [], listedPcs, listedHere, serverIdOfPath(window.location.pathname)),
+    status: new Map([...(keyPcs?.status ?? []), ...pagePcs.status]),
+    accountOff: new Set([...(keyPcs?.accountOff ?? []), ...pagePcs.accountOff]),
     recheck: (serverId: string) => { if (keyPcs && byKey.has(serverId)) keyPcs.recheck(serverId); else pagePcs.recheck(serverId); },
   };
   const [offMachines, otherMachines] = splitPcRows(props.machines, (machine) => machineAway(machine) !== null);
-  const [offLinks, otherLinks] = splitPcRows(shellPcs.pcs, (pc) => shellPcOff(shellPcs.status.get(pc.server_id)));
+  const [offLinks, otherLinks] = splitPcRows(shellPcs.pcs, (pc) => rowReach(shellPcs, pc.server_id).reach.kind === "off");
   const offCount = offMachines.length + offLinks.length;
   const [offOpen, setOffOpen] = useState(false);
   // the account's rows stand in for this device's own links while those PCs are added: they open them as the links do
-  const ownLinks = useMemo(() => new Set(pagePcs.pcs.map((pc) => pc.server_id)), [pagePcs.pcs]);
+  const ownLinks = useMemo(() => new Set(pagePcs.pcs.flatMap((pc) => accountPcs.some((row) => row.server_id === pc.server_id) ? [] : [pc.server_id])), [pagePcs.pcs, accountPcs]);
   // two PCs of one name, among the PCs this list draws, are told apart by the start of their relay IDs
   const tails = useMemo(() => nameTails([
     ...props.machines.map((machine) => ({ key: machine.id, name: machine.name, serverId: machine.relay?.server_id ?? machine.server_id })),
