@@ -241,6 +241,61 @@ try {
       await idle(page);
 
       try {
+        step = "a tall local send after scrolling up stays above the composer";
+        await page.setViewportSize({ width: 1088, height: 550 });
+        await settled(page);
+        const label = "Local follow: a tall send after scrolling up";
+        const paragraph = "Please compare the demo recordings and write down what changed in the left and right channels. Keep the raw recordings as they are, and put your notes in a separate document.";
+        await composer.fill([label, ...Array.from({ length: 4 }, () => paragraph)].join("\n\n"));
+        const view = await page.locator(".chat-view").boundingBox();
+        assert.ok(view !== null);
+        await page.mouse.move(view.x + view.width / 2, view.y + 30);
+        await page.mouse.wheel(0, -280);
+        await page.getByRole("button", { name: "Jump to latest", exact: true }).waitFor(WAIT);
+        await composer.press("Enter");
+        const turn = page.locator("[data-chat-row] .chat-bubble").filter({ hasText: label });
+        await turn.waitFor(WAIT);
+        const bubble = await turn.evaluate(async (node) => {
+          const view = node.closest<HTMLElement>(".chat-view")!;
+          for (let frame = 0; frame < 12; frame++) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+          const bottom = node.getBoundingClientRect().bottom;
+          const viewBottom = view.getBoundingClientRect().bottom;
+          return { bottom, viewBottom, gap: view.scrollHeight - view.clientHeight - view.scrollTop };
+        });
+        assert.ok(bubble.bottom <= bubble.viewBottom + 1, `the recorded send stays above the composer: ${JSON.stringify(bubble)}`);
+        assert.ok(bubble.gap <= 1, `the chat still follows the end after the send: ${JSON.stringify(bubble)}`);
+        await latestShows(page, REPLY);
+        record(step, bubble);
+      } finally {
+        await page.setViewportSize({ width: 1280, height: 800 });
+      }
+      await idle(page);
+
+      try {
+        step = "a tall pending bubble hands off to its recorded turn at the end";
+        await page.setViewportSize({ width: 1165, height: 700 });
+        await settled(page);
+        await lab(page, (l) => { l.holdReads = true; });
+        const label = "Local follow: a tall pending bubble";
+        const paragraph = "Compare the demo recordings and write down what changed in each channel. Keep the recordings as they are, and put the notes beside the comparison for the next reader.";
+        await send([label, ...Array.from({ length: 4 }, () => `${paragraph} ${paragraph}`)].join("\n\n"));
+        const pending = page.locator(".chat-sent-waiting-list .chat-bubble").filter({ hasText: label });
+        await pending.waitFor(WAIT);
+        await frames(page);
+        await lab(page, (l) => l.releaseReads());
+        await pending.waitFor({ state: "detached", ...WAIT });
+        await latestShows(page, label);
+        const shown = await geometry(page);
+        assert.equal(shown.away, false, "the handoff does not leave a Jump to latest button");
+        await latestShows(page, REPLY);
+        record(step, { gap: shown.gap });
+      } finally {
+        await releaseAll();
+        await page.setViewportSize({ width: 1280, height: 800 });
+      }
+      await idle(page);
+
+      try {
         step = "accepted immediate local send resumes follow: the reader moves away";
         await settled(page);
         await wheelUp(page, 2400);

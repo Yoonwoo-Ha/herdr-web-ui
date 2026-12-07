@@ -65,6 +65,7 @@ const READER_ALLOWANCE_PX = 1;
 // Without a reader input event or a known layout correction, an upward scroll must leave
 // this much room below the view before it stops following (screen readers, Firefox scrollbars).
 const LAYOUT_ALLOWANCE_PX = 48;
+const PENDING_BUBBLE_SHRINK_MS = 150;
 const LARGEST_PAGE = 50;
 import type { TypedAnswer } from "../lib/promptAnswer.ts";
 import { polledPrompt, screenWordsToShow } from "../lib/promptText.ts";
@@ -595,6 +596,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   const navigationRef = navigation ?? ownNavigation;
   const navigated = (): void => { navigationRef.current += 1; };
   const seenLocalSend = useRef(localSend?.key ?? 0);
+  const pendingBubbleRemovedAt = useRef(-Infinity);
   const scroller = useRef<HTMLDivElement>(null);
   const timeline = useRef<LegendListRef>(null);
   const ChatTimeline = useChatTimeline();
@@ -1199,6 +1201,12 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     if (!visible) onPendingAnswerDone?.(paneId);
   }, [visible, onPendingAnswerDone, paneId]);
 
+  const clearReadScrollInput = (): void => {
+    if (Math.max(scrollUpInputAt.current, scrollDownInputAt.current, pointerDragAt.current, scrollbarInputAt.current) > scrollInputRead.current) return;
+    scrollUpInputAt.current = -Infinity; scrollDownInputAt.current = -Infinity; pointerDragAt.current = -Infinity;
+    scrollbarInputAt.current = -Infinity;
+  };
+
   const measureEnd = (): void => {
     const node = scroller.current;
     if (!node) return;
@@ -1223,10 +1231,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     if (atEnd) {
       if (!stickToBottom.current) manualLayout.current = false;
       pagingAway.current = false; stickToBottom.current = true;
-      if (Math.max(scrollUpInputAt.current, scrollDownInputAt.current, pointerDragAt.current, scrollbarInputAt.current) <= scrollInputRead.current) {
-        scrollUpInputAt.current = -Infinity; scrollDownInputAt.current = -Infinity; pointerDragAt.current = -Infinity;
-        scrollbarInputAt.current = -Infinity;
-      }
+      clearReadScrollInput();
       setAway(false); setNewMessages(false);
     }
   };
@@ -1406,7 +1411,8 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     const stoppedShort = scrollingDown && timeline.current !== null;
     // A held selection can be trimmed by a pixel even when the rounded transcript height is unchanged.
     const selectionTrimmed = selecting.current && -movedBy <= READER_ALLOWANCE_PX;
-    const layoutMoved = !byReader && (listCorrected || stoppedShort || (scrollingUp && (shrank || selectionTrimmed)));
+    const pendingBubbleLeft = performance.now() - pendingBubbleRemovedAt.current < PENDING_BUBBLE_SHRINK_MS;
+    const layoutMoved = !byReader && (listCorrected || stoppedShort || (scrollingUp && (shrank || selectionTrimmed || pendingBubbleLeft)));
     const readingUp = scrollingUp && (byReader || (!layoutMoved && distanceFromBottom > LAYOUT_ALLOWANCE_PX));
     if (readingUp) navigated();
     if ((!pagingAway.current || scrollingDown) && distanceFromBottom <= 1) pagingAway.current = false;
@@ -1483,7 +1489,12 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   useLayoutEffect(() => {
     if (localSend === undefined || seenLocalSend.current === localSend.key) return;
     seenLocalSend.current = localSend.key;
-    if (localSend.navigationGeneration === navigationRef.current) scrollToBottom("layout");
+    if (localSend.navigationGeneration === navigationRef.current) {
+      // This send resumes following. A scroll already read before it must not make the
+      // list's upward correction when the sent bubble becomes a turn look like another gesture.
+      clearReadScrollInput();
+      scrollToBottom("layout");
+    }
   }, [localSend]);
   useEffect(() => { if (!paneVisible) navigationRef.current += 1; }, [paneVisible, navigationRef]);
   useEffect(() => () => { navigationRef.current += 1; }, [navigationRef]);
@@ -1845,6 +1856,13 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   // turn only when its next turn starts, so without this the chat would show nothing at all.
   const waitKey = waitingKey(machineId, paneId);
   const sentWaiting = useWaitingSends(machineId, paneId, connected);
+  const lastWaitingCount = useRef(sentWaiting.length);
+  useLayoutEffect(() => {
+    // A recorded turn can replace the lost footer height. Mark the removal before the
+    // scroll event so the browser's upward correction does not look like a new gesture.
+    if (sentWaiting.length < lastWaitingCount.current) pendingBubbleRemovedAt.current = performance.now();
+    lastWaitingCount.current = sentWaiting.length;
+  }, [sentWaiting.length]);
   const turnsRead = loaded && error === null && !stale && state.source === "conversation";
   // Use the latest transcript page and its stable row slots, not the mounted rows or paged history.
   const answerIndex = finalAnswerIndex({ source: state.conversationSource, turns: state.turns });
