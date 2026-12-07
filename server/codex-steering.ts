@@ -18,8 +18,10 @@ function lastLine<T>(lines: T[], matches: (line: T) => boolean): number {
   for (let index = lines.length - 1; index >= 0; index--) if (matches(lines[index]!)) return index;
   return -1;
 }
-/** The rows under the composer: the model and folder (with `fast` after the effort in Fast mode), context left, warnings, and (0.162) the shortcuts hint. */
-export const FOOTER = /^(?:\S+(?:[ \t]+\S+){0,3}[ \t]+(?:default|minimal|none|low|medium|high|xhigh|max|ultra)(?:[ \t]+[Ff]ast)?[ \t]*·|\d+% context left\b|⚠\s*\d+\s*warnings?\b|(?:←[^·]*·\s*)?\?\s*for shortcuts\b|[/\\]|[A-Za-z]:\\)/;
+/** The model row under the composer: the model and its effort (with `fast` after it in Fast mode), then the folder and the conversation's title. */
+export const MODEL_ROW = /^\S+(?:[ \t]+\S+){0,3}[ \t]+(?:default|minimal|none|low|medium|high|xhigh|max|ultra)(?:[ \t]+[Ff]ast)?[ \t]*·/;
+/** The rows under the composer: the model row, context left, warnings, and (0.162) the shortcuts hint. */
+export const FOOTER = new RegExp(`${MODEL_ROW.source}|^(?:\\d+% context left\\b|⚠\\s*\\d+\\s*warnings?\\b|(?:←[^·]*·\\s*)?\\?\\s*for shortcuts\\b|[/\\\\]|[A-Za-z]:\\\\)`);
 
 /**
  * A native steering panel in the live composer, never a hint quoted in scrollback, whose last

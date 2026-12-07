@@ -19,7 +19,7 @@ import type { AgentInfo } from "../shared/herdr-api.generated.ts";
 import { agentGet, HerdrError, paneGet, paneProcessInfo, paneRead, sessionSnapshot, type ProcessInfo } from "./herdr/client.ts";
 import { kiroCodexProcess, kiroNested, kiroWrapper } from "./kiro-terminal.ts";
 import { resolveAgent } from "./pane-context.ts";
-import { FOOTER } from "./codex-steering.ts";
+import { FOOTER, MODEL_ROW } from "./codex-steering.ts";
 import { codexStartScreenUnused } from "./start-screen.ts";
 import { launchFolder, servedConversations } from "./approvals/codex.ts";
 import { codexAppServerSocket, type CodexConversationMode, isCodexExecutable, optionValue } from "./codex-executable.ts";
@@ -1191,7 +1191,7 @@ function noticeStart(rows: readonly { line: string }[], end: number, kind: "limi
  * Where a screen shows Codex's last turn finished, as the row of its completed-turn footer (CODEX_TURN_FOOTER):
  * what the turn ended on directly above it, one blank line between, then only blank lines (and Codex's own
  * notices) down to Codex's composer idle and empty ("›" alone or with its placeholder) with nothing below
- * it but Codex's own status rows (FOOTER, at most four). Null when the screen shows no such turn: one still under
+ * it but Codex's own status rows (FOOTER, at most four, the model row with the rows a long title wraps it onto). Null when the screen shows no such turn: one still under
  * way, a message sent since, or a read cut before the composer.
  */
 function idleTurnFooter(lines: readonly string[]): number | null {
@@ -1199,7 +1199,15 @@ function idleTurnFooter(lines: readonly string[]): number | null {
   // the composer's mark is "»" at Ultra reasoning effort (Codex 0.164 on)
   const composer = rows.length - 1 - [...rows].reverse().findIndex(({ line }) => /^[\u203a\u00bb]/.test(line));
   if (composer >= rows.length || !/^[\u203a\u00bb](?:\s+Ask Codex to do anything)?$/.test(rows[composer]!.line.trim())) return null;
-  const status = rows.slice(composer + 1);
+  const status: { line: string; at: number }[] = [];
+  for (const row of rows.slice(composer + 1)) {
+    // a conversation's title ends the model row, and the pane wraps it onto the rows right under it, indented as it is (#5552)
+    const last = status.at(-1);
+    const indent = (line: string) => line.length - line.trimStart().length;
+    if (last !== undefined && row.at === last.at + 1 && MODEL_ROW.test(last.line.trim()) && !FOOTER.test(row.line.trim()) && indent(row.line) > 0 && indent(row.line) === indent(last.line)) {
+      status[status.length - 1] = { line: last.line + " " + row.line.trim(), at: row.at };
+    } else status.push({ ...row });
+  }
   if (status.length === 0 || status.length > 4 || !status.every(({ line }) => FOOTER.test(line.trim()))) return null;
   let before = composer - 1;
   const notices = new Set<string>();

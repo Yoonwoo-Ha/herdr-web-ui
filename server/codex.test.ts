@@ -1451,6 +1451,18 @@ describe("a Codex pane whose last answer is shorter than 64 letters and digits (
     expect(footedShortTranscript(shortAnswerScreen(prompt, "ok", { hint: "← for agents · ? for shortcu" }), candidates, owners)).toBe(path);
   });
 
+  // #5552: once a conversation has a title, Codex shows it at the end of the model row, which then wraps.
+  it("binds when the conversation's title wraps the model row under the composer", () => {
+    const model = "  GPT-6-Luna low · /tmp/proj · Reply with one word";
+    const wrapped = shortAnswerScreen(prompt, "ok").replace(model, "  GPT-6-Luna low · /tmp/proj · Describe five mountain\n  hiking topics");
+    expect(footedShortTranscript(wrapped, candidates, owners)).toBe(path);
+    expect(footedShortTranscript(wrapped.replace("\n  hiking topics", "\n  hiking\n  topics"), candidates, owners)).toBe(path);
+    // only the model row wraps: other text under the composer is not Codex's status
+    expect(footedShortTranscript(wrapped.replace("\n  hiking topics", "\nhiking topics"), candidates, owners)).toBeNull();
+    expect(footedShortTranscript(wrapped.replace("\n  hiking topics", "\n\n  hiking topics"), candidates, owners)).toBeNull();
+    expect(footedShortTranscript(shortAnswerScreen(prompt, "ok").replace(model, `  something else\n${model}`), candidates, owners)).toBeNull();
+  });
+
   it("binds a prompt or an answer the pane wraps, inside a word too", () => {
     const long = "Reply with just the word ok about electroencephalography and nothing else.";
     const wrappedPrompt = shortAnswerScreen(long, "ok").replace(`› ${long}`, "› Reply with just the word ok about electroencephalo\n  graphy and nothing else.");
