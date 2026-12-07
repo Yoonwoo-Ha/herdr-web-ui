@@ -285,6 +285,15 @@ describe("the fake account service", () => {
     now += MAILBOX_TTL_MS + 1;
     expect((await pull(service, machine, null)).body.records).toEqual([]);
   });
+
+  test("lists the account's PCs beside the service's own time in whole seconds, as the real service does (account#102)", async () => {
+    // a service clock well away from this device's, and not on a whole second
+    const at = Date.now() - 37 * 60_000 + 900;
+    const service = new FakeAccountService(() => at);
+    const token = service.issueToken("acct_1");
+    const listed = await (await service.fetch(new Request(`${BASE}/v1/pcs`, { headers: { authorization: `Bearer ${token}` } }))).json() as { pcs: FakePc[]; now?: unknown };
+    expect(listed.now).toBe(Math.floor(at / 1000));
+  });
 });
 
 async function pkce() {

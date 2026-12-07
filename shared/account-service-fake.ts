@@ -908,7 +908,8 @@ export class FakeAccountService {
       const unconfirmed = new URL(request.url).searchParams.get("include") === "unconfirmed";
       // null while step 2 is off for the account, and once passed
       const keyAt = this.keyRegisteredAt.get(session.family);
-      return json({ ...(this.opensAll && this.waitingApprovals(account, session.family).length ? { approval_waiting: true } : {}), pcs: [...directory.values()].filter((entry) => unconfirmed || !this.opensAll || entry.listed_by_device !== true).map((row) => {
+      // the service's own time in whole seconds beside its rows (account#102), which clients judge the rows' times by
+      return json({ now: Math.floor(this.now() / 1000), ...(this.opensAll && this.waitingApprovals(account, session.family).length ? { approval_waiting: true } : {}), pcs: [...directory.values()].filter((entry) => unconfirmed || !this.opensAll || entry.listed_by_device !== true).map((row) => {
         const { exempt, listed_by_device, pending_under_step2: _pending, listed_by_session: _lister, digit_admitted: _digits, pulled_since_listed: _pulled, asking_since: _since, asking: _asking, ...entry } = row;
         return {
           ...entry,

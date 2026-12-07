@@ -649,14 +649,18 @@ describe("My PCs", () => {
 });
 
 describe("the account service's clock", () => {
-  /** The fake service, whose PC lists also say the service's time (`now`, in seconds) as `serviceAt` gives it, or none. */
+  /**
+   * The fake service, whose PC lists say the service's time (`now`, in seconds) as `serviceAt` gives it, or none, as a
+   * service from before account#102 answers.
+   */
   async function listedWith(serviceAt: (() => number) | null): Promise<AccountService> {
     const service = serviceWithSignIn();
     const { store } = await signIn(service);
     const fetch = async (input: Request | string | URL, init?: RequestInit): Promise<Response> => {
       const answer = await service.fetch(input, init);
-      if (serviceAt === null || new URL(String(input instanceof Request ? input.url : input)).pathname !== "/v1/pcs") return answer;
-      return Response.json({ ...(await answer.json()) as object, now: Math.floor(serviceAt() / 1000) }, { status: answer.status });
+      if (new URL(String(input instanceof Request ? input.url : input)).pathname !== "/v1/pcs") return answer;
+      const { now: _fakeNow, ...listed } = await answer.json() as { now?: number };
+      return Response.json(serviceAt === null ? listed : { ...listed, now: Math.floor(serviceAt() / 1000) }, { status: answer.status });
     };
     return new AccountService({ store, fetch });
   }
